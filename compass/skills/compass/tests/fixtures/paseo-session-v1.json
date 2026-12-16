@@ -906,7 +906,7 @@
       },
       "line_steps": {
         "goal": {
-          "sentence": "Run a check that shows your goal is done (a test, lint or build), then check progress again.",
+          "sentence": "Check progress again, or edit your goal to name a recorded result, such as a created issue, a merged pull request or a file.",
           "control": null
         }
       },

@@ -16,6 +16,7 @@ from compass_runtime import (
     aggregate,
     analyze_capacity,
     codex_holds,
+    drift_steps,
     drift_view,
     events,
     focused_reading,
@@ -47,6 +48,7 @@ from compass_runtime.config import build_runtime_config
 from compass_runtime.state import build_runtime_state
 
 from . import test_codex as codex_fixture
+from . import test_drift_view as drift_fixture
 from . import test_terminal_drift as terminal_fixture
 from . import test_unasked_spend_caps as caps
 from .reading_pins import cli_on_path, named_machine
@@ -70,6 +72,10 @@ def card_words(words: dict[str, Any], name: str, harness: str = "claude") -> dic
     """The panel card's step: the panel's words, and the level note where no check shows the
     work done on a harness that gets a level."""
     step = dict(words["panel"][name])
+    if name == "moreWork":
+        step["kind"] = "wait"
+    if name == "excerptGoal":
+        step["kind"] = "edit-goal"
     note = words["panelLevelNote"]
     if harness != "codex" and name in note["steps"]:
         step["sentence"] = f"{step['sentence']} {note['sentence']}"
@@ -88,10 +94,11 @@ PANEL_DEPARTURES: dict[str, dict[str, Any]] = {
     for name in ("no-lines", "retried-no-lines")
 }
 
-CONTINUE_STEP = {"sentence": "Ask the agent to continue in the Paseo composer.", "control": None}
-
-# The panel still gives its excerpt advice on the card alone.
-PANEL_DEPARTURES["unroomed"] = {"lines": {"goal": "runCheckLine", "line_1": "runCheckLine"}}
+CONTINUE_STEP = {
+    "kind": "continue-session",
+    "sentence": "Ask the agent to continue in the Paseo composer.",
+    "control": None,
+}
 
 SHORT = FULL[:8]
 PANEL = "/api/paseo/session?harness=claude&sid="
@@ -332,6 +339,8 @@ class PaseoTest(RuntimeTestCase):
             ("not_enough", ["no-passing-check"], "checkFirst"),
             ("not_enough", ["intent-names-no-folder", "no-passing-check"], "checkFirst"),
             ("not_enough", ["scan-incomplete", "no-passing-check"], "moreWork"),
+            ("not_enough", ["intent-names-no-folder"], "moreWork"),
+            ("not_enough", ["no-passing-check", "unknown"], "moreWork"),
             ("medium", ["pass-then-write"], "rerunCheck"),
         ):
             with self.subTest(reasons=reasons):
@@ -349,7 +358,12 @@ class PaseoTest(RuntimeTestCase):
                 self.app.state.drift_view_cache.clear()
                 status, body = self.get(PANEL + SHORT)
                 self.assertEqual(200, status)
-                self.assertEqual(words[step], body["next_step"])
+                expected = dict(words[step])
+                if step == "checkFirst":
+                    expected["kind"] = "check-progress"
+                elif step == "moreWork":
+                    expected["kind"] = "wait"
+                self.assertEqual(expected, body["next_step"])
                 self.assertEqual(reasons, body["drift_view"]["estimate"]["reasons"])
                 self.assertEqual(
                     levels.LIVE_SOURCE_LINE, body["drift_view"]["estimate"]["source_line"]
@@ -399,43 +413,211 @@ class PaseoTest(RuntimeTestCase):
         row, board, context = next(
             (r, b, c) for case, r, b, c in self.readings() if case["name"] == "mixed"
         )
-        for scope in ("last-turn", "mid-flight"):
-            row["annotation_assessment"]["scope"] = scope
-            row["state"] = "idle" if scope == "last-turn" else "working"
-            body = paseo.panel(self.app, board, row, context, {"entries": []}, None)
-            if scope == "last-turn":
-                self.assertEqual(CONTINUE_STEP, body["next_step"])
-            else:
-                self.assertIn("Let the session", body["next_step"]["sentence"])
+        work = context["sources"]["work"]
+        missed = ["outcome-not-reached"]
+        for scope, state, end, reasons, kind, words in (
+            ("last-turn", "idle", None, missed, "continue-session", "Paseo composer"),
+            ("last-turn", "needs_input", None, missed, "answer-session", "respond there"),
+            ("last-turn", "idle", 1000, missed, "review-result", "ended session"),
+            ("last-turn", "needs_input", 1000, missed, "review-result", "ended session"),
+            ("last-turn", "working", None, missed, "wait", "Let the session"),
+            ("last-turn", "unknown", None, missed, "wait", "Let the session"),
+            ("mid-flight", "idle", None, missed, "wait", "Let the session"),
+            ("last-turn", "idle", None, [*missed, "other"], "wait", "Let the session"),
+        ):
+            with self.subTest(scope=scope, state=state, end=end, reasons=reasons):
+                row["annotation_assessment"]["scope"] = scope
+                row.update(state=state, ended_at=end)
+                work["analysis_levels"][0]["reasons"] = reasons
+                work["drift_views"][0]["analysis"]["reasons"] = reasons
+                step = paseo.panel(self.app, board, row, context, {"entries": []}, None)[
+                    "next_step"
+                ]
+                self.assertEqual(kind, step.get("kind"))
+                self.assertIn(words, step["sentence"])
+                if kind != "wait":
+                    self.assertIsNone(step["control"])
+        work["analysis_levels"][0]["reasons"] = missed
+        work["drift_views"][0]["analysis"]["reasons"] = missed
+        row["declared_native_state"] = {"state": "working", "active": True, "state_detail": ""}
+        for scope, level, native in (
+            ("last-turn", "not_enough", "working"),
+            ("final", "not_enough", "idle"),
+            ("last-turn", "high", "idle"),
+            ("last-turn", None, "idle"),
+        ):
+            with self.subTest(scope=scope, level=level):
+                row["annotation_assessment"]["scope"] = scope
+                row["declared_native_state"]["state"] = native
+                work["drift_views"][0]["analysis"]["level"] = level
+                step = paseo.panel(self.app, board, row, context, {"entries": []}, None)[
+                    "next_step"
+                ]
+                self.assertNotEqual("continue-session", step.get("kind"))
 
-    def test_a_reader_waiting_after_a_turn_can_continue_even_without_a_level(self) -> None:
+    def test_a_reader_never_gets_continue_for_a_failed_check_or_an_unplaced_line(self) -> None:
+        row, board, context = next(
+            (r, b, c) for case, r, b, c in self.readings() if case["name"] == "mixed"
+        )
+        work = context["sources"]["work"]
+        view = work["drift_views"][0]
+        view["lines"] = [{"key": "goal", "state": "not-reached", "cites": [], "numbers": []}]
+        view["analysis"]["reasons"] = ["outcome-not-reached"]
+        published = work["analysis_levels"][0]
+        published["reasons"] = ["outcome-not-reached"]
+        for level, result in (("not_enough", "failed"), ("high", "passed"), (None, "passed")):
+            with self.subTest(level=level):
+                context["semantic"]["facts"][1]["result"] = result
+                published["level"] = level
+                step = paseo.panel(self.app, board, row, context, {"entries": []}, None)[
+                    "next_step"
+                ]
+                self.assertNotEqual("continue-session", step.get("kind"))
+
+    def test_a_reader_can_name_a_recorded_tracker_result_when_only_messages_support_it(
+        self,
+    ) -> None:
+        case = drift_fixture.TheServedViewWithholdsWhatThePageWithholdsTest().case()
+        row, board, context = case["session"], case["payload"], case["context"]
+        row["annotation_goal"] = "File a tracker issue"
+        raw = row["annotation_assessment"]
+        goal = raw["criteria"]["goal"]
+        goal.update(result=reading.RESULT_CONSISTENT, detail="", clause=row["annotation_goal"])
+        work = context["sources"]["work"]
+        work["analysis_levels"][0].update(level="not_enough", reasons=["line-not-shown-by-a-check"])
+        scan = dict.fromkeys((*levels.SCAN_KEYS, "ci_passed", "ci_failed", "ci_not_recorded"), 0)
+        work["tool_reports"] = [dict(scan, harness="claude", sid="s1")]
+        for source, result, count, kind in (
+            ("typed", reading.RESULT_CONSISTENT, 0, "name-result"),
+            ("typed", reading.RESULT_CONSISTENT, 1, "name-result"),
+            ("excerpt", reading.RESULT_CONSISTENT, 0, "edit-goal"),
+            ("unroomed", reading.RESULT_CONSISTENT, 0, "edit-goal"),
+            ("typed", reading.RESULT_UNVERIFIABLE, 0, "name-result"),
+            ("typed", reading.RESULT_UNVERIFIABLE, 1, None),
+        ):
+            with self.subTest(source=source, result=result, count=count):
+                goal["result"] = result
+                raw["coverage"] = {
+                    "goal_source": source,
+                    "tail_truncated": False,
+                    "tail_start": None,
+                    "unlisted": 0,
+                    "unread_checks": 0,
+                }
+                work["tool_reports"][0]["check_runs"] = count
+                work["drift_views"] = [drift_fixture.view(case)]
+                body = paseo.panel(self.app, board, row, context, {"entries": []}, None)
+                step = body["next_step"]
+                messages = result == reading.RESULT_CONSISTENT and source == "typed"
+                self.assertEqual(messages, body.get("goal_messages_only", False))
+                self.assertEqual(
+                    messages, body.get("explanation") == drift_steps.GOAL_MESSAGES_ONLY
+                )
+                self.assertEqual(kind, step.get("kind"))
+                self.assertEqual({}, body["line_steps"])
+                if kind is None:
+                    self.assertIn("such as a passing test", step["sentence"])
+                else:
+                    self.assertEqual("goal-editor", step["control"])
+                    self.assertNotIn("test", step["sentence"])
+                    if kind == "name-result":
+                        self.assertIn("a created issue", step["sentence"])
+                        self.assertIn("recorded evidence of the outcome before", step["sentence"])
+                    else:
+                        self.assertIn("only an excerpt", step["sentence"])
+
+        goal.update(result=reading.RESULT_CONSISTENT, cites=["m1", "missing"])
+        for scan_count, words in (
+            (None, "Check progress again."),
+            (0, "a created issue"),
+            (1, "Run a check"),
+        ):
+            with self.subTest(mixed_citations=True, count=scan_count):
+                work["tool_reports"][0]["check_runs"] = scan_count
+                work["drift_views"] = [drift_fixture.view(case)]
+                body = paseo.panel(self.app, board, row, context, {"entries": []}, None)
+                self.assertNotIn("goal_messages_only", body)
+                self.assertNotIn("explanation", body)
+                self.assertIn(words, body["next_step"]["sentence"])
+
+    def test_a_reader_gets_the_goal_editor_on_the_card_only(self) -> None:
+        row, board, context = next(
+            (r, b, c) for case, r, b, c in self.readings() if case["name"] == "no-lines"
+        )
+        view = context["sources"]["work"]["drift_views"][0]
+        view.update(check_step="nameResult", stale={"kind": "work"})
+        body = paseo.panel(self.app, board, row, context, {"entries": []}, None)
+        self.assertEqual("check-progress", body["next_step"]["control"])
+        self.assertEqual(
+            {"sentence": drift_steps.STEPS["nameResult"]["sentence"], "control": None},
+            body["line_steps"]["goal"],
+        )
+        view["stale"] = None
+        body = paseo.panel(self.app, board, row, context, {"entries": []}, None)
+        self.assertEqual("goal-editor", body["next_step"]["control"])
+        self.assertEqual({}, body["line_steps"])
+
+    def test_a_reader_sees_why_a_first_check_cannot_run(self) -> None:
         row = self.data["sessions"][0]
-        row["state"] = "idle"
-        view = {
-            "reading": True,
-            "lines": [{"key": "goal", "state": "not-reached", "cites": [], "numbers": []}],
+        row["annotation_assessment"] = None
+        self.data.update(reading_jobs={}, reading_check="passed")
+        live = {
+            "harness": "claude",
+            "sid": SHORT,
+            "revision": 3,
+            "level": "not_enough",
+            "reasons": ["no-passing-check"],
         }
-        body = paseo.panel(
-            self.app,
-            self.data,
-            row,
-            {"sources": {"work": {"drift_views": [view]}}},
-            {"entries": []},
-            None,
+        context = _context("claude", SHORT)
+        work = context["sources"]["work"]
+        work["live_levels"] = [live]
+        work["live_monitor"] = {"on": True}
+        work["drift_views"] = [
+            drift_view.derive(*row_progress.derive_inputs(row, self.data), context, [])
+        ]
+        for policy, kind, words in (
+            ({"reason": "daily-cap", "retry_at": 2000}, "wait", "Daily check limit reached"),
+            ({"off": True}, "resume-ai", "Resume AI use"),
+            ({"reason": "model-calls-paused"}, "resume-ai", "Resume AI use"),
+            ({"reason": "run-disabled", "off": True}, "restart-model-calls", "Model calls are off"),
+            ({"reason": "store-unavailable", "off": True}, "wait", "Restore access"),
+            ({}, "check-progress", "Check progress to read"),
+        ):
+            with self.subTest(policy=policy):
+                self.data["reading"] = policy
+                body = paseo.panel(self.app, self.data, row, context, {"entries": []}, None)
+                step = body["next_step"]
+                self.assertEqual(kind, step.get("kind"))
+                self.assertIn(words, step["sentence"])
+                self.assertEqual(policy.get("retry_at"), body.get("retry_at"))
+                self.assertIsNone(step["control"])
+        self.data["reading"] = {"reason": "model-calls-paused"}
+        row["reading_eligibility"] = {"ok": False, "reason": "held", "sentence": "Still settling."}
+        step = paseo.panel(self.app, self.data, row, context, {"entries": []}, None)["next_step"]
+        self.assertEqual({"kind": "wait", "sentence": "Still settling.", "control": None}, step)
+
+        self.data["reading"] = {}
+        row["reading_eligibility"]["until"] = 999
+        self.data["reading_check"] = "not-run"
+        step = paseo.panel(self.app, self.data, row, context, {"entries": []}, None)["next_step"]
+        self.assertEqual("wait", step.get("kind"))
+        self.assertIn("unavailable in this build", step["sentence"])
+        self.data["reading_check"] = "accepted"
+        step = paseo.panel(self.app, self.data, row, context, {"entries": []}, None)["next_step"]
+        self.assertEqual("check-progress", step["kind"])
+        self.data["reading_routes"]["claude"]["provider"] = None
+        self.data["reading"] = {"reason": "model-calls-paused"}
+        step = paseo.panel(self.app, self.data, row, context, {"entries": []}, None)["next_step"]
+        self.assertEqual(
+            terminal_fixture.ANextStepUnderEveryReasonTest.words()["panel"]["noReader"], step
         )
-        self.assertEqual(CONTINUE_STEP, body["next_step"])
-        # An agent that is still working is already continuing.
-        row["state"] = "working"
-        body = paseo.panel(
-            self.app,
-            self.data,
-            row,
-            {"sources": {"work": {"drift_views": [view]}}},
-            {"entries": []},
-            None,
-        )
-        self.assertNotEqual(CONTINUE_STEP, body["next_step"])
-        self.assertIn("Let the session", body["next_step"]["sentence"])
+        work["drift_views"][0]["estimate"]["source"] = "monitor"
+        work["live_monitor"]["level"] = {
+            "floor_applied": True,
+            "fallback_reasons": ["no-passing-check"],
+        }
+        step = paseo.panel(self.app, self.data, row, context, {"entries": []}, None)["next_step"]
+        self.assertEqual("wait", step.get("kind"))
 
     def test_a_reader_gets_the_rendered_cards_advice_and_only_visible_line_actions(self) -> None:
         words = terminal_fixture.ANextStepUnderEveryReasonTest.words()
@@ -448,8 +630,6 @@ class PaseoTest(RuntimeTestCase):
                 expected = card_words(words, case["step"], row["harness"]) | (
                     {"control": None} if case["control"] == "none" else {}
                 )
-                if case["name"] == "mixed":
-                    expected = CONTINUE_STEP
                 self.assertEqual(expected, body["next_step"])
                 # A row that would repeat the card's sentence says nothing in the panel (#1477),
                 # even though the row carries no control of its own.
@@ -779,7 +959,7 @@ class PaseoTest(RuntimeTestCase):
                         name = words["withheldPaused"].get(
                             token, name if token in words["withheld"] else "resumeAi"
                         )
-                    self.assertEqual(words["panel"][name], panel()["next_step"])
+                    self.assertEqual(card_words(words, name, "codex"), panel()["next_step"])
                     self.assertEqual(
                         words["steps"][name], terminal_drift.withheld_step(row, paused=paused)
                     )
@@ -847,11 +1027,11 @@ class PaseoTest(RuntimeTestCase):
             "goal_source": "typed",
         }
         row["annotation_assessment"] = {"coverage": coverage, "evidence_through": 200}
-        self.expect_step({"lines": [], "reading": True}, "no-check-shown")
+        self.expect_step({"lines": [], "reading": True, "check_step": "runCheck"}, "no-check-shown")
 
     def test_a_reader_gets_one_step_for_the_first_missing_part_of_a_check(self) -> None:
         row = self.data["sessions"][0]
-        view: dict[str, Any] = {"lines": []}
+        view: dict[str, Any] = {"lines": [], "check_step": "runCheck"}
         coverage = {
             "tail_truncated": False,
             "tail_start": None,

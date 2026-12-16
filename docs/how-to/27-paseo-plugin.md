@@ -26,9 +26,7 @@ running Paseo's daemon.
    paseo plugin install git:spacedock-dev/paseo-plugins:compass
    ```
 
-   Compass is also listed in the Paseo plugin registry as
-   [Compass](https://paseo.sh/plugins/spacedock-dev/compass), and you can install it from that
-   listing instead.
+   You can also install [Compass from the Paseo plugin registry](https://paseo.sh/plugins/spacedock-dev/compass).
 3. Run `paseo plugin ls` and check that `compass` shows `running`.
 
 ## Start Compass
@@ -60,7 +58,7 @@ focus. On a phone it opens as Paseo's full-screen Explorer.
 | Is it on track? | The latest progress check. A Claude Code session gets a level, such as On track or Off course. A Codex session gets "Departs from your goal" with a count, or "No departure found in what Compass read", and no level. The line under the check says when it ran, such as "Checked 5 minutes ago", and "N new entries since" counts what the session wrote after it. |
 | Quotes | Each quote carries its entry number and time, such as `#41 · 10:58`. |
 | Steer back | When a saved check finds a departure from your saved goal, a suggested message for the agent. The next section says what its buttons do. |
-| A next step | What to do next, even above On track. At the daily limit it says when you can check again. With goals off it says how to turn them on. |
+| A next step | What to do even above On track. If only messages support your goal, name a recorded result. You may need to reply in the session. See when the daily limit lifts or how to turn goals on. |
 | Check progress | Runs a new progress check. It uses AI and counts against your daily allowance. The first press shows a notice, and What is sent shows where the session data goes. |
 | Live monitor | A quiet line when the Live monitor is on. The panel never turns it on. |
 
