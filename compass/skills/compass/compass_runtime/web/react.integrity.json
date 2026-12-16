@@ -1,8 +1,8 @@
 {
   "document": {
-    "bytes": 2668179,
+    "bytes": 2668939,
     "file": "react.html",
-    "sha256": "eb6d2023471cc2361b68af96c21c0b4ae4a1bf450a0aae4bbe4c09b6a15b38df"
+    "sha256": "af13bf2fea1741c5d9cb83a4d4aaca4012286c3653736a7a73ba20a3c443a6af"
   },
   "format": 1,
   "frontend": "react",
@@ -707,7 +707,7 @@
       },
       {
         "file": "frontend/src/drift/level.ts",
-        "sha256": "2aaa159833c486c596aee3530043d63d8b96942170db71c6931f6d1d90a7cf7e"
+        "sha256": "feb4a9c8ba8b446d2a1e7c769cebe4b09be22bf27ca102bb0fc54f757c08764c"
       },
       {
         "file": "frontend/src/drift/longOutcome.ts",
@@ -743,7 +743,7 @@
       },
       {
         "file": "frontend/src/drift/result.ts",
-        "sha256": "e327126d0aa7da49f711a8b839589ef7d2e440fc280d9ef877436e255ada8da3"
+        "sha256": "cf6b53b2c7e984254740f3dc2e79e479b5863bcabbea70380d5a3579a3c56c50"
       },
       {
         "file": "frontend/src/drift/route.ts",
@@ -755,7 +755,7 @@
       },
       {
         "file": "frontend/src/drift/shape.ts",
-        "sha256": "dee29ae816b0b193bc993ad42a76f9feedb449625b3aa7fa5db720cc598db2ad"
+        "sha256": "69b6ecfb2ecac565f851ecd24e1c298bf636e5d0420525fc8e53c4871997b2e0"
       },
       {
         "file": "frontend/src/drift/state.ts",
@@ -783,7 +783,7 @@
       },
       {
         "file": "frontend/src/drift/workList.ts",
-        "sha256": "3d88a0488548420be25c3020296da3b40e925d1a6d80fdb5c8f4d0965cbbc644"
+        "sha256": "b9696b90acbff1495b8bf792b417e03ded69a43a3fa9f3d8e427cd803a627e84"
       },
       {
         "file": "frontend/src/help/Help.tsx",
