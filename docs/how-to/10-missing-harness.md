@@ -3,7 +3,7 @@
 ## Before you start
 
 - Compass is installed. [The install table](../../README.md#install) lists every way.
-- Set `SKILL` to your Compass skill directory, as [Find the copy your commands will run](01-find-your-launcher.md) shows.
+- Set `SKILL` to your Compass skill directory, as [Find the copy your commands will run](01-find-launcher.md) shows.
 
 A collector skips a store it cannot read rather than taking the dashboard down, so a wrong path and an
 idle machine look identical on the board. `--diagnose` checks local paths and reports what it

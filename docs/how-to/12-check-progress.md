@@ -9,6 +9,7 @@ about what was sent and where.
 
 ## Before you start
 
+- Set `SKILL` to your Compass skill directory, as [Find the copy your commands will run](01-find-launcher.md) shows.
 - A running dashboard, open in your browser, and a session on its board.
 - Claude Code or Codex installed. Either reads the session, and whichever one does draws from your AI allowance.
 - **Security.** A check sends session text to your model provider. **What is sent**, in the **Is it on track?** card, shows what and where before you press anything. [SECURITY.md](../../SECURITY.md#long-analysis) has the long-analysis limits and data handling.
@@ -110,7 +111,7 @@ and keeps. **Copy** copies the commands to stop the dashboard and run the cleanu
 either rolling spend budget. Readings and goal summaries wait for **Resume AI use**, and
 session summaries also wait for **Turn summaries on**. It deletes the local history store, the session-end store and the stored
 session summaries, and exits. It belongs with `--status` and `--stop` rather
-than in [Turn a feature off](25-turn-a-feature-off.md), because what it does is not undone by running the next command without it:
+than in [Turn a feature off](25-turn-off.md), because what it does is not undone by running the next command without it:
 
 ```bash
 python3 "<skill-dir>/launch.py" "<skill-dir>/server.py" --forget

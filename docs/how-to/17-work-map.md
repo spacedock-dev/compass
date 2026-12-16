@@ -21,7 +21,7 @@ option and read the guide at that release's tag instead, for example
 | Linear | [Read a Linear project](#read-a-linear-project) |
 | Markdown files | [Set it up yourself](#set-it-up-yourself) |
 
-Every setting is in the [Work map settings reference](18-work-map-reference.md). Agents: read it
+Every setting is in the [Work map settings reference](18-work-map-settings.md). Agents: read it
 when you set up plan files or when `--diagnose` refuses something.
 
 ## Let your agent set it up
@@ -83,7 +83,7 @@ setting it up by hand, and your agent reads it too.
    lists as not in your words map.
 
 The standalone program is `spacedock-compass`. For a plugin install,
-[find the launcher](01-find-your-launcher.md).
+[find the launcher](01-find-launcher.md).
 
 | Source | Number | Layout |
 |---|---|---|
@@ -153,7 +153,7 @@ yet as `done`. Case does not matter.
 - A source with more than 200 items: Compass reads the first 200, and Work map says its counts
   cover only those. A GitHub project counts drafts and pull requests toward the 200 but shows only
   issues. Pick a milestone or a smaller project to see everything. See
-  [what Sources can say](18-work-map-reference.md#what-sources-can-say).
+  [what Sources can say](18-work-map-settings.md#what-sources-can-say).
 
 <a name="read-a-workspace-project"></a>
 
@@ -203,7 +203,7 @@ yours. To limit it, list yours in `branch_repos`:
 ```
 
 Compass reads only a checkout's `origin`, so list your fork too. See
-[Linear branch keys across repositories](18-work-map-reference.md#linear-branch-keys-across-repositories).
+[Linear branch keys across repositories](18-work-map-settings.md#linear-branch-keys-across-repositories).
 
 ## Show tracker asks
 
@@ -245,10 +245,10 @@ and a coding agent does it best, so consider [letting your agent set it up](#let
 
 If the settings are refused, Work map says so, says where it reads `compass-plan.json` from, and
 links here. `--diagnose` gives the reason. Work map updates once the file is fixed. The reference
-covers [where the file lives](18-work-map-reference.md#where-the-file-lives),
-[files to read](18-work-map-reference.md#files-to-read),
-[item state from a tracker table](18-work-map-reference.md#item-state-from-a-tracker-table) and
-[private folders](18-work-map-reference.md#private-folders).
+covers [where the file lives](18-work-map-settings.md#where-the-file-lives),
+[files to read](18-work-map-settings.md#files-to-read),
+[item state from a tracker table](18-work-map-settings.md#item-state-from-a-tracker-table) and
+[private folders](18-work-map-settings.md#private-folders).
 
 ### Add steps to a file-based goal
 
@@ -354,8 +354,8 @@ folder then appear under the item.
 - Live sessions sharing a checkout all follow its current branch.
 
 When Compass cannot be sure, an item says "Compass can't tell which sessions work on this". See
-[what an item says about its sessions](18-work-map-reference.md#what-an-item-says-about-its-sessions)
-and [branch matching limits](18-work-map-reference.md#branch-matching-limits).
+[what an item says about its sessions](18-work-map-settings.md#what-an-item-says-about-its-sessions)
+and [branch matching limits](18-work-map-settings.md#branch-matching-limits).
 
 <a name="optional-give-each-new-session-its-lane-summary"></a><a id="optional-session-summary"></a>
 
@@ -369,8 +369,8 @@ That text goes to the session's model provider and is saved in the harness's ses
 
 1. Install the Compass plugin in each Claude Code or Codex account that should get the summary.
    `python3` on the harness's PATH must be
-   [3.12 or newer](02-python-older-than-312.md).
-2. In Codex, [approve the hooks](06-approve-codex-hooks.md).
+   [3.12 or newer](02-old-python.md).
+2. In Codex, [approve the hooks](06-codex-hooks.md).
 3. Add `"summary": {"enabled": true}` at the top level of `compass-plan.json`.
 4. Start each session inside its item's folder from `briefs.lane_folders`, or set `COMPASS_LANE` to
    the item's brief slug in the session's environment.
@@ -402,9 +402,9 @@ To turn it off, remove `summary` or set `"enabled": false`.
 When Work map says the settings were refused, run the launcher with `--diagnose`. Its Plan
 settings section names the entry and the reason, never a value from your file.
 
-- [When --diagnose refuses something](18-work-map-reference.md#when---diagnose-refuses-something)
+- [When --diagnose refuses something](18-work-map-settings.md#when---diagnose-refuses-something)
   lists each refusal and its fix.
-- [What Sources can say](18-work-map-reference.md#what-sources-can-say) covers a source that did
+- [What Sources can say](18-work-map-settings.md#what-sources-can-say) covers a source that did
   not read.
 - [Published plan fields](../../SECURITY.md#published-plan-fields) lists every field Work map can
   show.

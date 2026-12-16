@@ -6,7 +6,7 @@ dashboards on different ports coexist, each with its own state file.
 
 ## Before you start
 
-- Set `SKILL` to your Compass skill directory, as [Find the copy your commands will run](01-find-your-launcher.md) shows.
+- Set `SKILL` to your Compass skill directory, as [Find the copy your commands will run](01-find-launcher.md) shows.
 - **Security.** `--host 0.0.0.0` lets whatever reaches the port read and act on the whole board, with no authentication. Try the ssh tunnel below first. [SECURITY.md](../../SECURITY.md#known-and-accepted) states the scope.
 
 ## Point each client at the new port
@@ -18,7 +18,7 @@ dashboards on different ports coexist, each with its own state file.
 | The plugin's bundled lifecycle events (Claude Code, Codex, Antigravity) | They name no port and reach only 4553. Add a hook per event, from [notifications.md](../../compass/skills/compass/reference/notifications.md#notifications), section 3, with the port last: `event_hook.py claude 4871`, `event_hook.py codex 4871`, `agy_hook.py <hook> 4871` |
 | The `Notification` hook | The whole URL: `notify_hook.py http://127.0.0.1:4871/api/notify` |
 | Antigravity's status line | The port: `statusline_hook.py 4871` |
-| The ask-lane MCP server | Claude Code: no argument, the plugin registers it; start the session with the dashboard's `COMPASS_HOME`. Codex: nothing in the inherited `COMPASS_HOME`, else the port after `mcp_server.py` ([Codex](04-let-a-session-ask-you.md#register-the-mcp-server-in-codex)) |
+| The ask-lane MCP server | Claude Code: no argument, the plugin registers it; start the session with the dashboard's `COMPASS_HOME`. Codex: nothing in the inherited `COMPASS_HOME`, else the port after `mcp_server.py` ([Codex](04-ask-lane.md#register-the-mcp-server-in-codex)) |
 | OpenCode and Pi | `COMPASS_PORT=4871`, and the dashboard's `COMPASS_HOME` if it is not `~/.compass` |
 | The Paseo panel | Nothing: it picks the newest dashboard from `compass-<port>.json` in `PASEO_COMPASS_HOME`, `COMPASS_HOME` or `~/.compass` ([guide](27-paseo-plugin.md)) |
 

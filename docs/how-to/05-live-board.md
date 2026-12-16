@@ -4,12 +4,12 @@ Without hooks, state comes from reading session stores on a cadence. With them, 
 events to the dashboard as things happen.
 [notifications.md](../../compass/skills/compass/reference/notifications.md#notifications) owns the hook JSON, the event names, and
 which ones matter. The snippets need an absolute path the shipped skill cannot name: resolve it with
-`$SKILL`, which [Find the copy your commands will run](01-find-your-launcher.md) sets.
+`$SKILL`, which [Find the copy your commands will run](01-find-launcher.md) sets.
 
 ## Before you start
 
 - Compass is installed. [The install table](../../README.md#install) lists every way.
-- Set `SKILL` to your Compass skill directory, as [Find the copy your commands will run](01-find-your-launcher.md) shows.
+- Set `SKILL` to your Compass skill directory, as [Find the copy your commands will run](01-find-launcher.md) shows.
 - A running dashboard. [Start, check and stop the dashboard](../../HOW_TO_USE_TERMINAL.md#start-check-and-stop-the-dashboard) says how to start one.
 - **Security.** Hooks post events to the dashboard on this computer. [notifications.md](../../compass/skills/compass/reference/notifications.md#notifications) owns what each event carries.
 

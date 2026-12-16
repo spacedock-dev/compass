@@ -242,7 +242,7 @@ even on a project page.
 | Projects | `p` | Sessions grouped by project. Each project has a page with a briefing and the views Overview, Timeline, Decisions and Usage and alerts. |
 | Needs you | `n` | Waiting on you comes first, followed by Worth a look and Ready to wrap up. The badge counts the first two queues. Open What Compass can't see for coverage and its limits. |
 | Goal history | none | Search current and older goals by their text or by session title where available. Each goal shows its source and time. Open How long goals are kept for the limits. |
-| Work map | none | Shows goals and their items from declared files and trackers. Open a goal to see its work, or choose By status to see items in five columns, from Planned on the left to Done on the right. A long column shows its first 25 cards and a Show all button. Use the state filters, Has a session or Find in either view. Select an item title to see its details and what it waits on. Waiting on you puts labelled decisions and reviews ahead of session replies. Show on the map opens the linked item when it is on the map. Available on the Compass computer. Before [setting up Work map](how-to/05-plan-board.md), it shows the setup prompt. |
+| Work map | none | Shows goals and their items from declared files and trackers. Open a goal to see its work, or choose By status to see items in five columns, from Planned on the left to Done on the right. A long column shows its first 25 cards and a Show all button. Use the state filters, Has a session or Find in either view. Select an item title to see its details and what it waits on. Waiting on you puts labelled decisions and reviews ahead of session replies. Show on the map opens the linked item when it is on the map. Available on the Compass computer. Before [setting up Work map](how-to/17-work-map.md), it shows the setup prompt. |
 | Settings | none | AI use controls, browser notifications, progress check limits, and what Forget everything deletes and keeps. Changes save as you make them. |
 | Help | none | How Compass works, See an example, the icon legend, progress check terms and common questions, including what Work map shows. |
 
@@ -284,7 +284,7 @@ those Claude Code's status line can forward with `--forward-usage`. Fresh Codex 
 Antigravity receipts can still appear. The [quota policy](../SECURITY.md#usage-quota-reads-the-quota-fetcher)
 describes what Compass reads and how to stop it.
 
-A launcher can [declare a parent and assign a group](../HOW_TO_USE.md#nest-a-launched-run-under-its-coordinator).
+A launcher can [declare a parent and assign a group](how-to/11-nest-a-run.md).
 Linked children follow their visible parent on Sessions and name it with a page link. A waiting
 parent gets a second line, `Waiting on child "title"`. Sessions and the session page link it to the
 child even when a filter hides the child. An open question takes precedence over the child wait.

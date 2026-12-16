@@ -2,13 +2,13 @@
 
 ## Before you start
 
-- Set `SKILL` to your Compass skill directory, as [Find the copy your commands will run](01-find-your-launcher.md) shows.
+- Set `SKILL` to your Compass skill directory, as [Find the copy your commands will run](01-find-launcher.md) shows.
 
 Each flag belongs to the dashboard process, so changing one means restarting.
 
 | Flag | What stops |
 |---|---|
-| `--no-ask` | The ask lane, in both directions. See [the off switch](04-let-a-session-ask-you.md#the-off-switch) |
+| `--no-ask` | The ask lane, in both directions. See [the off switch](04-ask-lane.md#the-off-switch) |
 | `--no-usage` | Credential-backed quota fetching. Disk-read quota evidence remains |
 | `--no-dismiss` | Marking a session handled, and the store that remembers it |
 | `--no-events` | The event coordinator. State comes from scanning stores rather than from pushed events, and the session-end store is neither read nor written |

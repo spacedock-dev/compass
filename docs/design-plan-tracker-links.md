@@ -245,7 +245,7 @@ Accepted limits:
 
 A review of the branch join found eight edge cases. Five changed the runtime, one changed the
 wording of "Compass found no session for this", and one added a test that the ended mark comes from
-the overlay pass. The [Work map settings reference](how-to/05-work-map-reference.md#branch-matching-limits) records
+the overlay pass. The [Work map settings reference](how-to/18-work-map-settings.md#branch-matching-limits) records
 the limits that remain. Most of the runtime changes make Compass claim less: a checkout names
 fewer repositories, a marker hides more links, and a folder that keeps refusing says "can't tell".
 Three can make a lane say none was found where it did not before:

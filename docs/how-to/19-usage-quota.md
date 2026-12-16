@@ -15,7 +15,7 @@ Choose Turn off quota reading in Your AI allowance at the top of Sessions to sto
 credential-backed fetches from this browser. You can also use **Turn off** under
 **Show my AI allowance** in Settings. Both controls save the same browser choice. Fresh Codex
 disk readings and Antigravity receipts can still appear; Claude's figures from its status line are
-hidden too ([Show Claude's allowance on the board from your status line](20-claude-status-line.md#show-claudes-allowance-on-the-board-from-your-status-line)). **Turn on quota reading** in Sessions
+hidden too ([Show Claude's allowance on the board from your status line](20-status-line.md#show-claudes-allowance-on-the-board-from-your-status-line)). **Turn on quota reading** in Sessions
 or **Allow** under **Show my AI allowance** in Settings resumes fetching without a restart.
 `--no-usage` disables credential-backed reads and drops forwarded quota for a whole run.
 [SECURITY.md](../../SECURITY.md#usage-quota-reads-the-quota-fetcher) owns the contract, including what is

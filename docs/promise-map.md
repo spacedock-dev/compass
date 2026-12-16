@@ -44,7 +44,7 @@ that publish an id. If the dashboard is down, the command says so and exits non-
 
 Inside a Claude Code session, `/compass:compass sessions` and `/compass:compass sessions waiting`
 print the same list into that session, where the agent can read it too. The skill pre-approves
-the exact commands in its [terminal action table](../compass/skills/compass/SKILL.md#terminal-actions),
+the exact commands for the [actions it lists](how-to/03-ask-from-a-session.md),
 so they run without a permission prompt on Claude Code. `project` reads this session's project
 label, members and brief without starting a dashboard or calling a model. A line above the listed
 sessions says they are what other sessions said about themselves, and the list goes to that session's model provider with the rest of its context, as
@@ -267,7 +267,7 @@ assigned to you and match a label you chose. Before a settings file exists, Work
 prompt to give your coding agent. Only a browser on the Compass computer can open Work map.
 With complete reads, Work map counts how many of a goal's measured items are done. A tracker
 source with more than 200 items is counted over its first 200, and Work map says so. Dates come
-from the source. [Set up Work map](how-to/05-plan-board.md).
+from the source. [Set up Work map](how-to/17-work-map.md).
 
 If you already run a Claude Code status line, `spacedock-compass --footer` can add how many other
 sessions are waiting on you. It counts by the same rule as the board's Needs you queue and
@@ -277,7 +277,7 @@ never shown as zero, and a harness that cannot report a wait is named on the lin
 counted as quiet. It needs the dashboard running and reads a small file the dashboard writes, so it
 can be about a minute behind. The footer can also show the session row's saved departure level
 and say when the Live monitor is on. Open the session page or use `--drift` to read the check. `spacedock-compass --monitor` turns the monitor on
-for the session you run it in, or the session page does. [How to add it](../HOW_TO_USE.md#show-waiting-sessions-and-quota-in-the-claude-code-status-line)
+for the session you run it in, or the session page does. [How to add it](how-to/20-status-line.md)
 to a status line you already have.
 
 Compass can now check a session against your words while you are away and raise a departure
@@ -374,7 +374,7 @@ figures Claude Code hands to a status line, so Compass makes no vendor request f
 disclosure. Claude Code supplies them to Pro and Max subscriptions after a session's first reply,
 so the segment is absent otherwise, and it shows no verdict: the window and its reset time, and the
 comparison stays yours. A status line wrapper can also forward those windows to the board
-without a login token. [How to set it up](../HOW_TO_USE.md#show-claudes-allowance-on-the-board-from-your-status-line)
+without a login token. [How to set it up](how-to/20-status-line.md#show-claudes-allowance-on-the-board-from-your-status-line)
 
 ### P5. Did anything die quietly?
 

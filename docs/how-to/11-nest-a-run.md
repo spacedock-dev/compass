@@ -2,14 +2,14 @@
 
 ## Before you start
 
-- Set `SKILL` to your Compass skill directory, as [Find the copy your commands will run](01-find-your-launcher.md) shows.
+- Set `SKILL` to your Compass skill directory, as [Find the copy your commands will run](01-find-launcher.md) shows.
 - A Claude Code or Codex coordinator, and a running dashboard that each child harness reports to.
-- Codex hooks approved, when a child runs under Codex. [Approve Codex lifecycle hooks](06-approve-codex-hooks.md) says how.
+- Codex hooks approved, when a child runs under Codex. [Approve Codex lifecycle hooks](06-codex-hooks.md) says how.
 
 Keep Compass running and each child harness reporting to it. A declaration links
 only to a parent already visible on that board; it creates no row. From a Claude Code
 coordinator's shell commands, `CLAUDE_CODE_SESSION_ID` names that coordinator (measured on
-Claude Code 2.1.325). After [choosing the installed copy](01-find-your-launcher.md):
+Claude Code 2.1.325). After [choosing the installed copy](01-find-launcher.md):
 
 ```bash
 COORDINATOR_SID="$CLAUDE_CODE_SESSION_ID"
@@ -30,7 +30,7 @@ COMPASS_PARENT_SESSION="codex:$CODEX_THREAD_ID" claude -p 'Review the parser doc
 ```
 
 Codex noninteractive runs silently skip untrusted hooks, so the child's SessionStart never
-declares its parent. [Approve Codex lifecycle hooks](06-approve-codex-hooks.md) first.
+declares its parent. [Approve Codex lifecycle hooks](06-codex-hooks.md) first.
 
 Outside those coordinator shells, use the published harness and session id in `/api/data`, keep
 `session_id` from the coordinator's SessionStart hook input, or choose its UUID before starting

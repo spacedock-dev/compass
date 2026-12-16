@@ -3,12 +3,12 @@
 ## Before you start
 
 - Compass is installed. [The install table](../../README.md#install) lists every way.
-- Set `SKILL` to your Compass skill directory, as [Find the copy your commands will run](01-find-your-launcher.md) shows.
+- Set `SKILL` to your Compass skill directory, as [Find the copy your commands will run](01-find-launcher.md) shows.
 - Pi installed.
 - **Security.** The extension sends only to 127.0.0.1 and never answers a prompt.
 
 This procedure was exercised with `@earendil-works/pi-coding-agent@0.85.1` on macOS.
-Use the dashboard copy you selected with [Find the copy your commands will run](01-find-your-launcher.md) and start Pi with its bundled extension:
+Use the dashboard copy you selected with [Find the copy your commands will run](01-find-launcher.md) and start Pi with its bundled extension:
 
 ```bash
 pi -e "$SKILL/pi_extension.js"

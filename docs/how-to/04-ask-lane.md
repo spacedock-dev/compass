@@ -81,7 +81,7 @@ a scratch directory. No port needs configuring.
 
 ## Register the MCP server in Codex
 
-The plugin does not register it. Select Codex's installed copy with [Find the copy your commands will run](01-find-your-launcher.md), then point Codex
+The plugin does not register it. Select Codex's installed copy with [Find the copy your commands will run](01-find-launcher.md), then point Codex
 at `launch.py` and the `mcp_server.py` beside it. The CLI writes the table for you:
 
 ```bash

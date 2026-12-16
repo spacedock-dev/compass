@@ -28,7 +28,7 @@ or set an alias so that name works.
 |---|---|---|
 | A Homebrew install (`brew install spacedock-dev/tap/compass`) | `spacedock-compass`, as written | macOS or Linux |
 | A [release archive](README.md#standalone-binary) | `./compass/compass`, from the folder you unpacked it in | macOS or Linux ([limits](COMPATIBILITY.md#standalone-binary)) |
-| The [plugin](README.md#1-how-to-set-up) | `python3 "$SKILL/launch.py" "$SKILL/server.py"`, with `SKILL` set as in [Find the copy your commands will run](HOW_TO_USE.md#find-the-copy-your-commands-will-run) | Python 3.12 or newer ([if yours is older](HOW_TO_USE.md#when-python3-is-older-than-312)) |
+| The [plugin](README.md#1-how-to-set-up) | `python3 "$SKILL/launch.py" "$SKILL/server.py"`, with `SKILL` set as in [Find the copy your commands will run](docs/how-to/01-find-launcher.md) | Python 3.12 or newer ([if yours is older](docs/how-to/02-old-python.md)) |
 
 To keep the name in every new shell, put one of these lines in your shell's startup file (such as
 `~/.zshrc`), with the path written out in full:
@@ -39,7 +39,7 @@ alias spacedock-compass='<unpacked-folder>/compass/compass'                     
 ```
 
 `<skill-dir>` is the directory from
-[Find the copy your commands will run](HOW_TO_USE.md#find-the-copy-your-commands-will-run). A plugin
+[Find the copy your commands will run](docs/how-to/01-find-launcher.md). A plugin
 update moves it, and an old alias keeps running the old release, so write the alias again after each
 update.
 
@@ -64,7 +64,7 @@ spacedock-compass --stop     # stop it, and wait until the port is free
 No browser opens, [unlike the skill](docs/how-it-works.md). Go to http://127.0.0.1:4553/ (not `localhost`: IPv4 only).
 For another port, pass the same `--port PORT` to all three. Options
 such as `--no-usage` are fixed when the dashboard starts, so stop and start it to change them
-([off switches](HOW_TO_USE.md#turn-a-feature-off)).
+([off switches](docs/how-to/25-turn-off.md)).
 
 A command that spends or saves (`--drift`, `--summary`, `--monitor`, a goal save) starts a
 dashboard when none answers and the selected port can be safely reused. A dead target record can
@@ -167,13 +167,13 @@ still shows the reported wait or end.
 - `Nothing is reported as waiting on you.` does not mean nothing is waiting. The last lines always
   name Gemini, Antigravity, Goose and Droid, whether or not you use them, because they cannot report
   a wait. Codex reports waits only after you approve Compass's hooks.
-  [OpenCode](HOW_TO_USE.md#report-opencode-permission-waits) and
-  [Pi](HOW_TO_USE.md#report-pi-extension-prompts) report them only after you set them up.
+  [OpenCode](docs/how-to/09-opencode-waits.md) and
+  [Pi](docs/how-to/08-pi-prompts.md) report them only after you set them up.
 
 On macOS the dashboard also shows a desktop notification when a session starts waiting on you. On
 Linux and Windows, run this command, put the count in the
 [status line](#show-waiting-sessions-and-drift-in-the-status-line-claude-code), or send a
-[reach nudge](HOW_TO_USE.md#reach-nudges-away-from-the-desk).
+[reach nudge](docs/how-to/21-reach-nudges.md).
 
 ## Find a session's id
 
@@ -193,7 +193,7 @@ Inside a Claude Code session, a command without `--session` uses that session. `
 | `--monitor` | A quick check after new work, until it stops |
 
 Compass has no account of its own. A model call runs the `claude` or `codex` CLI signed in as you,
-and it counts against your plan or API usage ([which reads what](HOW_TO_USE.md#check-progress)).
+and it counts against your plan or API usage ([which reads what](docs/how-to/12-check-progress.md)).
 Each limit runs over a rolling 24 hours. Progress checks share the board's limit of 100 attempts,
 summaries have a separate limit of 200 calls, and all Live monitors together get 240 checks
 ([what is sent](SECURITY.md#drift-commands-and-typed-consent)).
@@ -335,7 +335,7 @@ reply leaves the helper running. A helper that cannot finish stopping is never r
   - you choose Pause all AI use
   - it reaches its check limit
   - your Claude Code settings change so that two checks in a row are refused
-    ([what to check](HOW_TO_USE.md#when-claude-code-settings-stop-a-check))
+    ([what to check](docs/how-to/13-managed-settings.md))
   - the dashboard stops or restarts
   - two hours pass with nothing new
 - It raises no notification. The [status line](#show-waiting-sessions-and-drift-in-the-status-line-claude-code)
@@ -360,7 +360,7 @@ It can show:
 It gets its session from the status line, from Claude Code, or from `--session`. A steady board
 can leave the line empty. Open the session page or use `--drift` for a stored progress check.
 
-[Set it up](HOW_TO_USE.md#show-waiting-sessions-and-quota-in-the-claude-code-status-line).
+[Set it up](docs/how-to/20-status-line.md).
 
 ## Read your project's brief
 
@@ -397,7 +397,7 @@ with `--lane hull`. With no flag, `COMPASS_LANE` takes precedence over the folde
 The preview works with the dashboard down. Lane state and progress come from the
 [saved lane states](SECURITY.md#saved-lane-states-for-the-session-summary), and read "not measured"
 without them. Empty output means the
-[summary is off](docs/how-to/05-plan-board.md#optional-give-each-new-session-its-lane-summary), the plan
+[summary is off](docs/how-to/17-work-map.md#optional-give-each-new-session-its-lane-summary), the plan
 could not be read, or Compass could not select a single lane. `--plan-slice` runs on its own:
 with any option but `--lane`, `--no-plan` or `--no-update-check`, such as `--stop` or `--port`,
 it stops with a usage error. Codex can act on hook context without quoting it,
@@ -408,7 +408,7 @@ so use the preview to read the text.
 In Claude Code, type an action after `/compass:compass`: `sessions`, `sessions waiting`, `project`,
 `goal`, `drift`, `drift again`, `summary`, `summary update`, `summary again`, `summaries off`,
 `monitor on`, `monitor off` or `pause`. With no action it starts the dashboard and opens the board.
-[What each prints](HOW_TO_USE.md#ask-compass-from-inside-a-session).
+[What each prints](docs/how-to/03-ask-from-a-session.md).
 
 - If Claude Code asks permission, do not choose "Yes, and don't ask again". That option offers
   `python3 *`, which approves every `python3` command.
@@ -446,7 +446,7 @@ board to do these things:
   your ask settings.
   Product decisions, tracker tables and diagrams come from your files. Use `--diagnose` to check
   settings and CLI availability. Open Work map and check Sources to see whether the tracker read succeeded.
-  [Set up Work map](docs/how-to/05-plan-board.md).
+  [Set up Work map](docs/how-to/17-work-map.md).
 
 [How it works](docs/how-it-works.md#finding-your-way-around) tours the board.
 
@@ -478,6 +478,6 @@ board to do these things:
 | `The running dashboard is version X and this is version Y, so nothing was sent.` or `... refused this request as outdated ...` | Y is the copy you typed. Inside a session, that is the plugin. If Y is older, or the message says `outdated`, update that copy (and your alias) and run your command again. Do not run the printed commands, because they would restart the older release. If Y is newer, run the two printed commands to restart the dashboard, then update your other copy. Add `--port` to both if the dashboard is not on 4553. Inside a session, run `spacedock-compass --stop` in your own terminal, then type `/compass:compass`. |
 | A hint names `spacedock-compass`, which you do not have | Use your command from [the table above](#choose-the-command-to-type), or set the alias. |
 
-[Troubleshooting](HOW_TO_USE.md#troubleshooting) covers missing harnesses, an empty board and the
-ask tool. [Ports and a second dashboard](HOW_TO_USE.md#move-it-ports-a-second-dashboard-and-where-state-lives)
+[Troubleshooting](docs/how-to/26-troubleshooting.md) covers missing harnesses, an empty board and the
+ask tool. [Ports and a second dashboard](docs/how-to/23-ports-and-state.md)
 covers a dashboard on another port.

@@ -2,7 +2,7 @@
 
 ## Before you start
 
-- Set `SKILL` to your Compass skill directory, as [Find the copy your commands will run](01-find-your-launcher.md) shows.
+- Set `SKILL` to your Compass skill directory, as [Find the copy your commands will run](01-find-launcher.md) shows.
 - An HTTPS webhook URL you provide, such as an ntfy topic.
 - **Security.** The payload holds two count integers and never session IDs, paths, titles or prompt text. [SECURITY.md](../../SECURITY.md#off-machine-nudges-reaching-the-operator-away-from-the-desk) has the full contract.
 

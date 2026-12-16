@@ -394,7 +394,7 @@ updates apply the same rule to the reads still fresh at each deadline.
 
 An issue becomes a tracker ask only when it is open, assigned to the signed-in account and has a
 label the reader chose. That explicit label lets a person keep ordinary assignments, mentions and
-a status named Waiting out of the queue. The [setup guide](how-to/05-plan-board.md) owns how to
+a status named Waiting out of the queue. The [setup guide](how-to/17-work-map.md) owns how to
 configure this. [SECURITY.md](../SECURITY.md#published-plan-fields) owns what Plan publishes.
 The [SessionStart amendment](design-reading-a-session.md#amended-2026-11-27-an-opt-in-plan-summary-at-session-start)
 owns the separate file-based summary.
