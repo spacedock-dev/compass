@@ -10,8 +10,8 @@ it('pins a guide to the release the server reports', () => {
 
 it('falls back to main when the server reports no release or something else', () => {
   for (const version of [undefined, null, '', 'dev', '3.6', '3.6.0-rc1'])
-    expect(docUrl('README.md', version)).toBe(
-      'https://github.com/spacedock-dev/compass/blob/main/README.md',
+    expect(docUrl('example/page.md', version)).toBe(
+      'https://github.com/spacedock-dev/compass/blob/main/example/page.md',
     );
 });
 
