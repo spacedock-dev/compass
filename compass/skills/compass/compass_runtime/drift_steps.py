@@ -320,6 +320,8 @@ LEVEL_NOTE_STEPS: Final = ("runCheck", "runCheckLine", "addLine")
 
 def panel_step(name: str, *, press: bool, paused: bool, levels: bool = False) -> Step:
     """NextStepLine omits the card's own press and never repeats it on a row."""
+    if name == "askContinue":
+        return Step(sentence="Ask the agent to continue in the Paseo composer.", control=None)
     step = STEPS[name]
     control = PANEL_CONTROLS.get(name, step["control"])
     if (

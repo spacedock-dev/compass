@@ -437,15 +437,20 @@ def _reading_step(  # noqa: PLR0911 - DriftLevelView orders the reasons for a mi
     if answer == "departs":
         return None
     coverage = drift_view.reading_coverage(assessment.get("coverage")) or {}
-    if assessment.get("scope") != "final" and (
-        (
-            analysis.get("level") == levels.NOT_ENOUGH
-            and (view.get("analysis") or {}).get("level") == levels.NOT_ENOUGH
-            and "outcome-not-reached" in reasons
-        )
-        or (answer == "cant-tell" and _early(view, assessment, coverage, entries))
+    scope = assessment.get("scope")
+    not_reached = (
+        analysis.get("level") == levels.NOT_ENOUGH
+        and (view.get("analysis") or {}).get("level") == levels.NOT_ENOUGH
+        and levels.REASON_OUTCOME_NOT_REACHED in reasons
+    ) or (scope == reading.SCOPE_LAST_TURN and answer == "not-reached")
+    if scope != reading.SCOPE_FINAL and (
+        not_reached or (answer == "cant-tell" and _early(view, assessment, coverage, entries))
     ):
-        return drift_steps.ABSENCE["too-early"]
+        return (
+            "askContinue"
+            if not_reached and scope == reading.SCOPE_LAST_TURN
+            else drift_steps.ABSENCE["too-early"]
+        )
     if coverage.get("goal_source") in ("excerpt", "unroomed"):
         return drift_steps.ABSENCE["excerpt-goal"]
     # An established failure is the thing to fix first, with or without a done line.
@@ -478,6 +483,16 @@ def _early(view: Row, assessment: Row, coverage: Row, entries: list[drift_view.E
     return 0 < through - first < 600
 
 
+def _level_step(pill: Row, view: Row) -> str | None:
+    if pill.get("level") not in (levels.MEDIUM, levels.HIGH, levels.EXTREME):
+        return None
+    source = "analysis" if pill.get("source") == levels.SOURCE_ANALYSIS else "estimate"
+    reasons = (view.get(source) or {}).get("reasons") or []
+    if reasons:
+        return drift_steps.reason(reasons)
+    return drift_steps.ABSENCE["not-checked"] if pill.get("source") == "monitor" else None
+
+
 def _next_step(
     board: Row,
     row: Row,
@@ -488,8 +503,10 @@ def _next_step(
     *,
     paused: bool,
 ) -> str | None:
-    if view.get("pill") or row.get("annotation_not_accurate"):
+    if row.get("annotation_not_accurate"):
         return None
+    if pill := view.get("pill"):
+        return _level_step(pill, view)
     if view.get("stale"):
         return drift_steps.ABSENCE["out-of-date"]
     if view.get("latest_check_withheld"):
@@ -500,11 +517,13 @@ def _next_step(
     if view.get("malformed"):
         return drift_steps.ABSENCE["unreadable-reading"]
     has_lines = _has_lines(row)
-    if view.get("reading"):
-        return _reading_step(
+    return (
+        _reading_step(
             view, row.get("annotation_assessment") or {}, has_lines, entries, answer, published
         )
-    return _unchecked_step(board, row, view, has_lines)
+        if view.get("reading")
+        else _unchecked_step(board, row, view, has_lines)
+    )
 
 
 def _has_lines(row: Row) -> bool:
@@ -521,7 +540,10 @@ def _unchecked_step(board: Row, row: Row, view: Row, has_lines: bool) -> str | N
         return drift_steps.ABSENCE["check-unreadable"]
     if not (row.get("annotation_goal") or "").strip() and not has_lines and not view.get("drafted"):
         return drift_steps.ABSENCE["no-goal"]
-    if (view.get("estimate") or {}).get("level") == levels.NOT_ENOUGH:
+    estimate = view.get("estimate") or {}
+    # A goal that names no folder limits path comparisons but never blocks the live floor.
+    blockers = set(estimate.get("reasons") or ()) - {levels.REASON_NO_FOLDER}
+    if estimate.get("level") == levels.NOT_ENOUGH and blockers != {levels.REASON_NO_PASSING_CHECK}:
         return drift_steps.ABSENCE["too-early"]
     route = board.get("reading_routes", {}).get(row["harness"])
     if route is None:
@@ -746,6 +768,27 @@ def keep_current(app: Application, entry: annotation_store.Annotation, target: R
     )
 
 
+def _panel_view(context: Row, session: Row) -> Row:
+    work = context["sources"]["work"]
+    view: Row = work["drift_views"][0]
+    estimate = view.get("estimate") or {}
+    # derive already matched the live row to this revision. Never attach its reasons
+    # to an independent monitor verdict or mutate a cached board view.
+    if estimate.get("source") == levels.SOURCE_LIVE:
+        live = drift_view.work_row(context, "live_levels", session) or {}
+        estimate = dict(
+            estimate, reasons=live.get("reasons", []), source_line=levels.LIVE_SOURCE_LINE
+        )
+    elif estimate.get("source") == "monitor":
+        monitor = work["live_monitor"]["level"]
+        if not monitor.get("floor_applied"):
+            return view
+        estimate = dict(estimate, reasons=monitor["fallback_reasons"])
+    else:
+        return view
+    return dict(view, estimate=estimate)
+
+
 def panel(
     app: Application,
     board: Row,
@@ -772,7 +815,7 @@ def panel(
         if readable and row.get("annotation_revision")
         else None
     )
-    view = work["drift_views"][0]
+    view = _panel_view(context, session)
     merged = drift_view.merged_facts(context.get("semantic") or {}, page.get("entries"))
     entries = drift_view.work_entries(session, merged)
     numbers = drift_view.entry_numbering(session, entries, inputs)
@@ -879,6 +922,7 @@ def panel(
         **_session_times(row, board, session.get("state")),
         "files_changed": _files_changed(scan),
         "annotate": board.get("annotate", False),
+        **({"goals_off": True} if board.get("annotate") is False else {}),
         "annotate_unreadable": board.get("annotate_unreadable", ""),
         "goal_history": history,
         **({"keep_goal": keep} if keep else {}),
@@ -905,6 +949,11 @@ def panel(
         "reading_job": job,
         "checks_left": _checks_left(policy),
         "reading_reason": policy.get("reason"),
+        **(
+            {"retry_at": policy["retry_at"]}
+            if policy.get("reason") == "daily-cap" and policy.get("retry_at") is not None
+            else {}
+        ),
         "live_monitor": work.get("live_monitor"),
     }
 

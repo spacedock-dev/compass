@@ -213,6 +213,37 @@ pill gate, so the board keeps the level the new-entry rule keeps
 The panel must respect withheld levels. It may read `earlier_level` for the level it keeps
 beside "· N new entries since"; the plugin does not read it yet.
 
+### Panel reason tokens
+
+`draft-unsaved`, `failed-check`, `pass-then-write`, `writes-outside-folders`,
+`most-writes-outside-folders`, `intent-names-no-folder`, `no-passing-check`,
+`check-not-recorded`, `background-run`, `command-after-pass`, `pass-older-than-read`,
+`later-direction`, `entries-not-listed`, `floor-met`, `no-reading`, `no-outcome-line`,
+`goal-unclear`, `departure`, `line-not-shown-by-a-check`, `outcome-not-reached`,
+`reading-malformed`, `scan-incomplete`, `claim-contradicted`, `claim-not-shown`,
+`record-changed`.
+
+The panel accounts for every token in `levels.REASONS`. Use the board's wording in
+`frontend/src/drift/sentences.ts` and its rules for silent reasons. Read
+`drift_view.analysis.reasons` for a checked level. For a live estimate,
+`drift_view.estimate` can now include `reasons` and `source_line`. Show that line
+with the estimate. A monitor reading has its own explanation in `live_monitor.level.reason`.
+Only when the estimate sets the monitor's level does the panel use its fallback reasons.
+
+Above On track, `next_step` follows the displayed level's reasons in `drift_steps.LEVEL`.
+An independent monitor reading offers Check progress. When only `no-passing-check`
+blocks a live estimate, show "Not checked yet" with the usual Check progress button.
+The `checkFirst` step leaves the control null because the card already has that button.
+For `outcome-not-reached` at last-turn scope the panel-only `askContinue` step points
+to the Paseo composer. It sends nothing.
+
+Two optional fields sit beside `reading_reason` and `annotate` in the session answer.
+For `daily-cap`, `retry_at` gives Unix seconds when the oldest check leaves the rolling
+24-hour window. Show "You can check progress again at HH:MM" in local time when present.
+For `goals_off: true`, show "Goals are off for this Compass run. Restart Compass without
+`--no-annotations` to turn them back on." When the store cannot be read, show
+`annotate_unreadable` as supplied.
+
 ### At a glance
 
 Running for and Files changed are top-level integers from zero through `2**53 - 1` or null.

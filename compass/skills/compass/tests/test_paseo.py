@@ -88,6 +88,7 @@ PANEL_DEPARTURES: dict[str, dict[str, Any]] = {
     for name in ("no-lines", "retried-no-lines")
 }
 
+CONTINUE_STEP = {"sentence": "Ask the agent to continue in the Paseo composer.", "control": None}
 SHORT = FULL[:8]
 PANEL = "/api/paseo/session?harness=claude&sid="
 BATCH = "/api/paseo/checks?session="
@@ -289,6 +290,130 @@ class PaseoTest(RuntimeTestCase):
             cases.append((case, row, board, context))
         return cases
 
+    def test_a_reader_gets_a_step_for_the_level_the_panel_shows(self) -> None:
+        words = terminal_fixture.ANextStepUnderEveryReasonTest.words()["panel"]
+        for reason, level, step in (
+            ("claim-contradicted", "medium", "askToShow"),
+            ("failed-check", "high", "fixCheck"),
+            ("pass-then-write", "medium", "rerunCheck"),
+            ("departure", "medium", "steerBack"),
+            ("floor-met", "none_or_low", None),
+        ):
+            with self.subTest(reason=reason):
+                view = {
+                    "pill": {"source": "analysis", "level": level},
+                    "analysis": {"level": level, "reasons": [reason]},
+                    "lines": [],
+                }
+                body = paseo.panel(
+                    self.app,
+                    self.data,
+                    self.data["sessions"][0],
+                    {"sources": {"work": {"drift_views": [view]}}},
+                    {"entries": []},
+                    None,
+                )
+                self.assertEqual(words[step] if step else None, body["next_step"])
+
+    def test_a_reader_can_look_up_every_level_reason_in_the_panel_contract(self) -> None:
+        contract = (terminal_fixture.ROOT / "docs/design-paseo-plugin.md").read_text()
+        tokens = contract.partition("### Panel reason tokens\n")[2].lstrip().partition("\n\n")[0]
+        self.assertCountEqual(levels.REASONS, tokens.split("`")[1::2])
+
+    def test_a_reader_can_check_work_without_a_passing_test(self) -> None:
+        self.data["sessions"][0]["annotation_assessment"] = None
+        self.data["reading_jobs"] = {}
+        words = terminal_fixture.ANextStepUnderEveryReasonTest.words()["panel"]
+        for level, reasons, step in (
+            ("not_enough", ["no-passing-check"], "checkFirst"),
+            ("not_enough", ["intent-names-no-folder", "no-passing-check"], "checkFirst"),
+            ("not_enough", ["scan-incomplete", "no-passing-check"], "moreWork"),
+            ("medium", ["pass-then-write"], "rerunCheck"),
+        ):
+            with self.subTest(reasons=reasons):
+                live = {
+                    "harness": "claude",
+                    "sid": SHORT,
+                    "revision": 3,
+                    "level": level,
+                    "reasons": reasons,
+                }
+                context = _context("claude", SHORT)
+                context["sources"]["work"]["live_levels"] = [live]
+                self.context.side_effect = None
+                self.context.return_value = context
+                self.app.state.drift_view_cache.clear()
+                status, body = self.get(PANEL + SHORT)
+                self.assertEqual(200, status)
+                self.assertEqual(words[step], body["next_step"])
+                self.assertEqual(reasons, body["drift_view"]["estimate"]["reasons"])
+                self.assertEqual(
+                    levels.LIVE_SOURCE_LINE, body["drift_view"]["estimate"]["source_line"]
+                )
+
+    def test_a_reader_gets_the_monitors_own_step_unless_the_estimate_raised_its_level(self) -> None:
+        self.data["sessions"][0]["annotation_assessment"] = None
+        self.data["reading_jobs"] = {}
+        words = terminal_fixture.ANextStepUnderEveryReasonTest.words()["panel"]
+        for raised, step in ((True, "fixCheck"), (False, "checkFirst")):
+            monitor = {
+                "level": "high",
+                "floor_applied": raised,
+                "fallback": "high",
+                "fallback_reasons": ["failed-check"],
+            }
+            with mock.patch.object(http_api, "_live_leases") as leases:
+                leases.return_value.state.return_value = {"on": True, "level": monitor}
+                self.app.state.drift_view_cache.clear()
+                body = self.get(PANEL + SHORT)[1]
+                self.assertEqual(words[step], body["next_step"])
+                self.assertNotIn("source_line", body["drift_view"]["estimate"])
+
+    def test_a_reader_sees_when_the_rolling_limit_lifts(self) -> None:
+        self.data["reading"].update(reason="daily-cap", used=100, retry_at=87400.5)
+        self.assertEqual(87400.5, self.get(PANEL + SHORT)[1]["retry_at"])
+        self.data["reading"]["reason"] = "model-calls-paused"
+        self.assertNotIn("retry_at", self.get(PANEL + SHORT)[1])
+
+    def test_a_reader_can_distinguish_disabled_goals_from_an_unreadable_store(self) -> None:
+        self.data["annotate"] = False
+        body = self.get(PANEL + SHORT)[1]
+        self.assertIs(body["goals_off"], True)
+        self.assertEqual("", body["annotate_unreadable"])
+        self.data.update(annotate=True, annotate_unreadable=annotation_store.STORE_UNREADABLE)
+        body = self.get(PANEL + SHORT)[1]
+        self.assertFalse(body.get("goals_off"))
+        self.assertEqual(annotation_store.STORE_UNREADABLE, body["annotate_unreadable"])
+
+    def test_a_reader_knows_when_to_ask_the_agent_to_continue(self) -> None:
+        row, board, context = next(
+            (r, b, c) for case, r, b, c in self.readings() if case["name"] == "mixed"
+        )
+        for scope in ("last-turn", "mid-flight"):
+            row["annotation_assessment"]["scope"] = scope
+            row["state"] = "idle" if scope == "last-turn" else "working"
+            body = paseo.panel(self.app, board, row, context, {"entries": []}, None)
+            if scope == "last-turn":
+                self.assertEqual(CONTINUE_STEP, body["next_step"])
+            else:
+                self.assertIn("Let the session", body["next_step"]["sentence"])
+
+    def test_a_reader_waiting_after_a_turn_can_continue_even_without_a_level(self) -> None:
+        row = self.data["sessions"][0]
+        view = {
+            "reading": True,
+            "lines": [{"key": "goal", "state": "not-reached", "cites": [], "numbers": []}],
+        }
+        body = paseo.panel(
+            self.app,
+            self.data,
+            row,
+            {"sources": {"work": {"drift_views": [view]}}},
+            {"entries": []},
+            None,
+        )
+        self.assertEqual(CONTINUE_STEP, body["next_step"])
+
     def test_a_reader_gets_the_rendered_cards_advice_and_only_visible_line_actions(self) -> None:
         words = terminal_fixture.ANextStepUnderEveryReasonTest.words()
         for board_case, row, board, context in self.readings():
@@ -300,6 +425,8 @@ class PaseoTest(RuntimeTestCase):
                 expected = card_words(words, case["step"], row["harness"]) | (
                     {"control": None} if case["control"] == "none" else {}
                 )
+                if case["name"] == "mixed":
+                    expected = CONTINUE_STEP
                 self.assertEqual(expected, body["next_step"])
                 # A row that would repeat the card's sentence says nothing in the panel (#1477),
                 # even though the row carries no control of its own.
@@ -591,7 +718,12 @@ class PaseoTest(RuntimeTestCase):
         for token, name in words["level"].items():
             with self.subTest(level=token):
                 view["analysis"] = {"level": "not_enough", "reasons": [token]}
-                self.assertEqual(card_words(words, name), panel()["next_step"])
+                expected = (
+                    CONTINUE_STEP
+                    if token == levels.REASON_OUTCOME_NOT_REACHED
+                    else card_words(words, name)
+                )
+                self.assertEqual(expected, panel()["next_step"])
         view["analysis"] = {"level": "high", "reasons": ["failed-check", "later-direction"]}
         self.assertEqual(words["panel"]["fixCheck"], panel()["next_step"])
         view["analysis"].update(level="not_enough", reasons=["later-direction"])
