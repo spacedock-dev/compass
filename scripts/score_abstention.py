@@ -3866,9 +3866,13 @@ def codex_bindings(corpus: Corpus) -> dict[str, str]:
         "protocol": abstention_ledger.digest(
             [
                 (name, hashlib.sha256((root / name).read_bytes()).hexdigest())
+                # SECURITY.md's abstention and reading text moved to these two files,
+                # so the digest still covers the same words.
                 for name in (
                     "docs/abstention/README.md",
                     "SECURITY.md",
+                    "docs/security/readings.md",
+                    "docs/abstention/qualification-authorizations.md",
                     "docs/design-reading-a-session.md",
                 )
             ]
