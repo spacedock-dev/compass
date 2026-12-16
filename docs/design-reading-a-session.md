@@ -8384,6 +8384,56 @@ not raise a drift level. The thirty-minute quiet observation belongs to Attentio
 with the same distinction between a server and a job left explicit.
 
 
+### Amended 2026-12-16 (owner): Helper run counts
+
+A helper whose launch and return the harness recorded counts as work. A reader can cite
+that run for a Consistent line about doing the assigned activity. A helper asked to file
+a tracker issue ran. Whether the tracker now holds the issue needs separate evidence.
+The same limit applies to a review's findings, a fix and a claim that tests passed.
+Only the fact that the helper ran goes to the reader, in the existing tool report row.
+No assignment, report text or new field leaves the machine.
+
+This amends [DEC-23](#dec-23-a-claude-code-sessions-record-of-its-checks-may-show-the-work)
+and [DEC-26](#dec-26-four-drift-levels-and-a-live-estimate-after-every-turn).
+Where Compass cannot tell which activity the run served, the answer is Can't tell.
+A citation can support that goal alone or an explicit outcome line, including beside a write under
+[DEC-29, item 5](#dec-29-a-commands-result-is-evidence-by-tier-and-a-command-that-cannot-fail-never-passes).
+The other floor conditions still apply. The live estimate, automatic goal verdict,
+claims, unasked checks, monitor and history gain no evidence from this rule.
+See the [board wording](design-calm-compass.md#glossary).
+
+The following are coordinator defaults. The owner may revisit them.
+
+- Before offering a generic citation, Compass must match exactly one run's assignment
+  locally to the sole goal or one explicit outcome line. The line or explanation must
+  name the delegated activity. No match or an ambiguous match means Can't tell.
+  No assignment text, excerpt, digest or label derived from it belongs in a prompt,
+  stored reading or serialized view.
+- The current matcher can compare paths and check results. It cannot distinguish
+  reviewing a file from fixing the same file, or bind a request to file an issue.
+  Until it can establish that link, Work lists verified returns but Compass offers
+  none to the model. A helper alone leaves the answer at Can't tell. The same rule
+  applies before the listing cap, beside a write and when replaying a saved citation.
+- Keep the [Attention launch](#amended-2026-10-04-owner-delegated-launches) separate.
+  A successful pair in the bounded read supplies one `helper_finished` tool report.
+  Keep launch time as `at`. Use the recorded return (`result_at`) for the window
+  and the citation's position so a late return leaves existing numbers alone.
+  List returns before launches, newest return first.
+- On Claude Code, match Agent or Task by session, stream and call. Accept a completed
+  result or an asynchronous launch followed by a matching successful harness notification
+  or structured TaskOutput. A poll must follow the acknowledgement and identify the same
+  task. Reject conflicting terminal statuses and explicit non-helper tasks. Count matching
+  copies of a stream once and withhold conflicting copies.
+  Neither `async_launched` nor `teammate_spawned` establishes a return.
+- On Codex, a child's `task_complete` suffices without a parent receipt only when its
+  turn start and end belong uniquely to a recorded parent launch. Check session,
+  parent and child threads, launch identity and turn. An interrupted turn earns nothing.
+  An ambiguous follow-up stays unknown even when the helper name matches.
+- Gemini CLI, OpenCode, Cursor, Goose, Antigravity and Droid lack verified pairs here.
+  Pi needs independent terminal metadata. Detached acknowledgements and batch prose
+  count for nothing. No harness can substitute a child file, silence, report text
+  or an agent's assertion for a return.
+
 ### Amended 2026-10-06 (owner): assessment explanations and recorded signals
 
 The Drift result shows each surviving departure's read criterion and retained explanation under
@@ -8637,6 +8687,8 @@ as None or low, is published as None or low.
   reasons, so a page can say which one decided.
 
 ### Amended 2026-10-24 (owner): an Analyze reading's None or low may rest on recorded harness facts
+
+The [helper amendment](#amended-2026-12-16-owner-helper-run-counts) extends this floor to a recorded return.
 
 This extends [the 2026-10-23 ruling on the Haiku level's own floor](#amended-2026-10-23-owner-the-haiku-levels-own-none-or-low-floor),
 which let the monitor's None or low stand with no passing check, to the stored reading's analysis level, more

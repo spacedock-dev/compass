@@ -696,14 +696,13 @@ The operator-cockpit prototype also reads dispatch evidence:
 - `project_context.codex_dispatch_events` reads `spawn_agent` arguments to join a task name to
   a readable dispatch artifact. Its backward scan is capped at 32 MiB by default; project event
   output is capped at 100 rows and semantic lines at 112 characters.
-- `project_context.claude_tool_reports` reads a Claude Code session's `Bash` calls and the path
-  of its `Write`, `Edit`, `MultiEdit` and `NotebookEdit` calls (`file_path`, or `notebook_path`),
-  for the checks it ran and the files it wrote, its subagents' calls included through the same
-  expression. Of a file-write call it reads the path, and of its
-  result the error flag alone. Since 2026-10-23 it also reads the `skill` name of a `Skill` call
-  (never its arguments), and of a `Bash` call's result only the structured
+- `project_context.claude_tool_reports` reads Claude Code and subagent `Bash` calls,
+  plus paths (`file_path` or `notebook_path`) and result error flags for `Write`, `Edit`,
+  `MultiEdit` and `NotebookEdit`. For helpers, `project_context._HelperStream` reads the
+  TaskOutput task id, launch and return ids and statuses, never the assignment or report.
+  The scan also reads the `skill` name of a `Skill` call (never its arguments), and for a pull request
   `toolUseResult.gitOperation.pr` (`number`, `url`, `action`), never the command or its output. Both
-  go through closed shapes and publish nothing that does not match them. [Tool output in a Claude
+  require a recognized shape. [Tool output in a Claude
   Code reading](readings.md#tool-output-in-a-claude-code-reading) states its bounds and where the result may go.
 - `project_context.codex_tool_reports` reads a Codex session's rollout and each of its subagents'
   rollouts, codex-cli 0.149 and later: of each finished `CommandExecution` item its `command` (the
@@ -718,11 +717,11 @@ The operator-cockpit prototype also reads dispatch evidence:
   "Full-history forked agents inherit the parent agent type...", "agent path `...` already exists",
   "Provide either message or items, but not both"), by an anchored match over the output as it was
   recorded, with nothing parsed. Any other answer keeps the spawn counted. Nothing else of either
-  output is kept. [Tool output in a Codex reading](readings.md#tool-output-in-a-codex-reading) states the
+  output is kept. Helper pairing reads launch and child turn metadata. [Tool output in a Codex reading](readings.md#tool-output-in-a-codex-reading) states the
   bounds of the rest.
 
-These are evidence reads, not command execution. In total, sixteen expressions in `compass_runtime`
-reach an input payload. The counts and module names are checked by `test_documentation`.
+These reads execute no command. In total, seventeen expressions in `compass_runtime`
+reach an input payload. `test_documentation` checks the counts and modules.
 DEC-23's named read for the checks a Claude Code session ran is the eighth, and
 [its entry](readings.md#tool-output-in-a-claude-code-reading) states its bounds. The ninth is the same
 ruling's read of a Codex session's commands, which is neither an `input` nor an `arguments` read

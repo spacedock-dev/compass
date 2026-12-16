@@ -323,7 +323,9 @@ def work_entries(session: dict[str, Json], semantic: Json) -> list[Entry]:
                 and session.get(codex_holds.PROMPT_FIELDS, []) is None
             ),
             read_only=(read_only := reading.read_only_report(fact)),
-            work=not read_only and _work_on(session.get("harness"), fact.get("type")),
+            work=not read_only
+            and fact.get("subject") != "helper"
+            and _work_on(session.get("harness"), fact.get("type")),
             result=_text(fact.get("result")),
             earlier_failed=fact.get("earlier_failed") is True,
             before_last_change=fact.get("before_last_change") is True,
@@ -767,6 +769,8 @@ def check_supports(  # noqa: PLR0911 - one return per kind of entry, as the page
     if entry.subject in ("command", "ci_command") and (
         not report or entry.cannot_fail or entry.read_only
     ):
+        return False
+    if entry.subject == "helper":
         return False
     if not report and entry.subject != "check":
         return not (entry.type == "result" and entry.source.startswith(_PI_CHECK_SOURCE))

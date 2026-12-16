@@ -134,6 +134,420 @@ class SubagentChecksTestCase(ClaudeChecksTestCase):
         )
 
 
+class FinishedHelpers(SubagentChecksTestCase):
+    def launch(self, status: str = "async_launched", tool: str = "Agent") -> str:
+        call = self.session.call(
+            tool,
+            {
+                "prompt": "PRIVATE TASK",
+                "name": "repeat",
+                "run_in_background": status != "completed",
+            },
+        )
+        self.session.result(
+            call,
+            "PRIVATE REPORT tests passed",
+            tool_use_result={"agentId": "a1234567", "status": status},
+        )
+        return call
+
+    def notice(self, call: str, status: str = "completed", task: str = "a1234567") -> None:
+        text = f"<task-notification><task-id>{task}</task-id><tool-use-id>{call}</tool-use-id><status>{status}</status><result>PRIVATE REPORT</result></task-notification>"
+        self.session._entry(
+            "attachment",
+            [],
+            attachment={
+                "commandMode": "task-notification",
+                "origin": {"kind": "task-notification", "producer": "session-task"},
+                "prompt": text,
+            },
+        )
+
+    def helpers(self) -> list[dict[str, Any]]:
+        events, scan = self.read()
+        rows = [row for row in events if row["subject"] == "helper"]
+        self.assertEqual(len(rows), scan.get("helpers_finished", 0))
+        self.assertNotIn("PRIVATE", json.dumps(rows))
+        self.assertFalse(any(row["subject"] == "check" for row in events))
+        return rows
+
+    def test_a_reader_sees_one_return_per_call_even_with_a_reused_name(self) -> None:
+        child = self.delegate()
+        call = child.call("Agent", {})
+        child.result(call, "ok", tool_use_result={"status": "completed", "agentId": "a1234567"})
+        _, path = self.subagents[0]
+        self.subagents.append((child, path.parent / "workflows" / "extra" / path.name))
+        self.assertEqual(1, len(self.helpers()))
+        other = Subagent(self.session, child.agent_id)
+        other.rows = json.loads(json.dumps(child.rows))
+        other.rows[-1]["toolUseResult"]["status"] = "failed"
+        self.subagents[-1] = (other, self.subagents[-1][1])
+        self.assertEqual([], self.helpers())
+        self.subagents[-1] = (child, self.subagents[-1][1])
+        for row in child.rows:
+            row["agentId"] = "wrong"
+        self.assertEqual([], self.helpers())
+        self.subagents.clear()
+        self.session = Transcript(self.cwd)
+        first = self.launch("completed", "Task")
+        self.notice(first)
+        self.launch("completed")
+        rows = self.helpers()
+        self.assertEqual(2, len({row["record_id"] for row in rows}))
+        for row in rows:
+            self.assertEqual("helper_finished", row["kind"])
+            self.assertEqual(5, row["result_at"] - row["at"])
+            self.assertEqual("subagent", row["worker_kind"])
+
+    def test_a_reader_keeps_the_first_return_number_when_an_older_call_finishes_on_the_same_tick(
+        self,
+    ) -> None:
+        first = self.launch()
+        second = self.launch()
+        self.notice(second)
+
+        def counted() -> list[str]:
+            self.save_all()
+            tally = project_context._built_tally(self.config, str(self.path))
+            return [row["record_id"] for row in tally.helpers]
+
+        (existing,) = counted()
+        self.notice(first)
+        self.session.rows[-1]["timestamp"] = self.session.rows[-2]["timestamp"]
+        self.assertEqual(existing, counted()[0])
+
+    def test_a_reader_gets_the_first_verified_return_never_an_acknowledgement(self) -> None:
+        first = self.launch("completed")
+        self.session.result(
+            first, "body", tool_use_result={"status": "completed", "agentId": "a1234567"}
+        )
+        (sync,) = self.helpers()
+        self.assertEqual(5, sync["result_at"] - sync["at"])
+        self.session = Transcript(self.cwd)
+        call = self.launch()
+        self.assertEqual([], self.helpers())
+        self.notice(call)
+        poll = self.session.call("TaskOutput", {"task_id": "a1234567"})
+        self.session.result(
+            poll, "body", tool_use_result={"task": {"task_id": "a1234567", "status": "completed"}}
+        )
+        self.notice(call)
+        (row,) = self.helpers()
+        self.assertEqual(10, row["result_at"] - row["at"])
+
+    def test_a_reader_cannot_count_a_forged_failed_or_unpaired_return(self) -> None:  # noqa: C901 - one change per transcript
+        for case in (
+            "foreign",
+            "alias",
+            "wrong role",
+            "wrong result role",
+            "no agent",
+            "duplicate result",
+            "clock",
+            "invalid time",
+            "invalid args",
+            "parent agent",
+        ):
+            with self.subTest(case=case):
+                self.session = t = Transcript(self.cwd)
+                call = self.launch("completed")
+                start, ack = t.rows
+                if case == "foreign":
+                    start["sessionId"] = ack["sessionId"] = "foreign"
+                    t.prompt("mine")
+                if case == "alias":
+                    ack["session_id"] = "foreign"
+                if case == "wrong role":
+                    start["type"] = "user"
+                if case == "wrong result role":
+                    ack["type"] = "assistant"
+                if case == "no agent":
+                    del ack["toolUseResult"]["agentId"]
+                if case == "duplicate result":
+                    t.result(
+                        call, "body", tool_use_result={"status": "completed", "agentId": "b1234567"}
+                    )
+                if case == "clock":
+                    ack["timestamp"], start["timestamp"] = start["timestamp"], ack["timestamp"]
+                if case == "invalid time":
+                    del start["timestamp"]
+                if case == "parent agent":
+                    start["agentId"] = "b1234567"
+                if case == "invalid args":
+                    start["message"]["content"][0]["input"] = None
+                self.assertEqual([], self.helpers())
+
+    def test_a_reader_skips_malformed_helper_blocks(self) -> None:
+        for content in (
+            None,
+            [None],
+            *[[{"type": "tool_use", "id": key}] for key in ("", None, 1)],
+        ):
+            self.assertEqual(
+                [],
+                list(
+                    project_context._helper_blocks(
+                        {"type": "assistant", "message": {"content": content}}
+                    )
+                ),
+            )
+
+    def test_a_reader_rejects_unpaired_notifications(self) -> None:
+        for case in (
+            "session",
+            "stream",
+            "failure",
+            "killed",
+            "missing",
+            "clipped",
+            "forged",
+            "wrong task",
+            "wrong call",
+            "teammate_spawned",
+            "Bash",
+            "backwards",
+            "duplicate",
+            "error",
+        ):
+            with self.subTest(case=case):
+                self.session = Transcript(self.cwd)
+                call = self.launch(
+                    "teammate_spawned" if case == "teammate_spawned" else "async_launched",
+                    "Bash" if case == "Bash" else "Agent",
+                )
+                self.notice(
+                    "other" if case == "wrong call" else call,
+                    {"failure": "failed", "killed": "killed"}.get(case, "completed"),
+                    "other" if case == "wrong task" else "a1234567",
+                )
+                start, ack, end = self.session.rows
+                if case == "session":
+                    end["sessionId"] = "other"
+                if case == "stream":
+                    end["isSidechain"] = True
+                if case == "missing":
+                    self.session.rows.remove(ack)
+                if case == "clipped":
+                    self.session.rows.remove(start)
+                if case == "forged":
+                    self.session.rows.pop()
+                    self.session.prompt(end["attachment"]["prompt"])
+                if case == "backwards":
+                    end["timestamp"] = start["timestamp"]
+                if case == "duplicate":
+                    self.session.rows.insert(0, start)
+                if case == "error":
+                    ack["message"]["content"][0]["is_error"] = True
+                self.assertEqual([], self.helpers())
+
+    def test_a_reader_needs_a_single_trusted_terminal_status_per_notification(self) -> None:
+        self.session = Transcript(self.cwd)
+        call = self.launch()
+        self.notice(call)
+        row = self.session.rows[-1]
+        envelope = row["attachment"]
+        text = envelope["prompt"]
+        for field, value in (
+            (row, "type"),
+            (envelope, "commandMode"),
+            (envelope["origin"], "kind"),
+            (envelope["origin"], "producer"),
+        ):
+            with self.subTest(field=value), mock.patch.dict(field, {value: "other"}):
+                self.assertIsNone(project_context._helper_notice(row))
+        for name in ("summary", "result"):
+            prompt = text.replace("result", name).replace(
+                "PRIVATE REPORT", "<status>failed</status>"
+            )
+            with mock.patch.dict(envelope, prompt=prompt):
+                self.assertEqual(
+                    (call, "a1234567", "completed"), project_context._helper_notice(row)
+                )
+        for invalid in (
+            None,
+            text.replace("<result>", "<result><task-notification>"),
+            text.replace("<result>", "</task-notification><result>"),
+            "prefix" + text,
+            text + "suffix",
+            text.replace("<status>", "<summary><status>"),
+            text.replace("<status>", '<result encoding="text"><status>'),
+            text.replace("<status>", "<status>failed</status><status>"),
+            text.replace("<status>completed</status>", ""),
+        ):
+            with self.subTest(invalid=invalid), mock.patch.dict(envelope, prompt=invalid):
+                self.assertIsNone(project_context._helper_notice(row))
+
+    def test_a_reader_rejects_nested_or_batched_notification_fields(self) -> None:
+        for case in (
+            "origin",
+            "nested",
+            "batch",
+            "failure first",
+            "ambiguous result",
+            "other launch",
+        ):
+            with self.subTest(case=case):
+                self.session = Transcript(self.cwd)
+                call = self.launch()
+                self.notice(call)
+                attachment = self.session.rows[-1]["attachment"]
+                if case == "origin":
+                    attachment.pop("origin")
+                if case == "nested":
+                    attachment["prompt"] = attachment["prompt"].replace(
+                        "<status>", "<result><status>"
+                    )
+                if case == "batch":
+                    attachment["prompt"] = attachment["prompt"].replace(
+                        "<status>", "</task-notification><task-notification><status>"
+                    )
+                if case == "failure first":
+                    attachment["prompt"] = attachment["prompt"].replace("completed", "failed")
+                    self.notice(call)
+                if case == "ambiguous result":
+                    self.session.rows[1]["message"]["content"].append(
+                        {"type": "tool_result", "tool_use_id": "other"}
+                    )
+                if case == "other launch":
+                    self.session.rows[0]["sessionId"] = "other"
+                self.assertEqual([], self.helpers())
+
+    def test_a_reader_can_count_a_structured_task_output_for_the_launched_agent(self) -> None:
+        self.launch()
+        call = self.session.call("TaskOutput", {"task_id": "a1234567"})
+        self.session.result(
+            call,
+            "PRIVATE REPORT",
+            tool_use_result={"task": {"task_id": "a1234567", "status": "completed"}},
+        )
+        (row,) = self.helpers()
+        self.assertEqual(15, row["result_at"] - row["at"])
+        self.session.rows[-1]["toolUseResult"]["task"]["status"] = "failed"
+        self.assertEqual([], self.helpers())
+
+    def test_a_reader_cannot_join_a_poll_to_another_or_reused_task(self) -> None:
+        self.launch()
+        call = self.session.call("TaskOutput", {"task_id": "a1234567"})
+        self.session.result(
+            call, "Done", tool_use_result={"task": {"task_id": "b", "status": "completed"}}
+        )
+        self.assertEqual([], self.helpers())
+        self.session.rows[-1]["toolUseResult"]["task"]["task_id"] = "a1234567"
+        self.launch()
+        self.assertEqual([], self.helpers())
+
+    def test_a_reader_sees_no_ambiguous_or_conflicting_return(self) -> None:
+        for case in (
+            "early",
+            "bash",
+            "conflict",
+            "sync failure",
+            "duplicate poll",
+            "other tool",
+            "wrong task type",
+            "backwards",
+            "unknown",
+            "two polls",
+        ):
+            with self.subTest(case=case):
+                self.session = t = Transcript(self.cwd)
+                task = "a1234567"
+                if case == "early":
+                    poll = t.call("TaskOutput", {"task_id": task})
+                call = self.launch("completed" if case == "sync failure" else "async_launched")
+                if case != "early":
+                    poll = t.call(
+                        "Other" if case == "other tool" else "TaskOutput",
+                        {"task_id": [] if case == "wrong task type" else task},
+                    )
+                if case == "duplicate poll":
+                    t.rows.append(t.rows[-1])
+                meta = {
+                    "task": {
+                        "task_id": task,
+                        "status": "running" if case == "unknown" else "completed",
+                        "task_type": "local_bash" if case == "bash" else "local_agent",
+                    }
+                }
+                t.result(poll, "body", tool_use_result=meta)
+                if case == "backwards":
+                    t.rows[-1]["timestamp"] = t.rows[1]["timestamp"]
+                if case in ("conflict", "two polls"):
+                    if case == "two polls":
+                        poll = t.call("TaskOutput", {"task_id": task})
+                    t.result(
+                        poll,
+                        "body",
+                        tool_use_result={"task": {"task_id": task, "status": "failed"}},
+                    )
+                    self.notice(call)
+                if case == "sync failure":
+                    self.notice(call, "failed")
+                self.assertEqual([], self.helpers())
+        self.session = Transcript(self.cwd)
+        call = self.launch()
+        poll = self.session.call("TaskOutput", {"task_id": "a1234567"})
+        self.session.result(
+            poll, "body", tool_use_result={"task": {"task_id": "a1234567", "status": "running"}}
+        )
+        self.notice(call)
+        self.assertEqual(1, len(self.helpers()))
+        self.notice(call, "failed")
+        self.assertEqual([], self.helpers())
+
+    def test_a_reader_keeps_the_full_count_when_the_listing_drops_a_return(self) -> None:
+        for _ in range(12):
+            self.notice(self.launch())
+        self.assertEqual(12, len(self.helpers()))
+        self.session = Transcript(self.cwd)
+        self.session.prompt("Delegate")
+        first = self.launch()
+        self.launch("completed")
+        self.notice(first)
+        self.save_all()
+        listed, counts = project_context.claude_tool_reports(
+            self.config, str(self.path), SHORT, listed_cap=1
+        )
+        self.assertEqual(2, counts["helpers_finished"])
+        self.assertEqual("helper", listed[0]["subject"])
+        self.assertEqual(30, listed[0]["result_at"] - START.timestamp())
+        self.session = Transcript(self.cwd)
+        self.session.prompt("Run helpers")
+        self.launch("completed")
+        self.launch("completed")
+        self.save_all()
+        events, scan = project_context.claude_tool_reports(
+            self.config, str(self.path), SHORT, listed_cap=1
+        )
+        self.assertEqual(
+            (1, 2, 1, 0), (len(events), scan["helpers_finished"], scan["more"], scan["check_runs"])
+        )
+        self.assertEqual(START.timestamp() + 25, events[0]["result_at"])
+        raw = self.path.read_bytes()
+        cap = len(raw) - raw.index(json.dumps(self.session.rows[-1]).encode()) + 1
+        clipped, _ = project_context.claude_tool_reports(
+            self.config, str(self.path), SHORT, max_bytes=cap
+        )
+        self.assertFalse(any(row["subject"] == "helper" for row in clipped))
+
+    def test_a_reader_sees_only_completed_members_of_a_mixed_batch(self) -> None:
+        self.launch("completed")
+        self.save_all()
+        scan = project_context._live_check_scan(self.config, str(self.path))
+        self.assertFalse(list(project_context._claude_helpers(scan._replace(parent_failed=True))))
+        (original,) = project_context._claude_helpers(scan)
+        foreign = [{**row, "sessionId": "other"} for row in scan.parent]
+        (other,) = project_context._claude_helpers(
+            scan._replace(parent=foreign, source_reads=(("other.jsonl", None),))
+        )
+        self.assertNotEqual(original["record_id"], other["record_id"])
+        self.session = Transcript(self.cwd)
+        self.launch("completed")
+        self.launch("teammate_spawned")
+        self.launch("async_launched")
+        self.assertEqual(1, len(self.helpers()))
+
+
 class ASubagentsCheckIsTheParents(SubagentChecksTestCase):
     def test_clipped_parent_agent_result_withholds_without_claiming_a_paired_child(self) -> None:
         agent = self.session.call("Agent", {"prompt": "Run checks"})

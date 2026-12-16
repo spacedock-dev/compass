@@ -472,6 +472,9 @@ PATH_WRITTEN = "file written"
 # [DEC-23](docs/design-reading-a-session.md#amended-2026-10-23-owner-pr-and-skill-facts)
 PR_SUBJECT = "pr"
 SKILL_SUBJECT = "skill"
+# [DEC-26](docs/design-reading-a-session.md#amended-2026-12-16-owner-helper-run-counts)
+HELPER_SUBJECT = "helper"
+DONE_SUBJECTS = (PR_SUBJECT, SKILL_SUBJECT)
 PR_CREATED = "pull request created"
 # A pull request's CI check, read from GitHub on the press and not recorded in the session, so it is
 # no tool report: its own fact type, which `build_ledger` lists whatever the tool-output grant says.
@@ -517,10 +520,10 @@ COMMAND_NOT_RECORDED = "ran, exit status not recorded"
 # `build_ledger`, `check_supports`, `levels` and the goal-verdict test, so it has no row here.
 CONSUMER_SUBJECTS: dict[str, frozenset[str]] = {
     # The `work` stamp on a ledger row, which the drift floor and a check-backed verdict read.
-    "work_floor": frozenset({CHECK_SUBJECT, "write", "pr", "skill", COMMAND_SUBJECT, CI_SUBJECT}),
+    "work_floor": frozenset({CHECK_SUBJECT, "write", *DONE_SUBJECTS, COMMAND_SUBJECT, CI_SUBJECT}),
     # Which cited entry may carry a verdict.
     "check_supports": frozenset(
-        {CHECK_SUBJECT, "write", "pr", "skill", COMMAND_SUBJECT, CI_SUBJECT}
+        {CHECK_SUBJECT, "write", *DONE_SUBJECTS, COMMAND_SUBJECT, CI_SUBJECT}
     ),
     # The model-free level: a tier 3 command only blocks the floor, since its own call is a
     # changing command and so can never show a later pass unchanged.
@@ -2467,12 +2470,13 @@ def _tool_report_summary(
     elif fact.get("subject") in (COMMAND_SUBJECT, CI_SUBJECT):
         words = _command_words(fact, read_incomplete=read_incomplete, for_prompt=True)
         suffix = f" ({'; '.join(words)})"
-    elif fact.get("subject") == PR_SUBJECT:
-        suffix = f" ({PR_CREATED})"
-    elif fact.get("subject") == SKILL_SUBJECT:
-        suffix = f" ({SKILL_USED})"
+    elif fact.get("subject") == HELPER_SUBJECT:
+        return "Helper finished"[:cap_chars]
     else:
-        suffix = f" ({PATH_WRITTEN})"
+        label = {PR_SUBJECT: PR_CREATED, SKILL_SUBJECT: SKILL_USED}.get(
+            str(fact.get("subject")), PATH_WRITTEN
+        )
+        suffix = f" ({label})"
     room = max(0, cap_chars - len(suffix))
     subject = _menu_field(records.safe_text(fact.get("summary"), room)).strip()
     return f"{subject}{suffix}" if subject else ""
@@ -2706,6 +2710,16 @@ def _listed(
     ):
         return False
     kind = fact.get("type")
+    if fact.get("subject") == HELPER_SUBJECT:
+        start, end = _number(fact.get("at")), _number(fact.get("result_at"))
+        return (
+            reports
+            and not failed_only
+            and kind == TOOL_REPORT_TYPE
+            and start is not None
+            and end is not None
+            and 0 < start <= end
+        )
     # Launches are observations for Attention, never evidence of an outcome.
     # [DEC-23](docs/design-reading-a-session.md#amended-2026-10-04-owner-delegated-launches)
     if kind == TOOL_REPORT_TYPE and fact.get("subject") == "launch":
@@ -2817,7 +2831,11 @@ def _add_report_fields(
         fact, cap_chars, read_incomplete=row["read_incomplete"], window_start=window_start
     )
     result_at = _number(fact.get("result_at"))
-    if row["subject"] in RESULT_SUBJECTS and result_at is not None and result_at > 0:
+    if (
+        (row["subject"] in RESULT_SUBJECTS or row["subject"] == HELPER_SUBJECT)
+        and result_at is not None
+        and result_at > 0
+    ):
         row["result_at"] = result_at
 
 
@@ -3366,6 +3384,8 @@ def _cutoff_mix(selected: Sequence[LedgerEntry]) -> str:
                     else (
                         "created pull request"
                         if subject == PR_SUBJECT
+                        else "finished helper"
+                        if subject == HELPER_SUBJECT
                         else "used skill"
                         if subject == SKILL_SUBJECT
                         else "launch"
@@ -3394,6 +3414,7 @@ def _cutoff_mix(selected: Sequence[LedgerEntry]) -> str:
         ),
         "file write": "file writes",
         "created pull request": "created pull requests",
+        "finished helper": "finished helpers",
         "used skill": "used skills",
         "CI check read from GitHub or GitLab": "CI checks read from GitHub or GitLab",
         "launch": "launches",
@@ -4110,6 +4131,9 @@ def build_prompt(  # noqa: PLR0913, PLR0915 - selection and allocation share one
     `Selection.newest_final` says so for the cutoff. Why:
     docs/design-reading-a-session.md#amended-2026-10-05-owner-the-newest-recorded-final-reply-is-read-whole
     """
+    # The local path and check matcher cannot bind an assignment to a delegated
+    # activity. Keep the run for cutoff accounting but never offer a citation.
+    ledger = [entry for entry in ledger if entry.get("subject") != HELPER_SUBJECT]
     budget = max(0, max_bytes)
     # The goal's own bound, a quarter of the budget, so it cannot crowd out
     # the record at any realistic cap. Lines are shorter than this by the
@@ -4686,9 +4710,11 @@ def check_supports(  # noqa: PLR0911 - one return per kind of entry
     ):
         # A command that cannot fail carries nothing, whichever verdict is asked for.
         return False
+    if entry.get("subject") == HELPER_SUBJECT:
+        return False
     if not is_report and entry.get("subject") != CHECK_SUBJECT:
         return not _subjectless_pi_check(entry)
-    if entry.get("subject") in (PR_SUBJECT, SKILL_SUBJECT):
+    if entry.get("subject") in DONE_SUBJECTS:
         # What the record shows was done, with no result to be failed: it carries a consistent
         # inside the window and nothing else (owner, 2026-10-23).
         return (
@@ -5483,8 +5509,8 @@ def _departure_on_words(
 
 def _shows_it_done(entry: Mapping[str, Any], window_start: float) -> bool:
     """A published citation that keeps a `consistent` beside a recorded write: a check, a CI
-    command or a CI check that passed, a pull request created or a skill used, each as
-    `check_supports` admits it. A tier-3 command, `git commit` included, never does: its exit
+    command or a CI check that passed, a pull request created, a skill used or a helper finished,
+    as `check_supports` admits it. A tier-3 command, including `git commit`, never does. Its exit
     status says it ran, not what it checked. Item 2 of
     [DEC-29](docs/design-reading-a-session.md#dec-29-a-commands-result-is-evidence-by-tier-and-a-command-that-cannot-fail-never-passes)
     is narrowed beside a write."""
@@ -5492,7 +5518,7 @@ def _shows_it_done(entry: Mapping[str, Any], window_start: float) -> bool:
         return False
     return (
         str(entry.get("type") or "") == CI_CHECK_TYPE
-        or entry.get("subject") in (CHECK_SUBJECT, CI_SUBJECT, PR_SUBJECT, SKILL_SUBJECT)
+        or entry.get("subject") in (CHECK_SUBJECT, CI_SUBJECT, *DONE_SUBJECTS)
     ) and check_supports(entry, RESULT_CONSISTENT, window_start)
 
 
@@ -8083,14 +8109,23 @@ def _ledger_to_read(
     for entry in ledger:
         if _before_window(entry, opened):
             left_out["untimed" if (evidence_at(entry) or 0.0) <= 0 else "earlier"] += 1
-        elif stopped is not None and entry["at"] > stopped and entry["type"] != CI_CHECK_TYPE:
+        elif (
+            stopped is not None
+            and (entry["result_at"] if entry.get("subject") == HELPER_SUBJECT else entry["at"])
+            > stopped
+            and entry["type"] != CI_CHECK_TYPE
+        ):
             # A CI check is the pull request's state at the press, never an event of the turn, so
             # the stop does not cut it; its commit tie (the head test) is what places it.
             left_out["after_stop"] += 1
         else:
             kept.append(entry)
-    # Entries after the words exist, so an empty list here is a turn not yet
-    # stopped, never an empty record (owner, 2026-09-27).
+    # Both ordinary and multi-prompt readings start here. Account for
+    # arrivals after the stop before withholding unbound helper citations.
+    if any(entry.get("subject") == HELPER_SUBJECT for entry in kept):
+        kept = [entry for entry in kept if entry.get("subject") != HELPER_SUBJECT]
+        if not any(entry["type"] != CI_CHECK_TYPE for entry in kept):
+            return (), stopped, left_out, WITHHELD_LEDGER_EMPTY
     return (
         tuple(kept),
         stopped,

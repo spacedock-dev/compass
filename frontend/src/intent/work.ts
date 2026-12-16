@@ -138,7 +138,10 @@ export function workEntries(session: Row, semantic: unknown): WorkEntry[] {
         ...(fact['codex_held'] === true || holdUnavailable ? { codexHeld: true } : {}),
         ...(holdUnavailable ? { codexHoldUnavailable: true } : {}),
         ...(fact['read_only'] === true ? { readOnly: true } : {}),
-        work: fact['read_only'] !== true && workOn(session['harness'], fact['type']),
+        work:
+          fact['read_only'] !== true &&
+          fact['subject'] !== 'helper' &&
+          workOn(session['harness'], fact['type']),
         result: String(fact['result'] || ''),
         resultSource: String(fact['result_source'] || ''),
         resultReason: String(fact['result_reason'] || ''),

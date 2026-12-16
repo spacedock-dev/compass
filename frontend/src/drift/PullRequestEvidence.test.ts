@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { CONSISTENT, DEPARTURE } from './sentences';
+import { checkScan, toolReportParts, workList } from './workList';
+import { citedKind, citedLine, entryKind, verdictLine } from './result';
+import { evidenceRows } from './level';
+import { clock, durationSince } from '../observed';
 import { checkSupports } from './shape';
 import type { WorkEntry } from '../intent/work';
 
@@ -33,4 +37,44 @@ describe('a pull request or skill entry in the shape contract', () => {
       expect(checkSupports(entry(subject, 0), CONSISTENT, null)).toBe(false);
     },
   );
+});
+
+it('shows a finished helper only from its return, without a write or check', () => {
+  const helper = { ...entry('helper', 50), resultAt: 120 };
+  expect(checkSupports(helper, CONSISTENT, 100)).toBe(false);
+  expect(checkSupports({ ...helper, type: 'agent_message' }, CONSISTENT, 100)).toBe(false);
+  expect(checkSupports(helper, CONSISTENT, 121)).toBe(false);
+  expect(checkSupports(helper, DEPARTURE, 100)).toBe(false);
+  expect(checkSupports(entry('helper', 50), CONSISTENT, 10)).toBe(false);
+  expect(entryKind(helper)).toBe('Helper finished');
+  expect(citedKind(helper)).toBe('Helper finished');
+  expect(citedLine(helper)).toBe('Helper finished: example-org/example-repo#7');
+  expect(toolReportParts(helper)).toMatchObject({ type: 'helper finished', check: null });
+  expect(checkScan({ helpers_finished: 2 })).toContain('2 helpers finished');
+});
+
+it('labels the return time in cited evidence and the Work list', () => {
+  const helper = { ...entry('helper', 3600), resultAt: 7200 };
+  const byId = new Map([['e1', helper]]);
+  const [row] = evidenceRows(['e1'], new Map([['e1', '1']]), byId);
+  expect(row?.shown.head).toBe(`#1 · Helper finished · ${clock(7200)}`);
+  expect(row?.at).toContain('02:00:00 UTC');
+  const work = workList({
+    session: {},
+    payload: {},
+    source: { state: 'read', entries: [helper] },
+    annotation: null,
+    draft: null,
+    cited: new Set(),
+    generated: 7260,
+  });
+  expect(work.rows[0]?.at).toBe(`${durationSince(7260, 7200)} ago`);
+  expect(
+    verdictLine({
+      byId,
+      level: '',
+      midFlight: false,
+      answer: { kind: 'departures', count: 1, departures: [{ citedIds: ['e1'] }] } as never,
+    }),
+  ).toContain(`a helper finishing at ${clock(7200)}`);
 });

@@ -769,11 +769,13 @@ export function entryKind(entry: WorkEntry): string {
         ? 'File write'
         : entry.subject === 'pr'
           ? 'Pull request created'
-          : entry.subject === 'skill'
-            ? 'Skill used'
-            : agentMessage(entry)
-              ? 'Agent message'
-              : String(entry.type || 'Recorded entry');
+          : entry.subject === 'helper'
+            ? 'Helper finished'
+            : entry.subject === 'skill'
+              ? 'Skill used'
+              : agentMessage(entry)
+                ? 'Agent message'
+                : String(entry.type || 'Recorded entry');
 }
 
 /* What a cited entry is, in Compass's own words, beside its number on a finding: never a model's account of
@@ -783,6 +785,7 @@ export function citedKind(entry: WorkEntry): string {
   if (entry.subject === 'check') return `${entry.result || 'Recorded'} check`;
   if (entry.subject === 'write') return 'File write';
   if (entry.subject === 'pr') return 'Pull request created';
+  if (entry.subject === 'helper') return 'Helper finished';
   if (entry.subject === 'skill') return 'Skill used';
   if (agentMessage(entry)) return 'Agent message';
   if (personAuthored(entry)) return 'Your message';
@@ -928,6 +931,7 @@ export function citedLine(entry: WorkEntry): string {
   }
   if (entry.subject === 'write') return `File write: ${words}`;
   if (entry.subject === 'pr') return `Pull request created: ${words}`;
+  if (entry.subject === 'helper') return `Helper finished: ${words}`;
   if (entry.subject === 'skill') return `Skill used: ${words}`;
   if (entry.subject === 'ci') return `${ciEntryKind(String(entry.by || ''))}: ${words}`;
   if (agentMessage(entry)) return `Agent said: “${words}”`;
@@ -948,14 +952,16 @@ function entryPhrase(entry: WorkEntry, plain = false): string {
           ? 'a file write'
           : entry.subject === 'pr'
             ? 'a pull request created'
-            : entry.subject === 'skill'
-              ? 'a skill used'
-              : agentMessage(entry)
-                ? "the agent's message"
-                : personAuthored(entry)
-                  ? 'your message'
-                  : 'an entry';
-  const at = nextNumber(entry.at);
+            : entry.subject === 'helper'
+              ? 'a helper finishing'
+              : entry.subject === 'skill'
+                ? 'a skill used'
+                : agentMessage(entry)
+                  ? "the agent's message"
+                  : personAuthored(entry)
+                    ? 'your message'
+                    : 'an entry';
+  const at = nextNumber(entry.subject === 'helper' ? entry.resultAt : entry.at);
   return at !== null && at > 0 ? `${kind} at ${clock(at)}` : kind;
 }
 

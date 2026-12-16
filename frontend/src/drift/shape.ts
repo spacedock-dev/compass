@@ -243,6 +243,7 @@ export function checkSupports(
   ) {
     return false;
   }
+  if (entry.subject === 'helper') return false;
   if (!report && entry.subject !== 'check') return !subjectlessPiCheck(entry);
   if (entry.subject === 'pr' || entry.subject === 'skill') {
     /* A created pull request or a launched skill shows something done and has no result to fail: it carries a

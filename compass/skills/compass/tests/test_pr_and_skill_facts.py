@@ -12,7 +12,7 @@ import json
 import unittest
 from typing import Any, cast
 
-from compass_runtime import reading
+from compass_runtime import reading, reading_final_call
 
 from . import test_reading as base
 from .test_claude_checks import ClaudeChecksTestCase
@@ -241,6 +241,80 @@ class AReadingIsSentThePullRequestAndSkillFacts(base.AClaudeCodeReadingProducer)
         )
         self.assertEqual("", why)
         return cast("dict[str, Any]", cast("Any", assessment)["criteria"]["line_1"])
+
+    def test_a_reader_cannot_verify_a_claim_with_a_finished_helper(self) -> None:
+        helper = {**skill_fact(at=65), "subject": "helper", "result_at": 85}
+        rows = reading.build_ledger(
+            [helper, base.AGENT_MESSAGE_FACT], "claude", "s1", tool_output={}, read_agent_words=True
+        )
+        self.assertEqual(2, len(rows))
+        row = reading._resolve_one(
+            {"token": "consistent", "cites": [1, 2], "detail": "The agent reported the result."},
+            dict(enumerate(rows, 1)),
+            name=reading.CONSTRAINT_CLAIMS,
+            clause="",
+            detail_cap_chars=240,
+        )
+        self.assertEqual(reading.RESULT_UNVERIFIABLE, row["result"])
+
+    def test_a_reader_cannot_turn_an_incomplete_helper_or_a_claim_into_work(self) -> None:
+        helper_row = {**skill_fact(at=60), "subject": "helper", "result_at": 90}
+        self.assertFalse(reading.build_ledger([helper_row], "claude", "s1"))
+        for invalid in (None, 0, -1, 91):
+            self.assertFalse(
+                reading.build_ledger(
+                    [{**helper_row, "at": invalid}], "claude", "s1", tool_output={}
+                )
+            )
+        for end in (None, 1.0):
+            fact = {**skill_fact(), "subject": "helper", "result_at": end}
+            self.assertFalse(reading.build_ledger([fact], "claude", "s1", tool_output={}))
+        helper = {**skill_fact(), "subject": "helper", "result_at": 120.0}
+        self.assertFalse(
+            reading.check_supports(
+                {**helper, "type": "agent_message"}, reading.RESULT_CONSISTENT, 50
+            )
+        )
+
+    def test_a_reader_can_cite_the_helper_assigned_to_file_an_issue(self) -> None:
+        helper = {
+            **skill_fact(at=40),
+            "subject": "helper",
+            "result_at": 120.0,
+            "summary": "Helper finished",
+        }
+        facts = [base.WORDS_FACT, helper, write_fact("notes.md", at=80)]
+        ledger = reading.build_ledger(
+            facts, "claude", "s1", tool_output={"call-skill-1": "PRIVATE REPORT"}
+        )
+        n = 1 + next(i for i, r in enumerate(ledger) if r.get("subject") == "helper")
+        entry = ledger[n - 1]
+        kept, _, counts, _ = reading._ledger_to_read(
+            (entry,), {"harness": "claude", "finished_at": 80}, reading.SCOPE_LAST_TURN, 50
+        )
+        self.assertEqual(((), 1), (kept, counts["after_stop"]))
+        inputs = reading_final_call.Inputs(
+            {"harness": "claude", "sid": "s1"},
+            {"at": 50, "n": 1, "goal": "Review docs"},
+            tuple(facts),
+            reading.ToolOutput(destination="OpenAI", label="Codex"),
+        )
+        floor = reading_final_call.scope_floor(inputs, scope=reading.SCOPE_MID_FLIGHT)
+        self.assertNotIn(entry["id"], [item["id"] for item in floor.entries])
+        self.assertEqual("Helper finished", entry["summary"])
+        self.assertEqual("1 finished helper", reading._cutoff_mix((entry,)))
+        self.assertFalse(entry["work"])
+        self.assertFalse(reading.check_supports(entry, reading.RESULT_CONSISTENT, 50))
+        self.assertFalse(reading.check_supports(entry, reading.RESULT_DEPARTURE, 50))
+        self.assertFalse(reading.check_supports(entry, reading.RESULT_CONSISTENT, 121))
+        row = self._line(
+            facts,
+            "Have a helper file a tracker issue",
+            {"line_1": {"result": "consistent", "cites": [n], "detail": "The helper ran."}},
+        )
+        self.assertEqual(reading.RESULT_UNVERIFIABLE, row["result"])
+        self.assertNotIn("Helper finished", self.prompts[0])
+        self.assertNotIn("PRIVATE", str((ledger, row, self.prompts)))
 
     def test_the_ledger_lists_both_under_a_grant_and_neither_without_one(self) -> None:
         facts = [base.WORDS_FACT, pr_fact(), skill_fact()]

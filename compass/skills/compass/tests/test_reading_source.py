@@ -16,6 +16,7 @@ from unittest import mock
 from compass_runtime import annotations as annotation_store
 from compass_runtime import (
     ci_read,
+    drift_view,
     levels,
     reading,
     reading_evidence,
@@ -26,7 +27,7 @@ from compass_runtime import project_context as context
 from compass_runtime.config import build_runtime_config
 from compass_runtime.state import build_runtime_state
 
-from .test_claude_checks import SHORT, Transcript
+from .test_claude_checks import SHORT, SID, Transcript
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -165,9 +166,15 @@ class CompleteReadingSourceTest(CompleteReadingSourceFixture):
             self.config, context._live_check_scan(self.config, str(path)), "claude", "parent"
         )
         check = next(fact for fact in result.facts if fact.get("result") == "passed")
+        self.saved_run(result, check, path, "Pass the parent tests")
+
+    def saved_run(
+        self, result: reading_source.CanonicalEvidence, check: dict[str, Any], path: Path, goal: str
+    ) -> None:
+        sid = "parent"
         now = check["at"] + 60
-        args = (self.config, build_runtime_state(self.config, started=10), "claude", "parent")
-        annotation_store.annotate(*args, goal="Pass the parent tests", now=10)
+        args = (self.config, build_runtime_state(self.config, started=10), "claude", sid)
+        annotation_store.annotate(*args, goal=goal, now=10)
         (entry,) = annotation_store.load(self.config)
         answer: Any = {
             "revision_read": 1,
@@ -181,7 +188,7 @@ class CompleteReadingSourceTest(CompleteReadingSourceFixture):
                 }
             },
         }
-        row = {"harness": "claude", "sid": "parent", "project": "billing"}
+        row = {"harness": "claude", "sid": sid, "project": "billing"}
         record = reading_evidence.capture(
             row,
             result.facts,
@@ -197,7 +204,38 @@ class CompleteReadingSourceTest(CompleteReadingSourceFixture):
             *args, assessment=answer, evidence=record, completed_at=now, check_level=level
         )
         (saved,) = annotation_store.load(self.config)
-        self.assertEqual([{"at": now, "outcome": levels.NONE_OR_LOW}], saved.get("check_attempts"))
+        self.assertEqual(
+            [
+                {
+                    "at": now,
+                    "outcome": levels.NOT_ENOUGH
+                    if check.get("subject") == "helper"
+                    else levels.NONE_OR_LOW,
+                }
+            ],
+            saved.get("check_attempts"),
+        )
+
+        menu = reading.build_ledger(result.facts, "claude", sid, tool_output=result.press.tails)
+        shown = drift_view.derive(
+            {
+                **row,
+                "annotation_assessment": answer,
+                "annotation_goal": goal,
+                "annotation_revision": 1,
+            },
+            {"annotate": True, "generated": now},
+            {
+                "semantic": {"facts": list(result.facts)},
+                "sources": {"work": {"tool_reports": [result.scan]}},
+            },
+        )
+        if check.get("subject") == "helper":
+            self.assertEqual("cant-tell", shown["lines"][0]["state"])
+            self.assertEqual([], shown["cited"])
+        else:
+            self.assertIn(check["fact_id"], json.dumps(shown))
+        self.assertNotIn("PRIVATE", json.dumps([menu, saved, shown]))
 
     def test_incomplete_or_unsupported_scan_is_refused(self) -> None:
         adapter = self.adapter()
@@ -398,6 +436,29 @@ class CompleteReadingSourceTest(CompleteReadingSourceFixture):
                 self.assertEqual((verdict, why), (resolved["result"], resolved["why"]))
                 if why == reading.WHY_RECORDED_COMMAND:
                     self.assertEqual(command_fact["fact_id"], resolved["cites"][0])
+
+    def test_a_reader_receives_the_run_without_the_assignment_or_report(self) -> None:
+        self.path = self.root / f"{SID}.jsonl"
+        self.child_path = self.path.with_suffix("") / "subagents" / "agent-a1234567.jsonl"
+        parent = self.new_parent()
+        call = parent.call("Agent", {"prompt": "PRIVATE ASSIGNMENT"})
+        parent.result(
+            call,
+            "PRIVATE REPORT tests passed",
+            tool_use_result={"status": "completed", "agentId": "a1234567"},
+        )
+        child = Transcript(self.root)
+        child.prompt("PRIVATE ASSIGNMENT")
+        child.rows[0].update(isSidechain=True, agentId="a1234567")
+        child.save(self.child_path.with_name("agent-a1234567.jsonl"))
+        result = self.project(parent)
+        (helper,) = [f for f in result.facts if f.get("subject") == "helper"]
+        self.assertGreater(helper["result_at"], helper["at"])
+        self.assertNotIn("PRIVATE", str(result.facts))
+        self.assertNotIn("a1234567", str(helper))
+        full = reading_source.from_complete_scan(self.config, self.scan, "claude", "parent")
+        saved = next(f for f in full.facts if f.get("subject") == "helper")
+        self.saved_run(full, saved, self.path, "Have a helper file a tracker issue")
 
     def test_skill_structured_pr_and_removal_survive_without_private_arguments(self) -> None:
         parent = self.new_parent()

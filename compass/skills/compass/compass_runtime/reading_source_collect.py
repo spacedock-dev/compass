@@ -739,6 +739,7 @@ class _Collection:
             ancillary.session_dir,
             ancillary.declared,
             None,
+            tuple(context._child_id(path) for path, _ in reads[1:]),  # noqa: SLF001
         )
         self.accept(replace(self.state, scan=scan))
         if self.state.supplied_ancillary is None or self.state.current_ci_goals is not None:

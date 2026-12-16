@@ -223,9 +223,11 @@ export function toolReportParts(entry: WorkEntry): {
       type:
         entry.subject === 'pr'
           ? 'pull request created'
-          : entry.subject === 'skill'
-            ? 'skill used'
-            : 'file written',
+          : entry.subject === 'helper'
+            ? 'helper finished'
+            : entry.subject === 'skill'
+              ? 'skill used'
+              : 'file written',
       notes: [],
       check: null,
     };
@@ -352,13 +354,14 @@ export function checkScan(scan: Row | null | undefined): string {
   const more = nextNumber(scan['more']) || 0;
   const outside = nextNumber(scan['outside_paths']) || 0;
   const pulls = nextNumber(scan['pull_requests']) || 0;
+  const helpers = nextNumber(scan['helpers_finished']) || 0;
   const skills = nextNumber(scan['skills_used']) || 0;
   /* The file where the reader lists checks was written by the session, so none of its entries counted. Said
      whatever else was found, because a reader who listed a command is owed the reason it read as a command. */
   const listing = scan['reader_checks_written'] === true ? ` ${LISTING_WRITTEN}` : '';
   /* Said whatever else the scan found, so "no check ran" never stands for work that was not read. */
   const unread = unreadSentence(scan);
-  if (!runs && !background && !written && !other && !outside && !pulls && !skills) {
+  if (!runs && !background && !written && !other && !outside && !pulls && !skills && !helpers) {
     return `No check ran in the part of the transcript read${unread ? `; ${unread}` : ''}.${listing}`;
   }
   /* The latest results, always, so a failure is never left for the listed rows alone to carry; the files are a
@@ -373,6 +376,7 @@ export function checkScan(scan: Row | null | undefined): string {
   /* Said apart from the files and the latest runs: neither is a check, and neither has a result to fail. */
   const done: string[] = [];
   if (pulls) done.push(count(pulls, 'pull request created', 'pull requests created'));
+  if (helpers) done.push(count(helpers, 'helper finished', 'helpers finished'));
   if (skills) done.push(count(skills, 'skill used', 'skills used'));
   const counted: string[] = [];
   if (background) {
@@ -626,7 +630,7 @@ export function workList(input: WorkListInput): WorkList {
   const datedEarlier = new Set(earlier);
   const turnOf = lastTurn(session, all);
   const rows = all.map((entry): WorkRow => {
-    const stamp = nextNumber(entry.at);
+    const stamp = nextNumber(entry.subject === 'helper' ? entry.resultAt : entry.at);
     const n =
       numbers.get(entry) ?? (ordinals && datedEarlier.has(entry) ? entryLabel(entry) : null);
     const copied = readingCopied(entry);
@@ -661,7 +665,7 @@ export function workList(input: WorkListInput): WorkList {
           ? ` · ${entry.actorClaim}`
           : ''),
       at: ((): string => {
-        const age = durationSince(input.generated, entry.at);
+        const age = durationSince(input.generated, stamp);
         return age === null ? 'time not published' : `${age} ago`;
       })(),
       turn: Boolean(
