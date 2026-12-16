@@ -421,6 +421,8 @@ def _reading_step(  # noqa: PLR0911 - DriftLevelView orders the reasons for a mi
     entries: list[drift_view.Entry],
     answer: str,
     analysis: Row,
+    *,
+    working: bool = False,
 ) -> str | None:
     reasons = analysis.get("reasons") or []
     if analysis.get("level") == levels.NOT_ENOUGH:
@@ -447,8 +449,9 @@ def _reading_step(  # noqa: PLR0911 - DriftLevelView orders the reasons for a mi
         not_reached or (answer == "cant-tell" and _early(view, assessment, coverage, entries))
     ):
         return (
+            # A working agent is already continuing; asking it to would be untrue.
             "askContinue"
-            if not_reached and scope == reading.SCOPE_LAST_TURN
+            if not_reached and scope == reading.SCOPE_LAST_TURN and not working
             else drift_steps.ABSENCE["too-early"]
         )
     if coverage.get("goal_source") in ("excerpt", "unroomed"):
@@ -519,7 +522,13 @@ def _next_step(
     has_lines = _has_lines(row)
     return (
         _reading_step(
-            view, row.get("annotation_assessment") or {}, has_lines, entries, answer, published
+            view,
+            row.get("annotation_assessment") or {},
+            has_lines,
+            entries,
+            answer,
+            published,
+            working=row.get("state") == "working",
         )
         if view.get("reading")
         else _unchecked_step(board, row, view, has_lines)
@@ -780,10 +789,10 @@ def _panel_view(context: Row, session: Row) -> Row:
             estimate, reasons=live.get("reasons", []), source_line=levels.LIVE_SOURCE_LINE
         )
     elif estimate.get("source") == "monitor":
-        monitor = work["live_monitor"]["level"]
+        monitor = (work.get("live_monitor") or {}).get("level") or {}
         if not monitor.get("floor_applied"):
             return view
-        estimate = dict(estimate, reasons=monitor["fallback_reasons"])
+        estimate = dict(estimate, reasons=monitor.get("fallback_reasons") or [])
     else:
         return view
     return dict(view, estimate=estimate)

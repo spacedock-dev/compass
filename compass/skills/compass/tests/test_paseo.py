@@ -374,6 +374,9 @@ class PaseoTest(RuntimeTestCase):
         self.assertEqual(87400.5, self.get(PANEL + SHORT)[1]["retry_at"])
         self.data["reading"]["reason"] = "model-calls-paused"
         self.assertNotIn("retry_at", self.get(PANEL + SHORT)[1])
+        # An unknown lift time publishes no time rather than a null one.
+        self.data["reading"].update(reason="daily-cap", retry_at=None)
+        self.assertNotIn("retry_at", self.get(PANEL + SHORT)[1])
 
     def test_a_reader_can_distinguish_disabled_goals_from_an_unreadable_store(self) -> None:
         self.data["annotate"] = False
@@ -384,6 +387,9 @@ class PaseoTest(RuntimeTestCase):
         body = self.get(PANEL + SHORT)[1]
         self.assertFalse(body.get("goals_off"))
         self.assertEqual(annotation_store.STORE_UNREADABLE, body["annotate_unreadable"])
+        # A board that never said goals are off has not turned them off.
+        self.data.pop("annotate")
+        self.assertFalse(self.get(PANEL + SHORT)[1].get("goals_off"))
 
     def test_a_reader_knows_when_to_ask_the_agent_to_continue(self) -> None:
         row, board, context = next(
@@ -400,6 +406,7 @@ class PaseoTest(RuntimeTestCase):
 
     def test_a_reader_waiting_after_a_turn_can_continue_even_without_a_level(self) -> None:
         row = self.data["sessions"][0]
+        row["state"] = "idle"
         view = {
             "reading": True,
             "lines": [{"key": "goal", "state": "not-reached", "cites": [], "numbers": []}],
@@ -413,6 +420,18 @@ class PaseoTest(RuntimeTestCase):
             None,
         )
         self.assertEqual(CONTINUE_STEP, body["next_step"])
+        # An agent that is still working is already continuing.
+        row["state"] = "working"
+        body = paseo.panel(
+            self.app,
+            self.data,
+            row,
+            {"sources": {"work": {"drift_views": [view]}}},
+            {"entries": []},
+            None,
+        )
+        self.assertNotEqual(CONTINUE_STEP, body["next_step"])
+        self.assertIn("Let the session", body["next_step"]["sentence"])
 
     def test_a_reader_gets_the_rendered_cards_advice_and_only_visible_line_actions(self) -> None:
         words = terminal_fixture.ANextStepUnderEveryReasonTest.words()
@@ -686,6 +705,7 @@ class PaseoTest(RuntimeTestCase):
     def test_a_reader_gets_the_board_and_terminal_step_for_every_abstention(self) -> None:
         words = terminal_fixture.ANextStepUnderEveryReasonTest.words()
         row = self.data["sessions"][0]
+        row["state"] = "idle"
         row["annotation_line_1"] = "The queue drains"
         line = {"key": "line_1", "state": "cant-tell", "cites": [], "numbers": []}
         view: dict[str, Any] = {"reading": True, "lines": [line], "unsettled": True}
