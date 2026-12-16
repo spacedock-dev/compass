@@ -357,4 +357,15 @@ COMPATIBLE_PARSER_STAMPS: dict[str, str] = {
     "92e313acba7e9355a44d416da9519877628df80146c482747f62acb453e4db53": (
         "b7ce4e93c11acd940b05d7258c39db140ea9edbb48e2a14908fc3c8eab37dbb1"
     ),
+    # docstring-only: git_status module and io.PlanCheckout docstrings retarget SECURITY.md
+    # citations to docs/security/; no names change and nothing reads __doc__
+    "19cd751958a1927dfa5ffa252fa477b3e54711763fbeafd886ab69a730b81048": (
+        "3994721813a7b76f5663aed60930eb7fafc7ccedf7639991baccabb1e1fea03b"
+    ),
+    "b89698b783798cf6b95735af0190d0905a6549d2df841950d823b520a41e0897": (
+        "d52501633d6d903d624ea00da4f0f69b1376830a6f741ada10e08619f3c8c7b7"
+    ),
+    "7f7386545b43c74db028e4c8c79fa1fd0270506c84f2543018f79fc2c5131c85": (
+        "b7ce4e93c11acd940b05d7258c39db140ea9edbb48e2a14908fc3c8eab37dbb1"
+    ),
 }
