@@ -679,8 +679,8 @@ repository and number of a pull request it created, and the names of skills it u
 other command, its masked line and exit status (and its tail, when the session's own vendor reads it).
 [Tool output in a Claude Code reading](#tool-output-in-a-claude-code-reading) owns the content bounds,
 and [Tool output in a Codex reading](#tool-output-in-a-codex-reading) what a Codex record adds.
-`--allow-tool-output` and `COMPASS_ALLOW_TOOL_OUTPUT=1` are accepted and do nothing for one release;
-they will be removed in a later release. They write no grant and need no forwarding on respawn.
+`--allow-tool-output` and `COMPASS_ALLOW_TOOL_OUTPUT=1` are accepted for compatibility and have no
+effect. They write no grant and need no forwarding on respawn.
 `test_lifecycle.EveryOptOutReachesTheWindowsChildTest.test_compatibility_flags_and_environment_change_nothing`
 binds this compatibility behavior. Pause all AI use and `--no-observer-model` stop the calls.
 
@@ -3694,8 +3694,8 @@ passed, ran more than one thing, or whose output is not one failed check's own (
   grants. An explicit Allow carrying a stale tool-output destination still answers
   `409 destination-changed` before writing or spending. Pause all AI use and `--forget` clear
   all grants and notices. A plain reader press needs no grant lookup.
-- `--allow-tool-output` and `COMPASS_ALLOW_TOOL_OUTPUT=1` are accepted no-ops for this release and
-  will be removed in a later release. Startup writes no grant, changes no disclosure and prints
+- `--allow-tool-output` and `COMPASS_ALLOW_TOOL_OUTPUT=1` are accepted for compatibility and have no
+  effect. Startup writes no grant, changes no disclosure and prints
   no grant diagnostic. The Windows respawn no longer forwards this no-op flag.
 - `reading_route.destination` names the destination as configured, or names nothing. For Claude
   Code: `Anthropic`; `Amazon Bedrock` or `Google Vertex AI` under `CLAUDE_CODE_USE_BEDROCK` or

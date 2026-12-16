@@ -61,8 +61,8 @@ spacedock-compass --status   # exits 0 only when one is running
 spacedock-compass --stop     # stop it, and wait until the port is free
 ```
 
-No browser opens. Go to http://127.0.0.1:4553/ yourself, and write it with 127.0.0.1, because the
-dashboard listens on IPv4 only. For another port, pass the same `--port PORT` to all three. Options
+No browser opens, [unlike the skill](docs/how-it-works.md). Go to http://127.0.0.1:4553/ (not `localhost`: IPv4 only).
+For another port, pass the same `--port PORT` to all three. Options
 such as `--no-usage` are fixed when the dashboard starts, so stop and start it to change them
 ([off switches](HOW_TO_USE.md#turn-a-feature-off)).
 

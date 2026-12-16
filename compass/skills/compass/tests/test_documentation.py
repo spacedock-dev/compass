@@ -4170,3 +4170,89 @@ class ClaudeFailureCopyDocumentationTest(unittest.TestCase):
         self.assertIn("is never read into any field", self.FLAT)
         self.assertIn("leading `API Error: <three digits>`", self.FLAT)
         self.assertIn("(`~N tokens (limit M)` after `Prompt is too long`)", self.FLAT)
+
+
+class UserDocsCorrectionsTest(unittest.TestCase):
+    """What a reader is told about setup, retired flags, outbound traffic and ports."""
+
+    ROOT = SERVER_PATH.parents[3]
+    USER_DOCS = (
+        "README.md",
+        "HOW_TO_USE.md",
+        "HOW_TO_USE_TERMINAL.md",
+        "MANUAL.md",
+        "COMPATIBILITY.md",
+        "SECURITY.md",
+        "docs/how-it-works.md",
+    )
+
+    def read(self, name: str) -> str:
+        return " ".join((self.ROOT / name).read_text(encoding="utf-8").split())
+
+    def test_a_claude_code_user_is_not_told_to_hand_write_what_the_plugin_registers(self) -> None:
+        manifest = json.loads((self.ROOT / "compass/.claude-plugin/plugin.json").read_text())
+        hooks = json.loads((self.ROOT / "compass/hooks/hooks.json").read_text())
+        self.assertIn("compass", manifest["mcpServers"])
+        self.assertEqual(10, len(hooks["hooks"]))
+        for name in self.USER_DOCS:
+            with self.subTest(doc=name):
+                text = self.read(name)
+                self.assertNotIn("because a plugin cannot write it for you", text)
+                self.assertNotIn("the plugin writes neither", text.lower())
+        readme = self.read("README.md")
+        self.assertIn("| Claude Code | The ask-lane MCP server and ten lifecycle events |", readme)
+        live = self.read("HOW_TO_USE.md")
+        self.assertIn("ten for Claude Code, eight for Codex", live)
+
+    def test_the_retired_flags_promise_no_removal_date(self) -> None:
+        for name in (*self.USER_DOCS, "compass/skills/compass/reference/options.md"):
+            with self.subTest(doc=name):
+                text = self.read(name)
+                self.assertNotIn("removed in a later release", text)
+                self.assertNotIn("does nothing in this release", text)
+        for name in ("MANUAL.md", "compass/skills/compass/reference/options.md"):
+            self.assertIn("Accepted for compatibility; has no effect", self.read(name))
+
+    def test_every_page_counts_the_same_six_kinds_of_outbound_traffic(self) -> None:
+        tour = (self.ROOT / "docs/how-it-works.md").read_text(encoding="utf-8")
+        table = tour.split("| Traffic | When |", 1)[1].split("\n\n", 1)[0]
+        self.assertEqual(6, len(table.splitlines()) - 2)
+        self.assertIn("Six kinds of traffic can leave your machine", self.read("README.md"))
+        self.assertIn("docs/how-it-works.md#what-can-leave-your-machine", self.read("README.md"))
+        usage = self.read("HOW_TO_USE.md")
+        self.assertIn(
+            "[six kinds of outbound traffic](docs/how-it-works.md#what-can-leave-your-machine)",
+            usage,
+        )
+        self.assertNotIn("are the outbound requests Compass can make", usage)
+
+    def test_the_release_lookup_is_described_in_full_only_where_it_is_owned(self) -> None:
+        for name in ("README.md", "HOW_TO_USE.md", "COMPATIBILITY.md"):
+            with self.subTest(doc=name):
+                self.assertNotIn("derives approximate location", self.read(name))
+        self.assertIn("derives approximate location", self.read("docs/how-it-works.md"))
+
+    def test_a_reader_is_told_once_that_only_the_skill_opens_a_browser(self) -> None:
+        self.assertIn("The skill opens the dashboard", self.read("docs/how-it-works.md"))
+        terminal = self.read("HOW_TO_USE_TERMINAL.md")
+        self.assertIn("No browser opens, [unlike the skill](docs/how-it-works.md)", terminal)
+
+    def test_the_port_section_names_every_client_and_what_it_takes(self) -> None:
+        section = (self.ROOT / "HOW_TO_USE.md").read_text(encoding="utf-8")
+        section = section.split("## Move it: ports", 1)[1].split("\n## ", 1)[0]
+        for needle in (
+            "`COMPASS_PORT`",
+            "`event_hook.py claude 4871`",
+            "`agy_hook.py <hook> 4871`",
+            "`notify_hook.py http://127.0.0.1:4871/api/notify`",
+            "`statusline_hook.py 4871`",
+            "`mcp_server.py`",
+            "`PASEO_COMPASS_HOME`",
+            "OpenCode",
+            "Pi",
+        ):
+            with self.subTest(needle=needle):
+                self.assertIn(needle, section)
+        manual = self.read("MANUAL.md")
+        self.assertNotIn("`COMPASS_PORT`, used by hook and MCP clients", manual)
+        self.assertIn("read by the OpenCode plugin and the Pi extension", manual)

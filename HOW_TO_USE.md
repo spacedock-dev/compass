@@ -2,13 +2,12 @@
 
 What a person configures by hand, one task per section.
 
-Installing the plugin gets you the dashboard. It cannot get you the things that live in your own
-configuration: the ask-lane MCP server, the lifecycle hooks that make the board live, a relocated
-store. A plugin has no business writing those files, so you write them, and this page is where the
-procedures live.
+Installing the plugin gets you the dashboard. For Claude Code it registers the ask-lane MCP
+server and ten lifecycle events. What is left is configuration a plugin does not write: Claude Code's `Notification` hook, Codex's hook approval and MCP registration,
+Antigravity's status line, a relocated store. This page has those procedures.
 
-Every command and every snippet here was run before it was written down. Where something could not be
-run, it says so rather than guessing.
+Every command and snippet here was run before it was written down. Where something could not be
+run, it says so.
 
 This page owns none of the following, and links to it instead:
 
@@ -403,14 +402,14 @@ session that never called the tool.
 ## Make the board live rather than polled
 
 Without hooks, state comes from reading session stores on a cadence. With them, a harness pushes
-lifecycle events to the dashboard and the board reacts as things happen.
+events to the dashboard as things happen.
 [notifications.md](compass/skills/compass/reference/notifications.md#notifications) owns the hook JSON, the event names, and
-which ones matter. What it cannot own is the absolute path those snippets need, because the shipped
-skill body is installed without the repository and is forbidden to name one. Resolve it with `$SKILL`
-from the first section, then paste the resolved path into the snippet.
+which ones matter. The snippets need an absolute path the shipped skill cannot name: resolve it with
+`$SKILL` from the first section.
 
-Claude Code's hooks go in `~/.claude/settings.json`. Antigravity's status line goes in its own
-settings file. Both are yours to edit; the plugin does not write either.
+The plugin registers its own lifecycle events: ten for Claude Code, eight for Codex (approve them
+when Codex asks; until then Codex rows are only scanned) and two for Antigravity. Left to you: Claude Code's `Notification` hook and Antigravity's status line, each in its own settings.
+"Hooks" here are yours; the plugin's are "events".
 
 Check progress reads a Claude Code session's last turn once Claude Code records it finishing, which
 it does when Stop hooks are registered (the plugin registers them), whichever board you view. An
@@ -564,6 +563,22 @@ file, the dismissal store, the history store, the annotation store and the daemo
 dashboards on different ports coexist, and each
 publishes its own state file.
 
+### Point each client at the new port
+
+`--port` moves the dashboard only. A client left at the default reaches nothing, or another dashboard. Only the OpenCode plugin and the Pi extension read `COMPASS_PORT`.
+
+| Client | What to give it |
+|---|---|
+| The plugin's bundled lifecycle events (Claude Code, Codex, Antigravity) | Nothing can be given: they name no port and reach only 4553. Add your own hook, from [notifications.md](compass/skills/compass/reference/notifications.md#notifications), with the port last: `event_hook.py claude 4871`, `event_hook.py codex 4871`, `agy_hook.py <hook> 4871` |
+| The `Notification` hook | The whole URL: `notify_hook.py http://127.0.0.1:4871/api/notify` |
+| Antigravity's status line | The port: `statusline_hook.py 4871` |
+| The ask-lane MCP server | Nothing, when the dashboard's state file is in the `COMPASS_HOME` the harness inherits. Otherwise the port after `mcp_server.py` ([Codex](#register-the-mcp-server-in-codex)) |
+| OpenCode and Pi | `COMPASS_PORT=4871`, and the dashboard's `COMPASS_HOME` if it is not `~/.compass` |
+| The Paseo panel | Nothing: it picks the newest dashboard from `compass-<port>.json` in `PASEO_COMPASS_HOME`, `COMPASS_HOME` or `~/.compass` ([guide](docs/how-to/08-paseo-plugin.md)) |
+
+A hook reads the dashboard's capability from `compass-<port>.json` in its `COMPASS_HOME`: the right
+port with the wrong home does nothing. Check with `--status --port 4871`.
+
 The per-harness store variables `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `GEMINI_CLI_HOME`, `COPILOT_HOME`,
 `PI_CODING_AGENT_DIR` and `PI_CODING_AGENT_SESSION_DIR` point Compass at a store somewhere other
 than its default. Set one and confirm with `--diagnose` that the store line moved, rather than
@@ -591,8 +606,7 @@ ssh -L 4553:127.0.0.1:4553 you@the-agent-machine
 python3 -m webbrowser -t http://127.0.0.1:4553/
 ```
 
-Keep both ports in `ssh -L` equal to the server's `--port`. For an ssh -L tunnel, the local port
-must match the Compass server's port. A different local port can load the board, but actions are
+Keep both ports in `ssh -L` equal to the server's `--port`. A different local port can load the board, but actions are
 refused with 403; the board shows that sentence when an action is refused this way.
 
 That gets a remote board over a channel that already authenticates you, with the dashboard still
@@ -659,13 +673,10 @@ Use **Pause all AI use** in **Settings** or under **Show technical details**, **
 Code when `claude` is on the dashboard's PATH, and by Codex when it is not; every other session is
 read by Codex, or by Claude Code on a machine without Codex. The check draws from the reader's
 AI allowance. Once the result is available, look in the footer of **Is it on track?** for **What is
-sent**. If neither CLI is installed, the button's place explains why no check can run. Pause all
-AI use stops readings, goal summaries and session summaries until **Resume AI use**. Compass stops sending session text
-to Claude Code or Codex, so it uses none of your tokens, and stays paused until you resume.
-An off saved before an upgrade stays paused. On **What's happened so far**, **Turn off summaries**
+sent**. If neither CLI is installed, the button's place explains why no check can run. Paused,
+Compass sends no session text to Claude Code or Codex and uses none of your tokens. An off saved before an upgrade stays paused. On **What's happened so far**, **Turn off summaries**
 stops session summaries alone. While AI use is paused, that control stays disabled with "Model calls
-are paused" beside it. Pausing and resuming AI use keep its saved answer, so summaries resume
-exactly as you left them. On the same card, **Delete summary** takes two presses,
+are paused" beside it. On the same card, **Delete summary** takes two presses,
 says what it removes before the second, and reports the deletion with its time; it removes one
 session's saved summary, but it lasts until that finished session is opened again: opening it makes
 a new summary and sends its text once more, unless summaries are turned off or model calls are paused.
@@ -708,8 +719,8 @@ A Claude Code reading includes its checks by default where Compass can name the 
 command, result, last 180 characters of output, written paths, every other command as its masked line
 and exit status (with its output only when the reading runs on Claude Code itself), the repository and
 number of a pull request the session created and the names of skills it used. The notice names tool output too.
-`--observer-model`, `--allow-tool-output` and `COMPASS_ALLOW_TOOL_OUTPUT=1` are accepted and do
-nothing in this release; they will be removed in a later release. Pause all AI use or
+`--observer-model`, `--allow-tool-output` and `COMPASS_ALLOW_TOOL_OUTPUT=1` are accepted for
+compatibility and have no effect. Pause all AI use or
 `--no-observer-model` stops these calls.
 
 On a Claude Code session, open **Show technical details**, then **AI use and privacy**, to
@@ -759,27 +770,14 @@ records. Codex hold windows are kept so earlier messages stay
 ineligible for adoption. Received launcher parent declarations go too, but the group labels
 you typed stay. The declarations' stable lock file remains.
 
-A dashboard that cannot publish its initial state file refuses to start and names the state
-folder and error class. Fix that folder's write failure before retrying. If only its `.origin`
-sidecar write fails, it can still serve, and its state file still blocks cleanup.
-
-Stop every dashboard sharing the Compass folder first. Cleanup and dashboard state publication
-share a folder lock. If another cleanup or startup holds it, the competing command refuses clearly;
-retry after it finishes. A startup refused during cleanup does not recreate history through
-interaction discovery. Killing a holder releases the lock, so a leftover lock file needs no manual
-removal. This requires both commands to use a build with the lock; stop dashboards using older
-builds first.
+Stop every dashboard sharing the Compass folder first.
 `--forget` refuses while an instance answers on the selected port, naming the history, end,
 summary and annotation stores it preserved. A running server keeps history in memory and would
 write deleted records back on its next observation.
 
-It also checks every dashboard state file in the folder, including other ports and environments.
-If Compass cannot prove a recorded writer is gone, the command refuses, leaves every store
-unchanged and names that state file. Run `--stop --port PORT` where that dashboard runs, or press
-Ctrl+C in its foreground terminal. Stopping only the selected local port does not stop a dashboard
-in another environment. If the recorded dashboard has already stopped, verify it is gone there
-before removing only its state file and matching `.origin` file, then retry `--forget`.
-[MANUAL.md](MANUAL.md#history-and-annotations) describes the proof required for cleanup.
+It also refuses while any dashboard state file in the folder, on another port or in another
+environment, lacks proof its writer is gone. [MANUAL.md](MANUAL.md#history-and-annotations) has the proof
+required, the folder lock, the startup refusal and how to clear a stale state file.
 
 ## When Claude Code settings stop a check
 
@@ -961,8 +959,8 @@ afterwards brings nothing with it.
 
 ## Usage and quota
 
-Usage quota reads and operator-configured reach nudges are the outbound requests Compass can make.
-Reach nudges send nothing until you configure one. Quota reads are on: where a harness could be asked,
+This covers the quota reads, one of the [six kinds of outbound traffic](docs/how-it-works.md#what-can-leave-your-machine)
+Compass can make. Quota reads are on: where a harness can be asked,
 Compass reads the credential that harness already stored and sends it to that vendor for your usage
 numbers. The request carries the vendor's own token and nothing else, behind a five minute floor, and no
 session content is sent.
@@ -1001,8 +999,8 @@ What the line says, and when it says nothing:
   `monitor off: session ended` can appear for five minutes after it stops. Turning the monitor
   off yourself is silent.
 - `N waiting` counts other sessions waiting on you and pending questions in the Needs you queue.
-  The count leaves out the session showing the status line. It is left
-  out when the count is zero, when the dashboard is not running, or when the file is more than a minute old.
+  The count leaves out the session showing the status line, and is left
+  out when it is zero, when the dashboard is not running, or when the file is more than a minute old.
   While nothing is collecting, the dashboard restamps a file whose content has not changed every 15 seconds,
   so a state that changes only with the passing of time is not seen until the next event or collection.
 - `waits not reported for Cursor, Droid` names the harnesses on your board that cannot say when they are

@@ -6,9 +6,9 @@ the goal you gave it. It works with ten harnesses (the agent tools themselves, s
 Codex and Gemini CLI) by reading the session records they already write.
 
 To try it, install the plugin (see the [README](../README.md#1-how-to-set-up)), then ask your agent to
-"open compass" or run `/compass:compass`. The dashboard opens at `http://127.0.0.1:4553/`. To see what
-a completed progress check looks like before you run one, choose See an example above the
-Sessions list or in Help. Not now hides the invitation above the list.
+"open compass" or run `/compass:compass`. The skill opens the dashboard at `http://127.0.0.1:4553/`; the command
+line does not. To preview a completed progress check, choose See an example above the
+Sessions list or in Help. Not now hides the invitation.
 
 ## Checking whether a session is on track
 

@@ -238,12 +238,12 @@ ROOT_DOCS = (
 # (AGENTS.md). A new guide under docs/how-to/ needs an entry, set at its size.
 # SECURITY.md is not listed; its own budget comes with its restructure.
 DOC_SIZE_CEILINGS_BYTES = {
-    "README.md": 14437,
-    "HOW_TO_USE.md": 86988,
-    "HOW_TO_USE_TERMINAL.md": 33049,
-    "MANUAL.md": 71233,
+    "README.md": 14380,
+    "HOW_TO_USE.md": 86977,
+    "HOW_TO_USE_TERMINAL.md": 33038,
+    "MANUAL.md": 71159,
     "COMPATIBILITY.md": 60283,
-    "docs/how-it-works.md": 29801,
+    "docs/how-it-works.md": 29792,
     "docs/how-to/05-plan-board.md": 19987,
     "docs/how-to/05-work-map-reference.md": 28421,
     "docs/how-to/08-paseo-plugin.md": 7054,

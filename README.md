@@ -156,9 +156,15 @@ codex plugin add compass@compass-marketplace
 
 Restart Codex after installation.
 
-Installing the plugin is most of the setup. What is left is configured by hand, because a plugin
-cannot write it for you: the ask-lane MCP server, Claude's lifecycle hooks, Antigravity's status
-line. See [HOW_TO_USE.md](HOW_TO_USE.md) for one procedure per task.
+Installing the plugin is most of the setup. What it registers and what is left to you, per harness:
+
+| Harness | The plugin registers | Left to you |
+|---|---|---|
+| Claude Code | The ask-lane MCP server and ten lifecycle events | Optional: the `Notification` hook, for permission prompts with no tab open |
+| Codex | Eight lifecycle events | Approve the hooks when Codex asks; register the ask-lane MCP server |
+| Antigravity | Two lifecycle events | Optional: the status line |
+
+See [HOW_TO_USE.md](HOW_TO_USE.md) for one procedure per task.
 
 ---
 
@@ -189,14 +195,11 @@ Six kinds of traffic can leave your machine, and you can switch off each one. Th
 is on by default: it sends your login token to your vendor, and no session content. Model calls, CI
 check reads and counts-only reach nudges start from something you do. Declaring a tracker source for Work map
 enables automatic reads through its installed CLI, such as `gh` for GitHub. Run with
-`--no-plan-trackers` to stop those reads. The daily release lookup is also on by default. Turn off **Look for new versions once a day** in Settings or run with
-`--no-update-check` to stop it. It requests the plain release URL with no query string and sends only a
-`compass/<version> (<os>; <arch>[; ci][; internal])` User-Agent beyond urllib's standard headers,
-with no identifier or session content. The route counts the lookup itself from its headers.
-spacedock.md counts checks in PostHog without an IP and in Plausible
-with the caller's IP and user agent; CI-marked checks are not counted. Plausible stores neither and
-derives approximate location from the address. See
-[SECURITY.md](SECURITY.md#scope) for all six. The server listens only on `127.0.0.1`. `--host`
+`--no-plan-trackers` to stop those reads. The daily release lookup is also on by default. Turn off
+**Look for new versions once a day** in Settings or run with `--no-update-check` to stop it. What each
+one sends, and how to stop it, is in
+[What can leave your machine](docs/how-it-works.md#what-can-leave-your-machine);
+[SECURITY.md](SECURITY.md#scope) is the authority on all six. The server listens only on `127.0.0.1`. `--host`
 exposes it to your network with no password, so read that section before you use it.
 
 [How Compass works](docs/how-it-works.md) walks through a progress check in the example, lists
