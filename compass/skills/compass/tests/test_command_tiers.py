@@ -1135,11 +1135,17 @@ class TheResolverReadsATierThreeResult(base.AClaudeCodeReadingProducer):
         self.assertEqual(reading.RESULT_UNVERIFIABLE, row["result"])
         self.assertEqual(reading.WHY_CHECK_DOES_NOT_SHOW_IT, row["why"])
 
+    def test_the_reader_can_cite_a_creation_without_treating_it_as_a_check(self) -> None:
+        self.cite(self.command(summary="gh project create"))
+        self.assertIn(
+            "gh project create (exited 0; assess effect, checks unknown)", self.prompts[0]
+        )
+
     def test_a_command_that_can_fail_settles_a_line_consistent_with_its_label(self) -> None:
         row = self.cite(self.command())
         self.assertEqual(reading.RESULT_CONSISTENT, row["result"])
         self.assertEqual(("cmd-1",), tuple(row["cites"]))
-        self.assertIn("exited 0; Compass does not know what it checks", self.prompts[0])
+        self.assertIn("exited 0; assess effect, checks unknown", self.prompts[0])
         self.assertNotIn("passed, as the tool reported", self.prompts[0])
 
     def test_a_failed_command_supports_a_departure_and_never_a_consistent(self) -> None:
@@ -1247,7 +1253,7 @@ class TheVendorRuleDecidesWhatOutputLeaves(ClaudeChecksTestCase):
         # A tier 1 or 2 tail still goes, and the command and its status go without one.
         self.assertIn("SYNTHETICCHECKTAIL", text)
         self.assertIn("SYNTHETICCITAIL", text)
-        self.assertIn("make deploy (exited 0; Compass does not know what it checks)", text)
+        self.assertIn("make deploy (exited 0; assess effect, checks unknown)", text)
 
     def test_a_rerun_command_leaves_no_earlier_tail_for_another_vendor(self) -> None:
         self.session.bash("./stage.sh && pytest -q tests/a.py", "SYNTHETICSTAGEOUT\n3 passed")

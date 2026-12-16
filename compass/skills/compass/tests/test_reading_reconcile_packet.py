@@ -119,6 +119,27 @@ class ReconciliationPacketTest(unittest.TestCase):
             final=final,
         )
 
+    def test_the_reader_needs_recorded_work_even_when_reconciling_passes(self) -> None:
+        for lines in ((), LINES):
+            with self.subTest(lines=lines):
+                originals = self.originals([_check(result="passed")])
+                result = self.module.build(
+                    originals,
+                    self.series(),
+                    goal=GOAL,
+                    lines=lines,
+                    scope=reading.SCOPE_FINAL,
+                    final=None,
+                    scope_floor=reading.Selection(tuple(o.row for o in originals)),
+                )
+                assert result.packet is not None
+                prompt = result.packet.prompt
+                self.assertEqual(not lines, "sole outcome" in prompt)
+                self.assertIn(
+                    "For a consistent outcome cite recorded work showing the end state", prompt
+                )
+                self.assertIn('With "unverifiable" only, give "lean"', prompt)
+
     def test_failed_then_passed_and_later_write_all_reach_fresh_original_menu(self) -> None:
         facts = [
             _check(fact_id="fail", at=110.0, result="failed"),
