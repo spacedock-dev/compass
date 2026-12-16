@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 import unittest
 
-from compass_runtime import aggregate
+from compass_runtime import aggregate, cli
 
 from .support import SERVER_PATH
 
@@ -80,6 +80,20 @@ class TroubleshootingGuideTest(unittest.TestCase):
         self.assertIn("(26-troubleshooting.md#several-installed-copies)", one)
         self.assertNotIn("unset SKILL", one)
         self.assertLess(len(one), 600, "Guide 1 keeps one pointer line, not a second copy")
+
+    def test_guide_one_keeps_its_install_table_pointer_under_its_old_anchor(self) -> None:
+        one = read("docs/how-to/01-find-launcher.md")
+        self.assertIn("\n## Before you start\n", one)
+        self.assertIn("](../../README.md#install)", one)
+
+    def test_a_session_idle_past_the_window_is_given_as_a_reason_it_is_absent(self) -> None:
+        # `--window-hours` hides a session with no activity inside the window, 24 hours by
+        # default; the board's "Earlier in the last 24 hours" group is inside it, not past it.
+        default = cli.build_parser().parse_args([]).window_hours
+        row = next(line for line in read(GUIDE).splitlines() if "a session is absent" in line)
+        self.assertIn(f"{default:g} hours by default", row)
+        self.assertIn("`--window-hours`", row)
+        self.assertIn("marked handled", row)
 
     def test_a_reader_of_the_option_reference_and_the_index_is_sent_to_the_guide(self) -> None:
         self.assertIn(f"]({GUIDE_URL})", read("compass/skills/compass/reference/options.md"))

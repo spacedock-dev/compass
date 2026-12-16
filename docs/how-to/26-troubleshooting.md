@@ -30,7 +30,7 @@ A collector skips a store it cannot read, so a wrong path and an idle machine lo
 |---|---|
 | The store is somewhere else | Set the harness's store variable and confirm the line moved ([ports and state](23-ports-and-state.md#point-each-client-at-the-new-port)) |
 | Present but unreadable | A permission or a sandbox. Flatpak and Snap write inside theirs, and Snap hides dotfiles such as `.claude`. Run Compass where it can read the store |
-| Read, but a session is absent | Older than 24 hours, marked handled, or on another dashboard |
+| Read, but a session is absent | No activity inside the window (24 hours by default, `--window-hours`), marked handled, or on another dashboard |
 | Windows, few sessions | Claude's project directory names are long, and without `LongPathsEnabled` a store can pass 260 characters. Those transcripts are skipped. Enable long paths |
 | Copilot, no row | A session directory with no `events.jsonl` is not a Copilot row yet |
 
