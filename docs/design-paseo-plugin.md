@@ -215,7 +215,7 @@ beside "· N new entries since"; the plugin does not read it yet.
 
 ### Panel reason tokens
 
-`draft-unsaved`, `failed-check`, `pass-then-write`, `writes-outside-folders`,
+`draft-unsaved`, `failed-check`, `pass-then-write`, `pass-then-command`, `writes-outside-folders`,
 `most-writes-outside-folders`, `intent-names-no-folder`, `no-passing-check`,
 `check-not-recorded`, `background-run`, `command-after-pass`, `pass-older-than-read`,
 `later-direction`, `entries-not-listed`, `floor-met`, `no-reading`, `no-outcome-line`,
