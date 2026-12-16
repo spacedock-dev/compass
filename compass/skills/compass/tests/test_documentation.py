@@ -100,7 +100,7 @@ class PaseoPluginGuideTest(unittest.TestCase):
 
     def test_a_reader_finds_every_board_route_the_paseo_plugin_calls(self) -> None:
         root = SERVER_PATH.parents[3]
-        security = (root / "SECURITY.md").read_text(encoding="utf-8")
+        security = security_text("SECURITY.md")
         section = security.split("\n## The Compass plugin for Paseo\n", 1)[1].split("\n## ", 1)[0]
         served = (root / "compass/skills/compass/compass_runtime/http_api.py").read_text(
             encoding="utf-8"
@@ -118,7 +118,7 @@ class PaseoPluginGuideTest(unittest.TestCase):
 class TrackerPlanGuideTest(unittest.TestCase):
     def test_a_reader_can_find_the_issue_text_publication_boundary(self) -> None:
         root = SERVER_PATH.parents[3]
-        security = (root / "SECURITY.md").read_text(encoding="utf-8")
+        security = security_text("SECURITY.md")
         section = security.split("### Published plan fields", 1)[1].split("\n### ", 1)[0]
         lanes = next(row for row in section.splitlines() if row.startswith("| `lanes` |"))
         for field in ("`summary`", "`checklist`"):
@@ -135,7 +135,7 @@ class TrackerPlanGuideTest(unittest.TestCase):
         self.assertIn('"issue_text": false', guide)
 
     def test_workspace_tracker_refusal_sentences_are_documented(self) -> None:
-        security = (SERVER_PATH.parents[3] / "SECURITY.md").read_text(encoding="utf-8")
+        security = security_text("SECURITY.md")
         reasons = " ".join(
             security.split("### Published plan fields", 1)[1].split("### ", 1)[0].split()
         )
@@ -147,7 +147,7 @@ class TrackerPlanGuideTest(unittest.TestCase):
                 self.assertIn(f"`{reason}` shows “{explanation}”", reasons)
 
     def test_published_plan_fields_name_links_absences_and_checkout_reads(self) -> None:
-        security = (SERVER_PATH.parents[3] / "SECURITY.md").read_text(encoding="utf-8")
+        security = security_text("SECURITY.md")
         section = security.split("### Published plan fields", 1)[1].split("\n### ", 1)[0]
         fields = " ".join(section.split())
         rows = section.splitlines()
@@ -241,7 +241,7 @@ class TrackerPlanGuideTest(unittest.TestCase):
         assert milestone.provider == "github"
         self.assertEqual(("needs-me", "needs-review"), milestone.ask_labels)
         self.assertEqual(("needs-review",), milestone.review_labels)
-        security = (root / "SECURITY.md").read_text(encoding="utf-8")
+        security = security_text("SECURITY.md")
         disclosure = next(
             line for line in security.splitlines() if line.startswith("| Plan tracker reads |")
         )
@@ -702,7 +702,7 @@ class TerminalActionsMatchTheClientTest(unittest.TestCase):
         self.assertLessEqual(set(self.NOT_ACTIONS), {o.flag for o in terminal_client.OPERATIONS})
 
     def test_each_action_is_named_where_security_lists_what_reaches_a_session(self) -> None:
-        security = (SERVER_PATH.parents[3] / "SECURITY.md").read_text(encoding="utf-8")
+        security = security_text("SECURITY.md")
         section = security.split("### What can reach into a session\n", 1)[1]
         section = re.split(r"^#{2,3} ", section, maxsplit=1, flags=re.MULTILINE)[0]
         for action, _ in self.rows():
@@ -888,6 +888,18 @@ class RuntimeDecisionCitationsTest(unittest.TestCase):
                         else:
                             self.assertEqual(errors, [])
                 source.unlink()
+
+
+def security_text(*names: str) -> str:
+    """The named security documents, read from the repository and joined.
+
+    SECURITY.md keeps the invariants, the accepted exposures and the outbound
+    summary; per-feature sections live under docs/security/. Name the file that
+    owns the text under test rather than reading every one, so an assertion
+    still fails when its text leaves the file it belongs in.
+    """
+    root = SERVER_PATH.parents[3]
+    return "\n".join((root / name).read_text(encoding="utf-8") for name in names)
 
 
 def _flat_section(security: str, heading: str) -> str:
@@ -2251,7 +2263,7 @@ class EventEnvelopeEnumerationTest(unittest.TestCase):
     """
 
     ROOT = SERVER_PATH.parents[3]
-    SECURITY = (ROOT / "SECURITY.md").read_text(encoding="utf-8")
+    SECURITY = security_text("SECURITY.md")
     FLAT: ClassVar[str] = re.sub(r"\s+", " ", SECURITY)
     NUMBER_WORDS: ClassVar[dict[int, str]] = {
         6: "six",
@@ -2318,7 +2330,7 @@ class PublishedTextCarrierEnumerationTest(unittest.TestCase):
     """
 
     ROOT = SERVER_PATH.parents[3]
-    SECURITY = (ROOT / "SECURITY.md").read_text(encoding="utf-8")
+    SECURITY = security_text("SECURITY.md")
     # The canonical copy, sliced, so the history section's copy cannot satisfy an
     # assertion made about this one.
     SECTION = _flat_section(SECURITY, "## Published text (credential redaction)")
@@ -2376,7 +2388,7 @@ class GitProbeContractDocumentationTest(unittest.TestCase):
     """
 
     ROOT = SERVER_PATH.parents[3]
-    SECURITY = (ROOT / "SECURITY.md").read_text(encoding="utf-8")
+    SECURITY = security_text("SECURITY.md")
     # Whitespace-collapsed, so a reflow that changes no words does not fail these.
     # The command assertion below deliberately reads the raw text instead.
     FLAT = re.sub(r"\s+", " ", SECURITY)
@@ -2609,7 +2621,7 @@ class EndStoreContractDocumentationTest(unittest.TestCase):
     """
 
     ROOT = SERVER_PATH.parents[3]
-    SECURITY = (ROOT / "SECURITY.md").read_text(encoding="utf-8")
+    SECURITY = security_text("SECURITY.md")
     FLAT = re.sub(r"\s+", " ", SECURITY)
     SOURCE = (SERVER_PATH.parent / "compass_runtime" / "ends.py").read_text(encoding="utf-8")
 
@@ -2668,7 +2680,7 @@ class HistoryStoreContractDocumentationTest(unittest.TestCase):
     """
 
     ROOT = SERVER_PATH.parents[3]
-    SECURITY = (ROOT / "SECURITY.md").read_text(encoding="utf-8")
+    SECURITY = security_text("SECURITY.md")
     # Whitespace-collapsed, so a reflow that changes no words does not fail these.
     FLAT = re.sub(r"\s+", " ", SECURITY)
 
@@ -2847,7 +2859,7 @@ class SemanticHistoryContractDocumentationTest(unittest.TestCase):
     """
 
     ROOT = SERVER_PATH.parents[3]
-    SECURITY = (ROOT / "SECURITY.md").read_text(encoding="utf-8")
+    SECURITY = security_text("SECURITY.md")
 
     def test_the_document_names_the_store_the_code_actually_writes(self) -> None:
         self.assertIn(semantic_history.STORE_NAME, self.SECURITY)
@@ -2976,7 +2988,7 @@ class LightHarnessUsageContractDocumentationTest(unittest.TestCase):
     """
 
     ROOT = SERVER_PATH.parents[3]
-    SECURITY = (ROOT / "SECURITY.md").read_text(encoding="utf-8")
+    SECURITY = security_text("SECURITY.md")
     FLAT = re.sub(r"\s+", " ", SECURITY)
     # This section alone, so a clause a sibling section also carries
     # cannot satisfy an assertion made here.
@@ -3048,8 +3060,7 @@ class PerProviderAllowDocumentationTest(unittest.TestCase):
     SECURITY = re.sub(
         r"\s+",
         " ",
-        (ROOT / "SECURITY.md")
-        .read_text(encoding="utf-8")
+        security_text("SECURITY.md")
         .split("### Reader-requested permission and rolling budget", 1)[1]
         .split("\n### ", 1)[0],
     )
@@ -3113,7 +3124,7 @@ class OffMachineNudgeContractDocumentationTest(unittest.TestCase):
     """
 
     ROOT = SERVER_PATH.parents[3]
-    SECURITY = (ROOT / "SECURITY.md").read_text(encoding="utf-8")
+    SECURITY = security_text("SECURITY.md")
     FLAT = re.sub(r"\s+", " ", SECURITY)
     # This section alone, so a clause a sibling section also carries
     # cannot satisfy an assertion made here.
@@ -3177,7 +3188,7 @@ class IrreversibleActionsContractDocumentationTest(unittest.TestCase):
     """
 
     ROOT = SERVER_PATH.parents[3]
-    SECURITY = (ROOT / "SECURITY.md").read_text(encoding="utf-8")
+    SECURITY = security_text("SECURITY.md")
     FLAT = re.sub(r"\s+", " ", SECURITY)
     # This section alone, so a clause a sibling section also carries
     # cannot satisfy an assertion made here.
@@ -3522,7 +3533,7 @@ class HandOffRequestContractDocumentationTest(unittest.TestCase):
     """
 
     ROOT = SERVER_PATH.parents[3]
-    SECURITY = (ROOT / "SECURITY.md").read_text(encoding="utf-8")
+    SECURITY = security_text("SECURITY.md")
     FLAT = re.sub(r"\s+", " ", SECURITY)
     # This section alone, so a clause a sibling section also carries
     # cannot satisfy an assertion made here.
@@ -3669,7 +3680,7 @@ class FocusCommandContractDocumentationTest(unittest.TestCase):
     """
 
     ROOT = SERVER_PATH.parents[3]
-    SECURITY = (ROOT / "SECURITY.md").read_text(encoding="utf-8")
+    SECURITY = security_text("SECURITY.md")
     # Whitespace-collapsed, so a reflow that changes no words does not fail these.
     FLAT = re.sub(r"\s+", " ", SECURITY)
 
@@ -4106,7 +4117,7 @@ class TheLiveMonitorIsSaidToCallAModelTest(unittest.TestCase):
 
     def test_security_lists_the_monitor_with_what_it_sends_and_every_stop(self) -> None:
         text = self._text("SECURITY.md")
-        raw = (self.ROOT / "SECURITY.md").read_text(encoding="utf-8")
+        raw = security_text("SECURITY.md")
         row = next(line for line in raw.splitlines() if line.startswith("| A Live monitor check"))
         for stop in (
             "the switch",
@@ -4773,8 +4784,7 @@ class LauncherDeclarationContractTest(unittest.TestCase):
         codex_hooks = (root / GUIDE_CODEX_HOOKS).read_text(encoding="utf-8")
         self.assertIn("# Approve Codex lifecycle hooks", codex_hooks)
         security = (
-            (root / "SECURITY.md")
-            .read_text(encoding="utf-8")
+            security_text("SECURITY.md")
             .split("## Launcher parent declarations and group labels", 1)[1]
             .split("\n## ", 1)[0]
         )
@@ -4802,7 +4812,7 @@ class ClaudeFailureCopyDocumentationTest(unittest.TestCase):
     """SECURITY.md names the closed copy of a failed Claude Code call field for field."""
 
     ROOT = SERVER_PATH.parents[3]
-    FLAT = re.sub(r"\s+", " ", (ROOT / "SECURITY.md").read_text(encoding="utf-8"))
+    FLAT = re.sub(r"\s+", " ", security_text("SECURITY.md"))
 
     def test_every_closed_field_the_validator_admits_is_named_and_no_other(self) -> None:
         from compass_runtime import analyze_diagnostics  # noqa: PLC0415 - one module's contract
@@ -5080,7 +5090,7 @@ class PauseAllAiUseHasOneListTest(unittest.TestCase):
             with self.subTest(page=relative):
                 self.assertNotIn("so no session text is sent until you resume", text)
                 self.assertNotIn("Paused, Compass sends no session text", text)
-        security = re.sub(r"\s+", " ", (self.ROOT / "SECURITY.md").read_text(encoding="utf-8"))
+        security = re.sub(r"\s+", " ", security_text("SECURITY.md"))
         self.assertIn("no session text is sent after the pause lands", security)
 
     def test_find_goal_is_refused_while_paused_and_named_in_the_list(self) -> None:
