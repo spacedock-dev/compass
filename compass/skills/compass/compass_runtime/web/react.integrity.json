@@ -1,8 +1,8 @@
 {
   "document": {
-    "bytes": 2661447,
+    "bytes": 2663827,
     "file": "react.html",
-    "sha256": "d7c727d1e546268c889400ac6045b5a469100fcfd0c3680325990ed938f57963"
+    "sha256": "a8b38271c54c999127b151b7d3a4340deab18588dbbbbeae1caf90974cb9d213"
   },
   "format": 1,
   "frontend": "react",
@@ -207,7 +207,7 @@
       },
       {
         "file": "frontend/src/api/client.ts",
-        "sha256": "618dd7b41152ed92be83a72ef5e79154bfd63eee9f647b8c8e1a01ce76ace6d4"
+        "sha256": "9dfe697110a91c2f11c1481d71980180f703592fc13527a2169e8a72cb028046"
       },
       {
         "file": "frontend/src/api/explanations.ts",
@@ -751,7 +751,7 @@
       },
       {
         "file": "frontend/src/drift/sentences.ts",
-        "sha256": "c2c82c123d9147e670467ce43119876f01584624db691b169e0ebb337a9194d6"
+        "sha256": "38922b89bef49d3bc3fe91697757a8564f5336b4a0f31f2fa41cc6c95ad4547a"
       },
       {
         "file": "frontend/src/drift/shape.ts",
@@ -787,11 +787,19 @@
       },
       {
         "file": "frontend/src/help/Help.tsx",
-        "sha256": "211062b86bd48ed30c090a8749877bd76c3cf2b154bbb1e312d4c37de38f7928"
+        "sha256": "be7f37b648932761466f27be852ea88815bcbcae82b571d8f94fda54bc06bd32"
+      },
+      {
+        "file": "frontend/src/help/HelpDocLinks.tsx",
+        "sha256": "600ea2ece19afb96553609cc57b777dbb619d9eb9d4cf75cd370a714bdba0e25"
       },
       {
         "file": "frontend/src/help/agents.ts",
         "sha256": "8e0b3e49e135abc5cf193b7f0d719d3fb1bc92066d96714e61ca1f4ad1467c6a"
+      },
+      {
+        "file": "frontend/src/help/docUrl.ts",
+        "sha256": "a97b91d130a0f85aa9a2e2c518a29dad9b256c2f0ed379a090e8436443bf132f"
       },
       {
         "file": "frontend/src/intent/ActionButton.tsx",
@@ -943,7 +951,7 @@
       },
       {
         "file": "frontend/src/language/glossary.ts",
-        "sha256": "a5f59cc86221a15d9e53770d05128371be8e653fbb3b13dac3ec37722033315b"
+        "sha256": "0489dfa7a83cbbc09639f548eb997457b35095f0e8b7d963b80f334590f94333"
       },
       {
         "file": "frontend/src/lib/utils.ts",
@@ -1039,7 +1047,7 @@
       },
       {
         "file": "frontend/src/plan/setupPrompt.ts",
-        "sha256": "1b1d5aa4abedf609285f096c9744829bf73c13388de817008d2a322497c5eebd"
+        "sha256": "779c147e43af4882dea48341592f24a21dac1b50a8ef5922e31a2dc6b9f62e29"
       },
       {
         "file": "frontend/src/project/ActivityViews.tsx",
