@@ -6777,9 +6777,10 @@ that way. The person's older messages come back from the history store and the w
 and checks and writes read backward under their own 8 MiB budget. The history store never keeps an
 agent message, so the tail was its only source.
 
-A press now reads the focused Claude Code session's person and agent messages backward from the end
-of the file (`project_context.press_message_events`) until it has read sixteen timestamped records in
-a row older than the window. (It first stopped as well once it held more than 100 messages, which is
+A press reads the focused Claude Code session even after it ends. It reads the person's and the
+agent's messages backward from the end of the file (`project_context.press_message_events`)
+until it has read sixteen timestamped records in a row older than the window.
+(It first stopped as well once it held more than 100 messages, which is
 more than the project cap can keep; the amendment below that follows removed that stop.) One older record does not stop it, because a resumed transcript can rewrite earlier records
 after newer ones. It runs under the press bounds the adopted-source lookup already uses (the newest
 64 MiB under one two-second clock) and refuses a file that moved. It does not read a message whose
