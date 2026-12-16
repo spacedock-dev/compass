@@ -1171,6 +1171,203 @@ class ACiPollingLoopIsReadOnly(CheckLineTestCase):
         self.assertIs(True, self.changed_after(self.POLL))
         self.assertIs(True, self.changed_after())
 
+    def test_the_reader_keeps_a_pass_after_a_read_until_a_command_can_write(self) -> None:
+        reads = (
+            "sed -n '$p' f",
+            "sed -n '1,3p' f",
+            "sed -En '/w/p' f",
+            "sed -ne's/foo/write/p' f",
+            "jq '.a > 2' f",
+            "gh issue view 1",
+            "gh issue list",
+            "gh label list",
+            "gh project view 1",
+            "gh project item-list 1",
+            "gh project field-list 1",
+            "gh auth status",
+            "gh pr diff 1",
+            "git branch",
+            "git branch -avv",
+            "git branch -r",
+            "git branch --contains HEAD",
+            "git branch --sort -committerdate",
+            "sed -n -- 1p f",
+            "git branch --show-current",
+            "git branch --list 'topic*'",
+            "git fetch origin",
+        )
+        for command in reads:
+            with self.subTest(command=command):
+                self.assertFalse(
+                    project_context._ShellCall(0.0, "/w", {"command": command}).changes()
+                )
+                self.assertTrue(
+                    project_context._ShellCall(0.0, "/w", {"command": command + " > out"}).changes()
+                )
+        self.assertFalse(self.changed_after(*reads, keep_commit=False))
+        self.assertTrue(self.changed_after("sed -n '1w out' f", keep_commit=False))
+
+    def test_branch_listing_options_need_values_and_respect_the_option_boundary(self) -> None:
+        for args, changes in (
+            ("-- -a", True),
+            ("--list -- -d", False),
+            ("--format='%(refname)'", False),
+            ("--sort", True),
+            ("--format", True),
+            ("--points-at", True),
+        ):
+            with self.subTest(args=args):
+                call = project_context._ShellCall(0.0, "/w", {"command": "git branch " + args})
+                self.assertIs(changes, call.changes())
+
+    def test_only_proven_literal_sed_scripts_leave_a_pass_fresh(self) -> None:
+        for line in (
+            "sed -n 's/[/]/x/w result' input",
+            "sed -n '/[/]/w result' input",
+            "sed -n '/[ab]/p' input",
+            "sed -n '# /\nw result' input",
+            "sed -n '# comment\np' input",
+            "sed -n '{b x}w out' f",
+            "sed -n '{t x};w out\n:x' f",
+            "sed -n 'p;?' f",
+            "sed -n s/abc f",
+            "sed -ne'w result' input",
+            "sed -n --expression='w result' input",
+            "sed -n -- 'w result' input",
+            "sed -Eni 1p input",
+            'sed -n "$p" input',
+            'sed -n "$SCRIPT" input',
+            "sed -n ${SCRIPT} input",
+            'sed -ne"$SCRIPT" input',
+            'sed -n --expression="$SCRIPT" input',
+            'sed -n -- "$SCRIPT" input',
+            'sed -n "$(cat script)" input',
+            "sed -n s/a/*/p input",
+        ):
+            with self.subTest(line=line):
+                self.assertTrue(project_context._ShellCall(0.0, "/w", {"command": line}).changes())
+
+    def test_the_reader_loses_a_pass_after_a_writing_variant(self) -> None:
+        for command in (
+            "sed 1p f",
+            "sed -ni 1p f",
+            "sed -n --in-place=.bak 1p f",
+            "sed -n '1w out' f",
+            "sed -n '/x/W out' f",
+            "sed -n 's/a/b/gw out' f",
+            r"sed -n 's#a\\#b#c#w out' f",
+            "sed -n -e 1p -e 'w out' f",
+            "sed -nf script f",
+            "sed -n --file=script f",
+            "sed -n 'e cmd' f",
+            "sed -n -e",
+            "sed -n -e 1p -e",
+            "sed -n",
+            "sed -e 's/x/n/' f",
+            "sed -n -l 10 'w out' f",
+            "jq . f >/dev/null",
+            "jq . f >>out",
+            "jq . $(touch x)",
+            "gh issue edit 1",
+            "gh issue create",
+            "gh label delete x",
+            "gh project edit 1",
+            "gh project item-add 1",
+            "gh project field-create 1",
+            "gh auth logout",
+            "gh pr checkout 1",
+            "git branch topic",
+            "git branch -- topic",
+            "git pull",
+            "git fetch && touch x",
+            "git branch -avD topic",
+            "git branch --list -D topic",
+            "git branch --unset-upstream",
+            "git branch --edit-description",
+            "git branch --set-upstream-to=x",
+            *(
+                "git branch " + flag + " topic"
+                for flag in (
+                    "-d",
+                    "-D",
+                    "-m",
+                    "-M",
+                    "-c",
+                    "-C",
+                    "--set-upstream-to=x",
+                    "--unset-upstream",
+                    "--edit-description",
+                )
+            ),
+        ):
+            with self.subTest(command=command):
+                self.assertTrue(
+                    project_context._ShellCall(0.0, "/w", {"command": command}).changes()
+                )
+
+    def test_the_reader_keeps_a_pass_across_recorded_hook_rewrites(self) -> None:
+        # RTK 1.3.0 rewrite stdout, never a dependency of this test.
+        rewrites = (
+            ("rtk read a b", "cat"),
+            ("rtk read f --head-lines 5", "head"),
+            ("rtk read f --tail-lines 5", "tail"),
+            *(
+                ("rtk " + line, line.split()[0])
+                for line in (
+                    "ls",
+                    "grep x f",
+                    "rg x",
+                    "find .",
+                    "wc f",
+                    "stat f",
+                    "tree",
+                    "jq . f",
+                    "git status",
+                    "git log",
+                    "git diff",
+                    "git show",
+                    "git branch",
+                    "git fetch",
+                    "gh issue view 1",
+                    "gh issue list",
+                    "gh pr checks 1",
+                    "gh pr diff 1",
+                    "gh run view 1",
+                    "glab ci status",
+                )
+            ),
+        )
+        for command in ("command rtk read f", "rtk proxy command rtk read f"):
+            with self.subTest(command=command):
+                self.assertFalse(
+                    project_context._ShellCall(0.0, "/w", {"command": command}).changes()
+                )
+        for command, verb in rewrites:
+            with self.subTest(command=command):
+                words, filtered = project_context._stripped(command.split())
+                self.assertEqual((verb, True), (words[0], filtered))
+                self.assertFalse(
+                    project_context._ShellCall(0.0, "/w", {"command": command}).changes()
+                )
+                self.assertTrue(
+                    project_context._ShellCall(0.0, "/w", {"command": command + " > out"}).changes()
+                )
+        for command in (
+            "read f",
+            "rtk proxy read f",
+            "rtk bypass read f",
+            "rtk unknown",
+            "rtk find . -delete",
+            "rtk git diff --output=x",
+            "rtk git branch topic",
+            "rtk read f && touch x",
+        ):
+            with self.subTest(command=command):
+                self.assertTrue(
+                    project_context._ShellCall(0.0, "/w", {"command": command}).changes()
+                )
+        self.assertFalse(self.changed_after("rtk proxy env rtk read f", keep_commit=False))
+
     def test_each_polling_command_is_read_only(self) -> None:
         for command in (
             "sleep 20",

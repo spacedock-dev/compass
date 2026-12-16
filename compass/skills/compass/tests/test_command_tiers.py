@@ -253,6 +253,27 @@ class TheProducerListsEachTier(ClaudeChecksTestCase):
             self.session.bash(command, "", is_error=False)
         self.assertEqual([], self.commands())
 
+    def test_the_reader_sees_only_the_check_after_inspecting_files_and_issues(self) -> None:
+        self.session.bash("pytest", "3 passed", is_error=False)
+        for command in (
+            "rtk read f",
+            "sed -n 1p f",
+            "jq . f",
+            "gh issue view 1",
+            "git branch",
+            "git fetch",
+        ):
+            self.session.bash(command, "", is_error=False)
+        self.assertEqual([], self.commands())
+        (check,) = self.passed_checks()
+        self.assertFalse(check["changed_after"])
+
+    def test_unproven_sed_scripts_age_the_published_pass(self) -> None:
+        self.session.bash("pytest", "3 passed", is_error=False)
+        self.session.bash('sed -n "$SCRIPT" input', "", is_error=False)
+        (check,) = self.passed_checks()
+        self.assertTrue(check["changed_after"])
+
     def test_a_pass_of_a_closed_list_check_stays_a_check(self) -> None:
         self.session.bash("pytest -q", "3 passed", is_error=False)
         self.assertEqual([], self.commands())
@@ -345,10 +366,10 @@ class TheProducerListsEachTier(ClaudeChecksTestCase):
         self.assertEqual("passed", {c["title"]: c["result"] for c in self.commands()}["sed s/a/b/"])
 
     def test_a_lone_command_and_one_before_a_read_only_filter_read_as_they_did(self) -> None:
-        self.session.bash("sed -n 1p notes.txt", "x", is_error=False)
+        self.session.bash("make deploy", "x", is_error=False)
         self.session.bash("./release.sh | tail -5", "done", is_error=False)
         self.assertEqual(
-            {"sed -n 1p notes.txt": "passed", "./release.sh": "not-recorded"},
+            {"make deploy": "passed", "./release.sh": "not-recorded"},
             {c["title"]: c["result"] for c in self.commands()},
         )
 
@@ -373,16 +394,25 @@ class TheProducerListsEachTier(ClaudeChecksTestCase):
         )
         project_context._ci_outcome("pr_checks", "failed", "x", "Exit code " + zeros)
 
-    def test_the_resolvers_never_fails_words_are_the_producers_read_only_words(self) -> None:
-        for word in reading._NEVER_FAILS_WORDS:
-            with self.subTest(word=word):
-                self.assertTrue(
-                    project_context._always_zero([word])
-                    or project_context._reads_only([], [word, "x"]),
-                )
-        for text in (*reading._NEVER_FAILS_PAIRS, *reading._NEVER_FAILS_TRIPLES):
+    def test_the_reader_rejects_stored_plain_passes_for_every_read_only_verb(self) -> None:
+        for text in (
+            *project_context._READ_ONLY_WORDS,
+            *project_context._READ_ONLY_PAIRS,
+            *project_context._READ_ONLY_TRIPLES,
+            "sleep",
+            "seq",
+            "test",
+            "[",
+            "[[",
+            "jq",
+        ):
             with self.subTest(text=text):
                 self.assertTrue(project_context._reads_only([], [*text.split(), "x"]))
+                self.assertTrue(
+                    reading.cannot_fail(
+                        {"subject": "command", "summary": text + " x", "cannot_fail": False}
+                    )
+                )
 
     def passed_checks(self) -> list[dict[str, Any]]:
         return [c for c in self.checks() if c["result"] == "passed"]
@@ -434,6 +464,54 @@ class TheProducerListsEachTier(ClaudeChecksTestCase):
         )
         failed = next(r for r in rows if r.get("result") == "failed")
         self.assertTrue(reading.check_supports(failed, reading.RESULT_DEPARTURE, 0.0))
+
+    def test_the_reader_keeps_a_recorded_file_redirect_when_the_title_omits_it(self) -> None:
+        for line in (
+            "cat f > private-target",
+            "rtk read f > private-target",
+            "jq . input > private-target",
+            "jq . input >/dev/null",
+            "jq . input 2>&1",
+            "jq . input 2>&-",
+            "jq . input &>/dev/null",
+        ):
+            with self.subTest(line=line):
+                self.session = Transcript(self.cwd)
+                self.session.bash("pytest", "3 passed", is_error=False)
+                self.session.bash(line, "", is_error=False)
+                facts = facts_of(self.read()[0])
+                (check,) = (f for f in facts if f["subject"] == "check")
+                self.assertTrue(check["changed_after"])
+                (fact,) = (f for f in facts if f["subject"] == "command")
+                self.assertNotIn("private-target", str(fact))
+                (row,) = reading.build_ledger([fact], "claude", SHORT, tool_output={})
+                self.assertTrue(row["work"])
+                self.assertTrue(reading.check_supports(row, reading.RESULT_CONSISTENT, 0.0))
+                fact.update(at=lv.SAVE + 10, result_at=lv.SAVE + 11)
+                for key in ("goal", "line_1"):
+                    claim = lv.criterion(reading.RESULT_CONSISTENT, fact["fact_id"])
+                    got = lv.analyze(lv.a_reading(**{key: claim}), lv.evidence([fact], lv.scan()))
+                    self.assertEqual(
+                        (levels.NONE_OR_LOW, (fact["fact_id"],)), (got.level, got.cites)
+                    )
+
+    def test_failed_commands_keep_arguments_with_parentheses(self) -> None:
+        for line in (
+            "sed -n 's/a/ (b/; w out' f",
+            "git branch --list 'foo (' -D bar",
+            'find . -name "foo (" -delete',
+            'git diff "a (" --output=out',
+        ):
+            self.session.bash(line, "Exit code 1", is_error=True)
+        facts = facts_of(self.commands())
+        self.assertEqual(4, len(facts))
+        for fact in facts:
+            with self.subTest(title=fact["summary"]):
+                self.assertFalse(reading.cannot_fail(fact))
+                self.assertIsNotNone(live_monitor._turn_text(fact))
+                (row,) = reading.build_ledger([fact], "claude", SHORT, tool_output={})
+                self.assertTrue(row["work"])
+                self.assertTrue(reading.check_supports(row, reading.RESULT_DEPARTURE, 0.0))
 
     def test_a_command_that_writes_is_not_withdrawn_as_one_that_cannot_fail(self) -> None:
         self.session.bash("find build -delete", "", is_error=False)
@@ -1195,6 +1273,59 @@ class TheResolverReadsATierThreeResult(base.AClaudeCodeReadingProducer):
         ):
             with self.subTest(summary=fact["summary"], flag=fact.get("cannot_fail")):
                 self.assertNotEqual(reading.RESULT_CONSISTENT, self.cite(fact)["result"])
+
+    def test_the_reader_cannot_settle_a_line_with_a_stored_read_whatever_its_flag(self) -> None:
+        for line in (
+            "rtk read f",
+            "time rtk proxy rtk read f --head-lines 1",
+            "env rtk read f",
+            "timeout 3 env -i rtk read f",
+            "uv run rtk read f",
+            "git branch --format='%(refname) %(objectname)'",
+            "gh issue view 'incomplete…",
+            "env command cat input",
+            "cat f",
+            "git status",
+            "sed -n '1,4p' f",
+            "jq . f",
+            "gh issue view 1",
+            "git branch --list",
+            "git fetch",
+            "date -u",
+            "gh api repos/a/b",
+        ):
+            for fields in (
+                {},
+                {"cannot_fail": False},
+                {"cannot_fail": True},
+                {"cannot_fail": "no"},
+            ):
+                with self.subTest(line=line, fields=fields):
+                    fact = self.command(summary=line, **fields)
+                    (entry,) = reading.build_ledger([fact], "claude", "s1", tool_output={})
+                    self.assertFalse(entry["work"])
+                    entry["work"] = True
+                    entry["cannot_fail"] = False
+                    self.assertFalse(reading.check_supports(entry, reading.RESULT_CONSISTENT, 0.0))
+                    del entry["cannot_fail"]
+                    self.assertFalse(reading.check_supports(entry, reading.RESULT_CONSISTENT, 0.0))
+                    self.assertNotEqual(reading.RESULT_CONSISTENT, self.cite(fact)["result"])
+
+    def test_the_reader_keeps_commands_that_only_resemble_reads(self) -> None:
+        for line in (
+            "read f",
+            "rtk proxy read f",
+            "rtk bypass read f",
+            "git branch topic",
+            "sed -n 'w out' f",
+            "find . -delete",
+            "git diff --output=x",
+        ):
+            with self.subTest(line=line):
+                self.assertEqual(
+                    reading.RESULT_CONSISTENT,
+                    self.cite(self.command(summary=line, cannot_fail=False))["result"],
+                )
 
     def test_the_level_counts_a_command_that_can_fail_and_not_one_that_cannot(self) -> None:
         def read(fact: dict[str, Any]) -> levels.Level:

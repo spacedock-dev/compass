@@ -2586,6 +2586,414 @@ LAUNCH_WRAPPERS: Final = frozenset({"command", "builtin", "nohup", "exec", "time
 _DIGITS: Final = re.compile(r"[0-9]+")
 
 
+ASSIGNMENT_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
+_DURATION_RE = re.compile(r"^\d+(?:\.\d+)?[smhd]?$")
+# `time -p` is a pair: its `-p` is the POSIX format flag, not an argument of the timed command.
+_WRAPPER_PAIRS = (["poetry", "run"], ["pipenv", "run"], ["pnpm", "exec"], ["time", "-p"])
+_UV_VALUE_OPTIONS = frozenset(
+    {"--with", "--with-requirements", "--python", "-p", "--project", "--directory", "--extra",
+     "--group", "--package", "--env-file", "--index"}
+)  # fmt: skip
+
+
+def skip_options(words: list[str], takes_value: frozenset[str]) -> list[str]:
+    while words and words[0].startswith("-"):
+        words = words[2:] if words[0] in takes_value else words[1:]
+    return words
+
+
+def strip_wrappers(
+    words: list[str], *, shorthand: Callable[[list[str]], bool] | None = None
+) -> tuple[list[str], bool]:
+    """Item 3's stripping, and whether `rtk` wrapped the runner (owner, 2026-09-24)."""
+    rtk = False
+    while words:
+        if ASSIGNMENT_RE.match(words[0]):
+            words = words[1:]
+        elif words[0] == "rtk":
+            # `rtk proxy` and its 1.1.0 name `rtk bypass` are unfiltered: the runner's
+            # own output and status pass through, so only another `rtk` form reads the
+            # flag alone.
+            proxied = words[1:2] in (["proxy"], ["bypass"])
+            words, rtk = unwrap_rtk(words), rtk or not proxied
+        elif words[0] in LAUNCH_WRAPPERS and words[0] != "time":
+            launched = launched_words(words)
+            if launched[:1] != ["rtk"]:
+                break
+            words = launched
+        elif words[:2] == ["uv", "run"]:
+            words = skip_options(words[2:], _UV_VALUE_OPTIONS)
+        elif words[:2] in _WRAPPER_PAIRS:
+            words = words[2:]
+        elif words[0] in ("npx", "bunx", "time") or (shorthand and shorthand(words)):
+            words = words[1:]
+        elif os.path.basename(words[0]) == "env":
+            command = _env_command(words[1:])
+            if command is None:
+                break
+            words = command
+        elif words[0] == "timeout":
+            # `-s KILL` and `-k 5` carry a value; `--signal=KILL` does not.
+            words = skip_options(words[1:], frozenset({"-s", "-k", "--signal", "--kill-after"}))
+            words = words[1:] if words and _DURATION_RE.match(words[0]) else words
+        else:
+            break
+    return words, rtk
+
+
+def _env_command(words: list[str]) -> list[str] | None:
+    """The command `env` runs, past assignments, `-i`, `-u NAME` and `--`; None
+    for any other option. `-S` re-splits a string and `-C` changes directory,
+    so neither is a wrapper (owner, 2026-09-25)."""
+    while words:
+        word = words[0]
+        if ASSIGNMENT_RE.match(word) or word in ("-i", "--ignore-environment", "-"):
+            words = words[1:]
+        elif word in ("-u", "--unset"):
+            words = words[2:]
+        elif word.startswith("--unset=") or (word.startswith("-u") and len(word) > 2):
+            words = words[1:]
+        elif word == "--":
+            return words[1:] or None
+        elif word.startswith("-"):
+            return None
+        else:
+            return words
+    return None
+
+
+def unwrap_rtk(words: list[str]) -> list[str]:
+    """RTK names file readers and eslint differently. Proxy and bypass take literal commands."""
+    if words[1:2] in (["proxy"], ["bypass"]):
+        return words[2:]
+    if words[1:2] == ["read"]:
+        args = words[2:]
+        verb = "head" if "--head-lines" in args else "tail" if "--tail-lines" in args else "cat"
+        return [verb, *args]
+    return ["eslint", *words[2:]] if words[1:2] == ["lint"] else words[1:]
+
+
+READ_ONLY_WORDS = frozenset(
+    {"ls", "cat", "head", "tail", "grep", "rg", "find", "wc", "pwd", "echo", "which", "file",
+     "stat", "tree", "less"}
+)  # fmt: skip
+READ_ONLY_PAIRS = frozenset(
+    {
+        "git status",
+        "git log",
+        "git diff",
+        "git show",
+        "git rev-parse",
+        "git merge-base",
+        "git fetch",
+    }
+)
+# Owner, 2026-10-27: waiting on CI is not a change. These only read a pull request, a run or a
+# pipeline, so a polling loop stops ageing the passes before it. The ruling:
+# [DEC-23](docs/design-reading-a-session.md#amended-2026-10-27-owner-ci-polling-commands-are-read-only)  # noqa: E501
+# `gh run download` and `gh pr checkout` write files and are deliberately absent; a `--log`
+# sent to a file is a redirect, which `_reads_only` already refuses.
+READ_ONLY_TRIPLES = frozenset(
+    {
+        "gh issue view",
+        "gh issue list",
+        "gh label list",
+        "gh project view",
+        "gh project item-list",
+        "gh project field-list",
+        "gh auth status",
+        "gh pr diff",
+        "gh pr checks",
+        "gh pr view",
+        "gh run view",
+        "gh run list",
+        "gh run watch",
+        "glab ci status",
+        "glab mr view",
+        "glab ci list",
+        "glab ci get",
+        "glab ci trace",
+    }
+)
+# Options that make a read-only command write or run something, per command:
+# `find -o` is an OR and stays read-only, `tree -o` writes a file.
+_WRITING_OPTIONS = {
+    "find": frozenset(
+        {"-delete", "-exec", "-execdir", "-ok", "-okdir", "-fprint", "-fprint0", "-fprintf", "-fls"}
+    ),
+    "tree": frozenset({"-o"}),
+    # `less -o FILE` and `-O FILE` write a log of what it reads; the attached `-oFILE` form is
+    # caught by `_reads_only`, which sees no `=` to split on.
+    "less": frozenset({"-o", "-O", "--log-file", "--LOG-FILE"}),
+    "git diff": frozenset({"--output"}),
+    "git log": frozenset({"--output"}),
+    "git show": frozenset({"--output"}),
+}
+# `-o FILE` may sit at the end of a flag cluster (`-So FILE`).
+_LESS_LOG_RE = re.compile(r"-[A-Za-z]*[oO]|--log-file", re.IGNORECASE)
+
+
+def gh_api_reads_only(args: list[str]) -> bool:
+    """A REST GET without body/field flags, headers, caching or unknown options.
+
+    gh changes its default method to POST when fields are supplied. Cache
+    writes locally; a header may override the HTTP method at the endpoint.
+    """
+    value_options = {"-X", "--method", "-q", "--jq", "-t", "--template", "--hostname"}
+    boolean_options = {
+        "--paginate",
+        "--slurp",
+        "--silent",
+        "--include",
+        "-i",
+        "--verbose",
+        "--allow-escape-sequences",
+    }
+    endpoints: list[str] = []
+    index = 0
+    while index < len(args):
+        word = args[index]
+        index += 1
+        option, sep, value = word.partition("=")
+        if not sep and word[:2] in {"-X", "-q", "-t"} and len(word) > 2:
+            option, value = word[:2], word[2:]
+        if option in value_options:
+            if not value:
+                if index == len(args):
+                    return False
+                value = args[index]
+                index += 1
+            if option in {"-X", "--method"} and value != "GET":
+                return False
+        elif word in boolean_options:
+            continue
+        elif word.startswith("-"):
+            return False
+        else:
+            endpoints.append(word)
+    return len(endpoints) == 1 and endpoints[0].lstrip("/") != "graphql"
+
+
+class ExpandedWord(str):
+    """Decoded shell text whose runtime value may differ, even after wrapper removal."""
+
+    __slots__ = ()
+
+
+def _sed_program_acts(program: str) -> bool:
+    """Admit only complete, write-free commands. Never rescan an unterminated field."""
+    i, n = 0, len(program)
+
+    def field(delimiter: str, *, pattern: bool) -> bool:
+        nonlocal i
+        while i < n:
+            char = program[i]
+            i += 1
+            if char == delimiter:
+                return True
+            if char == "\n" or (pattern and char == "["):
+                return False
+            if char == "\\":
+                if i == n or program[i] == "\n":
+                    return False
+                i += 1
+        return False
+
+    def spaces() -> None:
+        nonlocal i
+        while i < n and program[i] in " \t":
+            i += 1
+
+    def address() -> bool:
+        nonlocal i
+        if i < n and program[i] in "$/":
+            i += 1
+            return program[i - 1] == "$" or field("/", pattern=True)
+        start = i
+        while i < n and program[i] in "0123456789":
+            i += 1
+        return i > start
+
+    seen = False
+    while i < n:
+        if program[i] in " \t\n;":
+            i += 1
+            continue
+        if program[i] in "$/0123456789":
+            if not address():
+                return True
+            spaces()
+            if i < n and program[i] == ",":
+                i += 1
+                spaces()
+                if not address():
+                    return True
+                spaces()
+        if i == n:
+            return True
+        command = program[i]
+        i += 1
+        if command == "s":
+            if i == n or program[i] not in "/#|:@%":
+                return True
+            delimiter = program[i]
+            i += 1
+            if not field(delimiter, pattern=True) or not field(delimiter, pattern=False):
+                return True
+            while i < n and program[i] in "gpIi":
+                i += 1
+        elif command not in "pPdDnNhHgGxq=":
+            return True
+        seen = True
+        spaces()
+        if i < n and program[i] not in ";\n":
+            return True
+    return not seen
+
+
+def sed_is_view(args: list[str], *, require_n: bool = False) -> bool:
+    """Only literal programs can rule out a write. An attached -e ends a flag cluster."""
+    if any(isinstance(arg, ExpandedWord) for arg in args):
+        return False
+    programs: list[str] = []
+    expect_program = quiet = False
+    for index, arg in enumerate(args):
+        if expect_program:
+            programs.append(arg)
+            expect_program = False
+        elif arg == "--":
+            if not programs:
+                programs.extend(args[index + 1 : index + 2])
+            break
+        elif arg.startswith("--"):
+            if arg == "--expression":
+                expect_program = True
+            elif arg.startswith("--expression="):
+                programs.append(arg.partition("=")[2])
+            elif arg not in {
+                "--quiet",
+                "--silent",
+                "--regexp-extended",
+                "--posix",
+                "--sandbox",
+                "--unbuffered",
+                "--separate",
+                "--null-data",
+                "--binary",
+                "--debug",
+            }:
+                return False
+        elif arg.startswith("-") and len(arg) > 1:
+            flags, expression, tail = arg[1:].partition("e")
+            if set(flags) - set("nErsuzb"):
+                return False
+            quiet |= "n" in flags
+            if expression and tail:
+                programs.append(tail)
+            elif expression:
+                expect_program = True
+        elif not programs:
+            programs.append(arg)
+    return (
+        (quiet or not require_n)
+        and bool(programs)
+        and not expect_program
+        and not any(_sed_program_acts(program) for program in programs)
+    )
+
+
+def _branch_listing(args: list[str]) -> bool:
+    # A name on its own creates a branch. Listing and commit filters accept patterns,
+    # but Git can still parse a later option as a request to rename or delete.
+    patterns = False
+    options = {
+        "--all",
+        "--remotes",
+        "--verbose",
+        "--show-current",
+        "--no-color",
+        "--color",
+        "--no-column",
+        "--column",
+        "--ignore-case",
+    }
+    filters = {"--contains", "--no-contains", "--merged", "--no-merged", "--points-at"}
+    valued = filters | {"--format", "--sort", "--color"}
+    rest = iter(args)
+    for word in rest:
+        if word == "--":
+            return patterns
+        if word == "--list":
+            patterns = True
+        elif re.fullmatch(r"-[arvql]+", word):
+            patterns |= "l" in word
+        elif word in options:
+            continue
+        elif word in {"--sort", "--format", "--points-at"}:
+            if not next(rest, None):
+                return False
+        elif word in filters:
+            patterns = True
+        elif "=" in word and word.partition("=")[0] in valued:
+            continue
+        elif word.startswith("-") or not patterns:
+            return False
+    return True
+
+
+def read_only_command(words: list[str]) -> bool:
+    """Shared by parsed segments and stored command summaries, before shell redirects."""
+    if words[0] == "sed":
+        return sed_is_view(words[1:], require_n=True)
+    if words[:2] == ["git", "branch"]:
+        return _branch_listing(words[2:])
+    if words[0] == "date":
+        # Both GNU and BSD accept a positional clock-setting operand. Keep
+        # the portable display forms closed rather than just excluding -s.
+        args = [w for w in words[1:] if w not in {"-u", "--utc", "--universal"}]
+        return not args or (len(args) == 1 and args[0].startswith("+"))
+    if words[:2] == ["gh", "api"]:
+        return gh_api_reads_only(words[2:])
+    writing = _WRITING_OPTIONS.get(words[0]) or _WRITING_OPTIONS.get(" ".join(words[:2]))
+    if (writing and writing & {w.split("=", 1)[0] for w in words[1:]}) or (
+        words[0] == "less" and any(_LESS_LOG_RE.match(w) for w in words[1:])
+    ):
+        return False
+    return (
+        " ".join(words[:3]) in READ_ONLY_TRIPLES
+        or " ".join(words[:2]) in READ_ONLY_PAIRS
+        or words[0] in READ_ONLY_WORDS
+        or words[0] == "jq"
+    )
+
+
+# Loop controls with no ordinary command result. In particular, `false` can report a failure.
+_NEVER_FAILS_WORDS = frozenset({"sleep", "seq", "test", "[", "[["})
+
+
+def summary_words(line: str) -> list[str]:
+    try:
+        words = shlex.split(line)
+    except ValueError:
+        words = line.split()
+    while words:
+        stripped, _ = strip_wrappers(launched_words(words))
+        if len(stripped) == len(words):
+            return stripped
+        words = stripped
+    return []
+
+
+def read_only_report(entry: Mapping[str, Any], line: str | None = None) -> bool:
+    """Older collectors marked successful reads as ordinary commands that could fail."""
+    if entry.get("subject") != "command":
+        return False
+    if entry.get("output_redirected") is True and entry.get("cannot_fail") is False:
+        return False
+    words = summary_words(str(entry.get("summary") or "") if line is None else line)
+    return bool(words) and (read_only_command(words) or words[0] in _NEVER_FAILS_WORDS)
+
+
 def launched_words(words: list[str]) -> list[str]:
     """The words of the program a segment launches: past `command`, `nohup`, `time` and their
     `-p`, with a path (`/bin/true`) reduced to its program name."""

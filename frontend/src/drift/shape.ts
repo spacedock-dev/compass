@@ -239,7 +239,7 @@ export function checkSupports(
   const report = String(entry.type || '') === 'tool_report';
   if (
     (entry.subject === 'command' || entry.subject === 'ci_command') &&
-    (!report || entry.cannotFail === true)
+    (!report || entry.cannotFail === true || entry.readOnly === true)
   ) {
     return false;
   }
