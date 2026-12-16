@@ -96,6 +96,14 @@ export const STEPS = {
     'Make sure your Claude Code account can use the model Compass asked for, then check progress again.',
   ),
   reconnect: step('check-progress', 'Reconnect to the network, then check progress again.'),
+  nameResult: step(
+    'goal-editor',
+    'Check progress again, or edit your goal to name a recorded result, such as a created issue, a merged pull request or a file.',
+  ),
+  continueSession: step(
+    'check-progress',
+    'Ask the agent to continue in its session, then check progress again.',
+  ),
   runCheck: step(
     'check-progress',
     'Run a check that shows your goal is done (a test, lint or build), then check progress again.',

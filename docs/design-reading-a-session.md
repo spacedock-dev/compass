@@ -343,8 +343,11 @@ and tells the reader to keep a copy outside Compass.
 A second [progress check](design-calm-compass.md#glossary) can replace the first reading.
 A late reply can leave no reading of its own. To let a reader trace what happened,
 each annotation keeps the last 20 completed attempts in `check_attempts`, oldest first
-in the order Compass recorded them. Each has just a completion time (`at`, Unix seconds)
-and one `outcome`. There are no words, citations, job ids or error messages in this list.
+in the order Compass recorded them. Each has a completion time (`at`, Unix seconds)
+and one `outcome`. Failed attempts now also keep the closed `reason` label, such as
+`claude-timed-out`. Older attempts can lack it. No free text, citations, job ids or
+error messages enter this list. The current failure keeps its own spend flag so an
+uncharged retry never inherits an earlier check's daily limit notice.
 
 The same write that counts a check adds one entry. A long check counts once across all
 its calls. A press refused before it spends an attempt leaves no entry. Recovery uses
@@ -8494,6 +8497,10 @@ wording ("Nothing found against what it read, but no level is drawn: a line of y
 by any check.") is unchanged. A tentative lean beside Can't tell
 ([owner ruling, 2026-12-01](#owner-ruling-2026-12-01-a-tentative-lean-beside-cant-tell)) leaves the
 floor where it is: a lean draws no level.
+
+The December 2026 wording keeps that floor. The verdict now leaves advice to the next step
+so a goal without recorded checks can name another result. When the reader agreed and only
+cited agent messages, the card distinguishes that agreement from proof of completion.
 
 ### Amended 2026-10-23 (owner): the live level comes from a Haiku check
 

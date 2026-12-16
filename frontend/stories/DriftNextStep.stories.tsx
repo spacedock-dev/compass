@@ -340,3 +340,61 @@ export const AHarnessThatRecordsNoChecksSaysNothingHelps: Story = {
     await expect(line).toHaveAttribute('data-next-step-control', 'none');
   },
 };
+
+const messages = ['m1', 'm2', 'm3'].map((id, i) =>
+  fact(id, 400 + i, { type: 'agent_message', by: 'agent' }),
+);
+const goalOnly = (cites: string[], reason = 'line-not-shown-by-a-check') => ({
+  session: {
+    ...READ({
+      criteria: { goal: { ...CANT_TELL, result: 'consistent with the evidence read', cites } },
+    }),
+    annotation_line_1: '',
+  },
+  facts: [PERSON, ...messages],
+  work: {
+    analysis_levels: [{ ...analysisRow('claude', 'not_enough'), reasons: [reason], cites: [] }],
+  },
+});
+export const OnlyAgentMessagesSupportTheGoal: Story = {
+  ...scenario(goalOnly(['m1', 'm2', 'm3'])),
+  play: async ({ canvasElement }) => {
+    const line = await stepOf(canvasElement);
+    await expect(await card(canvasElement)).toHaveTextContent(
+      'Compass’s reader thought your goal looked done. It cited only the agent’s messages, so Compass couldn’t verify the result.',
+    );
+    await expect(line).toHaveTextContent('a created issue, a merged pull request or a file');
+    await userEvent.click(within(line).getByRole('button', { name: 'Edit goal' }));
+    await waitFor(() => expect(document.activeElement?.tagName).toBe('TEXTAREA'));
+  },
+};
+export const MixedSourcesDoNotProveTheGoal: Story = {
+  ...scenario(goalOnly(['m1', 'u1'])),
+  play: async ({ canvasElement }) => {
+    await expect(await stepOf(canvasElement)).toHaveTextContent('name a recorded result');
+    await expect(await card(canvasElement)).not.toHaveTextContent('only the agent’s messages');
+  },
+};
+export const NoRecordedChecksOnALine: Story = {
+  ...scenario({ session: READ(), facts: [PERSON] }),
+  play: async ({ canvasElement }) => {
+    await expect(await stepOf(canvasElement)).toHaveTextContent('name a recorded result');
+    const evidence = await openSessionTechnicalTab('Evidence', canvasElement);
+    await expect(evidence.getAllByText(/name a recorded result/)[0]).toBeVisible();
+    await expect(canvasElement).not.toHaveTextContent('test, lint or build');
+  },
+};
+const idle = goalOnly(['m1'], 'outcome-not-reached');
+export const WaitingAfterTheLastTurn: Story = {
+  ...scenario({
+    ...idle,
+    session: {
+      ...idle.session,
+      state: 'idle',
+      annotation_assessment: { ...idle.session.annotation_assessment, scope: 'last-turn' },
+    },
+  }),
+  play: async ({ canvasElement }) => {
+    await expect(await stepOf(canvasElement)).toHaveTextContent('Ask the agent to continue');
+  },
+};

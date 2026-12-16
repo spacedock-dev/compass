@@ -539,7 +539,8 @@ governs the saved-departure pill and the plain text for Goal too vague to check 
 Too early to tell and Can't tell require evidence from the focused page. A refusal, a withheld check
 or a Codex row leaves the progress cell empty. Live estimates belong to the focused session page.
 A Claude draft row can therefore read Not checked yet while its own page, with the Live monitor on
-and too little recorded work, reads Too early to tell.
+and too little recorded work, reads Too early to tell. When only a passing check is missing,
+the page says Not checked yet and offers Check progress where available.
 
 Both "No goal yet" filter chips (Progress check and Goal source) read one predicate, `noGoalYet` in
 `rows.ts`, and keep exactly the rows whose Goal cell reads it. The Progress check chip used to keep

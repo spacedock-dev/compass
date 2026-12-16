@@ -2128,11 +2128,35 @@ class AReadingIsKeptBesideTheWordsItReadTest(unittest.TestCase):
         assert entry is not None
         self.assertEqual(22, self._published()["reading_count"])
         self.assertEqual(
-            [{"at": at, "outcome": "failed"} for at in range(102, 122)],
+            [{"at": at, "outcome": "failed", "reason": "model-failed"} for at in range(102, 122)],
             entry.get("check_attempts"),
         )
         self.assertNotIn("check_attempts", annotation_store.find(entries, "pi", "s1") or {})
         self.assertNotIn("check_attempts", self._published())
+
+    def test_a_reader_knows_which_failure_counted_even_after_a_retry(self) -> None:
+        args = (self.config, self.state, "claude", "s1")
+        counted = "This check counted against your daily limit."
+        for reason in (
+            "claude-failed",
+            "codex-failed",
+            "context-limit",
+            "context-limit-sized",
+            "claude-timed-out",
+        ):
+            annotation_store.record_withheld(*args, reason=reason, spent=True, completed_at=90)
+            published = self._published()
+            self.assertEqual(1, published["reading_withheld"].count(counted))
+            self.assertNotIn("The check was counted", published["reading_withheld"])
+            self.assertNotIn("withheld_spent", published)
+        annotation_store.record_withheld(*args, reason="claude-timed-out", spent=False)
+        self.assertNotIn(counted, self._published()["reading_withheld"])
+        annotation_store.record_reading(*args, assessment=self._assessment(read_at=100))
+        (row,) = annotation_store.load(self.config)
+        self.assertEqual(
+            {"at": 90, "outcome": "failed", "reason": "claude-timed-out"}, row["check_attempts"][-2]
+        )
+        self.assertFalse(self._published()["reading_withheld"])
 
     def test_a_reader_keeps_a_late_check_as_discarded_without_replacing_the_answer(self) -> None:
         args = (self.config, self.state, "claude", "s1")
@@ -2213,6 +2237,8 @@ class AReadingIsKeptBesideTheWordsItReadTest(unittest.TestCase):
         self.assertTrue(annotation_store.save(self.config, (invalid,)))
         self.assertNotIn("check_attempts", json.loads(path.read_bytes())["entries"][0])
         valid = [{"at": n, "outcome": "high"} for n in range(1, 22)]
+        valid[2] = {"at": 3, "outcome": "failed"}
+        valid[3] = {"at": 4, "outcome": "failed", "reason": "claude-failed"}
         row["check_attempts"] = valid
         path.write_text(json.dumps(raw))
         (bounded,) = annotation_store.load(self.config)
@@ -2226,6 +2252,10 @@ class AReadingIsKeptBesideTheWordsItReadTest(unittest.TestCase):
             {"at": 50, "outcome": "free text"},
             {"at": 51, "outcome": []},
             {"at": 52, "outcome": "medium", "detail": "private"},
+            {"at": 53, "outcome": "failed", "reason": "stderr"},
+            {"at": 54, "outcome": "failed", "reason": []},
+            {"at": 55, "outcome": "failed", "reason": runtime_reading.WITHHELD_CANCELLED},
+            {"at": 56, "outcome": "medium", "reason": "claude-failed"},
         ]
         path.write_text(json.dumps(raw))
         (loaded,) = annotation_store.load(self.config)
@@ -2296,7 +2326,7 @@ class AReadingIsKeptBesideTheWordsItReadTest(unittest.TestCase):
     def test_a_failed_progress_check_names_the_available_retry(self) -> None:
         expected = (
             "The progress check failed: Claude Code said it is not logged in. "
-            "Nothing was saved. Fix that, then press {}."
+            "Nothing was saved. Fix that, then press {}. This check counted against your daily limit."
         )
         for button in ("Check progress", "Check progress again"):
             with self.subTest(button=button):
@@ -2325,7 +2355,9 @@ class AReadingIsKeptBesideTheWordsItReadTest(unittest.TestCase):
                 )
                 self.assertEqual(reason, self._published().get("reading_withheld_reason"))
                 self.assertEqual(
-                    runtime_reading.WITHHELD[reason], self._published()["reading_withheld"]
+                    runtime_reading.WITHHELD[reason]
+                    + " This check counted against your daily limit.",
+                    self._published()["reading_withheld"],
                 )
 
         path = Path(annotation_store.store_path(self.config))

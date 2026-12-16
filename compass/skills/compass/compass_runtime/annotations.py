@@ -584,20 +584,38 @@ PRIOR_DEPARTURE_KEYS = ("key", "read_at", "revision_read", "criterion")
 class CheckAttempt(TypedDict):
     at: float
     outcome: str
+    reason: NotRequired[str]
+
+
+def _failure_reason(reason: Any) -> bool:
+    return (
+        isinstance(reason, str)
+        and reason in reading.WITHHELD
+        and _check_outcome(reason, "", stored=True) == "failed"
+    )
 
 
 def _check_attempts(value: Any) -> list[CheckAttempt]:
     """Only the last twenty slots, with the same closed shape on load and on write."""
     if not isinstance(value, list):
         return []
-    return [
-        {"at": at, "outcome": item["outcome"]}
-        for item in value[-_CHECK_CAP:]
-        if isinstance(item, dict)
-        and item.keys() == CheckAttempt.__annotations__.keys()
-        and (at := reading.valid_prompt_time(item["at"])) is not None
-        and item["outcome"] in _CHECK_OUTCOMES
-    ]
+    attempts: list[CheckAttempt] = []
+    for item in value[-_CHECK_CAP:]:
+        if not isinstance(item, dict) or item.keys() not in (
+            {"at", "outcome"},
+            {"at", "outcome", "reason"},
+        ):
+            continue
+        at = reading.valid_prompt_time(item["at"])
+        if at is None or item["outcome"] not in _CHECK_OUTCOMES:
+            continue
+        attempt: CheckAttempt = {"at": at, "outcome": item["outcome"]}
+        if "reason" in item:
+            if item["outcome"] != "failed" or not _failure_reason(item["reason"]):
+                continue
+            attempt["reason"] = item["reason"]
+        attempts.append(attempt)
+    return attempts
 
 
 class Annotation(TypedDict):
@@ -664,6 +682,7 @@ class Annotation(TypedDict):
     readings: NotRequired[int]
     check_attempts: NotRequired[list[CheckAttempt]]
     withheld: NotRequired[str]
+    withheld_spent: NotRequired[bool]
     # When `withheld` was written, so a reload can say how long ago a press
     # was withheld (DRC-4758 slice A3). Read only beside a non-empty
     # `withheld`; an entry written before it existed has none, which
@@ -1617,12 +1636,7 @@ def _counters(entry: Annotation, value: dict[str, Any]) -> Annotation:
     readings = value.get("readings")
     if isinstance(readings, int) and not isinstance(readings, bool) and readings > 0:
         entry["readings"] = readings
-    withheld = _withheld(value.get("withheld"))
-    if withheld:
-        entry["withheld"] = withheld
-        withheld_at = records.norm_epoch(value.get("withheld_at"))
-        if withheld_at:
-            entry["withheld_at"] = float(withheld_at)
+    _read_withheld(entry, value)
     written = records.norm_epoch(value.get("written"))
     if written:
         entry["written"] = float(written)
@@ -1642,6 +1656,17 @@ def _read_diagnostics(entry: Annotation, value: dict[str, Any]) -> None:
         entry["long_diagnostic"] = long_diagnostic
 
 
+def _read_withheld(entry: Annotation, value: dict[str, Any]) -> None:
+    withheld = _withheld(value.get("withheld"))
+    if withheld:
+        entry["withheld"] = withheld
+        if value.get("withheld_spent") is True and _failure_reason(_WITHHELD_REASON.get(withheld)):
+            entry["withheld_spent"] = True
+        withheld_at = records.norm_epoch(value.get("withheld_at"))
+        if withheld_at:
+            entry["withheld_at"] = float(withheld_at)
+
+
 def _withheld(value: Any) -> str:
     """A stored reason for no reading, in today's words, or nothing.
 
@@ -1657,6 +1682,11 @@ def _published_withheld(entry: Annotation | None) -> str:
     if not entry:
         return ""
     sentence = entry.get("withheld", "")
+    if entry.get("withheld_spent") and sentence:
+        sentence = sentence.replace(
+            "The check was counted and nothing was saved.", "Nothing was saved."
+        )
+        sentence += " This check counted against your daily limit."
     if not entry.get("assessment"):
         return sentence
     if "Check progress to try again" in sentence:
@@ -1739,12 +1769,18 @@ def _on_disk(entry: Annotation) -> dict[str, Any]:
                 "refused",
                 "refused_raw",
                 "check_attempts",
+                "withheld_spent",
                 "reading_diagnostic",
                 "prompt_sizing",
                 "long_diagnostic",
                 "reading_evidence",
             }
         },
+        **(
+            {"withheld_spent": True}
+            if entry.get("withheld_spent") is True and entry.get("withheld")
+            else {}
+        ),
         **(
             {"check_attempts": attempts}
             if (attempts := _check_attempts(entry.get("check_attempts")))
@@ -2626,6 +2662,7 @@ def _carried(existing: Annotation, updated: Annotation) -> Annotation:
         "readings",
         "check_attempts",
         "withheld",
+        "withheld_spent",
         "withheld_at",
         "jobs",
         "not_accurate",
@@ -3129,7 +3166,11 @@ def _check_outcome(reason: str | None, level: str, *, stored: bool) -> str:
     return level if level in _CHECK_LEVELS else levels.NOT_ENOUGH
 
 
-def _append_check(existing: Annotation, entry: Annotation, attempt: CheckAttempt) -> None:
+def _append_check(
+    existing: Annotation, entry: Annotation, attempt: CheckAttempt, reason: str | None
+) -> None:
+    if reason and attempt["outcome"] == "failed":
+        attempt["reason"] = reason
     # Recovery can find only a group after the reader discarded the goal
     # and forgot the discard. There is no annotation to own a new attempt.
     if entry["revisions"]:
@@ -3257,23 +3298,24 @@ def _record(  # noqa: C901, PLR0913 (the shared publication guards and the two c
             else reading_long_diagnostics.validate(existing.get("long_diagnostic"))
         )
         written = time.time()
+        outcome = _check_outcome(reason, check_level, stored=stored)
         if withheld:
+            # An unspent retry can have the same reason as the last charged attempt.
+            updated["withheld_spent"] = spent and outcome == "failed"
             updated["withheld"] = withheld
             updated["withheld_at"] = written
         elif stored and "withheld" in existing:
             # Cleared rather than carried: a reading arrived and was kept. A late one that was
             # not kept leaves the note that the latest press produced none.
             updated["withheld"] = ""
+            updated["withheld_spent"] = False
         if spent:
             updated["readings"] = existing.get("readings", 0) + 1
-            _append_check(
-                existing,
-                updated,
-                {
-                    "at": reading.valid_prompt_time(completed_at) or written,
-                    "outcome": _check_outcome(reason, check_level, stored=stored),
-                },
-            )
+            attempt: CheckAttempt = {
+                "at": reading.valid_prompt_time(completed_at) or written,
+                "outcome": outcome,
+            }
+            _append_check(existing, updated, attempt, reason)
         updated["written"] = written
         others = [e for e in current if (e["harness"], e["sid"]) != key]
         completion = updated.get("reading_completed_at")

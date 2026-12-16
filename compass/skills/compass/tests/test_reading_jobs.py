@@ -179,8 +179,9 @@ class ReadingJobTest(unittest.TestCase):
         (entry,) = annotation_store.load(self.config)
         self.assertEqual(
             [
-                {"at": self.application.clock(), "outcome": outcome}
-                for outcome in ("failed", "discarded", "discarded")
+                {"at": self.application.clock(), "outcome": "failed", "reason": "model-failed"},
+                {"at": self.application.clock(), "outcome": "discarded"},
+                {"at": self.application.clock(), "outcome": "discarded"},
             ],
             entry.get("check_attempts"),
         )
@@ -710,7 +711,7 @@ class ARestartRecordsTheAttemptItInterruptedTest(unittest.TestCase):
             self._ledgered("dead")
             reading_jobs.recover(self.application, alive=lambda _pid: False)
         self.assertEqual(
-            [{"at": self.application.clock(), "outcome": "failed"}],
+            [{"at": self.application.clock(), "outcome": "failed", "reason": "interrupted"}],
             self._entry().get("check_attempts"),
         )
 

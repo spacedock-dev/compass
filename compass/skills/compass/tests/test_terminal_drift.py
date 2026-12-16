@@ -476,13 +476,13 @@ class ANextStepUnderEveryReasonTest(unittest.TestCase):
         self.assertIn("Nothing on this page changes it", said)
         self.assertIn("gives Compass no checks to read", said)
 
-    def test_a_person_with_a_line_the_reading_could_not_place_reads_to_run_a_check(self) -> None:
+    def test_a_reader_without_a_known_check_can_name_a_recorded_result(self) -> None:
         view = a_view(departures=[], analysis={"level": "not_enough", "withheld": True})
         view["lines"][0].update(state="cant-tell", why="")
         board = FakeBoard(a_payload(a_row(annotation_assessment=dict(ASSESSMENT))), view=view)
         _code, out, _err = drift(board)
         (said,) = [line for line in out.splitlines() if line.startswith("- Can't tell")]
-        self.assertTrue(said.endswith(f" Next step: {self.step('runCheckLine')}"), said)
+        self.assertTrue(said.endswith(f" Next step: {self.step('nameResult')}"), said)
 
     def test_a_reader_with_a_vague_goal_can_save_a_clear_outcome_from_their_terminal(self) -> None:
         for harness, skill in (("claude", False), ("claude", True), ("codex", True)):

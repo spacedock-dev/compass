@@ -375,6 +375,7 @@ function goalAloneBlockers(reasons: Reasons, shape: Shape): Reasons {
 }
 
 export interface DriftLevel {
+  readonly needsPass?: boolean;
   readonly level: string;
   readonly label: string;
   readonly source: string;
@@ -420,6 +421,13 @@ export function liveEstimate(input: LiveInput): DriftLevel | { readonly save: tr
   if (!label || nextNumber(row['revision']) !== (nextNumber(input.annotation?.['revision']) || 0)) {
     return null;
   }
+  // Inspect the original tokens before liveTokens drops reasons this board doesn't know.
+  const reasons: unknown = row['reasons'];
+  const needsPass =
+    level === 'not_enough' &&
+    Array.isArray(reasons) &&
+    reasons.includes('no-passing-check') &&
+    reasons.every((token) => token === 'no-passing-check' || token === 'intent-names-no-folder');
   const at = nextNumber(row['computed_at']);
   const numbers = entryNumbers(input.session, input.work, input.payload);
   const n = numbers.get(String(row['rose_at'] || ''));
@@ -429,6 +437,7 @@ export function liveEstimate(input: LiveInput): DriftLevel | { readonly save: tr
   return {
     level,
     label,
+    ...(needsPass ? { needsPass: true } : {}),
     source: at !== null ? `Live estimate · ${clock(at)}` : 'Live estimate',
     rose:
       from && n !== undefined && row['rose_from'] !== 'not_enough'

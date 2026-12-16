@@ -1985,6 +1985,23 @@ def result_stale(
     }
 
 
+def _goal_messages_only(parts: _Parts, raw: Json) -> bool:
+    """A person or a dropped citation can accompany a row that rests on a message."""
+    shape = parts.shape
+    if (
+        not shape
+        or _outcome_lines(parts.annotation)
+        or any(_outcome_line(r.key) for r in shape.criteria)
+    ):
+        return False
+    goal = next((r for r in shape.criteria if r.key == "goal"), None)
+    ids = _get(_get(_get(raw, "criteria"), "goal"), "cites")
+    if not goal or goal.result != reading.RESULT_CONSISTENT or not isinstance(ids, list) or not ids:
+        return False
+    messages = {entry.id for entry in parts.entries if _agent_message(entry)}
+    return all(isinstance(key, str) and key in goal.cited_ids and key in messages for key in ids)
+
+
 def derive(
     session: dict[str, Json],
     payload: dict[str, Json],
@@ -2044,6 +2061,18 @@ def derive(
         )
         == "failed-check"
     )
+    if (
+        analysis
+        and analysis["level"] == levels.NOT_ENOUGH
+        and not analysis["withheld"]
+        and analysis["reasons"] == [REASON_LINE_NOT_SHOWN]
+        and not stale
+        and not withheld
+        and not failed_check
+        and not view["departures"]
+        and _goal_messages_only(parts, raw)
+    ):
+        view["goal_messages_only"] = True
     shown = analysis if owned else estimate
     eligible = bool(
         shown

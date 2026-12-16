@@ -708,7 +708,7 @@ export const FilesChangedWithNoCheckAfterThemUnderADoneLine: Story = {
     await expect(answer).toHaveTextContent(WRITES_NO_CHECK);
     await expect(answer).not.toHaveTextContent(GENERIC);
     await expect(stepWords(answer)).toBe(
-      'Next step · Run a check that shows your goal is done (a test, lint or build), then check progress again.',
+      'Next step · Check progress again, or edit your goal to name a recorded result, such as a created issue, a merged pull request or a file.',
     );
   },
 };

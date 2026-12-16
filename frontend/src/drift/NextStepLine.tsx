@@ -20,7 +20,7 @@ import { checkProgressShown, readingsOff } from './route';
 const QUIET = 'm-0 text-label';
 
 export function NextStepLine({
-  step,
+  step: suggested,
   inRow = false,
 }: {
   readonly step: NextStep;
@@ -30,6 +30,11 @@ export function NextStepLine({
 }) {
   const { ctx, model } = useDrift();
   const { key } = model;
+  const step =
+    (suggested === STEPS.runCheck || suggested === STEPS.runCheckLine) &&
+    !model.entries.some((entry) => entry.subject === 'check' || entry.subject === 'ci')
+      ? STEPS.nameResult
+      : suggested;
   const sample = isSampleSession(model.session);
   const press = checkProgressShown(model);
   const focus = (...keys: readonly string[]) => {

@@ -332,3 +332,22 @@ describe('the estimate after the monitor ends', () => {
     expect(pill()).toBeNull();
   });
 });
+
+it.each([
+  [true, ['no-passing-check']],
+  [true, ['intent-names-no-folder', 'no-passing-check']],
+  [false, ['no-passing-check', 'scan-incomplete']],
+  [false, ['no-passing-check', 'unknown']],
+  [false, []],
+] as const)(
+  'offers the reader a first check only for a missing pass (%s, %j)',
+  async (only, reasons) => {
+    await open({ work: { live_levels: [{ ...ESTIMATE('not_enough'), reasons }] } });
+    const answer = textOf('[data-next-progress-absence]');
+    expect(answer).toContain(only ? 'Not checked yet' : 'Too early to tell');
+    if (only) {
+      expect(answer).toContain('Check progress');
+      expect(answer).not.toContain('too little work');
+    }
+  },
+);

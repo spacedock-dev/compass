@@ -766,11 +766,11 @@ export const REASON_LINES: Readonly<Record<string, (n: string) => string>> = {
 export const SILENT_REASONS: readonly string[] = ['draft-unsaved', 'floor-met', 'no-reading'];
 /* The same blocker for a reading of the goal alone, where no outcome line was saved. */
 export const GOAL_NOT_SHOWN = 'Your goal is not shown by any check.';
-/* The verdict's own sentence over a goal-only reading that found nothing: what the reading did find, why
-   there is no level, and what would let one be drawn (owner decision, 2026-10-23: the evidence floor stands,
+/* The step depends on the checks in the record, so leave it to the card. The evidence floor stands
+   (owner decision, 2026-10-23,
    a level still needs a passing check or, since 2026-10-24, a recorded pull request or skill the line cites). */
 export const GOAL_ONLY_NO_LEVEL =
-  'Nothing departs from your goal, but no check shows it done, so no level is drawn. Run a check that shows the goal is done (a test, lint or build), then analyze again.';
+  'Compass found no departure from your goal, but it could not verify a recorded result.';
 export const BLOCKER_LINES: Readonly<Record<string, string>> = {
   'no-passing-check': 'No check has passed yet.',
   'check-not-recorded': 'A check ran and its result was not recorded.',

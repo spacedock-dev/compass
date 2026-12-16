@@ -127,7 +127,7 @@ history; this is the only way. It deletes nothing you typed: the goal and the ex
 session, any reading made against them, and that session's summary, go when you discard that
 session's words on its session page. It takes two things out of that store, on the annotations it
 can match to a session: the record of a discard, which holds when the act happened and no text, and
-the progress check history, which holds the time and outcome of each recent check and no text. Both
+recent progress checks (time, outcome and any failure label, with no free text). Both
 are the machine's memory of something it did rather than anything you wrote. It also deletes `compass-copied-corrections.json`, the digests of corrections you copied
 from Compass, which hold no text either. It deletes the item states saved for the Work map summary and the saved tracker status
 records. Codex hold windows are kept so earlier messages stay

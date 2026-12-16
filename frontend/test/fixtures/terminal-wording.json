@@ -236,6 +236,14 @@
           "sentence": "Reconnect to the network, then check progress again.",
           "control": "check-progress"
         },
+        "nameResult": {
+          "sentence": "Check progress again, or edit your goal to name a recorded result, such as a created issue, a merged pull request or a file.",
+          "control": "goal-editor"
+        },
+        "continueSession": {
+          "sentence": "Ask the agent to continue in its session, then check progress again.",
+          "control": "check-progress"
+        },
         "runCheck": {
           "sentence": "Run a check that shows your goal is done (a test, lint or build), then check progress again.",
           "control": "check-progress"
@@ -438,6 +446,14 @@
           "sentence": "Reconnect to the network, then check progress again.",
           "control": "check-progress"
         },
+        "nameResult": {
+          "sentence": "Check progress again, or edit your goal to name a recorded result, such as a created issue, a merged pull request or a file.",
+          "control": "goal-editor"
+        },
+        "continueSession": {
+          "sentence": "Ask the agent to continue in its session, then check progress again.",
+          "control": "check-progress"
+        },
         "runCheck": {
           "sentence": "Run a check that shows your goal is done (a test, lint or build), then check progress again.",
           "control": "check-progress"
@@ -588,6 +604,7 @@
         "checkFolders": "Look at where the files went. If that is right, name those folders in your goal with the goal command, then check progress again.",
         "checkSmaller": "Check progress again. Until you change the Prompt size limit, it reads less of the session.",
         "checkWhileWorking": "Check progress while the session is working, or after it ends.",
+        "continueSession": "Ask the agent to continue in its session, then check progress again.",
         "directionUnavailable": "Check progress again to see whether the later direction still matters.",
         "excerptGoal": "Save new goal words with the goal command that say what done looks like, then check progress again. The saved goal is only an excerpt of the first prompt.",
         "finishTurn": "Check progress again once the session finishes a turn.",
@@ -599,6 +616,7 @@
         "modelUnavailable": "Make sure your Claude Code account can use the model Compass asked for, then check progress again.",
         "moreWork": "Let the session do some more work, then check progress again.",
         "nameFolder": "Name a folder in your goal, with the goal command, or in your lines on the session page, if you want Compass to weigh where files went.",
+        "nameResult": "Check progress again, or use the goal command to name a recorded result, such as a created issue, a merged pull request or a file.",
         "noAction": "Nothing on this page changes it: this only limits how exactly written files are placed.",
         "noChecks": "Nothing on this page changes it: this harness gives Compass no checks to read.",
         "noEvents": "Nothing on this page changes it: this harness sends Compass no events, so no check can rest on one.",
@@ -617,7 +635,7 @@
         "rewriteGoal": "Save new goal words with the goal command that say what should be true when the work is done, then check progress again.",
         "rewriteLine": "Reword the line on the session page to say what the work should show, not what the agent should tell you, then check progress again.",
         "runCheck": "Run a check that shows your goal is done (a test, lint or build), then check progress again.",
-        "runCheckLine": "Run a check that shows this line is done (a test, lint or build), then check progress again.",
+        "runCheckLine": "Check progress again, or use the goal command to name a recorded result, such as a created issue, a merged pull request or a file.",
         "settleDirection": "Settle the direction on the session page, then check progress again.",
         "signIn": "Sign in to Claude Code on this machine, then check progress again.",
         "steerBack": "Use Steer back, below, to send the agent a correction.",

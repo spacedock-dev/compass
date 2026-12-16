@@ -1,9 +1,8 @@
 # Use Compass in Paseo
 
-The Compass plugin for Paseo shows a session's goal and its progress check in Paseo's Explorer,
-beside the conversation. It also puts a badge on each workspace row. The plugin reads everything
-from a Compass dashboard running on the same computer as Paseo's daemon. It works with Claude Code
-and Codex sessions.
+In Paseo's Explorer, Compass shows the goal and progress check beside your Claude Code or Codex
+conversation. It also puts a badge on each workspace row. It reads the dashboard on the computer
+running Paseo's daemon.
 
 ## Before you start
 
@@ -61,7 +60,7 @@ focus. On a phone it opens as Paseo's full-screen Explorer.
 | Is it on track? | The latest progress check. A Claude Code session gets a level, such as On track or Off course. A Codex session gets "Departs from your goal" with a count, or "No departure found in what Compass read", and no level. The line under the check says when it ran, such as "Checked 5 minutes ago", and "N new entries since" counts what the session wrote after it. |
 | Quotes | Each quote carries its entry number and time, such as `#41 · 10:58`. |
 | Steer back | When a saved check finds a departure from your saved goal, a suggested message for the agent. The next section says what its buttons do. |
-| A next step | When the answer is Can't tell, one plain sentence says what would help. |
+| A next step | What to do next, even above On track. At the daily limit it says when you can check again. With goals off it says how to turn them on. |
 | Check progress | Runs a new progress check. It uses AI and counts against your daily allowance. The first press shows a notice, and What is sent shows where the session data goes. |
 | Live monitor | A quiet line when the Live monitor is on. The panel never turns it on. |
 

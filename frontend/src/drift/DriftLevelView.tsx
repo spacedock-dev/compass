@@ -32,9 +32,11 @@ import {
   type NextStep,
 } from './nextStep';
 import { NextStepLine } from './NextStepLine';
-import { windowPartial } from './shape';
+import { agentMessage, isOutcomeLine, windowPartial } from './shape';
+import { endedAt, isRecord, nativeSession } from '../observed';
 import {
   BLOCKER_LINES,
+  CONSISTENT,
   HARNESS_LIMIT,
   WORK_HARNESSES,
   LEVEL_SCALE,
@@ -295,6 +297,20 @@ function withheldReason(model: ReturnType<typeof useDrift>['model']): string {
 const afterDirection = (step: NextStep, unsettled: boolean): NextStep =>
   step === STEPS.settleDirection && !unsettled ? STEPS.directionUnavailable : step;
 
+// A mixed citation can lose its non-message entry during validation. Check every original id.
+function messagesOnly(model: ReturnType<typeof useDrift>['model']): boolean {
+  const criteria = model.raw?.['criteria'];
+  const raw = isRecord(criteria) ? criteria['goal'] : null;
+  const ids: unknown = isRecord(raw) ? raw['cites'] : null;
+  const goal = model.shape?.criteria.find((line) => line.key === 'goal');
+  if (!goal || goal.result !== CONSISTENT || goal.limit || !Array.isArray(ids) || !ids.length)
+    return false;
+  const messages = new Set(model.entries.filter(agentMessage).map((entry) => entry.id));
+  return ids.every(
+    (id: unknown) => typeof id === 'string' && goal.citedIds.includes(id) && messages.has(id),
+  );
+}
+
 /* Why a reading says Can't tell and found nothing: the causes the page can name from what the reading stored,
    most to least fundamental. The goal is only an excerpt of the prompt, no done line was saved, the record
    read was cut short, or no check shows it, where the level's own published reason, if it names one, chooses
@@ -314,8 +330,24 @@ function noEvidence(
   const files = shape ? writesNoCheck(shape, model.source.scan, model.entries) : 0;
   const said = files ? writesNoCheckSentence(files) : generic;
   // An established failure is the thing to fix first, with or without a done line.
-  if (!annotationLines(annotation).length)
-    return failed ? [generic, STEPS.fixCheck] : [said, absenceStep('no-lines')];
+  if (!annotationLines(annotation).length) {
+    if (failed) return [generic, STEPS.fixCheck];
+    if (
+      shape &&
+      !shape.criteria.some((line) => isOutcomeLine(line.key)) &&
+      model.analysis?.level === 'not_enough' &&
+      reasons.length === 1 &&
+      reasons[0] === 'line-not-shown-by-a-check'
+    ) {
+      return [
+        messagesOnly(model)
+          ? 'Compass’s reader thought your goal looked done. It cited only the agent’s messages, so Compass couldn’t verify the result.'
+          : 'Compass could not verify a recorded result for your goal.',
+        STEPS.nameResult,
+      ];
+    }
+    return [said, absenceStep('no-lines')];
+  }
   const cut =
     shape &&
     coverage &&
@@ -383,6 +415,19 @@ function absence(model: ReturnType<typeof useDrift>['model']): Absence | null {
       analysis?.level === 'not_enough' &&
       published?.['level'] === 'not_enough' &&
       reasons.includes('outcome-not-reached');
+    if (
+      shortRecord &&
+      shape.scope === 'last-turn' &&
+      nativeSession(model.session)['state'] === 'idle' &&
+      endedAt(model.session) === null &&
+      answer.kind !== 'failed-check' &&
+      reasons.length === 1
+    )
+      return [
+        GLOSSARY.cantTell.plain,
+        'The last check didn’t reach your goal.',
+        STEPS.continueSession,
+      ];
     if (early !== null || shortRecord)
       return [
         GLOSSARY.tooEarlyToTell.plain,
@@ -426,7 +471,8 @@ function absence(model: ReturnType<typeof useDrift>['model']): Absence | null {
       'Give Compass a goal to check progress against.',
       absenceStep('no-goal'),
     ];
-  if (estimate && 'level' in estimate && estimate.level === 'not_enough')
+  const needsPass = estimate && 'level' in estimate && estimate.needsPass;
+  if (estimate && 'level' in estimate && estimate.level === 'not_enough' && !needsPass)
     return [
       GLOSSARY.tooEarlyToTell.plain,
       estimate.monitor
@@ -438,9 +484,11 @@ function absence(model: ReturnType<typeof useDrift>['model']): Absence | null {
   if (!readingRoute(model.payload, model.session)) return null;
   return [
     GLOSSARY.notCheckedYet.plain,
-    model.liveOn
-      ? 'The Live monitor has not completed a check yet.'
-      : 'Compass has no saved progress check for this goal.',
+    needsPass
+      ? 'The live estimate needs a passing check.'
+      : model.liveOn
+        ? 'The Live monitor has not completed a check yet.'
+        : 'Compass has no saved progress check for this goal.',
     // With no CLI to run it, the press is not offered, so the step cannot point at it.
     absenceStep(routeRefusal(model.payload, model.session) ? 'no-reader' : 'not-checked'),
   ];

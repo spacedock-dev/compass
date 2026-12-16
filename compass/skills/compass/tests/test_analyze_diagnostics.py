@@ -1066,7 +1066,9 @@ class SizedPromiseWriteTest(unittest.TestCase):
 
     def test_a_supporting_record_keeps_the_promise(self) -> None:
         self.assertEqual(
-            reading.WITHHELD[reading.WITHHELD_CONTEXT_LIMIT_SIZED],
+            "This session is too large for Claude Code to read in one check. Nothing was saved. "
+            "Until you change the Prompt size limit, checks will read less of the session. "
+            "This check counted against your daily limit.",
             self.write(overflow_diagnostic()),
         )
 
@@ -1075,7 +1077,10 @@ class SizedPromiseWriteTest(unittest.TestCase):
         for diagnostic in (None, tiny, diagnostic_with_outcome("context-limit")):
             with self.subTest(diagnostic=json.dumps(diagnostic)[:60]):
                 self.assertEqual(
-                    reading.WITHHELD[reading.WITHHELD_CONTEXT_LIMIT], self.write(diagnostic)
+                    "This session is too large for Claude Code to read in one check. Nothing was saved. "
+                    "Lower the Prompt size limit in Settings, then press Check progress again. "
+                    "This check counted against your daily limit.",
+                    self.write(diagnostic),
                 )
 
 

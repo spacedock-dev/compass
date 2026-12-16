@@ -268,8 +268,15 @@ UPDATE_GOAL: Final = (
     'In your own terminal, run `spacedock-compass --goal "..." --session HARNESS:ID` '
     "with the result you expect in place of the dots, then check progress again."
 )
+# The terminal view carries no inventory of checks that ran.
+NAME_RESULT: Final = (
+    "Check progress again, or use the goal command to name a recorded result, such as a "
+    "created issue, a merged pull request or a file."
+)
 NEXT_STEP_WORDS: Final[dict[str, str]] = {
     **{name: step["sentence"] for name, step in drift_steps.STEPS.items()},
+    "nameResult": NAME_RESULT,
+    "runCheckLine": NAME_RESULT,
     "addGoal": (
         "Save a goal with the goal command that says what should be true when the work "
         "is done, then check progress again."
@@ -474,6 +481,7 @@ class View(NamedTuple):
     failed_check: bool = False
     # The level and read time of a check only new work made out of date, printed under it.
     earlier: tuple[str, float] | None = None
+    goal_messages_only: bool = False
 
 
 # ---------------------------------------------------------------------------------------------
@@ -1168,6 +1176,7 @@ def adapt(view: Mapping[str, Any]) -> View:
         withheld=withheld,
         failed_check=view.get("failed_check") is True,
         earlier=earlier,
+        goal_messages_only=view.get("goal_messages_only") is True,
     )
 
 
@@ -1272,6 +1281,12 @@ def _outcome_line(row: Mapping[str, Any], line: LineView, *, failed_check: bool 
 
 
 def _outcomes(row: Mapping[str, Any], view: View) -> list[str]:
+    if view.goal_messages_only:
+        return [
+            f"Can't tell. {drift_steps.GOAL_MESSAGES_ONLY}",
+            f"Next step: {NEXT_STEP_WORDS['nameResult']}",
+            *(_outcome_line(row, line) for line in view.lines),
+        ]
     # A refused goal has no assessed lines. Only the current goal can invite a rewrite.
     vague = next(
         (line for line in view.lines if _vague_goal(line)),

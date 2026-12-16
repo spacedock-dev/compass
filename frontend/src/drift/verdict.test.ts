@@ -100,7 +100,7 @@ describe('the Drift card verdict sentence', () => {
     expect(text).toBe('Nothing found against what it read.');
   });
 
-  it('tells a goal-only reader that no check shows the goal done and what would let a level be drawn', () => {
+  it('tells a reader with only a goal why there is no level without prescribing tests', () => {
     expect(
       verdictLine({
         answer: { kind: 'nothing-found' },
@@ -109,9 +109,7 @@ describe('the Drift card verdict sentence', () => {
         byId,
         midFlight: false,
       }),
-    ).toBe(
-      'Nothing departs from your goal, but no check shows it done, so no level is drawn. Run a check that shows the goal is done (a test, lint or build), then analyze again.',
-    );
+    ).toBe('Compass found no departure from your goal, but it could not verify a recorded result.');
   });
 
   it('says in the same sentence why no level is drawn when every line is consistent', () => {

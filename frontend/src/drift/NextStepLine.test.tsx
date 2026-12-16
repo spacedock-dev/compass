@@ -361,3 +361,80 @@ describe('the reason chooses the step, not the order the producer listed reasons
     expect(controlOf()).not.toBe('prompt-size');
   });
 });
+
+describe('what the reader can verify without a recorded check', () => {
+  const messages = ['m1', 'm2', 'm3'].map((id, i) =>
+    fact(id, 400 + i, { type: 'agent_message', by: 'agent' }),
+  );
+  const show = async (
+    cites: string[],
+    reasons = ['line-not-shown-by-a-check'],
+    lines: string[] = [],
+    scope = 'final',
+  ) => {
+    const criteria = {
+      goal: { ...CANT_TELL, result: 'consistent with the evidence read', cites },
+      ...(lines.length ? { line_1: CANT_TELL } : {}),
+    };
+    await open(
+      mountDrift({
+        store: { lines },
+        session: {
+          state: 'idle',
+          annotation_window_start: 100,
+          annotation_assessment: { ...ASSESSMENT, scope, criteria },
+        },
+        routes: {
+          '/api/project-context': contextRoute([fact('u', 200), ...messages], {
+            analysis_levels: [
+              {
+                harness: 'claude',
+                sid: 's1',
+                revision_read: 3,
+                read_at: 1000,
+                computed_at: 1000,
+                level: 'not_enough',
+                reasons,
+                cites: [],
+              },
+            ],
+          }),
+        },
+      }),
+    );
+  };
+  it('tells the reader when only the agent’s messages support the whole goal', async () => {
+    await show(['m1', 'm2', 'm3']);
+    expect(card().textContent).toContain(
+      'Compass’s reader thought your goal looked done. It cited only the agent’s messages, so Compass couldn’t verify the result.',
+    );
+    expect(stepText()).toContain('a created issue, a merged pull request or a file');
+    expect(controlOf()).toBe('goal-editor');
+    await openSessionTechnicalTab('Evidence');
+    expect(document.body.textContent).not.toMatch(/test, lint or build|that part of your goal/);
+  });
+  it.each([
+    ['mixed', ['m1', 'u']],
+    ['missing', ['m1', 'gone']],
+    ['empty', []],
+  ] as const)('keeps the reader’s evidence claim narrow for %s citations', async (_, ids) => {
+    await show([...ids]);
+    expect(card().textContent).not.toContain('only the agent’s messages');
+    expect(stepText()).toContain('recorded result');
+  });
+  it('gives the reader no test advice on a saved line without checks', async () => {
+    await show(['m1'], undefined, ['Ship it']);
+    expect(stepText()).toContain('recorded result');
+    expect(card().textContent).not.toContain('only the agent’s messages');
+    await openSessionTechnicalTab('Evidence');
+    expect(document.body.textContent).not.toContain('test, lint or build');
+  });
+  it('does not tell the reader only messages blocked a level with another blocker', async () => {
+    await show(['m1'], ['line-not-shown-by-a-check', 'scan-incomplete']);
+    expect(card().textContent).not.toContain('only the agent’s messages');
+  });
+  it('asks the reader to continue an idle session after the last turn fell short', async () => {
+    await show(['m1'], ['outcome-not-reached'], [], 'last-turn');
+    expect(stepText()).toContain('Ask the agent to continue');
+  });
+});

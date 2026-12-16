@@ -266,6 +266,40 @@ class TheServedViewWithholdsWhatThePageWithholdsTest(unittest.TestCase):
         (entry,) = drift_view.work_entries(session, {"facts": [fact]})
         self.assertTrue(drift_view.check_supports(entry, reading.RESULT_CONSISTENT, 100))
 
+    def test_a_terminal_reader_knows_when_only_messages_support_the_goal(self) -> None:
+        case = self.case()
+        goal = case["session"]["annotation_assessment"]["criteria"]["goal"]
+        goal.update(result="consistent with the evidence read", detail="")
+        (analysis,) = case["context"]["sources"]["work"]["analysis_levels"]
+        analysis.update(level="not_enough", reasons=["line-not-shown-by-a-check"])
+
+        def printed() -> str:
+            return "\n".join(
+                terminal_drift.render(
+                    case["session"],
+                    case["payload"],
+                    terminal_drift.adapt(view(case)),
+                    adopted=None,
+                    again_hint="",
+                )
+            )
+
+        self.assertIn("Compass\u2019s reader thought your goal looked done.", printed())
+        self.assertIn("a created issue, a merged pull request or a file", printed())
+        case["session"].update(
+            annotation_reading_withheld="Failed", annotation_reading_withheld_at=250
+        )
+        self.assertNotIn("only the agent\u2019s messages", printed())
+        case["session"].pop("annotation_reading_withheld")
+        case["session"]["annotation_line_1"] = "Save a file"
+        self.assertNotIn("only the agent\u2019s messages", printed())
+        case["session"].pop("annotation_line_1")
+        goal["cites"].append("missing")
+        self.assertNotIn("only the agent\u2019s messages", printed())
+        goal["cites"].pop()
+        analysis["reasons"].append("scan-incomplete")
+        self.assertNotIn("only the agent\u2019s messages", printed())
+
     def test_the_level_a_reader_sees_is_drawn_and_printed(self) -> None:
         pill, printed = self.drawn(self.case())
         self.assertEqual(
