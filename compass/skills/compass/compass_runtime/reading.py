@@ -2780,7 +2780,10 @@ def _unrecorded_times(value: Any) -> list[float]:
 
 
 def recorded_creation(fact: Mapping[str, Any]) -> bool:
-    """A later command cannot undo the record of a creation (DEC-26, 2026-12-16)."""
+    """A later command cannot undo the record of a creation.
+
+    [DEC-26](docs/design-reading-a-session.md#amended-2026-12-16-owner-1610-a-recorded-creation-can-show-the-outcome)
+    """
     return fact.get("subject") == COMMAND_SUBJECT and fact.get("created_artifact") is True
 
 
