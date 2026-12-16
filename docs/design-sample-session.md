@@ -616,7 +616,11 @@ On 2026-12-16, sending each progress check with the consent token of the route t
 shown, and the words for the update, reload and changed-settings refusals, adds 2,308 bytes on
 Node 26.13.1 and pnpm 12.25.1. The page bound follows the measured build.
 
-The packaged page may be at most **2,661,447 bytes**.
+On 2026-12-16, linking each Help card to its guide or reference at the running version, with one
+version request per Help visit, adds 2,448 bytes on Node 26.12.1 and pnpm 12.25.1. The page bound
+follows the measured build.
+
+The packaged page may be at most **2,663,895 bytes**.
 
 Codex Steer back, delivery hints, hold receipts and source-backed goal saves package at 2,539,575
 bytes on Node 26.10.0 and pnpm 12.19.0.
