@@ -874,20 +874,40 @@ function afterCheck(reason: string, write: boolean): Story {
 export const ACommandFollowedTheCheck = afterCheck('pass-then-command', false);
 export const AWriteFollowedTheCheck = afterCheck('pass-then-write', true);
 
-export const OnlyAPassingCheckIsMissing: Story = {
-  ...scenario({
-    facts: [PERSON, AGENT],
-    work: {
-      live_levels: [
-        { ...LIVE_MEDIUM, level: 'not_enough', reasons: ['no-passing-check'], cites: [] },
-      ],
+function needsPass(words: RegExp, reading?: Record<string, unknown>): Story {
+  return {
+    ...scenario({
+      payload: reading ? { reading } : {},
+      facts: [PERSON, AGENT],
+      work: {
+        live_levels: [
+          { ...LIVE_MEDIUM, level: 'not_enough', reasons: ['no-passing-check'], cites: [] },
+        ],
+      },
+    }),
+    play: async ({ canvasElement }) => {
+      const progress = await progressCard(canvasElement);
+      if (!reading || reading['reason'] === 'daily-cap') {
+        const privacy = await openSessionTechnicalTab('AI use and privacy', canvasElement);
+        await userEvent.click(await privacy.findByRole('switch', { name: 'Live monitor' }));
+      }
+      await expectAbsence(
+        progress,
+        'Not checked yet',
+        /live estimate needs a passing check|no saved progress check/,
+      );
+      const answer = progress.querySelector('[data-next-progress-absence]');
+      await expect(answer).toHaveTextContent(words);
+      if (reading) await expect(answer).not.toHaveTextContent('Check progress to read');
     },
-  }),
-  play: async ({ canvasElement }) => {
-    const progress = await progressCard(canvasElement);
-    const privacy = await openSessionTechnicalTab('AI use and privacy', canvasElement);
-    await userEvent.click(await privacy.findByRole('switch', { name: 'Live monitor' }));
-    await expectAbsence(progress, 'Not checked yet', /live estimate needs a passing check/);
-    await expect(progress).toHaveTextContent('Check progress');
-  },
-};
+  };
+}
+export const OnlyAPassingCheckIsMissing = needsPass(/Check progress to read/);
+export const DailyLimitReached = needsPass(/Daily check limit reached.*again at .*:/, {
+  reason: 'daily-cap',
+  retry_at: 2000,
+  used: 100,
+  limit: 100,
+});
+export const CallsPaused = needsPass(/Resume AI use/, { off: true, reason: 'model-calls-paused' });
+export const CallsOff = needsPass(/Model calls are off/, { reason: 'run-disabled' });

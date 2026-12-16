@@ -635,7 +635,7 @@
         "rewriteGoal": "Save new goal words with the goal command that say what should be true when the work is done, then check progress again.",
         "rewriteLine": "Reword the line on the session page to say what the work should show, not what the agent should tell you, then check progress again.",
         "runCheck": "Run a check that shows your goal is done (a test, lint or build), then check progress again.",
-        "runCheckLine": "Check progress again, or use the goal command to name a recorded result, such as a created issue, a merged pull request or a file.",
+        "runCheckLine": "Run a check that shows this line is done (a test, lint or build), then check progress again.",
         "settleDirection": "Settle the direction on the session page, then check progress again.",
         "signIn": "Sign in to Claude Code on this machine, then check progress again.",
         "steerBack": "Use Steer back, below, to send the agent a correction.",

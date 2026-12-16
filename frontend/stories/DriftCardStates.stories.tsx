@@ -688,16 +688,23 @@ export const SixHelpersChangedEightFilesAndNoCheckRan: Story = {
   ...scenario({
     session: unplaced(false),
     facts: [PERSON, ...EIGHT, HELPERS_DONE],
-    work: scanOf(),
+    work: {
+      ...scanOf(),
+      analysis_levels: [
+        {
+          ...analysisRow('claude', 'not_enough'),
+          reasons: ['line-not-shown-by-a-check'],
+          cites: [],
+        },
+      ],
+    },
   }),
   play: async ({ canvasElement }) => {
     const answer = await absenceOf(canvasElement);
     await expect(within(answer).getByText("Can't tell")).toBeVisible();
     await expect(answer).toHaveTextContent(WRITES_NO_CHECK);
     await expect(answer).not.toHaveTextContent(GENERIC);
-    await expect(stepWords(answer)).toBe(
-      'Next step · On the Compass board, add a line that says what done looks like, then check progress again.',
-    );
+    await expect(stepWords(answer)).toContain('name a recorded result');
   },
 };
 

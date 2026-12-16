@@ -276,7 +276,6 @@ NAME_RESULT: Final = (
 NEXT_STEP_WORDS: Final[dict[str, str]] = {
     **{name: step["sentence"] for name, step in drift_steps.STEPS.items()},
     "nameResult": NAME_RESULT,
-    "runCheckLine": NAME_RESULT,
     "addGoal": (
         "Save a goal with the goal command that says what should be true when the work "
         "is done, then check progress again."
@@ -482,6 +481,7 @@ class View(NamedTuple):
     # The level and read time of a check only new work made out of date, printed under it.
     earlier: tuple[str, float] | None = None
     goal_messages_only: bool = False
+    check_step: str = "checkAgain"
 
 
 # ---------------------------------------------------------------------------------------------
@@ -1060,6 +1060,16 @@ def _numbers(value: object) -> tuple[str, ...]:
     return tuple(printable(n) for n in value if isinstance(n, str))
 
 
+def _check_step(view: Mapping[str, Any]) -> str:
+    step = view.get("check_step")
+    return (
+        step
+        if isinstance(step, str)
+        and step in ("excerptGoal", "raisePrompt", "runCheck", "runCheckLine", "nameResult")
+        else "checkAgain"
+    )
+
+
 def adapt(view: Mapping[str, Any]) -> View:
     """The page's derivation for one session, as this command prints it.
 
@@ -1176,6 +1186,7 @@ def adapt(view: Mapping[str, Any]) -> View:
         withheld=withheld,
         failed_check=view.get("failed_check") is True,
         earlier=earlier,
+        check_step=_check_step(view),
         goal_messages_only=view.get("goal_messages_only") is True,
     )
 
@@ -1252,7 +1263,13 @@ def _vague_goal(line: LineView) -> bool:
     return line.key == "goal" and line.result == "goal too vague to analyze against"
 
 
-def _outcome_line(row: Mapping[str, Any], line: LineView, *, failed_check: bool = False) -> str:
+def _outcome_line(
+    row: Mapping[str, Any],
+    line: LineView,
+    *,
+    failed_check: bool = False,
+    check_step: str = "checkAgain",
+) -> str:
     source = _line_source(row, line.key)
     named = f"{_label(line.key)} ({source})" if source else _label(line.key)
     # The claims row carries no words of the reader's, so the page draws it with no clause.
@@ -1276,11 +1293,20 @@ def _outcome_line(row: Mapping[str, Any], line: LineView, *, failed_check: bool 
         if _vague_goal(line)
         else drift_steps.line(line.why, line.limit, failed_check=failed_check)
     )
+    if name == "runCheckLine":
+        name = check_step
     step = f"Next step: {NEXT_STEP_WORDS[name]}"
     return f"{text} — {lean}{why} {step}" if why else f"{text} — {lean}{step}"
 
 
 def _outcomes(row: Mapping[str, Any], view: View) -> list[str]:
+    if view.check_step == "excerptGoal" and not any(
+        line.state == "cant-tell" for line in view.lines
+    ):
+        return [
+            f"Next step: {NEXT_STEP_WORDS['excerptGoal']}",
+            *(_outcome_line(row, line, check_step=view.check_step) for line in view.lines),
+        ]
     if view.goal_messages_only:
         return [
             f"Can't tell. {drift_steps.GOAL_MESSAGES_ONLY}",
@@ -1298,7 +1324,10 @@ def _outcomes(row: Mapping[str, Any], view: View) -> list[str]:
         return []
     return [
         "Outcome lines:",
-        *(_outcome_line(row, line, failed_check=view.failed_check) for line in view.lines),
+        *(
+            _outcome_line(row, line, failed_check=view.failed_check, check_step=view.check_step)
+            for line in view.lines
+        ),
     ]
 
 

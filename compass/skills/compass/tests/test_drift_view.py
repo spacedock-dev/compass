@@ -286,6 +286,54 @@ class TheServedViewWithholdsWhatThePageWithholdsTest(unittest.TestCase):
 
         self.assertIn("Compass\u2019s reader thought your goal looked done.", printed())
         self.assertIn("a created issue, a merged pull request or a file", printed())
+        raw = case["session"]["annotation_assessment"]
+        for source in ("excerpt", "unroomed"):
+            raw["coverage"] = {
+                "goal_source": source,
+                "tail_truncated": False,
+                "tail_start": None,
+                "unlisted": 0,
+                "unread_checks": 0,
+            }
+            with self.subTest(source=source):
+                self.assertNotIn("goal_messages_only", view(case))
+                self.assertIn("only an excerpt", printed())
+        raw.pop("coverage")
+        goal["result"] = "not verifiable from available evidence"
+        self.assertNotIn("only the agent\u2019s messages", printed())
+        work = case["context"]["sources"]["work"]
+        scan = {
+            "harness": "claude",
+            "sid": "s1",
+            "check_runs": 0,
+            "passed": 0,
+            "failed": 0,
+            "background": 0,
+            "not_recorded": 0,
+            "ci_passed": 0,
+            "ci_failed": 0,
+            "ci_not_recorded": 0,
+        }
+        for changes, advice in (
+            ({}, "name a recorded result"),
+            ({"ci_not_recorded": 1}, "Run a check that shows your goal"),
+            ({"unread_calls": 1}, "Next step: Check progress again."),
+        ):
+            with self.subTest(scan=changes):
+                work["tool_reports"] = [scan | changes]
+                self.assertIn(advice, printed())
+        work.pop("tool_reports")
+        facts = case["context"]["semantic"]["facts"]
+        facts.append(
+            dict(
+                facts[0], fact_id="c1", at=160, type="tool_report", subject="check", result="passed"
+            )
+        )
+        self.assertIn("Run a check that shows your goal", printed())
+        goal.update(result="consistent with the evidence read", cites=["c1"])
+        self.assertNotIn("only the agent\u2019s messages", printed())
+        facts.pop()
+        goal.update(cites=["m1"])
         case["session"].update(
             annotation_reading_withheld="Failed", annotation_reading_withheld_at=250
         )

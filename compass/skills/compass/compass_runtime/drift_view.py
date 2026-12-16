@@ -38,7 +38,7 @@ from typing import Any, TypeGuard
 
 from compass_runtime import declared_sessions
 
-from . import ci_read, codex_holds, levels, reading, records
+from . import ci_read, codex_holds, drift_steps, levels, reading, records
 
 # The fields a row publishes under `annotation_`, in the order the page reads them
 # (`ANNOTATION_FIELDS` in `frontend/src/intent/annotation.ts`). A field missing here is one the page
@@ -1985,6 +1985,51 @@ def result_stale(
     }
 
 
+def _check_step(parts: _Parts, raw: Json, scan: Json) -> str:
+    """Mirror the board's recordedChecks. A missing count cannot establish zero."""
+    coverage = reading_coverage(_get(raw, "coverage"))
+    if coverage and coverage["goal_source"] in ("excerpt", "unroomed"):
+        return "excerptGoal"
+    if coverage and coverage["unread_checks"]:
+        return "raisePrompt"
+    ci = reading_ci(_get(raw, "ci"))
+    jobs = ci and not ci["error"] and (ci["head_matches"] or ci.get("merged_in")) and ci["checks"]
+    counts = [
+        _get(scan, key)
+        for key in (
+            "check_runs",
+            "background",
+            "passed",
+            "failed",
+            "not_recorded",
+            "ci_passed",
+            "ci_failed",
+            "ci_not_recorded",
+        )
+    ]
+    if (
+        jobs
+        or any(
+            e.type == "tool_report" and e.subject in ("check", "ci_command") for e in parts.entries
+        )
+        or any(_safe_integer(n) and n > 0 for n in counts)
+    ):
+        lines = _outcome_lines(parts.annotation) or (
+            parts.shape and any(_outcome_line(r.key) for r in parts.shape.criteria)
+        )
+        return "runCheckLine" if lines else "runCheck"
+    if (
+        all(_safe_integer(n) and n == 0 for n in counts)
+        and _get(scan, "reads_from") is None
+        and not any(
+            _get(scan, k)
+            for k in ("commands_unreadable", "unread_calls", "subagent_transcripts_unread")
+        )
+    ):
+        return "nameResult"
+    return "checkAgain"
+
+
 def _goal_messages_only(parts: _Parts, raw: Json) -> bool:
     """A person or a dropped citation can accompany a row that rests on a message."""
     shape = parts.shape
@@ -2061,18 +2106,26 @@ def derive(
         )
         == "failed-check"
     )
-    if (
-        analysis
+    goal_blocked = bool(
+        not withheld
+        and analysis
         and analysis["level"] == levels.NOT_ENOUGH
         and not analysis["withheld"]
         and analysis["reasons"] == [REASON_LINE_NOT_SHOWN]
-        and not stale
-        and not withheld
-        and not failed_check
         and not view["departures"]
-        and _goal_messages_only(parts, raw)
-    ):
-        view["goal_messages_only"] = True
+    )
+    check_line = any(
+        line["state"] == "cant-tell"
+        and line["result"] != reading.RESULT_GOAL_UNCLEAR
+        and drift_steps.line(line["why"], line["limit"]) == "runCheckLine"
+        for line in view["lines"]
+    )
+    if not stale and not failed_check and (goal_blocked or check_line):
+        step = _check_step(parts, raw, work_row(context, "tool_reports", session))
+        if step == "excerptGoal" or (check_line and step != "checkAgain"):
+            view["check_step"] = step
+        elif goal_blocked and _goal_messages_only(parts, raw):
+            view["goal_messages_only"] = True
     shown = analysis if owned else estimate
     eligible = bool(
         shown

@@ -366,14 +366,55 @@ describe('what the reader can verify without a recorded check', () => {
   const messages = ['m1', 'm2', 'm3'].map((id, i) =>
     fact(id, 400 + i, { type: 'agent_message', by: 'agent' }),
   );
+  const zero = {
+    harness: 'claude',
+    sid: 's1',
+    window_start: 100,
+    window_written_paths: 1,
+    written_paths: 1,
+    check_runs: 0,
+    background: 0,
+    passed: 0,
+    failed: 0,
+    not_recorded: 0,
+    ci_passed: 0,
+    ci_failed: 0,
+    ci_not_recorded: 0,
+    subagent_transcripts: 0,
+    subagent_transcripts_unread: 0,
+  };
+  const HEAD = 'a'.repeat(40);
+  const record = (over: Record<string, unknown> = {}) => ({
+    read_at: 1_000,
+    error: '',
+    source: 'goal',
+    repository: 'acme/widgets',
+    number: 12,
+    head: HEAD,
+    session_head: HEAD,
+    head_matches: true,
+    required_only: false,
+    not_counted: 0,
+    counts: { pass: 2, fail: 0, pending: 0, skipping: 1, cancel: 0 },
+    caution: false,
+    checks: [{ name: 'lint', bucket: 'pass', completed_at: 900 }],
+    ...over,
+  });
   const show = async (
     cites: string[],
     reasons = ['line-not-shown-by-a-check'],
     lines: string[] = [],
     scope = 'final',
+    {
+      scan = zero as Record<string, unknown> | null,
+      extra = [] as readonly ReturnType<typeof fact>[],
+      assessment = {},
+      session = {},
+      goal = {},
+    } = {},
   ) => {
     const criteria = {
-      goal: { ...CANT_TELL, result: 'consistent with the evidence read', cites },
+      goal: { ...CANT_TELL, result: 'consistent with the evidence read', cites, ...goal },
       ...(lines.length ? { line_1: CANT_TELL } : {}),
     };
     await open(
@@ -382,10 +423,12 @@ describe('what the reader can verify without a recorded check', () => {
         session: {
           state: 'idle',
           annotation_window_start: 100,
-          annotation_assessment: { ...ASSESSMENT, scope, criteria },
+          annotation_assessment: { ...ASSESSMENT, scope, criteria, ...assessment },
+          ...session,
         },
         routes: {
-          '/api/project-context': contextRoute([fact('u', 200), ...messages], {
+          '/api/project-context': contextRoute([fact('u', 200), ...messages, ...extra], {
+            tool_reports: scan ? [scan] : [],
             analysis_levels: [
               {
                 harness: 'claude',
@@ -433,8 +476,116 @@ describe('what the reader can verify without a recorded check', () => {
     await show(['m1'], ['line-not-shown-by-a-check', 'scan-incomplete']);
     expect(card().textContent).not.toContain('only the agent’s messages');
   });
-  it('asks the reader to continue an idle session after the last turn fell short', async () => {
-    await show(['m1'], ['outcome-not-reached'], [], 'last-turn');
-    expect(stepText()).toContain('Ask the agent to continue');
+  const run = 'Run a check that shows this line';
+  const neutral = 'Check progress again.';
+  const unknownGoal = { result: CANT_TELL.result };
+  it.each([
+    ['local', { extra: [check('c', 500, 'passed')] }, run],
+    [
+      'CI command',
+      {
+        extra: [fact('ci', 500, { type: 'tool_report', subject: 'ci_command', result: 'passed' })],
+      },
+      run,
+    ],
+    ['CI error', { assessment: { ci: record({ error: 'gh-failed' }) } }, 'recorded result'],
+    ['empty CI', { assessment: { ci: record({ checks: [] }) } }, 'recorded result'],
+    [
+      'merged CI',
+      {
+        assessment: {
+          ci: record({ head_matches: false, merged_in: true, session_head: 'b'.repeat(40) }),
+        },
+      },
+      run,
+    ],
+    ['partial scan', { scan: { ...zero, reads_from: 100 } }, neutral],
+    ['unread helpers', { scan: { ...zero, subagent_transcripts_unread: 1 } }, neutral],
+    ['missing count', { scan: { ...zero, passed: null } }, neutral],
+    ['session CI', { assessment: { ci: record() } }, run],
+    ['aggregate', { scan: { ...zero, ci_not_recorded: 1 } }, run],
+    ['zero', {}, 'recorded result'],
+    [
+      'other commit',
+      { assessment: { ci: record({ head_matches: false, session_head: 'b'.repeat(40) }) } },
+      'recorded result',
+    ],
+    ['missing', { scan: null }, neutral],
+    ['incomplete', { scan: { ...zero, commands_unreadable: true } }, neutral],
+    ['unread calls', { scan: { ...zero, unread_calls: 1 } }, neutral],
+    [
+      'checks cut',
+      { assessment: { coverage: { ...COVERED, tail_truncated: true, unread_checks: 1 } } },
+      'Prompt size limit',
+    ],
+    ['excerpt', { assessment: { coverage: { ...COVERED, goal_source: 'excerpt' } } }, 'excerpt'],
+    ['unroomed', { assessment: { coverage: { ...COVERED, goal_source: 'unroomed' } } }, 'excerpt'],
+  ] as const)(
+    'gives readers the same advice on card and line for %s',
+    async (_, options, words) => {
+      await show(['m1'], undefined, ['Ship it'], 'final', options);
+      expect(stepText()).toContain(words);
+      await openSessionTechnicalTab('Evidence');
+      expect(textOf('[data-next-result-row="line_1"] [data-next-step-line] p')).toContain(words);
+    },
+  );
+  it('tells a reader with a recorded pass what would verify the whole goal', async () => {
+    await show(['m1'], undefined, [], 'final', {
+      goal: unknownGoal,
+      extra: [check('c', 500, 'passed')],
+    });
+    expect(card().textContent).not.toContain('only the agent’s messages');
+    expect(stepText()).toContain('Run a check that shows your goal');
+    await openSessionTechnicalTab('Evidence');
+    expect(textOf('[data-next-result-row="goal"] [data-next-step-line] p')).toContain(
+      'Run a check that shows your goal',
+    );
+  });
+  it('tells a reader how many files changed without a check', async () => {
+    await show(['m1'], undefined, [], 'final', {
+      goal: { ...unknownGoal, why: 'no-work-shown' },
+      extra: [fact('w', 300, { type: 'tool_report', subject: 'write', summary: 'notes.md' })],
+    });
+    expect(card().textContent).toContain('The agent changed 1 file');
+    expect(stepText()).toContain('recorded result');
+  });
+  const missed = { result: 'not reached at this stop', detail: 'Work remains.' };
+  it.each([
+    [{ state: 'idle' }, 'Ask the agent to continue'],
+    [{ state: 'needs_input' }, 'pending input'],
+    [{ state: 'idle', ended_at: 1050 }, 'Review the result'],
+  ] as const)(
+    'gives a reader the next action after the last turn for %j',
+    async (session, words) => {
+      await show(['m1'], ['outcome-not-reached'], [], 'last-turn', { session, goal: missed });
+      expect(stepText()).toContain(words);
+      if (words !== 'Ask the agent to continue')
+        expect(stepText()).not.toMatch(/Ask the agent to continue|Let the session/);
+    },
+  );
+  it.each([
+    ['working', { session: { state: 'working' } }],
+    ['mid-flight', { assessment: { scope: 'mid-flight' } }],
+    ['failed check', { extra: FACTS }],
+    ['mixed', {}],
+    [
+      'newer failure',
+      {
+        session: {
+          annotation_reading_withheld: 'The check failed.',
+          annotation_reading_withheld_at: 1100,
+          annotation_reading_withheld_reason: 'claude-failed',
+        },
+      },
+    ],
+  ] as const)('does not ask the reader to continue for %s', async (name, options) => {
+    await show(
+      ['m1'],
+      ['outcome-not-reached', ...(name === 'mixed' ? ['scan-incomplete'] : [])],
+      [],
+      'last-turn',
+      { ...options, goal: missed },
+    );
+    expect(stepText()).not.toContain('Ask the agent to continue');
   });
 });

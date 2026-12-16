@@ -13,6 +13,8 @@ import { analysisRow, workObject } from './level';
 import { conflictCandidates } from '../intent/work';
 import { buildModel } from './model';
 import { monitorLevel, parseLease } from './monitor';
+import { GOAL_UNCLEAR_RESULT } from './sentences';
+import { checkStep, lineStepOf, STEPS } from './nextStep';
 import { driftAnswer, resultStale, resultState } from './result';
 import {
   ASSISTANT_ONLY,
@@ -200,5 +202,21 @@ export function pageView(item: DriftCase): unknown {
       detail: prior.row.detail,
     })),
   };
-  return JSON.parse(JSON.stringify(view)) as unknown;
+  const step = checkStep(model);
+  return JSON.parse(
+    JSON.stringify({
+      ...view,
+      ...(!stale &&
+      !view.failed_check &&
+      shape?.criteria.some(
+        (row) =>
+          resultState(row) === 'cant-tell' &&
+          row.result !== GOAL_UNCLEAR_RESULT &&
+          lineStepOf(row.why, row.limit) === STEPS.runCheckLine,
+      ) &&
+      step !== 'checkAgain'
+        ? { check_step: step }
+        : {}),
+    }),
+  ) as unknown;
 }

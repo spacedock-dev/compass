@@ -339,11 +339,14 @@ function noEvidence(
       reasons.length === 1 &&
       reasons[0] === 'line-not-shown-by-a-check'
     ) {
+      if (messagesOnly(model))
+        return [
+          'Compass’s reader thought your goal looked done. It cited only the agent’s messages, so Compass couldn’t verify the result.',
+          STEPS.nameResult,
+        ];
       return [
-        messagesOnly(model)
-          ? 'Compass’s reader thought your goal looked done. It cited only the agent’s messages, so Compass couldn’t verify the result.'
-          : 'Compass could not verify a recorded result for your goal.',
-        STEPS.nameResult,
+        files ? said : 'Compass could not verify a recorded result for your goal.',
+        STEPS.runCheck,
       ];
     }
     return [said, absenceStep('no-lines')];
@@ -366,7 +369,7 @@ function noEvidence(
    qualifies a Can't tell the reading's rows found nothing for, or ''. */
 type Absence = readonly [word: string, sentence: string, step: NextStep | null, lean?: string];
 
-function absence(model: ReturnType<typeof useDrift>['model']): Absence | null {
+function absence(model: ReturnType<typeof useDrift>['model'], refusal: string): Absence | null {
   const { annotation, raw, shape, entries, source, analysis, estimate, stale } = model;
   if (stale) {
     return [
@@ -418,16 +421,28 @@ function absence(model: ReturnType<typeof useDrift>['model']): Absence | null {
     if (
       shortRecord &&
       shape.scope === 'last-turn' &&
-      nativeSession(model.session)['state'] === 'idle' &&
-      endedAt(model.session) === null &&
       answer.kind !== 'failed-check' &&
       reasons.length === 1
-    )
-      return [
+    ) {
+      const state = nativeSession(model.session)['state'];
+      const missed = (step: NextStep): Absence => [
         GLOSSARY.cantTell.plain,
         'The last check didn’t reach your goal.',
-        STEPS.continueSession,
+        step,
       ];
+      if (endedAt(model.session) !== null)
+        return missed({
+          control: null,
+          sentence: 'Review the result in the ended session against your goal.',
+        });
+      if (state === 'needs_input')
+        return missed({
+          control: null,
+          sentence:
+            'Review the pending input or approval request in the session and respond there.',
+        });
+      if (state === 'idle') return missed(STEPS.continueSession);
+    }
     if (early !== null || shortRecord)
       return [
         GLOSSARY.tooEarlyToTell.plain,
@@ -482,6 +497,10 @@ function absence(model: ReturnType<typeof useDrift>['model']): Absence | null {
     ];
   // Not checked yet points at Check progress, which no harness without a reading route offers: say nothing.
   if (!readingRoute(model.payload, model.session)) return null;
+  const noReader = routeRefusal(model.payload, model.session);
+  const blocked: NextStep | null = refusal
+    ? { control: null, sentence: readingsOff(model.payload) ? STEPS.resumeAi.sentence : refusal }
+    : null;
   return [
     GLOSSARY.notCheckedYet.plain,
     needsPass
@@ -490,7 +509,7 @@ function absence(model: ReturnType<typeof useDrift>['model']): Absence | null {
         ? 'The Live monitor has not completed a check yet.'
         : 'Compass has no saved progress check for this goal.',
     // With no CLI to run it, the press is not offered, so the step cannot point at it.
-    absenceStep(routeRefusal(model.payload, model.session) ? 'no-reader' : 'not-checked'),
+    noReader ? absenceStep('no-reader') : (blocked ?? absenceStep('not-checked')),
   ];
 }
 
@@ -523,7 +542,13 @@ export function SessionProgressLevel() {
   );
 }
 
-export function ProgressAnswer({ focus }: { readonly focus: boolean }) {
+export function ProgressAnswer({
+  focus,
+  refusal,
+}: {
+  readonly focus: boolean;
+  readonly refusal: string;
+}) {
   const { ctx, model } = useDrift();
   const { annotation, raw, stale, pill: level } = model;
   const ref = useFocusKey<HTMLDivElement>(
@@ -539,7 +564,7 @@ export function ProgressAnswer({ focus }: { readonly focus: boolean }) {
       : formatTimestamp(readAt, model.generated);
   const unreadable = storeUnreadable(model.payload);
   if (model.job && !raw && !unreadable) return null;
-  const missing = !level ? absence(model) : null;
+  const missing = !level ? absence(model, refusal) : null;
   const held = !level && !missing && raw && !stale ? withheldReason(model) : '';
   const heldLevel = held ? levelStep(withheldToken(model)) : null;
   const heldStep = heldLevel ? afterDirection(heldLevel, model.unsettled) : null;

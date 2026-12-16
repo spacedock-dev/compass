@@ -13,7 +13,6 @@ const NAME_RESULT =
   'Check progress again, or use the goal command to name a recorded result, such as a created issue, a merged pull request or a file.';
 const TERMINAL_WORDS: Readonly<Partial<Record<StepName, string>>> = {
   nameResult: NAME_RESULT,
-  runCheckLine: NAME_RESULT,
   settleDirection: 'Settle the direction on the session page, then check progress again.',
   raisePrompt:
     'Raise the Prompt size limit in Settings on the board so the check reads more of the record, then check progress again. A larger check uses more of your AI allowance.',

@@ -11,7 +11,24 @@
    would help, the step says so and names none, so no reason is left without a next step.
    `nextStep.test.ts` enumerates every token against the producer's own vocabulary. */
 
+import { annotationLines } from '../intent/annotation';
+import { recordedChecks } from './result';
+import { isOutcomeLine } from './shape';
+import type { DriftModel } from './model';
 import { BASELINE_OPEN, STORED_WHY } from './sentences';
+
+export function checkStep({ shape, annotation, source, entries }: DriftModel, line = true) {
+  const coverage = shape?.coverage;
+  if (coverage && ['excerpt', 'unroomed'].includes(coverage.goal_source)) return 'excerptGoal';
+  if (coverage?.unread_checks) return 'raisePrompt';
+  const runs = recordedChecks(shape, source.scan, entries);
+  if (runs === 'unknown') return 'checkAgain';
+  if (runs === 'zero') return 'nameResult';
+  return line &&
+    (annotationLines(annotation).length || shape?.criteria.some((row) => isOutcomeLine(row.key)))
+    ? 'runCheckLine'
+    : 'runCheck';
+}
 
 export type NextControl =
   | 'direction'

@@ -7,7 +7,7 @@ import { isSampleSession } from '../intent/liveMonitor';
 import { RouteAnchor } from '../sessions/RouteAnchor';
 import { readingOn } from './actions';
 import { useDrift } from './context';
-import { STEPS, type NextControl, type NextStep } from './nextStep';
+import { checkStep, STEPS, type NextControl, type NextStep } from './nextStep';
 import { checkProgressShown, readingsOff } from './route';
 
 /* "Next step": the one plain action Compass chose for a reason it could not tell, with the control that does
@@ -31,9 +31,8 @@ export function NextStepLine({
   const { ctx, model } = useDrift();
   const { key } = model;
   const step =
-    (suggested === STEPS.runCheck || suggested === STEPS.runCheckLine) &&
-    !model.entries.some((entry) => entry.subject === 'check' || entry.subject === 'ci')
-      ? STEPS.nameResult
+    suggested === STEPS.runCheck || suggested === STEPS.runCheckLine
+      ? STEPS[checkStep(model, suggested === STEPS.runCheckLine)]
       : suggested;
   const sample = isSampleSession(model.session);
   const press = checkProgressShown(model);

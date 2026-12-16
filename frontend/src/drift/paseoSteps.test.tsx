@@ -43,7 +43,9 @@ it.each(matrix.cases)(
     for (const [index, line] of lines.entries()) {
       const lineStep = Object.values(item.lines)[index] as StepName;
       const action = line.querySelector('[data-next-step-line]');
-      expect(action?.getAttribute('data-next-step-control')).toBe('none');
+      expect(action?.getAttribute('data-next-step-control')).toBe(
+        lineStep === 'excerptGoal' ? 'goal-editor' : 'none',
+      );
       expect(action?.querySelector('p')?.textContent).toBe(
         `Next step · ${STEPS[lineStep].sentence}`,
       );

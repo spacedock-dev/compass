@@ -89,6 +89,10 @@ PANEL_DEPARTURES: dict[str, dict[str, Any]] = {
 }
 
 CONTINUE_STEP = {"sentence": "Ask the agent to continue in the Paseo composer.", "control": None}
+
+# The panel still gives its excerpt advice on the card alone.
+PANEL_DEPARTURES["unroomed"] = {"lines": {"goal": "runCheckLine", "line_1": "runCheckLine"}}
+
 SHORT = FULL[:8]
 PANEL = "/api/paseo/session?harness=claude&sid="
 BATCH = "/api/paseo/checks?session="
@@ -464,7 +468,7 @@ class PaseoTest(RuntimeTestCase):
                     adopted=None,
                     again_hint="",
                 )
-                for key, name in case["lines"].items():
+                for key, name in board_case["lines"].items():
                     label = "Goal" if key == "goal" else "Line 1"
                     self.assertTrue(
                         any(
@@ -708,7 +712,12 @@ class PaseoTest(RuntimeTestCase):
         row["state"] = "idle"
         row["annotation_line_1"] = "The queue drains"
         line = {"key": "line_1", "state": "cant-tell", "cites": [], "numbers": []}
-        view: dict[str, Any] = {"reading": True, "lines": [line], "unsettled": True}
+        view: dict[str, Any] = {
+            "reading": True,
+            "lines": [line],
+            "unsettled": True,
+            "check_step": "runCheckLine",
+        }
         context = {"sources": {"work": {"drift_views": [view]}}}
 
         def panel() -> dict[str, Any]:
