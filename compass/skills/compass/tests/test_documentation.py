@@ -1490,7 +1490,8 @@ class DocumentVocabularyTest(unittest.TestCase):
                 "Compass couldn't establish progress. The card gives the reason, such as an "
                 "unreadable saved check, a failed check or too little evidence, and one next "
                 "step with the control that does it: answer a later direction, edit the goal, "
-                "add a line, change the Prompt size limit, run a check or check progress again. "
+                "add a line, change the Prompt size limit, run a check, name a recorded result in "
+                "the goal, ask the agent to continue or check progress again. "
                 "Where nothing you can do would help, it says so. Where the model leans one way "
                 'on a line it could not settle, the line also says "Leaning: in line with your '
                 'goal · low confidence" or "Leaning: away from your goal · low confidence", '
