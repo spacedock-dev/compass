@@ -417,6 +417,23 @@ class FloorTest(unittest.TestCase):
         self.assertEqual(got.level, levels.NOT_ENOUGH)
         self.assertIn(levels.REASON_NO_PASSING_CHECK, got.reasons)
 
+    def test_the_reader_needs_more_than_a_stored_read_to_show_a_goal_or_line(self) -> None:
+        for name in ("goal", "line_1"):
+            for stale in (False, True):
+                with self.subTest(name=name, stale=stale):
+                    read = dict(
+                        check("read", SAVE + 10, "passed", changed=stale),
+                        subject="command",
+                        summary="rtk read f",
+                        cannot_fail=False,
+                    )
+                    facts = evidence([read, check("test", SAVE + 20, "passed")], scan(passed=1))
+                    sole = a_reading(**{name: criterion(reading.RESULT_CONSISTENT, "read")})
+                    self.assertEqual(levels.NOT_ENOUGH, analyze(sole, facts).level)
+                    both = a_reading(**{name: criterion(reading.RESULT_CONSISTENT, "read", "test")})
+                    got = analyze(both, facts)
+                    self.assertEqual((levels.NONE_OR_LOW, ("test",)), (got.level, got.cites))
+
     def test_a_goal_alone_can_read_none_or_low_when_a_passing_check_shows_it(self) -> None:
         got = analyze(a_reading(goal=criterion(reading.RESULT_CONSISTENT, "c1")), PASSING)
         self.assertEqual(got.level, levels.NONE_OR_LOW)

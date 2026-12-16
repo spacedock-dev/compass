@@ -335,6 +335,7 @@ def work_entries(session: dict[str, Json], semantic: Json) -> list[Entry]:
             answer=reading.answers_agent_question(fact),
         )
         for fact in mine
+        if not reading.read_only_report(fact)
     ]
 
 

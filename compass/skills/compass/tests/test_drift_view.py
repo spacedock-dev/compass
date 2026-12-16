@@ -252,6 +252,19 @@ class TheServedViewWithholdsWhatThePageWithholdsTest(unittest.TestCase):
         shown = view(case)
         return shown["pill"], terminal_drift.adapt(shown).level
 
+    def test_the_reader_sees_no_work_for_a_stored_issue_lookup(self) -> None:
+        session = {"harness": "claude", "sid": "s"}
+        fact = {
+            "source_session": session,
+            "type": "tool_report",
+            "subject": "command",
+            "at": 150,
+            "result": "passed",
+            "summary": "gh issue view 1",
+            "cannot_fail": False,
+        }
+        self.assertEqual([], drift_view.work_entries(session, {"facts": [fact]}))
+
     def test_the_reader_keeps_a_verified_creation_after_a_later_command(self) -> None:
         session = {"harness": "claude", "sid": "s"}
         fact = {

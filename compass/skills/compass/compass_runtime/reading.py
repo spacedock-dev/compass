@@ -47,6 +47,7 @@ import math
 import os
 import re
 import secrets
+import shlex
 import threading
 import time
 import unicodedata
@@ -544,58 +545,43 @@ def admits(consumer: str, subject: object) -> bool:
     return subject in CONSUMER_SUBJECTS.get(consumer, frozenset())
 
 
-# What can never fail, by its text: a program whose status is 0 whatever it does, a command on
-# the read-only list, and a line that ends by forcing a 0 status. The producer sets `cannot_fail`
-# from the parsed call and always publishes it, so this reads the published line only for an older
-# stored fact that lacks the key. The words are a copy of `project_context`'s lists, plus the
-# program names `records.ALWAYS_ZERO_WORDS` holds; a test holds each one to the producer.
-_NEVER_FAILS_WORDS = frozenset(
-    {"ls", "cat", "head", "tail", "grep", "rg", "find", "wc", "pwd", "echo", "which", "file",
-     "stat", "tree", "less", "sleep", "seq", "test", "[", "[["}
-)  # fmt: skip
-_NEVER_FAILS_PAIRS = frozenset(
-    {"git status", "git log", "git diff", "git show", "git rev-parse", "git merge-base"}
-)
-_NEVER_FAILS_TRIPLES = frozenset(
-    {
-        "gh pr view",
-        "gh run list",
-        "gh run watch",
-        "glab ci status",
-        "glab mr view",
-        "glab ci list",
-        "glab ci get",
-        "glab ci trace",
-    }
-)
+# Loop controls with no ordinary command result. In particular, `false` can report a failure.
+_NEVER_FAILS_WORDS = frozenset({"sleep", "seq", "test", "[", "[["})
 _STATUS_FORCED = re.compile(r"(?:\|\||;)\s*(?:true|:|exit\s+0)\s*$")
 
 
-def cannot_fail(entry: Mapping[str, Any]) -> bool:
-    """Whether a command's recorded exit status says nothing about it.
+def _summary_words(line: str) -> list[str]:
+    try:
+        words = shlex.split(line)
+    except ValueError:
+        words = line.split()
+    while words:
+        stripped, _ = records.strip_wrappers(records.launched_words(words))
+        if len(stripped) == len(words):
+            return stripped
+        words = stripped
+    return []
 
-    A command fact is withdrawn from every verdict and level on either ground: the producer
-    marked it, or its published line names a command that cannot fail. `false` is not here:
-    it always exits non-zero, which is a result, so it is left off the list.
-    """
+
+def read_only_report(entry: Mapping[str, Any]) -> bool:
+    """Older collectors marked successful reads as ordinary commands that could fail."""
+    if entry.get("subject") != COMMAND_SUBJECT or entry.get("output_redirected") is True:
+        return False
+    words = _summary_words(str(entry.get("summary") or "").rsplit(" (", 1)[0].strip())
+    return bool(words) and (records.read_only_command(words) or words[0] in _NEVER_FAILS_WORDS)
+
+
+def cannot_fail(entry: Mapping[str, Any]) -> bool:
+    """A bound CI result keeps its own rules. An old read never proves an outcome."""
     if entry.get("subject") not in (COMMAND_SUBJECT, CI_SUBJECT):
         return False
     flag = entry.get("cannot_fail")
-    if isinstance(flag, bool):
-        return flag
-    if entry.get("subject") == CI_SUBJECT:
+    if flag is True or read_only_report(entry):
+        return True
+    if flag is False or entry.get("subject") == CI_SUBJECT:
         return False
     line = str(entry.get("summary") or "").rsplit(" (", 1)[0].strip()
-    words = records.launched_words(line.split())
-    if not words:
-        return False
-    return bool(
-        _STATUS_FORCED.search(line)
-        or records.always_zero(words)
-        or words[0] in _NEVER_FAILS_WORDS
-        or " ".join(words[:2]) in _NEVER_FAILS_PAIRS
-        or " ".join(words[:3]) in _NEVER_FAILS_TRIPLES
-    )
+    return bool(_STATUS_FORCED.search(line) or records.always_zero(_summary_words(line)))
 
 
 @dataclass(frozen=True)
@@ -1446,6 +1432,7 @@ class LedgerEntry(TypedDict):
     result_at: NotRequired[float]
     # A command whose exit status says nothing about it, set by `build_ledger`.
     cannot_fail: NotRequired[bool]
+    output_redirected: NotRequired[bool]
     tail: NotRequired[str]
     # A person's message whole, which the prompt sends in place of the summary
     # only inside `WORDS_SHARE_DIVISOR`'s share. Absent on every other row.
@@ -2816,6 +2803,8 @@ def _add_report_fields(
     tail = tool_output.get(record_id) if isinstance(record_id, str) else None
     if row["subject"] in RESULT_SUBJECTS and tail:
         row["tail"] = _tail_field(tail)
+    if fact.get("output_redirected") is True:
+        row["output_redirected"] = True
     if cannot_fail(fact):
         row["cannot_fail"] = True
     row["changed_after"] = (

@@ -2167,10 +2167,10 @@ MASKED_VALUES_MAX = 4096
 TAIL_WITHHELD = "[output withheld: its masked values could not all be searched]"
 _SCRUB_MIN_CHARS = records.SCRUB_MIN_CHARS
 _WRITE_TOOLS = frozenset({"Write", "Edit", "MultiEdit", "NotebookEdit"})
-_ASSIGNMENT_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
+_ASSIGNMENT_RE = records.ASSIGNMENT_RE
 _NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 _PYTHON_RE = re.compile(r"^python(?:\d+(?:\.\d+)?)?$")
-_DURATION_RE = re.compile(r"^\d+(?:\.\d+)?[smhd]?$")
+
 _REDIRECT_RE = re.compile(r"^(?:\d*>&\d+|&>.*|\d*>>?.+|<.+)$")
 # What a substituted command, and a here-string's stdin word, publish instead
 # of their text (the parser's ruling is cited on `_ShellLexer`).
@@ -2201,12 +2201,6 @@ _SHELLS = frozenset({"bash", "sh", "zsh"})
 _SHELL_FLAGS_RE = re.compile(r"^-[eulc]+$")
 _SHELL_LONG_OPTIONS = frozenset({"--login", "--noprofile", "--norc"})
 _SHELL_WRAPPER_DEPTH = 2
-# `time -p` is a pair: its `-p` is the POSIX format flag, not an argument of the timed command.
-_WRAPPER_PAIRS = (["poetry", "run"], ["pipenv", "run"], ["pnpm", "exec"], ["time", "-p"])
-_UV_VALUE_OPTIONS = frozenset(
-    {"--with", "--with-requirements", "--python", "-p", "--project", "--directory", "--extra",
-     "--group", "--package", "--env-file", "--index"}
-)  # fmt: skip
 # Runners named by their first word, by their first two, and by three.
 _CHECK_WORDS = frozenset(
     {
@@ -2339,35 +2333,10 @@ _MOVED_TO_BACKGROUND_RE = re.compile(
     r"\A(?:Command running in background with ID: "
     r"|Command did not complete within its \d+s timeout and was moved to the background)"
 )
-# Owner, 2026-09-24: the closed read-only list. A segment that is neither a
-# check nor on it is timed, never kept as text; DRC-4692's levels compare the
-# time with each check's latest pass. Counted, never listed, never drift.
-_READ_ONLY_WORDS = frozenset(
-    {"ls", "cat", "head", "tail", "grep", "rg", "find", "wc", "pwd", "echo", "which", "file",
-     "stat", "tree", "less"}
-)  # fmt: skip
-_READ_ONLY_PAIRS = frozenset(
-    {"git status", "git log", "git diff", "git show", "git rev-parse", "git merge-base"}
-)
-# Owner, 2026-10-27: waiting on CI is not a change. These only read a pull request, a run or a
-# pipeline, so a polling loop stops ageing the passes before it. The ruling:
-# [DEC-23](docs/design-reading-a-session.md#amended-2026-10-27-owner-ci-polling-commands-are-read-only)  # noqa: E501
-# `gh run download` and `gh pr checkout` write files and are deliberately absent; a `--log`
-# sent to a file is a redirect, which `_reads_only` already refuses.
-_READ_ONLY_TRIPLES = frozenset(
-    {
-        "gh pr checks",
-        "gh pr view",
-        "gh run view",
-        "gh run list",
-        "gh run watch",
-        "glab ci status",
-        "glab mr view",
-        "glab ci list",
-        "glab ci get",
-        "glab ci trace",
-    }
-)
+# Also used by the offline command coverage report.
+_READ_ONLY_WORDS = records.READ_ONLY_WORDS
+_READ_ONLY_PAIRS = records.READ_ONLY_PAIRS
+_READ_ONLY_TRIPLES = records.READ_ONLY_TRIPLES
 # Words that write nothing: the loop and test keywords, and the commands a loop condition or a
 # polling loop's counter uses. `for`'s own header is `_for_header`.
 # An arithmetic command `((i++))` only sets a shell variable; a redirect on it is still read
@@ -2381,22 +2350,6 @@ _LOOP_WORDS = frozenset(
 _SYNTAX_WORDS = frozenset(
     {"{", "}", "if", "then", "else", "elif", "fi", "do", "done", "while", "until", "!"}
 )
-# Options that make a read-only command write or run something, per command:
-# `find -o` is an OR and stays read-only, `tree -o` writes a file.
-_WRITING_OPTIONS = {
-    "find": frozenset(
-        {"-delete", "-exec", "-execdir", "-ok", "-okdir", "-fprint", "-fprint0", "-fprintf", "-fls"}
-    ),
-    "tree": frozenset({"-o"}),
-    # `less -o FILE` and `-O FILE` write a log of what it reads; the attached `-oFILE` form is
-    # caught by `_reads_only`, which sees no `=` to split on.
-    "less": frozenset({"-o", "-O", "--log-file", "--LOG-FILE"}),
-    "git diff": frozenset({"--output"}),
-    "git log": frozenset({"--output"}),
-    "git show": frozenset({"--output"}),
-}
-# `-o FILE` may sit at the end of a flag cluster (`-So FILE`).
-_LESS_LOG_RE = re.compile(r"-[A-Za-z]*[oO]|--log-file", re.IGNORECASE)
 # A device that stores nothing, whichever operator writes to it (review W5).
 _HARMLESS_DEVICE_RE = re.compile(r"^/dev/(?:null|stdout|stderr|tty|fd/\d+)$")
 _CD_OPTION_RE = re.compile(r"^-[LPe@]+$")
@@ -2418,20 +2371,6 @@ def _is_pnpm_shorthand(words: list[str]) -> bool:
         and words[1:2] != []
         and (words[1] in _CHECK_WORDS or tuple(words[1:3]) in _SHORTHAND_PAIRS)
     )
-
-
-def _skip_options(words: list[str], takes_value: frozenset[str]) -> list[str]:
-    while words and words[0].startswith("-"):
-        words = words[2:] if words[0] in takes_value else words[1:]
-    return words
-
-
-def _unwrap_rtk(words: list[str]) -> list[str]:
-    """The words behind a leading `rtk`. `rtk lint` is rtk's own name for the eslint runner
-    (`rtk rewrite 'eslint .'` prints `rtk lint .`); a bare `lint` stays no runner."""
-    if words[1:2] in (["proxy"], ["bypass"]):
-        return words[2:]
-    return ["eslint", *words[2:]] if words[1:2] == ["lint"] else words[1:]
 
 
 def _cd_behind(words: list[str]) -> list[str] | None:
@@ -2460,56 +2399,8 @@ def _decides_the_command(words: list[str]) -> bool:
 
 
 def _stripped(words: list[str]) -> tuple[list[str], bool]:
-    """Item 3's stripping, and whether `rtk` wrapped the runner (owner, 2026-09-24)."""
-    rtk = False
-    while words:
-        if _ASSIGNMENT_RE.match(words[0]):
-            words = words[1:]
-        elif words[0] == "rtk":
-            # `rtk proxy` and its 1.1.0 name `rtk bypass` are unfiltered: the runner's
-            # own output and status pass through, so only another `rtk` form reads the
-            # flag alone.
-            proxied = words[1:2] in (["proxy"], ["bypass"])
-            words, rtk = _unwrap_rtk(words), rtk or not proxied
-        elif words[:2] == ["uv", "run"]:
-            words = _skip_options(words[2:], _UV_VALUE_OPTIONS)
-        elif words[:2] in _WRAPPER_PAIRS:
-            words = words[2:]
-        elif words[0] in ("npx", "bunx", "time") or _is_pnpm_shorthand(words):
-            words = words[1:]
-        elif os.path.basename(words[0]) == "env":
-            command = _env_command(words[1:])
-            if command is None:
-                break
-            words = command
-        elif words[0] == "timeout":
-            # `-s KILL` and `-k 5` carry a value; `--signal=KILL` does not.
-            words = _skip_options(words[1:], frozenset({"-s", "-k", "--signal", "--kill-after"}))
-            words = words[1:] if words and _DURATION_RE.match(words[0]) else words
-        else:
-            break
-    return _cd_behind(words) or words, rtk
-
-
-def _env_command(words: list[str]) -> list[str] | None:
-    """The command `env` runs, past assignments, `-i`, `-u NAME` and `--`; None
-    for any other option. `-S` re-splits a string and `-C` changes directory,
-    so neither is a wrapper (owner, 2026-09-25)."""
-    while words:
-        word = words[0]
-        if _ASSIGNMENT_RE.match(word) or word in ("-i", "--ignore-environment", "-"):
-            words = words[1:]
-        elif word in ("-u", "--unset"):
-            words = words[2:]
-        elif word.startswith("--unset=") or (word.startswith("-u") and len(word) > 2):
-            words = words[1:]
-        elif word == "--":
-            return words[1:] or None
-        elif word.startswith("-"):
-            return None
-        else:
-            return words
-    return None
+    words, filtered = records.strip_wrappers(words, shorthand=_is_pnpm_shorthand)
+    return _cd_behind(words) or words, filtered
 
 
 def _strip_runner_prefix(words: list[str]) -> list[str]:
@@ -4032,7 +3923,7 @@ def _listed_inner(words: list[str]) -> list[str]:
         stripped, _rtk = _stripped(current)
         if stripped and os.path.basename(stripped[0]) in _LISTED_WRAPPERS:
             takes = _LISTED_WRAPPERS[os.path.basename(stripped[0])]
-            stripped = _skip_options(stripped[1:], takes)
+            stripped = records.skip_options(stripped[1:], takes)
         if stripped == current or not stripped:
             return stripped or current
         current = stripped
@@ -4203,26 +4094,9 @@ def _reads_only(redirects: list[_Redirect], words: list[str]) -> bool:
     """
     if _writes_a_file(redirects):
         return False
-    if words[0] == "date":
-        # Both GNU and BSD accept a positional clock-setting operand. Keep
-        # the portable display forms closed rather than just excluding -s.
-        args = [w for w in words[1:] if w not in {"-u", "--utc", "--universal"}]
-        return not args or (len(args) == 1 and args[0].startswith("+"))
-    if words[:2] == ["gh", "api"]:
-        return _gh_api_reads_only(words[2:])
-    writing = _WRITING_OPTIONS.get(words[0]) or _WRITING_OPTIONS.get(" ".join(words[:2]))
-    if (writing and writing & {w.split("=", 1)[0] for w in words[1:]}) or (
-        words[0] == "less" and any(_LESS_LOG_RE.match(w) for w in words[1:])
-    ):
+    if words[0] == "jq" and any(r.kind in _WRITE_OPERATORS for r in redirects):
         return False
-    if _for_header(words):
-        return True
-    return (
-        " ".join(words[:3]) in _READ_ONLY_TRIPLES
-        or " ".join(words[:2]) in _READ_ONLY_PAIRS
-        or words[0] in _READ_ONLY_WORDS
-        or words[0] in _LOOP_WORDS
-    )
+    return _for_header(words) or words[0] in _LOOP_WORDS or records.read_only_command(words)
 
 
 # `time -p for ((…))` is the longest header that can precede a `do` without a separator.
@@ -4267,45 +4141,7 @@ def _for_header(words: list[str]) -> bool:
     return len(words) >= 3 and words[2] == "in"
 
 
-def _gh_api_reads_only(args: list[str]) -> bool:
-    """A REST GET without body/field flags, headers, caching or unknown options.
-
-    gh changes its default method to POST when fields are supplied. Cache
-    writes locally; a header may override the HTTP method at the endpoint.
-    """
-    value_options = {"-X", "--method", "-q", "--jq", "-t", "--template", "--hostname"}
-    boolean_options = {
-        "--paginate",
-        "--slurp",
-        "--silent",
-        "--include",
-        "-i",
-        "--verbose",
-        "--allow-escape-sequences",
-    }
-    endpoints: list[str] = []
-    index = 0
-    while index < len(args):
-        word = args[index]
-        index += 1
-        option, sep, value = word.partition("=")
-        if not sep and word[:2] in {"-X", "-q", "-t"} and len(word) > 2:
-            option, value = word[:2], word[2:]
-        if option in value_options:
-            if not value:
-                if index == len(args):
-                    return False
-                value = args[index]
-                index += 1
-            if option in {"-X", "--method"} and value != "GET":
-                return False
-        elif word in boolean_options:
-            continue
-        elif word.startswith("-"):
-            return False
-        else:
-            endpoints.append(word)
-    return len(endpoints) == 1 and endpoints[0].lstrip("/") != "graphql"
+_gh_api_reads_only = records.gh_api_reads_only
 
 
 def _evidence_at(run: dict[str, Any]) -> float:
@@ -6809,6 +6645,8 @@ class _ToolReportTally:
                 "cwd": call.directories[index]
                 if call.placed[index] and not call.directory_decided_before(index)
                 else "",
+                # Titles omit redirects. Keep the distinction without publishing a target.
+                "output_redirected": _writes_a_file(call.parts[index].redirects),
                 "cannot_fail": masked,
                 "changes_later_in_call": any(
                     i > index
@@ -6852,9 +6690,9 @@ class _ToolReportTally:
             if ci
             else (_COMMAND_FAILED_RANK if latest["result"] == "failed" else _COMMAND_RANK),
         }
-        # Always published, so a reader can tell a command that can fail from an older fact that
-        # never said: only the latter is read by its text.
         entry["cannot_fail"] = bool(latest["cannot_fail"])
+        if latest.get("output_redirected"):
+            entry["output_redirected"] = True
         if latest.get("created_artifact"):
             entry["created_artifact"] = True
         unrecorded = _earlier_unrecorded_ats(history, index)
@@ -7884,7 +7722,7 @@ def _views_only(redirects: list[_Redirect], words: list[str]) -> bool:
     if program in _VIEWERS or " ".join(words[:2]) == "git blame":
         return True
     if program == "sed":
-        return _sed_is_view(words[1:])
+        return records.sed_is_view(words[1:])
     if program == "awk":
         # A program's own `print > "f"`, `print | "cmd"` and `system(...)` write; a comparison
         # that merely contains `>` also withdraws, the safe side of a name-only match. gawk's
@@ -7898,85 +7736,6 @@ def _views_only(redirects: list[_Redirect], words: list[str]) -> bool:
             or re.search(r"[>|]|system\s*\(", w) is not None
             for w in words[1:]
         )
-    return False
-
-
-def _sed_is_view(args: list[str]) -> bool:  # noqa: C901 - one branch per sed option form
-    """Whether a sed call only prints: no `-i`, no program read from a file, and no program
-    that writes (`w`, `W`, the `w` flag of `s`) or runs a command (GNU `e`, the `e` flag)."""
-    programs: list[str] = []
-    expect_program = False
-    for arg in args:
-        if expect_program:
-            programs.append(arg)
-            expect_program = False
-        elif arg.startswith("--"):
-            if arg.startswith(("--in-place", "--file")):
-                return False
-            if arg == "--expression":
-                expect_program = True
-            elif arg.startswith("--expression="):
-                programs.append(arg.partition("=")[2])
-        elif arg.startswith("-") and len(arg) > 1:
-            flags = arg[1:]
-            if "i" in flags or "f" in flags:
-                return False
-            if "e" in flags:
-                # `-e SCRIPT`, or `-eSCRIPT` with the script joined to the flag.
-                tail = flags.partition("e")[2]
-                if tail:
-                    programs.append(tail)
-                else:
-                    expect_program = True
-        elif not programs:
-            programs.append(arg)
-    return not any(_sed_program_acts(program) for program in programs)
-
-
-# Commands that take the rest of their line as text, a label or a file to read, so a letter in it
-# is no command.
-_SED_TEXT_COMMANDS = frozenset("aicbtT:rR")
-
-
-def _sed_program_acts(program: str) -> bool:  # noqa: C901 - one branch per kind of sed token
-    """Whether a sed program writes a file or runs a command, read in one pass.
-
-    A regex scan for `e` and `w` was quadratic on a long program with delimiters that never recur,
-    and missed an escaped delimiter and a numbered address (`1w FILE`). This walks the program
-    once: addresses and regexes are skipped (honouring backslash escapes), `s` and `y` consume
-    their delimited parts, and only a letter in command position counts.
-    """
-    i, n = 0, len(program)
-
-    def skip_delimited(start: int, delimiter: str) -> int:
-        j = start
-        while j < n and program[j] != delimiter:
-            j += 2 if program[j] == "\\" else 1
-        return j + 1
-
-    while i < n:
-        c = program[i]
-        if c in " \t\n;{}!,~+$" or c.isdigit():
-            i += 1
-        elif c == "/":
-            i = skip_delimited(i + 1, "/")
-        elif c == "\\" and i + 1 < n:
-            i = skip_delimited(i + 2, program[i + 1])
-        elif c in "ewW":
-            return True
-        elif c in "sy" and i + 1 < n:
-            delimiter = program[i + 1]
-            i = skip_delimited(skip_delimited(i + 2, delimiter), delimiter)
-            flags_start = i
-            while i < n and (program[i].isalnum()):
-                i += 1
-            if c == "s" and any(flag in "ewW" for flag in program[flags_start:i]):
-                return True
-        elif c in _SED_TEXT_COMMANDS:
-            while i < n and program[i] not in ";\n":
-                i += 1
-        else:
-            i += 1
     return False
 
 
@@ -12507,6 +12266,7 @@ def _semantic_fact_from_event(
         "listed_by_reader",
         "tier",
         "cannot_fail",
+        "output_redirected",
         "result",
         "result_source",
         "result_reason",

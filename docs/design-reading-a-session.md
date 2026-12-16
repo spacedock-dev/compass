@@ -10564,6 +10564,43 @@ the record shows them. When Compass withdraws a pass, it keeps the check's
 citation so a rerun cannot erase the finding from the earlier reading. An older
 reading without that citation needs one identifiable aged check in its window.
 
+### Amended 2026-12-16 (owner, #1615 and #1616) A read keeps a pass fresh and cannot show completion
+
+This extends DEC-23 item 3 and DEC-29 items 3, 4 and 6. If the agent runs the tests
+and then looks up an issue, the tests still count. The lookup itself shows nothing
+about whether the agent finished the work.
+
+The closed list gains these commands. A redirect to a file still counts as a change.
+
+- `sed -n` with a visible script. In-place edits (`-i` or `--in-place`), a script
+  file (`-f` or `--file`), a `w` or `W` command, a writing `s///w` flag or a
+  script that runs another command can change files.
+- `jq` without an output redirect. Even a redirect to `/dev/null` takes it off the list.
+- `gh issue view`, `gh issue list`, `gh label list`, `gh project view`,
+  `gh project item-list`, `gh project field-list`, `gh auth status` and `gh pr diff`.
+- `git branch` when listing branches. A name alone creates a branch. Deleting,
+  renaming, copying, setting or unsetting an upstream and editing a description
+  count as changes. A pattern after `--list` only selects branches to show.
+- `git fetch`, even though it can update Git's own records.
+
+The same rule applies after a command hook rewrites the call (#1614). Compass reads
+`rtk read` as `cat`, or as `head` or `tail` with `--head-lines` or `--tail-lines`.
+A bare `read` is a shell builtin. Neither `rtk proxy` nor `rtk bypass` turns it
+into a file read.
+
+An older record can call a read a passed command. Compass checks the command again
+even when the record says it could fail. The read supplies no work or support for
+a consistent goal or outcome line, even on a saved reading. A passing test or a
+CI result bound to the session can still show the outcome. Command titles omit
+redirects, so Compass keeps whether the call wrote to a file. When an old title
+alone looks like a read, Compass withholds that pass.
+
+No separate score for item 9's ordinary commands is on record. The broader
+[October 30 run](abstention/README.md#tenth-qualification-outcome-2026-10-30)
+had two false reassurances in 96 questions. The
+[October 31 retry](abstention/README.md#retry-qualification-outcome-2026-10-31)
+had none in 96. Neither tells us how often a model cited a read as proof.
+
 ## DEC-30: Compass may read a pull request's CI state when the reader presses Analyze
 
 Decided by the owner on 2026-10-27 (DRC-4973). This layer writes the ruling down; the layers that follow build
