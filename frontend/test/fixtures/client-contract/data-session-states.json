@@ -2501,7 +2501,7 @@
     },
     "headers": {
       "Cache-Control": "no-store",
-      "Content-Length": "71936",
+      "Content-Length": "71934",
       "Content-Security-Policy": "frame-ancestors 'none'; object-src 'none'; base-uri 'none'",
       "Content-Type": "application/json",
       "X-Compass-Revision": "1900000000.1"
