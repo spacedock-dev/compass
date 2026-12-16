@@ -204,6 +204,17 @@ class DocumentsTestsReadAreNotProseTest(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertEqual({**ALL_OFF, "python_suites": "true"}, lanes_of(path))
 
+    def test_a_how_to_guide_the_tests_read_is_never_skipped_as_prose(self) -> None:
+        # The guides and the page that redirects to them are read by name in the documentation
+        # tests and the snippet test. Classing one as prose would skip the suites that read it.
+        guides = sorted(
+            path.relative_to(ROOT).as_posix() for path in (ROOT / "docs/how-to").glob("*.md")
+        )
+        self.assertGreater(len(guides), 27)
+        for path in ("HOW_TO_USE.md", *guides):
+            with self.subTest(path=path):
+                self.assertEqual("true", lanes_of(path)["python_suites"])
+
     def test_data_the_python_tests_read_runs_only_those_suites(self) -> None:
         for path in (
             "compass/skills/compass/SKILL.md",

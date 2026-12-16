@@ -68,7 +68,8 @@ class PaseoPluginGuideTest(unittest.TestCase):
         how_to = SERVER_PATH.parents[3] / "docs/how-to"
         index = (how_to / "README.md").read_text(encoding="utf-8")
         for guide in sorted(how_to.glob("*.md")):
-            if guide.name == "README.md":
+            # The Work map guide's old path is a redirect, so the index names the new one.
+            if guide.name in {"README.md", "05-plan-board.md"}:
                 continue
             with self.subTest(guide=guide.name):
                 self.assertIn(f"]({guide.name})", index)
@@ -130,7 +131,7 @@ class TrackerPlanGuideTest(unittest.TestCase):
             '"issue_text": false',
         ):
             self.assertIn(limit, " ".join(section.split()))
-        guide = (root / "docs/how-to/05-plan-board.md").read_text(encoding="utf-8")
+        guide = (root / "docs/how-to/17-work-map.md").read_text(encoding="utf-8")
         self.assertIn('"issue_text": false', guide)
 
     def test_workspace_tracker_refusal_sentences_are_documented(self) -> None:
@@ -195,7 +196,7 @@ class TrackerPlanGuideTest(unittest.TestCase):
     def test_public_setup_covers_workspace_sources_and_tracker_asks(self) -> None:
         root = SERVER_PATH.parents[3]
         readme = (root / "README.md").read_text(encoding="utf-8")
-        guide = (root / "docs/how-to/05-plan-board.md").read_text(encoding="utf-8")
+        guide = (root / "docs/how-to/17-work-map.md").read_text(encoding="utf-8")
         prompt = guide.split("## Let your agent set it up", 1)[1].split("## ", 1)[0]
         asks = guide.split("## Show tracker asks", 1)[1].split("## ", 1)[0]
         for document, passage, expected in (
@@ -213,7 +214,7 @@ class TrackerPlanGuideTest(unittest.TestCase):
 
     def test_a_person_can_copy_tracker_settings_and_find_the_off_switches(self) -> None:
         root = SERVER_PATH.parents[3]
-        guide = (root / "docs/how-to/05-plan-board.md").read_text(encoding="utf-8")
+        guide = (root / "docs/how-to/17-work-map.md").read_text(encoding="utf-8")
         tracker_setup = guide.split("## Set up a GitHub plan", 1)[1].split(
             "## Set it up yourself", 1
         )[0]
@@ -930,12 +931,60 @@ def handler_methods(source: str) -> dict[str, str]:
     raise AssertionError(msg)
 
 
+# The guides cut from the old HOW_TO_USE.md, one per task, named by literal path so that
+# scripts/ci_scope.py runs these tests when one changes. HowToGuidesAreGuardedTest holds the list
+# to the folder.
+MOVED_GUIDES = (
+    "docs/how-to/01-find-launcher.md",
+    "docs/how-to/02-old-python.md",
+    "docs/how-to/03-ask-from-a-session.md",
+    "docs/how-to/04-ask-lane.md",
+    "docs/how-to/05-live-board.md",
+    "docs/how-to/06-codex-hooks.md",
+    "docs/how-to/07-droid-hooks.md",
+    "docs/how-to/08-pi-prompts.md",
+    "docs/how-to/09-opencode-waits.md",
+    "docs/how-to/10-missing-harness.md",
+    "docs/how-to/11-nest-a-run.md",
+    "docs/how-to/12-check-progress.md",
+    "docs/how-to/13-managed-settings.md",
+    "docs/how-to/14-project-checks.md",
+    "docs/how-to/15-gitlab-pipeline.md",
+    "docs/how-to/16-stage-alert.md",
+    "docs/how-to/19-usage-quota.md",
+    "docs/how-to/20-status-line.md",
+    "docs/how-to/21-reach-nudges.md",
+    "docs/how-to/22-quiet-hours.md",
+    "docs/how-to/23-ports-and-state.md",
+    "docs/how-to/24-stop-dashboard.md",
+    "docs/how-to/25-turn-off.md",
+    "docs/how-to/26-troubleshooting.md",
+)
+# The guides that were never part of that page.
+OTHER_GUIDES = (
+    "docs/how-to/17-work-map.md",
+    "docs/how-to/18-work-map-settings.md",
+    "docs/how-to/27-paseo-plugin.md",
+)
+GUIDE_FIND = "docs/how-to/01-find-launcher.md"
+GUIDE_PYTHON = "docs/how-to/02-old-python.md"
+GUIDE_HOOKS = "docs/how-to/05-live-board.md"
+GUIDE_CODEX_HOOKS = "docs/how-to/06-codex-hooks.md"
+GUIDE_DROID = "docs/how-to/07-droid-hooks.md"
+GUIDE_NEST = "docs/how-to/11-nest-a-run.md"
+GUIDE_PROGRESS = "docs/how-to/12-check-progress.md"
+GUIDE_USAGE = "docs/how-to/19-usage-quota.md"
+GUIDE_STATUS_LINE = "docs/how-to/20-status-line.md"
+GUIDE_PORTS = "docs/how-to/23-ports-and-state.md"
+GUIDE_WORK_MAP = "docs/how-to/17-work-map.md"
+
 DOC_VOCABULARY_FILES = (
     "README.md",
     "docs/how-it-works.md",
     "docs/promise-map.md",
     "COMPATIBILITY.md",
     "HOW_TO_USE.md",
+    *MOVED_GUIDES,
     "HOW_TO_USE_TERMINAL.md",
     "MANUAL.md",
     "SECURITY.md",
@@ -1165,6 +1214,7 @@ class DocumentVocabularyTest(unittest.TestCase):
             },
             set(DOC_VOCABULARY_FILES),
         )
+        self.assertLessEqual(set(MOVED_GUIDES), set(DOC_VOCABULARY_FILES))
 
     def test_a_reader_knows_the_board_warns_when_neither_opencode_table_is_readable(self) -> None:
         dashboard = (SERVER_PATH.parent / "reference" / "dashboard.md").read_text(encoding="utf-8")
@@ -2876,9 +2926,9 @@ class ClaudeAllowanceSourceDocumentationTest(unittest.TestCase):
                 ),
             ),
             (
-                "HOW_TO_USE.md",
+                GUIDE_STATUS_LINE,
                 (
-                    "### Show Claude's allowance on the board from your status line",
+                    "## Show Claude's allowance on the board from your status line",
                     "--forward-usage >/dev/null 2>&1",
                     (
                         "Turn off quota reading hides Claude's figures from this source too, in "
@@ -4005,6 +4055,7 @@ class TheLiveMonitorIsSaidToCallAModelTest(unittest.TestCase):
         "README.md",
         "docs/how-it-works.md",
         "HOW_TO_USE.md",
+        *MOVED_GUIDES,
         "HOW_TO_USE_TERMINAL.md",
         "MANUAL.md",
         "SECURITY.md",
@@ -4104,12 +4155,13 @@ class OneNamePerThingTest(unittest.TestCase):
     PROSE_FILES = (
         "README.md",
         "HOW_TO_USE.md",
+        *MOVED_GUIDES,
         "HOW_TO_USE_TERMINAL.md",
         "MANUAL.md",
         "COMPATIBILITY.md",
         "SECURITY.md",
         "docs/how-it-works.md",
-        "docs/how-to/05-plan-board.md",
+        GUIDE_WORK_MAP,
         "docs/promise-map.md",
     )
 
@@ -4118,12 +4170,7 @@ class OneNamePerThingTest(unittest.TestCase):
 
     def test_a_link_to_a_renamed_heading_still_lands_on_it(self) -> None:
         for relative, old_id, heading in (
-            ("HOW_TO_USE.md", "analyze-a-session", "## Check progress"),
-            (
-                "HOW_TO_USE.md",
-                "give-a-new-session-its-summary",
-                "### Give a new session its Work map summary",
-            ),
+            (GUIDE_PROGRESS, "analyze-a-session", "# Check progress"),
             (
                 "SECURITY.md",
                 "analyze-drift-cancel-and-copied-corrections",
@@ -4136,7 +4183,7 @@ class OneNamePerThingTest(unittest.TestCase):
                 "## Preview the Work map summary",
             ),
             (
-                "docs/how-to/05-plan-board.md",
+                GUIDE_WORK_MAP,
                 "optional-session-summary",
                 "## Optional Work map summary",
             ),
@@ -4155,7 +4202,11 @@ class OneNamePerThingTest(unittest.TestCase):
                 self.assertIsNone(stray.search(self.read(relative)))
 
     def test_a_reader_meets_one_spelling_for_the_install_folder(self) -> None:
-        for relative in ("compass/skills/compass/reference/notifications.md", "HOW_TO_USE.md"):
+        for relative in (
+            "compass/skills/compass/reference/notifications.md",
+            "HOW_TO_USE.md",
+            *MOVED_GUIDES,
+        ):
             with self.subTest(file=relative):
                 self.assertNotIn("{baseDir}", self.read(relative))
 
@@ -4165,7 +4216,7 @@ class OneNamePerThingTest(unittest.TestCase):
 
     def test_the_work_map_summary_is_not_called_a_session_summary(self) -> None:
         for relative in (
-            "docs/how-to/05-plan-board.md",
+            GUIDE_WORK_MAP,
             "docs/how-it-works.md",
             "HOW_TO_USE_TERMINAL.md",
         ):
@@ -4174,20 +4225,16 @@ class OneNamePerThingTest(unittest.TestCase):
                 self.assertNotRegex(
                     text, r"(?i)optional session summary(?!, including)|plan summary|lane summary"
                 )
-        self.assertIn("calls no model", self.read("docs/how-to/05-plan-board.md"))
+        self.assertIn("calls no model", self.read(GUIDE_WORK_MAP))
 
     def test_codex_hooks_have_one_procedure_that_names_the_measured_prompt(self) -> None:
-        how = (
-            self.read("HOW_TO_USE.md")
-            .split("## Approve Codex lifecycle hooks", 1)[1]
-            .split("\n## ", 1)[0]
-        )
+        how = self.read(GUIDE_CODEX_HOOKS).split("# Approve Codex lifecycle hooks", 1)[1]
         reference = (
             self.read("compass/skills/compass/reference/notifications.md")
             .split("### Codex", 1)[1]
             .split("\n### ", 1)[0]
         )
-        for name, text in (("HOW_TO_USE.md", how), ("notifications.md", reference)):
+        for name, text in ((GUIDE_CODEX_HOOKS, how), ("notifications.md", reference)):
             with self.subTest(file=name):
                 for word in (
                     "0.177.4",
@@ -4202,23 +4249,155 @@ class OneNamePerThingTest(unittest.TestCase):
         self.assertNotIn("noninteractive child", how)
 
 
+# Every heading the old HOW_TO_USE.md had, as GitHub spelled its anchor, and the two explicit ids
+# and one name that older links used. A link from outside the repository can still carry one.
+OLD_HOW_TO_USE_ANCHORS = (
+    "find-the-copy-your-commands-will-run",
+    "ask-compass-from-inside-a-session",
+    "when-python3-is-older-than-312",
+    "let-a-session-ask-you-a-question",
+    "before-either-harness",
+    "claude-code-nothing-to-register-one-permission-to-grant",
+    "register-the-mcp-server-in-codex",
+    "antigravity-and-gemini-cli-cannot-register-it",
+    "checking-it-worked",
+    "the-off-switch",
+    "what-the-session-experiences",
+    "make-the-board-live-rather-than-polled",
+    "install-or-migrate-droid-hooks",
+    "report-pi-extension-prompts",
+    "report-opencode-permission-waits",
+    "see-why-a-harness-is-missing",
+    "list-a-projects-checks",
+    "move-it-ports-a-second-dashboard-and-where-state-lives",
+    "point-each-client-at-the-new-port",
+    "check-progress",
+    "analyze-a-session",
+    "when-claude-code-settings-stop-a-check",
+    "alert-once-on-a-workflow-stage",
+    "read-a-gitlab-merge-requests-pipeline",
+    "set-up-work-map",
+    "set-up-the-plan-board",
+    "give-a-new-session-its-work-map-summary",
+    "give-a-new-session-its-summary",
+    "turn-a-feature-off",
+    "select-the-claude-reading-model",
+    "move-the-historys-two-bounds",
+    "usage-and-quota",
+    "show-waiting-sessions-and-quota-in-the-claude-code-status-line",
+    "a-status-line-of-its-own",
+    "a-status-line-you-already-have-such-as-barista",
+    "show-claudes-allowance-on-the-board-from-your-status-line",
+    "checking-it-worked-on-your-own-status-line",
+    "reach-nudges-away-from-the-desk",
+    "quiet-hours",
+    "stop-a-dashboard-and-unstick-a-port",
+    "troubleshooting",
+    "nest-a-launched-run-under-its-coordinator",
+    "approve-codex-lifecycle-hooks",
+)
+
+
+class HowToGuidesAreGuardedTest(unittest.TestCase):
+    """The how-to folder is one guide per task, numbered in the index's order, and HOW_TO_USE.md only points."""
+
+    ROOT = SERVER_PATH.parents[3]
+    OLD_WORK_MAP_GUIDE = "docs/how-to/05-plan-board.md"
+
+    def read(self, relative: str) -> str:
+        return (self.ROOT / relative).read_text(encoding="utf-8")
+
+    def test_every_numbered_guide_is_named_by_a_guard_list(self) -> None:
+        on_disk = {
+            path.relative_to(self.ROOT).as_posix()
+            for path in (self.ROOT / "docs/how-to").glob("[0-9][0-9]-*.md")
+        }
+        listed = {*MOVED_GUIDES, *OTHER_GUIDES, self.OLD_WORK_MAP_GUIDE}
+        self.assertEqual(listed, on_disk, "Name a new guide in MOVED_GUIDES or OTHER_GUIDES")
+
+    def test_the_guides_are_numbered_in_the_indexs_order_with_no_gap(self) -> None:
+        links = re.findall(
+            r"^(\d+)\. \[[^\]]+\]\((\d\d)-[a-z0-9-]+\.md\)$",
+            self.read("docs/how-to/README.md"),
+            re.MULTILINE,
+        )
+        self.assertEqual(list(range(1, len(links) + 1)), [int(n) for n, _ in links])
+        for number, prefix in links:
+            with self.subTest(number=number):
+                self.assertEqual(int(number), int(prefix))
+        self.assertEqual(27, len(links))
+
+    def test_the_index_links_every_guide_once_and_no_how_to_use_anchor(self) -> None:
+        index = self.read("docs/how-to/README.md")
+        self.assertNotIn("HOW_TO_USE.md", index)
+        linked = re.findall(r"\]\((\d\d-[a-z0-9-]+\.md)\)", index)
+        self.assertEqual(len(linked), len(set(linked)))
+        self.assertEqual({Path(name).name for name in (*MOVED_GUIDES, *OTHER_GUIDES)}, set(linked))
+
+    def test_a_link_to_a_section_of_the_old_page_lands_on_a_line_that_names_its_guide(self) -> None:
+        index = self.read("HOW_TO_USE.md")
+        landed = dict(
+            re.findall(
+                r'^- <a id="([a-z0-9-]+)"></a>\[[^\]]+\]\((docs/how-to/[^)#]+\.md)(?:#[^)]*)?\)$',
+                index,
+                re.MULTILINE,
+            )
+        )
+        self.assertEqual(set(OLD_HOW_TO_USE_ANCHORS), set(landed))
+        for anchor, target in landed.items():
+            with self.subTest(anchor=anchor):
+                self.assertTrue((self.ROOT / target).is_file())
+        self.assertNotRegex(index, r"(?m)^#{3,} ", "A pointer is a line, not a stub heading")
+        self.assertIn("(README.md#where-to-read-next)", index)
+
+    def test_the_old_work_map_guide_path_still_leads_a_board_to_the_new_one(self) -> None:
+        stub = self.read(self.OLD_WORK_MAP_GUIDE)
+        self.assertIn("(17-work-map.md)", stub)
+        self.assertIn(
+            "raw.githubusercontent.com/spacedock-dev/compass/v<version>/docs/how-to/17-", stub
+        )
+        self.assertLess(len(stub), 1200, "A redirect, not a second copy of the guide")
+        self.assertNotIn("## ", stub)
+
+    def test_no_human_guide_links_the_skill_body(self) -> None:
+        for relative in (
+            "HOW_TO_USE.md",
+            "docs/how-to/README.md",
+            "docs/promise-map.md",
+            "COMPATIBILITY.md",
+            *MOVED_GUIDES,
+            *OTHER_GUIDES,
+        ):
+            with self.subTest(page=relative):
+                self.assertNotRegex(self.read(relative), r"\]\([^)]*SKILL\.md")
+
+    def test_a_guide_that_needs_the_installed_copy_says_how_to_find_it(self) -> None:
+        for relative in MOVED_GUIDES[1:]:
+            text = self.read(relative)
+            if "$SKILL" not in text and "<skill-dir>" not in text:
+                continue
+            with self.subTest(guide=relative):
+                self.assertRegex(text, r"\]\((?:\.\./how-to/)?01-find-launcher\.md\)")
+
+
 class LauncherDeclarationContractTest(unittest.TestCase):
     def test_the_launcher_examples_use_measured_coordinator_identities_and_retain_hook_trust_guidance(
         self,
     ) -> None:
         root = SERVER_PATH.parents[3]
-        how = (root / "HOW_TO_USE.md").read_text(encoding="utf-8")
-        section = how.split("## Nest a launched run under its coordinator", 1)[1]
+        how = (root / GUIDE_NEST).read_text(encoding="utf-8")
+        section = how.split("# Nest a launched run under its coordinator", 1)[1]
         for text in (
             'COMPASS_PARENT_SESSION="claude:$CLAUDE_CODE_SESSION_ID"',
             'COMPASS_PARENT_SESSION="codex:$CODEX_THREAD_ID"',
             "2.1.325",
             "0.169.0",
             "silently skip untrusted hooks",
-            "#approve-codex-lifecycle-hooks",
+            "(06-codex-hooks.md)",
         ):
             self.assertIn(text, section)
-        self.assertIn("## Approve Codex lifecycle hooks", how)
+        codex_hooks = (root / GUIDE_CODEX_HOOKS).read_text(encoding="utf-8")
+        self.assertIn("# Approve Codex lifecycle hooks", codex_hooks)
         security = (
             (root / "SECURITY.md")
             .read_text(encoding="utf-8")
@@ -4286,6 +4465,7 @@ class UserDocsCorrectionsTest(unittest.TestCase):
     USER_DOCS = (
         "README.md",
         "HOW_TO_USE.md",
+        *MOVED_GUIDES,
         "HOW_TO_USE_TERMINAL.md",
         "MANUAL.md",
         "COMPATIBILITY.md",
@@ -4312,7 +4492,7 @@ class UserDocsCorrectionsTest(unittest.TestCase):
                 self.assertNotIn("the plugin writes neither", text.lower())
         readme = self.read("README.md")
         self.assertIn("| Claude Code | The ask-lane MCP server and ten lifecycle events |", readme)
-        live = self.read("HOW_TO_USE.md")
+        live = self.read(GUIDE_HOOKS)
         self.assertIn("ten for Claude Code, eight for Codex", live)
         self.assertIn("| Codex | Eight lifecycle events |", readme)
         self.assertIn("| Antigravity | Two lifecycle events |", readme)
@@ -4333,9 +4513,9 @@ class UserDocsCorrectionsTest(unittest.TestCase):
         self.assertEqual(6, len(table.splitlines()) - 2)
         self.assertIn("Six kinds of traffic can leave your machine", self.read("README.md"))
         self.assertIn("docs/how-it-works.md#what-can-leave-your-machine", self.read("README.md"))
-        usage = self.read("HOW_TO_USE.md")
+        usage = self.read(GUIDE_USAGE)
         self.assertIn(
-            "[six kinds of outbound traffic](docs/how-it-works.md#what-can-leave-your-machine)",
+            "[six kinds of outbound traffic](../how-it-works.md#what-can-leave-your-machine)",
             usage,
         )
         self.assertNotIn("are the outbound requests Compass can make", usage)
@@ -4353,7 +4533,7 @@ class UserDocsCorrectionsTest(unittest.TestCase):
     def test_the_release_lookup_is_described_in_full_only_where_it_is_owned(self) -> None:
         # reference/options.md keeps the installed agent's detail on purpose, and
         # SECURITY.md owns the exact request, so neither is in this list.
-        for name in ("README.md", "HOW_TO_USE.md", "COMPATIBILITY.md", "MANUAL.md"):
+        for name in ("README.md", "HOW_TO_USE.md", *MOVED_GUIDES, "COMPATIBILITY.md", "MANUAL.md"):
             with self.subTest(doc=name):
                 self.assertNotIn("derives approximate location", self.read(name))
         self.assertIn("derives approximate location", self.read("docs/how-it-works.md"))
@@ -4367,8 +4547,8 @@ class UserDocsCorrectionsTest(unittest.TestCase):
         self.assertIn("No browser opens, [unlike the skill](docs/how-it-works.md)", terminal)
 
     def test_the_port_section_names_every_client_and_what_it_takes(self) -> None:
-        section = (self.ROOT / "HOW_TO_USE.md").read_text(encoding="utf-8")
-        section = section.split("## Move it: ports", 1)[1].split("\n## ", 1)[0]
+        section = (self.ROOT / GUIDE_PORTS).read_text(encoding="utf-8")
+        section = section.split("# Move it: ports", 1)[1]
         for needle in (
             "`COMPASS_PORT`",
             "`event_hook.py claude 4871`",
@@ -4392,27 +4572,27 @@ class UserDocsCorrectionsTest(unittest.TestCase):
             "Stopping only the selected local port does not stop a dashboard in another environment.",
             manual,
         )
-        self.assertIn("(MANUAL.md#history-and-annotations)", self.read("HOW_TO_USE.md"))
+        self.assertIn("(../../MANUAL.md#history-and-annotations)", self.read(GUIDE_PROGRESS))
 
     def test_the_notification_hook_and_its_session_end_pair_are_told_the_same_way(self) -> None:
-        for name in ("README.md", "HOW_TO_USE.md"):
+        for name in ("README.md", GUIDE_HOOKS):
             with self.subTest(doc=name):
                 self.assertIn("a `SessionEnd` hook beside it", self.read(name))
         reference = self.read("compass/skills/compass/reference/notifications.md")
         self.assertIn("only with the `Notification` hook", reference)
 
     def test_the_claude_code_mcp_setting_is_the_home_not_a_port_argument(self) -> None:
-        section = (self.ROOT / "HOW_TO_USE.md").read_text(encoding="utf-8")
-        section = section.split("## Move it: ports", 1)[1].split("\n## ", 1)[0]
+        section = (self.ROOT / GUIDE_PORTS).read_text(encoding="utf-8")
+        section = section.split("# Move it: ports", 1)[1]
         row = next(line for line in section.splitlines() if line.startswith("| The ask-lane MCP"))
         self.assertIn("Claude Code", row)
         self.assertIn("`COMPASS_HOME`", row)
-        self.assertIn("[Codex](#register-the-mcp-server-in-codex)", row)
+        self.assertIn("[Codex](04-ask-lane.md#register-the-mcp-server-in-codex)", row)
         events = next(line for line in section.splitlines() if "bundled lifecycle events" in line)
         self.assertIn("notifications.md#notifications), section 3", events)
 
     def test_moved_facts_keep_a_link_and_wording_stays_exact(self) -> None:
-        usage = self.read("HOW_TO_USE.md")
+        usage = self.read(GUIDE_PROGRESS)
         self.assertIn(
             "reference/options.md", usage.split("Delete summary", 1)[0].rsplit("Pause all", 1)[-1]
         )
@@ -4518,6 +4698,7 @@ class PauseAllAiUseHasOneListTest(unittest.TestCase):
             "SECURITY.md",
             "MANUAL.md",
             "HOW_TO_USE.md",
+            *MOVED_GUIDES,
             "compass/skills/compass/SKILL.md",
         ):
             text = re.sub(r"\s+", " ", (self.ROOT / relative).read_text(encoding="utf-8"))
@@ -4540,6 +4721,7 @@ class PauseAllAiUseHasOneListTest(unittest.TestCase):
             "MANUAL.md",
             "SECURITY.md",
             "HOW_TO_USE.md",
+            *MOVED_GUIDES,
             "HOW_TO_USE_TERMINAL.md",
             "docs/how-it-works.md",
             "docs/promise-map.md",
@@ -4681,8 +4863,8 @@ class UserDocsFrontDoorTest(unittest.TestCase):
     def test_the_prerequisites_link_the_fix_for_an_old_python(self) -> None:
         readme = self.text("README.md")
         prerequisites = readme.split("### Prerequisites", 1)[1].split("\n### ", 1)[0]
-        self.assertIn("(HOW_TO_USE.md#when-python3-is-older-than-312)", prerequisites)
-        self.assertIn("## When `python3` is older than 3.12", self.text("HOW_TO_USE.md"))
+        self.assertIn("(docs/how-to/02-old-python.md)", prerequisites)
+        self.assertIn("# When `python3` is older than 3.12", self.text(GUIDE_PYTHON))
 
     def test_the_quick_start_is_four_steps_that_end_in_a_progress_check(self) -> None:
         quick = self.text("README.md").split("## Quick start", 1)[1].split("\n## ", 1)[0]
@@ -4757,12 +4939,11 @@ class UserDocsFrontDoorTest(unittest.TestCase):
         for said in ("1.33.0", "plugin@marketplace", "compass-droid/"):
             with self.subTest(said=said, page="README.md"):
                 self.assertIn(said, row[1])
-        section = self.text("HOW_TO_USE.md").split("## Install or migrate Droid hooks", 1)[1]
-        section = section.split("\n## ", 1)[0]
+        section = self.text(GUIDE_DROID).split("# Install or migrate Droid hooks", 1)[1]
         self.assertNotIn("droid plugin install", section)
         self.assertNotIn("no Droid marketplace lists Compass", section)
         for said in ("1.33.0", "plugin@marketplace", "compass-droid/", "Claude Code plugin"):
-            with self.subTest(said=said, page="HOW_TO_USE.md"):
+            with self.subTest(said=said, page=GUIDE_DROID):
                 self.assertIn(said, section)
         compat = self.text("COMPATIBILITY.md")
         self.assertIn("Droid 1.33.0", compat)
@@ -4786,7 +4967,7 @@ class UserDocsFrontDoorTest(unittest.TestCase):
         self.assertIn("Pause all AI use stops them", readme)
 
     def test_a_design_record_is_only_ever_a_closing_background_link(self) -> None:
-        pages = (*self.DESIGN_FREE_PAGES, "docs/promise-map.md", "COMPATIBILITY.md")
+        pages = (*self.DESIGN_FREE_PAGES, *MOVED_GUIDES, "docs/promise-map.md", "COMPATIBILITY.md")
         for name in pages:
             blocks = re.split(r"\n\s*\n|\n(?=[-|] )", self.text(name))
             for block in blocks:

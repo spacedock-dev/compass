@@ -1195,15 +1195,15 @@ class FooterDocumentationTest(unittest.TestCase):
         self.assertIn("| `--footer`, the status line segment | Nothing.", security)
 
     def test_how_to_use_gives_the_plain_procedure_and_the_wrapper_procedure(self) -> None:
-        how = self.doc("HOW_TO_USE.md")
+        how = self.doc("docs/how-to/20-status-line.md")
 
-        self.assertIn("## Show waiting sessions and quota in the Claude Code status line", how)
-        self.assertIn("### A status line of its own", how)
-        self.assertIn("### A status line you already have, such as Barista", how)
+        self.assertIn("# Show waiting sessions and quota in the Claude Code status line", how)
+        self.assertIn("## A status line of its own", how)
+        self.assertIn("## A status line you already have, such as Barista", how)
         self.assertIn("input=$(cat)", how)
 
     def test_no_public_document_names_a_tracker_for_it(self) -> None:
-        for name in ("HOW_TO_USE.md", "MANUAL.md", "SECURITY.md"):
+        for name in ("docs/how-to/20-status-line.md", "MANUAL.md", "SECURITY.md"):
             with self.subTest(name=name):
                 self.assertNotRegex(self.doc(name), r"DRC-\d+|linear\.app")
 
