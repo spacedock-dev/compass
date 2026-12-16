@@ -50,19 +50,32 @@ Compass also keeps session summaries in `compass-summaries.json`, in its home fo
 
 ### Prerequisites
 
-- Python 3.12+. The server is stdlib-only, so there is nothing to install alongside it. A
+- Python 3.12+. The server is stdlib-only, so there is nothing to install alongside it. If
+  `python3 --version` prints something older, which macOS's own Python does, see
+  [When `python3` is older than 3.12](HOW_TO_USE.md#when-python3-is-older-than-312). A
   [standalone binary](#standalone-binary) needs no Python at all.
-- To install it as a plugin: Codex, Claude Code, Antigravity/AGY, or Gemini CLI.
+- To install it as a plugin: Claude Code, Codex, Antigravity/AGY, Gemini CLI or Droid. You need none
+  of them: the dashboard maps every harness it finds, whichever one launched it.
 
-You do not need all four. The dashboard maps every harness it finds on the machine regardless of
-which one launched it, and it runs standalone with no client installed at all:
+### Install
 
-```bash
-python3 compass/skills/compass/launch.py compass/skills/compass/server.py --port 4553 --daemon
-```
+Four rows start from a clone: `git clone https://github.com/spacedock-dev/compass && cd compass`.
+Homebrew and the release archive install the dashboard alone, with no skill and no hooks, so Compass
+never hears about permission prompts, Codex approvals or questions until you add the plugin as well.
 
-`--daemon` detaches so the dashboard keeps running after this shell exits. Stop it with `--stop`;
-drop `--daemon` to run it in the foreground instead.
+| You use | Install | Then open the board |
+|---|---|---|
+| Claude Code | `claude plugin marketplace add spacedock-dev/marketplace` (once), then `claude plugin install compass@spacedock`. Restart Claude Code. | Ask "open compass", or run `/compass:compass` |
+| Codex | From the clone: `codex plugin marketplace add .`, then `codex plugin add compass@compass-marketplace`. Restart Codex. | Ask "open compass", or run `$compass` |
+| Antigravity / AGY | From the clone: `agy plugin install "$PWD/compass"`. Restart AGY. | Ask "open compass" |
+| Gemini CLI | From the clone: `gemini extensions install "$PWD/compass-gemini"`. Restart Gemini CLI. It carries hooks only, so there is no skill to ask. | Start the dashboard from the clone: `python3 compass/skills/compass/launch.py compass/skills/compass/server.py --daemon`, then open `http://127.0.0.1:4553/` |
+| Droid | From the clone: `droid plugin install "$PWD/compass-droid"`. Droid 1.33.0 refused a folder path (`Invalid plugin format`), so its hooks may not install; [Droid hooks](HOW_TO_USE.md#install-or-migrate-droid-hooks) has the procedure. The dashboard needs none of it. | Start the dashboard from the clone as in the Gemini row, then open `http://127.0.0.1:4553/` |
+| Homebrew | `brew install spacedock-dev/tap/compass` (macOS or Linux). Dashboard alone. | `spacedock-compass --daemon`, then open `http://127.0.0.1:4553/` |
+| A release archive | [Download and verify one](#standalone-binary). Dashboard alone. | `./compass/compass --daemon` from the folder you unpacked it in, then open `http://127.0.0.1:4553/` |
+
+`--daemon` detaches so the dashboard keeps running after this shell exits. Stop it with `--stop`. Gemini CLI and Droid install from their own folders
+because Claude Code reads hooks from the same path, and one shared root would hand each harness the
+other's event names. If you installed `compass/` into Droid earlier, run `droid plugin uninstall compass` first.
 
 ### Standalone binary
 
@@ -90,71 +103,6 @@ See the [command manual](MANUAL.md) for every launcher option, defaults, environ
 and examples, including controls for model use, history and notifications.
 [Use Compass from a terminal](HOW_TO_USE_TERMINAL.md) covers the everyday commands, such as
 `--sessions` and `--drift`, and what they print.
-
-### Claude Code installation
-
-Compass is listed in the shared Spacedock marketplace, so if you already have that marketplace you
-only need the second line.
-
-```bash
-# Add the Spacedock marketplace (one-time setup, shared with the other Spacedock plugins)
-claude plugin marketplace add spacedock-dev/marketplace
-
-# Install the compass plugin
-claude plugin install compass@spacedock
-```
-
-Restart Claude Code after installation.
-
-### Antigravity / AGY installation
-
-```bash
-# From a local checkout, install the native AGY plugin
-agy plugin install "$PWD/compass"
-```
-
-Restart AGY after installation.
-
-### Gemini CLI installation
-
-```bash
-# From a local checkout, install the native Gemini CLI extension
-gemini extensions install "$PWD/compass-gemini"
-```
-
-Restart Gemini CLI after installation.
-
-Gemini installs from its own directory rather than from `compass/`. Both Claude Code and Gemini CLI
-load extension hooks from `<root>/hooks/hooks.json` and neither lets that path be moved, so one shared
-root would hand each harness the other's event names. `compass-gemini/` carries the Gemini manifest,
-Gemini's hooks, and the two hook scripts they run.
-
-### Droid installation
-
-```bash
-# From a local checkout, install the native Droid plugin
-droid plugin install "$PWD/compass-droid"
-```
-
-Restart Droid after installation.
-
-Droid installs from its own directory rather than from `compass/`. Both Claude Code and Droid
-load plugin hooks from `<root>/hooks/hooks.json` and Droid also reads `.claude-plugin/plugin.json`,
-so installing the Claude root into Droid would run hooks with Claude's harness argument and send
-events to `/api/events/claude`. `compass-droid/` carries the Droid manifest (`.factory-plugin/plugin.json`),
-Droid's hooks mapping measured lifecycle events, and the two hook scripts they run. If you previously
-installed `compass/` into Droid, remove it with `droid plugin uninstall compass` before installing
-from `compass-droid`.
-
-### Codex installation
-
-```bash
-# Add the marketplace from a local checkout, then install the plugin
-codex plugin marketplace add .
-codex plugin add compass@compass-marketplace
-```
-
-Restart Codex after installation.
 
 Installing the plugin is most of the setup. What it registers and what is left to you, per harness:
 
