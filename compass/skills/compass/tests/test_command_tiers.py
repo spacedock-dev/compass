@@ -268,6 +268,12 @@ class TheProducerListsEachTier(ClaudeChecksTestCase):
         (check,) = self.passed_checks()
         self.assertFalse(check["changed_after"])
 
+    def test_unproven_sed_scripts_age_the_published_pass(self) -> None:
+        self.session.bash("pytest", "3 passed", is_error=False)
+        self.session.bash('sed -n "$SCRIPT" input', "", is_error=False)
+        (check,) = self.passed_checks()
+        self.assertTrue(check["changed_after"])
+
     def test_a_pass_of_a_closed_list_check_stays_a_check(self) -> None:
         self.session.bash("pytest -q", "3 passed", is_error=False)
         self.assertEqual([], self.commands())

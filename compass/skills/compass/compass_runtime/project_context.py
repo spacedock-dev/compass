@@ -2484,6 +2484,7 @@ class _ShellLexer:
         self.syntax: list[str] = []
         self.cases: list[str] = []
         self.literal = False
+        self.expanded = False
 
     def _at(self, offset: int = 0) -> str:
         index = self.pos + offset
@@ -2540,10 +2541,14 @@ class _ShellLexer:
 
     def _add_word(self, words: list[str], *, hide_next: bool) -> bool:
         start = self.pos
+        self.expanded = False
         word = self._word()
         literal = self.text[start : self.pos] == word
         if not self._syntax_word(word, literal=literal, words=words):
-            words.append(_WITHHELD if hide_next else word)
+            value = _WITHHELD if hide_next else word
+            words.append(
+                records.ExpandedWord(value) if self.expanded or value == _WITHHELD else value
+            )
         return word == _WITHHELD
 
     def _add_redirect(self, redirect: _Redirect) -> None:
@@ -2761,6 +2766,8 @@ class _ShellLexer:
             char, after = self._at(), self._at(1)
             if char in " \t\n;()|&" or (char in "<>" and after != "("):
                 break
+            if char in "*?[~`" or (char == "$" and after != "'") or (char in "<>" and after == "("):
+                self.expanded = True
             part = self._expansion(char, after)
             if part is None:
                 part = char
@@ -2837,6 +2844,8 @@ class _ShellLexer:
         out: list[str] = []
         while True:
             char, after = self._at(), self._at(1)
+            if char in ("$", "`"):
+                self.expanded = True
             if not char:
                 raise _Unbalanced
             if char == '"':

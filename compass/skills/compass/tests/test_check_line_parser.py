@@ -1173,6 +1173,7 @@ class ACiPollingLoopIsReadOnly(CheckLineTestCase):
 
     def test_the_reader_keeps_a_pass_after_a_read_until_a_command_can_write(self) -> None:
         reads = (
+            "sed -n '$p' f",
             "sed -n '1,3p' f",
             "sed -En '/w/p' f",
             "sed -ne's/foo/write/p' f",
@@ -1205,6 +1206,33 @@ class ACiPollingLoopIsReadOnly(CheckLineTestCase):
                 )
         self.assertFalse(self.changed_after(*reads, keep_commit=False))
         self.assertTrue(self.changed_after("sed -n '1w out' f", keep_commit=False))
+
+    def test_only_proven_literal_sed_scripts_leave_a_pass_fresh(self) -> None:
+        for line in (
+            "sed -n 's/[/]/x/w result' input",
+            "sed -n '/[/]/w result' input",
+            "sed -n '/[ab]/p' input",
+            "sed -n '# /\nw result' input",
+            "sed -n '# comment\np' input",
+            "sed -n '{b x}w out' f",
+            "sed -n '{t x};w out\n:x' f",
+            "sed -n 'p;?' f",
+            "sed -n s/abc f",
+            "sed -ne'w result' input",
+            "sed -n --expression='w result' input",
+            "sed -n -- 'w result' input",
+            "sed -Eni 1p input",
+            'sed -n "$p" input',
+            'sed -n "$SCRIPT" input',
+            "sed -n ${SCRIPT} input",
+            'sed -ne"$SCRIPT" input',
+            'sed -n --expression="$SCRIPT" input',
+            'sed -n -- "$SCRIPT" input',
+            'sed -n "$(cat script)" input',
+            "sed -n s/a/*/p input",
+        ):
+            with self.subTest(line=line):
+                self.assertTrue(project_context._ShellCall(0.0, "/w", {"command": line}).changes())
 
     def test_the_reader_loses_a_pass_after_a_writing_variant(self) -> None:
         for command in (

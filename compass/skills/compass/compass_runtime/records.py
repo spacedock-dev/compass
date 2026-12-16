@@ -2774,55 +2774,87 @@ def gh_api_reads_only(args: list[str]) -> bool:
     return len(endpoints) == 1 and endpoints[0].lstrip("/") != "graphql"
 
 
-# Commands that take the rest of their line as text, a label or a file to read, so a letter in it
-# is no command.
-_SED_TEXT_COMMANDS = frozenset("aicbtT:rR")
+class ExpandedWord(str):
+    """Decoded shell text whose runtime value may differ, even after wrapper removal."""
+
+    __slots__ = ()
 
 
 def _sed_program_acts(program: str) -> bool:
-    """Whether a sed program writes a file or runs a command, read in one pass.
-
-    A regex scan for `e` and `w` was quadratic on a long program with delimiters that never recur,
-    and missed an escaped delimiter and a numbered address (`1w FILE`). This walks the program
-    once: addresses and regexes are skipped (honouring backslash escapes), `s` and `y` consume
-    their delimited parts, and only a letter in command position counts.
-    """
+    """Admit only complete, write-free commands. Never rescan an unterminated field."""
     i, n = 0, len(program)
 
-    def skip_delimited(start: int, delimiter: str) -> int:
-        j = start
-        while j < n and program[j] != delimiter:
-            j += 2 if program[j] == "\\" else 1
-        return j + 1
-
-    while i < n:
-        c = program[i]
-        if c in " \t\n;{}!,~+$" or c.isdigit():
+    def field(delimiter: str, *, pattern: bool) -> bool:
+        nonlocal i
+        while i < n:
+            char = program[i]
             i += 1
-        elif c == "/":
-            i = skip_delimited(i + 1, "/")
-        elif c == "\\" and i + 1 < n:
-            i = skip_delimited(i + 2, program[i + 1])
-        elif c in "ewW":
-            return True
-        elif c in "sy" and i + 1 < n:
-            delimiter = program[i + 1]
-            i = skip_delimited(skip_delimited(i + 2, delimiter), delimiter)
-            flags_start = i
-            while i < n and (program[i].isalnum()):
-                i += 1
-            if c == "s" and any(flag in "ewW" for flag in program[flags_start:i]):
+            if char == delimiter:
                 return True
-        elif c in _SED_TEXT_COMMANDS:
-            while i < n and program[i] not in ";\n":
+            if char == "\n" or (pattern and char == "["):
+                return False
+            if char == "\\":
+                if i == n or program[i] == "\n":
+                    return False
                 i += 1
-        else:
+        return False
+
+    def spaces() -> None:
+        nonlocal i
+        while i < n and program[i] in " \t":
             i += 1
-    return False
+
+    def address() -> bool:
+        nonlocal i
+        if i < n and program[i] in "$/":
+            i += 1
+            return program[i - 1] == "$" or field("/", pattern=True)
+        start = i
+        while i < n and program[i] in "0123456789":
+            i += 1
+        return i > start
+
+    seen = False
+    while i < n:
+        if program[i] in " \t\n;":
+            i += 1
+            continue
+        if program[i] in "$/0123456789":
+            if not address():
+                return True
+            spaces()
+            if i < n and program[i] == ",":
+                i += 1
+                spaces()
+                if not address():
+                    return True
+                spaces()
+        if i == n:
+            return True
+        command = program[i]
+        i += 1
+        if command == "s":
+            if i == n or program[i] not in "/#|:@%":
+                return True
+            delimiter = program[i]
+            i += 1
+            if not field(delimiter, pattern=True) or not field(delimiter, pattern=False):
+                return True
+            while i < n and program[i] in "gpIi":
+                i += 1
+        elif command not in "pPdDnNhHgGxq=":
+            return True
+        seen = True
+        spaces()
+        if i < n and program[i] not in ";\n":
+            return True
+    return not seen
 
 
 def sed_is_view(args: list[str], *, require_n: bool = False) -> bool:
     """Only literal programs can rule out a write. An attached -e ends a flag cluster."""
+    if any(isinstance(arg, ExpandedWord) for arg in args):
+        return False
     programs: list[str] = []
     expect_program = quiet = False
     for index, arg in enumerate(args):
