@@ -945,6 +945,68 @@ class ValidatorTests(unittest.TestCase):
             self.assertEqual([], validation.errors)
 
 
+class DocBudgetTests(unittest.TestCase):
+    """The validator holds user-facing docs under their size ceilings."""
+
+    def check(
+        self, files: dict[str, str], sizes: dict[str, int], cells: dict[str, int]
+    ) -> list[str]:
+        with tempfile.TemporaryDirectory(prefix="compass-validator-budget-") as directory:
+            root = Path(directory).resolve()
+            for name, body in files.items():
+                (root / name).parent.mkdir(parents=True, exist_ok=True)
+                (root / name).write_text(body, encoding="utf-8")
+            validation = validator.Validation()
+            with (
+                mock.patch.object(validator, "ROOT", root),
+                mock.patch.object(validator, "DOC_SIZE_CEILINGS_BYTES", sizes),
+                mock.patch.object(validator, "TABLE_CELL_CEILINGS_WORDS", cells),
+            ):
+                validator.validate_doc_budgets(validation)
+            return validation.errors
+
+    def test_a_doc_over_its_ceiling_fails_naming_file_size_and_ceiling(self) -> None:
+        errors = self.check({"README.md": "x" * 120}, {"README.md": 100}, {})
+
+        self.assertEqual(len(errors), 1, errors)
+        self.assertIn("README.md", errors[0])
+        self.assertIn("120 bytes", errors[0])
+        self.assertIn("ceiling of 100 bytes", errors[0])
+
+    def test_a_doc_at_its_ceiling_passes(self) -> None:
+        self.assertEqual(self.check({"README.md": "x" * 100}, {"README.md": 100}, {}), [])
+
+    def test_a_guide_without_a_ceiling_fails(self) -> None:
+        errors = self.check({"docs/how-to/09-new.md": "short\n"}, {}, {})
+
+        self.assertEqual(len(errors), 1, errors)
+        self.assertIn("docs/how-to/09-new.md", errors[0])
+        self.assertIn("no size ceiling", errors[0])
+
+    def test_an_over_long_table_cell_fails_and_a_long_paragraph_does_not(self) -> None:
+        long_cell = "| `--x` | " + "word " * 12 + "|\n"
+        errors = self.check({"MANUAL.md": long_cell}, {}, {"MANUAL.md": 10})
+        paragraph = self.check({"MANUAL.md": "word " * 50 + "\n"}, {}, {"MANUAL.md": 10})
+
+        self.assertEqual(len(errors), 1, errors)
+        self.assertIn("MANUAL.md", errors[0])
+        self.assertIn("12 words", errors[0])
+        self.assertIn("ceiling of 10 words", errors[0])
+        self.assertEqual(paragraph, [])
+
+    def test_an_escaped_pipe_does_not_split_a_cell(self) -> None:
+        row = "| a | " + "word " * 8 + "\\| " + "word " * 8 + "|\n"
+        errors = self.check({"MANUAL.md": row}, {}, {"MANUAL.md": 10})
+
+        self.assertEqual(len(errors), 1, errors)
+
+    def test_todays_tree_is_within_every_ceiling(self) -> None:
+        validation = validator.Validation()
+        validator.validate_doc_budgets(validation)
+
+        self.assertEqual(validation.errors, [])
+
+
 class ReleasePublicNotesGateTest(unittest.TestCase):
     """A rejected generated body must fail before any release mutations."""
 

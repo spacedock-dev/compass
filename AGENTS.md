@@ -157,6 +157,15 @@ the dashboard URL (the server is IPv4-only). Deleting or renaming any of them fa
 owns `COMPASS_RUNTIME_FILES`, the inventory of every file the shipped dashboard needs at runtime;
 `--runtime-files <plugin root>` checks an installed copy without the repository around it.
 
+It also holds each user-facing doc under a size ceiling in bytes (`DOC_SIZE_CEILINGS_BYTES`: the
+README, `HOW_TO_USE.md`, `HOW_TO_USE_TERMINAL.md`, `MANUAL.md`, `COMPATIBILITY.md`,
+`docs/how-it-works.md` and each `docs/how-to/` guide) and caps the longest table cell in `MANUAL.md`
+and `COMPATIBILITY.md` (`TABLE_CELL_CEILINGS_WORDS`). The ceilings were set at the size on the day
+they landed and only move down, like the coverage thresholds: a pull request may lower an entry and
+never raise one. The validator cannot see the merge base offline, so it does not enforce the
+direction; a reviewer reads the diff of those two tables. A new guide needs an entry at its size.
+`SECURITY.md` has no ceiling yet.
+
 There is no blanket orphan-document gate. The documentation graph has no agreed scope or entry
 roots, and an inbound-link count alone would not establish reachability from a reader's entry point.
 
