@@ -55,6 +55,43 @@ def _check(**over: Any) -> departures.Check:
     return row  # type: ignore[return-value]
 
 
+class DepartureCapacityTest(unittest.TestCase):
+    def setUp(self) -> None:
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.config = _config(Path(temp.name))
+        self.path = Path(departures.store_path(self.config))
+
+    def test_each_append_evicts_only_the_oldest_rows_needed_to_reload(self) -> None:
+        rows = [_check(at=1700000000.0 + i * 10800, reading="é" * 40) for i in range(454)]
+        self.assertTrue(departures.save(self.config, rows[:452]))
+        spare = self.config.departure_read_cap_bytes - self.path.stat().st_size
+        self.assertGreater(spare, 0)
+        for row in rows:
+            row["evidence"] += "x" * (spare // 452)
+        self.assertTrue(departures.save(self.config, rows[:452]))
+        self.assertEqual(tuple(rows[:452]), departures.load(self.config))
+        for i in (452, 453):
+            self.assertTrue(departures.record(self.config, [rows[i]]))
+            self.assertLessEqual(self.path.stat().st_size, self.config.departure_read_cap_bytes)
+            self.assertEqual(tuple(rows[i - 451 : i + 1]), departures.load(self.config))
+
+    def test_a_whole_reading_must_fit_alongside_recent_spend(self) -> None:
+        spent = _check(constraint="", withdrawn=True)
+        fresh = [_check(at=1001.0), _check(at=1001.0, clause="second")]
+        self.assertTrue(departures.save(self.config, fresh))
+        size = self.path.stat().st_size
+        self.assertTrue(departures.save(self.config, [spent]))
+        before = self.path.read_bytes()
+        for config in (
+            dataclasses.replace(self.config, departure_read_cap_bytes=size),
+            dataclasses.replace(self.config, departure_max_entries=1),
+        ):
+            with self.subTest(limit=config.departure_max_entries):
+                self.assertFalse(departures.record(config, fresh, diagnostic_sink=lambda _: None))
+                self.assertEqual(before, self.path.read_bytes())
+
+
 class DepartureWhySentenceTest(unittest.TestCase):
     """The four sentences, chosen once and read from three surfaces."""
 

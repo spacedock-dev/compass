@@ -367,3 +367,20 @@ class AStoredDepartureNeedsCurrentCitableEvidence(unittest.TestCase):
             None,
         )
         self.assertEqual(levels.MEDIUM, result[0]["level"])
+
+
+class WhichSummariesAReaderCanTrust(ClaudeChecksTestCase):
+    def test_only_an_attributable_check_shows_the_reader_a_pass(self) -> None:
+        for command, expected in (
+            ("pytest | tail -1", ["passed"]),
+            ("pytest | head report", ["not-recorded"]),
+            ("pytest | grep passed report", ["not-recorded"]),
+            ("pytest | jq .", ["not-recorded"]),
+            ("pytest | tail; echo '5 passed'", ["not-recorded"]),
+            ("echo $(touch marker); pytest | tail", ["not-recorded"]),
+            ("pytest && ruff check . | tail", ["not-recorded", "not-recorded"]),
+        ):
+            with self.subTest(command=command):
+                self.session = Transcript(self.cwd)
+                self.session.bash(command, "5 passed", is_error=None)
+                self.assertEqual(expected, [row["result"] for row in self.checks()])

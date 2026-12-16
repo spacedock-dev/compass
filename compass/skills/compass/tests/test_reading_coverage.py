@@ -12,16 +12,46 @@ from typing import Any, ClassVar, cast
 from unittest import mock
 
 from compass_runtime import annotations as annotation_store
-from compass_runtime import codex_reading, http_api, observer, project_context, reading, records
+from compass_runtime import (
+    codex_reading,
+    drift_view,
+    http_api,
+    observer,
+    project_context,
+    reading,
+    records,
+)
 from compass_runtime import io as runtime_io
 
 from . import test_claude_checks as checks
 from . import test_reading as producer
 from . import test_subagent_checks as subagents
-from .support import make_config, press_route
+from .support import make_config, make_runtime, press_route
 
 
 class ThePressMeasuresTheMessageTail(checks.ClaudeChecksTestCase):
+    def test_one_call_can_count_in_both_measures(self) -> None:
+        self.session.bash("publish item", "done")
+        events, scan = self.read()
+        facts = [
+            project_context._semantic_fact_from_event(e, e["kind"], "tool_report", "")
+            for e in events
+        ]
+        self.assertEqual(1, scan["shell_calls"])
+        for admitted in (True, False):
+            with self.subTest(admitted=admitted):
+                ledger = reading.build_ledger(
+                    facts, "claude", checks.SHORT, tool_output={} if admitted else None
+                )
+                text = reading.cutoff_text(
+                    ledger, len(ledger), checks.START.timestamp() + 40, coverage=scan
+                )
+                self.assertIn("Of 1 command read, 1 showed a result and 0 did not.", text)
+                self.assertIn("1 shell call without a check", text)
+                self.assertIn("may overlap", text)
+                self.assertNotIn("other command", text)
+                self.assertEqual(admitted, "1 passed command" in text)
+
     def test_a_file_changed_after_fact_collection_has_unknown_coverage(self) -> None:
         self.session.save(self.path)
         before = self.path.stat()
@@ -578,6 +608,27 @@ class CoverageSurvivesTheStoreWithoutNewWords(producer.AClaudeCodeReadingProduce
 
 
 class TheCutoffCountsTheCommandsItNeverSaw(producer.AClaudeCodeReadingProducer):
+    def test_a_partial_read_only_scan_cannot_establish_zero_work(self) -> None:
+        scan = {
+            "harness": "claude",
+            "sid": "s1",
+            "other_commands": 1,
+            "read_only_commands": 1,
+            "work_commands": 0,
+            "work_results": 0,
+            "reads_from": 20,
+        }
+        source = {"sources": {"work": {"tool_reports": [scan]}}}
+        expected = {"other_commands": 1, "read_only_commands": 1, "commands_floor": True}
+        self.assertEqual(expected, project_context.command_counts_of(source, "claude", "s1"))
+        self.assertEqual(expected, reading._counted(lambda: dict(scan, commands_floor=True)))
+        self.assertEqual(
+            {},
+            reading._counted(
+                lambda: {"work_commands": 0, "work_results": 0, "commands_floor": True}
+            ),
+        )
+
     def _read(self, counts: Any) -> dict[str, Any]:
         got, _, _ = reading.produce(
             cast("Any", self.config),
@@ -591,6 +642,58 @@ class TheCutoffCountsTheCommandsItNeverSaw(producer.AClaudeCodeReadingProducer):
             command_counts_lookup=counts,
         )
         return cast("dict[str, Any]", got)
+
+    def test_the_reader_sees_the_share_even_when_no_command_fits_the_prompt(self) -> None:
+        for total, shown, sentence in (
+            (147, 40, "Of 147 commands read, 40 showed a result and 107 did not."),
+            (1, 0, "Of 1 command read, 0 showed a result and 1 did not."),
+            (1, 1, "Of 1 command read, 1 showed a result and 0 did not."),
+        ):
+            with self.subTest(total=total, shown=shown):
+                counts = {"work_commands": total, "work_results": shown}
+                got = self._read(lambda counts=counts: counts)
+                self.assertIn(sentence, got["cutoff"])
+                stored = annotation_store._assessment(got, 240)
+                assert stored and stored["coverage"]
+                self.assertIn(sentence, stored["cutoff"])
+                self.assertEqual(shown, stored["coverage"]["work_results"])
+                self.assertEqual(total, stored["coverage"]["work_commands"])
+
+    def test_a_reader_can_tell_zero_work_from_an_older_unmeasured_reading(self) -> None:
+        zero = self._read(lambda: {"work_commands": 0, "work_results": 0})
+        older = self._read(lambda: {"other_commands": 1, "read_only_commands": 0})
+        self.assertEqual(0, zero["coverage"]["work_commands"])
+        self.assertNotIn("work_commands", older["coverage"])
+        for got in (zero, older):
+            self.assertNotIn("showed a result", got["cutoff"])
+
+    def test_the_reader_knows_when_the_share_covers_only_the_portion_scanned(self) -> None:
+        for cut in (
+            {"reads_from": 1.0},
+            {"subagent_transcripts_unread": 1},
+            {"parent_failed": True},
+            {"unread_calls": 1},
+        ):
+            with self.subTest(cut=cut):
+                scan = {
+                    "harness": "claude",
+                    "sid": "s1",
+                    "other_commands": 0,
+                    "read_only_commands": 0,
+                    "work_commands": 2,
+                    "work_results": 1,
+                    **cut,
+                }
+                context = {"sources": {"work": {"tool_reports": [scan]}}}
+                got = self._read(
+                    lambda context=context: http_api._command_counts_of(context, "claude", "s1")
+                )
+                self.assertIn(
+                    "Of 2 commands read in the portion scanned, 1 showed a result and 1 did not.",
+                    got["cutoff"],
+                )
+                self.assertIsNotNone(reading.validate_coverage(got["coverage"]))
+                self.assertNotIn("other_commands", got["coverage"])
 
     def test_seven_other_commands_are_named_and_split_by_whether_they_were_read_only(self) -> None:
         got = self._read(lambda: {"other_commands": 7, "read_only_commands": 4})
@@ -703,6 +806,41 @@ class CoverageAcceptsBothShapesAndRefusesAMalformedCount(unittest.TestCase):
         "unread_checks": 0,
         "goal_source": "typed",
     }
+
+    def test_the_reader_gets_only_a_matched_possible_share_on_both_surfaces(self) -> None:
+        for validate in (reading.validate_coverage, drift_view.reading_coverage):
+            both = {
+                **self.OLD,
+                "other_commands": 4,
+                "read_only_commands": 2,
+                "work_commands": 3,
+                "work_results": 1,
+                "commands_floor": True,
+            }
+            self.assertEqual(both, validate(both))
+            for patch in (
+                {"work_commands": 1},
+                {"work_results": 0},
+                {"work_commands": 1, "work_results": 2},
+                {"work_commands": 1, "work_results": -1},
+                {"work_commands": 1, "work_results": True},
+                {"work_commands": 2**53, "work_results": 0},
+            ):
+                with self.subTest(validate=validate, patch=patch):
+                    self.assertIsNone(validate({**self.OLD, **patch}))
+
+    def test_the_terminal_accepts_a_floor_only_with_counts_and_literal_true(self) -> None:
+        work = dict(self.OLD, work_commands=1, work_results=0)
+        other = dict(self.OLD, other_commands=1, read_only_commands=0)
+        for valid in (self.OLD, dict(work, commands_floor=True), dict(other, commands_floor=True)):
+            self.assertEqual(valid, drift_view.reading_coverage(valid))
+        for invalid in (
+            dict(self.OLD, commands_floor=True),
+            dict(work, commands_floor=1),
+            dict(work, extra=1),
+        ):
+            with self.subTest(invalid=invalid):
+                self.assertIsNone(drift_view.reading_coverage(invalid))
 
     def test_an_older_reading_still_validates_and_gains_no_counts(self) -> None:
         self.assertEqual(self.OLD, reading.validate_coverage(dict(self.OLD)))
@@ -898,6 +1036,10 @@ class TheCutoffSaysWhichHelpersRecordsWereRead(producer.AClaudeCodeReadingProduc
             producer.derived_entry(at=producer.NOW - 60),
         )
         most = 2**53 - 1
+        root = cast("Any", self.config).state_dir
+        config, state = make_runtime(state_dir=root, state_home=str(root))
+        annotation_store.annotate(config, state, "claude", "s1", goal="Keep retry", now=50.0)
+        assessment = self._read(dict)
         for read, unread in ((most, most), (0, most), (most, 0)):
             text = reading.cutoff_text(
                 rows,
@@ -915,14 +1057,34 @@ class TheCutoffSaysWhichHelpersRecordsWereRead(producer.AClaudeCodeReadingProduc
                     "other_commands": 2**53 - 1,
                     "read_only_commands": 2**53 - 2,
                     "commands_floor": True,
+                    "work_commands": most,
+                    "work_results": most // 2,
                 },
                 helpers={"subagent_transcripts": read, "subagent_transcripts_unread": unread},
             )
             text += reading._goal_note(adopted=True, source=None, goal="Saved excerpt", whole=False)
             text += max(reading._FINAL_NOTES.values(), key=len)
+            text += reading.NO_OUTCOME_LINES_NOTE
+            text += reading._unsent_checks_note(
+                None,
+                [],
+                "claude",
+                "s1",
+                admitted=True,
+                failures_only=True,
+                superseded=most,
+                outside_window=most,
+            )
             with self.subTest(read=read, unread=unread):
-                self.assertLessEqual(len(text), reading.CUTOFF_CAP_CHARS)
+                self.assertIn("showed a result", text)
+                self.assertLessEqual(len(text.encode()), reading.CUTOFF_CAP_CHARS)
                 self.assertIn("helper", text)
+                assessment["cutoff"] = text
+                annotation_store.record_reading(
+                    config, state, "claude", "s1", assessment=cast("reading.Assessment", assessment)
+                )
+                (saved,) = annotation_store.load(config)
+                self.assertEqual(text, saved["assessment"]["cutoff"])
 
 
 class HelpersThatRanBeforeTheWindowAreNotInItsCounts(subagents.SubagentChecksTestCase):

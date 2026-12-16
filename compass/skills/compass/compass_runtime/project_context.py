@@ -6928,30 +6928,7 @@ class _ToolReportTally:
         candidates = self._ranked(histories)
         if require_complete and len(candidates) > cap:
             raise ToolReportLimitError(len(candidates), cap)
-        last_pass_at = self._last_pass_at()
-        for entry in candidates:
-            if entry["subject"] == "check":
-                self.scan[str(entry["result"]).replace("-", "_")] += 1
-            elif entry["subject"] in (COMMAND_SUBJECT, CI_SUBJECT):
-                # Kept apart from the check counters: the page's "N checks" and the live floor's
-                # check blockers read those, and a command is not one.
-                if entry.get("result_reason") == CI_POLL_UNBOUND:
-                    # Counted nowhere: a poll of a pull request this session never touched
-                    # is neither a failure that blocks the floor nor a pass that clears it.
-                    continue
-                prefix = "ci" if entry["subject"] == CI_SUBJECT else "command"
-                if (
-                    entry["subject"] == COMMAND_SUBJECT
-                    and entry["result"] == "failed"
-                    and last_pass_at is not None
-                    and last_pass_at > entry["at"]
-                ):
-                    # A tier 3 failure blocks the live floor only while nothing later passed:
-                    # commands supersede one another by identical text alone, so a retried
-                    # command with another flag would otherwise pin the level for the session.
-                    # The fact stays listed and can still support a departure.
-                    continue
-                self.scan[f"{prefix}_{str(entry['result']).replace('-', '_')}"] += 1
+        self._count_results(candidates)
         listed = candidates[:cap]
         # A created pull request is what a goal such as "create a PR" rests on, and the verdict
         # check reads the listing, so newer checks may not evict it: the newest of those the cap
@@ -7036,6 +7013,38 @@ class _ToolReportTally:
             "_first_at": skill["at"],
             **({"worker_kind": skill["worker"]} if skill["worker"] else {}),
         }
+
+    def _count_results(self, candidates: list[dict[str, Any]]) -> None:
+        last_pass_at = self._last_pass_at()
+        work_commands = work_results = 0
+        for entry in candidates:
+            if entry["subject"] == "check":
+                self.scan[str(entry["result"]).replace("-", "_")] += 1
+            elif entry["subject"] in (COMMAND_SUBJECT, CI_SUBJECT):
+                # Kept apart from the check counters: the page's "N checks" and the live floor's
+                # check blockers read those, and a command is not one.
+                if entry.get("result_reason") == CI_POLL_UNBOUND:
+                    # Counted nowhere: a poll of a pull request this session never touched
+                    # is neither a failure that blocks the floor nor a pass that clears it.
+                    continue
+                # A later pass can lift a blocker without erasing the earlier command's result.
+                if entry["subject"] == COMMAND_SUBJECT:
+                    work_commands += 1
+                    work_results += entry["result"] in ("passed", "failed")
+                prefix = "ci" if entry["subject"] == CI_SUBJECT else "command"
+                if (
+                    entry["subject"] == COMMAND_SUBJECT
+                    and entry["result"] == "failed"
+                    and last_pass_at is not None
+                    and last_pass_at > entry["at"]
+                ):
+                    # A tier 3 failure blocks the live floor only while nothing later passed:
+                    # commands supersede one another by identical text alone, so a retried
+                    # command with another flag would otherwise pin the level for the session.
+                    # The fact stays listed and can still support a departure.
+                    continue
+                self.scan[f"{prefix}_{str(entry['result']).replace('-', '_')}"] += 1
+        self.scan.update(work_commands=work_commands, work_results=work_results)
 
     def _ranked(
         self, histories: list[tuple[str, list[dict[str, Any]], tuple[str, ...]]]
@@ -7420,25 +7429,29 @@ def scan_of(context: dict[str, Any], harness: str, sid: str) -> dict[str, Any]:
 
 
 def command_counts_of(context: dict[str, Any], harness: str, sid: str) -> dict[str, Any]:
-    """The other-command counts this session's scan measured, or nothing.
-
-    A scan that began after the start of the session (cut from the tail, or kept from an unread
-    subagent transcript's horizon) counted only the commands after that point, and one that could
-    not read a named subagent's transcript never counted that subagent's commands, though its
-    horizon may not have moved. Either way its counts are lower bounds, so they are kept and
-    marked as a floor rather than dropped or passed off as the session's.
-    """
+    """Session counts from the scan that produced the listing, including any gaps."""
     scan = scan_of(context, harness, sid)
     counts: dict[str, Any] = {
-        k: scan[k] for k in ("other_commands", "read_only_commands") if k in scan
+        k: scan[k]
+        for k in ("other_commands", "read_only_commands", "work_commands", "work_results")
+        if k in scan
     }
-    unread = scan.get("subagent_transcripts_unread")
-    if counts and (scan.get("reads_from") is not None or (isinstance(unread, int) and unread > 0)):
-        # A floor of zero says nothing: the late scan saw no commands, which is not the same
-        # as none having run, so it stays "not recorded".
-        if counts.get("other_commands") == 0:
-            return {}
-        counts[records.COMMANDS_FLOOR_KEY] = True
+    if (
+        scan.get("reads_from") is not None
+        or scan.get("parent_failed")
+        or scan.get("subagent_transcripts_unread")
+        or scan.get("unread_calls")
+    ):
+        # Seeing none in a partial scan cannot establish a session total of zero.
+        for total, subset in (
+            ("other_commands", "read_only_commands"),
+            ("work_commands", "work_results"),
+        ):
+            if counts.get(total) == 0:
+                counts.pop(total)
+                counts.pop(subset, None)
+        if counts:
+            counts[records.COMMANDS_FLOOR_KEY] = True
     return counts
 
 

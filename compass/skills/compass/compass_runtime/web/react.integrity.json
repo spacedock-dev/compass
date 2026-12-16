@@ -1,8 +1,8 @@
 {
   "document": {
-    "bytes": 2668791,
+    "bytes": 2668887,
     "file": "react.html",
-    "sha256": "0b0357364fc134dd6a1d04f2393ec2bc2d7e4584a6e7c3c3c55584452469c830"
+    "sha256": "debd6022f7c96faf5d0a975b65fc1b5578d0950b6e1be6de22b9577a41d9f3d3"
   },
   "format": 1,
   "frontend": "react",
@@ -755,7 +755,7 @@
       },
       {
         "file": "frontend/src/drift/shape.ts",
-        "sha256": "16e37be870bdb3944f4c57e60f0e7346c47018bcb23c472357db52906e35d8c0"
+        "sha256": "e20a23591a89bbc542c3637f58d38cbc8e1b72b215162089f1ee3bc1e5ac0e9f"
       },
       {
         "file": "frontend/src/drift/state.ts",

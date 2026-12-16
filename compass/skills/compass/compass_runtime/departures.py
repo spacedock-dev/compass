@@ -218,7 +218,7 @@ def _entry(value: Any) -> Check | None:
         # rather than hiding the row.
         "revision": revision if isinstance(revision, int) and not isinstance(revision, bool) else 0,
         "cutoff": records.norm_epoch(value.get("cutoff")),
-        "cutoff_text": records.safe_text(value.get("cutoff_text"), TEXT_CAP_CHARS),
+        "cutoff_text": records.safe_text(value.get("cutoff_text"), records.CUTOFF_CAP_CHARS),
         # Absent on a file an older build wrote, and absent means not withdrawn:
         # a store that predates the mark holds no cleared session's words that
         # this build put there.
@@ -270,13 +270,29 @@ def _save_at(
     entries: Iterable[Check],
     target: str,
     diagnostic_sink: Callable[[str], None],
+    *,
+    protected_since: float | None = None,
 ) -> bool:
-    payload = {
-        "v": SCHEMA_VERSION,
-        "entries": [dict(entry) for entry in _bounded(entries, config.departure_max_entries)],
-    }
     try:
-        runtime_io.atomic_write_owner_only(target, json.dumps(payload), root=str(config.state_home))
+        ordered = sorted(entries, key=lambda row: row["at"])
+        prefix = f'{{"v": {SCHEMA_VERSION}, "entries": ['
+        suffix = "]}"
+        remaining = config.departure_read_cap_bytes - len(prefix + suffix)
+        newest: list[str] = []
+        for row in reversed(ordered):
+            # Default JSON escapes non-ASCII, so even escaped quotes and multibyte
+            # text cost exactly the length of the serialized string in bytes.
+            encoded = json.dumps(row)
+            remaining -= len(encoded) + (2 if newest else 0)
+            if remaining < 0 or len(newest) >= config.departure_max_entries:
+                if not newest or (protected_since is not None and row["at"] >= protected_since):
+                    return False
+                break
+            newest.append(encoded)
+        payload = prefix + ", ".join(reversed(newest)) + suffix
+        if len(payload) > config.departure_read_cap_bytes:
+            return False
+        runtime_io.atomic_write_owner_only(target, payload, root=str(config.state_home))
     except (OSError, ValueError, TypeError, RecursionError):
         runtime_io.diag(
             f"Compass: could not write the departure record {runtime_io.value(target)}; "
@@ -303,7 +319,14 @@ def record(
     if not fresh:
         return False
     with _WRITE_LOCK:
-        return save(config, [*load(config), *fresh], diagnostic_sink=diagnostic_sink)
+        # An append cannot split this reading or refund checks in its rolling day.
+        return _save_at(
+            config,
+            [*load(config), *fresh],
+            store_path(config),
+            diagnostic_sink,
+            protected_since=min(row["at"] for row in fresh) - DAY_SEC,
+        )
 
 
 def counts(entries: Iterable[Check], harness: str, sid: str, *, since: float) -> tuple[int, int]:

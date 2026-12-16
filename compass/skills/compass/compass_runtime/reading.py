@@ -1396,8 +1396,9 @@ AGENT_MESSAGE_TYPE = "agent_message"
 # The newest-final fallback clause and the largest accepted command counts, said as
 # floors ("at least" twice), raised the measured worst case to 843 characters. The helper
 # clause at its largest counts, and the wording of a stage's unshown result (#1411), raise it
-# to 1,066. Keep all loss clauses rather than clipping their tail.
-CUTOFF_CAP_CHARS = 1_100
+# to 1,066. With work results, the outcome note and unsent checks the large-count fixture
+# reaches 1,483 bytes. Leave room for the other entry kinds in the mix.
+CUTOFF_CAP_CHARS = records.CUTOFF_CAP_CHARS
 
 
 class LedgerEntry(TypedDict):
@@ -3226,7 +3227,7 @@ def cutoff_text(  # noqa: PLR0913 - each keyword is one measured omission the se
             f"{partial_messages} message{'s' if partial_messages != 1 else ''} "
             f"{'were' if partial_messages != 1 else 'was'} read only in part"
         )
-    commands = _commands_note(measured) + _helpers_note(helpers or {})
+    commands = _work_note(measured) + _commands_note(measured) + _helpers_note(helpers or {})
     if not omissions:
         return opening + commands
     tail = "; ".join(omissions)
@@ -3280,7 +3281,7 @@ def _commands_note(measured: Mapping[str, Any]) -> str:
     or is malformed, says nothing here rather than reading as zero: the page
     says it was not recorded.
     """
-    counts = _command_counts(measured)
+    counts = _command_counts(measured, COVERAGE_COMMAND_KEYS)
     if counts is None or not counts[0]:
         return ""
     other, read_only = counts
@@ -3296,6 +3297,13 @@ def _commands_note(measured: Mapping[str, Any]) -> str:
         if floor
         else "none of them read-only"
     )
+    work = _command_counts(measured, COVERAGE_WORK_KEYS)
+    if work and work[0]:
+        calls = "call" if other == 1 else "calls"
+        return (
+            f" The scan found {least}{other} shell {calls} without a check, {apart}."
+            " The counts may overlap."
+        )
     return f" {ran}, {apart}; Compass did not read what they did."
 
 
@@ -3303,25 +3311,37 @@ def _whole_count(value: object) -> bool:
     return type(value) is int and 0 <= value < 2**53
 
 
+def _work_note(measured: Mapping[str, Any]) -> str:
+    counts = _command_counts(measured, COVERAGE_WORK_KEYS)
+    if not counts or not counts[0]:
+        return ""
+    total, shown = counts
+    portion = " in the portion scanned" if measured.get(COMMANDS_FLOOR_KEY) is True else ""
+    return (
+        f" Of {total} command{'s' if total != 1 else ''} read{portion}, "
+        f"{shown} showed a result and {total - shown} did not."
+    )
+
+
 def _counted(lookup: Callable[[], Mapping[str, Any]] | None) -> dict[str, int]:
-    """Both counts or neither, so a scan that did not measure them is "not recorded", not zero."""
+    """Keep each measured pair together, with no zero floor for a partial scan."""
     measured = lookup() if lookup else {}
-    counts = _command_counts(measured)
-    if counts is None:
-        return {}
-    kept: dict[str, Any] = dict(zip(COVERAGE_COMMAND_KEYS, counts, strict=True))
-    if measured.get(COMMANDS_FLOOR_KEY) is True:
-        if not counts[0]:
-            return {}
+    floor = measured.get(COMMANDS_FLOOR_KEY) is True
+    kept: dict[str, int] = {}
+    for pair in COVERAGE_PAIRS:
+        counts = _command_counts(measured, pair)
+        if counts and (counts[0] or not floor):
+            kept.update(zip(pair, counts, strict=True))
+    if kept and floor:
         kept[COMMANDS_FLOOR_KEY] = True
     return kept
 
 
-def _command_counts(measured: Mapping[str, Any]) -> tuple[int, int] | None:
-    other, read_only = measured.get("other_commands"), measured.get("read_only_commands")
-    if type(other) is not int or type(read_only) is not int:
+def _command_counts(measured: Mapping[str, Any], pair: tuple[str, str]) -> tuple[int, int] | None:
+    total, subset = (measured.get(key) for key in pair)
+    if type(total) is not int or type(subset) is not int:
         return None
-    return (other, read_only) if 0 <= read_only <= other < 2**53 else None
+    return (total, subset) if 0 <= subset <= total < 2**53 else None
 
 
 def _cutoff_window(selected: Sequence[LedgerEntry], now: float) -> str:
@@ -3432,34 +3452,24 @@ COVERAGE_GOAL_SOURCES = ("typed", "whole", "excerpt", "unroomed", "unknown")
 
 
 COVERAGE_COMMAND_KEYS = ("other_commands", "read_only_commands")
-# Present, and True, when the scan that counted the commands began after the start of the session,
-# so both counts are lower bounds. Optional beside the counts: a reading stored before it carries
-# whole counts or none, and an absent key means the counts are the session's.
-# Spelt once in `records`, because `project_context` sets it and may not import `reading`.
+COVERAGE_WORK_KEYS = ("work_commands", "work_results")
+COVERAGE_PAIRS = (COVERAGE_COMMAND_KEYS, COVERAGE_WORK_KEYS)
 COMMANDS_FLOOR_KEY = records.COMMANDS_FLOOR_KEY
 
 
 def validate_coverage(value: Any) -> dict[str, Any] | None:
-    """Count/time metadata only; malformed measurement is never a reassuring default.
-
-    A reading stored before the command counts carries the first five keys alone and
-    stays valid, saying the count was not recorded. A newer one carries both counts or
-    neither: one alone, or a count that cannot be true, refuses the reading. `commands_floor`
-    may follow the counts, only as True, and never without them.
-    """
+    """Older readings may lack either pair. A floor requires measured counts."""
     if not isinstance(value, dict):
         return None
-    keys = set(value)
-    older = set(COVERAGE_KEYS)
-    counts = older | set(COVERAGE_COMMAND_KEYS)
-    counted = (
-        keys in (counts, counts | {COMMANDS_FLOOR_KEY})
-        and _command_counts(value) is not None
-        and (COMMANDS_FLOOR_KEY not in keys or value[COMMANDS_FLOOR_KEY] is True)
-    )
-    if keys != older and not counted:
-        return None
-    return dict(value) if _coverage_fields_valid(value) else None
+    expected = set(COVERAGE_KEYS)
+    for pair in COVERAGE_PAIRS:
+        if any(key in value for key in pair):
+            if _command_counts(value, pair) is None:
+                return None
+            expected.update(pair)
+    if len(expected) > len(COVERAGE_KEYS) and value.get(COMMANDS_FLOOR_KEY) is True:
+        expected.add(COMMANDS_FLOOR_KEY)
+    return dict(value) if value.keys() == expected and _coverage_fields_valid(value) else None
 
 
 def _coverage_fields_valid(value: Mapping[str, Any]) -> bool:

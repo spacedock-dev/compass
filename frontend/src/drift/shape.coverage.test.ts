@@ -44,7 +44,7 @@ const OLD = {
   goal_source: 'typed',
 };
 
-describe('a stored reading is held to one of two coverage shapes', () => {
+describe('a stored reading keeps measured command counts in pairs', () => {
   it('keeps a reading stored before the command counts, with no counts added', () => {
     expect(readingCoverage(OLD)).toEqual(OLD);
   });
@@ -80,4 +80,23 @@ describe('a stored reading is held to one of two coverage shapes', () => {
       expect(readingCoverage({ ...OLD, ...patch }), JSON.stringify(patch)).toBeNull();
     }
   });
+});
+
+it('keeps the reading when the work result counts agree and rejects impossible shares', () => {
+  const work = { ...OLD, work_commands: 3, work_results: 1 };
+  const both = { ...work, other_commands: 2, read_only_commands: 0, commands_floor: true };
+  for (const valid of [work, both, { ...work, commands_floor: true }]) {
+    expect(readingCoverage(valid)).toEqual(valid);
+  }
+  for (const bad of [
+    { ...OLD, work_commands: 3 },
+    { ...OLD, work_results: 1 },
+    { ...both, work_results: -1 },
+    { ...both, work_results: true },
+    { ...both, work_results: 4 },
+    { ...work, work_commands: 2 ** 53 },
+    { ...work, extra: 1 },
+  ]) {
+    expect(readingCoverage(bad)).toBeNull();
+  }
 });

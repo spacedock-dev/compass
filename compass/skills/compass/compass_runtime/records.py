@@ -60,6 +60,7 @@ def sent_by(row: Mapping[str, Any]) -> str:
 # began after the start of the session, so both are lower bounds. Spelt here because
 # `project_context` sets it and may not import `reading`.
 COMMANDS_FLOOR_KEY: Final = "commands_floor"
+CUTOFF_CAP_CHARS: Final = 1_800
 
 # C0, DEL and C1, the Arabic letter mark, the zero-width space, the two
 # directional marks, the Unicode line and paragraph separators, and the bidi

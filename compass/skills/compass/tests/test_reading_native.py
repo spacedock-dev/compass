@@ -133,6 +133,7 @@ class NativeProducerTest(unittest.TestCase):
         return series, result
 
     def test_actual_native_multi_prompt_preparation_and_partial_assessment(self) -> None:
+        self.fixture.source.parent.bash("publish item")
         preparation = self.prepare(large=True)
         self.assertEqual("", preparation.reason)
         self.assertGreaterEqual(preparation.elapsed_ms, 0)
@@ -170,6 +171,10 @@ class NativeProducerTest(unittest.TestCase):
         self.assertIn("Evidence prompts", assessment["cutoff"])
         self.assertIn("Final original packet", assessment["cutoff"])
         self.assertIn("already-mapped agent text", assessment["cutoff"])
+        assert assessment["coverage"] is not None
+        self.assertEqual(1, assessment["coverage"]["work_commands"])
+        self.assertEqual(1, assessment["coverage"]["work_results"])
+        self.assertIn("Of 1 command read, 1 showed a result and 0 did not.", assessment["cutoff"])
         assert self.collection.evidence is not None
         self.assertEqual(
             max(f["at"] for f in self.collection.evidence.facts), assessment["evidence_through"]

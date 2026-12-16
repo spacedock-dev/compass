@@ -2826,3 +2826,51 @@ class TheBiomeStorybookAndGradleRunnersAreChecks(ClaudeChecksTestCase):
         self.session.bash("biome check .", "", is_error=False)
         found = {e["title"]: e for e in self.checks()}
         self.assertIs(False, found["pytest"]["before_last_change"])
+
+
+class WhichWorkResultsAReaderCanTrust(ClaudeChecksTestCase):
+    def test_identical_artifact_lines_leave_the_producers_result_unknown(self) -> None:
+        for reader in ("| tail -45", "| head", "| grep created", "| jq .", "2>&1 | tail"):
+            for status in (0, 1):
+                with self.subTest(reader=reader, status=status):
+                    self.session = Transcript(self.cwd)
+                    self.session.bash(
+                        f"""python3 -c 'import json; print(json.dumps("created report")); exit({status})' {reader}""",
+                        '"created report"',
+                    )
+                    (producer,) = [row for row in self.read()[0] if "python3" in row["title"]]
+                    self.assertEqual("not-recorded", producer["result"])
+
+    def test_a_reader_sees_only_the_status_the_call_establishes(self) -> None:
+        for command, error, expected in (
+            ("for n in a b; do publish item; done", False, "not-recorded"),
+            ("publish item; cleanup", False, "not-recorded"),
+            ("publish item || true", False, "not-recorded"),
+            ("publish item && cleanup", True, "not-recorded"),
+            ("publish item && cleanup", False, "passed"),
+            ("publish item", True, "failed"),
+            ("publish item", False, "passed"),
+            ("publish item", None, "not-recorded"),
+        ):
+            with self.subTest(command=command, error=error):
+                self.session = Transcript(self.cwd)
+                if error is None:
+                    self.session.result(self.session.call("Bash", {"command": command}), "created")
+                else:
+                    self.session.bash(command, "created", is_error=error)
+                (work,) = [row for row in self.read()[0] if "publish" in row["title"]]
+                self.assertEqual(expected, work["result"])
+        self.session = Transcript(self.cwd)
+        self.session.bash("publish item", "created", run_in_background=True)
+        self.assertEqual(["launch"], [row["subject"] for row in self.read()[0]])
+
+    def test_a_rewrite_or_proxy_cannot_give_the_reader_a_piped_producers_status(self) -> None:
+        for prefix in ("rtk", "rtk proxy", "rtk bypass"):
+            for pipe, expected in (("", "passed"), (" | tail", "not-recorded")):
+                with self.subTest(prefix=prefix, pipe=pipe):
+                    self.session = Transcript(self.cwd)
+                    call = self.session.call("Bash", {"command": "original"})
+                    self.session.hook_rewrite(call, hook_stdout(f"{prefix} publish item{pipe}"))
+                    self.session.result(call, "created report", is_error=False)
+                    (work,) = [row for row in self.read()[0] if "publish" in row["title"]]
+                    self.assertEqual(expected, work["result"])
