@@ -9,6 +9,19 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[4] / "scripts"))
 import validate_plugins
+from compass_runtime import (
+    config as runtime_config,
+)
+from compass_runtime import (
+    goal_find,
+    observer,
+    project_context,
+    reading,
+    reading_long_plan,
+    reading_policy,
+    reading_route,
+    settings,
+)
 
 from .support import SERVER_PATH, runtime
 
@@ -68,6 +81,8 @@ class ModelCallTableTest(unittest.TestCase):
                 self.assertIn("`--no-observer-model`", off)
 
     def test_the_limits_are_the_ones_the_runtime_enforces(self) -> None:
+        # Every figure below is read from the runtime, never from SECURITY.md or this table, so a
+        # limit that changes in code fails here until the table says the new number.
         config = runtime()[0]
         limits = {row[0].split("**")[1]: row[3] for row in table_rows()}
         unasked = limits["Unasked checks"]
@@ -79,7 +94,107 @@ class ModelCallTableTest(unittest.TestCase):
         self.assertIn(f"{config.live_monitor_output_cap_bytes:,} bytes", monitor)
         self.assertIn(f"{int(config.live_monitor_timeout_sec)} seconds", monitor)
         self.assertIn(f"{config.live_monitor_session_tick_cap} checks per session", monitor)
+        self.assertIn(f"per {int(config.live_monitor_window_sec // 60)} minutes", monitor)
         self.assertIn(f"{config.live_monitor_daily_cap} per rolling 24 hours", monitor)
+        self.assertIn(f"apart from the {reading_policy.DAILY_CAP}", monitor)
+
+    def test_the_check_progress_and_long_analysis_limits_are_the_runtimes(self) -> None:
+        rows = {row[0].split("**")[1]: row for row in table_rows()}
+        sends, limit = rows["Check progress"][1], rows["Check progress"][3]
+        self.assertIn(f"{reading_policy.DAILY_CAP} attempts per rolling 24 hours", limit)
+        self.assertIn(f"{observer.OBSERVER_READING_TIMEOUT_SEC} seconds", limit)
+        self.assertIn(f"up to {reading_route._WORDS_CAP:,} characters", sends)
+        self.assertIn(f"up to {reading_route._FINAL_REPLY_CHARS:,}", sends)
+        self.assertIn(f"last {reading_route.TOOL_OUTPUT_TAIL_CHARS} characters", sends)
+        long_sends, long_limit = rows["Long analysis"][1], rows["Long analysis"][3]
+        passes = reading_long_plan.MAX_EVIDENCE_PASSES
+        self.assertIn(f"up to {passes} windows", long_sends)
+        self.assertIn(f"{passes + 1} calls at most", long_limit)
+        prompt = next(item for item in settings.LIMITS if item.key == "analyze_prompt_bytes")
+        self.assertIn(f"{prompt.default // 1024} KiB by default", long_limit)
+        self.assertIn(f"({prompt.maximum // 1024**2} MiB at most)", long_limit)
+        self.assertIn(
+            f"{reading_long_plan.AGGREGATE_INPUT_BYTES // 1024**2} MiB in all", long_limit
+        )
+        self.assertIn(f"each reply {reading.REPLY_CAP_BYTES:,} bytes", long_limit)
+        self.assertIn(f"Drawn from the same {reading_policy.DAILY_CAP} attempts", long_limit)
+
+    def test_the_ci_read_names_each_cli_the_press_notice_names(self) -> None:
+        # The press notice says which CLIs read CI (`reading_route.CI_READ_PART`); a GitLab user
+        # must not read the table as saying only GitHub is asked.
+        sends = table_rows()[0][1]
+        names = re.findall(r"\b(glab|gh)\b", reading_route.CI_READ_PART)
+        self.assertEqual({"gh", "glab"}, set(names))
+        for name in names:
+            with self.subTest(cli=name):
+                self.assertIn(f"`{name}`", sends)
+        self.assertIn("merge request", sends)
+
+    def test_the_live_monitor_row_says_when_its_checks_run(self) -> None:
+        # Checks run only while the session is on screen with the switch on, or while a terminal
+        # holder keeps the lease (`SECURITY.md#the-live-monitor`); consent alone spends nothing.
+        trigger = table_rows()[6][0]
+        self.assertIn("on screen", trigger)
+        self.assertIn("terminal holder", trigger)
+
+    def test_the_find_goal_and_summary_limits_are_the_runtimes(self) -> None:
+        rows = {row[0].split("**")[1]: row for row in table_rows()}
+        find_sends, find_limit = rows["Find goal"][1], rows["Find goal"][3]
+        self.assertIn(
+            f"at most {goal_find.MAX_PROMPTS}, {goal_find.TOTAL_CHARS:,} characters", find_sends
+        )
+        self.assertIn(f"Counted in the {reading_policy.DAILY_CAP} attempts", find_limit)
+        goal_sends, goal_limit = rows["Goal summary"][1], rows["Goal summary"][3]
+        children = {3: "three"}[project_context.MAX_ACTIVE_CHILD_OBSERVERS]
+        self.assertIn(f"up to {children} active child sessions", goal_sends)
+        self.assertIn(f"at most {observer.OBSERVER_MODEL_MAX_PROMPT_BYTES // 1024} KiB", goal_sends)
+        self.assertIn(f"{observer.OBSERVER_MODEL_TIMEOUT_SEC} seconds", goal_limit)
+        summary = rows["Session summary"][3]
+        self.assertIn(f"{runtime_config.SESSION_SUMMARY_MAX_CALLS} calls", summary)
+        self.assertIn(f"{runtime_config.SESSION_SUMMARY_MAX_BYTES_SENT // 1024} KiB", summary)
+        self.assertIn(f"{int(runtime_config.SESSION_SUMMARY_MAX_SECONDS)} seconds", summary)
+        self.assertIn(
+            f"{runtime_config.SESSION_SUMMARY_ROLLING_CAP} calls per rolling 24 hours", summary
+        )
+
+    def test_what_an_unasked_check_sends_is_what_its_own_route_says_it_sends(self) -> None:
+        # The cell is held to the route's own disclosure (`reading_route.unasked_parts`), which is
+        # what the first-press notice shows: your goal and your messages, never the agent's, and
+        # failed commands only from a Claude Code session read by Claude Code.
+        cell = table_rows()[2][1]
+        installed = lambda name: f"/usr/bin/{name}"  # noqa: E731 - both CLIs present
+        route = reading_route.resolve("claude", binary_resolver=installed, environ={}, unasked=True)
+        sent = reading_route.unasked_parts(route)[0].lower()
+        self.assertIn("your goal", sent)
+        self.assertIn("your messages", sent)
+        self.assertNotIn("agent's", " ".join(reading_route.unasked_parts(route)).lower())
+        self.assertTrue(cell.startswith("Your goal and your messages."), cell)
+        self.assertIn("Never the agent's messages", cell)
+        self.assertTrue(reading_route.unasked_sends_failures(route))
+        label = reading_route.LABELS[reading_route.CLAUDE]
+        self.assertIn(f"Failed commands only, on {label}", cell)
+        for harness in ("codex", "pi", "gemini"):
+            with self.subTest(harness=harness):
+                other = reading_route.resolve(
+                    harness, binary_resolver=installed, environ={}, unasked=True
+                )
+                self.assertFalse(reading_route.unasked_sends_failures(other))
+
+    def test_the_notification_reference_agrees_with_the_table_on_what_an_unasked_check_reads(
+        self,
+    ) -> None:
+        # The route's own disclosure sends your messages beside your goal, so no page may say the
+        # lane reads the goal "alone".
+        installed = lambda name: f"/usr/bin/{name}"  # noqa: E731 - both CLIs present
+        route = reading_route.resolve("claude", binary_resolver=installed, environ={}, unasked=True)
+        self.assertIn("your messages", reading_route.unasked_parts(route)[0])
+        text = " ".join(read("compass/skills/compass/reference/notifications.md").split())
+        self.assertNotIn("typed goal alone", text)
+        self.assertIn(
+            "It reads your typed goal and your messages, never the agent's messages or your "
+            "expected outcome lines",
+            text,
+        )
 
     def test_a_pressed_check_is_not_said_to_leave_out_the_agents_words(self) -> None:
         pressed = table_rows()[0][1]
