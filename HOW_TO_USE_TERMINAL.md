@@ -28,7 +28,7 @@ or set an alias so that name works.
 |---|---|---|
 | A Homebrew install (`brew install spacedock-dev/tap/compass`) | `spacedock-compass`, as written | macOS or Linux |
 | A [release archive](README.md#standalone-binary) | `./compass/compass`, from the folder you unpacked it in | macOS or Linux ([limits](COMPATIBILITY.md#standalone-binary)) |
-| The [plugin](README.md#1-how-to-set-up) | `python3 "$SKILL/launch.py" "$SKILL/server.py"`, with `SKILL` set as in [Find the copy your commands will run](docs/how-to/01-find-launcher.md) | Python 3.12 or newer ([if yours is older](docs/how-to/02-old-python.md)) |
+| The [plugin](README.md#1-how-to-set-up) | `python3 "$SKILL/launch.py" "$SKILL/server.py"`, with `SKILL` set as in [Several installed copies](docs/how-to/26-troubleshooting.md#several-installed-copies) | Python 3.12 or newer ([if yours is older](docs/how-to/02-old-python.md)) |
 
 To keep the name in every new shell, put one of these lines in your shell's startup file (such as
 `~/.zshrc`), with the path written out in full:
@@ -39,7 +39,7 @@ alias spacedock-compass='<unpacked-folder>/compass/compass'                     
 ```
 
 `<skill-dir>` is the directory from
-[Find the copy your commands will run](docs/how-to/01-find-launcher.md). A plugin
+[Several installed copies](docs/how-to/26-troubleshooting.md#several-installed-copies). A plugin
 update moves it, and an old alias keeps running the old release, so write the alias again after each
 update.
 

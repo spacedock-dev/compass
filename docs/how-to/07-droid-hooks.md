@@ -9,7 +9,7 @@ must not be installed into Droid: its hooks would send Droid's events to `/api/e
 ## Before you start
 
 - Droid. The dashboard needs none of these hooks, so this guide matters only for the Claude root copy or for hooks you intend to install later.
-- Set `SKILL` to your Compass skill directory, as [Find the copy your commands will run](01-find-launcher.md) shows.
+- Set `SKILL` to your Compass skill directory, as [Several installed copies](26-troubleshooting.md#several-installed-copies) shows.
 
 The dashboard needs none of these hooks and still maps Droid's sessions. Start it from a clone with
 the launch step in the [install table](../../README.md#install).

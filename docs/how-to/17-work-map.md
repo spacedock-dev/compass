@@ -83,7 +83,7 @@ setting it up by hand, and your agent reads it too.
    lists as not in your words map.
 
 The standalone program is `spacedock-compass`. For a plugin install,
-[find the launcher](01-find-launcher.md).
+[find the launcher](26-troubleshooting.md#several-installed-copies).
 
 | Source | Number | Layout |
 |---|---|---|

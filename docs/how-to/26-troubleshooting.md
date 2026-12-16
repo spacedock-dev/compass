@@ -89,7 +89,7 @@ covers running a second one.
 
 <a id="find-the-copy-your-commands-will-run"></a>
 
-Guide 1, [Find the copy your commands will run](01-find-launcher.md), points here. Every command runs `server.py` through the `launch.py` beside it. A checkout and several cached
+Every command runs `server.py` through the `launch.py` beside it. A checkout and several cached
 versions can coexist. Use the installation your harness reports as active, even when a newer
 version is cached. A cache search cannot tell you which one the harness loaded.
 

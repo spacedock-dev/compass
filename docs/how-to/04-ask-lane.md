@@ -14,7 +14,7 @@ expecting your next attended session to start asking questions.
 
 ## Before you start
 
-- Set `SKILL` to your Compass skill directory, as [Find the copy your commands will run](01-find-launcher.md) shows.
+- Set `SKILL` to your Compass skill directory, as [Several installed copies](26-troubleshooting.md#several-installed-copies) shows.
 - A running dashboard. Without one the tool has nowhere to put the question and declines. [Start, check and stop the dashboard](../../HOW_TO_USE_TERMINAL.md#start-check-and-stop-the-dashboard) says how.
 - **Security.** The option you click goes back into the session, so its model provider sees it. [The ask lane](../../SECURITY.md#the-ask-lane-ask_operator) has the full account.
 

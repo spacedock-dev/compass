@@ -313,132 +313,16 @@ claude plugin validate ./compass --strict
 agy plugin validate ./compass
 ```
 
-<!-- Reconciled 8b8eff39..0d6a42c5: CI and test tooling, with no runtime change.
-     `scripts/pre_pr.py` runs the pre-PR checks for the lanes a change touches, behind a bounded
-     lock that stops a check's whole process group on macOS too; `ci_scope.py` runs a doc change
-     against only the Vitest files that read it, and macOS only for platform code; the required
-     workflows run on `merge_group`, and a pull request the queue ejects for a failed check goes
-     back in once; Storybook and the release check install Chromium with no host packages and
-     cache neither the browser nor the pnpm store, no job holding a write token restores a cache
-     or another run's artifact, and the release job installs its Python packages by hash; the test
-     runner retries a failed test once and runs `REAL_TIME_TESTS` modules alone, beside the
-     flaky-test ledger and `scripts/flaky_tally.py`; and the wall-clock tests that failed on busy
-     runners were fixed. Nineteen pull requests landed on 2026-11-06, each with its own docs; this
-     pass added the ledger's local-load table to the AGENTS.md doc map and `test_ci_read_gitlab`
-     to that table's supervise reap row. -->
+<!-- Reconciled 01125031d..22c6f7ec3: the user docs restructure and what landed beside it. One
+     install table, quick start and docs map in the README; one setup guide per task under
+     docs/how-to, each ending in a check that names what you should see, with HOW_TO_USE.md keeping
+     every old link working; one harness matrix, one troubleshooting guide and one table of what
+     each model call sends; SECURITY.md split into one page per feature; size ceilings on the
+     user-facing docs; the progress check sending only the settings the reader was shown; OpenCode
+     sessions that cannot all be listed; release 3.10.0 and tooling bumps. The harness and platform
+     matrices still apply. This pass sent the setup guides to Troubleshooting's section on several
+     installed copies, made the live board check follow one PORT line and show a change at each
+     step, said the progress check needs a signed-in Claude Code or Codex, and removed the earlier
+     reconciliation notes, which git history keeps. -->
 
-<!-- Reconciled 0373944b..793a6610: the dashboard's request-handling hardening and the model lane's
-     settings checks, with no harness or platform matrix change. Twelve pull requests, each with
-     its own docs: a dependency patch for the test tooling, Codex dispatch files read through the
-     checked reader, glab config split on yaml.v3's line breaks, quota requests sent only to the
-     vendor's HTTPS endpoint with no redirects or proxies, single matching Host and Origin
-     headers with bounded slow or idle connections and a 30 second request deadline, every model
-     call checked against Claude Code and Codex settings, and the Live monitor waiting out a
-     full dashboard in the terminal and on the page. This pass found no cross-PR drift in
-     SECURITY.md, the manuals or the design records, and changed nothing but this stamp. -->
-
-<!-- Reconciled 793a6610..ea03886a: the second security hardening wave, with no harness or platform
-     matrix change. Five pull requests landed on 2026-11-14, each with its own docs: terminal
-     escape sequences stripped from diagnose, drift, summary and lifecycle output; credential
-     masking that also reads a second view with invisible characters, `<wbr>` and HTML comments
-     removed; uv, spacedock, tmux and claude started only from rooted PATH directories, with tmux
-     sockets and panes checked; hook scripts that abstain with exit 0 when missing, a payload cap,
-     and prompt nonce fences with escaped reading headers; and the Windows PATH walk. This pass
-     found no cross-PR drift in SECURITY.md, HOW_TO_USE.md or the design records, and changed
-     nothing but this stamp. -->
-
-<!-- Reconciled e64c30b2..f7365090: launcher-declared families and local groups; session endings,
-     open questions and shared-checkout labels; serialized cleanup and mandatory state publication;
-     redaction, prompt fences and terminal-safe diagnostics; CI timing and structural security gates;
-     HTTPS Reach deadlines, strict state I/O and earlier HTTP admission; private model working
-     folders and the measured Linux managed-MCP refusal; release publication checks; and
-     Spacedock's runtime dispatch paths and exact assignment binding. This pass corrected event
-     persistence and state-file lists, cleanup's parent-claim and group-label effects, group
-     selectors and piped writes, the waiting-child sentence and the runtime dispatch grammar.
-     It also corrected older Codex-only unasked-reader and settings-default claims. -->
-
-<!-- Reconciled f7365090..8c478559: the board redesign, with no harness or platform matrix change.
-     A light palette set in Inter; plain first-layer labels from one glossary, with technical
-     details one press away; the session page led by its goal and Is it on track?; Sessions
-     search, status tabs and cards; Needs you, Goal history, Help and Settings pages; settings
-     that save as you change them; the skill, command help and terminal output in the board's
-     words; plus long-reading stop reasons, Storybook shards and test isolation. Each pull request
-     ran its own docs pass. This pass checked the docs each later pull request left untouched
-     against the code it changed, and corrected the sample session's directions and labels, the
-     README's skill row, and CONTRIBUTING's description of the Storybook run. It did not walk the
-     rendered board, and left the on-demand browser proof descriptions, which keep the retired
-     view names their scripts use. -->
-
-<!-- Reconciled e7cf3426..bb3f0ac1: the installed browser proof's disclosure checks, Activity log
-     alignment, release and distribution checks, Claude history and team discovery, and saved
-     progress across the board and footer. The harness and platform matrices still apply. This
-     pass clarified where the release browser proofs run, how release resolution reads checksums,
-     and which runtime modules keep the board and footer in agreement. -->
-
-<!-- Reconciled bb3f0ac1..c3b8aa5e: the previous docs pass and macOS test flakes, CI checks split
-     by event, test workers exiting with their runner, a patch release, and masking for escaped
-     authorization headers and curl passwords while keeping documented placeholders readable.
-     This pass clarified when the merge queue runs the Python floor and recorded worker cleanup.
-     The harness and platform matrices still apply. -->
-
-<!-- Reconciled c3b8aa5e..1e3bf696: the previous docs pass, the recorded pause and amendment of
-     the Codex qualification, the terminal project brief for an explicitly named Codex session,
-     authored qualification cases with production-prompt parity, and masking in the qualification
-     tooling. This pass clarified the Codex project selector and its refusals, linked the README to
-     it, and described how study screening keeps unmasked layout. The harness and platform
-     matrices still apply. -->
-
-<!-- Reconciled 1e3bf696..42773b2f: the previous docs pass, two releases, board actions for readers
-     signed in through a login proxy, the recorded SessionStart hook payloads, and the plan board
-     build (settings, source readers, dates, the loopback-only /api/plan route, lane state, privacy
-     edges, tracker headers, link forms, the plan view and its Sources list). This pass added the
-     plan board's Windows refusal to the platform matrix, the Plan route and API row to the bundled
-     references, and the plan view to the README, the terminal guide, the walkthrough and the
-     promise map, and recorded which parts of the plan board plan remain. The harness matrix still
-     applies. -->
-
-<!-- Reconciled 42773b2f..0f8a96fb: the previous docs pass, the opt-in SessionStart plan summary,
-     the plan setup guide, two releases, and the tracker source rulings and implementation.
-     The range covers GitHub and Linear declarations, read bounds and account scope,
-     lane and ask publication, per-source expiry, and failure display and retry scheduling. -->
-
-<!-- Reconciled 0f8a96fb..22b9747d8: the previous docs pass and release, Plan tracker naming and
-     refresh, Codex corrections and hold windows, fork inventory and Activity paging, qualification
-     accounting, marking and redaction, and the flaky-test ledger. -->
-
-<!-- Reconciled dccbbdfd8..41b22a8b1: the previous docs pass, burndown watcher and required-check
-     stops, and the Work map build (steps from milestones, parent issues and plan files, item
-     states and reasons, details and the By status view, the rename to Work map, reads capped at
-     the first 200 items, issue summaries and Done when checklists, unmapped tracker statuses in
-     --diagnose, and the unreadable sources, items and session stores). This pass renamed the
-     remaining old page and lane wording in the walkthrough, the configuration guide and the
-     module map, listed the saved tracker status records under --forget, added the 200-item limit
-     to the promise map, and gave the bundled options reference the --diagnose status check and
-     the --forget records. The harness and platform matrices still apply. -->
-
-<!-- Reconciled a6127bd00..6fe80c334: the previous docs pass, five releases, burndown landing a
-     group's code in another repository, and the Compass plugin for Paseo (its plan, contract and
-     owner rulings, the board's session panel and badge routes, quote places and entry counts, next
-     steps shared with the terminal, the kept connection for verified writes, running time and files
-     changed, the setup guide and security notes, new sessions on a long Claude Code history, whole
-     first-message drafts, failed checks, and the plan's retirement once listed). It also covers idle
-     Claude Code sessions no longer reading as working, large session outlines that finish, Check
-     progress naming file changes no check followed and the helper records it read, an out-of-date
-     check keeping its earlier level, and an answer to the agent's own question no longer counting as
-     a later direction. This pass said in the Paseo setup guide that the plugin is now in the Paseo
-     registry, and added Claude Code's untimestamped idle records to the bundled dashboard
-     reference's Working row. The range added the Paseo requirements table; the harness and platform
-     matrices still apply. -->
-
-<!-- Reconciled 6fe80c334..01125031d: the previous docs pass, burndown issue status and parallel
-     stack layers, POST framing, OpenCode and Goose stores Compass could not open or confirm,
-     credential-shaped tracker statuses in --diagnose, short Basic logins and Unicode cue
-     spellings in records, session outlines (repeated calls, late results, rewrites, finishing
-     after the session ends), --drift steps, goal menu excerpts, Codex 64-character ids, replaced
-     Claude Code transcripts, agent-team teammates as unread helpers, idle-write captures, the AGY
-     review models, the stored progress check history and the Paseo panel. This pass said in the
-     configuration guide and the shipped skill's store list that --forget clears progress check
-     history and that the annotation store keeps it, and recorded the owner's ruling on the Paseo
-     plugin's capture tests. The harness and platform matrices still apply. -->
-
-<!-- docs-synced-through: 01125031d (2026-12-15) -->
+<!-- docs-synced-through: 22c6f7ec3 (2026-12-16) -->

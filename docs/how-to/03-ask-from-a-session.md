@@ -3,7 +3,7 @@
 ## Before you start
 
 - Claude Code or Codex, with Compass installed. [The install table](../../README.md#install) lists every way.
-- Set `SKILL` to your Compass skill directory, as [Find the copy your commands will run](01-find-launcher.md) shows.
+- Set `SKILL` to your Compass skill directory, as [Several installed copies](26-troubleshooting.md#several-installed-copies) shows.
 - Some actions read a running dashboard and never start one. [Start, check and stop the dashboard](../../HOW_TO_USE_TERMINAL.md#start-check-and-stop-the-dashboard) says how to start one.
 - **Security.** Each answer becomes part of the session you typed it in, so it goes to that session's model provider. [What can reach into a session](../../SECURITY.md#what-can-reach-into-a-session) has the full account.
 

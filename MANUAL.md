@@ -34,7 +34,7 @@ On a `python3` older than 3.12, start it through the `launch.py` beside it
 explanation instead of a traceback.
 
 Paths above are relative to the repository root. For a plugin installation, use the
-`server.py` beside the installed `SKILL.md`; [find that copy](docs/how-to/01-find-launcher.md)
+`server.py` beside the installed `SKILL.md`; [find that copy](docs/how-to/26-troubleshooting.md#several-installed-copies)
 and use the same launcher and port for start, status and stop. On Windows, use your Python 3.12+
 command, such as `py -3`, in place of `python3`. The [standalone binary](README.md#standalone-binary)
 takes the same options: run `compass/compass` from the unpacked archive in place of the whole

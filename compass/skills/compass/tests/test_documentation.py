@@ -4559,10 +4559,15 @@ class HowToGuidesAreGuardedTest(unittest.TestCase):
     def test_a_guide_that_needs_the_installed_copy_says_how_to_find_it(self) -> None:
         for relative in MOVED_GUIDES[1:]:
             text = self.read(relative)
+            if relative.endswith("26-troubleshooting.md"):
+                continue  # It is the section the others link.
             if "$SKILL" not in text and "<skill-dir>" not in text:
                 continue
             with self.subTest(guide=relative):
-                self.assertRegex(text, r"\]\((?:\.\./how-to/)?01-find-launcher\.md\)")
+                self.assertRegex(
+                    text, r"\]\((?:\.\./how-to/)?26-troubleshooting\.md#several-installed-copies\)"
+                )
+                self.assertNotIn("(01-find-launcher.md)", text, "Guide 1 is only a redirect now")
 
 
 # The guides that change a setting, install something or wire a harness up. Each ends its steps
@@ -4827,6 +4832,70 @@ class HowToChecksTest(unittest.TestCase):
                 section = " ".join(self.check_section(relative).split())
                 self.assertRegex(section, r"4553")
                 self.assertRegex(section, r"another dashboard|dashboard not on port 4553")
+
+    def test_the_live_board_check_sets_the_port_once_and_never_pastes_a_fixed_one(self) -> None:
+        section = self.check_section("docs/how-to/05-live-board.md")
+        fences = re.findall(r"```bash\n(.*?)```", section, re.DOTALL)
+        self.assertEqual("PORT=4553\n", fences[0], "The port is set on its own line, first")
+        for fence in fences[1:]:
+            with self.subTest(command=fence.splitlines()[0]):
+                self.assertNotIn("4553", fence, "A pasted command must follow PORT")
+                self.assertRegex(fence, r'"\$PORT"|:\$PORT/')
+        self.assertIn('--sessions --port "$PORT"', section)
+        self.assertNotRegex(section, r"--port 4553|claude 4553|claude 4871")
+
+    def test_each_live_board_step_shows_a_change_when_followed_in_order(self) -> None:
+        section = " ".join(self.check_section("docs/how-to/05-live-board.md").split())
+        order = [
+            section.index(words)
+            for words in (
+                '"hook_event_name":"PermissionRequest"',
+                "`Waiting on you`, with `Waiting for: Block reported`",
+                "`UserPromptSubmit` in place of `PermissionRequest`",
+                "returns to `Working`",
+                "Wait until 90 seconds have passed since step 4",
+                "`Claude needs your permission to use Bash`",
+            )
+        ]
+        self.assertEqual(sorted(order), order, "Clear the row before the message can show")
+        # The hold is the code's own: a prompt keeps a row at Working for this long.
+        config = (self.ROOT / RUNTIME / "config.py").read_text(encoding="utf-8")
+        self.assertIn("overlay_working_ttl_sec=90,", config, "The 90 s the step waits out")
+
+    def test_the_progress_guide_says_the_cli_must_be_signed_in_and_quotes_what_it_says_if_not(
+        self,
+    ) -> None:
+        guide = " ".join(self.read_guide("docs/how-to/12-check-progress.md").split())
+        before = guide.split("## Before you start", 1)[1].split("\n## ", 1)[0]
+        self.assertIn("installed **and signed in**", before)
+        printed = (self.ROOT / RUNTIME / "reading.py").read_text(encoding="utf-8")
+        steps = (self.ROOT / RUNTIME / "drift_steps.py").read_text(encoding="utf-8")
+        self.assertIn("Claude Code said it is not logged in", before)
+        self.assertIn("Claude Code said it is not logged in", printed)
+        self.assertIn("Sign in to Claude Code on this machine, then check progress again.", before)
+        self.assertIn("Sign in to Claude Code on this machine, then check progress again.", steps)
+
+    def test_the_missing_harness_guide_links_the_table_that_says_what_each_result_means(
+        self,
+    ) -> None:
+        guide = self.read_guide("docs/how-to/10-missing-harness.md")
+        self.assertIn("](26-troubleshooting.md#a-harness-is-missing)", guide)
+        self.assertGreater(
+            guide.index("](26-troubleshooting.md#a-harness-is-missing)"), guide.index("--diagnose")
+        )
+
+    def test_the_readme_gives_a_claude_code_reader_a_shell_start_with_a_port(self) -> None:
+        readme = (self.ROOT / "README.md").read_text(encoding="utf-8")
+        row = next(
+            line
+            for line in readme.splitlines()
+            if line.startswith("| Claude Code | `claude plugin")
+        )
+        self.assertIn('python3 "$SKILL/launch.py" "$SKILL/server.py" --daemon --port 4553', row)
+        self.assertIn("(docs/how-to/26-troubleshooting.md#several-installed-copies)", row)
+
+    def read_guide(self, relative: str) -> str:
+        return (self.ROOT / relative).read_text(encoding="utf-8")
 
     def test_the_paseo_guide_keeps_its_own_check(self) -> None:
         paseo = (self.ROOT / "docs/how-to/27-paseo-plugin.md").read_text(encoding="utf-8")

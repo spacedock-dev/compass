@@ -4,12 +4,12 @@ Without hooks, state comes from reading session stores on a cadence. With them, 
 events to the dashboard as things happen.
 [notifications.md](../../compass/skills/compass/reference/notifications.md#notifications) owns the hook JSON, the event names, and
 which ones matter. The snippets need an absolute path the shipped skill cannot name: resolve it with
-`$SKILL`, which [Find the copy your commands will run](01-find-launcher.md) sets.
+`$SKILL`, which [Several installed copies](26-troubleshooting.md#several-installed-copies) sets.
 
 ## Before you start
 
 - Compass is installed. [The install table](../../README.md#install) lists every way.
-- Set `SKILL` to your Compass skill directory, as [Find the copy your commands will run](01-find-launcher.md) shows.
+- Set `SKILL` to your Compass skill directory, as [Several installed copies](26-troubleshooting.md#several-installed-copies) shows.
 - A running dashboard. [Start, check and stop the dashboard](../../HOW_TO_USE_TERMINAL.md#start-check-and-stop-the-dashboard) says how to start one.
 - **Security.** Hooks post events to the dashboard on this computer. [notifications.md](../../compass/skills/compass/reference/notifications.md#notifications) owns what each event carries.
 
@@ -27,34 +27,40 @@ after its session ends only when its hooks reach this board.
 
 ## Check it worked
 
-Feed the dashboard the event Claude Code sends when it asks for permission, for a session already on the board. These commands reach the
-dashboard on port 4553. For another dashboard, add `--port PORT` to `--sessions`, add its port last to `event_hook.py`, and give
-`notify_hook.py` a URL, as the steps show.
+Feed the dashboard the event Claude Code sends when it asks for permission, for a session already on the board. Set the port once; the
+commands below use it. `4553` is the default; for another dashboard, change the line to its port (`--status` prints it).
 
-1. List the sessions: run the launcher with `--sessions`. A session's `Resume:` line ends in its id.
+```bash
+PORT=4553
+```
+
+1. List the sessions: run the launcher with `--sessions --port "$PORT"`. A session's `Resume:` line ends in its id.
 2. Send the event, with that id:
 
    ```bash
    printf '{"hook_event_name":"PermissionRequest","session_id":"SESSION-ID"}' \
-     | python3 "$SKILL/launch.py" "$SKILL/event_hook.py" claude
+     | python3 "$SKILL/launch.py" "$SKILL/event_hook.py" claude "$PORT"
    ```
 
-   Use `codex` for a Codex session. For a dashboard not on port 4553, add its port last, as in `claude 4871`.
-3. Within a few seconds, run `--sessions` again. The row moves to `Waiting on you`, with `Waiting for: Block reported`. If it still reads
-   `Working`, run `--sessions` again. Send `UserPromptSubmit` the same way and it returns to `Working`.
-4. If you added the `Notification` hook, post its payload to the dashboard. Its first argument is a URL, not a port:
+   Use `codex` for a Codex session.
+3. Within a few seconds, run `--sessions --port "$PORT"` again. The row moves to `Waiting on you`, with `Waiting for: Block reported`. If it still reads
+   `Working`, run it again.
+4. Send the event that clears it: run step 2's command with `UserPromptSubmit` in place of `PermissionRequest`. The row returns to `Working`.
+   It stays `Working` for the next 90 seconds, whatever else arrives.
+5. If you added the `Notification` hook, post its payload to the dashboard. `notify_hook.py` takes a URL, not a port; the default is
+   `http://127.0.0.1:4553/api/notify`, and this one follows `PORT`:
 
    ```bash
    echo '{"session_id":"SESSION-ID","message":"Claude needs your permission to use Bash","notification_type":"permission_prompt"}' \
-     | python3 "$SKILL/launch.py" "$SKILL/notify_hook.py" http://127.0.0.1:4553/api/notify
+     | python3 "$SKILL/launch.py" "$SKILL/notify_hook.py" "http://127.0.0.1:$PORT/api/notify"
    ```
 
-   For another dashboard, change `4553` in the URL to its port. The row reads `Waiting on you` and `Waiting for:` repeats the message.
-   A session still writing to its transcript reads `Working`, and so does one sent `UserPromptSubmit` in the last 90 seconds, until that
-   passes. On a Mac this also raises a desktop banner.
+   Wait until 90 seconds have passed since step 4, then run `--sessions --port "$PORT"`. The row reads `Waiting on you` and `Waiting for:` shows the
+   message, `Claude needs your permission to use Bash`. Sent inside those 90 seconds, the message is held until they pass. A session still writing to its
+   transcript reads `Working`. On a Mac this also raises a desktop banner.
 
-If the row does not move, the hook found no dashboard to tell. Check that the port (for step 4, the URL) in the command is the one `--status`
+If the row does not move, the hook found no dashboard to tell. Check that the port (for step 5, the URL) in the command is the one `--status`
 reports, that the dashboard shares the hook's `COMPASS_HOME` ([ports and state](23-ports-and-state.md#check-it-worked)), and that it was not
-started with `--no-events`. Quiet hours hold step 4 back. These payloads are trimmed to the fields the hook reads. They were
+started with `--no-events`. Quiet hours hold step 5 back. These payloads are trimmed to the fields the hook reads. They were
 not run for this guide from a signed-in Claude Code or Codex session; a real permission prompt
 should move the same row.

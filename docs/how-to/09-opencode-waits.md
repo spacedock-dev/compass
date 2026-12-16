@@ -3,12 +3,12 @@
 ## Before you start
 
 - Compass is installed. [The install table](../../README.md#install) lists every way.
-- Set `SKILL` to your Compass skill directory, as [Find the copy your commands will run](01-find-launcher.md) shows.
+- Set `SKILL` to your Compass skill directory, as [Several installed copies](26-troubleshooting.md#several-installed-copies) shows.
 - OpenCode, in each project you want reported.
 - **Security.** No URL or remote destination can be configured.
 
 OpenCode needs a copy in each project. From that project, with `SKILL` set to the
-installed skill directory [chosen in the first guide](01-find-launcher.md):
+installed skill directory [chosen under Several installed copies](26-troubleshooting.md#several-installed-copies):
 
 1. Copy the plugin in:
 

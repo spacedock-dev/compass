@@ -9,7 +9,7 @@ never replaces a status line you have, so both procedures below are yours to app
 ## Before you start
 
 - Claude Code, with a status line you can edit in its settings.
-- Set `SKILL` to your Compass skill directory, as [Find the copy your commands will run](01-find-launcher.md) shows.
+- Set `SKILL` to your Compass skill directory, as [Several installed copies](26-troubleshooting.md#several-installed-copies) shows.
 - A running dashboard, for the waiting count: `spacedock-compass --daemon` starts one.
 - **Security.** `--footer` sends no request and starts nothing. `--forward-usage` sends only the five-hour and seven-day percentages and reset times, to the dashboard on this computer. [SECURITY.md](../../SECURITY.md#usage-quota-reads-the-quota-fetcher) owns what is sent and kept.
 
@@ -50,7 +50,7 @@ for it.
 ## A status line of its own
 
 Add this to the Claude Code settings file you choose (`~/.claude/settings.json` for every project),
-using the `server.py` you pinned in [Find the copy your commands will run](01-find-launcher.md):
+using the `server.py` you pinned in [Several installed copies](26-troubleshooting.md#several-installed-copies):
 
 ```json
 {

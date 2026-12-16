@@ -67,8 +67,8 @@ separate permission and still off by default. Pause all AI use stops them; [SECU
   `python3 --version` prints something older, which macOS's own Python does, see
   [When `python3` is older than 3.12](docs/how-to/02-old-python.md). A
   [standalone binary](#standalone-binary) needs no Python at all.
-- To install it as a plugin: Claude Code, Codex, Antigravity/AGY, Gemini CLI or Droid. You need none
-  of them: the dashboard maps every harness it finds, whichever one launched it.
+- To install it as a plugin: Claude Code, Codex, Antigravity/AGY, Gemini CLI or Droid. None is
+  needed to run the dashboard.
 
 ### Install
 
@@ -78,7 +78,7 @@ never hears about permission prompts, Codex approvals or questions until you add
 
 | You use | Install | Then open the board |
 |---|---|---|
-| Claude Code | `claude plugin marketplace add spacedock-dev/marketplace` (once), then `claude plugin install compass@spacedock`. Restart Claude Code. | Ask "open compass", or run `/compass:compass` |
+| Claude Code | `claude plugin marketplace add spacedock-dev/marketplace` (once), then `claude plugin install compass@spacedock`. Restart Claude Code. | Ask "open compass", or run `/compass:compass`. From a shell: `python3 "$SKILL/launch.py" "$SKILL/server.py" --daemon --port 4553`, with `SKILL` set as in [Several installed copies](docs/how-to/26-troubleshooting.md#several-installed-copies) |
 | Codex | From the clone: `codex plugin marketplace add .`, then `codex plugin add compass@compass-marketplace`. Restart Codex. | Ask "open compass", or run `$compass` |
 | Antigravity / AGY | From the clone: `agy plugin install "$PWD/compass"`. Restart AGY. | Ask "open compass" |
 | Gemini CLI | From the clone: `gemini extensions install "$PWD/compass-gemini"`. Restart Gemini CLI. It carries hooks only, so there is no skill to ask. | Start the dashboard from the clone: `python3 compass/skills/compass/launch.py compass/skills/compass/server.py --daemon`, then open `http://127.0.0.1:4553/` |
@@ -160,14 +160,12 @@ source reads GitHub or Linear through their CLIs until `--no-plan-trackers` stop
 sends; [SECURITY.md](SECURITY.md#scope) is the authority. The server listens only on `127.0.0.1`.
 `--host` exposes it to your network with no password; read that section first.
 
-[How Compass works](docs/how-it-works.md) walks through a progress check in the example and explains
-the dashboard's tabs.
+[How Compass works](docs/how-it-works.md) tours the tabs and a progress check.
 
 Work map puts goals and items from your files and configured trackers
 beside the sessions doing the work. Compass reads GitHub and Linear through their own CLIs. Linear can supply
 projects and their milestones. Waiting on you can also show open issues from
-configured tracker sources that are assigned to you and have a label you chose. Until you set
-it up, Work map offers a prompt your coding agent can follow to write the settings file. Work map links
+configured tracker sources that are assigned to you and have a label you chose. Work map links
 to the GitHub or Linear sources and issues it can identify and shows the sessions it can match
 to each item. Links written in your plan text show only their host name. Work map opens only in a
 browser on the Compass computer.
