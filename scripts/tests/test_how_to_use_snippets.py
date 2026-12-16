@@ -21,6 +21,9 @@ BASH = shutil.which("bash")
 # that scripts/ci_scope.py runs these tests when one changes; GuidesKeepTheirSnippetsTest holds the
 # list to the folder.
 GUIDES = (
+    # The snippet that sets SKILL moved here from guide 1, which keeps a pointer. It stays first
+    # because the tests below run skill_snippets()[0] as that snippet.
+    "docs/how-to/26-troubleshooting.md",
     "docs/how-to/01-find-launcher.md",
     "docs/how-to/02-old-python.md",
     "docs/how-to/03-ask-from-a-session.md",
@@ -44,7 +47,6 @@ GUIDES = (
     "docs/how-to/23-ports-and-state.md",
     "docs/how-to/24-stop-dashboard.md",
     "docs/how-to/25-turn-off.md",
-    "docs/how-to/26-troubleshooting.md",
 )
 NEST_GUIDE = "docs/how-to/11-nest-a-run.md"
 # A fence may sit inside a numbered step, so it is indented; textwrap.dedent in skill_snippets()
@@ -74,7 +76,7 @@ class GuidesKeepTheirSnippetsTest(unittest.TestCase):
                     self.assertIn(relative, GUIDES, "A guide with a $SKILL snippet must be run")
 
     def test_a_reader_is_taught_to_choose_the_copy_before_the_first_snippet_runs(self) -> None:
-        self.assertEqual("docs/how-to/01-find-launcher.md", GUIDES[0])
+        self.assertEqual("docs/how-to/26-troubleshooting.md", GUIDES[0])
         self.assertIn("unset SKILL", skill_snippets()[0])
         self.assertEqual(18, len(skill_snippets()), "Every snippet moved with its guide")
 

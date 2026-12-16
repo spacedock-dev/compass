@@ -244,7 +244,7 @@ DOC_SIZE_CEILINGS_BYTES = {
     "MANUAL.md": 70865,
     "COMPATIBILITY.md": 60141,
     "docs/how-it-works.md": 27752,
-    "docs/how-to/01-find-launcher.md": 3262,
+    "docs/how-to/01-find-launcher.md": 207,
     "docs/how-to/02-old-python.md": 2155,
     "docs/how-to/03-ask-from-a-session.md": 9429,
     "docs/how-to/04-ask-lane.md": 10787,
@@ -272,7 +272,7 @@ DOC_SIZE_CEILINGS_BYTES = {
     "docs/how-to/23-ports-and-state.md": 7108,
     "docs/how-to/24-stop-dashboard.md": 2123,
     "docs/how-to/25-turn-off.md": 3830,
-    "docs/how-to/26-troubleshooting.md": 1547,
+    "docs/how-to/26-troubleshooting.md": 10202,
     "docs/how-to/27-paseo-plugin.md": 7054,
     "docs/how-to/README.md": 2582,
 }
