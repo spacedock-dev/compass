@@ -16,13 +16,72 @@ ROOT = Path(__file__).resolve().parents[2]
 BASH = shutil.which("bash")
 
 
+# The guides cut from the old HOW_TO_USE.md, in the index's order. Each is named by a literal path so
+# that scripts/ci_scope.py runs these tests when one changes; GuidesKeepTheirSnippetsTest holds the
+# list to the folder.
+GUIDES = (
+    "docs/how-to/01-find-launcher.md",
+    "docs/how-to/02-old-python.md",
+    "docs/how-to/03-ask-from-a-session.md",
+    "docs/how-to/04-ask-lane.md",
+    "docs/how-to/05-live-board.md",
+    "docs/how-to/06-codex-hooks.md",
+    "docs/how-to/07-droid-hooks.md",
+    "docs/how-to/08-pi-prompts.md",
+    "docs/how-to/09-opencode-waits.md",
+    "docs/how-to/10-missing-harness.md",
+    "docs/how-to/11-nest-a-run.md",
+    "docs/how-to/12-check-progress.md",
+    "docs/how-to/13-managed-settings.md",
+    "docs/how-to/14-project-checks.md",
+    "docs/how-to/15-gitlab-pipeline.md",
+    "docs/how-to/16-stage-alert.md",
+    "docs/how-to/19-usage-quota.md",
+    "docs/how-to/20-status-line.md",
+    "docs/how-to/21-reach-nudges.md",
+    "docs/how-to/22-quiet-hours.md",
+    "docs/how-to/23-ports-and-state.md",
+    "docs/how-to/24-stop-dashboard.md",
+    "docs/how-to/25-turn-off.md",
+    "docs/how-to/26-troubleshooting.md",
+)
+NEST_GUIDE = "docs/how-to/11-nest-a-run.md"
+FENCED_BASH = re.compile(r"^```bash\n(.*?)^```", re.MULTILINE | re.DOTALL)
+
+
 def skill_snippets() -> list[str]:
-    source = (ROOT / "HOW_TO_USE.md").read_text(encoding="utf-8")
-    blocks = re.findall(r"^```bash\n(.*?)^```", source, re.MULTILINE | re.DOTALL)
-    commands = [block for block in blocks if "$SKILL" in block or "SKILL=" in block]
-    # The status example lives in a table rather than a fenced shell block.
-    commands.extend(re.findall(r'`(python3 "\$SKILL/[^`]+)`', source))
+    commands: list[str] = []
+    for guide in GUIDES:
+        source = (ROOT / guide).read_text(encoding="utf-8")
+        blocks = FENCED_BASH.findall(source)
+        commands.extend(block for block in blocks if "$SKILL" in block or "SKILL=" in block)
+        # The status example lives in a table rather than a fenced shell block.
+        commands.extend(re.findall(r'`(python3 "\$SKILL/[^`]+)`', source))
     return commands
+
+
+class GuidesKeepTheirSnippetsTest(unittest.TestCase):
+    def test_every_guide_with_a_skill_snippet_is_run_here(self) -> None:
+        for path in sorted((ROOT / "docs/how-to").glob("[0-9][0-9]-*.md")):
+            relative = path.relative_to(ROOT).as_posix()
+            source = path.read_text(encoding="utf-8")
+            runs_skill = any("$SKILL" in block for block in FENCED_BASH.findall(source))
+            if runs_skill:
+                with self.subTest(guide=relative):
+                    self.assertIn(relative, GUIDES, "A guide with a $SKILL snippet must be run")
+
+    def test_a_reader_is_taught_to_choose_the_copy_before_the_first_snippet_runs(self) -> None:
+        self.assertEqual("docs/how-to/01-find-launcher.md", GUIDES[0])
+        self.assertIn("unset SKILL", skill_snippets()[0])
+        self.assertEqual(13, len(skill_snippets()), "Every snippet moved with its guide")
+
+    def test_every_guide_that_runs_a_skill_snippet_links_the_one_that_sets_it(self) -> None:
+        for guide in GUIDES[1:]:
+            source = (ROOT / guide).read_text(encoding="utf-8")
+            if not any("$SKILL" in block for block in FENCED_BASH.findall(source)):
+                continue
+            with self.subTest(guide=guide):
+                self.assertIn("(01-find-launcher.md)", source)
 
 
 @unittest.skipUnless(os.name == "posix" and BASH, "The documented snippets use POSIX Bash")
@@ -94,9 +153,9 @@ class AReaderChoosesTheInstalledCopyTest(unittest.TestCase):
 
     def test_launcher_snippets_forward_the_measured_coordinators_identity(self) -> None:
         chosen = self.install(".codex/plugins/cache", "active build")
-        source = (ROOT / "HOW_TO_USE.md").read_text(encoding="utf-8")
-        section = source.split("## Nest a launched run under its coordinator", 1)[1]
-        blocks = re.findall(r"^```bash\n(.*?)^```", section, re.MULTILINE | re.DOTALL)
+        source = (ROOT / NEST_GUIDE).read_text(encoding="utf-8")
+        section = source.split("# Nest a launched run under its coordinator", 1)[1]
+        blocks = FENCED_BASH.findall(section)
         for harness, variable in (
             ("claude", "CLAUDE_CODE_SESSION_ID"),
             ("codex", "CODEX_THREAD_ID"),

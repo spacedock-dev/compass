@@ -588,7 +588,7 @@ transcript path, folder, model, cost and `spend_limit` never leave the process. 
 one-second budget across discovery and the post, prints nothing, never starts a dashboard and exits
 0 whatever happens. `--footer` was the obvious host and was rejected: its promise that it opens no
 socket is stated in SECURITY.md and held by two tests, and it runs on the hottest path a status line
-has. A reader runs the forwarder beside their own status line with a wrapper, as HOW_TO_USE.md shows.
+has. A reader runs the forwarder beside their own status line with a wrapper, as [the status line guide](how-to/20-status-line.md) shows.
 
 **Its own route, loopback only.** `POST /api/usage` was not reused. It stores under Antigravity's key
 and stamps any unusable body as an arrival, so a Claude body there would erase Antigravity's figure,

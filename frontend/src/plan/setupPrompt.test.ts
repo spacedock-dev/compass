@@ -4,7 +4,7 @@ import { PLAN_GUIDE_URL, PLAN_SETUP_PROMPT } from './setupPrompt';
 
 /* The Plan setup screen shows the prompt the guide gives, and the guide stays the prose a person
    reads. This holds the two together: the fence under "Let your agent set it up" is the constant. */
-const GUIDE = 'docs/how-to/05-plan-board.md';
+const GUIDE = 'docs/how-to/17-work-map.md';
 
 function guidePrompt(): string {
   const body = readFileSync(GUIDE, 'utf8').replace(/\r\n/g, '\n');

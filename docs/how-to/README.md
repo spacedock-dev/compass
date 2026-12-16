@@ -1,60 +1,65 @@
 # How-to guides
 
-Step-by-step guides for setting up Compass, in the order most people need them. Each is one task,
-written so your coding agent can follow it.
+Step-by-step guides to set up Compass, in the order most people need them. Each is one task
+your coding agent can follow.
 
-The guides are moving here one at a time. Until a guide moves, its link opens its section of
-[HOW_TO_USE.md](../../HOW_TO_USE.md).
+The plugin install gets you the dashboard. For Claude Code it registers the ask-lane MCP server
+and ten lifecycle events. What is left is configuration a plugin does not write: Claude Code's
+`Notification` hook, Codex's hook approval and MCP registration, Antigravity's status line, a
+relocated store. These guides cover them.
+
+Every command and snippet in guides 1 to 16 and 19 to 26 was run before it was written down, except
+guide 24's port commands. Where something could not be run, the guide says so.
 
 ## 1. Find your install
 
-- [Find the copy your commands will run](../../HOW_TO_USE.md#find-the-copy-your-commands-will-run)
-- [When `python3` is older than 3.12](../../HOW_TO_USE.md#when-python3-is-older-than-312)
+1. [Find the copy your commands will run](01-find-launcher.md)
+2. [When `python3` is older than 3.12](02-old-python.md)
 
 ## 2. Talk to your sessions
 
-- [Ask Compass from inside a session](../../HOW_TO_USE.md#ask-compass-from-inside-a-session)
-- [Let a session ask you a question](../../HOW_TO_USE.md#let-a-session-ask-you-a-question)
+3. [Ask Compass from inside a session](03-ask-from-a-session.md)
+4. [Let a session ask you a question](04-ask-lane.md)
 
 ## 3. Connect your harnesses
 
-- [Make the board live rather than polled](../../HOW_TO_USE.md#make-the-board-live-rather-than-polled)
-- [Approve Codex lifecycle hooks](../../HOW_TO_USE.md#approve-codex-lifecycle-hooks)
-- [Install or migrate Droid hooks](../../HOW_TO_USE.md#install-or-migrate-droid-hooks)
-- [Report Pi extension prompts](../../HOW_TO_USE.md#report-pi-extension-prompts)
-- [Report OpenCode permission waits](../../HOW_TO_USE.md#report-opencode-permission-waits)
-- [See why a harness is missing](../../HOW_TO_USE.md#see-why-a-harness-is-missing)
-- [Nest a launched run under its coordinator](../../HOW_TO_USE.md#nest-a-launched-run-under-its-coordinator)
+5. [Make the board live rather than polled](05-live-board.md)
+6. [Approve Codex lifecycle hooks](06-codex-hooks.md)
+7. [Install or migrate Droid hooks](07-droid-hooks.md)
+8. [Report Pi extension prompts](08-pi-prompts.md)
+9. [Report OpenCode permission waits](09-opencode-waits.md)
+10. [See why a harness is missing](10-missing-harness.md)
+11. [Nest a launched run under its coordinator](11-nest-a-run.md)
 
 ## 4. Check on your work
 
-- [Check progress](../../HOW_TO_USE.md#check-progress)
-- [When Claude Code settings stop a check](../../HOW_TO_USE.md#when-claude-code-settings-stop-a-check)
-- [List a project's checks](../../HOW_TO_USE.md#list-a-projects-checks)
-- [Read a GitLab merge request's pipeline](../../HOW_TO_USE.md#read-a-gitlab-merge-requests-pipeline)
-- [Alert once on a workflow stage](../../HOW_TO_USE.md#alert-once-on-a-workflow-stage)
+12. [Check progress](12-check-progress.md)
+13. [When Claude Code settings stop a check](13-managed-settings.md)
+14. [List a project's checks](14-project-checks.md)
+15. [Read a GitLab merge request's pipeline](15-gitlab-pipeline.md)
+16. [Alert once on a workflow stage](16-stage-alert.md)
 
 ## 5. Plan your work
 
-- [Set up Work map](05-plan-board.md)
-- [Work map settings reference](05-work-map-reference.md)
+17. [Set up Work map](17-work-map.md)
+18. [Work map settings reference](18-work-map-settings.md)
 
 ## 6. Usage, quota and notifications
 
-- [Usage and quota](../../HOW_TO_USE.md#usage-and-quota)
-- [Show waiting sessions and quota in the Claude Code status line](../../HOW_TO_USE.md#show-waiting-sessions-and-quota-in-the-claude-code-status-line)
-- [Reach nudges away from the desk](../../HOW_TO_USE.md#reach-nudges-away-from-the-desk)
-- [Quiet hours](../../HOW_TO_USE.md#quiet-hours)
+19. [Usage and quota](19-usage-quota.md)
+20. [Show waiting sessions and quota in the Claude Code status line](20-status-line.md)
+21. [Reach nudges away from the desk](21-reach-nudges.md)
+22. [Quiet hours](22-quiet-hours.md)
 
 ## 7. Run the dashboard
 
-- [Move it: ports, a second dashboard, and where state lives](../../HOW_TO_USE.md#move-it-ports-a-second-dashboard-and-where-state-lives)
-- [Stop a dashboard, and unstick a port](../../HOW_TO_USE.md#stop-a-dashboard-and-unstick-a-port)
-- [Turn a feature off](../../HOW_TO_USE.md#turn-a-feature-off)
-- [Troubleshooting](../../HOW_TO_USE.md#troubleshooting)
+23. [Move it: ports, a second dashboard, and where state lives](23-ports-and-state.md)
+24. [Stop a dashboard, and unstick a port](24-stop-dashboard.md)
+25. [Turn a feature off](25-turn-off.md)
+26. [Troubleshooting](26-troubleshooting.md)
 
 ## 8. Use Compass in Paseo
 
-- [Use Compass in Paseo](08-paseo-plugin.md)
+27. [Use Compass in Paseo](27-paseo-plugin.md)
 
 The README's [map](../../README.md#where-to-read-next) says where everything else is.

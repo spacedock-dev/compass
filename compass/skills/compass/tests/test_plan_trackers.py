@@ -1294,9 +1294,7 @@ class TrackerEntryPointTest(TrackerTestCase):
                 self.runner.assert_not_called()
 
     def test_the_guide_keeps_a_sparse_mixed_plans_local_log_available(self) -> None:
-        guide = (SERVER_PATH.parents[3] / "docs/how-to/05-plan-board.md").read_text(
-            encoding="utf-8"
-        )
+        guide = (SERVER_PATH.parents[3] / "docs/how-to/17-work-map.md").read_text(encoding="utf-8")
         stopping = " ".join(guide.split("- Start Compass with ", 1)[1].split("\n\n", 1)[0].split())
         flag = stopping.split("`")[1]
         fixture = Path(__file__).parent / "fixtures/plan/stand-in.json"

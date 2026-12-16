@@ -52,7 +52,7 @@ separate permission and still off by default. Pause all AI use stops them; [SECU
 |---|---|
 | Get started | The quick start above, then [How Compass works](docs/how-it-works.md) and [What Compass promises](docs/promise-map.md) |
 | Use it every day | [Compass from a terminal](HOW_TO_USE_TERMINAL.md), [the skills](#2-skills), and [what the board's words mean](compass/skills/compass/reference/dashboard.md#words-on-the-board) |
-| Set up a feature | [The how-to guides](docs/how-to/README.md), in the order most people need them, and [HOW_TO_USE.md](HOW_TO_USE.md) for what a person configures by hand |
+| Set up a feature | [The how-to guides](docs/how-to/README.md), in the order most people need them, for what a person configures by hand |
 | Look something up | [The command manual](MANUAL.md), [COMPATIBILITY.md](COMPATIBILITY.md) for what works on which harness and platform, and the references for [dashboard](compass/skills/compass/reference/dashboard.md), [goals and progress checks](compass/skills/compass/reference/intent-and-drift.md), [notifications](compass/skills/compass/reference/notifications.md) and [options](compass/skills/compass/reference/options.md) |
 | Know what leaves your machine | [What can leave your machine](docs/how-it-works.md#what-can-leave-your-machine), then [SECURITY.md](SECURITY.md) in full |
 | Work on Compass | [CONTRIBUTING.md](CONTRIBUTING.md) |
@@ -65,7 +65,7 @@ separate permission and still off by default. Pause all AI use stops them; [SECU
 
 - Python 3.12+. The server is stdlib-only, so there is nothing to install alongside it. If
   `python3 --version` prints something older, which macOS's own Python does, see
-  [When `python3` is older than 3.12](HOW_TO_USE.md#when-python3-is-older-than-312). A
+  [When `python3` is older than 3.12](docs/how-to/02-old-python.md). A
   [standalone binary](#standalone-binary) needs no Python at all.
 - To install it as a plugin: Claude Code, Codex, Antigravity/AGY, Gemini CLI or Droid. You need none
   of them: the dashboard maps every harness it finds, whichever one launched it.
@@ -82,7 +82,7 @@ never hears about permission prompts, Codex approvals or questions until you add
 | Codex | From the clone: `codex plugin marketplace add .`, then `codex plugin add compass@compass-marketplace`. Restart Codex. | Ask "open compass", or run `$compass` |
 | Antigravity / AGY | From the clone: `agy plugin install "$PWD/compass"`. Restart AGY. | Ask "open compass" |
 | Gemini CLI | From the clone: `gemini extensions install "$PWD/compass-gemini"`. Restart Gemini CLI. It carries hooks only, so there is no skill to ask. | Start the dashboard from the clone: `python3 compass/skills/compass/launch.py compass/skills/compass/server.py --daemon`, then open `http://127.0.0.1:4553/` |
-| Droid | From the clone, no hooks: Droid 1.33.0 accepts only `plugin@marketplace` and none offers `compass-droid/` ([why](HOW_TO_USE.md#install-or-migrate-droid-hooks)). The dashboard needs none. | `python3 compass/skills/compass/launch.py compass/skills/compass/server.py --daemon` from the clone, then open `http://127.0.0.1:4553/` |
+| Droid | From the clone, no hooks: Droid 1.33.0 accepts only `plugin@marketplace` and none offers `compass-droid/` ([why](docs/how-to/07-droid-hooks.md)). The dashboard needs none. | `python3 compass/skills/compass/launch.py compass/skills/compass/server.py --daemon` from the clone, then open `http://127.0.0.1:4553/` |
 | Homebrew | `brew install spacedock-dev/tap/compass` (macOS or Linux). Dashboard alone. | `spacedock-compass --daemon`, then open `http://127.0.0.1:4553/` |
 | A release archive | [Download and verify one](#standalone-binary). Dashboard alone. | `./compass/compass --daemon` from the folder you unpacked it in, then open `http://127.0.0.1:4553/` |
 
@@ -125,7 +125,7 @@ Installing the plugin is most of the setup. What it registers and what is left t
 | Codex | Eight lifecycle events | Approve the hooks when asked; register the ask-lane MCP server |
 | Antigravity | Two lifecycle events | Optional: the status line |
 
-See [HOW_TO_USE.md](HOW_TO_USE.md) for one procedure per task.
+See [the how-to guides](docs/how-to/README.md) for one procedure per task.
 
 ---
 
@@ -141,7 +141,7 @@ Add `sessions` or `sessions waiting` (`/compass:compass sessions`, `$compass ses
 Claude Code also has `goal` to read your goal, `summary` to read cited phases (starting a summary
 only when none is stored), `summary update` and `summary again` to request more, `monitor on` and
 `monitor off` to control a terminal Live monitor, and `pause` and `summaries off` to pause all AI use
-or turn off session summaries. [Ask Compass from inside a session](HOW_TO_USE.md#ask-compass-from-inside-a-session)
+or turn off session summaries. [Ask Compass from inside a session](docs/how-to/03-ask-from-a-session.md)
 explains which actions can spend and how they are guarded.
 
 You can also read a Codex session's project brief from your own terminal.
@@ -170,10 +170,10 @@ it up, Work map offers a prompt your coding agent can follow to write the settin
 to the GitHub or Linear sources and issues it can identify and shows the sessions it can match
 to each item. Links written in your plan text show only their host name. Work map opens only in a
 browser on the Compass computer.
-[Set up Work map](docs/how-to/05-plan-board.md).
+[Set up Work map](docs/how-to/17-work-map.md).
 
 The Compass plugin for Paseo shows a session's goal and progress check in Paseo's Explorer, from a
-dashboard on the computer running Paseo's daemon. [Use Compass in Paseo](docs/how-to/08-paseo-plugin.md).
+dashboard on the computer running Paseo's daemon. [Use Compass in Paseo](docs/how-to/27-paseo-plugin.md).
 
 ## 4. Contributing
 
