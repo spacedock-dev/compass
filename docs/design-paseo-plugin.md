@@ -101,7 +101,8 @@ publish a missing answer. The names below identify today's producers in the
 | Goal history | New in #1424. The annotation store keeps bounded `revisions` with goal, time and source. `annotations.published` exposes the latest and `revision_count`. A count alone cannot fill the earlier-goals list. |
 | Check result and why | Exists. `http_api._with_drift_view` publishes `sources.work.drift_views` from `drift_view.derive`. Use the page's `analysis` and reasons, `pill`, `estimate`, `so_far`, `stale`, `latest_check_withheld` and `failed_check`. Keep a live estimate separate from a stored check. Preserve unavailable and withheld answers. |
 | Departures and evidence | Exists. The view gives `departures`, `priors` and lines with `why`, `detail`, `cites` and `numbers`. `drift_view.work_entries` reads semantic facts by `fact_id` with time, subject and result. The panel joins each available quote to its number, time and transcript identity. A citation alone cannot recover missing text. |
-| One next step | `next_step` gives the card's action or null. `line_steps` maps each visible Can't tell line's key to its own action. Both use `{sentence, control}` from `drift_steps.py`. |
+| One next step | `next_step` gives the card's action or null. `line_steps` maps each visible Can't tell line's key to its own action. Both keep `{sentence, control}`. The optional `next_step.kind` identifies the action. A first-check invitation alone does not mean the press is available. |
+| Goal supported only by messages | When `drift_view.goal_messages_only` is true, the session answer also carries `goal_messages_only: true` and `explanation`, the board's sentence about what the reader could verify. Otherwise both are absent. |
 | Checked at and revision checked | Exists. `reading.Assessment` supplies `read_at` and `revision_read` in `annotation_assessment`. Older readings can lack a usable time. |
 | Entries since the check | The panel counts later numbered work entries in `entries_since`. The optional diagnostic `selection.selected_entries` measures prompt selection. The selected numbers can have gaps. |
 | Prompt size in technical details | Exists when `analyze_diagnostics.validate` accepts the reading diagnostic. Its optional `capacity` has `prompt_bytes` and `maximum_prompt_bytes`. These measure the prompt, not the transcript. |
@@ -132,14 +133,26 @@ reader's call, so the panel never says it did. New typed goal words move the flo
 direction is measured from, which settles it, as the board's Keep does. Saving the
 same words leaves it open. A panel that can [offer Keep goal](#keep-goal) uses the local
 sentence below. The panel saves no outcome lines, so where none is saved the
-goal is the one line, as it is for the level. The board's step that asks for a done line
-never shows: the reading's own reason picks the step, and a step about "this line" names the
-goal, as in "Run a check that shows your goal is done (a test, lint or build), then check
-progress again." A goal the reading finds no end state in is a vague goal, and its step asks
-the reader to say what should be true when the work is done. Where no
-check shows the work done on a harness that gets a level, the card's step ends "Compass
-needs recorded evidence of the outcome, such as a passing test, before it gives a level."
-Codex gets no level, so its card never says that. Where the check failed, the card and
+goal is the one line, as it is for the level. The panel names the goal where the
+board would ask for a done line. A vague goal calls for words that say what should
+be true when the work is done.
+
+Use these optional kinds for the card. Older panels can keep showing the sentence
+and control. If a kind is absent, use those fields without parsing the sentence.
+
+- `edit-goal` takes precedence for an excerpt or a prompt that did not fit.
+- `name-result` opens the goal editor. If only the agent's messages support the
+  goal, keep Can't tell and show `explanation` once. The reader thought the goal
+  looked done but could not verify it. Even an unrelated check does not change that.
+  The reader can check again or name a created issue, a merged pull request or a file.
+- For advice to run a check, the card and lines use the drift view's check selector.
+  A complete scan with no checks also gets `name-result`. An uncertain count gets
+  "Check progress again." Only a recorded check warrants test, lint or build advice.
+  The level note for `name-result` says "Compass needs recorded evidence of the
+  outcome before it gives a level." The run-a-check step keeps the passing test
+  example. Codex gets no level note.
+
+Where the check failed, the card and
 each line say "Fix the failing check and run it again, then check progress again.", with
 or without a done line, and the card goes back to its usual step once the check passes.
 The drift view's `failed_check` carries that answer. A line whose step would repeat the
@@ -231,11 +244,24 @@ with the estimate. A monitor reading has its own explanation in `live_monitor.le
 Only when the estimate sets the monitor's level does the panel use its fallback reasons.
 
 Above On track, `next_step` follows the displayed level's reasons in `drift_steps.LEVEL`.
-An independent monitor reading offers Check progress. When only `no-passing-check`
-blocks a live estimate, show "Not checked yet" with the usual Check progress button.
-The `checkFirst` step leaves the control null because the card already has that button.
-For `outcome-not-reached` at last-turn scope the panel-only `askContinue` step points
-to the Paseo composer. It sends nothing.
+An independent monitor reading offers Check progress.
+
+- Show "Not checked yet" when only `no-passing-check` blocks a live estimate.
+  `intent-names-no-folder` can accompany it. Another blocker or a monitor's
+  fallback reasons cannot establish this case.
+- `check-progress` marks an available first check, including one beside an
+  independent monitor reading. The card already has the button, so the step's
+  control is null. A missing reader or a refusal rules out this kind.
+  `resume-ai` points to Resume AI use on the board. A withheld check during a
+  pause keeps its `resume-ai` control. `restart-model-calls` explains
+  how to restart when model calls are off for this run. `wait` can carry the
+  refusal, including the daily limit with the separate `retry_at` below. It also
+  covers the board's advice to wait for more work.
+- For a last-turn reading, both the published and displayed analysis must say
+  `not_enough`, with `outcome-not-reached` the sole published reason and no failed
+  check as the answer. An ended session gets `review-result` first. Otherwise the
+  native state selects `answer-session` for pending input or `continue-session`
+  for idle. The latter points to the Paseo composer. None sends a message.
 
 Two optional fields sit beside `reading_reason` and `annotate` in the session answer.
 For `daily-cap`, `retry_at` gives Unix seconds when the oldest check leaves the rolling

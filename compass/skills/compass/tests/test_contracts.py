@@ -2633,6 +2633,8 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.record_pages",
             "compass_runtime.records",
             "compass_runtime.row_progress",
+            # The press refusals and the hold expiry the terminal gives, so the panel never differs.
+            "compass_runtime.terminal_drift",
             "compass_runtime.transcripts",  # Recognize harness commands in Keep reviews.
         },
         "compass_runtime.probe": {"compass_runtime.config"},

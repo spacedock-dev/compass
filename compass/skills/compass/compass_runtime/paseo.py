@@ -25,6 +25,7 @@ from . import (
     record_pages,
     records,
     row_progress,
+    terminal_drift,
     transcripts,
 )
 from . import annotations as annotation_store
@@ -414,15 +415,39 @@ def _entries_since(  # noqa: C901, PLR0912 - one bounded pass proves both answer
     return sum(m[0] >= boundary for m in matches if m) if all(matches) else None
 
 
+def _timing_step(
+    session: Row, view: Row, analysis: Row, answer: str, entries: list[drift_view.Entry]
+) -> str | None:
+    assessment = session.get("annotation_assessment") or {}
+    scope = assessment.get("scope")
+    if scope == reading.SCOPE_FINAL:
+        return None
+    reasons = analysis.get("reasons") or []
+    if (
+        analysis.get("level") == levels.NOT_ENOUGH
+        and (view.get("analysis") or {}).get("level") == levels.NOT_ENOUGH
+        and levels.REASON_OUTCOME_NOT_REACHED in reasons
+    ):
+        if scope == reading.SCOPE_LAST_TURN and len(reasons) == 1 and answer != "failed-check":
+            if reading.valid_prompt_time(session.get("ended_at")) is not None:
+                return "reviewResult"
+            return {"needs_input": "answerSession", "idle": "continueSession"}.get(
+                session.get("state", ""), drift_steps.ABSENCE["too-early"]
+            )
+        return drift_steps.ABSENCE["too-early"]
+    coverage = drift_view.reading_coverage(assessment.get("coverage")) or {}
+    if answer == "cant-tell" and _early(view, assessment, coverage, entries):
+        return drift_steps.ABSENCE["too-early"]
+    return None
+
+
 def _reading_step(  # noqa: PLR0911 - DriftLevelView orders the reasons for a missing level
     view: Row,
-    assessment: Row,
+    session: Row,
     has_lines: bool,
     entries: list[drift_view.Entry],
     answer: str,
     analysis: Row,
-    *,
-    working: bool = False,
 ) -> str | None:
     reasons = analysis.get("reasons") or []
     if analysis.get("level") == levels.NOT_ENOUGH:
@@ -438,22 +463,10 @@ def _reading_step(  # noqa: PLR0911 - DriftLevelView orders the reasons for a mi
         return drift_steps.ABSENCE["goal-unclear"]
     if answer == "departs":
         return None
+    if timing := _timing_step(session, view, analysis, answer, entries):
+        return timing
+    assessment = session.get("annotation_assessment") or {}
     coverage = drift_view.reading_coverage(assessment.get("coverage")) or {}
-    scope = assessment.get("scope")
-    not_reached = (
-        analysis.get("level") == levels.NOT_ENOUGH
-        and (view.get("analysis") or {}).get("level") == levels.NOT_ENOUGH
-        and levels.REASON_OUTCOME_NOT_REACHED in reasons
-    ) or (scope == reading.SCOPE_LAST_TURN and answer == "not-reached")
-    if scope != reading.SCOPE_FINAL and (
-        not_reached or (answer == "cant-tell" and _early(view, assessment, coverage, entries))
-    ):
-        return (
-            # A working agent is already continuing; asking it to would be untrue.
-            "askContinue"
-            if not_reached and scope == reading.SCOPE_LAST_TURN and not working
-            else drift_steps.ABSENCE["too-early"]
-        )
     if coverage.get("goal_source") in ("excerpt", "unroomed"):
         return drift_steps.ABSENCE["excerpt-goal"]
     # An established failure is the thing to fix first, with or without a done line.
@@ -523,12 +536,11 @@ def _next_step(
     return (
         _reading_step(
             view,
-            row.get("annotation_assessment") or {},
+            row,
             has_lines,
             entries,
             answer,
             published,
-            working=row.get("state") == "working",
         )
         if view.get("reading")
         else _unchecked_step(board, row, view, has_lines)
@@ -551,13 +563,102 @@ def _unchecked_step(board: Row, row: Row, view: Row, has_lines: bool) -> str | N
         return drift_steps.ABSENCE["no-goal"]
     estimate = view.get("estimate") or {}
     # A goal that names no folder limits path comparisons but never blocks the live floor.
-    blockers = set(estimate.get("reasons") or ()) - {levels.REASON_NO_FOLDER}
-    if estimate.get("level") == levels.NOT_ENOUGH and blockers != {levels.REASON_NO_PASSING_CHECK}:
+    reasons = estimate.get("reasons")
+    needs_pass = (
+        estimate.get("source") == levels.SOURCE_LIVE
+        and isinstance(reasons, list)
+        and levels.REASON_NO_PASSING_CHECK in reasons
+        and all(
+            token in (levels.REASON_NO_PASSING_CHECK, levels.REASON_NO_FOLDER) for token in reasons
+        )
+    )
+    if estimate.get("level") == levels.NOT_ENOUGH and not needs_pass:
         return drift_steps.ABSENCE["too-early"]
     route = board.get("reading_routes", {}).get(row["harness"])
     if route is None:
         return None
-    return drift_steps.ABSENCE["not-checked" if route.get("provider") else "no-reader"]
+    first = "firstLiveCheck" if estimate.get("level") == levels.NOT_ENOUGH else "checkFirst"
+    return first if route.get("provider") else drift_steps.ABSENCE["no-reader"]
+
+
+def _first_check(board: Row, row: Row, now: float, *, live: bool) -> Row:
+    policy = board.get("reading") or {}
+    reason = policy.get("reason")
+    gate = board.get("reading_check", annotation_store.published_check())
+    refusal = terminal_drift.press_refusal(board | {"reading_check": gate}, row, now)
+    if not live or not refusal:
+        # Ordinary cards keep their legacy sentence even when the press is refused.
+        step: Row = dict(drift_steps.panel_step("checkFirst", press=True, paused=False))
+        if not refusal:
+            step["kind"] = "check-progress"
+        return step
+    if terminal_drift._withheld(row, now) is not None:  # noqa: SLF001 - same expiry as press_refusal
+        return {"kind": "wait", "sentence": refusal, "control": None}
+    if reason == "run-disabled":
+        return {
+            "kind": "restart-model-calls",
+            "sentence": terminal_drift.MODEL_OFF,
+            "control": None,
+        }
+    if reason != "store-unavailable" and (
+        policy.get("off") is True or reason == "model-calls-paused"
+    ):
+        return {
+            "kind": "resume-ai",
+            "sentence": drift_steps.STEPS["resumeAi"]["sentence"],
+            "control": None,
+        }
+    if reason == "daily-cap":
+        # The panel formats retry_at in the reader's time zone.
+        return {"kind": "wait", "sentence": "Daily check limit reached.", "control": None}
+    if gate not in ("passed", "accepted") and not terminal_drift.policy_reason(policy, now):
+        refusal = (
+            "Progress checks are unavailable in this build because the required accuracy "
+            "check has not been recorded. It waits on a later release. Nothing in this "
+            "panel lifts it."
+        )
+    return {"kind": "wait", "sentence": refusal, "control": None}
+
+
+_STEP_KINDS = {
+    "resumeAi": "resume-ai",
+    "nameResult": "name-result",
+    "excerptGoal": "edit-goal",
+    "moreWork": "wait",
+    "continueSession": "continue-session",
+}
+
+
+def _card_step(name: str, *, press: bool, paused: bool, levelled: bool) -> Row:
+    if name == "answerSession":
+        return {
+            "kind": "answer-session",
+            "control": None,
+            "sentence": (
+                "Review the pending input or approval request in the session and respond there."
+            ),
+        }
+    if name == "reviewResult":
+        return {
+            "kind": "review-result",
+            "control": None,
+            "sentence": "Review the result in the ended session against your goal.",
+        }
+    step: Row = dict(
+        drift_steps.panel_step(
+            "askContinue" if name == "continueSession" else name,
+            press=press,
+            paused=paused,
+            levels=levelled,
+        )
+    )
+    if name in _STEP_KINDS:
+        step["kind"] = _STEP_KINDS[name]
+    if name == "nameResult" and levelled:
+        step["sentence"] += (
+            " Compass needs recorded evidence of the outcome before it gives a level."
+        )
+    return step
 
 
 def first_prompt_choice(app: Application, row: Row) -> annotation_store.PromptChoice | None:
@@ -798,6 +899,73 @@ def _panel_view(context: Row, session: Row) -> Row:
     return dict(view, estimate=estimate)
 
 
+def _panel_steps(
+    step: str | None,
+    board: Row,
+    row: Row,
+    view: Row,
+    entries: list[drift_view.Entry],
+    scan: Row,
+    answer: str,
+    now: float,
+) -> tuple[Row | None, dict[str, drift_steps.Step]]:
+    # The drift view omits check_step for a consistent goal with mixed citations.
+    # Ask its selector about that scan too, without treating a missing count as zero.
+    def recorded(name: str) -> str:
+        if name not in ("runCheck", "runCheckLine"):
+            return name
+        selected = view.get("check_step")
+        if not selected:
+            parts = drift_view._Parts(  # noqa: SLF001 - reuse the board scan selector
+                True, drift_view.annotation_of(row), entries, None, False, row["harness"]
+            )
+            selected = drift_view._check_step(  # noqa: SLF001
+                parts, row.get("annotation_assessment") or {}, scan
+            )
+        return name if selected in ("runCheck", "runCheckLine") else str(selected)
+
+    policy = board.get("reading") or {}
+    paused = policy.get("off") is True or policy.get("reason") == "model-calls-paused"
+    route = board.get("reading_routes", {}).get(row["harness"])
+    press = bool(route and route.get("provider"))
+    next_step = None
+    if step in ("checkFirst", "firstLiveCheck"):
+        next_step = _first_check(board, row, now, live=step == "firstLiveCheck")
+    elif step:
+        step = "nameResult" if view.get("goal_messages_only") else recorded(step)
+        next_step = _card_step(step, press=press, paused=paused, levelled=row["harness"] != "codex")
+    if (view.get("stale") or {}).get("kind") == "intent":
+        return next_step, {}
+    line_names = {
+        line["key"]: recorded(
+            _goal_step(
+                drift_steps.line(
+                    line.get("why", ""),
+                    line.get("limit", ""),
+                    failed_check=answer == "failed-check",
+                ),
+                has_lines=line["key"] != "goal" or _has_lines(row),
+            )
+        )
+        for line in view.get("lines", [])
+        if answer != "goal-unclear"
+        and line["state"] == "cant-tell"
+        and not (line["key"] == "claims" and line.get("result") == reading.RESULT_UNVERIFIABLE)
+    }
+    line_steps = {
+        key: drift_steps.panel_step(name, press=False, paused=paused)
+        for key, name in line_names.items()
+        # With no saved line the goal row and a card about the goal are one step, though the card's
+        # sentence can carry the level note the row never does. A saved line's row stays: it says
+        # which line the card's "this line" means.
+        if not (key == "goal" and name == step and not _has_lines(row))
+    }
+    for key, line_step in line_steps.items():
+        if line_names[key] in ("nameResult", "excerptGoal"):
+            line_step["control"] = None
+    return next_step, line_steps
+
+
 def panel(
     app: Application,
     board: Row,
@@ -835,9 +1003,6 @@ def panel(
     scan = drift_view.work_row(context, "tool_reports", session) or {}
     published = drift_view.work_row(context, "analysis_levels", session) or {}
     answer = drift_view.reading_answer(view, assessment, entries, scan)
-    # Codex gets departures and no level, owner ruling 4 in
-    # [the Paseo record](docs/design-paseo-plugin.md#compass-rules).
-    levelled = harness != "codex"
     # Both branches of drift_view.analysis_level can withhold a level with the same
     # reasons. Only the matched above-low row needed a departure to keep its level.
     no_departure_cited = (
@@ -853,7 +1018,7 @@ def panel(
         )
     )
     step = (
-        _next_step(board, row, view, entries, answer, published, paused=paused)
+        _next_step(board, session, view, entries, answer, published, paused=paused)
         if available and (assessment or not job)
         else None
     )
@@ -888,36 +1053,12 @@ def panel(
         draft = None
     if draft:
         draft = _whole_draft(app, session, draft)
-    next_step = (
-        drift_steps.panel_step(
-            step, press=bool(route and route.get("provider")), paused=paused, levels=levelled
-        )
-        if step
-        else None
-    )
-    line_names = {
-        line["key"]: _goal_step(
-            drift_steps.line(
-                line.get("why", ""),
-                line.get("limit", ""),
-                failed_check=answer == "failed-check",
-            ),
-            has_lines=line["key"] != "goal" or _has_lines(row),
-        )
-        for line in view.get("lines", [])
+
+    next_step, line_steps = (
+        _panel_steps(step, board, row, view, entries, scan, answer, app.clock())
         if available
-        and answer != "goal-unclear"
-        and line["state"] == "cant-tell"
-        and not (line["key"] == "claims" and line.get("result") == reading.RESULT_UNVERIFIABLE)
-    }
-    line_steps = {
-        key: drift_steps.panel_step(name, press=False, paused=paused)
-        for key, name in line_names.items()
-        # With no saved line the goal row and a card about the goal are one step, though the card's
-        # sentence can carry the level note the row never does. A saved line's row stays: it says
-        # which line the card's "this line" means.
-        if not (key == "goal" and name == step and not _has_lines(row))
-    }
+        else (None, {})
+    )
     history = _history(entry, row) if readable else None
     keep = None
     if available and entry and history is not None and transcript and view.get("unsettled"):
@@ -937,6 +1078,11 @@ def panel(
         **({"keep_goal": keep} if keep else {}),
         "draft": draft,
         "drift_view": view,
+        **(
+            {"goal_messages_only": True, "explanation": drift_steps.GOAL_MESSAGES_ONLY}
+            if view.get("goal_messages_only")
+            else {}
+        ),
         **({"no_departure_cited": True} if no_departure_cited else {}),
         "next_step": next_step,
         # A row that would repeat the card's sentence says nothing: one question gets one answer

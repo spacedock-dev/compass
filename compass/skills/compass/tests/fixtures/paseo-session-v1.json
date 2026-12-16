@@ -295,6 +295,7 @@
         "failed_check": false
       },
       "next_step": {
+        "kind": "check-progress",
         "sentence": "Check progress to read the record against your goal.",
         "control": null
       },
@@ -906,7 +907,7 @@
       },
       "line_steps": {
         "goal": {
-          "sentence": "Run a check that shows your goal is done (a test, lint or build), then check progress again.",
+          "sentence": "Check progress again, or edit your goal to name a recorded result, such as a created issue, a merged pull request or a file.",
           "control": null
         }
       },
@@ -1449,7 +1450,8 @@
       },
       "next_step": {
         "sentence": "Resume AI use on the Compass board.",
-        "control": "resume-ai"
+        "control": "resume-ai",
+        "kind": "resume-ai"
       },
       "line_steps": {},
       "citations": [],
