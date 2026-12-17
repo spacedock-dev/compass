@@ -115,6 +115,14 @@ class FrontendDetectorControlsTest(unittest.TestCase):
 
 # Every gate job the aggregate reads, from the detector's own table.
 JOBS = tuple(detector._ci_scope().EVERYTHING.jobs())
+VERIFY = "Verify all gate jobs succeeded"
+
+
+def verify_step() -> dict[str, Any]:
+    found: dict[str, Any] = next(
+        step for step in jobs()["quality-gate"]["steps"] if step.get("name") == VERIFY
+    )
+    return found
 
 
 @unittest.skipUnless(detector.BASH, "the shipped aggregate uses Bash")
@@ -125,8 +133,9 @@ class FrontendAggregateControlsTest(unittest.TestCase):
         runs: Mapping[str, object] | str,
         results: dict[str, str],
         changes: str = "success",
+        tolerated: str = "",
     ) -> subprocess.CompletedProcess[str]:
-        script = next(step["run"] for step in jobs()["quality-gate"]["steps"] if "run" in step)
+        script = verify_step()["run"]
         needs = {"changes": {"result": changes, "outputs": {}}}
         needs |= {job: {"result": result, "outputs": {}} for job, result in results.items()}
         return subprocess.run(
@@ -136,6 +145,7 @@ class FrontendAggregateControlsTest(unittest.TestCase):
                 "R_CHANGES": changes,
                 "JOBS": runs if isinstance(runs, str) else json.dumps(runs),
                 "NEEDS": json.dumps(needs),
+                "TOLERATED": tolerated,
             },
             capture_output=True,
             text=True,
@@ -182,6 +192,48 @@ class FrontendAggregateControlsTest(unittest.TestCase):
                 result = self.aggregate(runs=runs, results=skipped)
                 self.assertNotEqual(0, result.returncode, result.stdout)
 
+    def test_a_job_that_got_no_runner_passes_with_a_warning_only_when_tolerated(self) -> None:
+        runs = dict.fromkeys(JOBS, True)
+        successful = dict.fromkeys(JOBS, "success")
+        stranded = {**successful, "frontend-macos": "abandoned"}
+        result = self.aggregate(runs=runs, results=stranded, tolerated='["frontend-macos"]')
+        self.assertEqual(0, result.returncode, result.stdout)
+        self.assertIn("::warning::frontend-macos got no runner", result.stdout)
+        for tolerated in ("", "[]", '["platform-tests"]'):
+            with self.subTest(tolerated=tolerated):
+                result = self.aggregate(runs=runs, results=stranded, tolerated=tolerated)
+                self.assertNotEqual(0, result.returncode, result.stdout)
+
+    def test_only_a_macos_job_can_be_excused_whatever_the_list_says(self) -> None:
+        runs = dict.fromkeys(JOBS, True)
+        successful = dict.fromkeys(JOBS, "success")
+        for job in ("lint", "test", "coverage", "frontend"):
+            with self.subTest(job=job):
+                result = self.aggregate(
+                    runs=runs, results={**successful, job: "failure"}, tolerated=f'["{job}"]'
+                )
+                self.assertNotEqual(0, result.returncode, result.stdout)
+
+    def test_a_tolerated_job_still_fails_on_a_cascaded_skip_or_a_detector_failure(self) -> None:
+        runs = dict.fromkeys(JOBS, True)
+        successful = dict.fromkeys(JOBS, "success")
+        skipped = {**successful, "frontend-macos": "skipped"}
+        result = self.aggregate(runs=runs, results=skipped, tolerated='["frontend-macos"]')
+        self.assertNotEqual(0, result.returncode, result.stdout)
+        stranded = {**successful, "frontend-macos": "abandoned"}
+        result = self.aggregate(
+            runs=runs, results=stranded, tolerated='["frontend-macos"]', changes="failure"
+        )
+        self.assertNotEqual(0, result.returncode, result.stdout)
+
+    def test_a_garbled_tolerated_list_fails_the_gate(self) -> None:
+        runs = dict.fromkeys(JOBS, True)
+        successful = dict.fromkeys(JOBS, "success")
+        for tolerated in ("{", '"frontend-macos"', "[1]", '{"frontend-macos": true}'):
+            with self.subTest(tolerated=tolerated):
+                result = self.aggregate(runs=runs, results=successful, tolerated=tolerated)
+                self.assertNotEqual(0, result.returncode, result.stdout)
+
     def test_the_detector_and_the_aggregate_must_name_the_same_jobs(self) -> None:
         successful = dict.fromkeys(JOBS, "success")
         runs = dict.fromkeys(JOBS, True)
@@ -199,14 +251,14 @@ class FrontendAggregateControlsTest(unittest.TestCase):
         workflow = jobs()
         aggregate = workflow["quality-gate"]
         self.assertEqual({"changes", *JOBS}, set(aggregate["needs"]))
-        env = aggregate["steps"][0]["env"]
         self.assertEqual(
             {
                 "R_CHANGES": "${{ needs.changes.result }}",
                 "JOBS": "${{ needs.changes.outputs.jobs }}",
                 "NEEDS": "${{ toJSON(needs) }}",
+                "TOLERATED": "${{ steps.shortage.outputs.tolerated }}",
             },
-            env,
+            verify_step()["env"],
         )
         self.assertEqual("${{ steps.detect.outputs.jobs }}", workflow["changes"]["outputs"]["jobs"])
         for job in JOBS:

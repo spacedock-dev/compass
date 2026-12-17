@@ -1035,6 +1035,10 @@ jobs:
   # The single required status check. Branch protection requires this job, so a gate job may skip
   # only when the detector said it should not run. The detector's job list and this job's `needs`
   # must name the same jobs, so a job added to one and not the other fails here, not silently.
+  # One exception, from attempt 2 on: a macOS job whose legs GitHub never gave a runner, on any
+  # attempt, is a warning. The first attempt stays red so Re-run Jobs That Got No Runner
+  # (rerun-unassigned-jobs.yml) sees the failure and re-runs it once; scripts/runner_shortage.py
+  # owns the signal and the rule.
   quality-gate:
     name: quality-gate
     needs:
@@ -1057,12 +1061,34 @@ jobs:
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      contents: read
+      # This run's own jobs and their annotations: whether a job ever got a runner.
+      actions: read
+      checks: read
     steps:
+      # actions/checkout@v7.0.1 — pinned to immutable SHA.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/runner_shortage.py
+          sparse-checkout-cone-mode: false
+      - name: Find macOS jobs that still got no runner
+        id: shortage
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+          JOBS: ${{ needs.changes.outputs.jobs }}
+          NEEDS: ${{ toJSON(needs) }}
+        run: python3 -I scripts/runner_shortage.py gate
       - name: Verify all gate jobs succeeded
         env:
           R_CHANGES: ${{ needs.changes.result }}
           JOBS: ${{ needs.changes.outputs.jobs }}
           NEEDS: ${{ toJSON(needs) }}
+          TOLERATED: ${{ steps.shortage.outputs.tolerated }}
         run: |
           set -euo pipefail
           # The detector itself is never allowed to skip or fail. If it did, we do not know whether
@@ -1089,6 +1115,18 @@ jobs:
               needs = json.loads(os.environ["NEEDS"])
           except (KeyError, ValueError) as error:
               fail(f"The detector's job list is unreadable: {error}")
+          try:
+              # Empty when the step before it wrote nothing: then nothing is tolerated.
+              tolerated = json.loads(os.environ.get("TOLERATED") or "[]")
+          except ValueError as error:
+              fail(f"The list of jobs that got no runner is unreadable: {error}")
+          if not isinstance(tolerated, list) or not all(isinstance(job, str) for job in tolerated):
+              fail(f"The list of jobs that got no runner is {tolerated!r}, not a list of names.")
+          # Only these can be excused, whatever the step before says, so excusing another job takes
+          # an edit here. scripts/runner_shortage.py's MACOS_JOBS must name the same jobs.
+          tolerated = set(tolerated) & {
+              "platform-tests", "platform-tests-current", "frontend-macos", "frontend-contract"
+          }
           gated = set(needs) - {"changes"}
           if not isinstance(runs, dict) or set(runs) != gated:
               names = sorted(runs) if isinstance(runs, dict) else runs
@@ -1098,6 +1136,9 @@ jobs:
               if not isinstance(run, bool):
                   fail(f"The detector's answer for {job} is {run!r}, not true or false.")
               print(f"{job}: {result} (should run: {str(run).lower()})")
+              if run and result not in ("success", "skipped") and job in tolerated:
+                  print(f"::warning::{job} got no runner after a re-run; not counted as a failure.")
+                  continue
               if result != "success" and not (result == "skipped" and not run):
                   fail(f"{job} did not succeed (result={result}, should run: {str(run).lower()}).")
           print("Quality gate passed.")

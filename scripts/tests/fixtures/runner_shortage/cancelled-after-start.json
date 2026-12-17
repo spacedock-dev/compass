@@ -1,0 +1,1604 @@
+{
+ "run_id": 49752297657,
+ "total_count": 32,
+ "jobs": [
+  {
+   "id": 153266413691,
+   "name": "Detect what the gate can measure",
+   "status": "completed",
+   "conclusion": "success",
+   "run_attempt": 1,
+   "runner_id": 1000081958,
+   "runner_name": "GitHub Actions 1000081958",
+   "runner_group_name": "GitHub Actions",
+   "labels": [
+    "ubuntu-latest"
+   ],
+   "started_at": "2026-12-16T08:20:42Z",
+   "completed_at": "2026-12-16T08:20:52Z",
+   "steps": [
+    {
+     "name": "Set up job",
+     "conclusion": "success"
+    },
+    {
+     "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+     "conclusion": "success"
+    },
+    {
+     "name": "Decide which lanes the change can affect",
+     "conclusion": "success"
+    },
+    {
+     "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+     "conclusion": "success"
+    },
+    {
+     "name": "Complete job",
+     "conclusion": "success"
+    }
+   ]
+  },
+  {
+   "id": 153266532355,
+   "name": "Type check (mypy --strict)",
+   "status": "completed",
+   "conclusion": "success",
+   "run_attempt": 1,
+   "runner_id": 1000081959,
+   "runner_name": "GitHub Actions 1000081959",
+   "runner_group_name": "GitHub Actions",
+   "labels": [
+    "ubuntu-latest"
+   ],
+   "started_at": "2026-12-16T08:20:54Z",
+   "completed_at": "2026-12-16T08:21:42Z",
+   "steps": [
+    {
+     "name": "Set up job",
+     "conclusion": "success"
+    },
+    {
+     "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+     "conclusion": "success"
+    },
+    {
+     "name": "Run actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0",
+     "conclusion": "success"
+    },
+    {
+     "name": "Install toolchain",
+     "conclusion": "success"
+    },
+    {
+     "name": "Mypy (strict)",
+     "conclusion": "success"
+    },
+    {
+     "name": "Post Run actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0",
+     "conclusion": "success"
+    },
+    {
+     "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+     "conclusion": "success"
+    },
+    {
+     "name": "Complete job",
+     "conclusion": "success"
+    }
+   ]
+  },
+  {
+   "id": 153266532460,
+   "name": "Frontend tests that read the runtime",
+   "status": "completed",
+   "conclusion": "success",
+   "run_attempt": 1,
+   "runner_id": 1000081985,
+   "runner_name": "GitHub Actions 1000081985",
+   "runner_group_name": "GitHub Actions",
+   "labels": [
+    "macos-latest"
+   ],
+   "started_at": "2026-12-16T08:31:23Z",
+   "completed_at": "2026-12-16T08:33:04Z",
+   "steps": [
+    {
+     "name": "Set up job",
+     "conclusion": "success"
+    },
+    {
+     "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+     "conclusion": "success"
+    },
+    {
+     "name": "Run actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1",
+     "conclusion": "success"
+    },
+    {
+     "name": "Install pinned pnpm",
+     "conclusion": "success"
+    },
+    {
+     "name": "Run actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0",
+     "conclusion": "success"
+    },
+    {
+     "name": "Verify effective builder versions",
+     "conclusion": "success"
+    },
+    {
+     "name": "Frozen install with dependency scripts denied",
+     "conclusion": "success"
+    },
+    {
+     "name": "Owned development lifecycle and isolation tests",
+     "conclusion": "success"
+    },
+    {
+     "name": "Build tests that run Python against the plugin",
+     "conclusion": "success"
+    },
+    {
+     "name": "Vitest files that read the runtime",
+     "conclusion": "success"
+    },
+    {
+     "name": "Post Run actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0",
+     "conclusion": "success"
+    },
+    {
+     "name": "Post Run actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1",
+     "conclusion": "success"
+    },
+    {
+     "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+     "conclusion": "success"
+    },
+    {
+     "name": "Complete job",
+     "conclusion": "success"
+    }
+   ]
+  },
+  {
+   "id": 153266532474,
+   "name": "Storybook (ubuntu-latest)",
+   "status": "completed",
+   "conclusion": "success",
+   "run_attempt": 1,
+   "runner_id": 1000081963,
+   "runner_name": "GitHub Actions 1000081963",
+   "runner_group_name": "GitHub Actions",
+   "labels": [
+    "ubuntu-latest"
+   ],
+   "started_at": "2026-12-16T08:20:54Z",
+   "completed_at": "2026-12-16T08:21:24Z",
+   "steps": [
+    {
+     "name": "Set up job",
+     "conclusion": "success"
+    },
+    {
+     "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+     "conclusion": "success"
+    },
+    {
+     "name": "Run actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1",
+     "conclusion": "success"
+    },
+    {
+     "name": "Run actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0",
+     "conclusion": "success"
+    },
+    {
+     "name": "Install pinned pnpm",
+     "conclusion": "success"
+    },
+    {
+     "name": "Frozen install with dependency scripts denied",
+     "conclusion": "success"
+    },
+    {
+     "name": "Build offline component stories",
+     "conclusion": "skipped"
+    },
+    {
+     "name": "Install pinned Chromium",
+     "conclusion": "success"
+    },
+    {
+     "name": "Hostile inline artifact parser browser proof",
+     "conclusion": "success"
+    },
+    {
+     "name": "Installed Python-only artifact browser proof",
+     "conclusion": "success"
+    },
+    {
+     "name": "Component assertions and offline runtime proof",
+     "conclusion": "skipped"
+    },
+    {
+     "name": "Post Run actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0",
+     "conclusion": "success"
+    },
+    {
+     "name": "Post Run actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1",
+     "conclusion": "success"
+    },
+    {
+     "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+     "conclusion": "success"
+    },
+    {
+     "name": "Complete job",
+     "conclusion": "success"
+    }
+   ]
+  },
+  {
+   "id": 153266532479,
+   "name": "Lint (ruff + format + frontend sources)",
+   "status": "completed",
+   "conclusion": "success",
+   "run_attempt": 1,
+   "runner_id": 1000081962,
+   "runner_name": "GitHub Actions 1000081962",
+   "runner_group_name": "GitHub Actions",
+   "labels": [
+    "ubuntu-latest"
+   ],
+   "started_at": "2026-12-16T08:20:54Z",
+   "completed_at": "2026-12-16T08:21:06Z",
+   "steps": [
+    {
+     "name": "Set up job",
+     "conclusion": "success"
+    },
+    {
+     "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+     "conclusion": "success"
+    },
+    {
+     "name": "Run actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0",
+     "conclusion": "success"
+    },
+    {
+     "name": "Install toolchain",
+     "conclusion": "success"
+    },
+    {
+     "name": "Ruff lint (select = ALL)",
+     "conclusion": "success"
+    },
+    {
+     "name": "Ruff format check",
+     "conclusion": "success"
+    },
+    {
+     "name": "Post Run actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0",
+     "conclusion": "success"
+    },
+    {
+     "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+     "conclusion": "success"
+    },
+    {
+     "name": "Complete job",
+     "conclusion": "success"
+    }
+   ]
+  },
+  {
+   "id": 153266532484,
+   "name": "Tests under coverage (scripts 1)",
+   "status": "completed",
+   "conclusion": "success",
+   "run_attempt": 1,
+   "runner_id": 1000081969,
+   "runner_name": "GitHub Actions 1000081969",
+   "runner_group_name": "GitHub Actions",
+   "labels": [
+    "ubuntu-latest"
+   ],
+   "started_at": "2026-12-16T08:21:18Z",
+   "completed_at": "2026-12-16T08:28:19Z",
+   "steps": [
+    {
+     "name": "Set up job",
+     "conclusion": "success"
+    },
+    {
+     "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+     "conclusion": "success"
+    },
+    {
+     "name": "Run actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0",
+     "conclusion": "success"
+    },
+    {
+     "name": "Install toolchain",
+     "conclusion": "success"
+    },
+    {
+     "name": "Dashboard suite under coverage",
+     "conclusion": "skipped"
+    },
+    {
+     "name": "Script suite shard under coverage",
+     "conclusion": "success"
+    },
+    {
+     "name": "Upload this leg's coverage data",
+     "conclusion": "success"
+    },
+    {
+     "name": "Post Run actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0",
+     "conclusion": "success"
+    },
+    {
+     "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+     "conclusion": "success"
+    },
+    {
+     "name": "Complete job",
+     "conclusion": "success"
+    }
+   ]
+  },
+  {
+   "id": 153266532493,
+   "name": "Frontend tests that read the changed documents",
+   "status": "completed",
+   "conclusion": "success",
+   "run_attempt": 1,
+   "runner_id": 1000081960,
+   "runner_name": "GitHub Actions 1000081960",
+   "runner_group_name": "GitHub Actions",
+   "labels": [
+    "ubuntu-latest"
+   ],
+   "started_at": "2026-12-16T08:20:54Z",
+   "completed_at": "2026-12-16T08:21:17Z",
+   "steps": [
+    {
+     "name": "Set up job",
+     "conclusion": "success"
+    },
+    {
+     "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+     "conclusion": "success"
+    },
+    {
+     "name": "Run actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1",
+     "conclusion": "success"
+    },
+    {
+     "name": "Install pinned pnpm",
+     "conclusion": "success"
+    },
+    {
+     "name": "Verify effective builder versions",
+     "conclusion": "success"
+    },
+    {
+     "name": "Frozen install with dependency scripts denied",
+     "conclusion": "success"
+    },
+    {
+     "name": "Vitest files that read the changed documents",
+     "conclusion": "success"
+    },
+    {
+     "name": "Post Run actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1",
+     "conclusion": "success"
+    },
+    {
+     "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+     "conclusion": "success"
+    },
+    {
+     "name": "Complete job",
+     "conclusion": "success"
+    }
+   ]
+  },
+  {
+   "id": 153266532507,
+   "name": "Tests under coverage (scripts 2)",
+   "status": "completed",
+   "conclusion": "success",
+   "run_attempt": 1,
+   "runner_id": 1000081970,
+   "runner_name": "GitHub Actions 1000081970",
+   "runner_group_name": "GitHub Actions",
+   "labels": [
+    "ubuntu-latest"
+   ],
+   "started_at": "2026-12-16T08:21:19Z",
+   "completed_at": "2026-12-16T08:24:23Z",
+   "steps": [
+    {
+     "name": "Set up job",
+     "conclusion": "success"
+    },
+    {
+     "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+     "conclusion": "success"
+    },
+    {
+     "name": "Run actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0",
+     "conclusion": "success"
+    },
+    {
+     "name": "Install toolchain",
+     "conclusion": "success"
+    },
+    {
+     "name": "Dashboard suite under coverage",
+     "conclusion": "skipped"
+    },
+    {
+     "name": "Script suite shard under coverage",
+     "conclusion": "success"
+    },
+    {
+     "name": "Upload this leg's coverage data",
+     "conclusion": "success"
+    },
+    {
+     "name": "Post Run actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0",
+     "conclusion": "success"
+    },
+    {
+     "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+     "conclusion": "success"
+    },
+    {
+     "name": "Complete job",
+     "conclusion": "success"
+    }
+   ]
+  },
+  {
+   "id": 153266532525,
+   "name": "Tests under coverage (scripts 3)",
+   "status": "completed",
+   "conclusion": "success",
+   "run_attempt": 1,
+   "runner_id": 1000081965,
+   "runner_name": "GitHub Actions 1000081965",
+   "runner_group_name": "GitHub Actions",
+   "labels": [
+    "ubuntu-latest"
+   ],
+   "started_at": "2026-12-16T08:21:01Z",
+   "completed_at": "2026-12-16T08:28:09Z",
+   "steps": [
+    {
+     "name": "Set up job",
+     "conclusion": "success"
+    },
+    {
+     "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+     "conclusion": "success"
+    },
+    {
+     "name": "Run actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0",
+     "conclusion": "success"
+    },
+    {
+     "name": "Install toolchain",
+     "conclusion": "success"
+    },
+    {
+     "name": "Dashboard suite under coverage",
+     "conclusion": "skipped"
+    },
+    {
+     "name": "Script suite shard under coverage",
+     "conclusion": "success"
+    },
+    {
+     "name": "Upload this leg's coverage data",
+     "conclusion": "success"
+    },
+    {
+     "name": "Post Run actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0",
+     "conclusion": "success"
+    },
+    {
+     "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+     "conclusion": "success"
+    },
+    {
+     "name": "Complete job",
+     "conclusion": "success"
+    }
+   ]
+  },
+  {
+   "id": 153266532529,
+   "name": "Runtime floor (Python 3.12, scripts 1)",
+   "status": "completed",
+   "conclusion": "success",
+   "run_attempt": 1,
+   "runner_id": 1000081961,
+   "runner_name": "GitHub Actions 1000081961",
+   "runner_group_name": "GitHub Actions",
+   "labels": [
+    "ubuntu-latest"
+   ],
+   "started_at": "2026-12-16T08:20:54Z",
+   "completed_at": "2026-12-16T08:29:43Z",
+   "steps": [
+    {
+     "name": "Set up job",
+     "conclusion": "success"
+    },
+    {
+     "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+     "conclusion": "success"
+    },
+    {
+     "name": "Run actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0",
+     "conclusion": "success"
+    },
+    {
+     "name": "Install validation requirements",
+     "conclusion": "success"
+    },
+    {
+     "name": "Direct-launch smoke on the supported floor",
+     "conclusion": "skipped"
+    },
+    {
+     "name": "Run dashboard test discovery on the floor",
+     "conclusion": "skipped"
+    },
+    {
+     "name": "Run script unit tests on the floor",
+     "conclusion": "success"
+    },
+    {
+     "name": "Post Run actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0",
+     "conclusion": "success"
+    },
+    {
+     "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+     "conclusion": "success"
+    },
+    {
+     "name": "Complete job",
+     "conclusion": "success"
+    }
+   ]
+  },
+  {
+   "id": 153266532547,
+   "name": "Runtime floor (Python 3.12, dashboard 2)",
+   "status": "completed",
+   "conclusion": "success",
+   "run_attempt": 1,
+   "runner_id": 1000081976,
+   "runner_name": "GitHub Actions 1000081976",
+   "runner_group_name": "GitHub Actions",
+   "labels": [
+    "ubuntu-latest"
+   ],
+   "started_at": "2026-12-16T08:23:26Z",
+   "completed_at": "2026-12-16T08:28:52Z",
+   "steps": [
+    {
+     "name": "Set up job",
+     "conclusion": "success"
+    },
+    {
+     "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+     "conclusion": "success"
+    },
+    {
+     "name": "Run actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0",
+     "conclusion": "success"
+    },
+    {
+     "name": "Install validation requirements",
+     "conclusion": "success"
+    },
+    {
+     "name": "Direct-launch smoke on the supported floor",
+     "conclusion": "skipped"
+    },
+    {
+     "name": "Run dashboard test discovery on the floor",
+     "conclusion": "success"
+    },
+    {
+     "name": "Run script unit tests on the floor",
+     "conclusion": "skipped"
+    },
+    {
+     "name": "Post Run actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0",
+     "conclusion": "success"
+    },
+    {
+     "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+     "conclusion": "success"
+    },
+    {
+     "name": "Complete job",
+     "conclusion": "success"
+    }
+   ]
+  },
+  {
+   "id": 153266532548,
+   "name": "Tests (macos-latest, Python 3.15, dashboard 2)",
+   "status": "completed",
+   "conclusion": "cancelled",
+   "run_attempt": 1,
+   "runner_id": 1000081987,
+   "runner_name": "GitHub Actions 1000081987",
+   "runner_group_name": "GitHub Actions",
+   "labels": [
+    "macos-latest"
+   ],
+   "started_at": "2026-12-16T08:31:43Z",
+   "completed_at": "2026-12-16T08:38:00Z",
+   "steps": [
+    {
+     "name": "Set up job",
+     "conclusion": "success"
+    },
+    {
+     "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+     "conclusion": "success"
+    },
+    {
+     "name": "Run actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0",
+     "conclusion": "success"
+    },
+    {
+     "name": "Install validation requirements",
+     "conclusion": "success"
+    },
+    {
+     "name": "Show interpreter",
+     "conclusion": "success"
+    },
+    {
+     "name": "Run dashboard test discovery",
+     "conclusion": "cancelled"
+    },
+    {
+     "name": "Post Run actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0",
+     "conclusion": "skipped"
+    },
+    {
+     "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+     "conclusion": "success"
+    },
+    {
+     "name": "Complete job",
+     "conclusion": "success"
+    }
+   ]
+  },
+  {
+   "id": 153266532556,
+   "name": "Tests (macos-latest, Python 3.15, dashboard 1)",
+   "status": "completed",
+   "conclusion": "success",
+   "run_attempt": 1,
+   "runner_id": 1000081964,
+   "runner_name": "GitHub Actions 1000081964",
+   "runner_group_name": "GitHub Actions",
+   "labels": [
+    "macos-latest"
+   ],
+   "started_at": "2026-12-16T08:20:57Z",
+   "completed_at": "2026-12-16T08:28:34Z",
+   "steps": [
+    {
+     "name": "Set up job",
+     "conclusion": "success"
+    },
+    {
+     "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+     "conclusion": "success"
+    },
+    {
+     "name": "Run actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0",
+     "conclusion": "success"
+    },
+    {
+     "name": "Install validation requirements",
+     "conclusion": "success"
+    },
+    {
+     "name": "Show interpreter",
+     "conclusion": "success"
+    },
+    {
+     "name": "Run dashboard test discovery",
+     "conclusion": "success"
+    },
+    {
+     "name": "Post Run actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0",
+     "conclusion": "success"
+    },
+    {
+     "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+     "conclusion": "success"
+    },
+    {
+     "name": "Complete job",
+     "conclusion": "success"
+    }
+   ]
+  },
+  {
+   "id": 153266532596,
+   "name": "Tests (macos-latest, scripts 3)",
+   "status": "completed",
+   "conclusion": "success",
+   "run_attempt": 1,
+   "runner_id": 1000081967,
+   "runner_name": "GitHub Actions 1000081967",
+   "runner_group_name": "GitHub Actions",
+   "labels": [
+    "macos-latest"
+   ],
+   "started_at": "2026-12-16T08:21:08Z",
+   "completed_at": "2026-12-16T08:26:40Z",
+   "steps": [
+    {
+     "name": "Set up job",
+     "conclusion": "success"
+    },
+    {
+     "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+     "conclusion": "success"
+    },
+    {
+     "name": "Run actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0",
+     "conclusion": "success"
+    },
+    {
+     "name": "Install validation requirements",
+     "conclusion": "success"
+    },
+    {
+     "name": "Show interpreter",
+     "conclusion": "success"
+    },
+    {
+     "name": "Confirm sqlite3 is present on this runner",
+     "conclusion": "success"
+    },
+    {
+     "name": "Run dashboard test discovery",
+     "conclusion": "skipped"
+    },
+    {
+     "name": "Run script unit tests",
+     "conclusion": "success"
+    },
+    {
+     "name": "Post Run actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0",
+     "conclusion": "success"
+    },
+    {
+     "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+     "conclusion": "success"
+    },
+    {
+     "name": "Complete job",
+     "conclusion": "success"
+    }
+   ]
+  },
+  {
+   "id": 153266532631,
+   "name": "Tests under coverage (dashboard 2)",
+   "status": "completed",
+   "conclusion": "success",
+   "run_attempt": 1,
+   "runner_id": 1000081966,
+   "runner_name": "GitHub Actions 1000081966",
+   "runner_group_name": "GitHub Actions",
+   "labels": [
+    "ubuntu-latest"
+   ],
+   "started_at": "2026-12-16T08:21:05Z",
+   "completed_at": "2026-12-16T08:25:00Z",
+   "steps": [
+    {
+     "name": "Set up job",
+     "conclusion": "success"
+    },
+    {
+     "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+     "conclusion": "success"
+    },
+    {
+     "name": "Run actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0",
+     "conclusion": "success"
+    },
+    {
+     "name": "Install toolchain",
+     "conclusion": "success"
+    },
+    {
+     "name": "Dashboard suite under coverage",
+     "conclusion": "success"
+    },
+    {
+     "name": "Script suite shard under coverage",
+     "conclusion": "skipped"
+    },
+    {
+     "name": "Upload this leg's coverage data",
+     "conclusion": "success"
+    },
+    {
+     "name": "Post Run actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0",
+     "conclusion": "success"
+    },
+    {
+     "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+     "conclusion": "success"
+    },
+    {
+     "name": "Complete job",
+     "conclusion": "success"
+    }
+   ]
+  },
+  {
+   "id": 153266532639,
+   "name": "Tests (macos-latest, scripts 2)",
+   "status": "completed",
+   "conclusion": "success",
+   "run_attempt": 1,
+   "runner_id": 1000081968,
+   "runner_name": "GitHub Actions 1000081968",
+   "runner_group_name": "GitHub Actions",
+   "labels": [
+    "macos-latest"
+   ],
+   "started_at": "2026-12-16T08:21:13Z",
+   "completed_at": "2026-12-16T08:26:48Z",
+   "steps": [
+    {
+     "name": "Set up job",
+     "conclusion": "success"
+    },
+    {
+     "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+     "conclusion": "success"
+    },
+    {
+     "name": "Run actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0",
+     "conclusion": "success"
+    },
+    {
+     "name": "Install validation requirements",
+     "conclusion": "success"
+    },
+    {
+     "name": "Show interpreter",
+     "conclusion": "success"
+    },
+    {
+     "name": "Confirm sqlite3 is present on this runner",
+     "conclusion": "success"
+    },
+    {
+     "name": "Run dashboard test discovery",
+     "conclusion": "skipped"
+    },
+    {
+     "name": "Run script unit tests",
+     "conclusion": "success"
+    },
+    {
+     "name": "Post Run actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0",
+     "conclusion": "success"
+    },
+    {
+     "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+     "conclusion": "success"
+    },
+    {
+     "name": "Complete job",
+     "conclusion": "success"
+    }
+   ]
+  },
+  {
+   "id": 153266532645,
+   "name": "Tests (macos-latest, dashboard 1)",
+   "status": "completed",
+   "conclusion": "success",
+   "run_attempt": 1,
+   "runner_id": 1000081983,
+   "runner_name": "GitHub Actions 1000081983",
+   "runner_group_name": "GitHub Actions",
+   "labels": [
+    "macos-latest"
+   ],
+   "started_at": "2026-12-16T08:28:36Z",
+   "completed_at": "2026-12-16T08:34:06Z",
+   "steps": [
+    {
+     "name": "Set up job",
+     "conclusion": "success"
+    },
+    {
+     "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+     "conclusion": "success"
+    },
+    {
+     "name": "Run actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0",
+     "conclusion": "success"
+    },
+    {
+     "name": "Install validation requirements",
+     "conclusion": "success"
+    },
+    {
+     "name": "Show interpreter",
+     "conclusion": "success"
+    },
+    {
+     "name": "Confirm sqlite3 is present on this runner",
+     "conclusion": "success"
+    },
+    {
+     "name": "Run dashboard test discovery",
+     "conclusion": "success"
+    },
+    {
+     "name": "Run script unit tests",
+     "conclusion": "skipped"
+    },
+    {
+     "name": "Post Run actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0",
+     "conclusion": "success"
+    },
+    {
+     "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+     "conclusion": "success"
+    },
+    {
+     "name": "Complete job",
+     "conclusion": "success"
+    }
+   ]
+  },
+  {
+   "id": 153266532666,
+   "name": "Tests (macos-latest, scripts 1)",
+   "status": "completed",
+   "conclusion": "cancelled",
+   "run_attempt": 1,
+   "runner_id": 1000081988,
+   "runner_name": "GitHub Actions 1000081988",
+   "runner_group_name": "GitHub Actions",
+   "labels": [
+    "macos-latest"
+   ],
+   "started_at": "2026-12-16T08:31:50Z",
+   "completed_at": "2026-12-16T08:37:56Z",
+   "steps": [
+    {
+     "name": "Set up job",
+     "conclusion": "success"
+    },
+    {
+     "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+     "conclusion": "success"
+    },
+    {
+     "name": "Run actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0",
+     "conclusion": "success"
+    },
+    {
+     "name": "Install validation requirements",
+     "conclusion": "success"
+    },
+    {
+     "name": "Show interpreter",
+     "conclusion": "success"
+    },
+    {
+     "name": "Confirm sqlite3 is present on this runner",
+     "conclusion": "success"
+    },
+    {
+     "name": "Run dashboard test discovery",
+     "conclusion": "skipped"
+    },
+    {
+     "name": "Run script unit tests",
+     "conclusion": "cancelled"
+    },
+    {
+     "name": "Post Run actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0",
+     "conclusion": "skipped"
+    },
+    {
+     "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+     "conclusion": "success"
+    },
+    {
+     "name": "Complete job",
+     "conclusion": "success"
+    }
+   ]
+  },
+  {
+   "id": 153266532667,
+   "name": "Runtime floor (Python 3.12, scripts 3)",
+   "status": "completed",
+   "conclusion": "success",
+   "run_attempt": 1,
+   "runner_id": 1000081977,
+   "runner_name": "GitHub Actions 1000081977",
+   "runner_group_name": "GitHub Actions",
+   "labels": [
+    "ubuntu-latest"
+   ],
+   "started_at": "2026-12-16T08:23:37Z",
+   "completed_at": "2026-12-16T08:27:15Z",
+   "steps": [
+    {
+     "name": "Set up job",
+     "conclusion": "success"
+    },
+    {
+     "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+     "conclusion": "success"
+    },
+    {
+     "name": "Run actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0",
+     "conclusion": "success"
+    },
+    {
+     "name": "Install validation requirements",
+     "conclusion": "success"
+    },
+    {
+     "name": "Direct-launch smoke on the supported floor",
+     "conclusion": "skipped"
+    },
+    {
+     "name": "Run dashboard test discovery on the floor",
+     "conclusion": "skipped"
+    },
+    {
+     "name": "Run script unit tests on the floor",
+     "conclusion": "success"
+    },
+    {
+     "name": "Post Run actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0",
+     "conclusion": "success"
+    },
+    {
+     "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+     "conclusion": "success"
+    },
+    {
+     "name": "Complete job",
+     "conclusion": "success"
+    }
+   ]
+  },
+  {
+   "id": 153266532673,
+   "name": "Runtime floor (Python 3.12, dashboard 1)",
+   "status": "completed",
+   "conclusion": "success",
+   "run_attempt": 1,
+   "runner_id": 1000081973,
+   "runner_name": "GitHub Actions 1000081973",
+   "runner_group_name": "GitHub Actions",
+   "labels": [
+    "ubuntu-latest"
+   ],
+   "started_at": "2026-12-16T08:21:26Z",
+   "completed_at": "2026-12-16T08:27:31Z",
+   "steps": [
+    {
+     "name": "Set up job",
+     "conclusion": "success"
+    },
+    {
+     "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+     "conclusion": "success"
+    },
+    {
+     "name": "Run actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0",
+     "conclusion": "success"
+    },
+    {
+     "name": "Install validation requirements",
+     "conclusion": "success"
+    },
+    {
+     "name": "Direct-launch smoke on the supported floor",
+     "conclusion": "success"
+    },
+    {
+     "name": "Run dashboard test discovery on the floor",
+     "conclusion": "success"
+    },
+    {
+     "name": "Run script unit tests on the floor",
+     "conclusion": "skipped"
+    },
+    {
+     "name": "Post Run actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0",
+     "conclusion": "success"
+    },
+    {
+     "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+     "conclusion": "success"
+    },
+    {
+     "name": "Complete job",
+     "conclusion": "success"
+    }
+   ]
+  },
+  {
+   "id": 153266532702,
+   "name": "Runtime floor (Python 3.12, scripts 2)",
+   "status": "completed",
+   "conclusion": "success",
+   "run_attempt": 1,
+   "runner_id": 1000081971,
+   "runner_name": "GitHub Actions 1000081971",
+   "runner_group_name": "GitHub Actions",
+   "labels": [
+    "ubuntu-latest"
+   ],
+   "started_at": "2026-12-16T08:21:19Z",
+   "completed_at": "2026-12-16T08:23:41Z",
+   "steps": [
+    {
+     "name": "Set up job",
+     "conclusion": "success"
+    },
+    {
+     "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+     "conclusion": "success"
+    },
+    {
+     "name": "Run actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0",
+     "conclusion": "success"
+    },
+    {
+     "name": "Install validation requirements",
+     "conclusion": "success"
+    },
+    {
+     "name": "Direct-launch smoke on the supported floor",
+     "conclusion": "skipped"
+    },
+    {
+     "name": "Run dashboard test discovery on the floor",
+     "conclusion": "skipped"
+    },
+    {
+     "name": "Run script unit tests on the floor",
+     "conclusion": "success"
+    },
+    {
+     "name": "Post Run actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0",
+     "conclusion": "success"
+    },
+    {
+     "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+     "conclusion": "success"
+    },
+    {
+     "name": "Complete job",
+     "conclusion": "success"
+    }
+   ]
+  },
+  {
+   "id": 153266532707,
+   "name": "Tests (macos-latest, dashboard 2)",
+   "status": "completed",
+   "conclusion": "success",
+   "run_attempt": 1,
+   "runner_id": 1000081981,
+   "runner_name": "GitHub Actions 1000081981",
+   "runner_group_name": "GitHub Actions",
+   "labels": [
+    "macos-latest"
+   ],
+   "started_at": "2026-12-16T08:27:00Z",
+   "completed_at": "2026-12-16T08:33:09Z",
+   "steps": [
+    {
+     "name": "Set up job",
+     "conclusion": "success"
+    },
+    {
+     "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+     "conclusion": "success"
+    },
+    {
+     "name": "Run actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0",
+     "conclusion": "success"
+    },
+    {
+     "name": "Install validation requirements",
+     "conclusion": "success"
+    },
+    {
+     "name": "Show interpreter",
+     "conclusion": "success"
+    },
+    {
+     "name": "Confirm sqlite3 is present on this runner",
+     "conclusion": "success"
+    },
+    {
+     "name": "Run dashboard test discovery",
+     "conclusion": "success"
+    },
+    {
+     "name": "Run script unit tests",
+     "conclusion": "skipped"
+    },
+    {
+     "name": "Post Run actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0",
+     "conclusion": "success"
+    },
+    {
+     "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+     "conclusion": "success"
+    },
+    {
+     "name": "Complete job",
+     "conclusion": "success"
+    }
+   ]
+  },
+  {
+   "id": 153266532828,
+   "name": "Tests under coverage (dashboard 1)",
+   "status": "completed",
+   "conclusion": "success",
+   "run_attempt": 1,
+   "runner_id": 1000081974,
+   "runner_name": "GitHub Actions 1000081974",
+   "runner_group_name": "GitHub Actions",
+   "labels": [
+    "ubuntu-latest"
+   ],
+   "started_at": "2026-12-16T08:21:44Z",
+   "completed_at": "2026-12-16T08:26:39Z",
+   "steps": [
+    {
+     "name": "Set up job",
+     "conclusion": "success"
+    },
+    {
+     "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+     "conclusion": "success"
+    },
+    {
+     "name": "Run actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0",
+     "conclusion": "success"
+    },
+    {
+     "name": "Install toolchain",
+     "conclusion": "success"
+    },
+    {
+     "name": "Dashboard suite under coverage",
+     "conclusion": "success"
+    },
+    {
+     "name": "Script suite shard under coverage",
+     "conclusion": "skipped"
+    },
+    {
+     "name": "Upload this leg's coverage data",
+     "conclusion": "success"
+    },
+    {
+     "name": "Post Run actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0",
+     "conclusion": "success"
+    },
+    {
+     "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+     "conclusion": "success"
+    },
+    {
+     "name": "Complete job",
+     "conclusion": "success"
+    }
+   ]
+  },
+  {
+   "id": 153266535391,
+   "name": "Frontend coverage comment",
+   "status": "completed",
+   "conclusion": "skipped",
+   "run_attempt": 1,
+   "runner_id": null,
+   "runner_name": null,
+   "runner_group_name": null,
+   "labels": [
+    "ubuntu-latest"
+   ],
+   "started_at": "2026-12-16T08:20:52Z",
+   "completed_at": "2026-12-16T08:20:52Z",
+   "steps": []
+  },
+  {
+   "id": 153266535410,
+   "name": "Lint workflows (actionlint)",
+   "status": "completed",
+   "conclusion": "skipped",
+   "run_attempt": 1,
+   "runner_id": null,
+   "runner_name": null,
+   "runner_group_name": null,
+   "labels": [
+    "ubuntu-24.04"
+   ],
+   "started_at": "2026-12-16T08:20:52Z",
+   "completed_at": "2026-12-16T08:20:52Z",
+   "steps": []
+  },
+  {
+   "id": 153266536046,
+   "name": "Frontend (ubuntu-latest)",
+   "status": "completed",
+   "conclusion": "skipped",
+   "run_attempt": 1,
+   "runner_id": null,
+   "runner_name": null,
+   "runner_group_name": null,
+   "labels": [
+    "ubuntu-latest"
+   ],
+   "started_at": "2026-12-16T08:20:52Z",
+   "completed_at": "2026-12-16T08:20:52Z",
+   "steps": []
+  },
+  {
+   "id": 153266536166,
+   "name": "Frontend (macos-latest)",
+   "status": "completed",
+   "conclusion": "skipped",
+   "run_attempt": 1,
+   "runner_id": null,
+   "runner_name": null,
+   "runner_group_name": null,
+   "labels": [
+    "macos-latest"
+   ],
+   "started_at": "2026-12-16T08:20:52Z",
+   "completed_at": "2026-12-16T08:20:52Z",
+   "steps": []
+  },
+  {
+   "id": 153266536297,
+   "name": "Frontend production bundle (ubuntu-latest)",
+   "status": "completed",
+   "conclusion": "skipped",
+   "run_attempt": 1,
+   "runner_id": null,
+   "runner_name": null,
+   "runner_group_name": null,
+   "labels": [
+    "ubuntu-latest"
+   ],
+   "started_at": "2026-12-16T08:20:52Z",
+   "completed_at": "2026-12-16T08:20:52Z",
+   "steps": []
+  },
+  {
+   "id": 153266537073,
+   "name": "Frontend tests + coverage threshold",
+   "status": "completed",
+   "conclusion": "skipped",
+   "run_attempt": 1,
+   "runner_id": null,
+   "runner_name": null,
+   "runner_group_name": null,
+   "labels": [
+    "ubuntu-latest"
+   ],
+   "started_at": "2026-12-16T08:20:52Z",
+   "completed_at": "2026-12-16T08:20:52Z",
+   "steps": []
+  },
+  {
+   "id": 153270707145,
+   "name": "Tests + coverage threshold",
+   "status": "completed",
+   "conclusion": "success",
+   "run_attempt": 1,
+   "runner_id": 1000081982,
+   "runner_name": "GitHub Actions 1000081982",
+   "runner_group_name": "GitHub Actions",
+   "labels": [
+    "ubuntu-latest"
+   ],
+   "started_at": "2026-12-16T08:28:21Z",
+   "completed_at": "2026-12-16T08:29:13Z",
+   "steps": [
+    {
+     "name": "Set up job",
+     "conclusion": "success"
+    },
+    {
+     "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+     "conclusion": "success"
+    },
+    {
+     "name": "Run actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0",
+     "conclusion": "success"
+    },
+    {
+     "name": "Install toolchain",
+     "conclusion": "success"
+    },
+    {
+     "name": "Fetch every leg's coverage data",
+     "conclusion": "success"
+    },
+    {
+     "name": "Combine the legs",
+     "conclusion": "success"
+    },
+    {
+     "name": "Check coverage-exception label",
+     "conclusion": "success"
+    },
+    {
+     "name": "Coverage report and threshold",
+     "conclusion": "success"
+    },
+    {
+     "name": "Build coverage comment body",
+     "conclusion": "success"
+    },
+    {
+     "name": "Upload coverage artifact",
+     "conclusion": "success"
+    },
+    {
+     "name": "Post Run actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0",
+     "conclusion": "success"
+    },
+    {
+     "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+     "conclusion": "success"
+    },
+    {
+     "name": "Complete job",
+     "conclusion": "success"
+    }
+   ]
+  },
+  {
+   "id": 153271226411,
+   "name": "Coverage comment",
+   "status": "completed",
+   "conclusion": "success",
+   "run_attempt": 1,
+   "runner_id": 1000081984,
+   "runner_name": "GitHub Actions 1000081984",
+   "runner_group_name": "GitHub Actions",
+   "labels": [
+    "ubuntu-latest"
+   ],
+   "started_at": "2026-12-16T08:29:16Z",
+   "completed_at": "2026-12-16T08:29:23Z",
+   "steps": [
+    {
+     "name": "Set up job",
+     "conclusion": "success"
+    },
+    {
+     "name": "Fetch the coverage report",
+     "conclusion": "success"
+    },
+    {
+     "name": "Find existing coverage comment",
+     "conclusion": "success"
+    },
+    {
+     "name": "Post coverage comment",
+     "conclusion": "success"
+    },
+    {
+     "name": "Complete job",
+     "conclusion": "success"
+    }
+   ]
+  },
+  {
+   "id": 153276278657,
+   "name": "quality-gate",
+   "status": "completed",
+   "conclusion": "failure",
+   "run_attempt": 1,
+   "runner_id": 1000082009,
+   "runner_name": "GitHub Actions 1000082009",
+   "runner_group_name": "GitHub Actions",
+   "labels": [
+    "ubuntu-latest"
+   ],
+   "started_at": "2026-12-16T08:38:02Z",
+   "completed_at": "2026-12-16T08:38:05Z",
+   "steps": [
+    {
+     "name": "Set up job",
+     "conclusion": "success"
+    },
+    {
+     "name": "Verify all gate jobs succeeded",
+     "conclusion": "failure"
+    },
+    {
+     "name": "Complete job",
+     "conclusion": "success"
+    }
+   ]
+  }
+ ],
+ "annotations": {
+  "153266532548": [
+   {
+    "annotation_level": "failure",
+    "message": "Canceling since a higher priority waiting request for Quality Gate-pull_request-1642 exists"
+   },
+   {
+    "annotation_level": "failure",
+    "message": "The operation was canceled."
+   },
+   {
+    "annotation_level": "notice",
+    "message": "Due to capacity constraints, jobs targeting macOS arm64 runners may experience longer queue times."
+   }
+  ],
+  "153266532666": [
+   {
+    "annotation_level": "failure",
+    "message": "Canceling since a higher priority waiting request for Quality Gate-pull_request-1642 exists"
+   },
+   {
+    "annotation_level": "failure",
+    "message": "The operation was canceled."
+   },
+   {
+    "annotation_level": "notice",
+    "message": "Due to capacity constraints, jobs targeting macOS arm64 runners may experience longer queue times."
+   }
+  ],
+  "153276278657": [
+   {
+    "annotation_level": "failure",
+    "message": "Process completed with exit code 1."
+   },
+   {
+    "annotation_level": "failure",
+    "message": "platform-tests did not succeed (result=cancelled, should run: true)."
+   }
+  ]
+ }
+}
