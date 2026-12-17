@@ -385,6 +385,7 @@ class TheServedViewWithholdsWhatThePageWithholdsTest(unittest.TestCase):
                 scan = dict.fromkeys(
                     (*levels.SCAN_KEYS, "ci_passed", "ci_failed", "ci_not_recorded"), 0
                 )
+                scan.update(example.get("scan", {}))
                 work["tool_reports"] = [
                     dict(
                         scan,

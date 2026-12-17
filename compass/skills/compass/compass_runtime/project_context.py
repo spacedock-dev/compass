@@ -5836,6 +5836,15 @@ class _ShellCall:
             or self.substituted
         )
 
+    def background_checks(self) -> int:
+        """Count check segments, even when one background launch wraps several commands."""
+        return sum(
+            1
+            for i in self.meaningful
+            if self.background(i)
+            and (i in self.checks or (self._reads_only(i) and _ci_run_kind(self.words[i][0])))
+        )
+
     def launches(self) -> int:
         """Background launches: the call, or each `&`-ended list in it."""
         return 1 if self.all_background else sum(part.launches for part in self.parts)
@@ -6094,9 +6103,9 @@ class _ToolReportTally:
             **dict.fromkeys(
                 (
                     "shell_calls", "check_runs", "distinct_checks", "other_commands",
-                    "read_only_commands", "background", "unknown_flags", "written_paths",
-                    "outside_paths", "write_attempts", "not_run", "failed", "passed",
-                    "not_recorded",
+                    "read_only_commands", "background", "background_checks", "unknown_flags",
+                    "written_paths", "outside_paths", "write_attempts", "not_run",
+                    "failed", "passed", "not_recorded",
                     "listed", "more", "subagent_transcripts", "subagent_transcripts_unread",
                     "pull_requests", "skills_used",
                     "commands", "command_passed", "command_failed", "command_not_recorded",
@@ -6339,6 +6348,7 @@ class _ToolReportTally:
         )
         if launched and not launch_call.unbalanced and (count := launch_call.launches()):
             self.scan["background"] += count
+            self.scan["background_checks"] += launch_call.background_checks()
             if self.edges.launches:
                 # Paired with its completion from Claude Code's own notifications, which no other
                 # harness writes: elsewhere a launch is counted and never listed as unpaired work.

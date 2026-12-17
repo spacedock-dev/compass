@@ -93,6 +93,10 @@ describe('every reason has one plain next step', () => {
     expect(sorted(LEVEL_STEP_TOKENS)).toEqual(sorted(named));
     expect(sorted([...named, ...SILENT_REASONS])).toEqual(sorted(vocabulary.levelReasons));
     expect(sorted(SILENT_LEVEL_REASONS)).toEqual(sorted(SILENT_REASONS));
+    expect(BLOCKER_LINES['background-run']).toBe(
+      'A check ran in the background, so its result is not known.',
+    );
+    expect(levelStep('background-run')).toBe(STEPS.foregroundCheck);
     for (const token of named) expectAStep(levelStep(token), `level ${token}`);
     for (const token of SILENT_REASONS) expect(levelStep(token), `silent ${token}`).toBeNull();
   });

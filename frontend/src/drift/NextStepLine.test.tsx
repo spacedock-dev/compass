@@ -498,12 +498,12 @@ describe('what the reader can verify without a recorded check', () => {
   });
   it.each(goalSteps.flatMap((row) => [true, false].map((published) => ({ ...row, published }))))(
     'gives the reader the step for $case with published advice $published',
-    async ({ cites, passed, step, unread, published }) => {
+    async ({ cites, passed, step, unread, published, scan }) => {
       await show(cites, undefined, [], 'final', {
         views: published ? [{ ...current, check_step: step }] : [],
         assessment: { coverage: { ...COVERED, unread_checks: unread ?? 0 } },
         goal: cites.length ? {} : { result: CANT_TELL.result },
-        scan: { ...zero, passed, check_runs: passed },
+        scan: { ...zero, passed, check_runs: passed, ...scan },
         extra: passed
           ? [
               fact('old', 50, { type: 'agent_message', by: 'agent' }),

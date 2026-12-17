@@ -8551,7 +8551,9 @@ by any check.") is unchanged. A tentative lean beside Can't tell
 floor where it is: a lean draws no level.
 
 The December 2026 wording keeps that floor. The verdict now leaves advice to the next step
-so a goal without recorded checks can name another result. When the reader agreed and only
+so a goal without recorded checks can name another result. A background command counts
+toward this step only if the scan recognizes a test, lint, build or CI check. Waiting for a
+review in the background leaves the advice unchanged. When the reader agreed and only
 cited agent messages, the card distinguishes that agreement from proof of completion.
 For a goal without outcome lines, the focused drift view supplies the next step to the
 board and Paseo. An excerpt of the goal takes priority. If the goal fit but a check

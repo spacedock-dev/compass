@@ -2001,7 +2001,6 @@ def _check_step(parts: _Parts, raw: Json, scan: Json) -> str:
         _get(scan, key)
         for key in (
             "check_runs",
-            "background",
             "passed",
             "failed",
             "not_recorded",
@@ -2010,6 +2009,8 @@ def _check_step(parts: _Parts, raw: Json, scan: Json) -> str:
             "ci_not_recorded",
         )
     ]
+    if isinstance(scan, dict) and "background_checks" in scan:
+        counts.append(scan["background_checks"])
     if (
         jobs
         or any(

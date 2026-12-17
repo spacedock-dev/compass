@@ -238,9 +238,10 @@ class CheckWithNoRecordedResultTest(unittest.TestCase):
         self.assertEqual(levels.live_level(facts, intent("Tests pass")).level, levels.NOT_ENOUGH)
 
     def test_a_run_only_ever_launched_in_the_background_withholds_the_floor(self) -> None:
-        # 3f4e7b30: a background-only check is not listed and not counted, so
-        # only the launch count shows that something ran without a result.
-        facts = evidence(list(PASSING.facts), scan(passed=1, background=1))
+        facts = evidence(
+            list(PASSING.facts),
+            scan(passed=1, background=1, background_checks=1, background_unpaired=1),
+        )
         got = levels.live_level(facts, intent("Tests pass"))
         self.assertEqual(got.level, levels.NOT_ENOUGH)
         self.assertIn(levels.REASON_BACKGROUND_RUN, got.reasons)
