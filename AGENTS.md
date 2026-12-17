@@ -751,7 +751,7 @@ as the `jobs` output. Each job's `if:` is `fromJSON(needs.changes.outputs.jobs)[
 aggregator reads the same answer, so the two cannot disagree.
 
 The gate's own wiring (`quality-gate.yml`, `validate.yml`, `release.yml`, `scripts/ci_scope.py`,
-`scripts/coverage_exception.py`) turns on both full lanes, and so does any path the script does not
+`scripts/coverage_exception.py`, `scripts/runner_shortage.py`) turns on both full lanes, and so does any path the script does not
 recognise. A move counts at both
 its old and its new path (`git diff --no-renames`), because something may still read the file where
 it was. The `quality-gate`
@@ -787,6 +787,17 @@ cannot read leaves the threshold in force and says why in the log.
 suite or the frontend. When `platform` is on, `platform-tests` keeps the macOS dashboard shards on 3.12 and three script shards, and
 `platform-tests-current` runs its two 3.15 dashboard shards on macOS (macOS takes the kqueue exit watch on 3.12 and `os.waitid` on 3.13 or newer, so each branch runs on its own OS);
 otherwise that leg runs on Linux, and the Linux coverage and runtime-floor jobs run both Python suites on every Python change.
+
+**A macOS job that never gets a runner is re-run once, then reported as a warning.** GitHub
+sometimes cancels a queued macOS job without ever assigning it a runner, which turned 7 of 30 pushes
+to main red in December 2026 with no test having run. `rerun-unassigned-jobs.yml` re-runs a gate
+run's failed jobs once when its first attempt failed only that way, and names those jobs in its run
+summary. From attempt 2 on, the aggregator reports a macOS job whose legs got no runner on every
+attempt as a `::warning::`, not a failure. The first attempt, a Linux job, and any job that got a
+runner stay as strict as before. `scripts/runner_shortage.py` owns the signal: the job's fields and
+GitHub's "not acquired by Runner" annotation together, because the fields alone also match a job a
+newer push cancelled. [The security page](docs/security/repository-ci.md#no-runner-re-runs-the-actions-token)
+covers its write token.
 
 `Frontend (ubuntu-latest)` runs on every frontend change. It uses pinned Node and pnpm for lint,
 strict types, the Node build tests and a clean preview build, checks the hand-written CSS record

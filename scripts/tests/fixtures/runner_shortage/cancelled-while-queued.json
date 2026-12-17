@@ -1,0 +1,354 @@
+{
+ "run_id": 49867835736,
+ "total_count": 19,
+ "jobs": [
+  {
+   "id": 153669719087,
+   "name": "Detect what the gate can measure",
+   "status": "completed",
+   "conclusion": "cancelled",
+   "run_attempt": 1,
+   "runner_id": 0,
+   "runner_name": "",
+   "runner_group_name": "",
+   "labels": [
+    "ubuntu-latest"
+   ],
+   "started_at": "2026-12-16T18:07:59Z",
+   "completed_at": "2026-12-16T18:08:00Z",
+   "steps": []
+  },
+  {
+   "id": 153669742900,
+   "name": "Tests under coverage (${{ matrix.suite }} ${{ matrix.shard }})",
+   "status": "completed",
+   "conclusion": "cancelled",
+   "run_attempt": 1,
+   "runner_id": null,
+   "runner_name": null,
+   "runner_group_name": null,
+   "labels": [
+    "ubuntu-latest"
+   ],
+   "started_at": "2026-12-16T18:08:01Z",
+   "completed_at": "2026-12-16T18:08:00Z",
+   "steps": []
+  },
+  {
+   "id": 153669743734,
+   "name": "Tests (${{ matrix.os }}, ${{ matrix.suite }} ${{ matrix.shard }})",
+   "status": "completed",
+   "conclusion": "cancelled",
+   "run_attempt": 1,
+   "runner_id": null,
+   "runner_name": null,
+   "runner_group_name": null,
+   "labels": [],
+   "started_at": "2026-12-16T18:08:01Z",
+   "completed_at": "2026-12-16T18:08:00Z",
+   "steps": []
+  },
+  {
+   "id": 153669743814,
+   "name": "Storybook (ubuntu-latest)",
+   "status": "completed",
+   "conclusion": "cancelled",
+   "run_attempt": 1,
+   "runner_id": null,
+   "runner_name": null,
+   "runner_group_name": null,
+   "labels": [
+    "ubuntu-latest"
+   ],
+   "started_at": "2026-12-16T18:08:01Z",
+   "completed_at": "2026-12-16T18:08:00Z",
+   "steps": []
+  },
+  {
+   "id": 153669744003,
+   "name": "Frontend (macos-latest)",
+   "status": "completed",
+   "conclusion": "cancelled",
+   "run_attempt": 1,
+   "runner_id": null,
+   "runner_name": null,
+   "runner_group_name": null,
+   "labels": [
+    "macos-latest"
+   ],
+   "started_at": "2026-12-16T18:08:01Z",
+   "completed_at": "2026-12-16T18:08:00Z",
+   "steps": []
+  },
+  {
+   "id": 153669744162,
+   "name": "Lint (ruff + format + frontend sources)",
+   "status": "completed",
+   "conclusion": "cancelled",
+   "run_attempt": 1,
+   "runner_id": null,
+   "runner_name": null,
+   "runner_group_name": null,
+   "labels": [
+    "ubuntu-latest"
+   ],
+   "started_at": "2026-12-16T18:08:01Z",
+   "completed_at": "2026-12-16T18:08:00Z",
+   "steps": []
+  },
+  {
+   "id": 153669744323,
+   "name": "Type check (mypy --strict)",
+   "status": "completed",
+   "conclusion": "cancelled",
+   "run_attempt": 1,
+   "runner_id": null,
+   "runner_name": null,
+   "runner_group_name": null,
+   "labels": [
+    "ubuntu-latest"
+   ],
+   "started_at": "2026-12-16T18:08:01Z",
+   "completed_at": "2026-12-16T18:08:00Z",
+   "steps": []
+  },
+  {
+   "id": 153669744401,
+   "name": "Lint workflows (actionlint)",
+   "status": "completed",
+   "conclusion": "cancelled",
+   "run_attempt": 1,
+   "runner_id": null,
+   "runner_name": null,
+   "runner_group_name": null,
+   "labels": [
+    "ubuntu-24.04"
+   ],
+   "started_at": "2026-12-16T18:08:01Z",
+   "completed_at": "2026-12-16T18:08:00Z",
+   "steps": []
+  },
+  {
+   "id": 153669744526,
+   "name": "quality-gate",
+   "status": "completed",
+   "conclusion": "failure",
+   "run_attempt": 1,
+   "runner_id": 1000082450,
+   "runner_name": "GitHub Actions 1000082450",
+   "runner_group_name": "GitHub Actions",
+   "labels": [
+    "ubuntu-latest"
+   ],
+   "started_at": "2026-12-16T18:08:02Z",
+   "completed_at": "2026-12-16T18:08:05Z",
+   "steps": [
+    {
+     "name": "Set up job",
+     "conclusion": "success"
+    },
+    {
+     "name": "Verify all gate jobs succeeded",
+     "conclusion": "failure"
+    },
+    {
+     "name": "Complete job",
+     "conclusion": "success"
+    }
+   ]
+  },
+  {
+   "id": 153669744582,
+   "name": "Tests (${{ matrix.os }}, Python 3.15, dashboard ${{ matrix.shard }})",
+   "status": "completed",
+   "conclusion": "cancelled",
+   "run_attempt": 1,
+   "runner_id": null,
+   "runner_name": null,
+   "runner_group_name": null,
+   "labels": [],
+   "started_at": "2026-12-16T18:08:01Z",
+   "completed_at": "2026-12-16T18:08:00Z",
+   "steps": []
+  },
+  {
+   "id": 153669745029,
+   "name": "Frontend production bundle (ubuntu-latest)",
+   "status": "completed",
+   "conclusion": "cancelled",
+   "run_attempt": 1,
+   "runner_id": null,
+   "runner_name": null,
+   "runner_group_name": null,
+   "labels": [
+    "ubuntu-latest"
+   ],
+   "started_at": "2026-12-16T18:08:01Z",
+   "completed_at": "2026-12-16T18:08:00Z",
+   "steps": []
+  },
+  {
+   "id": 153669745066,
+   "name": "Frontend (ubuntu-latest)",
+   "status": "completed",
+   "conclusion": "cancelled",
+   "run_attempt": 1,
+   "runner_id": null,
+   "runner_name": null,
+   "runner_group_name": null,
+   "labels": [
+    "ubuntu-latest"
+   ],
+   "started_at": "2026-12-16T18:08:01Z",
+   "completed_at": "2026-12-16T18:08:00Z",
+   "steps": []
+  },
+  {
+   "id": 153669745345,
+   "name": "Runtime floor (Python 3.12, ${{ matrix.suite }} ${{ matrix.shard }})",
+   "status": "completed",
+   "conclusion": "cancelled",
+   "run_attempt": 1,
+   "runner_id": null,
+   "runner_name": null,
+   "runner_group_name": null,
+   "labels": [
+    "ubuntu-latest"
+   ],
+   "started_at": "2026-12-16T18:08:01Z",
+   "completed_at": "2026-12-16T18:08:00Z",
+   "steps": []
+  },
+  {
+   "id": 153669745370,
+   "name": "Frontend tests + coverage threshold",
+   "status": "completed",
+   "conclusion": "cancelled",
+   "run_attempt": 1,
+   "runner_id": null,
+   "runner_name": null,
+   "runner_group_name": null,
+   "labels": [
+    "ubuntu-latest"
+   ],
+   "started_at": "2026-12-16T18:08:01Z",
+   "completed_at": "2026-12-16T18:08:00Z",
+   "steps": []
+  },
+  {
+   "id": 153669745864,
+   "name": "Tests + coverage threshold",
+   "status": "completed",
+   "conclusion": "cancelled",
+   "run_attempt": 1,
+   "runner_id": null,
+   "runner_name": null,
+   "runner_group_name": null,
+   "labels": [
+    "ubuntu-latest"
+   ],
+   "started_at": "2026-12-16T18:08:01Z",
+   "completed_at": "2026-12-16T18:08:00Z",
+   "steps": []
+  },
+  {
+   "id": 153669746302,
+   "name": "Frontend tests that read the runtime",
+   "status": "completed",
+   "conclusion": "cancelled",
+   "run_attempt": 1,
+   "runner_id": null,
+   "runner_name": null,
+   "runner_group_name": null,
+   "labels": [
+    "ubuntu-latest"
+   ],
+   "started_at": "2026-12-16T18:08:01Z",
+   "completed_at": "2026-12-16T18:08:00Z",
+   "steps": []
+  },
+  {
+   "id": 153669747657,
+   "name": "Coverage comment",
+   "status": "completed",
+   "conclusion": "cancelled",
+   "run_attempt": 1,
+   "runner_id": null,
+   "runner_name": null,
+   "runner_group_name": null,
+   "labels": [
+    "ubuntu-latest"
+   ],
+   "started_at": "2026-12-16T18:08:01Z",
+   "completed_at": "2026-12-16T18:08:01Z",
+   "steps": []
+  },
+  {
+   "id": 153669748452,
+   "name": "Frontend coverage comment",
+   "status": "completed",
+   "conclusion": "cancelled",
+   "run_attempt": 1,
+   "runner_id": null,
+   "runner_name": null,
+   "runner_group_name": null,
+   "labels": [
+    "ubuntu-latest"
+   ],
+   "started_at": "2026-12-16T18:08:01Z",
+   "completed_at": "2026-12-16T18:08:01Z",
+   "steps": []
+  },
+  {
+   "id": 153669752040,
+   "name": "Frontend tests that read the changed documents",
+   "status": "completed",
+   "conclusion": "cancelled",
+   "run_attempt": 1,
+   "runner_id": null,
+   "runner_name": null,
+   "runner_group_name": null,
+   "labels": [
+    "ubuntu-latest"
+   ],
+   "started_at": "2026-12-16T18:08:01Z",
+   "completed_at": "2026-12-16T18:08:00Z",
+   "steps": []
+  }
+ ],
+ "annotations": {
+  "153669719087": [
+   {
+    "annotation_level": "failure",
+    "message": "Canceling since a higher priority waiting request for Quality Gate-pull_request-1654 exists"
+   }
+  ],
+  "153669742900": [],
+  "153669743734": [],
+  "153669743814": [],
+  "153669744003": [],
+  "153669744162": [],
+  "153669744323": [],
+  "153669744401": [],
+  "153669744526": [
+   {
+    "annotation_level": "failure",
+    "message": "Process completed with exit code 1."
+   },
+   {
+    "annotation_level": "failure",
+    "message": "The change detector did not succeed; refusing to report a gate result."
+   }
+  ],
+  "153669744582": [],
+  "153669745029": [],
+  "153669745066": [],
+  "153669745345": [],
+  "153669745370": [],
+  "153669745864": [],
+  "153669746302": [],
+  "153669747657": [],
+  "153669748452": [],
+  "153669752040": []
+ }
+}

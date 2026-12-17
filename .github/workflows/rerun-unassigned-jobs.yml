@@ -1,0 +1,80 @@
+name: Re-run Jobs That Got No Runner
+
+# When a Quality Gate run's first attempt fails only because GitHub never assigned a runner to
+# some of its jobs (macOS capacity, so far), re-run its failed jobs once and say why in this run's
+# summary. If they still get no runner, the gate's aggregator reports them as a warning on that
+# second attempt. scripts/runner_shortage.py makes the decision and documents the signal; this
+# file owns the credentials.
+#
+# Why `workflow_run`: it starts after the gate run completes, from this file and the script as
+# they are on the default branch, with the base repository's token, whatever started the gate run,
+# fork pull requests included. Nothing from the run's commit is checked out or run. Only the run's
+# id, attempt, event, conclusion, workflow id and head branch reach the script, through `env`; the
+# head branch is a query parameter, never a path or a command.
+#
+# Why not a merge queue run: the queue runs no macOS leg, and Re-queue After Ejection already
+# handles a queue entry that failed.
+#
+# Why the newest-run check: a re-run enters the run's concurrency group, which cancels a newer run
+# of the same event and branch in progress. The script re-runs only the newest one.
+#
+# Permissions:
+#   contents: read   check out the default branch's script
+#   actions: write   list the run's jobs and other runs, and re-run the failed jobs
+#   checks: read     read each job's annotations, which carry GitHub's no-runner message
+#
+# No cache is restored and no artifact is downloaded.
+
+on:
+  workflow_run:
+    workflows: [Quality Gate]
+    types: [completed]
+
+permissions: {}
+
+concurrency:
+  group: rerun-unassigned-jobs-${{ github.event.workflow_run.id }}
+  cancel-in-progress: false
+
+jobs:
+  rerun:
+    if: >-
+      github.event.workflow_run.conclusion == 'failure' &&
+      github.event.workflow_run.run_attempt == 1 &&
+      github.event.workflow_run.event != 'merge_group'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: write
+      checks: read
+    steps:
+      - name: Check out the default branch's script
+        # actions/checkout@v7.0.1 — pinned to immutable SHA.
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: scripts/runner_shortage.py
+          sparse-checkout-cone-mode: false
+      - name: Decide
+        id: decide
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+          EVENT: ${{ github.event.workflow_run.event }}
+          CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+          HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
+          WORKFLOW_ID: ${{ github.event.workflow_run.workflow_id }}
+        run: python3 -I scripts/runner_shortage.py rerun
+      - name: Re-run the failed jobs
+        if: steps.decide.outputs.action == 'rerun'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+        run: |
+          gh run rerun "$RUN_ID" --failed --repo "$REPO"
+          echo "Re-run requested for the failed jobs of run $RUN_ID." >> "$GITHUB_STEP_SUMMARY"

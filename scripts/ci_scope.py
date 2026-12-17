@@ -138,6 +138,7 @@ GATE_WIRING = (
     ".github/actions/*",
     "scripts/ci_scope.py",
     "scripts/coverage_exception.py",
+    "scripts/runner_shortage.py",
 )
 # Data the Python tests read and nothing executes: it can break an assertion, not a lint, a type,
 # the coverage figure or a platform. Checked before BACKEND, which holds code.

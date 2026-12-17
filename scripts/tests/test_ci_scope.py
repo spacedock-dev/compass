@@ -120,11 +120,14 @@ class EachKindOfChangeRunsItsLaneTest(unittest.TestCase):
             ".github/actions/frontend-toolchain/action.yml",
             "scripts/ci_scope.py",
             "scripts/coverage_exception.py",
+            "scripts/runner_shortage.py",
             "frontend/test/terminal_backend.py",
         ):
             with self.subTest(path=path):
                 found = lanes_of(path)
                 self.assertEqual(("true", "true"), (found["python"], found["frontend"]))
+        # It decides the aggregator's verdict on a macOS job, so the macOS legs run on it too.
+        self.assertEqual("true", lanes_of("scripts/runner_shortage.py")["platform"])
 
     def test_a_runtime_change_beside_a_frontend_one_needs_no_separate_contract_run(self) -> None:
         found = lanes_of(

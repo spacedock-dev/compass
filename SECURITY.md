@@ -16,9 +16,9 @@ sections below are the policy and take precedence over this summary.
 
 **Contents**
 
-Sections about one feature each live on their own pages under `docs/security/`, and their entries
-below go straight there. Each left its heading in this file with a link to its page, so an older
-link still finds it. The pages are [integrations](docs/security/integrations.md),
+One-feature sections live on their own pages under `docs/security/`, linked below. A moved
+section kept its heading here, linked to its page, so an older link still finds it. The pages are
+[integrations](docs/security/integrations.md),
 [local state and published text](docs/security/local-state.md),
 [model calls](docs/security/model-calls.md),
 [quota reads and update checks](docs/security/outbound-lookups.md),
@@ -57,6 +57,7 @@ link still finds it. The pages are [integrations](docs/security/integrations.md)
 - [Dependency checks](docs/security/repository-ci.md#dependency-checks)
 - [Release workflow (the deploy key)](docs/security/repository-ci.md#release-workflow-the-deploy-key)
 - [Merge queue re-queue (the queue token)](docs/security/repository-ci.md#merge-queue-re-queue-the-queue-token)
+- [No-runner re-runs](docs/security/repository-ci.md#no-runner-re-runs-the-actions-token)
 - [Reporting a vulnerability](#reporting-a-vulnerability)
 - [Supported versions](#supported-versions)
 
@@ -1349,7 +1350,7 @@ a forged attribution cannot alter a row, a state, a count or a dismissal
 records why the band is separate); and answering the card still
 only selects among options its own registrant wrote, so the forger gains nothing from being answered.
 What a forgery does buy is plausibility, at the one place in the dashboard where a reader makes a
-decision, which is why it is named here rather than left implicit in the loopback paragraph above. That
+decision, which is why it is named here. That
 plausibility now reaches a reader with no tab open, because the question also raises a notification. The
 title renders the display label of the harness key the registration claimed, and neither the key nor the
 claim is verified. A registration that inherits or forges the harness environment variable titles the
