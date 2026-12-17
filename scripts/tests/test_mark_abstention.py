@@ -20,6 +20,10 @@ from unittest import mock
 if TYPE_CHECKING:
     from collections.abc import Callable
 
+    from tests import parser_digest_memo
+else:
+    import parser_digest_memo
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import abstention_ledger
@@ -35,7 +39,11 @@ def _never(stem: str) -> tuple[str, ...]:
 
 
 def setUpModule() -> None:
-    """Never the real spend ledger: the marker refuses to write once it holds a call."""
+    """Never the real spend ledger: the marker refuses to write once it holds a call.
+
+    Parser digests are computed once per source state: these tests gate on a stamp.
+    """
+    parser_digest_memo.install()
     global _LEDGER_PATCH  # noqa: PLW0603
     _LEDGER_PATCH = mock.patch.multiple(
         abstention_ledger,
@@ -49,6 +57,7 @@ def setUpModule() -> None:
 
 def tearDownModule() -> None:
     _LEDGER_PATCH.stop()
+    parser_digest_memo.uninstall()
 
 
 def _collect(sink: list[str]) -> Callable[..., None]:

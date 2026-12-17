@@ -24,7 +24,10 @@ import score_abstention
 if TYPE_CHECKING:
     from tests.test_abstention_claude import _transcript
     from tests.test_study_redaction import QUOTED_CURL
+
+    from tests import parser_digest_memo
 else:
+    import parser_digest_memo
     from test_abstention_claude import _transcript
     from test_study_redaction import QUOTED_CURL
 
@@ -66,6 +69,15 @@ def original_prompt(
     )
     sink.assert_called_once()
     return str(sink.call_args.args[0])
+
+
+def setUpModule() -> None:
+    """Parser digests once per source state: these tests gate on a stamp, not compute it."""
+    parser_digest_memo.install()
+
+
+def tearDownModule() -> None:
+    parser_digest_memo.uninstall()
 
 
 class FrozenPromptBoundariesTest(unittest.TestCase):
