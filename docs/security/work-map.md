@@ -81,29 +81,17 @@ list was capped, the read time and the settings file's SHA-256 digest. A label m
 64 characters and must contain a letter. It may use combining marks, spaces, commas, apostrophes,
 hyphens and up to three consecutive digits. The screen refuses credentials, token-shaped strings,
 URLs, controls and invisible formatting. A recognised credential shape still rules out the
-whole label when a hyphen joins it to another word. Compass checks for flags such as
-`--password` and `--api-key` even when the two hyphens touch the preceding word. The
-check recognises mixed case, long s and dotted or dotless i in flag names. It also
-rules out a label where such a flag is followed by punctuation and a word, such as an
-unclosed quote or a leading comma, because the value is not always one the redactor
-can recognise.
+whole label when a hyphen joins it to another word, and so does a credential flag such as
+`--password` in any spelling, even glued to a word or followed by an unclosed quote or a comma.
 
 Compass also checks for credential cues in any letter case, even when the usual redaction
-finds nothing to mask. A password preceded by `login` or `machine` and a name rules out the
-label. Spaces and hyphens can separate the parts of `login` or `machine` entries and
-the two words in `default password`. After `Basic`, `Token`, `Bearer`, `NTLM`, `Negotiate`
-or `Authorization`, Compass names the label only when a single lowercase word of up to
-15 letters follows, as in `Token review`.
-Any other value after those cues rules out the label, except after `Basic` as described next.
-A space or hyphen can join `Basic` or `default password` to a prefix containing a letter.
-Only one word may follow that cue.
-It must have fewer than 16 letters, with at least two lowercase letters after each capital.
-A digit, punctuation mark, hyphen or second word rules it out. So does a word that decodes
-from base64 to bytes containing a colon. If a word after `Basic` ends one character
-past a group of four, Compass checks the complete groups for that colon. It still names
-`Basic setup`. After `Basic`, Compass also withholds any word with a capital that
-round-trips through base64, even without padding. A `machine`, `login` or `account` anywhere
-before `default password` rules out the label, because a netrc file writes a password that way.
+finds nothing to mask. A `login` or `machine` entry with a name and a password rules out the
+label, and so does a `machine`, `login` or `account` before `default password`, because a netrc
+file writes a password that way. Spaces or hyphens can separate those parts. After `Basic`,
+`Token`, `Bearer`, `NTLM`, `Negotiate` or `Authorization`, a single lowercase word of up to 15
+letters is named, as in `Token review`. Any other value rules out the label, except after
+`Basic` or `default password`, where [the status label screen](../design-work-map.md#status-label-screen)
+sets the rules.
 
 Compass names `Docs Basic JavaScript`, `Docs-Basic JavaScript`, `Needs-default-password Reset`
 and `Authorization pending`. A password that looks just like an ordinary word can still
@@ -115,10 +103,9 @@ name as `Status not recognised`.
 The file contains no other tracker fields. After a complete read, the board takes the state
 home's `compass-plan-tracker-status.lock` and checks the current settings digest before atomically
 replacing the owner-only file (`0600`, at most 64 KiB). Failed or incomplete reads leave it in
-place. Diagnosis reads the file locally when its digest matches the current settings.
-If any saved name fails the current screen, diagnosis skips the entire record and reports
-`Tracker statuses were not checked`. At 30 seconds the report shows the read as stale
-with its age. The file stays on disk until replaced
+place. Diagnosis reads the file locally when its digest matches the current settings, and
+skips a record holding a name the current screen refuses and reports `Tracker statuses were
+not checked`. At 30 seconds the report shows the read as stale with its age. The file stays on disk until replaced
 or removed. `--forget` clears all 32 numbered slots, including files from removed sources. The
 lock file holds no tracker data and stays in place.
 
