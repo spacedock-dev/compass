@@ -31,6 +31,7 @@ import {
   savedLines,
   intentDrafted,
   intentKey,
+  goalRecordUnreadable,
   intentStatus,
   noDraftWhy,
 } from './derive';
@@ -48,10 +49,10 @@ import { GoalBinding, GoalExplanation } from './HowTo';
 /* The controls sit together on the left and are always drawn, as the design has them: Save goal and Undo
    changes, inert until there is something to undo. Add a line lives inside the Expected outcome accordion. */
 function Footer() {
-  const { ctx, input, session, payload } = usePanel();
+  const { ctx, input, session } = usePanel();
   const key = intentKey(session);
   const changes = intentChanges(input);
-  const unreadable = Boolean(storeUnreadable(payload)) || goalUnavailable(session);
+  const unreadable = goalRecordUnreadable(input);
   const absent = unreadable
     ? []
     : (

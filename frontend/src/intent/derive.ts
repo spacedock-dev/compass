@@ -781,6 +781,15 @@ export function promptMenu(input: DraftInput): PromptMenu {
 /* One word, as the design's status is. Which prompt the draft came from is the goal's own source line. */
 export const DRAFT_UNSAVED = 'Draft';
 
+/* A save can discover a newer record before the next board refresh. */
+export function goalRecordUnreadable(input: DraftInput): boolean {
+  return (
+    Boolean(storeUnreadable(input.payload)) ||
+    goalUnavailable(input.session) ||
+    input.held.kind(intentKey(input.session)) === 'unreadable'
+  );
+}
+
 export type IntentStatus =
   | 'Saving…'
   | 'Not confirmed'

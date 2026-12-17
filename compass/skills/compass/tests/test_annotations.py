@@ -106,14 +106,15 @@ class AnnotationStoreTest(unittest.TestCase):
     def test_a_reader_sees_only_the_short_codex_goal_in_memory_and_after_restart(self) -> None:
         # Masking expands the stem to 63 characters. The next space fills the key.
         stem = "token=1234567 " + "a" * 47
-        capped = (stem + " ", stem + " x", stem + " y")
+        short = "a" * 63
+        unsafe = (stem, stem + " ", stem + " x", stem + " y", "token=…REDACTED", "token=1234567")
         args = (self.config, self.state, "codex")
         self.assertEqual(
-            "stored", annotation_store.annotate(*args, stem, goal="Mine", group="Work")
+            "stored", annotation_store.annotate(*args, short, goal="Mine", group="Work")
         )
         restarted = build_runtime_state(self.config, started=self.NOW + 10)
         for state in (self.state, restarted):
-            rows: list[Any] = [{"harness": "codex", "sid": sid} for sid in (stem, *capped)]
+            rows: list[Any] = [{"harness": "codex", "sid": sid} for sid in (short, *unsafe)]
             aggregate._attach_annotations(rows, annotation_store.active(self.config, state))
             self.assertEqual(("Mine", "Work"), (rows[0]["annotation_goal"], rows[0]["group"]))
             for row in rows[1:]:
@@ -123,7 +124,7 @@ class AnnotationStoreTest(unittest.TestCase):
                 self.assertTrue(row["annotation_goal_unreadable"])
                 self.assertEqual(annotation_store.CODEX_ID_UNPROVEN, row["annotation_binding_why"])
         before = Path(annotation_store.store_path(self.config)).read_bytes()
-        for sid in capped:
+        for sid in unsafe:
             self.assertEqual("refused", annotation_store.annotate(*args, sid, goal="Other"))
             self.assertEqual("refused", annotation_store.set_group(*args, sid, group="Other"))
             self.assertEqual("refused", annotation_store.clear(*args, sid))
@@ -158,6 +159,7 @@ class AnnotationStoreTest(unittest.TestCase):
                 "revisions": [{"n": 1, "at": 5, "goal": "Original", "lines": []}],
                 "unknown": "keep this too",
             },
+            {"harness": "codex", "sid": "token=…REDACTED", "revisions": [], "group": "Work"},
             {"harness": "codex", "sid": "b" * 65, "revisions": [], "group": "Work"},
             {"harness": "codex", "sid": "c" * 70, "revisions": [], "discarded": 6},
             {

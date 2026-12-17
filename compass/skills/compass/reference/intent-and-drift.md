@@ -40,8 +40,8 @@ match the goal safely. The same applies to older notes without a full id. Compas
 keeps the notes on disk and refuses to show or change them. Keep a copy of your
 goal outside Compass.
 
-If a Codex session id reaches 64 characters before trimming or after redaction, Compass
-cannot tell whether another session saved a goal under the same id. It leaves existing
+If a Codex session id reaches 64 characters, contains a redaction marker or changes
+when Compass masks or trims it, Compass cannot tell who saved the goal. It leaves existing
 notes intact and refuses to show, save or discard them. Keep a copy of your goal outside
 Compass.
 
@@ -70,7 +70,11 @@ saved over). A save may send `origins`, the saved position each line came from, 
 share text each keep their own source. The page draws a different sentence for each, and
 re-saving the same words never mints a revision.
 
-If you send `group`, the reply includes `saved_group`. Check `persisted` first. When true,
+A typed save against an unreadable revision returns `reason.code: unreadable_revision`.
+Keep a copy of your changes and open the session in the version of Compass that saved it.
+
+A group label must fit in 40 characters before and after masking. Longer labels
+receive HTTP 400. For an accepted request with `group`, the reply includes `saved_group`. Check `persisted` first. When true,
 `saved_group` gives the normalized label, including on an unchanged repeat, or `null` if
 you cleared it. When false, `saved_group` is always `null`. Saving a group alone creates
 no goal revision.

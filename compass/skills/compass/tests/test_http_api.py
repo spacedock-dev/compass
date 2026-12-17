@@ -64,6 +64,7 @@ from compass_runtime import settings as runtime_settings
 from compass_runtime import supervise as runtime_supervise
 from compass_runtime.board_explanations import expand
 from compass_runtime.config import COMPASS_HOME_ENV
+from compass_runtime.state import build_runtime_state
 from compass_runtime.web import page as frontend_page
 
 from . import fixtures
@@ -8544,6 +8545,63 @@ class AnnotateRouteTest(unittest.TestCase):
             return response.status, response.read()
         finally:
             conn.close()
+
+    def test_a_reader_cannot_share_or_clear_a_note_through_a_lossy_codex_id(self) -> None:
+        config, state = self._runtime()
+        path = Path(annotation_store.store_path(config))
+        stem = "token=1234567 " + "a" * 47
+        unsafe = ("mine ", "token=1234567", "token=7654321", stem + " x", stem + " y")
+        for run in range(2):
+            state = build_runtime_state(config, started=time.time())
+            with self._serving(cli.build_application(config, state, clock=time.time)) as port:
+
+                def send(sid: str, **change: Any) -> Any:
+                    body = {"harness": "codex", "sid": sid, **change}
+                    reply = terminal_client.post(port, "/api/annotate", body)
+                    self.assertEqual(200, reply.status)
+                    return reply.data
+
+                if not run:
+                    self.assertEqual("stored", send("mine", goal="Mine", group="Work")["outcome"])
+                before = path.read_bytes()
+                for sid in unsafe:
+                    for edit in ({"goal": "Other"}, {"group": "Other"}, {"clear": True}):
+                        with self.subTest(run=run, sid=sid, edit=edit):
+                            reply = send(sid, **edit)
+                            self.assertEqual("refused", reply["outcome"])
+                            self.assertEqual("unmatchable_session", reply["reason"]["code"])
+                            self.assertFalse(reply["persisted"])
+                            self.assertIsNone(reply["revision"])
+                            self.assertEqual(before, path.read_bytes())
+                history = terminal_client.get(port, "/api/annotations").data["annotations"]
+                self.assertEqual([("mine", "Mine")], [(r["sid"], r["goal"]) for r in history])
+
+    def test_a_reader_can_reload_every_group_the_save_accepts_after_masking(self) -> None:
+        config, state = self._runtime()
+        key = {"harness": "pi", "sid": "mine"}
+        path = Path(annotation_store.store_path(config))
+        for run, outcome in enumerate(("stored", "unchanged")):
+            state = build_runtime_state(config, started=time.time())
+            with self._serving(cli.build_application(config, state, clock=time.time)) as port:
+                for size in (37, 38, 39):
+                    with self.subTest(run=run, size=size):
+                        label = "x" * (size - 14) + " token=1234567"
+                        body = {**key, "sid": str(size), "group": label}
+                        before = path.read_bytes() if path.exists() else None
+                        reply = terminal_client.post(port, "/api/annotate", body)
+                        if size == 39:
+                            self.assertEqual(400, reply.status)
+                            self.assertEqual(before, path.read_bytes())
+                        else:
+                            self.assertEqual(200, reply.status)
+                            self.assertEqual(outcome, reply.data["outcome"])
+                            self.assertTrue(reply.data["persisted"])
+                            self.assertEqual(size + 2, len(reply.data["saved_group"]))
+                            entry = annotation_store.find(
+                                annotation_store.load(config), "pi", str(size)
+                            )
+                            assert entry is not None
+                            self.assertEqual(reply.data["saved_group"], entry["group"])
 
     def test_a_reader_can_clear_an_absent_group_only_on_a_unique_claude_session(self) -> None:
         config, state = self._runtime(

@@ -583,7 +583,7 @@ export const RefusedStatus: Story = {
 };
 
 const ownershipMessage =
-  'This Codex session ID is too long for Compass to match a goal safely. Keep a copy of your goal outside Compass.';
+  'Compass cannot match this goal to one Codex session. Keep a copy of your goal outside Compass.';
 
 const claudeOwnershipMessage =
   'Compass cannot match this goal to one Claude Code session. Keep a copy of your goal outside Compass.';
@@ -2597,6 +2597,7 @@ const refusedEdit = (session: Record<string, unknown>): Story => ({
       ).toHaveTextContent(unreadableSave);
     });
     await expect(goal).toHaveValue('Ship the parser');
+    await expect(card).not.toHaveTextContent(/No goal typed|No expected outcome typed/);
     await expect(card.textContent?.split(unreadableGoal)).toHaveLength(2);
   },
 });
@@ -2610,3 +2611,32 @@ export const ReaderSeesTheReasonOnceAfterEditingAnUnreadableGoal = refusedEdit({
   annotation_goal_why: unreadableGoal,
   annotation_lines_why: '',
 });
+
+export const ReaderKeepsAChosenPromptAfterAnUnreadableSave: Story = {
+  args: {
+    setup: {
+      onAnnotate: () =>
+        Response.json({
+          ok: true,
+          outcome: 'unreadable',
+          persisted: false,
+          reason: { code: 'unreadable_revision', message: unreadableSave },
+        }),
+    },
+  },
+  play: async ({ canvasElement }) => {
+    const card = await within(canvasElement).findByRole('region', { name: 'Goal' });
+    const view = within(card);
+    await userEvent.click(view.getByRole('button', { name: 'Use your prompt' }));
+    const doc = within(canvasElement.ownerDocument.body);
+    await userEvent.click(await doc.findByRole('option', { name: /Add streaming tokenizer/ }));
+    await userEvent.click(view.getByRole('button', { name: 'Save goal' }));
+    await waitFor(async () => {
+      await expect(card).toHaveTextContent(unreadableSave);
+      await expect(card).not.toHaveTextContent(/No goal typed|No expected outcome typed/);
+    });
+    await expect(view.getByRole('textbox', { name: 'Goal' })).toHaveValue(
+      'Add streaming tokenizer benchmarks before touching the AST',
+    );
+  },
+};

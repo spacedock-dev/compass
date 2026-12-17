@@ -3,7 +3,7 @@ import { Label } from '../ui/label';
 import { clock as clockText } from '../observed';
 import { promptClip } from './derive';
 import { ActionButton } from './ActionButton';
-import { goalUnavailable, storeUnreadable, characterCount } from './annotation';
+import { characterCount } from './annotation';
 import { heldSentence } from './cues';
 import { clearGoal, escapeGoal, keepSavedGoal, takeDetectedGoal, typeGoal } from './edit';
 import {
@@ -13,6 +13,7 @@ import {
   goalDraftValue,
   goalKey,
   goalRefused,
+  goalRecordUnreadable,
   goalEndedNote,
   goalSourceLine,
   goalUpdate,
@@ -107,10 +108,7 @@ export function GoalField() {
   const found = foundGoal(input);
   const sourceLine = goalSourceLine(input);
   const endedGoal = goalEndedNote(input);
-  const why =
-    storeUnreadable(input.payload) || goalUnavailable(input.session)
-      ? ''
-      : String(input.annotation?.['goal_why'] || '');
+  const why = goalRecordUnreadable(input) ? '' : String(input.annotation?.['goal_why'] || '');
   const cue = heldSentence(held.kind(key), null);
   /* The refusal says it for the words that were read, so it goes the moment the box differs from them. */
   const refused = goalRefused(input) && !drafted && text === saved;

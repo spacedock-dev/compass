@@ -100,7 +100,8 @@ With `--port` it uses the full parser, which refuses unrelated options.
 
 `--set-group LABEL` requires an explicit `--session` and accepts `--port` and
 `--no-update-check`. It works in a shell script with piped stdout, using the same annotation
-availability and HTTP admission guards as goal saves. A label is at most 40 characters;
+availability and HTTP admission guards as goal saves. A label must fit in 40 characters both
+before and after Compass masks sensitive text.
 `--set-group ""` clears the session's own label so it can inherit a linked parent's group.
 Send `group` alone or beside plain goal/outcome fields; combining it with adoption, discard or
 reading actions is refused. Saving a group changes no intent revision and starts no model call. With `--no-annotations`, writes are unavailable and saved groups are
@@ -155,7 +156,7 @@ dashboard that supplies no drift-view field gets a separate compatibility refusa
 | `--again` | Only with `--summary`: explicitly summarize from the start. Cannot be combined with `--update`. |
 | `--summaries off` | Turn summaries off machine-wide on the running dashboard; no session needed and no launch or model call. Refused while model calls are paused, preserving the stored answer. There is no terminal on operation. |
 | `--goal [TEXT]` | With no text, read the goal a fresh Goal card offers: its source sentence, saved revision, outcome lines, binding caveat and page URL. Reads the running dashboard only; starts no monitor and calls no model. Text saves a new typed goal revision and keeps outcome lines. Writes need an explicit `--session` and terminal stdout, check the revision and are never retried. Honors an explicit `--port`; rejects unrelated options and combined goal modes. [Everything it does](compass/skills/compass/reference/options.md#--goal-text-in-full). |
-| `--set-group LABEL` | Set the explicitly selected session's local display group through `/api/annotate`. At most 40 characters; an empty string clears it. Requires `--session HARNESS:SESSION_ID`; accepts `--port` and `--no-update-check`. Does not require a terminal, change intent or call a model. |
+| `--set-group LABEL` | Set the explicitly selected session's local display group through `/api/annotate`. The 40-character limit applies before and after masking. An empty string clears it. Requires `--session HARNESS:SESSION_ID`; accepts `--port` and `--no-update-check`. Does not require a terminal, change intent or call a model. |
 | `--clear` | Only with `--goal`: save an empty goal, keeping outcome lines and earlier revisions within the existing history limit. This does not discard intent history. An unsaved draft may be offered again; the command says when one is. |
 | `--adopt` | Only with `--goal`: adopt the current harness `/goal`, otherwise the offered prompt draft, through the page's own adoption path. Checks its source, exact words, time and expected revision again before saving. Refuses a changed or missing candidate and preserves intent discarded on the board meanwhile. Keeps outcome lines. |
 | `--pause-model-calls` | Send the page's Pause all AI use to a running dashboard, from any shell. Needs no session or typed command. Stops [every model call](compass/skills/compass/reference/options.md#what-pause-all-ai-use-stops) that dashboard makes; preserves charged attempts. Starts nothing. Honors an explicit `--port`; rejects other options. Exits `0` only after a confirmed stored pause, otherwise `1`. The success line names the dashboard address and port that received the pause. A lost reply is not retried automatically. Resume AI use stays on the board and does not restart old jobs. |
@@ -215,20 +216,15 @@ still stop calls. See [the workflow](docs/how-to/12-check-progress.md) and
 
 ### History and annotations
 
-History records what Compass observed. Annotations contain the goal and expected outcome you typed.
-Switches below address those stores separately; a port selects an instance, not a separate history.
-Dashboards using the same Compass home share persistent stores.
-Compass must be able to match saved notes to one session. For Claude Code, it needs
-one transcript with the same full id as the saved notes. Older notes that lack that
-id stay on disk. For Codex, the session id must be shorter than 64 characters both
-before trimming and after redaction. If Compass cannot verify the match, it hides
-the notes and refuses goal and group changes.
-Keep a copy of your goal outside Compass. Even `--forget` keeps these records intact
-and tells you if it kept discard records or progress check history.
-If Compass finds repeated top-level fields on an annotation, it leaves that annotation
-alone. The same applies if the harness or session id needs repair. Compass keeps goal
-revisions with missing or invalid numbers and tells you when it finds them. It can still
-clear progress check history on a matched annotation with a damaged revision.
+Dashboards sharing a Compass home share history and annotations across ports.
+Claude Code notes need one transcript matching the saved full id. Codex ids must
+fit in 63 characters, contain no redaction marker and survive masking and trimming
+unchanged. Compass hides unmatched notes, including older ones without the full
+Claude Code id, and refuses goal and group edits. Keep a separate copy.
+
+`--forget` reports and skips unmatched records, damaged ids and repeated top-level
+fields. It reports damaged revision numbers but can still clear checks. Repair
+discard markers with invalid times or accompanying revisions before retrying.
 
 | Option | Behavior and default |
 |---|---|
@@ -239,19 +235,20 @@ clear progress check history on a matched annotation with a damaged revision.
 | `--no-dismiss` | Do not read or write the handled-session store. Previously handled sessions return to the board and its dismiss control is unavailable for this run. |
 | `--forget` | A one-shot cleanup: delete observation history, recorded session ends, launcher parent declarations, stored session summaries, copied-correction digests, learned context limits, Work map item states and saved tracker status records; clear discard records and progress check history; store model calls as paused until Resume AI use and session summaries as off until you turn them on. Preserve the words and group labels you typed, unexpired model-spend timestamps and `compass-typed-presses.json`, which like those timestamps guards what a press may spend. Refused while a dashboard answers on the selected port or a state file lacks proof its writer is gone. The deletions are irreversible. [Everything it does](compass/skills/compass/reference/options.md#--forget-in-full). |
 
-`--forget` checks the selected port and every dashboard state file in that Compass home. A recorded
-writer is proven gone only with matching machine, boot, network and process namespace evidence and
-a definitely absent process. Unproven writers, legacy, corrupt or unreadable records block the whole
-cleanup, leaving every store unchanged. Run `--stop --port PORT` where the recorded dashboard runs,
-or press Ctrl+C in its foreground terminal. Stopping only the selected local port does not stop a dashboard in another environment. If it has already stopped, verify that there before
-removing only its state file and matching `.origin` file, then retry. With no state files, cleanup
-behaves as usual. Cleanup repeats these checks under the folder's `compass-lifecycle.lock` OS lock,
-held through every store change. Dashboard state publication takes the same lock and precedes
-interaction discovery, which can write history. A competing
-cleanup or startup refuses clearly; retry after the holder finishes. Killing a holder releases the
-lock, even though the lock file remains. Unavailable or unsupported locking refuses cleanup and
-state publication. Both commands must use a build with this lock; stop dashboards using older
-builds first. The command does not erase harness transcripts or every Compass setting and store.
+A dashboard answering on the selected port or any state file without proof its writer is
+gone blocks all cleanup. Proof requires matching machine, boot, network and process
+namespaces and a definitely absent process. Legacy, corrupt or unreadable records block
+cleanup too. Run `--stop --port PORT` where each dashboard runs or press Ctrl+C in its
+foreground terminal. Stopping only the selected local port does not stop a dashboard in another environment.
+Verify a stopped dashboard is gone where it ran before removing only its state file
+and matching `.origin` file. Retry.
+
+`--forget` repeats these checks under the folder's `compass-lifecycle.lock` OS lock
+and holds it through all writes. Dashboard state publication takes the same lock before
+interaction discovery can write history. Both refuse if locking is unavailable or busy.
+Retry after the holder exits. Even killing it releases the lock but leaves the file.
+Stop older builds without this lock first. The command preserves session transcripts and some
+Compass settings and stores.
 
 ### Workflow and event controls
 

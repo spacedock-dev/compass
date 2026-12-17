@@ -466,8 +466,7 @@ DISPLAY_ID_FLOOR = 8
 
 BINDING_EXACT = ""
 CODEX_ID_UNPROVEN = (
-    "This Codex session ID is too long for Compass to match a goal safely. "
-    "Keep a copy of your goal outside Compass."
+    "Compass cannot match this goal to one Codex session. Keep a copy of your goal outside Compass."
 )
 CLAUDE_ID_UNPROVEN = (
     "Compass cannot match this goal to one Claude Code session. "
@@ -1961,7 +1960,7 @@ def _refused_entry(value: Any) -> bool:
     """
     if not isinstance(value, dict):
         return False
-    if codex_id_capped(value.get("harness"), value.get("sid")):
+    if codex_id_unproven(value.get("harness"), value.get("sid")):
         return True
     key = _key(value.get("harness"), value.get("sid"))
     raw = value.get("revisions")
@@ -2669,17 +2668,18 @@ def _key_part(value: Any) -> str:
     return records.safe_text(value, KEY_CAP_CHARS).strip()
 
 
-def codex_id_capped(harness: Any, sid: Any) -> bool:
-    """An exact fit can be a clipped id. Trimming can hide the cap and redaction can reach it."""
+def codex_id_unproven(harness: Any, sid: Any) -> bool:
+    """A clipped or masked legacy key could belong to more than one session."""
     return _key_part(harness) == "codex" and (
         len(str(sid or "")) >= KEY_CAP_CHARS
-        or len(records.safe_text(sid, KEY_CAP_CHARS)) >= KEY_CAP_CHARS
+        or _key_part(sid) != sid
+        or records.SECRET_MARKER in str(sid)
     )
 
 
 def _key(harness: Any, sid: Any) -> tuple[str, str]:
     """Every writer rejects an empty key."""
-    if codex_id_capped(harness, sid):
+    if codex_id_unproven(harness, sid):
         return "", ""
     return _key_part(harness), _key_part(sid)
 
@@ -3393,7 +3393,10 @@ def group_text(value: Any) -> str | None:
     """Same masking as intent, with a short input cap and no silent truncation."""
     if not isinstance(value, str) or len(value) > GROUP_CAP_CHARS:
         return None
-    return records.safe_text(value, GROUP_CAP_CHARS).strip()
+    # A cut inside a redaction marker keeps the whole marker. Look one
+    # character past the limit so expansion cannot silently clip a suffix.
+    masked = records.safe_text(value, GROUP_CAP_CHARS + 1)
+    return masked.strip() if len(masked) <= GROUP_CAP_CHARS else None
 
 
 def _group_record(
@@ -4410,6 +4413,7 @@ class ForgetReceipt:
     unmatched: bool = False
     repeated_fields: bool = False
     damaged_numbers: bool = False
+    retained_markers: bool = False
 
 
 def _sweep_fields(source: str, begin: int, row: dict[str, Any], receipt: ForgetReceipt) -> set[str]:
@@ -4425,6 +4429,8 @@ def _sweep_fields(source: str, begin: int, row: dict[str, Any], receipt: ForgetR
         return set()
     if revisions == [] and reading.valid_prompt_time(row.get("discarded")) is not None:
         return {"check_attempts", "discarded", "discarded_revision"}
+    if "discarded" in row:
+        receipt.retained_markers = True
     return {"check_attempts"} if row.get("check_attempts") else set()
 
 
@@ -4452,6 +4458,7 @@ def _sweep(config: RuntimeConfig, source: str, receipt: ForgetReceipt) -> str | 
         if not harness or not sid or (harness, sid) != owner:
             receipt.unmatched = True
             continue
+        marker_fields = {"harness", "sid", "revisions"}
         if claude_prefix(harness, sid):
             if paths is None:
                 paths = _claude_paths(config)
@@ -4459,13 +4466,9 @@ def _sweep(config: RuntimeConfig, source: str, receipt: ForgetReceipt) -> str | 
             if not native or row.get("claude_id") != native:
                 receipt.unmatched = True
                 continue
+            marker_fields.add("claude_id")
         changed = True
-        if "discarded" in remove and row.keys() - remove <= {
-            "harness",
-            "sid",
-            "claude_id",
-            "revisions",
-        }:
+        if "discarded" in remove and row.keys() - remove <= marker_fields:
             kept.pop()
             continue
         kept[-1] = (
@@ -4524,7 +4527,7 @@ def forget(config: RuntimeConfig, *, receipt: ForgetReceipt | None = None) -> st
             swept = _sweep(config, store.source.decode("utf-8"), receipt) if store.source else None
         except (ValueError, RecursionError):
             return FORGET_UNTRUSTED
-        kept_unbound = receipt.unmatched or receipt.repeated_fields
+        kept_unbound = receipt.unmatched or receipt.repeated_fields or receipt.retained_markers
         if swept is None:
             return FORGET_KEPT_UNBOUND if kept_unbound else FORGET_NOTHING
         if store.writable and _write(config, (), diagnostic_sink=silent, swept=swept):

@@ -712,7 +712,7 @@ def _attach_annotations(
         entry = annotation_store.find(entries, harness, sid)
         unreadable = entry is None and annotation_store.held_key(held, harness, sid)
         binding = annotation_store.BINDING_EXACT
-        if annotation_store.codex_id_capped(harness, sid):
+        if annotation_store.codex_id_unproven(harness, sid):
             binding, unreadable = annotation_store.CODEX_ID_UNPROVEN, True
         elif annotation_store.claude_prefix(harness, sid) and (
             claude_owners is not None or entry or unreadable

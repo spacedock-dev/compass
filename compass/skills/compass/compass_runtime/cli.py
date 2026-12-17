@@ -1028,6 +1028,8 @@ def _forget_stores(config: RuntimeConfig) -> int:
         )
     if receipt.repeated_fields:
         kept.append("annotations with repeated fields")
+    if receipt.retained_markers:
+        kept.append("discard markers on annotations that need repair")
     retained = f"Compass: kept {' and '.join(kept)} in {location}"
     runtime_io.diag(
         {
@@ -1054,6 +1056,8 @@ def _forget_stores(config: RuntimeConfig) -> int:
         }[swept],
         print,
     )
+    if receipt.retained_markers:
+        runtime_io.diag("Repair the affected annotations, then run --forget again.", print)
     if receipt.damaged_numbers:
         runtime_io.diag(
             f"Compass: kept goal revisions with missing or invalid numbers in {location}.", print

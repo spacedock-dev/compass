@@ -20,7 +20,7 @@ import unittest
 from typing import TYPE_CHECKING, Any
 from unittest import mock
 
-from compass_runtime import drift_steps, terminal_client, terminal_drift
+from compass_runtime import drift_steps, reading, terminal_client, terminal_drift
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -514,11 +514,18 @@ class ANextStepUnderEveryReasonTest(unittest.TestCase):
                 self.assertNotIn("Add a line", out)
 
     def test_a_reader_rewriting_a_vague_goal_resumes_an_ended_session_first(self) -> None:
+        retry = reading.press_eligibility(
+            {"harness": "claude", "ended_at": NOW - 100},
+            [{"at": NOW, "goal_source": "typed"}],
+            now=NOW,
+            settle_sec=5,
+        )
+        self.assertEqual("revision-after-end", retry["reason"])
         for harness, skill in (("claude", False), ("claude", True), ("codex", True)):
             for end, reason, resume in (
                 (NOW - 100, None, True),
                 (NOW - 1, "settling", True),
-                (None, "revision-after-end", True),
+                (None, retry["reason"], True),
                 (None, "turn-stop", False),
                 (0, None, False),
             ):

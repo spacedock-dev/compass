@@ -189,6 +189,7 @@ export async function adoptPrompt(
     if (reply.ok && body && ['untrusted', 'unreadable'].includes(String(body.outcome || ''))) {
       /* Not a changed prompt: the store could not take the save at all, and saying the prompt changed would
          send the reader to the wrong place. */
+      if (body.outcome === 'unreadable') ctx.held.mark(intentKey(row), 'unreadable');
       ctx.held.requests.set(compat(row), {
         ...ctx.held.requests.get(compat(row)),
         message: ADOPT_REFUSED[String(body.outcome)] ?? '',
