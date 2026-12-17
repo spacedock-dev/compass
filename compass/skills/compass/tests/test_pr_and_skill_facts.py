@@ -250,8 +250,9 @@ class AReadingIsSentThePullRequestAndSkillFacts(base.AClaudeCodeReadingProducer)
         self.assertEqual((), kept)
         self.assertEqual(reading.WITHHELD_MODEL_FAILED, why)
         fact = {**skill_fact(at=65), "subject": "helper", "result_at": 85}
-        result, reason, spent = self._produce([fact], tool_output=base.ADMITTED)
-        self.assertEqual((None, why, False), (result, reason, spent))
+        for output in (base.ADMITTED, reading.ToolOutput(destination="", label="Claude Code")):
+            result, reason, spent = self._produce([fact], tool_output=output)
+            self.assertEqual((None, why, False), (result, reason, spent))
         self.assertIn("Nothing was saved", reading.WITHHELD[reason])
         self.assertFalse(self.prompts)
 
@@ -264,6 +265,18 @@ class AReadingIsSentThePullRequestAndSkillFacts(base.AClaudeCodeReadingProducer)
         self.assertEqual(((person,), ""), (kept, why))
         _, selection = reading.build_prompt(kept, goal="Create a project", max_bytes=8000)
         self.assertEqual((person["id"],), tuple(entry["id"] for entry in selection.entries))
+
+        fact = {**skill_fact("Private helper words", at=65), "subject": "helper", "result_at": 85}
+        for destination in ("", "OpenAI"):
+            output = reading.ToolOutput(
+                destination=destination,
+                label="Codex",
+                tails={"call-skill-1": "Private helper output"},
+            )
+            _, reason, spent = self._produce([fact, base.WORDS_FACT], tool_output=output)
+            self.assertEqual(("", True), (reason, spent))
+            for hidden in ("Private helper", "skill-1", "Helper finished"):
+                self.assertNotIn(hidden, self.prompts[-1])
 
     def test_a_reader_cannot_verify_a_claim_with_a_finished_helper(self) -> None:
         helper = {**skill_fact(at=65), "subject": "helper", "result_at": 85}

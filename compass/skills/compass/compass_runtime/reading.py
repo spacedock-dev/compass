@@ -7795,7 +7795,9 @@ def produce(  # noqa: C901, PLR0911, PLR0913, PLR0915 - ordered gates and measur
         return None, early, False
     ledger, superseded = ledger_of(facts)
     uncut = ledger
-    ledger, stopped, left_out, withheld = _ledger_to_read(ledger, row, scope, window_start(latest))
+    ledger, stopped, left_out, withheld = _ledger_to_read(
+        ledger, row, scope, window_start(latest), facts=facts
+    )
     if withheld:
         return None, withheld, False
     adopted = latest.get("goal_source") in PROMPT_SOURCES and asks_goal(goal)
@@ -8084,19 +8086,44 @@ def _with_ci(
     """
     facts = list(facts)
     if callable(ci):
-        _, _, _, early = _ledger_to_read(ledger_of(facts)[0], *window)
+        _, _, _, early = _ledger_to_read(ledger_of(facts)[0], *window, facts=facts)
         if early:
             return None, facts, early
         ci = ci()
     return ci, [*facts, *ci_read.facts(ci, harness, sid)], ""
 
 
+def _contradicts_end(
+    row: Mapping[str, Any], end: float, ledger: tuple[LedgerEntry, ...], facts: Iterable[Any] | None
+) -> bool:
+    # An unsent command can still affect the local verdict. Check its result
+    # time even when there is no grant to put it in the ledger.
+    evidence: Iterable[Mapping[str, Any]] = ledger
+    if facts is not None:
+        harness, sid = str(row.get("harness")), str(row.get("sid"))
+        evidence = (fact for fact in facts if _listed(fact, harness, sid, reports=True, said=True))
+    return any(
+        entry.get("type") in {"user_message", TOOL_REPORT_TYPE} and (evidence_at(entry) or 0) > end
+        for entry in evidence
+    )
+
+
 def _ledger_to_read(
-    ledger: tuple[LedgerEntry, ...], row: Mapping[str, Any], scope: str, opened: float
+    ledger: tuple[LedgerEntry, ...],
+    row: Mapping[str, Any],
+    scope: str,
+    opened: float,
+    *,
+    facts: Iterable[Any] | None = None,
 ) -> tuple[tuple[LedgerEntry, ...], float | None, dict[str, int], str]:
     """The entries a press may number, the stop it read through, how many it
     left out and why, and why there are none when there are none."""
     left_out = {"earlier": 0, "untimed": 0, "after_stop": 0}
+    # A resumed turn or a result still outstanding at the end contradicts a final
+    # reading. Decline before any producer can reuse uncut facts for its verdict.
+    end = _number(row.get("ended_at")) if scope == SCOPE_FINAL else None
+    if end is not None and _contradicts_end(row, end, ledger, facts):
+        return (), None, left_out, WITHHELD_MODEL_FAILED
     if not ledger:
         return ledger, None, left_out, WITHHELD_LEDGER_EMPTY
     # Owner, 2026-09-27 (DRC-4715): nothing from before the words, and nothing
@@ -8226,7 +8253,29 @@ def _ledger_and_superseded(
     }
     if failures_only:
         return failure_ledger(facts, harness, sid, cap_chars=LEDGER_SUMMARY_CAP_CHARS, **args)
-    return build_ledger(facts, harness, sid, **args), 0
+    ledger = build_ledger(facts, harness, sid, **args)
+    if tails is None:
+        # With no destination only the helper's timing belongs in the window gate.
+        ledger += tuple(
+            LedgerEntry(
+                id="",
+                type=TOOL_REPORT_TYPE,
+                subject=HELPER_SUBJECT,
+                at=float(fact["at"]),
+                result_at=float(fact["result_at"]),
+                by="",
+                author="",
+                summary="",
+                source="",
+                work=False,
+            )
+            for fact in facts
+            if isinstance(fact, dict)
+            and fact.get("subject") == HELPER_SUBJECT
+            and _listed(fact, harness, sid, reports=True, said=False)
+            and records.safe_text(fact.get("fact_id"), 160).strip()
+        )
+    return ledger, 0
 
 
 def _failures_left_out(uncut: Sequence[LedgerEntry], kept: Sequence[LedgerEntry]) -> int:

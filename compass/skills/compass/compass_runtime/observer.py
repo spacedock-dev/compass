@@ -45,6 +45,7 @@ from . import (
 )
 from . import config as runtime_config
 from . import io as runtime_io
+from .collectors import pi
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator, Mapping
@@ -2526,13 +2527,8 @@ def resolve_transcript(
         return _resolve_codex_transcript(config, state, sid)
     if harness != "pi":
         return None
-    # Pi's default store is nested and a custom one is flat, so both shapes are
-    # globbed, the same pair `collectors/pi.py` reads.
-    for pattern in (("*.jsonl",), ("*", "*.jsonl")):
-        for path in runtime_io.glob_stores(config, "pi.sessions", *pattern):
-            if transcripts.pi_meta(config, state, path).get("session_id") == sid:
-                return path
-    return None
+    copy = pi.session_copies(config, state).get(sid)
+    return copy[1] if copy else None
 
 
 def resolve_workflow(

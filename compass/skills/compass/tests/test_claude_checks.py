@@ -218,6 +218,28 @@ class ClaudeChecksTestCase(unittest.TestCase):
         return found[0]
 
 
+class ProjectCreationOutput(ClaudeChecksTestCase):
+    def test_only_the_matching_project_url_in_standard_json_counts(self) -> None:
+        url = "https://github.com/orgs/acme/projects/1"
+        for flag, text, expected in (
+            ("", json.dumps({"url": url}), True),
+            ("", json.dumps({"title": "Billing", "url": url}, indent=2), True),
+            ("", json.dumps({"url": url.replace("acme", "other")}), False),
+            ("", json.dumps({"url": url.replace("projects", "issues")}), False),
+            ("", json.dumps({"outer": {"url": url}}), False),
+            ("", json.dumps({"title": url}), False),
+            ("", json.dumps({"url": [url]}), False),
+            ("", '{"url":null,"url":"' + url + '"}', False),
+            (" --template foo", json.dumps({"url": url}), False),
+            (" --jq .", json.dumps({"url": url}), False),
+        ):
+            with self.subTest(text=text, flag=flag):
+                self.session = Transcript(self.cwd)
+                self.session.bash("gh project create --owner acme --format json" + flag, text)
+                (report,) = self.read()[0]
+                self.assertEqual(expected, report.get("created_artifact", False))
+
+
 class WindowedWrittenPathCount(ClaudeChecksTestCase):
     def read_window(self, cutoff: float | None) -> tuple[list[dict[str, Any]], dict[str, Any]]:
         self.session.save(self.path)
@@ -797,6 +819,7 @@ class WhereTheChecksGoOnceCollected(ClaudeChecksTestCase):
                 "project": "billing",
                 "harness": harness,
                 "sid": SHORT,
+                "resume_id": SID,
                 "last_activity": self.NOW,
                 "active": True,
             }

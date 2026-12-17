@@ -6109,6 +6109,11 @@ class ReadingRouteTest(unittest.TestCase):
             ),
             mock.patch.object(
                 runtime_project_context,
+                "focused_transcript",
+                return_value="/recorded/session.jsonl",
+            ),
+            mock.patch.object(
+                runtime_project_context,
                 "collect",
                 lambda *_a, **_k: (
                     (on_collect() if on_collect else None)
@@ -6692,6 +6697,11 @@ class ReadingRouteTest(unittest.TestCase):
             mock.patch.object(runtime_reading, "CodexReadingModel", _Delayed),
             mock.patch.object(runtime_reading, "ClaudeReadingModel", _Delayed),
             mock.patch.object(shutil, "which", lambda n, **_: f"/usr/local/bin/{n}"),
+            mock.patch.object(
+                runtime_project_context,
+                "focused_transcript",
+                return_value="/recorded/session.jsonl",
+            ),
             mock.patch.object(runtime_project_context, "collect", facts),
             mock.patch.object(runtime_reading_route, "destination", lambda *_a, **_k: ""),
             mock.patch.object(state.streams, "publish", recorded),

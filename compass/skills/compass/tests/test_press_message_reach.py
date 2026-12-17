@@ -71,6 +71,7 @@ class PressReachTestCase(checks.ClaudeChecksTestCase):
                 "project": "billing",
                 "harness": "claude",
                 "sid": checks.SHORT,
+                "resume_id": checks.SID,
                 "last_activity": NOW,
                 "active": True,
             }
@@ -115,20 +116,97 @@ class EndedSessionTest(PressReachTestCase):
 
     def test_the_reader_keeps_only_the_ended_session_they_opened(self) -> None:
         other = dict(self.row, sid="other")
-        rows = [other, self.row]
+        rows = [
+            other,
+            dict(self.row, harness="codex"),
+            dict(self.row, project_key="git:y"),
+            self.row,
+        ]
         self.assertEqual([], project_context._analysis_context_sessions(rows, "git:x", None)[0])
         self.assertEqual(
             ([self.row], [], "focused session", 0),
             project_context._analysis_context_sessions(rows, "git:x", ("claude", "abcd1234")),
         )
 
-    def press(self) -> dict[str, Any]:
+        idle = dict(self.row, sid="idle", acquisition="event", ended_at=None)
+        rows.append(idle)
+        self.assertEqual([idle], project_context._analysis_context_sessions(rows, "git:x", None)[0])
+        self.assertEqual(
+            ([idle, self.row], [], "focused session", 1),
+            project_context._analysis_context_sessions(rows, "git:x", ("claude", "abcd1234")),
+        )
+
+    def test_only_the_published_transcript_can_reach_the_model(self) -> None:
+        self.say("Billing reply")
+        self.stamp()
+        app = SimpleNamespace(
+            config=self.config,
+            state=build_runtime_state(self.config, started=NOW),
+            clock=lambda: NOW,
+        )
+        row = dict(self.row, sid=checks.SHORT, resume_id=checks.SID, ended_at=self.window + 60)
+        other = self.path.with_name(checks.SHORT + "-eeee-4aaa-8888-000000000002.jsonl")
+        stamp = project_context.transcript_stamp
+
+        def swap(path: str) -> Any:
+            value = stamp(path)
+            if path == str(self.path) and self.path.exists():
+                self.path.rename(other)
+                other.write_text(
+                    other.read_text()
+                    .replace(checks.SID, other.stem)
+                    .replace("Billing reply", "Shipping reply")
+                )
+            return value
+
+        for case in ("intact", "missing", "after", "before"):
+            with self.subTest(case=case):
+                model = mock.Mock(return_value=("{}", "ok"))
+                handler = SimpleNamespace(
+                    server=SimpleNamespace(application=app),
+                    _reading_arguments=lambda *_args, model=model, **_kw: {
+                        "model": model,
+                        "now": NOW,
+                        "stamp_text": "now",
+                        "tool_output": reading.ToolOutput(destination="OpenAI", label="Codex"),
+                    },
+                )
+                compose: Any = http_api._RequestHandler._compose_reading
+                with mock.patch.object(
+                    project_context,
+                    "transcript_stamp",
+                    side_effect=swap if case == "after" else stamp,
+                ) as stamped:
+                    result = compose(
+                        handler,
+                        dict(row, resume_id=None) if case == "missing" else row,
+                        {
+                            "claude_id": checks.SID,
+                            "revisions": [{"n": 1, "goal": "Billing", "at": self.window}],
+                        },
+                        press_route(),
+                        SimpleNamespace(phase=None, capture=lambda _: None),
+                    )
+                if case == "intact":
+                    self.assertIn("Billing reply", model.call_args.args[0])
+                else:
+                    model.assert_not_called()
+                    self.assertEqual((None, reading.WITHHELD_RECORD_UNREAD, False), result)
+                    if case != "after":
+                        stamped.assert_not_called()
+
+    def press(self, *, json_output: bool = False) -> dict[str, Any]:
         self.session = checks.Transcript(self.cwd)
         self.session.prompt("Create a project.")
-        self.session.bash("gh project create", "https://github.com/orgs/acme/projects/1")
+        url = "https://github.com/orgs/acme/projects/1"
+        self.session.bash(
+            "gh project create" + (" --owner acme --format json" if json_output else ""),
+            json.dumps({"url": url}) if json_output else url,
+        )
         self.say("I created the project.")
         self.row.update(
             sid=checks.SHORT,
+            resume_id=checks.SID,
             project="billing",
             last_activity=self.window + 15,
             ended_at=self.window + 20,
@@ -150,6 +228,56 @@ class EndedSessionTest(PressReachTestCase):
         self.assertIn("message_reach", context["sources"])
         self.assertEqual(["I created the project."], self.said(context))
         self.assertEqual(["passed"], [f["result"] for f in self.facts(context, "tool_report")])
+
+    def test_a_command_that_finishes_after_the_end_cannot_support_a_final_reading(self) -> None:
+        facts = self.press()["semantic"]["facts"]
+        command = next(f for f in facts if f["type"] == "tool_report")
+        self.row["ended_at"] = (command["at"] + command["result_at"]) / 2
+        for destination in ("OpenAI", ""):
+            with self.subTest(destination=destination):
+                model = mock.Mock(return_value=("{}", "ok"))
+                result = reading.produce(
+                    self.config,
+                    self.row,
+                    [{"n": 1, "at": self.window, "goal": "Create a project"}],
+                    facts,
+                    now=NOW,
+                    stamp_text="now",
+                    model=model,
+                    tool_output=reading.ToolOutput(destination=destination, label="Codex"),
+                )
+                self.assertEqual((None, reading.WITHHELD_MODEL_FAILED, False), result)
+                model.assert_not_called()
+
+    def test_a_resumed_turn_prevents_a_final_reading(self) -> None:
+        self.press()
+        self.session.seconds = 300
+        self.session.prompt("Resume and create another project")
+        self.session.bash("gh project create", "https://github.com/orgs/acme/projects/2")
+        self.say("Created after resuming")
+        model = mock.Mock(return_value=("{}", "ok"))
+        context = project_context.collect(
+            self.config,
+            build_runtime_state(self.config, started=NOW),
+            [self.row],
+            "git:x",
+            now=NOW,
+            focus=("claude", checks.SHORT),
+            message_reach=self.window_at(),
+        )
+        result = reading.produce(
+            self.config,
+            self.row,
+            [{"n": 1, "goal": "Create a project", "at": self.window}],
+            context["semantic"]["facts"],
+            now=NOW,
+            stamp_text="now",
+            model=model,
+            read_agent_words=True,
+            tool_output=reading.ToolOutput(destination="OpenAI", label="Codex"),
+        )
+        self.assertEqual((None, reading.WITHHELD_MODEL_FAILED, False), result)
+        model.assert_not_called()
 
     def test_the_reader_gets_a_current_final_reading_after_the_session_ends(self) -> None:
         semantic = self.press()["semantic"]
@@ -177,7 +305,7 @@ class EndedSessionTest(PressReachTestCase):
         self.assertIsNotNone(drift_view.result_stale(shape, raw, None, [*entries, later]))
 
     def test_the_reader_can_count_a_project_created_before_the_session_ended(self) -> None:
-        context = self.press()
+        context = self.press(json_output=True)
         facts = context["semantic"]["facts"]
         ledger = reading.build_ledger(facts, "claude", checks.SHORT, tool_output={})
         created = [
@@ -476,7 +604,12 @@ class TheHttpPressAsksForItsOwnWindow(PressReachTestCase):
             compose: Any = http_api._RequestHandler._compose_reading
             got, _why, _spent = compose(
                 handler,
-                {"harness": "claude", "sid": checks.SHORT, "state": "working"},
+                {
+                    "harness": "claude",
+                    "sid": checks.SHORT,
+                    "resume_id": checks.SID,
+                    "state": "working",
+                },
                 {"revisions": [{"n": 1, "at": 50.0, "goal": "Keep retry", "output": "Done"}]},
                 press_route(),
                 SimpleNamespace(phase=None, capture=lambda _value: None),

@@ -1143,6 +1143,20 @@ class WhatTheReadingWasActuallyShown(unittest.TestCase):
 
 
 class WhenAReadingMayCallItselfFinal(unittest.TestCase):
+    def test_final_checks_use_result_time_and_keep_commit_bound_ci(self) -> None:
+        row = {"ended_at": 150.0}
+        person = person_entry(at=105.0)
+        command = entry(type="tool_report", subject="command", at=110.0, result_at=160.0)
+        ci = entry(type=reading.CI_CHECK_TYPE, at=170.0)
+        self.assertEqual(
+            ((person, ci), None, {"earlier": 0, "untimed": 0, "after_stop": 0}, ""),
+            reading._ledger_to_read((person, ci), row, "final", 100.0),
+        )
+        self.assertEqual(
+            reading.WITHHELD_MODEL_FAILED,
+            reading._ledger_to_read((person, command), row, "final", 100.0)[3],
+        )
+
     """`end_kind` and `eligibility`, held to the page's own derivation."""
 
     def setUp(self) -> None:

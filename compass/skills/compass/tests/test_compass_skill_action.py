@@ -260,7 +260,9 @@ class CompassSession(Session):
 
 
 def _row(**extra: Any) -> dict[str, Any]:
-    row: dict[str, Any] = dict(runtime_sessions.base_session("claude", SHORT, "billing"))
+    row: dict[str, Any] = dict(
+        runtime_sessions.base_session("claude", SHORT, "billing"), resume_id=f"{SHORT}-full"
+    )
     row.update(
         {
             "project": "billing",

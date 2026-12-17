@@ -32,6 +32,7 @@ from compass_runtime import (
     project_context,
     reading,
     semantic_history,
+    sessions,
     transcripts,
 )
 from compass_runtime import io as runtime_io
@@ -558,7 +559,7 @@ class APiCheckNeverComesBackFromSemanticHistory(unittest.TestCase):
             "harness": "pi",
             "sid": self.SID,
             "project": "p",
-            "project_key": "p",
+            "project_key": sessions.project_identity(self.config, str(self.root))["key"],
             "active": True,
             "state": "working",
             "cwd": str(self.root),
@@ -814,6 +815,22 @@ class AntigravityDirectionsAreRead(AntigravityHome):
         self.assertEqual(1_790_197_200.0, event["at"])
         self.assertEqual("step-0", event["record_id"])
         self.assertIn("retry", event["title"])
+
+    def test_ended_directions_stay_on_the_focused_page(self) -> None:
+        self.write(DIRECTION)
+        now = time.time()
+        (row,) = antigravity.collect(self.config, self.state, now, 24, True)
+        row.update(active=False, ended_at=now, acquisition=None)
+        project = str(row.get("project_key") or row["project"])
+        context = project_context.collect(
+            self.config, self.state, [row], project, now=now, focus=("antigravity", AGY_SID)
+        )
+        self.assertTrue(context["events"])
+        saved = json.loads(Path(semantic_history.store_path(self.config)).read_text())["projects"][
+            project
+        ]
+        self.assertEqual({}, saved["source_scans"])
+        self.assertEqual([], saved["events"])
 
     def test_the_observed_record_holds_the_directions_and_no_work(self) -> None:
         self.write(DIRECTION, *WORK)

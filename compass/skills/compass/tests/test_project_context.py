@@ -23,6 +23,7 @@ from compass_runtime import (
     sessions,
     spacedock,
 )
+from compass_runtime.collectors import pi
 from compass_runtime.config import build_runtime_config
 from compass_runtime.state import build_runtime_state
 
@@ -131,12 +132,82 @@ class ProjectContextTest(unittest.TestCase):
             launcher_path=self.root / "server.py",
             store_root_overrides={"pi.sessions": str(self.root)},
         )
+        self.pi_key = sessions.project_identity(self.config, str(self.root))["key"]
         self.model = mock.patch.object(
             observer.CodexGoalModel,
             "__call__",
             return_value=None,
         )
         self.model.start()
+
+    def test_opening_ended_sessions_keeps_their_directions_out_of_project_history(self) -> None:
+        state = build_runtime_state(self.config, started=self.NOW)
+        self.transcript.unlink()
+        for sid in ("first", "second", "peer"):
+            path = self.root / f"{sid}.jsonl"
+            path.write_text(
+                json.dumps({"type": "session", "id": sid, "cwd": str(self.root)})
+                + "\n"
+                + message("p1", "Work on " + sid, "2027-01-15T06:00:00Z")
+                + "\n"
+            )
+            os.utime(path, (self.NOW - 7200, self.NOW - 7200))
+        rows = pi.collect(self.config, state, self.NOW, 1, True)
+        project = rows[0]["project_key"]
+        for row in rows:
+            row["active"] = row["sid"] == "peer"
+
+        def intents(sid: str = "") -> set[str]:
+            ctx = project_context.collect(
+                self.config, state, rows, project, now=self.NOW, focus=("pi", sid) if sid else None
+            )
+            return {
+                item["summary"].removeprefix("Work on ")
+                for item in ctx["semantic"]["projections"]["operator_intents"]
+            }
+
+        self.assertEqual({"peer"}, intents())
+        for sid in ("first", "second"):
+            self.assertIn(sid, intents(sid))
+            self.assertEqual({"peer"}, intents())
+            stored = json.loads(Path(semantic_history.store_path(self.config)).read_text())
+            self.assertEqual({"pi:peer"}, set(stored["projects"][project]["source_scans"]))
+        for row in rows:
+            row["active"] = row["sid"] == "second"
+        self.assertEqual({"second", "peer"}, intents())
+
+    def test_all_sessions_focus_uses_the_collected_pi_copy(self) -> None:
+        state = build_runtime_state(self.config, started=self.NOW)
+        self.transcript.unlink()
+        for name, age in (("old", 9000), ("current", 5400)):
+            path = self.root / ("old.jsonl" if name == "old" else "nested/current.jsonl")
+            path.parent.mkdir(exist_ok=True)
+            cwd = self.root / "projects" / name
+            cwd.mkdir(parents=True)
+            path.write_text(
+                json.dumps({"type": "session", "id": self.SID, "cwd": str(cwd)})
+                + "\n"
+                + message("p1", name, "2027-01-15T06:00:00Z")
+                + "\n"
+            )
+            os.utime(path, (self.NOW - age, self.NOW - age))
+        (row,) = pi.collect(self.config, state, self.NOW, 1, True)
+
+        def focused() -> list[str]:
+            ctx = project_context.collect(
+                self.config,
+                state,
+                [row],
+                row["project_key"] or row["project"],
+                now=self.NOW,
+                focus=("pi", self.SID),
+            )
+            return [f["summary"] for f in ctx["semantic"]["facts"]]
+
+        self.assertFalse(row["active"])
+        self.assertEqual(["current"], focused())
+        path.unlink()
+        self.assertNotIn("old", focused())
 
     def tearDown(self) -> None:
         self.model.stop()
@@ -189,6 +260,7 @@ class ProjectContextTest(unittest.TestCase):
                 "project": "repo/proj",
                 "harness": "pi",
                 "sid": self.SID,
+                "project_key": self.pi_key,
                 "last_activity": self.NOW,
                 "active": True,
                 "spacedock": {
@@ -598,6 +670,7 @@ class ProjectContextTest(unittest.TestCase):
                 "project": "repo/proj",
                 "harness": "pi",
                 "sid": self.SID,
+                "project_key": self.pi_key,
                 "last_activity": self.NOW - 100,
                 "active": True,
             }

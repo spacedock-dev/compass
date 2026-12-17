@@ -65,6 +65,7 @@ class _StoppedSessionCase(unittest.TestCase):
             "project": "billing",
             "harness": "claude",
             "sid": sid,
+            "resume_id": SID if sid == SHORT else NEIGHBOUR,
             "state": "working",
             "last_activity": NOW - 30,
             "active": True,
