@@ -4809,16 +4809,29 @@ def _project_json_url(text: str) -> str:
     return url if isinstance(url, str) else ""
 
 
+_JQ_FIELDS = re.compile(r"\{\s*([A-Za-z_]\w*)(?:\s*,\s*([A-Za-z_]\w*))*\s*\}")
+
+
+def _selects_url(expression: str) -> bool:
+    """A jq that only picks gh's own fields, `url` among them, so the URL is still gh's."""
+    if not _JQ_FIELDS.fullmatch(expression.strip()):
+        return False
+    return "url" in {name.strip() for name in expression.strip()[1:-1].split(",")}
+
+
 def _created_artifact(words: list[str], text: str, binding: _CiBinding | None, cwd: str) -> bool:
     pattern = _CREATION_URLS.get(tuple(words[:3]))
     if not pattern:
         return False
     args = words[3:]
-    # A help example, preview body or user-defined output can supply any URL.
-    if any(
-        word.partition("=")[0] in {"-h", "--help", "--dry-run", "--template", "--jq"}
-        for word in args
-    ):
+    project = words[:2] == ["gh", "project"]
+    # A help example, preview body or user-defined output can supply any URL. For gh project,
+    # -t is --template and -q is --jq; elsewhere -t is a title.
+    shaping = {"--template", *(("-t",) if project else ())}
+    if any(word.partition("=")[0] in {"-h", "--help", "--dry-run", *shaping} for word in args):
+        return False
+    jq = _creation_target(args, ("--jq", "-q"))
+    if jq and not (project and _selects_url(jq)):
         return False
     # gh prints the link on its own line. Linear can precede it with a status.
     line = text.rstrip().rpartition("\n")[2].strip()

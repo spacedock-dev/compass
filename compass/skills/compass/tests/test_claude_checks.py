@@ -231,13 +231,34 @@ class ProjectCreationOutput(ClaudeChecksTestCase):
             ("", json.dumps({"url": [url]}), False),
             ("", '{"url":null,"url":"' + url + '"}', False),
             (" --template foo", json.dumps({"url": url}), False),
+            (" -t foo", json.dumps({"url": url}), False),
             (" --jq .", json.dumps({"url": url}), False),
+            (" -q .", json.dumps({"url": url}), False),
+            # A jq that only selects gh's own fields keeps gh's own URL.
+            (" --jq '{number,url,id}'", json.dumps({"number": 6, "url": url, "id": "P"}), True),
+            (" -q '{url}'", json.dumps({"url": url}), True),
+            (" --jq='{ number , url }'", json.dumps({"number": 6, "url": url}), True),
+            # Anything that can build or rename a value can supply any URL.
+            (" --jq '{number,id}'", json.dumps({"url": url}), False),
+            (" --jq '{url:\"" + url + "\"}'", json.dumps({"url": url}), False),
+            (" --jq '{url: .title}'", json.dumps({"url": url}), False),
+            (" --jq .url", url, False),
+            (" --jq '{url}' --jq '{url}'", json.dumps({"url": url}), False),
         ):
             with self.subTest(text=text, flag=flag):
                 self.session = Transcript(self.cwd)
                 self.session.bash("gh project create --owner acme --format json" + flag, text)
                 (report,) = self.read()[0]
                 self.assertEqual(expected, report.get("created_artifact", False))
+
+    def test_a_short_title_flag_still_creates_an_issue(self) -> None:
+        # Only gh project reads -t as --template; for an issue it is the title.
+        self.session.bash(
+            'gh issue create -R acme/app -t "Fix the queue" -b x',
+            "https://github.com/acme/app/issues/3",
+        )
+        (report,) = self.read()[0]
+        self.assertTrue(report.get("created_artifact", False), report)
 
 
 class WindowedWrittenPathCount(ClaudeChecksTestCase):
