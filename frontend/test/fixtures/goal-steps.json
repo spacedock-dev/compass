@@ -8,5 +8,9 @@
   { "case": "created artifact", "cites": ["m1", "file"], "passed": 1, "step": "runCheck" },
   { "case": "passed test", "cites": ["test"], "passed": 1, "step": "runCheck" },
   { "case": "unverified goal without checks", "cites": [], "passed": 0, "step": "nameResult" },
+  { "case": "a launch without a check classification", "cites": [], "passed": 0, "scan": { "background": 1 }, "step": "nameResult" },
+  { "case": "a null background check count", "cites": [], "passed": 0, "scan": { "background": 1, "background_checks": null }, "step": "checkAgain" },
+  { "case": "a background wait for review", "cites": [], "passed": 0, "scan": { "background": 1, "background_checks": 0 }, "step": "nameResult" },
+  { "case": "a background test", "cites": [], "passed": 0, "scan": { "background": 1, "background_checks": 1 }, "step": "runCheck" },
   { "case": "unverified coding goal", "cites": [], "passed": 1, "step": "runCheck" }
 ]

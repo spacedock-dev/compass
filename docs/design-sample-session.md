@@ -641,7 +641,9 @@ On 2026-12-17, reading the goal's next step from the focused drift view adds 348
 
 On 2026-12-17 the fallback for missing goal advice added 520 bytes, bringing the page to 2,669,755 bytes.
 
-The packaged page may be at most **2,669,755 bytes**.
+On 2026-12-17 the page grew by 84 bytes to distinguish background checks from other background commands when suggesting a next step.
+
+The packaged page may be at most **2,669,839 bytes**.
 
 Codex Steer back, delivery hints, hold receipts and source-backed goal saves package at 2,539,575
 bytes on Node 26.10.0 and pnpm 12.19.0.

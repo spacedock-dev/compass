@@ -435,6 +435,27 @@ export const UnverifiedGoalWithoutChecks: Story = {
     await expect(line).toHaveAttribute('data-next-step-control', 'goal-editor');
   },
 };
+const backgroundGoal = (checks: number) =>
+  scenario({
+    session: { ...READ({ criteria: { goal: CANT_TELL } }), annotation_line_1: '' },
+    facts: [PERSON],
+    work: {
+      ...goalOnly([]).work,
+      tool_reports: [{ ...zero.tool_reports[0], background: 1, background_checks: checks }],
+    },
+  });
+export const WaitingForReviewInTheBackground: Story = {
+  ...backgroundGoal(0),
+  play: async ({ canvasElement }) => {
+    await expect(await stepOf(canvasElement)).toHaveTextContent('name a recorded result');
+  },
+};
+export const TestRunningInTheBackground: Story = {
+  ...backgroundGoal(1),
+  play: async ({ canvasElement }) => {
+    await expect(await stepOf(canvasElement)).toHaveTextContent('Run a check that shows your goal');
+  },
+};
 export const CodingGoalWithAPassedTest: Story = {
   ...scenario({
     session: { ...READ({ criteria: { goal: CANT_TELL } }), annotation_line_1: '' },

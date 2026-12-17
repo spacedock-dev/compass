@@ -509,7 +509,6 @@ export function resultWork(
    nothing about whether a check ran. */
 const CHECK_COUNTS = [
   'check_runs',
-  'background',
   'passed',
   'failed',
   'not_recorded',
@@ -538,6 +537,7 @@ export function recordedChecks(
     return 'observed';
   if (!scan) return 'unknown';
   const counts = CHECK_COUNTS.map((key) => measured(scan, key));
+  if ('background_checks' in scan) counts.push(measured(scan, 'background_checks'));
   if (counts.some((n) => n !== null && n > 0)) return 'observed';
   if (
     scan['commands_unreadable'] ||
@@ -571,7 +571,9 @@ export function writesNoCheck(
   if (nextNumber(scan['subagent_transcripts_unread']) || nextNumber(scan['unread_calls'])) return 0;
   const written = measured(scan, 'window_written_paths');
   if (!written) return 0;
-  const counts = Object.fromEntries(CHECK_COUNTS.map((key) => [key, measured(scan, key)]));
+  const counts = Object.fromEntries(
+    [...CHECK_COUNTS, 'background'].map((key) => [key, measured(scan, key)]),
+  );
   if (Object.values(counts).some((n) => n === null)) return 0;
   if (counts['background'] || counts['failed'] || counts['not_recorded']) return 0;
   if (counts['ci_failed'] || counts['ci_not_recorded']) return 0;

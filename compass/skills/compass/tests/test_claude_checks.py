@@ -619,6 +619,40 @@ class WhatAReaderSeesOfTheChecksASessionRan(ClaudeChecksTestCase):
         self.assertEqual(5, scan["other_commands"])
         self.assertEqual(0, scan["check_runs"])
 
+    def test_the_reader_counts_only_checks_among_background_commands(self) -> None:
+        for command in (
+            "sleep 10",
+            "gh pr checks --web",
+            "pytest",
+            "ruff check .",
+            "npm run build",
+            "gh pr checks",
+        ):
+            self.session.bash(
+                command, "Command running in background with ID: b1", run_in_background=True
+            )
+        _, scan = self.read()
+        self.assertEqual(6, scan["background"])
+        self.assertEqual(4, scan["background_checks"])
+        self.assertEqual(0, scan["check_runs"])
+
+    def test_a_background_ci_run_view_counts_as_one_check(self) -> None:
+        self.session.bash("gh run view 42 --exit-status", run_in_background=True)
+        _, scan = self.read()
+        self.assertEqual(1, scan["background_checks"])
+
+    def test_a_background_ci_poll_redirected_to_a_file_is_no_longer_read_only(self) -> None:
+        self.session.bash("gh pr checks 12 --watch >poll.log", run_in_background=True)
+        _, scan = self.read()
+        self.assertEqual(1, scan["background"])
+        self.assertEqual(0, scan["background_checks"])
+
+    def test_one_background_launch_can_run_two_checks(self) -> None:
+        self.session.bash("pytest && ruff check .", run_in_background=True)
+        _, scan = self.read()
+        self.assertEqual(1, scan["background"])
+        self.assertEqual(2, scan["background_checks"])
+
     def test_a_background_test_launch_is_counted_and_never_listed_or_read_as_a_result(
         self,
     ) -> None:
@@ -633,6 +667,7 @@ class WhatAReaderSeesOfTheChecksASessionRan(ClaudeChecksTestCase):
         events, scan = self.read()
         self.assertEqual(["background_launch"] * 2, [row["kind"] for row in events])
         self.assertEqual(2, scan["background"])
+        self.assertEqual(2, scan["background_checks"])
         self.assertEqual(0, scan["check_runs"])
 
     def test_a_pass_followed_by_a_write_is_marked_before_the_last_change(self) -> None:
@@ -1062,6 +1097,7 @@ class WhichCheckAShellCallsResultBelongsTo(ClaudeChecksTestCase):
         self.assertEqual("not-recorded", check["result"])
         self.assertNotIn("background", check["source"])
         self.assertEqual(1, scan["background"])
+        self.assertEqual(0, scan["background_checks"])
         self.setUp()
         self.session.bash("python3 -m http.server 8000 & pytest", "", is_error=False)
         self.assertEqual("passed", self.only_check()["result"])

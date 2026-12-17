@@ -197,84 +197,84 @@
       "method": "GET",
       "name": "context-codex-ambiguous-prompts",
       "route": "/api/project-context",
-      "sha256": "21e5293d537e557e1a8a6df1651741518a67ce39726ff71e7eea486bf953a098",
+      "sha256": "5b6266955ea3fc393330cadcbc83e400ba7ed59e71ddd1e338d06a9313c18e81",
       "status": 200
     },
     {
       "method": "GET",
       "name": "context-codex-hold-reads",
       "route": "/api/project-context",
-      "sha256": "a9cd4d8781d8f769234fe8f6580e64e69ae2a93f3fc354ec7eeb8745bbb4311a",
+      "sha256": "6cad5c89b7c0d0ad6cc030e456c4e802234384d6be02f31382f80bfab0ea240c",
       "status": 200
     },
     {
       "method": "GET",
       "name": "context-focused-drift",
       "route": "/api/project-context",
-      "sha256": "943acaa363f6d38348f0adac5818ec6270340cb649dba4cdd299043d77d324e1",
+      "sha256": "3ac5d422f3b96544a559d7c1860772987c806ff6d02df2999fecfdd289a3a470",
       "status": 200
     },
     {
       "method": "GET",
       "name": "context-focused-drift-completed",
       "route": "/api/project-context",
-      "sha256": "1b8aec75099a28c91803c239d6b03f3d4952dd39156f006901d94a3882ab6ee7",
+      "sha256": "967f68ec958e2231dbddc6f2799360517736c57df8a402c611fcf7e2a0856b58",
       "status": 200
     },
     {
       "method": "GET",
       "name": "context-focused-drift-held",
       "route": "/api/project-context",
-      "sha256": "23f8659daa90e57ad265d7d78cf02b0f24a839bce7e609e5f60fd20056dc76ab",
+      "sha256": "c1b856afa0e96014e6a58ea45757a52d0afad0253278e2dd0508446168403613",
       "status": 200
     },
     {
       "method": "GET",
       "name": "context-focused-drift-inaccurate",
       "route": "/api/project-context",
-      "sha256": "8c63cb645d57469ada613ae7feabdf1b6f7c774536f291df2bc6b19aec92ea8f",
+      "sha256": "b4f19c1cf69e4c0d64f000e50cc99d0e1852e50191876daba10e16178bdcb95b",
       "status": 200
     },
     {
       "method": "GET",
       "name": "context-focused-drift-medium",
       "route": "/api/project-context",
-      "sha256": "978e89e06ca75000f7282938208f1fef0ed4287d57b4e63fc38f4de82e6f9501",
+      "sha256": "76b014f43279788af6bca298b3435a78da12d56eddb43d633dc029eba129e2a5",
       "status": 200
     },
     {
       "method": "GET",
       "name": "context-focused-drift-missing-evidence",
       "route": "/api/project-context",
-      "sha256": "fb9f0e474317d2299b8c705642a1c28da3ffd7961fae2ca10fada90656028860",
+      "sha256": "3e04345f6bdd6858b138e99c868e9ab17cdecd7039c0c44aed6034b84a835a28",
       "status": 200
     },
     {
       "method": "GET",
       "name": "context-focused-drift-stale",
       "route": "/api/project-context",
-      "sha256": "06c68aaec4fb714c43a72c20debcd1a0dca6e102504da2184932f3b6b4a28576",
+      "sha256": "10e6eafe3f4af9cc762b7ece184a4f464d6bf63b8412fe2b06dc5cf34432c66e",
       "status": 200
     },
     {
       "method": "GET",
       "name": "context-focused-drift-withdrawn",
       "route": "/api/project-context",
-      "sha256": "fd820f53897f4895668319ad8083f867a81aa50ae8c18604bed1d79033d5b3c7",
+      "sha256": "bb1235bc4621e13cde4611eb1c3f595d41dd85ce6c90e6a183d7de4ed53b0f20",
       "status": 200
     },
     {
       "method": "GET",
       "name": "context-focused-facts",
       "route": "/api/project-context",
-      "sha256": "f15061d97204c748e2ea4ed24fb939da8e35d60ebb39e58352997a71ec1da259",
+      "sha256": "d1a39130d3506290f47c7a8c4660c7d87b5f56222fee194b29da6ff0e422a473",
       "status": 200
     },
     {
       "method": "GET",
       "name": "context-focused-prompts",
       "route": "/api/project-context",
-      "sha256": "31077188dcc7694493346190575ebe9cd02a436cf55b8eccaf5a62998af18896",
+      "sha256": "58e7c195566150f8711e461fbc0e8f1582dd847dc009e03d940a1ccf5181448d",
       "status": 200
     },
     {
@@ -295,7 +295,7 @@
       "method": "GET",
       "name": "context-live-row",
       "route": "/api/project-context",
-      "sha256": "3f7a102a10e09f4bbf0f98e967aaa1149f9a467cdb9af87d78844e1d954f5075",
+      "sha256": "f7ed4d1c7f16c1460b9e38a805ade06ae11ec2deb1e2838ddd200fa7f43cade8",
       "status": 200
     },
     {
@@ -351,21 +351,21 @@
       "method": "GET",
       "name": "context-task-preview-whole",
       "route": "/api/project-context",
-      "sha256": "c7e0ca26bf58c468e209db9283c1909d6a14241c53cf38e21fdd48c260392cc2",
+      "sha256": "96fc1a366e50bc8070ab3faa48e7158b53e581c467344eb94de98b2f36625bad",
       "status": 200
     },
     {
       "method": "GET",
       "name": "context-task-preview-xml",
       "route": "/api/project-context",
-      "sha256": "d3925c4242e4e832e3d3623f3f89b17b7985d0c1fe2a6460eff490145e91210c",
+      "sha256": "3fd2f7c4f757b9e3b73894b5648a44098f5a6e1c7cfedec1a643b291853a2cf1",
       "status": 200
     },
     {
       "method": "GET",
       "name": "context-terminal-project",
       "route": "/api/project-context",
-      "sha256": "641e56398c18585ce7e4ec390122c2d9d3d4442da2f71a66715bd787257a53e4",
+      "sha256": "a74b05ff15335a3984549bea1603a725e380ed496916c74b520e17d19af66a17",
       "status": 200
     },
     {

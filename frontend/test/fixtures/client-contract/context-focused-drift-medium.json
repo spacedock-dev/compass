@@ -378,6 +378,7 @@
           "tool_reports": [
             {
               "background": 0,
+              "background_checks": 0,
               "background_more": 0,
               "background_unpaired": 0,
               "check_runs": 0,
@@ -428,7 +429,7 @@
     },
     "headers": {
       "Cache-Control": "no-store",
-      "Content-Length": "7020",
+      "Content-Length": "7042",
       "Content-Security-Policy": "frame-ancestors 'none'; object-src 'none'; base-uri 'none'",
       "Content-Type": "application/json"
     },
