@@ -1,0 +1,10 @@
+[
+  { "case": "request and reply", "cites": ["u", "m1"], "passed": 1, "step": "nameResult" },
+  { "case": "reply alone", "cites": ["m1"], "passed": 1, "step": "nameResult" },
+  { "case": "dropped citation", "cites": ["m1", "gone"], "passed": 1, "step": "nameResult" },
+  { "case": "passed command", "cites": ["m1", "cmd"], "passed": 1, "step": "runCheck" },
+  { "case": "created artifact", "cites": ["m1", "file"], "passed": 1, "step": "runCheck" },
+  { "case": "passed test", "cites": ["test"], "passed": 1, "step": "runCheck" },
+  { "case": "unverified goal without checks", "cites": [], "passed": 0, "step": "nameResult" },
+  { "case": "unverified coding goal", "cites": [], "passed": 1, "step": "runCheck" }
+]

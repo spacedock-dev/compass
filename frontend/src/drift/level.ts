@@ -386,6 +386,7 @@ export interface DriftLevel {
   readonly signals: Signals | null;
   readonly reasons: Reasons;
   readonly analysis: boolean;
+  readonly checkStep?: unknown;
   /** The analysis line, "Intent against cited checks and messages."; the read time is the card header's. */
   readonly line: string;
   readonly range: string;
@@ -543,6 +544,12 @@ export function analysisLevel(input: AnalysisInput): DriftLevel | null {
     source: 'Analysis',
     line: analysisSourceLine(clock(readAt)),
     analysis: true,
+    checkStep: workOf(input.contexts, input.projectKey, input.session, 'drift_views').find(
+      (view) =>
+        isRecord(view) &&
+        compatSessKey(view) === compatSessKey(input.session) &&
+        view['revision'] === current,
+    )?.['check_step'],
     rose: '',
     anchored: false,
     signals: null,

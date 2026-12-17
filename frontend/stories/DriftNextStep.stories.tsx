@@ -387,12 +387,56 @@ export const OnlyAgentMessagesSupportTheGoal: Story = {
   },
 };
 export const MixedSourcesDoNotProveTheGoal: Story = {
-  ...scenario(goalOnly(['m1', 'u1'])),
+  ...scenario({
+    ...goalOnly(['u1', 'm1']),
+    facts: [PERSON, ...messages, PASSED],
+    work: {
+      ...goalOnly([]).work,
+      drift_views: [{ harness: 'claude', sid: 's1', revision: 3, check_step: 'nameResult' }],
+    },
+  }),
   play: async ({ canvasElement }) => {
     await expect(await stepOf(canvasElement)).toHaveTextContent('name a recorded result');
-    await expect(await card(canvasElement)).not.toHaveTextContent('only the agent’s messages');
+    await expect(await card(canvasElement)).toHaveTextContent(
+      'Compass could not verify a recorded result for your goal.',
+    );
+    await expect(await stepOf(canvasElement)).toHaveAttribute(
+      'data-next-step-control',
+      'goal-editor',
+    );
   },
 };
+function unverifiedGoal(passed: boolean): Story {
+  return {
+    ...scenario({
+      session: { ...READ({ criteria: { goal: CANT_TELL } }), annotation_line_1: '' },
+      facts: passed ? [PERSON, PASSED] : [PERSON],
+      work: {
+        ...goalOnly([]).work,
+        drift_views: [
+          {
+            harness: 'claude',
+            sid: 's1',
+            revision: 3,
+            check_step: passed ? 'runCheck' : 'nameResult',
+          },
+        ],
+      },
+    }),
+    play: async ({ canvasElement }) => {
+      const line = await stepOf(canvasElement);
+      await expect(line).toHaveTextContent(
+        passed ? 'Run a check that shows your goal' : 'name a recorded result',
+      );
+      await expect(line).toHaveAttribute(
+        'data-next-step-control',
+        passed ? 'check-progress' : 'goal-editor',
+      );
+    },
+  };
+}
+export const UnverifiedGoalWithoutChecks = unverifiedGoal(false);
+export const CodingGoalWithAPassedTest = unverifiedGoal(true);
 export const NoRecordedChecksOnALine: Story = {
   ...scenario({ session: READ(), facts: [PERSON], work: zero }),
   play: async ({ canvasElement }) => {

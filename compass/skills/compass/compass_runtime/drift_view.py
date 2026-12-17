@@ -2033,21 +2033,15 @@ def _check_step(parts: _Parts, raw: Json, scan: Json) -> str:
     return "checkAgain"
 
 
-def _goal_messages_only(parts: _Parts, raw: Json) -> bool:
-    """A person or a dropped citation can accompany a row that rests on a message."""
-    shape = parts.shape
-    if (
-        not shape
-        or _outcome_lines(parts.annotation)
-        or any(_outcome_line(r.key) for r in shape.criteria)
-    ):
-        return False
-    goal = next((r for r in shape.criteria if r.key == "goal"), None)
-    ids = _get(_get(_get(raw, "criteria"), "goal"), "cites")
-    if not goal or goal.result != reading.RESULT_CONSISTENT or not isinstance(ids, list) or not ids:
-        return False
-    messages = {entry.id for entry in parts.entries if _agent_message(entry)}
-    return all(isinstance(key, str) and key in goal.cited_ids and key in messages for key in ids)
+def _goal_messages_only(parts: _Parts, goal: Criterion) -> bool:
+    """A request or a dropped citation can accompany the agent's account."""
+    kinds = {entry.id: entry.type for entry in parts.entries}
+    cited = {kinds.get(key) for key in goal.cited_ids}
+    return (
+        goal.result == reading.RESULT_CONSISTENT
+        and "agent_message" in cited
+        and cited <= {"agent_message", "user_message"}
+    )
 
 
 def derive(
@@ -2125,10 +2119,27 @@ def derive(
     )
     if not stale and not failed_check and (goal_blocked or check_line):
         step = _check_step(parts, raw, work_row(context, "tool_reports", session))
-        if step == "excerptGoal" or (check_line and step != "checkAgain"):
+        shape = parts.shape
+        if (
+            goal_blocked
+            and shape
+            and not _outcome_lines(parts.annotation)
+            and not any(_outcome_line(r.key) for r in shape.criteria)
+        ):
+            goal = next((r for r in shape.criteria if r.key == "goal"), None)
+            if step != "excerptGoal" and goal and _goal_messages_only(parts, goal):
+                step = "nameResult"
+                # The explanation makes a stronger claim about every original citation.
+                ids = _get(_get(_get(raw, "criteria"), "goal"), "cites")
+                messages = {entry.id for entry in parts.entries if _agent_message(entry)}
+                if isinstance(ids, list) and all(
+                    isinstance(key, str) and key in goal.cited_ids and key in messages
+                    for key in ids
+                ):
+                    view["goal_messages_only"] = True
             view["check_step"] = step
-        elif goal_blocked and _goal_messages_only(parts, raw):
-            view["goal_messages_only"] = True
+        elif step == "excerptGoal" or (check_line and step != "checkAgain"):
+            view["check_step"] = step
     shown = analysis if owned else estimate
     eligible = bool(
         shown

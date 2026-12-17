@@ -299,7 +299,7 @@ const afterDirection = (step: NextStep, unsettled: boolean): NextStep =>
   step === STEPS.settleDirection && !unsettled ? STEPS.directionUnavailable : step;
 
 // A mixed citation can lose its non-message entry during validation. Check every original id.
-function messagesOnly(model: ReturnType<typeof useDrift>['model']): boolean {
+function citedOnlyAgentMessages(model: ReturnType<typeof useDrift>['model']): boolean {
   const criteria = model.raw?.['criteria'];
   const raw = isRecord(criteria) ? criteria['goal'] : null;
   const ids: unknown = isRecord(raw) ? raw['cites'] : null;
@@ -340,14 +340,22 @@ function noEvidence(
       reasons.length === 1 &&
       reasons[0] === 'line-not-shown-by-a-check'
     ) {
-      if (messagesOnly(model))
+      const selected = model.analysis.checkStep;
+      const step =
+        selected === 'nameResult' ||
+        selected === 'raisePrompt' ||
+        selected === 'checkAgain' ||
+        selected === 'runCheck'
+          ? STEPS[selected]
+          : null;
+      if (citedOnlyAgentMessages(model))
         return [
           'Compass’s reader thought your goal looked done. It cited only the agent’s messages, so Compass couldn’t verify the result.',
-          STEPS.nameResult,
+          step ?? STEPS.nameResult,
         ];
       return [
         files ? said : 'Compass could not verify a recorded result for your goal.',
-        STEPS.runCheck,
+        step ?? STEPS.runCheck,
       ];
     }
     return [said, absenceStep('no-lines')];

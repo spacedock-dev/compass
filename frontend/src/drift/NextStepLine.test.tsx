@@ -1,3 +1,4 @@
+import goalSteps from '../../test/fixtures/goal-steps.json';
 import { openSessionTechnicalTab } from '../../test/sessionTechnical';
 import { within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
@@ -406,6 +407,7 @@ describe('what the reader can verify without a recorded check', () => {
     lines: string[] = [],
     scope = 'final',
     {
+      views = [] as unknown[],
       scan = zero as Record<string, unknown> | null,
       extra = [] as readonly ReturnType<typeof fact>[],
       assessment = {},
@@ -428,6 +430,7 @@ describe('what the reader can verify without a recorded check', () => {
         },
         routes: {
           '/api/project-context': contextRoute([fact('u', 200), ...messages, ...extra], {
+            drift_views: views,
             tool_reports: scan ? [scan] : [],
             analysis_levels: [
               {
@@ -446,6 +449,38 @@ describe('what the reader can verify without a recorded check', () => {
       }),
     );
   };
+  it.each([
+    { sid: 's2', revision: 3 },
+    { sid: 's1', revision: 2 },
+  ])('keeps advice for $sid revision $revision off the reader’s current goal', async (identity) => {
+    await show([], undefined, [], 'final', {
+      views: [{ harness: 'claude', ...identity, check_step: 'nameResult' }],
+      goal: { result: CANT_TELL.result },
+      extra: [check('test', 500, 'passed')],
+    });
+    expect(stepText()).toContain('Run a check that shows your goal');
+  });
+  it.each(goalSteps)(
+    'gives the reader the published step for $case',
+    async ({ cites, passed, step }) => {
+      await show(cites, undefined, [], 'final', {
+        views: [{ harness: 'claude', sid: 's1', revision: 3, check_step: step }],
+        goal: cites.length ? {} : { result: CANT_TELL.result },
+        scan: { ...zero, passed, check_runs: passed },
+        extra: passed
+          ? [
+              check('test', 500, 'passed'),
+              check('cmd', 501, 'passed', { subject: 'command' }),
+              check('file', 502, 'passed', { subject: 'command', created_artifact: true }),
+            ]
+          : [],
+      });
+      expect(stepText()).toContain(
+        step === 'nameResult' ? 'name a recorded result' : 'Run a check that shows your goal',
+      );
+      expect(card().textContent?.includes('only the agent’s messages')).toBe(cites.join() === 'm1');
+    },
+  );
   it('tells the reader when only the agent’s messages support the whole goal', async () => {
     await show(['m1', 'm2', 'm3']);
     expect(card().textContent).toContain(

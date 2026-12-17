@@ -581,18 +581,14 @@ class PaseoTest(RuntimeTestCase):
         board["reading"] = {}
 
         goal.update(result=reading.RESULT_CONSISTENT, cites=["m1", "missing"])
-        for scan_count, words in (
-            (None, "Check progress again."),
-            (0, "a created issue"),
-            (1, "Run a check"),
-        ):
+        for scan_count in (None, 0, 1):
             with self.subTest(mixed_citations=True, count=scan_count):
                 work["tool_reports"][0]["check_runs"] = scan_count
                 work["drift_views"] = [drift_fixture.view(case)]
                 body = paseo.panel(self.app, board, row, context, {"entries": []}, None)
                 self.assertNotIn("goal_messages_only", body)
                 self.assertNotIn("explanation", body)
-                self.assertIn(words, body["next_step"]["sentence"])
+                self.assertIn("a created issue", body["next_step"]["sentence"])
 
     def test_a_codex_goal_without_checks_gets_no_level_note(self) -> None:
         row = self.data["sessions"][1]

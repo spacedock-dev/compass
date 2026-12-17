@@ -355,6 +355,56 @@ class TheServedViewWithholdsWhatThePageWithholdsTest(unittest.TestCase):
         (entry,) = drift_view.work_entries(session, {"facts": [fact]})
         self.assertTrue(drift_view.check_supports(entry, reading.RESULT_CONSISTENT, 100))
 
+    def test_the_reader_gets_a_step_that_fits_the_goal_and_record(self) -> None:
+        for example in json.loads((FIXTURES / "goal-steps.json").read_text(encoding="utf-8")):
+            with self.subTest(example["case"]):
+                case = self.case()
+                case["session"].update(annotation_at=145, annotation_goal_saved_at=145)
+                goal = case["session"]["annotation_assessment"]["criteria"]["goal"]
+                goal.update(
+                    result=reading.RESULT_CONSISTENT
+                    if example["cites"]
+                    else reading.RESULT_UNVERIFIABLE,
+                    cites=example["cites"],
+                    detail="",
+                )
+                work = case["context"]["sources"]["work"]
+                work["analysis_levels"][0].update(
+                    level="not_enough", reasons=["line-not-shown-by-a-check"]
+                )
+                scan = dict.fromkeys(
+                    (*levels.SCAN_KEYS, "ci_passed", "ci_failed", "ci_not_recorded"), 0
+                )
+                work["tool_reports"] = [
+                    dict(
+                        scan,
+                        harness="claude",
+                        sid="s1",
+                        passed=example["passed"],
+                        check_runs=example["passed"],
+                    )
+                ]
+                facts = case["context"]["semantic"]["facts"]
+                facts.append(
+                    dict(facts[0], fact_id="u", type="user_message", by="person:me", at=120)
+                )
+                if example["passed"]:
+                    for key in ("test", "cmd", "file"):
+                        facts.append(
+                            dict(
+                                facts[0],
+                                fact_id=key,
+                                type="tool_report",
+                                at=160,
+                                subject="check" if key == "test" else "command",
+                                result="passed",
+                                created_artifact=key == "file",
+                            )
+                        )
+                shown = view(case)
+                self.assertEqual(example["step"], shown.get("check_step"))
+                self.assertEqual(example["cites"] == ["m1"], bool(shown.get("goal_messages_only")))
+
     def test_a_terminal_reader_knows_when_only_messages_support_the_goal(self) -> None:
         case = self.case()
         goal = case["session"]["annotation_assessment"]["criteria"]["goal"]

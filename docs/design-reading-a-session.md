@@ -8553,6 +8553,11 @@ floor where it is: a lean draws no level.
 The December 2026 wording keeps that floor. The verdict now leaves advice to the next step
 so a goal without recorded checks can name another result. When the reader agreed and only
 cited agent messages, the card distinguishes that agreement from proof of completion.
+For a goal without outcome lines, the focused drift view supplies the next step to the
+board and Paseo. A request or a dropped citation alongside the agent's reply still
+leaves the reader needing a recorded result. A cited check, created artifact or other
+recorded result rules out that explanation. The card reserves “only the agent’s messages”
+for readings where every original citation resolves to an agent message.
 
 ### Amended 2026-10-23 (owner): the live level comes from a Haiku check
 
