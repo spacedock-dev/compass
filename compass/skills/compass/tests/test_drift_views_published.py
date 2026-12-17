@@ -252,6 +252,30 @@ class APersonReusesTheFocusedReading(unittest.TestCase):
         expected = json.loads((root / "terminal-wording.json").read_text())["view"]
         self.assertEqual(expected, drift_view.derive(data["sessions"][0], data, context))
 
+    def test_the_reader_gets_new_advice_when_only_the_check_counts_change(self) -> None:
+        root = SERVER_PATH.parents[3] / "frontend/test/fixtures/client-contract"
+
+        def body(route: str) -> Any:
+            path = root / f"{route}-focused-drift-missing-evidence.json"
+            return json.loads(path.read_text(encoding="utf-8"))["response"]["body"]
+
+        payload, context = body("data"), body("context")
+        work = context["sources"]["work"]
+        work.pop("drift_views")
+        scan = work["tool_reports"][0]
+        focus = scan["harness"], scan["sid"]
+        row = next(r for r in payload["sessions"] if (r["harness"], r["sid"]) == focus)
+        project = row.get("project_key") or row["project"]
+        app = _application()
+        with mock.patch.object(
+            http_api, "_record_page", return_value={"state": "ok", "entries": []}
+        ):
+            for count, expected in ((0, "nameResult"), (1, "runCheck"), (0, "nameResult")):
+                scan.update(check_runs=count, passed=count, more=count)
+                attached = http_api._with_drift_view(app, context, payload, focus, project, b"k")
+                (view,) = attached["sources"]["work"]["drift_views"]
+                self.assertEqual(expected, view.get("check_step"))
+
     def test_a_person_reuses_a_view_until_any_of_its_inputs_changes(self) -> None:
         root = SERVER_PATH.parents[3] / "frontend/test/fixtures/client-contract"
         payload = json.loads((root / "data-focused-drift.json").read_text())["response"]["body"]

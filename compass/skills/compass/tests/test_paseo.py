@@ -581,18 +581,40 @@ class PaseoTest(RuntimeTestCase):
         board["reading"] = {}
 
         goal.update(result=reading.RESULT_CONSISTENT, cites=["m1", "missing"])
-        for scan_count, words in (
-            (None, "Check progress again."),
-            (0, "a created issue"),
-            (1, "Run a check"),
-        ):
+        for scan_count in (None, 0, 1):
             with self.subTest(mixed_citations=True, count=scan_count):
                 work["tool_reports"][0]["check_runs"] = scan_count
                 work["drift_views"] = [drift_fixture.view(case)]
                 body = paseo.panel(self.app, board, row, context, {"entries": []}, None)
                 self.assertNotIn("goal_messages_only", body)
                 self.assertNotIn("explanation", body)
-                self.assertIn(words, body["next_step"]["sentence"])
+                self.assertIn("a created issue", body["next_step"]["sentence"])
+
+    def test_a_reader_can_make_room_for_an_unread_check_beside_a_reply(self) -> None:
+        case = drift_fixture.TheServedViewWithholdsWhatThePageWithholdsTest().case()
+        row, board, context = case["session"], case["payload"], case["context"]
+        row.update(annotation_at=145, annotation_goal_saved_at=145)
+        raw = row["annotation_assessment"]
+        goal = raw["criteria"]["goal"]
+        goal.update(result=reading.RESULT_CONSISTENT, detail="")
+        work = context["sources"]["work"]
+        work["analysis_levels"][0].update(level="not_enough", reasons=["line-not-shown-by-a-check"])
+        raw["coverage"] = {
+            "goal_source": "typed",
+            "tail_truncated": False,
+            "tail_start": None,
+            "unlisted": 0,
+            "unread_checks": 1,
+        }
+        facts = context["semantic"]["facts"]
+        facts.append(dict(facts[0], fact_id="u", type="user_message", by="person:me", at=120))
+        for cites in (["u", "m1"], ["m1", "missing"], ["m1"]):
+            with self.subTest(unread=True, cites=cites):
+                goal["cites"] = cites
+                work["drift_views"] = [drift_fixture.view(case)]
+                self.assertEqual("raisePrompt", work["drift_views"][0]["check_step"])
+                body = paseo.panel(self.app, board, row, context, {"entries": []}, None)
+                self.assertIn("Raise the Prompt size limit", body["next_step"]["sentence"])
 
     def test_a_codex_goal_without_checks_gets_no_level_note(self) -> None:
         row = self.data["sessions"][1]

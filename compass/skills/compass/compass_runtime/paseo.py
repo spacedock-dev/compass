@@ -909,8 +909,8 @@ def _panel_steps(
     answer: str,
     now: float,
 ) -> tuple[Row | None, dict[str, drift_steps.Step]]:
-    # The drift view omits check_step for a consistent goal with mixed citations.
-    # Ask its selector about that scan too, without treating a missing count as zero.
+    # Views outside the blocked goal and line cases can omit the step. Reuse the scan
+    # selector there without treating a missing count as zero.
     def recorded(name: str) -> str:
         if name not in ("runCheck", "runCheckLine"):
             return name

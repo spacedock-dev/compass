@@ -13,7 +13,9 @@ import gzip
 import json
 import re
 import unittest
+from dataclasses import replace
 from typing import Any
+from unittest import mock
 
 from compass_runtime import annotations as annotation_store
 from compass_runtime import (
@@ -354,6 +356,157 @@ class TheServedViewWithholdsWhatThePageWithholdsTest(unittest.TestCase):
         }
         (entry,) = drift_view.work_entries(session, {"facts": [fact]})
         self.assertTrue(drift_view.check_supports(entry, reading.RESULT_CONSISTENT, 100))
+
+    def test_the_reader_gets_a_step_that_fits_the_goal_and_record(self) -> None:
+        for example in json.loads((FIXTURES / "goal-steps.json").read_text(encoding="utf-8")):
+            with self.subTest(example["case"]):
+                case = self.case()
+                case["session"].update(annotation_at=145, annotation_goal_saved_at=145)
+                raw = case["session"]["annotation_assessment"]
+                raw["coverage"] = {
+                    "goal_source": "typed",
+                    "tail_truncated": False,
+                    "tail_start": None,
+                    "unlisted": 0,
+                    "unread_checks": example.get("unread", 0),
+                }
+                goal = raw["criteria"]["goal"]
+                goal.update(
+                    result=reading.RESULT_CONSISTENT
+                    if example["cites"]
+                    else reading.RESULT_UNVERIFIABLE,
+                    cites=example["cites"],
+                    detail="",
+                )
+                work = case["context"]["sources"]["work"]
+                work["analysis_levels"][0].update(
+                    level="not_enough", reasons=["line-not-shown-by-a-check"]
+                )
+                scan = dict.fromkeys(
+                    (*levels.SCAN_KEYS, "ci_passed", "ci_failed", "ci_not_recorded"), 0
+                )
+                work["tool_reports"] = [
+                    dict(
+                        scan,
+                        harness="claude",
+                        sid="s1",
+                        passed=example["passed"],
+                        check_runs=example["passed"],
+                    )
+                ]
+                facts = case["context"]["semantic"]["facts"]
+                facts.append(
+                    dict(facts[0], fact_id="u", type="user_message", by="person:me", at=120)
+                )
+                facts.append(dict(facts[0], fact_id="old", at=90))
+                if example["passed"]:
+                    for key in ("test", "cmd", "file"):
+                        facts.append(
+                            dict(
+                                facts[0],
+                                fact_id=key,
+                                type="tool_report",
+                                at=160,
+                                subject="check" if key == "test" else "command",
+                                result="passed",
+                                created_artifact=key == "file",
+                            )
+                        )
+                shown = view(case)
+                self.assertEqual(example["step"], shown.get("check_step"))
+                self.assertEqual(example["cites"] == ["m1"], bool(shown.get("goal_messages_only")))
+
+    def test_a_passed_but_uncited_test_does_not_prove_the_requested_fix(self) -> None:
+        case = self.case()
+        session = case["session"]
+        session.update(
+            annotation_goal="Fix test_queue_retry so pytest -k test_queue_retry passes",
+            annotation_at=145,
+            annotation_goal_saved_at=145,
+        )
+        raw = session["annotation_assessment"]
+        raw.update(scope="final")
+        raw["criteria"]["goal"].update(
+            result=reading.RESULT_CONSISTENT,
+            cites=["u", "m1"],
+            detail="",
+            clause=session["annotation_goal"],
+        )
+        facts = case["context"]["semantic"]["facts"]
+        facts.extend(
+            [
+                dict(
+                    facts[0],
+                    fact_id="u",
+                    type="user_message",
+                    by="person:me",
+                    at=120,
+                    summary=session["annotation_goal"],
+                ),
+                dict(
+                    facts[0],
+                    fact_id="t",
+                    type="tool_report",
+                    subject="check",
+                    at=160,
+                    result="passed",
+                    summary="pytest -k test_queue_retry",
+                    command="pytest -k test_queue_retry",
+                    work=True,
+                ),
+            ]
+        )
+        work = case["context"]["sources"]["work"]
+        scan = dict.fromkeys((*levels.SCAN_KEYS, "ci_passed", "ci_failed", "ci_not_recorded"), 0)
+        scan.update(check_runs=1, passed=1)
+        work["tool_reports"] = [dict(scan, harness="claude", sid="s1")]
+        level = levels.analysis_level(raw, levels.Evidence(tuple(facts), scan, 0), outcome_lines=0)
+        work["analysis_levels"][0].update(level=level.level, reasons=list(level.reasons))
+        self.assertEqual("nameResult", view(case).get("check_step"))
+        raw["criteria"]["line_1"] = {
+            "result": reading.RESULT_UNVERIFIABLE,
+            "clause": "Tests pass",
+            "cites": [],
+        }
+        self.assertEqual("runCheckLine", view(case).get("check_step"))
+
+    def test_goal_advice_requires_a_reply_and_no_saved_line_even_on_a_partial_reading(self) -> None:
+        case = self.case()
+        session = case["session"]
+        raw = session["annotation_assessment"]
+        raw["criteria"]["goal"].update(result=reading.RESULT_CONSISTENT, detail="")
+        work = case["context"]["sources"]["work"]
+        work["analysis_levels"][0].update(level="not_enough", reasons=["line-not-shown-by-a-check"])
+        work["tool_reports"] = [{"harness": "claude", "sid": "s1", "passed": 1}]
+        # Hold the reading fixed while the saved lines or original citations change.
+        shape = drift_view.reading_shape(
+            raw,
+            drift_view.annotation_of(session),
+            drift_view.work_entries(session, case["context"]["semantic"]),
+            limit=False,
+            unsettled=False,
+            line_requests={},
+        )
+        with (
+            mock.patch.object(drift_view, "reading_shape", return_value=None),
+            mock.patch.object(
+                drift_view,
+                "analysis_level",
+                return_value={**work["analysis_levels"][0], "withheld": False},
+            ),
+        ):
+            self.assertNotIn("check_step", view(case))
+        goal = shape.criteria[0]
+        for criteria in ((), (replace(goal, cited_ids=()),)):
+            with mock.patch.object(
+                drift_view, "reading_shape", return_value=replace(shape, criteria=criteria)
+            ):
+                self.assertEqual("runCheck", view(case).get("check_step"))
+        with mock.patch.object(drift_view, "reading_shape", return_value=shape):
+            raw["criteria"]["goal"]["cites"] = ("m1",)
+            self.assertNotIn("goal_messages_only", view(case))
+            session["annotation_line_1"] = "Tests pass"
+            self.assertNotIn("check_step", view(case))
 
     def test_a_terminal_reader_knows_when_only_messages_support_the_goal(self) -> None:
         case = self.case()

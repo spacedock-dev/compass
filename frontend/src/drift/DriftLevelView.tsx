@@ -298,8 +298,20 @@ function withheldReason(model: ReturnType<typeof useDrift>['model']): string {
 const afterDirection = (step: NextStep, unsettled: boolean): NextStep =>
   step === STEPS.settleDirection && !unsettled ? STEPS.directionUnavailable : step;
 
+function goalStep(model: ReturnType<typeof useDrift>['model']): NextStep {
+  if (model.shape?.coverage?.unread_checks) return STEPS.raisePrompt;
+  const goal = model.shape?.criteria.find((line) => line.key === 'goal');
+  if (goal?.result !== CONSISTENT) return STEPS.runCheck;
+  const kinds = new Map(model.entries.map((entry) => [entry.id, entry.type]));
+  const cited = new Set(goal.citedIds.map((id) => kinds.get(id)));
+  return cited.has('agent_message') &&
+    [...cited].every((type) => type === 'agent_message' || type === 'user_message')
+    ? STEPS.nameResult
+    : STEPS.runCheck;
+}
+
 // A mixed citation can lose its non-message entry during validation. Check every original id.
-function messagesOnly(model: ReturnType<typeof useDrift>['model']): boolean {
+function citedOnlyAgentMessages(model: ReturnType<typeof useDrift>['model']): boolean {
   const criteria = model.raw?.['criteria'];
   const raw = isRecord(criteria) ? criteria['goal'] : null;
   const ids: unknown = isRecord(raw) ? raw['cites'] : null;
@@ -340,15 +352,20 @@ function noEvidence(
       reasons.length === 1 &&
       reasons[0] === 'line-not-shown-by-a-check'
     ) {
-      if (messagesOnly(model))
+      const selected = model.analysis.checkStep;
+      const step =
+        selected === 'nameResult' ||
+        selected === 'raisePrompt' ||
+        selected === 'checkAgain' ||
+        selected === 'runCheck'
+          ? STEPS[selected]
+          : goalStep(model);
+      if (citedOnlyAgentMessages(model))
         return [
           'Compass’s reader thought your goal looked done. It cited only the agent’s messages, so Compass couldn’t verify the result.',
-          STEPS.nameResult,
+          step,
         ];
-      return [
-        files ? said : 'Compass could not verify a recorded result for your goal.',
-        STEPS.runCheck,
-      ];
+      return [files ? said : 'Compass could not verify a recorded result for your goal.', step];
     }
     return [said, absenceStep('no-lines')];
   }
