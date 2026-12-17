@@ -1,8 +1,8 @@
 {
   "document": {
-    "bytes": 2669839,
+    "bytes": 2669723,
     "file": "react.html",
-    "sha256": "ea7f5d7c36abe8ef5bb85c7e26b34a41acda1b09604ffb2d0b8955e85e9127b9"
+    "sha256": "919901811227beb5e080ce9aa7dbee6119f07634c17c10a919793b85573d801a"
   },
   "format": 1,
   "frontend": "react",
@@ -267,7 +267,7 @@
       },
       {
         "file": "frontend/src/api/types.ts",
-        "sha256": "7c62321d70da6a945bef82934bab3cabc5ed254b9f18f396d261b99b2e946335"
+        "sha256": "ed02512da99e94030e73e6816e9fab294ce865aa5f102da9984c5656e04edaa0"
       },
       {
         "file": "frontend/src/attention/AttentionAnnouncer.tsx",
@@ -831,7 +831,7 @@
       },
       {
         "file": "frontend/src/intent/GoalField.tsx",
-        "sha256": "dc058b0084c7d362a44e2adfd989bb840cdbf71d6decc6770e7bce8203e0df24"
+        "sha256": "074b020030f7041c41863988c0b32052fa39f3482cc2b178f0e2331f627fb546"
       },
       {
         "file": "frontend/src/intent/HeldTextarea.tsx",
@@ -851,7 +851,7 @@
       },
       {
         "file": "frontend/src/intent/IntentSection.tsx",
-        "sha256": "b06d5b05fc6c917135e030a38e82f9d9819cd63ab980310a1276d2d2032cca3f"
+        "sha256": "621e9efa42f7906f28f2811a081bc935de4e429b70459dbdbf787b414129cfc3"
       },
       {
         "file": "frontend/src/intent/LiveMonitorSwitch.tsx",
@@ -859,7 +859,7 @@
       },
       {
         "file": "frontend/src/intent/OutcomeLines.tsx",
-        "sha256": "41dc667d0a658d41eff17f9751e5fe89987423c1a5e41c8dbeb6704f232a2380"
+        "sha256": "71995a0844e3e8bbc88839d3a1c919e8af25b2e8afc1172150c9778e1759f8c5"
       },
       {
         "file": "frontend/src/intent/PromptSelect.tsx",
@@ -883,7 +883,7 @@
       },
       {
         "file": "frontend/src/intent/derive.ts",
-        "sha256": "093bc2bdef5d47631679952dd77cde695912001e7d282d75bcafd4cb6a9660aa"
+        "sha256": "9b55dd563f9a9a5aa7393935715bb87648f4bf9d47e43e3b67ee5f722b3d191d"
       },
       {
         "file": "frontend/src/intent/directions.ts",
@@ -935,11 +935,11 @@
       },
       {
         "file": "frontend/src/intent/save.ts",
-        "sha256": "d0217b72cff79ce732405c9b54ad6fe6d0173db898320ca0b352db308ca801c7"
+        "sha256": "1ec7a06a3d85bfd73ecab010e474041837951472248161cb720c66f86ce3e1ed"
       },
       {
         "file": "frontend/src/intent/sentences.ts",
-        "sha256": "55d33dd0d26e78690563fb4ed352ff76245b818373a7bbd84952e5e617e33f36"
+        "sha256": "c578d184d04264db9b073fecf5691c857d7befc53adcf1004fecef67b2a1c389"
       },
       {
         "file": "frontend/src/intent/testing.tsx",
