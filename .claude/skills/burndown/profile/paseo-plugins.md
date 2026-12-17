@@ -27,6 +27,8 @@ is replaced. The repository's own AGENTS.md, when it has one, owns the gate over
   takes the suite lock.
 - A `.github/` change also runs `node --test '.github/scripts/*.test.mjs'` and
   `node .github/scripts/install-fixtures.mjs`.
+- The coordinator's `sized_suites.py run` picks the `suites` below by changed path: the install
+  test once per changed plugin folder, the `.github/` checks for a `.github/` change.
 - No Python suites, Storybook, flaky ledger or `ci_scope.py`: `watch_pr.py` finds no macOS rule
   and no retry lines here.
 
@@ -70,6 +72,13 @@ the board runs on, plus `--panel-repo <this checkout> --panel-commit <group head
     "folder": "compass",
     "install": ["npm", "ci", "--ignore-scripts"],
     "template": "replay_paseo_panel.ts"
+  },
+  "suites": {
+    "commands": [
+      {"name": "install", "paths": ["*/*"], "run": "node .github/scripts/install-plugin.mjs {dir}"},
+      {"name": "github", "paths": [".github/*"],
+       "run": "node --test '.github/scripts/*.test.mjs' && node .github/scripts/install-fixtures.mjs"}
+    ]
   },
   "surfaces": {
     "serial": ["ci_config", "release_config"],

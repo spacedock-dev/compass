@@ -1,33 +1,28 @@
 # Compass profile
 
-Repository facts. The scripts read the JSON block at the end; the prose is for the coordinator,
-and AGENTS.md stays the authority.
+Repository facts; scripts read the JSON block. AGENTS.md stays the authority.
 
 ## Surfaces
 
 - **Web surface**: `frontend/`, the built `compass_runtime/web/` files, and everything
-  `pnpm build` reads (`page.py`'s font table, the font rows of `styles.css`, the lockfiles). One
-  line of history may touch it (AGENTS.md, Parallel Work).
+  `pnpm build` reads. One line of history may touch it (AGENTS.md, Parallel Work).
 - **Serial surfaces**, one pull request at a time in plan order: web, the shipped
-  `compass/skills/compass/SKILL.md`, `config.py`, the Codex parser fingerprint (the files
-  `python3 scripts/codex_parser_stamp.py --files` lists, plus
-  `scripts/codex_case_source_compat.py`), and `docs/flaky-tests.md`.
+  `compass/skills/compass/SKILL.md`, `config.py`, the Codex parser fingerprint (`surfaces` below), and
+  `docs/flaky-tests.md`.
 - **Fingerprint**: follow `docs/abstention/README.md`, "Changing a runtime file in the Codex parser
   fingerprint". Stamps are each layer's last commit. A stack lands in one queue run, so its
-  layers carry their own stamps; between independent groups, the next to land regenerates them.
+  layers carry their own; between independent groups the next to land regenerates them.
 - **macOS-sensitive**: `python3 scripts/ci_scope.py --paths <files>` prints `platform=true`.
 
 ## Checks
 
 - Focused: `python3 -m unittest <module> -v`, `ruff check <files>`, `ruff format --check <files>`,
   `mypy`, `python3 scripts/validate_plugins.py`.
-- Full dashboard suite, once before hand-back:
-  `python3 .claude/skills/burndown/scripts/suite_lock.py --lock <run-dir>/suite.lock -- python3 scripts/run_tests.py -s compass/skills/compass/tests -t . -j {j}`.
-  The scripts suite (`-s scripts/tests -t scripts/tests`) also runs when the layer touches the
-  fingerprint or `scripts/`.
+- Full suites: `suite_lock.py --lock <run-dir>/suite.lock -- <command>`, a `suites` command
+  below: `dashboard` before hand-back, `scripts` too for the fingerprint or `scripts/`.
 - One story file while iterating:
-  `node node_modules/vitest/vitest.mjs run --config frontend/.storybook/vitest.config.mts <StoryFile>`;
-  the full `pnpm test:stories` once per layer. Read positions after layout settles
+  `node node_modules/vitest/vitest.mjs run --config frontend/.storybook/vitest.config.mts <StoryFile>`.
+  Read positions after layout settles
   (`settledLayout`, `settledRect`) and keep the browser shards when story coverage changes.
 - After editing `docs/flaky-tests.md`: `python3 -m unittest scripts.tests.test_flaky_tally`.
 
@@ -49,25 +44,23 @@ stamp command to `RESTACK_REGEN`. A measurement conflict keeps both paragraphs a
 
 Proven on Codex CLI 0.173:
 
-- `codex exec --approve-for-me -c sandbox_workspace_write.network_access=true`: workspace-write with
-  network on; loopback bind works. `.git` paths stay read-only even with `--add-dir`, so Codex
-  escalates `git commit` and its reviewer approves it; the commit hook runs (it needs
-  `node_modules`). `--sandbox workspace-write` alone refuses the commit and the bind (`EPERM`).
-- Resume takes the policy as config (`codex_resume_args` below) plus the run directory as a
-  writable root.
+- `codex exec` with `codex_args`: workspace-write with network on; loopback bind works. `.git`
+  paths stay read-only even with `--add-dir`, so Codex escalates `git commit` and its reviewer
+  approves it; the commit hook runs (it needs `node_modules`). `--sandbox workspace-write` alone
+  refuses the commit and the bind (`EPERM`).
+- Resume takes `codex_resume_args` (below) as config, plus the run directory as a writable root.
 - The suite lock is `<run-dir>/suite.lock`: the git common directory refuses it inside the sandbox.
   Dispatch sets `BURNDOWN_RUN_DIR` and `BURNDOWN_SUITE_LOCK` through
-  `shell_environment_policy.set`, since `inherit = "core"` drops them. A lens cannot
-  `git worktree add`, so you make its base checkout.
-- AGY runs with `--sandbox` and `--add-dir` for its prompt, report and probe directories (writes
-  there unproven); a lens adds `--dangerously-skip-permissions`. Claude runs with
-  `--permission-mode auto` (unproven to commit; commit for it if it cannot).
+  `shell_environment_policy.set`, since `inherit = "core"` drops them.
+- AGY adds `--add-dir` for its prompt, report and probe directories (writes there unproven); a
+  lens adds `--dangerously-skip-permissions`. Claude is unproven to commit; commit for it if it
+  cannot.
 
 ## Ports, queue and seed times
 
-Review servers use ports 4800 to 4899; 4553 is the owner's dashboard. Seed minutes per job kind
-are below; the cap is twice the seed, so pass `--typical 80` for a large two-issue layer and
-`--typical 45` for a full-adversarial lens. CI takes about 25 minutes and a queue batch about 15.
+Review servers use ports 4800 to 4899; 4553 is the owner's dashboard. A job's cap is twice its
+kind's seed minutes (below): pass `--typical 80` for a large two-issue layer, `--typical 45` for a
+full-adversarial lens. CI takes about 25 minutes and a queue batch about 15.
 
 ```json
 {
@@ -95,6 +88,17 @@ are below; the cap is twice the seed, so pass `--typical 80` for a large two-iss
   "claude_args": ["--permission-mode", "auto"],
   "strip_env": ["GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "SSH_AUTH_SOCK"],
   "push_hosts": ["https://github.com/", "git@github.com:", "ssh://git@github.com/"],
+  "suites": {
+    "scope_command": ["scripts/ci_scope.py", "--paths"],
+    "commands": [
+      {"name": "dashboard", "lanes": ["python_suites"], "typical_s": 616,
+       "run": "python3 scripts/run_tests.py -s compass/skills/compass/tests -t . -j {j}"},
+      {"name": "scripts", "lanes": ["python_suites"], "typical_s": 702, "reach": "scripts/tests/*",
+       "paths": ["scripts/*", ".github/*", ".claude/*"],
+       "run": "python3 scripts/run_tests.py -s scripts/tests -t scripts/tests -j {j}"},
+      {"name": "vitest", "lanes": ["frontend", "contract", "frontend_docs"], "run": "pnpm -s test"}
+    ]
+  },
   "surfaces": {
     "serial": ["web", "shipped_skill", "config", "fingerprint", "flaky_ledger"],
     "globs": {

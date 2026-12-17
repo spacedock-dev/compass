@@ -439,3 +439,35 @@ code the rebuild introduced, and one fix round took them all:
   push run. A queue run turns on every lane of every PR ahead of it, so independent groups queued
   together cost one run, not one each. The queue's own settings and push-run coalescing are the
   rest of #1697, outside the skill.
+
+## [Suites sized by lane](cards/review.md#lenses) and [affected modules in fix rounds](cards/review.md#fix-rounds), 2026-12-17
+
+- Project 7's burndown (issue #1692; ten cores, `-j 3`) spent about 25 minutes on each coordinator
+  suite run: the dashboard suite (616 s), the scripts suite (702 s) and Vitest, serially through the
+  lock. The scripts suite ran on every group. The #1680 fix round ran only the modules it edited,
+  and failures in four others (`test_ci_read`, `test_footer_lines`, `test_contracts`,
+  `test_terminal_goal`) surfaced only at the coordinator's suite, which cost another round and
+  another suite. The #1685 suite ran while lenses read, which is now the rule, restarted at each
+  fix round's hand-back rather than once the round is over.
+- `sized_suites.py` takes its lanes from `scripts/ci_scope.py`, as `scripts/pre_pr.py` does, and
+  fails open. Lanes alone would have skipped nothing on the twelve merges from `b32216009` to
+  `efa449f1b`: each turned `python_suites` on, and `frontend` or `contract`. They save on docs-only, Python-only and
+  scripts-only changes. The scripts suite also needs a changed path under `scripts/`, `.github/` or
+  `.claude/`, or a scripts test that reaches the change. On #1685's diff (`efa449f1b`), 45 of the 75
+  scripts test modules reach it (32 through its three runtime Python files alone), so that suite
+  would still have run: by this measure it was not wasted. Every file `codex_parser_stamp.py
+  --files` lists reaches `test_codex_case_sources` and `test_codex_parser_stamp` by import, so the
+  reach check covers the fingerprint rule without naming the surface. Seeds for a skipped suite's
+  saving are the 616 s and 702 s above; Vitest has no seed until a run measures it.
+- `affected_tests.py`, measured on #1680's change (`a550aedc0`, against its parent; the brief named
+  `efa449f1b`, which is #1685's): its 21 non-test files reach 325 of 375 test modules (285 of 300
+  dashboard, 40 of 75 scripts) in about 6 s, and the list includes all four modules above. Each of
+  those imports `http_api`, `reading` or `project_context` directly, and any one of the six changed
+  runtime modules alone reaches all four. The first version followed every import and listed 353:
+  the dashboard `tests/__init__.py` imports `support.py`, which imports nearly the whole runtime, and
+  a string such as `"reading.py"` matched a module by prefix. It now follows a test's own imports and
+  then only non-test modules, and takes a dotted string as an import only when two or more of its
+  parts name a module. Direct imports alone list 219 and also catch the four. The runtime is dense:
+  `reading.py` alone reaches 316 modules, a leaf such as `footer_lines.py` 88. A fixture
+  directory's name counts only under a test directory: `frontend/src/drift/` made every test that
+  says "drift" match.

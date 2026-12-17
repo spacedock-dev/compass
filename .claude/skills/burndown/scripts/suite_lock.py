@@ -75,6 +75,18 @@ def main(argv: list[str] | None = None) -> int:
         print("suite_lock: no command after --", file=sys.stderr)
         return 2
     lock = Path(args.lock) if args.lock else default_lock()
+    code, _ = run_locked(command, lock, args.min_free, args.poll)
+    return code
+
+
+def run_locked(
+    command: list[str],
+    lock: Path,
+    min_free: float = 30.0,
+    poll: float = 30.0,
+    cwd: Path | None = None,
+) -> tuple[int, float]:
+    """Hold the lock, wait for free memory, run the command; its status and its own wall time."""
     lock.parent.mkdir(parents=True, exist_ok=True)
     with lock.open("a") as handle:
         waited = time.time()
@@ -85,11 +97,11 @@ def main(argv: list[str] | None = None) -> int:
             fcntl.flock(handle, fcntl.LOCK_EX)
         while True:
             reading = bdlib.system_reading()
-            if reading.free_pct is not None and reading.free_pct >= args.min_free:
+            if reading.free_pct is not None and reading.free_pct >= min_free:
                 break
             seen = "unreadable" if reading.free_pct is None else f"{reading.free_pct:.0f}%"
-            print(f"suite_lock: free memory {seen}, need {args.min_free:.0f}%; waiting", flush=True)
-            time.sleep(args.poll)
+            print(f"suite_lock: free memory {seen}, need {min_free:.0f}%; waiting", flush=True)
+            time.sleep(poll)
         jobs = worker_count(other_heavy_jobs(), reading)
         command = [part.replace("{j}", str(jobs)) for part in command]
         print(
@@ -97,7 +109,10 @@ def main(argv: list[str] | None = None) -> int:
             f"running {' '.join(command)}",
             flush=True,
         )
-        return subprocess.call(command)
+        started = time.monotonic()
+        # No cwd keyword unless asked: callers and tests pass the argv alone.
+        code = subprocess.call(command, cwd=cwd) if cwd else subprocess.call(command)
+        return code, time.monotonic() - started
 
 
 if __name__ == "__main__":
