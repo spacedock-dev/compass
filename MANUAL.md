@@ -225,6 +225,10 @@ before trimming and after redaction. If Compass cannot verify the match, it hide
 the notes and refuses goal and group changes.
 Keep a copy of your goal outside Compass. Even `--forget` keeps these records intact
 and tells you if it kept discard records or progress check history.
+If an annotation repeats a field or its session id needs repair, Compass leaves
+that annotation alone. It also keeps goal revisions with missing or invalid numbers
+and tells you when it finds them. It can still clear progress check history on a
+matched annotation with a damaged revision.
 
 | Option | Behavior and default |
 |---|---|
@@ -392,8 +396,8 @@ hours are forwarded.
 
 | Code | Meaning |
 |---|---|
-| `0` | Help, the version, a session listing, a drift reading or diagnosis completed; `--footer`, `--forward-usage` and `--plan-slice` always, including when they printed or sent nothing; status found a running Compass; serving ended normally; daemon startup or stop succeeded; or forget stored model calls as paused and finished its summary-store cleanup. `--stop` can succeed when no instance is running. |
-| `1` | Status found no running Compass, found it with every connection in use, or could not check because the connection was blocked, or startup/stop/forget failed or was refused. A foreign process is not stopped. `--sessions` found no running Compass, or its answer could not be read. `--drift` refused, or no new reading was produced. |
+| `0` | Help, the version, a session listing, a drift reading or diagnosis completed; `--footer`, `--forward-usage` and `--plan-slice` always, including when they printed or sent nothing; status found a running Compass; serving ended normally; daemon startup or stop succeeded; or `--forget` paused model calls, finished summary cleanup and completed any required annotation write. `--stop` can succeed when no instance is running. |
+| `1` | Status found no running Compass, found it with every connection in use, or could not check because the connection was blocked, or startup, stop or `--forget` failed or was refused. This includes a failed write to the annotation file. A foreign process is not stopped. `--sessions` found no running Compass, or its answer could not be read. `--drift` refused, or no new reading was produced. |
 | `130` | `--drift` was interrupted with Ctrl+C. It cancels only a job positively identified as started by this invocation. After an interrupted POST it reads the board once and reports running, absent or unknown without cancelling a job it found there. After a completed job it says the reading ended. |
 | `2` | Invalid command-line syntax or rejected values/combinations, reported by the argument parser. |
 
@@ -403,7 +407,10 @@ same refusal to its launching command. A failure writing only the later `.origin
 reported but permits serving, since the published state file still blocks `--forget`.
 
 Diagnosis can exit `0` while reporting missing or unreadable stores; inspect its report.
-Forget prints separate outcomes for its stores: exit `0` alone does not prove every file was removed.
+`--forget` reports each store separately. Exit `0` can include records Compass kept because it
+could not match them safely. If Compass cannot write the annotation file, it exits `1` and
+leaves that file unchanged. Other stores may already have changed. Check write access to the
+file and its folder, then run `--forget` again.
 
 ## Examples
 
