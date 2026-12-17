@@ -26,15 +26,18 @@ from compass_runtime.collectors import opencode as opencode_collector
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
+from . import test_plan_links
 from .support import (
     SERVER_PATH,
     STORE_OVERRIDES,
     RuntimeTestCase,
     collect,
     collect_claude,
+    collect_json,
     config_patch,
     diagnose,
     make_runtime,
+    reset_runtime,
     runtime,
     state_of,
     store_patch,
@@ -2230,6 +2233,71 @@ class CollectorFailureBoundaryTest(RuntimeTestCase):
                 sids, notice = self._published("goose")
                 self.assertEqual(["g1", "g2"], sorted(sids))
                 self.assertIsNone(notice)
+
+    @staticmethod
+    def _opencode_board(root: Path, *, plan: bool) -> tuple[dict[str, Any], dict[str, Any]]:
+        with store_patch(OPENCODE_DATA=str(root)), config_patch(plan_enabled=plan):
+            reset_runtime()  # The board caches by time window and show_all across store changes.
+            payload = json.loads(collect_json())
+        rows = {s["sid"]: s for s in payload["sessions"] if s["harness"] == "opencode"}
+        harness = next(h for h in payload["harnesses"] if h["key"] == "opencode")
+        return rows, harness
+
+    def test_a_reader_keeps_both_opencode_sessions_when_a_helper_title_is_binary_or_null(
+        self,
+    ) -> None:
+        for version, title in ((2, b"\x80\xff"), (2, None), (1, b"\x80\xff")):
+            with tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                now = time.time()
+                if version == 2:
+                    db = test_plan_links.LaneJoinPublicationTest.seed_opencode_v2_store(
+                        root, root / "atlas", root / "signal", now
+                    )
+                    with contextlib.closing(sqlite3.connect(db)) as con, con:
+                        con.execute(
+                            "UPDATE session_v2 SET title = ? WHERE id = 'ses_child'", (title,)
+                        )
+                else:
+                    stamp = int(now * 1000)
+                    SqliteCollectorTest._opencode_db(
+                        root / "opencode.db",
+                        [
+                            ("ses_work", None, "/w", "Fix the queue", stamp, None),
+                            ("ses_child", "ses_work", "/w", title, stamp, None),
+                            ("ses_idle", None, "/other", "Read the log", stamp, None),
+                        ],
+                        models={"ses_child": "worker-model"},
+                    )
+                for plan in (True, False):
+                    with self.subTest(version=version, title=title, plan=plan):
+                        rows, harness = self._opencode_board(root, plan=plan)
+                        self.assertEqual({"ses_work", "ses_idle"}, rows.keys())
+                        self.assertEqual(
+                            [("subagent", "worker-model")],
+                            [(a["name"], a["model"]) for a in rows["ses_work"]["subagents"]],
+                        )
+                        self.assertIsNone(harness["error"])
+                        self.assertNotIn("next_step", harness)
+
+    def test_a_reader_is_told_to_check_opencode_when_session_classification_fails(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            test_plan_links.LaneJoinPublicationTest.seed_opencode_v2_store(
+                root, root / "atlas", root / "signal", time.time()
+            )
+            for plan in (True, False):
+                with (
+                    self.subTest(plan=plan),
+                    mock.patch.object(opencode_collector, "_v2_lifecycle", side_effect=ValueError),
+                ):
+                    rows, harness = self._opencode_board(root, plan=plan)
+                    self.assertEqual({}, rows)
+                    self.assertEqual(
+                        "Compass can't list all OpenCode sessions. Check your sessions in OpenCode.",
+                        harness["error"],
+                    )
+                    self.assertEqual("check_opencode", harness.get("next_step"))
 
     def test_a_reader_keeps_other_opencode_stores_when_one_mixes_layouts(self) -> None:
         stamp = int(time.time() * 1000)

@@ -5864,7 +5864,11 @@ class LaneJoinPublicationTest(unittest.TestCase):
         self.assertEqual([], self.read_plan(app)["unreadSessionStores"])
 
     def seed_opencode_v2_lanes(self, now: float) -> Path:
-        db = self.root / "opencode.db"
+        return LaneJoinPublicationTest.seed_opencode_v2_store(self.root, self.repo, self.other, now)
+
+    @staticmethod
+    def seed_opencode_v2_store(root: Path, repo: Path, other: Path, now: float) -> Path:
+        db = root / "opencode.db"
         stamp = int(now * 1000)
         with contextlib.closing(sqlite3.connect(db)) as con, con:
             con.executescript("""
@@ -5895,8 +5899,8 @@ class LaneJoinPublicationTest(unittest.TestCase):
                    :stamp, :stamp - 5000, :stamp - 2000, :stamp, 'interrupted')
                 """,
                 {
-                    "repo": str(self.repo),
-                    "other": str(self.other),
+                    "repo": str(repo),
+                    "other": str(other),
                     "stamp": stamp,
                     "main": json.dumps({"id": "main-model", "providerID": "test"}),
                     "worker": json.dumps({"id": "worker-model", "providerID": "test"}),
