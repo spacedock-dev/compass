@@ -35,11 +35,11 @@ python3 $S/supervise.py start <run-dir>
 python3 $S/run_state.py watch <run-dir> --name coord   # in the background
 ```
 
-Run dir in the scratchpad; owner gets `<run-dir>/status.html`. Re-arm the watcher the turn it
-exits, before replying; its cursor resumes. Wrap each wait on the owner in `run_state.py wait
-<run-dir> start|stop`; record each correction with `run_state.py correction <run-dir> "<text>"`.
-After a compaction, run `run_state.py report <run-dir>` and read only `HANDOFF.md`. Read
-`checkpoint.py status <run-dir>` at every event: what can start, waits or collides.
+Run dir in the scratchpad; the owner reads `status.html`. Re-arm the watcher the turn it exits,
+before replying; its cursor resumes. Wrap owner waits in `run_state.py wait <run-dir> start|stop`.
+Log owner decisions with `run_state.py ruling <run-dir> "<text>"`, and only the owner correcting
+you with `correction`. After a compaction, run `run_state.py report <run-dir>` and read only
+`HANDOFF.md`. Read `checkpoint.py status <run-dir>` at every event.
 
 ## Stages
 
@@ -79,7 +79,7 @@ Moving an issue out so the scope reads complete needs the owner's yes; the repor
 
 ## Stop and ask
 
-`checkpoint.py status` prints each rule's evidence. Stop when: a design read is refused after
+Stop (`checkpoint.py status` prints the evidence) when: a design read is refused after
 approval; a full-adversarial arbiter says NO-GO; a second fix round names no user-visible
 regression; CI is red twice on a head after local green; a PR wants a second lens round; the plan
 changes beyond its approval; a stage model keeps failing; work (owner waits excluded) passes the

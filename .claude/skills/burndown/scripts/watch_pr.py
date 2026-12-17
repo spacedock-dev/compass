@@ -5,7 +5,8 @@ It never arms at creation: it arms (`gh pr merge --squash --match-head-commit`) 
 check on the current head has completed green, every completed job's log was read, no test passed
 only on retry in a module the branch touches, every other retried test has a ledger row, and, when
 the branch can behave differently on macOS, a macOS job ran and passed on this head (the merge queue
-runs no macOS leg; a skipped one is not a pass). Whenever the head is not safe to arm (running,
+runs no macOS leg; a skipped one is not a pass). It never arms a draft; it keeps watching until
+the PR is ready. Whenever the head is not safe to arm (running,
 red or held), it turns off auto-merge armed by hand. Only a required check's failure is red; any
 other failed check is reported as a note and never holds the merge. A red head counts toward the
 stop rule once per failing run, however often it is polled. Each step records the PR and its head
@@ -198,7 +199,8 @@ SNAPSHOT_QUERY = """
 query($owner: String!, $repo: String!, $pr: Int!) {
   repository(owner: $owner, name: $repo) {
     pullRequest(number: $pr) {
-      state mergeStateStatus headRefOid autoMergeRequest { enabledAt } mergeQueueEntry { state }
+      state isDraft mergeStateStatus headRefOid autoMergeRequest { enabledAt }
+      mergeQueueEntry { state }
     }
   }
 }"""
@@ -401,6 +403,7 @@ class Watcher:
             self.args.arm
             and result.armable
             and state == "OPEN"
+            and not snap.get("isDraft")
             and not entry
             and not snap.get("autoMergeRequest")
         ):

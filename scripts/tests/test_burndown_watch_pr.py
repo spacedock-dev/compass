@@ -268,6 +268,18 @@ class WatcherTest(TempDirTest):
         self.assertIn("--match-head-commit", merge[0])
         self.assertIn("armed", self.events())
 
+    def test_it_never_arms_a_draft_and_arms_once_it_is_ready(self) -> None:
+        self.scene([check("Tests", "SUCCESS")], isDraft=True)
+        self.assertIsNone(self.watcher.step())
+        self.assertEqual(self.merges(), [])
+        self.assertNotIn("armed", self.events())
+        query = json.loads(self.calls.read_text(encoding="utf-8").splitlines()[0])
+        self.assertTrue(any("isDraft" in arg for arg in query))
+        self.scene([check("Tests", "SUCCESS")], isDraft=False)
+        self.assertIsNone(self.watcher.step())
+        self.assertEqual(len(self.merges()), 1)
+        self.assertIn("armed", self.events())
+
     def test_auto_merge_armed_before_checks_finish_is_turned_off(self) -> None:
         self.scene([check("Tests", None)], autoMergeRequest={"enabledAt": "now"})
         self.watcher.step()

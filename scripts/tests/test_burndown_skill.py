@@ -118,7 +118,7 @@ class SkillLinksTest(unittest.TestCase):
             names.update(
                 re.findall(
                     r"`((?:run_state|dispatch|supervise|checkpoint|wt|watch_pr|"
-                    r"surface_lock|suite_lock|check_handback)\.py)",
+                    r"surface_lock|suite_lock|check_handback|sized_suites|affected_tests)\.py)",
                     text,
                 )
             )
@@ -139,6 +139,9 @@ class SkillLinksTest(unittest.TestCase):
                 "test_burndown_watch_pr.py",
                 "test_burndown_surface_lock.py",
                 "test_burndown_shell.py",
+                "test_burndown_replay.py",
+                "test_burndown_sized_suites.py",
+                "test_burndown_affected_tests.py",
             }
             <= tests
         )

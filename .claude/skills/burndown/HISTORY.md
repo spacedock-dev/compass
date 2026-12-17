@@ -373,3 +373,143 @@ code the rebuild introduced, and one fix round took them all:
   `suite_lock.py` or `run_tests.py`, the supervisor now reports `suite_running` once, with the
   silence, tree CPU, process count and suite processes it measured, instead of a hang. The cap
   still bounds the job.
+
+## [Reproduce before dispatch, stop and relaunch](cards/build.md#the-coordinators-part) and [the fix list](cards/review.md#arbitrate), 2026-12-17
+
+- The project 7 burndown dispatched #1685 with two causes, E and F. F had been read from the
+  frontend code and never reproduced; rendering the board later refuted it. By then the builder was
+  well into F's remedy, publishing the server's step to the board, and both review lenses found it
+  regressed records with zero checks and records whose checks appear only in the scan counts.
+  Undoing it cost a fix round of about 35 minutes. Every finding handed to a builder or fix round
+  now carries a reproduction the coordinator ran, recorded in its task.
+- `dispatch.py` could not stop a job or amend its task: the coordinator could wait, or kill the
+  process group by hand and leave state saying it still ran. `dispatch.py stop` now ends the job's
+  process tree, marks it exited with reason `stopped` and logs the coordinator's reason as an event
+  the watcher prints, before the supervisor can read it as a failed exit. `dispatch.py relaunch`
+  starts it again as `<job>-r1` on a corrected prompt in the same worktree, so the builder's commits
+  and uncommitted work survive. Neither removes a worktree; that stays with `wt.py remove`.
+
+## [Owner rulings](SKILL.md#start-or-resume), 2026-12-17
+
+- `run_state.py correction` was the only way to record an owner decision, so the same run filed
+  rulings as corrections twice. The report then counted them as corrections, and each correction
+  announces an `owner-correction` event checkpoint. `run_state.py ruling` records a decision under
+  `rulings` with an `owner_ruling` event and no checkpoint, and HANDOFF.md and `status.html` count
+  rulings and corrections apart.
+
+## [Verify task](templates/verify.md), 2026-12-17
+
+- The same run's real-session verification agent had its task widened three times mid-run, each by
+  a new message: first identity binding, then the artifacts it created, then rendering the board.
+  The verify template fixes at dispatch what to record for each session (level, reason sentence,
+  next step, staleness, withheld reason, evidence time, model calls spent) and how to render each
+  surface, and sends anything outside that list to the hand-back.
+
+## [Status comment on a refuted premise](adapters/github.md#understand), 2026-12-17
+
+- Status comments followed the stage, not the state of the work: when a premise was refuted
+  mid-build, the issue's comment still described the old remedy until the next stage change. It is
+  now updated when the premise falls.
+
+## [Zero-call replay](cards/land.md#before-opening) and [the final check](cards/reconcile.md#verification-issues), 2026-12-17
+
+- The 2026-12-16 burndown of project 7 put its real-session check (#1630) last. It found three
+  problems after the work had landed: #1680 (a finished session's own transcript went unread),
+  #1685 and #1681. Each cost a full cycle of build, review, fix round, local suites, CI, merge
+  queue and another real check: several hours in all.
+- Most of that check needs no model call. During the run the coordinator improvised the tooling by
+  hand. Replaying real sessions on copies of the Compass home with the model stubbed caught the
+  identity-binding and created-artifact questions before any real call. Capturing the board's GET
+  answers and rendering its own progress card under jsdom, with every POST refused, rendered four
+  cards in about 7 seconds and showed that one finding read from the code was wrong. `replay.py`
+  is that tooling, maintained and tested. On 2026-12-17 it reproduced that run's board and server
+  lines for its four sessions on 48569dbfc line for line, with 0 model calls, in about 85 seconds
+  including the archive's install; with the paseo-plugins panel it reproduced the whole summary.
+- The replay's output is what the board says about real sessions, so it stays on the machine and
+  the coordinator runs it: delegates run on other providers.
+- To fit the card's budget, the land card now points to `watch_pr.py`'s docstring for when a head
+  is green instead of restating the conditions.
+
+## [Queue independent groups together](cards/land.md#watch-and-land), 2026-12-17
+
+- The last 60 quality-gate runs (read 2026-12-17) held 18 merge-queue runs, all green, averaging
+  11 minutes (14 at most); the push to `main` after each landing ran the portability legs again,
+  averaging 18 minutes when green. Project 7's burndown landed eight Compass PRs in four slices
+  over two days, and each slice and each later fix paid its own pull request CI, queue run and
+  push run. A queue run turns on every lane of every PR ahead of it, so independent groups queued
+  together cost one run, not one each. The queue's own settings and push-run coalescing are the
+  rest of #1697, outside the skill.
+
+## [Suites sized by lane](cards/review.md#lenses) and [affected modules in fix rounds](cards/review.md#fix-rounds), 2026-12-17
+
+- Project 7's burndown (issue #1692; ten cores, `-j 3`) spent about 25 minutes on each coordinator
+  suite run: the dashboard suite (616 s), the scripts suite (702 s) and Vitest, serially through the
+  lock. The scripts suite ran on every group. The #1680 fix round ran only the modules it edited,
+  and failures in four others (`test_ci_read`, `test_footer_lines`, `test_contracts`,
+  `test_terminal_goal`) surfaced only at the coordinator's suite, which cost another round and
+  another suite. The #1685 suite ran while lenses read, which is now the rule, restarted at each
+  fix round's hand-back rather than once the round is over.
+- `sized_suites.py` takes its lanes from `scripts/ci_scope.py`, as `scripts/pre_pr.py` does, and
+  fails open. Lanes alone would have skipped nothing on the twelve merges from `b32216009` to
+  `efa449f1b`: each turned `python_suites` on, and `frontend` or `contract`. They save on docs-only, Python-only and
+  scripts-only changes. The scripts suite also needs a changed path under `scripts/`, `.github/` or
+  `.claude/`, or a scripts test that reaches the change. On #1685's diff (`efa449f1b`), 45 of the 75
+  scripts test modules reach it (32 through its three runtime Python files alone), so that suite
+  would still have run: by this measure it was not wasted. Every file `codex_parser_stamp.py
+  --files` lists reaches `test_codex_case_sources` and `test_codex_parser_stamp` by import, so the
+  reach check covers the fingerprint rule without naming the surface. Seeds for a skipped suite's
+  saving are the 616 s and 702 s above; Vitest has no seed until a run measures it.
+- `affected_tests.py`, measured on #1680's change (`a550aedc0`, against its parent; the brief named
+  `efa449f1b`, which is #1685's): its 21 non-test files reach 325 of 375 test modules (285 of 300
+  dashboard, 40 of 75 scripts) in about 6 s, and the list includes all four modules above. Each of
+  those imports `http_api`, `reading` or `project_context` directly, and any one of the six changed
+  runtime modules alone reaches all four. The first version followed every import and listed 353:
+  the dashboard `tests/__init__.py` imports `support.py`, which imports nearly the whole runtime, and
+  a string such as `"reading.py"` matched a module by prefix. It now follows a test's own imports and
+  then only non-test modules, and takes a dotted string as an import only when two or more of its
+  parts name a module. Direct imports alone list 219 and also catch the four. The runtime is dense:
+  `reading.py` alone reaches 316 modules, a leaf such as `footer_lines.py` 88. A fixture
+  directory's name counts only under a test directory: `frontend/src/drift/` made every test that
+  says "drift" match.
+
+## [Draft PR at hand-back](cards/review.md), 2026-12-17
+
+- Owner ruling on #1693: a burndown opens a draft PR as soon as a group's build hands back, so CI
+  runs while the lenses read, and marks it ready after review and any fix round. The order it
+  replaced ran the slow checks in series, twice per group: the coordinator's local suite (about 25
+  minutes on project 7), review, a fix round, the local suite again, then pull request CI (23
+  minutes on average over 60 runs) and the queue. A finding found on a draft costs a second CI run
+  in runner minutes rather than wall clock. AGENTS.md "Calibrating Effort" carries the exception.
+
+## [Supervisor events](cards/delegate.md#supervisor-events): `git_config_changed`, 2026-12-17
+
+- The digest hashed the whole shared `.git/config`. The coordinator's own `wt.py new`, `git push -u`
+  and `git branch -D` write branch-tracking entries there while delegates run, so on project 7 it
+  flagged a docs job and a build that had changed nothing, twice. It now hashes the hooks and the
+  whole config except branch tracking: `branch.*.merge`, and `branch.*.remote` when it names a
+  configured remote. A first version hashed an allowlist of risky keys instead; review showed it
+  missed `diff.external`, `pager.*`, `branch.*.pushRemote`, `remote.pushDefault` and others that
+  run code on a plain `git diff` or send a plain `git push` elsewhere, and a URL in
+  `branch.*.remote` does the same.
+
+
+## [Draft PRs that wait](cards/land.md#before-opening), [the replay owner](templates/verify.md) and [a relaunch](cards/build.md#the-coordinators-part), 2026-12-17
+
+- Review of PR #1706 found the cards disagreeing after drafts moved to hand-back. The land card
+  still held a group waiting on a serial surface unopened; it now opens its draft like any group
+  and waits before `gh pr ready` or queueing, and the review card names the replay gate beside
+  `gh pr ready`. The verify template handed a delegate the replay command, which the land card and
+  `replay.py` keep with the coordinator; the delegate now gets only its result without session
+  content. A stopped job's relaunch skipped the sweep the cleanup card requires after a capped
+  kill, so a stale process could hold its worktree.
+- The same review measured four script gaps: `watch_pr.py --arm` called `gh pr merge` on a draft,
+  which GitHub refuses, so it now waits for the PR to be ready; `sized_suites.py` read a lane the
+  profile did not know as off and skipped every suite, where `pre_pr.py` runs the whole list, so
+  it now fails open on one (`suites.known_lanes` lists the rest); the paseo-plugins install suite
+  skipped every plugin on a `.github/` change, which CI tests on every plugin (`every_dir`); and a
+  SIGTERM to `replay.py` left the board holding its port, since it runs in its own session, so a
+  stop signal now raises and the board is stopped. The replay now also passes `--no-usage` and
+  refuses output inside the panel repository.
+- To fit the total load, the cleanup card dropped what `wt.py` enforces itself (the sweep's
+  ownership limits, the pid reuse check, the pause between removals) and the review card its
+  reason for opening a draft early.

@@ -26,6 +26,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import bdlib
 import dispatch
+import run_state
 
 if TYPE_CHECKING:
     from tests.burndown_support import (
@@ -286,7 +287,7 @@ def write_exe(path: Path, body: str) -> Path:
     return path
 
 
-class LaunchTest(TempDirTest):
+class LaunchFixture(TempDirTest):
     def setUp(self) -> None:
         super().setUp()
         self.run_dir = make_run(self.root)
@@ -340,6 +341,8 @@ class LaunchTest(TempDirTest):
         base.update(values)
         return argparse.Namespace(**base)
 
+
+class LaunchTest(LaunchFixture):
     def test_a_job_runs_capped_with_its_prompt_on_stdin_and_leaves_an_exit_record(self) -> None:
         job = dispatch.launch(self.run_dir, self.args("echo", "cat"), PROFILE)
         record = wait_for(Path(job["exit_file"]))
@@ -540,6 +543,113 @@ class LaunchTest(TempDirTest):
         self.assertNotIn("resume", calls.read_text(encoding="utf-8"))
         events = [e["type"] for e in bdlib.read_jsonl(self.run_dir / "events.jsonl")]
         self.assertIn("resume_unavailable", events)
+
+
+class StopAndRelaunchTest(LaunchFixture):
+    """A job whose premise was refuted is stopped with the reason, and restarts on a corrected
+    task in the worktree that holds its work."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        # capped.sh waits this long between TERM and KILL; nothing here needs the grace.
+        patcher = mock.patch.dict(os.environ, {"CAPPED_GRACE_SECONDS": "0"})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        # The builder's uncommitted work, which a stop must never touch.
+        (self.worktree / "work-in-progress.txt").write_text("half done\n", encoding="utf-8")
+
+    def gone(self, job: dict[str, Any]) -> bool:
+        deadline = time.time() + 10
+        while time.time() < deadline:
+            if not bdlib.same_process(int(job["pid"]), job.get("start")):
+                return True
+            time.sleep(0.05)
+        return False
+
+    def test_stop_ends_the_job_records_the_reason_the_watcher_shows_and_keeps_the_worktree(
+        self,
+    ) -> None:
+        job = dispatch.launch(self.run_dir, self.args("build-g1", "sleep", "30"), PROFILE)
+        out, err = io.StringIO(), io.StringIO()
+        argv = ["stop", str(self.run_dir), "build-g1", "--reason", "cause F refuted on the board"]
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = dispatch.main(argv)
+        self.assertEqual(code, 0, err.getvalue())
+        self.assertIn("worktree kept", out.getvalue())
+        self.assertTrue(self.gone(job))
+        stored = bdlib.read_state(self.run_dir)["jobs"]["build-g1"]
+        self.assertEqual(stored["state"], "exited")
+        self.assertEqual(stored["reason"], "stopped")
+        self.assertEqual(stored["stop_reason"], "cause F refuted on the board")
+        self.assertEqual(
+            (self.worktree / "work-in-progress.txt").read_text(encoding="utf-8"), "half done\n"
+        )
+        events = bdlib.read_jsonl(self.run_dir / "events.jsonl")
+        stopped = [e for e in events if e["type"] == "stopped"]
+        self.assertEqual(len(stopped), 1)
+        self.assertEqual(stopped[0]["reason"], "cause F refuted on the board")
+        watched = io.StringIO()
+        with contextlib.redirect_stdout(watched):
+            run_state.watch(self.run_dir, "test", max_seconds=0, poll=0)
+        self.assertIn("stopped", watched.getvalue())
+        self.assertIn("cause F refuted on the board", watched.getvalue())
+        self.assertNotIn("build-g1", run_state.unread_handbacks(bdlib.read_state(self.run_dir)))
+
+    def test_stop_needs_a_reason_and_a_running_job(self) -> None:
+        job = dispatch.launch(self.run_dir, self.args("done", "true"), PROFILE)
+        wait_for(Path(job["exit_file"]))
+        with self.assertRaisesRegex(bdlib.BurndownError, "reason"):
+            dispatch.stop(self.run_dir, "done", "  ")
+        with bdlib.update_state(self.run_dir) as state:
+            state["jobs"]["done"]["state"] = "exited"
+        with self.assertRaisesRegex(bdlib.BurndownError, "not running"):
+            dispatch.stop(self.run_dir, "done", "too late")
+        with self.assertRaisesRegex(bdlib.BurndownError, "no job"):
+            dispatch.stop(self.run_dir, "missing", "typo")
+
+    def test_a_stopped_builder_relaunches_on_the_corrected_prompt_in_the_same_worktree(
+        self,
+    ) -> None:
+        # The fake Claude prints where it ran and its prompt, and keeps working until it is given
+        # the corrected task.
+        write_exe(
+            self.bin / "claude",
+            'body=$(cat); echo "cwd:$(pwd -P)"; echo "$body"\n'
+            'case "$body" in *CORRECTED*) ;; *) sleep 30 ;; esac\n',
+        )
+        args = self.args("build-g1", kind="build", cli="claude", model="sonnet", effort="medium")
+        job = dispatch.launch(self.run_dir, args, PROFILE)
+        with self.assertRaisesRegex(bdlib.BurndownError, "still running"):
+            dispatch.relaunch(self.run_dir, "build-g1", PROFILE, str(self.prompt))
+        dispatch.stop(self.run_dir, "build-g1", "cause F refuted")
+        self.assertTrue(self.gone(job))
+        corrected = self.run_dir / "prompts" / "build-g1-r1.md"
+        corrected.write_text("CORRECTED TASK: cause E only\n", encoding="utf-8")
+        again = dispatch.relaunch(self.run_dir, "build-g1", PROFILE, str(corrected))
+        record = wait_for(Path(again["exit_file"]))
+        self.assertEqual(record["reason"], "exit")
+        self.assertEqual(again["id"], "build-g1-r1")
+        self.assertEqual(again["worktree"], job["worktree"])
+        self.assertEqual(
+            (again["kind"], again["model"], again["effort"]), ("build", "sonnet", "medium")
+        )
+        text = Path(again["output"]).read_text(encoding="utf-8")
+        self.assertIn(f"cwd:{self.worktree.resolve()}", text)
+        self.assertIn("CORRECTED TASK", text)
+        self.assertTrue((self.worktree / "work-in-progress.txt").is_file())
+        state = bdlib.read_state(self.run_dir)
+        self.assertEqual(state["jobs"]["build-g1"]["relaunched_to"], "build-g1-r1")
+        relaunched = [
+            e for e in bdlib.read_jsonl(self.run_dir / "events.jsonl") if e["type"] == "relaunch"
+        ]
+        self.assertEqual(relaunched[0]["to"], "build-g1-r1")
+        with self.assertRaisesRegex(bdlib.BurndownError, "already relaunched"):
+            dispatch.relaunch(self.run_dir, "build-g1", PROFILE, str(corrected))
+
+    def test_a_relaunch_of_a_relaunch_takes_the_next_number(self) -> None:
+        state: dict[str, Any] = {"jobs": {"build-g1": {}, "build-g1-r1": {}}}
+        self.assertEqual(dispatch.relaunch_label(state, "build-g1-r1"), "build-g1-r2")
+        self.assertEqual(dispatch.relaunch_label({"jobs": {}}, "lens-g2-a"), "lens-g2-a-r1")
 
 
 if __name__ == "__main__":

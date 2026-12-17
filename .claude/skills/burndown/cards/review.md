@@ -1,6 +1,7 @@
 # Review and fix
 
-Review before the PR opens: a finding on an open PR costs a second CI cycle. One lens round per PR.
+Open the PR as a draft when the build hands back; `gh pr ready <n>` after review, any fix round
+and a clean [replay](land.md#before-opening). One lens round per PR.
 
 ## Lenses
 
@@ -19,7 +20,9 @@ Review before the PR opens: a finding on an open PR costs a second CI cycle. One
 - The [lens template](../templates/lens.md) requires a reproduction for every finding, a base
   comparison marking it introduced, made worse or pre-existing, and a mutation test of each new guard.
 - **Freeze the group while a lens reads:** no rebase, restack, amend or stack on top
-  (`checkpoint.py status` lists frozen groups). A rewrite turns correct findings into false ones.
+  (`checkpoint.py status` lists frozen groups).
+- **While lenses read**, run the suites in the background: `sized_suites.py run <wt> --base
+  <base> --run-dir <run-dir> --group <g>`.
 
 ## Arbitrate
 
@@ -29,6 +32,8 @@ Read every lens report yourself. Then:
   ([template](../templates/arbiter.md), `dispatch.py launch --kind arbiter --label arb-<g> --probe
   <dir>`) reruns the lens's probe on the base and the head. Keep the
   lens worktrees until it has; `wt.py remove` refuses while the group is in REVIEW or FIX.
+- The fix list gives each finding's reproduction as run, with its output; code reading is not a
+  reproduction.
 - Full adversarial always gets the arbiter. Its NO-GO is a stop.
 - When lenses disagree on a rule, write the proposed rule and have the arbiter test it.
 - Record each lens and the arbiter (verdict `GO`, `GO with should-fix` or `NO-GO`):
@@ -42,20 +47,21 @@ Read every lens report yourself. Then:
 - A fix round fixes what this change introduced or made worse, and nothing else. The
   [fix-round template](../templates/fix-round.md) says so; a fix that adds an unrequested route,
   option or file is reverted, not reviewed.
-- Resume the builder's Codex session: `dispatch.py launch --kind fix --resume-from <build job>`. The
-  script falls back to a fresh run when resume is unavailable. Give it the arbiter's fix list, with
-  the test that must fail first for each.
+- Resume the builder's Codex session (`dispatch.py launch --kind fix --resume-from <build job>`)
+  with the arbiter's fix list, each naming the test to fail first. It also runs the modules
+  `affected_tests.py` prints. Push its head and rerun `sized_suites.py run` the moment it hands back.
 - Fold a small item this change introduced into a round already running; it costs no extra round.
 - Fix rounds on different layers run in parallel when their files are disjoint; tell each builder
   what the other edits.
 - After the round, rerun every lens probe and the arbiter's reproductions on the base and on the fix
   head yourself (positive controls). A probe that still fails on the head reopens the finding; one
   that now fails on the base was never testing the change. No second lens pass.
-- After a round with several fixes, walk the live board again (Mode 2): fix rounds have introduced
-  about one new defect per four fixes.
+- A failure a skipped suite or the affected list missed: `sized_suites.py miss <run-dir> --missed
+  <what> --found-by <who>`. Closeout reports `sized_suites.py summary <run-dir>`.
+- After a round with several fixes, walk the live board again (Mode 2).
 - A second fix round needs a named user-visible regression; record it with
   `run_state.py set <run-dir> groups.<g>.regression_named true`. Without one, stop. The second round
   also renders an event checkpoint.
 
 Then `groups.<g>.stage SUBMIT`. Remove the lens worktrees with `wt.py remove` once the branch is
-pushed; before that their detached heads are on no remote, and it refuses.
+pushed; before, their detached heads are on no remote and it refuses.

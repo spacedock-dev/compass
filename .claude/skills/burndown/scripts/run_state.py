@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Own a burndown run's state: init, group, approve, set, get, wait, correction, event, ledger,
-scope, verdict, report, watch.
+"""Own a burndown run's state: init, group, approve, set, get, wait, correction, ruling, event,
+ledger, scope, verdict, report, watch.
 
 One run directory holds every file: state.json (written only through this module or the other
 burndown scripts), events.jsonl, ledger.jsonl, samples.jsonl, HANDOFF.md and status.html. The two
@@ -218,6 +218,35 @@ def owner_correction(run_dir: Path, text: str) -> str:
         return key
 
 
+def owner_ruling(run_dir: Path, text: str, issue: str | None = None) -> str:
+    """Record an owner decision. Unlike a correction, it raises no checkpoint."""
+    with bdlib.update_state(run_dir) as state:
+        rulings = state.get("rulings")
+        if isinstance(rulings, list):
+            # Older runs kept a plain list; keep it a list.
+            rulings.append(f"{issue}: {text}" if issue else text)
+            key = f"r{len(rulings)}"
+        else:
+            rulings = state["rulings"] = rulings if isinstance(rulings, dict) else {}
+            # By issue when it rules on one, as `set rulings.<issue>` keeps them; a second ruling
+            # on that issue is `<issue>-2`, never an overwrite.
+            number, key = 1, str(issue) if issue else "r1"
+            while key in rulings:
+                number += 1
+                key = f"{issue}-{number}" if issue else f"r{number}"
+            rulings[key] = text
+        bdlib.append_event_unlocked(run_dir, "owner_ruling", key=key, text=text[:300])
+        return key
+
+
+def owner_counts(state: dict[str, Any]) -> dict[str, int]:
+    """Rulings and corrections, counted apart: a ruling is not the coordinator's error."""
+    return {
+        "rulings": len(keyed_lines(state.get("rulings"))),
+        "corrections": len(state.get("owner_corrections") or []),
+    }
+
+
 def lens_precision(state: dict[str, Any]) -> list[dict[str, Any]]:
     """NO-GO rate and reproduction rate per lens model, from recorded lens verdicts."""
     table: dict[str, dict[str, Any]] = {}
@@ -253,7 +282,9 @@ def unread_handbacks(state: dict[str, Any]) -> list[str]:
     return [
         job_id
         for job_id, job in sorted(state.get("jobs", {}).items())
-        if job.get("state") == "exited" and not job.get("handback_checked")
+        if job.get("state") == "exited"
+        and not job.get("handback_checked")
+        and job.get("reason") != "stopped"
     ]
 
 
@@ -317,6 +348,8 @@ def render_handoff(state: dict[str, Any], run_dir: Path, events: list[dict[str, 
         lines.append(
             f"- Supervisor: pid {supervisor['pid']} ({'alive' if alive else 'NOT RUNNING'})"
         )
+    owner = owner_counts(state)
+    lines.append(f"- Owner rulings: {owner['rulings']}. Owner corrections: {owner['corrections']}.")
     counts = _scope_counts(state)
     lines += ["", "## Scope", "", ", ".join(f"{k} {v}" for k, v in counts.items()) or "unset"]
     for label, key in (
@@ -470,6 +503,7 @@ def render_status(
         for e in reversed(events[-20:])
     )
     counts = _scope_counts(state)
+    owner_count = owner_counts(state)
     system = ", ".join(f"{k} {v}" for k, v in sample.items() if k != "top_foreign") or "no sample"
     return f"""<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta http-equiv="refresh" content="30">
@@ -485,6 +519,7 @@ td,th{{padding:2px 8px;text-align:left}}</style>
 <h2>Groups</h2><table><tr><th>Group</th><th>Issues</th><th>Tier</th><th>Stage</th><th>PR</th>
 <th>Head</th><th>Next</th></tr>{group_rows or "<tr><td>no groups yet</td></tr>"}</table>
 <h2>Waiting on the owner</h2><ul>{owner_items}</ul>
+<p>Owner rulings {owner_count["rulings"]}, corrections {owner_count["corrections"]}.</p>
 <h2>Running</h2><table><tr><th>Job</th><th>Kind</th><th>Model</th><th>Elapsed</th><th>RSS</th>
 <th>State</th></tr>{"".join(rows) or "<tr><td>none</td></tr>"}</table>
 <h2>Blocked</h2><ul>{blocked}</ul>
@@ -640,6 +675,10 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("correction", help="record an owner correction (an event checkpoint)")
     p.add_argument("run_dir")
     p.add_argument("text")
+    p = sub.add_parser("ruling", help="record an owner decision (no checkpoint)")
+    p.add_argument("run_dir")
+    p.add_argument("text")
+    p.add_argument("--issue", help="the issue it rules on; kept as rulings.<issue>")
     p = sub.add_parser("lens-result", help="record a lens or arbiter verdict")
     p.add_argument("run_dir")
     p.add_argument("job")
@@ -680,6 +719,8 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"owner wait closed after {waited / 60:.0f} min")
         elif args.command == "correction":
             print(owner_correction(run_dir, args.text))
+        elif args.command == "ruling":
+            print(owner_ruling(run_dir, args.text, args.issue))
         elif args.command == "event":
             print(json.dumps(bdlib.append_event(run_dir, args.type, **_pairs(args.fields))))
         elif args.command == "ledger":

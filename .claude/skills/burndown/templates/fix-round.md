@@ -9,8 +9,8 @@ already know it; otherwise read the original task file `{{TASK_FILE}}` and the a
 
 {{FINDINGS}}
 
-Each finding names the test that must fail first and the probe that reproduces it under
-`{{RUN_DIR}}`. For each:
+Note `git rev-parse HEAD` before you change anything: that is your starting head. Each finding
+names the test that must fail first and the probe that reproduces it under `{{RUN_DIR}}`. For each:
 
 1. Run its reproduction on the current head and see it fail.
 2. Write the failing test, then the fix.
@@ -27,12 +27,16 @@ Each finding names the test that must fail first and the probe that reproduces i
 
 ## Before hand-back
 
-Run the touched modules, then once the full dashboard suite through the lock (and the scripts suite
-when you touched `scripts/` or the parser fingerprint), plus the static checks in the agent rules.
-Regenerate generated files last, as the original task says.
+Run the modules you edited and every module
+`python3 .claude/skills/burndown/scripts/affected_tests.py {{WORKTREE}} --base <your starting head>`
+prints: a change reaches tests in modules you never opened. Then once the full dashboard suite
+through the lock (and the scripts suite when you touched `scripts/` or the parser fingerprint),
+plus the static checks in the agent rules. Regenerate generated files last, as the original task
+says.
 
 ## Hand-back
 
 Write it to `{{RUN_DIR}}/out/{{LABEL}}.handback.md`: **Commits** (SHA and subject, the last being
 the head), **Fixed** (each finding, its test, its reproduction before and after), **Not fixed**
-(with the reason), **Suites** (exact counts), and **Unexplained failures** (or `None`).
+(with the reason), **Suites** (exact counts, and the affected modules you ran), and
+**Unexplained failures** (or `None`).

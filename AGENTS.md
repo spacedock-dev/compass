@@ -627,7 +627,10 @@ a merge serialization that puts every sibling behind.
 
 **Review the diff in the worktree before opening the PR.** Reviewing after means every PR runs CI
 twice: green, blocked by review, fixed, green again. That was roughly fifteen minutes per PR of
-pure waiting, and it is avoidable by reordering two steps.
+pure waiting, and it is avoidable by reordering two steps. A burndown (the `burndown` skill) instead opens a
+draft PR as soon as a group's build hands back, so CI runs while its lenses read, and marks it ready
+after review and any fix round: the owner ruled that on 2026-12-17, trading a possible second CI
+run in runner minutes for the serial wait.
 
 **Never promote a deferred finding into the current PR.** When an arbiter defers something, file
 it. Promoting it buys another implement-and-CI round for a finding already judged not worth

@@ -38,6 +38,13 @@ They run last, once every other issue is finished, on a live board built from `o
 their group to `VERIFY` when the walk starts. Each closes on its verdict comment. A defect one finds is fixed or filed as above. An owner-gated one goes
 to the owner, not walked.
 
+Delegated real-session verification gets the [verify task](../templates/verify.md).
+
+The final check on real sessions confirms what the group replays showed: before the stage, replay
+`origin/main` against the last group's baseline yourself and give the verify task only its result
+without session content, then spend its few model calls on what a replay cannot show. A
+difference from the replays is a discovery, filed as above.
+
 ## Finish
 
 The scope is complete when a final refetch shows every issue (discoveries filed into it included)

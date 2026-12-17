@@ -3,8 +3,8 @@
 ## Worktree
 
 `python3 $S/wt.py new <run-dir> <name> --branch <branch> --group <g>` creates it from `origin/main`
-(or `--base <parent branch>` for a stack layer), records branch, worktree and base on the group, and
-installs the frontend dependencies, so the commit hook can run. One heavy job per worktree.
+(or `--base <parent branch>` for a stack layer), records it on the group, and installs the frontend
+dependencies the commit hook needs. One heavy job per worktree.
 Overlapping stack layers are built serially in one worktree; a layer whose source files overlap no
 lower layer's ([plan](plan.md#arrange)) gets its own worktree, on the lower layer's head or `main`,
 and builds beside it.
@@ -22,24 +22,22 @@ the same file.
 2. **Mutation proof.** Break each new guard in place, watch a test go red, restore by file copy.
    Never run a mutant that removes a memory, size, count or work cap against input that can grow
    without bound.
-3. **Probes and fixtures** live outside the checkout, under the run directory.
-4. **Focused tests while iterating**, and one story file at a time (profile, Checks). The full
+3. **Focused tests while iterating**, and one story file at a time (profile, Checks). The full
    `pnpm test:stories` runs once per layer, and `pnpm exec vitest run` once per touched component
    directory.
-5. **The full dashboard suite once** before hand-back, through `suite_lock.py --lock
+4. **The full dashboard suite once** before hand-back, through `suite_lock.py --lock
    <run-dir>/suite.lock` (profile, Checks).
    The scripts suite too when the layer touches `scripts/` or the fingerprint.
-6. **Docs.** `sync-docs` in the layer that ships the behaviour, never once for the stack. Never
+5. **Docs.** `sync-docs` in the layer that ships the behaviour, never once for the stack. Never
    advance `docs-synced-through` in a layer. A docs-only branch on a base with a new page layer reruns
    the Vitest files `scripts/ci_scope.py` lists in `frontend_docs_tests`.
-7. **Generated files last.** A web-surface layer ends with `pnpm build`, the built files committed,
+6. **Generated files last.** A web-surface layer ends with `pnpm build`, the built files committed,
    then `pnpm build:check`. Fingerprint stamps are their own last commit (profile, Surfaces).
-8. **Commits** with `git commit -s`, through the hook. No push, no PR, no rebase.
-9. **A criterion that depends on a later layer**: build the reachable part and report the rest under
+7. **Commits** with `git commit -s`, through the hook. No push, no PR, no rebase.
+8. **A criterion that depends on a later layer**: build the reachable part and report the rest under
    `Deferred to <issue>`. Ship working links and controls.
-10. **Hand-back** goes to the run directory, never the worktree root: commit SHAs, what changed for
-    the reader, tests and mutations, suite counts, and an `Unexplained failures` section (`None` when
-    there are none).
+9. **Hand-back** goes to the run directory, never the worktree root: commit SHAs, what changed for
+   the reader, tests and mutations, suite counts, and an `Unexplained failures` section.
 
 ## Check the hand-back
 
@@ -50,13 +48,17 @@ python3 $S/check_handback.py <run-dir>/out/<job>.handback.md --worktree <wt> --r
 For an upper stack layer add `--base <lower head>`, so only this layer's commits are checked. Record
 the head it names: `run_state.py group <run-dir> <g> head=<sha> next="<what comes next>"`.
 
-It refuses a hand-back that does not name the branch head, a worktree with modified or untracked
-files, a missing `Unexplained failures` section, and any unexplained or "under load" failure in a
-module the branch touches. Rerun such a module alone on the base and on the head before anything
-else; a failure that reproduces on the head only is the change's.
+It refuses a hand-back without the branch head or an `Unexplained failures` section, a dirty
+worktree, and any unexplained or "under load" failure in a module the branch touches. Rerun such a
+module alone on the base and on the head first; a failure only the head reproduces is the change's.
 
 ## The coordinator's part
 
+- **Reproduce before dispatch.** Each finding a builder or fix round gets carries a reproduction
+  you ran (a test, a probe, a rendered surface), recorded in its task; code reading is not one.
+  Probes live under the run directory, never a checkout. If one refutes a premise mid-build,
+  `dispatch.py stop` the job with `--reason`, `wt.py sweep <run-dir> <worktree>`, then `relaunch`
+  it with the fixed task as `--prompt` (`<job>-r1`, same worktree).
 - **Mode 2 walk.** Invoke `visual-review-and-fix` in `Mode 2: after development`. What this layer
   introduced goes to the fix round; what predates it is filed with the base comparison. A walk that
   needs a paid reading needs the owner's yes; otherwise name the story or press test that stands in.
