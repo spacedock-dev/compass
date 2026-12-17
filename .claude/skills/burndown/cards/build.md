@@ -57,8 +57,8 @@ module alone on the base and on the head first; a failure only the head reproduc
 - **Reproduce before dispatch.** Each finding a builder or fix round gets carries a reproduction
   you ran (a test, a probe, a rendered surface), recorded in its task; code reading is not one.
   Probes live under the run directory, never a checkout. If one refutes a premise mid-build,
-  `dispatch.py stop` the job with `--reason`, then `relaunch` it with the fixed task as `--prompt`
-  (`<job>-r1`, same worktree).
+  `dispatch.py stop` the job with `--reason`, `wt.py sweep <run-dir> <worktree>`, then `relaunch`
+  it with the fixed task as `--prompt` (`<job>-r1`, same worktree).
 - **Mode 2 walk.** Invoke `visual-review-and-fix` in `Mode 2: after development`. What this layer
   introduced goes to the fix round; what predates it is filed with the base comparison. A walk that
   needs a paid reading needs the owner's yes; otherwise name the story or press test that stands in.

@@ -28,7 +28,8 @@ is replaced. The repository's own AGENTS.md, when it has one, owns the gate over
 - A `.github/` change also runs `node --test '.github/scripts/*.test.mjs'` and
   `node .github/scripts/install-fixtures.mjs`.
 - The coordinator's `sized_suites.py run` picks the `suites` below by changed path: the install
-  test once per changed plugin folder, the `.github/` checks for a `.github/` change.
+  test once per changed plugin folder (every plugin for a `.github/` change, as CI does), the
+  `.github/` checks for a `.github/` change.
 - No Python suites, Storybook, flaky ledger or `ci_scope.py`: `watch_pr.py` finds no macOS rule
   and no retry lines here.
 
@@ -75,7 +76,7 @@ the board runs on, plus `--panel-repo <this checkout> --panel-commit <group head
   },
   "suites": {
     "commands": [
-      {"name": "install", "paths": ["*/*"], "run": "node .github/scripts/install-plugin.mjs {dir}"},
+      {"name": "install", "paths": ["*/*"], "every_dir": [".github/*"], "run": "node .github/scripts/install-plugin.mjs {dir}"},
       {"name": "github", "paths": [".github/*"],
        "run": "node --test '.github/scripts/*.test.mjs' && node .github/scripts/install-fixtures.mjs"}
     ]

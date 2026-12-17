@@ -10,8 +10,8 @@ what its server published. You do not fix and you do not commit. Read
 
 - The sessions: {{SESSIONS}}. The board is at `{{BOARD_URL}}`; the surfaces to render are
   {{SURFACES}}.
-- The replay command, if the profile names a replay script: `{{REPLAY}}`. Use it before anything
-  that spends.
+- The coordinator's zero-call replay, run before this stage: {{REPLAY}} (its result without
+  session content, or `none`). Never run the replay yourself.
 - Model calls allowed: {{CALL_ALLOWANCE}}. With none, spend none: a reading that needs one is
   recorded as not taken, with the reason.
 

@@ -3,6 +3,7 @@ cannot tell, and records each run's lanes, skips and wall time with any misses."
 
 from __future__ import annotations
 
+import ast
 import contextlib
 import io
 import json
@@ -21,9 +22,9 @@ import sized_suites
 import suite_lock
 
 if TYPE_CHECKING:
-    from tests.burndown_support import TempDirTest, commit, git, make_run
+    from tests.burndown_support import REPO_ROOT, TempDirTest, commit, git, make_run
 else:
-    from burndown_support import TempDirTest, commit, git, make_run
+    from burndown_support import REPO_ROOT, TempDirTest, commit, git, make_run
 
 # A stand-in for ci_scope.py: it prints the lanes named in lanes.json, then exits 1 when told to.
 SCOPE = """import json, sys
@@ -75,7 +76,7 @@ class SizedSuitesTest(TempDirTest):
         git(self.repo, "add", ".")
         git(self.repo, "commit", "-q", "--no-verify", "-m", "base")
         self.profile: dict[str, Any] = {
-            "suites": {"scope_command": ["scope.py"], "commands": SUITES}
+            "suites": {"scope_command": ["scope.py"], "known_lanes": ["python"], "commands": SUITES}
         }
 
     def lanes(self, fail: bool = False, **lanes: bool) -> None:
@@ -131,6 +132,33 @@ class SizedSuitesTest(TempDirTest):
         self.assertTrue(all(d.run for d in found.values()))
         self.assertEqual(context["fail_open"], "the scope command prints no frontend lane")
 
+    def test_it_fails_open_when_the_scope_command_turns_on_a_lane_it_does_not_know(self) -> None:
+        self.change("rt/unused.py")
+        self.lanes(python_suites=False, frontend=False, python=True, new_lane=False)
+        found, context = self.plan()
+        self.assertEqual(context["fail_open"], "")
+        self.lanes(python_suites=False, frontend=False, python=True, new_lane=True)
+        found, context = self.plan()
+        self.assertTrue(all(d.run for d in found.values()))
+        self.assertEqual(context["fail_open"], "the scope command turns on unknown lane new_lane")
+
+    def test_compass_knows_every_lane_pre_pr_knows(self) -> None:
+        # Read without importing: pre_pr imports ci_scope from its own folder.
+        tree = ast.parse((REPO_ROOT / "scripts" / "pre_pr.py").read_text(encoding="utf-8"))
+        node = next(
+            n.value
+            for n in tree.body
+            if isinstance(n, ast.Assign)
+            and any(isinstance(t, ast.Name) and t.id == "KNOWN_OUTPUTS" for t in n.targets)
+        )
+        assert isinstance(node, ast.Call)
+        pre_pr_known = set(ast.literal_eval(node.args[0]))
+        with mock.patch.dict(os.environ, {"BURNDOWN_PROFILE": "compass"}):
+            config = bdlib.load_profile()["suites"]
+        named = {lane for suite in config["commands"] for lane in suite.get("lanes", [])}
+        known = named | set(config["known_lanes"]) | {"frontend_docs_tests"}
+        self.assertEqual(known, pre_pr_known)
+
     def test_it_fails_open_with_no_changed_paths_or_no_scope_command(self) -> None:
         self.lanes(python_suites=False, frontend=False)
         git(self.repo, "commit", "-q", "--no-verify", "--allow-empty", "-m", "empty")
@@ -159,6 +187,18 @@ class SizedSuitesTest(TempDirTest):
         self.change(".github/ci.yml", "x\n")
         found, _ = self.plan()
         self.assertEqual(found["install"].reason, "no changed folder holds a package")
+
+    def test_paseo_plugins_installs_every_plugin_when_github_changes(self) -> None:
+        with mock.patch.dict(os.environ, {"BURNDOWN_PROFILE": "paseo-plugins"}):
+            suites = bdlib.load_profile()["suites"]["commands"]
+        install = dict(next(s for s in suites if s["name"] == "install"), run="install {dir}")
+        self.profile = {"suites": {"commands": [install]}}
+        self.change(".github/scripts/ci.mjs", "x\n")
+        found, _ = self.plan()
+        self.assertEqual(found["install"].commands, ["install plugin-a", "install plugin-b"])
+        self.change("plugin-a/index.js", "x\n")
+        found, _ = self.plan()
+        self.assertEqual(found["install"].commands, ["install plugin-a"])
 
     def test_a_run_records_lanes_skips_wall_time_and_the_summary_counts_the_saving(self) -> None:
         run_dir = make_run(self.root)

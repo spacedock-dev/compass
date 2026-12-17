@@ -8,8 +8,10 @@ is on through the suite lock and names every suite it skips with the reason. A s
 lists `paths` or `reach` runs only when a changed path matches one of `paths`, or
 `affected_tests.py` finds a test matching `reach`. A suite with no `lanes` is chosen by those
 alone, and `{dir}` in its command runs it once per changed top-level folder holding a
-package.json. It FAILS OPEN: no changed paths, a scope command that fails or does not print a lane
-a suite names, or any error working out a narrowing runs that suite. `--dry-run` prints the plan.
+package.json, or once per such folder when a changed path matches its `every_dir`. It FAILS OPEN:
+no changed paths, a scope command that fails, does not print a lane a suite names, or turns on a
+lane neither a suite nor `suites.known_lanes` names, or any error working out a narrowing runs
+every suite. `--dry-run` prints the plan.
 
 Each run appends a `suite_run` event with the lanes, the skipped suites with their estimated
 seconds, and each suite's wall time. `miss` records a failure a skipped suite or an affected-test
@@ -79,13 +81,18 @@ def ask_scope(worktree: Path, command: list[str], paths: list[str]) -> tuple[dic
     return lanes, ""
 
 
-def top_dirs(worktree: Path, paths: list[str]) -> list[str]:
-    """Changed top-level folders holding a package.json; every such folder when none changed."""
+def top_dirs(worktree: Path, paths: list[str], every_when: list[str] | None = None) -> list[str]:
+    """Changed top-level folders holding a package.json; every such folder when none changed or
+    a changed path matches one of `every_when`."""
     every = sorted(
-        p.name for p in worktree.iterdir() if p.is_dir() and (p / "package.json").is_file()
+        p.name
+        for p in worktree.iterdir()
+        if p.is_dir() and not p.name.startswith(".") and (p / "package.json").is_file()
     )
+    if not paths or any(fnmatch.fnmatch(p, g) for p in paths for g in every_when or []):
+        return every
     changed = {path.split("/", 1)[0] for path in paths if "/" in path}
-    return [d for d in every if d in changed] if paths else every
+    return [d for d in every if d in changed]
 
 
 def decide(
@@ -110,7 +117,9 @@ def decide(
         else:
             decision.run, decision.reason = narrowed(worktree, paths, suite)
         if decision.run:
-            decision.commands = expand(worktree, command, [] if fail_open else paths)
+            decision.commands = expand(
+                worktree, command, [] if fail_open else paths, suite.get("every_dir")
+            )
             if not decision.commands:
                 decision.run = False
                 decision.reason = "no changed folder holds a package"
@@ -137,10 +146,12 @@ def narrowed(worktree: Path, paths: list[str], suite: dict[str, Any]) -> tuple[b
     return False, "no changed path or test of this suite reaches the change"
 
 
-def expand(worktree: Path, command: str, paths: list[str]) -> list[str]:
+def expand(
+    worktree: Path, command: str, paths: list[str], every_when: list[str] | None = None
+) -> list[str]:
     if "{dir}" not in command:
         return [command]
-    return [command.replace("{dir}", d) for d in top_dirs(worktree, paths)]
+    return [command.replace("{dir}", d) for d in top_dirs(worktree, paths, every_when)]
 
 
 def plan(
@@ -162,6 +173,11 @@ def plan(
         missing = [lane for lane in named if lane not in lanes]
         if missing and not fail_open:
             fail_open = f"the scope command prints no {', '.join(missing)} lane"
+        # A lane newer than the profile may gate a suite it does not know: run everything.
+        known = {*named, *config.get("known_lanes", [])}
+        unknown = sorted(lane for lane, on in lanes.items() if on and lane not in known)
+        if unknown and not fail_open:
+            fail_open = f"the scope command turns on unknown lane {', '.join(unknown)}"
     decisions = decide(worktree, paths, suites, lanes, fail_open)
     context = {
         "base": base,

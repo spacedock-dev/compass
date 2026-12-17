@@ -6,8 +6,8 @@ AGENTS.md "Parallel Work" owns the queue rules; this card orders the steps.
 
 - `python3 $S/surface_lock.py claim <run-dir> <g>` records the group's surfaces from its diff.
   `can-queue <run-dir> <g>` says if it is first in line on each serial surface; one that must wait
-  builds and reviews, then waits unopened. `can-stack <run-dir> <g> --on <parent>` refuses a
-  parent in REVIEW or FIX.
+  opens its draft like any group, then waits before `gh pr ready` or queueing.
+  `can-stack <run-dir> <g> --on <parent>` refuses a parent in REVIEW or FIX.
 - Check an independent PR against `git merge-base origin/main HEAD`, so a moved `main` cannot make
   it seem to edit the page. Web-surface edits it needs wait under `Needs the page line`.
 - **Zero-call replay** of the scope's named real sessions: you, never a delegate, run

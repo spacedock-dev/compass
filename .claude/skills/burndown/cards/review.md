@@ -1,7 +1,7 @@
 # Review and fix
 
-Open the PR as a draft when the build hands back, so CI runs while lenses read; `gh pr ready <n>`
-after review and any fix round. One lens round per PR.
+Open the PR as a draft when the build hands back; `gh pr ready <n>` after review, any fix round
+and a clean [replay](land.md#before-opening). One lens round per PR.
 
 ## Lenses
 

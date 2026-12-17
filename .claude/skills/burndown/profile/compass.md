@@ -90,6 +90,7 @@ full-adversarial lens. CI takes about 25 minutes and a queue batch about 15.
   "push_hosts": ["https://github.com/", "git@github.com:", "ssh://git@github.com/"],
   "suites": {
     "scope_command": ["scripts/ci_scope.py", "--paths"],
+    "known_lanes": ["python", "lint", "platform", "workflows"],
     "commands": [
       {"name": "dashboard", "lanes": ["python_suites"], "typical_s": 616,
        "run": "python3 scripts/run_tests.py -s compass/skills/compass/tests -t . -j {j}"},

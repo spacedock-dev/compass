@@ -47,7 +47,7 @@ SKILL_REPO = SCRIPTS.parents[3]
 MARKER = ".burndown-replay-copy"
 CARD_TEST = "frontend/src/sessions/zz_replay_card.test.tsx"
 SKILL_DIR = "compass/skills/compass"
-SERVE_ARGS = ["--no-update-check"]
+SERVE_ARGS = ["--no-update-check", "--no-usage"]
 READY_ROUTE = "/api/sessions"
 # The bundle runs under Node as ESM, so the plugin's CommonJS dependencies need a require.
 ESM_REQUIRE = (
@@ -241,14 +241,25 @@ def serving(
     argv = [sys.executable, "-I", str(Path(__file__).resolve()), "serve", str(skill_dir)]
     argv += [str(out / "serve.log"), "--", "--port", str(port), *SERVE_ARGS, *extra]
     env = {**os.environ, "COMPASS_HOME": str(home)}
-    with (out / "serve.out").open("wb") as sink:
-        board = subprocess.Popen(
-            argv, env=env, stdout=sink, stderr=subprocess.STDOUT, start_new_session=True
-        )
+    # The board runs in its own session, so a signal to the replay never reaches it: turn a stop
+    # signal into an exception, so the finally block below stops the board.
+    previous = {sig: signal.signal(sig, stop_signal) for sig in (signal.SIGTERM, signal.SIGHUP)}
     try:
-        yield board
+        with (out / "serve.out").open("wb") as sink:
+            board = subprocess.Popen(
+                argv, env=env, stdout=sink, stderr=subprocess.STDOUT, start_new_session=True
+            )
+        try:
+            yield board
+        finally:
+            stop(board, port)
     finally:
-        stop(board, port)
+        for sig, handler in previous.items():
+            signal.signal(sig, handler)
+
+
+def stop_signal(signum: int, _frame: object) -> None:
+    raise SystemExit(128 + signum)
 
 
 def stop(board: subprocess.Popen[bytes], port: int) -> None:
@@ -451,7 +462,8 @@ def run(args: argparse.Namespace) -> int:
     repo, home, out = Path(args.repo).resolve(), Path(args.home), Path(args.out).resolve()
     trees = Path(args.trees).resolve() if args.trees else out / "trees"
     marker = check_copy(home)
-    check_outside([home, out, trees], [repo, SKILL_REPO])
+    panel_repo = [Path(args.panel_repo).resolve()] if args.panel_repo else []
+    check_outside([home, out, trees], [repo, SKILL_REPO, *panel_repo])
     panel = panel_config(args)
     if port_in_use(args.port):
         raise ReplayError(f"port {args.port} is busy")

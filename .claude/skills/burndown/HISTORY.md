@@ -492,3 +492,24 @@ code the rebuild introduced, and one fix round took them all:
   run code on a plain `git diff` or send a plain `git push` elsewhere, and a URL in
   `branch.*.remote` does the same.
 
+
+## [Draft PRs that wait](cards/land.md#before-opening), [the replay owner](templates/verify.md) and [a relaunch](cards/build.md#the-coordinators-part), 2026-12-17
+
+- Review of PR #1706 found the cards disagreeing after drafts moved to hand-back. The land card
+  still held a group waiting on a serial surface unopened; it now opens its draft like any group
+  and waits before `gh pr ready` or queueing, and the review card names the replay gate beside
+  `gh pr ready`. The verify template handed a delegate the replay command, which the land card and
+  `replay.py` keep with the coordinator; the delegate now gets only its result without session
+  content. A stopped job's relaunch skipped the sweep the cleanup card requires after a capped
+  kill, so a stale process could hold its worktree.
+- The same review measured four script gaps: `watch_pr.py --arm` called `gh pr merge` on a draft,
+  which GitHub refuses, so it now waits for the PR to be ready; `sized_suites.py` read a lane the
+  profile did not know as off and skipped every suite, where `pre_pr.py` runs the whole list, so
+  it now fails open on one (`suites.known_lanes` lists the rest); the paseo-plugins install suite
+  skipped every plugin on a `.github/` change, which CI tests on every plugin (`every_dir`); and a
+  SIGTERM to `replay.py` left the board holding its port, since it runs in its own session, so a
+  stop signal now raises and the board is stopped. The replay now also passes `--no-usage` and
+  refuses output inside the panel repository.
+- To fit the total load, the cleanup card dropped what `wt.py` enforces itself (the sweep's
+  ownership limits, the pid reuse check, the pause between removals) and the review card its
+  reason for opening a draft early.

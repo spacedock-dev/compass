@@ -9,6 +9,7 @@ import contextlib
 import io
 import json
 import os
+import signal
 import socket
 import stat
 import subprocess
@@ -189,6 +190,11 @@ def fake_tree(root: Path) -> Path:
     return tree
 
 
+def kill_group(pgid: int) -> None:
+    with contextlib.suppress(ProcessLookupError):
+        os.killpg(pgid, signal.SIGKILL)
+
+
 @contextlib.contextmanager
 def utc() -> Any:
     old = os.environ.get("TZ")
@@ -259,6 +265,22 @@ class HomeCopyTest(ReplayTest):
             replay.check_outside([REPO_ROOT / "replay-out"], [REPO_ROOT])
         replay.check_outside([self.root / "out"], [REPO_ROOT])
 
+    def test_run_refuses_output_inside_the_panel_repository(self) -> None:
+        plugins = self.root / "plugins"
+        plugins.mkdir()
+        err = io.StringIO()
+        argv = ["run", "--repo", str(REPO_ROOT), "--commit", "HEAD", "--home", str(self.copy())]
+        argv += ["--port", str(free_port()), "--out", str(plugins / "out"), "--sid", PREFIX]
+        argv += ["--panel-repo", str(plugins), "--panel-commit", "HEAD"]
+        with (
+            mock.patch.object(replay, "prepare_tree") as tree,
+            mock.patch.dict(os.environ, {"BURNDOWN_PROFILE": "paseo-plugins"}),
+            contextlib.redirect_stderr(err),
+        ):
+            self.assertEqual(replay.main(argv), 2)
+        tree.assert_not_called()
+        self.assertIn("real session data stays out", err.getvalue())
+
     def test_run_refuses_an_uncopied_home_before_it_archives_anything(self) -> None:
         err = io.StringIO()
         argv = ["run", "--repo", str(REPO_ROOT), "--commit", "HEAD", "--home", str(self.frozen)]
@@ -289,6 +311,36 @@ class GuardTest(ReplayTest):
         self.assertEqual(replay.count(out / "serve.log", "write_refused"), 1)
         self.assertFalse(replay.port_in_use(port))
 
+    def test_sigterm_to_the_replay_stops_the_board_and_frees_its_port(self) -> None:
+        out, port = self.root / "out", free_port()
+        out.mkdir()
+        tree = fake_tree(self.root)
+        driver = self.root / "driver.py"
+        driver.write_text(
+            textwrap.dedent(f"""
+                import sys, time
+                from pathlib import Path
+                sys.path.insert(0, {str(replay.SCRIPTS)!r})
+                import replay
+                args = (Path({str(tree / replay.SKILL_DIR)!r}), Path({str(self.copy())!r}))
+                with replay.serving(*args, {port}, Path({str(out)!r}), []) as board:
+                    replay.wait_ready(board, {port}, 30)
+                    print(board.pid, flush=True)
+                    time.sleep(120)
+            """),
+            encoding="utf-8",
+        )
+        child = subprocess.Popen([sys.executable, str(driver)], stdout=subprocess.PIPE, text=True)
+        self.addCleanup(child.kill)
+        assert child.stdout is not None
+        board = int(child.stdout.readline())
+        self.addCleanup(kill_group, board)
+        child.send_signal(signal.SIGTERM)
+        self.assertNotEqual(child.wait(timeout=60), 0)
+        with self.assertRaises(ProcessLookupError):
+            os.killpg(board, 0)
+        self.assertFalse(replay.port_in_use(port))
+
     def run_replay(self, out: Path) -> tuple[int, str]:
         argv = ["run", "--repo", str(REPO_ROOT), "--commit", "HEAD", "--home", str(self.copy())]
         argv += ["--port", str(free_port()), "--out", str(out), "--sid", PREFIX]
@@ -315,7 +367,9 @@ class GuardTest(ReplayTest):
         methods = self.note("methods")
         self.assertTrue(methods)
         self.assertTrue(all(m.startswith("GET ") for m in methods))
-        self.assertIn("--no-update-check", json.loads(self.note("argv")[0]))
+        argv = json.loads(self.note("argv")[0])
+        self.assertIn("--no-update-check", argv)
+        self.assertIn("--no-usage", argv)
         record = json.loads((out / "run.json").read_text(encoding="utf-8"))
         self.assertEqual((record["model_calls"], record["failed"]), (0, []))
         index = json.loads((out / "cap" / "index.json").read_text(encoding="utf-8"))

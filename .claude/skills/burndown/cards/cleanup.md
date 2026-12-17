@@ -18,17 +18,15 @@ python3 $S/supervise.py stop <run-dir>
 python3 $S/wt.py teardown <run-dir>
 ```
 
-`teardown` stops ledger processes by pid and start time (a reused pid is left alone), then removes
+`teardown` stops ledger processes by pid and start time, then removes
 ledger worktrees through the same refusals as `wt.py remove`, and lists branches and other items.
 
 - `wt.py remove` refuses a worktree with modified or untracked files, commits on no remote branch
   (unless the PR is `MERGED`), an open PR, a live process inside it, a running job that names it, or
   a lens whose group is still in REVIEW or FIX. `--salvage <dir>` copies untracked files out first;
-  only then does it force. It pauses between removals.
-- After a capped kill, `wt.py sweep <run-dir> <worktree> --dry-run`, then without `--dry-run`. It
-  works only in a worktree the ledger owns and stops only processes this run started (ledger pids,
-  their trees, and anything carrying the run's `BURNDOWN_RUN_DIR`). Check the recorded port's
-  listener too: a dev server can leave its process group.
+  only then does it force.
+- After a capped kill, `wt.py sweep <run-dir> <worktree> --dry-run`, then without `--dry-run`.
+  Check the recorded port's listener too: a dev server can leave its process group.
 - Delete a branch only when `gh pr view <branch> --json state` says `MERGED`
   (`-D`: a squash merge defeats `-d`). Delete backup refs this run made.
 - Then `git worktree prune`, and `gh stack sync --prune` from a stack worktree before removing it.
