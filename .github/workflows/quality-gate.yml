@@ -1122,6 +1122,11 @@ jobs:
               fail(f"The list of jobs that got no runner is unreadable: {error}")
           if not isinstance(tolerated, list) or not all(isinstance(job, str) for job in tolerated):
               fail(f"The list of jobs that got no runner is {tolerated!r}, not a list of names.")
+          # Only these can be excused, whatever the step before says, so excusing another job takes
+          # an edit here. scripts/runner_shortage.py's MACOS_JOBS must name the same jobs.
+          tolerated = set(tolerated) & {
+              "platform-tests", "platform-tests-current", "frontend-macos", "frontend-contract"
+          }
           gated = set(needs) - {"changes"}
           if not isinstance(runs, dict) or set(runs) != gated:
               names = sorted(runs) if isinstance(runs, dict) else runs

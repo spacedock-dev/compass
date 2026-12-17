@@ -187,6 +187,17 @@ class GateJobsTest(unittest.TestCase):
             set(shortage.MACOS_JOBS),
         )
 
+    def test_the_aggregator_can_excuse_only_these_jobs(self) -> None:
+        (verify,) = [
+            step
+            for step in aggregator()["steps"]
+            if step.get("name") == "Verify all gate jobs succeeded"
+        ]
+        written = re.search(r"tolerated = set\(tolerated\) & \{(.*?)\}", verify["run"], re.DOTALL)
+        self.assertIsNotNone(written, "the aggregator must intersect the list with its own set")
+        assert written is not None
+        self.assertEqual(set(shortage.MACOS_JOBS), set(re.findall(r'"([a-z-]+)"', written[1])))
+
     def test_the_script_reads_the_run_it_is_part_of(self) -> None:
         (step,) = [step for step in aggregator()["steps"] if step.get("id") == "shortage"]
         self.assertEqual(

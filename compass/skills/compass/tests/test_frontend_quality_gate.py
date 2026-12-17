@@ -204,6 +204,16 @@ class FrontendAggregateControlsTest(unittest.TestCase):
                 result = self.aggregate(runs=runs, results=stranded, tolerated=tolerated)
                 self.assertNotEqual(0, result.returncode, result.stdout)
 
+    def test_only_a_macos_job_can_be_excused_whatever_the_list_says(self) -> None:
+        runs = dict.fromkeys(JOBS, True)
+        successful = dict.fromkeys(JOBS, "success")
+        for job in ("lint", "test", "coverage", "frontend"):
+            with self.subTest(job=job):
+                result = self.aggregate(
+                    runs=runs, results={**successful, job: "failure"}, tolerated=f'["{job}"]'
+                )
+                self.assertNotEqual(0, result.returncode, result.stdout)
+
     def test_a_tolerated_job_still_fails_on_a_cascaded_skip_or_a_detector_failure(self) -> None:
         runs = dict.fromkeys(JOBS, True)
         successful = dict.fromkeys(JOBS, "success")

@@ -50,12 +50,14 @@ NOT_ACQUIRED = "was not acquired by Runner"
 AGGREGATOR = "quality-gate"
 PASSED = frozenset({"success", "skipped", "neutral"})
 PAGE = 100
+GH_TIMEOUT = 60
 MAX_PAGES = 10
 NUMBER = re.compile(r"^[1-9]\d{0,19}$")
 REPO = re.compile(r"^[\w.-]+/[\w.-]+$")
 # The gate jobs that can run on macOS, by job id, with their `name:` exactly as quality-gate.yml
 # writes it. The jobs API names a leg by its rendered name only, so this is how a leg is traced to
-# the job the aggregator reads. A test holds these to the workflow, both the names and the set.
+# the job the aggregator reads. Tests hold these to the workflow: the names, the set, and the
+# aggregator's own list of the jobs it may excuse.
 MACOS_JOBS = {
     "platform-tests": "Tests (${{ matrix.os }}, ${{ matrix.suite }} ${{ matrix.shard }})",
     "platform-tests-current": (
@@ -124,14 +126,26 @@ def unassigned(job: Job, annotations: Annotations) -> bool:
     return looks_unassigned(job) and never_got_a_runner(job, annotations(job.get("id")))
 
 
-def decide_rerun(
-    *, event: str, conclusion: str, attempt: int, jobs: Iterable[Job], annotations: Annotations
+def decide_rerun(  # noqa: PLR0911 - one return per guard, in order
+    *,
+    event: str,
+    conclusion: str,
+    attempt: int,
+    current_attempt: int,
+    jobs: Iterable[Job],
+    annotations: Annotations,
 ) -> Decision:
-    """Re-run once when every failed job of the first attempt got no runner."""
+    """Re-run once when every failed job of the first attempt got no runner.
+
+    `attempt` is the one the webhook reported; `current_attempt` is the run's own, read when this
+    runs. They differ when someone re-ran it in between, and then that re-run is the retry.
+    """
     if conclusion != "failure":
         return Decision("skip", f"the run ended {conclusion or 'without a conclusion'}")
     if attempt != 1:
         return Decision("skip", f"this is attempt {attempt}; the one automatic re-run is spent")
+    if current_attempt != attempt:
+        return Decision("skip", f"it was re-run since, and is on attempt {current_attempt}")
     if event == "merge_group":
         return Decision("skip", "it is a merge queue run, which Re-queue After Ejection handles")
     red = [
@@ -153,15 +167,30 @@ def decide_rerun(
     )
 
 
+def retried(attempts: list[Job], current: int) -> bool:
+    """Whether the leg was queued again on this attempt, not carried over from an earlier one.
+
+    A re-run lists every job again at the new attempt, a copy of each one it did not re-run: new
+    id, same `started_at` (read on run 49876690182). So only a record at this attempt whose
+    `started_at` differs from every earlier record's was queued again. Re-running the aggregator
+    alone therefore retries no leg, and on the first attempt nothing is earlier, so nothing is.
+    """
+    earlier = [leg.get("started_at") for leg in attempts if _attempt(leg) < current]
+    return bool(earlier) and any(
+        _attempt(leg) == current and leg.get("started_at") not in earlier for leg in attempts
+    )
+
+
 def tolerated(
-    candidates: Iterable[str], jobs: Iterable[Job], annotations: Annotations
+    candidates: Iterable[str], jobs: Iterable[Job], annotations: Annotations, current: int
 ) -> dict[str, tuple[str, ...]]:
     """Which candidate gate jobs failed only because legs got no runner, on every attempt.
 
     A candidate is a job in `MACOS_JOBS` that should have run and did not pass. A leg that did not
-    pass is accepted only when it is on macOS and no attempt of it ever got a runner: a leg that
-    failed on a runner and got none when re-run keeps its failure. A job is accepted only when
-    each of its legs either passed on its latest attempt or is accepted.
+    pass is accepted only when it is on macOS, was queued again on this attempt (2 or later), and
+    no attempt of it ever got a runner: a leg that failed on a runner and got none when re-run
+    keeps its failure. A job is accepted only when each of its legs either passed on its latest
+    attempt or is accepted.
     """
     every = list(jobs)
     found: dict[str, tuple[str, ...]] = {}
@@ -176,7 +205,9 @@ def tolerated(
         for name, attempts in sorted(legs.items()):
             if max(attempts, key=_attempt).get("conclusion") == "success":
                 continue
-            if all(on_macos(leg) and unassigned(leg, annotations) for leg in attempts):
+            if retried(attempts, current) and all(
+                on_macos(leg) and unassigned(leg, annotations) for leg in attempts
+            ):
                 accepted.append(_label(name))
             else:
                 refused = True
@@ -186,16 +217,21 @@ def tolerated(
 
 
 def _run_gh(args: list[str]) -> str:
-    result = subprocess.run(  # noqa: S603 - fixed gh argv, no shell
-        ["gh", "api", *args],  # noqa: S607 - gh from PATH, preinstalled on the runner
-        capture_output=True,
-        text=True,
-        check=False,
-        timeout=60,
-    )
+    path = next((arg for arg in args if arg.startswith("repos/")), "")
+    try:
+        result = subprocess.run(  # noqa: S603 - fixed gh argv, no shell
+            ["gh", "api", *args],  # noqa: S607 - gh from PATH, preinstalled on the runner
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=GH_TIMEOUT,
+        )
+    except subprocess.TimeoutExpired as error:
+        message = f"gh api {path} gave no answer in {GH_TIMEOUT} seconds"
+        raise ShortageError(message) from error
     if result.returncode != 0:
         sys.stderr.write(result.stderr)
-        message = f"gh api {args[0]} failed with exit status {result.returncode}"
+        message = f"gh api {path} failed with exit status {result.returncode}"
         raise ShortageError(message)
     return result.stdout
 
@@ -229,6 +265,15 @@ def read_jobs(repo: str, run_id: str, gh: Gh) -> list[dict[str, object]]:
         message = f"read {len(jobs)} of {total} jobs"
         raise ShortageError(message)
     return jobs
+
+
+def read_current_attempt(repo: str, run_id: str, gh: Gh) -> int:
+    """The run's attempt now, which a person's re-run may have moved past the webhook's."""
+    attempt = _object(gh([f"repos/{repo}/actions/runs/{run_id}"])).get("run_attempt")
+    if not isinstance(attempt, int):
+        message = "the run has no run_attempt"
+        raise ShortageError(message)
+    return attempt
 
 
 def annotation_reader(repo: str, gh: Gh) -> Annotations:
@@ -300,12 +345,17 @@ def rerun_main(args: argparse.Namespace, gh: Gh) -> int:
     ):
         print(f"::error::missing input: repo={args.repo!r} run={args.run_id!r}")
         return 1
+    attempt = int(args.run_attempt)
     try:
-        jobs = read_jobs(args.repo, args.run_id, gh) if args.conclusion == "failure" else []
+        current, jobs = attempt, []
+        if args.conclusion == "failure":
+            current = read_current_attempt(args.repo, args.run_id, gh)
+            jobs = read_jobs(args.repo, args.run_id, gh)
         decision = decide_rerun(
             event=args.event,
             conclusion=args.conclusion,
-            attempt=int(args.run_attempt),
+            attempt=attempt,
+            current_attempt=current,
             jobs=jobs,
             annotations=annotation_reader(args.repo, gh),
         )
@@ -356,6 +406,7 @@ def gate_main(args: argparse.Namespace, gh: Gh) -> int:
                     candidates,
                     read_jobs(args.repo, args.run_id, gh),
                     annotation_reader(args.repo, gh),
+                    int(args.run_attempt),
                 )
             except ShortageError as error:
                 print(

@@ -57,7 +57,7 @@ section kept its heading here, linked to its page, so an older link still finds 
 - [Dependency checks](docs/security/repository-ci.md#dependency-checks)
 - [Release workflow (the deploy key)](docs/security/repository-ci.md#release-workflow-the-deploy-key)
 - [Merge queue re-queue (the queue token)](docs/security/repository-ci.md#merge-queue-re-queue-the-queue-token)
-- [No-runner re-runs](docs/security/repository-ci.md#no-runner-re-runs-the-actions-token)
+- [No-runner re-runs](docs/security/repository-ci.md#no-runner-re-runs)
 - [Reporting a vulnerability](#reporting-a-vulnerability)
 - [Supported versions](#supported-versions)
 

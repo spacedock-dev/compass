@@ -792,11 +792,11 @@ otherwise that leg runs on Linux, and the Linux coverage and runtime-floor jobs 
 sometimes cancels a queued macOS job without ever assigning it a runner, which turned 7 of 30 pushes
 to main red in December 2026 with no test having run. `rerun-unassigned-jobs.yml` re-runs a gate
 run's failed jobs once when its first attempt failed only that way, and names those jobs in its run
-summary. From attempt 2 on, the aggregator reports a macOS job whose legs got no runner on every
-attempt as a `::warning::`, not a failure. The first attempt, a Linux job, and any job that got a
+summary. From attempt 2 on, the aggregator reports a macOS job as a `::warning::`, not a failure,
+when each leg that failed was queued again on that attempt and got no runner on any attempt. The first attempt, a Linux job, and any job that got a
 runner stay as strict as before. `scripts/runner_shortage.py` owns the signal: the job's fields and
 GitHub's "not acquired by Runner" annotation together, because the fields alone also match a job a
-newer push cancelled. [The security page](docs/security/repository-ci.md#no-runner-re-runs-the-actions-token)
+newer push cancelled. [The security page](docs/security/repository-ci.md#no-runner-re-runs)
 covers its write token.
 
 `Frontend (ubuntu-latest)` runs on every frontend change. It uses pinned Node and pnpm for lint,

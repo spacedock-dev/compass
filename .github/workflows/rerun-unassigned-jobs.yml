@@ -16,7 +16,8 @@ name: Re-run Jobs That Got No Runner
 # handles a queue entry that failed.
 #
 # Why the newest-run check: a re-run enters the run's concurrency group, which cancels a newer run
-# of the same event and branch in progress. The script re-runs only the newest one.
+# of the same event and branch in progress. The script re-runs only the newest one, and only while
+# the run is still on attempt 1: a person may have re-run it since the webhook was sent.
 #
 # Permissions:
 #   contents: read   check out the default branch's script
