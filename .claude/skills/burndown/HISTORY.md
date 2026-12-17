@@ -373,3 +373,40 @@ code the rebuild introduced, and one fix round took them all:
   `suite_lock.py` or `run_tests.py`, the supervisor now reports `suite_running` once, with the
   silence, tree CPU, process count and suite processes it measured, instead of a hang. The cap
   still bounds the job.
+
+## [Reproduce before dispatch, stop and relaunch](cards/build.md#the-coordinators-part) and [the fix list](cards/review.md#arbitrate), 2026-12-17
+
+- The project 7 burndown dispatched #1685 with two causes, E and F. F had been read from the
+  frontend code and never reproduced; rendering the board later refuted it. By then the builder was
+  well into F's remedy, publishing the server's step to the board, and both review lenses found it
+  regressed records with zero checks and records whose checks appear only in the scan counts.
+  Undoing it cost a fix round of about 35 minutes. Every finding handed to a builder or fix round
+  now carries a reproduction the coordinator ran, recorded in its task.
+- `dispatch.py` could not stop a job or amend its task: the coordinator could wait, or kill the
+  process group by hand and leave state saying it still ran. `dispatch.py stop` now ends the job's
+  process tree, marks it exited with reason `stopped` and logs the coordinator's reason as an event
+  the watcher prints, before the supervisor can read it as a failed exit. `dispatch.py relaunch`
+  starts it again as `<job>-r1` on a corrected prompt in the same worktree, so the builder's commits
+  and uncommitted work survive. Neither removes a worktree; that stays with `wt.py remove`.
+
+## [Owner rulings](SKILL.md#start-or-resume), 2026-12-17
+
+- `run_state.py correction` was the only way to record an owner decision, so the same run filed
+  rulings as corrections twice. The report then counted them as corrections, and each correction
+  announces an `owner-correction` event checkpoint. `run_state.py ruling` records a decision under
+  `rulings` with an `owner_ruling` event and no checkpoint, and HANDOFF.md and `status.html` count
+  rulings and corrections apart.
+
+## [Verify task](templates/verify.md), 2026-12-17
+
+- The same run's real-session verification agent had its task widened three times mid-run, each by
+  a new message: first identity binding, then the artifacts it created, then rendering the board.
+  The verify template fixes at dispatch what to record for each session (level, reason sentence,
+  next step, staleness, withheld reason, evidence time, model calls spent) and how to render each
+  surface, and sends anything outside that list to the hand-back.
+
+## [Status comment on a refuted premise](adapters/github.md#understand), 2026-12-17
+
+- Status comments followed the stage, not the state of the work: when a premise was refuted
+  mid-build, the issue's comment still described the old remedy until the next stage change. It is
+  now updated when the premise falls.

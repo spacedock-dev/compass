@@ -108,7 +108,7 @@ Done; read it back as each PR opens and set it where it did not move (`Part of`,
 
 Keep the comment ID in `tracker_ids.status_comments.N` and update that one comment with
 `gh api --method PATCH repos/OWNER/REPO/issues/comments/<id> -F body=@status.md` at every stage
-change (build, review done, fix round, PR open, CI red, landed, stopped); never post a second.
+change, on CI red, and when a premise is refuted mid-build; never post a second.
 
 Use existing labels when approved; do not invent states, fields or `journey:*`/`move:*` labels.
 User value briefs use public promise wording.

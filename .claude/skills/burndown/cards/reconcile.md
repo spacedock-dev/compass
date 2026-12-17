@@ -38,6 +38,8 @@ They run last, once every other issue is finished, on a live board built from `o
 their group to `VERIFY` when the walk starts. Each closes on its verdict comment. A defect one finds is fixed or filed as above. An owner-gated one goes
 to the owner, not walked.
 
+Delegated real-session verification gets the [verify task](../templates/verify.md).
+
 ## Finish
 
 The scope is complete when a final refetch shows every issue (discoveries filed into it included)

@@ -5,7 +5,8 @@
 locked step, builds the CLI command (prompt on stdin or in a file, never on the command line),
 strips credentials, starts it under capped.sh with a cap of twice the stage's seed time, and
 registers it in state.json for the supervisor. `reroute` relaunches a job's unchanged prompt on
-Claude.
+Claude. `stop` ends a running job with the coordinator's reason, and `relaunch` restarts a stopped
+job on a corrected prompt in the same worktree.
 """
 
 from __future__ import annotations
@@ -15,6 +16,7 @@ import contextlib
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -506,6 +508,98 @@ def reroute(
     return job
 
 
+def stop(run_dir: Path, job_id: str, reason: str, grace: float = 5.0) -> dict[str, Any]:
+    """End a live job's process tree and record why. The worktree is left as it is.
+
+    The job is marked exited before its processes are signalled, so the supervisor never reads
+    the stop as a failed exit with a missing hand-back.
+    """
+    if not reason.strip():
+        raise BurndownError("--reason is required: say what was refuted or changed")
+    now = time.time()
+    with bdlib.update_state(run_dir) as state:
+        job = state.get("jobs", {}).get(job_id)
+        if job is None:
+            raise BurndownError(f"no job {job_id}")
+        if job.get("state") == "starting":
+            raise BurndownError(f"{job_id} is still starting; stop it once it is registered")
+        if job.get("state") not in bdlib.LIVE_JOB_STATES:
+            raise BurndownError(f"{job_id} is not running (state {job.get('state')})")
+        job.update(
+            {
+                "state": "exited",
+                "reason": "stopped",
+                "stop_reason": reason,
+                "ended_at": round(now, 3),
+                "wall_s": round(now - float(job.get("started_at", now)), 1),
+            }
+        )
+        bdlib.append_event_unlocked(
+            run_dir, "stopped", job=job_id, group=job.get("group"), reason=reason[:300]
+        )
+        pid, start = int(job["pid"]), job.get("start")
+        stopped = dict(job)
+    tree = bdlib.job_tree(bdlib.process_table(), pid, start)
+    if tree:
+        bdlib.stop_tree(tree, grace=grace)
+    return stopped
+
+
+def relaunch_label(state: dict[str, Any], job_id: str) -> str:
+    stem = re.sub(r"-r\d+$", "", job_id)
+    number = 1
+    while f"{stem}-r{number}" in state.get("jobs", {}):
+        number += 1
+    return f"{stem}-r{number}"
+
+
+def relaunch(
+    run_dir: Path,
+    job_id: str,
+    profile: dict[str, Any],
+    prompt: str,
+    label: str | None = None,
+    wait: float = 0,
+) -> dict[str, Any]:
+    """Start a stopped job again on a corrected prompt, as a new job in the same worktree."""
+    state = bdlib.read_state(run_dir)
+    source = state["jobs"].get(job_id)
+    if source is None:
+        raise BurndownError(f"no job {job_id}")
+    if source.get("state") in bdlib.LIVE_JOB_STATES:
+        raise BurndownError(f"{job_id} is still running; `dispatch.py stop` it first")
+    if source.get("relaunched_to"):
+        raise BurndownError(f"{job_id} was already relaunched as {source['relaunched_to']}")
+    # A `cmd` job keeps its own argv after capped.sh and the cap.
+    extra = list(source.get("argv", [])[2:]) if source.get("cli") == "cmd" else None
+    args = argparse.Namespace(
+        kind=source["kind"],
+        cli=source["cli"],
+        group=source.get("group"),
+        label=label or relaunch_label(state, job_id),
+        model=source.get("model"),
+        effort=source.get("effort"),
+        worktree=source["worktree"],
+        prompt=prompt,
+        output=None,
+        typical=source.get("typical_min"),
+        probe=(source.get("watch") or [None])[0],
+        ref=source.get("refs", []),
+        resume_from=None,
+        stale_ok=True,
+        base_ref="origin/main",
+        wait=wait,
+        extra=extra,
+    )
+    job = launch(run_dir, args, profile)
+    with bdlib.update_state(run_dir) as fresh:
+        fresh["jobs"][job_id]["relaunched_to"] = args.label
+        bdlib.append_event_unlocked(
+            run_dir, "relaunch", job=job_id, to=args.label, worktree=source["worktree"]
+        )
+    return job
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = parser.add_subparsers(dest="command", required=True)
@@ -537,6 +631,16 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("job")
     p.add_argument("--model", default="opus")
     p.add_argument("--effort", default="high")
+    p = sub.add_parser("stop", help="stop a running job and record why; keeps its worktree")
+    p.add_argument("run_dir")
+    p.add_argument("job")
+    p.add_argument("--reason", required=True)
+    p = sub.add_parser("relaunch", help="restart a stopped job on a new prompt, same worktree")
+    p.add_argument("run_dir")
+    p.add_argument("job")
+    p.add_argument("--prompt", required=True, help="the corrected prompt file")
+    p.add_argument("--label", help="the new job's id; default <job>-r1, then -r2")
+    p.add_argument("--wait", type=float, default=0, help="seconds to wait for admission")
     return parser
 
 
@@ -572,6 +676,12 @@ def main(argv: list[str] | None = None) -> int:
         elif args.command == "reroute":
             job = reroute(run_dir, args.job, profile, args.model, args.effort)
             print(f"{job['id']} pid={job['pid']} log={job['log']}")
+        elif args.command == "stop":
+            job = stop(run_dir, args.job, args.reason)
+            print(f"{job['id']} stopped; worktree kept: {job['worktree']}")
+        elif args.command == "relaunch":
+            job = relaunch(run_dir, args.job, profile, args.prompt, args.label, args.wait)
+            print(f"{job['id']} pid={job['pid']} log={job['log']} worktree={job['worktree']}")
     except BurndownError as error:
         print(f"dispatch: {error}", file=sys.stderr)
         return REFUSED if str(error).startswith("not admitted") else 2

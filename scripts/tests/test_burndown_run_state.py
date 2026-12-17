@@ -411,6 +411,46 @@ class ResumeFieldsTest(TempDirTest):
         )
         self.assertEqual(run_state.due_unrendered(bdlib.read_state(self.run_dir)), [])
 
+    def test_an_owner_ruling_is_counted_apart_from_corrections_and_raises_no_checkpoint(
+        self,
+    ) -> None:
+        code, out, _ = run("ruling", self.path, "Can't tell is the safe answer", "--issue", "12")
+        self.assertEqual((code, out.strip()), (0, "12"))
+        self.assertEqual(
+            run("ruling", self.path, "a second ruling on 12", "--issue", "12")[1], "12-2\n"
+        )
+        self.assertEqual(run("ruling", self.path, "freeze the scope")[1], "r1\n")
+        run("correction", self.path, "that PR was not mergeable")
+        state = bdlib.read_state(self.run_dir)
+        self.assertEqual(
+            state["rulings"],
+            {
+                "12": "Can't tell is the safe answer",
+                "12-2": "a second ruling on 12",
+                "r1": "freeze the scope",
+            },
+        )
+        self.assertEqual(state["owner_corrections"], ["c1"])
+        self.assertEqual(run_state.owner_counts(state), {"rulings": 3, "corrections": 1})
+        due = checkpoint.due(state, time.time())
+        self.assertEqual([k for k in due if "owner-correction" in k], ["event:owner-correction:c1"])
+        events = [e["type"] for e in bdlib.read_jsonl(self.run_dir / "events.jsonl")]
+        self.assertEqual(events.count("owner_ruling"), 3)
+        run("report", self.path)
+        handoff = (self.run_dir / "HANDOFF.md").read_text(encoding="utf-8")
+        self.assertIn("- Owner rulings: 3. Owner corrections: 1.", handoff)
+        self.assertIn("- r1: freeze the scope", handoff)
+        status = (self.run_dir / "status.html").read_text(encoding="utf-8")
+        self.assertIn("Owner rulings 3, corrections 1.", status)
+
+    def test_a_ruling_on_an_older_run_that_kept_a_list_appends_to_it(self) -> None:
+        with bdlib.update_state(self.run_dir) as state:
+            state["rulings"] = ["an older ruling"]
+        self.assertEqual(run("ruling", self.path, "a newer one")[1], "r2\n")
+        self.assertEqual(
+            bdlib.read_state(self.run_dir)["rulings"], ["an older ruling", "a newer one"]
+        )
+
     def test_the_announced_key_clears_with_or_without_its_kind_prefix(self) -> None:
         for _ in range(3):
             run("correction", self.path, "a correction")

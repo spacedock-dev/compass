@@ -29,6 +29,8 @@ Read every lens report yourself. Then:
   ([template](../templates/arbiter.md), `dispatch.py launch --kind arbiter --label arb-<g> --probe
   <dir>`) reruns the lens's probe on the base and the head. Keep the
   lens worktrees until it has; `wt.py remove` refuses while the group is in REVIEW or FIX.
+- The fix list gives each finding's reproduction as run, with its output; code reading is not a
+  reproduction.
 - Full adversarial always gets the arbiter. Its NO-GO is a stop.
 - When lenses disagree on a rule, write the proposed rule and have the arbiter test it.
 - Record each lens and the arbiter (verdict `GO`, `GO with should-fix` or `NO-GO`):

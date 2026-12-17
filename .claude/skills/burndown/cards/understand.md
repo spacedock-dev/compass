@@ -54,7 +54,7 @@ instruction and part of the plan.
 - **Decision issue.** Make the question answerable, recommend one answer, and stop for the ruling
   for that issue and its dependents only. It closes when the ruling is written into the documents its
   criteria name; that docs change is its layer. When the owner delegates the choice, record their
-  words with the ruling. Record the ruling with `run_state.py set <run-dir> rulings.<issue> "<text>"`.
+  words with the ruling. Record the ruling with `run_state.py ruling <run-dir> "<text>" --issue <issue>`.
 - **Research issue** (it finds something out and names no change). Dispatch the research at the build
   stage's setting, verify its main claim yourself, and close it on a findings comment whose receipt
   says there was no PR. File what the findings call for as new issues.
