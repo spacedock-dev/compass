@@ -104,11 +104,11 @@ def _credential_in_label(text: str) -> bool:
             return True
         allowed = (match[0], value)
 
-    # Retry after each hyphen, and at a double hyphen so the shared scanner sees
-    # both dashes of a flag attached to a word. Keep the original cue for comparison.
+    # Retry after each hyphen, since a hyphen can hide the opening boundary of a credential.
+    # Keep the original cue for comparison. A flag's own double hyphen is screened above.
     return any(
         not cued or (head, body) != allowed
-        for boundary in re.finditer(r"^|(?<=-)|(?=--)", text)
+        for boundary in re.finditer(r"^|(?<=-)", text)
         for head, body, cued in records.secret_values(text[boundary.start() :])
     )
 
