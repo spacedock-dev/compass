@@ -2062,6 +2062,8 @@ class RuntimeImportGraphTest(unittest.TestCase):
         },
         "compass_runtime.observer": {
             "compass_runtime.claude_settings",
+            # A press must select the same Pi copy as the board when two stores share an ID.
+            "compass_runtime.collectors",
             "compass_runtime.config",
             "compass_runtime.io",
             "compass_runtime.reading_capacity",

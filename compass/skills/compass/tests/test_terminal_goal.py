@@ -192,6 +192,7 @@ class APersonUsesTheirGoal(LeaseRoute):
                 {
                     "harness": "claude",
                     "sid": SHORT,
+                    "expected_resume_id": SID,
                     "adopt": "session-goal",
                     "expected_prompt": CONDITION,
                     "expected_prompt_at": at,
