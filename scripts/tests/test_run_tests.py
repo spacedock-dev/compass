@@ -850,6 +850,62 @@ class SerialPassTest(unittest.TestCase):
             out, r"Ran 3 tests .*\(2 workers in \d+\.\ds, beside them 1 units serially"
         )
 
+    def test_a_real_time_error_fails_the_run_beside_or_after(self) -> None:
+        broken = "\nimport unittest\n\nREAL_TIME_TESTS = True\n\n\nclass Late(unittest.TestCase):\n"
+        broken += "    def test_late(self):\n        raise RuntimeError('late')\n"
+        write_suite(self.root, {"test_late.py": broken, "test_parallel.py": parallel_module("a")})
+        for order in ("beside", "after"):
+            with self.subTest(order=order):
+                code, out = run(self.root, "--real-time", order, "--no-retry")
+                self.assertEqual(1, code, out)
+                self.assertIn("FAILED (errors=1)", out)
+
+    def test_beside_waits_for_a_real_time_pass_that_outlasts_the_workers(self) -> None:
+        slow = "\nimport time\nimport unittest\n\nREAL_TIME_TESTS = True\n\n\n"
+        slow += "class Slow(unittest.TestCase):\n    def test_slow(self):\n"
+        slow += "        time.sleep(1.5)\n        self.fail('late')\n"
+        write_suite(self.root, {"test_slow.py": slow, "test_parallel.py": parallel_module("a")})
+        code, out = run(self.root, "--real-time", "beside", "--no-retry")
+        self.assertEqual(1, code, out)
+        self.assertRegex(out, r"Ran 2 tests")
+
+    def test_an_unexpected_success_in_the_real_time_pass_fails_the_run_beside(self) -> None:
+        lucky = "\nimport unittest\n\nREAL_TIME_TESTS = True\n\n\nclass Lucky(unittest.TestCase):\n"
+        lucky += "    @unittest.expectedFailure\n    def test_lucky(self):\n        pass\n"
+        write_suite(self.root, {"test_lucky.py": lucky, "test_parallel.py": parallel_module("a")})
+        code, out = run(self.root, "--real-time", "beside", "--no-retry")
+        self.assertEqual(1, code, out)
+        self.assertIn("unexpected successes=1", out)
+
+    def test_a_real_time_pass_that_cannot_start_fails_the_run_beside_as_after(self) -> None:
+        write_suite(
+            self.root,
+            {
+                "test_real_time.py": serial_module("real_time"),
+                "test_parallel.py": parallel_module("a"),
+            },
+        )
+        real = run_tests.run_phase
+
+        def no_spawn(context: object, config: object, order: list[str], *rest: object) -> object:
+            if any("test_real_time" in unit for unit in order):
+                raise OSError(24, "Too many open files")
+            return real(context, config, order, *rest)  # type: ignore[arg-type]
+
+        for order in ("beside", "after"):
+            with (
+                self.subTest(order=order),
+                mock.patch.object(run_tests, "run_phase", no_spawn),
+                self.assertRaises(OSError),
+            ):
+                run(self.root, "--real-time", order)
+
+    def test_a_run_with_no_jobs_given_runs_real_time_units_after_the_workers(self) -> None:
+        # CI and the release verifier pass no -j: every core is a worker, so nothing is free.
+        with mock.patch.object(run_tests, "run", return_value=True) as ran:
+            run_tests.main(["-s", str(self.root), "-t", str(self.root)])
+        self.assertFalse(ran.call_args.kwargs["beside"])
+
     def test_auto_runs_declared_units_beside_only_when_a_core_is_left_free(self) -> None:
         self.assertTrue(run_tests.real_time_beside("auto", 3, 10))
         self.assertFalse(run_tests.real_time_beside("auto", 4, 4))

@@ -653,13 +653,19 @@ def run(  # noqa: PLR0913 - one keyword per command-line option main() passes th
     total = new_total()
     timed = new_total()
 
+    raised: list[BaseException] = []
+
     def timed_pass() -> None:
         began = time.perf_counter()
-        run_phase(context, config, order_units(serial), 1, expected, timed)
+        try:
+            run_phase(context, config, order_units(serial), 1, expected, timed)
+        except BaseException as error:  # noqa: BLE001 - re-raised by the main thread, as `after` would
+            raised.append(error)
         timed["serial_seconds"] = time.perf_counter() - began
 
     # Its own totals: `absorb` adds to the dict it is given, from this thread and the main one.
-    # A daemon, so Ctrl+C ends the parent, and with it every worker (`exit_with_parent`).
+    # A daemon, so an interrupted parent does not wait on it; its worker may still finish its
+    # current unit before exiting, so Ctrl+C can take as long as one real-time unit.
     alongside = threading.Thread(target=timed_pass, name="real-time-pass", daemon=True)
     if beside:
         alongside.start()
@@ -670,6 +676,8 @@ def run(  # noqa: PLR0913 - one keyword per command-line option main() passes th
         alongside.join()
     else:
         timed_pass()
+    if raised:
+        raise raised[0]
     for key in ("run", "failures", "errors", "skipped", "expected", "unexpected", "durations"):
         total[key] += timed[key]
     total["by_unit"].update(timed["by_unit"])
