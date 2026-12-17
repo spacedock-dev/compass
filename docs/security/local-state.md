@@ -972,9 +972,10 @@ and escaped spaces between Digest or AWS parameters are covered. Header-setting 
 and tuples cover every scheme, including complete parameter lists.
 A credential-shaped token directly after the header name is masked without a scheme too.
 Compass recognizes encoded separators as in `Authorization%3A%20Basic%20...` and
-`Authorization%3A+Basic+...`. The scheme name must appear literally. Base64 padding,
-`+` and `/` in a Basic value can be percent-encoded. A percent-encoded scheme name or
-percent-encoded quotes around a short value can leave the value visible.
+`Authorization%3A+Basic+...`. Base64 padding, `+` and `/` in a Basic value can be
+percent-encoded, and so can quotes around a short Basic value. A scheme name, in an
+encoded or a plain header, can carry its long s, dotted or dotless I or Kelvin sign as
+UTF-8 percent escapes.
 An explicit Basic header also masks short values, including four-character base64 credentials,
 when the value ends the line, quote or header. Ordinary words followed by more prose stay readable.
 Basic, Token, Negotiate and NTLM also cue a standalone
@@ -984,11 +985,12 @@ a digit, `+`, `/` or `=`, or at least eight base64 characters with both uppercas
 letters. The mixed-case rule applies at the end of a value. Token, Negotiate and NTLM
 require a capital after the first character. Basic also counts an initial capital on its
 own when the value decodes to bytes containing the colon between a username and password.
-"Basic Authentication" and "Basic JavaScript tutorial" stay readable. For standalone credentials
-and single-line headers with literal scheme names, Compass reads a long s as `s`, dotted
-and dotless I as `i` and the Kelvin sign as `k`. This includes quoted values, shell-escaped
-spaces and the encoded separators above. If a command splits the header across arguments
-or a line break splits it in model-bound prose, these spellings can leave credentials visible.
+"Basic Authentication" and "Basic JavaScript tutorial" stay readable. Compass reads a long s
+as `s`, dotted and dotless I as `i` and the Kelvin sign as `k` in a scheme name. This holds for
+standalone credentials, quoted values, shell-escaped spaces, the encoded separators above,
+a command that gives the header name, scheme and value as separate arguments, and model-bound
+prose where a line break falls inside a header. A scheme spelled with other look-alike letters,
+such as a Greek capital Beta in `Basic`, is not read as a scheme, and its value can stay visible.
 The standalone example `Token PowerShell` stays readable when written literally at the end of a line.
 In a single-line header the scheme stays visible and the value becomes the marker, including a complete
 comma-separated Digest or AWS parameter list. Quotes enclose a whole value; an unquoted token

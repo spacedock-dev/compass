@@ -163,6 +163,7 @@ _AUTH_QUOTED_VALUE: Final = (
 )
 _AUTH_CLOSED_QUOTED_VALUE: Final = r"(?:\"(?:[^\"\\\r\n]|\\[^\r\n])*\"|'(?:[^'\\\r\n]|\\[^\r\n])*')"
 _AUTH_SPACE: Final = r"(?:[ \t]|\\[ \t])"
+_FOLDED_ESCAPE: Final = r"%(?:C5%BF|C4%B[01]|E2%84%AA)"
 _AUTH_NAME: Final = r"(?:(?<![\w-])|(?<=-H))(?i:(?:proxy-)?authorization)[\"']?"
 _AUTH_PARAMETER: Final = (
     r"[A-Za-z][\w-]*[ \t]*=[ \t]*"
@@ -393,7 +394,10 @@ _SECRET_SHAPES: Final = (
         False,
         (
             r"(?<![\w-])(?i:(?:proxy-)?authorization%3a)(?i:%20|\+)*"
-            r"(?P<encodedkind>(?i:[a-z][a-z0-9-]*))(?i:%20|\+)+"
+            # A scheme's Unicode letters can arrive percent-escaped (`Ba%C5%BFic`):
+            # the long s, both I forms and the Kelvin sign, as UTF-8.
+            rf"(?P<encodedkind>(?i:(?:[a-z]|{_FOLDED_ESCAPE})(?:[a-z0-9-]|{_FOLDED_ESCAPE})*))"
+            r"(?i:%20|\+)+"
             r"(?P<encodedval>[^\s\"'`,;&)]+)"
         ),
     ),
@@ -727,7 +731,8 @@ def _standalone_base64_is_secret(scheme: str, value: str) -> bool:
 
 
 def _explicit_basic_value_is_secret(value: str, *, at_end: bool) -> bool:
-    value = unquote(value.strip("'\""))
+    # Quotes can arrive percent-encoded around the value, so strip again after decoding.
+    value = unquote(value.strip("'\"")).strip("'\"")
     return (
         value.lower() not in _BASIC_PROSE
         and not _CODE_VALUE_RE.match(value)
@@ -888,7 +893,7 @@ def _mark_secret(
         first, last = match.span(value_group)
         if name == "authorization":
             value = match.group(value_group)
-            kind = _credential_name_lower(match.group("authkind"))
+            kind = _credential_name_lower(unquote(match.group("authkind")))
             escaped_header = "\\" in match.string[match.start() : match.start("authkind")]
             # Keep a bracket only if the older recognizer left it visible.
             if (
@@ -959,7 +964,7 @@ def _mark_secret(
                 return None
         elif name in {"authbare", "authencoded"}:
             value = match.group(value_group)
-            kind = _credential_name_lower(match.group("encodedkind") or "")
+            kind = _credential_name_lower(unquote(match.group("encodedkind") or ""))
             if not (
                 _explicit_basic_value_is_secret(
                     value, at_end=bool(_AUTH_VALUE_END.match(match.string, last))
@@ -3297,7 +3302,7 @@ def mask_words(  # noqa: PLR0915 - one branch per masked form, read in one pass
     for index, word in enumerate(words):
         header_here = not prose and index > 0 and words[index - 1] in _MASK_HEADER_FLAGS
         if header_owed:
-            if scheme_next and word.lower() in _MASK_AUTH_WORDS:
+            if scheme_next and _credential_name_lower(word) in _MASK_AUTH_WORDS:
                 masked.append(word)
                 scheme_next = False
                 continue
@@ -3679,7 +3684,7 @@ def _prose_secret_matches(
                 and not (
                     _AUTH_CREDENTIAL_WORD.fullmatch(word.strip("'\""))
                     or (
-                        word.lower() in _MASK_AUTH_SCHEMES
+                        _credential_name_lower(word) in _MASK_AUTH_SCHEMES
                         and index + 1 < len(line)
                         and (
                             _AUTH_CREDENTIAL_WORD.fullmatch(line[index + 1].strip("'\""))
@@ -3694,7 +3699,7 @@ def _prose_secret_matches(
                 header
                 and scheme_next
                 and (
-                    word.strip("'\"").lower() in _MASK_AUTH_SCHEMES
+                    _credential_name_lower(word.strip("'\"")) in _MASK_AUTH_SCHEMES
                     or (
                         index + 1 < len(line)
                         and (
@@ -3734,7 +3739,7 @@ def _prose_secret_matches(
             if (
                 named is not None
                 and named.group(1)
-                and (named.group(1).strip("'\"").lower() not in _MASK_AUTH_SCHEMES)
+                and (_credential_name_lower(named.group(1).strip("'\"")) not in _MASK_AUTH_SCHEMES)
             ):
                 header = False
 

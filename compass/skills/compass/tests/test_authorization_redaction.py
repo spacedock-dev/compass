@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import base64
 import unittest
+from urllib.parse import quote as percent_escape
 
 from compass_runtime import records
 
@@ -1031,3 +1032,131 @@ class APersonSharingAuthorization(unittest.TestCase):
         for mask in (records.redact_secrets, records.mask_prose):
             with self.subTest(mask=mask.__name__):
                 self.assertIn("JavaScript", mask("We teach Basic JavaScript."))
+
+
+# Each pair is a scheme and one spelling Python's case-insensitive matching treats as the
+# same word: a long s, a dotted or dotless I, or the Kelvin sign.
+_UNICODE_SCHEMES = (
+    ("Basic", "Ba\u017fic"),
+    ("Basic", "Bas\u0130c"),
+    ("Basic", "Bas\u0131c"),
+    ("Negotiate", "Negot\u0131ate"),
+    ("Negotiate", "Negot\u0130ate"),
+    ("Token", "To\u212aen"),
+    ("Bearer", "Bearer"),
+)
+_SHORT_LOGIN = base64.b64encode(b"a:b").decode("ascii")
+_LOGIN = base64.b64encode(b"user:pass").decode("ascii")
+
+
+class APersonSharingAnAuthorizationWithUnicodeLetters(unittest.TestCase):
+    """A header spelled with look-alike letters hides its value like the ASCII spelling."""
+
+    def test_a_person_can_share_a_curl_header_split_across_arguments(self) -> None:
+        for ascii_scheme, scheme in _UNICODE_SCHEMES:
+            for value in (_SHORT_LOGIN, _LOGIN):
+                words = ["curl", "-H", "Authorization:", scheme, value, "https://example.test"]
+                expected = ["curl", "-H", "Authorization:", scheme, "…REDACTED", words[-1]]
+                with self.subTest(scheme=ascii_scheme, spelling=scheme, value=value):
+                    self.assertEqual(expected, records.mask_words(words))
+                    self.assertEqual([value], records.masked_values(words))
+
+    def test_a_person_can_share_a_quoted_header_name_with_the_value_in_later_arguments(
+        self,
+    ) -> None:
+        for _, scheme in _UNICODE_SCHEMES:
+            words = ["curl", "--header", "Authorization:", scheme, _LOGIN, "https://example.test"]
+            with self.subTest(spelling=scheme):
+                self.assertNotIn(_LOGIN, " ".join(records.mask_words(words)))
+
+    def test_a_person_can_wrap_a_basic_value_with_encoded_padding_in_model_bound_prose(
+        self,
+    ) -> None:
+        value = base64.b64encode(b"user:password").decode("ascii").replace("=", "%3D")
+        for template in (
+            "Authorization:\n{} {}",
+            "Authorization: {}\n{}",
+            "Authorization:\n{}\n{}",
+            "Authorization: {} {}\nthen retry",
+        ):
+            for ascii_scheme, scheme in _UNICODE_SCHEMES[:3]:
+                with self.subTest(template=template, spelling=scheme):
+                    twin = records.mask_prose(template.format(ascii_scheme, value))
+                    shown = records.mask_prose(template.format(scheme, value))
+                    self.assertEqual(twin, shown.replace(scheme, ascii_scheme))
+                    self.assertNotIn(value[:6], shown)
+
+    def test_a_person_can_quote_a_header_name_joined_to_a_scheme_before_a_line_break(self) -> None:
+        for ascii_scheme, scheme in _UNICODE_SCHEMES[:5]:
+            raw = f"'Authorization:{scheme}'\n{_LOGIN}=="
+            with self.subTest(scheme=ascii_scheme, spelling=scheme):
+                twin = records.mask_prose(f"'Authorization:{ascii_scheme}'\n{_LOGIN}==")
+                shown = records.mask_prose(raw)
+                self.assertEqual(twin, shown.replace(scheme, ascii_scheme))
+                self.assertNotIn(_LOGIN[:8], shown)
+
+    def test_a_person_can_share_a_header_whose_scheme_letters_are_percent_escaped(self) -> None:
+        for _, scheme in _UNICODE_SCHEMES[:6]:
+            escaped = percent_escape(scheme, safe="")
+            self.assertNotEqual(scheme, escaped)
+            for separator in ("%20", "+"):
+                raw = f"Authorization%3A{separator}{escaped}{separator}{_LOGIN}"
+                expected = f"Authorization%3A{separator}{escaped}{separator}…REDACTED"
+                for surface, shown in (
+                    ("redact_secrets", records.redact_secrets(raw)),
+                    ("mask_prose", records.mask_prose(raw)),
+                    ("safe_text", records.safe_text(raw, 4_000)),
+                ):
+                    with self.subTest(spelling=scheme, separator=separator, surface=surface):
+                        self.assertEqual(expected, shown)
+
+    def test_a_person_can_share_a_plain_header_whose_scheme_letters_are_percent_escaped(
+        self,
+    ) -> None:
+        for ascii_scheme, scheme in _UNICODE_SCHEMES[:6]:
+            escaped = percent_escape(scheme, safe="")
+            for template in (
+                "Authorization: {} {}",
+                'Authorization: "{} {}"',
+                "curl -H 'Authorization: {} {}' https://example.test",
+            ):
+                raw = template.format(escaped, _LOGIN)
+                expected = template.format(escaped, "…REDACTED")
+                twin = records.mask_prose(template.format(ascii_scheme, _LOGIN))
+                for surface, shown, wanted in (
+                    ("redact_secrets", records.redact_secrets(raw), expected),
+                    ("mask_prose", records.mask_prose(raw), twin.replace(ascii_scheme, escaped)),
+                    ("safe_text", records.safe_text(raw, 4_000), expected),
+                ):
+                    with self.subTest(scheme=ascii_scheme, template=template, surface=surface):
+                        self.assertEqual(wanted, shown)
+
+    def test_a_person_can_share_a_header_whose_scheme_starts_with_a_percent_escaped_letter(
+        self,
+    ) -> None:
+        raw = "Authorization%3A%20%C5%BFignature%20Example123"
+        self.assertEqual(
+            "Authorization%3A%20%C5%BFignature%20…REDACTED", records.redact_secrets(raw)
+        )
+
+    def test_a_person_can_share_a_short_basic_value_in_percent_encoded_quotes(self) -> None:
+        for _, scheme in (("Basic", "Basic"), *_UNICODE_SCHEMES[:3]):
+            for quote_mark in ("%22", "%27"):
+                raw = f"Authorization%3A%20{scheme}%20{quote_mark}{_SHORT_LOGIN}{quote_mark}"
+                expected = f"Authorization%3A%20{scheme}%20…REDACTED"
+                for surface, shown in (
+                    ("redact_secrets", records.redact_secrets(raw)),
+                    ("mask_prose", records.mask_prose(raw)),
+                    ("safe_text", records.safe_text(raw, 4_000)),
+                ):
+                    with self.subTest(spelling=scheme, quote=quote_mark, surface=surface):
+                        self.assertEqual(expected, shown)
+
+    def test_a_person_can_still_name_a_scheme_in_percent_encoded_prose(self) -> None:
+        for raw in (
+            "Authorization%3A%20Basic%20Authentication",
+            "Authorization%3A%20Ba%C5%BFic%20Authentication",
+            "Authorization%3A%20%22Basic%22",
+        ):
+            with self.subTest(raw=raw):
+                self.assertEqual(raw, records.redact_secrets(raw))
