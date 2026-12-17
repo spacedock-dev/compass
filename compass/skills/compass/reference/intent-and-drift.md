@@ -151,10 +151,19 @@ evidence of what it said and claimed, each redacted and up to 1,000 characters, 
 reply the transcript records as ending its turn, which goes whole up to 16,384 characters. The
 prompt names a measured crop's excerpt length and full reply length, and may use remaining room
 after your messages have had their share. Compass never stores or
-shows more than the first sentence; an unasked check sends none of them. The notice names
-the content sent. It includes those checks by default, with the last 180 characters each printed,
-the paths of the files written, every other command as its masked line and exit status (with its output only when the reading runs on Claude Code itself), the repository and number of a pull request the session created, the names of skills it used and whether a helper finished, for the destination named beside the button, and sends none where Compass cannot name that destination. For a helper, Claude Code or Codex must record both launch and return. Only the fact that it ran goes to the reader. Its assignment and report stay private. On every other harness those
-entries are instructions, dispatches and gate decisions and never an inspected file, test or
+shows more than the first sentence; an unasked check sends none of them. The notice names what goes to the destination beside the button.
+When Compass can name that destination, it includes checks with the last 180 characters
+of each result, paths of files written, the repository and number of a pull request the
+session created and the names of skills it used. Other commands go as masked lines with
+their exit status. Their output goes only to Claude Code when it reads its own session.
+Without a named destination Compass leaves these tool reports out.
+
+When Compass can match a Claude Code or Codex helper's launch to its successful return,
+Work shows Helper finished at the return time. Compass can't tell which part of your goal
+the helper worked on, so it leaves that entry out of the model's prompt. The helper's
+checks, commands and file writes can still count in their own right.
+
+On other harnesses the entries are instructions, dispatches and gate decisions and never an inspected file, test or
 deliverable. Pressing Check progress also reads one pull request's CI checks from GitHub with your own `gh` login, when your goal names the pull request by its URL or a Claude Code session records one for the repository its folder points at. GitHub is sent the repository and the number, or, where a pushed branch is what bound it, the repository and that branch's name, and nothing else of the session, and the notice carries one line about it. Checks still running, no completed check and a pull request head past the session's commit settle nothing, unless the pull request was merged by a commit the session's folder already holds, when its checks count and the card says it was merged into the session's branch; skipped checks count as neither a pass nor a failure; a missing or signed-out `gh` is said beside the reading, as is a session with no recorded folder (a harness that records none, or a transcript that cannot be found), where nothing is launched. Where GitHub names required checks, only those count and the card says how many others it left out. A GitLab merge request your goal names by its URL is read the same way through your own `glab`, only on a host `glab`'s own configuration names, and no session record binds one. Its checks and head are worded as a merge request's, one 60 second deadline covers the whole read, and a login stored by `glab auth login` is what it uses: `GITLAB_TOKEN` is not passed on, and a configuration only under `GLAB_CONFIG_DIR` is not followed. Run with `--no-ci-read` or switch off Read pull request status in Settings to stop CI reads. Your words also appear beside the goal the harness published,
 in the project view's Latest instruction card (Published instruction when undated), each on its own row so the two claims are never merged, and
 the derived row says when the directive was observed.
@@ -297,9 +306,15 @@ whether it was the only one or one of several: two departures that become one na
 The answer follows: "Departs from your intent" with a count and
 each departure's own account under a departure, otherwise a failed check after your last message
 that a later pass of the same check, in the same directory, did not follow,
-"Can't tell", "Not reached at this stop", or "Nothing found against what it read". A "Can't tell", "Too early to tell" or "Goal too vague to check" also says one plain next step under its reason, chosen from the reading's own reasons and coverage (never written by a model), with the control that does it where the page has one. If the reader thought your goal looked done but cited only the agent's messages, Compass says why it couldn't verify the result. Without a recorded check you can check again or edit the goal to name a result, such as a created issue. When files changed and no check followed, Compass can also say how many files changed. A goal or outcome line the model itself left unsettled, that cites at least one entry and that no rule demoted, may also say which way it leans, in Compass's words with low confidence: "Leaning: in line with your goal · low confidence" or "Leaning: away from your goal · low confidence". It is hidden while a later direction is unsettled, since the reading may be about an outdated goal; a harness limit does not hide it. The card says the lean only when every line is Can't tell and leans the same way, and otherwise says nothing about leans. A lean is never a verdict: it sets no level, pill, footer, Steer back, earlier departure, notification or unasked check, and `--drift` prints it on its line only, before the line's reason. Coverage beside it names a measured partial
-message tail, unlisted passes or writes, checks that did not fit and an adopted-source fallback. The read
-sentence also counts the other commands the session ran (session-wide from a scan that read the whole transcript,
+"Can't tell", "Not reached at this stop", or "Nothing found against what it read". A "Can't tell", "Too early to tell" or "Goal too vague to check" also says one plain next step under its reason, chosen from the reading's own reasons and coverage (never written by a model), with the control that does it where the page has one. If the reader thought your goal looked done but cited only the agent's messages, Compass says why it couldn't verify the result. If you saved no outcome lines and only the agent's reply and your request support the goal, Compass can ask you to name a recorded result, such as a created issue. Even a passing test leaves that advice unchanged if the reading didn't cite it. When files changed and no check followed, Compass can also say how many files changed. A goal or outcome line the model itself left unsettled, that cites at least one entry and that no rule demoted, may also say which way it leans, in Compass's words with low confidence: "Leaning: in line with your goal · low confidence" or "Leaning: away from your goal · low confidence". It is hidden while a later direction is unsettled, since the reading may be about an outdated goal; a harness limit does not hide it. The card says the lean only when every line is Can't tell and leans the same way, and otherwise says nothing about leans. A lean is never a verdict: it sets no level, pill, footer, Steer back, earlier departure, notification or unasked check, and `--drift` prints it on its line only, before the line's reason. Coverage beside it names a measured partial
+message tail, unlisted passes or writes, checks that did not fit and an adopted-source fallback.
+
+For work commands, What the analysis read says how many showed a result and how many
+did not. Compass counts each distinct command once, using its latest run. A failure counts
+as a result. A partial scan says "in the portion scanned". Older readings and scans with
+no work commands omit this count.
+
+Compass also counts the other commands the session ran (session-wide from a scan that read the whole transcript,
 or "at least" that many when the scan began late, because it was cut from the tail or an unread subagent
 transcript moved where it starts, or a named subagent left no transcript to count),
 how many were read-only, and says Compass did not read what they did; an older reading says that count was not recorded.
@@ -341,7 +356,14 @@ So is a successful command in the same window whose own output gives the link to
 created. Compass recognizes GitHub issues, pull requests, projects, project items and
 releases, and Linear issues and projects. It does not open the link. A later command can
 make an earlier pass too old to rely on. That alone counts toward Slightly off course
-only when Compass knows what the earlier command checks.
+only when Compass knows what the earlier command checks. A lookup Compass recognizes
+as read-only, such as `gh issue view`, leaves a pass current and cannot show that
+the goal was met.
+
+When you check a finished Claude Code session, Compass reads that session's own
+transcript even after it drops out of the project's active sessions. If it finds a new
+request or a work result after the recorded end, it withholds the final reading.
+
 An idle Claude Code or Codex session whose last turn has no recorded finish is read up to
 its last recorded entry, and the result says so with that entry's time, never as a final verdict. A Codex session that finished a turn is read through that turn, from the finish its own record shows or from its Stop hook. General scope and the
 count-by-kind cutoff remain under What the analysis read, which groups the model, your intent, the
@@ -365,7 +387,7 @@ running or recorded after it, is not stored as not reached. An idle session with
 no call counts as running there: an unanswered call is an interruption. A line may read consistent on one of the
 agent's messages, never beside a check that failed after your words or a file write the record holds:
 there the goal and each line need a check, CI command or CI check that passed, a pull request created,
-a skill used or a helper that finished the assigned activity. The run alone cannot show a finding was correct or a requested change took effect. A command that only ran or a file write alone cannot settle the line. A passing check covers a line only when every clause that says how a check came out leaves its kind of check unqualified, before or after ("the tests pass", not "the frontend tests pass" or "tests for the parser pass"). A line departs only on recorded work, a failed check or a write the record settles, and on
+a skill used or a command that shows what it created. A command that only ran or a file write alone cannot settle the line. A passing check covers a line only when every clause that says how a check came out leaves its kind of check unqualified, before or after ("the tests pass", not "the frontend tests pass" or "tests for the parser pass"). A line departs only on recorded work, a failed check or a write the record settles, and on
 messages alone reads "Can't tell"; a line that is only a ban on pushing ("Don't push to main", with no condition anywhere in the line) also departs on a `git push` the record shows exited 0 to that branch (any branch, where the line names none), once you wrote it, when the analysis cited that push, and a dry run, a deletion, another branch or a condition anywhere in the line leaves it "Can't tell"; the goal may still depart on what the agent said. A line that only asks for the agent's own account of what it did, found or changed ("Tell me which files changed", not "Tell me when the deploy is green") is the exception: it is judged on the agent's messages, a "consistent" on one sent after the last file write and a departure only where every message was read whole and the newest is cited. The goal reads
 consistent only when every line asked beside it does, and the level never reads "On track" on
 the agent's word alone. A goal departure resting on an agent message stops counting once that
@@ -467,7 +489,7 @@ Compass has no model of its own. Each call below runs the Claude Code or Codex C
 
 | Call and what starts it | What it sends | Where it goes | Limit | Off switch |
 |---|---|---|---|---|
-| **Check progress**, when you press it | Your goal, your messages and the agent's messages (each redacted, up to 1,000 characters, the newest reply that ended a turn whole up to 16,384), the checks run with the last 180 characters of each result, the files written, whether a helper finished, and every other command as its masked line and exit status. Your own `gh` or `glab` also reads one pull request's or merge request's CI checks | Claude Code for a Claude Code session, Codex first for every other harness ([which reader reads which harness](https://github.com/spacedock-dev/compass/blob/main/COMPATIBILITY.md#harness-matrix)) | 100 attempts per rolling 24 hours, one in flight per session, 180 seconds | Pause all AI use, `--no-observer-model`; Read pull request status or `--no-ci-read` stops the CI read alone |
+| **Check progress**, when you press it | Your goal, your messages and the agent's messages (each redacted, up to 1,000 characters, the newest reply that ended a turn whole up to 16,384), the checks run with the last 180 characters of each result, the files written, pull requests created, skills used and every other command as its masked line and exit status. Your own `gh` or `glab` also reads one pull request's or merge request's CI checks | Claude Code for a Claude Code session, Codex first for every other harness ([which reader reads which harness](https://github.com/spacedock-dev/compass/blob/main/COMPATIBILITY.md#harness-matrix)) | 100 attempts per rolling 24 hours, one in flight per session, 180 seconds | Pause all AI use, `--no-observer-model`; Read pull request status or `--no-ci-read` stops the CI read alone |
 | **Long analysis**, when you press Start long analysis on a Claude Code session | The same evidence in up to 16 windows, then one final call | Claude Code or Codex, as the route says | 17 calls at most, each prompt up to 512 KiB by default (2 MiB at most), 16 MiB in all, each reply 8,192 bytes. Drawn from the same 100 attempts | Pause all AI use, `--no-observer-model` |
 | **Unasked checks**, when you start Compass with `--unasked-readings`; nobody presses anything | Your goal and your messages. Never the agent's messages or your outcome lines. Failed commands only, on Claude Code | Claude Code for most sessions, Codex for a Codex session; Codex also needs its stored Allow | 3 per session and 12 per rolling 24 hours, one running on the whole board, 15 minutes between checks of one session. Not charged to the 100 | Leave the flag off, which is the default; Pause all AI use, `--no-observer-model` |
 | **Find goal**, when you press it | The prompts you typed in one session, masked: at most 40, 24,000 characters. Nothing from the agent | The route Check progress names for that harness | Counted in the 100 attempts. A press with no prompts, or no CLI, is free | Pause all AI use, `--no-observer-model` |
