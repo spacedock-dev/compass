@@ -80,6 +80,35 @@ def _reply(**tokens: tuple[str, tuple[int, ...]]) -> str:
     )
 
 
+_REAL_PARSER_DIGEST = mark_abstention.parser_digest
+_PARSER_STAMPS: dict[tuple[str, ...], str] = {}
+
+
+def _parser_stamp() -> str:
+    """`mark_abstention.parser_digest()`, computed once per set of parser-file contents.
+
+    Each computation parses four runtime modules, about 0.3 s, and every Claude Code case these
+    fixtures build carries the stamp: RepeatedQualification paid it ten times per setUp, 3.8 s
+    of each test (measured 2026-12-17). The key is the files' bytes and the globals that name
+    them, so a test that edits a parser file or points the marker elsewhere still gets a fresh
+    stamp, and a test that patches `parser_digest` itself gets its patch.
+    """
+    if mark_abstention.parser_digest is not _REAL_PARSER_DIGEST:
+        return mark_abstention.parser_digest()
+    root = Path(mark_abstention._SKILL, "compass_runtime")
+    try:
+        contents = [
+            hashlib.sha256((root / name).read_bytes()).hexdigest()
+            for name in mark_abstention._PARSER_FILES
+        ]
+    except OSError:
+        return mark_abstention.parser_digest()
+    key = (str(root), *mark_abstention._PARSER_FILES, *contents)
+    if key not in _PARSER_STAMPS:
+        _PARSER_STAMPS[key] = mark_abstention.parser_digest()
+    return _PARSER_STAMPS[key]
+
+
 def _fact(fid: str, *, sid: str, harness: str, at: float, **fields: Any) -> dict[str, Any]:
     return {
         "fact_id": fid,
@@ -138,7 +167,7 @@ def _claude_case() -> dict[str, Any]:
         # What the freeze stamps on a Claude Code case, so the marker's shape
         # check and the scorer's parser check see a packet this checkout froze.
         "transcript_bytes": 0,
-        "parser": mark_abstention.parser_digest(),
+        "parser": _parser_stamp(),
         "unconfirmed": [],
     }
 
@@ -3294,7 +3323,7 @@ def _invented(harness: str, index: int) -> dict[str, Any]:
         case["tool_output"] = {"tails": {}, "changed_after": []}
         # Every real Claude Code freeze stamps its parser; this fixture's subject is
         # invented provenance, not a missing stamp.
-        case["parser"] = mark_abstention.parser_digest()
+        case["parser"] = _parser_stamp()
     return case
 
 
@@ -3628,8 +3657,8 @@ class AScoreFromAnotherParserIsRefusedBeforeAnyChargeTest(_Ledgered):
 
     def as_the_machine_would(self, case: Any) -> list[str]:
         # The score-time re-check's own verdict on a stamp that does not match.
-        stamped = case.get("parser", mark_abstention.parser_digest())
-        return [] if stamped == mark_abstention.parser_digest() else ["frozen-on-another-parser"]
+        stamped = case.get("parser", _parser_stamp())
+        return [] if stamped == _parser_stamp() else ["frozen-on-another-parser"]
 
     def test_nothing_is_charged_called_or_written(self) -> None:
         self.stale_packet()
