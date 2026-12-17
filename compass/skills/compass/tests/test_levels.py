@@ -246,6 +246,12 @@ class CheckWithNoRecordedResultTest(unittest.TestCase):
         self.assertEqual(got.level, levels.NOT_ENOUGH)
         self.assertIn(levels.REASON_BACKGROUND_RUN, got.reasons)
 
+    def test_a_saved_scan_without_unpaired_counts_still_warns_about_a_background_run(self) -> None:
+        facts = evidence(list(PASSING.facts), scan(passed=1, background=1))
+        got = levels.live_level(facts, intent("Tests pass"))
+        self.assertEqual(got.level, levels.NOT_ENOUGH)
+        self.assertIn(levels.REASON_BACKGROUND_RUN, got.reasons)
+
     def test_an_analysis_citing_it_reads_not_enough(self) -> None:
         facts = evidence([check("c1", SAVE + 20, "not-recorded")], scan(not_recorded=1))
         got = analyze(a_reading(line_1=criterion(reading.RESULT_UNVERIFIABLE, "c1")), facts)

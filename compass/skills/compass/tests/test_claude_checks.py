@@ -636,6 +636,23 @@ class WhatAReaderSeesOfTheChecksASessionRan(ClaudeChecksTestCase):
         self.assertEqual(4, scan["background_checks"])
         self.assertEqual(0, scan["check_runs"])
 
+    def test_a_background_ci_run_view_counts_as_one_check(self) -> None:
+        self.session.bash("gh run view 42 --exit-status", run_in_background=True)
+        _, scan = self.read()
+        self.assertEqual(1, scan["background_checks"])
+
+    def test_a_background_ci_poll_redirected_to_a_file_is_no_longer_read_only(self) -> None:
+        self.session.bash("gh pr checks 12 --watch >poll.log", run_in_background=True)
+        _, scan = self.read()
+        self.assertEqual(1, scan["background"])
+        self.assertEqual(0, scan["background_checks"])
+
+    def test_one_background_launch_can_run_two_checks(self) -> None:
+        self.session.bash("pytest && ruff check .", run_in_background=True)
+        _, scan = self.read()
+        self.assertEqual(1, scan["background"])
+        self.assertEqual(2, scan["background_checks"])
+
     def test_a_background_test_launch_is_counted_and_never_listed_or_read_as_a_result(
         self,
     ) -> None:

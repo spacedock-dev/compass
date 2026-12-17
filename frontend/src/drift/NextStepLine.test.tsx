@@ -496,6 +496,12 @@ describe('what the reader can verify without a recorded check', () => {
     });
     expect(stepText()).toContain('name a recorded result');
   });
+  const goalStepText: Record<string, string> = {
+    raisePrompt: 'Raise the Prompt size limit',
+    nameResult: 'name a recorded result',
+    runCheck: 'Run a check that shows your goal',
+    checkAgain: 'Next step · Check progress again.',
+  };
   it.each(goalSteps.flatMap((row) => [true, false].map((published) => ({ ...row, published }))))(
     'gives the reader the step for $case with published advice $published',
     async ({ cites, passed, step, unread, published, scan }) => {
@@ -513,13 +519,7 @@ describe('what the reader can verify without a recorded check', () => {
             ]
           : [],
       });
-      expect(stepText()).toContain(
-        step === 'raisePrompt'
-          ? 'Raise the Prompt size limit'
-          : step === 'nameResult'
-            ? 'name a recorded result'
-            : 'Run a check that shows your goal',
-      );
+      expect(stepText()).toContain(goalStepText[step]);
       expect(card().textContent?.includes('only the agent’s messages')).toBe(cites.join() === 'm1');
     },
   );
