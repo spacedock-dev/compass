@@ -48,6 +48,7 @@ from .test_plan_publish import (
     joined_and_truncated_statuses,
     ordinary_cue_statuses,
     private_cue_statuses,
+    quoted_or_comma_flag_statuses,
     request,
     word_shaped_basic_credential,
 )
@@ -1767,6 +1768,8 @@ class TrackerStatusDiagnosisTest(TrackerTestCase):
             "Needs-default password Reset",
             "Needs-Default - Password Reset",
             "Ops--dry-run",
+            "Ops --password",
+            "Ops --secretary review",
             "Ops-Docs-Basic JavaScript",
             "Docs-BASIC JavaScript",
         )
@@ -1848,6 +1851,11 @@ class TrackerStatusDiagnosisTest(TrackerTestCase):
     ) -> None:
         self.assert_private_tracker_statuses(joined_and_truncated_statuses())
 
+    def test_a_reader_can_share_both_tracker_reports_without_an_unclosed_quote_or_comma_flag(
+        self,
+    ) -> None:
+        self.assert_private_tracker_statuses(quoted_or_comma_flag_statuses())
+
     def assert_private_tracker_statuses(self, cases: tuple[tuple[str, str], ...]) -> None:
         self.read_statuses_from_both_trackers(tuple(label + value for label, value in cases))
         text = self.diagnose()
@@ -1898,6 +1906,15 @@ class TrackerStatusDiagnosisTest(TrackerTestCase):
     ) -> None:
         target, valid = self.planted_record()
         for case, (label, value) in enumerate(joined_and_truncated_statuses()):
+            with self.subTest(case=case):
+                target.write_text(json.dumps({**valid, "unmapped": ["Alpha", label + value]}))
+                self.assert_statuses_unavailable()
+
+    def test_a_reader_gets_no_statuses_from_an_old_record_with_an_unclosed_quote_or_comma_flag(
+        self,
+    ) -> None:
+        target, valid = self.planted_record()
+        for case, (label, value) in enumerate(quoted_or_comma_flag_statuses()):
             with self.subTest(case=case):
                 target.write_text(json.dumps({**valid, "unmapped": ["Alpha", label + value]}))
                 self.assert_statuses_unavailable()

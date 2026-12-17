@@ -241,6 +241,28 @@ def joined_and_truncated_statuses() -> tuple[tuple[str, str], ...]:
     )
 
 
+def quoted_or_comma_flag_statuses() -> tuple[tuple[str, str], ...]:
+    # A flag before an unclosed quote, or a comma, is not a value the redactor recognises.
+    return (
+        ("--password '", "winter"),
+        ("Ops --password ,", "winter"),
+        ("Ops--password ,'", "Quill"),
+        ("Ops --token ',", "winter"),
+        ("Ops--passwd ''", "winter"),
+        ("Ops --secret, ", "winter"),
+        ("Ops --api-key' ", "winter"),
+        ("Ops --apikey ,,", "winter"),
+        ("Ops --password\u2019", "winter"),
+        ("Ops--password-", "winter"),
+        ("Ops --PaSsWord '", "winter"),
+        ("Ops --Pa\u017f\u017fword ,", "winter"),
+        ("Ops --\u017fecret '", "winter"),
+        ("Ops --Ap\u0130-Key ,", "winter"),
+        ("Ops --Ap\u0131Key '", "winter"),
+        ("Ops --To\u212aen ,", "winter"),
+    )
+
+
 def session_reference_keys(references: list[Any] | None) -> list[str] | None:
     if references is None:
         return None
@@ -4318,6 +4340,11 @@ class PlanPublicationTest(PlanRepoTestCase):
     def test_a_reader_sees_file_lines_in_place_of_joined_or_truncated_credentials(self) -> None:
         self.assert_private_plan_statuses(joined_and_truncated_statuses())
 
+    def test_a_reader_sees_file_lines_in_place_of_a_flag_with_an_unclosed_quote_or_comma(
+        self,
+    ) -> None:
+        self.assert_private_plan_statuses(quoted_or_comma_flag_statuses())
+
     def assert_private_plan_statuses(self, cases: tuple[tuple[str, str], ...]) -> None:
         self.assertTrue(all(len(label + value) <= 32 for label, value in cases))
         text, output = self.plan_file_reports(tuple(label + value for label, value in cases))
@@ -4392,6 +4419,8 @@ class PlanPublicationTest(PlanRepoTestCase):
             "Needs-default password Reset",
             "Needs-Default - Password Reset",
             "Ops--dry-run",
+            "Ops --password",
+            "Ops --secretary review",
         )
         # Built at runtime so no credential-shaped literal sits in the file.
         joins = (

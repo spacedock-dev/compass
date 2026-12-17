@@ -83,7 +83,10 @@ hyphens and up to three consecutive digits. The screen refuses credentials, toke
 URLs, controls and invisible formatting. A recognised credential shape still rules out the
 whole label when a hyphen joins it to another word. Compass checks for flags such as
 `--password` and `--api-key` even when the two hyphens touch the preceding word. The
-check recognises mixed case, long s and dotted or dotless i in flag names.
+check recognises mixed case, long s and dotted or dotless i in flag names. It also
+rules out a label where such a flag is followed by punctuation and a word, such as an
+unclosed quote or a leading comma, because the value is not always one the redactor
+can recognise.
 
 Compass also checks for credential cues in any letter case, even when the usual redaction
 finds nothing to mask. A password preceded by `login` or `machine` and a name rules out the
