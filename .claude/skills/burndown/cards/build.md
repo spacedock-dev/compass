@@ -37,8 +37,7 @@ the same file.
 8. **A criterion that depends on a later layer**: build the reachable part and report the rest under
    `Deferred to <issue>`. Ship working links and controls.
 9. **Hand-back** goes to the run directory, never the worktree root: commit SHAs, what changed for
-   the reader, tests and mutations, suite counts, and an `Unexplained failures` section (`None` when
-   there are none).
+   the reader, tests and mutations, suite counts, and an `Unexplained failures` section.
 
 ## Check the hand-back
 

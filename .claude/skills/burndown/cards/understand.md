@@ -21,7 +21,7 @@ issue, its container's maintained notes, and any ruling it cites (`DEC-*` in
 ## Walk before building
 
 Invoke `visual-review-and-fix` in `Mode 1: before development` for every issue; its calibration
-table sets the depth. The coordinator walks, delegated groups too, because only it has the browser.
+table sets the depth. The coordinator walks, delegated groups too.
 The acceptance criteria come out of the walk, not the issue text. File what predates the issue. If
 the walk contradicts the issue's plan, correct the issue first; approval covers that write.
 

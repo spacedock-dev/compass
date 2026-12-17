@@ -34,8 +34,7 @@ python3 $S/dispatch.py launch <run-dir> --kind build --cli codex --label build-g
 ```
 
 - **Admission.** It refuses below the free-memory floor, while swap grows, above the hard load
-  ceiling (the soft one only under memory pressure), when the weighted heavy slots are full
-  (builder, fix, arbiter and Codex lens 1; AGY lens 0.5 below load 15), or when another job is live
+  ceiling (the soft one only under memory pressure), when the weighted heavy slots are full, or when another job is live
   in the same worktree. `--wait <s>` queues instead.
   Exit 75 means refused: do not start it some other way.
 - **Caps.** Every job runs under `capped.sh` at twice its typical minutes (`--typical`, else the
@@ -55,8 +54,7 @@ python3 $S/dispatch.py launch <run-dir> --kind build --cli codex --label build-g
 Stage work still goes through `dispatch.py`, with `--cli claude` at the plan's model and effort, so
 admission, the cap and the supervisor apply as they do to Codex. The two lenses are Claude models of
 two sizes. An inline subagent (the Agent tool) has no cap: use one only for a bounded read, such as a
-checkpoint, arm a wake-up for it, and stop it once it delivers. A forked subagent ignores model
-overrides, so never fork stage work.
+checkpoint, arm a wake-up for it, and stop it once it delivers. Never fork stage work.
 
 ## Supervisor events
 

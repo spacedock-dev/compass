@@ -471,3 +471,21 @@ code the rebuild introduced, and one fix round took them all:
   `reading.py` alone reaches 316 modules, a leaf such as `footer_lines.py` 88. A fixture
   directory's name counts only under a test directory: `frontend/src/drift/` made every test that
   says "drift" match.
+
+## [Draft PR at hand-back](cards/review.md), 2026-12-17
+
+- Owner ruling on #1693: a burndown opens a draft PR as soon as a group's build hands back, so CI
+  runs while the lenses read, and marks it ready after review and any fix round. The order it
+  replaced ran the slow checks in series, twice per group: the coordinator's local suite (about 25
+  minutes on project 7), review, a fix round, the local suite again, then pull request CI (23
+  minutes on average over 60 runs) and the queue. A finding found on a draft costs a second CI run
+  in runner minutes rather than wall clock. AGENTS.md "Calibrating Effort" carries the exception.
+
+## [Supervisor events](cards/delegate.md#supervisor-events): `git_config_changed`, 2026-12-17
+
+- The digest hashed the whole shared `.git/config`. The coordinator's own `wt.py new`, `git push -u`
+  and `git branch -D` write branch-tracking entries there while delegates run, so on project 7 it
+  flagged a docs job and a build that had changed nothing, twice. It now hashes the hooks and only
+  the config keys that run code or send traffic elsewhere (`core.hooksPath`, `include`,
+  `credential`, `url`, `filter`, `alias`, remote URLs and the like).
+

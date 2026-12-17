@@ -24,13 +24,13 @@ ledger worktrees through the same refusals as `wt.py remove`, and lists branches
 - `wt.py remove` refuses a worktree with modified or untracked files, commits on no remote branch
   (unless the PR is `MERGED`), an open PR, a live process inside it, a running job that names it, or
   a lens whose group is still in REVIEW or FIX. `--salvage <dir>` copies untracked files out first;
-  only then does it force. It pauses between removals, because mass deletion wakes the indexers.
+  only then does it force. It pauses between removals.
 - After a capped kill, `wt.py sweep <run-dir> <worktree> --dry-run`, then without `--dry-run`. It
   works only in a worktree the ledger owns and stops only processes this run started (ledger pids,
   their trees, and anything carrying the run's `BURNDOWN_RUN_DIR`). Check the recorded port's
   listener too: a dev server can leave its process group.
-- Delete a branch only when `gh pr view <branch> --json state` says `MERGED`; a squash merge leaves
-  its commits off `main`, so `git branch -d` always refuses here. Delete backup refs this run made.
+- Delete a branch only when `gh pr view <branch> --json state` says `MERGED`
+  (`-D`: a squash merge defeats `-d`). Delete backup refs this run made.
 - Then `git worktree prune`, and `gh stack sync --prune` from a stack worktree before removing it.
 - Stop each named subagent once it has delivered (in Claude Code, `TaskStop`).
 
@@ -38,8 +38,7 @@ ledger worktrees through the same refusals as `wt.py remove`, and lists branches
 
 `python3 $S/wt.py census --run-dir <run-dir>` lists worktrees under `.claude/worktrees/` the ledger
 does not own, and orphaned processes (parent pid 1, over an hour old) that look like test runners,
-servers, `codex` or `agy` and run from a `.claude/worktrees/` path or carry this run's marker. It
-prints pid, name, CPU time and start, never a command line. Add merged local branches with no worktree, spare-port listeners (`lsof -nP -iTCP
+servers, `codex` or `agy` and run from a `.claude/worktrees/` path or carry this run's marker. Add merged local branches with no worktree, spare-port listeners (`lsof -nP -iTCP
 -sTCP:LISTEN`), and scratch directories older than a week.
 
 Never count or touch: the owner's dashboard on port 4553, `git stash`, a `.spacedock-state`

@@ -14,7 +14,7 @@ AGENTS.md "Parallel Work" owns the queue rules; this card orders the steps.
   `$S/replay.py` on the group's head, `--baseline` the last run (the first on `main`). Its files
   stay on the machine. Record each session's level, sentence, step and staleness
   (`run_state.py set <run-dir> groups.<g>.replay <out>`). A model call fails it; an unintended diff
-  blocks the PR.
+  blocks `gh pr ready`.
 
 ## Stacks
 
@@ -24,13 +24,11 @@ AGENTS.md "Parallel Work" owns the queue rules; this card orders the steps.
 - New: `gh stack init --base main <b1>`, commit, `gh stack add <b2>`. Existing branches:
   `gh stack init --base main <b1> <b2>`, then `gh stack rebase`. A PR already in a native stack:
   `gh stack checkout <pr-url>` (a bare number reads as a stack number).
-- `gh stack submit --auto --open` opens a ready PR for every layer without one. Submit a reviewed
-  layer before adding an unreviewed one above it, unless that one makes it reachable. Then update
-  with `gh stack push`.
-- Push a lower layer and open its PR once it verifies; walk the board while CI runs.
+- `gh stack submit --auto` opens a draft PR for every layer without one. Submit each layer as its build
+  hands back; update with `gh stack push`.
 - Open PRs become one stack with `gh stack link <bottom> … <top>`, landed in one queue run. Never
   link onto a queued PR.
-- Independent PR: `git push -u origin HEAD`, then `gh pr create --title … --body-file …`.
+- Independent PR: `git push -u origin HEAD`, then `gh pr create --draft --title … --body-file …`.
 
 ## Titles and bodies
 

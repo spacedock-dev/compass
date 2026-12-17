@@ -201,8 +201,33 @@ def build_command(  # noqa: PLR0913 - mirrors the launch arguments one to one
     return Plan(list(extra), worktree, prompt, output, log)
 
 
+# The keys that can run code or send traffic elsewhere. Branch tracking entries are left out: the
+# coordinator's own `wt.py new`, `git push -u` and `git branch -D` write them into the shared config
+# while a delegate runs, and hashing them raised `git_config_changed` against delegates that had
+# changed nothing.
+_RISKY_CONFIG = re.compile(
+    r"(core\.(hookspath|fsmonitor|sshcommand|askpass|gitproxy|pager|editor)"
+    r"|sequence\.editor|include(if)?\..*|credential\..*|url\..*|filter\..*|alias\..*"
+    r"|diff\..*\.(textconv|command)|merge\..*\.driver|gpg\..*|http\..*|protocol\..*"
+    r"|remote\..*\.(url|pushurl|proxy|receivepack|uploadpack))",
+    re.IGNORECASE,
+)
+
+
+def _risky_config(worktree: str, path: Path) -> bytes:
+    if not path.is_file():
+        return b""
+    try:
+        listed = bdlib.git(worktree, "config", "--file", str(path), "--null", "--list")
+    except (BurndownError, OSError, subprocess.SubprocessError):
+        return path.read_bytes()  # unreadable as config: hash it whole rather than miss a change
+    entries = [e for e in listed.split("\0") if e]
+    kept = sorted(e for e in entries if _RISKY_CONFIG.fullmatch(e.split("\n", 1)[0]))
+    return "\0".join(kept).encode()
+
+
 def hooks_digest(worktree: str) -> str | None:
-    """Hash the repository config and hooks, so the supervisor can see a delegate change them."""
+    """Hash the hooks and the config keys that run code, to see a delegate change them."""
     try:
         common = Path(bdlib.git(worktree, "rev-parse", "--git-common-dir").strip())
     except (BurndownError, OSError, subprocess.SubprocessError):
@@ -210,7 +235,14 @@ def hooks_digest(worktree: str) -> str | None:
     if not common.is_absolute():
         common = Path(worktree) / common
     digest = hashlib.sha256()
-    for path in [common / "config", *sorted((common / "hooks").glob("*"))]:
+    for config in [
+        common / "config",
+        common / "config.worktree",
+        *sorted(common.glob("worktrees/*/config.worktree")),
+    ]:
+        digest.update(config.name.encode())
+        digest.update(_risky_config(worktree, config))
+    for path in sorted((common / "hooks").glob("*")):
         if path.is_file() and not path.name.endswith(".sample"):
             digest.update(path.name.encode())
             digest.update(path.read_bytes())

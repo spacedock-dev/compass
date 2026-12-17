@@ -422,6 +422,29 @@ class SupervisorFakeTest(TempDirTest):
         self.assertIn("remote_changed", kinds)
         self.assertIn("git_config_changed", kinds)
 
+    def test_branch_tracking_written_beside_a_delegate_is_not_a_config_change(self) -> None:
+        _, clone = make_repo(self.root)
+        worktree = add_worktree(clone, "b1", "p4/g1")
+        before = dispatch.hooks_digest(str(worktree))
+        git(worktree, "config", "branch.sibling.remote", "origin")
+        git(worktree, "config", "branch.sibling.merge", "refs/heads/sibling")
+        self.assertEqual(dispatch.hooks_digest(str(worktree)), before)
+
+    def test_a_hooks_path_or_a_redirected_remote_is_a_config_change(self) -> None:
+        _, clone = make_repo(self.root)
+        worktree = add_worktree(clone, "b1", "p4/g1")
+        for key, value in (
+            ("core.hooksPath", "/tmp/elsewhere"),
+            ("remote.origin.pushurl", "ssh://example.invalid/x"),
+            ("url.ssh://example.invalid/.insteadOf", "https://github.com/"),
+            ("credential.helper", "store"),
+        ):
+            with self.subTest(key=key):
+                before = dispatch.hooks_digest(str(worktree))
+                git(worktree, "config", key, value)
+                self.assertNotEqual(dispatch.hooks_digest(str(worktree)), before)
+                git(worktree, "config", "--unset", key)
+
 
 class SupervisorRealJobTest(TempDirTest):
     # Starts real short-lived processes and reads hang and exit from the real clock.
