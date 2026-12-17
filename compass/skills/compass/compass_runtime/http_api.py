@@ -1073,6 +1073,31 @@ def _remember_progress(
         on_progress_change()
 
 
+def _drift_context(context: dict[str, Any], row: dict[str, Any]) -> dict[str, Any]:
+    """Keep the focused scan and other inputs shared by derivation and the cache key."""
+    raw_sources = context.get("sources")
+    sources = raw_sources if isinstance(raw_sources, dict) else {}
+    raw_work = sources.get("work")
+    work = raw_work if isinstance(raw_work, dict) else {}
+    raw_semantic = context.get("semantic")
+    semantic = raw_semantic if isinstance(raw_semantic, dict) else {}
+    work_inputs = {
+        key: work.get(key) for key in ("omitted", "line_requests", "analysis_levels", "live_levels")
+    }
+    scan = drift_view.work_row(context, "tool_reports", row)
+    work_inputs["tool_reports"] = [scan] if scan is not None else []
+    monitor = work.get("live_monitor")
+    work_inputs["live_monitor"] = (
+        {"on": monitor.get("on"), "level": monitor.get("level")}
+        if isinstance(monitor, dict)
+        else None
+    )
+    return {
+        "semantic": {"facts": semantic.get("facts")},
+        "sources": {"work": work_inputs},
+    }
+
+
 def _with_drift_view(  # noqa: PLR0913 - the panel needs the exact record page used for numbering
     application: Any,
     context: dict[str, Any],
@@ -1146,26 +1171,7 @@ def _with_drift_view(  # noqa: PLR0913 - the panel needs the exact record page u
         # Pass the exact derivation inputs as well as digesting them. Collector age/turn clocks
         # must not rebuild an unchanged reading, and a new dependency must enter this projection.
         session, inputs = row_progress.derive_inputs(row, payload)
-        raw_sources = context.get("sources")
-        sources = raw_sources if isinstance(raw_sources, dict) else {}
-        raw_work = sources.get("work")
-        work = raw_work if isinstance(raw_work, dict) else {}
-        raw_semantic = context.get("semantic")
-        semantic = raw_semantic if isinstance(raw_semantic, dict) else {}
-        work_inputs = {
-            key: work.get(key)
-            for key in ("omitted", "line_requests", "analysis_levels", "live_levels")
-        }
-        monitor = work.get("live_monitor")
-        work_inputs["live_monitor"] = (
-            {"on": monitor.get("on"), "level": monitor.get("level")}
-            if isinstance(monitor, dict)
-            else None
-        )
-        keyed_context = {
-            "semantic": {"facts": semantic.get("facts")},
-            "sources": {"work": work_inputs},
-        }
+        keyed_context = _drift_context(context, row)
         digest = hashlib.sha256(
             json.dumps([session, inputs, keyed_context, record], sort_keys=True).encode()
         ).hexdigest()

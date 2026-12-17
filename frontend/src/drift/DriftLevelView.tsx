@@ -298,6 +298,18 @@ function withheldReason(model: ReturnType<typeof useDrift>['model']): string {
 const afterDirection = (step: NextStep, unsettled: boolean): NextStep =>
   step === STEPS.settleDirection && !unsettled ? STEPS.directionUnavailable : step;
 
+function goalStep(model: ReturnType<typeof useDrift>['model']): NextStep {
+  if (model.shape?.coverage?.unread_checks) return STEPS.raisePrompt;
+  const goal = model.shape?.criteria.find((line) => line.key === 'goal');
+  if (goal?.result !== CONSISTENT) return STEPS.runCheck;
+  const kinds = new Map(model.entries.map((entry) => [entry.id, entry.type]));
+  const cited = new Set(goal.citedIds.map((id) => kinds.get(id)));
+  return cited.has('agent_message') &&
+    [...cited].every((type) => type === 'agent_message' || type === 'user_message')
+    ? STEPS.nameResult
+    : STEPS.runCheck;
+}
+
 // A mixed citation can lose its non-message entry during validation. Check every original id.
 function citedOnlyAgentMessages(model: ReturnType<typeof useDrift>['model']): boolean {
   const criteria = model.raw?.['criteria'];
@@ -347,16 +359,13 @@ function noEvidence(
         selected === 'checkAgain' ||
         selected === 'runCheck'
           ? STEPS[selected]
-          : null;
+          : goalStep(model);
       if (citedOnlyAgentMessages(model))
         return [
           'Compass’s reader thought your goal looked done. It cited only the agent’s messages, so Compass couldn’t verify the result.',
-          step ?? STEPS.nameResult,
+          step,
         ];
-      return [
-        files ? said : 'Compass could not verify a recorded result for your goal.',
-        step ?? STEPS.runCheck,
-      ];
+      return [files ? said : 'Compass could not verify a recorded result for your goal.', step];
     }
     return [said, absenceStep('no-lines')];
   }

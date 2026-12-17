@@ -547,8 +547,9 @@ export function analysisLevel(input: AnalysisInput): DriftLevel | null {
     checkStep: workOf(input.contexts, input.projectKey, input.session, 'drift_views').find(
       (view) =>
         isRecord(view) &&
-        compatSessKey(view) === compatSessKey(input.session) &&
-        view['revision'] === current,
+        view['revision'] === current &&
+        view['state'] !== 'unavailable' &&
+        compatSessKey(view) === compatSessKey(input.session),
     )?.['check_step'],
     rose: '',
     anchored: false,

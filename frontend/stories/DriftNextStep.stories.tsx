@@ -1,3 +1,5 @@
+import missingContext from '../test/fixtures/client-contract/context-focused-drift-missing-evidence.json';
+import missingData from '../test/fixtures/client-contract/data-focused-drift-missing-evidence.json';
 import { openSessionTechnicalTab } from './sessionTechnical';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect, userEvent, waitFor, within } from 'storybook/test';
@@ -406,37 +408,48 @@ export const MixedSourcesDoNotProveTheGoal: Story = {
     );
   },
 };
-function unverifiedGoal(passed: boolean): Story {
-  return {
-    ...scenario({
-      session: { ...READ({ criteria: { goal: CANT_TELL } }), annotation_line_1: '' },
-      facts: passed ? [PERSON, PASSED] : [PERSON],
-      work: {
-        ...goalOnly([]).work,
-        drift_views: [
-          {
-            harness: 'claude',
-            sid: 's1',
-            revision: 3,
-            check_step: passed ? 'runCheck' : 'nameResult',
-          },
-        ],
-      },
-    }),
-    play: async ({ canvasElement }) => {
-      const line = await stepOf(canvasElement);
-      await expect(line).toHaveTextContent(
-        passed ? 'Run a check that shows your goal' : 'name a recorded result',
-      );
-      await expect(line).toHaveAttribute(
-        'data-next-step-control',
-        passed ? 'check-progress' : 'goal-editor',
-      );
+// The scenario router uses s1. Keep the recorded reading, scan and published advice together.
+const missing = missingContext.response.body;
+const focused = missing.sources.work;
+export const UnverifiedGoalWithoutChecks: Story = {
+  ...scenario({
+    session: {
+      ...missingData.response.body.sessions[0],
+      sid: 's1',
+      project: 'demo',
+      project_key: '/demo',
     },
-  };
-}
-export const UnverifiedGoalWithoutChecks = unverifiedGoal(false);
-export const CodingGoalWithAPassedTest = unverifiedGoal(true);
+    facts: missing.semantic.facts.map((fact) => ({
+      ...fact,
+      source_session: { ...fact.source_session, sid: 's1' },
+    })),
+    work: {
+      analysis_levels: focused.analysis_levels.map((row) => ({ ...row, sid: 's1' })),
+      tool_reports: focused.tool_reports.map((row) => ({ ...row, sid: 's1' })),
+      drift_views: focused.drift_views.map((row) => ({ ...row, sid: 's1' })),
+    },
+  }),
+  play: async ({ canvasElement }) => {
+    const line = await stepOf(canvasElement);
+    await expect(line).toHaveTextContent('name a recorded result');
+    await expect(line).toHaveAttribute('data-next-step-control', 'goal-editor');
+  },
+};
+export const CodingGoalWithAPassedTest: Story = {
+  ...scenario({
+    session: { ...READ({ criteria: { goal: CANT_TELL } }), annotation_line_1: '' },
+    facts: [PERSON, PASSED],
+    work: {
+      ...goalOnly([]).work,
+      drift_views: [{ harness: 'claude', sid: 's1', revision: 3, check_step: 'runCheck' }],
+    },
+  }),
+  play: async ({ canvasElement }) => {
+    const line = await stepOf(canvasElement);
+    await expect(line).toHaveTextContent('Run a check that shows your goal');
+    await expect(line).toHaveAttribute('data-next-step-control', 'check-progress');
+  },
+};
 export const NoRecordedChecksOnALine: Story = {
   ...scenario({ session: READ(), facts: [PERSON], work: zero }),
   play: async ({ canvasElement }) => {

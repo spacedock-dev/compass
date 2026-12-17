@@ -451,6 +451,7 @@ describe('what the reader can verify without a recorded check', () => {
   };
   it.each([
     { sid: 's2', revision: 3 },
+    { sid: 's1', revision: 3, harness: 'codex' },
     { sid: 's1', revision: 2 },
   ])('keeps advice for $sid revision $revision off the reader’s current goal', async (identity) => {
     await show([], undefined, [], 'final', {
@@ -460,15 +461,52 @@ describe('what the reader can verify without a recorded check', () => {
     });
     expect(stepText()).toContain('Run a check that shows your goal');
   });
-  it.each(goalSteps)(
-    'gives the reader the published step for $case',
-    async ({ cites, passed, step }) => {
+  const current = { harness: 'claude', sid: 's1', revision: 3 };
+  it.each([
+    ['raisePrompt', 'Raise the Prompt size limit'],
+    ['checkAgain', 'Next step · Check progress again.'],
+    ['runCheck', 'Run a check that shows your goal'],
+  ])(
+    'shows the published %s action even when a reply alone would suggest editing',
+    async (check_step, words) => {
+      await show(['m1'], undefined, [], 'final', {
+        views: [null, 42, [], { ...current, check_step }],
+        extra: [check('test', 500, 'passed')],
+      });
+      expect(stepText()).toContain(words);
+    },
+  );
+  it('uses the published name-result action even when a check ran', async () => {
+    await show([], undefined, [], 'final', {
+      views: [{ ...current, check_step: 'nameResult' }],
+      goal: { result: CANT_TELL.result },
+      extra: [check('test', 500, 'passed')],
+    });
+    expect(stepText()).toContain('name a recorded result');
+  });
+  it.each([
+    { check_step: 'fixCheck' },
+    { check_step: 'unknown' },
+    { check_step: {} },
+    { check_step: 'checkAgain', state: 'unavailable' },
+  ])('keeps the request and reply advice for unusable view %j', async (view) => {
+    await show(['u', 'm1'], undefined, [], 'final', {
+      views: [{ ...current, ...view }],
+      extra: [check('test', 500, 'passed')],
+    });
+    expect(stepText()).toContain('name a recorded result');
+  });
+  it.each(goalSteps.flatMap((row) => [true, false].map((published) => ({ ...row, published }))))(
+    'gives the reader the step for $case with published advice $published',
+    async ({ cites, passed, step, unread, published }) => {
       await show(cites, undefined, [], 'final', {
-        views: [{ harness: 'claude', sid: 's1', revision: 3, check_step: step }],
+        views: published ? [{ ...current, check_step: step }] : [],
+        assessment: { coverage: { ...COVERED, unread_checks: unread ?? 0 } },
         goal: cites.length ? {} : { result: CANT_TELL.result },
         scan: { ...zero, passed, check_runs: passed },
         extra: passed
           ? [
+              fact('old', 50, { type: 'agent_message', by: 'agent' }),
               check('test', 500, 'passed'),
               check('cmd', 501, 'passed', { subject: 'command' }),
               check('file', 502, 'passed', { subject: 'command', created_artifact: true }),
@@ -476,7 +514,11 @@ describe('what the reader can verify without a recorded check', () => {
           : [],
       });
       expect(stepText()).toContain(
-        step === 'nameResult' ? 'name a recorded result' : 'Run a check that shows your goal',
+        step === 'raisePrompt'
+          ? 'Raise the Prompt size limit'
+          : step === 'nameResult'
+            ? 'name a recorded result'
+            : 'Run a check that shows your goal',
       );
       expect(card().textContent?.includes('only the agent’s messages')).toBe(cites.join() === 'm1');
     },

@@ -275,7 +275,7 @@
                 "withheld": false
               },
               "annotate": true,
-              "check_step": "checkAgain",
+              "check_step": "nameResult",
               "cited": [],
               "departures": [],
               "drafted": false,

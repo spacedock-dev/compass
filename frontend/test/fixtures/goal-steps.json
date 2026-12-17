@@ -2,6 +2,8 @@
   { "case": "request and reply", "cites": ["u", "m1"], "passed": 1, "step": "nameResult" },
   { "case": "reply alone", "cites": ["m1"], "passed": 1, "step": "nameResult" },
   { "case": "dropped citation", "cites": ["m1", "gone"], "passed": 1, "step": "nameResult" },
+  { "case": "reply beside an earlier agent message", "cites": ["m1", "old"], "passed": 1, "step": "nameResult" },
+  { "case": "request and reply with an unread check", "cites": ["u", "m1"], "passed": 1, "unread": 1, "step": "raisePrompt" },
   { "case": "passed command", "cites": ["m1", "cmd"], "passed": 1, "step": "runCheck" },
   { "case": "created artifact", "cites": ["m1", "file"], "passed": 1, "step": "runCheck" },
   { "case": "passed test", "cites": ["test"], "passed": 1, "step": "runCheck" },

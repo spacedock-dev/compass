@@ -8554,10 +8554,13 @@ The December 2026 wording keeps that floor. The verdict now leaves advice to the
 so a goal without recorded checks can name another result. When the reader agreed and only
 cited agent messages, the card distinguishes that agreement from proof of completion.
 For a goal without outcome lines, the focused drift view supplies the next step to the
-board and Paseo. A request or a dropped citation alongside the agent's reply still
-leaves the reader needing a recorded result. A cited check, created artifact or other
-recorded result rules out that explanation. The card reserves “only the agent’s messages”
-for readings where every original citation resolves to an agent message.
+board and Paseo. An excerpt of the goal takes priority. If the goal fit but a check
+did not, both ask the reader to raise the prompt size limit. Otherwise, when the
+reading agrees with the goal on the strength of an agent reply, both ask the reader
+to name a recorded result. A request or a dropped citation beside the reply leaves that
+advice unchanged, even if a related test passed. A surviving citation to the test, a
+created artifact or another result rules it out. The card reserves “only the agent’s
+messages” for readings where every original citation resolves to an agent message.
 
 ### Amended 2026-10-23 (owner): the live level comes from a Haiku check
 

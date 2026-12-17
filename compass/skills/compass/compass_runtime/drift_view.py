@@ -2127,7 +2127,11 @@ def derive(
             and not any(_outcome_line(r.key) for r in shape.criteria)
         ):
             goal = next((r for r in shape.criteria if r.key == "goal"), None)
-            if step != "excerptGoal" and goal and _goal_messages_only(parts, goal):
+            if (
+                step not in ("excerptGoal", "raisePrompt")
+                and goal
+                and _goal_messages_only(parts, goal)
+            ):
                 step = "nameResult"
                 # The explanation makes a stronger claim about every original citation.
                 ids = _get(_get(_get(raw, "criteria"), "goal"), "cites")
