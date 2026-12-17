@@ -15,7 +15,15 @@ from types import SimpleNamespace
 from typing import Any
 from unittest import mock
 
-from compass_runtime import http_api, observer, project_context, reading
+from compass_runtime import (
+    aggregate,
+    drift_view,
+    http_api,
+    levels,
+    observer,
+    project_context,
+    reading,
+)
 from compass_runtime.state import build_runtime_state
 
 from . import test_claude_checks as checks
@@ -63,6 +71,7 @@ class PressReachTestCase(checks.ClaudeChecksTestCase):
                 "project": "billing",
                 "harness": "claude",
                 "sid": checks.SHORT,
+                "resume_id": checks.SID,
                 "last_activity": NOW,
                 "active": True,
             }
@@ -86,6 +95,240 @@ class PressReachTestCase(checks.ClaudeChecksTestCase):
 
     def said(self, context: dict[str, Any]) -> list[str]:
         return [fact["summary"] for fact in self.facts(context, "agent_message")]
+
+
+class EndedSessionTest(PressReachTestCase):
+    def setUp(self) -> None:
+        super().setUp()
+        self.config = replace(self.config, git_probe_enabled=False)
+        self.row: dict[str, Any] = {
+            "harness": "claude",
+            "sid": "abcd1234",
+            "project_key": "git:x",
+            "state": "idle",
+            "last_activity": 600.0,
+            "active": True,
+            "ended_at": 650.0,
+            "acquisition": None,
+        }
+        aggregate._settle_stopped_session(self.row)
+        self.assertFalse(self.row["active"])
+
+    def test_the_reader_keeps_only_the_ended_session_they_opened(self) -> None:
+        other = dict(self.row, sid="other")
+        rows = [
+            other,
+            dict(self.row, harness="codex"),
+            dict(self.row, project_key="git:y"),
+            self.row,
+        ]
+        self.assertEqual([], project_context._analysis_context_sessions(rows, "git:x", None)[0])
+        self.assertEqual(
+            ([self.row], [], "focused session", 0),
+            project_context._analysis_context_sessions(rows, "git:x", ("claude", "abcd1234")),
+        )
+
+        idle = dict(self.row, sid="idle", acquisition="event", ended_at=None)
+        rows.append(idle)
+        self.assertEqual([idle], project_context._analysis_context_sessions(rows, "git:x", None)[0])
+        self.assertEqual(
+            ([idle, self.row], [], "focused session", 1),
+            project_context._analysis_context_sessions(rows, "git:x", ("claude", "abcd1234")),
+        )
+
+    def test_only_the_published_transcript_can_reach_the_model(self) -> None:
+        self.say("Billing reply")
+        self.stamp()
+        app = SimpleNamespace(
+            config=self.config,
+            state=build_runtime_state(self.config, started=NOW),
+            clock=lambda: NOW,
+        )
+        row = dict(self.row, sid=checks.SHORT, resume_id=checks.SID, ended_at=self.window + 60)
+        other = self.path.with_name(checks.SHORT + "-eeee-4aaa-8888-000000000002.jsonl")
+        stamp = project_context.transcript_stamp
+
+        def swap(path: str) -> Any:
+            value = stamp(path)
+            if path == str(self.path) and self.path.exists():
+                self.path.rename(other)
+                other.write_text(
+                    other.read_text()
+                    .replace(checks.SID, other.stem)
+                    .replace("Billing reply", "Shipping reply")
+                )
+            return value
+
+        for case in ("intact", "missing", "after", "before"):
+            with self.subTest(case=case):
+                model = mock.Mock(return_value=("{}", "ok"))
+                handler = SimpleNamespace(
+                    server=SimpleNamespace(application=app),
+                    _reading_arguments=lambda *_args, model=model, **_kw: {
+                        "model": model,
+                        "now": NOW,
+                        "stamp_text": "now",
+                        "tool_output": reading.ToolOutput(destination="OpenAI", label="Codex"),
+                    },
+                )
+                compose: Any = http_api._RequestHandler._compose_reading
+                with mock.patch.object(
+                    project_context,
+                    "transcript_stamp",
+                    side_effect=swap if case == "after" else stamp,
+                ) as stamped:
+                    result = compose(
+                        handler,
+                        dict(row, resume_id=None) if case == "missing" else row,
+                        {
+                            "claude_id": checks.SID,
+                            "revisions": [{"n": 1, "goal": "Billing", "at": self.window}],
+                        },
+                        press_route(),
+                        SimpleNamespace(phase=None, capture=lambda _: None),
+                    )
+                if case == "intact":
+                    self.assertIn("Billing reply", model.call_args.args[0])
+                else:
+                    model.assert_not_called()
+                    self.assertEqual((None, reading.WITHHELD_RECORD_UNREAD, False), result)
+                    if case != "after":
+                        stamped.assert_not_called()
+
+    def press(self, *, json_output: bool = False) -> dict[str, Any]:
+        self.session = checks.Transcript(self.cwd)
+        self.session.prompt("Create a project.")
+        url = "https://github.com/orgs/acme/projects/1"
+        self.session.bash(
+            "gh project create" + (" --owner acme --format json" if json_output else ""),
+            json.dumps({"url": url}) if json_output else url,
+        )
+        self.say("I created the project.")
+        self.row.update(
+            sid=checks.SHORT,
+            resume_id=checks.SID,
+            project="billing",
+            last_activity=self.window + 15,
+            ended_at=self.window + 20,
+        )
+        return project_context.collect(
+            self.config,
+            build_runtime_state(self.config, started=NOW),
+            [self.row],
+            "git:x",
+            now=NOW,
+            focus=("claude", checks.SHORT),
+            message_reach=self.window_at(),
+        )
+
+    def test_the_reader_sees_the_agents_reply_and_passed_command_after_the_session_ends(
+        self,
+    ) -> None:
+        context = self.press()
+        self.assertIn("message_reach", context["sources"])
+        self.assertEqual(["I created the project."], self.said(context))
+        self.assertEqual(["passed"], [f["result"] for f in self.facts(context, "tool_report")])
+
+    def test_a_command_that_finishes_after_the_end_cannot_support_a_final_reading(self) -> None:
+        facts = self.press()["semantic"]["facts"]
+        command = next(f for f in facts if f["type"] == "tool_report")
+        self.row["ended_at"] = (command["at"] + command["result_at"]) / 2
+        for destination in ("OpenAI", ""):
+            with self.subTest(destination=destination):
+                model = mock.Mock(return_value=("{}", "ok"))
+                result = reading.produce(
+                    self.config,
+                    self.row,
+                    [{"n": 1, "at": self.window, "goal": "Create a project"}],
+                    facts,
+                    now=NOW,
+                    stamp_text="now",
+                    model=model,
+                    tool_output=reading.ToolOutput(destination=destination, label="Codex"),
+                )
+                self.assertEqual((None, reading.WITHHELD_MODEL_FAILED, False), result)
+                model.assert_not_called()
+
+    def test_a_resumed_turn_prevents_a_final_reading(self) -> None:
+        self.press()
+        self.session.seconds = 300
+        self.session.prompt("Resume and create another project")
+        self.session.bash("gh project create", "https://github.com/orgs/acme/projects/2")
+        self.say("Created after resuming")
+        model = mock.Mock(return_value=("{}", "ok"))
+        context = project_context.collect(
+            self.config,
+            build_runtime_state(self.config, started=NOW),
+            [self.row],
+            "git:x",
+            now=NOW,
+            focus=("claude", checks.SHORT),
+            message_reach=self.window_at(),
+        )
+        result = reading.produce(
+            self.config,
+            self.row,
+            [{"n": 1, "goal": "Create a project", "at": self.window}],
+            context["semantic"]["facts"],
+            now=NOW,
+            stamp_text="now",
+            model=model,
+            read_agent_words=True,
+            tool_output=reading.ToolOutput(destination="OpenAI", label="Codex"),
+        )
+        self.assertEqual((None, reading.WITHHELD_MODEL_FAILED, False), result)
+        model.assert_not_called()
+
+    def test_the_reader_gets_a_current_final_reading_after_the_session_ends(self) -> None:
+        semantic = self.press()["semantic"]
+        raw, why, _ = reading.produce(
+            self.config,
+            self.row,
+            [{"n": 1, "goal": "Create a project.", "at": self.window}],
+            semantic["facts"],
+            now=NOW,
+            stamp_text="now",
+            model=mock.Mock(return_value=("{}", "ok")),
+            read_agent_words=True,
+            tool_output=reading.ToolOutput(destination="OpenAI", label="Codex"),
+        )
+        self.assertEqual("", why)
+        assert raw is not None
+        self.assertEqual(reading.SCOPE_FINAL, raw["scope"])
+        self.assertEqual(self.window + 15, raw["evidence_through"])
+        entries = drift_view.work_entries(self.row, semantic)
+        shape = drift_view.reading_shape(
+            raw, None, entries, limit=False, unsettled=False, line_requests={}
+        )
+        self.assertIsNone(drift_view.result_stale(shape, raw, None, entries))
+        later = replace(entries[-1], at=self.window + 16)
+        self.assertIsNotNone(drift_view.result_stale(shape, raw, None, [*entries, later]))
+
+    def test_the_reader_can_count_a_project_created_before_the_session_ended(self) -> None:
+        context = self.press(json_output=True)
+        facts = context["semantic"]["facts"]
+        ledger = reading.build_ledger(facts, "claude", checks.SHORT, tool_output={})
+        created = [
+            entry["id"]
+            for entry in ledger
+            if entry.get("subject") == "command" and entry.get("result") == "passed"
+        ]
+        self.assertEqual(1, len(created))
+        message = self.facts(context, "agent_message")[0]
+        result = levels.analysis_level(
+            {
+                "window_start": self.window,
+                "read_at": NOW,
+                "criteria": {
+                    "line_1": {"result": reading.RESULT_CONSISTENT, "cites": [message["fact_id"]]}
+                },
+            },
+            levels.Evidence(
+                tuple(facts), project_context.scan_of(context, "claude", checks.SHORT), 0
+            ),
+            outcome_lines=1,
+        )
+        self.assertEqual((levels.NONE_OR_LOW, tuple(created)), (result.level, result.cites))
 
 
 class ThePressReadsBackToTheWindow(PressReachTestCase):
@@ -361,7 +604,12 @@ class TheHttpPressAsksForItsOwnWindow(PressReachTestCase):
             compose: Any = http_api._RequestHandler._compose_reading
             got, _why, _spent = compose(
                 handler,
-                {"harness": "claude", "sid": checks.SHORT, "state": "working"},
+                {
+                    "harness": "claude",
+                    "sid": checks.SHORT,
+                    "resume_id": checks.SID,
+                    "state": "working",
+                },
                 {"revisions": [{"n": 1, "at": 50.0, "goal": "Keep retry", "output": "Done"}]},
                 press_route(),
                 SimpleNamespace(phase=None, capture=lambda _value: None),

@@ -400,7 +400,7 @@ def prepare(  # noqa: C901, PLR0911, PLR0912, PLR0913 - ordered preparation refu
         reading.window_start(revision),
     )
     _, stopped, left_out, withheld = reading._ledger_to_read(  # noqa: SLF001
-        uncut, row, scope, reading.window_start(revision)
+        uncut, row, scope, reading.window_start(revision), facts=facts
     )
     if withheld:
         return finish(withheld)

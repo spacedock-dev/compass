@@ -600,7 +600,7 @@ class _RowProgress(_Result):
                 session.write(str(cwd / "unrelated.py"))
             path = self.path.with_name(f"{sid}-full.jsonl")
             session.save(path)
-            row = _row(sid=sid, project=project)
+            row = _row(sid=sid, project=project, resume_id=path.stem)
             rows.append(row)
             through = START.timestamp() + session.seconds
             self.assertEqual(
@@ -760,7 +760,7 @@ class RowProgressFollowsThePageTest(_RowProgress):
         lines = footer_lines.Lines(self.config.state_home)
         app.footer_lines = lines
         self.addCleanup(lines.remove_all)
-        session = terminal_client.Session("claude", SHORT, "fixture")
+        session = terminal_client.Session("claude", self.path.stem, "fixture")
         with self.serving(app) as port:
             app.warm_row_progress = None
             self.assertEqual(levels.MEDIUM, self.page(port)["pill"]["level"])
@@ -797,7 +797,7 @@ class RowProgressFollowsThePageTest(_RowProgress):
             app.warm_row_progress = None
             self.assertEqual(levels.MEDIUM, self.page(port)["pill"]["level"])
             self.assertEqual(levels.MEDIUM, self.poll(port))
-            session = terminal_client.Session("claude", SHORT, "fixture")
+            session = terminal_client.Session("claude", self.path.stem, "fixture")
             home = self.config.state_home
             expires_at = self.now + row_progress.MAX_AGE_SEC
             self.now += row_progress.MAX_AGE_SEC / 2

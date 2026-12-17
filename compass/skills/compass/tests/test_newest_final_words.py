@@ -917,7 +917,7 @@ class OnlyTheRequestedPressReadsIt(unittest.TestCase):
         facts.append(_person("ask", facts[0]["at"] - 10, "Fix the queue."))
         now = float(facts[0]["at"]) + 200
         revisions = [{"n": 1, "at": now - 300, "goal": "Fix the queue"}]
-        row = {"harness": "claude", "sid": SID, "state": "working"}
+        row = {"harness": "claude", "sid": SID, "state": "working", "resume_id": path.stem}
         prompts: list[str] = []
 
         def model(prompt: str, **_kwargs: Any) -> tuple[str, str]:
@@ -1132,7 +1132,7 @@ class TheHttpPressStampsBeforeItReadsTheContext(unittest.TestCase):
             _reading_arguments=lambda *_args: arguments,
         )
         entry = {"revisions": [{"n": 1, "at": self.now - 300, "goal": "Fix the queue"}]}
-        row = {"harness": "claude", "sid": SID, "state": "working"}
+        row = {"harness": "claude", "sid": SID, "state": "working", "resume_id": self.path.stem}
         with (
             mock.patch.object(http_api, "_session_context", side_effect=context),
             mock.patch.object(observer, "resolve_transcript", return_value=str(self.path)),

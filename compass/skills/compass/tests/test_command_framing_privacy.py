@@ -350,7 +350,12 @@ class RestoredCommandsKeepTheirOriginalFraming(window_cases.ThePressRecoversOnly
 
                 now = float(facts[0]["at"]) + 200
                 revisions = [{"n": 1, "at": now - 300, "goal": "Check the queue"}]
-                row = {"harness": "claude", "sid": "s1", "state": "working"}
+                row = {
+                    "harness": "claude",
+                    "sid": "s1",
+                    "state": "working",
+                    "resume_id": self.path.stem,
+                }
                 arguments: dict[str, Any] = {"model": model, "stamp_text": "synthetic", "now": now}
                 handler = SimpleNamespace(
                     server=SimpleNamespace(

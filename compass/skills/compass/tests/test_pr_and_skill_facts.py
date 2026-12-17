@@ -242,6 +242,42 @@ class AReadingIsSentThePullRequestAndSkillFacts(base.AClaudeCodeReadingProducer)
         self.assertEqual("", why)
         return cast("dict[str, Any]", cast("Any", assessment)["criteria"]["line_1"])
 
+    def test_the_reader_is_never_told_a_helper_only_window_has_no_record(self) -> None:
+        helper = base.entry(
+            id="fact:h1", type="tool_report", subject="helper", at=200.0, result_at=300.0
+        )
+        kept, _, _, why = reading._ledger_to_read((helper,), {}, "final", 100.0)
+        self.assertEqual((), kept)
+        self.assertEqual(reading.WITHHELD_MODEL_FAILED, why)
+        fact = {**skill_fact(at=65), "subject": "helper", "result_at": 85}
+        for output in (base.ADMITTED, reading.ToolOutput(destination="", label="Claude Code")):
+            result, reason, spent = self._produce([fact], tool_output=output)
+            self.assertEqual((None, why, False), (result, reason, spent))
+        self.assertIn("Nothing was saved", reading.WITHHELD[reason])
+        self.assertFalse(self.prompts)
+
+    def test_the_reader_can_cite_their_message_but_never_the_helper_beside_it(self) -> None:
+        helper = base.entry(
+            id="fact:h1", type="tool_report", subject="helper", at=200.0, result_at=300.0
+        )
+        person = base.person_entry(at=150.0)
+        kept, _, _, why = reading._ledger_to_read((person, helper), {}, "final", 100.0)
+        self.assertEqual(((person,), ""), (kept, why))
+        _, selection = reading.build_prompt(kept, goal="Create a project", max_bytes=8000)
+        self.assertEqual((person["id"],), tuple(entry["id"] for entry in selection.entries))
+
+        fact = {**skill_fact("Private helper words", at=65), "subject": "helper", "result_at": 85}
+        for destination in ("", "OpenAI"):
+            output = reading.ToolOutput(
+                destination=destination,
+                label="Codex",
+                tails={"call-skill-1": "Private helper output"},
+            )
+            _, reason, spent = self._produce([fact, base.WORDS_FACT], tool_output=output)
+            self.assertEqual(("", True), (reason, spent))
+            for hidden in ("Private helper", "skill-1", "Helper finished"):
+                self.assertNotIn(hidden, self.prompts[-1])
+
     def test_a_reader_cannot_verify_a_claim_with_a_finished_helper(self) -> None:
         helper = {**skill_fact(at=65), "subject": "helper", "result_at": 85}
         rows = reading.build_ledger(

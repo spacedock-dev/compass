@@ -351,7 +351,24 @@ def session_folder(
     return _transcript_cwd(config, state, harness, transcript_path)
 
 
-def _project_workflow_discovery(
+def focused_transcript(
+    config: RuntimeConfig, state: RuntimeState, row: Mapping[str, Any]
+) -> str | None:
+    harness, sid = str(row.get("harness")), str(row.get("sid"))
+    path = observer.resolve_transcript(config, state, harness, sid)
+    if path and harness == "claude":
+        native = row.get("resume_id")
+        if not native or os.path.basename(path) != f"{native}.jsonl":
+            return None
+    if path and harness == "pi":
+        cwd = _transcript_cwd(config, state, harness, path)
+        key = runtime_sessions.project_identity(config, cwd).get("key")
+        if not key or key != row.get("project_key"):
+            return None
+    return path
+
+
+def _project_workflow_discovery(  # noqa: PLR0913 - apply the same focus binding to discovery
     config: RuntimeConfig,
     state: RuntimeState,
     analysis_sessions: Sequence[Mapping[str, Any]],
@@ -361,11 +378,16 @@ def _project_workflow_discovery(
     refresh: bool,
     runner: Any = subprocess.run,
     binary_resolver: Any = rooted_path.which,
+    focus: tuple[str, str] | None = None,
 ) -> dict[str, Any]:
     for session in analysis_sessions:
         harness = str(session.get("harness") or "")
         sid = str(session.get("sid") or "")
-        transcript_path = observer.resolve_transcript(config, state, harness, sid)
+        transcript_path = (
+            focused_transcript(config, state, session)
+            if (harness, sid) == focus
+            else observer.resolve_transcript(config, state, harness, sid)
+        )
         if transcript_path is None:
             continue
         cwd = _transcript_cwd(config, state, harness, transcript_path)
@@ -4769,19 +4791,52 @@ def _creation_operand(args: list[str]) -> str:
     return ""
 
 
+def _project_json_url(text: str) -> str:
+    def unique(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+        obj = dict(pairs)
+        if len(obj) != len(pairs):
+            raise ValueError
+        return obj
+
+    def invalid_constant(_value: str) -> None:
+        raise ValueError
+
+    try:
+        obj = json.loads(text, object_pairs_hook=unique, parse_constant=invalid_constant)
+    except (ValueError, RecursionError):
+        return ""
+    url = obj.get("url") if isinstance(obj, dict) else None
+    return url if isinstance(url, str) else ""
+
+
+_JQ_FIELDS = re.compile(r"\{\s*([A-Za-z_]\w*)(?:\s*,\s*([A-Za-z_]\w*))*\s*\}")
+
+
+def _selects_url(expression: str) -> bool:
+    """A jq that only picks gh's own fields, `url` among them, so the URL is still gh's."""
+    if not _JQ_FIELDS.fullmatch(expression.strip()):
+        return False
+    return "url" in {name.strip() for name in expression.strip()[1:-1].split(",")}
+
+
 def _created_artifact(words: list[str], text: str, binding: _CiBinding | None, cwd: str) -> bool:
     pattern = _CREATION_URLS.get(tuple(words[:3]))
     if not pattern:
         return False
     args = words[3:]
-    # A help example, preview body or user-defined output can supply any URL.
-    if any(
-        word.partition("=")[0] in {"-h", "--help", "--dry-run", "--template", "--jq"}
-        for word in args
-    ):
+    project = words[:2] == ["gh", "project"]
+    # A help example, preview body or user-defined output can supply any URL. For gh project,
+    # -t is --template and -q is --jq; elsewhere -t is a title.
+    shaping = {"--template", *(("-t",) if project else ())}
+    if any(word.partition("=")[0] in {"-h", "--help", "--dry-run", *shaping} for word in args):
+        return False
+    jq = _creation_target(args, ("--jq", "-q"))
+    if jq and not (project and _selects_url(jq)):
         return False
     # gh prints the link on its own line. Linear can precede it with a status.
     line = text.rstrip().rpartition("\n")[2].strip()
+    if words[:3] == ["gh", "project", "create"] and _creation_target(args, ("--format",)) == "json":
+        line = _project_json_url(text)
     if not _creation_url(pattern, line):
         return False
     if words[0] == "linear":
@@ -7493,6 +7548,8 @@ def press_checks(
     sid: str,
     goal_texts: Iterable[str] = (),
     scan_bytes: int | None = None,
+    *,
+    bound_path: str | None = None,
 ) -> PressChecks:
     """`claude_check_press` or `codex_check_press` for one session, found as `collect` finds it;
     empty elsewhere.
@@ -7502,7 +7559,11 @@ def press_checks(
     is unbound and its output is withheld.
     """
     transcript_path = (
-        observer.resolve_transcript(config, state, harness, sid)
+        (
+            bound_path
+            if bound_path is not None
+            else observer.resolve_transcript(config, state, harness, sid)
+        )
         if harness in ("claude", "codex")
         else None
     )
@@ -12088,6 +12149,9 @@ def _in_context(session: Mapping[str, Any]) -> bool:
 def _context_sessions(
     sessions: Sequence[Mapping[str, Any]], project: str, focus: tuple[str, str] | None
 ) -> tuple[list[Mapping[str, Any]], list[Mapping[str, Any]], str, int]:
+    def is_focus(session: Mapping[str, Any]) -> bool:
+        return (str(session.get("harness") or ""), str(session.get("sid") or "")) == focus
+
     selected = [
         session
         for session in sessions
@@ -12095,7 +12159,8 @@ def _context_sessions(
             str(session.get("project_key") or session.get("project") or "") == project
             or str(session.get("project") or "") == project
         )
-        and _in_context(session)
+        # Settling an ended session clears active, but its own press still needs its transcript.
+        and (_in_context(session) or is_focus(session))
     ]
     selected.sort(key=lambda item: float(item.get("last_activity") or 0), reverse=True)
     if focus is None:
@@ -12105,11 +12170,7 @@ def _context_sessions(
             "selected project",
             0,
         )
-    analysis = [
-        session
-        for session in selected
-        if (str(session.get("harness") or ""), str(session.get("sid") or "")) == focus
-    ]
+    analysis = [session for session in selected if is_focus(session)]
     return analysis, [], "focused session", len(selected) - len(analysis)
 
 
@@ -13986,6 +14047,7 @@ def _collect_without_transcript(
     identity: dict[str, str],
     *,
     now: float,
+    persist: bool,
     sinks: tuple[
         list[dict[str, Any]],
         list[dict[str, Any]],
@@ -14009,6 +14071,8 @@ def _collect_without_transcript(
         unavailable.append({**identity, "reason": reason})
         return
     events.extend(instruction_events(config, path, harness, sid))
+    if not persist:
+        return
     rows, signature = _incremental_history_events(
         config, state, project, path, harness, sid, now=now
     )
@@ -14151,6 +14215,7 @@ def collect(  # noqa: PLR0913, PLR0915 - the press's window rides beside the foc
         project,
         now=now,
         refresh=refresh,
+        focus=focus,
     )
     observers: list[dict[str, Any]] = []
     events: list[dict[str, Any]] = []
@@ -14195,7 +14260,12 @@ def collect(  # noqa: PLR0913, PLR0915 - the press's window rides beside the foc
             )
         if (
             harness in observer.DIRECTION_HARNESSES
-            or (transcript_path := observer.resolve_transcript(config, state, harness, sid)) is None
+            or (
+                transcript_path := focused_transcript(config, state, session)
+                if is_focused
+                else observer.resolve_transcript(config, state, harness, sid)
+            )
+            is None
         ):
             _collect_without_transcript(
                 config,
@@ -14203,6 +14273,7 @@ def collect(  # noqa: PLR0913, PLR0915 - the press's window rides beside the foc
                 history_project,
                 identity,
                 now=now,
+                persist=_in_context(session),
                 sinks=(events, history_events, history_source_scans, unavailable),
             )
             continue
@@ -14262,13 +14333,15 @@ def collect(  # noqa: PLR0913, PLR0915 - the press's window rides beside the foc
             ),
             codex_cache=state.codex_check_cache,
         )
-        backfill_rows, signature = _incremental_history_events(
-            config, state, history_project, transcript_path, harness, sid, now=now
-        )
-        history_events.extend(backfill_rows)
-        source_identity = f"{harness}:{sid}"
-        if signature is not None:
-            history_source_scans[source_identity] = signature
+        # Opening an excluded session grants this view its transcript, not the project.
+        if _in_context(session):
+            backfill_rows, signature = _incremental_history_events(
+                config, state, history_project, transcript_path, harness, sid, now=now
+            )
+            history_events.extend(backfill_rows)
+            source_identity = f"{harness}:{sid}"
+            if signature is not None:
+                history_source_scans[source_identity] = signature
         _merge_support_counts(support_totals, work_support)
         gate_rows, prepared = _gate_context(config, state, transcript_path, harness, sid)
         gate_events.extend(gate_rows)

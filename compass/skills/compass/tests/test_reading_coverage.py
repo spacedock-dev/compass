@@ -107,7 +107,12 @@ class ThePressMeasuresTheMessageTail(checks.ClaudeChecksTestCase):
                 compose: Any = http_api._RequestHandler._compose_reading
                 got, why, spent = compose(
                     handler,
-                    {"harness": "claude", "sid": "s1", "state": "working"},
+                    {
+                        "harness": "claude",
+                        "sid": "s1",
+                        "state": "working",
+                        "resume_id": self.path.stem,
+                    },
                     {
                         "revisions": [
                             {"n": 1, "at": 50.0, "goal": "Keep retry", "output": "Tests pass"}
@@ -156,7 +161,7 @@ class ThePressMeasuresTheMessageTail(checks.ClaudeChecksTestCase):
             compose: Any = http_api._RequestHandler._compose_reading
             got, why, _spent = compose(
                 handler,
-                {"harness": "claude", "sid": "s1", "state": "working"},
+                {"harness": "claude", "sid": "s1", "state": "working", "resume_id": self.path.stem},
                 {"revisions": [{"n": 1, "at": 50.0, "goal": "Keep retry", "output": "Tests pass"}]},
                 press_route(),
                 SimpleNamespace(phase=None, capture=lambda _value: None),

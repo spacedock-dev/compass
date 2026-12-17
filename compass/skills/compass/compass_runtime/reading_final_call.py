@@ -118,7 +118,7 @@ def scope_floor(inputs: Inputs, *, scope: str) -> reading.Selection:
         list(inputs.facts), harness, sid, tails, output, True, False, opened
     )
     ledger, stopped, _, withheld = reading._ledger_to_read(  # noqa: SLF001
-        ledger, inputs.row, scope, opened
+        ledger, inputs.row, scope, opened, facts=inputs.facts
     )
     if withheld:
         raise ValueError("Frozen scope has no eligible evidence")

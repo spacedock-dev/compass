@@ -114,6 +114,7 @@ class SubagentChecksTestCase(ClaudeChecksTestCase):
             "project": "billing",
             "harness": "claude",
             "sid": SHORT,
+            "resume_id": SID,
             "last_activity": self.NOW,
             "active": True,
         }

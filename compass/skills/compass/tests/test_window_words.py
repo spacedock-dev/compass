@@ -165,7 +165,7 @@ class ThePressRecoversOnlyListedWindowWords(unittest.TestCase):
 
         now = float(facts[0]["at"]) + 200
         revisions = [{"n": 1, "at": now - 300, "goal": "Check the queue"}]
-        row = {"harness": "claude", "sid": "s1", "state": "working"}
+        row = {"harness": "claude", "sid": "s1", "state": "working", "resume_id": self.path.stem}
         arguments: dict[str, Any] = {"model": model, "stamp_text": "synthetic", "now": now}
         handler = SimpleNamespace(
             server=SimpleNamespace(
@@ -231,7 +231,9 @@ class ThePressRecoversOnlyListedWindowWords(unittest.TestCase):
                     mock.patch.object(
                         http_api, "_session_context", return_value={"semantic": {"facts": [fact]}}
                     ),
-                    mock.patch.object(observer, "resolve_transcript", return_value=str(self.path)),
+                    mock.patch.object(
+                        project_context, "focused_transcript", return_value=str(self.path)
+                    ),
                 ):
                     compose: Any = http_api._RequestHandler._compose_reading
                     compose(

@@ -6180,14 +6180,13 @@ class _RequestHandler(BaseHTTPRequestHandler):
             )
             budget, hooks.sizing = hooks.admission.size(budget, hooks.sizing)
             transcript = (
-                runtime_observer.resolve_transcript(
-                    application.config,
-                    application.state,
-                    str(row.get("harness")),
-                    str(row.get("sid")),
+                runtime_project_context.focused_transcript(
+                    application.config, application.state, row
                 )
                 or ""
             )
+            if not transcript and row.get("harness") in {"claude", "pi"}:
+                return None, runtime_reading.WITHHELD_RECORD_UNREAD, False
             press_stamp = runtime_project_context.transcript_stamp(transcript)
             # The window of the revision being read, not the previous reading's: a first press has
             # no stored one, and an edited Goal has moved it.
@@ -6334,6 +6333,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
                     route,
                     hooks,
                     limits.analyze_scan_megabytes * 1024 * 1024,
+                    transcript,
                 ),
             )
             assessment = outcome[0]
@@ -6379,6 +6379,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
         route: runtime_reading_route.Route,
         hooks: runtime_reading_jobs.Hooks,
         scan_bytes: int | None = None,
+        bound_path: str | None = None,
     ) -> dict[str, Any]:
         """Everything `produce` takes beyond the record, from the route that ran."""
         application = self.server.application
@@ -6397,6 +6398,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
                 sid,
                 runtime_project_context.goal_texts_of(row),
                 scan_bytes,
+                bound_path=bound_path,
             )
             tool_output = runtime_reading.ToolOutput(
                 destination="",
@@ -6414,6 +6416,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
                 sid,
                 runtime_project_context.goal_texts_of(row),
                 scan_bytes,
+                bound_path=bound_path,
             )
             tails = runtime_reading_route.tails_for(
                 route["provider"], harness, press.tails, press.tier3_calls

@@ -1572,7 +1572,7 @@ class FooterRowProgressTest(_RowProgress):
 
     def test_a_prefix_collision_leaves_the_other_sessions_level_intact(self) -> None:
         rows = self.seed_projects(held=2)
-        collided, unaffected = (row["sid"] for row in rows)
+        collided = rows[0]["sid"]
         app = self.projects_app(rows)
         lines = footer_lines.Lines(self.config.state_home)
         app.footer_lines = lines
@@ -1588,8 +1588,9 @@ class FooterRowProgressTest(_RowProgress):
             older.write_bytes(self.path.with_name(f"{collided}-full.jsonl").read_bytes())
             os.utime(older, (1, 1))
             lines.touch(self.now + 16)
-            for sid, level in ((collided, None), (unaffected, "medium")):
-                path = Path(lines.directory) / footer_lines.line_name("claude", sid)
+            for row, level in zip(rows, (None, "medium"), strict=True):
+                name = footer_lines.line_name("claude", row["resume_id"])
+                path = Path(lines.directory) / name
                 self.assertEqual(level, json.loads(path.read_text())["stored_progress"])
 
     def test_a_clear_during_idle_proof_checks_withdraws_every_footer_level(self) -> None:
@@ -1605,10 +1606,10 @@ class FooterRowProgressTest(_RowProgress):
 
         def read_footers() -> dict[str, tuple[str | None, float]]:
             footers = {}
-            for sid in routes:
-                name = footer_lines.line_name("claude", sid)
+            for row in rows:
+                name = footer_lines.line_name("claude", row["resume_id"])
                 body = json.loads((Path(lines.directory) / name).read_text())
-                footers[sid] = (body["stored_progress"], body["at"])
+                footers[row["sid"]] = (body["stored_progress"], body["at"])
             return footers
 
         holds = row_progress.Proof.holds

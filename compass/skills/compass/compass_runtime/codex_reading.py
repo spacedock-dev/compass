@@ -169,7 +169,9 @@ def _produce_codex(  # noqa: C901, PLR0911, PLR0913, PLR0915 - ordered gates and
         return None, early, False
     ledger, superseded = ledger_of(facts)
     uncut = ledger
-    ledger, stopped, left_out, withheld = _ledger_to_read(ledger, row, scope, window_start(latest))
+    ledger, stopped, left_out, withheld = _ledger_to_read(
+        ledger, row, scope, window_start(latest), facts=facts
+    )
     if withheld:
         return None, withheld, False
     adopted = latest.get("goal_source") in PROMPT_SOURCES and asks_goal(goal)

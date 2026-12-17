@@ -506,14 +506,9 @@ def spacedock_or_none(
         return None
 
 
-def collect(
-    config: RuntimeConfig,
-    state: RuntimeState,
-    now: float,
-    window_hours: float,
-    show_all: bool,
-) -> list[Session]:
-    """Collect Pi's independent JSONL sessions from flat and nested stores."""
+def session_copies(
+    config: RuntimeConfig, state: RuntimeState
+) -> dict[str, tuple[float, str, dict[str, Any]]]:
     found: dict[str, tuple[float, str, dict[str, Any]]] = {}
     for path in _session_paths(config):
         mtime = store_coverage.mtime(path)
@@ -526,7 +521,18 @@ def collect(
         sid = meta.get("session_id")
         if isinstance(sid, str) and sid and (sid not in found or mtime > found[sid][0]):
             found[sid] = (mtime, path, meta)
+    return found
 
+
+def collect(
+    config: RuntimeConfig,
+    state: RuntimeState,
+    now: float,
+    window_hours: float,
+    show_all: bool,
+) -> list[Session]:
+    """Collect Pi's independent JSONL sessions from flat and nested stores."""
+    found = session_copies(config, state)
     out: list[Session] = []
     for sid, (mtime, path, meta) in found.items():
         try:

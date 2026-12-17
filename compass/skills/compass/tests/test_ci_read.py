@@ -982,6 +982,17 @@ class NoCommandRunsWithoutAPressABindingAndTheSwitchOn(_PressCase):
         self.assertEqual(4, len(self.stub.calls))
         self.assertEqual(4, len(groups))
 
+    def press_row(self) -> dict[str, Any]:
+        self.transcript = self.state / "12345678-full.jsonl"
+        self.transcript.touch()
+        return {
+            "harness": "claude",
+            "sid": self.transcript.stem[:8],
+            "resume_id": self.transcript.stem,
+            "state": "working",
+            "ended_at": None,
+        }
+
     def test_the_route_hands_produce_the_read_unrun(self) -> None:
         # A route that evaluated the read as an argument would launch gh for a press `produce`
         # then withholds; this fails on that.
@@ -994,12 +1005,12 @@ class NoCommandRunsWithoutAPressABindingAndTheSwitchOn(_PressCase):
 
         route = press_route()
         route["ci_read"] = ci_read.SETTING_ON
-        row = {"harness": "claude", "sid": "s1", "state": "working", "ended_at": None}
+        session = self.press_row()
         entry = {"revisions": [{"n": 1, "at": 50.0, "goal": GOAL_TEXT}]}
         with (
             mock.patch.object(http_api, "_read_ci", side_effect=lambda *_a: launched.append(1)),
             mock.patch.object(reading, "produce", side_effect=produce),
-            mock.patch.object(observer, "resolve_transcript", return_value=""),
+            mock.patch.object(observer, "resolve_transcript", return_value=str(self.transcript)),
             mock.patch.object(http_api, "_session_context", return_value={}),
             mock.patch.object(http_api, "_facts_of", return_value=[]),
             self.boom(),
@@ -1008,7 +1019,7 @@ class NoCommandRunsWithoutAPressABindingAndTheSwitchOn(_PressCase):
             self.handler._reading_arguments = lambda *_a, **_kw: {}
             result = http_api._RequestHandler._compose_reading(
                 cast("Any", self.handler),
-                row,
+                session,
                 cast("Any", entry),
                 route,
                 cast("Any", self.hooks),
@@ -1056,12 +1067,13 @@ class NoCommandRunsWithoutAPressABindingAndTheSwitchOn(_PressCase):
             criteria = {"line_1": row("c1"), "line_2": row("ci:7:0"), "line_3": row("m1")}
             return {"window_start": 50.0, "criteria": criteria}, "", True
 
+        session = self.press_row()
         entry = {"revisions": [{"n": 1, "at": 50.0, "goal": GOAL_TEXT}]}
         with (
             mock.patch.object(http_api, "_read_ci", return_value={"number": 7}),
             mock.patch.object(ci_read, "facts", return_value=[green]),
             mock.patch.object(reading, "produce", side_effect=produce),
-            mock.patch.object(observer, "resolve_transcript", return_value=""),
+            mock.patch.object(observer, "resolve_transcript", return_value=str(self.transcript)),
             mock.patch.object(http_api, "_session_context", return_value={}),
             mock.patch.object(http_api, "_facts_of", return_value=[passed, said]),
             self.boom(),
@@ -1070,7 +1082,7 @@ class NoCommandRunsWithoutAPressABindingAndTheSwitchOn(_PressCase):
             self.handler._reading_arguments = lambda *_a, **_kw: {}
             http_api._RequestHandler._compose_reading(
                 cast("Any", self.handler),
-                {"harness": "claude", "sid": "s1", "state": "working", "ended_at": None},
+                session,
                 cast("Any", entry),
                 {**press_route(), "ci_read": ci_read.SETTING_ON},
                 cast("Any", self.hooks),

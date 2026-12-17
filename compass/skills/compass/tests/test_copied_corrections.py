@@ -63,7 +63,9 @@ OWN = "Actually, rename the placeholder lexer before the parser tests run again.
 
 
 def _row(**extra: Any) -> dict[str, Any]:
-    row: dict[str, Any] = dict(runtime_sessions.base_session("claude", SHORT, "billing"))
+    row: dict[str, Any] = dict(
+        runtime_sessions.base_session("claude", SHORT, "billing"), resume_id=f"{SHORT}-full"
+    )
     row.update(
         {
             "project": "billing",
@@ -393,6 +395,8 @@ class _App(_Store):
     now = NOW
 
     def app(self, **row: Any) -> aggregate.Application:
+        row.setdefault("resume_id", self.path.stem)
+
         def collect(
             config: Any, state: Any, now: float, window_hours: float, show_all: bool
         ) -> list[dict[str, Any]]:

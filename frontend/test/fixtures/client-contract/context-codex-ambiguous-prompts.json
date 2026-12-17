@@ -12,7 +12,33 @@
   "response": {
     "body": {
       "child_assignments": [],
-      "events": [],
+      "codex_hold_versions": {
+        "019c0000-1111-7222-8333-444455556666": "2e38e77b22c314a449e91fafed92a43826ac6aa403ae6a8acb6cf58239fbaf5d"
+      },
+      "events": [
+        {
+          "at": 1899999970.0,
+          "harness": "codex",
+          "intent_promotable": true,
+          "kind": "steer",
+          "phase": "user-role instruction",
+          "sid": "019c0000-1111-7222-8333-444455556666",
+          "source": "timestamped non-meta user-role record",
+          "title": "Follow up on the delivery queue.",
+          "title_truncated": false
+        },
+        {
+          "at": 1899999881.0,
+          "harness": "codex",
+          "intent_promotable": true,
+          "kind": "steer",
+          "phase": "user-role instruction",
+          "sid": "019c0000-1111-7222-8333-444455556666",
+          "source": "timestamped non-meta user-role record",
+          "title": "Document the endpoint.",
+          "title_truncated": false
+        }
+      ],
       "focus": {
         "harness": "codex",
         "observed": false,
@@ -41,7 +67,48 @@
       },
       "semantic": {
         "contributors": [],
-        "facts": [],
+        "facts": [
+          {
+            "actor_claim": "timestamped non-meta user-role record",
+            "at": 1899999970.0,
+            "evidence": {
+              "confidence": "exact",
+              "source": "timestamped non-meta user-role record"
+            },
+            "fact_id": "fact:8276591b1e8ad231",
+            "intent_promoted": true,
+            "ordinal": 2,
+            "scope": "session",
+            "source_kind": "steer",
+            "source_session": {
+              "harness": "codex",
+              "sid": "019c0000-1111-7222-8333-444455556666"
+            },
+            "summary": "Follow up on the delivery queue.",
+            "type": "user_message",
+            "work_item_id": null
+          },
+          {
+            "actor_claim": "timestamped non-meta user-role record",
+            "at": 1899999881.0,
+            "evidence": {
+              "confidence": "exact",
+              "source": "timestamped non-meta user-role record"
+            },
+            "fact_id": "fact:4341f2d1afcc01f0",
+            "intent_promoted": true,
+            "ordinal": 1,
+            "scope": "session",
+            "source_kind": "steer",
+            "source_session": {
+              "harness": "codex",
+              "sid": "019c0000-1111-7222-8333-444455556666"
+            },
+            "summary": "Document the endpoint.",
+            "type": "user_message",
+            "work_item_id": null
+          }
+        ],
         "history": {
           "cursors": {},
           "event_count": 0,
@@ -56,6 +123,8 @@
         },
         "projections": {
           "activity": {
+            "current_after": 1899999100.0,
+            "historical_dispatches": 0,
             "historical_unresolved": 0,
             "nodes": [],
             "steering": []
@@ -70,11 +139,43 @@
             "state": "complete",
             "total": 0
           },
-          "operator_intents": [],
+          "operator_intents": [
+            {
+              "at": 1899999970.0,
+              "confidence": "derived-deterministic",
+              "derived_from": "fact:8276591b1e8ad231",
+              "kind": "operator_intent",
+              "projection_id": "intent:2f469c6fb3b48294",
+              "summary": "Follow up on the delivery queue."
+            },
+            {
+              "at": 1899999881.0,
+              "confidence": "derived-deterministic",
+              "derived_from": "fact:4341f2d1afcc01f0",
+              "kind": "operator_intent",
+              "projection_id": "intent:196d7d444fe53626",
+              "summary": "Document the endpoint."
+            }
+          ],
           "steering_episodes": [],
           "trail_heads": []
         },
-        "relations": [],
+        "relations": [
+          {
+            "confidence": "exact",
+            "from": "intent:196d7d444fe53626",
+            "provenance": "bounded semantic-line extraction",
+            "to": "fact:4341f2d1afcc01f0",
+            "type": "derived_from"
+          },
+          {
+            "confidence": "exact",
+            "from": "intent:2f469c6fb3b48294",
+            "provenance": "bounded semantic-line extraction",
+            "to": "fact:8276591b1e8ad231",
+            "type": "derived_from"
+          }
+        ],
         "work_items": []
       },
       "sources": {
@@ -169,7 +270,7 @@
         },
         "scope": "focused session",
         "steer": {
-          "live": 0,
+          "live": 2,
           "omitted": [],
           "unavailable": []
         },
@@ -220,7 +321,48 @@
             "suppressed_tool_calls": 0,
             "tool_calls": 0
           },
-          "tool_reports": [],
+          "tool_reports": [
+            {
+              "background": 0,
+              "background_more": 0,
+              "background_unpaired": 0,
+              "check_runs": 0,
+              "ci_failed": 0,
+              "ci_not_recorded": 0,
+              "ci_passed": 0,
+              "command_failed": 0,
+              "command_not_recorded": 0,
+              "command_passed": 0,
+              "commands": 0,
+              "distinct_checks": 0,
+              "failed": 0,
+              "harness": "codex",
+              "last_changing_command_at": null,
+              "last_user_at": 1899999970.0,
+              "listed": 0,
+              "more": 0,
+              "not_recorded": 0,
+              "not_run": 0,
+              "other_commands": 0,
+              "outside_paths": 0,
+              "passed": 0,
+              "pull_requests": 0,
+              "read_only_commands": 0,
+              "shell_calls": 0,
+              "sid": "019c0000-1111-7222-8333-444455556666",
+              "skills_used": 0,
+              "subagent_transcripts": 0,
+              "subagent_transcripts_unread": 0,
+              "unknown_flags": 0,
+              "unread_calls": 0,
+              "window_start": null,
+              "window_written_paths": 0,
+              "work_commands": 0,
+              "work_results": 0,
+              "write_attempts": 0,
+              "written_paths": 0
+            }
+          ],
           "unavailable": []
         }
       },
@@ -233,7 +375,7 @@
     },
     "headers": {
       "Cache-Control": "no-store",
-      "Content-Length": "3780",
+      "Content-Length": "6801",
       "Content-Security-Policy": "frame-ancestors 'none'; object-src 'none'; base-uri 'none'",
       "Content-Type": "application/json"
     },

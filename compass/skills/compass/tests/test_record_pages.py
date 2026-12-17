@@ -145,6 +145,7 @@ class RecordPagesTest(unittest.TestCase):
         row = {
             "harness": "claude",
             "sid": "root",
+            "resume_id": self.path.stem,
             "project": "synthetic",
             "state": "idle",
             "active": True,
