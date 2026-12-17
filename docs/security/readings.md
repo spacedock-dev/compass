@@ -429,10 +429,11 @@ task descriptions and notification text. Launches stay out of every progress che
 Attention pairs each terminal notification within its own stream and batch block. One id can
 suffice. When both task and tool-use ids appear, they must agree with the launch metadata.
 
-Under the same named grant, Claude Code and Codex can send the fact that a helper ran
-when the harness recorded a unique launch and successful return. The existing row sends
-no new field, assignment, report or helper id. It proves no finding or check result.
-Unasked checks never receive it.
+Work shows a helper's return when Claude Code or Codex records a unique launch and
+successful return. Compass can't match that run to an assignment, so it removes the
+entry before ordinary and long checks. Unasked checks never receive it. The entry sends
+no assignment, report or helper id. Checks, commands and writes in the helper's own
+record follow the same rules as the parent's.
 
 Two more kinds join it by the owner's ruling of 2026-10-23
 ([the amendment](../design-reading-a-session.md#amended-2026-10-23-owner-pr-and-skill-facts)): a pull

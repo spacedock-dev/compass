@@ -637,7 +637,7 @@ On 2026-12-17, verifying a helper's return and showing when it finished add 612 
 On 2026-12-17, checking the stored count of commands that showed a result adds 96 bytes on Node
 26.12.1 and pnpm 12.25.1. The page bound follows the measured build.
 
-On 2026-12-17, reading the goal’s next step from the focused drift view adds 348 bytes on Node 26.12.1 and pnpm 12.25.1.
+On 2026-12-17, reading the goal's next step from the focused drift view adds 348 bytes on Node 26.12.1 and pnpm 12.25.1.
 
 On 2026-12-17 the fallback for missing goal advice added 520 bytes, bringing the page to 2,669,755 bytes.
 

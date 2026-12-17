@@ -141,10 +141,11 @@ Use these optional kinds for the card. Older panels can keep showing the sentenc
 and control. If a kind is absent, use those fields without parsing the sentence.
 
 - `edit-goal` takes precedence for an excerpt or a prompt that did not fit.
-- `name-result` opens the goal editor. If only the agent's messages support the
-  goal, keep Can't tell and show `explanation` once. The reader thought the goal
-  looked done but could not verify it. Even an unrelated check does not change that.
-  The reader can check again or name a created issue, a merged pull request or a file.
+- `name-result` opens the goal editor. For a goal without outcome lines, a
+  reading that agrees with the goal on the agent's word alone gets this step even
+  if it also cites the request or loses a citation. A passing test the reading
+  never cited makes no difference. Show `explanation` once, only when every
+  original citation resolves to an agent message.
 - For advice to run a check, the card and lines use the drift view's check selector.
   A complete scan with no checks also gets `name-result`. An uncertain count gets
   "Check progress again." Only a recorded check warrants test, lint or build advice.

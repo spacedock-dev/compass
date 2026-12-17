@@ -220,7 +220,9 @@ far sit on the left. Right now, At a glance and Project sit on the right. In a n
 the cards stack, with Right now following Is it on track? before the story. Right now shows the
 published activity, helpers, next step and reported block. Each helper has a small tile beside its
 name: Working while it runs, and State not known once it stops, because no agent records when a
-helper finished. The words beside the tile say Not running or Activity not published. The next-step
+helper finished in that live status. Work can still show Helper finished and the return time
+when Compass pairs a launch with a successful return in the Claude Code or Codex record.
+The words beside the tile say Not running or Activity not published. The next-step
 and block rows disappear when the session reports its own end. At a glance shows published figures
 and says "At least" when Compass holds an incomplete entry count. Project links to the project's
 page and, when other sessions in the project were active today, counts them, as in "2 other

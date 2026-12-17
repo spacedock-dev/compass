@@ -8391,8 +8391,9 @@ A helper whose launch and return the harness recorded counts as work. A reader c
 that run for a Consistent line about doing the assigned activity. A helper asked to file
 a tracker issue ran. Whether the tracker now holds the issue needs separate evidence.
 The same limit applies to a review's findings, a fix and a claim that tests passed.
-Only the fact that the helper ran goes to the reader, in the existing tool report row.
-No assignment, report text or new field leaves the machine.
+The ruling permits only the fact that the helper ran in the existing tool report row.
+The matcher below withholds even that fact. No assignment, report text or new field
+leaves the machine through this row.
 
 This amends [DEC-23](#dec-23-a-claude-code-sessions-record-of-its-checks-may-show-the-work)
 and [DEC-26](#dec-26-four-drift-levels-and-a-live-estimate-after-every-turn).
@@ -8559,8 +8560,8 @@ did not, both ask the reader to raise the prompt size limit. Otherwise, when the
 reading agrees with the goal on the strength of an agent reply, both ask the reader
 to name a recorded result. A request or a dropped citation beside the reply leaves that
 advice unchanged, even if a related test passed. A surviving citation to the test, a
-created artifact or another result rules it out. The card reserves “only the agent’s
-messages” for readings where every original citation resolves to an agent message.
+created artifact or another result rules it out. The card reserves "only the agent's
+messages" for readings where every original citation resolves to an agent message.
 
 ### Amended 2026-10-23 (owner): the live level comes from a Haiku check
 
