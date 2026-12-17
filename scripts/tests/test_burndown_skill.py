@@ -139,6 +139,7 @@ class SkillLinksTest(unittest.TestCase):
                 "test_burndown_watch_pr.py",
                 "test_burndown_surface_lock.py",
                 "test_burndown_shell.py",
+                "test_burndown_replay.py",
             }
             <= tests
         )

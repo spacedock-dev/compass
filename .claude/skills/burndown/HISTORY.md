@@ -410,3 +410,32 @@ code the rebuild introduced, and one fix round took them all:
 - Status comments followed the stage, not the state of the work: when a premise was refuted
   mid-build, the issue's comment still described the old remedy until the next stage change. It is
   now updated when the premise falls.
+
+## [Zero-call replay](cards/land.md#before-opening) and [the final check](cards/reconcile.md#verification-issues), 2026-12-17
+
+- The 2026-12-16 burndown of project 7 put its real-session check (#1630) last. It found three
+  problems after the work had landed: #1680 (a finished session's own transcript went unread),
+  #1685 and #1681. Each cost a full cycle of build, review, fix round, local suites, CI, merge
+  queue and another real check: several hours in all.
+- Most of that check needs no model call. During the run the coordinator improvised the tooling by
+  hand. Replaying real sessions on copies of the Compass home with the model stubbed caught the
+  identity-binding and created-artifact questions before any real call. Capturing the board's GET
+  answers and rendering its own progress card under jsdom, with every POST refused, rendered four
+  cards in about 7 seconds and showed that one finding read from the code was wrong. `replay.py`
+  is that tooling, maintained and tested. On 2026-12-17 it reproduced that run's board and server
+  lines for its four sessions on 48569dbfc line for line, with 0 model calls, in about 85 seconds
+  including the archive's install; with the paseo-plugins panel it reproduced the whole summary.
+- The replay's output is what the board says about real sessions, so it stays on the machine and
+  the coordinator runs it: delegates run on other providers.
+- To fit the card's budget, the land card now points to `watch_pr.py`'s docstring for when a head
+  is green instead of restating the conditions.
+
+## [Queue independent groups together](cards/land.md#watch-and-land), 2026-12-17
+
+- The last 60 quality-gate runs (read 2026-12-17) held 18 merge-queue runs, all green, averaging
+  11 minutes (14 at most); the push to `main` after each landing ran the portability legs again,
+  averaging 18 minutes when green. Project 7's burndown landed eight Compass PRs in four slices
+  over two days, and each slice and each later fix paid its own pull request CI, queue run and
+  push run. A queue run turns on every lane of every PR ahead of it, so independent groups queued
+  together cost one run, not one each. The queue's own settings and push-run coalescing are the
+  rest of #1697, outside the skill.

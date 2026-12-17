@@ -50,6 +50,11 @@ is replaced. The repository's own AGENTS.md, when it has one, owns the gate over
 - No stacks here: land one PR at a time and re-read `mergeStateStatus` after each, since a sibling
   landing can leave the next one `DIRTY`.
 
+## Zero-call replay
+
+`replay_panel` below names the Compass panel's projection. Run `replay.py` with the Compass commit
+the board runs on, plus `--panel-repo <this checkout> --panel-commit <group head>`.
+
 ## Worktrees and delegates
 
 - `wt.py new <run-dir> <name> --repo <this checkout> --branch <b> --group <g>`. The root has no
@@ -61,6 +66,11 @@ is replaced. The repository's own AGENTS.md, when it has one, owns the gate over
 ```json
 {
   "extends": "compass",
+  "replay_panel": {
+    "folder": "compass",
+    "install": ["npm", "ci", "--ignore-scripts"],
+    "template": "replay_paseo_panel.ts"
+  },
   "surfaces": {
     "serial": ["ci_config", "release_config"],
     "globs": {

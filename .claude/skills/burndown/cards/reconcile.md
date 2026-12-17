@@ -40,6 +40,10 @@ to the owner, not walked.
 
 Delegated real-session verification gets the [verify task](../templates/verify.md).
 
+The final check on real sessions confirms what the group replays showed: replay `origin/main`
+against the last group's baseline, then spend its few model calls on what a replay cannot show. A
+difference from the replays is a discovery, filed as above.
+
 ## Finish
 
 The scope is complete when a final refetch shows every issue (discoveries filed into it included)
