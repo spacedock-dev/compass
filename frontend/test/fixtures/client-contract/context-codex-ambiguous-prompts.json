@@ -110,33 +110,9 @@
           }
         ],
         "history": {
-          "cursors": {
-            "codex:019c0000-1111-7222-8333-444455556666": {
-              "at": 1899999970.0,
-              "event_id": "fact:8276591b1e8ad231"
-            }
-          },
-          "event_count": 2,
-          "events": [
-            {
-              "at": 1899999970.0,
-              "event_id": "fact:8276591b1e8ad231",
-              "event_type": "operator_direction",
-              "source_identity": "codex:019c0000-1111-7222-8333-444455556666",
-              "source_ref": "fact:8276591b1e8ad231",
-              "summary": "Follow up on the delivery queue.",
-              "work_binding": null
-            },
-            {
-              "at": 1899999881.0,
-              "event_id": "fact:4341f2d1afcc01f0",
-              "event_type": "operator_direction",
-              "source_identity": "codex:019c0000-1111-7222-8333-444455556666",
-              "source_ref": "fact:4341f2d1afcc01f0",
-              "summary": "Document the endpoint.",
-              "work_binding": null
-            }
-          ],
+          "cursors": {},
+          "event_count": 0,
+          "events": [],
           "mark": {
             "generation": 1,
             "key": "key-1599303ac7f5f993",
@@ -399,7 +375,7 @@
     },
     "headers": {
       "Cache-Control": "no-store",
-      "Content-Length": "7397",
+      "Content-Length": "6801",
       "Content-Security-Policy": "frame-ancestors 'none'; object-src 'none'; base-uri 'none'",
       "Content-Type": "application/json"
     },

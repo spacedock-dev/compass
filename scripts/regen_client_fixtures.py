@@ -1098,6 +1098,7 @@ def live_row_scenario(recorder: Recorder, scratch: Scratch) -> None:
         sid,
         "shared-words",
         title="Live estimate without a stored reading",
+        resume_id=sid + "-full",
         state="working",
     )
     rig = Rig(scratch, "live-row", rows={"claude": [row]})
@@ -2048,6 +2049,7 @@ def adoption_scenarios(recorder: Recorder, scratch: Scratch) -> None:
         title="Retry work",
         state="working",
         age=5.0,
+        resume_id="a1b2c3d4-full",
         first_prompt=FIRST_PROMPT,
         first_prompt_at=first_at,
         last_prompt=LATER_PROMPT,
@@ -2291,6 +2293,7 @@ def _drift_view_recording(
         title="Retry work",
         state="working",
         age=5.0,
+        resume_id="a1b2c3d4-full",
         first_prompt=FIRST_PROMPT,
         first_prompt_at=first_at,
         last_prompt=FIRST_PROMPT if medium else LATER_PROMPT,
