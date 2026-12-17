@@ -31,7 +31,10 @@ import levels_cases
 
 if TYPE_CHECKING:
     from tests.test_study_redaction import CORPUS, QUOTED_CURL
+
+    from tests import parser_digest_memo
 else:
+    import parser_digest_memo
     from test_study_redaction import CORPUS, QUOTED_CURL
 
 START = dt.datetime(2026, 9, 24, 3, 0, tzinfo=dt.UTC)
@@ -48,6 +51,15 @@ def _stamp(seconds: int) -> str:
 
 def _epoch(seconds: int) -> float:
     return (START + dt.timedelta(seconds=seconds)).timestamp()
+
+
+def setUpModule() -> None:
+    """Parser digests once per source state: these tests gate on a stamp, not compute it."""
+    parser_digest_memo.install()
+
+
+def tearDownModule() -> None:
+    parser_digest_memo.uninstall()
 
 
 class Transcript:

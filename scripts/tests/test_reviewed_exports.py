@@ -24,7 +24,10 @@ import score_abstention as scoring
 if TYPE_CHECKING:
     from tests.test_mark_full_production import original_prompt, saved_goal
     from tests.test_study_redaction import CORPUS, QUOTED_CURL
+
+    from tests import parser_digest_memo
 else:
+    import parser_digest_memo
     from test_mark_full_production import original_prompt, saved_goal
     from test_study_redaction import CORPUS, QUOTED_CURL
 
@@ -34,6 +37,15 @@ from compass_runtime.config import build_runtime_config  # noqa: E402
 # A Python start and an import, which a busy runner can stretch past a couple of seconds; the
 # defect it guards is an open that never returns.
 WAIT_SEC = 30.0
+
+
+def setUpModule() -> None:
+    """Parser digests once per source state: these tests gate on a stamp, not compute it."""
+    parser_digest_memo.install()
+
+
+def tearDownModule() -> None:
+    parser_digest_memo.uninstall()
 
 
 class ReviewedExportIntakeTest(unittest.TestCase):

@@ -20,7 +20,10 @@ if TYPE_CHECKING:
     from collections.abc import Iterator
 
     from tests.codex_source_support import command, config, entry, rollout, write
+
+    from tests import parser_digest_memo
 else:
+    import parser_digest_memo
     from codex_source_support import command, config, entry, rollout, write
 
 import abstention_ledger
@@ -58,6 +61,15 @@ DIRECT_RUNTIME_CORPUS = (
 )
 CORPUS = SHARED_CORPUS + DIRECT_RUNTIME_CORPUS
 QUOTED_CURL = DIRECT_RUNTIME_CORPUS[0]
+
+
+def setUpModule() -> None:
+    """Parser digests once per source state: these tests gate on a stamp, not compute it."""
+    parser_digest_memo.install()
+
+
+def tearDownModule() -> None:
+    parser_digest_memo.uninstall()
 
 
 class ChangingPayloads(Sequence[bytes]):

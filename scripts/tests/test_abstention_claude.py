@@ -27,7 +27,10 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
     from tests.test_study_redaction import QUOTED_CURL
+
+    from tests import parser_digest_memo
 else:
+    import parser_digest_memo
     from test_study_redaction import QUOTED_CURL
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -210,7 +213,11 @@ _LEDGER_PATCH: Any = None
 
 
 def setUpModule() -> None:
-    """Never the real ledger: every test here charges a throwaway one."""
+    """Never the real ledger: every test here charges a throwaway one.
+
+    Parser digests are computed once per source state: these tests gate on a stamp.
+    """
+    parser_digest_memo.install()
     global _LEDGER_PATCH  # noqa: PLW0603
     folder = tempfile.mkdtemp()
     _LEDGER_PATCH = mock.patch.multiple(
@@ -231,6 +238,7 @@ def setUpModule() -> None:
 
 def tearDownModule() -> None:
     _LEDGER_PATCH.stop()
+    parser_digest_memo.uninstall()
 
 
 class _Packet(unittest.TestCase):
