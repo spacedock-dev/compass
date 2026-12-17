@@ -663,6 +663,66 @@ class Untimed(unittest.TestCase):
 """
 
 
+# The two sides wait for each other, at most ten seconds a step, so the real-time test sees a
+# parallel worker that is certainly still running: it marks that it started, each parallel test
+# logs its pid and holds until the real-time test has looked, and only then do they finish.
+BESIDE_PARALLEL = """
+import os
+import time
+import unittest
+
+
+def wait_for(path):
+    end = time.monotonic() + 10
+    while not os.path.exists(path) and time.monotonic() < end:
+        time.sleep(0.05)
+    return os.path.exists(path)
+
+
+class Parallel(unittest.TestCase):
+    def _beside(self):
+        log_path = os.environ["RUNNER_PID_LOG"]
+        self.assertTrue(wait_for(log_path + ".serial"), "the real-time test never started")
+        with open(log_path, "a") as log:
+            log.write(f"parallel {os.getpid()}\\n")
+        self.assertTrue(wait_for(log_path + ".seen"), "the real-time test never looked")
+
+    def test_a(self):
+        self._beside()
+
+    def test_b(self):
+        self._beside()
+"""
+BESIDE_SERIAL = """
+import os
+import time
+import unittest
+
+REAL_TIME_TESTS = True
+
+
+class Serial(unittest.TestCase):
+    def test_beside(self):
+        log_path = os.environ["RUNNER_PID_LOG"]
+        open(log_path + ".serial", "w").close()
+        end = time.monotonic() + 10
+        alive = []
+        while not alive and time.monotonic() < end:
+            with open(log_path) as log:
+                for line in log:
+                    pid = int(line.split()[1])
+                    try:
+                        os.kill(pid, 0)
+                    except OSError:
+                        continue
+                    alive.append(str(pid))
+            time.sleep(0.05)
+        with open(log_path, "a") as log:
+            log.write(f"serial {os.getpid()} {','.join(alive) or '-'}\\n")
+        open(log_path + ".seen", "w").close()
+"""
+
+
 def parallel_module(*names: str) -> str:
     methods = "".join(PARALLEL_METHOD.format(name=name) for name in names)
     return PARALLEL_MODULE.format(methods=methods)
@@ -673,7 +733,7 @@ def serial_module(name: str, flag: str = "True") -> str:
 
 
 class SerialPassTest(unittest.TestCase):
-    """Modules that declare REAL_TIME_TESTS run alone, after every parallel worker has exited."""
+    """Modules that declare REAL_TIME_TESTS run in their own worker, after the others or beside."""
 
     def setUp(self) -> None:
         self.tmp = tempfile.TemporaryDirectory()
@@ -699,7 +759,7 @@ class SerialPassTest(unittest.TestCase):
             },
         )
 
-        code, out = run(self.root)
+        code, out = run(self.root, "--real-time", "after")
 
         self.assertEqual(0, code, out)
         lines = self.lines()
@@ -731,7 +791,7 @@ class SerialPassTest(unittest.TestCase):
             },
         )
 
-        code, out = run(self.root)
+        code, out = run(self.root, "--real-time", "after")
 
         self.assertEqual(0, code, out)
         lines = self.lines()
@@ -752,7 +812,7 @@ class SerialPassTest(unittest.TestCase):
 
         for shard in ("1/3", "2/3", "3/3"):
             with self.subTest(shard=shard):
-                code, out = run(self.root, "--shard", shard)
+                code, out = run(self.root, "--shard", shard, "--real-time", "after")
                 self.assertEqual(0, code, out)
 
         lines = self.lines()
@@ -770,6 +830,33 @@ class SerialPassTest(unittest.TestCase):
 
         self.assertEqual(0, code, out)
         self.assertEqual(["FLAKY-RETRY-PASSED: test_late.Flaky.test_late"], flaky_lines(out))
+
+    def test_beside_runs_a_declared_unit_in_its_own_worker_while_the_others_run(self) -> None:
+        write_suite(
+            self.root,
+            {"test_parallel.py": BESIDE_PARALLEL, "test_real_time.py": BESIDE_SERIAL},
+        )
+
+        code, out = run(self.root, "--real-time", "beside")
+
+        self.assertEqual(0, code, out)
+        lines = self.lines()
+        parallel_pids = {line[1] for line in lines if line[0] == "parallel"}
+        (serial,) = [line for line in lines if line[0] == "serial"]
+        self.assertNotIn(serial[1], parallel_pids)
+        # It saw a parallel worker still running, and every parallel test saw it start.
+        self.assertTrue(set(serial[2].split(",")) & parallel_pids, lines)
+        self.assertRegex(
+            out, r"Ran 3 tests .*\(2 workers in \d+\.\ds, beside them 1 units serially"
+        )
+
+    def test_auto_runs_declared_units_beside_only_when_a_core_is_left_free(self) -> None:
+        self.assertTrue(run_tests.real_time_beside("auto", 3, 10))
+        self.assertFalse(run_tests.real_time_beside("auto", 4, 4))
+        self.assertFalse(run_tests.real_time_beside("auto", 8, 4))
+        self.assertFalse(run_tests.real_time_beside("auto", 1, None))
+        self.assertTrue(run_tests.real_time_beside("beside", 4, 4))
+        self.assertFalse(run_tests.real_time_beside("after", 3, 10))
 
 
 STUCK = """

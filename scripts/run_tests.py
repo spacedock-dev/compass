@@ -30,10 +30,13 @@ fixtures and verdict, and spreads the work:
   descriptors and is never held.
 - A module that sets ``REAL_TIME_TESTS = True``, or a test class that does,
   measures something against the real clock, which a loaded machine stretches.
-  A class's own declaration wins over its module's. Its units run after every
-  parallel worker has exited, one at a time in one more worker, so they share
-  the machine with nothing else in the run. Under ``--shard`` each such module
-  still belongs to one leg, so it runs in exactly one leg's serial pass.
+  A class's own declaration wins over its module's. Its units run one at a time
+  in one more worker. When ``-j`` leaves a core free, as a worktree's share of a
+  machine does, that worker runs beside the others from the start; otherwise,
+  as on CI, it starts after every parallel worker has exited, so they share
+  the machine with nothing else in the run (``--real-time`` picks either).
+  Under ``--shard`` each such module still belongs to one leg, so it runs in
+  exactly one leg's serial pass.
 - A worker exits as soon as its parent does, so a run killed outright leaves no
   worker behind (``exit_with_parent``).
 - A test that fails or errors runs once more, on its own, after everything
@@ -141,6 +144,20 @@ MODULE_COST: dict[str, float] = {
     "test_reading_long_coordinator": 3.2,
 }
 DEFAULT_COST = 2.0
+
+
+def real_time_beside(choice: str, jobs: int, cores: int | None) -> bool:
+    """Whether the real-time units run beside the parallel workers rather than after them.
+
+    ``auto`` runs them beside only when the workers leave a core free. Measured 2026-12-17 on a
+    10-core Mac at ``-j 3``: the dashboard suite's 618 real-time units took 258.6 s after the
+    workers and 258.2 s beside them, the 113 of them over half a second 220.3 s either way and
+    none more than 0.31 s longer, and the run went from 630 s to 355 s. A runner whose workers
+    take every core (CI's default) keeps them after, where they were measured alone.
+    """
+    if choice != "auto":
+        return choice == "beside"
+    return jobs < (cores or 1)
 
 
 def parse_shard(text: str) -> tuple[int, int]:
@@ -373,7 +390,7 @@ def report_retries(total: dict[str, Any]) -> None:
         out.write(f"{FLAKY_LINE}{test_id}\n")
 
 
-def report(total: dict[str, Any], elapsed: float, jobs: int) -> bool:
+def report(total: dict[str, Any], elapsed: float, jobs: int, *, beside: bool = False) -> bool:
     """Print unittest's closing report to stderr and return the verdict."""
     out = sys.stderr
     out.write("\n")
@@ -386,7 +403,8 @@ def report(total: dict[str, Any], elapsed: float, jobs: int) -> bool:
     serial = ""
     if total["serial"]:
         workers += f" in {total['parallel_seconds']:.1f}s"
-        serial = f", then {total['serial']} units serially in {total['serial_seconds']:.1f}s"
+        when = "beside them" if beside else "then"
+        serial = f", {when} {total['serial']} units serially in {total['serial_seconds']:.1f}s"
     out.write(f"{'-' * 70}\nRan {total['run']} tests in {elapsed:.3f}s ({workers}{serial})\n\n")
     extras = [
         f"{label}={len(total[key])}"
@@ -615,6 +633,7 @@ def run(  # noqa: PLR0913 - one keyword per command-line option main() passes th
     shard: tuple[int, int] | None = None,
     buffer: bool = True,
     retry: bool = True,
+    beside: bool = False,
 ) -> bool:
     """Discover, fan out across ``jobs`` workers, run the serial pass, retry, report."""
     started = time.perf_counter()
@@ -632,13 +651,30 @@ def run(  # noqa: PLR0913 - one keyword per command-line option main() passes th
         "buffer": buffer,
     }
     total = new_total()
+    timed = new_total()
+
+    def timed_pass() -> None:
+        began = time.perf_counter()
+        run_phase(context, config, order_units(serial), 1, expected, timed)
+        timed["serial_seconds"] = time.perf_counter() - began
+
+    # Its own totals: `absorb` adds to the dict it is given, from this thread and the main one.
+    # A daemon, so Ctrl+C ends the parent, and with it every worker (`exit_with_parent`).
+    alongside = threading.Thread(target=timed_pass, name="real-time-pass", daemon=True)
+    if beside:
+        alongside.start()
     phase_started = time.perf_counter()
     jobs = run_phase(context, config, order_units(parallel), jobs, expected, total)
     total["parallel_seconds"] = time.perf_counter() - phase_started
+    if beside:
+        alongside.join()
+    else:
+        timed_pass()
+    for key in ("run", "failures", "errors", "skipped", "expected", "unexpected", "durations"):
+        total[key] += timed[key]
+    total["by_unit"].update(timed["by_unit"])
     total["serial"] = len(serial)
-    phase_started = time.perf_counter()
-    run_phase(context, config, order_units(serial), 1, expected, total)
-    total["serial_seconds"] = time.perf_counter() - phase_started
+    total["serial_seconds"] = timed["serial_seconds"]
     if retry:
         retry_failures(context, config, expected, total)
         heading = start + (f", shard {shard[0]}/{shard[1]}" if shard else "")
@@ -647,7 +683,7 @@ def run(  # noqa: PLR0913 - one keyword per command-line option main() passes th
         sys.stderr.write(f"\nSlowest {slowest} classes:\n")
         for seconds, unit in sorted(total["durations"], reverse=True)[:slowest]:
             sys.stderr.write(f"  {seconds:7.2f}s  {unit}\n")
-    return report(total, time.perf_counter() - started, max(jobs, 1))
+    return report(total, time.perf_counter() - started, max(jobs, 1), beside=beside)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -674,6 +710,15 @@ def main(argv: list[str] | None = None) -> int:
         dest="retry",
         action="store_false",
         help="fail on a test's first failure instead of running it once more on its own",
+    )
+    parser.add_argument(
+        "--real-time",
+        choices=("auto", "beside", "after"),
+        default="auto",
+        help=(
+            "run REAL_TIME_TESTS units beside the workers or after them; "
+            "auto: beside when -j leaves a core free"
+        ),
     )
     parser.add_argument(
         "--shard",
@@ -705,6 +750,7 @@ def main(argv: list[str] | None = None) -> int:
         shard=args.shard,
         buffer=args.buffer,
         retry=args.retry,
+        beside=real_time_beside(args.real_time, args.jobs, os.cpu_count()),
     )
     state_home.cleanup()
     return 0 if ok else 1

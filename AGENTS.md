@@ -378,8 +378,8 @@ coverage report   # enforces the fail_under threshold from pyproject.toml
 # coverage files that `combine` merges. `-j N` caps the workers. Plain
 # `unittest discover` still works and reaches the same verdict, serially.
 # It holds what a passing test prints, as `unittest -b` does; `--no-buffer` shows it.
-# It runs a failed test once more on its own, and `REAL_TIME_TESTS` modules after the
-# workers; `--no-retry` fails on the first failure. See Flaky tests under Parallel Work.
+# It runs a failed test once more on its own, and `REAL_TIME_TESTS` units in a worker of
+# their own; `--no-retry` fails on the first failure. See Flaky tests under Parallel Work.
 # Workers also exit if the test runner is killed outright.
 # On Python 3.14, `COVERAGE_CORE=sysmon` cuts the coverage run several-fold, as CI does;
 # older Pythons refuse it with branch coverage and fall back to the slow tracer.
@@ -560,10 +560,12 @@ out, so a test that runs either patches `supervise._SHUTDOWN` with its own `thre
 A test class that measures real time sets `REAL_TIME_TESTS = True` as a class attribute, with a
 one-line comment naming what it measures; a module whose classes nearly all do may set it at module
 level instead, and release a class with `REAL_TIME_TESTS = False`. A class's own value wins. The
-runner runs those units after the parallel workers exit, one at a time, and its summary line gives
-each phase's wall time. Mark the class rather than the module: on 2026-11-16 the module-wide marker
-held 2,795 units in the macOS dashboard leg's serial pass, most of them tests that timed nothing.
-Real-time waits for something that happens at once do not count as measuring.
+runner runs those units one at a time in a worker of their own: beside the parallel workers when
+`-j` leaves a core free, as a worktree's share of the machine does, and after they exit when the
+workers take every core, as on CI. `--real-time beside` or `--real-time after` overrides that, and
+the summary line gives each phase's wall time. Mark the class rather than the module: on 2026-11-16
+the module-wide marker held 2,795 units in the macOS dashboard leg's serial pass, most of them tests
+that timed nothing. Real-time waits for something that happens at once do not count as measuring.
 
 Every flake goes in the ledger, [docs/flaky-tests.md](docs/flaky-tests.md):
 
