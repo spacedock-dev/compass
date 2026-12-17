@@ -485,7 +485,10 @@ code the rebuild introduced, and one fix round took them all:
 
 - The digest hashed the whole shared `.git/config`. The coordinator's own `wt.py new`, `git push -u`
   and `git branch -D` write branch-tracking entries there while delegates run, so on project 7 it
-  flagged a docs job and a build that had changed nothing, twice. It now hashes the hooks and only
-  the config keys that run code or send traffic elsewhere (`core.hooksPath`, `include`,
-  `credential`, `url`, `filter`, `alias`, remote URLs and the like).
+  flagged a docs job and a build that had changed nothing, twice. It now hashes the hooks and the
+  whole config except branch tracking: `branch.*.merge`, and `branch.*.remote` when it names a
+  configured remote. A first version hashed an allowlist of risky keys instead; review showed it
+  missed `diff.external`, `pager.*`, `branch.*.pushRemote`, `remote.pushDefault` and others that
+  run code on a plain `git diff` or send a plain `git push` elsewhere, and a URL in
+  `branch.*.remote` does the same.
 

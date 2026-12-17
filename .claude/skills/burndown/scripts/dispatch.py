@@ -201,20 +201,22 @@ def build_command(  # noqa: PLR0913 - mirrors the launch arguments one to one
     return Plan(list(extra), worktree, prompt, output, log)
 
 
-# The keys that can run code or send traffic elsewhere. Branch tracking entries are left out: the
-# coordinator's own `wt.py new`, `git push -u` and `git branch -D` write them into the shared config
-# while a delegate runs, and hashing them raised `git_config_changed` against delegates that had
-# changed nothing.
-_RISKY_CONFIG = re.compile(
-    r"(core\.(hookspath|fsmonitor|sshcommand|askpass|gitproxy|pager|editor)"
-    r"|sequence\.editor|include(if)?\..*|credential\..*|url\..*|filter\..*|alias\..*"
-    r"|diff\..*\.(textconv|command)|merge\..*\.driver|gpg\..*|http\..*|protocol\..*"
-    r"|remote\..*\.(url|pushurl|proxy|receivepack|uploadpack))",
-    re.IGNORECASE,
-)
+# Branch tracking the coordinator writes into the shared config while delegates run (`wt.py new`,
+# `git push -u`, `git branch -D`). Hashing it raised `git_config_changed` against delegates that had
+# changed nothing. Everything else is hashed: an allowlist of risky keys missed `diff.external`,
+# `pager.*`, `branch.*.pushRemote` and others that run code or redirect a push. `branch.*.remote`
+# stays hashed unless it names a configured remote, since a URL there redirects a plain push.
+def _coordinator_tracking(entry: str, remotes: set[str]) -> bool:
+    key, _, value = entry.partition("\n")
+    section, _, rest = key.partition(".")
+    subsection, _, variable = rest.rpartition(".")
+    if section.lower() != "branch" or not subsection:
+        return False
+    variable = variable.lower()
+    return variable == "merge" or (variable == "remote" and (value in remotes or value == "."))
 
 
-def _risky_config(worktree: str, path: Path) -> bytes:
+def _watched_config(worktree: str, path: Path, remotes: set[str]) -> bytes:
     if not path.is_file():
         return b""
     try:
@@ -222,18 +224,21 @@ def _risky_config(worktree: str, path: Path) -> bytes:
     except (BurndownError, OSError, subprocess.SubprocessError):
         return path.read_bytes()  # unreadable as config: hash it whole rather than miss a change
     entries = [e for e in listed.split("\0") if e]
-    kept = sorted(e for e in entries if _RISKY_CONFIG.fullmatch(e.split("\n", 1)[0]))
-    return "\0".join(kept).encode()
+    return "\0".join(sorted(e for e in entries if not _coordinator_tracking(e, remotes))).encode()
 
 
 def hooks_digest(worktree: str) -> str | None:
-    """Hash the hooks and the config keys that run code, to see a delegate change them."""
+    """Hash the hooks and config (less our branch tracking), to see a delegate change them."""
     try:
         common = Path(bdlib.git(worktree, "rev-parse", "--git-common-dir").strip())
     except (BurndownError, OSError, subprocess.SubprocessError):
         return None
     if not common.is_absolute():
         common = Path(worktree) / common
+    try:
+        remotes = set(bdlib.git(worktree, "remote").split())
+    except (BurndownError, OSError, subprocess.SubprocessError):
+        remotes = set()
     digest = hashlib.sha256()
     for config in [
         common / "config",
@@ -241,7 +246,7 @@ def hooks_digest(worktree: str) -> str | None:
         *sorted(common.glob("worktrees/*/config.worktree")),
     ]:
         digest.update(config.name.encode())
-        digest.update(_risky_config(worktree, config))
+        digest.update(_watched_config(worktree, config, remotes))
     for path in sorted((common / "hooks").glob("*")):
         if path.is_file() and not path.name.endswith(".sample"):
             digest.update(path.name.encode())
