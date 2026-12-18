@@ -14,6 +14,7 @@ from __future__ import annotations
 import argparse
 import ast
 import fnmatch
+import json
 import re
 import sys
 from pathlib import Path
@@ -144,6 +145,24 @@ def in_test_tree(path: Path, root: Path) -> bool:
     return any(part in TEST_DIRS for part in path.relative_to(root).parts[:-1])
 
 
+def inventory_reached(root: Path, changed: list[str]) -> bool:
+    path = "scripts/frontend-migration.json"
+    if path in changed:
+        return True
+    try:
+        inventory = json.loads((root / path).read_text(encoding="utf-8"))
+        # Match the committed-file check in test_frontend_inventory, including its groups.
+        proofs = {
+            oracle
+            for group in ("parts", "surfaces", "routes", "reader_state", "storage")
+            for row in inventory[group]
+            for oracle in row["oracles"]
+        }
+    except (OSError, ValueError, KeyError, TypeError):
+        return True
+    return not proofs.isdisjoint(changed)
+
+
 def affected(root: Path, changed: list[str], test_globs: list[str] | None = None) -> list[str]:
     """Test modules a change reaches, as paths relative to `root`.
 
@@ -187,12 +206,10 @@ def affected(root: Path, changed: list[str], test_globs: list[str] | None = None
 
     def hit(test: Path) -> bool:
         # The proof paths live in the inventory, outside the test's import graph.
-        if test == root / "scripts/tests/test_frontend_inventory.py":
-            inventory = root / "scripts/frontend-migration.json"
-            if inventory.is_file() and (
-                inventory.relative_to(root).as_posix() in changed or names_changed(inventory)
-            ):
-                return True
+        if test == root / "scripts/tests/test_frontend_inventory.py" and inventory_reached(
+            root, changed
+        ):
+            return True
         if test in changed_py or names_changed(test):
             return True
         for target in graph.get(test, ()):

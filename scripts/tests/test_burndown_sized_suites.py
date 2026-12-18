@@ -93,12 +93,21 @@ class SizedSuitesTest(TempDirTest):
 
     def test_a_builder_runs_scripts_when_a_frontend_proof_disappears(self) -> None:
         proof = "frontend/src/api/retired-proof.test.ts"
-        self.change("scripts/frontend-migration.json", json.dumps([proof]))
+        groups = ("parts", "surfaces", "routes", "reader_state", "storage")
+        inventory: dict[str, list[dict[str, list[str]]]] = {key: [] for key in groups}
+        inventory["parts"] = [{"oracles": [proof]}]
+        inventory["native_fields"] = [{"oracles": ["frontend/ui/unrelated.tsx"]}]
+        self.change("scripts/frontend-migration.json", json.dumps(inventory))
         self.change(
             "scripts/tests/test_frontend_inventory.py", 'inventory = "frontend-migration.json"'
         )
         self.change(proof, "test()")
         self.lanes(python_suites=True, frontend=True, python=True)
+        for path in ("frontend/src/other/retired-proof.test.ts", "frontend/ui/unrelated.tsx"):
+            with self.subTest(path=path):
+                self.change(path)
+                found, _ = self.plan()
+                self.assertFalse(found["scripts"].run, found["scripts"].reason)
         git(self.repo, "rm", proof)
         git(self.repo, "commit", "-qm", "remove proof")
         found, _ = self.plan()
