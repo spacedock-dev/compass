@@ -399,7 +399,11 @@ def approve_google_send(path: pathlib.Path, inventory: dict[str, Any]) -> None:
         or not isinstance(digests, list)
         or not digests
     ):
-        raise abstention_ledger.LedgerError("the Google send inventory is incomplete")
+        field = "purpose" if isinstance(digests, list) and digests else "payload_digests"
+        raise abstention_ledger.LedgerError(
+            f"The Google send inventory field {field} is missing or empty. "
+            "Regenerate it with prepare_google_send and review it before approval."
+        )
     _google_send_receipt(
         path,
         {

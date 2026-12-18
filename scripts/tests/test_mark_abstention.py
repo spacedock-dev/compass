@@ -153,17 +153,36 @@ class GoogleSendApprovalTest(unittest.TestCase):
             effort="high",
             call_ceiling=1,
         )
-        for field in ("payload_digests", "purpose", "model", "effort", "empty", "string"):
+        for field in (
+            "payload_digests",
+            "purpose",
+            "model",
+            "effort",
+            "empty",
+            "string",
+            "blank",
+            "spaces",
+        ):
             with self.subTest(field=field), tempfile.TemporaryDirectory() as folder:
                 receipt = Path(folder) / "approval.json"
                 incomplete = inventory.copy()
-                if field in ("empty", "string"):
+                if field in ("blank", "spaces"):
+                    incomplete["purpose"] = "" if field == "blank" else "  \t"
+                elif field in ("empty", "string"):
                     incomplete["payload_digests"] = [] if field == "empty" else "digest"
                 else:
                     del incomplete[field]
-                with self.assertRaises(abstention_ledger.LedgerError):
+                with self.assertRaises(abstention_ledger.LedgerError) as error:
                     mark_abstention.approve_google_send(receipt, incomplete)
                 self.assertFalse(receipt.exists())
+                if field not in ("model", "effort"):
+                    message = str(error.exception)
+                    key = (
+                        "purpose" if field in ("purpose", "blank", "spaces") else "payload_digests"
+                    )
+                    self.assertIn(key, message)
+                    self.assertIn("prepare_google_send", message)
+                    self.assertIn("review", message)
 
     def test_standalone_receipts_need_write_access_only_in_the_destination(self) -> None:
         temporary_directory = tempfile.TemporaryDirectory
