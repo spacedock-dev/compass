@@ -212,16 +212,67 @@ describe('explicit observer summary', () => {
     expect(s.calls).toHaveLength(1);
   });
 
+  const key = '/repo/a\nclaude:s:1';
+  const notice = {
+    kind: 'goal',
+    provider: 'codex',
+    destination: 'OpenAI',
+    content: 4,
+    tool_output: '',
+    at: 5,
+  };
+
+  it.each(['stopped-by-pause', 'unstopped-after-pause'])(
+    'the reader loses the previous notice and can request a fresh summary after %s',
+    async (reason) => {
+      const s = await withOffer('granted');
+      const first = s.loader.requestObserverSummary(FOCUSED);
+      s.calls[1]?.answer.resolve(
+        okContext({ observer_model: { ...offer().observer_model, notice } }),
+      );
+      await first;
+      expect(s.board.getSnapshot().observer.notices.get(key)).toEqual(notice);
+      const second = s.loader.requestObserverSummary(FOCUSED);
+      s.calls[2]?.answer.resolve({ kind: 'http-error', status: 409, body: { reason } });
+      await second;
+      expect(selectObserverRequest(s.board.getSnapshot(), key)).toEqual({
+        pending: false,
+        state: reason,
+      });
+      expect(s.board.getSnapshot().observer.notices.has(key)).toBe(false);
+      const retry = s.loader.requestObserverSummary(FOCUSED);
+      expect(selectObserverRequest(s.board.getSnapshot(), key).pending).toBe(true);
+      s.calls[3]?.answer.resolve(okContext(offer()));
+      await retry;
+      expect(selectObserverRequest(s.board.getSnapshot(), key)).toEqual({
+        pending: false,
+        state: 'ready',
+      });
+    },
+  );
+
+  const stopped = { reason: 'stopped-by-pause' };
+  it.each([
+    { kind: 'malformed', status: 409, body: stopped },
+    { kind: 'http-error', status: 503, body: stopped },
+    { kind: 'http-error', status: 503, body: { reason: 'unstopped-after-pause' } },
+    { kind: 'http-error', status: 409, body: null },
+    { kind: 'http-error', status: 409, body: [stopped] },
+    { kind: 'http-error', status: 409, body: { reason: 'other' } },
+  ] as const)('the reader sees a failure for an unrelated or malformed reply %o', async (reply) => {
+    const s = await withOffer('granted');
+    s.board.setObserverNotice(key, notice);
+    const request = s.loader.requestObserverSummary(FOCUSED);
+    s.calls[1]?.answer.resolve(reply);
+    await request;
+    expect(selectObserverRequest(s.board.getSnapshot(), key)).toEqual({
+      pending: false,
+      state: 'error',
+    });
+    expect(s.board.getSnapshot().observer.notices.get(key)).toEqual(notice);
+  });
+
   it('holds the reply notice past the next passive read, until the next Summarize reply', async () => {
-    const key = '/repo/a\nclaude:s:1';
-    const notice = {
-      kind: 'goal',
-      provider: 'codex',
-      destination: 'OpenAI',
-      content: 4,
-      tool_output: '',
-      at: 5,
-    };
     const s = await withOffer('granted');
     const first = s.loader.requestObserverSummary(FOCUSED);
     s.calls[1]?.answer.resolve(

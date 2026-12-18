@@ -5,6 +5,7 @@ import { App } from '../src/App';
 import {
   FIND_GOAL_CODEX_SETTINGS_REFUSED,
   FIND_GOAL_NOTHING,
+  FIND_GOAL_REFUSED,
   FIND_GOAL_SETTINGS_REFUSED,
 } from '../src/intent/sentences';
 import { createRouter } from '../src/router/router';
@@ -102,7 +103,9 @@ const POLICY = {
 const OTHER_GOAL = 'Ship the revised queue.';
 const UNAVAILABLE = 'No reader is available on this machine.';
 
+let finishFind: () => void;
 interface Setup {
+  readonly retryAfterPause?: boolean;
   readonly afterSave?: 'replaced' | 'lost' | 'unavailable';
   readonly session?: Record<string, unknown>;
   readonly policy?: Record<string, unknown>;
@@ -127,6 +130,7 @@ function Harness({ setup }: { readonly setup?: Setup }) {
     const history = fakeRouterEnvironment(SESSION_ROUTE.replace('claude:s1', `${harness}:s1`));
     window.__findRequests = [];
     let saved = false;
+    let paused = false;
     let findCount = 0;
     let saveCount = 0;
     return createShell({
@@ -152,7 +156,9 @@ function Harness({ setup }: { readonly setup?: Setup }) {
             annotate_goal_cap: 1000,
             reading_check: 'passed',
             intent_revision: 'r1',
-            reading: { ...POLICY, ...(setup?.policy ?? {}) },
+            reading: paused
+              ? { consent: false, off: true, reason: 'model-calls-paused' }
+              : { ...POLICY, ...(setup?.policy ?? {}) },
             reading_routes: {
               [harness]:
                 saved && setup?.afterSave === 'unavailable'
@@ -221,8 +227,21 @@ function Harness({ setup }: { readonly setup?: Setup }) {
             saved_revision: 1,
           });
         }
-        if (url === '/api/reading') return json({ ok: true, produced: false });
+        if (url === '/api/reading') {
+          paused = false;
+          return json({ ok: true, produced: false, reading: POLICY });
+        }
         if (url === '/api/goal/find') {
+          if (setup?.retryAfterPause) {
+            if (++findCount === 1) {
+              paused = true;
+              return json({ ok: false, produced: false, reason: 'stopped-by-pause' }, 409);
+            }
+            await new Promise<void>((done) => {
+              finishFind = done;
+            });
+            return json(NOTHING);
+          }
           if (setup?.staleFirstSave) {
             return json({
               ...FOUND,
@@ -644,7 +663,7 @@ export const PausedSendsNothingAndSaysSo: Story = {
 
 export const TheReaderCanRetryFindGoalAfterResuming: Story = {
   args: {
-    setup: { find: () => json({ ok: false, produced: false, reason: 'stopped-by-pause' }, 409) },
+    setup: { retryAfterPause: true },
   },
   play: async ({ canvasElement }) => {
     const card = await intentCard(canvasElement);
@@ -657,5 +676,52 @@ export const TheReaderCanRetryFindGoalAfterResuming: Story = {
     );
     await expect(view.getByRole('textbox', { name: 'Goal' })).toHaveValue(FIRST);
     await expect(finds()).toHaveLength(1);
+    const canvas = within(canvasElement);
+    await userEvent.click(await canvas.findByRole('button', { name: 'Resume AI use' }));
+    await expect(finds()).toHaveLength(1);
+    await userEvent.click(await view.findByRole('button', { name: 'Find goal' }));
+    try {
+      await expect(await view.findByText('Finding…')).toBeVisible();
+      await expect(note(card)).toBe('');
+      await expect(finds()).toHaveLength(2);
+    } finally {
+      finishFind();
+    }
+    await waitFor(() => expect(note(card)).toBe(FIND_GOAL_NOTHING));
+    await expect(view.getByRole('textbox', { name: 'Goal' })).toHaveValue(FIRST);
   },
 };
+
+function findError(status: number, reason: string, message: string): Story {
+  return {
+    args: { setup: { find: () => json({ ok: false, produced: false, reason }, status) } },
+    play: async ({ canvasElement }) => {
+      const card = await intentCard(canvasElement);
+      const view = within(card);
+      await userEvent.click(await view.findByRole('button', { name: 'Find goal' }));
+      await waitFor(() => expect(note(card)).toBe(message));
+      await expect(view.getByRole('textbox', { name: 'Goal' })).toHaveValue(FIRST);
+    },
+  };
+}
+
+export const TheReaderKnowsTheSearchMayStillBeRunning = findError(
+  409,
+  'unstopped-after-pause',
+  'The search may still be running. Compass will ignore its reply.',
+);
+export const AnUnrelatedConflictDoesNotSayTheSearchStopped = findError(
+  409,
+  'other',
+  FIND_GOAL_REFUSED,
+);
+export const AnUnrelatedStatusDoesNotSayTheSearchStopped = findError(
+  503,
+  'stopped-by-pause',
+  FIND_GOAL_REFUSED,
+);
+export const AnUnrelatedStatusDoesNotSayTheSearchMayStillBeRunning = findError(
+  503,
+  'unstopped-after-pause',
+  FIND_GOAL_REFUSED,
+);

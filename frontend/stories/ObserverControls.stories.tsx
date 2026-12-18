@@ -11,16 +11,21 @@ const focus = { harness: 'claude', sid: 's1' };
 const disclosure =
   'A focused refresh sends redacted transcript excerpts and workflow stage through Codex to OpenAI for a goal summary. Each prompt is capped at 16 KB, with a 60-second timeout and one call in flight per session. A focused refresh can include up to three active child sessions. Pause all AI use or --no-observer-model stops these calls.';
 const requests: string[] = [];
+let finishSummary: () => void;
 function GoalExample({
   declined = false,
-  stopped = false,
+  outcome,
+  failure,
 }: {
   readonly declined?: boolean;
-  readonly stopped?: boolean;
+  readonly failure?: { status: number; body: unknown };
+  readonly outcome?: 'stopped' | 'unconfirmed';
 }) {
   const [shell] = useState(() => {
     requests.length = 0;
     let summaries = 0;
+    let off = false;
+    const reading = () => ({ consent: !off, off, reason: off ? 'model-calls-paused' : '' });
     let generated = 1;
     // One backend for the story: the provider is consulted on every access.
     const backend = fakeBackend(
@@ -39,21 +44,30 @@ function GoalExample({
           return json({
             generated: generated++,
             sessions: [],
-            reading: { consent: true, off: false },
+            reading: reading(),
           });
         if (url === '/api/reading') {
           requests.push(String(init?.body));
-          return json({
-            ok: true,
-            reading: { consent: false, off: true, reason: 'model-calls-paused' },
-          });
+          off = JSON.parse(String(init?.body)).consent === 'off';
+          return json({ ok: true, reading: reading() });
         }
         const requested = url.includes('observer_model=1');
         if (requested) {
           summaries++;
           requests.push(url);
-          if (stopped)
-            return new Response(JSON.stringify({ reason: 'stopped-by-pause' }), { status: 409 });
+          if (failure)
+            return new Response(JSON.stringify(failure.body), { status: failure.status });
+          if (outcome === 'unconfirmed' || (outcome === 'stopped' && summaries === 2)) {
+            off = true;
+            const reason = outcome === 'unconfirmed' ? 'unstopped-after-pause' : 'stopped-by-pause';
+            return new Response(JSON.stringify({ ok: false, produced: false, reason }), {
+              status: 409,
+            });
+          }
+          if (outcome === 'stopped' && summaries === 3)
+            await new Promise<void>((done) => {
+              finishSummary = done;
+            });
         }
         return json({
           observer_model: {
@@ -161,15 +175,63 @@ export const SummaryDeclineKeptAfterTheUpgrade: Story = {
 };
 
 export const TheReaderCanRetryTheGoalSummaryAfterResuming: Story = {
-  args: { stopped: true },
+  args: { outcome: 'stopped' },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await userEvent.click(await canvas.findByRole('button', { name: 'Summarize this session' }));
+    await expect(await canvas.findByText('Words go to: goal.example')).toBeVisible();
+    await userEvent.click(canvas.getByRole('button', { name: 'Summarize this session' }));
     const message =
       'Pausing AI use stopped the goal summary. After you resume AI use, press Summarize this session again.';
     await expect(await canvas.findByText(message)).toBeVisible();
+    await expect(canvas.queryByRole('region', { name: 'Model request notice' })).toBeNull();
     await userEvent.click(canvas.getByRole('button', { name: 'Simulate board poll' }));
+    const resume = await canvas.findByRole('button', { name: 'Resume AI use' });
     await expect(canvas.getByText(message)).toBeVisible();
-    await expect(requests).toHaveLength(1);
+    await userEvent.click(resume);
+    await expect(requests).toHaveLength(3);
+    await userEvent.click(await canvas.findByRole('button', { name: 'Summarize this session' }));
+    try {
+      await expect(
+        await canvas.findByText('The requested model summary is in progress.'),
+      ).toBeVisible();
+      await expect(canvas.queryByText(message)).toBeNull();
+      await expect(requests).toHaveLength(4);
+    } finally {
+      finishSummary();
+    }
+    await expect(await canvas.findByText(/The refresh returned/)).toBeVisible();
   },
 };
+
+export const TheReaderKnowsTheSummaryMayStillBeRunning: Story = {
+  args: { outcome: 'unconfirmed' },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(await canvas.findByRole('button', { name: 'Summarize this session' }));
+    await expect(await canvas.findByText(/goal summary may still be running/)).toBeVisible();
+    await expect(
+      canvas.queryByText(/stopped the goal summary|press Summarize this session again/),
+    ).toBeNull();
+    await userEvent.click(canvas.getByRole('button', { name: 'Simulate board poll' }));
+    await expect(await canvas.findByRole('button', { name: 'Resume AI use' })).toBeVisible();
+    await expect(canvas.getByText(/goal summary may still be running/)).toBeVisible();
+  },
+};
+
+function summaryFailure(status: number, body: unknown): Story {
+  return {
+    args: { failure: { status, body } },
+    play: async ({ canvasElement }) => {
+      const canvas = within(canvasElement);
+      await userEvent.click(await canvas.findByRole('button', { name: 'Summarize this session' }));
+      await expect(
+        await canvas.findByText('The summary request failed. Local analysis remains available.'),
+      ).toBeVisible();
+    },
+  };
+}
+
+export const AnUnrelatedSummaryConflict = summaryFailure(409, { reason: 'other' });
+export const AnUnrelatedSummaryStatus = summaryFailure(503, { reason: 'stopped-by-pause' });
+export const AMalformedSummaryConflict = summaryFailure(409, null);
