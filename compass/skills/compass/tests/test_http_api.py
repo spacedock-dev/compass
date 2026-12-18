@@ -3505,6 +3505,41 @@ def _raw_responses(request: bytes) -> tuple[list[int], Any]:
     return [int(status) for status in statuses], handler
 
 
+class ResponseDisconnectTest(unittest.TestCase):
+    def _handler(self, failure: Exception) -> Any:
+        handler: Any = object.__new__(http_api._RequestHandler)
+        handler.server = mock.Mock()
+        handler.rfile = io.BytesIO(b"GET / HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
+        handler.wfile = mock.Mock()
+        handler.wfile.write.side_effect = [None, None, failure]
+        handler._paseo_keep_alive = lambda: True
+        handler.do_GET = lambda: handler._send(
+            b"x" * (2 * http_api.WRITE_SLICE_BYTES + 1), "text/plain"
+        )
+        return handler
+
+    def test_a_reader_leaving_mid_response_gets_one_quiet_line_and_no_second_reply(self) -> None:
+        for error in (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+            with self.subTest(error=error):
+                handler = self._handler(error())
+                with contextlib.redirect_stderr(io.StringIO()) as log:
+                    handler.handle()
+                self.assertEqual(
+                    log.getvalue().splitlines(), ["Client disconnected during response."]
+                )
+                self.assertTrue(handler.close_connection)
+                handler.server.paseo_slots.release.assert_called_once_with()
+                writes = [call.args[0] for call in handler.wfile.write.call_args_list]
+                self.assertEqual(len(writes), 3)
+                self.assertTrue(writes[0].startswith(b"HTTP/1.0 200"))
+                self.assertEqual(writes[1:], [b"x" * http_api.WRITE_SLICE_BYTES] * 2)
+
+    def test_a_reader_can_still_see_an_unrelated_response_failure(self) -> None:
+        handler = self._handler(OSError("unexpected write failure"))
+        with self.assertRaisesRegex(OSError, "unexpected write failure"):
+            handler.handle()
+
+
 class HeaderLineTest(unittest.TestCase):
     """A header line the parser cannot read refuses the request.
 

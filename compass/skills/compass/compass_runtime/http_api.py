@@ -17,6 +17,7 @@ import re
 import select
 import socket
 import socketserver
+import sys
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -1736,6 +1737,9 @@ class _RequestHandler(BaseHTTPRequestHandler):
     _paseo_slot = False
     _paseo_requested = False
 
+    class _ResponseDisconnectError(Exception):
+        """Unwind the route without running work that depends on a delivered reply."""
+
     class _ShortBodyError(Exception):
         """EOF before Content-Length, even if the prefix parses as valid JSON."""
 
@@ -1763,6 +1767,9 @@ class _RequestHandler(BaseHTTPRequestHandler):
                 except OSError:
                     return
                 self._reader.restart(self.REQUEST_DEADLINE_SEC)
+        except self._ResponseDisconnectError:
+            self.close_connection = True
+            print("Client disconnected during response.", file=sys.stderr)
         except self._ShortBodyError:
             self.send_error(400, "Incomplete request body. Resend the full body.")
         finally:
@@ -2215,8 +2222,11 @@ class _RequestHandler(BaseHTTPRequestHandler):
         )
         for name, value in (headers or {}).items():
             self.send_header(name, value)
-        self.end_headers()
-        _write_in_slices(self.wfile.write, body)
+        try:
+            self.end_headers()
+            _write_in_slices(self.wfile.write, body)
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError) as exc:
+            raise self._ResponseDisconnectError from exc
 
     def _health(self) -> None:
         """Liveness and identity, with no filesystem access.

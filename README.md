@@ -84,7 +84,7 @@ never hears about permission prompts, Codex approvals or questions until you add
 | Gemini CLI | From the clone: `gemini extensions install "$PWD/compass-gemini"`. Restart Gemini CLI. It carries hooks only, so there is no skill to ask. | Start the dashboard from the clone: `python3 compass/skills/compass/launch.py compass/skills/compass/server.py --daemon`, then open `http://127.0.0.1:4553/` |
 | Droid | From the clone, no hooks: Droid 1.33.0 accepts only `plugin@marketplace` and none offers `compass-droid/` ([why](docs/how-to/07-droid-hooks.md)). The dashboard needs none. | `python3 compass/skills/compass/launch.py compass/skills/compass/server.py --daemon` from the clone, then open `http://127.0.0.1:4553/` |
 | Homebrew | `brew install spacedock-dev/tap/compass` (macOS or Linux). Dashboard alone. | `spacedock-compass --daemon`, then open `http://127.0.0.1:4553/` |
-| A release archive | [Download and verify one](#standalone-binary). Dashboard alone. | `./compass/compass --daemon` from the folder you unpacked it in, then open `http://127.0.0.1:4553/` |
+| A release archive | [Download and verify](#standalone-binary). Run `gh auth login` first if signed out. Without `gh`, use the [clone](#install). Dashboard alone. | `./compass/compass --daemon` from the folder you unpacked it in, then open `http://127.0.0.1:4553/` |
 
 `--daemon` detaches so the dashboard keeps running after this shell exits. Stop it with `--stop`. Gemini CLI and Droid install from their own folders
 because Claude Code reads hooks from the same path, and one shared root would hand each harness the
@@ -92,12 +92,11 @@ other's event names. If you installed `compass/` into Droid earlier, run `droid 
 
 ### Standalone binary
 
-Every [release](https://github.com/spacedock-dev/compass/releases) attaches a build of the
-dashboard that carries its own Python, so there is nothing else to install. Pick the archive for your
-machine, `compass_<version>_<os>_<arch>.tar.gz` with `os` `darwin` or `linux` and `arch` `arm64` or
-`amd64`. For new releases, verify the archive's
-[build provenance](SECURITY.md#release-workflow-the-deploy-key) with the GitHub CLI, then check
-it against `checksums.txt` and run it.
+Each [release](https://github.com/spacedock-dev/compass/releases) bundles Python. Pick
+`compass_<version>_<os>_<arch>.tar.gz` (`darwin` or `linux`, `arm64` or `amd64`).
+If GitHub CLI isn't signed in, run `gh auth login` before verification.
+For new releases, verify the archive's [build provenance](SECURITY.md#release-workflow-the-deploy-key)
+and checksum before you run it.
 
 ```bash
 archive="compass_<version>_<os>_<arch>.tar.gz"
