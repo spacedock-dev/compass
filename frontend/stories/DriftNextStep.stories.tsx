@@ -567,3 +567,68 @@ export const NewerFailedPress = lastTurn('Check progress again', {
   annotation_reading_withheld_at: 1100,
   annotation_reading_withheld_reason: 'claude-failed',
 });
+
+const resumed = (mode: 'working' | 'active' | 'older'): Story => ({
+  args: WaitingAfterTheLastTurn.args,
+  play: async ({ canvasElement, mount, args }) => {
+    const board: NonNullable<Scenario['board']> = {};
+    const initial = args.scenario;
+    const session = { ...initial.session, active: false, state: 'idle' };
+    await mount(<DriftScenario scenario={{ ...initial, board, session }} />);
+    await waitFor(() =>
+      expect(canvasElement.textContent?.split('Ask the agent to continue')).toHaveLength(2),
+    );
+    if (!board.refresh || !board.focused) throw new Error('Missing focused session controls');
+    const first = board.focused();
+    let started = false;
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    board.focusedReply = async (reply) => {
+      started = true;
+      await held;
+      return mode === 'older' ? reply : new Response(null, { status: 503 });
+    };
+    const expectWork = async () => {
+      const step = await stepOf(canvasElement);
+      await expect(step).toHaveTextContent('Let the session do some more work');
+      await expect(step).not.toHaveTextContent('Ask the agent to continue');
+    };
+    try {
+      if (mode === 'older') {
+        await board.refresh();
+        await waitFor(() => expect(started).toBe(true));
+      }
+      if (mode === 'active') session.active = true;
+      else session.state = 'working';
+      await board.refresh();
+      await waitFor(() => expect(started).toBe(true));
+      if (mode !== 'active')
+        await waitFor(() =>
+          expect(canvasElement.querySelector('[data-next-session-status]')).toHaveTextContent(
+            'Working',
+          ),
+        );
+      if (mode !== 'older') await expectWork();
+    } finally {
+      release();
+    }
+    await waitFor(() => {
+      expect(board.focused?.()).toBeDefined();
+      expect(board.focused?.()).not.toBe(first);
+    });
+    await expect(board.focused()?.error?.kind).toBe(mode === 'older' ? undefined : 'http-error');
+    await expectWork();
+    delete board.focusedReply;
+    session.active = false;
+    session.state = 'idle';
+    await board.refresh();
+    await waitFor(() =>
+      expect(canvasElement.textContent?.split('Ask the agent to continue')).toHaveLength(2),
+    );
+  },
+});
+export const ReaderWaitsForWorkingSessionThroughFailedRefresh = resumed('working');
+export const ReaderWaitsWhenIdleSessionBecomesActive = resumed('active');
+export const ReaderIgnoresLateAdviceFromBeforeWorkResumed = resumed('older');

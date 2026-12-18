@@ -387,6 +387,7 @@ export interface DriftLevel {
   readonly reasons: Reasons;
   readonly analysis: boolean;
   readonly checkStep?: unknown;
+  readonly checkStepCurrent?: boolean;
   /** The analysis line, "Intent against cited checks and messages."; the read time is the card header's. */
   readonly line: string;
   readonly range: string;
@@ -538,12 +539,15 @@ export function analysisLevel(input: AnalysisInput): DriftLevel | null {
   }
   const numbers = entryNumbers(input.session, input.work, input.payload);
   const held = input.work.all || input.work.entries || [];
+  const focus = input.contexts.get(contextKey(input.projectKey, input.session as never));
   return {
     level,
     label: LIVE_LEVEL_NAMES[level] as string,
     source: 'Analysis',
     line: analysisSourceLine(clock(readAt)),
     analysis: true,
+    // Continuation depends on the session at this poll. A failed read advances revision but keeps the old body.
+    checkStepCurrent: focus?.revision === input.generated && focus.error === null,
     checkStep: workOf(input.contexts, input.projectKey, input.session, 'drift_views').find(
       (view) =>
         isRecord(view) &&

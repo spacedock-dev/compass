@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react';
+import { contextKey } from '../src/api/identity';
+import type { ContextEntry } from '../src/store/board';
 import { App } from '../src/App';
 import { createShell } from '../src/shell/createShell';
 import { createRouter } from '../src/router/router';
@@ -200,7 +202,11 @@ export interface Scenario {
   /** Filled in on mount: the browser's Back, which a story cannot press through the page's own links. */
   readonly nav?: { back?: () => void; go?: (fragment: string) => void };
   /** Filled in on mount: one more board read, over the scenario as the story has since changed it. */
-  readonly board?: { refresh?: () => Promise<void> };
+  readonly board?: {
+    refresh?: () => Promise<void>;
+    focusedReply?: (reply: Response) => Promise<Response>;
+    focused?: () => ContextEntry | undefined;
+  };
 }
 
 export const fact = (
@@ -290,6 +296,7 @@ function bindControls(
     readonly back: () => void;
     readonly go: (fragment: string) => void;
     readonly refresh: () => Promise<void>;
+    readonly focused: () => ContextEntry | undefined;
     readonly finish: () => Promise<void>;
   },
 ): void {
@@ -302,7 +309,10 @@ function bindControls(
     scenario.nav.back = controls.back;
     scenario.nav.go = controls.go;
   }
-  if (scenario.board) scenario.board.refresh = controls.refresh;
+  if (scenario.board) {
+    scenario.board.refresh = controls.refresh;
+    scenario.board.focused = controls.focused;
+  }
   if (scenario.reading) scenario.reading.finish = controls.finish;
 }
 
@@ -506,8 +516,8 @@ function DriftScenario({ scenario }: { readonly scenario: Scenario }) {
           response.headers.set('X-Compass-Revision', scenario.permissionReply?.boardRevision ?? '');
           return response;
         }
-        if (url.startsWith('/api/project-context'))
-          return json({
+        if (url.startsWith('/api/project-context')) {
+          const reply = json({
             semantic: { facts: scenario.facts ?? [] },
             sources: {
               work: {
@@ -517,6 +527,10 @@ function DriftScenario({ scenario }: { readonly scenario: Scenario }) {
               },
             },
           });
+          if (scenario.board?.focusedReply && url.includes('&session='))
+            return scenario.board.focusedReply(reply);
+          return reply;
+        }
         if (url.startsWith('/api/session-record'))
           return json(
             scenario.recordPage?.(new URL(url, 'http://127.0.0.1').searchParams.get('before')) ?? {
@@ -532,6 +546,8 @@ function DriftScenario({ scenario }: { readonly scenario: Scenario }) {
       },
     });
     bindControls(scenario, {
+      focused: () =>
+        shell.runtime.store.getSnapshot().contexts.get(contextKey('/demo', { harness, sid: 's1' })),
       advance: (ms) => clock.advance(ms),
       hide: () => env.fireHidden(),
       show: () => env.fireVisible(),

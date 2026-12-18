@@ -126,7 +126,7 @@ export function createContextLoader(deps: ContextLoaderDeps) {
           const versions = contextHoldProofs(data, result.body);
           store.setContext(key, {
             data: result.body,
-            revision: nextFiniteNumber(store.getSnapshot().data?.generated),
+            revision: nextFiniteNumber(data?.generated),
             error: null,
             ...(versions.size ? { holdVersions: versions } : {}),
           });
