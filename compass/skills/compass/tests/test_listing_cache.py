@@ -11,11 +11,14 @@ from __future__ import annotations
 
 import random
 import unittest
+from pathlib import Path
 from typing import Any
 from unittest import mock
 
 from compass_runtime import ci_read, live_estimate
 from compass_runtime import project_context as pc
+
+from .test_claude_checks import Transcript
 
 SESSION_DIR = "/work/proj"
 SID = "s1"
@@ -323,6 +326,22 @@ class TheListingRebuildsOnlyWhatChangedTest(unittest.TestCase):
             tally.add(1000.0 + i, SESSION_DIR, call_id, "Bash", {"command": f"pytest t.py::t{i}"})
         tally.entries(SID)
         return tally
+
+    def test_the_reader_keeps_the_first_confirmed_write_on_checkpoint_replay(self) -> None:
+        session = Transcript(Path(SESSION_DIR))
+        earlier, later = [
+            session.call("Write", {"file_path": SESSION_DIR + "/" + name})
+            for name in ("zeta", "alpha")
+        ]
+        session.rows[-1]["timestamp"] = session.rows[-2]["timestamp"]
+        session.result(later, "Created", is_error=False)
+        session.result(earlier, "Created", is_error=False)
+        tally = pc._tally_of(session.rows, [], 0, session_dir=SESSION_DIR)
+        saved = live_estimate._checkpoint(tally)
+        rows = saved.entries(SID, mock.Mock(anchor=lambda _at: 1))
+        self.assertEqual(
+            {"alpha": 1, "zeta": 2}, {row["title"]: row["ordinal_sub"] for row in rows}
+        )
 
     def test_the_reader_keeps_write_reasons_positions_and_background_counts_on_replay(self) -> None:
         tally = self.tally(0)

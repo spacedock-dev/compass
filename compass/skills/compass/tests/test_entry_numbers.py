@@ -16,7 +16,8 @@ from unittest import mock
 from compass_runtime import entry_numbers, http_api, observer, project_context, record_pages
 from compass_runtime.state import build_runtime_state
 
-from .test_claude_checks import SHORT, ClaudeChecksTestCase
+from .test_claude_checks import SHORT, ClaudeChecksTestCase, Transcript
+from .test_pr_and_skill_facts import COMMAND, OUTPUT, REPOSITORY, pr_result
 
 KEY = b"entry-numbers-test"
 
@@ -295,6 +296,33 @@ class LargeTranscriptTest(EntryNumbersTestCase):
 
 
 class ToolPositionTest(EntryNumbersTestCase):
+    def test_the_reader_keeps_the_check_number_when_a_tied_pr_result_arrives(self) -> None:
+        call = self.session.call("Bash", {"command": COMMAND})
+        self.session.bash("pytest", "1 passed")
+        stamp = self.session.rows[-2]["timestamp"]
+        self.session.rows[-1]["timestamp"] = stamp
+        self.assertEqual((1, 1), self.positions()["pytest"])
+        self.session.result(call, OUTPUT, is_error=False, tool_use_result=pr_result())
+        self.session.rows[-1]["timestamp"] = stamp
+        self.assertEqual({"pytest": (1, 1), f"{REPOSITORY}#7": (1, 2)}, self.positions())
+
+    def test_the_reader_keeps_the_first_confirmed_write_when_an_earlier_call_finishes(self) -> None:
+        for first, second in (("zeta.md", "alpha.md"), ("alpha.md", "zeta.md")):
+            for failed in (True, False):
+                with self.subTest(first=first, failed=failed):
+                    self.session = Transcript(self.cwd)
+                    self.session.prompt("Write two files.")
+                    earlier = self.session.call("Write", {"file_path": self.file(first)})
+                    later = self.session.call("Write", {"file_path": self.file(second)})
+                    self.session.rows[-1]["timestamp"] = self.session.rows[-2]["timestamp"]
+                    self.session.result(later, "Created", is_error=False)
+                    expected = {second: (1, 1)}
+                    self.assertEqual(expected, self.positions())
+                    self.session.result(earlier, "Failed" if failed else "Created", is_error=failed)
+                    if not failed:
+                        expected[first] = (1, 2)
+                    self.assertEqual(expected, self.positions())
+
     def test_the_reader_keeps_the_check_before_a_simultaneous_write(self) -> None:
         self.session.bash("pytest")
         self.session.write(self.file("alpha.md"))

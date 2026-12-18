@@ -4343,6 +4343,31 @@ class _Result(NamedTuple):
     status_unknown: bool = False
 
 
+class _CheckResults(dict[str, _Result]):
+    """Call and result positions within each Claude transcript, before calls are merged."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.order: dict[tuple[str, str, str], int] = {}
+
+    def index_stream(self, records_: list[dict[str, Any]], stream: str) -> None:
+        position = 0
+        for record in records_:
+            if (record.get("isSidechain") is True) != bool(stream):
+                continue
+            content = records.message_dict(record).get("content")
+            for block in content if isinstance(content, list) else ():
+                if not isinstance(block, dict):
+                    continue
+                kind = block.get("type")
+                if kind not in ("tool_use", "tool_result"):
+                    continue
+                call_id = block.get("id" if kind == "tool_use" else "tool_use_id")
+                if isinstance(call_id, str):
+                    self.order.setdefault((stream, call_id, kind), position)
+                    position += 1
+
+
 def _tool_result_blocks(
     transcript: list[dict[str, Any]], *, sidechain: bool = False
 ) -> dict[str, _Result]:
@@ -6065,7 +6090,7 @@ class _ToolReportTally:
         self.compass_calls: frozenset[str] = frozenset()
         # Without one nothing a CI poll names can be bound, so no poll counts.
         self._stream = ""
-        self._first_stream: dict[str, str] = {}
+        self._first_source: dict[str, tuple[str, int]] = {}
         self._background_polls: list[tuple[ci_read.Poll, str]] = []
         self._background_tests = 0
         self._recorded_writes: list[tuple[float, str]] = []
@@ -6144,6 +6169,18 @@ class _ToolReportTally:
                 0,
             ),
         }  # fmt: skip
+
+    def _remember_source(self, key: str, call_id: str, *, confirmed: bool = False) -> None:
+        # A pending write or PR has no slot. At equal times its first
+        # successful result must follow everything already numbered.
+        position = 0
+        if isinstance(self.results, _CheckResults):
+            kind = "tool_result" if confirmed else "tool_use"
+            position = self.results.order.get((self._stream, call_id, kind), 0)
+        source = (self._stream, position)
+        first = self._first_source.setdefault(key, source)
+        if first[0] == self._stream and position < first[1]:
+            self._first_source[key] = source
 
     def add(
         self,
@@ -6235,7 +6272,7 @@ class _ToolReportTally:
         ):
             return
         key = f"{matched['repo']}#{matched['number']}"
-        self._first_stream.setdefault(f"pr:{key}", self._stream)
+        self._remember_source(f"pr:{key}", call_id, confirmed=True)
         self.prs.setdefault(
             key,
             {
@@ -6260,7 +6297,7 @@ class _ToolReportTally:
             or _SKILL_NAME_RE.fullmatch(name) is None
         ):
             return
-        self._first_stream.setdefault(f"skill:{name}", self._stream)
+        self._remember_source(f"skill:{name}", call_id, confirmed=True)
         self.skills.setdefault(
             name, {"at": at, "record_id": call_id, "title": name, "worker": worker}
         )
@@ -6276,13 +6313,14 @@ class _ToolReportTally:
         *,
         explicit_background: bool = False,
     ) -> None:
+        raw_id = call_id
         call_id = _launch_record_id(call_id, stream)
         if explicit_background:
             self.explicit_background_calls.add(call_id)
         completed = self.completed_launch_calls.get(call_id)
         if count != 1 or (completed is not None and completed < at):
             completed = None
-        self._first_stream.setdefault(f"launch:{call_id}", self._stream)
+        self._remember_source(f"launch:{call_id}", raw_id)
         self.launches[call_id] = {
             "kind": "background_launch",
             "subject": "launch",
@@ -6348,7 +6386,7 @@ class _ToolReportTally:
         if path is None:
             self.scan["outside_paths"] += 1
             return
-        self._first_stream.setdefault(f"write:{path}", self._stream)
+        self._remember_source(f"write:{path}", call_id, confirmed=tool != "Bash")
         previous = self.writes.get(path)
         self.writes[path] = {
             "at": at,
@@ -6574,7 +6612,7 @@ class _ToolReportTally:
             )
             if self._hash_identities:
                 identity = hashlib.sha256(identity.encode("utf-8", "replace")).hexdigest()
-            self._first_stream.setdefault(f"check:{identity}", self._stream)
+            self._remember_source(f"check:{identity}", call_id)
             self.runs.setdefault(identity, []).append(
                 {
                     "at": call.at,
@@ -6944,7 +6982,7 @@ class _ToolReportTally:
 
     def _forget_check(self, identity: str) -> None:
         """Remove one check's whole history, and every entry and index kept from it."""
-        self._first_stream.pop(f"check:{identity}", None)
+        self._first_source.pop(f"check:{identity}", None)
         del self.runs[identity]
         self._latest_at.pop(identity, None)
         for key, sources in list(self._entry_sources.items()):
@@ -7075,7 +7113,7 @@ class _ToolReportTally:
         # so reserve their places but publish no ambiguous citation.
         counted = {}
         streams: dict[float, set[str]] = {}
-        for key, stream in self._first_stream.items():
+        for key, (stream, _) in sorted(self._first_source.items(), key=lambda item: item[1]):
             if key in times:
                 at = times[key]
                 counted[key] = at
@@ -8656,11 +8694,14 @@ def _merged_check_results(
     parent: list[dict[str, Any]], subagents: list[list[dict[str, Any]]]
 ) -> dict[str, _Result]:
     """Keep check collisions parent-first; launch result aliases stay stream-owned."""
-    results = _tool_result_blocks(parent)
+    results = _CheckResults()
+    results.index_stream(parent, "")
+    results.update(_tool_result_blocks(parent))
     results.update(
         {_launch_record_id(key, "parent"): found for key, found in list(results.items())}
     )
     for index, records_ in enumerate(subagents):
+        results.index_stream(records_, f"{SUBAGENT_WORKER}:{index}")
         for call_id, found in _tool_result_blocks(records_, sidechain=True).items():
             results.setdefault(call_id, found)
             results[_launch_record_id(call_id, f"{SUBAGENT_WORKER}:{index}")] = found

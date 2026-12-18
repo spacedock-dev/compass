@@ -291,13 +291,13 @@ def _checkpoint(tally: pc._ToolReportTally) -> pc._ToolReportTally:
     saved._background_tests = tally._background_tests  # noqa: SLF001
     saved._background_polls = list(tally._background_polls)  # noqa: SLF001
     # Preserve first appearance without carrying an unhashed check command.
-    saved._first_stream = {  # noqa: SLF001
+    saved._first_source = {  # noqa: SLF001
         (
             "check:" + _cached_identity(key.removeprefix("check:"), tally)
             if key.startswith("check:")
             else key
-        ): stream
-        for key, stream in tally._first_stream.items()  # noqa: SLF001
+        ): source
+        for key, source in tally._first_source.items()  # noqa: SLF001
     }
     saved.shell_seq = tally.shell_seq
     saved.changing_seqs = list(tally.changing_seqs)
