@@ -390,4 +390,15 @@ COMPATIBLE_PARSER_STAMPS: dict[str, str] = {
     "9ca3252687c7ba1fc52fcbce665bf7ab58c8247668de86697df7a79f4cd9dcab": (
         "d0f843f5f0ace2ad1e1eab635985b2fb9736a7ab84eb5ac289691901ba854c1e"
     ),
+    # Only the dashboard's CodexGoalModel notice and pause handling and _observe_session stop result
+    # changed. Offline Codex case derivation calls neither.
+    "7484dc3395c816ad415ac62e04148fbce6cb05700316516ff91f696611f43e43": (
+        "86a2eff36e064d7488dfb0492707688b62ba76eb714546dbd7dc2e7866102214"
+    ),
+    "bbaae176af8818a7ee15ed8aa53df1f7002b03ef072b4039bae27b4ab07d7713": (
+        "4255678a3fc43ca41d339ccf36644a053530381253fe6ff4f53dafa13fdbea4c"
+    ),
+    "43ba5c936fdd7800ede79e1b115115771d6883c816a035e4a56dc670775ea4e3": (
+        "d0f843f5f0ace2ad1e1eab635985b2fb9736a7ab84eb5ac289691901ba854c1e"
+    ),
 }
