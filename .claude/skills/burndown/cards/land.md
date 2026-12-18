@@ -41,7 +41,7 @@ Read PR numbers with `gh pr list --head <branch>`, from stdout only.
 
 Commit the fix, then run `$S/restack.sh` with the profile's restack values in an idle worktree,
 oldest parent tip saved first, layers bottom-up; it rebuilds generated files and stops on a source
-conflict. Then:
+conflict or a page bound to re-measure (`$S/resolve_page.py`). Then:
 
 - A tree identical to a verified head (`git diff <verified> HEAD` is empty) stays verified.
 - After a delegate resolves a conflict, compare each affected file with both sides for shrinkage.

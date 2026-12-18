@@ -142,6 +142,7 @@ class SkillLinksTest(unittest.TestCase):
                 "test_burndown_replay.py",
                 "test_burndown_sized_suites.py",
                 "test_burndown_affected_tests.py",
+                "test_burndown_resolve_page.py",
             }
             <= tests
         )

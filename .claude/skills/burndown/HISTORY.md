@@ -540,3 +540,18 @@ Measured on the open-issues burndown of 2026-12-18, each a recurring cost:
   freezes what it finds, and signals each process and each group one of them leads. Where setpgid
   is refused the walk alone does it. `dispatch.py stop` already walked the tree; its test now
   proves a grandchild in another session goes too.
+
+## [Page conflicts](profile/compass.md#restack-values) and [fix a lower layer](cards/land.md#fix-a-lower-layer), 2026-12-18
+
+- The open-issues burndown of 2026-12-18 landed several groups that each grew `react.html`, so
+  rebasing one onto a moved `main` conflicted in the built page, its integrity file and the growth
+  sentences in `docs/design-sample-session.md`. The coordinator wrote a helper during the run that
+  took upstream's built files, rebuilt, kept every sentence `main` had and gave the branch one
+  sentence with its net growth against `main`. A branch whose later commit reworded its own
+  sentence otherwise kept both after the rebase. `resolve_page.py` is that helper, tested against a
+  temporary repository with the build stubbed.
+- The page bound is one sentence in the design record now, and the page-size test refuses two.
+  `restack.sh` still resolves the record by keeping both sides, which leaves two bounds and a stop
+  to re-measure; `resolve_page.py --base <parent>` settles that stop too.
+- To fit the full-run load, the build card points to the agent rules for the mutant limit, and the
+  cleanup card drops a sentence restating why the ledger exists.
