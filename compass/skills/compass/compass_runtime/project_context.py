@@ -34,6 +34,7 @@ from . import (
     observer,
     project_scripts,
     reader_checks,
+    reading_policy,
     reading_route,
     records,
     rooted_path,
@@ -525,6 +526,10 @@ def _observe_session(
             # A third writer of `goal`, and a model wrote it: this arm is only
             # reached with a caller in hand.
             result["goal_source"] = "model"
+    # Stop the entire refresh, including any remaining children and the parent.
+    # A deterministic fallback would overwrite the last sidecar after a pause.
+    if caller.status == "stopped-by-pause":
+        raise reading_policy.GoalStoppedError
     model_metadata = caller.metadata()
     sidecar = {
         **result,

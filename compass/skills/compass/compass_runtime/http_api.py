@@ -67,6 +67,7 @@ from compass_runtime import (
     settings,
     summary_jobs,
     summary_store,
+    supervise,
     terminal_sessions,
     tripwires,
     typed_press,
@@ -2673,7 +2674,10 @@ class _RequestHandler(BaseHTTPRequestHandler):
             self.send_error(400, "observer refresh requires an exact focused session")
             return
         with session_outline.watch(application.state, focus) as ticket:
-            self._project_response(url, project, focus, refresh, ticket)
+            try:
+                self._project_response(url, project, focus, refresh, ticket)
+            except reading_policy.GoalStoppedError:
+                self._goal_stopped()
 
     def _project_response(
         self,
@@ -4893,9 +4897,21 @@ class _RequestHandler(BaseHTTPRequestHandler):
         self._release_goal_finding = release
         try:
             self._goal_find_session(harness, sid, route)
+        except reading_policy.GoalStoppedError:
+            self.server.application.state.snapshot.clear()
+        else:
+            return
         finally:
             release()
             self._release_goal_finding = None
+        self._goal_stopped()
+
+    def _goal_stopped(self) -> None:
+        self._send(
+            json.dumps({"ok": False, "produced": False, "reason": "stopped-by-pause"}).encode(),
+            "application/json",
+            409,
+        )
 
     def _goal_find_session(
         self, harness: str, sid: str, route: runtime_reading_route.Route
@@ -4920,21 +4936,32 @@ class _RequestHandler(BaseHTTPRequestHandler):
         except reading_policy.RefusedError as exc:
             self._reading_permission_reply(exc.answer, route=route)
             return
-        model = reading_policy.GuardedModel(
-            config,
-            (
-                runtime_reading.ClaudeReadingModel
-                if route["provider"] == runtime_reading_route.CLAUDE
-                else runtime_reading.CodexReadingModel
-            )(config),
-            application.clock,
-            provider=route["provider"],
-            destination=route["words_destination"],
-            resolve_destination=lambda: runtime_reading_route.destination(route["provider"]),
-            content=reading_policy.WORDS_CONTENT_VERSION,
-        )
         try:
-            result = goal_find.find(prompts, model, goal_cap=config.annotation_goal_cap_chars)
+            with reading_policy.goal_call(config) as call:
+                adapter = (
+                    runtime_reading.ClaudeReadingModel
+                    if route["provider"] == runtime_reading_route.CLAUDE
+                    else runtime_reading.CodexReadingModel
+                )
+                model = reading_policy.GuardedModel(
+                    config,
+                    adapter(
+                        config,
+                        runner=runtime_observer.CheckedRunner(
+                            supervise.run, call.before_spawn, call.before_spawn
+                        ),
+                        on_spawn=call.on_spawn,
+                    ),
+                    application.clock,
+                    cancelled=call.stopped.is_set,
+                    provider=route["provider"],
+                    destination=route["words_destination"],
+                    resolve_destination=lambda: runtime_reading_route.destination(
+                        route["provider"]
+                    ),
+                    content=reading_policy.WORDS_CONTENT_VERSION,
+                )
+                result = goal_find.find(prompts, model, goal_cap=config.annotation_goal_cap_chars)
         except reading_policy.RefusedError as exc:
             # Another tab filled the day, or the pause landed, after this press was admitted.
             if notice is not None:

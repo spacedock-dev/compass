@@ -5138,14 +5138,7 @@ class UserDocsCorrectionsTest(unittest.TestCase):
 
 
 class PauseAllAiUseHasOneListTest(unittest.TestCase):
-    """What Pause all AI use stops is listed once, in options.md, and matches the runtime.
-
-    The runtime's stop sites are `HttpApi._pause_model_calls`, which cancels what is running, and
-    the admission refusals for Find goal (`HttpApi._goal_find`) and the Codex goal-line call
-    (`CodexGoalModel._refusal`), which refuse a call that has not started and let a running one
-    finish. The lists below were read from them. A new `application.<lane>.<stop>(` call in
-    `_pause_model_calls` fails here until the list names it.
-    """
+    """What Pause all AI use stops is listed once, in options.md, and matches the runtime."""
 
     ROOT = Path(__file__).resolve().parents[4]
     OWNER = "compass/skills/compass/reference/options.md"
@@ -5157,10 +5150,9 @@ class PauseAllAiUseHasOneListTest(unittest.TestCase):
         ("unasked_lane.stop", "Unasked checks"),
         ("live_leases.stop_all", "Live monitor"),
         ("summary_jobs.stop_running", "Session summaries"),
+        ("reading_policy.pause", "Goal summaries"),
+        ("reading_policy.pause", "Find goal"),
     )
-    # Paths the pause refuses at admission and cannot cancel: goal summaries ride the reading
-    # permission, and Find goal's model has no cancel hook, so a call in flight finishes.
-    REFUSED_PATHS = ("Goal summaries", "Find goal")
     LIST_TERMS = (
         "progress checks",
         "goal summaries",
@@ -5199,32 +5191,18 @@ class PauseAllAiUseHasOneListTest(unittest.TestCase):
             with self.subTest(call=call):
                 self.assertIn(call, body)
                 self.assertTrue(self._has(words, items), words)
-        for words in self.REFUSED_PATHS:
-            with self.subTest(refused=words):
-                self.assertTrue(self._has(words, items), words)
 
-    def test_the_list_says_what_a_call_already_running_does(self) -> None:
-        """Derived from `_pause_model_calls`: it cancels the PAUSE_CALLS lanes and no others."""
+    def test_the_reader_knows_pause_stops_running_goal_calls_but_keeps_the_charge(self) -> None:
         text = re.sub(r"\s+", " ", self._section())
-        self.assertNotIn("A call already running is stopped", text)
-        stopped = re.search(r"A running ([^.]*?) call is stopped\.", text)
-        assert stopped is not None
-        for words in (
-            "Check progress",
-            "long analysis",
-            "unasked check",
-            "summary",
-            "Live monitor",
-        ):
-            with self.subTest(stopped=words):
-                self.assertIn(words, stopped.group(1))
-        self.assertNotIn("Find goal", stopped.group(1))
-        self.assertNotIn("goal-line", stopped.group(1))
-        finishes = re.search(r"A running ([^.]*?) call finishes", text)
-        assert finishes is not None
-        self.assertIn("Find goal", finishes.group(1))
-        self.assertIn("Codex goal-line", finishes.group(1))
         self.assertIn("A call that has not started is refused", text)
+        self.assertIn(
+            "Pause stops calls already running, including Find goal and Codex goal summaries.", text
+        )
+        self.assertIn("Charged attempts still count", text)
+        self.assertNotIn("call finishes", text)
+        skill = (self.ROOT / "compass/skills/compass/SKILL.md").read_text(encoding="utf-8")
+        self.assertNotIn("a Find goal call already running finishes", skill)
+        self.assertIn("discards late replies", security_text("docs/security/model-calls.md"))
 
     def test_no_page_says_a_pause_recalls_a_call_already_sent(self) -> None:
         for relative in (

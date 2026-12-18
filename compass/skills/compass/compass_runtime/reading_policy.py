@@ -13,6 +13,7 @@ import logging
 import math
 import os
 import stat
+import threading
 import time
 import uuid
 from dataclasses import dataclass
@@ -1082,7 +1083,66 @@ def set_consent(
     return _run(config, now, operation, provider, tool_output, today=today, content=content)
 
 
+class GoalStoppedError(Exception):
+    """The reader paused AI use while this goal request was running."""
+
+
+class GoalCall:
+    def __init__(self) -> None:
+        self.stopped = threading.Event()
+        self.group: supervise.Group | None = None
+
+    def before_spawn(self) -> None:
+        if self.stopped.is_set():
+            raise supervise.ClosedError("AI use paused")
+
+    def on_spawn(self, group: supervise.Group) -> None:
+        # Pause can win between the last launch check and receiving the handle.
+        self.group = group
+        if self.stopped.is_set():
+            group.cancel()
+
+    def stop(self) -> None:
+        self.stopped.set()
+        if self.group is not None:
+            self.group.cancel()
+
+
+_GOAL_LOCK = threading.Lock()
+_GOALS: dict[GoalCall, str] = {}
+
+
+@contextlib.contextmanager
+def goal_call(config: RuntimeConfig) -> Iterator[GoalCall]:
+    call = GoalCall()
+    directory = os.path.realpath(config.state_dir)
+    with _GOAL_LOCK:
+        _GOALS[call] = directory
+    try:
+        yield call
+    except Exception as exc:
+        if call.stopped.is_set():
+            raise GoalStoppedError from exc
+        raise
+    finally:
+        with _GOAL_LOCK:
+            del _GOALS[call]
+    # Resume can already have cleared the stored pause by the time a CLI returns.
+    if call.stopped.is_set():
+        raise GoalStoppedError
+
+
 def pause(config: RuntimeConfig, *, now: float) -> tuple[Status, LongPermission | None]:
+    """Order goal admission and completion against the stored pause, never the model wait."""
+    directory = os.path.realpath(config.state_dir)
+    with _GOAL_LOCK:
+        for call, owner in _GOALS.items():
+            if owner == directory:
+                call.stop()
+        return _store_pause(config, now=now)
+
+
+def _store_pause(config: RuntimeConfig, *, now: float) -> tuple[Status, LongPermission | None]:
     """Store off and return the permission epoch it revoked, in one transaction."""
     try:
         answer, _, permission = _transaction(config, now, "off", LEGACY_PROVIDER)

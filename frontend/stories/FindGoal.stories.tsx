@@ -641,3 +641,21 @@ export const PausedSendsNothingAndSaysSo: Story = {
     await expect(finds()).toEqual([]);
   },
 };
+
+export const TheReaderCanRetryFindGoalAfterResuming: Story = {
+  args: {
+    setup: { find: () => json({ ok: false, produced: false, reason: 'stopped-by-pause' }, 409) },
+  },
+  play: async ({ canvasElement }) => {
+    const card = await intentCard(canvasElement);
+    const view = within(card);
+    await userEvent.click(await view.findByRole('button', { name: 'Find goal' }));
+    await waitFor(() =>
+      expect(note(card)).toBe(
+        'Pausing AI use stopped the search. After you resume AI use, press Find goal again.',
+      ),
+    );
+    await expect(view.getByRole('textbox', { name: 'Goal' })).toHaveValue(FIRST);
+    await expect(finds()).toHaveLength(1);
+  },
+};

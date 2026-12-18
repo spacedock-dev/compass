@@ -1,7 +1,7 @@
 import { payloadAsks, payloadSessions, type RowCollection } from '../api/bootstrap';
 import { contextKey } from '../api/identity';
 import type { PayloadAsk, PayloadSession, ProjectContext, SessionIdentity } from '../api/types';
-import type { BoardSnapshot, ContextEntry } from './board';
+import type { BoardSnapshot, ContextEntry, ObserverRequestState } from './board';
 
 /* Every selector here is a pure function of one snapshot. Anything that builds
    a collection is memoised on the accepted body, so a subscriber that selects
@@ -132,7 +132,7 @@ export function selectContextRead(
 export function selectObserverRequest(
   snapshot: BoardSnapshot,
   key: string,
-): { readonly pending: boolean; readonly state: 'ready' | 'error' | null } {
+): { readonly pending: boolean; readonly state: ObserverRequestState | null } {
   return {
     pending: snapshot.observer.requests.includes(key),
     state: snapshot.observer.states.get(key) ?? null,

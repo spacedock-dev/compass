@@ -11,7 +11,13 @@ const focus = { harness: 'claude', sid: 's1' };
 const disclosure =
   'A focused refresh sends redacted transcript excerpts and workflow stage through Codex to OpenAI for a goal summary. Each prompt is capped at 16 KB, with a 60-second timeout and one call in flight per session. A focused refresh can include up to three active child sessions. Pause all AI use or --no-observer-model stops these calls.';
 const requests: string[] = [];
-function GoalExample({ declined = false }: { readonly declined?: boolean }) {
+function GoalExample({
+  declined = false,
+  stopped = false,
+}: {
+  readonly declined?: boolean;
+  readonly stopped?: boolean;
+}) {
   const [shell] = useState(() => {
     requests.length = 0;
     let summaries = 0;
@@ -46,6 +52,8 @@ function GoalExample({ declined = false }: { readonly declined?: boolean }) {
         if (requested) {
           summaries++;
           requests.push(url);
+          if (stopped)
+            return new Response(JSON.stringify({ reason: 'stopped-by-pause' }), { status: 409 });
         }
         return json({
           observer_model: {
@@ -149,5 +157,19 @@ export const SummaryDeclineKeptAfterTheUpgrade: Story = {
       await canvas.findByRole('button', { name: 'Summarize this session' }),
     ).toBeVisible();
     await expect(requests).toHaveLength(0);
+  },
+};
+
+export const TheReaderCanRetryTheGoalSummaryAfterResuming: Story = {
+  args: { stopped: true },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(await canvas.findByRole('button', { name: 'Summarize this session' }));
+    const message =
+      'Pausing AI use stopped the goal summary. After you resume AI use, press Summarize this session again.';
+    await expect(await canvas.findByText(message)).toBeVisible();
+    await userEvent.click(canvas.getByRole('button', { name: 'Simulate board poll' }));
+    await expect(canvas.getByText(message)).toBeVisible();
+    await expect(requests).toHaveLength(1);
   },
 };
