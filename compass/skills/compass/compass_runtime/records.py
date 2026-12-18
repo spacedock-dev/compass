@@ -2628,7 +2628,7 @@ def strip_wrappers(
     words: list[str], *, shorthand: Callable[[list[str]], bool] | None = None
 ) -> tuple[list[str], bool]:
     """Item 3's stripping, and whether `rtk` wrapped the runner (owner, 2026-09-24)."""
-    if words[:4] == ["command", "env", "rtk", "read"]:
+    if tuple(words[:4]) == ("command", "env", "rtk", "read"):
         return unwrap_rtk(words[2:]), True
     rtk = False
     while words:
@@ -2804,18 +2804,6 @@ class ExpandedWord(str):
     __slots__ = ()
 
 
-def _sed_command_start(program: str, i: int) -> int:
-    while i < len(program):
-        if program[i] in " \t\n;":
-            i += 1
-        elif program[i] == "#":
-            end = program.find("\n", i)
-            i = len(program) if end < 0 else end + 1
-        else:
-            break
-    return i
-
-
 def _sed_program_acts(program: str) -> bool:
     """Admit only complete, write-free commands. Never rescan an unterminated field."""
     i, n = 0, len(program)
@@ -2850,7 +2838,11 @@ def _sed_program_acts(program: str) -> bool:
             i += 1
         return i > start
 
-    while (i := _sed_command_start(program, i)) < n:
+    seen = False
+    while i < n:
+        if program[i] in " \t\n;":
+            i += 1
+            continue
         if program[i] in "$/0123456789":
             if not address():
                 return True
@@ -2876,10 +2868,11 @@ def _sed_program_acts(program: str) -> bool:
                 i += 1
         elif command not in "pPdDnNhHgGxq=":
             return True
+        seen = True
         spaces()
         if i < n and program[i] not in ";\n":
             return True
-    return not program.strip()
+    return not seen
 
 
 def sed_is_view(args: list[str], *, require_n: bool = False) -> bool:
@@ -2933,7 +2926,11 @@ def _sed_view(args: list[str], *, require_n: bool) -> bool | None:
         (quiet or not require_n)
         and bool(programs)
         and not expect_program
-        and not any(_sed_program_acts(program) for program in programs)
+        and not any(
+            _sed_program_acts(program)
+            for program in programs
+            if not (program.lstrip(" \t").startswith("#") and "\n" not in program)
+        )
     )
 
 
