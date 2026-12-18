@@ -29,7 +29,10 @@ names the test that must fail first and the probe that reproduces it under `{{RU
 
 Run the modules you edited and every module
 `python3 .claude/skills/burndown/scripts/affected_tests.py {{WORKTREE}} --base <your starting head>`
-prints: a change reaches tests in modules you never opened. Then once the full dashboard suite
+prints: a change reaches tests in modules you never opened. For each frontend directory you
+touched, run every Vitest file in it (`pnpm exec vitest run <dir>`), `*.differential.test.ts`
+included: they hold the retired page's recorded answers, and running only your own files misses
+them. Then once the full dashboard suite
 through the lock (and the scripts suite when you touched `scripts/` or the parser fingerprint),
 plus the static checks in the agent rules. When the findings say no full suite is needed, do not
 start one: waiting on the shared lock for a suite nobody asked for has cost a fix round its cap. Regenerate generated files last, as the original task

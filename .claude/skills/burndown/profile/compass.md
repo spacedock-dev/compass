@@ -38,7 +38,8 @@ RESTACK_COMMIT_GIT=/usr/bin/git
 ```
 
 For a fingerprint stack add `scripts/codex_case_source_compat.py` to the generated paths and the
-stamp command to `RESTACK_REGEN`. A measurement conflict keeps both paragraphs and the larger bound.
+stamp command to `RESTACK_REGEN`. A page conflict or re-measure stop:
+`$S/resolve_page.py --base <parent>`.
 
 ## Delegate sandbox
 

@@ -530,3 +530,69 @@ Measured on the open-issues burndown of 2026-12-18, each a recurring cost:
   failed with `EPERM` and two builds spent their last minutes retrying. The profile now points
   npm's cache into the run directory.
 
+
+## [Caps end the whole process tree](cards/delegate.md#dispatch), 2026-12-18
+
+- On the open-issues burndown of 2026-12-18, two AGY lenses (lens-f4-b-r1, lens-w2-b-r1) reached
+  their caps and left `unittest` grandchildren running. `capped.sh` killed only its command's
+  process group, and a test that starts its child in a new session takes that child out of the
+  group. At the cap or on a stop it now also walks the parent links `ps` prints from the command,
+  freezes what it finds, and signals each process and each group one of them leads. Where setpgid
+  is refused the walk alone does it. `dispatch.py stop` already walked the tree; its test now
+  proves a grandchild in another session goes too.
+
+## [Page conflicts](profile/compass.md#restack-values) and [fix a lower layer](cards/land.md#fix-a-lower-layer), 2026-12-18
+
+- The open-issues burndown of 2026-12-18 landed several groups that each grew `react.html`, so
+  rebasing one onto a moved `main` conflicted in the built page, its integrity file and the growth
+  sentences in `docs/design-sample-session.md`. The coordinator wrote a helper during the run that
+  took upstream's built files, rebuilt, kept every sentence `main` had and gave the branch one
+  sentence with its net growth against `main`. A branch whose later commit reworded its own
+  sentence otherwise kept both after the rebase. `resolve_page.py` is that helper, tested against a
+  temporary repository with the build stubbed.
+- The page bound is one sentence in the design record now, and the page-size test refuses two.
+  `restack.sh` still resolves the record by keeping both sides, which leaves two bounds and a stop
+  to re-measure; `resolve_page.py --base <parent>` settles that stop too.
+- To fit the full-run load, the build card points to the agent rules for the mutant limit, and the
+  cleanup card drops a sentence restating why the ledger exists.
+
+## [Lens b on Compass Python](cards/review.md#lenses) and [the full-adversarial fix round](cards/review.md#lenses), 2026-12-18
+
+- On the open-issues burndown of 2026-12-18, 4 of 4 AGY lenses on Compass Python groups reached
+  their caps with no report. AGY's sandbox refuses `setpgid`, so every test that starts a child in
+  its own session waited out its full timeout: single-module runs took 15 to 20 minutes and more
+  (lens-f4-b, lens-w2-b and both of their relaunches). It was not a deadlock; the main thread sat in
+  a `time.sleep` poll. Two AGY lenses on paseo-plugins npm work finished in about 8 minutes. Lens
+  b on Compass Python is now Claude, and the delegate card's table says so.
+- Every full-adversarial group in that run drew a blocker from a lens and needed a fix round: k3,
+  f4, w2, i5 and f11. The plan's estimate now carries one fix round for that tier from the start.
+- To fit the full-run load, the review card's note on runs without Codex or AGY moved into the
+  delegate card's section on them, and the delegate card drops a reminder to stop one-shot agents
+  that the same section and the cleanup card already give.
+
+## [Agent rules](templates/agent-rules.md), [builder checks](templates/builder.md) and [fix-round checks](templates/fix-round.md), 2026-12-18
+
+From the open-issues burndown of 2026-12-18, whose working copies of the templates ran ahead of the
+skill's:
+
+- The relaunch prompts for lens-f4-b and lens-w2-b forbade `scripts/run_tests.py -p` for one module
+  because its worker pool seemed to deadlock in AGY's sandbox. The later diagnosis found no
+  deadlock: the sandbox refuses `setpgid`, so session tests waited out their timeouts while the
+  main thread polled. The run's agent rules gained both rules: `python3 -m unittest` for one
+  module, and `timeout 600` around each single-module command in such a sandbox, never around a
+  full suite.
+- fix-f4 ran only the Vitest files it touched and missed `result.differential.test.ts`, a retired
+  page's recorded answer, failing on its own change. CI caught it after the PR was queued. Builders
+  and fix rounds now run every Vitest file in each frontend directory they touch.
+- fix-i5 set `TMPDIR` to the run's scratch directory for its suites. On macOS the runtime refuses
+  work directories that share an ancestor under `/private/tmp`, and its locked suites reported 133
+  false failures. Lens-w2-a and the w2 arbiter saw the `test_session_outline` cached-native-EOF
+  fixture fail under a long `TMPDIR` too. The agent rules now forbid setting it for a suite run.
+- i6 rebased a branch that carried compatible parser stamps onto a `main` that had changed
+  fingerprinted files, which left its stamps stale. The agent rules now say to take `main`'s copies
+  and recompute after such a rebase. The coordinator then applied `--add` to f4 and f8 too, whose
+  builds had refreshed only the fixture because the Codex derivation reaches their change, and
+  #1733 merged a compatible claim the owner's rule forbids. The rule now redoes the branch's own
+  decision instead of always adding entries.
+- The builder rule for page growth now gives the sentence's wording, which `resolve_page.py`
+  needs to find the branch's sentence.

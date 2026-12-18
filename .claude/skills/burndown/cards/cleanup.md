@@ -9,7 +9,6 @@ left and ask the owner about that.
 pids, `wt.py` records worktrees, and the supervisor records itself. Record anything else when you
 create it: `run_state.py ledger <run-dir> created branch <name> pr=<n>`, and likewise `port`, `ref`
 and `monitor`. An orphan adopted from an earlier run is recorded with `adopted` when adopted.
-Name prefixes repeat across runs; only the ledger says whose a thing is.
 
 ## Tear down this run
 

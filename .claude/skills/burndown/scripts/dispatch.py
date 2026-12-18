@@ -4,9 +4,10 @@
 `admit` answers whether a job may start now. `launch` admits and reserves the job's slot in one
 locked step, builds the CLI command (prompt on stdin or in a file, never on the command line),
 strips credentials, starts it under capped.sh with a cap of twice the stage's seed time, and
-registers it in state.json for the supervisor. `reroute` relaunches a job's unchanged prompt on
-Claude. `stop` ends a running job with the coordinator's reason, and `relaunch` restarts a stopped
-job on a corrected prompt in the same worktree.
+registers it in state.json for the supervisor. At the cap, capped.sh ends the job's whole
+process tree, grandchildren that left its process group included. `reroute` relaunches a job's
+unchanged prompt on Claude. `stop` ends a running job with the coordinator's reason, and `relaunch`
+restarts a stopped job on a corrected prompt in the same worktree.
 """
 
 from __future__ import annotations

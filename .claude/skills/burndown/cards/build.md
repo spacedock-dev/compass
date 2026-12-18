@@ -19,9 +19,8 @@ the same file.
    answer gets its own story (withdrawn, stale, failed over an earlier answer, unreadable, Codex where
    it applies), and each `play` asserts the exact words and excludes the other states' words. Check
    frontend matchers after a server sentence changes.
-2. **Mutation proof.** Break each new guard in place, watch a test go red, restore by file copy.
-   Never run a mutant that removes a memory, size, count or work cap against input that can grow
-   without bound.
+2. **Mutation proof.** Break each new guard in place, watch a test go red, restore by file copy,
+   within the agent rules' limits.
 3. **Focused tests while iterating**, and one story file at a time (profile, Checks). The full
    `pnpm test:stories` runs once per layer, and `pnpm exec vitest run` once per touched component
    directory.
