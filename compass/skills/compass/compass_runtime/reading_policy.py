@@ -1090,6 +1090,10 @@ def set_consent(
 class GoalStoppedError(Exception):
     """The reader paused AI use while this goal request was running."""
 
+    def __init__(self, reason: str = "stopped-by-pause") -> None:
+        super().__init__(reason)
+        self.reason = reason
+
 
 class GoalCall:
     def __init__(self) -> None:
@@ -1105,6 +1109,12 @@ class GoalCall:
         self.group = group
         if self.stopped.is_set():
             group.cancel()
+
+    def stop_error(self) -> GoalStoppedError:
+        # A cancellation signal alone does not prove every process exited.
+        if self.group is not None and not self.group.cleanup_complete():
+            return GoalStoppedError("unstopped-after-pause")
+        return GoalStoppedError()
 
     def stop(self) -> None:
         self.stopped.set()
@@ -1126,14 +1136,14 @@ def goal_call(config: RuntimeConfig) -> Iterator[GoalCall]:
         yield call
     except Exception as exc:
         if call.stopped.is_set():
-            raise GoalStoppedError from exc
+            raise call.stop_error() from exc
         raise
     finally:
         with _GOAL_LOCK:
             del _GOALS[call]
     # Resume can already have cleared the stored pause by the time a CLI returns.
     if call.stopped.is_set():
-        raise GoalStoppedError
+        raise call.stop_error()
 
 
 def pause(config: RuntimeConfig, *, now: float) -> tuple[Status, LongPermission | None]:

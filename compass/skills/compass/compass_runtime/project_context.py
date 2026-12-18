@@ -528,8 +528,8 @@ def _observe_session(
             result["goal_source"] = "model"
     # Stop the entire refresh, including any remaining children and the parent.
     # A deterministic fallback would overwrite the last sidecar after a pause.
-    if caller.status == "stopped-by-pause":
-        raise reading_policy.GoalStoppedError
+    if caller.status in ("stopped-by-pause", "unstopped-after-pause"):
+        raise reading_policy.GoalStoppedError(caller.status)
     model_metadata = caller.metadata()
     sidecar = {
         **result,

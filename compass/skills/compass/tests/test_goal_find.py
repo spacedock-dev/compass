@@ -506,6 +506,62 @@ class FindGoalRouteTest(unittest.TestCase):
             self.assertEqual("codex", body["observer_model"]["notice"]["provider"])
             self.assertNotIn("codex", notices.get("goal", {}))
 
+    @unittest.skipIf(sys.platform == "win32", "POSIX process group")
+    def test_the_reader_is_warned_when_pause_cannot_confirm_the_summary_stopped(self) -> None:
+        config, state = self._runtime()
+        ready = threading.Event()
+        children: list[subprocess.Popen[str]] = []
+
+        def runner(_command: Any, **kwargs: Any) -> Any:
+            attach = kwargs["on_spawn"]
+
+            def spawned(group: Any) -> None:
+                children.append(group._process)
+                attach(group)
+                ready.set()
+
+            kwargs.update(on_spawn=spawned, timeout=2)
+            return runtime_supervise.run(
+                [sys.executable, "-B", "-c", "import time; time.sleep(10)"], **kwargs
+            )
+
+        try:
+            with (
+                self._summary(config, state, runner, lambda _: sys.executable) as port,
+                mock.patch.object(runtime_supervise, "kill_group", return_value=False),
+                mock.patch.object(runtime_supervise, "REAP_TIMEOUT_SEC", 0.25),
+                ThreadPoolExecutor(1) as pool,
+            ):
+                request = pool.submit(self._summarize, port)
+                self.assertTrue(ready.wait(5))
+                self._switch(port, "off")
+                status, body = request.result(timeout=5)
+                self.assertIsNone(children[0].poll())
+                self.assertEqual(409, status)
+                self.assertEqual(
+                    {"ok": False, "produced": False, "reason": "unstopped-after-pause"}, body
+                )
+                self.assertIsNone(runtime_observer.read_sidecar(config, "claude", "s1"))
+        finally:
+            for child in children:
+                child.kill()
+                child.wait(timeout=5)
+
+    def test_the_reader_gets_no_goal_when_pause_cannot_confirm_find_stopped(self) -> None:
+        config, state = self._runtime()
+
+        def unconfirmed(spawn: Any, _runner: Any) -> None:
+            group = mock.Mock()
+            group.cleanup_complete.return_value = False
+            spawn(group)
+            reading_policy.pause(config, now=NOW)
+
+        with self._model(block=unconfirmed), self._serving(self._app(config, state)) as port:
+            status, body = self._post(port, self._press())
+        self.assertEqual(409, status)
+        self.assertEqual({"ok": False, "produced": False, "reason": "unstopped-after-pause"}, body)
+        self.assertEqual(1, self._used(config))
+
     def test_pausing_after_a_charge_prevents_launch_and_keeps_the_attempt(self) -> None:
         config, state = self._runtime()
         launches = mock.Mock()
@@ -556,6 +612,8 @@ class FindGoalRouteTest(unittest.TestCase):
         path = self._transcript(config)
         started = [threading.Event(), threading.Event()]
         groups = [mock.Mock(), mock.Mock()]
+        for group in groups:
+            group.cleanup_complete.return_value = True
         release = threading.Event()
 
         def block(index: int, spawn: Any) -> None:

@@ -1351,9 +1351,9 @@ class CodexGoalModel:
             _MODEL_IN_FLIGHT.add(key)
         try:
             return self._invoke(recent_text, entity_stage)
-        except reading_policy.GoalStoppedError:
+        except reading_policy.GoalStoppedError as exc:
             self.notice = None
-            self.status = "stopped-by-pause"
+            self.status = exc.reason
             return None
         finally:
             with _MODEL_FLIGHT_LOCK:

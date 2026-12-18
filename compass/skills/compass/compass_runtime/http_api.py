@@ -2676,8 +2676,8 @@ class _RequestHandler(BaseHTTPRequestHandler):
         with session_outline.watch(application.state, focus) as ticket:
             try:
                 self._project_response(url, project, focus, refresh, ticket)
-            except reading_policy.GoalStoppedError:
-                self._goal_stopped()
+            except reading_policy.GoalStoppedError as exc:
+                self._goal_stopped(exc.reason)
 
     def _project_response(
         self,
@@ -4897,18 +4897,19 @@ class _RequestHandler(BaseHTTPRequestHandler):
         self._release_goal_finding = release
         try:
             self._goal_find_session(harness, sid, route)
-        except reading_policy.GoalStoppedError:
+        except reading_policy.GoalStoppedError as exc:
+            reason = exc.reason
             self.server.application.state.snapshot.clear()
         else:
             return
         finally:
             release()
             self._release_goal_finding = None
-        self._goal_stopped()
+        self._goal_stopped(reason)
 
-    def _goal_stopped(self) -> None:
+    def _goal_stopped(self, reason: str) -> None:
         self._send(
-            json.dumps({"ok": False, "produced": False, "reason": "stopped-by-pause"}).encode(),
+            json.dumps({"ok": False, "produced": False, "reason": reason}).encode(),
             "application/json",
             409,
         )
