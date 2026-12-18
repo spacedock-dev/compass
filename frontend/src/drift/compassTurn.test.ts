@@ -17,6 +17,12 @@ const message = (extra: Partial<WorkEntry> = {}): WorkEntry =>
   after({ type: 'agent_message', subject: '', summary: 'Compass printed this', ...extra });
 
 describe('a Compass turn after a reading', () => {
+  it('shows the reader only work after the bounded snapshot as new', () => {
+    const raw = { ...RAW, snapshot_through: 1100 };
+    expect(resultStale(SHAPE, raw, ANNOTATION, [message()])).toBeNull();
+    expect(resultStale(SHAPE, raw, ANNOTATION, [message({ at: 1101 })])?.kind).toBe('work');
+  });
+
   it('is new work when the agent did it', () => {
     expect(resultStale(SHAPE, RAW, ANNOTATION, [message()])?.head).toBe(
       'New work since this analysis.',

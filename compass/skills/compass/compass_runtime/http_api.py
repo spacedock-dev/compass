@@ -6359,6 +6359,21 @@ class _RequestHandler(BaseHTTPRequestHandler):
             )
             assessment = outcome[0]
             if assessment is not None:
+                # A stamped scan can see a message it cannot include. Keep
+                # that boundary separate from the facts the reading used.
+                snapshot = (reached or {}).get("snapshot_through")
+                stop = (
+                    runtime_reading.observed_stop(row)
+                    if assessment.get("scope") == runtime_reading.SCOPE_LAST_TURN
+                    else None
+                )
+                if (
+                    snapshot
+                    and snapshot <= assessment["read_at"]
+                    and (not stop or snapshot <= stop[0])
+                    and snapshot > (assessment.get("evidence_through") or 0)
+                ):
+                    assessment["snapshot_through"] = snapshot
                 # With the CI checks the press read, as `produce` read them.
                 harness, sid = str(row.get("harness")), str(row.get("sid"))
                 read = list(facts)

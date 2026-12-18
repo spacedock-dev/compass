@@ -269,6 +269,7 @@ ASSESSMENT_KEYS = (
     "scope_text",
     "ended_at_read",
     "evidence_through",
+    "snapshot_through",
     "coverage",
     "goal_verdict",
     "ci",
@@ -782,13 +783,13 @@ WITHHELD_SETTINGS_REFUSED = "settings-refused"
 WITHHELD = {
     WITHHELD_CONTEXT_LIMIT: (
         "This session is too large for Claude Code to read in one check. The check was counted "
-        "and nothing was saved. Lower the Prompt size limit in Settings, then press Check "
+        "and no new reading was saved. Lower the Prompt size limit in Settings, then press Check "
         "progress again."
     ),
     WITHHELD_CONTEXT_LIMIT_SIZED: (
         "This session is too large for Claude Code to read in one check. The check was counted "
-        "and nothing was saved. Until you change the Prompt size limit, checks will read less "
-        "of the session."
+        "and no new reading was saved. Until you change the Prompt size limit, checks will read "
+        "less of the session."
     ),
     WITHHELD_CONTEXT_SMALL_WINDOW: (
         "Nothing was sent to the model, and no progress check was counted. "
@@ -917,54 +918,52 @@ WITHHELD = {
     # The job's own failure, with no model answer to name: an exception inside the job. A call
     # that returned an error says whose it was, below.
     WITHHELD_MODEL_FAILED: (
-        "The progress check failed before it returned a result. Nothing was saved; press "
+        "The progress check failed before it returned a result. No new reading was saved; press "
         "Check progress to "
         "try again."
     ),
     WITHHELD_CLAUDE_FAILED: (
-        "The progress check failed: Claude Code returned an error. Nothing was saved; press "
+        "The progress check failed: Claude Code returned an error. No new reading was saved; press "
         "Check progress to "
         "try again."
     ),
     WITHHELD_CODEX_FAILED: (
-        "The progress check failed: Codex returned an error. Nothing was saved; press Check "
+        "The progress check failed: Codex returned an error. No new reading was saved; press Check "
         "progress to try "
         "again."
     ),
     WITHHELD_CLAUDE_TIMED_OUT: (
         "The progress check failed: Claude Code did not answer within "
-        f"{observer.OBSERVER_READING_TIMEOUT_SEC} seconds. Nothing was saved; press Check progress "
-        "to try again."
+        f"{observer.OBSERVER_READING_TIMEOUT_SEC} seconds. No new reading was saved; press "
+        "Check progress to try again."
     ),
     WITHHELD_CLAUDE_LOGIN: (
-        "The progress check failed: Claude Code said it is not logged in. Nothing was saved. "
-        "Fix that, then "
-        "press Check progress."
+        "The progress check failed: Claude Code said it is not logged in. "
+        "No new reading was saved. Fix that, then press Check progress."
     ),
     WITHHELD_CLAUDE_AUTH: (
         "The progress check failed: Claude Code said its authentication was rejected. "
-        "Nothing was saved. Fix "
+        "No new reading was saved. Fix "
         "that, then press Check progress."
     ),
     WITHHELD_CLAUDE_LIMIT: (
         "The progress check failed: Claude Code said a usage or rate limit was reached. "
-        "Nothing was saved. "
+        "No new reading was saved. "
         "Press Check progress once the limit lifts."
     ),
     WITHHELD_CLAUDE_MODEL: (
         "The progress check failed: Claude Code said the model Compass asked for is not "
-        "available. Nothing "
-        "was saved. Fix that, then press Check progress."
+        "available. No new reading was saved. Fix that, then press Check progress."
     ),
     WITHHELD_CLAUDE_NETWORK: (
-        "The progress check failed: Claude Code said it could not reach the network. Nothing "
-        "was saved. Fix "
-        "that, then press Check progress."
+        "The progress check failed: Claude Code said it could not reach the network. "
+        "No new reading was saved. Fix that, then press Check progress."
     ),
     WITHHELD_CLAUDE_OPTION: (
         "The progress check failed: Claude Code did not accept an option Compass passed it, "
         "which usually "
-        "means Claude Code needs updating. Nothing was saved. Fix that, then press Check progress."
+        "means Claude Code needs updating. No new reading was saved. Fix that, then press "
+        "Check progress."
     ),
     # Recorded at the next start for a job whose spend was committed when the
     # dashboard stopped (DRC-4686, Q2). The attempt counts because it was
@@ -1082,7 +1081,16 @@ WITHHELD = {
 # harness the session runs on") is not true of this build, so it is mapped to
 # the current sentence on read rather than kept or dropped: kept, it renders a
 # false claim; dropped, the row reads as a press with nothing to show.
+# A failed check can still have adopted a draft. Keep the earlier sentences
+# readable while limiting the claim to the result of this check.
 LEGACY_WITHHELD = {
+    **{
+        sentence.replace("No new reading was saved", "Nothing was saved").replace(
+            "no new reading was saved", "nothing was saved"
+        ): reason
+        for reason, sentence in WITHHELD.items()
+        if "no new reading was saved" in sentence.lower()
+    },
     # The sentence before the plain-words rewrite of the context-limit refusal.
     "The Claude CLI reported a context limit: the prompt was too long. This progress check "
     "was counted, and no new reading was saved. Reduce the Prompt size limit if it is "
@@ -1421,6 +1429,7 @@ class LedgerEntry(TypedDict):
     subject: NotRequired[str]
     result: NotRequired[str]
     stale: NotRequired[bool]
+    written_after: NotRequired[bool]
     earlier_failed: NotRequired[bool]
     # When each earlier run of this command with no recorded result was called, oldest first, on a
     # run that has one: what `_ran_unrecorded_before` reads for a claim made after any of them.
@@ -1601,6 +1610,7 @@ class Assessment(TypedDict):
     # on a reading stored before the field, and where no entry carried a
     # usable time (item 6 of the ruling `MAX_OUTCOME_LINES` cites).
     evidence_through: float | None
+    snapshot_through: NotRequired[float]
     coverage: NotRequired[dict[str, Any] | None]
     # Compass's test of the harness's own "goal met" verdict, present only where the session holds
     # one. Beside the criteria and never among them, so it cannot move a level.
@@ -2805,6 +2815,7 @@ def _add_report_fields(
     row["subject"] = str(fact.get("subject") or "")
     row["result"] = str(fact.get("result") or "")
     row["stale"] = fact.get("before_last_change") is True
+    row["written_after"] = fact.get("written_after") is True
     row["earlier_failed"] = fact.get("earlier_failed") is True
     unrecorded = _unrecorded_times(fact.get("earlier_unrecorded_ats"))
     if unrecorded:
@@ -8148,8 +8159,7 @@ def _ledger_to_read(
             left_out["untimed" if (evidence_at(entry) or 0.0) <= 0 else "earlier"] += 1
         elif (
             stopped is not None
-            and (entry["result_at"] if entry.get("subject") == HELPER_SUBJECT else entry["at"])
-            > stopped
+            and (evidence_at(entry) or 0) > stopped
             and entry["type"] != CI_CHECK_TYPE
         ):
             # A CI check is the pull request's state at the press, never an event of the turn, so

@@ -435,6 +435,28 @@ class AnUnknownExitStatusRecordsNoResult(CodexChecksTestCase):
 
 
 class PatchesAreWrittenFiles(CodexChecksTestCase):
+    def test_the_reader_keeps_zeta_across_tied_patches_and_eviction(self) -> None:
+        index = entry_numbers.MessageIndex("codex", SHORT)
+        index._add("prompt", 1.0)
+
+        def positions(cap: int = 12) -> dict[str, int]:
+            self.rollout.save(self.path)
+            rows, _ = project_context.codex_tool_reports(
+                self.config, str(self.path), SHORT, index_provider=lambda: index, listed_cap=cap
+            )
+            return {row["title"]: row["ordinal_sub"] for row in rows}
+
+        clock = self.rollout.ms
+        self.rollout.patch({self.file("zeta.md"): {"type": "add"}})
+        self.assertEqual({"zeta.md": 1}, positions())
+        self.rollout.ms = clock
+        self.rollout.patch({self.file("alpha.md"): {"type": "add"}})
+        self.assertEqual({"zeta.md": 1, "alpha.md": 2}, positions())
+        self.rollout.patch({self.file("alpha.md"): {"type": "update"}})
+        self.assertEqual({"alpha.md": 2}, positions(1))
+        self.rollout.patch({self.file("zeta.md"): {"type": "update"}})
+        self.assertEqual({"zeta.md": 1}, positions(1))
+
     def test_added_and_updated_paths_are_written_relative_to_the_session_folder(self) -> None:
         self.rollout.patch(
             {

@@ -1961,7 +1961,8 @@ def result_stale(
         shape.revision_read is not None and current is not None and shape.revision_read != current
     )
     evidence = _number(_get(raw, "evidence_through"))
-    through = evidence if evidence is not None else _number(_get(raw, "read_at"))
+    snapshot = _number(_get(raw, "snapshot_through"))
+    through = max(evidence or 0, snapshot or 0) or _number(_get(raw, "read_at"))
     newer = (
         not superseded
         and through is not None

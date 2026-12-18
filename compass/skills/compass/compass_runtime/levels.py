@@ -417,7 +417,13 @@ def live_level(evidence: Evidence, intent: Intent) -> Level:
         (REASON_FAILED_CHECK, bool(anchored), _ids(anchored)),
         (REASON_MOST_OUTSIDE, most_outside, share.cites if share else []),
         (REASON_SOME_OUTSIDE, some_outside and not most_outside, share.cites if share else []),
-        (REASON_PASS_THEN_WRITE, bool(aged), _ids(aged)),
+        (
+            REASON_PASS_THEN_WRITE
+            if any(f.get("written_after") is True for f in aged)
+            else REASON_PASS_THEN_COMMAND,
+            bool(aged),
+            _ids(aged),
+        ),
         (REASON_NO_FOLDER, share is None, []),
         (REASON_UNLISTED, share is not None and share.unlisted > 0, []),
     )
@@ -680,7 +686,7 @@ class _LineTally:
             self.aged |= any(fid not in self.by_id for fid in ids)
         else:
             self.aged |= bool(checks) or (not cited and self._changed_check(window))
-        self.written_after |= any(f.get("stale") is True for f in checks)
+        self.written_after |= any(f.get("written_after") is True for f in checks)
         self.cites.extend(f["id"] for f in checks)
         return True
 
@@ -704,11 +710,14 @@ class _LineTally:
                 and not reading._before_window(entry, window)  # noqa: SLF001
             ):
                 return False
-            if reading._changed_after_pass(entry, window):  # noqa: SLF001
+            if reading._changed_after_pass(  # noqa: SLF001
+                {**entry, "changed_after": entry.get("changed_after") or original.get("stale")},
+                window,
+            ):
                 candidates.append(original)
         if len(candidates) != 1:
             return False
-        self.written_after |= candidates[0].get("stale") is True
+        self.written_after |= candidates[0].get("written_after") is True
         return True
 
     def _creations(self, window: float, requested_at: float | None) -> list[str]:

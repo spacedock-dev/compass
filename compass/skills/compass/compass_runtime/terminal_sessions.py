@@ -216,6 +216,7 @@ READING_ASSESSMENT_KEYS: Final = (
     "scope_text",
     "ended_at_read",
     "evidence_through",
+    "snapshot_through",
     "coverage",
     "goal_verdict",
     "ci",

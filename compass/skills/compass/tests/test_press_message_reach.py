@@ -574,8 +574,9 @@ class TheHttpPressAsksForItsOwnWindow(PressReachTestCase):
         return {"semantic": {"facts": [fact]}}
 
     def press(self, context: dict[str, Any]) -> tuple[dict[str, Any], list[Any]]:
-        self.long_session(turns=2)
-        self.session.save(self.path)
+        if not self.path.exists():
+            self.long_session(turns=2)
+            self.session.save(self.path)
         asked: list[Any] = []
         handler = SimpleNamespace(
             server=SimpleNamespace(
@@ -615,6 +616,27 @@ class TheHttpPressAsksForItsOwnWindow(PressReachTestCase):
                 SimpleNamespace(phase=None, capture=lambda _value: None),
             )
         return got, asked
+
+    def test_the_reader_sees_only_work_after_the_oversized_reply_as_new(self) -> None:
+        self.say(EARLY)
+        self.say("." * 264000)
+        page = self.collect(config=self.config)
+        context = self.collect(reach=self.window_at(), config=self.config)
+        row = {"harness": "claude", "sid": checks.SHORT}
+        entries = drift_view.work_entries(row, page["semantic"])
+        raw, _ = self.press(context)
+        self.assertTrue(raw["coverage"]["tail_truncated"])
+        self.assertLess(raw["evidence_through"], entries[-1].at)
+        shape = drift_view.reading_shape(
+            raw, None, entries, limit=False, unsettled=False, line_requests={}
+        )
+        old = dict(raw)
+        old.pop("snapshot_through", None)
+        self.assertIsNotNone(drift_view.result_stale(shape, old, None, entries))
+        self.assertIsNone(drift_view.result_stale(shape, raw, None, entries))
+        self.say("New work")
+        later = drift_view.work_entries(row, self.collect(config=self.config)["semantic"])
+        self.assertIsNotNone(drift_view.result_stale(shape, raw, None, later))
 
     def test_the_window_is_the_revision_being_read_and_carries_the_stamp(self) -> None:
         _got, asked = self.press(self.context())

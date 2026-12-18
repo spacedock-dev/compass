@@ -139,7 +139,7 @@ class AdoptionStoreTest(unittest.TestCase):
 
 
 class AdoptionRouteTest(unittest.TestCase):
-    def test_one_press_adopts_before_the_mocked_reading(self) -> None:
+    def test_the_reader_keeps_the_draft_when_authentication_fails(self) -> None:
         helper = test_http_api.ReadingRouteTest()
         self.addCleanup(helper.doCleanups)
         config, state = helper._runtime(observer_model_enabled=False)
@@ -186,15 +186,25 @@ class AdoptionRouteTest(unittest.TestCase):
         unnamed = mock.patch.object(reading_route, "destination", return_value="")
         with (
             codex_on_path,
+            mock.patch("threading.Thread.start", lambda thread: thread.run()),
             unnamed,
             mock.patch.object(
-                handler, "_compose_reading", return_value=(None, "test", False)
+                handler,
+                "_compose_reading",
+                return_value=(None, reading.WITHHELD_CLAUDE_LOGIN, True),
             ) as compose,
         ):
             handler._reading()
         self.assertEqual(1, compose.call_count)
         self.assertEqual("Build the parser", compose.call_args.args[1]["revisions"][-1]["goal"])
         self.assertTrue(replies[-1]["ok"])
+        saved = annotation_store.find(annotation_store.load(config), "claude", "adopt")
+        assert saved is not None
+        self.assertEqual("Build the parser", saved["revisions"][-1]["goal"])
+        self.assertFalse(saved.get("assessment"))
+        self.assertIn(
+            "No new reading was saved", annotation_store.published(saved)["reading_withheld"]
+        )
         annotation_store.clear(config, state, "claude", "adopt", now=1700000050.0)
         handler.rfile = io.BytesIO(body)
         original_send = handler._send_reading

@@ -203,7 +203,7 @@ export const AFailedCheckSpentAnAttempt: Story = {
     scenario: {
       session: {
         annotation_reading_withheld:
-          'The progress check failed: Claude Code returned an error. Nothing was saved; press Check progress to try again. This check counted against your daily limit.',
+          'The progress check failed: Claude Code returned an error. No new reading was saved. Press Check progress to try again. This check counted against your daily limit.',
         annotation_reading_withheld_at: 1100,
         annotation_reading_withheld_reason: 'claude-failed',
       },
@@ -213,7 +213,7 @@ export const AFailedCheckSpentAnAttempt: Story = {
     const progress = await within(canvasElement).findByRole('region', { name: 'Is it on track?' });
     await expect(
       await within(progress).findByText(
-        /Claude Code returned an error.*This check counted against your daily limit/,
+        /Claude Code returned an error.*No new reading was saved.*This check counted against your daily limit/,
       ),
     ).toBeVisible();
   },

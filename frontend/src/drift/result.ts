@@ -602,7 +602,7 @@ export interface Stale {
 }
 
 /* The two stale states of item 6, from the revision the reading read and the newest entry it saw
-   (`evidence_through`). The words changing says why with the revision sentence the raises use; new work is
+   including a message the scan saw but could not read. A change of intent takes precedence. New work is
    any entry after the reading's newest. A reading stored with no such time counts from when it read instead,
    so an older row still owns up to work that landed after it. */
 export function resultStale(
@@ -630,7 +630,8 @@ export function resultStale(
     nextNumber(annotation?.['at']),
   );
   const evidence = nextNumber(raw?.['evidence_through']);
-  const through = evidence !== null ? evidence : nextNumber(raw?.['read_at']);
+  const snapshot = nextNumber(raw?.['snapshot_through']);
+  const through = Math.max(evidence ?? 0, snapshot ?? 0) || nextNumber(raw?.['read_at']);
   const newer =
     !superseded &&
     through !== null &&

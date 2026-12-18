@@ -32,6 +32,7 @@ def check(
         "summary": "node --test",
         "result": result,
         "before_last_change": stale,
+        "written_after": stale,
         "changed_after": changed,
         "at": at,
         "source_session": {"harness": "claude", "sid": "s"},
@@ -990,18 +991,26 @@ class CountedCiBacksTheFloorTest(unittest.TestCase):
 class RecordedCreationTest(unittest.TestCase):
     @staticmethod
     def commands(
-        *calls: tuple[str, str], failed: bool = False, write: bool = False
+        *calls: tuple[str, str], failed: bool = False, write: bool = False, codex: bool = False
     ) -> list[dict[str, Any]]:
         from compass_runtime import project_context as context  # noqa: PLC0415
 
-        tally = context._ToolReportTally({}, "/repo")
+        tally = context._ToolReportTally(
+            {}, "/repo", edges=context._CODEX_EDGES if codex else context._CLAUDE_EDGES
+        )
         for i, (command, output) in enumerate(calls):
             at = SAVE + 2 * i + 1
             tally.results[str(i)] = context._Result({"is_error": failed, "content": output}, at + 1)
             tally.add(at, "/repo", str(i), "Bash", {"command": command})
         if write:
             tally.results["edit"] = context._Result({"is_error": False}, SAVE + 6)
-            tally.add(SAVE + 5, "/repo", "edit", "Edit", {"file_path": "/repo/file.txt"})
+            tally.add(
+                SAVE + 5,
+                "/repo",
+                "edit",
+                "apply_patch" if codex else "Edit",
+                {"file_path": "/repo/file.txt"},
+            )
         return [
             context._semantic_fact_from_event(event, event["kind"], "tool_report", "")
             for event in tally.entries("s")
@@ -1266,6 +1275,23 @@ class RecordedCreationTest(unittest.TestCase):
         )
         got = analyze(row, evidence([*facts, PASSING.facts[-1]], scan()))
         self.assertEqual(levels.NOT_ENOUGH, got.level)
+
+    def test_the_reader_hears_of_writes_only_when_recorded_in_either_harness(self) -> None:
+        for codex in (False, True):
+            for write in (False, True):
+                calls = [("pytest", "")]
+                if not write:
+                    calls.append(("gh project edit 1 --title Queue", ""))
+                facts = self.commands(*calls, write=write, codex=codex)
+                fid = next(f["fact_id"] for f in facts if f["subject"] == "check")
+                for line in (
+                    criterion(reading.RESULT_CONSISTENT, fid),
+                    criterion(reading.RESULT_UNVERIFIABLE, why=reading.WHY_CHANGED_AFTER_CHECK),
+                ):
+                    with self.subTest(codex=codex, write=write, line=line):
+                        got = analyze(a_reading(line_1=line), evidence(facts, scan()))
+                        reason = "pass-then-write" if write else "pass-then-command"
+                        self.assertEqual((levels.MEDIUM, (reason,)), (got.level, got.reasons))
 
     def test_the_reader_keeps_the_original_check_through_a_write_or_later_rerun(self) -> None:
         calls = (("pytest", ""), ("gh project edit 1", ""))

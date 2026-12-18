@@ -197,8 +197,8 @@ def tool_positions(
 
     `candidates` includes unlisted entries as `(key, time)`. A helper joins at its return,
     other entries at their first call. An evicted entry leaves a gap so the listing cap
-    never moves the numbers that follow it. The place breaks
-    ties by key, so two entries that share a time keep the same order on every read.
+    never moves the numbers that follow it. Equal times retain source order,
+    with helper returns last.
     """
     groups: dict[int, list[tuple[float, str]]] = {}
     for key, first_at in candidates:
@@ -207,13 +207,7 @@ def tool_positions(
     for anchor, members in groups.items():
         # A return appended on the same clock tick must follow existing
         # entries. Stable sorting keeps simultaneous returns in source order.
-        members.sort(
-            key=lambda pair: (
-                pair[0],
-                pair[1].startswith("helper:"),
-                "" if pair[1].startswith("helper:") else pair[1],
-            )
-        )
+        members.sort(key=lambda pair: (pair[0], pair[1].startswith("helper:")))
         for place, (_first_at, key) in enumerate(members, start=1):
             positions[key] = (anchor, place)
     return positions

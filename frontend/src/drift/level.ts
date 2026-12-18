@@ -215,6 +215,7 @@ export function driftReasons(
 const LIVE_TOKENS = [
   'failed-check',
   'pass-then-write',
+  'pass-then-command',
   'writes-outside-folders',
   'most-writes-outside-folders',
   'scan-incomplete',

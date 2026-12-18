@@ -5210,8 +5210,10 @@ the later-direction floor (item 9).
    A headline and short account render only under a departure,
    built from departure detail with its citations. "Where the work went" groups written paths by
    folder without a model. The session's activity flags each entry a departure cites ("Cited") and
-   a later direction ("A later direction you gave"). A reading stores `evidence_through`, and it is
-   stale when the intent revision or the evidence after that time changes: "Your intent changed
+   a later direction ("A later direction you gave"). A reading stores `evidence_through` for the
+   newest fact it read. If the scan saw a later message it had to omit, `snapshot_through` records
+   its time. The omission still counts against coverage. A changed intent or work after that
+   snapshot makes the reading stale. "Your intent changed
    after this analysis" or "New work since this analysis", each with "Analyze again".
    Amended 2026-10-01 (DRC-4758 fix round, the stored-reading word budget): in the Drift card's
    checklist the line in view names its source without the qualifier, "Consistent with #<n>" for a
@@ -7287,7 +7289,7 @@ and each was settled on the withholding side.
   window but absent from today's numbered view is labelled as unnumbered; it is not assigned a
   number from another entry. If the matching count is unavailable, the section says so.
 - Stale says why. Changed words give "Your intent changed after this analysis." with the revision
-  sentence the raises use; otherwise an entry newer than the reading's `evidence_through` gives "New
+  sentence the raises use. An entry after `snapshot_through` or, if absent, `evidence_through` gives "New
   work since this analysis.". A reading stored without that time, which only rows from before
   2026-09-24 are, counts from its `read_at` instead, so work after it still says so. "Analyze again"
   is drawn in the banner only where a press would run: a reader, no refusal, no job, and no question
@@ -11134,7 +11136,7 @@ fields ([measured shape](captures/claude/cli-failure-shapes-2.1.333-macos.jsonl)
 treats a nonzero exit whose bounded prefix starts with that constant as a CLI context-limit
 hint, and still accepts the older `invalid_request_error` plus `prompt is too long` pair for
 gateways. The attempt stays counted, and the reader's sentence says the session is too large
-for one check and that nothing was saved. The reader can lower Prompt size in Settings. There
+for one check and that no new reading was saved. The reader can lower Prompt size in Settings. There
 is no automatic retry, shortening or provider switch. When the CLI reported its count and limit,
 the reader's next press reads less instead
 ([2026-12-01 ruling](#owner-ruling-2026-12-01-the-next-press-reads-less)), and so does every press

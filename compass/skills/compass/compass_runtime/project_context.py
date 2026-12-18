@@ -981,6 +981,8 @@ class _MessageRead:
             return
         if _message_text_chars(record) > PRESS_TEXT_MAX_CHARS:
             self._seen(at)
+            if at >= self.window_start:
+                self.lost = max(at, self.lost or at)
             self.unread(self.begun)
             return
         self._seen(at)
@@ -4881,6 +4883,8 @@ def _ci_run_kind(words: list[str]) -> str:
     and `glab ci status` records nothing until a later measurement shows it exits non-zero on a
     failed pipeline, as the CI rule for these reads says.
     """
+    if any(word.partition("=")[0] in {"-h", "--help"} for word in words[3:]):
+        return ""
     if words[:3] == ["gh", "pr", "checks"]:
         # `--web` only opens a browser: it prints no check and exits 0 whatever the checks say.
         if any(word in ("-w", "--web") or word.startswith("--web=") for word in words[3:]):
@@ -5836,13 +5840,32 @@ class _ShellCall:
             or self.substituted
         )
 
-    def background_checks(self) -> int:
-        """Count check segments, even when one background launch wraps several commands."""
-        return sum(
-            1
-            for i in self.meaningful
-            if self.background(i)
-            and (i in self.checks or (self._reads_only(i) and _ci_run_kind(self.words[i][0])))
+    def background_checks(self) -> tuple[int, list[tuple[ci_read.Poll, str]]]:
+        """Bind polls at listing time, when all created pull requests are known."""
+        tests = 0
+        polls = []
+        for i in self.meaningful:
+            if not self.background(i):
+                continue
+            if i in self.checks:
+                tests += 1
+            elif self._reads_only(i) and (kind := _ci_run_kind(self.words[i][0])):
+                polls.append((self.poll(i, kind), self.poll_directory(i)))
+        return tests, polls
+
+    def poll(self, index: int, kind: str) -> ci_read.Poll:
+        return ci_read.parse_poll(
+            kind,
+            self.words[index][0],
+            self.parts[index].raw,
+            earlier_sets_environment=self.environment_set_before(index),
+        )
+
+    def poll_directory(self, index: int) -> str:
+        return (
+            self.directories[index]
+            if self.placed[index] and not self.directory_decided_before(index)
+            else ""
         )
 
     def launches(self) -> int:
@@ -5991,6 +6014,7 @@ class _Listing(NamedTuple):
 
     listed: list[dict[str, Any]]
     counted: dict[str, float]
+    ambiguous: frozenset[str] = frozenset()
 
 
 def _assemble_entries(
@@ -6016,7 +6040,8 @@ def _assemble_entries(
             ),
             **(
                 {"ordinal": position[0], "ordinal_sub": position[1]}
-                if (position := positions.get(row["_key"])) is not None
+                if row["_key"] not in listing.ambiguous
+                and (position := positions.get(row["_key"])) is not None
                 else {}
             ),
         }
@@ -6039,6 +6064,11 @@ class _ToolReportTally:
         self.edges = edges
         self.compass_calls: frozenset[str] = frozenset()
         # Without one nothing a CI poll names can be bound, so no poll counts.
+        self._stream = ""
+        self._first_stream: dict[str, str] = {}
+        self._background_polls: list[tuple[ci_read.Poll, str]] = []
+        self._background_tests = 0
+        self._recorded_writes: list[tuple[float, str]] = []
         self.ci_binding = ci_binding
         # The project's own check scripts, as the commit the session began on held them.
         self.declared = declared
@@ -6126,7 +6156,7 @@ class _ToolReportTally:
     ) -> None:
         # The merged call carries stream identity for launch pairing, while
         # published checks retain their existing generic worker label.
-        stream = worker
+        self._stream = stream = worker
         worker = SUBAGENT_WORKER if worker else ""
         self._last_added_runs.clear()
         changes_before = (len(self.write_calls), len(self.changing_seqs))
@@ -6205,6 +6235,7 @@ class _ToolReportTally:
         ):
             return
         key = f"{matched['repo']}#{matched['number']}"
+        self._first_stream.setdefault(f"pr:{key}", self._stream)
         self.prs.setdefault(
             key,
             {
@@ -6229,6 +6260,7 @@ class _ToolReportTally:
             or _SKILL_NAME_RE.fullmatch(name) is None
         ):
             return
+        self._first_stream.setdefault(f"skill:{name}", self._stream)
         self.skills.setdefault(
             name, {"at": at, "record_id": call_id, "title": name, "worker": worker}
         )
@@ -6250,6 +6282,7 @@ class _ToolReportTally:
         completed = self.completed_launch_calls.get(call_id)
         if count != 1 or (completed is not None and completed < at):
             completed = None
+        self._first_stream.setdefault(f"launch:{call_id}", self._stream)
         self.launches[call_id] = {
             "kind": "background_launch",
             "subject": "launch",
@@ -6304,10 +6337,18 @@ class _ToolReportTally:
     def _record_write(
         self, at: float, call_id: str, tool: str, path: str | None, worker: str
     ) -> None:
-        self.write_calls.append((self._changed_at(at, call_id), call_id))
+        changed = self._changed_at(at, call_id)
+        self.write_calls.append((changed, call_id))
+        # Only the two newest distinct calls matter: a check excludes its own call.
+        newest = {cid: end for end, cid in self._recorded_writes}
+        newest[call_id] = max(changed, newest.get(call_id, changed))
+        self._recorded_writes = sorted(((end, cid) for cid, end in newest.items()), reverse=True)[
+            :2
+        ]
         if path is None:
             self.scan["outside_paths"] += 1
             return
+        self._first_stream.setdefault(f"write:{path}", self._stream)
         previous = self.writes.get(path)
         self.writes[path] = {
             "at": at,
@@ -6348,7 +6389,9 @@ class _ToolReportTally:
         )
         if launched and not launch_call.unbalanced and (count := launch_call.launches()):
             self.scan["background"] += count
-            self.scan["background_checks"] += launch_call.background_checks()
+            tests, polls = launch_call.background_checks()
+            self._background_tests += tests
+            self._background_polls.extend(polls)
             if self.edges.launches:
                 # Paired with its completion from Claude Code's own notifications, which no other
                 # harness writes: elsewhere a launch is counted and never listed as unpaired work.
@@ -6531,6 +6574,7 @@ class _ToolReportTally:
             )
             if self._hash_identities:
                 identity = hashlib.sha256(identity.encode("utf-8", "replace")).hexdigest()
+            self._first_stream.setdefault(f"check:{identity}", self._stream)
             self.runs.setdefault(identity, []).append(
                 {
                     "at": call.at,
@@ -6581,6 +6625,7 @@ class _ToolReportTally:
                             *(j for j, _target, _at in call.redirect_writes),
                         )
                     ),
+                    "later_redirect": any(j > index for j, _target, _at in call.redirect_writes),
                     # V7: a fixer at or after this check in the call ages its pass,
                     # and so does a later check's redirect into a file (review W6).
                     "fixes": any(i >= index for i in call.fixers)
@@ -6668,16 +6713,7 @@ class _ToolReportTally:
             ci = _ci_run_kind(words) if reads_only else ""
             if (reads_only and not ci) or _always_zero(words):
                 continue
-            poll = (
-                ci_read.parse_poll(
-                    ci,
-                    words,
-                    call.parts[index].raw,
-                    earlier_sets_environment=call.environment_set_before(index),
-                )
-                if ci
-                else None
-            )
+            poll = call.poll(index, ci) if ci else None
             outcome, source = "not-recorded", ""
             masked = call.status_masked(index)
             if result is not None and not (
@@ -6734,9 +6770,7 @@ class _ToolReportTally:
                     call.directories[index] if call.placed[index] else "",
                 ),
                 # An unplaced directory binds nothing: a `cd` the shell decides could be anywhere.
-                "cwd": call.directories[index]
-                if call.placed[index] and not call.directory_decided_before(index)
-                else "",
+                "cwd": call.poll_directory(index),
                 # Titles omit redirects. Keep the distinction without publishing a target.
                 "output_redirected": _output_redirected(call.parts[index].redirects, words),
                 "cannot_fail": masked,
@@ -6750,6 +6784,7 @@ class _ToolReportTally:
                         *(j for j, _target, _at in call.redirect_writes),
                     )
                 ),
+                "later_redirect": any(j > index for j, _target, _at in call.redirect_writes),
                 "fixes": any(i >= index for i in call.fixers)
                 or any(j > index for j, _target, _at in call.redirect_writes),
             }
@@ -6775,6 +6810,7 @@ class _ToolReportTally:
                 run["result"] == "failed" for i, run in enumerate(history) if i != index
             ),
             "before_last_change": bool(latest["fixes"]) or self._changed_since(latest),
+            **({"written_after": True} if self._written_after(latest) else {}),
             "changed_after": self._changed_after(latest),
             "read_incomplete": self._read_incomplete(latest),
             "source": source,
@@ -6864,6 +6900,7 @@ class _ToolReportTally:
             # answers it from the newest two calls that changed files; every write was read per
             # entry per listing before, which the live replay paid at every step (DRC-5062).
             "before_last_change": bool(latest["fixes"]) or self._changed_since(latest),
+            **({"written_after": True} if self._written_after(latest) else {}),
             # Whether a command that may change files followed this run, in its
             # own call or a later one, in command order: the press's
             # `changed_after`, published so the live level can block on it
@@ -6907,6 +6944,7 @@ class _ToolReportTally:
 
     def _forget_check(self, identity: str) -> None:
         """Remove one check's whole history, and every entry and index kept from it."""
+        self._first_stream.pop(f"check:{identity}", None)
         del self.runs[identity]
         self._latest_at.pop(identity, None)
         for key, sources in list(self._entry_sources.items()):
@@ -7001,6 +7039,8 @@ class _ToolReportTally:
         kept = [row for row in candidates[cap:] if row["subject"] == "pr"]
         listed += kept[:cap]
         self.scan.update(
+            background_checks=self._background_tests
+            + sum(self._poll_bound(poll, cwd) for poll, cwd in self._background_polls),
             distinct_checks=len(histories),
             commands=len(self.commands),
             written_paths=len(self.writes),
@@ -7020,14 +7060,29 @@ class _ToolReportTally:
         # candidates but keep their place, or the entries after them would move when it happened.
         if not positions:
             return _Listing(listed, {})
-        counted = {
+        times = {
             row["_key"]: row["_first_at"]
             for row in candidates
             if row["subject"] not in (COMMAND_SUBJECT, CI_SUBJECT)
         }
         for identity, runs in self.runs.items():
-            counted.setdefault(f"check:{identity}", min(run["at"] for run in runs))
-        return _Listing(listed, counted)
+            times.setdefault(f"check:{identity}", min(run["at"] for run in runs))
+        return self._positions(listed, times)
+
+    def _positions(self, listed: list[dict[str, Any]], times: dict[str, float]) -> _Listing:
+        # The ranked listing can move a rewritten file. First appearance
+        # orders ties within a transcript. Separate streams share no order,
+        # so reserve their places but publish no ambiguous citation.
+        counted = {}
+        streams: dict[float, set[str]] = {}
+        for key, stream in self._first_stream.items():
+            if key in times:
+                at = times[key]
+                counted[key] = at
+                streams.setdefault(at, set()).add(stream)
+        ambiguous = frozenset(key for key, at in counted.items() if len(streams[at]) > 1)
+        counted.update(times)
+        return _Listing(listed, counted, ambiguous)
 
     def _write_entry(self, path: str, write: dict[str, Any]) -> dict[str, Any]:
         who = self.edges.who
@@ -7199,9 +7254,12 @@ class _ToolReportTally:
         poll = run.get("ci_poll")
         if poll is None or run["subject"] != CI_SUBJECT:
             return False
+        return not self._poll_bound(poll, run["cwd"])
+
+    def _poll_bound(self, poll: ci_read.Poll, cwd: str) -> bool:
         binding = self.ci_binding
         created = [(pr["repository"], pr["number"]) for pr in self.prs.values()]
-        return binding is None or not binding.bound(poll, run["cwd"], self.session_dir, created)
+        return binding is not None and binding.bound(poll, cwd, self.session_dir, created)
 
     def passes_and_writes(self) -> tuple[tuple[str, str, float], ...]:
         """(record id, title, time) of every latest passing check and written path.
@@ -7341,6 +7399,11 @@ class _ToolReportTally:
 
     def _all_histories(self) -> Iterable[list[dict[str, Any]]]:
         return (*self.runs.values(), *self.commands.values())
+
+    def _written_after(self, run: dict[str, Any]) -> bool:
+        return bool(run.get("later_redirect")) or any(
+            end >= run["at"] and cid != run["record_id"] for end, cid in self._recorded_writes
+        )
 
     def _changed_after(self, run: dict[str, Any]) -> bool:
         # `changing_seqs` only ever grows, so the newest decides: with a command per entry the scan
@@ -12808,6 +12871,7 @@ def _semantic_fact_from_event(
         "earlier_failed",
         "earlier_unrecorded_ats",
         "before_last_change",
+        "written_after",
         "created_artifact",
         "changed_after",
         "read_incomplete",
@@ -14180,7 +14244,7 @@ def _kept_message_reach(
             # A byte or clock stop, or a region the scan could not read, puts the whole record's
             # start where the contiguous read began if that is later than what the cap left.
             start = max(start, reached.reach.earliest)
-        return {"tail_truncated": True, "tail_start": start}
+        return {"tail_truncated": True, "tail_start": start, "snapshot_through": lost}
     return {"tail_truncated": not reached.reach.reached, "tail_start": reached.reach.earliest}
 
 

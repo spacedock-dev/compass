@@ -2192,6 +2192,17 @@ class WhatAClaudeCodeReadingCostsAndProduces(unittest.TestCase):
 
         return run
 
+    def test_the_reader_only_sees_results_available_by_the_stop(self) -> None:
+        for end in (79, 80, 95, None, 0, True, float("nan")):
+            entry: Any = {"type": "tool_report", "subject": "check", "at": 65, "result_at": end}
+            kept, stop, counts, _ = reading._ledger_to_read(
+                (entry,), {"harness": "claude", "finished_at": 80}, reading.SCOPE_LAST_TURN, 50
+            )
+            self.assertEqual(
+                ([] if end == 95 else [65], 80, int(end == 95)),
+                ([e["at"] for e in kept], stop, counts["after_stop"]),
+            )
+
     def _produce(self, model: Any) -> Any:
         return reading.produce(
             cast("Any", self.config),

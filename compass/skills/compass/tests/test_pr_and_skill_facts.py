@@ -253,7 +253,7 @@ class AReadingIsSentThePullRequestAndSkillFacts(base.AClaudeCodeReadingProducer)
         for output in (base.ADMITTED, reading.ToolOutput(destination="", label="Claude Code")):
             result, reason, spent = self._produce([fact], tool_output=output)
             self.assertEqual((None, why, False), (result, reason, spent))
-        self.assertIn("Nothing was saved", reading.WITHHELD[reason])
+        self.assertIn("No new reading was saved", reading.WITHHELD[reason])
         self.assertFalse(self.prompts)
 
     def test_the_reader_can_cite_their_message_but_never_the_helper_beside_it(self) -> None:

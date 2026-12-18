@@ -13,7 +13,7 @@ from types import SimpleNamespace
 from typing import Any
 from unittest import mock
 
-from compass_runtime import entry_numbers, http_api, observer, record_pages
+from compass_runtime import entry_numbers, http_api, observer, project_context, record_pages
 from compass_runtime.state import build_runtime_state
 
 from .test_claude_checks import SHORT, ClaudeChecksTestCase
@@ -295,6 +295,38 @@ class LargeTranscriptTest(EntryNumbersTestCase):
 
 
 class ToolPositionTest(EntryNumbersTestCase):
+    def test_the_reader_keeps_the_check_before_a_simultaneous_write(self) -> None:
+        self.session.bash("pytest")
+        self.session.write(self.file("alpha.md"))
+        self.session.rows[-2]["timestamp"] = self.session.rows[-4]["timestamp"]
+        self.assertEqual((1, 1), self.positions()["pytest"])
+
+    def test_the_reader_gets_no_guess_for_writes_tied_across_streams(self) -> None:
+        tally = project_context._ToolReportTally({}, str(self.cwd))
+        index = entry_numbers.MessageIndex("claude", SHORT)
+        for path, worker in (("zeta", ""), ("alpha", "worker")):
+            tally.results[path] = project_context._Result({"is_error": False}, 11)
+            tally.add(10, str(self.cwd), path, "Write", {"file_path": self.file(path)}, worker)
+        rows = tally.entries(SHORT, index)
+        self.assertEqual(2, len(rows))
+        for row in rows:
+            self.assertNotIn("ordinal_sub", row)
+
+    def test_the_reader_keeps_zeta_when_alpha_arrives_on_the_same_tick(self) -> None:
+        self.session.write(self.file("zeta.md"))
+        self.assertEqual((1, 1), self.positions()["zeta.md"])
+        self.session.write(self.file("alpha.md"))
+        self.session.rows[-2]["timestamp"] = self.session.rows[-4]["timestamp"]
+        for _ in range(2):
+            self.assertEqual((1, 1), self.positions()["zeta.md"])
+            self.assertEqual((1, 2), self.positions()["alpha.md"])
+        self.session.write(self.file("zeta.md"))
+        for i in range(11):
+            self.session.write(self.file(f"other{i}.md"))
+        remaining = self.positions()
+        self.assertNotIn("alpha.md", remaining)
+        self.assertEqual((1, 1), remaining["zeta.md"])
+
     def test_a_reader_keeps_the_same_file_number_when_a_helper_returns(self) -> None:
         call = self.session.call("Agent", {"prompt": "Review", "run_in_background": True})
         self.session.result(
@@ -425,13 +457,13 @@ class ToolPositionFunctionTest(EntryNumbersTestCase):
         positions = entry_numbers.tool_positions(index, [("first", 5.0), ("second", 6.0)])
         self.assertEqual({"first": (0, 1), "second": (0, 2)}, positions)
 
-    def test_entries_that_share_a_time_keep_one_order_by_key(self) -> None:
+    def test_the_reader_gets_source_order_for_simultaneous_entries(self) -> None:
         index = entry_numbers.MessageIndex("claude", SHORT)
         index._add("a", 1.0)
         left = entry_numbers.tool_positions(index, [("b", 2.0), ("a", 2.0)])
         right = entry_numbers.tool_positions(index, [("a", 2.0), ("b", 2.0)])
-        self.assertEqual(left, right)
-        self.assertEqual({"a": (1, 1), "b": (1, 2)}, left)
+        self.assertEqual({"b": (1, 1), "a": (1, 2)}, left)
+        self.assertEqual({"a": (1, 1), "b": (1, 2)}, right)
 
     def test_a_pull_request_or_skill_takes_a_small_natural_place_in_time_order(self) -> None:
         index = entry_numbers.MessageIndex("claude", SHORT)
