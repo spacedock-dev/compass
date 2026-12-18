@@ -650,7 +650,8 @@ On 2026-12-18 the page grew by 1,656 bytes to keep dismissal feedback visible th
 On 2026-12-18 the page grew by 140 bytes to show continuation advice only when the focused session read matches the current board.
 
 On 2026-12-18 the page grew by 124 bytes to recognize the progress check snapshot time and distinguish a later command from a recorded write.
-The packaged page may be at most **2,671,887 bytes**.
+On 2026-12-18 the page shrank by 4 bytes when the board began using a check’s result time to decide whether a reading is out of date.
+The packaged page may be at most **2,671,883 bytes**.
 
 Codex Steer back, delivery hints, hold receipts and source-backed goal saves package at 2,539,575
 bytes on Node 26.10.0 and pnpm 12.19.0.
