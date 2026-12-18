@@ -414,7 +414,6 @@ The Plan glossary rows package at 2,489,999 bytes on Node 26.12.1 and pnpm 12.19
 previous build. Storybook compiles the Plan utilities while the page has no app route.
 The page bound follows the measured package. The fixture bound stays at 250,000 bytes.
 
-
 The configured Plan destination packages at 2,512,259 bytes on Node 26.10.0 and pnpm 12.19.0,
 up 22,260 bytes (0.89%). The increase covers the Plan transport, page and styles. The bound
 follows the measured package. The fixture bound stays at 250,000 bytes.
@@ -653,7 +652,9 @@ On 2026-12-18 the page grew by 332 bytes to recognize the progress check snapsho
 
 On 2026-12-18 the page grew by 1,016 bytes to keep a correction open, announce the refusal and show how to reload and review the check settings in place of the old destination and check buttons when the page is outdated.
 
-The packaged page may be at most **2,673,111 bytes**.
+On 2026-12-18 the page grew by 540 bytes to explain when pausing AI use stopped a goal search or goal summary and how to try again.
+
+The packaged page may be at most **2,673,651 bytes**.
 
 Codex Steer back, delivery hints, hold receipts and source-backed goal saves package at 2,539,575
 bytes on Node 26.10.0 and pnpm 12.19.0.
