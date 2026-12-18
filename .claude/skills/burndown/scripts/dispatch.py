@@ -225,9 +225,21 @@ CONFIG_TIMEOUT_S = 5
 
 def _snapshot_git(worktree: str, deadline: float, *args: str) -> bytes:
     """Bound the pipes themselves. Even a Git diagnostic can contain a config value."""
-    argv = [shutil.which("git") or "git", "-C", worktree, *args]
+    # Dispatch and the long-lived supervisor may run under different shells. Use
+    # the system Git when available and compare files, not shell-specific -c entries.
+    search = os.pathsep.join([os.defpath, *sorted(os.get_exec_path())])
+    executable = shutil.which("git", path=search) or "git"
+    argv = [executable, "-C", worktree, *args]
     data = bytearray()
-    with subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as child:
+    # GIT_CONFIG redirects only "git config", never an ordinary checkout command.
+    # Disable tracing at the source. Any remaining stderr is a diagnostic.
+    env = {
+        key: value
+        for key, value in os.environ.items()
+        if key not in {"GIT_CONFIG", "GIT_CONFIG_COUNT", "GIT_CONFIG_PARAMETERS"}
+        and not key.startswith(("GIT_CONFIG_KEY_", "GIT_CONFIG_VALUE_", "GIT_TRACE"))
+    }
+    with subprocess.Popen(argv, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as child:
         try:
             if child.stdout is None or child.stderr is None:
                 raise ValueError

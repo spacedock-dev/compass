@@ -7,6 +7,7 @@ from __future__ import annotations
 import argparse
 import fcntl
 import os
+import shutil
 import signal
 import subprocess
 import sys
@@ -442,6 +443,75 @@ class SupervisorFakeTest(TempDirTest):
         self.assertEqual(self.types(events), ["git_config_changed"])
         self.assertFalse("incomplete" in events[0])
 
+    def test_the_coordinator_sees_both_hook_changes_despite_a_config_override(self) -> None:
+        clone = self.config_repo("[include]\npath = extra\n")
+        worktree = add_worktree(clone, "b1", "p4/g1")
+        override = self.root / "override"
+        override.touch()
+
+        def hook_path() -> bytes:
+            result = subprocess.run(
+                ["git", "rev-parse", "--git-path", "hooks/pre-commit"],  # noqa: S607 - Git under test
+                cwd=worktree,
+                capture_output=True,
+                timeout=10,
+                check=False,
+            )
+            self.assertEqual(result.returncode, 0)
+            return result.stdout
+
+        shared = clone / ".git" / "config"
+        original = shared.read_bytes()
+        for target in ("config", "extra"):
+            with self.subTest(case=target), mock.patch.dict(os.environ, GIT_CONFIG=str(override)):
+                shared.write_bytes(original)
+                initial = hook_path()
+                before = dispatch.hooks_digest(str(worktree))
+                with (clone / ".git" / target).open("a", encoding="utf-8") as config:
+                    config.write(f"[core]\nhooksPath = changed-{target}\n")
+                self.assertTrue(initial != hook_path())
+                self.assert_config_changed(worktree, before)
+
+    def test_the_coordinator_ignores_shell_differences_but_sees_active_edits(self) -> None:
+        clone = self.config_repo("[include]\npath = extra\n")
+        target = clone / ".git" / "extra"
+        binary = shutil.which("git")
+        assert binary
+        # Model two Git installations with distinct built-in settings on any host.
+        for name in ("first", "second"):
+            folder = self.root / name
+            folder.mkdir()
+            (folder / "real").symlink_to(binary)
+            wrapper = folder / "git"
+            wrapper.write_text('#!/bin/sh\nexec "${0%/*}/real" -c test.install=' + name + ' "$@"\n')
+            wrapper.chmod(0o700)
+        paths = [str(self.root / name) for name in ("first", "second")]
+        injected = {
+            "GIT_CONFIG_COUNT": "1",
+            "GIT_CONFIG_KEY_0": "test.launch",
+            "GIT_CONFIG_VALUE_0": "synthetic",
+        }
+        for case, launch, exit_env in (
+            ("path", {"PATH": os.pathsep.join(paths)}, {"PATH": os.pathsep.join(reversed(paths))}),
+            ("command", injected, {"GIT_CONFIG_COUNT": "0"}),
+        ):
+            with self.subTest(case=case):
+                target.write_bytes(b"")
+                with mock.patch.dict(os.environ, launch):
+                    before = dispatch.hooks_digest(str(clone))
+                with mock.patch.dict(os.environ, exit_env):
+                    self.assertEqual(self.types(self.config_events(clone, before)), [])
+                    target.write_text("[core]\nhooksPath = changed\n")
+                    self.assert_config_changed(clone, before)
+
+    def test_the_coordinator_gets_no_alarm_for_git_tracing(self) -> None:
+        clone = self.config_repo()
+        before = dispatch.hooks_digest(str(clone))
+        with mock.patch.dict(os.environ, GIT_TRACE="1", GIT_TRACE2_EVENT="1"):
+            self.assertEqual(self.types(self.config_events(clone, before)), [])
+            traced = dispatch.hooks_digest(str(clone))
+            self.assertEqual(self.types(self.config_events(clone, traced)), [])
+
     def test_the_coordinator_sees_a_change_to_a_nested_relative_include(self) -> None:
         clone = self.config_repo("[include]\npath = settings/outer\n")
         worktree = add_worktree(clone, "b1", "p4/g1")
@@ -522,6 +592,49 @@ class SupervisorFakeTest(TempDirTest):
         events = self.config_events(clone, unavailable)
         self.assertEqual(self.types(events), ["git_config_changed"])
         self.assertTrue(events[0].get("incomplete") == "before")
+        self.assertTrue(set(events[0]) == {"type", "seq", "t", "job", "incomplete"})
+
+    def test_the_coordinator_gets_no_config_alarm_for_a_command_job(self) -> None:
+        self.add_job("command", cli="cmd", hooks_digest=None)
+        del self.world.table[FAKE_PID]
+        kinds = self.types(self.supervisor().tick())
+        self.assertEqual(kinds.count("exit"), 1)
+        self.assertNotIn("git_config_changed", kinds)
+
+    def test_the_coordinator_is_warned_about_an_incomplete_git_snapshot(self) -> None:
+        clone = self.config_repo()
+        before = dispatch.hooks_digest(str(clone))
+        popen = subprocess.Popen
+        valid = b"file:fixture\0core.flag\ntrue\0"
+
+        # Only replace the selected Git command. Keep the real pipes, exit status,
+        # framing checks and supervisor event path.
+        def check(command: str, output: bytes, warning: bytes, status: int) -> None:
+            def launch(argv: list[str], **kwargs: Any) -> subprocess.Popen[bytes]:
+                if command in argv:
+                    program = (
+                        f"import os; os.write(1, {output!r}); os.write(2, {warning!r}); "
+                        f"raise SystemExit({status})"
+                    )
+                    argv = [sys.executable, "-I", "-c", program]
+                return popen(argv, **kwargs)
+
+            with mock.patch.object(subprocess, "Popen", launch):
+                events = self.config_events(clone, before)
+                self.assertEqual(self.types(events), ["git_config_changed"])
+                self.assertTrue(events[0].get("incomplete") == "after")
+                self.assertTrue(set(events[0]) == {"type", "seq", "t", "job", "incomplete"})
+
+        for case, command, output, warning, status in (
+            ("warning", "--includes", valid, b"warning", 0),
+            ("exit", "--includes", valid, b"", 1),
+            ("empty origin", "--includes", b"\0key\0", b"", 0),
+            ("empty entry", "--includes", b"file:fixture\0\0", b"", 0),
+            ("unterminated", "--includes", valid + b"partial", b"", 0),
+            ("common directory", "--git-common-dir", b".git", b"", 0),
+        ):
+            with self.subTest(case=case):
+                check(command, output, warning, status)
 
     def test_branch_tracking_written_beside_a_delegate_is_not_a_config_change(self) -> None:
         _, clone = make_repo(self.root)
