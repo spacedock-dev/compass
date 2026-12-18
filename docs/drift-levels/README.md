@@ -150,10 +150,10 @@ than the frozen facts, so the prep left all three cut cases out as `cut-not-live
 - The intent is the case's goal and lines, as one revision stamped at 1.0, before every record. The
   owner marked each line against the whole frozen record, so the evidence window opens before all
   of it. DRC-4666's replay stamps its intent the same way.
-- The row is a Claude Code session stopped at the case's own `captured_at` (its cut, or its last
-  recorded fact). That is the moment the case stands at, and the moment the owner marked. It is the
-  one input the replay supplies that the recording does not hold, and the reason replay is possible
-  at all. The reading's scope reads "through the last turn".
+- The row is a Claude Code session stopped at the case's own `captured_at`. An explicit cut sets
+  that time. Without a cut, the replay uses the latest fact, timed by its result where available
+  and otherwise by its start. The replay supplies this stop because the recording lacks one.
+  The reading's scope reads "through the last turn".
 - The route is Codex to OpenAI, the board's route for a Claude Code session on this machine. The run
   refuses if `reading_route.destination("codex")` names anything else. The prompt, the evidence
   rules, the admission of a turn stop and the outcome lines are the press's. With a stored grant
