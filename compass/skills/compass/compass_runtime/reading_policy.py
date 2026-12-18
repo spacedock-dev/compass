@@ -941,6 +941,10 @@ def _transaction(  # noqa: PLR0913 - the optional long-job token joins the same 
             off=_off(db),
             notices=_notices(db),
         )
+        # Under the same writer lock as Pause's notice reset. A stopped lookup
+        # cannot insert a notice after Resume or delete a newer press's notice.
+        if isinstance(operation, dict) and cancelled is not None and cancelled():
+            raise GoalStoppedError
         recorded = _store_notice(db, answer, operation)
         if operation in ("reserve-long-pass", "register-long-job", "reserve-registered-pass"):
             result = _long_operation(
@@ -1853,6 +1857,7 @@ def note(
     content: int,
     tool_output: str,
     now: float,
+    cancelled: Callable[[], bool] | None = None,
 ) -> Notice | None:
     """Record a due notice atomically, refusing the call if the store cannot record it."""
     if config.model_calls_disabled:
@@ -1871,7 +1876,7 @@ def note(
         if kind == "summary":
             answer, recorded = _summary_transaction(config, now, notice)
         else:
-            answer, recorded, _ = _transaction(config, now, notice, provider)
+            answer, recorded, _ = _transaction(config, now, notice, provider, cancelled=cancelled)
     except (OSError, ValueError, RuntimeError, _SQL_ERROR):
         raise RefusedError(_answer(reason="store-unavailable")) from None
     if answer["reason"] == "store-unavailable":

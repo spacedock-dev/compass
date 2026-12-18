@@ -13,6 +13,8 @@ import contextlib
 import http.client
 import json
 import shutil
+import subprocess
+import sys
 import tempfile
 import threading
 import unittest
@@ -427,6 +429,83 @@ class FindGoalRouteTest(unittest.TestCase):
         self.assertEqual("Claude Code", body["route"]["label"])
         self.assertIn(PROMPTS_TEXT[0], calls[0])
 
+    @staticmethod
+    def _transcript(config: Any) -> Path:
+        path = Path(config.state_dir) / "session.jsonl"
+        path.write_text(
+            json.dumps(
+                {
+                    "type": "user",
+                    "message": {"role": "user", "content": PROMPTS_TEXT[0]},
+                    "timestamp": "2023-11-14T22:13:21Z",
+                }
+            )
+            + "\n"
+        )
+        return path
+
+    @contextlib.contextmanager
+    def _summary(self, config: Any, state: Any, runner: Any, resolve: Any) -> Any:
+        path = self._transcript(config)
+        original = runtime_observer.CodexGoalModel
+
+        def caller(*args: Any, **kwargs: Any) -> Any:
+            return original(*args, **kwargs, runner=runner, binary_resolver=resolve)
+
+        with (
+            self._model(),
+            mock.patch.object(runtime_observer, "CodexGoalModel", side_effect=caller),
+            mock.patch.object(runtime_observer, "resolve_transcript", return_value=str(path)),
+            mock.patch.object(
+                runtime_observer, "codex_refusal", return_value=("", str(config.state_dir))
+            ),
+            self._serving(self._app(config, state)) as port,
+        ):
+            yield port
+
+    def _summarize(self, port: int) -> tuple[int, Any]:
+        route = "/api/project-context?project=proj&session=claude:s1&refresh=1&observer_model=1"
+        return self._post(port, None, path=route)
+
+    def _switch(self, port: int, consent: str) -> None:
+        setting = {"press": True, "observer_model": 1, "consent": consent}
+        self.assertEqual(200, self._post(port, setting, path="/api/reading")[0])
+
+    def test_a_reader_gets_the_first_codex_notice_after_resuming_during_lookup(self) -> None:
+        config, state = self._runtime()
+        looking, release = threading.Event(), threading.Event()
+        runs = []
+
+        def resolve(_name: str) -> str:
+            looking.set()
+            self.assertTrue(release.wait(8))
+            return sys.executable
+
+        def runner(argv: list[str], **_kwargs: Any) -> Any:
+            runs.append(argv)
+            Path(argv[argv.index("--output-last-message") + 1]).write_text("First summary")
+            return subprocess.CompletedProcess(argv, 0)
+
+        with self._summary(config, state, runner, resolve) as port, ThreadPoolExecutor(1) as pool:
+            pending = pool.submit(self._summarize, port)
+            try:
+                self.assertTrue(looking.wait(5))
+                self._switch(port, "off")
+                self._switch(port, "on")
+            finally:
+                release.set()
+            self.assertEqual(
+                (409, "stopped-by-pause"), (pending.result()[0], pending.result()[1]["reason"])
+            )
+            self.assertEqual([], runs)
+            notices = reading_policy.status(config, now=NOW)["notices"]
+            status, body = self._summarize(port)
+            self.assertEqual(200, status)
+            self.assertEqual(1, len(runs))
+            self.assertIn("notice", body["observer_model"])
+            self.assertEqual("codex", body["observer_model"]["notice"]["provider"])
+            self.assertNotIn("codex", notices.get("goal", {}))
+
     def test_pausing_after_a_charge_prevents_launch_and_keeps_the_attempt(self) -> None:
         config, state = self._runtime()
         launches = mock.Mock()
@@ -474,17 +553,7 @@ class FindGoalRouteTest(unittest.TestCase):
 
     def _pause_goals(self, *, before_spawn: bool, fail: bool = False) -> None:
         config, state = self._runtime()
-        path = config.state_dir / "session.jsonl"
-        path.write_text(
-            json.dumps(
-                {
-                    "type": "user",
-                    "message": {"role": "user", "content": PROMPTS_TEXT[0]},
-                    "timestamp": "2023-11-14T22:13:21Z",
-                }
-            )
-            + "\n"
-        )
+        path = self._transcript(config)
         started = [threading.Event(), threading.Event()]
         groups = [mock.Mock(), mock.Mock()]
         release = threading.Event()
@@ -512,20 +581,15 @@ class FindGoalRouteTest(unittest.TestCase):
             self._serving(self._app(config, state)) as port,
             ThreadPoolExecutor(max_workers=2) as pool,
         ):
-            route = "/api/project-context?project=proj&session=claude:s1&refresh=1&observer_model=1"
             find = pool.submit(self._post, port, self._press())
-            summary = pool.submit(self._post, port, None, path=route)
+            summary = pool.submit(self._summarize, port)
             try:
                 self.assertTrue(all(event.wait(5) for event in started))
 
-                def switch(consent: str) -> None:
-                    setting = {"press": True, "observer_model": 1, "consent": consent}
-                    self.assertEqual(200, self._post(port, setting, path="/api/reading")[0])
-
-                switch("off")
+                self._switch(port, "off")
                 stopped = [group.cancel.called for group in groups]
                 self.assertEqual(403, self._post(port, self._press())[0])
-                switch("on")
+                self._switch(port, "on")
             finally:
                 release.set()
             if not before_spawn:

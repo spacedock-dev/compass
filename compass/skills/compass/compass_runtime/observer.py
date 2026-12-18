@@ -1359,7 +1359,7 @@ class CodexGoalModel:
             with _MODEL_FLIGHT_LOCK:
                 _MODEL_IN_FLIGHT.discard(key)
 
-    def _note(self) -> None:
+    def _note(self, call: reading_policy.GoalCall) -> None:
         answer = reading_policy.status(self.config, now=self.clock())
         if not answer["consent"]:
             raise reading_policy.RefusedError(answer)
@@ -1373,6 +1373,7 @@ class CodexGoalModel:
             content=reading_policy.CONTENT_VERSION,
             tool_output="",
             now=self.clock(),
+            cancelled=call.stopped.is_set,
         )
         if notice is not None:
             self.notice = notice
@@ -1421,7 +1422,7 @@ class CodexGoalModel:
                     on_spawn=call.on_spawn,
                     binary_resolver=self.binary_resolver,
                     timeout=OBSERVER_MODEL_TIMEOUT_SEC,
-                    before_call=self._note,
+                    before_call=lambda: self._note(call),
                 )
         except reading_policy.RefusedError as exc:
             # A stored off is named as one, though the cap outranks it in the answer.
