@@ -6782,6 +6782,8 @@ class _ToolReportTally:
                 )
                 if flag_result:
                     outcome, source = flag_result, "flag"
+                if outcome == "passed" and not reads_only and records.uncertain_listing(words):
+                    outcome, source = "not-recorded", ""
                 outcome, source = _ci_outcome(
                     ci, outcome, source, text, found.exit_code if found is not None else None
                 )

@@ -991,7 +991,11 @@ class CountedCiBacksTheFloorTest(unittest.TestCase):
 class RecordedCreationTest(unittest.TestCase):
     @staticmethod
     def commands(
-        *calls: tuple[str, str], failed: bool = False, write: bool = False, codex: bool = False
+        *calls: tuple[str, str],
+        failed: bool = False,
+        write: bool = False,
+        codex: bool = False,
+        operation: dict[str, Any] | None = None,
     ) -> list[dict[str, Any]]:
         from compass_runtime import project_context as context  # noqa: PLC0415
 
@@ -1000,7 +1004,11 @@ class RecordedCreationTest(unittest.TestCase):
         )
         for i, (command, output) in enumerate(calls):
             at = SAVE + 2 * i + 1
-            tally.results[str(i)] = context._Result({"is_error": failed, "content": output}, at + 1)
+            tally.results[str(i)] = context._Result(
+                {"is_error": failed, "content": output},
+                at + 1,
+                {"gitOperation": operation} if operation else None,
+            )
             tally.add(at, "/repo", str(i), "Bash", {"command": command})
         if write:
             tally.results["edit"] = context._Result({"is_error": False}, SAVE + 6)
@@ -1021,6 +1029,133 @@ class RecordedCreationTest(unittest.TestCase):
         row = a_reading(goal=criterion(reading.RESULT_CONSISTENT, "m1"))
         row["window_start"] = start
         return analyze(row, evidence([*facts, PASSING.facts[-1]], scan()))
+
+    def test_the_reader_keeps_pytest_current_after_a_read_but_needs_more_than_the_read(
+        self,
+    ) -> None:
+        for cmd in (
+            "git branch -i --list 'main*'",
+            "git branch -vv --no-abbrev",
+            "git branch --column=always",
+            "sed -n -e '# write' -e 1p input",
+            "command env rtk read input",
+            "sed --quiet '1p' f",
+            "sed --silent '1p' f",
+        ):
+            for codex in (False, True):
+                with self.subTest(cmd=cmd, codex=codex):
+                    facts = self.commands(("pytest", ""), (cmd, ""), codex=codex)
+                    fid = next(f["fact_id"] for f in facts if f["subject"] == "check")
+                    for key in ("goal", "line_1"):
+                        row = a_reading(**{key: criterion(reading.RESULT_CONSISTENT, fid)})
+                        self.assertEqual(
+                            levels.NONE_OR_LOW, analyze(row, evidence(facts, scan())).level
+                        )
+                    self.assertEqual([], self.commands((cmd, ""), codex=codex))
+        for cmd in (
+            "git branch -i new",
+            "git branch -vv --no-abbrev -d old",
+            "git branch --column=always new",
+            "sed -n -e '# write' -e '1w out' f",
+            "command env rtk read f > out",
+            "sed --quiet '1w out' f",
+            "sed -n '# print\n1w out' input",
+            "sed --silent '1p' f > out",
+        ):
+            with self.subTest(cmd=cmd):
+                facts = self.commands(("pytest", ""), (cmd, ""))
+                fid = next(f["fact_id"] for f in facts if f["subject"] == "check")
+                row = a_reading(goal=criterion(reading.RESULT_CONSISTENT, fid))
+                self.assertEqual(levels.MEDIUM, analyze(row, evidence(facts, scan())).level)
+
+    def test_the_reader_needs_known_syntax_to_count_a_possible_change_as_completion(self) -> None:
+        for cmd in ("git branch --unknown", "sed --unknown 1p f", "command env env rtk read f"):
+            with self.subTest(cmd=cmd):
+                facts = self.commands((cmd, ""))
+                for fact in facts:
+                    row = a_reading(goal=criterion(reading.RESULT_CONSISTENT, fact["fact_id"]))
+                    self.assertEqual(levels.NOT_ENOUGH, analyze(row, evidence(facts, scan())).level)
+
+    def test_the_reader_cannot_finish_a_goal_with_a_saved_tracker_lookup(self) -> None:
+        for subject in ("command", "check"):
+            for flags in ({}, {"cannot_fail": False}, {"cannot_fail": True}):
+                with self.subTest(subject=subject, flags=flags):
+                    fact = dict(
+                        check("r", SAVE + 1, "passed"),
+                        subject=subject,
+                        listed_by_reader=subject == "check",
+                        summary="gh issue view 1",
+                        **flags,
+                    )
+                    for key in ("goal", "line_1"):
+                        row = a_reading(**{key: criterion(reading.RESULT_CONSISTENT, "r")})
+                        self.assertEqual(
+                            levels.NOT_ENOUGH, analyze(row, evidence([fact], scan())).level
+                        )
+                    live = levels.live_level(
+                        evidence([fact], scan(passed=1)), intent("Close issue 1")
+                    )
+                    self.assertNotEqual(levels.NONE_OR_LOW, live.level)
+                    (entry,) = reading.build_ledger([fact], "claude", "s", tool_output={})
+                    self.assertFalse(entry["work"])
+                    self.assertFalse(reading.check_supports(entry, reading.RESULT_CONSISTENT, SAVE))
+
+    def test_the_reader_recovers_one_aged_check_beside_saved_reads(self) -> None:
+        row = a_reading(
+            line_1=criterion(reading.RESULT_UNVERIFIABLE, why=reading.WHY_CHANGED_AFTER_CHECK)
+        )
+        for cmd in ("", "cat f", "gh issue view 1", "make prep", "pytest"):
+            with self.subTest(cmd=cmd):
+                facts = [dict(check("a", SAVE + 1, "passed", changed=True), summary="pytest")]
+                if cmd:
+                    facts.append(
+                        dict(
+                            check("b", SAVE + 2, "passed", changed=True),
+                            subject="check" if cmd == "pytest" else "command",
+                            summary=cmd,
+                        )
+                    )
+                got = analyze(row, evidence(facts, scan()))
+                if cmd in ("make prep", "pytest"):
+                    self.assertEqual(levels.NOT_ENOUGH, got.level)
+                else:
+                    self.assertEqual(
+                        (levels.MEDIUM, ("pass-then-command",)), (got.level, got.reasons)
+                    )
+
+    def test_the_reader_can_back_the_agents_account_with_a_recorded_pull_request(self) -> None:
+        url = "https://github.com/a/b/pull/2"
+        pr = {"pr": {"action": "created", "number": 2, "url": url}}
+        operation: dict[str, Any]
+        for operation in ({}, {"push": {"branch": "topic"}}, pr):
+            with self.subTest(operation=operation):
+                facts = self.commands(("gh pr create", "mentioned " + url), operation=operation)
+                self.assertEqual(
+                    levels.NONE_OR_LOW if operation == pr else levels.NOT_ENOUGH,
+                    self.goal(facts).level,
+                )
+                self.assertEqual(levels.NOT_ENOUGH, self.goal(facts, SAVE + 3).level)
+                row = a_reading(line_1=criterion(reading.RESULT_CONSISTENT, "m1"))
+                got = levels.analysis_level(
+                    row,
+                    evidence([*facts, PASSING.facts[-1]], scan()),
+                    outcome_lines=1,
+                    line_requests={"line_1": SAVE + 3},
+                )
+                self.assertEqual(levels.NOT_ENOUGH, got.level)
+
+    def test_the_reader_keeps_a_cited_creation_after_writing_files(self) -> None:
+        for cmd in ("gh issue create", "make prep"):
+            with self.subTest(cmd=cmd):
+                facts = self.commands((cmd, "https://github.com/a/b/issues/2"), write=True)
+                fid = next(f["fact_id"] for f in facts if f["subject"] == "command")
+                row = a_reading(line_1=criterion(reading.RESULT_CONSISTENT, fid))
+                self.assertEqual(
+                    levels.NONE_OR_LOW if cmd.startswith("gh") else levels.NOT_ENOUGH,
+                    analyze(row, evidence(facts, scan())).level,
+                )
+                row["window_start"] = SAVE + 3
+                self.assertEqual(levels.NOT_ENOUGH, analyze(row, evidence(facts, scan())).level)
 
     def test_the_reader_distinguishes_a_cited_creation_from_the_agents_word_alone(self) -> None:
         facts = self.commands(("gh project create", "https://github.com/orgs/acme/projects/1"))

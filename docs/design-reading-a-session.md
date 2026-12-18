@@ -8819,6 +8819,11 @@ As with green CI, the level can cite that record even when the model cited only 
 agent's messages. With no done lines the goal itself is the outcome. The agent's word
 alone still leaves the level at Can't tell.
 
+Claude Code can also record a created pull request in its structured command result.
+That record counts within the same window, even if the agent only mentions the pull
+request in passing. A push or a mention alone proves nothing. Later file writes can
+age a test result, but they cannot undo a recorded creation.
+
 The list is closed. GitHub's commands are `gh issue create`, `gh pr create`, `gh project create`,
 `gh release create` and `gh project item-add`. Linear's are `linear issue create` and
 `linear project create`. The URL must name the corresponding kind of artifact on that

@@ -49,6 +49,7 @@ export interface WorkEntry {
   readonly codexHoldUnavailable?: boolean;
   readonly work: boolean;
   readonly readOnly?: boolean;
+  readonly createdArtifact?: boolean;
   readonly result: string;
   readonly resultSource: string;
   /** Why a rule withheld the result, as the collector's closed token; empty where no rule did. */
@@ -106,6 +107,22 @@ function entryWords(fact: Row): string {
   );
 }
 
+// Older boards saved tracker reads as commands or reader-listed checks.
+function savedLookup(fact: Row): boolean {
+  if (fact['subject'] !== 'command' && fact['subject'] !== 'check') return false;
+  if (
+    fact['subject'] === 'command' &&
+    fact['output_redirected'] === true &&
+    fact['cannot_fail'] === false
+  )
+    return false;
+  return /^(?:gh (?:issue (?:view|list)|label list|project (?:view|item-list|field-list)|auth status|pr (?:diff|checks|view)|run (?:view|list|watch))|glab (?:ci (?:status|list|get|trace)|mr view))(?:\s|$)/.test(
+    String(fact['summary'] || '')
+      .trim()
+      .replace(/\s+/g, ' '),
+  );
+}
+
 export function workEntries(session: Row, semantic: unknown): WorkEntry[] {
   const key = compatSessKey(session);
   const facts = isRecord(semantic) && Array.isArray(semantic['facts']) ? semantic['facts'] : [];
@@ -114,6 +131,8 @@ export function workEntries(session: Row, semantic: unknown): WorkEntry[] {
     .sort(order)
     .map((fact) => {
       const evidence = isRecord(fact['evidence']) ? fact['evidence'] : {};
+      const readOnly = fact['read_only'] === true || savedLookup(fact);
+      const createdArtifact = fact['subject'] === 'command' && fact['created_artifact'] === true;
       const claim = String(fact['actor_claim'] || '');
       const holdUnavailable =
         session['harness'] === 'codex' &&
@@ -137,19 +156,15 @@ export function workEntries(session: Row, semantic: unknown): WorkEntry[] {
         copied: fact['copied'] === true,
         ...(fact['codex_held'] === true || holdUnavailable ? { codexHeld: true } : {}),
         ...(holdUnavailable ? { codexHoldUnavailable: true } : {}),
-        ...(fact['read_only'] === true ? { readOnly: true } : {}),
-        work:
-          fact['read_only'] !== true &&
-          fact['subject'] !== 'helper' &&
-          workOn(session['harness'], fact['type']),
+        ...(createdArtifact ? { createdArtifact: true } : {}),
+        ...(readOnly ? { readOnly: true } : {}),
+        work: !readOnly && fact['subject'] !== 'helper' && workOn(session['harness'], fact['type']),
         result: String(fact['result'] || ''),
         resultSource: String(fact['result_source'] || ''),
         resultReason: String(fact['result_reason'] || ''),
         earlierFailed: fact['earlier_failed'] === true,
         beforeLastChange: fact['before_last_change'] === true,
-        changedAfter:
-          fact['changed_after'] === true &&
-          !(fact['subject'] === 'command' && fact['created_artifact'] === true),
+        changedAfter: fact['changed_after'] === true && !createdArtifact,
         readIncomplete: fact['read_incomplete'] === true,
         ...(fact['cannot_fail'] === true ? { cannotFail: true } : {}),
         ...(fact['listed_by_reader'] === true ? { listedByReader: true } : {}),

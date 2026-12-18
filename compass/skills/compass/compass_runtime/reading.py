@@ -573,6 +573,8 @@ def read_only_report(entry: Mapping[str, Any]) -> bool:
 
 def cannot_fail(entry: Mapping[str, Any]) -> bool:
     """A bound CI result keeps its own rules. An old read never proves an outcome."""
+    if entry.get("subject") == CHECK_SUBJECT:
+        return entry.get("cannot_fail") is True or read_only_report(entry)
     if entry.get("subject") not in (COMMAND_SUBJECT, CI_SUBJECT):
         return False
     flag = entry.get("cannot_fail")
@@ -2814,6 +2816,8 @@ def _add_report_fields(
     when tool output was given."""
     row["subject"] = str(fact.get("subject") or "")
     row["result"] = str(fact.get("result") or "")
+    if recorded_creation(fact):
+        row["created_artifact"] = True
     row["stale"] = fact.get("before_last_change") is True
     row["written_after"] = fact.get("written_after") is True
     row["earlier_failed"] = fact.get("earlier_failed") is True
@@ -4662,7 +4666,7 @@ def failed_checks_after_person(
         for f in facts
         if f.get("type") == TOOL_REPORT_TYPE
         and f.get("subject") in subjects
-        and not (f.get("subject") != CHECK_SUBJECT and cannot_fail(f))
+        and not cannot_fail(f)
         and f.get("result") == RESULT_FAILED
         and (at := evidence_at(f)) is not None
         and at > start
@@ -4731,7 +4735,9 @@ def check_supports(  # noqa: PLR0911 - one return per kind of entry
     ):
         # A command that cannot fail carries nothing, whichever verdict is asked for.
         return False
-    if entry.get("subject") == HELPER_SUBJECT:
+    if entry.get("subject") == HELPER_SUBJECT or (
+        entry.get("subject") == CHECK_SUBJECT and cannot_fail(entry)
+    ):
         return False
     if not is_report and entry.get("subject") != CHECK_SUBJECT:
         return not _subjectless_pi_check(entry)
@@ -4766,7 +4772,7 @@ def check_supports(  # noqa: PLR0911 - one return per kind of entry
     if result == RESULT_CONSISTENT:
         return (
             entry.get("result") == RESULT_PASSED
-            and entry.get("stale") is not True
+            and (entry.get("stale") is not True or recorded_creation(entry))
             and entry.get("changed_after") is not True
             and entry.get("read_incomplete") is not True
         )

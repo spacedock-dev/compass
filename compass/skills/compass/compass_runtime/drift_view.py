@@ -206,6 +206,7 @@ class Entry:
     source: str
     summary: str = ""
     read_only: bool = False
+    created_artifact: bool = False
     ci_counts: bool = False
     compass_turn: bool = False
     codex_held: bool = False
@@ -328,6 +329,7 @@ def work_entries(session: dict[str, Json], semantic: Json) -> list[Entry]:
             and _work_on(session.get("harness"), fact.get("type")),
             result=_text(fact.get("result")),
             earlier_failed=fact.get("earlier_failed") is True,
+            created_artifact=reading.recorded_creation(fact),
             before_last_change=fact.get("before_last_change") is True,
             changed_after=fact.get("changed_after") is True and not reading.recorded_creation(fact),
             read_incomplete=fact.get("read_incomplete") is True,
@@ -766,11 +768,9 @@ def check_supports(  # noqa: PLR0911 - one return per kind of entry, as the page
             )
         )
     report = entry.type == "tool_report"
-    if entry.subject in ("command", "ci_command") and (
-        not report or entry.cannot_fail or entry.read_only
-    ):
+    if entry.subject in ("command", "ci_command") and (not report or entry.cannot_fail):
         return False
-    if entry.subject == "helper":
+    if entry.read_only or entry.subject == "helper":
         return False
     if not report and entry.subject != "check":
         return not (entry.type == "result" and entry.source.startswith(_PI_CHECK_SOURCE))
@@ -802,7 +802,7 @@ def check_supports(  # noqa: PLR0911 - one return per kind of entry, as the page
     if result == reading.RESULT_CONSISTENT:
         return (
             entry.result == "passed"
-            and not entry.before_last_change
+            and (not entry.before_last_change or entry.created_artifact)
             and not entry.changed_after
             and not entry.read_incomplete
         )

@@ -67,7 +67,54 @@ describe('a command or CI read in the shape contract', () => {
     expect(entryNumbering(session, { entries }, {}).all.map((row) => row.id)).toEqual(['test']);
   });
 
-  it('lets the reader keep a verified creation after a later command', () => {
+  it.each(['command', 'check'])(
+    'keeps a saved %s lookup out of the reader’s evidence',
+    (subject) => {
+      const session = { harness: 'claude', sid: 's' };
+      for (const cannot_fail of [undefined, false, true]) {
+        const [row] = workEntries(session, {
+          facts: [
+            {
+              source_session: session,
+              type: 'tool_report',
+              subject,
+              summary: 'gh issue view 1',
+              listed_by_reader: subject === 'check',
+              cannot_fail,
+              result: 'passed',
+              at: 150,
+            },
+          ],
+        });
+        expect(row?.work).toBe(false);
+        expect(row && checkSupports(row, CONSISTENT, 100)).toBe(false);
+      }
+    },
+  );
+
+  it.each([
+    ['check', 'pytest'],
+    ['ci_command', 'gh pr checks 1'],
+  ])('lets the reader count a genuine %s', (subject, summary) => {
+    const session = { harness: 'claude', sid: 's' };
+    const [row] = workEntries(session, {
+      facts: [
+        {
+          source_session: session,
+          type: 'tool_report',
+          subject,
+          summary,
+          listed_by_reader: subject === 'check',
+          result: 'passed',
+          at: 150,
+        },
+      ],
+    });
+    expect(row?.work).toBe(true);
+    expect(row && checkSupports(row, CONSISTENT, 100)).toBe(true);
+  });
+
+  it('lets the reader keep a verified creation after a later write', () => {
     const session = { harness: 'claude', sid: 's' };
     const fact = {
       source_session: session,
@@ -77,9 +124,15 @@ describe('a command or CI read in the shape contract', () => {
       result: 'passed',
       changed_after: true,
       created_artifact: true,
+      before_last_change: true,
     };
     const [creation] = workEntries(session, { facts: [fact] });
     expect(creation && checkSupports(creation, CONSISTENT, 100)).toBe(true);
+    expect(creation && checkSupports(creation, CONSISTENT, 151)).toBe(false);
+    const [plain] = workEntries(session, {
+      facts: [{ ...fact, changed_after: false, created_artifact: false }],
+    });
+    expect(plain && checkSupports(plain, CONSISTENT, 100)).toBe(false);
   });
 
   it.each(['command', 'ci_command'])('carries a consistent or a departure (%s)', (subject) => {

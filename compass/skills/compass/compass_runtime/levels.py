@@ -283,7 +283,11 @@ def _at(fact: Mapping[str, Any]) -> float | None:
 
 
 def _checks(evidence: Evidence) -> list[Mapping[str, Any]]:
-    return [f for f in evidence.facts if f.get("subject") == reading.CHECK_SUBJECT]
+    return [
+        f
+        for f in evidence.facts
+        if f.get("subject") == reading.CHECK_SUBJECT and not reading.cannot_fail(f)
+    ]
 
 
 def _ci_reads(evidence: Evidence, consumer: str = "live_level") -> list[Mapping[str, Any]]:
@@ -705,6 +709,7 @@ class _LineTally:
                 continue
             if (
                 entry.get("subject") == reading.COMMAND_SUBJECT
+                and not reading.cannot_fail(entry)
                 and entry.get("changed_after")
                 and entry.get("result") == reading.RESULT_PASSED
                 and not reading._before_window(entry, window)  # noqa: SLF001
@@ -725,11 +730,13 @@ class _LineTally:
         return [
             entry_id
             for entry_id, entry in self.by_id.items()
-            if entry.get("created_artifact") is True
+            if (
+                entry.get("created_artifact") is True
+                and entry.get("subject") in (reading.COMMAND_SUBJECT, reading.PR_SUBJECT)
+            )
             and reading._citable(entry)  # noqa: SLF001
-            and entry.get("subject") == reading.COMMAND_SUBJECT
             and entry.get("work") is True
-            and entry.get("result") == reading.RESULT_PASSED
+            and reading.check_supports(entry, reading.RESULT_CONSISTENT, window)
             and (at := reading.evidence_at(entry)) is not None
             and at > 0
             and at >= window
@@ -779,7 +786,11 @@ def _analysis_entries(facts: Sequence[Mapping[str, Any]]) -> dict[str, reading.L
             entry["changed_after"] = fact.get(
                 "changed_after"
             ) is True and not reading.recorded_creation(fact)
-            entry["created_artifact"] = fact.get("created_artifact") is True
+            if (
+                entry.get("subject") == reading.PR_SUBJECT
+                and fact.get("source_kind") == "pr_created"
+            ):
+                entry["created_artifact"] = True
             entries[entry["id"]] = entry
     return entries
 
