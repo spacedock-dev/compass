@@ -370,23 +370,13 @@ COMPATIBLE_PARSER_STAMPS: dict[str, str] = {
     ),
     # approve_google_send checks reviewed Google inventories only. Codex case derivation never calls
     # it.
-    "95f99f744f8db3636bfa9466e34c65b62045ee924c0ec535825cb29215bd9e85": (
-        "45cb2e098cc4109cd170a9fb8495994ed0a466addc9492c33c3cf51b525676d6"
+    "14d5fd3fdaaf4cecbe3bec275246c70cea8580e8f693490b65a6d6f7ecd28767": (
+        "86a2eff36e064d7488dfb0492707688b62ba76eb714546dbd7dc2e7866102214"
     ),
-    "fd39f466de20e673120b4cbdbc7fe60467e2304e324ca322419e3be13728fcaa": (
-        "73481c391bf00e3b1f17dfc663fa3177261367e5f5f597d6213669b8c4f3b317"
+    "15504bc1208a27ef532bd9e12568c755dd3a9d5bb1117ac45baefa17c465c370": (
+        "4255678a3fc43ca41d339ccf36644a053530381253fe6ff4f53dafa13fdbea4c"
     ),
-    "5f20c9dacea4b94628a18e07db5a657e97da3af051164a8ff5788003bff717a5": (
-        "a8089689158dbd9bb5cc4befea447a880f87d6815642afb0e78c74dda384c258"
-    ),
-    # Only approve_google_send diagnostics changed. Codex derivation does not call it.
-    "47f4506a43b4e1ab4115b1ec5d605b15962c92c6fcdfd31f4d44562e87d152c8": (
-        "45cb2e098cc4109cd170a9fb8495994ed0a466addc9492c33c3cf51b525676d6"
-    ),
-    "527025cccf5a53964f52df38ce79c125064dc4914d82a6032522272d7eb0d8ca": (
-        "73481c391bf00e3b1f17dfc663fa3177261367e5f5f597d6213669b8c4f3b317"
-    ),
-    "03c7145f174281d53f154520fcc814f52d4823f018202000d44da420d0f46f92": (
-        "a8089689158dbd9bb5cc4befea447a880f87d6815642afb0e78c74dda384c258"
+    "e0a76fab025e93c6765cea202a13b9cf6cd7ba733532f707294bacf4b5f95ea6": (
+        "d0f843f5f0ace2ad1e1eab635985b2fb9736a7ab84eb5ac289691901ba854c1e"
     ),
 }
