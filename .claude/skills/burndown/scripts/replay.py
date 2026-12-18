@@ -24,6 +24,7 @@ import contextlib
 import datetime as dt
 import difflib
 import http.server
+import importlib.util
 import json
 import os
 import shutil
@@ -120,6 +121,10 @@ def guard_model(log: str) -> None:
 
     reading_policy.GuardedModel = Refused  # type: ignore[misc]
 
+    # Older archives predate summaries. A present module that fails to import or
+    # lacks its guard must still stop startup.
+    if importlib.util.find_spec("compass_runtime.summary_jobs") is None:
+        return
     from compass_runtime import summary_jobs  # noqa: PLC0415 (after guarding reading imports)
 
     summary = getattr(summary_jobs, "GuardedSummaryModel", None)
