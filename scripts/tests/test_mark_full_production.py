@@ -21,6 +21,8 @@ import analyze_campaign
 import mark_abstention
 import score_abstention
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
 if TYPE_CHECKING:
     from tests.test_abstention_claude import _transcript
     from tests.test_study_redaction import QUOTED_CURL
