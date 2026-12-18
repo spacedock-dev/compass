@@ -277,9 +277,15 @@ def stop(board: subprocess.Popen[bytes], port: int) -> None:
         time.sleep(0.2)
 
 
+# The board is on loopback, which never needs a proxy. A plain urlopen asks the system for proxy
+# settings (on macOS through the network configuration), and one that claims loopback can hold a
+# request until it times out, so the replay opens its own connections with proxies switched off.
+_LOOPBACK = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+
 def get(port: int, route: str, timeout: float = 120) -> bytes:
     request = urllib.request.Request(f"http://127.0.0.1:{port}{route}", method="GET")
-    with urllib.request.urlopen(request, timeout=timeout) as response:  # noqa: S310 (loopback)
+    with _LOOPBACK.open(request, timeout=timeout) as response:
         body: bytes = response.read()
         return body
 
@@ -302,6 +308,9 @@ def wait_ready(
     # A wait that fails on one runner and nowhere else is unreadable without what was tried and
     # what the board printed, so the refusal carries both.
     detail = f"; the last attempt raised {last!r}" if last else ""
+    proxies = urllib.request.getproxies()
+    if proxies:
+        detail += f"; the system names proxies {sorted(proxies)}, which the replay does not use"
     tail = board_output(out) if out else ""
     raise ReplayError(
         f"the board did not answer on port {port} within {timeout:.0f} s{detail}{tail}"
