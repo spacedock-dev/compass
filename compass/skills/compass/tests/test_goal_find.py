@@ -562,6 +562,138 @@ class FindGoalRouteTest(unittest.TestCase):
         self.assertEqual({"ok": False, "produced": False, "reason": "unstopped-after-pause"}, body)
         self.assertEqual(1, self._used(config))
 
+    def test_a_reader_who_resumes_during_find_preflight_spends_nothing(self) -> None:
+        config, state = self._runtime()
+
+        def resume(_model: Any) -> bool:
+            reading_policy.pause(config, now=NOW)
+            reading_policy.resume(config, now=NOW)
+            return True
+
+        with (
+            self._model() as calls,
+            mock.patch.object(runtime_reading.ClaudeReadingModel, "available", resume),
+            self._serving(self._app(config, state)) as port,
+        ):
+            status, body = self._post(port, self._press())
+        self.assertEqual((409, "stopped-by-pause"), (status, body["reason"]))
+        self.assertEqual([], calls)
+        self.assertEqual(0, self._used(config))
+
+    def test_a_reader_sees_the_find_charge_on_the_first_board_read_after_pause(self) -> None:
+        config, state = self._runtime()
+
+        def pause(_spawn: Any, _runner: Any) -> None:
+            # Isolate Find's invalidation from the pause endpoint's own cache clear.
+            reading_policy.pause(config, now=NOW)
+
+        with self._model(block=pause), self._serving(self._app(config, state)) as port:
+            self.assertEqual(0, self._post(port, None, path="/api/data")[1]["reading"]["used"])
+            status, body = self._post(port, self._press())
+            self.assertEqual((409, "stopped-by-pause"), (status, body["reason"]))
+            self.assertEqual(1, self._post(port, None, path="/api/data")[1]["reading"]["used"])
+        self.assertEqual(1, self._used(config))
+
+    def test_a_reader_can_pause_both_goals_at_the_last_launch_check(self) -> None:
+        lock = runtime_supervise._LOCK
+
+        @contextlib.contextmanager
+        def pause_at_lock() -> Any:
+            # The runner already checked. Only the check inside supervise.run remains.
+            reading_policy.pause(config, now=NOW)
+            with lock:
+                yield
+
+        def find(spawn: Any, runner: Any) -> None:
+            with mock.patch.object(runtime_supervise, "_LOCK", pause_at_lock()):
+                runner(["fake"], on_spawn=spawn)
+
+        for summary in (False, True):
+            with (
+                self.subTest(summary=summary),
+                mock.patch.object(runtime_supervise, "_spawn", side_effect=OSError) as launch,
+            ):
+                config, state = self._runtime()
+                if summary:
+                    with (
+                        self._summary(
+                            config, state, runtime_supervise.run, lambda _: sys.executable
+                        ) as port,
+                        mock.patch.object(runtime_supervise, "_LOCK", pause_at_lock()),
+                    ):
+                        status, body = self._summarize(port)
+                else:
+                    with self._model(block=find), self._serving(self._app(config, state)) as port:
+                        status, body = self._post(port, self._press())
+                self.assertEqual((409, "stopped-by-pause"), (status, body["reason"]))
+                launch.assert_not_called()
+
+    def test_a_reader_stopping_before_codex_runs_gets_no_notice_or_answer(self) -> None:
+        config, _ = self._runtime()
+        runner = mock.Mock(side_effect=OSError)
+        caller = runtime_observer.CodexGoalModel(
+            config,
+            runner=runner,
+            binary_resolver=lambda _: sys.executable,
+            consent=True,
+            session_key="claude:s1",
+            clock=lambda: NOW,
+        )
+
+        def pause(*_args: Any) -> dict[str, Any]:
+            self.assertIsNotNone(caller.notice)
+            reading_policy.pause(config, now=NOW)
+            return {}
+
+        with (
+            mock.patch.object(
+                runtime_observer, "codex_refusal", return_value=("", str(config.state_dir))
+            ),
+            mock.patch.object(runtime_observer, "_spawn_hook", side_effect=pause),
+        ):
+            self.assertIsNone(caller(PROMPTS_TEXT[0], ""))
+        self.assertEqual("stopped-by-pause", caller.metadata()["status"])
+        self.assertIsNone(caller.notice)
+        runner.assert_not_called()
+
+    def test_a_readers_find_waits_for_pause_to_be_stored_before_registering(self) -> None:
+        config, state = self._runtime()
+        lock = reading_policy._GOAL_LOCK
+        store = reading_policy._store_pause
+        writing, registering = threading.Event(), threading.Event()
+        blocked: list[bool] = []
+
+        class Admission:
+            def __enter__(self) -> None:
+                if writing.is_set():
+                    blocked.append(lock.locked())
+                    registering.set()
+                lock.acquire()
+
+            def __exit__(self, *_args: object) -> None:
+                lock.release()
+
+        def hold(*args: Any, **kwargs: Any) -> Any:
+            writing.set()
+            self.assertTrue(registering.wait(5))
+            writing.clear()
+            return store(*args, **kwargs)
+
+        with (
+            self._model() as calls,
+            self._serving(self._app(config, state)) as port,
+            mock.patch.object(reading_policy, "_GOAL_LOCK", Admission()),
+            mock.patch.object(reading_policy, "_store_pause", side_effect=hold),
+            ThreadPoolExecutor(1) as pool,
+        ):
+            pause = pool.submit(reading_policy.pause, config, now=NOW)
+            self.assertTrue(writing.wait(5))
+            status, body = self._post(port, self._press())
+            self.assertTrue(pause.result()[0]["off"])
+        self.assertEqual([True], blocked)
+        self.assertEqual((403, "model-calls-paused"), (status, body["reading"]["reason"]))
+        self.assertEqual([], calls)
+
     def test_pausing_after_a_charge_prevents_launch_and_keeps_the_attempt(self) -> None:
         config, state = self._runtime()
         launches = mock.Mock()
