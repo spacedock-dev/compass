@@ -35,7 +35,9 @@ These bind you whatever the task file says. The run directory is `{{RUN_DIR}}`.
 - Do not run `scripts/pre_pr.py`. Never edit a version field or the `docs-synced-through` marker.
 - Failures in `test_http_api` (loopback ports), `test_lifecycle.InstalledContractCharacterizationTest`
   (a `--diagnose` timeout) and `test_quota` (socket timeouts) are usually contention. Rerun the module
-  alone and report both results. Any other failure you cannot explain goes in your hand-back's
+  alone and report both results. A failure in a module your change touches is never put down to
+  load until you have rerun that module alone on your starting head and on your branch; the
+  hand-back checker refuses it otherwise. Any other failure you cannot explain goes in your hand-back's
   `Unexplained failures` section, never into the flaky ledger.
 - Docs follow `.agents/skills/sync-docs/SKILL.md`, including its voice rules. Public docs carry no
   internal tracker keys or links.
