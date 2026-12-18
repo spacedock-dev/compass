@@ -590,6 +590,9 @@ skill's:
   fixture fail under a long `TMPDIR` too. The agent rules now forbid setting it for a suite run.
 - i6 rebased a branch that carried compatible parser stamps onto a `main` that had changed
   fingerprinted files, which left its stamps stale. The agent rules now say to take `main`'s copies
-  and recompute after such a rebase.
+  and recompute after such a rebase. The coordinator then applied `--add` to f4 and f8 too, whose
+  builds had refreshed only the fixture because the Codex derivation reaches their change, and
+  #1733 merged a compatible claim the owner's rule forbids. The rule now redoes the branch's own
+  decision instead of always adding entries.
 - The builder rule for page growth now gives the sentence's wording, which `resolve_page.py`
   needs to find the branch's sentence.
