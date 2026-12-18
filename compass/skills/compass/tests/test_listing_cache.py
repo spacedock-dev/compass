@@ -324,6 +324,26 @@ class TheListingRebuildsOnlyWhatChangedTest(unittest.TestCase):
         tally.entries(SID)
         return tally
 
+    def test_the_reader_keeps_write_reasons_positions_and_background_counts_on_replay(self) -> None:
+        tally = self.tally(0)
+        for name, tool, fields in (
+            ("edit", "Write", {"file_path": SESSION_DIR + "/zeta.md"}),
+            ("check", "Bash", {"command": "pytest a.py"}),
+            ("poll", "Bash", {"command": "gh pr checks &"}),
+            ("test", "Bash", {"command": "pytest &"}),
+        ):
+            tally.results[name] = pc._Result({"is_error": False, "content": ""}, 1001.0)
+            tally.add(1000.0, SESSION_DIR, name, tool, fields)
+        binding = mock.Mock()
+        binding.bound.return_value = True
+        tally.ci_binding = binding
+        saved = live_estimate._checkpoint(tally)
+        rows = saved.entries(SID, mock.Mock(anchor=lambda _at: 1))
+        check = next(row for row in rows if row["subject"] == "check")
+        self.assertTrue(check.get("written_after"))
+        self.assertEqual(2, check["ordinal_sub"])
+        self.assertEqual(2, saved.scan["background_checks"])
+
     def test_one_added_check_builds_one_entry(self) -> None:
         tally = self.tally(40)
         block = {"type": "tool_result", "tool_use_id": "new", "content": _PASSED}
