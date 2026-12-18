@@ -582,8 +582,7 @@ def _first_check(board: Row, row: Row, now: float) -> Row | None:
         return None
     if not route.get("provider"):
         return dict(drift_steps.panel_step("noReader", press=False, paused=False))
-    gate = board.get("reading_check", annotation_store.published_check())
-    refusal = terminal_drift.press_refusal(board | {"reading_check": gate}, row, now)
+    refusal = terminal_drift.press_refusal(board, row, now)
     if not refusal:
         return {
             "kind": "check-progress",
@@ -609,6 +608,8 @@ def _first_check(board: Row, row: Row, now: float) -> Row | None:
             "check has not been recorded. It waits on a later release. Nothing in this "
             "panel lifts it."
         )
+    # Match firstLayerRefusal without changing the terminal's wording.
+    refusal = re.sub(r"^This harness sends no events, ", "This agent sends no events, ", refusal)
     return {"kind": "wait", "sentence": refusal, "control": None}
 
 

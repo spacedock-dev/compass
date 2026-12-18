@@ -295,6 +295,7 @@ class PaseoTest(RuntimeTestCase):
                 "generated": 1000,
                 "reading_routes": data["routes"],
                 "reading": data["reading"],
+                "reading_check": "accepted",
             }
             context = {
                 "semantic": {"facts": data["facts"]},
@@ -337,7 +338,7 @@ class PaseoTest(RuntimeTestCase):
 
     def test_a_reader_can_check_work_without_a_passing_test(self) -> None:
         self.data["sessions"][0]["annotation_assessment"] = None
-        self.data["reading_jobs"] = {}
+        self.data.update(reading_jobs={}, reading_check="accepted")
         words = terminal_fixture.ANextStepUnderEveryReasonTest.words()["panel"]
         for level, reasons, step in (
             ("not_enough", None, "moreWork"),
@@ -376,7 +377,7 @@ class PaseoTest(RuntimeTestCase):
 
     def test_a_reader_gets_the_monitors_own_step_unless_the_estimate_raised_its_level(self) -> None:
         self.data["sessions"][0]["annotation_assessment"] = None
-        self.data["reading_jobs"] = {}
+        self.data.update(reading_jobs={}, reading_check="accepted")
         words = terminal_fixture.ANextStepUnderEveryReasonTest.words()["panel"]
         for raised, step in ((True, "fixCheck"), (False, "checkFirst")):
             monitor = {
@@ -402,6 +403,12 @@ class PaseoTest(RuntimeTestCase):
         words = terminal_fixture.ANextStepUnderEveryReasonTest.words()["panel"]
         ready = {"ok": True, "reason": None, "until": None, "sentence": None}
         held = {"ok": False, "reason": "settling", "until": 1001, "sentence": "Still settling."}
+        unobservable = {
+            "ok": False,
+            "reason": "unobservable",
+            "until": None,
+            "sentence": "No events.",
+        }
         paused = {"reason": "model-calls-paused"}
         capped = {"reason": "daily-cap", "retry_at": 2000}
         for monitor in (None, {"level": "high", "floor_applied": False}):
@@ -409,6 +416,7 @@ class PaseoTest(RuntimeTestCase):
                 leases.return_value.state.return_value = {"on": bool(monitor), "level": monitor}
                 for provider, policy, eligibility, kind, sentence in (
                     (None, paused, held, None, words["noReader"]["sentence"]),
+                    (None, paused, ready, None, words["noReader"]["sentence"]),
                     ("claude", paused, ready, "resume-ai", "Resume AI use on the Compass board."),
                     (
                         "claude",
@@ -419,6 +427,13 @@ class PaseoTest(RuntimeTestCase):
                     ),
                     ("claude", capped, ready, "wait", "Daily check limit reached."),
                     ("claude", {}, held, "wait", "Ready in a few seconds."),
+                    (
+                        "claude",
+                        {},
+                        unobservable,
+                        "wait",
+                        "This agent sends no events, so Check progress opens only while it runs.",
+                    ),
                     ("claude", capped, held, "wait", "Ready in a few seconds."),
                     ("claude", {}, ready, "check-progress", words["checkFirst"]["sentence"]),
                 ):
@@ -433,8 +448,11 @@ class PaseoTest(RuntimeTestCase):
                             expected["kind"] = kind
                         self.assertEqual(expected, body["next_step"])
                         self.assertEqual(policy.get("retry_at"), body.get("retry_at"))
-                        self.assertIs(
-                            body["session"]["reading_eligibility"]["ok"], kind == "check-progress"
+                        expected_eligibility = eligibility
+                        if eligibility["ok"] and kind != "check-progress":
+                            expected_eligibility = {**ready, "ok": False, "sentence": sentence}
+                        self.assertEqual(
+                            expected_eligibility, body["session"]["reading_eligibility"]
                         )
 
     def test_a_reader_can_check_at_the_end_of_settling_only_if_the_other_gates_pass(self) -> None:
@@ -442,17 +460,30 @@ class PaseoTest(RuntimeTestCase):
         row["annotation_assessment"] = None
         self.data["reading_jobs"] = {}
         context: dict[str, Any] = {"sources": {"work": {"drift_views": [{"lines": []}]}}}
-        for until, policy, gate, kind in (
-            (1001, {}, "passed", "wait"),
-            (None, {}, "passed", "wait"),
-            (1000, {}, "accepted", "check-progress"),
-            (999, {}, "passed", "check-progress"),
-            (999, {"reason": "model-calls-paused"}, "passed", "resume-ai"),
-            (999, {"reason": "daily-cap"}, "passed", "wait"),
-            (999, {}, "not-run", "wait"),
+        build_refusal = (
+            "Progress checks are unavailable in this build because the required accuracy "
+            "check has not been recorded. It waits on a later release. Nothing in this "
+            "panel lifts it."
+        )
+        check = "Check progress to read the record against your goal."
+        resume = "Resume AI use on the Compass board."
+        for until, policy, gate, kind, sentence in (
+            (1001, {}, "passed", "wait", "Ready in a few seconds."),
+            (None, {}, "passed", "wait", "Ready in a few seconds."),
+            (1000, {}, "accepted", "check-progress", check),
+            (999, {}, "passed", "check-progress", check),
+            (999, {"reason": "model-calls-paused"}, "passed", "resume-ai", resume),
+            (999, {"reason": "daily-cap"}, "passed", "wait", "Daily check limit reached."),
+            (999, {}, "not-run", "wait", build_refusal),
+            (999, None, "not-run", "wait", terminal_drift.MODEL_UNREAD),
+            (999, {}, None, "wait", build_refusal),
         ):
             with self.subTest(until=until, policy=policy, gate=gate):
-                self.data.update(reading=policy, reading_check=gate)
+                self.data["reading"] = policy
+                if gate is None:
+                    self.data.pop("reading_check", None)
+                else:
+                    self.data["reading_check"] = gate
                 held = {
                     "ok": False,
                     "reason": "settling",
@@ -462,17 +493,19 @@ class PaseoTest(RuntimeTestCase):
                 row["reading_eligibility"] = held.copy()
                 self.app.clock = mock.Mock(side_effect=[1000, 1001])
                 body = paseo.panel(self.app, self.data, row, context, {"entries": []}, None)
-                self.assertEqual(kind, body["next_step"].get("kind"))
-                published = body["session"]["reading_eligibility"]
-                self.assertIs(published["ok"], kind == "check-progress")
-                if until is None or until > 1000:
-                    self.assertEqual(held, published)
-                else:
-                    self.assertIsNone(published["until"])
-                    self.assertNotEqual("Still settling.", published["sentence"])
-                    if published["ok"]:
-                        self.assertIsNone(published["reason"])
-                        self.assertIsNone(published["sentence"])
+                self.assertEqual(
+                    {"kind": kind, "sentence": sentence, "control": None}, body["next_step"]
+                )
+                expected = held
+                if until is not None and until <= 1000:
+                    allowed = kind == "check-progress"
+                    expected = {
+                        "ok": allowed,
+                        "reason": None,
+                        "until": None,
+                        "sentence": None if allowed else sentence,
+                    }
+                self.assertEqual(expected, body["session"]["reading_eligibility"])
                 self.assertEqual(held, row["reading_eligibility"])
                 self.app.clock.assert_called_once_with()
 
