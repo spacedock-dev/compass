@@ -7,8 +7,9 @@ and a clean [replay](land.md#before-opening). One lens round per PR.
 
 - **Self-verify:** no lens. **Low risk** (standard tier, S or smaller, no serial surface): one lens.
   **Standard:** two lenses from different model families. **Full adversarial:** a third lens of
-  another model, then an arbiter. A run with no Codex or AGY uses Claude models of two sizes and
-  says the families matched.
+  another model, then an arbiter; the plan's estimate carries one fix round for it.
+- **Lens b on Compass Python is Claude, not AGY**: AGY's sandbox refuses `setpgid`, so session
+  tests wait out their timeouts and the lens is capped before it reports. AGY suits npm work.
 - Each lens gets its own detached worktree at the reviewed head
   (`wt.py new <run-dir> rv-<g>-a --detach --base <head> --group <g>`) and a probe directory under the
   run directory. A lens never shares a builder's worktree.

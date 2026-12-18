@@ -555,3 +555,17 @@ Measured on the open-issues burndown of 2026-12-18, each a recurring cost:
   to re-measure; `resolve_page.py --base <parent>` settles that stop too.
 - To fit the full-run load, the build card points to the agent rules for the mutant limit, and the
   cleanup card drops a sentence restating why the ledger exists.
+
+## [Lens b on Compass Python](cards/review.md#lenses) and [the full-adversarial fix round](cards/review.md#lenses), 2026-12-18
+
+- On the open-issues burndown of 2026-12-18, 4 of 4 AGY lenses on Compass Python groups reached
+  their caps with no report. AGY's sandbox refuses `setpgid`, so every test that starts a child in
+  its own session waited out its full timeout: single-module runs took 15 to 20 minutes and more
+  (lens-f4-b, lens-w2-b and both of their relaunches). It was not a deadlock; the main thread sat in
+  a `time.sleep` poll. Two AGY lenses on paseo-plugins npm work finished in about 8 minutes. Lens
+  b on Compass Python is now Claude, and the delegate card's table says so.
+- Every full-adversarial group in that run drew a blocker from a lens and needed a fix round: k3,
+  f4, w2, i5 and f11. The plan's estimate now carries one fix round for that tier from the start.
+- To fit the full-run load, the review card's note on runs without Codex or AGY moved into the
+  delegate card's section on them, and the delegate card drops a reminder to stop one-shot agents
+  that the same section and the cleanup card already give.
