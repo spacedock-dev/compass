@@ -1,8 +1,8 @@
 {
   "document": {
-    "bytes": 2672671,
+    "bytes": 2673111,
     "file": "react.html",
-    "sha256": "239621dad248ca82b3ecc354cc5c1441a48ea54bf31dffa5efaa5e3c0ef10989"
+    "sha256": "912174f27888fc170fa8a0c40872b9f6229e5af1a02395bc614b291a4188533d"
   },
   "format": 1,
   "frontend": "react",
@@ -551,7 +551,7 @@
       },
       {
         "file": "frontend/src/drift/DriftLevelView.tsx",
-        "sha256": "a80f2b92920df519dde08e6520f7097ff896e5b70e168b379a68d798267c0c5a"
+        "sha256": "94aadb2112fdc6d06b5741632f4d10f167fd9232c45e5a9d418349664038e81d"
       },
       {
         "file": "frontend/src/drift/DriftProvider.tsx",
@@ -623,7 +623,7 @@
       },
       {
         "file": "frontend/src/drift/ReadingControl.tsx",
-        "sha256": "bdb2bf811d18726035749bbffb263115080035f9e4ab91e4e52e9144677522eb"
+        "sha256": "1027da6aff52469bf9d3eb73672d28738a7e0b31eca78668c7f3152a65c775da"
       },
       {
         "file": "frontend/src/drift/ReadingResult.tsx",
@@ -651,7 +651,7 @@
       },
       {
         "file": "frontend/src/drift/actions.ts",
-        "sha256": "d39256fbfbd00f926cc37eaa87d3df9bbba63fb4685cdc5662fa99ef10fcaddf"
+        "sha256": "1fca21c102b5987e64c64e3a4ffabbf9741da5a48b8f12a6f509d20cf57888a2"
       },
       {
         "file": "frontend/src/drift/ciRead.ts",
