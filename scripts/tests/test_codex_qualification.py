@@ -2798,6 +2798,27 @@ class CodexQualificationTest(_CodexInstallationFixture):
                     scorer.prepare_codex_requests(corpus, self.config, self.transport)
         self.assertEqual([], self.launches)
 
+    def test_a_reader_knows_to_freeze_and_mark_again_when_a_codex_stamp_changes(self) -> None:
+        for stamp in ("old", None):
+            body = copy.deepcopy(dict(self.corpus.cases))
+            case = body["cases"][0]
+            if stamp is None:
+                del case["parser"]
+            else:
+                case["parser"] = stamp
+            corpus = dataclasses.replace(self.corpus, cases=body)
+            with (
+                self.subTest(stamp=stamp),
+                mock.patch.object(scorer, "_load_corpus", return_value=corpus),
+                mock.patch.object(scorer, "verify_codex_binary", return_value=self.verified),
+                contextlib.redirect_stdout(io.StringIO()) as printed,
+            ):
+                self.assertEqual(2, scorer.main(["--prepare-codex", "--producer", "codex"]))
+                advice = "Freeze a fresh packet on merged main and mark it again."
+                self.assertIn(advice, printed.getvalue())
+                self.assertIn(advice, " ".join(scorer.parser_mismatch(corpus)))
+        self.assertEqual([], self.launches)
+
     def test_a_person_can_prepare_at_the_cli_without_claude_or_a_producer_launch(self) -> None:
         with (
             mock.patch.object(scorer, "_load_corpus", return_value=self.corpus),

@@ -2610,6 +2610,12 @@ def _binding_refusal(corpus: Corpus, binding: Mapping[str, str] | None) -> str: 
     return ""
 
 
+_CODEX_PARSER_REFUSAL = (
+    "Refused: the recorded Codex parser stamp changed or is missing. "
+    "Freeze a fresh packet on merged main and mark it again."
+)
+
+
 def parser_mismatch(corpus: Corpus, *, rechecked: bool = False) -> list[str]:
     """Why this checkout cannot score the packet's stamped cases, or nothing.
 
@@ -2623,7 +2629,7 @@ def parser_mismatch(corpus: Corpus, *, rechecked: bool = False) -> list[str]:
     """
     if corpus.cases.get("v") == mark_abstention.FORMAT_CODEX:
         if codex_case_sources.packet_parser_changed(corpus.cases.get("cases", [])):
-            return ["Refused: the recorded Codex parser stamp changed or is missing."]
+            return [_CODEX_PARSER_REFUSAL]
         return []
     if corpus.cases.get("v") != mark_abstention.FORMAT_INTENT:
         return []
@@ -4175,13 +4181,26 @@ def _independent_identities(*names: object) -> bool:
     return "" not in identities and len(identities) == len(names)
 
 
+def _check_codex_packet(corpus: Corpus) -> None:
+    body = dict(corpus.cases)
+    raw = body.get("cases")
+    if (
+        body.get("v") != mark_abstention.FORMAT_CODEX
+        or not isinstance(raw, list)
+        or not all(isinstance(case, dict) for case in raw)
+    ):
+        raise mark_abstention.FreezeError("codex-packet-required")
+    # A missing stamp also fails the general field check. Give the recovery step first.
+    if parser_mismatch(corpus, rechecked=True):
+        raise mark_abstention.FreezeError("codex-parser-changed")
+    if mark_abstention.packet_mismatch(body):
+        raise mark_abstention.FreezeError("codex-packet-required")
+
+
 def _codex_cases(corpus: Corpus, config: Any) -> dict[str, Any]:  # noqa: C901 - source, mark and independent review guards precede every send
     """Source revalidation and independent, source-bound kind review, before any send."""
     body = dict(corpus.cases)
-    if body.get("v") != mark_abstention.FORMAT_CODEX or mark_abstention.packet_mismatch(body):
-        raise mark_abstention.FreezeError("codex-packet-required")
-    if parser_mismatch(corpus, rechecked=True):
-        raise mark_abstention.FreezeError("codex-parser-changed")
+    _check_codex_packet(corpus)
     if not _replay_marks_match(corpus) or _intent_marks_refusal(body, corpus.marks):
         raise mark_abstention.FreezeError("codex-blind-marks-incomplete")
     cases = {case["id"]: case for case in body["cases"]}
@@ -5223,7 +5242,11 @@ def main(argv: list[str] | None = None) -> int:  # noqa: C901, PLR0911, PLR0912,
             ValueError,
             EOFError,
         ) as error:
-            print(f"Refused: {error}.")
+            print(
+                _CODEX_PARSER_REFUSAL
+                if str(error) == "codex-parser-changed"
+                else f"Refused: {error}."
+            )
             return 2
     if not args.score:
         summary = mark_abstention._load(out) if os.path.exists(out) else None  # noqa: SLF001

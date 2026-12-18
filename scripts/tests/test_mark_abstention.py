@@ -17,6 +17,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar
 from unittest import mock
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
 if TYPE_CHECKING:
     from collections.abc import Callable
 
@@ -140,6 +142,27 @@ class GoogleSendApprovalTest(unittest.TestCase):
                     self.assertRaisesRegex(abstention_ledger.LedgerError, "paused"),
                 ):
                     mark_abstention.consume_google_send(receipt, [b"screen"], **options)
+                self.assertFalse(receipt.exists())
+
+    def test_a_reviewer_cannot_seal_an_incomplete_google_inventory(self) -> None:
+        inventory = mark_abstention.prepare_google_send(
+            [b"screen"],
+            purpose="review-batch-1",
+            recipients=["reviewer"],
+            model="gemini-4-hydrogen-high",
+            effort="high",
+            call_ceiling=1,
+        )
+        for field in ("payload_digests", "purpose", "model", "effort", "empty", "string"):
+            with self.subTest(field=field), tempfile.TemporaryDirectory() as folder:
+                receipt = Path(folder) / "approval.json"
+                incomplete = inventory.copy()
+                if field in ("empty", "string"):
+                    incomplete["payload_digests"] = [] if field == "empty" else "digest"
+                else:
+                    del incomplete[field]
+                with self.assertRaises(abstention_ledger.LedgerError):
+                    mark_abstention.approve_google_send(receipt, incomplete)
                 self.assertFalse(receipt.exists())
 
     def test_standalone_receipts_need_write_access_only_in_the_destination(self) -> None:
