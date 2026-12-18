@@ -24,6 +24,7 @@ import tempfile
 import time
 import unicodedata
 import unittest
+from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, ClassVar, cast
 from unittest import mock
 
@@ -31,7 +32,16 @@ if TYPE_CHECKING:
     from compass_runtime.config import RuntimeConfig
 
 from compass_runtime import annotations as annotation_store
-from compass_runtime import events, observer, project_context, reading, reading_route, records
+from compass_runtime import (
+    drift_view,
+    events,
+    focused_reading,
+    observer,
+    project_context,
+    reading,
+    reading_route,
+    records,
+)
 
 from .reading_pins import named_machine
 from .recorded_name import original_product_name
@@ -2194,14 +2204,24 @@ class WhatAClaudeCodeReadingCostsAndProduces(unittest.TestCase):
 
     def test_the_reader_only_sees_results_available_by_the_stop(self) -> None:
         for end in (79, 80, 95, None, 0, True, float("nan")):
-            entry: Any = {"type": "tool_report", "subject": "check", "at": 65, "result_at": end}
+            check: Any = {"type": "tool_report", "subject": "check", "at": 65, "result_at": end}
             kept, stop, counts, _ = reading._ledger_to_read(
-                (entry,), {"harness": "claude", "finished_at": 80}, reading.SCOPE_LAST_TURN, 50
+                (check,), {"harness": "claude", "finished_at": 80}, reading.SCOPE_LAST_TURN, 50
             )
             self.assertEqual(
                 ([] if end == 95 else [65], 80, int(end == 95)),
                 ([e["at"] for e in kept], stop, counts["after_stop"]),
             )
+
+        ci = entry(type=reading.CI_CHECK_TYPE, at=100)
+        kept, _, counts, _ = reading._ledger_to_read(
+            (person_entry(at=55), ci),
+            {"harness": "claude", "finished_at": 80},
+            reading.SCOPE_LAST_TURN,
+            50,
+        )
+        self.assertEqual(["user_message", reading.CI_CHECK_TYPE], [e["type"] for e in kept])
+        self.assertEqual(0, counts["after_stop"])
 
     def _produce(self, model: Any) -> Any:
         return reading.produce(
@@ -2459,6 +2479,68 @@ class AClaudeCodeReadingProducer(unittest.TestCase):
             read_lines=True,
             read_agent_words=True,
         )
+
+
+class TheLastTurnLevel(AClaudeCodeReadingProducer):
+    def test_the_readers_last_turn_level_and_cutoff_include_the_same_results(self) -> None:
+        row: Any = {
+            "harness": "claude",
+            "sid": "s1",
+            "state": "idle",
+            "acquisition": "event",
+            "finished_at": 80.0,
+        }
+        revision: Any = {
+            "n": 1,
+            "at": 50.0,
+            "goal": "add retry to the webhook",
+            "output": "tests pass",
+            "lines": [{"text": "tests pass"}],
+        }
+        for end in (79, 80, 95):
+            with self.subTest(result_at=end):
+                facts = [dict(WORDS_FACT, at=60.0), check_fact(at=65.0, result_at=end)]
+                raw, _, _ = reading.produce(
+                    cast("Any", self.config),
+                    row,
+                    [revision],
+                    facts,
+                    now=200.0,
+                    stamp_text="read",
+                    model=self._model(),
+                    tool_output=ADMITTED,
+                    read_lines=True,
+                    read_agent_words=True,
+                    admit_turn_stop=True,
+                )
+                assert raw is not None
+                self.assertEqual(end <= 80, "test_retry.py" in self.prompts[-1])
+                self.assertEqual(
+                    end > 80, "1 entry after the last observed stop was not read" in raw["cutoff"]
+                )
+                scan = {"harness": "claude", "sid": "s1", "failed": 1, "last_user_at": 60.0}
+                context = {
+                    "semantic": {"facts": facts},
+                    "sources": {"work": {"tool_reports": [scan]}},
+                }
+                [level] = focused_reading.analysis_levels(
+                    SimpleNamespace(clock=lambda: 200.0),
+                    context,
+                    row,
+                    cast("Any", {"assessment": raw, "revisions": [revision]}),
+                    None,
+                )
+                self.assertEqual(end <= 80, "failed-check" in level["reasons"])
+                self.assertEqual(end <= 80, "check-1" in level["cites"])
+                self.assertEqual(end <= 80, level["level"] == "high")
+                self.assertEqual(end if end <= 80 else 60, raw["evidence_through"])
+                entries = drift_view.work_entries(row, {"facts": facts})
+                shape = drift_view.reading_shape(
+                    raw, None, entries, limit=False, unsettled=False, line_requests={}
+                )
+                self.assertEqual(
+                    end > 80, drift_view.result_stale(shape, raw, None, entries) is not None
+                )
 
 
 class ACheckReachesAModelOnlyAfterYouAllowToolOutput(AClaudeCodeReadingProducer):

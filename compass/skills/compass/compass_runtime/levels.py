@@ -810,6 +810,32 @@ def _well_formed(criteria: Any, outcome_lines: int, scope: str = "") -> bool:
     )
 
 
+def turn_boundary(assessment: Mapping[str, Any]) -> float | None:
+    """The newest evidence admitted by this saved turn, even if another turn has stopped since."""
+    if assessment.get("scope") == reading.SCOPE_LAST_TURN:
+        return _number(assessment.get("evidence_through"))
+    return None
+
+
+def _turn_evidence(evidence: Evidence, through: float) -> Evidence:
+    # The scan counts the whole transcript. Remove only failures we can place
+    # beyond this turn. Unlisted failures must still block reassurance.
+    scan = dict(evidence.scan)
+    if (_number(scan.get("last_user_at")) or 0) > through:
+        scan["last_user_at"] = None
+    facts = []
+    for fact in evidence.facts:
+        if fact.get("type") == reading.CI_CHECK_TYPE or (reading.evidence_at(fact) or 0) <= through:
+            facts.append(fact)
+        elif fact.get("result") == reading.RESULT_FAILED:
+            key = {reading.CHECK_SUBJECT: "failed", reading.CI_SUBJECT: "ci_failed"}.get(
+                str(fact.get("subject"))
+            )
+            if key and _count(scan, key):
+                scan[key] -= 1
+    return Evidence(tuple(facts), scan, evidence.unsettled_directions, evidence.cwd)
+
+
 def analysis_level(
     reading_row: Mapping[str, Any] | None,
     evidence: Evidence,
@@ -857,6 +883,9 @@ def analysis_level(
         # Before any tally: the model found nothing to read the work against, so a failed check or
         # a claim in the record has no intent to be a departure from, and no level is drawn.
         return Level(NOT_ENOUGH, SOURCE_ANALYSIS, (REASON_GOAL_UNCLEAR,), computed_at=computed_at)
+    through = turn_boundary(reading_row)
+    if through is not None:
+        evidence = _turn_evidence(evidence, through)
     window = _number(reading_row.get("window_start"))
     tally = _LineTally(
         _analysis_entries(evidence.facts), window, str(reading_row.get("scope") or ""), computed_at

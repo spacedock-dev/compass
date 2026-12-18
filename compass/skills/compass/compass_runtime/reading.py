@@ -8224,7 +8224,7 @@ def _newest(
         and isinstance(fact.get("source_session"), dict)
         and (fact["source_session"].get("harness"), fact["source_session"].get("sid"))
         == (harness, sid)
-        and (at := _number(fact.get("at"))) is not None
+        and (at := evidence_at(fact)) is not None
         and at > 0
         and (until is None or at <= until)
     ]

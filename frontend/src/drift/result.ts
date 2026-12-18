@@ -633,9 +633,7 @@ export function resultStale(
   const snapshot = nextNumber(raw?.['snapshot_through']);
   const through = Math.max(evidence ?? 0, snapshot ?? 0) || nextNumber(raw?.['read_at']);
   const newer =
-    !superseded &&
-    through !== null &&
-    entries.some((entry) => (nextNumber(entry?.at) || 0) > through);
+    !superseded && through !== null && entries.some((entry) => (evidenceAt(entry) || 0) > through);
   if (!superseded && !newer) return null;
   const readAt = nextNumber(raw?.['read_at']);
   const after =

@@ -17,6 +17,26 @@ const message = (extra: Partial<WorkEntry> = {}): WorkEntry =>
   after({ type: 'agent_message', subject: '', summary: 'Compass printed this', ...extra });
 
 describe('a Compass turn after a reading', () => {
+  it('shows a failure as new only when it arrives after the scan', () => {
+    const pending = after({ at: 15, resultAt: null, result: 'not-recorded' });
+    const failure = { ...pending, result: 'failed', resultAt: 3705 };
+    for (const raw of [
+      { read_at: 3600, evidence_through: 15, snapshot_through: 20 },
+      { read_at: 3600, evidence_through: 15 },
+      { read_at: 3600 },
+    ]) {
+      const reply = raw.snapshot_through ? [message({ at: 20 })] : [];
+      expect(resultStale(SHAPE, raw, null, [...reply, pending])).toBeNull();
+      expect(
+        resultStale(SHAPE, { ...raw, evidence_through: 25 }, null, [
+          ...reply,
+          { ...failure, resultAt: 25 },
+        ]),
+      ).toBeNull();
+      expect(resultStale(SHAPE, raw, null, [...reply, failure])?.kind).toBe('work');
+    }
+  });
+
   it('shows the reader only work after the bounded snapshot as new', () => {
     const raw = { ...RAW, snapshot_through: 1100 };
     expect(resultStale(SHAPE, raw, ANNOTATION, [message()])).toBeNull();

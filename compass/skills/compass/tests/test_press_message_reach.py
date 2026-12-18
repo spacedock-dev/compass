@@ -617,6 +617,46 @@ class TheHttpPressAsksForItsOwnWindow(PressReachTestCase):
             )
         return got, asked
 
+    def test_the_reader_sees_a_failure_as_new_only_if_it_arrived_after_the_press(self) -> None:
+        self.config = replace(self.config, git_probe_enabled=False)
+        row = {"harness": "claude", "sid": checks.SHORT}
+        for oversized in (True, False):
+            for resolved in (False, True):
+                with self.subTest(oversized=oversized, resolved=resolved):
+                    self.session = checks.Transcript(self.cwd)
+                    self.session.prompt("Keep retry")
+                    self.say(EARLY)
+                    cid = self.session.call("Bash", {"command": "pytest"})
+                    if oversized:
+                        self.say("." * 264000)
+                    if resolved:
+                        self.session.seconds = 20
+                        self.session.result(cid, "Exit code 1\n1 failed", is_error=True)
+                    raw, _ = self.press(self.collect(reach=self.window_at(), config=self.config))
+                    entries = drift_view.work_entries(
+                        row, self.collect(config=self.config)["semantic"]
+                    )
+                    shape = drift_view.reading_shape(
+                        raw, None, entries, limit=False, unsettled=False, line_requests={}
+                    )
+                    self.assertEqual(
+                        checks.START.timestamp() + (25 if resolved else 15), raw["evidence_through"]
+                    )
+                    self.assertIsNone(drift_view.result_stale(shape, raw, None, entries))
+                    legacy = {"read_at": NOW}
+                    self.assertIsNone(drift_view.result_stale(shape, legacy, None, entries))
+                    if not resolved:
+                        self.session.seconds = 3700
+                        self.session.result(cid, "Exit code 1\n1 failed", is_error=True)
+                        later = drift_view.work_entries(
+                            row, self.collect(config=self.config)["semantic"]
+                        )
+                        for saved in (raw, legacy):
+                            self.assertEqual(
+                                {"kind": "work", "before": None},
+                                drift_view.result_stale(shape, saved, None, later),
+                            )
+
     def test_the_reader_sees_only_work_after_the_oversized_reply_as_new(self) -> None:
         self.say(EARLY)
         self.say("." * 264000)

@@ -1966,7 +1966,7 @@ def result_stale(
     newer = (
         not superseded
         and through is not None
-        and any((_number(entry.at) or 0) > through for entry in held)
+        and any((_evidence_at(entry) or 0) > through for entry in held)
     )
     if not superseded and not newer:
         return None

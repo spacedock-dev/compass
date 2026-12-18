@@ -408,6 +408,22 @@ export const WorkAfterOversizedReply: Story = {
   },
 };
 
+export const FailureAfterOversizedReply: Story = {
+  ...scenario({
+    session: limited,
+    facts: [...snapshot, { ...failedCheck('next', 550), result_at: 1200 }],
+    work: HIGH,
+  }),
+  play: async ({ canvasElement }) => {
+    const card = await drawn(canvasElement);
+    await waitFor(() =>
+      expect(card.querySelector('[data-next-result-stale="work"]')).toHaveTextContent(
+        'Out of date',
+      ),
+    );
+  },
+};
+
 /* New work: the marker sits in the header beside the read time, with Check progress again. It is not a box between
    the level and the result, and it holds no counter and no What is sent of its own. The check's level stays,
    marked as earlier. */
