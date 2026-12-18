@@ -84,7 +84,7 @@
         }
       ],
       "in_quiet_hours": false,
-      "intent_revision": "151c82b1350930c91591a475b432845fce35094e1e52b857fdff52fa00a1e488",
+      "intent_revision": "5177c1ae7a482e049ae215ee5e37cfdd682fa926e721f5e4cf18deb568e045f5",
       "irreversible_enabled": false,
       "native_notify": "disabled",
       "rate_window_sec": 600,
