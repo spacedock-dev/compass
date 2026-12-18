@@ -13,9 +13,12 @@ import contextlib
 import http.client
 import json
 import shutil
+import subprocess
+import sys
 import tempfile
 import threading
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 from unittest import mock
@@ -290,7 +293,14 @@ class FindGoalRouteTest(unittest.TestCase):
     def _harness(harness: str = "claude") -> Any:
         def collect(*_args: Any) -> list[dict[str, Any]]:
             row = runtime_sessions.base_session(harness, "s1", "proj")
-            row.update({"state": "working", "active": True, "last_activity": 1_700_000_000.0})
+            row.update(
+                {
+                    "resume_id": "session",
+                    "state": "working",
+                    "active": True,
+                    "last_activity": 1_700_000_000.0,
+                }
+            )
             return [row]
 
         return aggregate.HarnessSpec(
@@ -320,7 +330,12 @@ class FindGoalRouteTest(unittest.TestCase):
 
     @contextlib.contextmanager
     def _model(
-        self, reply: Any = CLEAR, *, status: str = "ok", facts: list[dict[str, Any]] | None = None
+        self,
+        reply: Any = CLEAR,
+        *,
+        status: str = "ok",
+        facts: list[dict[str, Any]] | None = None,
+        block: Any = None,
     ) -> Any:
         """A Claude model that counts calls, and the reader's prompts the route finds."""
         calls: list[str] = []
@@ -337,10 +352,13 @@ class FindGoalRouteTest(unittest.TestCase):
             unavailable_reason = runtime_reading.WITHHELD_CLAUDE_UNAVAILABLE
 
             def __init__(self, _config: Any, **_kw: Any) -> None:
-                pass
+                self.spawn = _kw.get("on_spawn")
+                self.runner = _kw.get("runner")
 
             def __call__(self, prompt: str, **_kw: Any) -> tuple[str, str]:
                 calls.append(prompt)
+                if block:
+                    block(self.spawn, self.runner)
                 return (reply if isinstance(reply, str) else json.dumps(reply)), status
 
             def available(self) -> bool:
@@ -374,13 +392,19 @@ class FindGoalRouteTest(unittest.TestCase):
         return body
 
     @staticmethod
-    def _post(port: int, payload: Any, *, headers: dict[str, str] | None = None) -> tuple[int, Any]:
+    def _post(
+        port: int,
+        payload: Any,
+        *,
+        path: str = "/api/goal/find",
+        headers: dict[str, str] | None = None,
+    ) -> tuple[int, Any]:
         conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
         try:
             conn.request(
-                "POST",
-                "/api/goal/find",
-                body=json.dumps(payload).encode(),
+                "POST" if payload is not None else "GET",
+                path,
+                body=json.dumps(payload).encode() if payload is not None else None,
                 headers={"Content-Type": "application/json", **(headers or {})},
             )
             response = conn.getresponse()
@@ -404,6 +428,377 @@ class FindGoalRouteTest(unittest.TestCase):
         self.assertEqual(["f1", "f2"], [cite["fact_id"] for cite in body["found"]["cites"]])
         self.assertEqual("Claude Code", body["route"]["label"])
         self.assertIn(PROMPTS_TEXT[0], calls[0])
+
+    @staticmethod
+    def _transcript(config: Any) -> Path:
+        path = Path(config.state_dir) / "session.jsonl"
+        path.write_text(
+            json.dumps(
+                {
+                    "type": "user",
+                    "message": {"role": "user", "content": PROMPTS_TEXT[0]},
+                    "timestamp": "2023-11-14T22:13:21Z",
+                }
+            )
+            + "\n"
+        )
+        return path
+
+    @contextlib.contextmanager
+    def _summary(self, config: Any, state: Any, runner: Any, resolve: Any) -> Any:
+        path = self._transcript(config)
+        original = runtime_observer.CodexGoalModel
+
+        def caller(*args: Any, **kwargs: Any) -> Any:
+            return original(*args, **kwargs, runner=runner, binary_resolver=resolve)
+
+        with (
+            self._model(),
+            mock.patch.object(runtime_observer, "CodexGoalModel", side_effect=caller),
+            mock.patch.object(runtime_observer, "resolve_transcript", return_value=str(path)),
+            mock.patch.object(
+                runtime_observer, "codex_refusal", return_value=("", str(config.state_dir))
+            ),
+            self._serving(self._app(config, state)) as port,
+        ):
+            yield port
+
+    def _summarize(self, port: int) -> tuple[int, Any]:
+        route = "/api/project-context?project=proj&session=claude:s1&refresh=1&observer_model=1"
+        return self._post(port, None, path=route)
+
+    def _switch(self, port: int, consent: str) -> None:
+        setting = {"press": True, "observer_model": 1, "consent": consent}
+        self.assertEqual(200, self._post(port, setting, path="/api/reading")[0])
+
+    def test_a_reader_gets_the_first_codex_notice_after_resuming_during_lookup(self) -> None:
+        config, state = self._runtime()
+        looking, release = threading.Event(), threading.Event()
+        runs = []
+
+        def resolve(_name: str) -> str:
+            looking.set()
+            self.assertTrue(release.wait(8))
+            return sys.executable
+
+        def runner(argv: list[str], **_kwargs: Any) -> Any:
+            runs.append(argv)
+            Path(argv[argv.index("--output-last-message") + 1]).write_text("First summary")
+            return subprocess.CompletedProcess(argv, 0)
+
+        with self._summary(config, state, runner, resolve) as port, ThreadPoolExecutor(1) as pool:
+            pending = pool.submit(self._summarize, port)
+            try:
+                self.assertTrue(looking.wait(5))
+                self._switch(port, "off")
+                self._switch(port, "on")
+            finally:
+                release.set()
+            self.assertEqual(
+                (409, "stopped-by-pause"), (pending.result()[0], pending.result()[1]["reason"])
+            )
+            self.assertEqual([], runs)
+            notices = reading_policy.status(config, now=NOW)["notices"]
+            status, body = self._summarize(port)
+            self.assertEqual(200, status)
+            self.assertEqual(1, len(runs))
+            self.assertIn("notice", body["observer_model"])
+            self.assertEqual("codex", body["observer_model"]["notice"]["provider"])
+            self.assertNotIn("codex", notices.get("goal", {}))
+
+    @unittest.skipIf(sys.platform == "win32", "POSIX process group")
+    def test_the_reader_is_warned_when_pause_cannot_confirm_the_summary_stopped(self) -> None:
+        config, state = self._runtime()
+        ready = threading.Event()
+        children: list[subprocess.Popen[str]] = []
+
+        def runner(_command: Any, **kwargs: Any) -> Any:
+            attach = kwargs["on_spawn"]
+
+            def spawned(group: Any) -> None:
+                children.append(group._process)
+                attach(group)
+                ready.set()
+
+            kwargs.update(on_spawn=spawned, timeout=2)
+            return runtime_supervise.run(
+                [sys.executable, "-B", "-c", "import time; time.sleep(10)"], **kwargs
+            )
+
+        try:
+            with (
+                self._summary(config, state, runner, lambda _: sys.executable) as port,
+                mock.patch.object(runtime_supervise, "kill_group", return_value=False),
+                mock.patch.object(runtime_supervise, "REAP_TIMEOUT_SEC", 0.25),
+                ThreadPoolExecutor(1) as pool,
+            ):
+                request = pool.submit(self._summarize, port)
+                self.assertTrue(ready.wait(5))
+                self._switch(port, "off")
+                status, body = request.result(timeout=5)
+                self.assertIsNone(children[0].poll())
+                self.assertEqual(409, status)
+                self.assertEqual(
+                    {"ok": False, "produced": False, "reason": "unstopped-after-pause"}, body
+                )
+                self.assertIsNone(runtime_observer.read_sidecar(config, "claude", "s1"))
+        finally:
+            for child in children:
+                child.kill()
+                child.wait(timeout=5)
+
+    def test_the_reader_gets_no_goal_when_pause_cannot_confirm_find_stopped(self) -> None:
+        config, state = self._runtime()
+
+        def unconfirmed(spawn: Any, _runner: Any) -> None:
+            group = mock.Mock()
+            group.cleanup_complete.return_value = False
+            spawn(group)
+            reading_policy.pause(config, now=NOW)
+
+        with self._model(block=unconfirmed), self._serving(self._app(config, state)) as port:
+            status, body = self._post(port, self._press())
+        self.assertEqual(409, status)
+        self.assertEqual({"ok": False, "produced": False, "reason": "unstopped-after-pause"}, body)
+        self.assertEqual(1, self._used(config))
+
+    def test_a_reader_who_resumes_during_find_preflight_spends_nothing(self) -> None:
+        config, state = self._runtime()
+
+        def resume(_model: Any) -> bool:
+            reading_policy.pause(config, now=NOW)
+            reading_policy.resume(config, now=NOW)
+            return True
+
+        with (
+            self._model() as calls,
+            mock.patch.object(runtime_reading.ClaudeReadingModel, "available", resume),
+            self._serving(self._app(config, state)) as port,
+        ):
+            status, body = self._post(port, self._press())
+        self.assertEqual((409, "stopped-by-pause"), (status, body["reason"]))
+        self.assertEqual([], calls)
+        self.assertEqual(0, self._used(config))
+
+    def test_a_reader_sees_the_find_charge_on_the_first_board_read_after_pause(self) -> None:
+        config, state = self._runtime()
+
+        def pause(_spawn: Any, _runner: Any) -> None:
+            # Isolate Find's invalidation from the pause endpoint's own cache clear.
+            reading_policy.pause(config, now=NOW)
+
+        with self._model(block=pause), self._serving(self._app(config, state)) as port:
+            self.assertEqual(0, self._post(port, None, path="/api/data")[1]["reading"]["used"])
+            status, body = self._post(port, self._press())
+            self.assertEqual((409, "stopped-by-pause"), (status, body["reason"]))
+            self.assertEqual(1, self._post(port, None, path="/api/data")[1]["reading"]["used"])
+        self.assertEqual(1, self._used(config))
+
+    def test_a_reader_can_pause_both_goals_at_the_last_launch_check(self) -> None:
+        lock = runtime_supervise._LOCK
+
+        @contextlib.contextmanager
+        def pause_at_lock() -> Any:
+            # The runner already checked. Only the check inside supervise.run remains.
+            reading_policy.pause(config, now=NOW)
+            with lock:
+                yield
+
+        def find(spawn: Any, runner: Any) -> None:
+            with mock.patch.object(runtime_supervise, "_LOCK", pause_at_lock()):
+                runner(["fake"], on_spawn=spawn)
+
+        for summary in (False, True):
+            with (
+                self.subTest(summary=summary),
+                mock.patch.object(runtime_supervise, "_spawn", side_effect=OSError) as launch,
+            ):
+                config, state = self._runtime()
+                if summary:
+                    with (
+                        self._summary(
+                            config, state, runtime_supervise.run, lambda _: sys.executable
+                        ) as port,
+                        mock.patch.object(runtime_supervise, "_LOCK", pause_at_lock()),
+                    ):
+                        status, body = self._summarize(port)
+                else:
+                    with self._model(block=find), self._serving(self._app(config, state)) as port:
+                        status, body = self._post(port, self._press())
+                self.assertEqual((409, "stopped-by-pause"), (status, body["reason"]))
+                launch.assert_not_called()
+
+    def test_a_reader_stopping_before_codex_runs_gets_no_notice_or_answer(self) -> None:
+        config, _ = self._runtime()
+        runner = mock.Mock(side_effect=OSError)
+        caller = runtime_observer.CodexGoalModel(
+            config,
+            runner=runner,
+            binary_resolver=lambda _: sys.executable,
+            consent=True,
+            session_key="claude:s1",
+            clock=lambda: NOW,
+        )
+
+        def pause(*_args: Any) -> dict[str, Any]:
+            self.assertIsNotNone(caller.notice)
+            reading_policy.pause(config, now=NOW)
+            return {}
+
+        with (
+            mock.patch.object(
+                runtime_observer, "codex_refusal", return_value=("", str(config.state_dir))
+            ),
+            mock.patch.object(runtime_observer, "_spawn_hook", side_effect=pause),
+        ):
+            self.assertIsNone(caller(PROMPTS_TEXT[0], ""))
+        self.assertEqual("stopped-by-pause", caller.metadata()["status"])
+        self.assertIsNone(caller.notice)
+        runner.assert_not_called()
+
+    def test_a_readers_find_waits_for_pause_to_be_stored_before_registering(self) -> None:
+        config, state = self._runtime()
+        lock = reading_policy._GOAL_LOCK
+        store = reading_policy._store_pause
+        writing, registering = threading.Event(), threading.Event()
+        blocked: list[bool] = []
+
+        class Admission:
+            def __enter__(self) -> None:
+                if writing.is_set():
+                    blocked.append(lock.locked())
+                    registering.set()
+                lock.acquire()
+
+            def __exit__(self, *_args: object) -> None:
+                lock.release()
+
+        def hold(*args: Any, **kwargs: Any) -> Any:
+            writing.set()
+            self.assertTrue(registering.wait(5))
+            writing.clear()
+            return store(*args, **kwargs)
+
+        with (
+            self._model() as calls,
+            self._serving(self._app(config, state)) as port,
+            mock.patch.object(reading_policy, "_GOAL_LOCK", Admission()),
+            mock.patch.object(reading_policy, "_store_pause", side_effect=hold),
+            ThreadPoolExecutor(1) as pool,
+        ):
+            pause = pool.submit(reading_policy.pause, config, now=NOW)
+            self.assertTrue(writing.wait(5))
+            status, body = self._post(port, self._press())
+            self.assertTrue(pause.result()[0]["off"])
+        self.assertEqual([True], blocked)
+        self.assertEqual((403, "model-calls-paused"), (status, body["reading"]["reason"]))
+        self.assertEqual([], calls)
+
+    def test_pausing_after_a_charge_prevents_launch_and_keeps_the_attempt(self) -> None:
+        config, state = self._runtime()
+        launches = mock.Mock()
+
+        def pause(_spawn: Any, runner: Any) -> None:
+            reading_policy.pause(config, now=NOW)
+            with self.assertRaises(runtime_supervise.ClosedError):
+                runner(["fake"])
+
+        with (
+            mock.patch.object(runtime_supervise, "run", launches),
+            self._model(block=pause),
+            self._serving(self._app(config, state)) as port,
+        ):
+            status, body = self._post(port, self._press())
+        self.assertEqual(409, status)
+        self.assertEqual("stopped-by-pause", body["reason"])
+        launches.assert_not_called()
+        self.assertEqual(1, self._used(config))
+
+    def test_a_readers_pause_leaves_other_boards_and_finished_calls_alone(self) -> None:
+        config, state = self._runtime()
+        other, _ = self._runtime()
+        group = mock.Mock()
+
+        def other_pause(spawn: Any, _runner: Any) -> None:
+            spawn(group)
+            reading_policy.pause(other, now=NOW)
+
+        with self._model(block=other_pause), self._serving(self._app(config, state)) as port:
+            status, body = self._post(port, self._press())
+        self.assertEqual(200, status)
+        self.assertEqual(CLEAR["goal"], body["found"]["goal"])
+        reading_policy.pause(config, now=NOW)
+        group.cancel.assert_not_called()
+
+    def test_pausing_stops_both_goals_and_resuming_cannot_show_either_late_reply(self) -> None:
+        self._pause_goals(before_spawn=False)
+
+    def test_a_reader_who_pauses_before_the_children_start_still_stops_both_goals(self) -> None:
+        self._pause_goals(before_spawn=True)
+
+    def test_a_reader_sees_the_pause_even_when_stopping_the_provider_raises_an_error(self) -> None:
+        self._pause_goals(before_spawn=False, fail=True)
+
+    def _pause_goals(self, *, before_spawn: bool, fail: bool = False) -> None:
+        config, state = self._runtime()
+        path = self._transcript(config)
+        started = [threading.Event(), threading.Event()]
+        groups = [mock.Mock(), mock.Mock()]
+        for group in groups:
+            group.cleanup_complete.return_value = True
+        release = threading.Event()
+
+        def block(index: int, spawn: Any) -> None:
+            if not before_spawn:
+                spawn(groups[index])
+            started[index].set()
+            self.assertTrue(release.wait(8))
+            if before_spawn:
+                spawn(groups[index])
+            if fail:
+                raise OSError("stopped")
+
+        def codex(*_args: Any, **kwargs: Any) -> tuple[str, str]:
+            kwargs["before_call"]()
+            block(1, kwargs.get("on_spawn"))
+            return "late summary", "ok"
+
+        with (
+            self._model(block=lambda spawn, _runner: block(0, spawn)) as calls,
+            mock.patch.object(runtime_observer, "resolve_transcript", return_value=str(path)),
+            mock.patch.object(runtime_observer, "codex_refusal", return_value=("", "/unused")),
+            mock.patch.object(runtime_observer, "codex_exec", side_effect=codex) as execute,
+            self._serving(self._app(config, state)) as port,
+            ThreadPoolExecutor(max_workers=2) as pool,
+        ):
+            find = pool.submit(self._post, port, self._press())
+            summary = pool.submit(self._summarize, port)
+            try:
+                self.assertTrue(all(event.wait(5) for event in started))
+
+                self._switch(port, "off")
+                stopped = [group.cancel.called for group in groups]
+                self.assertEqual(403, self._post(port, self._press())[0])
+                self._switch(port, "on")
+            finally:
+                release.set()
+            if not before_spawn:
+                self.assertEqual([True, True], stopped)
+            for future in (find, summary):
+                status, body = future.result()
+                self.assertEqual(409, status, body)
+                self.assertEqual("stopped-by-pause", body["reason"])
+                self.assertNotIn("late summary", str(body))
+                self.assertNotIn(CLEAR["goal"], str(body))
+            for group in groups:
+                group.cancel.assert_called_once()
+            self.assertIsNone(runtime_observer.read_sidecar(config, "claude", "s1"))
+            self.assertEqual(1, len(calls))
+            self.assertEqual(1, execute.call_count)
+            self.assertEqual(1, self._used(config))
+            with self._model():
+                self.assertEqual(200, self._post(port, self._press())[0])
+            self.assertEqual(2, self._used(config))
 
     def test_nothing_runs_without_a_press(self) -> None:
         config, state = self._runtime()

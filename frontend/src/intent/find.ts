@@ -98,6 +98,10 @@ function refusal(
   const reason = textOf(body?.['reason']);
   if (status === 409 && reason === 'provider-changed') return PROVIDER_CHANGED;
   if (status === 409 && reason === 'destination-changed') return DESTINATION_CHANGED;
+  if (status === 409 && reason === 'unstopped-after-pause')
+    return 'The search may still be running. Compass will ignore its reply.';
+  if (status === 409 && reason === 'stopped-by-pause')
+    return 'Pausing AI use stopped the search. After you resume AI use, press Find goal again.';
   if (status === 409 && reason === 'in-flight') return FIND_GOAL_RUNNING;
   if (status === 400 && reason === 'page-outdated') return PAGE_OUTDATED;
   if (status === 502) return FIND_GOAL_FAILED(label);

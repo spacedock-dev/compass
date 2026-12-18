@@ -1351,11 +1351,15 @@ class CodexGoalModel:
             _MODEL_IN_FLIGHT.add(key)
         try:
             return self._invoke(recent_text, entity_stage)
+        except reading_policy.GoalStoppedError as exc:
+            self.notice = None
+            self.status = exc.reason
+            return None
         finally:
             with _MODEL_FLIGHT_LOCK:
                 _MODEL_IN_FLIGHT.discard(key)
 
-    def _note(self) -> None:
+    def _note(self, call: reading_policy.GoalCall) -> None:
         answer = reading_policy.status(self.config, now=self.clock())
         if not answer["consent"]:
             raise reading_policy.RefusedError(answer)
@@ -1369,6 +1373,7 @@ class CodexGoalModel:
             content=reading_policy.CONTENT_VERSION,
             tool_output="",
             now=self.clock(),
+            cancelled=call.stopped.is_set,
         )
         if notice is not None:
             self.notice = notice
@@ -1408,15 +1413,17 @@ class CodexGoalModel:
             self.status = SETTINGS_REFUSED
             return None
         try:
-            enhanced, status = codex_exec(
-                self.config,
-                prompt,
-                output_cap_bytes=self.config.observer_goal_cap_chars * 4,
-                runner=self.runner,
-                binary_resolver=self.binary_resolver,
-                timeout=OBSERVER_MODEL_TIMEOUT_SEC,
-                before_call=self._note,
-            )
+            with reading_policy.goal_call(self.config) as call:
+                enhanced, status = codex_exec(
+                    self.config,
+                    prompt,
+                    output_cap_bytes=self.config.observer_goal_cap_chars * 4,
+                    runner=CheckedRunner(self.runner, call.before_spawn, call.before_spawn),
+                    on_spawn=call.on_spawn,
+                    binary_resolver=self.binary_resolver,
+                    timeout=OBSERVER_MODEL_TIMEOUT_SEC,
+                    before_call=lambda: self._note(call),
+                )
         except reading_policy.RefusedError as exc:
             # A stored off is named as one, though the cap outranks it in the answer.
             self.status = "model-calls-paused" if exc.answer["off"] else exc.answer["reason"]

@@ -3,6 +3,7 @@ import type { ApiClient } from '../api/client';
 import { compatSessKey, contextKey } from '../api/identity';
 import type { ApiFailure, SessionIdentity } from '../api/types';
 import type { BoardStore, DataFailure } from '../store/board';
+import { isRecord } from '../observed';
 import { contextHoldProofs } from '../store/codexHolds';
 import { selectObserverOff } from '../store/selectors';
 import type { TransportStorage } from './ports';
@@ -132,6 +133,15 @@ export function createContextLoader(deps: ContextLoaderDeps) {
           });
           store.setObserverNotice(key, result.body.observer_model?.notice ?? null);
           store.setObserverState(key, 'ready');
+        } else if (
+          result.kind === 'http-error' &&
+          result.status === 409 &&
+          isRecord(result.body) &&
+          (result.body['reason'] === 'stopped-by-pause' ||
+            result.body['reason'] === 'unstopped-after-pause')
+        ) {
+          store.setObserverNotice(key, null);
+          store.setObserverState(key, result.body['reason']);
         } else {
           store.setObserverState(key, 'error');
         }

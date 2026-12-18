@@ -9,6 +9,8 @@ import type {
   SessionRecord,
 } from '../api/types';
 
+export type ObserverRequestState = 'ready' | 'error' | 'stopped-by-pause' | 'unstopped-after-pause';
+
 export type DataFailure =
   | { readonly kind: 'http-error'; readonly status: number }
   | { readonly kind: 'network-error' }
@@ -66,7 +68,7 @@ export interface BoardSnapshot {
   readonly records: ReadonlyMap<string, RecordEntry>;
   readonly observer: {
     readonly requests: readonly string[];
-    readonly states: ReadonlyMap<string, 'ready' | 'error'>;
+    readonly states: ReadonlyMap<string, ObserverRequestState>;
     /** The goal notice the last explicit Summarize reply carried, per context key. Held outside the context
         entry because the server sends it only on that reply, and the next passive read replaces the entry. */
     readonly notices: ReadonlyMap<string, ModelNoticeRecord>;
@@ -246,7 +248,7 @@ export function createBoardStore(deps: {
       publish({ ...snapshot, observer: { ...snapshot.observer, requests } });
     },
 
-    setObserverState(key: string, state: 'ready' | 'error'): void {
+    setObserverState(key: string, state: ObserverRequestState): void {
       const states = new Map(snapshot.observer.states);
       states.set(key, state);
       publish({ ...snapshot, observer: { ...snapshot.observer, states } });

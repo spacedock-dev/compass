@@ -2193,6 +2193,8 @@ class RuntimeImportGraphTest(unittest.TestCase):
             # `POST /api/goal/find`: the reader's prompts read for a goal on a press.
             "compass_runtime.git_status",
             "compass_runtime.goal_find",
+            # Find goal checks for a pause under the supervised runner's spawn lock.
+            "compass_runtime.supervise",
             # Pause model calls and an Analyze press cancel a Live monitor check in flight.
             "compass_runtime.live_monitor",
             # `POST /api/live-monitor`, and the lease published on the focused context.
@@ -2313,6 +2315,8 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.project_scripts",
             # The check commands a reader listed for a project, from a file under the Compass home.
             "compass_runtime.reader_checks",
+            # A pause interrupts the focused refresh before any fallback can replace a goal.
+            "compass_runtime.reading_policy",
             # The goal notice names the Codex destination the reading route resolves.
             "compass_runtime.reading_route",
             "compass_runtime.record_pages",

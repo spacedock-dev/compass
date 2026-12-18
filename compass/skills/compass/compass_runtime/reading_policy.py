@@ -13,6 +13,7 @@ import logging
 import math
 import os
 import stat
+import threading
 import time
 import uuid
 from dataclasses import dataclass
@@ -940,6 +941,10 @@ def _transaction(  # noqa: PLR0913 - the optional long-job token joins the same 
             off=_off(db),
             notices=_notices(db),
         )
+        # Under the same writer lock as Pause's notice reset. A stopped lookup
+        # cannot insert a notice after Resume or delete a newer press's notice.
+        if isinstance(operation, dict) and cancelled is not None and cancelled():
+            raise GoalStoppedError
         recorded = _store_notice(db, answer, operation)
         if operation in ("reserve-long-pass", "register-long-job", "reserve-registered-pass"):
             result = _long_operation(
@@ -1082,7 +1087,76 @@ def set_consent(
     return _run(config, now, operation, provider, tool_output, today=today, content=content)
 
 
+class GoalStoppedError(Exception):
+    """The reader paused AI use while this goal request was running."""
+
+    def __init__(self, reason: str = "stopped-by-pause") -> None:
+        super().__init__(reason)
+        self.reason = reason
+
+
+class GoalCall:
+    def __init__(self) -> None:
+        self.stopped = threading.Event()
+        self.group: supervise.Group | None = None
+
+    def before_spawn(self) -> None:
+        if self.stopped.is_set():
+            raise supervise.ClosedError("AI use paused")
+
+    def on_spawn(self, group: supervise.Group) -> None:
+        # Pause can win between the last launch check and receiving the handle.
+        self.group = group
+        if self.stopped.is_set():
+            group.cancel()
+
+    def stop_error(self) -> GoalStoppedError:
+        # A cancellation signal alone does not prove every process exited.
+        if self.group is not None and not self.group.cleanup_complete():
+            return GoalStoppedError("unstopped-after-pause")
+        return GoalStoppedError()
+
+    def stop(self) -> None:
+        self.stopped.set()
+        if self.group is not None:
+            self.group.cancel()
+
+
+_GOAL_LOCK = threading.Lock()
+_GOALS: dict[GoalCall, str] = {}
+
+
+@contextlib.contextmanager
+def goal_call(config: RuntimeConfig) -> Iterator[GoalCall]:
+    call = GoalCall()
+    directory = os.path.realpath(config.state_dir)
+    with _GOAL_LOCK:
+        _GOALS[call] = directory
+    try:
+        yield call
+    except Exception as exc:
+        if call.stopped.is_set():
+            raise call.stop_error() from exc
+        raise
+    finally:
+        with _GOAL_LOCK:
+            del _GOALS[call]
+    # Resume can already have cleared the stored pause by the time a CLI returns.
+    if call.stopped.is_set():
+        raise call.stop_error()
+
+
 def pause(config: RuntimeConfig, *, now: float) -> tuple[Status, LongPermission | None]:
+    """Order goal admission and completion against the stored pause, never the model wait."""
+    directory = os.path.realpath(config.state_dir)
+    with _GOAL_LOCK:
+        for call, owner in _GOALS.items():
+            if owner == directory:
+                call.stop()
+        return _store_pause(config, now=now)
+
+
+def _store_pause(config: RuntimeConfig, *, now: float) -> tuple[Status, LongPermission | None]:
     """Store off and return the permission epoch it revoked, in one transaction."""
     try:
         answer, _, permission = _transaction(config, now, "off", LEGACY_PROVIDER)
@@ -1793,6 +1867,7 @@ def note(
     content: int,
     tool_output: str,
     now: float,
+    cancelled: Callable[[], bool] | None = None,
 ) -> Notice | None:
     """Record a due notice atomically, refusing the call if the store cannot record it."""
     if config.model_calls_disabled:
@@ -1811,7 +1886,7 @@ def note(
         if kind == "summary":
             answer, recorded = _summary_transaction(config, now, notice)
         else:
-            answer, recorded, _ = _transaction(config, now, notice, provider)
+            answer, recorded, _ = _transaction(config, now, notice, provider, cancelled=cancelled)
     except (OSError, ValueError, RuntimeError, _SQL_ERROR):
         raise RefusedError(_answer(reason="store-unavailable")) from None
     if answer["reason"] == "store-unavailable":

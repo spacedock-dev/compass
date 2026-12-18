@@ -78,10 +78,11 @@ The bounds, all of which hold together:
     shows the notice again, naming the new destination, rather than a blocking Allow. It is disclosed this way, and
     not left silent like the quota fetch, for a stronger reason: this one spends their capacity
     rather than reading a number.
-  - The master switch. Pause all AI use stops every model call
-    ([the list](../../compass/skills/compass/reference/options.md#what-pause-all-ai-use-stops)) until Resume AI use. Compass stops sending session text to Claude Code or Codex, so it
-    uses none of your tokens, and stays paused until you resume. An answer of off already stored
-    is kept across upgrades. A running summary stops at its next part and a spawned call is cancelled.
+  - [Pause all AI use](../../compass/skills/compass/reference/options.md#what-pause-all-ai-use-stops)
+    blocks new calls until Resume AI use, cancels running calls and discards late replies.
+    Compass warns if it cannot confirm Find goal or a Codex goal summary stopped.
+    It cannot recall sent text or undo charges. The pause survives upgrades.
+    Compass skips the rest of a session summary.
     Turn off summaries affects session summaries alone. While paused, that control stays visible
     and disabled with "Model calls are paused" beside it. Pause and Resume never change the stored
     summaries answer; resuming restores the switch exactly as the reader left it.
