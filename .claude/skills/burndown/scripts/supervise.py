@@ -464,14 +464,20 @@ class Supervisor:
             failures=job.get("failures", []),
             wall_min=round(job["wall_s"] / 60, 1),
         )
+        from dispatch import hooks_digest, remote_head  # noqa: PLC0415 - avoids a cycle
+
         before = job.get("remote_before")
         if before is not None:
-            from dispatch import hooks_digest, remote_head  # noqa: PLC0415 - avoids a cycle
-
             after = remote_head(job["worktree"])
             if after is not None and after != before:
                 emit("remote_changed", job=job_id, before=before, after=after)
-            if job.get("hooks_digest") and hooks_digest(job["worktree"]) != job["hooks_digest"]:
+        if "hooks_digest" in job and job.get("cli") != "cmd":
+            baseline = job["hooks_digest"]
+            if baseline is None:
+                emit("git_config_changed", job=job_id, incomplete="before")
+            elif (current := hooks_digest(job["worktree"])) is None:
+                emit("git_config_changed", job=job_id, incomplete="after")
+            elif current != baseline:
                 emit("git_config_changed", job=job_id)
         return bool(
             self.auto_reroute
