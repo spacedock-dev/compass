@@ -368,4 +368,15 @@ COMPATIBLE_PARSER_STAMPS: dict[str, str] = {
     "7f7386545b43c74db028e4c8c79fa1fd0270506c84f2543018f79fc2c5131c85": (
         "b7ce4e93c11acd940b05d7258c39db140ea9edbb48e2a14908fc3c8eab37dbb1"
     ),
+    # approve_google_send checks reviewed Google inventories only. Codex case derivation never calls
+    # it.
+    "95f99f744f8db3636bfa9466e34c65b62045ee924c0ec535825cb29215bd9e85": (
+        "45cb2e098cc4109cd170a9fb8495994ed0a466addc9492c33c3cf51b525676d6"
+    ),
+    "fd39f466de20e673120b4cbdbc7fe60467e2304e324ca322419e3be13728fcaa": (
+        "73481c391bf00e3b1f17dfc663fa3177261367e5f5f597d6213669b8c4f3b317"
+    ),
+    "5f20c9dacea4b94628a18e07db5a657e97da3af051164a8ff5788003bff717a5": (
+        "a8089689158dbd9bb5cc4befea447a880f87d6815642afb0e78c74dda384c258"
+    ),
 }
