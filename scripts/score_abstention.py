@@ -5242,11 +5242,12 @@ def main(argv: list[str] | None = None) -> int:  # noqa: C901, PLR0911, PLR0912,
             ValueError,
             EOFError,
         ) as error:
-            print(
-                _CODEX_PARSER_REFUSAL
-                if str(error) == "codex-parser-changed"
-                else f"Refused: {error}."
-            )
+            refusal = f"Refused: {error}."
+            if str(error) == "codex-parser-changed":
+                refusal = _CODEX_PARSER_REFUSAL
+            elif str(error) == "codex-packet-required":
+                refusal += " Freeze a fresh Codex packet on merged main and mark it again."
+            print(refusal)
             return 2
     if not args.score:
         summary = mark_abstention._load(out) if os.path.exists(out) else None  # noqa: SLF001

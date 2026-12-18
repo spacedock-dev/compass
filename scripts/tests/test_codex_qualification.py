@@ -2798,6 +2798,20 @@ class CodexQualificationTest(_CodexInstallationFixture):
                     scorer.prepare_codex_requests(corpus, self.config, self.transport)
         self.assertEqual([], self.launches)
 
+    def test_a_reader_can_recover_when_prepare_finds_malformed_codex_cases(self) -> None:
+        for cases in (1, [None]):
+            corpus = dataclasses.replace(self.corpus, cases={**self.corpus.cases, "cases": cases})
+            with (
+                self.subTest(cases=cases),
+                mock.patch.object(scorer, "_load_corpus", return_value=corpus),
+                mock.patch.object(scorer, "verify_codex_binary", return_value=self.verified),
+                contextlib.redirect_stdout(io.StringIO()) as printed,
+            ):
+                self.assertEqual(2, scorer.main(["--prepare-codex", "--producer", "codex"]))
+                self.assertIn("Refused: codex-packet-required.", printed.getvalue())
+                self.assertIn("Freeze a fresh Codex packet", printed.getvalue())
+                self.assertEqual([], self.launches)
+
     def test_a_reader_knows_to_freeze_and_mark_again_when_a_codex_stamp_changes(self) -> None:
         for stamp in ("old", None):
             body = copy.deepcopy(dict(self.corpus.cases))
