@@ -91,6 +91,19 @@ class SizedSuitesTest(TempDirTest):
         decisions, context = sized_suites.plan(self.repo, "HEAD~1", self.profile)
         return {d.name: d for d in decisions}, context
 
+    def test_a_builder_runs_scripts_when_a_frontend_proof_disappears(self) -> None:
+        proof = "frontend/src/api/retired-proof.test.ts"
+        self.change("scripts/frontend-migration.json", json.dumps([proof]))
+        self.change(
+            "scripts/tests/test_frontend_inventory.py", 'inventory = "frontend-migration.json"'
+        )
+        self.change(proof, "test()")
+        self.lanes(python_suites=True, frontend=True, python=True)
+        git(self.repo, "rm", proof)
+        git(self.repo, "commit", "-qm", "remove proof")
+        found, _ = self.plan()
+        self.assertTrue(found["scripts"].run, found["scripts"].reason)
+
     def test_a_suite_whose_lane_is_off_is_skipped_and_named_with_the_reason(self) -> None:
         self.change("rt/used.py")
         self.lanes(python_suites=True, frontend=False, python=True)

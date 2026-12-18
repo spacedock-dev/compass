@@ -186,6 +186,13 @@ def affected(root: Path, changed: list[str], test_globs: list[str] | None = None
                 stack.append(source)
 
     def hit(test: Path) -> bool:
+        # The proof paths live in the inventory, outside the test's import graph.
+        if test == root / "scripts/tests/test_frontend_inventory.py":
+            inventory = root / "scripts/frontend-migration.json"
+            if inventory.is_file() and (
+                inventory.relative_to(root).as_posix() in changed or names_changed(inventory)
+            ):
+                return True
         if test in changed_py or names_changed(test):
             return True
         for target in graph.get(test, ()):
