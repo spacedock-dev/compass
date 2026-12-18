@@ -684,6 +684,44 @@ class SessionsRenderTest(unittest.TestCase):
                 lines = self.render(terminal_sessions.list_payload(payload))
                 self.assertLess(lines.index(labels[0]), lines.index(labels[1]))
 
+    def test_a_reader_can_tell_idle_without_a_stop_from_missing_state(self) -> None:
+        for fields, words in (
+            ({}, "State not published"),
+            ({"state": "idle"}, "Idle, no finished turn seen"),
+            ({"state": "idle", "finished_at": 123}, "Quiet"),
+        ):
+            with self.subTest(fields=fields):
+                payload = dict(
+                    PAYLOAD,
+                    sessions=[
+                        dict(fields, harness="claude", sid="s", project="demo", title="Inspect")
+                    ],
+                )
+                self.assertIn(
+                    words, "\n".join(self.render(terminal_sessions.list_payload(payload)))
+                )
+
+    def test_a_reader_never_sees_a_finished_turn_described_as_unseen(self) -> None:
+        for stop in ("finished_at", "turn_end_at"):
+            with self.subTest(stop=stop):
+                row = {
+                    "harness": "claude",
+                    "sid": "s",
+                    "project": "demo",
+                    "state": "idle",
+                    stop: 123,
+                }
+                payload = terminal_sessions.list_payload(dict(PAYLOAD, sessions=[row]))
+                text = "\n".join(self.render(payload))
+                self.assertIn("Quiet", text)
+                self.assertIn(
+                    "Stop observed"
+                    if stop == "finished_at"
+                    else "Turn stop in Claude Code's transcript",
+                    text,
+                )
+                self.assertNotIn("Idle, no finished turn seen", text)
+
     def test_a_row_keeps_the_board_absences_and_declared_child_wording(self) -> None:
         fixture = json.loads((FIXTURES / "declared-sessions.json").read_text(encoding="utf-8"))
         payload = fixture["payload"]
@@ -700,7 +738,7 @@ class SessionsRenderTest(unittest.TestCase):
         text = "\n".join(self.render(terminal_sessions.list_payload(payload)))
         self.assertIn('Waiting on child "Check build"', text)
         self.assertIn("Child of Coordinate release", text)
-        self.assertIn("State not published", text)
+        self.assertIn("Idle, no finished turn seen", text)
         self.assertIn("Read by scanning: no turn end can be observed here", text)
         self.assertNotIn("helper", text.lower())
 

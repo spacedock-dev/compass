@@ -1,4 +1,4 @@
-import { act, fireEvent, screen } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import { mountShell } from '../shell/testing';
 
@@ -93,7 +93,7 @@ it('shows when another dismissal is saving and allows a new action after it fini
   fireEvent.click(read);
   expect(post).toHaveBeenCalledTimes(1);
   await act(async () => release());
-  expect(read.disabled).toBe(false);
+  await waitFor(() => expect(read.disabled).toBe(false));
   fireEvent.click(read);
   expect(post).toHaveBeenNthCalledWith(2, { harness: 'claude', sid: 'clean' });
   await page.settle();

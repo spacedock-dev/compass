@@ -39,6 +39,7 @@ _SESSION_FIELDS = frozenset(
         "harness",
         "sid",
         "state",
+        "active",
         "ended_at",
         "copied_prompts",
         "codex_held_prompt_fields",

@@ -749,6 +749,7 @@ class TerminalGuideTest(unittest.TestCase):
         for word in ("Pause all AI use", "Resume AI use", "Check progress"):
             self.assertIn(word, guide)
         body = " ".join(line for line in guide.casefold().splitlines() if not line.startswith("#"))
+        body = body.replace("idle, no finished turn seen", "")
         for retired in (
             "Active now",
             "Recent history",
@@ -1468,10 +1469,11 @@ class DocumentVocabularyTest(unittest.TestCase):
                 "saw no finished turn, the agent publishes no state, or the row waits on a child "
                 "whose own state is not known."
             ),
-            "State not published": (
-                "The text line beside that tile on a row that is idle without a recorded turn "
-                "stop, or that publishes no state. A scan-only row shows its scanning line instead."
+            "Idle, no finished turn seen": (
+                "The agent reports idle without a recorded turn stop. A scan-only "
+                "row shows its scanning line instead."
             ),
+            "State not published": "The text line beside that tile when the agent publishes no state.",
             "Waiting on child": "Compass has evidence that a linked child is still working.",
             "Read by scanning: no turn end can be observed here": (
                 "A scan reports activity without evidence of whether the turn ended."
@@ -4666,7 +4668,7 @@ CHECK_WORDS: dict[str, tuple[tuple[str, str, tuple[str, ...]], ...]] = {
         ),
     ),
     "docs/how-to/07-droid-hooks.md": (
-        ("State not published", RUNTIME + "terminal_sessions.py", ()),
+        ("Idle, no finished turn seen", RUNTIME + "terminal_sessions.py", ()),
         ("Ended", RUNTIME + "terminal_sessions.py", ()),
         ("No plugins installed.", "", ()),
     ),
@@ -5312,7 +5314,7 @@ class StateNotKnownAndStateNotPublishedHaveOneMeaningTest(unittest.TestCase):
         self.assertIn("publishes no state", known)
         self.assertIn("child", known)
         self.assertIn("text line", published)
-        self.assertIn("without a recorded turn stop", published)
+        self.assertIn("without a recorded turn stop", rows["Idle, no finished turn seen"])
         self.assertNotIn("Compass has no published state", published)
 
     def test_no_page_calls_an_idle_report_without_a_turn_stop_something_else(self) -> None:
@@ -5330,7 +5332,7 @@ class StateNotKnownAndStateNotPublishedHaveOneMeaningTest(unittest.TestCase):
     def test_the_state_words_say_idle_not_waiting_and_a_scan_that_works_is_working(self) -> None:
         terminal = re.sub(r"\s+", " ", (self.ROOT / "HOW_TO_USE_TERMINAL.md").read_text("utf-8"))
         self.assertIn(
-            "State not published means an agent that is not working and has no recorded turn stop",
+            "Idle, no finished turn seen means the agent is at rest without a recorded turn stop",
             terminal,
         )
         self.assertNotIn("means a waiting agent", terminal)

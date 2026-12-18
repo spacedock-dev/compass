@@ -138,12 +138,12 @@ against the goal. Worth a look is a flag that can coexist with a state.
 | Waiting on you | Needs input, has an exact request or reports a workflow gate. | Clock tile. Count a gate-reporting session once. |
 | Quiet | The agent finished its turn and is waiting for your next message. | Moon tile on observed quiet state. A scan-only absence does not establish a turn end. |
 | Ended | The session reported that it ended. | Checkmark tile. Ended alone carries no claim about success. |
-| State not known | The agent reports it is idle, but Compass saw no finished turn, so it cannot say whether it is quiet or stopped. Also shown when no state is published. | Dashed circle on a neutral grey tile. |
+| State not known | The row says “Idle, no finished turn seen” when the agent reports idle without a recorded turn end. It says “State not published” when the agent reports no state. | Dashed circle on a neutral grey tile. |
 | Worth a look | A published at-risk signal or a dirty end. | Orange warning flag with a reason. |
 
 On Sessions, Project and Needs you rows, the tile carries the state with an accessible name, and
 every session row draws one of the five tiles. The Session page header keeps the written state. A
-second text line keeps **State not published**, **Waiting on child**, or **Read by scanning: no
+second text line keeps **Idle, no finished turn seen**, **State not published**, **Waiting on child**, or **Read by scanning: no
 turn end can be observed here** where the source calls for it. The [dashboard reference](../compass/skills/compass/reference/dashboard.md#session-states)
 explains the scanning limit. Helpers are subagents. Declared child sessions retain their own
 rows and relationships.
@@ -183,8 +183,8 @@ cell when a saved check still proves a departure. The 2026-11-24 note below cove
 that can use the same cell.
 
 Also on 2026-11-24 the owner found Sessions rows with no tile, their titles shifted left out of
-line: 14 Antigravity and 3 Codex sessions reported idle with no recorded turn stop, which reads
-as State not published. The owner ruled five tiles. The fifth, **State not known**, is a neutral
+line: 14 Antigravity and 3 Codex sessions reported idle with no recorded turn stop, which then read
+as State not published. On 2026-12-17 the owner changed that line to **Idle, no finished turn seen**. The filter and counts stay the same. The owner ruled five tiles. The fifth, **State not known**, is a neutral
 grey tile with a Phosphor Bold dashed circle: quiet ink `#52606D` on the page ground `#F4F6F8`,
 lighter than Quiet's pair so not knowing never reads as Quiet. A question mark was passed over
 because Help already uses it. Its accessible name and tooltip are "State not known". A row whose
@@ -367,6 +367,7 @@ wording when its redesign ships. Route tokens still belong to the router.
 | Active today | Active | Evidence of recent project activity | A session's Working state | Projects group |
 | No recent activity | Recently observed | Published project activity history | The Quiet session state | Projects group |
 | State not known | Blank tile slot | An idle report with no recorded turn end, or no published state | The Quiet session state | Neutral grey tile with a dashed circle |
+| Idle, no finished turn seen | State not published | An idle report without a recorded turn end | The Quiet session state | Text line beside the State not known tile |
 | State not published | Keeps current label | The missing state field | The Quiet session state | Text line beside the State not known tile |
 | Waiting on child | Keeps current label | The reported child and relationship | Waiting on you | Text line; the tile shows the session's own state |
 | Read by scanning: no turn end can be observed here | Keeps current label | Collector scope | The Quiet session state | Text only |

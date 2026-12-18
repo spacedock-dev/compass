@@ -680,6 +680,8 @@ def row_state_limit(source: Row, state: str) -> str:
         and not recorded_stop
     ):
         return "Read by scanning: no turn end can be observed here"
+    if state == "State not published" and source.get("state") == "idle":
+        return "Idle, no finished turn seen"
     return state if state == "State not published" else ""
 
 

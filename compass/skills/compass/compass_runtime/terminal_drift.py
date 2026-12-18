@@ -1065,7 +1065,15 @@ def _check_step(view: Mapping[str, Any]) -> str:
     return (
         step
         if isinstance(step, str)
-        and step in ("excerptGoal", "raisePrompt", "runCheck", "runCheckLine", "nameResult")
+        and step
+        in (
+            "excerptGoal",
+            "raisePrompt",
+            "runCheck",
+            "runCheckLine",
+            "nameResult",
+            "continueSession",
+        )
         else "checkAgain"
     )
 
@@ -1319,6 +1327,10 @@ def _outcomes(row: Mapping[str, Any], view: View) -> list[str]:
             f"Next step: {NEXT_STEP_WORDS['nameResult']}",
             *(_outcome_line(row, line) for line in view.lines),
         ]
+    if view.check_step == "nameResult" and any(
+        line.key == "goal" and line.state == "consistent" for line in view.lines
+    ):
+        return [f"Next step: {NAME_RESULT}", *(_outcome_line(row, line) for line in view.lines)]
     # A refused goal has no assessed lines. Only the current goal can invite a rewrite.
     vague = next(
         (line for line in view.lines if _vague_goal(line)),
@@ -1333,6 +1345,11 @@ def _outcomes(row: Mapping[str, Any], view: View) -> list[str]:
         *(
             _outcome_line(row, line, failed_check=view.failed_check, check_step=view.check_step)
             for line in view.lines
+        ),
+        *(
+            [f"Next step: {NEXT_STEP_WORDS['continueSession']}"]
+            if view.check_step == "continueSession"
+            else []
         ),
     ]
 

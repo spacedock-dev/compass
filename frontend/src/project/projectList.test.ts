@@ -106,7 +106,7 @@ it('preserves each visibility limit in a project with a working session', () => 
   expect(row).toMatchObject({
     state: 'Working',
     limits: expect.arrayContaining([
-      'State not published',
+      'Idle, no finished turn seen',
       'Read by scanning: no turn end can be observed here',
     ]),
   });

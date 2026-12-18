@@ -1,4 +1,4 @@
-import { trimmed, type Row, type ObservedSession } from '../observed';
+import { sessionStateLimit, trimmed, type Row, type ObservedSession } from '../observed';
 import type { SessionLink } from '../observed/relationships';
 import { rowState } from './rows';
 import { declaredRelations, groupLabelParts } from './declared';
@@ -100,7 +100,13 @@ export function LinkedChildren({
 }) {
   if (!relations.children.length) return null;
   const states = new Map(
-    sessions.map((session) => [`${session.harness}:${session.sid}`, rowState(session)]),
+    sessions.map((session) => {
+      const state = rowState(session);
+      return [
+        `${session.harness}:${session.sid}`,
+        state === 'State not published' ? sessionStateLimit(session, state) : state,
+      ];
+    }),
   );
   return (
     <section aria-label="Linked children" className="my-3 text-body">

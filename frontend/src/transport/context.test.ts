@@ -286,6 +286,14 @@ describe('explicit observer summary', () => {
     expect(s.calls).toHaveLength(2);
   });
 
+  it('keeps a delayed summary tied to the board the reader requested it from', async () => {
+    const s = await withOffer('granted');
+    const pending = s.loader.requestObserverSummary(FOCUSED);
+    accept(s.board, 11);
+    s.calls[1]?.answer.resolve(okContext(offer()));
+    await pending;
+    expect(s.board.getSnapshot().contexts.get('/repo/a\nclaude:s:1')?.revision).toBe(10);
+  });
   it('suppresses the passive read while the explicit one is out', async () => {
     const s = await withOffer('granted');
     void s.loader.requestObserverSummary(FOCUSED);

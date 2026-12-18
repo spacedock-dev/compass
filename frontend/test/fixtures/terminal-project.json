@@ -22,7 +22,7 @@
       "key": "codex:019c0000-1111-7222-8333-444455556666",
       "title": "Document the parser",
       "state": "State not published",
-      "state_limit": "State not published",
+      "state_limit": "Idle, no finished turn seen",
       "age": "1m",
       "harness": "Codex"
     },

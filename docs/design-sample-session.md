@@ -645,7 +645,11 @@ On 2026-12-17 the page grew by 84 bytes to distinguish background checks from ot
 
 On 2026-12-18 the page grew by 128 bytes to explain how to recover a damaged goal record and to warn, when the Goal card opens, that a short Codex session ID cannot be matched.
 
-The packaged page may be at most **2,669,967 bytes**.
+On 2026-12-18 the page grew by 1,656 bytes to keep dismissal feedback visible through refresh, distinguish idle sessions without a turn stop and show next steps for missed goals and unreadable sources.
+
+On 2026-12-18 the page grew by 140 bytes to show continuation advice only when the focused session read matches the current board.
+
+The packaged page may be at most **2,671,763 bytes**.
 
 Codex Steer back, delivery hints, hold receipts and source-backed goal saves package at 2,539,575
 bytes on Node 26.10.0 and pnpm 12.19.0.

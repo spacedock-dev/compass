@@ -178,7 +178,7 @@ function stateStory(row: ReturnType<typeof session>, state: string): Story {
         const icon = tile.queryByRole('img', { name: word });
         await expect(Boolean(icon)).toBe(word === state);
       }
-      if (state === 'State not published')
+      if (state === 'Idle, no finished turn seen')
         await expect(tile.getByText(state, { exact: true })).toBeVisible();
       else await expect(tile.queryByText('State not published', { exact: true })).toBeNull();
     },
@@ -188,7 +188,7 @@ export const Waiting = stateStory(waiting, 'Waiting on you');
 export const Working = stateStory(working, 'Working');
 export const Ended = stateStory(ended, 'Ended');
 export const Quiet = stateStory(quiet, 'Quiet');
-export const StateNotPublished = stateStory(unknown, 'State not published');
+export const StateNotPublished = stateStory(unknown, 'Idle, no finished turn seen');
 
 function fit(width: number): Story {
   return {

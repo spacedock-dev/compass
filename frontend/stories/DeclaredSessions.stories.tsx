@@ -584,3 +584,18 @@ export const PublishedGroupAndRelationshipNames: Story = {
     }
   },
 };
+
+export const ReaderSeesAnIdleChildWithoutAFinishedTurn: Story = {
+  args: {
+    hash: '#n=session:demo:claude:parent',
+    board: {
+      sessions: fixture.payload.sessions.map((one) =>
+        one.sid === 'child' ? { ...one, state: 'idle', active: false, finished_at: null } : one,
+      ),
+    },
+  },
+  play: async ({ canvasElement }) => {
+    const children = await within(canvasElement).findByRole('region', { name: 'Linked children' });
+    await expect(children).toHaveTextContent('Check build · Idle, no finished turn seen');
+  },
+};

@@ -2145,6 +2145,21 @@ def derive(
             view["check_step"] = step
         elif step == "excerptGoal" or (check_line and step != "checkAgain"):
             view["check_step"] = step
+    if (
+        not stale
+        and not withheld
+        and not failed_check
+        and parts.shape
+        and parts.shape.scope == "last-turn"
+        and session.get("state") == "idle"
+        and session.get("active") is not True
+        and _ended_at(session) is None
+        and analysis
+        and analysis["level"] == levels.NOT_ENOUGH
+        and not analysis["withheld"]
+        and analysis["reasons"] == [levels.REASON_OUTCOME_NOT_REACHED]
+    ):
+        view["check_step"] = "continueSession"
     shown = analysis if owned else estimate
     eligible = bool(
         shown

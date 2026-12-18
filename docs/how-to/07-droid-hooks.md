@@ -25,8 +25,8 @@ Droid Notification and permission events are not mapped.
 ## Check it worked
 
 1. Run `droid plugin list`. It prints `No plugins installed.`, or a list with no `compass` entry.
-2. Run the launcher with `--sessions` (for a dashboard not on port 4553, add `--port PORT`). Your Droid sessions are rows named `Droid`. Without hooks an idle one
-   reads `State not published`, and one that reported its end reads `Ended`.
+2. Run the launcher with `--sessions` (for a dashboard not on port 4553, add `--port PORT`). Your Droid sessions are rows named `Droid`. Without hooks, look for
+   `Idle, no finished turn seen` or `Ended`.
 
 If `compass` is listed, it is the Claude root: remove it with the command above, because its hooks send Droid's events to Claude's route.
 A Droid session missing from the board is a store problem, not a hook one: see [See why a harness is missing](10-missing-harness.md).

@@ -38,6 +38,7 @@ import {
   EMPTY_FILTERS,
   groupEmptyLine,
   harnessMeta,
+  sourceStep,
   indexScreen,
   prepare,
   type Filtered,
@@ -591,7 +592,7 @@ function SourceGaps({
       {failed.map((row) => (
         <li
           key={row.key}
-        >{`${row.label ?? row.key}: Compass couldn't read a session source. Some sessions may be missing. Try refreshing the board.`}</li>
+        >{`${row.label ?? row.key}: Compass couldn't read a session source. Some sessions may be missing. ${sourceStep(row.nextStep)}`}</li>
       ))}
     </ul>
   );

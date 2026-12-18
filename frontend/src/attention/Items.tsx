@@ -72,6 +72,7 @@ export function SessionItem({
   onMark,
   markDisabled,
   markPending,
+  markError,
   markFallback,
 }: {
   readonly row: ObservedSession;
@@ -84,6 +85,7 @@ export function SessionItem({
   readonly onMark?: (() => void) | undefined;
   readonly markDisabled?: boolean;
   readonly markPending?: boolean;
+  readonly markError?: string | undefined;
   readonly markFallback?: string;
 }) {
   const key = sessionKey(row);
@@ -178,6 +180,7 @@ export function SessionItem({
           ) : null}
         </div>
         <div className="next-attention-actions">
+          {markError ? <span>{markError}</span> : null}
           <AttentionLink
             route={route}
             focusKey={`attention:subject:${key}`}

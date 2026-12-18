@@ -133,6 +133,7 @@ function Board({
   readonly selection: AttentionSelection | null;
 }) {
   const data = useDisplayed((snapshot) => snapshot.data);
+  const refreshFailed = useDisplayed((snapshot) => snapshot.failures > 0);
   const pending = useDisplayed((snapshot) => snapshot.pending.find(isDismissalWrite));
   const { runtime, controls } = useShell();
   const undoRef = useFocusKey<HTMLButtonElement>(controls.focusLane, 'attention:undo', {
@@ -150,6 +151,8 @@ function Board({
     readonly identity: { readonly harness: string; readonly sid: string };
     readonly text: string;
     readonly canUndo: boolean;
+    readonly rowError?: string;
+    readonly refreshWarning?: string;
   } | null>(null);
 
   async function mark(row: Pick<ObservedSession, 'harness' | 'sid'>, text: string, undo = false) {
@@ -160,15 +163,24 @@ function Board({
     const token = runtime.pending.start(key, 'Saving…');
     if (!token) return;
     try {
-      const result = await runtime.client.postDismiss(
-        undo ? { ...identity, clear: false } : identity,
-      );
+      // Start the write immediately, but keep a fast loopback reply from erasing the spinner before it paints.
+      const [result] = await Promise.all([
+        runtime.client.postDismiss(undo ? { ...identity, clear: false } : identity),
+        new Promise<void>((resolve) => setTimeout(resolve, 300)),
+      ]);
       const saved =
         result.kind === 'ok' && result.body?.ok === true && result.body.persisted === true;
       const message = saved ? `${text}.` : 'Compass could not save that change.';
-      setAction({ identity, text: message, canUndo: saved && !undo });
+      const receipt = { identity, text: message, canUndo: saved ? !undo : undo };
+      setAction(saved || undo ? receipt : { ...receipt, rowError: message });
       controls.announce(key, message);
-      if (saved) void runtime.refresh();
+      if (saved) {
+        await runtime.refresh();
+        if (runtime.store.getSnapshot().failures) {
+          const warning = 'Compass could not update the board. To try again, press Refresh.';
+          setAction({ ...receipt, refreshWarning: warning });
+        }
+      }
     } finally {
       runtime.pending.end(key, token);
     }
@@ -179,6 +191,10 @@ function Board({
     return {
       onMark: () => void mark(row, text),
       markPending: pending === markKey(row),
+      markError:
+        !pending && action && sessionKey(action.identity) === sessionKey(row)
+          ? (action.rowError ?? (refreshFailed ? action.refreshWarning : undefined))
+          : undefined,
       markDisabled: pending !== undefined,
       markFallback:
         action?.canUndo && sessionKey(action.identity) === sessionKey(row)
@@ -256,15 +272,21 @@ function Board({
         </p>
       )}
       {action ? (
-        <div className="next-attention-actions" data-next-dismiss-receipt>
-          <p>{action.text}</p>
+        <div
+          className="next-attention-actions sticky top-2 z-10 bg-card p-2"
+          data-next-dismiss-receipt
+        >
+          <p>
+            {action.text}
+            {refreshFailed && action.refreshWarning ? ` ${action.refreshWarning}` : null}
+          </p>
           {action.canUndo && dismiss ? (
             <Button
               ref={undoRef}
               type="button"
               aria-busy={pending === markKey(action.identity, true) || undefined}
               busyLabel="Saving…"
-              disabled={pending !== undefined}
+              aria-disabled={pending !== undefined || undefined}
               onClick={() => void mark(action.identity, 'Restored', true)}
             >
               Undo

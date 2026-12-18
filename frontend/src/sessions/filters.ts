@@ -723,7 +723,13 @@ export function groupOptions(indexed: readonly IndexedRow[], prepared: Prepared)
   }));
 }
 
+export function sourceStep(code?: string): string {
+  if (code === 'check_opencode') return 'Check your sessions in OpenCode.';
+  if (!code || code === 'refresh_board') return 'Try refreshing the board.';
+  return 'Check that the session source is readable.';
+}
 export interface HarnessMeta {
+  readonly nextStep?: string;
   readonly key: string;
   readonly label: string;
   readonly discovered: boolean;
@@ -741,6 +747,7 @@ export function harnessMeta(payload: Row): HarnessMeta[] {
       label: trimmed(row['label']) || trimmed(row['key']),
       discovered: row['discovered'] === true,
       error: Boolean(row['error']),
+      nextStep: trimmed(row['next_step']),
       waitWhen: trimmed(row['reports_needs_input_when']),
       reportsWait: row['reports_needs_input'] === true,
     }))
@@ -760,7 +767,11 @@ export function harnessOptions(
       value: one.key,
       label: one.label,
       count: one.error ? null : (counts.get(one.key) ?? 0),
-      note: one.error ? 'Store could not be read' : '',
+      note: one.error
+        ? one.nextStep
+          ? `Store could not be read. ${sourceStep(one.nextStep)}`
+          : 'Store could not be read'
+        : '',
       disabled: one.error,
     }));
 }

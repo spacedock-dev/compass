@@ -510,7 +510,7 @@ describe('answering a held request', () => {
     expect(document.querySelector('[data-next-session-section="ask"]')).toBeNull();
     expect(document.querySelector('.next-session-state')).toBeNull();
     expect(document.querySelector('[data-next-session-state-limit]')?.textContent).toBe(
-      'State not published',
+      'Idle, no finished turn seen',
     );
   });
 

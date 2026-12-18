@@ -50,6 +50,7 @@ export interface PayloadAsk {
 }
 
 export interface PayloadHarness {
+  readonly next_step?: string;
   readonly key: string;
   readonly label?: string;
   /** Whether the harness's store was found at all, which is not whether it holds sessions. */

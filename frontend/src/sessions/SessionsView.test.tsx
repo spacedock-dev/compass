@@ -634,9 +634,7 @@ describe('the groups', () => {
   });
 
   it('keeps State not published in the line below the title', async () => {
-    await open(
-      board([{ harness: 'claude', sid: 'unpublished', title: 'Unmeasured', state: 'idle' }]),
-    );
+    await open(board([{ harness: 'claude', sid: 'unpublished', title: 'Unmeasured' }]));
     const row = document.querySelector<HTMLElement>('article[data-next-session="unpublished"]');
     if (!row) throw new Error('Missing row');
     const title = within(row).getByRole('link', { name: 'Open session Unmeasured' });

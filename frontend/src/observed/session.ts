@@ -1,6 +1,6 @@
 import { nativeSession } from './native';
 import { nextNumber } from '../api/bootstrap';
-import { SHOWN } from '../language/glossary';
+import { SESSION_ROW_WORDS, SHOWN } from '../language/glossary';
 import { formatDuration, formatDurationWords, observationAge } from '../shell/format';
 import { finishedRunAt, goalOf, landingOf, sessionStop, stopRecord, type Landing } from './landing';
 import {
@@ -383,5 +383,6 @@ export function sessionTile(
 export function sessionStateLimit(session: ObservedSession, state = sessionState(session)): string {
   if (state === 'Waiting on child') return session.childWait;
   if (session.scanOnly) return SCAN_ONLY_LINE;
+  if (state === 'State not published' && session.isQuiet) return SESSION_ROW_WORDS.idleWithoutStop;
   return state === 'State not published' ? state : '';
 }
