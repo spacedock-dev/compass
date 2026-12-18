@@ -27,6 +27,7 @@ import {
   agentMessage,
   evidenceAt,
   isOutcomeLine,
+  RESULT_SUBJECTS,
   windowPartial,
   type Criterion,
   type Shape,
@@ -601,6 +602,17 @@ export interface Stale {
   readonly before: number | null;
 }
 
+/* Only tool runs, helper returns and Pi checks pair a call with a result. A stray result time
+   on a message or a file write must neither hide new work nor make old work look new. */
+function arrivedAfter(entry: WorkEntry, through: number): boolean {
+  if ((nextNumber(entry.at) ?? 0) > through) return true;
+  const paired =
+    (entry.type === 'tool_report' &&
+      (RESULT_SUBJECTS.has(entry.subject) || entry.subject === 'helper')) ||
+    (entry.type === 'result' && entry.subject === 'check');
+  return paired && (evidenceAt(entry) ?? 0) > through;
+}
+
 /* The two stale states of item 6, from the revision the reading read and the newest entry it saw
    including a message the scan saw but could not read. A change of intent takes precedence. New work is
    any entry after the reading's newest. A reading stored with no such time counts from when it read instead,
@@ -633,7 +645,7 @@ export function resultStale(
   const snapshot = nextNumber(raw?.['snapshot_through']);
   const through = Math.max(evidence ?? 0, snapshot ?? 0) || nextNumber(raw?.['read_at']);
   const newer =
-    !superseded && through !== null && entries.some((entry) => (evidenceAt(entry) || 0) > through);
+    !superseded && through !== null && entries.some((entry) => arrivedAfter(entry, through));
   if (!superseded && !newer) return null;
   const readAt = nextNumber(raw?.['read_at']);
   const after =

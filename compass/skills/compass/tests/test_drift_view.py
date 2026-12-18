@@ -746,6 +746,48 @@ class TheServedViewWithholdsWhatThePageWithholdsTest(unittest.TestCase):
 
 
 class StaleReadingTest(unittest.TestCase):
+    def test_the_reader_dates_messages_and_writes_by_their_own_time(self) -> None:
+        session = {"harness": "claude", "sid": "s1"}
+        for kind, subject in (
+            ("agent_message", ""),
+            ("user_message", "check"),
+            ("tool_report", "write"),
+        ):
+            fact = {
+                "type": kind,
+                "subject": subject,
+                "at": 110,
+                "result_at": 300,
+                "source_session": session,
+            }
+            [entry] = drift_view.work_entries(session, {"facts": [fact]})
+            for raw in ({"read_at": 120}, {"read_at": 100, "evidence_through": 250}):
+                with self.subTest(kind=kind, boundary=raw):
+                    shape = drift_view.reading_shape(
+                        raw, None, [entry], limit=False, unsettled=False, line_requests={}
+                    )
+                    self.assertIsNone(drift_view.result_stale(shape, raw, None, [entry]))
+                    later = replace(entry, at=300, result_at=110)
+                    self.assertIsNotNone(drift_view.result_stale(shape, raw, None, [later]))
+
+    def test_the_reader_sees_a_new_check_even_if_its_result_predates_the_call(self) -> None:
+        session = {"harness": "claude", "sid": "s1"}
+        fact = {
+            "type": "tool_report",
+            "subject": "check",
+            "at": 205,
+            "result_at": 120,
+            "source_session": session,
+        }
+        entries = drift_view.work_entries(session, {"facts": [fact]})
+        raw = {"read_at": 120}
+        shape = drift_view.reading_shape(
+            raw, None, entries, limit=False, unsettled=False, line_requests={}
+        )
+        self.assertEqual(
+            {"kind": "work", "before": None}, drift_view.result_stale(shape, raw, None, entries)
+        )
+
     def test_new_work_after_the_reading_marks_it_stale_and_names_the_message_it_preceded(
         self,
     ) -> None:

@@ -37,6 +37,38 @@ describe('a Compass turn after a reading', () => {
     }
   });
 
+  it('dates messages and writes by their own time even with a stray result timestamp', () => {
+    for (const raw of [{ read_at: 120 }, { read_at: 100, evidence_through: 250 }]) {
+      for (const entry of [
+        message({ at: 110, resultAt: 300 }),
+        after({ type: 'user_message', subject: 'check', at: 110, resultAt: 300 }),
+        after({ subject: 'write', at: 110, resultAt: 300 }),
+      ]) {
+        expect(resultStale(SHAPE, raw, null, [entry])).toBeNull();
+        expect(resultStale(SHAPE, raw, null, [{ ...entry, at: 300, resultAt: 110 }])?.kind).toBe(
+          'work',
+        );
+      }
+    }
+  });
+
+  it('shows a new check even if its recorded result predates the call', () => {
+    const check = after({ at: 205, resultAt: 120 });
+    expect(resultStale(SHAPE, { read_at: 120 }, null, [check])?.kind).toBe('work');
+  });
+
+  it('shows the reader a late tool or Pi check result even on an older reading', () => {
+    for (const entry of [
+      after({ subject: 'command' }),
+      after({ subject: 'ci_command' }),
+      after({ subject: 'helper' }),
+      after({ type: 'result', subject: 'check', sourceSession: { harness: 'pi', sid: 's1' } }),
+    ]) {
+      const late = { ...entry, at: 110, resultAt: 300 };
+      expect(resultStale(SHAPE, { read_at: 120 }, null, [late])?.kind).toBe('work');
+    }
+  });
+
   it('shows the reader only work after the bounded snapshot as new', () => {
     const raw = { ...RAW, snapshot_through: 1100 };
     expect(resultStale(SHAPE, raw, ANNOTATION, [message()])).toBeNull();
