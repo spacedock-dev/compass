@@ -295,6 +295,7 @@ class PaseoTest(RuntimeTestCase):
                 "generated": 1000,
                 "reading_routes": data["routes"],
                 "reading": data["reading"],
+                "reading_check": "accepted",
             }
             context = {
                 "semantic": {"facts": data["facts"]},
@@ -337,7 +338,7 @@ class PaseoTest(RuntimeTestCase):
 
     def test_a_reader_can_check_work_without_a_passing_test(self) -> None:
         self.data["sessions"][0]["annotation_assessment"] = None
-        self.data["reading_jobs"] = {}
+        self.data.update(reading_jobs={}, reading_check="accepted")
         words = terminal_fixture.ANextStepUnderEveryReasonTest.words()["panel"]
         for level, reasons, step in (
             ("not_enough", None, "moreWork"),
@@ -376,7 +377,7 @@ class PaseoTest(RuntimeTestCase):
 
     def test_a_reader_gets_the_monitors_own_step_unless_the_estimate_raised_its_level(self) -> None:
         self.data["sessions"][0]["annotation_assessment"] = None
-        self.data["reading_jobs"] = {}
+        self.data.update(reading_jobs={}, reading_check="accepted")
         words = terminal_fixture.ANextStepUnderEveryReasonTest.words()["panel"]
         for raised, step in ((True, "fixCheck"), (False, "checkFirst")):
             monitor = {
@@ -395,25 +396,118 @@ class PaseoTest(RuntimeTestCase):
                 self.assertEqual(expected, body["next_step"])
                 self.assertNotIn("source_line", body["drift_view"]["estimate"])
 
-    def test_a_refused_first_check_has_no_action_kind(self) -> None:
+    def test_a_reader_sees_the_first_check_refusal_with_or_without_a_monitor_level(self) -> None:
         row = self.data["sessions"][0]
         row["annotation_assessment"] = None
         self.data.update(reading_jobs={}, reading_check="passed")
-        held = {"ok": False, "reason": "held", "sentence": "Still settling."}
+        words = terminal_fixture.ANextStepUnderEveryReasonTest.words()["panel"]
+        ready = {"ok": True, "reason": None, "until": None, "sentence": None}
+        held = {"ok": False, "reason": "settling", "until": 1001, "sentence": "Still settling."}
+        unobservable = {
+            "ok": False,
+            "reason": "unobservable",
+            "until": None,
+            "sentence": "No events.",
+        }
+        paused = {"reason": "model-calls-paused"}
+        capped = {"reason": "daily-cap", "retry_at": 2000}
         for monitor in (None, {"level": "high", "floor_applied": False}):
             with mock.patch.object(http_api, "_live_leases") as leases:
                 leases.return_value.state.return_value = {"on": bool(monitor), "level": monitor}
-                for provider, policy, eligibility in (
-                    (None, {}, None),
-                    ("claude", {"reason": "daily-cap"}, None),
-                    ("claude", {}, held),
+                for provider, policy, eligibility, kind, sentence in (
+                    (None, paused, held, None, words["noReader"]["sentence"]),
+                    (None, paused, ready, None, words["noReader"]["sentence"]),
+                    ("claude", paused, ready, "resume-ai", "Resume AI use on the Compass board."),
+                    (
+                        "claude",
+                        {"reason": "run-disabled"},
+                        ready,
+                        "restart-model-calls",
+                        terminal_drift.MODEL_OFF,
+                    ),
+                    ("claude", capped, ready, "wait", "Daily check limit reached."),
+                    ("claude", {}, held, "wait", "Ready in a few seconds."),
+                    (
+                        "claude",
+                        {},
+                        unobservable,
+                        "wait",
+                        "This agent sends no events, so Check progress opens only while it runs.",
+                    ),
+                    ("claude", capped, held, "wait", "Ready in a few seconds."),
+                    ("claude", {}, ready, "check-progress", words["checkFirst"]["sentence"]),
                 ):
-                    with self.subTest(monitor=monitor, provider=provider, policy=policy):
+                    with self.subTest(monitor=monitor, provider=provider, policy=policy, kind=kind):
                         self.data["reading_routes"]["claude"]["provider"] = provider
                         self.data["reading"] = policy
                         row["reading_eligibility"] = eligibility
                         self.app.state.drift_view_cache.clear()
-                        self.assertNotIn("kind", self.get(PANEL + SHORT)[1]["next_step"])
+                        body = self.get(PANEL + SHORT)[1]
+                        expected = {"sentence": sentence, "control": None}
+                        if kind:
+                            expected["kind"] = kind
+                        self.assertEqual(expected, body["next_step"])
+                        self.assertEqual(policy.get("retry_at"), body.get("retry_at"))
+                        expected_eligibility = eligibility
+                        if eligibility["ok"] and kind != "check-progress":
+                            expected_eligibility = {**ready, "ok": False, "sentence": sentence}
+                        self.assertEqual(
+                            expected_eligibility, body["session"]["reading_eligibility"]
+                        )
+
+    def test_a_reader_can_check_at_the_end_of_settling_only_if_the_other_gates_pass(self) -> None:
+        row = self.data["sessions"][0]
+        row["annotation_assessment"] = None
+        self.data["reading_jobs"] = {}
+        context: dict[str, Any] = {"sources": {"work": {"drift_views": [{"lines": []}]}}}
+        build_refusal = (
+            "Progress checks are unavailable in this build because the required accuracy "
+            "check has not been recorded. It waits on a later release. Nothing in this "
+            "panel lifts it."
+        )
+        check = "Check progress to read the record against your goal."
+        resume = "Resume AI use on the Compass board."
+        for until, policy, gate, kind, sentence in (
+            (1001, {}, "passed", "wait", "Ready in a few seconds."),
+            (None, {}, "passed", "wait", "Ready in a few seconds."),
+            (1000, {}, "accepted", "check-progress", check),
+            (999, {}, "passed", "check-progress", check),
+            (999, {"reason": "model-calls-paused"}, "passed", "resume-ai", resume),
+            (999, {"reason": "daily-cap"}, "passed", "wait", "Daily check limit reached."),
+            (999, {}, "not-run", "wait", build_refusal),
+            (999, None, "not-run", "wait", terminal_drift.MODEL_UNREAD),
+            (999, {}, None, "wait", build_refusal),
+        ):
+            with self.subTest(until=until, policy=policy, gate=gate):
+                self.data["reading"] = policy
+                if gate is None:
+                    self.data.pop("reading_check", None)
+                else:
+                    self.data["reading_check"] = gate
+                held = {
+                    "ok": False,
+                    "reason": "settling",
+                    "until": until,
+                    "sentence": "Still settling.",
+                }
+                row["reading_eligibility"] = held.copy()
+                self.app.clock = mock.Mock(side_effect=[1000, 1001])
+                body = paseo.panel(self.app, self.data, row, context, {"entries": []}, None)
+                self.assertEqual(
+                    {"kind": kind, "sentence": sentence, "control": None}, body["next_step"]
+                )
+                expected = held
+                if until is not None and until <= 1000:
+                    allowed = kind == "check-progress"
+                    expected = {
+                        "ok": allowed,
+                        "reason": None,
+                        "until": None,
+                        "sentence": None if allowed else sentence,
+                    }
+                self.assertEqual(expected, body["session"]["reading_eligibility"])
+                self.assertEqual(held, row["reading_eligibility"])
+                self.app.clock.assert_called_once_with()
 
     def test_a_withheld_check_offers_resume_only_while_paused(self) -> None:
         self.data["reading_jobs"] = {}
@@ -747,10 +841,37 @@ class PaseoTest(RuntimeTestCase):
                 self.assertIn(words, step["sentence"])
                 self.assertEqual(policy.get("retry_at"), body.get("retry_at"))
                 self.assertIsNone(step["control"])
-        self.data["reading"] = {"reason": "model-calls-paused"}
-        row["reading_eligibility"] = {"ok": False, "reason": "held", "sentence": "Still settling."}
-        step = paseo.panel(self.app, self.data, row, context, {"entries": []}, None)["next_step"]
-        self.assertEqual({"kind": "wait", "sentence": "Still settling.", "control": None}, step)
+        row["reading_eligibility"] = {
+            "ok": False,
+            "reason": "settling",
+            "sentence": "Still settling.",
+        }
+        for combined_policy, until, check, kind, sentence in (
+            (
+                {"reason": "model-calls-paused"},
+                1001,
+                "passed",
+                "resume-ai",
+                "Resume AI use on the Compass board.",
+            ),
+            (
+                None,
+                999,
+                "not-run",
+                "wait",
+                (
+                    "Reading availability has not been read, so no reading can be offered. "
+                    "Compass asks again with the next update."
+                ),
+            ),
+        ):
+            with self.subTest(policy=combined_policy, until=until):
+                self.data.update(reading=combined_policy, reading_check=check)
+                row["reading_eligibility"]["until"] = until
+                step = paseo.panel(self.app, self.data, row, context, {"entries": []}, None)[
+                    "next_step"
+                ]
+                self.assertEqual({"kind": kind, "sentence": sentence, "control": None}, step)
 
         self.data["reading"] = {}
         row["reading_eligibility"]["until"] = 999

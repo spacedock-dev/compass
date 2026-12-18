@@ -510,7 +510,6 @@ def _level_step(pill: Row, view: Row) -> str | None:
 
 
 def _next_step(
-    board: Row,
     row: Row,
     view: Row,
     entries: list[drift_view.Entry],
@@ -543,7 +542,7 @@ def _next_step(
             published,
         )
         if view.get("reading")
-        else _unchecked_step(board, row, view, has_lines)
+        else _unchecked_step(row, view, has_lines)
     )
 
 
@@ -554,7 +553,7 @@ def _has_lines(row: Row) -> bool:
     )
 
 
-def _unchecked_step(board: Row, row: Row, view: Row, has_lines: bool) -> str | None:
+def _unchecked_step(row: Row, view: Row, has_lines: bool) -> str:
     if not drift_view.annotation_of(row):
         return drift_steps.ABSENCE["goal-state-unknown"]
     if row.get("annotation_reading_refused"):
@@ -574,49 +573,43 @@ def _unchecked_step(board: Row, row: Row, view: Row, has_lines: bool) -> str | N
     )
     if estimate.get("level") == levels.NOT_ENOUGH and not needs_pass:
         return drift_steps.ABSENCE["too-early"]
+    return drift_steps.ABSENCE["not-checked"]
+
+
+def _first_check(board: Row, row: Row, now: float) -> Row | None:
     route = board.get("reading_routes", {}).get(row["harness"])
     if route is None:
         return None
-    first = "firstLiveCheck" if estimate.get("level") == levels.NOT_ENOUGH else "checkFirst"
-    return first if route.get("provider") else drift_steps.ABSENCE["no-reader"]
-
-
-def _first_check(board: Row, row: Row, now: float, *, live: bool) -> Row:
-    policy = board.get("reading") or {}
-    reason = policy.get("reason")
-    gate = board.get("reading_check", annotation_store.published_check())
-    refusal = terminal_drift.press_refusal(board | {"reading_check": gate}, row, now)
-    if not live or not refusal:
-        # Ordinary cards keep their legacy sentence even when the press is refused.
-        step: Row = dict(drift_steps.panel_step("checkFirst", press=True, paused=False))
-        if not refusal:
-            step["kind"] = "check-progress"
-        return step
-    if terminal_drift._withheld(row, now) is not None:  # noqa: SLF001 - same expiry as press_refusal
-        return {"kind": "wait", "sentence": refusal, "control": None}
-    if reason == "run-disabled":
+    if not route.get("provider"):
+        return dict(drift_steps.panel_step("noReader", press=False, paused=False))
+    refusal = terminal_drift.press_refusal(board, row, now)
+    if not refusal:
         return {
-            "kind": "restart-model-calls",
-            "sentence": terminal_drift.MODEL_OFF,
-            "control": None,
+            "kind": "check-progress",
+            **drift_steps.panel_step("checkFirst", press=True, paused=False),
         }
-    if reason != "store-unavailable" and (
-        policy.get("off") is True or reason == "model-calls-paused"
-    ):
+    # DriftLevelView points to Resume even when the press itself stops at a hold.
+    policy = board.get("reading")
+    policy_refusal = terminal_drift.policy_reason(policy, now)
+    if policy_refusal == terminal_drift.READINGS_OFF:
         return {
             "kind": "resume-ai",
             "sentence": drift_steps.STEPS["resumeAi"]["sentence"],
             "control": None,
         }
-    if reason == "daily-cap":
+    if refusal == terminal_drift.MODEL_OFF:
+        return {"kind": "restart-model-calls", "sentence": refusal, "control": None}
+    if refusal == policy_refusal and (policy or {}).get("reason") == "daily-cap":
         # The panel formats retry_at in the reader's time zone.
-        return {"kind": "wait", "sentence": "Daily check limit reached.", "control": None}
-    if gate not in ("passed", "accepted") and not terminal_drift.policy_reason(policy, now):
+        refusal = "Daily check limit reached."
+    elif refusal == terminal_drift.UNAUTHORIZED:
         refusal = (
             "Progress checks are unavailable in this build because the required accuracy "
             "check has not been recorded. It waits on a later release. Nothing in this "
             "panel lifts it."
         )
+    # Match firstLayerRefusal without changing the terminal's wording.
+    refusal = re.sub(r"^This harness sends no events, ", "This agent sends no events, ", refusal)
     return {"kind": "wait", "sentence": refusal, "control": None}
 
 
@@ -929,8 +922,8 @@ def _panel_steps(
     route = board.get("reading_routes", {}).get(row["harness"])
     press = bool(route and route.get("provider"))
     next_step = None
-    if step in ("checkFirst", "firstLiveCheck"):
-        next_step = _first_check(board, row, now, live=step == "firstLiveCheck")
+    if step == "checkFirst":
+        next_step = _first_check(board, row, now)
     elif step:
         step = "nameResult" if view.get("goal_messages_only") else recorded(step)
         next_step = _card_step(step, press=press, paused=paused, levelled=row["harness"] != "codex")
@@ -1018,7 +1011,7 @@ def panel(
         )
     )
     step = (
-        _next_step(board, session, view, entries, answer, published, paused=paused)
+        _next_step(session, view, entries, answer, published, paused=paused)
         if available and (assessment or not job)
         else None
     )
@@ -1054,11 +1047,23 @@ def panel(
     if draft:
         draft = _whole_draft(app, session, draft)
 
+    now = app.clock()
     next_step, line_steps = (
-        _panel_steps(step, board, row, view, entries, scan, answer, app.clock())
+        _panel_steps(step, board, row, view, entries, scan, answer, now)
         if available
         else (None, {})
     )
+    panel_session = {field: row.get(field) for field in _SESSION_FIELDS}
+    # Paseo checks this flag again before posting. Keep a live hold intact, but
+    # once it expires only the admitted first check can clear the block.
+    if step == "checkFirst" and terminal_drift._withheld(row, now) is None:  # noqa: SLF001
+        ok = (next_step or {}).get("kind") == "check-progress"
+        panel_session["reading_eligibility"] = {
+            "ok": ok,
+            "reason": None,
+            "until": None,
+            "sentence": None if ok or not next_step else next_step["sentence"],
+        }
     history = _history(entry, row) if readable else None
     keep = None
     if available and entry and history is not None and transcript and view.get("unsettled"):
@@ -1068,7 +1073,7 @@ def panel(
         if len(pending) == view.get("unsettled_count"):
             keep = _keep_goal(app, row, entry, transcript, page, pending)
     return {
-        "session": {field: row.get(field) for field in _SESSION_FIELDS},
+        "session": panel_session,
         **_session_times(row, board, session.get("state")),
         "files_changed": _files_changed(scan),
         "annotate": board.get("annotate", False),

@@ -478,10 +478,10 @@
         "annotation_reading_withheld_reason": "",
         "annotation_reading_withheld_at": null,
         "reading_eligibility": {
-          "ok": true,
+          "ok": false,
           "reason": null,
           "until": null,
-          "sentence": null
+          "sentence": "Model calls are off for this run. Restart without --no-observer-model or its alias --no-harness-usage to allow a reading."
         }
       },
       "running_for_seconds": null,
@@ -524,7 +524,8 @@
         "failed_check": false
       },
       "next_step": {
-        "sentence": "Check progress to read the record against your goal.",
+        "kind": "restart-model-calls",
+        "sentence": "Model calls are off for this run. Restart without --no-observer-model or its alias --no-harness-usage to allow a reading.",
         "control": null
       },
       "line_steps": {},
