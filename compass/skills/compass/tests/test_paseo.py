@@ -547,6 +547,43 @@ class PaseoTest(RuntimeTestCase):
         self.data.pop("annotate")
         self.assertFalse(self.get(PANEL + SHORT)[1].get("goals_off"))
 
+    def test_a_reader_retries_a_withheld_check_on_an_idle_turn(self) -> None:
+        row, board, context = next(
+            (r, b, c) for case, r, b, c in self.readings() if case["name"] == "mixed"
+        )
+        row["annotation_assessment"]["scope"] = "last-turn"
+        row.update(state="idle", ended_at=None)
+        work = context["sources"]["work"]
+        view = work["drift_views"][0]
+        work["analysis_levels"][0]["reasons"] = ["outcome-not-reached"]
+        view["analysis"]["reasons"] = ["outcome-not-reached"]
+        view["lines"] = []
+        page: dict[str, Any] = {"entries": []}
+        args = (self.app, board, row, context, page, None)
+        self.assertEqual("continue-session", paseo.panel(*args)["next_step"]["kind"])
+        row.update(
+            annotation_reading_withheld="Failed",
+            annotation_reading_withheld_at=1001,
+            annotation_reading_withheld_reason="model-failed",
+        )
+        view["latest_check_withheld"] = True
+        body = paseo.panel(*args)
+        self.assertEqual("Check progress again to try once more.", body["next_step"]["sentence"])
+        self.assertEqual("check-progress", body["next_step"]["control"])
+        self.assertEqual({}, body["line_steps"])
+
+    def test_a_reader_gets_no_actions_when_the_goal_store_is_unreadable(self) -> None:
+        row, board, context = next(
+            (r, b, c) for case, r, b, c in self.readings() if case["name"] == "mixed"
+        )
+        page: dict[str, Any] = {"entries": []}
+        args = (self.app, board, row, context, page, None)
+        self.assertIn("goal", paseo.panel(*args)["line_steps"])
+        board["annotate_unreadable"] = annotation_store.STORE_UNREADABLE
+        body = paseo.panel(*args)
+        self.assertIsNone(body["next_step"])
+        self.assertEqual({}, body["line_steps"])
+
     def test_a_reader_knows_when_to_ask_the_agent_to_continue(self) -> None:
         row, board, context = next(
             (r, b, c) for case, r, b, c in self.readings() if case["name"] == "mixed"
@@ -601,6 +638,7 @@ class PaseoTest(RuntimeTestCase):
         view = work["drift_views"][0]
         view["lines"] = [{"key": "goal", "state": "not-reached", "cites": [], "numbers": []}]
         view["analysis"]["reasons"] = ["outcome-not-reached"]
+        view["lines"] = []
         published = work["analysis_levels"][0]
         published["reasons"] = ["outcome-not-reached"]
         for level, result in (("not_enough", "failed"), ("high", "passed"), (None, "passed")):
