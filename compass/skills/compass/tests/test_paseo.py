@@ -638,7 +638,6 @@ class PaseoTest(RuntimeTestCase):
         view = work["drift_views"][0]
         view["lines"] = [{"key": "goal", "state": "not-reached", "cites": [], "numbers": []}]
         view["analysis"]["reasons"] = ["outcome-not-reached"]
-        view["lines"] = []
         published = work["analysis_levels"][0]
         published["reasons"] = ["outcome-not-reached"]
         for level, result in (("not_enough", "failed"), ("high", "passed"), (None, "passed")):
