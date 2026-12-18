@@ -138,7 +138,7 @@ against the goal. Worth a look is a flag that can coexist with a state.
 | Waiting on you | Needs input, has an exact request or reports a workflow gate. | Clock tile. Count a gate-reporting session once. |
 | Quiet | The agent finished its turn and is waiting for your next message. | Moon tile on observed quiet state. A scan-only absence does not establish a turn end. |
 | Ended | The session reported that it ended. | Checkmark tile. Ended alone carries no claim about success. |
-| State not known | The row says “Idle, no finished turn seen” when the agent reports idle without a recorded turn end. It says “State not published” when the agent reports no state. | Dashed circle on a neutral grey tile. |
+| State not known | The row says "Idle, no finished turn seen" when the agent reports idle without a recorded turn end. It says "State not published" when the agent reports no state. | Dashed circle on a neutral grey tile. |
 | Worth a look | A published at-risk signal or a dirty end. | Orange warning flag with a reason. |
 
 On Sessions, Project and Needs you rows, the tile carries the state with an accessible name, and
