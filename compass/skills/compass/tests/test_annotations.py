@@ -2567,6 +2567,20 @@ class AReadingIsKeptBesideTheWordsItReadTest(unittest.TestCase):
                 )
                 self.assertEqual(reason, self._published().get("reading_withheld_reason"))
 
+    def test_the_reader_can_still_read_the_previous_progress_check_login_failure(self) -> None:
+        path = Path(annotation_store.store_path(self.config))
+        stored = json.loads(path.read_text())
+        stored["entries"][0]["withheld"] = (
+            "The progress check failed: Claude Code said it is not logged in. "
+            "Nothing was saved. Fix that, then press Check progress."
+        )
+        path.write_text(json.dumps(stored))
+        self.assertEqual(
+            "The progress check failed: Claude Code said it is not logged in. "
+            "No new reading was saved. Fix that, then press Check progress.",
+            self._published()["reading_withheld"],
+        )
+
     def test_an_old_saved_failure_still_explains_what_to_press(self) -> None:
         path = Path(annotation_store.store_path(self.config))
         stored = json.loads(path.read_text())

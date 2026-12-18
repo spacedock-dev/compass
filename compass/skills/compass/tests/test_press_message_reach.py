@@ -573,7 +573,9 @@ class TheHttpPressAsksForItsOwnWindow(PressReachTestCase):
         fact = producer.fact(at=110.0, source_session={"harness": "claude", "sid": checks.SHORT})
         return {"semantic": {"facts": [fact]}}
 
-    def press(self, context: dict[str, Any]) -> tuple[dict[str, Any], list[Any]]:
+    def press(
+        self, context: dict[str, Any], *, stop: float | None = None
+    ) -> tuple[dict[str, Any], list[Any]]:
         if not self.path.exists():
             self.long_session(turns=2)
             self.session.save(self.path)
@@ -609,13 +611,39 @@ class TheHttpPressAsksForItsOwnWindow(PressReachTestCase):
                     "harness": "claude",
                     "sid": checks.SHORT,
                     "resume_id": checks.SID,
-                    "state": "working",
+                    "state": "working" if stop is None else "idle",
+                    "finished_at": stop,
+                    "acquisition": "event",
                 },
                 {"revisions": [{"n": 1, "at": 50.0, "goal": "Keep retry", "output": "Done"}]},
                 press_route(),
                 SimpleNamespace(phase=None, capture=lambda _value: None),
             )
         return got, asked
+
+    def test_the_reader_only_gets_a_snapshot_beyond_evidence_and_within_the_press(self) -> None:
+        for stop, omitted, expected in (
+            (80, 90, None),
+            (80, 80, 80),
+            (80, 65, 65),
+            (80, 60, None),
+            (80, 59, None),
+            (None, NOW + 10, None),
+            (None, NOW, NOW),
+        ):
+            with self.subTest(stop=stop, omitted=omitted):
+                context = self.context()
+                context["semantic"]["facts"][0]["at"] = 60.0
+                context["sources"] = {
+                    "message_reach": {
+                        "tail_truncated": True,
+                        "tail_start": omitted,
+                        "snapshot_through": omitted,
+                    }
+                }
+                raw, _ = self.press(context, stop=stop)
+                self.assertEqual(60.0, raw["evidence_through"])
+                self.assertEqual(expected, raw.get("snapshot_through"))
 
     def test_the_reader_sees_a_failure_as_new_only_if_it_arrived_after_the_press(self) -> None:
         self.config = replace(self.config, git_probe_enabled=False)

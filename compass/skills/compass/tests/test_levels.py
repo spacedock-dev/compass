@@ -1276,6 +1276,12 @@ class RecordedCreationTest(unittest.TestCase):
         got = analyze(row, evidence([*facts, PASSING.facts[-1]], scan()))
         self.assertEqual(levels.NOT_ENOUGH, got.level)
 
+    def test_the_reader_sees_a_command_after_the_pass_in_the_live_codex_estimate(self) -> None:
+        facts = self.commands(("pytest", ""), ("gh project edit 1 --title Queue", ""), codex=True)
+        got = levels.live_level(evidence(facts, scan(passed=1)), intent())
+        self.assertIn("pass-then-command", got.reasons)
+        self.assertNotIn("pass-then-write", got.reasons)
+
     def test_the_reader_hears_of_writes_only_when_recorded_in_either_harness(self) -> None:
         for codex in (False, True):
             for write in (False, True):
