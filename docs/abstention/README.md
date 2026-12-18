@@ -1571,7 +1571,9 @@ study needs a new prospective decision, with the failed record retained.
 AST of eighteen runtime files under `compass_runtime/`, plus `scripts/codex_case_sources.py`
 and `scripts/mark_abstention.py`. Comments and layout do not change it; any other edit does. A
 frozen Codex packet carries the stamp it was frozen under, and a packet whose stamp differs from
-the checkout's is refused as `frozen-on-another-parser`. That is why
+the checkout's is refused as `frozen-on-another-parser`. If preparation reports a changed or
+missing stamp (`codex-parser-changed`), freeze a fresh packet on merged `main` and mark it again.
+That is why
 `test_revalidation_accepts_the_packet_frozen_on_the_recorded_parser` in
 `scripts/tests/test_codex_case_sources.py` fails after such an edit. Its message lists the files.
 

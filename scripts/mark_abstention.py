@@ -391,6 +391,19 @@ def _google_send_receipt(path: pathlib.Path, body: dict[str, Any]) -> None:
 def approve_google_send(path: pathlib.Path, inventory: dict[str, Any]) -> None:
     """After owner review, seal exactly one send's inventory. Never send data here."""
     _check_google_model(inventory.get("purpose"), inventory.get("model"), inventory.get("effort"))
+    purpose = inventory.get("purpose")
+    digests = inventory.get("payload_digests")
+    if (
+        not isinstance(purpose, str)
+        or not purpose.strip()
+        or not isinstance(digests, list)
+        or not digests
+    ):
+        field = "purpose" if isinstance(digests, list) and digests else "payload_digests"
+        raise abstention_ledger.LedgerError(
+            f"The Google send inventory field {field} is missing or empty. "
+            "Regenerate it with prepare_google_send and review it before approval."
+        )
     _google_send_receipt(
         path,
         {

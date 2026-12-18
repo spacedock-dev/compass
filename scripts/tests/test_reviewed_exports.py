@@ -21,6 +21,8 @@ import abstention_ledger
 import mark_abstention as marking
 import score_abstention as scoring
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
 if TYPE_CHECKING:
     from tests.test_mark_full_production import original_prompt, saved_goal
     from tests.test_study_redaction import CORPUS, QUOTED_CURL

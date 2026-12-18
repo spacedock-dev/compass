@@ -37,12 +37,28 @@ _ANSWERS: dict[tuple[str, str], str] = {}
 _patches: list[Any] = []
 
 
-def _sources_key() -> str:
+def _sources_key() -> str | None:
+    # A substituted marker can point the Codex digest at a separate tree.
+    if vars(sources)["marker"] is not marker:
+        return None
     digest = hashlib.sha256()
     runtime = Path(marker._SKILL, "compass_runtime")
     digest.update(repr((str(runtime), tuple(marker._PARSER_FILES))).encode())
     digest.update(repr(sorted(vars(sources)["COMPATIBLE_PARSER_STAMPS"].items())).encode())
-    for path in (*sorted(runtime.rglob("*.py")), Path(sources.__file__), Path(marker.__file__)):
+    paths = [Path(sources.__file__), Path(marker.__file__)]
+
+    # rglob skips linked directories. The parser opens named files through them.
+    def unreadable(error: OSError) -> None:
+        raise error
+
+    for directory, _, files in runtime.walk(on_error=unreadable):
+        for name in files:
+            path = directory / name
+            if path.is_symlink():
+                return None
+            if name.endswith(".py"):
+                paths.append(path)
+    for path in sorted(paths):
         digest.update(str(path).encode() + b"\0" + path.read_bytes() + b"\0")
     return digest.hexdigest()
 
@@ -51,9 +67,12 @@ def _memo(name: str, real: Callable[[], str]) -> Callable[[], str]:
 
     def parser_digest() -> str:
         try:
-            key = (name, _sources_key())
+            state = _sources_key()
         except OSError:
             return real()
+        if state is None:
+            return real()
+        key = (name, state)
         if key not in _ANSWERS:
             _ANSWERS[key] = real()
         return _ANSWERS[key]
