@@ -34,7 +34,7 @@ const ABOVE_LOW: readonly string[] = ['medium', 'high', 'extreme'];
 
 export type Contexts = ReadonlyMap<string, ContextEntry>;
 
-function workOf(
+export function workOf(
   contexts: Contexts,
   projectKey: string,
   session: Row,

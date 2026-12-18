@@ -73,6 +73,20 @@ describe('the question before the press', () => {
     expect(page.posts('/api/annotate')).toBe(0);
   });
 
+  it('keeps a reader’s unseen message open at the reviewed time', async () => {
+    const page = mountSession({
+      store: { ...SAVED, settled_through: 600 },
+      session: {
+        ...SAVED_AT,
+        annotation_settled_revision: 1,
+        annotation_settled_facts: [['f1', 600]],
+      },
+      routes: { '/api/project-context': record(...ONE, fact('f2', 600, 'Unseen tied message')) },
+    });
+    await settle(page);
+    expect(text('.next-cockpit-direction-whole')).toContain('Unseen tied message');
+  });
+
   it('asks nothing of a direction that was said before the words were saved, or already settled', async () => {
     const early = mountSession({
       store: SAVED,
@@ -84,7 +98,12 @@ describe('the question before the press', () => {
     early.unmount();
     const settled = mountSession({
       store: { ...SAVED, settled_through: 600 },
-      session: { ...SAVED_AT, annotation_settled_at: 800, annotation_settled_revision: 1 },
+      session: {
+        ...SAVED_AT,
+        annotation_settled_at: 800,
+        annotation_settled_revision: 1,
+        annotation_settled_facts: [['f1', 600]],
+      },
       routes: { '/api/project-context': record(...ONE) },
     });
     await settle(settled);
@@ -521,6 +540,28 @@ describe('Leave it', () => {
     '/api/annotate': () => stored(1, { outcome: 'unchanged' }),
   };
 
+  it.each(['duplicate', 'missing'])(
+    'keeps the question open when a reader sees a %s fact id',
+    async (kind) => {
+      const page = mountSession({
+        store: SAVED,
+        session: SAVED_AT,
+        routes: {
+          ...oneDirection,
+          '/api/project-context': record(
+            ...(kind === 'duplicate' ? [...ONE, ...ONE] : [fact('', 600, 'Missing id')]),
+          ),
+        },
+      });
+      await settle(page);
+      await press(control('direction-keep'));
+      await settle(page);
+      expect(page.posts('/api/annotate')).toBe(0);
+      expect(page.posts('/api/direction')).toBe(0);
+      expect(text('.next-cockpit-direction-question')).not.toBe('');
+    },
+  );
+
   it('quotes the whole direction before any press and settles on the first, naming the revision it drew', async () => {
     const page = mountSession({ store: SAVED, session: SAVED_AT, routes: oneDirection });
     await settle(page);
@@ -534,6 +575,7 @@ describe('Leave it', () => {
       harness: 'claude',
       sid: 's1',
       settle_through: 600,
+      reviewed: [['f1', 600]],
       expected_revision: 1,
     });
     expect(text('.next-cockpit-direction-question')).toContain(

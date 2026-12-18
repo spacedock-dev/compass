@@ -477,7 +477,7 @@ export function namedCases(): DriftCase[] {
       facts: [M1, U170],
     }),
     twin('a-later-direction-settled-lets-the-departure-stand', ['S7'], {
-      annotation: { settled_through: 170 },
+      annotation: { settled_through: 170, settled_revision: 3, settled_facts: [['u1', 170]] },
       facts: [M1, U170],
     }),
     twin('a-later-direction-after-the-reading-leaves-the-departure', ['S7'], {
@@ -514,7 +514,14 @@ export function namedCases(): DriftCase[] {
       facts: [M1, fact('u5', 'user_message', 160), fact('u6', 'user_message', 180)],
     }),
     twin('later-directions-two-both-settled', ['S7'], {
-      annotation: { settled_through: 180 },
+      annotation: {
+        settled_through: 180,
+        settled_revision: 3,
+        settled_facts: [
+          ['u5', 160],
+          ['u6', 180],
+        ],
+      },
       facts: [M1, fact('u5', 'user_message', 160), fact('u6', 'user_message', 180)],
     }),
     twin('codex-later-direction-unsettled', ['S7'], {
@@ -968,7 +975,10 @@ function directionBoundaryCases(): DriftCase[] {
     M1,
     fact('after-reading', 'user_message', 210),
   ];
-  const spec: Spec = { annotation: { settled_through: 110 }, facts };
+  const spec: Spec = {
+    annotation: { settled_through: 110, settled_revision: 3, settled_facts: [['settled', 110]] },
+    facts,
+  };
   return [
     build('a-person-keeps-the-same-open-directions-with-a-saved-goal', ['S3'], spec),
     build('a-person-includes-a-direction-at-the-reading-cutoff', ['S3'], {
@@ -980,17 +990,38 @@ function directionBoundaryCases(): DriftCase[] {
     }),
     build('a-person-keeps-the-draft-floor-after-saving-only-outcomes', ['S3'], {
       ...spec,
-      annotation: { ...NO_DRAFT, ...LINE_1, revision: 3, at: 160, settled_through: 110 },
+      annotation: {
+        ...NO_DRAFT,
+        ...LINE_1,
+        revision: 3,
+        at: 160,
+        settled_through: 110,
+        settled_revision: 3,
+        settled_facts: [['settled', 110]],
+      },
       session: { first_prompt: 'Ship the queue', first_prompt_at: 100 },
     }),
     build('a-person-keeps-the-open-directions-against-a-draft', ['S3'], {
       ...spec,
-      annotation: { ...NO_DRAFT, revision: 3, settled_through: 110 },
+      annotation: {
+        ...NO_DRAFT,
+        revision: 3,
+        settled_through: 110,
+        settled_revision: 3,
+        settled_facts: [['settled', 110]],
+      },
       session: { first_prompt: 'Ship the queue', first_prompt_at: 100 },
     }),
     build('a-person-keeps-a-reading-after-settling-every-direction-it-saw', ['S3'], {
       ...spec,
-      annotation: { settled_through: 120 },
+      annotation: {
+        settled_through: 120,
+        settled_revision: 3,
+        settled_facts: [
+          ['settled', 110],
+          ['gate', 120],
+        ],
+      },
     }),
     build('a-person-keeps-a-reading-when-only-a-later-direction-remains', ['S3'], {
       facts: [M1, fact('after-reading', 'user_message', 210)],

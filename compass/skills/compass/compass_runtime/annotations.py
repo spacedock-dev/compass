@@ -555,9 +555,8 @@ class Settlement(TypedDict):
     [DEC-18](docs/design-reading-a-session.md#dec-18-an-unasked-reading-is-permitted-and-gated-on-delivery-first)
     to every raise.
 
-    `through` is a moment, not a fact id. The reader is settling everything
-    they had said by the time they looked, and a list of ids would go stale
-    against a record whose window moves.
+    `through` dates the press for older readers. Only the reviewed identities
+    can distinguish an unseen message on the same clock tick.
 
     Called a settlement rather than a reconciliation deliberately. `reconcile`
     already names two unrelated things in this runtime, `reconcile_interval_sec`
@@ -568,6 +567,7 @@ class Settlement(TypedDict):
     at: float
     through: float
     revision: int
+    facts: NotRequired[list[list[Any]]]
 
 
 class PriorDeparture(TypedDict):
@@ -1503,6 +1503,27 @@ def _departures_cleared(
     )
 
 
+def _reviewed(value: Any, through: float) -> bool:
+    if not isinstance(value, list) or len(value) > 1024:
+        return False
+    seen: set[str] = set()
+    for pair in value:
+        if not isinstance(pair, list) or len(pair) != 2:
+            return False
+        key, at = pair
+        if (
+            not isinstance(key, str)
+            or not key
+            or key != records.safe_text(key, 160).strip()
+            or key in seen
+            or reading.valid_prompt_time(at) is None
+            or at > through
+        ):
+            return False
+        seen.add(key)
+    return True
+
+
 def _settlement(value: Any) -> Settlement | None:
     """One untrusted settlement, or nothing.
 
@@ -1515,13 +1536,23 @@ def _settlement(value: Any) -> Settlement | None:
     at = value.get("at")
     through = value.get("through")
     revision = value.get("revision")
-    if isinstance(at, bool) or isinstance(through, bool) or isinstance(revision, bool):
+    if isinstance(revision, bool):
         return None
     if not isinstance(at, (int, float)) or not isinstance(through, (int, float)):
         return None
-    if not isinstance(revision, int) or revision < 1:
+    if (
+        not isinstance(revision, int)
+        or revision < 1
+        or not _settle_moment_ok(at)
+        or not _settle_moment_ok(through)
+    ):
         return None
-    return {"at": float(at), "through": float(through), "revision": revision}
+    result: Settlement = {"at": float(at), "through": float(through), "revision": revision}
+    if "facts" in value:
+        if not _reviewed(value["facts"], through):
+            return None
+        result["facts"] = value["facts"]
+    return result
 
 
 def _discard_record(value: dict[str, Any], harness: str, sid: str) -> Annotation | None:
@@ -2633,6 +2664,7 @@ def published(
         # new published field does not enter the store by being published.
         "settled_at": settled["at"] if settled else None,
         "settled_through": settled["through"] if settled else None,
+        "settled_facts": settled.get("facts") if settled else None,
         "settled_revision": settled["revision"] if settled else None,
         # A reading, the count of presses that reached the model, and the
         # reason there is no reading. Three keys and not one, because a reader
@@ -3835,7 +3867,7 @@ def _with_entry(
 
 
 def _settlement_at(
-    existing: Annotation | None, through: float, stamp: float, revision: int
+    existing: Annotation | None, through: float, stamp: float, revision: int, reviewed: Any
 ) -> Settlement:
     """A settlement written beside a revision, never earlier than one already given.
 
@@ -3847,7 +3879,18 @@ def _settlement_at(
     prior = existing.get("settled") if existing else None
     if prior:
         moment = max(moment, prior["through"])
-    return {"at": stamp, "through": moment, "revision": revision}
+    facts: dict[str, Any] = {}
+    if prior and existing and prior["revision"] == existing["revisions"][-1]["n"]:
+        facts.update((key, at) for key, at in prior.get("facts", []))
+    if reviewed:
+        facts.update((key, at) for key, at in reviewed if at <= stamp)
+    # Eviction can only reopen an old question.
+    return {
+        "at": stamp,
+        "through": moment,
+        "revision": revision,
+        "facts": [[key, facts[key]] for key in list(facts)[-1024:]],
+    }
 
 
 def direction_floor(
@@ -4139,7 +4182,7 @@ def _annotate(  # noqa: PLR0913
             # requests could interleave with another tab, and `settle` alone
             # refuses a session with nothing saved.
             updated["settled"] = _settlement_at(
-                existing, through, stamp, updated["revisions"][-1]["n"]
+                existing, through, stamp, updated["revisions"][-1]["n"], options.get("reviewed")
             )
         updated["written"] = stamp
         others = [e for e in current if (e["harness"], e["sid"]) != key]
@@ -4175,6 +4218,7 @@ def settle(  # noqa: PLR0913 - independent write guards and receipts
     *,
     reason: MutableMapping[str, str | int] | None = None,
     through: Any,
+    reviewed: Any = None,
     now: float | None = None,
     expected_revision: Any = None,
     still_current: Callable[[Annotation], bool] | None = None,
@@ -4182,12 +4226,8 @@ def settle(  # noqa: PLR0913 - independent write guards and receipts
 ) -> str:
     """Record that the reader has answered a later direction. Returns an `OUTCOMES` token.
 
-    `through` comes from the client, because the moment being settled is the
-    one the reader was looking at and this process has no access to the
-    project-context facts that produced it. It is clamped to `now`: unclamped,
-    a single local POST with a far-future value would silently disable the
-    block for that session forever, and clamping bounds the damage to "settled
-    as of now", which any later direction re-opens.
+    The client supplies the identities and times it displayed. The latest
+    time is clamped to now. A time alone cannot settle a new direction.
 
     Settling a session with nothing typed is refused. The mark is an answer
     about a baseline, and there is no baseline to answer about.
@@ -4205,6 +4245,10 @@ def settle(  # noqa: PLR0913 - independent write guards and receipts
         or through is None
         # Finite, or one stored NaN makes every later payload invalid JSON.
         or not _settle_moment_ok(through)
+        or (
+            reviewed is not None
+            and (expected_revision is None or not reviewed or not _reviewed(reviewed, through))
+        )
         or (
             expected_revision is not None
             and (isinstance(expected_revision, bool) or not isinstance(expected_revision, int))
@@ -4237,7 +4281,7 @@ def settle(  # noqa: PLR0913 - independent write guards and receipts
             "harness": existing["harness"],
             "sid": existing["sid"],
             "revisions": existing["revisions"],
-            "settled": _settlement_at(existing, through, stamp, revision),
+            "settled": _settlement_at(existing, through, stamp, revision, reviewed),
         }
         updated = _carried(existing, updated)
         updated["written"] = stamp
@@ -4873,6 +4917,7 @@ def adopt(  # noqa: PLR0913
     now: float,
     expected_revision: int | None = None,
     settle_through: Any = None,
+    reviewed: Any = None,
     chosen: PromptChoice | None = None,
     native_source_lookup: Callable[[], Sequence[Mapping[str, Any]]] | None = None,
     latest_source_lookup: Callable[[], Mapping[str, Any] | None] | None = None,
@@ -4923,6 +4968,10 @@ def adopt(  # noqa: PLR0913
         options is None
         or not _settle_moment_ok(settle_through)
         or (
+            reviewed is not None
+            and (not keep or not reviewed or not _reviewed(reviewed, settle_through))
+        )
+        or (
             keep and (isinstance(expected_revision, bool) or not isinstance(expected_revision, int))
         )
     ):
@@ -4945,7 +4994,15 @@ def adopt(  # noqa: PLR0913
             "reject_discarded": reject_discarded,
             "expected_revision": expected_revision,
             "read_from_now": read_from_now,
-            **({"settle_through": float(settle_through), "goal_empty_or": text} if keep else {}),
+            **(
+                {
+                    "settle_through": float(settle_through),
+                    "goal_empty_or": text,
+                    "reviewed": reviewed,
+                }
+                if keep
+                else {}
+            ),
         },
     )
 
@@ -5131,5 +5188,6 @@ def add_direction(  # noqa: PLR0913
             "native_source_lookup": native_source_lookup,
             "direction_source": {"fact_id": fact, "at": at},
             "settle_through": at,
+            "reviewed": [[fact, at]],
         },
     )

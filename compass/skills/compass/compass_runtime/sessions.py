@@ -850,6 +850,7 @@ def base_session(harness: str, sid: Any, project: str) -> Session:
         "annotation_settled_at": None,
         "annotation_settled_through": None,
         "annotation_settled_revision": None,
+        "annotation_settled_facts": None,
         # A reading of this session against those words, the number of presses
         # that reached the model, and the reason there is no reading. Declared
         # here at their absent values on the rule above: a missing key renders

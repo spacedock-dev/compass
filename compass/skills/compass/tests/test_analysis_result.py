@@ -1693,7 +1693,14 @@ class StoredLevelNeedsCurrentEvidenceTest(_Result):
         direction_at = self.raw_entry()["reading_evidence"]["direction_at"]
         self.assertIsNotNone(direction_at)
         outcome = annotation_store.settle(
-            self.config, self.state, "claude", SHORT, through=direction_at, now=self.now
+            self.config,
+            self.state,
+            "claude",
+            SHORT,
+            through=direction_at,
+            now=self.now,
+            expected_revision=self.raw_entry()["revisions"][-1]["n"],
+            reviewed=self.raw_entry()["reading_evidence"]["directions"],
         )
         self.assertEqual(annotation_store.OUTCOME_STORED, outcome)
         for poll, seen in self.each_poll():
@@ -1990,6 +1997,11 @@ class APressKeepsTheRecordOfWhatItReadTest(_Result):
                     "claude",
                     SHORT,
                     through=keep_through,
+                    reviewed=[
+                        [f["fact_id"], f["at"]]
+                        for f in http_api._facts_of(http_api._session_context(app, row))
+                        if f.get("type") == "user_message" and f.get("at") == keep_through
+                    ],
                     now=self.now,
                     expected_revision=1,
                 ),

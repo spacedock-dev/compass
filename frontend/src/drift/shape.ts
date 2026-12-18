@@ -244,15 +244,22 @@ export function checkSupports(
   ) {
     return false;
   }
-  if (
-    entry.readOnly ||
-    (entry.subject === 'check' && entry.cannotFail) ||
-    entry.subject === 'helper'
-  )
-    return false;
   if (entry.creationReversal === 'closed' && /\bopen\b/i.test(clause)) return false;
   if (entry.creationReversal === 'deleted' && !/\b(?:was|has been) created[.!]?\s*$/i.test(clause))
     return false;
+  if (entry.subject === 'helper') {
+    const at = nextNumber(entry.at) ?? 0;
+    return (
+      report &&
+      !entry.readOnly &&
+      entry.work === true &&
+      result === CONSISTENT &&
+      at > 0 &&
+      (nextNumber(entry.resultAt) ?? 0) >= at &&
+      !beforeWindow(entry, windowStart)
+    );
+  }
+  if (entry.readOnly || (entry.subject === 'check' && entry.cannotFail)) return false;
   if (!report && entry.subject !== 'check') return !subjectlessPiCheck(entry);
   if (entry.subject === 'pr' || entry.subject === 'skill') {
     /* A created pull request or a launched skill shows something done and has no result to fail: it carries a
@@ -370,6 +377,7 @@ export function criterion(
   windowStart: number | null = null,
   scope = '',
   requestAt: number | null = null,
+  verifiedHelpers: readonly unknown[] = [],
 ): Criterion {
   const object = raw !== null && raw !== undefined && typeof raw === 'object';
   const declared = object ? String(raw['result'] || '') : '';
@@ -447,6 +455,13 @@ export function criterion(
       citedIds: [],
       unloaded: 0,
     };
+  }
+  if (isOutcomeLine(key)) {
+    cited = cited.map((entry) =>
+      entry.subject === 'helper' && verifiedHelpers.includes(entry.id)
+        ? { ...entry, work: true }
+        : entry,
+    );
   }
   let droppedCheck = false;
   let failedCited = false;
@@ -956,6 +971,7 @@ export function readingShape(
   lineSource: (line: ReturnType<typeof annotationLines>[number]) => string,
   lineRequests: Record<string, number> = {},
   openDirections?: readonly WorkEntry[],
+  replay?: Row,
 ): Shape {
   const source: Row = isRecord(raw) ? raw : {};
   /* Unknown keys are fatal; MISSING keys are not. A producer that omits a field renders a reading with less
@@ -1029,6 +1045,21 @@ export function readingShape(
     .map(([key, label]) => {
       const row = rows[key] as Row | undefined;
       const floor = lineRequests[key];
+      const clause = readingClause(key, row, annotation, historical);
+      const proof =
+        !historical &&
+        readAt &&
+        replay?.['read_at'] === readAt &&
+        replay['revision'] === current &&
+        Array.isArray(replay['lines'])
+          ? replay['lines'].find(
+              (line: unknown) =>
+                isRecord(line) &&
+                line['key'] === key &&
+                line['clause'] === clause &&
+                line['result'] === CONSISTENT,
+            )
+          : null;
       return criterion(
         key,
         key === 'goal' && promptSource
@@ -1050,6 +1081,7 @@ export function readingShape(
           floor <= readAt
           ? floor
           : null,
+        isRecord(proof) && Array.isArray(proof['cites']) ? proof['cites'] : [],
       );
     })
     .map(

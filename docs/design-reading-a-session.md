@@ -463,11 +463,14 @@ DRC-4511 forbids, on screen. Over-suppression is the safe direction, and the cos
 departure on a session where the reader steered without contradicting themselves, which one click
 clears.
 
-**The answer is a settlement**, three scalars in the annotation store: when the reader answered,
-what they answered through, and the revision it rested on. Not a revision field, because a revision
-is immutable so an assessment citing revision 1 cannot be re-pointed. Not in the session, because
-this ruling forbids that. `through` comes from the client, since the moment settled is the one the
-reader was looking at, and is clamped to now so a forged value cannot disable the block forever.
+**The answer is a settlement** (updated 2026-12-18). The annotation store records
+when the reader answered, the latest reviewed time clamped to now, the revision and
+up to 1,024 reviewed fact ids paired with their recorded times. Keep names the facts
+on screen. Adopting a draft binds them to the resulting revision in the same write.
+Adding a line answers only its source and carries forward earlier answers on the
+revision it extends. An unseen tie, duplicate, missing id or expired receipt stays
+open. Older receipts cover only messages strictly before their boundary. The check
+retains direction identities across compaction so a later Keep can answer them.
 
 **The window is the record's own.** A direction older than the tail `io.read_tail` keeps is not in
 the entries and cannot be counted, so on a long session the suppression can release because the
@@ -6421,11 +6424,11 @@ can start. The page half comes after it.
 - One refusal body. An unknown session or fact, another session's entry, one that is not a
   person's message, one not later than the words and one outside the source bound answer HTTP 200. The [long-session lookup](#long-session-direction-and-prompt-reads)
   now distinguishes an unfinished search from an unverified direction without a separate unknown-session HTTP status.
-- The write. The line, the settlement through that direction's time and, over a draft, the adopted
+- The write. The line, the receipt for that direction and, over a draft, the adopted
   goal go in one store write, under the revision the page drafted against. A full list is refused
   unless the body names the line to replace, counted from 0 as `origins` is. A settlement never
   moves back over one the reader already gave, so adding an older direction reopens nothing.
-- Keep. The reading press carries `settle_through`, and the settlement, with the adoption over a
+- Keep. The reading press carries `reviewed` and `settle_through`, and the settlement, with the adoption over a
   draft, is written before the route, the permission and the job, so a press that starts nothing
   has still settled. Every later reply of that press carries the store's token as `settled`, a 503
   for want of a thread included, and a refused settlement answers 422 and starts nothing. Where no
@@ -6690,7 +6693,7 @@ question before the press in place of "Conflict to settle", and Add adopting a d
   draft Keep adopts (137 characters showed about 80 at 375px). A box that grew on focus and shrank
   on the mousedown that blurred it swallowed the first press on the button below it, which is
   what the pending line did to its save, a second Add and Keep (second fix round).
-- Add. It opens the earliest unsettled direction, so its save settles through that one only and the
+- Add. It opens the earliest unsettled direction, so its save settles that one only and the
   question comes back for any later one (fix round; the build first opened the newest, which
   settled the earlier ones unanswered). The pending line is one per session beside the lines draft,
   with no `maxlength`, so a long direction is shown whole and counted over the bound, and its save
@@ -8394,7 +8397,7 @@ that run for a Consistent line about doing the assigned activity. A helper asked
 a tracker issue ran. Whether the tracker now holds the issue needs separate evidence.
 The same limit applies to a review's findings, a fix and a claim that tests passed.
 The ruling permits only the fact that the helper ran in the existing tool report row.
-The matcher below withholds even that fact. No assignment, report text or new field
+No assignment, report text or new field
 leaves the machine through this row.
 
 This amends [DEC-23](#dec-23-a-claude-code-sessions-record-of-its-checks-may-show-the-work)
@@ -8413,11 +8416,16 @@ The following are coordinator defaults. The owner may revisit them.
   name the delegated activity. No match or an ambiguous match means Can't tell.
   No assignment text, excerpt, digest or label derived from it belongs in a prompt,
   stored reading or serialized view.
-- The current matcher can compare paths and check results. It cannot distinguish
-  reviewing a file from fixing the same file, or bind a request to file an issue.
-  Until it can establish that link, Work lists verified returns but Compass offers
-  none to the model. A helper alone leaves the answer at Can't tell. The same rule
-  applies before the listing cap, beside a write and when replaying a saved citation.
+- As of 2026-12-18, only explicit outcome lines on Claude Code and Codex qualify.
+  Compass compares the whole assignment and line locally. Each must say Review or
+  Edit followed by one relative file path with an extension. The verb ignores case.
+  The path preserves it. An opening Please, a leading `./` and a final period are
+  optional. The launch must name a unique activity and file among verified returns
+  before the listing cap, and exactly one line must match. The generic citation
+  counts only for that line. The focused view repeats the join on replay, even if
+  the published facts look unchanged. A missing match leaves the line at Can't tell.
+  A sole goal, compound instructions, other activities and claims about the result
+  still need independent evidence.
 - Keep the [Attention launch](#amended-2026-10-04-owner-delegated-launches) separate.
   A successful pair in the bounded read supplies one `helper_finished` tool report.
   Keep launch time as `at`. Use the recorded return (`result_at`) for the window
@@ -9242,8 +9250,8 @@ the same entry write. It has five parts:
 - `project`, a digest of the project key the check collected under;
 - `history`, the semantic-history bucket's lineage and generation after the check's own update;
 - `transcript_bytes`, the size of the transcript the check stamped before it read;
-- `direction_at`, the time of the reader's latest direction the check measured against, kept by
-  value so a prune cannot erase it.
+- `direction_at`, the latest direction time, with `directions` holding each fact id
+  and time so a prune cannot hide another message at the same moment.
 
 A Not accurate mark is not a part. It is on the same entry already and is read live.
 
@@ -9650,7 +9658,7 @@ as the first quote under a later departure.
    different digest" for whitespace alone.
 3. A departure never stands on the reader's words that settled nothing. `reading.settled_reader_words`
    names the user messages that are a correction Compass built (`copied`) or a later direction the
-   reader kept (after the intent's floor, up to what Keep settled through), and `resolve` drops
+   reader kept (after the intent's floor, by reviewed identity and revision), and `resolve` drops
    them from a departure's citations, whatever the model cited. A departure that rested only on them
    is stored as uncited, which is `not verifiable`. Every other verdict keeps its citations. The
    producer applies the rule, so a stored reading is never wrong that way; a reading stored before it
@@ -9925,7 +9933,7 @@ presses, and two of the three edited a card above it.
   drift` sits beside the choices (and `Analyze again` stays in the card head over a stored reading)
   and leaves the directions pending.
 - **One save.** The pending line draws no Save. The card's `Save intent` saves it, after any unsaved goal or
-  line words, in a second write that settles through that direction only. The two outcome-lines answers
+  line words, in a second write that settles that direction only. The two outcome-lines answers
   after `Make it the goal` are buttons beside the question.
 - **A source is a time.** A saved line reads "added from your 11:05 message", where it read "added from
   #7", a number the reader may never have been shown.

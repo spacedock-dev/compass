@@ -774,9 +774,7 @@ def _review_messages(
     reviewed: dict[str, Row] = {}
     try:
         for fact, record, size in _review_facts(app, row, transcript, hold_version):
-            if not reading.unsettled_direction(
-                fact, floor=floor, settled=row.get("annotation_settled_through")
-            ):
+            if not reading.unsettled_direction(fact, floor=floor, settled=reading.settlement(row)):
                 continue
             key = fact["fact_id"]
             if wanted.get(key) != fact["at"]:

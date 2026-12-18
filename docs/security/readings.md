@@ -429,11 +429,10 @@ task descriptions and notification text. Launches stay out of every progress che
 Attention pairs each terminal notification within its own stream and batch block. One id can
 suffice. When both task and tool-use ids appear, they must agree with the launch metadata.
 
-Work shows a helper's return when Claude Code or Codex records a unique launch and
-successful return. Compass can't match that run to an assignment, so it removes the
-entry before ordinary and long checks. Unasked checks never receive it. The entry sends
-no assignment, report or helper id. Checks, commands and writes in the helper's own
-record follow the same rules as the parent's.
+Work shows a verified Claude Code or Codex helper return. A local match to one
+review or edit line lets Check progress cite the run. The assignment, report and helper id
+stay out of the prompt. Unasked checks omit the run. The helper's own checks, commands
+and writes follow the parent's rules.
 
 Two more kinds join it by the owner's ruling of 2026-10-23
 ([the amendment](../design-reading-a-session.md#amended-2026-10-23-owner-pr-and-skill-facts)): a pull
@@ -831,12 +830,11 @@ intent", settles through `POST /api/annotate` with no `allow` and no `tool_outpu
 for the consent step and the tool-output allow: the first press runs and shows the notice, and a
 stored off still refuses every press until Resume AI use.
 
-Keeping your intent and adding a later direction. "Leave it" settles every later direction the
-question quoted, as the `settle_through` field of a `POST /api/annotate` body, which reads nothing
-and starts no analysis. Check progress is its own press. Over an unsaved draft it adopts the
-draft and records the settlement in one store write, and a refused adoption settles nothing. It
-names the intent revision on screen when it is pressed, so words saved since the page was drawn
-are refused rather than settled over, and a refusal leaves the quoted words in place.
+"Leave it" posts the reviewed fact ids and times (`reviewed`), `settle_through` and
+the displayed revision to `/api/annotate`. Only those messages settle. A tie stays open
+for an unseen message. The write adopts any draft atomically. A stale revision or refused
+adoption settles nothing and leaves the question visible. This starts no analysis.
+Check progress is a separate press.
 
 "Add as a line" reads, then writes. The read, `POST /api/direction`, names a session and one
 fact id and returns that message's whole text, which the page already holds from drawing the

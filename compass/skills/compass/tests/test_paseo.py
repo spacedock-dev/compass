@@ -3439,6 +3439,8 @@ class PanelKeepTest(_CodexPanel):
                 "claude",
                 SID[:8],
                 through=keep["messages"][0]["at"],
+                expected_revision=keep["request"]["expected_revision"],
+                reviewed=[[keep["messages"][0]["fact_id"], keep["messages"][0]["at"]]],
                 now=self.now,
             )
             return settle(*args, **kwargs)

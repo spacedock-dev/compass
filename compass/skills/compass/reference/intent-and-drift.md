@@ -55,8 +55,8 @@ revision 1 still means what it meant. Send `{"clear": true}` to forget a session
 and takes nothing; the page's Discard everything sends the revision it had drawn when the discard
 was armed, so words another tab or dashboard saved after the warning was shown stay, even once a
 refresh has drawn them here),
-or `settle_through` with a timestamp to mark the directions given up to that moment as settled
-against the current baseline. The reply says what happened: `persisted` is whether the words are
+or `settle_through` with the latest reviewed time, `expected_revision` and `reviewed`,
+a list of `[fact_id, timestamp]` pairs. Only those directions settle. The reply says what happened: `persisted` is whether the words are
 on disk, and `outcome` is which of six things the store did — `stored` (a new revision),
 `unchanged` (the same words again, so no revision was minted and `persisted` is still true),
 `refused` (the request named nothing the store would take, such as a settle on a session with no
@@ -112,7 +112,7 @@ from that entry, settling it in the same write; the fact must be your own messag
 your intent and still in the part of the record Compass reads. At six lines it needs `replace`,
 the position of the line it takes the place of. Over an unsaved draft, `adopt` with
 `expected_prompt` and `expected_prompt_at` adopts the draft in that same write, and `adopt` beside
-`settle_through` and `expected_revision` keeps your intent without analyzing; it never adopts over
+`settle_through`, `reviewed` and `expected_revision` keeps your intent without analyzing. It never adopts over
 a saved goal holding other words.
 
 They are held in `compass-annotations.json`, bounded by how many sessions carry words and how many
@@ -170,9 +170,11 @@ their exit status. Their output goes only to Claude Code when it reads its own s
 Without a named destination Compass leaves these tool reports out.
 
 When Compass can match a Claude Code or Codex helper's launch to its successful return,
-Work shows Helper finished at the return time. Compass can't tell which part of your goal
-the helper worked on, so it leaves that entry out of the model's prompt. The helper's
-checks, commands and file writes can still count in their own right.
+Work shows Helper finished at the return time. A line like `Review src/a.py` or
+`Edit src/a.py` can cite that run if exactly one assignment matches the activity and
+file. Compass checks the match locally each time. The assignment and report stay out
+of the reading. The return shows that the helper ran. Its findings and the result of
+an edit still need evidence. Its checks, commands and file writes can count separately.
 
 On other harnesses the entries are instructions, dispatches and gate decisions and never an inspected file, test or
 deliverable. Pressing Check progress also reads one pull request's CI checks from GitHub with your own `gh` login, when your goal names the pull request by its URL or a Claude Code session records one for the repository its folder points at. GitHub is sent the repository and the number, or, where a pushed branch is what bound it, the repository and that branch's name, and nothing else of the session, and the notice carries one line about it. Checks still running, no completed check and a pull request head past the session's commit settle nothing, unless the pull request was merged by a commit the session's folder already holds, when its checks count and the card says it was merged into the session's branch; skipped checks count as neither a pass nor a failure; a missing or signed-out `gh` is said beside the reading, as is a session with no recorded folder (a harness that records none, or a transcript that cannot be found), where nothing is launched. Where GitHub names required checks, only those count and the card says how many others it left out. A GitLab merge request your goal names by its URL is read the same way through your own `glab`, only on a host `glab`'s own configuration names, and no session record binds one. Its checks and head are worded as a merge request's, one 60 second deadline covers the whole read, and a login stored by `glab auth login` is what it uses: `GITLAB_TOKEN` is not passed on, and a configuration only under `GLAB_CONFIG_DIR` is not followed. Run with `--no-ci-read` or switch off Read pull request status in Settings to stop CI reads. Your words also appear beside the goal the harness published,
@@ -202,20 +204,20 @@ and of several the page says how many you sent after your goal and lists them al
 opening words, in the Direction picker above the quote, which holds only the one the buttons act on. Compass reads
 those words when the question is drawn, so each choice acts on its first press. Nothing there decides
 whether it changes what you asked for: that is yours, and Compass does not write into the session
-either way. `Leave it` settles them through the newest one shown, adopting a draft in the same write,
+either way. `Leave it` settles the messages shown, adopting a draft in the same write,
 says no analysis was started, and starts none; `Check progress` stays beside the choices and does not settle
 anything. `Add as a line` opens the selected direction's first sentence as a pending line under
 `What “done” looks like (optional)`, marked "not saved", with the hint "Write the rule, not the moment.", for you to edit;
-the one `Save goal` saves it, after any unsaved goal or line words, and settles through that direction
-only, so the question comes back for any later one: a line over 800 characters is refused rather than
+the one `Save goal` saves it, after any unsaved goal or line words, and settles that direction
+only. Other messages stay open. A line over 800 characters is refused rather than
 clipped, and at six lines you choose the line it replaces. `Make it the goal` fills the goal with that
 first sentence and the same hint, asks whether to keep standing outcome lines with two buttons, and waits for
 Save goal. A saved line names when you said it ("added from your 11:05 message"). Add on an activity entry
 opens that listed direction too. The prompt menu resolves choices when opened. An unsettled direction at
 or before a stored reading demotes its intent rows; a later message labels the reading as preceding it.
 The correction uses the same rule: your messages and your gate decisions count as directions; an
-answer to the agent's own question and a correction copied from Compass do not. `Leave it` settles directions through and including its
-timestamp, and a reading includes directions at its cutoff.
+answer to the agent's own question and a correction copied from Compass do not. An unseen message stays open even if it shares the time of a message you reviewed.
+Older receipts leave messages at their cutoff open. A reading includes directions at its cutoff.
 
 Delegated work appears in Right now. An unpaired launch followed by thirty quiet
 minutes in the last turn adds a Worth a look item and a question to copy into the session, and that

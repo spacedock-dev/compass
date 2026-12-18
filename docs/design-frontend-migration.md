@@ -26,6 +26,10 @@ The [route stories](../frontend/stories/PlanRoute.stories.tsx) and
 
 ## Held to recorded answers
 
+On 2026-12-18 the direction comparison began keeping a message open at an old
+receipt's exact cutoff (seed 56). The differential test takes that tie from the
+recorded later directions. Only a reviewed identity can now close it.
+
 The recorded page offered Steer back for Claude Code. The differential test compares the
 recordings at that historical reach. The Codex correction stories verify the new offer, the
 delivery hints and the held-message display.

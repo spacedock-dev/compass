@@ -373,7 +373,7 @@ def _rollouts(
         mtime = store_coverage.mtime(fp)
         if mtime is None:
             continue
-        meta = transcripts.codex_meta(config, state, fp)
+        meta = transcripts.codex_meta(config, state, fp) or transcripts.codex_child_head(fp)
         session_sid = meta.get("session_id") or os.path.basename(fp)[: -len(".jsonl")][-36:]
         sid = (meta.get("thread_id") or session_sid) if meta.get("subagent") else session_sid
         rollouts.append((sid, mtime, fp, meta))
@@ -540,16 +540,14 @@ def collect(
     )
 
     for sid, mtime, fp, meta in rollouts:
-        if meta.get("subagent"):
-            immediate_parent_sid = meta.get("parent_session_id") or sid
-            parent_sid = immediate_parent_sid
+        if meta.get("subagent") and (immediate_parent_sid := meta.get("parent_session_id")):
             # Codex nests worker threads. Only top-level sessions are dashboard
             # rows, so walk the recorded parent links and attach each descendant
             # to the real row that owns it. The previous direct-parent lookup
             # orphaned depth-2 rollouts even though both links were on disk.
             parent_sid, depth, parent_name = _child_lineage(
                 sid,
-                parent_sid,
+                immediate_parent_sid,
                 found,
                 meta_by_sid,
             )

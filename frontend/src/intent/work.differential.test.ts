@@ -225,7 +225,15 @@ describe('the observed record and the later directions read as the legacy page r
             ),
           ),
           firstDifference(
-            canonical(open),
+            canonical(
+              Array.isArray(later) && annotation?.['settled_through'] != null
+                ? later.filter(
+                    (e) =>
+                      (Array.isArray(open) && open.some((x) => x.id === e.id)) ||
+                      e.at === annotation['settled_through'],
+                  )
+                : open,
+            ),
             canonical(
               withoutLaterFields(
                 conflictCandidates(annotation, all as never, forSession, drafted as never),

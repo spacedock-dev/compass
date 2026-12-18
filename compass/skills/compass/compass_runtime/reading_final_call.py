@@ -74,7 +74,7 @@ def _request_data(inputs: Inputs) -> tuple[dict[str, float], frozenset[str], flo
         harness,
         sid,
         floor=reading._later_direction_floor(inputs.revision),  # noqa: SLF001 - same policy as produce
-        settled_through=through,
+        settled_through=reading.settlement(inputs.row, through),
     )
     return floors, uncitable, through
 

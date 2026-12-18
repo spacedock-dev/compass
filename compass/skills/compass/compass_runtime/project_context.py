@@ -7332,7 +7332,7 @@ class _ToolReportTally:
             )
         candidates.extend(self._write_entry(path, write) for path, write in self.writes.items())
         candidates.extend(self._pr_entry(key, pr) for key, pr in self.prs.items())
-        candidates.extend(self.helpers)
+        candidates.extend(dict(run) for run in self.helpers)
         candidates.extend(self._skill_entry(name, skill) for name, skill in self.skills.items())
         candidates.extend(
             {**launch, "rank": 4, "_key": f"launch:{call_id}", "_first_at": launch["at"]}
@@ -7715,7 +7715,9 @@ def helper_counts_of(context: dict[str, Any], harness: str, sid: str) -> dict[st
     """
     scan = scan_of(context, harness, sid)
     return {
-        k: scan[k] for k in ("subagent_transcripts", "subagent_transcripts_unread") if k in scan
+        k: scan[k]
+        for k in ("subagent_transcripts", "subagent_transcripts_unread", "ambiguous_parent")
+        if k in scan
     }
 
 
@@ -8503,25 +8505,118 @@ def _live_check_scan(
     )
 
 
+# Whole imperatives only. A shared file name says nothing about the activity,
+# and a second clause could qualify or negate it. Preserve path case.
+_HELPER_ACTIVITY = re.compile(
+    r"(?i:(?:please )?(review|edit)) (?:\./)?((?:[\w-]+/)*[\w-]+(?:\.[\w-]+)+)\.?", re.ASCII
+)
+
+
+def _activity(text: Any) -> tuple[str, str] | None:
+    if not isinstance(text, str) or len(text) > 800:
+        return None
+    match = _HELPER_ACTIVITY.fullmatch(text.strip())
+    return (match[1].lower(), match[2]) if match else None
+
+
+class _HelperRun(dict[str, Any]):
+    # Never a mapping key. Only the generic row enters the listing or its cache.
+    activity: tuple[str, str] | None = None
+
+
 def _finished_helper(
-    source: str, identity: tuple[str, ...], at: float, returned: float
-) -> dict[str, Any]:
+    source: str,
+    identity: tuple[str, ...],
+    at: float,
+    returned: float,
+    activity: tuple[str, str] | None = None,
+) -> _HelperRun:
     # Anchor the new number at arrival. Inserting it back at launch would renumber work
     # already cited while the helper was running.
     key = _semantic_id("helper", source, json.dumps(identity))
-    return {
-        "kind": "helper_finished",
-        "subject": "helper",
-        "at": at,
-        "result_at": returned,
-        "record_id": key,
-        "title": "The helper ran. Its report and the outcome are unverified.",
-        "source": source,
-        "worker_kind": SUBAGENT_WORKER,
-        "rank": 4,
-        "_key": key,
-        "_first_at": returned,
-    }
+    run = _HelperRun(
+        {
+            "kind": "helper_finished",
+            "subject": "helper",
+            "at": at,
+            "result_at": returned,
+            "record_id": key,
+            "title": "The helper ran. Its report and the outcome are unverified.",
+            "source": source,
+            "worker_kind": SUBAGENT_WORKER,
+            "rank": 4,
+            "_key": key,
+            "_first_at": returned,
+        }
+    )
+    run.activity = activity
+    return run
+
+
+def helper_matches(
+    tally: _ToolReportTally, sid: str, lines: Sequence[str], facts: Iterable[Any]
+) -> dict[str, str]:
+    """Rejoin a verified launch to a listed fact, counting ambiguity before the display cap."""
+    targets = [_activity(line) for line in lines]
+    runs = [run for run in tally.helpers if isinstance(run, _HelperRun) and run.activity]
+    counts = Counter(run.activity for run in runs)
+    shown = Counter(
+        (f["fact_id"], f.get("at"), f.get("result_at"))
+        for f in facts
+        if isinstance(f, dict)
+        and f.get("subject") == "helper"
+        and f.get("type") == "tool_report"
+        and f.get("source_session") == {"harness": tally.edges.harness, "sid": sid}
+        and isinstance(f.get("fact_id"), str)
+        and isinstance(f.get("at"), (float, int))
+        and isinstance(f.get("result_at"), (float, int))
+    )
+    matches = {}
+    for run in runs:
+        if counts[run.activity] != 1 or targets.count(run.activity) != 1:
+            continue
+        event = {**run, "harness": tally.edges.harness, "sid": sid}
+        key = _semantic_fact_from_event(event, "helper_finished", "tool_report", "")["fact_id"]
+        if shown[key, run["at"], run["result_at"]] == 1:
+            matches[key] = f"line_{targets.index(run.activity) + 1}"
+    return matches
+
+
+def local_helpers(
+    config: RuntimeConfig,
+    state: RuntimeState,
+    row: Mapping[str, Any],
+    facts: Sequence[Any],
+    lines: Sequence[str],
+    *,
+    path: str | None = None,
+    scan_bytes: int | None = None,
+) -> dict[str, str]:
+    harness, sid = str(row.get("harness")), str(row.get("sid"))
+    if (
+        harness not in ("claude", "codex")
+        or not any(map(_activity, lines))
+        or not any(isinstance(f, dict) and f.get("subject") == "helper" for f in facts)
+    ):
+        return {}
+    path = path or observer.resolve_transcript(config, state, harness, sid)
+    if not path:
+        return {}
+    if scan_bytes:
+        config = dataclasses.replace(config, turn_scan_max_bytes=scan_bytes)
+    goals = goal_texts_of(row)
+    tally = (
+        _claude_tally(config, path, goal_texts=goals, remotes=state.ci_remotes)
+        if harness == "claude"
+        else _codex_tally(
+            config,
+            path,
+            goal_texts=goals,
+            remotes=state.ci_remotes,
+            child_paths=observer.codex_child_rollouts(config, state, path),
+        )
+    )
+    return helper_matches(tally, sid, lines, facts) if tally else {}
 
 
 def _helper_notice(record: dict[str, Any]) -> tuple[str, str, str] | None:
@@ -8577,6 +8672,7 @@ def _helper_blocks(record: dict[str, Any]) -> Iterator[tuple[str, dict[str, Any]
 class _HelperStream:
     # Keep these joins separate from Attention. A failure stops its clock, but
     # cannot establish that a helper finished the assigned work.
+    activities: dict[str, tuple[str, str] | None] = dataclasses.field(default_factory=dict)
     calls: dict[str, float] = dataclasses.field(default_factory=dict)
     polls: dict[str, tuple[str, float]] = dataclasses.field(default_factory=dict)
     results: dict[str, tuple[float, str, str]] = dataclasses.field(default_factory=dict)
@@ -8613,6 +8709,7 @@ class _HelperStream:
             self.ambiguous.add(call)
         elif block.get("name") in ("Agent", "Task"):
             self.calls[call] = at
+            self.activities[call] = _activity(args.get("prompt"))
         elif block.get("name") == "TaskOutput" and isinstance(args.get("task_id"), str):
             task = args["task_id"]
             if task not in self.acknowledged:
@@ -8686,6 +8783,7 @@ class _HelperStream:
                 (session, stream, call),
                 self.calls[call],
                 returned,
+                self.activities.get(call),
             )
 
 
@@ -9005,6 +9103,7 @@ class _CodexRead:
     # Child threads the read names by their own ids ("" where an item names none), and how many
     # `spawn_agent` calls it holds; `_codex_children` compares both with the rollouts it found.
     launches: dict[str, list[tuple[str, float, str]]] = dataclasses.field(default_factory=dict)
+    activities: dict[str, tuple[str, str] | None] = dataclasses.field(default_factory=dict)
     invalid_launches: set[str] = dataclasses.field(default_factory=set)
     launch_threads: dict[str, str] = dataclasses.field(default_factory=dict)
     threads: set[str] = dataclasses.field(default_factory=set)
@@ -9275,6 +9374,23 @@ def _codex_running(found: _CodexRead) -> None:
         found.ends[running] = at
 
 
+def _codex_assignment(
+    found: _CodexRead, payload: dict[str, Any], call_id: str, repeated: bool
+) -> None:
+    if repeated or call_id in found.launch_threads:
+        found.activities[call_id] = None
+    elif payload.get("type") == "function_call" and payload.get("name") in (
+        "spawn_agent",
+        "followup_task",
+    ):
+        raw = payload.get("arguments")
+        try:
+            args = records.as_dict(json.loads(raw)) if isinstance(raw, str) else {}
+        except (ValueError, RecursionError):
+            args = {}
+        found.activities[call_id] = _activity(args.get("message"))
+
+
 def codex_calls(rollout: list[dict[str, Any]]) -> _CodexRead:  # noqa: C901 - one branch per row kind
     """A Codex rollout's calls in the tally's `(at, cwd, call id, tool, input, worker)` shape.
 
@@ -9305,6 +9421,7 @@ def codex_calls(rollout: list[dict[str, Any]]) -> _CodexRead:  # noqa: C901 - on
             name = "local_shell_call" if kind == "local_shell_call" else payload.get("name")
             call_id = payload.get("call_id")
             if isinstance(call_id, str) and isinstance(name, str):
+                _codex_assignment(found, payload, call_id, call_id in names)
                 names[call_id] = name
             found.spawns += name == "spawn_agent"
             # A spawn is counted rather than flagged, so one that failed names no child.
@@ -9376,18 +9493,9 @@ class _CodexScan(NamedTuple):
     parent: str = ""
 
 
-def _codex_parent(head: dict[str, Any], path: str) -> str:
-    """The thread a child rollout's head names as its spawner: `parent_thread_id`, which current
-    heads carry at the top and older ones under `source.subagent.thread_spawn`; for a head too long
-    to parse, its opening alone (`transcripts.codex_child_head`)."""
-    if not head:
-        return str(transcripts.codex_child_head(path).get("parent_session_id") or "")
+def _codex_parent(head: dict[str, Any], _path: str = "") -> str:
     meta = records.as_dict(head.get("payload")) if head.get("type") == "session_meta" else {}
-    spawn = records.as_dict(
-        records.as_dict(records.as_dict(meta.get("source")).get("subagent")).get("thread_spawn")
-    )
-    parent = meta.get("parent_thread_id") or spawn.get("parent_thread_id")
-    return parent if isinstance(parent, str) else ""
+    return transcripts.codex_parent(meta) or ""
 
 
 def _codex_parent_of(config: RuntimeConfig, path: str) -> str:
@@ -9395,7 +9503,7 @@ def _codex_parent_of(config: RuntimeConfig, path: str) -> str:
     is not read."""
     if os.path.islink(path):
         return ""
-    return _codex_parent(runtime_io.read_first_json(config, path), path)
+    return _codex_parent(runtime_io.read_first_json(config, path))
 
 
 def _codex_scan(
@@ -9426,7 +9534,7 @@ def _codex_scan(
         cwd if isinstance(cwd, str) and os.path.isabs(cwd) else "",
         unreadable,
         found,
-        _codex_parent(head, rollout_path),
+        _codex_parent(head),
     )
 
 
@@ -9453,6 +9561,7 @@ class _CodexChildren(NamedTuple):
     newest: float | None = None
     unreturned: tuple[str, ...] = ()
     helpers: tuple[dict[str, Any], ...] = ()
+    ambiguous_parent: bool = False
 
 
 def _codex_child_calls(
@@ -9545,6 +9654,7 @@ def _codex_helpers(
     thread: str,
     launches: list[tuple[str, float, str]],
     rows: list[dict[str, Any]],
+    activities: Mapping[str, tuple[str, str] | None] | None = None,
 ) -> Iterator[dict[str, Any]]:
     # Validate the entire sequence before yielding. Skipping one bad interval
     # would let its neighbour inherit a completion in the same thread.
@@ -9573,11 +9683,15 @@ def _codex_helpers(
         )
     ):
         return
-    yield from _paired_turns(root, thread, launches, rows[1:])
+    yield from _paired_turns(root, thread, launches, rows[1:], activities)
 
 
 def _paired_turns(  # noqa: C901, PLR0912 - refuse the sequence at its first ambiguous endpoint
-    root: str, thread: str, launches: list[tuple[str, float, str]], rows: list[dict[str, Any]]
+    root: str,
+    thread: str,
+    launches: list[tuple[str, float, str]],
+    rows: list[dict[str, Any]],
+    activities: Mapping[str, tuple[str, str] | None] | None = None,
 ) -> Iterator[dict[str, Any]]:
     turns: dict[str, tuple[str, float, str]] = {}
     ends: dict[str, float] = {}
@@ -9623,7 +9737,11 @@ def _paired_turns(  # noqa: C901, PLR0912 - refuse the sequence at its first amb
     for turn, (call, started, _) in turns.items():
         if turn in ends and turn not in failed:
             yield _finished_helper(
-                "Codex helper launch and return", (root, thread, call, turn), started, ends[turn]
+                "Codex helper launch and return",
+                (root, thread, call, turn),
+                started,
+                ends[turn],
+                (activities or {}).get(call),
             )
 
 
@@ -9670,6 +9788,10 @@ def _codex_children(
             if budget.remaining and thread not in threads_read
             else None
         )
+        if scan is not None and not scan.parent:
+            parents[path] = ""
+            found = found._replace(ambiguous_parent=True)
+            scan = None
         if scan is None or scan.unreadable or scan.read.failed or not scan.rollout:
             found = found._replace(unread=found.unread + 1, horizon=_later(found.horizon, mtime))
             unread.append((path, mtime))
@@ -9684,7 +9806,12 @@ def _codex_children(
         ):
             helpers.extend(
                 _codex_helpers(
-                    root_thread, scan.parent, thread, root.launches.get(thread, []), scan.rollout
+                    root_thread,
+                    scan.parent,
+                    thread,
+                    root.launches.get(thread, []),
+                    scan.rollout,
+                    root.activities,
                 )
             )
         child = scan.found
@@ -9711,7 +9838,7 @@ def _codex_children(
     return found._replace(
         unread=found.unread + missing,
         missing=missing,
-        withheld=bool(missing) or within,
+        withheld=found.ambiguous_parent or bool(missing) or within,
         newest=newest,
         unreturned=tuple(unreturned),
         helpers=tuple(helpers),
@@ -9822,6 +9949,8 @@ def _codex_tally(
         subagent_transcripts_unread=children.unread,
         unread_calls=tally.scan.get("unread_calls", 0),
     )
+    if children.ambiguous_parent:
+        tally.scan["ambiguous_parent"] = True
     if children.horizon is not None:
         tally.scan["reads_from"] = children.horizon
     if shared is not None:

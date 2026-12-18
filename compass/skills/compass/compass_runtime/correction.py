@@ -39,6 +39,7 @@ import re
 import time
 import unicodedata
 import zoneinfo
+from collections import Counter
 from typing import TYPE_CHECKING, Any
 
 from . import ci_read, codex_holds, codex_reading, copied_corrections, reading, records
@@ -377,12 +378,20 @@ def unsettled_direction_facts(
     row: Mapping[str, Any], facts: Iterable[Any], *, floor: float | None, until: Any = None
 ) -> list[dict[str, Any]]:
     """The same open directions the Drift card reads, in the session's record order."""
+    who = {"harness": row.get("harness"), "sid": row.get("sid")}
+    own = [f for f in facts if isinstance(f, dict) and f.get("source_session") == who]
+    own.sort(key=lambda f: (reading.valid_prompt_time(f.get("at")) or 0, str(f.get("fact_id"))))
+    counts = Counter(str(f.get("fact_id")) for f in own)
+    receipt = reading.settlement(row)
     return [
         fact
-        for fact in _own(row, facts)
+        for fact in own
         if not codex_holds.marked_held(fact)
         and reading.unsettled_direction(
-            fact, floor=floor, settled=row.get("annotation_settled_through"), until=until
+            fact,
+            floor=floor,
+            settled=receipt if counts[str(fact.get("fact_id"))] == 1 else None,
+            until=until,
         )
     ]
 
@@ -667,7 +676,7 @@ def _current_rows(
             str(row.get("harness") or ""),
             str(row.get("sid") or ""),
             floor=floor,
-            settled_through=row.get("annotation_settled_through"),
+            settled_through=reading.settlement(row),
         ),
     )
 

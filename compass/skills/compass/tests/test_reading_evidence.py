@@ -66,6 +66,7 @@ class CaptureTest(unittest.TestCase):
                 "transcript_bytes": 4096,
                 # The latest of this session's directions after the floor and up to the check.
                 "direction_at": 180.0,
+                "directions": [["u150.0", 150.0], ["u180.0", 180.0]],
             },
             record,
         )
@@ -200,9 +201,33 @@ class HeldTest(unittest.TestCase):
         self.assertTrue(self.held(entry, floor=150.0).ok)
         self.assertTrue(self.held(entry, floor=None).ok)
         settled = {**ROW, "annotation_settled_through": 150.0}
-        self.assertTrue(self.held(entry, row=settled).ok)
+        self.assertEqual(reading_evidence.PART_DIRECTION, self.held(entry, row=settled).part)
+        self.assertTrue(self.held(entry, row={**ROW, "annotation_settled_through": 151.0}).ok)
         early = {**ROW, "annotation_settled_through": 149.0}
         self.assertEqual(reading_evidence.PART_DIRECTION, self.held(entry, row=early).part)
+
+    def test_a_reader_still_sees_the_unreviewed_tie_after_compaction(self) -> None:
+        seen = _fact(150.0)
+        record = reading_evidence.capture(
+            ROW,
+            [seen, {**seen, "fact_id": "other"}],
+            {"read_at": 200},
+            floor=100,
+            transcript_bytes=4096,
+            mark=MARK,
+        )
+        entry = _entry(record)
+        reviewed = [[seen["fact_id"], 150]]
+        row = {
+            **ROW,
+            "annotation_revision": 1,
+            "annotation_settled_revision": 1,
+            "annotation_settled_through": 150,
+            "annotation_settled_facts": reviewed,
+        }
+        self.assertEqual(reading_evidence.PART_DIRECTION, self.held(entry, row=row).part)
+        reviewed.append(["other", 150])
+        self.assertTrue(self.held(entry, row=row).ok)
 
     def test_an_open_direction_answers_before_any_other_change(self) -> None:
         entry = _entry(_record(direction_at=150.0))
@@ -227,8 +252,8 @@ class HeldTest(unittest.TestCase):
         self.assertEqual(
             (levels.NOT_ENOUGH, [levels.REASON_RECORD_CHANGED]), (row["level"], row["reasons"])
         )
-        # A Keep through it still settles it, as it settled it before.
-        settled = {**ROW, "annotation_settled_through": 180.0}
+        # A legacy cutoff strictly after this time still covers it.
+        settled = {**ROW, "annotation_settled_through": 181.0}
         self.assertTrue(self.held(entry, row=settled, facts=facts).ok)
 
     def test_a_recorded_direction_stays_open_unless_only_an_answer_stands_at_it(self) -> None:

@@ -34,6 +34,7 @@ from __future__ import annotations
 import dataclasses
 import functools
 import math
+from collections import Counter
 from typing import Any, TypeGuard
 
 from compass_runtime import declared_sessions
@@ -63,6 +64,7 @@ _ANNOTATION_FIELDS = (
     "settled_at",
     "settled_through",
     "settled_revision",
+    "settled_facts",
     "assessment",
     "reading_count",
     "reading_withheld",
@@ -215,6 +217,7 @@ class Entry:
     # `answer` on the page's WorkEntry: the reader's answer to the agent's question, which
     # `reading.answers_agent_question` reads from the fact and no later direction counts.
     answer: bool = False
+    helper_line: str = ""
 
 
 def _position(value: Json) -> int | None:
@@ -276,6 +279,19 @@ def merged_facts(semantic: Json, record: list[dict[str, Json]] | None) -> Json:
     if record is None:
         return semantic
     facts = semantic.get("facts") if _is_record(semantic) else None
+    # A repeat within either source makes a direction ambiguous. Only
+    # coalesce the overlap between the two sources.
+    extras: dict[str, list[Json]] = {}
+    for source in (facts if isinstance(facts, list) else [], record):
+        previous: dict[str, Json] = {}
+        repeats: dict[str, list[Json]] = {}
+        for item in source:
+            if _is_record(item) and item.get("type") == "user_message":
+                key = _text(item.get("fact_id"))
+                if key in previous:
+                    repeats.setdefault(key, []).append(previous[key])
+                previous[key] = item
+        extras.update(repeats)
     merged: dict[str, Json] = {
         _text(fact.get("fact_id")): fact
         for fact in (facts if isinstance(facts, list) else [])
@@ -298,7 +314,7 @@ def merged_facts(semantic: Json, record: list[dict[str, Json]] | None) -> Json:
                 else {}
             ),
         }
-    return {"facts": list(merged.values())}
+    return {"facts": [*merged.values(), *(item for group in extras.values() for item in group)]}
 
 
 def work_entries(session: dict[str, Json], semantic: Json) -> list[Entry]:
@@ -508,6 +524,7 @@ def intent_draft(  # noqa: PLR0911 - one early return per way a goal-less sessio
 
 def _direction_fact(entry: Entry) -> dict[str, Json]:
     return {
+        "fact_id": entry.id,
         "type": entry.type,
         "by": entry.by,
         "copied": entry.copied,
@@ -562,6 +579,8 @@ def conflict_candidates(
     until: Json = None,
 ) -> list[Entry]:
     """The shared open set, using the existing draft-aware baseline."""
+    counts = Counter(entry.id for entry in entries)
+    receipt = reading.settlement(annotation or {}, prefix="")
     floor = baseline_at(annotation, session, draft)
     return [
         entry
@@ -571,7 +590,7 @@ def conflict_candidates(
         and reading.unsettled_direction(
             _direction_fact(entry),
             floor=floor,
-            settled=_get(annotation, "settled_through"),
+            settled=receipt if counts[entry.id] == 1 else None,
             until=until,
         )
     ]
@@ -742,7 +761,7 @@ _RESULT_SUBJECTS = frozenset({"check", "command", "ci_command"})
 _PI_CHECK_SOURCE = "Pi bash tool call"
 
 
-def check_supports(  # noqa: PLR0911 - one return per kind of entry, as the page's has
+def check_supports(  # noqa: C901, PLR0911 - one return per kind of entry, as the page's has
     entry: Entry,
     result: str,
     window_start: float | None,
@@ -774,12 +793,18 @@ def check_supports(  # noqa: PLR0911 - one return per kind of entry, as the page
     report = entry.type == "tool_report"
     if entry.subject in ("command", "ci_command") and (not report or entry.cannot_fail):
         return False
-    if (
-        entry.read_only
-        or (entry.subject == "check" and entry.cannot_fail)
-        or entry.subject == "helper"
-        or reading.creation_undone(entry.creation_reversal, clause)
-    ):
+    if reading.creation_undone(entry.creation_reversal, clause):
+        return False
+    if entry.subject == "helper":
+        return (
+            report
+            and not entry.read_only
+            and entry.work
+            and result == reading.RESULT_CONSISTENT
+            and 0 < (_number(entry.at) or 0) <= (_number(entry.result_at) or 0)
+            and not _before_window(entry, window_start)
+        )
+    if entry.read_only or (entry.subject == "check" and entry.cannot_fail):
         return False
     if not report and entry.subject != "check":
         return not (entry.type == "result" and entry.source.startswith(_PI_CHECK_SOURCE))
@@ -960,6 +985,13 @@ def criterion(  # noqa: C901, PLR0912, PLR0913, PLR0915 - one arm per rule, as t
             unloaded=0,
             has_record_entry=False,
         )
+    if _outcome_line(key):
+        cited = [
+            dataclasses.replace(entry, work=True)
+            if entry.subject == "helper" and entry.helper_line == key
+            else entry
+            for entry in cited
+        ]
     dropped_check = False
     failed_cited = False
     if result != unverifiable:
@@ -1680,6 +1712,8 @@ def _read(
     payload: dict[str, Json],
     context: Json,
     record: list[dict[str, Json]] | None = None,
+    *,
+    helper_lines: dict[str, str] | None = None,
 ) -> tuple[dict[str, Json], _Parts]:
     """What the Drift card holds for a session on a fresh load, as tokens, numbers and the reader's
     words.
@@ -1695,6 +1729,13 @@ def _read(
     annotate = annotate_on(payload)
     annotation = annotation_of(session) if annotate else None
     entries = work_entries(session, merged_facts(_get(context, "semantic"), record))
+    if helper_lines:
+        entries = [
+            dataclasses.replace(entry, helper_line=helper_lines.get(entry.id, ""))
+            if entry.subject == "helper"
+            else entry
+            for entry in entries
+        ]
     state = source_state(entries, context, session)
     numbering = entry_numbering(session, entries, payload)
     harness = _text(session.get("harness"))
@@ -2072,6 +2113,8 @@ def derive(
     payload: dict[str, Json],
     context: Json,
     record: list[dict[str, Json]] | None = None,
+    *,
+    helper_lines: dict[str, str] | None = None,
 ) -> dict[str, Json]:
     """The Drift card's whole answer for a fresh load: the shape, the level and the stale note.
 
@@ -2087,7 +2130,7 @@ def derive(
     tab to hold the switch.
     """
     session = declared_sessions.model_row(session)
-    view, parts = _read(session, payload, context, record)
+    view, parts = _read(session, payload, context, record, helper_lines=helper_lines)
     lease = lease_state(context)
     live_on = bool(lease and lease["on"])
     analysis = (

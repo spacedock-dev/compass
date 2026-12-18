@@ -4,7 +4,7 @@ import { checkScan, toolReportParts, workList } from './workList';
 import { citedKind, citedLine, entryKind, verdictLine } from './result';
 import { evidenceRows } from './level';
 import { clock, durationSince } from '../observed';
-import { checkSupports } from './shape';
+import { checkSupports, criterion } from './shape';
 import type { WorkEntry } from '../intent/work';
 
 /* A created pull request or a launched skill shows something done and has no result to fail: the page's
@@ -51,6 +51,27 @@ it('shows a finished helper only from its return, without a write or check', () 
   expect(citedLine(helper)).toBe('Helper finished: example-org/example-repo#7');
   expect(toolReportParts(helper)).toMatchObject({ type: 'helper finished', check: null });
   expect(checkScan({ helpers_finished: 2 })).toContain('2 helpers finished');
+});
+
+it('shows a reader the helper only when the focused view rechecked this citation', () => {
+  const helper = { ...entry('helper', 50), resultAt: 120, summary: 'The helper ran.', work: false };
+  const line = (ids: string[]) =>
+    criterion(
+      'line_1',
+      'Line 1',
+      'Review src/a.py',
+      { result: CONSISTENT, cites: ['e1'] },
+      [helper],
+      '',
+      false,
+      100,
+      'mid-flight',
+      null,
+      ids,
+    );
+  expect(line(['e1']).result).toBe(CONSISTENT);
+  expect(line([]).result).not.toBe(CONSISTENT);
+  expect(JSON.stringify(line(['e1']))).not.toContain('PRIVATE');
 });
 
 it('labels the return time in cited evidence and the Work list', () => {

@@ -436,7 +436,16 @@ class WhatCountsTest(unittest.TestCase):
             compose(session_row(annotation_settled_through=114.0), facts),
         )
         # Settled through it, the same departure stands.
-        settled = rendered(compose(session_row(annotation_settled_through=116.0), facts)["parts"])
+        settled = rendered(
+            compose(
+                session_row(
+                    annotation_settled_through=116.0,
+                    annotation_settled_facts=[["d-late", 116], ["d1", 104]],
+                    annotation_settled_revision=2,
+                ),
+                facts,
+            )["parts"]
+        )
         self.assertIn("- The parser tests pass: departed at T110{c-fail}", settled)
 
     def test_a_stored_reason_the_page_knows_leaves_a_departure_standing(self) -> None:

@@ -45,6 +45,7 @@ export const ANNOTATION_FIELDS: readonly string[] = [
   'settled_at',
   'settled_through',
   'settled_revision',
+  'settled_facts',
   'assessment',
   'reading_count',
   'reading_withheld',
@@ -66,7 +67,11 @@ export function annotationOf(session: Row | null | undefined): Annotation | null
     return value !== undefined && value !== null && value !== '' && value !== 0;
   });
   if (!known) return null;
-  return Object.fromEntries(ANNOTATION_FIELDS.map((name) => [name, session[`annotation_${name}`]]));
+  return Object.fromEntries(
+    ANNOTATION_FIELDS.filter(
+      (name) => name !== 'settled_facts' || session['annotation_settled_facts'] != null,
+    ).map((name) => [name, session[`annotation_${name}`]]),
+  );
 }
 
 /* The store's own bound on a line, six, spelt as `reading.MAX_OUTCOME_LINES` spells it. */

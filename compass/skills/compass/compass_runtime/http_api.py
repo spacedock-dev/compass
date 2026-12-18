@@ -1100,7 +1100,7 @@ def _drift_context(context: dict[str, Any], row: dict[str, Any]) -> dict[str, An
     }
 
 
-def _with_drift_view(  # noqa: PLR0913 - the panel needs the exact record page used for numbering
+def _with_drift_view(  # noqa: C901, PLR0913 - the panel needs the exact record page used for numbering
     application: Any,
     context: dict[str, Any],
     payload: dict[str, Any],
@@ -1174,23 +1174,46 @@ def _with_drift_view(  # noqa: PLR0913 - the panel needs the exact record page u
         # must not rebuild an unchanged reading, and a new dependency must enter this projection.
         session, inputs = row_progress.derive_inputs(row, payload)
         keyed_context = _drift_context(context, row)
+        # An assignment can change without changing any published fact.
+        # Recheck against the current transcript before consulting the view cache.
+        helpers = {}
+        assessment = row.get("annotation_assessment")
+        if isinstance(assessment, dict) and assessment.get("revision_read") == row.get(
+            "annotation_revision"
+        ):
+            lines = tuple(
+                str(row.get(f"annotation_line_{i}") or "")
+                for i in range(1, runtime_reading.MAX_OUTCOME_LINES + 1)
+            )
+            helpers = runtime_project_context.local_helpers(
+                application.config, application.state, row, _facts_of(context), lines
+            )
         digest = hashlib.sha256(
             json.dumps([session, inputs, keyed_context, record], sort_keys=True).encode()
         ).hexdigest()
         state = application.state
         with state.drift_view_lock:
-            view = state.drift_view_cache.get(digest)
+            view = None if helpers else state.drift_view_cache.get(digest)
             if view is None:
                 # The page reads the wire shape. In-process annotations use tuples for citations.
                 view = drift_view.derive(
-                    json.loads(json.dumps(session)), inputs, keyed_context, record
+                    json.loads(json.dumps(session)),
+                    inputs,
+                    keyed_context,
+                    record,
+                    helper_lines=helpers,
                 )
-                runtime_state.bounded_put(
-                    state.drift_view_cache,
-                    digest,
-                    view,
-                    limit=min(128, application.config.max_cache_entries),
-                )
+                if not helpers:
+                    runtime_state.bounded_put(
+                        state.drift_view_cache,
+                        digest,
+                        view,
+                        limit=min(128, application.config.max_cache_entries),
+                    )
+        if isinstance(assessment, dict) and any(
+            isinstance(f, dict) and f.get("subject") == "helper" for f in _facts_of(context)
+        ):
+            view = {**view, "read_at": assessment.get("read_at")}
         memo = None
         if transcript_at_start is not None:
             memo = row_progress.make_memo(
@@ -3926,6 +3949,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
     ) -> str:
         application = self.server.application
         guard = None
+        reviewed = payload.get("reviewed")
         if "paseo_keep" in payload:
             # Rebuild the open set before taking the writer lock. Recheck its sources
             # under the lock in case the press had to wait behind another writer.
@@ -3933,6 +3957,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
             target = panel.get("keep_goal")
             if not target or target["request"] != payload:
                 return annotation_store.OUTCOME_REFUSED
+            reviewed = [[item["fact_id"], item["at"]] for item in target["messages"]]
             guard = functools.partial(paseo.keep_current, application, target=target)
         return annotation_store.settle(
             application.config,
@@ -3940,6 +3965,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
             harness,
             sid,
             through=payload["settle_through"],
+            reviewed=reviewed,
             now=application.clock(),
             # The older "The baseline still applies" press on the board sends no revision.
             expected_revision=payload.get("expected_revision"),
@@ -5245,6 +5271,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
                 harness,
                 sid,
                 through=through,
+                reviewed=payload.get("reviewed"),
                 now=now,
                 expected_revision=expected,
                 diagnostic_sink=application.diagnostic_sink,
@@ -5416,6 +5443,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
             now=application.clock() if now is None else now,
             expected_revision=expected if guarded else None,
             settle_through=settle_through,
+            reviewed=payload.get("reviewed"),
             receipt=receipt,
             read_from_now=payload.get("read_from_now") is True,
             empty_intent_only=empty_intent_only,
@@ -6272,11 +6300,28 @@ class _RequestHandler(BaseHTTPRequestHandler):
                 return read_ci[-1]
 
             settled_through = settled["through"] if (settled := entry.get("settled")) else None
+            # The collection may predate a Keep in this press.
+            row = {
+                **row,
+                "annotation_revision": revisions[-1]["n"] if revisions else None,
+                "annotation_settled_through": settled_through,
+                "annotation_settled_revision": settled["revision"] if settled else None,
+                "annotation_settled_facts": settled.get("facts") if settled else None,
+            }
             outcome = codex_reading.produce(
                 application.config,
                 row,
                 entry["revisions"],
                 facts,
+                helper_lines=runtime_project_context.local_helpers(
+                    application.config,
+                    application.state,
+                    row,
+                    facts,
+                    runtime_reading.outcome_lines(revisions[-1]) if revisions else (),
+                    path=transcript,
+                    scan_bytes=limits.analyze_scan_megabytes * 1024 * 1024,
+                ),
                 # Handed over unread: `produce` runs it only once it has decided to read, so a press
                 # it withholds launches no `gh` or `glab`.
                 ci=ci,
