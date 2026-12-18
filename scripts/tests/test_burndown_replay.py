@@ -291,6 +291,23 @@ class HomeCopyTest(ReplayTest):
         self.assertIn("not a copy", err.getvalue())
 
 
+class WaitReadyTest(TempDirTest):
+    REAL_TIME_TESTS = True  # waits out a real two-second deadline on a port nothing serves
+
+    def test_a_board_that_never_answers_is_refused_with_its_last_error_and_output(self) -> None:
+        out = self.root / "out"
+        out.mkdir()
+        (out / "serve.out").write_text("board started\nstill importing\n", encoding="utf-8")
+        board = mock.Mock(spec=subprocess.Popen)
+        board.poll.return_value = None
+        with self.assertRaises(replay.ReplayError) as refused:
+            replay.wait_ready(board, free_port(), 2, out)
+        message = str(refused.exception)
+        self.assertIn("within 2 s; the last attempt raised", message)
+        self.assertIn("--- serve.out ---\nboard started\nstill importing", message)
+        self.assertNotIn("serve.log", message)
+
+
 class GuardTest(ReplayTest):
     REAL_TIME_TESTS = True  # starts the fake board as a real process and waits for its port
 
@@ -299,7 +316,7 @@ class GuardTest(ReplayTest):
         out.mkdir()
         tree = fake_tree(self.root)
         with replay.serving(tree / replay.SKILL_DIR, self.copy(), port, out, []) as board:
-            replay.wait_ready(board, port, 30)
+            replay.wait_ready(board, port, 30, out)
             request = urllib.request.Request(
                 f"http://127.0.0.1:{port}/api/session-summary", data=b"{}", method="POST"
             )
@@ -324,7 +341,7 @@ class GuardTest(ReplayTest):
                 import replay
                 args = (Path({str(tree / replay.SKILL_DIR)!r}), Path({str(self.copy())!r}))
                 with replay.serving(*args, {port}, Path({str(out)!r}), []) as board:
-                    replay.wait_ready(board, {port}, 30)
+                    replay.wait_ready(board, {port}, 30, Path({str(out)!r}))
                     print(board.pid, flush=True)
                     time.sleep(120)
             """),

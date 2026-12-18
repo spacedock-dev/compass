@@ -284,16 +284,39 @@ def get(port: int, route: str, timeout: float = 120) -> bytes:
         return body
 
 
-def wait_ready(board: subprocess.Popen[bytes], port: int, timeout: float) -> None:
+def wait_ready(
+    board: subprocess.Popen[bytes], port: int, timeout: float, out: Path | None = None
+) -> None:
     deadline = time.monotonic() + timeout
+    last: BaseException | None = None
     while time.monotonic() < deadline:
         if board.poll() is not None:
             raise ReplayError(f"the board exited with {board.returncode} before it answered")
-        with contextlib.suppress(OSError, urllib.error.URLError):
+        try:
             get(port, READY_ROUTE, timeout=5)
+        except (OSError, urllib.error.URLError) as exc:
+            last = exc
+        else:
             return
         time.sleep(1)
-    raise ReplayError(f"the board did not answer on port {port} within {timeout:.0f} s")
+    # A wait that fails on one runner and nowhere else is unreadable without what was tried and
+    # what the board printed, so the refusal carries both.
+    detail = f"; the last attempt raised {last!r}" if last else ""
+    tail = board_output(out) if out else ""
+    raise ReplayError(
+        f"the board did not answer on port {port} within {timeout:.0f} s{detail}{tail}"
+    )
+
+
+def board_output(out: Path, limit: int = 2000) -> str:
+    """The end of what the board wrote, for a refusal message; empty when it wrote nothing."""
+    text = ""
+    for name in ("serve.out", "serve.log"):
+        with contextlib.suppress(OSError):
+            data = (out / name).read_bytes()[-limit:].decode("utf-8", "replace").strip()
+            if data:
+                text += f"\n--- {name} ---\n{data}"
+    return text
 
 
 def capture(port: int, cap: Path, sids: list[str]) -> None:
@@ -486,7 +509,7 @@ def run(args: argparse.Namespace) -> int:
     (home / MARKER).write_text(json.dumps(marker) + "\n", encoding="utf-8")
     extra = ["--window-hours", str(args.window_hours), *args.board_arg]
     with serving(tree / SKILL_DIR, home, args.port, out, extra) as board:
-        wait_ready(board, args.port, args.start_timeout)
+        wait_ready(board, args.port, args.start_timeout, out)
         capture(args.port, cap, args.sid)
     if now is None:
         now = float(json.loads((cap / "data.json").read_text(encoding="utf-8"))["generated"])
