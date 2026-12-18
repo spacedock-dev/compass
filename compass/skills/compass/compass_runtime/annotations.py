@@ -2669,8 +2669,8 @@ def published(
         # new published field does not enter the store by being published.
         "settled_at": settled["at"] if settled else None,
         "settled_through": settled["through"] if settled else None,
-        **({"settled_before": settled["before"]} if settled and "before" in settled else {}),
-        **({"settled_facts": settled["facts"]} if settled and "facts" in settled else {}),
+        "settled_before": settled.get("before") if settled else None,
+        "settled_facts": settled.get("facts") if settled else None,
         "settled_revision": settled["revision"] if settled else None,
         # A reading, the count of presses that reached the model, and the
         # reason there is no reading. Three keys and not one, because a reader

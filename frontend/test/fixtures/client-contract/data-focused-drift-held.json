@@ -224,6 +224,8 @@
           "annotation_revision": null,
           "annotation_revision_count": 0,
           "annotation_settled_at": null,
+          "annotation_settled_before": null,
+          "annotation_settled_facts": null,
           "annotation_settled_revision": null,
           "annotation_settled_through": null,
           "annotation_window_start": null,
@@ -424,6 +426,8 @@
           "annotation_revision": 1,
           "annotation_revision_count": 1,
           "annotation_settled_at": null,
+          "annotation_settled_before": null,
+          "annotation_settled_facts": null,
           "annotation_settled_revision": null,
           "annotation_settled_through": null,
           "annotation_window_start": 1899996400.0,
@@ -593,7 +597,7 @@
     },
     "headers": {
       "Cache-Control": "no-store",
-      "Content-Length": "20845",
+      "Content-Length": "19930",
       "Content-Security-Policy": "frame-ancestors 'none'; object-src 'none'; base-uri 'none'",
       "Content-Type": "application/json",
       "X-Compass-Revision": "1900000000.1"

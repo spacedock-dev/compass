@@ -46,6 +46,7 @@ class BoardExplanationsTest(unittest.TestCase):
                 payload = json.loads(wire)
                 self.assertTrue("explanations" in payload, "shared vocabulary is absent")
                 self.assertEqual(3750, len(payload["sessions"]))
+                self.assertLessEqual(len(wire), terminal_client.DATA_CAP_BYTES)
                 self.assertLess(len(wire), len(before) - 2_000_000)
                 sentence = annotation_store.NO_GOAL_TYPED
                 self.assertEqual(1, wire.decode().count(sentence))

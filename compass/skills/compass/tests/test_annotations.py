@@ -790,8 +790,8 @@ class SettlingALaterDirectionTest(unittest.TestCase):
     """The reader's answer to an unresolved baseline conflict.
 
     DEC-16 forbids writing into a session, so the annotation store is the only
-    place Compass holds a decision the reader made. The mark is three scalars
-    and no prose, which is what keeps it out of DEC-15b's admission path.
+    place Compass holds a decision the reader made. The receipt holds times,
+    a revision and fact identities. It carries no prose.
     """
 
     NOW = 1_800_000_000.0
@@ -817,6 +817,17 @@ class SettlingALaterDirectionTest(unittest.TestCase):
         return annotation_store.published(
             annotation_store.find(annotation_store.active(self.config, self.state), "pi", "s1")
         )
+
+    def test_a_reader_can_distinguish_an_absent_receipt_from_an_empty_review(self) -> None:
+        self._typed()
+        for annotation in (annotation_store.published(None), self._published()):
+            self.assertIsNone(annotation["settled_facts"])
+            self.assertIsNone(annotation["settled_before"])
+        annotation_store.settle(
+            self.config, self.state, "pi", "s1", through=self.NOW, now=self.NOW + 1
+        )
+        self.assertEqual([], self._published()["settled_facts"])
+        self.assertIsNone(self._published()["settled_before"])
 
     def test_a_reader_keeps_older_answers_without_settling_the_legacy_boundary(self) -> None:
         self._typed()
