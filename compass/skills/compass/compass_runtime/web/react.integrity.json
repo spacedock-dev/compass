@@ -1,8 +1,8 @@
 {
   "document": {
-    "bytes": 2671623,
+    "bytes": 2671763,
     "file": "react.html",
-    "sha256": "e357fb9bf650f94f6f69dc63f454245c8a1fc9b7272eb8e402984254adfcff62"
+    "sha256": "b1339c6fc381dee358a60546293a657cb09f25050f2da4e7821449464df7ebd6"
   },
   "format": 1,
   "frontend": "react",
@@ -551,7 +551,7 @@
       },
       {
         "file": "frontend/src/drift/DriftLevelView.tsx",
-        "sha256": "e135ba98321d0871b755aeef46555c9a5587fe666586b43edfe7aaa1b2be6a17"
+        "sha256": "a80f2b92920df519dde08e6520f7097ff896e5b70e168b379a68d798267c0c5a"
       },
       {
         "file": "frontend/src/drift/DriftProvider.tsx",
@@ -707,7 +707,7 @@
       },
       {
         "file": "frontend/src/drift/level.ts",
-        "sha256": "99120ad6d7740bfd4c1b98e58ab5190453e3d76d065e8cae38dec28c6b4bb417"
+        "sha256": "8dba8082d17508e961b69e8dd6ced0e2f5be184c81ae1ee0ffe4cc19e8cdbf30"
       },
       {
         "file": "frontend/src/drift/longOutcome.ts",
@@ -1743,7 +1743,7 @@
       },
       {
         "file": "frontend/src/transport/context.ts",
-        "sha256": "a9e7209d4084068c05376d91d8aa81f9a1e5f59109e2f16e7f8f857a4834725c"
+        "sha256": "59d308186e795bc62826cc43a3b2fc3f0d57e4a930db21f4773444885ca3ce70"
       },
       {
         "file": "frontend/src/transport/hooks.ts",
