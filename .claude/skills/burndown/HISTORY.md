@@ -513,3 +513,20 @@ code the rebuild introduced, and one fix round took them all:
 - To fit the total load, the cleanup card dropped what `wt.py` enforces itself (the sweep's
   ownership limits, the pid reuse check, the pause between removals) and the review card its
   reason for opening a draft early.
+
+## [Builder rules](templates/builder.md), 2026-12-18
+
+Measured on the open-issues burndown of 2026-12-18, each a recurring cost:
+
+- A page change that grew `react.html` past the bound recorded in the Sample session design record
+  failed the gate's build tests on CI. Builders did not know the bound existed, so the coordinator
+  raised it after a CI cycle. Builder rule 5 now says to record the growth and raise the figure.
+- Builds hit their caps while the hand-back waited on the suite lock; one waited 31 minutes for it,
+  another reached its 80-minute cap in the suite. The hand-back is now written before the suites.
+- A fix round told no full suite was needed started one anyway and sat 35 minutes on the lock.
+- Twice a builder put a failure in a touched module down to load without rerunning it alone, and
+  the hand-back checker refused; the coordinator reran it. The agent rules now require it.
+- The Codex sandbox denies writes to `~/.npm`, so in paseo-plugins `npm pack` and the install test
+  failed with `EPERM` and two builds spent their last minutes retrying. The profile now points
+  npm's cache into the run directory.
+

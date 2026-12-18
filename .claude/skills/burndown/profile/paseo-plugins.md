@@ -20,7 +20,9 @@ is replaced. The repository's own AGENTS.md, when it has one, owns the gate over
 
 - Focused, in the plugin folder: `npm ci`, then `npm run ci` (types, lint with no warnings, Vitest,
   the package check, and the API check where the plugin has one). `npm run gen:api --if-present`
-  must leave the tree clean.
+  must leave the tree clean. A sandboxed delegate cannot write `~/.npm`, so `npm pack` and the
+  install test fail with `EPERM`: export `npm_config_cache=<run-dir>/npm-cache` before any npm
+  command.
 - Install test, once before hand-back, from the repository root:
   `python3 $S/suite_lock.py --lock <run-dir>/suite.lock -- node .github/scripts/install-plugin.mjs <folder>`.
   It starts a throwaway Paseo daemon at the plugin's minimum Paseo version on loopback ports, so it
