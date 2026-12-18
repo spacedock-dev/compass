@@ -50,6 +50,7 @@ export interface WorkEntry {
   readonly work: boolean;
   readonly readOnly?: boolean;
   readonly createdArtifact?: boolean;
+  readonly creationReversal?: string;
   readonly result: string;
   readonly resultSource: string;
   /** Why a rule withheld the result, as the collector's closed token; empty where no rule did. */
@@ -156,9 +157,16 @@ export function workEntries(session: Row, semantic: unknown): WorkEntry[] {
         copied: fact['copied'] === true,
         ...(fact['codex_held'] === true || holdUnavailable ? { codexHeld: true } : {}),
         ...(holdUnavailable ? { codexHoldUnavailable: true } : {}),
+        ...(fact['creation_reversal']
+          ? { creationReversal: String(fact['creation_reversal']) }
+          : {}),
         ...(createdArtifact ? { createdArtifact: true } : {}),
         ...(readOnly ? { readOnly: true } : {}),
-        work: !readOnly && fact['subject'] !== 'helper' && workOn(session['harness'], fact['type']),
+        work:
+          !readOnly &&
+          !(fact['subject'] === 'check' && fact['cannot_fail'] === true) &&
+          fact['subject'] !== 'helper' &&
+          workOn(session['harness'], fact['type']),
         result: String(fact['result'] || ''),
         resultSource: String(fact['result_source'] || ''),
         resultReason: String(fact['result_reason'] || ''),

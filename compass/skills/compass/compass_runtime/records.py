@@ -2971,12 +2971,13 @@ def _branch_listing(args: list[str]) -> bool | None:
         elif "=" in word and word.partition("=")[0] in valued:
             continue
         elif word.startswith("-"):
-            if re.fullmatch(r"-[dDmMcCf]+", word) or word.partition("=")[0] in {
+            if re.fullmatch(r"-(?:[dDmMcCf]+|[dD]r|r[dD])", word) or word.partition("=")[0] in {
                 "--delete",
                 "--move",
                 "--copy",
                 "--force",
                 "--set-upstream-to",
+                "--edit-description",
                 "--unset-upstream",
             }:
                 return False
@@ -3046,6 +3047,8 @@ def read_only_report(entry: Mapping[str, Any], line: str | None = None) -> bool:
     if entry.get("output_redirected") is True and entry.get("cannot_fail") is False:
         return False
     words = summary_words(str(entry.get("summary") or "") if line is None else line)
+    if words[:1] == ["sed"] and entry.get("multiline_sed_write") is True:
+        return False
     return bool(words) and (read_only_command(words) or words[0] in _NEVER_FAILS_WORDS)
 
 

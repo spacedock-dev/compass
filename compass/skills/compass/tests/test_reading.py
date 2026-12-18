@@ -2751,10 +2751,15 @@ class WhatACheckLetsAReadingSayAboutYourExpectedOutput(AClaudeCodeReadingProduce
         self.assertEqual(("check-1",), row["cites"])
 
     def test_a_pass_from_before_the_last_change_does_not_let_a_consistent_stand(self) -> None:
-        stale = check_fact(result="passed", before_last_change=True)
-        row = self._output([WORDS_FACT, stale], "consistent", [2])
-        self.assertEqual(reading.RESULT_UNVERIFIABLE, row["result"])
-        self.assertEqual(reading.WHY_CHECK_DOES_NOT_SHOW_IT, row["why"])
+        for subject, summary in (("check", "pytest"), ("command", "make prep")):
+            with self.subTest(subject=subject):
+                stale = check_fact(
+                    subject=subject, summary=summary, result="passed", before_last_change=True
+                )
+                row = self._output([WORDS_FACT, stale], "consistent", [2])
+                self.assertEqual(reading.RESULT_UNVERIFIABLE, row["result"])
+                self.assertEqual(reading.WHY_CHECK_DOES_NOT_SHOW_IT, row["why"])
+                self.assertFalse(row["cites"])
 
     def test_a_check_run_before_you_saved_your_words_supports_neither_verdict(self) -> None:
         # DRC-4715: it is not offered at all, so the line is never put to a record that

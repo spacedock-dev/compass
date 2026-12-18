@@ -221,6 +221,7 @@ export function checkSupports(
   windowStart: number | null,
   recordedWrite = false,
   recordedCommand = false,
+  clause = '',
 ): boolean {
   if (String(entry.type || '') === 'ci_check') {
     /* A GitHub check the press read: only one the producer marked as counting, and only for the verdict its
@@ -243,7 +244,15 @@ export function checkSupports(
   ) {
     return false;
   }
-  if (entry.readOnly || entry.subject === 'helper') return false;
+  if (
+    entry.readOnly ||
+    (entry.subject === 'check' && entry.cannotFail) ||
+    entry.subject === 'helper'
+  )
+    return false;
+  if (entry.creationReversal === 'closed' && /\bopen\b/i.test(clause)) return false;
+  if (entry.creationReversal === 'deleted' && !/\b(?:was|has been) created[.!]?\s*$/i.test(clause))
+    return false;
   if (!report && entry.subject !== 'check') return !subjectlessPiCheck(entry);
   if (entry.subject === 'pr' || entry.subject === 'skill') {
     /* A created pull request or a launched skill shows something done and has no result to fail: it carries a
@@ -459,6 +468,7 @@ export function criterion(
         windowStart,
         stored === RECORDED_WRITE,
         stored === RECORDED_COMMAND,
+        clause,
       ),
     );
     droppedCheck = supporting.length < cited.length;

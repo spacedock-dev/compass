@@ -4904,6 +4904,49 @@ def _github_creation(words: list[str], line: str, binding: _CiBinding | None, cw
     return not remote or (host.lower() == "github.com" and remote.lower() == returned)
 
 
+def _artifact_key(kind: str, owner: str, target: str) -> str:
+    # The URL came from command output. Only this bounded join key stays in the tally.
+    return hashlib.sha256(json.dumps([kind, owner.lower(), target]).encode()).hexdigest()
+
+
+def _created_key(words: list[str], text: str) -> str:
+    if words[0] != "gh" or words[2] != "create":
+        return ""
+    link = text.rstrip().rpartition("\n")[2].strip()
+    if words[1] == "project" and _creation_target(words[3:], ("--format",)) == "json":
+        link = _project_json_url(text)
+    path = link.split("/")[3:]
+    if words[1] == "project":
+        return _artifact_key("project", path[1], path[3])
+    target = unquote("/".join(path[4:])) if words[1] == "release" else path[3]
+    return _artifact_key(words[1], "/".join(path[:2]), target)
+
+
+def _reversed_key(words: list[str], binding: _CiBinding | None, cwd: str) -> str:
+    if tuple(words[:3]) not in {
+        ("gh", "release", "delete"),
+        ("gh", "issue", "delete"),
+        ("gh", "project", "delete"),
+        ("gh", "pr", "close"),
+    }:
+        return ""
+    args = words[3:]
+    if any(a.partition("=")[0] in {"--help", "-h", "--dry-run"} for a in args):
+        return ""
+    target = _creation_operand(args)
+    if not target:
+        return ""
+    if words[1] == "project":
+        owner = _creation_target(args, ("--owner",))
+    else:
+        repo = _creation_target(args, ("-R", "--repo"))
+        owner = ci_read._poll_repository(repo.lower()) or ""  # noqa: SLF001
+        if not repo and binding and cwd:
+            host, remote = binding._remote(cwd)  # noqa: SLF001
+            owner = remote if host.lower() == "github.com" else ""
+    return _artifact_key(words[1], owner, target) if owner else ""
+
+
 def _ci_run_kind(words: list[str]) -> str:
     """The tier-2 CI read a read-only segment is, or "" where it records no result.
 
@@ -6117,6 +6160,7 @@ class _ToolReportTally:
         # Tier 2 CI reads and tier 3 commands, by identity: separate from `runs` so a command is
         # never counted, merged or ranked as a check.
         self.commands: dict[str, list[dict[str, Any]]] = {}
+        self._reversals: dict[str, tuple[float, str]] = {}
         self.launches: dict[str, dict[str, Any]] = {}
         self.last_turn_floor = 0.0
         self.completed_launch_calls: dict[str, float] = {}
@@ -6827,6 +6871,12 @@ class _ToolReportTally:
                 "cwd": call.poll_directory(index),
                 # Titles omit redirects. Keep the distinction without publishing a target.
                 "output_redirected": _output_redirected(call.parts[index].redirects, words),
+                # The displayed title flattens newlines. A comment could then hide a write.
+                "multiline_sed_write": words[0] == "sed"
+                and any(
+                    re.search(r"\n[ \t]*(?:(?:[0-9]+|\$)[ \t]*)?[wW][ \t]+\S", word)
+                    for word in words[1:]
+                ),
                 "cannot_fail": masked,
                 "changes_later_in_call": any(
                     i > index
@@ -6843,9 +6893,24 @@ class _ToolReportTally:
                 or any(j > index for j, _target, _at in call.redirect_writes),
             }
             self._entry_cache.pop(f"command:{identity}", None)
+            self._note_artifact(run, words, text, call.parts[index].has_substitution)
             self.commands.setdefault(identity, []).append(run)
             # A call that adds anything beside one check is not a head a checkpoint may drop.
             self._last_added_runs.append((f"command:{identity}", run))
+
+    def _note_artifact(
+        self, run: dict[str, Any], words: list[str], text: str, substitution: bool
+    ) -> None:
+        if run["created_artifact"]:
+            run["artifact_key"] = _created_key(words, text)
+        elif run["result"] == "passed" and not substitution and run["result_at"] is not None:
+            key = _reversed_key(words, self.ci_binding, run["cwd"])
+            if key and run["result_at"] >= run["at"] > self._reversals.get(key, (0.0, ""))[0]:
+                self._reversals[key] = (run["at"], "closed" if words[2] == "close" else "deleted")
+
+    def _reversal(self, key: str, created_at: float) -> dict[str, str]:
+        at, action = self._reversals.get(key, (0.0, ""))
+        return {"creation_reversal": action} if at > created_at else {}
 
     def _command_entry(self, history: list[dict[str, Any]]) -> dict[str, Any]:
         index = self._latest(history)
@@ -6873,10 +6938,15 @@ class _ToolReportTally:
             else (_COMMAND_FAILED_RANK if latest["result"] == "failed" else _COMMAND_RANK),
         }
         entry["cannot_fail"] = bool(latest["cannot_fail"])
+        if latest.get("multiline_sed_write"):
+            entry["multiline_sed_write"] = True
         if latest.get("output_redirected"):
             entry["output_redirected"] = True
         if latest.get("created_artifact"):
             entry["created_artifact"] = True
+            entry.update(
+                self._reversal(latest["artifact_key"], latest["result_at"] or latest["at"])
+            )
         unrecorded = _earlier_unrecorded_ats(history, index)
         if unrecorded:
             entry["earlier_unrecorded_ats"] = unrecorded
@@ -7153,11 +7223,11 @@ class _ToolReportTally:
             **({"worker_kind": write["worker"]} if write["worker"] else {}),
         }
 
-    @staticmethod
-    def _pr_entry(key: str, pr: dict[str, Any]) -> dict[str, Any]:
+    def _pr_entry(self, key: str, pr: dict[str, Any]) -> dict[str, Any]:
         who = "Claude subagent" if pr["worker"] else "Claude"
         return {
             "kind": "pr_created",
+            **self._reversal(_artifact_key("pr", pr["repository"], str(pr["number"])), pr["at"]),
             "subject": "pr",
             "at": pr["at"],
             "record_id": pr["record_id"],
@@ -12921,6 +12991,7 @@ def _semantic_fact_from_event(
         "tier",
         "cannot_fail",
         "output_redirected",
+        "multiline_sed_write",
         "result",
         "result_source",
         "result_reason",
@@ -12930,6 +13001,7 @@ def _semantic_fact_from_event(
         "before_last_change",
         "written_after",
         "created_artifact",
+        "creation_reversal",
         "changed_after",
         "read_incomplete",
         "result_at",

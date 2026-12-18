@@ -1438,12 +1438,14 @@ class LedgerEntry(TypedDict):
     earlier_unrecorded_ats: NotRequired[list[float]]
     changed_after: NotRequired[bool]
     created_artifact: NotRequired[bool]
+    creation_reversal: NotRequired[str]
     read_incomplete: NotRequired[bool]
     # When a check's result arrived, where one did (DRC-4702).
     result_at: NotRequired[float]
     # A command whose exit status says nothing about it, set by `build_ledger`.
     cannot_fail: NotRequired[bool]
     output_redirected: NotRequired[bool]
+    multiline_sed_write: NotRequired[bool]
     tail: NotRequired[str]
     # A person's message whole, which the prompt sends in place of the summary
     # only inside `WORDS_SHARE_DIVISOR`'s share. Absent on every other row.
@@ -2816,6 +2818,8 @@ def _add_report_fields(
     when tool output was given."""
     row["subject"] = str(fact.get("subject") or "")
     row["result"] = str(fact.get("result") or "")
+    if fact.get("creation_reversal") in ("deleted", "closed"):
+        row["creation_reversal"] = str(fact["creation_reversal"])
     if recorded_creation(fact):
         row["created_artifact"] = True
     row["stale"] = fact.get("before_last_change") is True
@@ -2834,6 +2838,8 @@ def _add_report_fields(
     if fact.get("output_redirected") is True and fact.get("cannot_fail") is False:
         row["output_redirected"] = True
         row["cannot_fail"] = False
+    if fact.get("multiline_sed_write") is True:
+        row["multiline_sed_write"] = True
     if cannot_fail(fact):
         row["cannot_fail"] = True
     row["changed_after"] = (
@@ -4691,6 +4697,14 @@ def failure_followed_by_write(
     )
 
 
+def creation_undone(reversal: object, clause: str) -> bool:
+    if reversal == "closed":
+        return bool(re.search(r"\bopen\b", clause, re.IGNORECASE))
+    return reversal == "deleted" and not re.search(
+        r"\b(?:was|has been) created[.!]?\s*$", clause, re.IGNORECASE
+    )
+
+
 def check_supports(  # noqa: PLR0911 - one return per kind of entry
     entry: Mapping[str, Any],
     result: str,
@@ -4698,6 +4712,7 @@ def check_supports(  # noqa: PLR0911 - one return per kind of entry
     *,
     recorded_write: bool = False,
     recorded_command: bool = False,
+    clause: str = "",
 ) -> bool:
     """Whether one cited entry may carry this verdict, per the ruling's item 8.
 
@@ -4735,8 +4750,10 @@ def check_supports(  # noqa: PLR0911 - one return per kind of entry
     ):
         # A command that cannot fail carries nothing, whichever verdict is asked for.
         return False
-    if entry.get("subject") == HELPER_SUBJECT or (
-        entry.get("subject") == CHECK_SUBJECT and cannot_fail(entry)
+    if (
+        creation_undone(entry.get("creation_reversal"), clause)
+        or entry.get("subject") == HELPER_SUBJECT
+        or (entry.get("subject") == CHECK_SUBJECT and cannot_fail(entry))
     ):
         return False
     if not is_report and entry.get("subject") != CHECK_SUBJECT:
@@ -5293,6 +5310,7 @@ def _evidence_rules(  # noqa: PLR0913 - one keyword per fact a rule reads
             window_start,
             recorded_write=recorded_write,
             recorded_command=recorded_command,
+            clause=line_text,
         )
     ]
     dropped = len(supporting) < len(cited)
