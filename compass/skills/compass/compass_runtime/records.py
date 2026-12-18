@@ -2628,6 +2628,8 @@ def strip_wrappers(
     words: list[str], *, shorthand: Callable[[list[str]], bool] | None = None
 ) -> tuple[list[str], bool]:
     """Item 3's stripping, and whether `rtk` wrapped the runner (owner, 2026-09-24)."""
+    if tuple(words[:4]) == ("command", "env", "rtk", "read"):
+        return unwrap_rtk(words[2:]), True
     rtk = False
     while words:
         if ASSIGNMENT_RE.match(words[0]):
@@ -2874,6 +2876,10 @@ def _sed_program_acts(program: str) -> bool:
 
 
 def sed_is_view(args: list[str], *, require_n: bool = False) -> bool:
+    return _sed_view(args, require_n=require_n) is True
+
+
+def _sed_view(args: list[str], *, require_n: bool) -> bool | None:
     """Only literal programs can rule out a write. An attached -e ends a flag cluster."""
     if any(isinstance(arg, ExpandedWord) for arg in args):
         return False
@@ -2888,13 +2894,13 @@ def sed_is_view(args: list[str], *, require_n: bool = False) -> bool:
                 programs.extend(args[index + 1 : index + 2])
             break
         elif arg.startswith("--"):
-            if arg == "--expression":
+            if arg in {"--quiet", "--silent"}:
+                quiet = True
+            elif arg == "--expression":
                 expect_program = True
             elif arg.startswith("--expression="):
                 programs.append(arg.partition("=")[2])
             elif arg not in {
-                "--quiet",
-                "--silent",
                 "--regexp-extended",
                 "--posix",
                 "--sandbox",
@@ -2904,11 +2910,11 @@ def sed_is_view(args: list[str], *, require_n: bool = False) -> bool:
                 "--binary",
                 "--debug",
             }:
-                return False
+                return False if arg.partition("=")[0] == "--in-place" else None
         elif arg.startswith("-") and len(arg) > 1:
             flags, expression, tail = arg[1:].partition("e")
             if set(flags) - set("nErsuzb"):
-                return False
+                return False if "i" in flags else None
             quiet |= "n" in flags
             if expression and tail:
                 programs.append(tail)
@@ -2920,11 +2926,15 @@ def sed_is_view(args: list[str], *, require_n: bool = False) -> bool:
         (quiet or not require_n)
         and bool(programs)
         and not expect_program
-        and not any(_sed_program_acts(program) for program in programs)
+        and not any(
+            _sed_program_acts(program)
+            for program in programs
+            if not (program.lstrip(" \t").startswith("#") and "\n" not in program)
+        )
     )
 
 
-def _branch_listing(args: list[str]) -> bool:
+def _branch_listing(args: list[str]) -> bool | None:
     # A name on its own creates a branch. Listing and commit filters accept patterns,
     # but Git can still parse a later option as a request to rename or delete.
     patterns = False
@@ -2938,6 +2948,8 @@ def _branch_listing(args: list[str]) -> bool:
         "--no-column",
         "--column",
         "--ignore-case",
+        "--no-abbrev",
+        "--column=always",
     }
     filters = {"--contains", "--no-contains", "--merged", "--no-merged", "--points-at"}
     valued = filters | {"--format", "--sort", "--color"}
@@ -2947,7 +2959,7 @@ def _branch_listing(args: list[str]) -> bool:
             return patterns
         if word == "--list":
             patterns = True
-        elif re.fullmatch(r"-[arvql]+", word):
+        elif re.fullmatch(r"-[iarvql]+", word):
             patterns |= "l" in word
         elif word in options:
             continue
@@ -2958,9 +2970,28 @@ def _branch_listing(args: list[str]) -> bool:
             patterns = True
         elif "=" in word and word.partition("=")[0] in valued:
             continue
-        elif word.startswith("-") or not patterns:
+        elif word.startswith("-"):
+            if re.fullmatch(r"-(?:[dDmMcCf]+|[dD]r|r[dD])", word) or word.partition("=")[0] in {
+                "--delete",
+                "--move",
+                "--copy",
+                "--force",
+                "--set-upstream-to",
+                "--edit-description",
+                "--unset-upstream",
+            }:
+                return False
+            return None
+        elif not patterns:
             return False
     return True
+
+
+def uncertain_listing(words: list[str]) -> bool:
+    """An unrecognized listing option can age a pass without proving a change."""
+    if words[:2] == ["git", "branch"]:
+        return _branch_listing(words[2:]) is None
+    return words[:1] == ["sed"] and _sed_view(words[1:], require_n=True) is None
 
 
 def read_only_command(words: list[str]) -> bool:
@@ -2968,7 +2999,7 @@ def read_only_command(words: list[str]) -> bool:
     if words[0] == "sed":
         return sed_is_view(words[1:], require_n=True)
     if words[:2] == ["git", "branch"]:
-        return _branch_listing(words[2:])
+        return _branch_listing(words[2:]) is True
     if words[0] == "date":
         # Both GNU and BSD accept a positional clock-setting operand. Keep
         # the portable display forms closed rather than just excluding -s.
@@ -3008,11 +3039,16 @@ def summary_words(line: str) -> list[str]:
 
 def read_only_report(entry: Mapping[str, Any], line: str | None = None) -> bool:
     """Older collectors marked successful reads as ordinary commands that could fail."""
-    if entry.get("subject") != "command":
+    if entry.get("subject") not in ("command", "check"):
         return False
+    if entry.get("subject") == "check":
+        words = summary_words(str(entry.get("summary") or "") if line is None else line)
+        return " ".join(words[:3]) in READ_ONLY_TRIPLES
     if entry.get("output_redirected") is True and entry.get("cannot_fail") is False:
         return False
     words = summary_words(str(entry.get("summary") or "") if line is None else line)
+    if words[:1] == ["sed"] and entry.get("multiline_sed_write") is True:
+        return False
     return bool(words) and (read_only_command(words) or words[0] in _NEVER_FAILS_WORDS)
 
 

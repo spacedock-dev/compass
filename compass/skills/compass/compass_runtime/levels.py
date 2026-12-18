@@ -282,8 +282,30 @@ def _at(fact: Mapping[str, Any]) -> float | None:
     return None
 
 
+def _check_count(evidence: Evidence, result: str) -> int:
+    """Older scans counted listed lookups. A missing check still blocks the floor."""
+    count = _count(evidence.scan, result.replace("-", "_"))
+    if not count:
+        return 0
+    excluded = {
+        fid
+        for fact in evidence.facts
+        if fact.get("subject") == reading.CHECK_SUBJECT
+        and fact.get("listed_by_reader") is True
+        and fact.get("result") == result
+        and isinstance(fid := fact.get("fact_id"), str)
+        and fid
+        and reading.cannot_fail(fact)
+    }
+    return max(0, count - len(excluded))
+
+
 def _checks(evidence: Evidence) -> list[Mapping[str, Any]]:
-    return [f for f in evidence.facts if f.get("subject") == reading.CHECK_SUBJECT]
+    return [
+        f
+        for f in evidence.facts
+        if f.get("subject") == reading.CHECK_SUBJECT and not reading.cannot_fail(f)
+    ]
 
 
 def _ci_reads(evidence: Evidence, consumer: str = "live_level") -> list[Mapping[str, Any]]:
@@ -467,7 +489,7 @@ def _live_floor_blockers(evidence: Evidence, passes: list[Mapping[str, Any]]) ->
     if not scan_complete(scan):
         blockers.append(REASON_SCAN_INCOMPLETE)
     if (
-        _count(scan, "failed")
+        _check_count(evidence, reading.RESULT_FAILED)
         or _count(scan, "ci_failed")
         or _count(scan, "command_failed")
         or any(
@@ -477,12 +499,12 @@ def _live_floor_blockers(evidence: Evidence, passes: list[Mapping[str, Any]]) ->
         or _uncovered_command_failure(evidence)
     ):
         blockers.append(REASON_FAILED_CHECK)
-    passed = _count(scan, "passed") + _count(scan, "ci_passed")
+    passed = _check_count(evidence, reading.RESULT_PASSED) + _count(scan, "ci_passed")
     if not passed:
         # Zero is too little: at least one check whose latest run passed.
         blockers.append(REASON_NO_PASSING_CHECK)
     if (
-        _count(scan, "not_recorded")
+        _check_count(evidence, _NOT_RECORDED)
         or _count(scan, "ci_not_recorded")
         or any(f.get("result") == _NOT_RECORDED for f in _ci_reads(evidence))
     ):
@@ -651,7 +673,11 @@ class _LineTally:
         else:
             # The model may cite only the agent's account of the result (owner, 2026-10-28).
             backing = (
-                self._ci_passes() if self._ci_green() else self._creations(window, requested_at)
+                self._ci_passes()
+                if self._ci_green()
+                else self._creations(
+                    window, requested_at, line_text or str(row.get("clause") or "")
+                )
             )
             self.shown.extend(backing)
             self.not_shown += not backing
@@ -705,6 +731,7 @@ class _LineTally:
                 continue
             if (
                 entry.get("subject") == reading.COMMAND_SUBJECT
+                and not reading.cannot_fail(entry)
                 and entry.get("changed_after")
                 and entry.get("result") == reading.RESULT_PASSED
                 and not reading._before_window(entry, window)  # noqa: SLF001
@@ -720,16 +747,18 @@ class _LineTally:
         self.written_after |= candidates[0].get("written_after") is True
         return True
 
-    def _creations(self, window: float, requested_at: float | None) -> list[str]:
-        # A later command can invalidate a test, but cannot undo the record of creation.
+    def _creations(self, window: float, requested_at: float | None, clause: str) -> list[str]:
+        # A creation can outlast a file write even when a later deletion defeats a current claim.
         return [
             entry_id
             for entry_id, entry in self.by_id.items()
-            if entry.get("created_artifact") is True
+            if (
+                entry.get("created_artifact") is True
+                and entry.get("subject") in (reading.COMMAND_SUBJECT, reading.PR_SUBJECT)
+            )
             and reading._citable(entry)  # noqa: SLF001
-            and entry.get("subject") == reading.COMMAND_SUBJECT
             and entry.get("work") is True
-            and entry.get("result") == reading.RESULT_PASSED
+            and reading.check_supports(entry, reading.RESULT_CONSISTENT, window, clause=clause)
             and (at := reading.evidence_at(entry)) is not None
             and at > 0
             and at >= window
@@ -779,7 +808,11 @@ def _analysis_entries(facts: Sequence[Mapping[str, Any]]) -> dict[str, reading.L
             entry["changed_after"] = fact.get(
                 "changed_after"
             ) is True and not reading.recorded_creation(fact)
-            entry["created_artifact"] = fact.get("created_artifact") is True
+            if (
+                entry.get("subject") == reading.PR_SUBJECT
+                and fact.get("source_kind") == "pr_created"
+            ):
+                entry["created_artifact"] = True
             entries[entry["id"]] = entry
     return entries
 
@@ -919,7 +952,9 @@ def analysis_level(
     )
     fresh = [f for f in in_window if not reading.failure_followed_by_write(f, evidence.facts)]
     # A failure the counts hold and the listing dropped has no time to place.
-    unplaced = _count(evidence.scan, "failed") + _count(evidence.scan, "ci_failed") > len(failed)
+    unplaced = _check_count(evidence, reading.RESULT_FAILED) + _count(
+        evidence.scan, "ci_failed"
+    ) > len(failed)
     reasons = [
         reason
         for reason, holds in (

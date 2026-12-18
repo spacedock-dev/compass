@@ -654,7 +654,9 @@ On 2026-12-18 the page grew by 1,016 bytes to keep a correction open, announce t
 
 On 2026-12-18 the page grew by 868 bytes to explain when pausing AI use stopped a goal search or goal summary, when it may still be running and how to try again after a confirmed stop.
 
-The packaged page may be at most **2,673,979 bytes**.
+On 2026-12-18 the page grew by 976 bytes to withdraw reversed creations, keep verified creations after file writes and exclude saved tracker lookups and checks that cannot fail.
+
+The packaged page may be at most **2,674,955 bytes**.
 
 Codex Steer back, delivery hints, hold receipts and source-backed goal saves package at 2,539,575
 bytes on Node 26.10.0 and pnpm 12.19.0.

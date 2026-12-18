@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { type WorkEntry, entryNumbering, workEntries } from '../intent/work';
 import { driftReasons } from './level';
 import { departureTitle, departureWhat, titledEntry } from './result';
-import { CHECK_DOES_NOT_SHOW_IT, CONSISTENT, DEPARTURE, UNCITED } from './sentences';
+import { CHECK_DOES_NOT_SHOW_IT, CONSISTENT, DEPARTURE, UNCITED, UNVERIFIABLE } from './sentences';
 import { checkSupports, criterion } from './shape';
 import { toolReportParts } from './workList';
 
@@ -23,6 +23,88 @@ const entry = (subject: string, result: string, extra: Partial<WorkEntry> = {}):
   }) as unknown as WorkEntry;
 
 describe('a command or CI read in the shape contract', () => {
+  function outcome(clause: string, fields: Record<string, unknown>) {
+    const session = { harness: 'claude', sid: 's' };
+    const entries = workEntries(session, {
+      facts: [
+        {
+          source_session: session,
+          type: 'tool_report',
+          fact_id: 'a',
+          at: 150,
+          result: 'passed',
+          evidence: { source: 'Claude tool call' },
+          ...fields,
+        },
+      ],
+    });
+    return criterion(
+      'line_1',
+      'Outcome',
+      clause,
+      { result: CONSISTENT, cites: ['a'] },
+      entries,
+      '',
+      false,
+      100,
+    );
+  }
+
+  it('lets the reader distinguish creation from current availability', () => {
+    const release = { subject: 'command', created_artifact: true, before_last_change: true };
+    const closed = { subject: 'pr', creation_reversal: 'closed' };
+    expect(outcome('Release v1 is available', release)).toMatchObject({
+      result: CONSISTENT,
+      citedIds: ['a'],
+    });
+    expect(
+      outcome('Release v1 is available', { ...release, creation_reversal: 'deleted' }),
+    ).toMatchObject({ result: UNVERIFIABLE, citedIds: [] });
+    expect(outcome('PR #2 is open', closed)).toMatchObject({ result: UNVERIFIABLE, citedIds: [] });
+    expect(outcome('PR #2 was created', closed)).toMatchObject({
+      result: CONSISTENT,
+      citedIds: ['a'],
+    });
+  });
+
+  it.each(["sed -n '# print 1w out' input", "sed --quiet -e '# note w out' input"])(
+    'lets the reader cite the parsed write behind %s',
+    (summary) => {
+      expect(
+        outcome('Write the file', { subject: 'command', summary, multiline_sed_write: true }),
+      ).toMatchObject({ result: CONSISTENT, citedIds: ['a'] });
+    },
+  );
+
+  it('gives the reader no citation for a check marked unable to fail', () => {
+    const fact = { subject: 'check', summary: 'pytest', listed_by_reader: true, cannot_fail: true };
+    expect(outcome('Tests pass', fact)).toMatchObject({ result: UNVERIFIABLE, citedIds: [] });
+    const session = { harness: 'claude', sid: 's' };
+    expect(
+      workEntries(session, {
+        facts: [{ ...fact, type: 'tool_report', source_session: session }],
+      })[0]?.work,
+    ).toBe(false);
+    expect(outcome('Tests pass', { ...fact, cannot_fail: false })).toMatchObject({
+      result: CONSISTENT,
+      citedIds: ['a'],
+    });
+    expect(
+      outcome('Tests pass', { subject: 'ci_command', summary: 'gh pr checks 1' }),
+    ).toMatchObject({ result: CONSISTENT, citedIds: ['a'] });
+  });
+
+  it('keeps a stale check from supporting the reader’s line even with a creation flag', () => {
+    expect(
+      outcome('Tests pass', {
+        subject: 'check',
+        summary: 'pytest',
+        created_artifact: true,
+        before_last_change: true,
+      }),
+    ).toMatchObject({ result: UNVERIFIABLE, citedIds: [] });
+  });
+
   it('resolves a loaded read without counting it as work or a forced exit', () => {
     const session = { harness: 'claude', sid: 's' };
     const fact = {
@@ -67,7 +149,54 @@ describe('a command or CI read in the shape contract', () => {
     expect(entryNumbering(session, { entries }, {}).all.map((row) => row.id)).toEqual(['test']);
   });
 
-  it('lets the reader keep a verified creation after a later command', () => {
+  it.each(['command', 'check'])(
+    'keeps a saved %s lookup out of the reader’s evidence',
+    (subject) => {
+      const session = { harness: 'claude', sid: 's' };
+      for (const cannot_fail of [undefined, false, true]) {
+        const [row] = workEntries(session, {
+          facts: [
+            {
+              source_session: session,
+              type: 'tool_report',
+              subject,
+              summary: 'gh issue view 1',
+              listed_by_reader: subject === 'check',
+              cannot_fail,
+              result: 'passed',
+              at: 150,
+            },
+          ],
+        });
+        expect(row?.work).toBe(false);
+        expect(row && checkSupports(row, CONSISTENT, 100)).toBe(false);
+      }
+    },
+  );
+
+  it.each([
+    ['check', 'pytest'],
+    ['ci_command', 'gh pr checks 1'],
+  ])('lets the reader count a genuine %s', (subject, summary) => {
+    const session = { harness: 'claude', sid: 's' };
+    const [row] = workEntries(session, {
+      facts: [
+        {
+          source_session: session,
+          type: 'tool_report',
+          subject,
+          summary,
+          listed_by_reader: subject === 'check',
+          result: 'passed',
+          at: 150,
+        },
+      ],
+    });
+    expect(row?.work).toBe(true);
+    expect(row && checkSupports(row, CONSISTENT, 100)).toBe(true);
+  });
+
+  it('lets the reader keep a verified creation after a later write', () => {
     const session = { harness: 'claude', sid: 's' };
     const fact = {
       source_session: session,
@@ -77,9 +206,15 @@ describe('a command or CI read in the shape contract', () => {
       result: 'passed',
       changed_after: true,
       created_artifact: true,
+      before_last_change: true,
     };
     const [creation] = workEntries(session, { facts: [fact] });
     expect(creation && checkSupports(creation, CONSISTENT, 100)).toBe(true);
+    expect(creation && checkSupports(creation, CONSISTENT, 151)).toBe(false);
+    const [plain] = workEntries(session, {
+      facts: [{ ...fact, changed_after: false, created_artifact: false }],
+    });
+    expect(plain && checkSupports(plain, CONSISTENT, 100)).toBe(false);
   });
 
   it.each(['command', 'ci_command'])('carries a consistent or a departure (%s)', (subject) => {

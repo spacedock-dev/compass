@@ -8819,6 +8819,14 @@ As with green CI, the level can cite that record even when the model cited only 
 agent's messages. With no done lines the goal itself is the outcome. The agent's word
 alone still leaves the level at Can't tell.
 
+Claude Code can also record a created pull request in its structured command result.
+That record counts within the same window, even if the agent only mentions the pull
+request in passing. A push or a mention alone proves nothing. Later file writes can
+age a test result, but they cannot undo a recorded creation. If a later successful
+GitHub command deletes that same release, issue or project, its creation no longer
+shows it exists. Closing the same pull request rules out "is open" and leaves
+"was created" intact.
+
 The list is closed. GitHub's commands are `gh issue create`, `gh pr create`, `gh project create`,
 `gh release create` and `gh project item-add`. Linear's are `linear issue create` and
 `linear project create`. The URL must name the corresponding kind of artifact on that
@@ -8826,8 +8834,9 @@ service and match the known repository, owner, workspace, project number or rele
 `item-add` counts only where the CLI prints the new item's own link, which gh 2.107
 does not. Its status text, node ID and the original issue or pull request URL do not
 identify the new item. Help, previews, custom output templates and output shared with
-a second command or substitution prove nothing. The fact records only whether the output
-qualified. Compass never opens the link.
+a second command or substitution prove nothing. The fact records whether the output
+qualified and whether a later command reversed the outcome. The matching key stays
+in the collector. Compass never opens the link.
 
 On December 16 the session created a project and issues, then added items and edited
 the project. Those later commands aged the passes. The creation records still showed

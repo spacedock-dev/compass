@@ -344,7 +344,113 @@ class TheServedViewWithholdsWhatThePageWithholdsTest(unittest.TestCase):
             fact["result_at"] = end
             self.assertNotEqual("none_or_low", self.drawn(case)[1])
 
-    def test_the_reader_keeps_a_verified_creation_after_a_later_command(self) -> None:
+    def assert_outcome(self, clause: str, expected: bool, **fields: Any) -> None:
+        session = {"harness": "claude", "sid": "s"}
+        fact = dict(
+            source_session=session,
+            type="tool_report",
+            fact_id="a",
+            at=150,
+            result="passed",
+            evidence={"source": "Claude tool call"},
+            **fields,
+        )
+        entries = drift_view.work_entries(session, {"facts": [fact]})
+        if fields.get("cannot_fail"):
+            self.assertFalse(entries[0].work)
+        row = drift_view.criterion(
+            "line_1",
+            clause,
+            {"result": reading.RESULT_CONSISTENT, "cites": ["a"]},
+            entries,
+            limit=False,
+            unsettled=False,
+            window_start=100,
+        )
+        self.assertEqual(
+            (reading.RESULT_CONSISTENT, ("a",)) if expected else (reading.RESULT_UNVERIFIABLE, ()),
+            (row.result, row.cited_ids),
+        )
+
+    def test_the_terminal_reader_distinguishes_a_creation_from_its_current_state(self) -> None:
+        for reversal in ("deleted", ""):
+            self.assert_outcome(
+                "Release v1 is available",
+                not reversal,
+                subject="command",
+                created_artifact=True,
+                before_last_change=True,
+                creation_reversal=reversal,
+            )
+        self.assert_outcome("PR #2 is open", False, subject="pr", creation_reversal="closed")
+        self.assert_outcome("PR #2 was created", True, subject="pr", creation_reversal="closed")
+
+    def test_the_terminal_reader_can_cite_a_multiline_write_after_its_title_is_flattened(
+        self,
+    ) -> None:
+        from .test_levels import SAVE, RecordedCreationTest  # noqa: PLC0415
+
+        for cmd in ("sed -n '# print\n1w out' input", "sed --quiet -e '# note\nw out' input"):
+            with self.subTest(cmd=cmd):
+                (fact,) = RecordedCreationTest.commands((cmd, ""))
+                page = project_context.for_page({"facts": [fact]})
+                self.assertFalse(page["facts"][0].get("read_only"))
+                entries = drift_view.work_entries(fact["source_session"], page)
+                row = drift_view.criterion(
+                    "line_1",
+                    "Write the file",
+                    {"result": reading.RESULT_CONSISTENT, "cites": [fact["fact_id"]]},
+                    entries,
+                    limit=False,
+                    unsettled=False,
+                    window_start=SAVE,
+                )
+                self.assertEqual(
+                    (reading.RESULT_CONSISTENT, (fact["fact_id"],)), (row.result, row.cited_ids)
+                )
+
+    def test_the_terminal_reader_gets_no_citation_for_a_check_that_cannot_fail(self) -> None:
+        for subject, summary, marked in (
+            ("check", "pytest", True),
+            ("check", "pytest", False),
+            ("ci_command", "gh pr checks 1", False),
+        ):
+            with self.subTest(subject=subject, marked=marked):
+                self.assert_outcome(
+                    "Tests pass",
+                    not marked,
+                    subject=subject,
+                    summary=summary,
+                    listed_by_reader=subject == "check",
+                    cannot_fail=marked,
+                )
+
+    def test_the_terminal_reader_cannot_count_a_saved_lookup_as_work(self) -> None:
+        session = {"harness": "claude", "sid": "s"}
+        for subject, cmd, expected in (
+            ("command", "gh issue view 1", False),
+            ("check", "gh issue view 1", False),
+            ("check", "pytest", True),
+            ("ci_command", "gh pr checks 1", True),
+        ):
+            for flag in ({}, {"cannot_fail": False}):
+                fact = dict(
+                    source_session=session,
+                    type="tool_report",
+                    subject=subject,
+                    summary=cmd,
+                    at=150,
+                    result="passed",
+                    listed_by_reader=subject == "check",
+                    **flag,
+                )
+                (entry,) = drift_view.work_entries(session, {"facts": [fact]})
+                self.assertEqual(expected, entry.work)
+                self.assertEqual(
+                    expected, drift_view.check_supports(entry, reading.RESULT_CONSISTENT, 100)
+                )
+
+    def test_the_reader_keeps_a_verified_creation_after_a_later_write(self) -> None:
         session = {"harness": "claude", "sid": "s"}
         fact = {
             "source_session": session,
@@ -354,6 +460,7 @@ class TheServedViewWithholdsWhatThePageWithholdsTest(unittest.TestCase):
             "result": "passed",
             "changed_after": True,
             "created_artifact": True,
+            "before_last_change": True,
         }
         (entry,) = drift_view.work_entries(session, {"facts": [fact]})
         self.assertTrue(drift_view.check_supports(entry, reading.RESULT_CONSISTENT, 100))

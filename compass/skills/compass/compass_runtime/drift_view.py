@@ -206,6 +206,8 @@ class Entry:
     source: str
     summary: str = ""
     read_only: bool = False
+    created_artifact: bool = False
+    creation_reversal: str = ""
     ci_counts: bool = False
     compass_turn: bool = False
     codex_held: bool = False
@@ -324,10 +326,13 @@ def work_entries(session: dict[str, Json], semantic: Json) -> list[Entry]:
             ),
             read_only=(read_only := reading.read_only_report(fact)),
             work=not read_only
+            and not (fact.get("subject") == "check" and fact.get("cannot_fail") is True)
             and fact.get("subject") != "helper"
             and _work_on(session.get("harness"), fact.get("type")),
             result=_text(fact.get("result")),
             earlier_failed=fact.get("earlier_failed") is True,
+            created_artifact=reading.recorded_creation(fact),
+            creation_reversal=_text(fact.get("creation_reversal")),
             before_last_change=fact.get("before_last_change") is True,
             changed_after=fact.get("changed_after") is True and not reading.recorded_creation(fact),
             read_incomplete=fact.get("read_incomplete") is True,
@@ -744,6 +749,7 @@ def check_supports(  # noqa: PLR0911 - one return per kind of entry, as the page
     *,
     recorded_write: bool = False,
     recorded_command: bool = False,
+    clause: str = "",
 ) -> bool:
     """`checkSupports`: what a cited entry may carry, by what it is.
 
@@ -766,11 +772,14 @@ def check_supports(  # noqa: PLR0911 - one return per kind of entry, as the page
             )
         )
     report = entry.type == "tool_report"
-    if entry.subject in ("command", "ci_command") and (
-        not report or entry.cannot_fail or entry.read_only
-    ):
+    if entry.subject in ("command", "ci_command") and (not report or entry.cannot_fail):
         return False
-    if entry.subject == "helper":
+    if (
+        entry.read_only
+        or (entry.subject == "check" and entry.cannot_fail)
+        or entry.subject == "helper"
+        or reading.creation_undone(entry.creation_reversal, clause)
+    ):
         return False
     if not report and entry.subject != "check":
         return not (entry.type == "result" and entry.source.startswith(_PI_CHECK_SOURCE))
@@ -802,7 +811,7 @@ def check_supports(  # noqa: PLR0911 - one return per kind of entry, as the page
     if result == reading.RESULT_CONSISTENT:
         return (
             entry.result == "passed"
-            and not entry.before_last_change
+            and (not entry.before_last_change or entry.created_artifact)
             and not entry.changed_after
             and not entry.read_incomplete
         )
@@ -975,6 +984,7 @@ def criterion(  # noqa: C901, PLR0912, PLR0913, PLR0915 - one arm per rule, as t
                 window_start,
                 recorded_write=stored == reading.WHY_RECORDED_WRITE,
                 recorded_command=stored == reading.WHY_RECORDED_COMMAND,
+                clause=clause,
             )
         ]
         dropped_check = len(supporting) < len(cited)
