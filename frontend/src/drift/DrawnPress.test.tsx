@@ -1,5 +1,6 @@
 import { act, fireEvent } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { REGION_IDS } from '../shell/announcer';
 import {
   ROUTE,
   byAction,
@@ -185,10 +186,28 @@ describe('a press uses the settings and revision the reader saw', () => {
     });
     await page.settle();
     const editor = await hold(page);
+    if (!editor) throw new Error('Missing correction box');
+    const draft = 'Keep the queue tests.';
+    await act(async () => {
+      fireEvent.input(editor, { target: { value: draft } });
+      editor.setSelectionRange(5, 14);
+    });
+    const announce = vi.spyOn(page.shell.announcer, 'announce');
     await press(byAction('reading-ask'));
     await page.settle();
+    const refusal =
+      'Compass could not confirm what this check would send. No check started. Reload this page and review What is sent.';
     expect(document.activeElement).toBe(editor);
-    expect(textOf('.next-session-drift')).toContain('Reload this page and review What is sent.');
+    expect(editor.value).toBe(draft);
+    expect([editor.selectionStart, editor.selectionEnd]).toEqual([5, 14]);
+    expect(textOf('.next-session-drift').split(refusal)).toHaveLength(2);
+    const cue = document.getElementById(REGION_IDS.cue);
+    expect(cue?.getAttribute('aria-live')).toBe('polite');
+    expect(cue?.textContent).toBe(refusal);
+    const live = document.querySelectorAll('[role="status"], [role="alert"], [aria-live]');
+    expect([...live].filter((node) => node.textContent?.includes(refusal))).toEqual([cue]);
+    await page.poll(later({}));
+    expect(announce.mock.calls.filter(([, message]) => message === refusal)).toHaveLength(1);
     expect(byAction('reading-ask')).toBeNull();
     expect(readingPosts(page)).toHaveLength(1);
   });

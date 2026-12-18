@@ -283,6 +283,11 @@ export async function askForReading(
     if (!plan && status === 400 && answer?.['reason'] === 'page-outdated') {
       ctx.drift.checksNeedingReload.add(key);
       note.message = CHECK_PAGE_OUTDATED;
+      // Outside the editor focus moves to the notice itself.
+      if (ctx.drift.editor.focused === key) {
+        note['announced'] = true;
+        announce(intent, `reading:${key}`, CHECK_PAGE_OUTDATED);
+      }
       return;
     }
     if (isRecord(answer?.['route'])) {
