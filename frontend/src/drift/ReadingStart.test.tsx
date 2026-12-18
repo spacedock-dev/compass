@@ -218,6 +218,14 @@ describe('what a reader agrees to send', () => {
     },
   );
 
+  it('tells the reader about a missing CLI when no reader is installed', async () => {
+    const page = mountDrift({
+      payload: { reading_routes: { claude: { provider: '', reason: 'not-installed' } } },
+    });
+    await page.settle();
+    expect(textOf('[data-next-step-line]')).toContain('Claude Code or Codex CLI working');
+  });
+
   it('tells the reader to reload an outdated page without retrying the check', async () => {
     const page = mountDrift({
       routes: {
@@ -230,6 +238,10 @@ describe('what a reader agrees to send', () => {
     expect(textOf('.next-session-drift')).toContain(
       'Compass could not confirm what this check would send. No check started. Reload this page and review What is sent.',
     );
+    await page.poll({ ...driftBoard(), generated: 1200 });
+    const step = textOf('[data-next-step-line]');
+    expect(step).toContain('Reload this page and review What is sent.');
+    expect(step).not.toContain('CLI working');
     await page.advance(5000);
     expect(readingPosts(page)).toHaveLength(1);
   });

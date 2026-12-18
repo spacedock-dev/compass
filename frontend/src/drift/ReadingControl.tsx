@@ -373,7 +373,7 @@ function NoReader({ reason }: { readonly reason: string }) {
     ctx.shell.controls.focusLane,
     `reading:${model.key}`,
   );
-  return (
+  const notice = (
     <p
       ref={ref}
       className="next-cockpit-reading-why"
@@ -384,6 +384,13 @@ function NoReader({ reason }: { readonly reason: string }) {
     >
       {reason}
     </p>
+  );
+  if (model.route?.['reason'] !== 'page-outdated') return notice;
+  return (
+    <div data-next-step-line data-next-step-control="none">
+      <span className="font-semibold text-label">{GLOSSARY.nextStep.plain}</span>
+      {notice}
+    </div>
   );
 }
 

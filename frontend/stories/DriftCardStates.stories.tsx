@@ -592,6 +592,29 @@ export const ReviewedSettingsStayWithTheOpenEditor: Story = {
   },
 };
 
+export const ReaderSeesNoRetryForAnOutdatedCheckOfNewWork: Story = {
+  ...scenario({
+    session: STORED_READING,
+    facts: [...READ_FACTS, passedCheck('c3', 1200)],
+    work: HIGH,
+    board: {},
+    readingRefusal: { status: 400, body: { ok: false, reason: 'page-outdated' }, posts: 0 },
+  }),
+  play: async ({ canvasElement, args }) => {
+    const card = await drawn(canvasElement);
+    await within(card).findByRole('button', { name: 'Go to Check progress' });
+    await userEvent.click(within(card).getByRole('button', { name: 'Check progress again' }));
+    await waitFor(() =>
+      expect(card).toHaveTextContent('Reload this page and review What is sent.'),
+    );
+    await args.scenario.board?.refresh?.();
+    await expect(card).toHaveTextContent('Out of date');
+    await expect(card).not.toHaveTextContent('Check progress again');
+    await expect(within(card).queryByRole('button', { name: 'Go to Check progress' })).toBeNull();
+    await expect(args.scenario.readingRefusal?.posts).toBe(1);
+  },
+};
+
 const outdatedCheck = (reviewFirst: boolean): Story => ({
   ...scenario({
     session: STORED_READING,

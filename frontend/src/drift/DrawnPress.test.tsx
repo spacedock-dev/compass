@@ -153,6 +153,27 @@ describe('a press uses the settings and revision the reader saw', () => {
     expect(document.querySelector('[data-next-ci-switch="off"]')).not.toBeNull();
   });
 
+  it('stops directing the reader to a stale result’s unavailable check after a poll', async () => {
+    const page = mountDrift({
+      session,
+      facts: FACTS,
+      routes: {
+        ...routes,
+        '/api/reading': () => json({ ok: false, reason: 'page-outdated' }, 400),
+      },
+    });
+    await page.settle();
+    await page.settle();
+    expect(byAction('next-step-check')).not.toBeNull();
+    await press(byAction('reading-ask'));
+    await page.settle();
+    await page.poll(later({}));
+    expect(textOf('[data-next-result-stale]')).toContain('Out of date');
+    expect(textOf('.next-session-drift')).not.toContain('Check progress again');
+    expect(byAction('next-step-check')).toBeNull();
+    expect(readingPosts(page)).toHaveLength(1);
+  });
+
   it('keeps the reader editing a correction when the first press needs a page reload', async () => {
     const page = mountDrift({
       session,
