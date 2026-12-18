@@ -48,7 +48,7 @@ class GuardedModel:
 """
 
 FAKE_CLI = """
-import json, os
+import json, os, socketserver
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from compass_runtime import reading_policy
@@ -97,7 +97,14 @@ def main(argv):
         def log_message(self, *args):
             pass
 
-    ThreadingHTTPServer(("127.0.0.1", port), Handler).serve_forever()
+    class Server(ThreadingHTTPServer):
+        # Like http_api's server: the base server_bind resolves 127.0.0.1 with getfqdn, a reverse
+        # lookup that the macOS runners answer slowly enough to outlast wait_ready's 30 seconds.
+        def server_bind(self):
+            socketserver.TCPServer.server_bind(self)
+            self.server_name, self.server_port = self.server_address[:2]
+
+    Server(("127.0.0.1", port), Handler).serve_forever()
 """
 
 CARD = {
