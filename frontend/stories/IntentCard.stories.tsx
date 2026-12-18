@@ -657,6 +657,7 @@ export const UnprovenCodexGoal: Story = {
   play: async ({ canvasElement }) => {
     const card = await within(canvasElement).findByRole('region', { name: 'Goal' });
     const view = within(card);
+    await expect(view.getByText(ownershipMessage)).toBeVisible();
     await enterGoalEditor(view);
     const goal = view.getByRole('textbox', { name: 'Goal' });
     await userEvent.type(goal, 'Ship the parser');
@@ -1008,7 +1009,7 @@ export const AnOpenPromptListKeepsFocusWhenItsChoicesExpire: Story = {
     ).__updateIntentSession;
     await update({ codex_hold_version: 'after' });
     const absence = await within(list).findByRole('option', {
-      name: 'Compass could not read your prompts from this session.',
+      name: 'Compass could not read your prompts from this session. Type a goal or press Refresh.',
     });
     await waitFor(() => expect(absence).toBeVisible());
     await expect(within(list).queryByRole('option', { name: prompt })).toBeNull();
@@ -2732,3 +2733,35 @@ export const ReaderClearsTheGoalWhileAnUnreadableSaveIsPending: Story = {
     }
   },
 };
+
+const noChoices = (state: string, words: string): Story => ({
+  args: {
+    setup: {
+      prompts: [],
+      promptScan: { state },
+      session: {
+        first_prompt: '',
+        first_prompt_at: null,
+        latest_prompt: '',
+        latest_prompt_at: null,
+      },
+    },
+  },
+  play: async ({ canvasElement }) => {
+    const card = await within(canvasElement).findByRole('region', { name: 'Goal' });
+    await userEvent.click(await within(card).findByRole('button', { name: 'Use your prompt' }));
+    const list = await within(canvasElement.ownerDocument.body).findByRole('listbox');
+    const notice = await within(list).findByText(words);
+    await waitFor(() => expect(notice).toBeVisible());
+    await expect(within(list).getAllByRole('option')).toHaveLength(1);
+    await expect(notice).toHaveAttribute('aria-disabled', 'true');
+  },
+});
+export const ReaderCanTypeWhenPromptsAreUnavailable = noChoices(
+  'unavailable',
+  'Compass could not read your prompts from this session. Type a goal or press Refresh.',
+);
+export const ReaderSeesWhenNoPromptsWereFound = noChoices(
+  'ok',
+  'No usable prompts were found in the parts of this session Compass read.',
+);

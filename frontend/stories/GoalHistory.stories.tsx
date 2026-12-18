@@ -58,6 +58,7 @@ const damagedStore =
 const standingQuote =
   'The departure store could not be written, so anything raised against those words goes on quoting them.';
 type Scenario =
+  | 'codex'
   | 'normal'
   | 'unread'
   | 'error'
@@ -115,11 +116,21 @@ function Example({
                 annotate: scenario !== 'off',
                 intent_revision: refreshed && scenario !== 'normal' ? 'r2' : 'r1',
                 sessions:
-                  scenario === 'empty'
-                    ? []
-                    : scenario === 'published'
-                      ? publishedSessions
-                      : sessions,
+                  scenario === 'codex'
+                    ? [true, false].map((held) => ({
+                        project,
+                        harness: 'codex',
+                        sid: held ? 'a'.repeat(64) : 'short',
+                        title: held ? 'Held goal' : 'Empty goal',
+                        annotation_goal: '',
+                        annotation_goal_unreadable: held,
+                        annotation_binding_why: 'Keep a copy of your goal outside Compass.',
+                      }))
+                    : scenario === 'empty'
+                      ? []
+                      : scenario === 'published'
+                        ? publishedSessions
+                        : sessions,
                 annotate_unreadable: scenario === 'damaged' ? damagedStore : null,
                 annotate_discard: { record_standing: standingQuote },
               }),
@@ -511,3 +522,17 @@ function fit(width: number): Story {
 export const Fits390 = fit(390);
 export const Fits375 = fit(375);
 export const Fits320 = fit(320);
+
+export const ReaderCanRecoverAWithheldCodexGoal: Story = {
+  args: { scenario: 'codex' },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await canvas.findByText('No goal yet.');
+    const held = goalRow(canvas, 'Held goal');
+    await expect(held.getByText('Saved goal unavailable.')).toBeVisible();
+    await expect(held.getByText('Keep a copy of your goal outside Compass.')).toBeVisible();
+    await expect(
+      goalRow(canvas, 'Empty goal').queryByText('Keep a copy of your goal outside Compass.'),
+    ).toBeNull();
+  },
+};

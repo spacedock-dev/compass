@@ -82,7 +82,7 @@ export function noOutline(outline: Outline, harness: string): string {
     return 'Compass reached an outline limit. A complete outline is not available for this record.';
   if (outline.reason === 'session_not_matched')
     return 'Compass could not match this page to exactly one session, so it read no record for an outline.';
-  return "Compass could not find this session's record on this machine, so there is no outline.";
+  return "Compass could not read this session's record. Check that the record exists and is readable, then press Refresh.";
 }
 
 /* What the read behind the outline did not cover, said once above the blocks. */

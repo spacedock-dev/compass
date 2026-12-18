@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { expect, it } from 'vitest';
-import { observe, type Row } from '../observed';
+import { observe, sessionState, type Row } from '../observed';
 import { groupFor, stableKey, workingSessions, sessKey } from './group';
 import { scopeLinks } from './scope';
 import {
@@ -50,6 +50,7 @@ for (const name of ['terminal-project', 'terminal-project-fo']) {
     ];
     const working = new Set(workingSessions(group).map(sessKey));
     const goal = goalScope(group.observed, null);
+    const states = new Map(group.observed.sessions.map((row) => [sessKey(row), sessionState(row)]));
     const board = {
       label: group.label,
       key: stableKey(group),
@@ -60,7 +61,7 @@ for (const name of ['terminal-project', 'terminal-project-fo']) {
         .map((link) => ({
           key: link.key,
           title: link.title,
-          state: link.meta?.label || link.limit,
+          state: states.get(link.key),
           ...(link.limit ? { state_limit: link.limit } : {}),
           age: link.meta?.age,
           harness: link.scope.detail,

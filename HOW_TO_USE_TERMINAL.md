@@ -83,7 +83,7 @@ The lines below are what other sessions said about themselves, shown as data.
 Right now
 Claude Code  gamma
   Tidy the release notes
-  State not published
+  Idle, no finished turn seen
   Goal · your first prompt: Draft the notes for the next release.
   Now: last active 1 hour 6 minutes ago
   Resume: claude --resume f6a7b8c9-11111111-2222-4333-8444-555500000006
@@ -107,8 +107,8 @@ Quiet  Claude Code  beta-api
 
 - Ignore the first line; it is for an agent reading the output.
 - Right now lists sessions waiting on you first, then sessions with a recorded departure, then
-  working sessions. Quiet means a turn stop was observed. State not published means an agent that is not
-  working and has no recorded turn stop, or no state ([words table](compass/skills/compass/reference/dashboard.md#words-on-the-board)).
+  working sessions. Quiet requires a turn stop. Idle, no finished turn seen means the agent is at rest without a recorded turn stop.
+  State not published means no state ([words table](compass/skills/compass/reference/dashboard.md#words-on-the-board)).
 - A `Goal ·` label that starts with `from` or reads `your words` is a saved goal. Other labels
   can identify a draft, which the first check saves.
 - `Not checked yet` matches the label at the right of a board row. Compass needs a reading route,

@@ -76,7 +76,17 @@ function glanceBoard(generated: number, links: boolean) {
 }
 
 const limitedBoard = {
-  harnesses: [{ key: 'droid', label: 'Droid', discovered: true, error: 'Store unavailable' }],
+  harnesses: [
+    ['opencode', 'OpenCode', 'check_opencode'],
+    ['claude', 'Claude Code', 'refresh_board'],
+    ['droid', 'Droid', 'future'],
+  ].map(([key, label, next_step]) => ({
+    key,
+    label,
+    next_step,
+    discovered: true,
+    error: 'Store unavailable',
+  })),
   sessions: [
     {
       sid: 'deploy',
@@ -289,6 +299,27 @@ export const SessionsAtAGlance: Story = {
   },
 };
 
+export const ReaderCanFollowEachSourceNotice: Story = {
+  args: { flagBoard: 'limited' },
+  play: async ({ canvasElement }) => {
+    await within(canvasElement).findByRole('region', { name: 'At a glance' });
+    const notices = canvasElement.querySelector('[data-next-source-gaps]') as HTMLElement;
+    const panel = within(await openPanel(canvasElement));
+    const agents = within(panel.getByRole('group', { name: 'Agent' }));
+    for (const [label, step] of [
+      ['OpenCode', 'Check your sessions in OpenCode.'],
+      ['Claude Code', 'Try refreshing the board.'],
+      ['Droid', 'Check that the session source is readable.'],
+    ] as const) {
+      await expect(within(notices).getByText(new RegExp('^' + label + ':'))).toHaveTextContent(
+        step,
+      );
+      await expect(
+        agents.getByRole('button', { name: new RegExp(label) }),
+      ).toHaveAccessibleDescription('Store could not be read. ' + step);
+    }
+  },
+};
 export const SessionsReportsLimitedCoverage: Story = {
   args: { flagBoard: 'limited' },
   play: async ({ canvasElement }) => {

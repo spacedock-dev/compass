@@ -180,7 +180,7 @@ or unknown, so choosing that subset keeps both.
   blank labels apart, which would otherwise read the same in the list and in the chip. A chosen label that leaves the board
   stays listed as "Not on the board now" and keeps its chip, and its rows return when it comes back.
 - State: Quiet requires a turn stop and Ended requires a reported session end. An unknown state
-  is "State not published". A scan without a turn stop has its own limit on the row. A footnote names the harnesses on the
+  is "State not published". This filter includes idle reports without a turn stop. Those rows say "Idle, no finished turn seen". A scan without a turn stop has its own limit on the row. A footnote names the harnesses on the
   board that do not report a wait (`reports_needs_input` is not true), with how many of their sessions
   could be waiting unseen. A session of a harness that does report one, but whose wait state could not
   be read, is counted on its own line: "The wait state of 2 OpenCode and Pi sessions could not be read,

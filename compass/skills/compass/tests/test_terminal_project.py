@@ -220,7 +220,7 @@ class ProjectTest(unittest.TestCase):
             "pending", "\n".join(terminal_project.render(brief, caller=("claude", "work")))
         )
 
-    def test_an_unpublished_state_is_printed_below_the_member_identity(self) -> None:
+    def test_the_reader_sees_idle_without_a_stop_below_the_member_identity(self) -> None:
         brief = terminal_project.derive(
             recorded("data-terminal-project-fo"),
             recorded("context-terminal-project-fo"),
@@ -231,7 +231,7 @@ class ProjectTest(unittest.TestCase):
         self.assertEqual(
             "  claude:a1b2c3d4 [this session] · Claude Code · 2m · Build the parser", lines[member]
         )
-        self.assertEqual("    State not published", lines[member + 1])
+        self.assertEqual("    Idle, no finished turn seen", lines[member + 1])
 
     def test_an_open_request_and_a_child_wait_take_precedence_over_a_turn_stop(self) -> None:
         rows = [

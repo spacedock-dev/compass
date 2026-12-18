@@ -43,9 +43,7 @@ export const Guide: Story = {
       backgroundColor: 'rgb(244, 246, 248)',
       color: 'rgb(82, 96, 109)',
     });
-    await expect(rows[4]).toHaveTextContent(
-      'The agent reports it is idle, but Compass saw no finished turn, so it cannot say whether it is quiet or stopped.',
-    );
+    await expect(rows[4]).toHaveTextContent('Idle, no finished turn seen');
     const progress = within(canvas.getByRole('region', { name: 'Goals and progress checks' }));
     await expect(
       progress.getByText(/On Sessions, a saved check can show Slightly off course or Off course/),

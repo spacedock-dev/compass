@@ -63,7 +63,10 @@ describe('a reader opening their prompts', () => {
       json({ prompt_choices: [] }),
       'No usable prompts were found in the parts of this session Compass read.',
     ],
-    [json({ error: 'unavailable' }, 503), 'Compass could not read your prompts from this session.'],
+    [
+      json({ error: 'unavailable' }, 503),
+      'Compass could not read your prompts from this session. Type a goal or press Refresh.',
+    ],
   ])(
     'keeps an empty or failed list open with its own stated absence (%#)',
     async (response, sentence) => {
@@ -114,7 +117,7 @@ describe('a reader opening their prompts', () => {
     expect(select.getAttribute('aria-busy')).toBe('false');
     expect(
       screen.getByRole('option', {
-        name: 'Compass could not read your prompts from this session.',
+        name: 'Compass could not read your prompts from this session. Type a goal or press Refresh.',
       }),
     ).toBeTruthy();
   });
@@ -134,7 +137,7 @@ describe('a reader opening their prompts', () => {
     await page.release('/api/project-context', json({ error: 'unavailable' }, 503));
     expect(
       screen.getByRole('option', {
-        name: 'Compass could not read your prompts from this session.',
+        name: 'Compass could not read your prompts from this session. Type a goal or press Refresh.',
       }),
     ).toBeTruthy();
   });

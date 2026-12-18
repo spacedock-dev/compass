@@ -459,7 +459,7 @@ function absence(model: ReturnType<typeof useDrift>['model'], refusal: string): 
           sentence:
             'Review the pending input or approval request in the session and respond there.',
         });
-      if (state === 'idle') return missed(STEPS.continueSession);
+      if (analysis.checkStep === 'continueSession') return missed(STEPS.continueSession);
     }
     if (early !== null || shortRecord)
       return [

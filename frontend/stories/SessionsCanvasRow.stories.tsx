@@ -777,6 +777,22 @@ const TILE_SESSIONS: readonly Record<string, unknown>[] = [
   ...CANVAS_SESSIONS,
   {
     harness: 'claude',
+    sid: 'missing-state',
+    title: 'Unknown state',
+    project: 'acme/api',
+    last_activity: G - 200,
+  },
+  {
+    harness: 'claude',
+    sid: 'finished-turn',
+    title: 'Stopped',
+    project: 'acme/api',
+    state: 'idle',
+    finished_at: G - 200,
+    last_activity: G - 200,
+  },
+  {
+    harness: 'claude',
     sid: 'acme-lint',
     project: 'acme/website',
     project_key: '/acme/website',
@@ -843,11 +859,14 @@ export const TileColumn: Story = {
     );
     const tileOf = (sid: string) => part(rowOf(canvasElement, sid), '[data-next-row-tile]');
 
-    // A state that is not published draws the neutral tile, named for what Compass can say.
+    await expect(rowOf(canvasElement, 'missing-state')).toHaveTextContent('State not published');
+    await expect(
+      within(rowOf(canvasElement, 'finished-turn')).getByRole('img', { name: 'Quiet' }),
+    ).toBeVisible();
     const lint = rowOf(canvasElement, 'acme-lint');
     const unknown = within(lint).getByRole('img', { name: 'State not known' });
     await expect(unknown.querySelector('[data-icon="state-not-known"]')).not.toBeNull();
-    await expect(lint).toHaveTextContent('State not published');
+    await expect(lint).toHaveTextContent('Idle, no finished turn seen');
     // A child wait shows the session's own state's tile, or the neutral one, and keeps its line.
     for (const [sid, tile] of [
       ['acme-release', 'Working'],

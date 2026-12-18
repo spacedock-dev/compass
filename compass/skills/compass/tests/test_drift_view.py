@@ -25,6 +25,7 @@ from compass_runtime import (
     project_context,
     reading,
     record_pages,
+    row_progress,
     terminal_drift,
 )
 
@@ -416,6 +417,20 @@ class TheServedViewWithholdsWhatThePageWithholdsTest(unittest.TestCase):
                 shown = view(case)
                 self.assertEqual(example["step"], shown.get("check_step"))
                 self.assertEqual(example["cites"] == ["m1"], bool(shown.get("goal_messages_only")))
+                if example["step"] == "nameResult" and example["cites"]:
+                    output = "\n".join(
+                        terminal_drift.render(
+                            case["session"],
+                            case["payload"],
+                            terminal_drift.adapt(shown),
+                            adopted=None,
+                            again_hint="",
+                        )
+                    )
+                    self.assertEqual(1, output.count("name a recorded result"), output)
+                    self.assertEqual(
+                        example["cites"] == ["m1"], "only the agent\u2019s messages" in output
+                    )
 
     def test_a_passed_but_uncited_test_does_not_prove_the_requested_fix(self) -> None:
         case = self.case()
@@ -509,6 +524,89 @@ class TheServedViewWithholdsWhatThePageWithholdsTest(unittest.TestCase):
             session["annotation_line_1"] = "Tests pass"
             self.assertNotIn("check_step", view(case))
 
+    def test_the_reader_gets_one_step_only_for_an_idle_last_turn(self) -> None:
+        for change in (
+            "idle",
+            "working",
+            "ended",
+            "mixed",
+            "newer",
+            "stale",
+            "more-work",
+            "failed",
+            "mid-flight",
+            "native-working",
+            "active",
+        ):
+            with self.subTest(change=change):
+                case = self.case()
+                session = case["session"]
+                session["ended_at"] = None
+                session["state"] = "working" if change == "working" else "idle"
+                raw = session["annotation_assessment"]
+                raw["scope"] = "mid-flight" if change == "mid-flight" else "last-turn"
+                raw["criteria"]["goal"].update(
+                    result=reading.RESULT_NOT_REACHED, detail="Work remains."
+                )
+                reasons = ["outcome-not-reached"]
+                if change == "mixed":
+                    reasons.append("scan-incomplete")
+                case["context"]["sources"]["work"]["analysis_levels"][0].update(
+                    level="not_enough", reasons=reasons
+                )
+                if change == "active":
+                    session["active"] = True
+                if change == "native-working":
+                    session["declared_native_state"] = {
+                        "state": "working",
+                        "active": True,
+                        "state_detail": "",
+                    }
+                if change == "more-work":
+                    raw["evidence_through"] = 140
+                if change == "failed":
+                    facts = case["context"]["semantic"]["facts"]
+                    facts.extend(
+                        [
+                            dict(
+                                facts[0], fact_id="u", at=110, type="user_message", by="person:me"
+                            ),
+                            dict(
+                                facts[0],
+                                fact_id="f",
+                                at=170,
+                                type="tool_report",
+                                subject="check",
+                                result="failed",
+                            ),
+                        ]
+                    )
+                if change == "ended":
+                    session["ended_at"] = 500
+                if change == "newer":
+                    session.update(
+                        annotation_reading_withheld="Failed",
+                        annotation_reading_withheld_at=raw["read_at"] + 1,
+                    )
+                if change == "stale":
+                    session["annotation_revision"] += 1
+                shown = drift_view.derive(
+                    *row_progress.derive_inputs(session, case["payload"]), case["context"]
+                )
+                output = "\n".join(
+                    terminal_drift.render(
+                        session,
+                        case["payload"],
+                        terminal_drift.adapt(shown),
+                        adopted=None,
+                        again_hint="",
+                    )
+                )
+                self.assertEqual(
+                    int(change == "idle"), output.count("Ask the agent to continue"), shown
+                )
+                self.assertEqual(change == "idle", shown.get("check_step") == "continueSession")
+
     def test_a_terminal_reader_knows_when_only_messages_support_the_goal(self) -> None:
         case = self.case()
         goal = case["session"]["annotation_assessment"]["criteria"]["goal"]
@@ -574,6 +672,7 @@ class TheServedViewWithholdsWhatThePageWithholdsTest(unittest.TestCase):
         )
         self.assertIn("Run a check that shows your goal", printed())
         goal.update(result="consistent with the evidence read", cites=["c1"])
+        self.assertNotIn("name a recorded result", printed())
         self.assertNotIn("only the agent\u2019s messages", printed())
         facts.pop()
         goal.update(cites=["m1"])

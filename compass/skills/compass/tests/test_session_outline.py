@@ -347,6 +347,21 @@ class SessionOutlineTest(unittest.TestCase):
         self.outline = importlib.import_module("compass_runtime.session_outline")
         self.source = importlib.import_module("compass_runtime.session_source")
 
+    def test_the_reader_gets_the_same_neutral_status_for_missing_and_denied_records(self) -> None:
+        for error in (FileNotFoundError, PermissionError):
+            with (
+                self.subTest(error=error),
+                mock.patch.object(
+                    self.outline.observer, "resolve_transcript", return_value=str(self.path)
+                ),
+                mock.patch.object(self.source, "_outline_stamps", side_effect=error),
+            ):
+                answer, _ = self.outline.for_session_with_plan(
+                    self.config, self.state, "claude", "root"
+                )
+                self.assertEqual("unavailable", answer["state"])
+                self.assertEqual("unavailable", answer.get("reason"))
+
     def test_blocks_include_leading_work_spans_counts_failures_and_folders(self) -> None:
         transcript = Transcript(self.root)
         transcript.bash("pytest tests", "1 failed", is_error=True)

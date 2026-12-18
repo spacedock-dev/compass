@@ -750,3 +750,19 @@ export const EarlierPartsAreBeingCheckedAgain: Story = {
     await expect(region).not.toHaveTextContent(/has been read completely|outline is partial/);
   },
 };
+
+export const ReaderCanCheckAMissingOrUnreadableRecord: Story = {
+  render: () => (
+    <OutlinePage
+      outline={{ ...unsupportedOutline('claude'), state: 'unavailable', reason: 'unavailable' }}
+    />
+  ),
+  play: async ({ canvasElement }) => {
+    const box = within(await card(canvasElement));
+    await expect(
+      await box.findByText(
+        "Compass could not read this session's record. Check that the record exists and is readable, then press Refresh.",
+      ),
+    ).toBeVisible();
+  },
+};

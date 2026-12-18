@@ -181,7 +181,9 @@ function Example({
   persisted = true,
   collection = 'loaded',
   removeOnWrite = false,
+  removedSid = 'review',
   beforeWrite,
+  beforeRefresh,
   quota,
 }: {
   readonly missingClock?: boolean;
@@ -197,6 +199,8 @@ function Example({
     | 'wait-and-dirty'
     | 'ended-collision';
   readonly removeOnWrite?: boolean;
+  readonly removedSid?: string;
+  readonly beforeRefresh?: () => Promise<boolean>;
   readonly beforeWrite?: () => Promise<void>;
   readonly canDismiss?: boolean;
   readonly onRefresh?: (refresh: () => Promise<void>) => void;
@@ -207,6 +211,7 @@ function Example({
     const backend = fakeBackend(
       quota === 'off' ? { 'compass.next.usage.consent': 'declined' } : {},
     );
+    let wrote = false;
     let revision = 0;
     const failed = { key: 'claude', discovered: true, error: 'Read failed' };
     let payload: object = { ...board, dismiss: canDismiss };
@@ -258,8 +263,17 @@ function Example({
       reducedMotion: () => true,
       fetch: (url) => {
         const writing = url.startsWith('/api/dismiss');
+        if (writing) wrote = true;
+        if (wrote && beforeRefresh && url.startsWith('/api/data'))
+          return beforeRefresh().then(
+            (ok) =>
+              new Response(JSON.stringify(payload), {
+                status: ok ? 200 : 503,
+                headers: { 'X-Compass-Revision': `9.${++revision}` },
+              }),
+          );
         if (writing && removeOnWrite)
-          payload = { ...board, sessions: board.sessions.filter(({ sid }) => sid !== 'review') };
+          payload = { ...board, sessions: board.sessions.filter(({ sid }) => sid !== removedSid) };
         if (writing && beforeWrite)
           return beforeWrite().then(() => new Response(JSON.stringify({ ok: true, persisted })));
         return url.startsWith('/api/data') && waitingForBoard
@@ -679,17 +693,17 @@ export const DismissAndUndo: Story = {
       'false',
     );
     await userEvent.click(row.getByRole('button', { name: 'Dismiss' }));
-    await expect(
-      (await canvas.findAllByText('Dismissed.')).find((node) =>
-        node.closest('[data-next-dismiss-receipt]'),
+    await waitFor(() =>
+      expect(canvasElement.querySelector('[data-next-dismiss-receipt]')).toHaveTextContent(
+        'Dismissed.',
       ),
-    ).toBeVisible();
+    );
     await userEvent.click(canvas.getByRole('button', { name: 'Undo' }));
-    await expect(
-      (await canvas.findAllByText('Restored.')).find((node) =>
-        node.closest('[data-next-dismiss-receipt]'),
+    await waitFor(() =>
+      expect(canvasElement.querySelector('[data-next-dismiss-receipt]')).toHaveTextContent(
+        'Restored.',
       ),
-    ).toBeVisible();
+    );
   },
 };
 
@@ -700,11 +714,8 @@ export const DismissFails: Story = {
     const title = await canvas.findByRole('heading', { name: 'Review pull request #482' });
     const row = within(title.closest('article') as HTMLElement);
     await userEvent.click(row.getByRole('button', { name: 'Dismiss' }));
-    await expect(
-      (await canvas.findAllByText('Compass could not save that change.')).find((node) =>
-        node.closest('[data-next-dismiss-receipt]'),
-      ),
-    ).toBeVisible();
+    await expect(await row.findByText('Compass could not save that change.')).toBeVisible();
+    await expect(row.getByRole('button', { name: 'Dismiss' })).toBeEnabled();
     await expect(title).toBeVisible();
     await expect(canvas.queryByRole('button', { name: 'Undo' })).toBeNull();
   },
@@ -716,10 +727,11 @@ export const MarkReadWasNotSaved: Story = {
     const canvas = within(canvasElement);
     const title = await canvas.findByRole('heading', { name: 'Move billing to the new API' });
     const row = within(title.closest('article') as HTMLElement);
+    row.getByRole('button', { name: 'Mark as read' }).scrollIntoView({ block: 'center' });
     await userEvent.click(row.getByRole('button', { name: 'Mark as read' }));
-    const receipt = within(
-      canvasElement.querySelector('[data-next-dismiss-receipt]') as HTMLElement,
-    );
+    const receipt = row;
+    await receipt.findByText('Compass could not save that change.');
+    await expect(row.getByRole('button', { name: 'Mark as read' })).toBeEnabled();
     await expect(receipt.getByText('Compass could not save that change.')).toBeVisible();
     await expect(title).toBeVisible();
     await expect(receipt.queryByText(/Marked as read/)).toBeNull();
@@ -852,3 +864,69 @@ export const QuotaReadingOffHidesClaudesPressure: Story = {
     await expect(canvas.queryByText(/claude vendor quota/)).toBeNull();
   },
 };
+
+const savingBelowFold = (mode: 'slow' | 'fast' | 'failed'): Story => ({
+  play: async ({ canvasElement, mount }) => {
+    let releasePost: () => void = () => undefined;
+    let releaseRefresh: () => void = () => undefined;
+    let refreshing = false;
+    const post = new Promise<void>((resolve) => {
+      releasePost = resolve;
+    });
+    const refresh = new Promise<void>((resolve) => {
+      releaseRefresh = resolve;
+    });
+    await mount(
+      <div style={{ paddingTop: '110vh' }}>
+        <Example
+          removeOnWrite
+          removedSid={mode === 'fast' ? 'billing' : 'review'}
+          beforeWrite={async () => {
+            if (mode === 'slow') await post;
+          }}
+          beforeRefresh={async () => {
+            refreshing = true;
+            if (mode === 'slow') await refresh;
+            return mode !== 'failed';
+          }}
+        />
+      </div>,
+    );
+    const canvas = within(canvasElement);
+    const title = await canvas.findByRole('heading', {
+      name: mode === 'fast' ? 'Move billing to the new API' : 'Review pull request #482',
+    });
+    const row = within(title.closest('article') as HTMLElement);
+    const button = row.getByRole('button', { name: mode === 'fast' ? 'Mark as read' : 'Dismiss' });
+    button.scrollIntoView({ block: 'center' });
+    try {
+      await userEvent.click(button);
+      await expect(button).toHaveAttribute('aria-busy', 'true');
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      await expect(within(button).getByText('Saving…')).toBeVisible();
+      if (mode === 'slow') {
+        await expect(refreshing).toBe(false);
+        releasePost();
+        await waitFor(() => expect(refreshing).toBe(true));
+        await expect(button).toHaveAttribute('aria-busy', 'true');
+        releaseRefresh();
+      }
+      const undo = await canvas.findByRole('button', { name: 'Undo' });
+      await waitFor(() => expect(undo).not.toHaveAttribute('aria-disabled', 'true'));
+      await waitFor(() => {
+        const rect = undo.getBoundingClientRect();
+        expect(rect.top).toBeGreaterThanOrEqual(0);
+        expect(rect.bottom).toBeLessThanOrEqual(window.innerHeight);
+      });
+      if (mode === 'failed') {
+        await expect(row.getByText(/press Refresh/)).toBeVisible();
+      } else await expect(title).not.toBeInTheDocument();
+    } finally {
+      releasePost();
+      releaseRefresh();
+    }
+  },
+});
+export const ReaderSeesSavingThroughRefresh = savingBelowFold('slow');
+export const ReaderSeesEvenAFastSave = savingBelowFold('fast');
+export const ReaderCanRefreshAfterASavedDismissal = savingBelowFold('failed');

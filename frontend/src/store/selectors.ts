@@ -56,6 +56,7 @@ export function selectDataStatus(snapshot: BoardSnapshot): DataStatus {
 }
 
 export interface HarnessSource {
+  readonly nextStep?: string;
   readonly key: string;
   readonly label: string | null;
   /** null when the payload did not say, which is not the same as false. */
@@ -72,6 +73,7 @@ export function selectHarnessSources(snapshot: BoardSnapshot): RowCollection<Har
       .filter((row) => typeof row === 'object' && row !== null && !Array.isArray(row))
       .map((row) => ({
         key: String(row.key ?? ''),
+        ...(typeof row.next_step === 'string' ? { nextStep: row.next_step } : {}),
         label: typeof row.label === 'string' ? row.label : null,
         discovered: typeof row.discovered === 'boolean' ? row.discovered : null,
         error: typeof row.error === 'string' ? row.error : null,

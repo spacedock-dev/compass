@@ -613,7 +613,7 @@ async function expectStaleHoldProofsToWithdraw(
   expect(screen.getByRole('listbox').contains(document.activeElement)).toBe(true);
   expect(
     screen.getByRole('option', {
-      name: 'Compass could not read your prompts from this session.',
+      name: 'Compass could not read your prompts from this session. Type a goal or press Refresh.',
     }),
   ).toBeTruthy();
   const restored = {

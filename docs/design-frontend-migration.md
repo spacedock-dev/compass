@@ -345,7 +345,7 @@ exact requests and idle rows without turn ends move between those buckets. The t
 comparison expects the revised web subtotals for its idle rows, which publish no turn end.
 `Projects Quiet Rollup` and `Project Displayed State Rollup` in Storybook check both web surfaces.
 
-The terminal Project brief prints State not published below the member identity. Its parity
+The terminal Project brief prints Idle, no finished turn seen below an idle member without a recorded stop. State not published stays the filter value. Its parity
 fixture records the board's separate limit. The progress-check and summary parity tests use the
 board's AI use pause notice and Activity log citation notice directly. The paused progress-check
 stories assert the new notice on the page.

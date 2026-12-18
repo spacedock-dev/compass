@@ -88,6 +88,7 @@ export const SESSION_ROW_WORDS = {
   quiet: 'Quiet',
   ended: 'Ended',
   stateNotKnown: 'State not known',
+  idleWithoutStop: 'Idle, no finished turn seen',
   worthALook: 'Worth a look',
   slightlyOffCourse: 'Slightly off course',
   offCourse: 'Off course',
@@ -1156,6 +1157,13 @@ export const GLOSSARY = /* @__PURE__ */ (() =>
       'An idle report with no recorded turn end, or no published state',
       'The Quiet session state',
       'Neutral grey tile with a dashed circle',
+    ]),
+    idleWithoutStop: kept([
+      SESSION_ROW_WORDS.idleWithoutStop,
+      'State not published',
+      'An idle report without a recorded turn end',
+      'The Quiet session state',
+      'Text line beside the State not known tile',
     ]),
     stateNotPublished: kept([
       'State not published',

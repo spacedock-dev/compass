@@ -275,7 +275,7 @@ function stateStory(row: ReturnType<typeof session>, state: string): Story {
       for (const word of ['Waiting on you', 'Working', 'Ended', 'Quiet']) {
         await expect(Boolean(link.queryByRole('img', { name: word }))).toBe(word === state);
       }
-      if (state === 'State not published') {
+      if (state === 'Idle, no finished turn seen') {
         await expect(link.getByText(state, { exact: true })).toBeVisible();
         const running = within(canvas.getByRole('region', { name: 'Running now' }));
         await expect(running.getByText('Working state unavailable', { exact: true })).toBeVisible();
@@ -289,7 +289,7 @@ export const Working = stateStory(working, 'Working');
 export const Waiting = stateStory(waiting, 'Waiting on you');
 export const Quiet = stateStory(quiet, 'Quiet');
 export const Ended = stateStory(dirty, 'Ended');
-export const CodexStateNotPublished = stateStory(unknown, 'State not published');
+export const CodexStateNotPublished = stateStory(unknown, 'Idle, no finished turn seen');
 export const EndOutcomeUnavailable: Story = {
   args: { sessions: [noOutcome] },
   play: async ({ canvasElement }) => {

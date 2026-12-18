@@ -24,7 +24,8 @@ import { usePanel } from './useIntent';
    the reader's own prompts can all lie outside it; that is a limit of what is read, not a claim that
    none were written. */
 const EMPTY_NONE = 'No usable prompts were found in the parts of this session Compass read.';
-const EMPTY_FAILED = 'Compass could not read your prompts from this session.';
+const EMPTY_FAILED =
+  'Compass could not read your prompts from this session. Type a goal or press Refresh.';
 /* Enough of a prompt to tell two apart, as the designer's item shows it; the whole prompt stays in its title. */
 const PROMPT_SHOWN = 140;
 

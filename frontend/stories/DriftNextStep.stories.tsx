@@ -521,7 +521,12 @@ function lastTurn(
               },
             ],
           }
-        : idle.work,
+        : {
+            ...idle.work,
+            drift_views: words.startsWith('Ask')
+              ? [{ harness: 'claude', sid: 's1', revision: 3, check_step: 'continueSession' }]
+              : [],
+          },
       session: {
         ...idle.session,
         state: 'idle',
@@ -543,12 +548,14 @@ function lastTurn(
     play: async ({ canvasElement }) => {
       const step = await stepOf(canvasElement);
       await expect(step).toHaveTextContent(words);
-      if (!words.startsWith('Ask'))
-        await expect(step).not.toHaveTextContent('Ask the agent to continue');
+      if (words.startsWith('Ask'))
+        await expect(canvasElement.textContent?.split(words)).toHaveLength(2);
+      else await expect(step).not.toHaveTextContent('Ask the agent to continue');
     },
   };
 }
 export const WaitingAfterTheLastTurn = lastTurn('Ask the agent to continue');
+export const ReaderWaitsWithoutServedAdvice = lastTurn('Let the session');
 export const WaitingForInput = lastTurn('pending input', { state: 'needs_input' });
 export const SessionEnded = lastTurn('Review the result', { ended_at: 1050 });
 export const WorkingAgain = lastTurn('Let the session', { state: 'working' });

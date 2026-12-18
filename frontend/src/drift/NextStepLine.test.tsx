@@ -634,7 +634,11 @@ describe('what the reader can verify without a recorded check', () => {
   ] as const)(
     'gives a reader the next action after the last turn for %j',
     async (session, words) => {
-      await show(['m1'], ['outcome-not-reached'], [], 'last-turn', { session, goal: missed });
+      await show(['m1'], ['outcome-not-reached'], [], 'last-turn', {
+        session,
+        goal: missed,
+        views: words.startsWith('Ask') ? [{ ...current, check_step: 'continueSession' }] : [],
+      });
       expect(stepText()).toContain(words);
       if (words !== 'Ask the agent to continue')
         expect(stepText()).not.toMatch(/Ask the agent to continue|Let the session/);

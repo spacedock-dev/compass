@@ -66,7 +66,9 @@ it('draws only the statuses and outcomes that a Sessions row has evidence for', 
       .toHaveTextContent(
         id === 'scan'
           ? 'Read by scanning: no turn end can be observed here'
-          : 'State not published',
+          : id === 'idle'
+            ? 'Idle, no finished turn seen'
+            : 'State not published',
       );
   }
   for (const id of ['clean', 'dirty', 'transcript']) {
@@ -104,7 +106,7 @@ it('draws only the statuses and outcomes that a Sessions row has evidence for', 
 
 it.each([
   ['scan', 'Read by scanning: no turn end can be observed here'],
-  ['idle', 'State not published'],
+  ['idle', 'Idle, no finished turn seen'],
   ['unpublished', 'State not published'],
   ['ended', 'State: Ended'],
   ['waiting', 'State: Waiting on you'],

@@ -140,7 +140,10 @@ export function intentLogView({ payload, board, rows, load }: LogInput) {
     const [first, ...additionalGoals] = discarded ? [] : publishedGoals(record, session, payload);
     const published = isRecord(payload['annotate_discard']) ? payload['annotate_discard'] : {};
     const caveats = discarded ? discardAccount(record, record['departures'], published, false) : [];
-    if (record?.['binding_why']) caveats.push(String(record['binding_why']));
+    const binding =
+      (!discarded && goalUnavailable(session) && session?.['annotation_binding_why']) ||
+      record?.['binding_why'];
+    if (binding) caveats.push(String(binding));
     return {
       key,
       session,
