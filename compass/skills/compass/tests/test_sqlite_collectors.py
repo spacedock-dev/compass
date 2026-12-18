@@ -2283,7 +2283,7 @@ class CollectorFailureBoundaryTest(RuntimeTestCase):
     def test_a_reader_is_told_to_check_opencode_when_session_classification_fails(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            test_plan_links.LaneJoinPublicationTest.seed_opencode_v2_store(
+            db = test_plan_links.LaneJoinPublicationTest.seed_opencode_v2_store(
                 root, root / "atlas", root / "signal", time.time()
             )
             for plan in (True, False):
@@ -2298,6 +2298,9 @@ class CollectorFailureBoundaryTest(RuntimeTestCase):
                         harness["error"],
                     )
                     self.assertEqual("check_opencode", harness.get("next_step"))
+                    with store_patch(OPENCODE_DATA=str(root)), config_patch(plan_enabled=plan):
+                        error = diagnose()["store_errors"].get(str(db), "")
+                        self.assertEqual("ValueError", error.partition(":")[0])
 
     def test_a_reader_keeps_other_opencode_stores_when_one_mixes_layouts(self) -> None:
         stamp = int(time.time() * 1000)
