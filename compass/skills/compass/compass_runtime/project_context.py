@@ -4908,7 +4908,16 @@ def _ci_run_kind(words: list[str]) -> str:
     and `glab ci status` records nothing until a later measurement shows it exits non-zero on a
     failed pipeline, as the CI rule for these reads says.
     """
-    if any(word.partition("=")[0] in {"-h", "--help"} for word in words[3:]):
+    # gh 2.107.0 prints help for -h=false. Repeated long flags use the last value.
+    help_enabled = False
+    for word in words[3:]:
+        flag, _, value = word.partition("=")
+        if flag == "-h":
+            help_enabled = True
+            break
+        if flag == "--help":
+            help_enabled = value not in {"0", "f", "F", "false", "False", "FALSE"}
+    if help_enabled:
         return ""
     if words[:3] == ["gh", "pr", "checks"]:
         # `--web` only opens a browser: it prints no check and exits 0 whatever the checks say.

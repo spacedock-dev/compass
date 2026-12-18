@@ -169,6 +169,18 @@ def hook_stdout(command: str) -> str:
     )
 
 
+# gh 2.107.0 enters help even for -h=false. Long flags take the last value.
+CI_HELP_CASES = (
+    ("gh pr checks 7 --help=false", "passed"),
+    ("gh pr checks 7 --help=false", "failed"),
+    ("gh pr checks 7 --help --help=false", "failed"),
+    ("gh run view 42 --exit-status --help=false", "failed"),
+    ("gh pr checks 7 --help=false --help", ""),
+    ("gh pr checks 7 --help=true", ""),
+    ("gh pr checks 7 -h=false", ""),
+)
+
+
 class ClaudeChecksTestCase(unittest.TestCase):
     def setUp(self) -> None:
         self.temp = tempfile.TemporaryDirectory()
@@ -636,6 +648,31 @@ class WhatAReaderSeesOfTheChecksASessionRan(ClaudeChecksTestCase):
         self.assertEqual(6, scan["background"])
         self.assertEqual(4, scan["background_checks"])
         self.assertEqual(0, scan["check_runs"])
+
+    def test_the_reader_keeps_a_bound_poll_when_the_command_disables_help(self) -> None:
+        for command, result in CI_HELP_CASES:
+            for suffix in ("", " &"):
+                with self.subTest(command=command, result=result, suffix=suffix):
+                    self.session = Transcript(self.cwd)
+                    state = "pass" if result == "passed" else "fail"
+                    output = (
+                        f"build\t{state}\t1m\thttps://github.com/acme/widgets/actions/runs/42"
+                        if result
+                        else "Usage"
+                    )
+                    self.session.bash(command + suffix, output, is_error=result == "failed")
+                    rows, scan = self.read()
+                    self.assertEqual(
+                        [result] if result and not suffix else [],
+                        [r["result"] for r in rows if r["subject"] == "ci_command"],
+                    )
+                    self.assertEqual(int(bool(suffix and result)), scan["background_checks"])
+                    self.assertEqual(
+                        "runCheck" if result else "nameResult",
+                        drift_view._check_step(
+                            drift_view._Parts(True, None, [], None, False, "claude"), {}, scan
+                        ),
+                    )
 
     def test_the_reader_gets_name_result_for_help_and_foreign_polls(self) -> None:
         for suffix in ("", " &"):
