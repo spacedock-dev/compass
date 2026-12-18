@@ -153,6 +153,25 @@ describe('a press uses the settings and revision the reader saw', () => {
     expect(document.querySelector('[data-next-ci-switch="off"]')).not.toBeNull();
   });
 
+  it('keeps the reader editing a correction when the first press needs a page reload', async () => {
+    const page = mountDrift({
+      session,
+      facts: FACTS,
+      routes: {
+        ...routes,
+        '/api/reading': () => json({ ok: false, reason: 'page-outdated' }, 400),
+      },
+    });
+    await page.settle();
+    const editor = await hold(page);
+    await press(byAction('reading-ask'));
+    await page.settle();
+    expect(document.activeElement).toBe(editor);
+    expect(textOf('.next-session-drift')).toContain('Reload this page and review What is sent.');
+    expect(byAction('reading-ask')).toBeNull();
+    expect(readingPosts(page)).toHaveLength(1);
+  });
+
   it('keeps the reviewed route visible while the reader holds the editor through a retry and refusal', async () => {
     const page = mountDrift({
       session,

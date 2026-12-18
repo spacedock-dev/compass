@@ -443,7 +443,9 @@ export function WhatIsSent({
   const request = ctx.intent.held.requests.get(model.key);
   // A prior notice names the last destination. A refused check needs the current one.
   const notice =
-    (off && !technical) || request?.message === SEND_SETTINGS_CHANGED
+    (off && !technical) ||
+    route?.['reason'] === 'page-outdated' ||
+    request?.message === SEND_SETTINGS_CHANGED
       ? null
       : sessionNotice(request, model.job);
   const aboutWhy = about ? (

@@ -172,6 +172,8 @@ export function createDriftState(shell: Shell) {
     jobsSeen,
     corrections,
     notAccurate,
+    // A board poll can replace a route, but only a reload replaces the outdated page.
+    checksNeedingReload: new Set<string>(),
     editor,
     /* An immutable snapshot, replaced on every write, so a render that reads it has a value to depend on. */
     getOverlay: (): Overlay => overlay,

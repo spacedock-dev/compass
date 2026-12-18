@@ -1,5 +1,8 @@
 import { act, fireEvent, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
+import { openSessionTechnicalTab } from '../../test/sessionTechnical';
+import { askForReading } from './actions';
+import { driftCtxFor } from './state';
 import {
   ROUTE,
   byAction,
@@ -286,6 +289,44 @@ describe('notices and the durable off switch', () => {
     tool_output: 'tools.example',
     at: 1000,
   };
+
+  it('keeps the reader from retrying an outdated check after the board refreshes', async () => {
+    let first = true;
+    const page = mountDrift({
+      routes: {
+        '/api/reading': () => {
+          if (first) {
+            first = false;
+            return json({ ok: true, job: { id: 'j1', steps: [] }, notice }, 202);
+          }
+          return json({ ok: false, reason: 'page-outdated' }, 400);
+        },
+      },
+    });
+    await page.settle();
+    await press(byAction('reading-ask'));
+    await page.settle();
+    expect(sentText()).toContain('first.example');
+    await press(byAction('reading-ask'));
+    await page.settle();
+    await page.poll({ ...driftBoard(), generated: 1200 });
+    expect(textOf('.next-session-drift')).toContain('Reload this page and review What is sent.');
+    expect(sentText()).toBe('');
+    expect(byAction('reading-ask')).toBeNull();
+    await openSessionTechnicalTab('AI use and privacy');
+    expect(screen.getByRole('tabpanel', { name: 'AI use and privacy' }).textContent).not.toContain(
+      'first.example',
+    );
+    // A press already drawn before the refusal must not use the refreshed board either.
+    await act(() =>
+      askForReading(
+        driftCtxFor(page.shell),
+        { harness: 'claude', sid: 's1' },
+        { route: ROUTE, revision: 3 },
+      ),
+    );
+    expect(readingPosts(page)).toHaveLength(2);
+  });
 
   it('shows the reader the new destination even when a prior check left a notice', async () => {
     let first = true;
