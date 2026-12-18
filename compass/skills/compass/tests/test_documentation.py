@@ -5435,6 +5435,19 @@ class UserDocsFrontDoorTest(unittest.TestCase):
         self.assertIn("(../../README.md#where-to-read-next)", self.text("docs/how-to/README.md"))
         self.assertNotIn("This page owns none of the following", self.text("HOW_TO_USE.md"))
 
+    def test_a_reader_can_check_archive_login_requirements_or_choose_the_clone(self) -> None:
+        section = self.text("README.md").split("### Standalone binary", 1)[1].split("\n##", 1)[0]
+        before, verify, after = section.partition('gh attestation verify "$archive"')
+        self.assertTrue(verify)
+        self.assertIn("gh auth login", before)
+        install = next(row[1] for row in self.install_rows() if row[0] == "A release archive")
+        self.assertIn("gh auth login", install)
+        self.assertIn("Without `gh`", install)
+        self.assertIn("[clone](#install)", install)
+        self.assertIn(
+            "--signer-workflow spacedock-dev/compass/.github/workflows/release.yml", after
+        )
+
     def test_the_readme_sends_upgraders_and_contributors_one_link_each(self) -> None:
         readme = self.text("README.md")
         self.assertIn(
