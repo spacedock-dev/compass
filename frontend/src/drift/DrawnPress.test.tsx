@@ -175,6 +175,19 @@ describe('a press uses the settings and revision the reader saw', () => {
     expect(readingPosts(page)).toHaveLength(1);
   });
 
+  it('moves the reader’s focus to the reload notice outside the editor', async () => {
+    const page = mountDrift({
+      routes: { '/api/reading': () => json({ ok: false, reason: 'page-outdated' }, 400) },
+    });
+    await page.settle();
+    await press(byAction('reading-ask'));
+    await page.settle();
+    const notice = document.querySelector('[data-next-reading-no-reader]');
+    expect(notice?.textContent).toContain('Reload this page and review What is sent.');
+    expect(document.activeElement).toBe(notice);
+    expect(document.getElementById(REGION_IDS.cue)?.textContent).not.toContain('Reload this page');
+  });
+
   it('keeps the reader editing a correction when the first press needs a page reload', async () => {
     const page = mountDrift({
       session,

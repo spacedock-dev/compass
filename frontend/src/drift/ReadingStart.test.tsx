@@ -246,6 +246,58 @@ describe('what a reader agrees to send', () => {
     expect(readingPosts(page)).toHaveLength(1);
   });
 
+  it('lets the reader check another session while the refused session still needs a reload', async () => {
+    const first = driftBoard().sessions[0];
+    const payload = { sessions: [first, { ...first, sid: 's2' }] };
+    const page = mountDrift({
+      payload,
+      routes: {
+        '/api/reading': () =>
+          readingPosts(page).length === 1
+            ? json({ ok: false, reason: 'page-outdated' }, 400)
+            : json({ ok: true, produced: false }),
+      },
+    });
+    await page.settle();
+    await press(byAction('reading-ask'));
+    await page.settle();
+    await page.poll({ ...driftBoard({ payload }), generated: 1280 });
+    await page.go('#n=session:alpha%2Fapp:claude:s2');
+    await page.settle();
+    expect(byAction('reading-ask')).not.toBeNull();
+    await press(byAction('reading-ask'));
+    await page.settle();
+    expect(readingPosts(page).map(({ body }) => body?.sid)).toEqual(['s1', 's2']);
+    await page.go('#n=session:alpha%2Fapp:claude:s1');
+    await page.settle();
+    expect(byAction('reading-ask')).toBeNull();
+    expect(textOf('.next-session-drift')).toContain('Reload this page and review What is sent.');
+  });
+
+  it('keeps the reload notice when the reader pauses AI use in privacy settings', async () => {
+    const page = mountDrift({
+      routes: {
+        '/api/reading': () => {
+          if (readingPosts(page).length === 1)
+            return json({ ok: false, reason: 'page-outdated' }, 400);
+          const reading = { consent: false, off: true, reason: 'model-calls-paused' };
+          page.state.data = { ...driftBoard({ payload: { reading } }), generated: 1250 };
+          return json({ ok: true, reading });
+        },
+      },
+    });
+    await page.settle();
+    await press(byAction('reading-ask'));
+    await page.settle();
+    await openSessionTechnicalTab('AI use and privacy');
+    await press(screen.getByRole('switch', { name: 'Pause all AI use' }));
+    await page.settle();
+    expect(readingPosts(page).map(({ body }) => body?.consent)).toEqual([undefined, 'off']);
+    expect(textOf('.next-session-drift')).toContain('AI use is paused.');
+    expect(textOf('.next-session-drift')).toContain('Reload this page and review What is sent.');
+    expect(byAction('reading-ask')).toBeNull();
+  });
+
   it('shows the reader the returned disclosure and waits for another press to use it', async () => {
     const route = {
       ...ROUTE,
