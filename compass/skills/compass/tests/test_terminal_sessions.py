@@ -701,6 +701,27 @@ class SessionsRenderTest(unittest.TestCase):
                     words, "\n".join(self.render(terminal_sessions.list_payload(payload)))
                 )
 
+    def test_a_reader_never_sees_a_finished_turn_described_as_unseen(self) -> None:
+        for stop in ("finished_at", "turn_end_at"):
+            with self.subTest(stop=stop):
+                row = {
+                    "harness": "claude",
+                    "sid": "s",
+                    "project": "demo",
+                    "state": "idle",
+                    stop: 123,
+                }
+                payload = terminal_sessions.list_payload(dict(PAYLOAD, sessions=[row]))
+                text = "\n".join(self.render(payload))
+                self.assertIn("Quiet", text)
+                self.assertIn(
+                    "Stop observed"
+                    if stop == "finished_at"
+                    else "Turn stop in Claude Code's transcript",
+                    text,
+                )
+                self.assertNotIn("Idle, no finished turn seen", text)
+
     def test_a_row_keeps_the_board_absences_and_declared_child_wording(self) -> None:
         fixture = json.loads((FIXTURES / "declared-sessions.json").read_text(encoding="utf-8"))
         payload = fixture["payload"]

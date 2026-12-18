@@ -189,7 +189,7 @@ function Example({
   readonly missingClock?: boolean;
   readonly waitingForBoard?: boolean;
   readonly writeFails?: boolean;
-  readonly persisted?: boolean;
+  readonly persisted?: boolean | ((undo: boolean) => boolean);
   readonly collection?:
     | 'loaded'
     | 'empty'
@@ -261,7 +261,7 @@ function Example({
       doc: null,
       search: '',
       reducedMotion: () => true,
-      fetch: (url) => {
+      fetch: (url, init) => {
         const writing = url.startsWith('/api/dismiss');
         if (writing) wrote = true;
         if (wrote && beforeRefresh && url.startsWith('/api/data'))
@@ -272,17 +272,23 @@ function Example({
                 headers: { 'X-Compass-Revision': `9.${++revision}` },
               }),
           );
-        if (writing && removeOnWrite)
-          payload = { ...board, sessions: board.sessions.filter(({ sid }) => sid !== removedSid) };
+        const undo = writing && JSON.parse(String(init?.body)).clear === false;
+        const saved = writing && typeof persisted === 'function' ? persisted(undo) : persisted;
+        if (writing && saved && removeOnWrite)
+          payload = undo
+            ? board
+            : { ...board, sessions: board.sessions.filter(({ sid }) => sid !== removedSid) };
         if (writing && beforeWrite)
-          return beforeWrite().then(() => new Response(JSON.stringify({ ok: true, persisted })));
+          return beforeWrite().then(
+            () => new Response(JSON.stringify({ ok: true, persisted: saved })),
+          );
         return url.startsWith('/api/data') && waitingForBoard
           ? new Promise<Response>(() => undefined)
           : Promise.resolve(
               new Response(
                 url.startsWith('/api/data')
                   ? JSON.stringify(missingClock ? withoutClock : payload)
-                  : JSON.stringify({ ok: true, persisted }),
+                  : JSON.stringify({ ok: true, persisted: saved }),
                 {
                   status: writeFails && url.startsWith('/api/dismiss') ? 503 : 200,
                   headers: { 'X-Compass-Revision': `9.${++revision}` },
@@ -718,6 +724,37 @@ export const DismissFails: Story = {
     await expect(row.getByRole('button', { name: 'Dismiss' })).toBeEnabled();
     await expect(title).toBeVisible();
     await expect(canvas.queryByRole('button', { name: 'Undo' })).toBeNull();
+    const other = canvas
+      .getByRole('heading', { name: 'Move billing to the new API' })
+      .closest('article');
+    await expect(other).not.toHaveTextContent('Compass could not save that change.');
+    await userEvent.click(row.getByRole('button', { name: 'Dismiss' }));
+    await expect(row.getByText('Saving…')).toBeVisible();
+    await expect(row.queryByText('Compass could not save that change.')).toBeNull();
+    await expect(await row.findByText('Compass could not save that change.')).toBeVisible();
+  },
+};
+
+export const ReaderCanRetryARejectedUndo: Story = {
+  play: async ({ canvasElement, mount }) => {
+    let reject = true;
+    await mount(<Example removeOnWrite persisted={(undo) => !undo || !reject} />);
+    const canvas = within(canvasElement);
+    const title = 'Review pull request #482';
+    const row = (await canvas.findByRole('heading', { name: title })).closest(
+      'article',
+    ) as HTMLElement;
+    await userEvent.click(within(row).getByRole('button', { name: 'Dismiss' }));
+    await waitFor(() => expect(row).not.toBeInTheDocument());
+    const undo = () => canvas.getByRole('button', { name: 'Undo' });
+    await userEvent.click(undo());
+    const receipt = canvasElement.querySelector('[data-next-dismiss-receipt]');
+    await waitFor(() => expect(receipt).toHaveTextContent('Compass could not save that change.'));
+    await expect(undo()).not.toHaveAttribute('aria-disabled', 'true');
+    reject = false;
+    await userEvent.click(undo());
+    await expect(await canvas.findByRole('heading', { name: title })).toBeVisible();
+    await expect(receipt).toHaveTextContent('Restored.');
   },
 };
 
@@ -870,6 +907,8 @@ const savingBelowFold = (mode: 'slow' | 'fast' | 'failed'): Story => ({
     let releasePost: () => void = () => undefined;
     let releaseRefresh: () => void = () => undefined;
     let refreshing = false;
+    let recover = false;
+    let refreshBoard: (() => Promise<void>) | undefined;
     const post = new Promise<void>((resolve) => {
       releasePost = resolve;
     });
@@ -879,7 +918,10 @@ const savingBelowFold = (mode: 'slow' | 'fast' | 'failed'): Story => ({
     await mount(
       <div style={{ paddingTop: '110vh' }}>
         <Example
-          removeOnWrite
+          removeOnWrite={mode !== 'failed'}
+          onRefresh={(run) => {
+            refreshBoard = run;
+          }}
           removedSid={mode === 'fast' ? 'billing' : 'review'}
           beforeWrite={async () => {
             if (mode === 'slow') await post;
@@ -887,7 +929,7 @@ const savingBelowFold = (mode: 'slow' | 'fast' | 'failed'): Story => ({
           beforeRefresh={async () => {
             refreshing = true;
             if (mode === 'slow') await refresh;
-            return mode !== 'failed';
+            return mode !== 'failed' || recover;
           }}
         />
       </div>,
@@ -909,6 +951,10 @@ const savingBelowFold = (mode: 'slow' | 'fast' | 'failed'): Story => ({
         releasePost();
         await waitFor(() => expect(refreshing).toBe(true));
         await expect(button).toHaveAttribute('aria-busy', 'true');
+        await expect(await canvas.findByRole('button', { name: 'Undo' })).toHaveAttribute(
+          'aria-disabled',
+          'true',
+        );
         releaseRefresh();
       }
       const undo = await canvas.findByRole('button', { name: 'Undo' });
@@ -920,6 +966,15 @@ const savingBelowFold = (mode: 'slow' | 'fast' | 'failed'): Story => ({
       });
       if (mode === 'failed') {
         await expect(row.getByText(/press Refresh/)).toBeVisible();
+        const receipt = canvasElement.querySelector('[data-next-dismiss-receipt]');
+        await expect(receipt).toHaveTextContent('press Refresh');
+        if (!refreshBoard) throw new Error('Missing board refresh');
+        recover = true;
+        await refreshBoard();
+        await waitFor(() => expect(receipt).not.toHaveTextContent('press Refresh'));
+        await expect(receipt).toHaveTextContent('Dismissed.');
+        await expect(title).toBeVisible();
+        await expect(row.queryByText(/press Refresh/)).toBeNull();
       } else await expect(title).not.toBeInTheDocument();
     } finally {
       releasePost();

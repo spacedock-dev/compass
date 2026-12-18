@@ -793,6 +793,15 @@ const TILE_SESSIONS: readonly Record<string, unknown>[] = [
   },
   {
     harness: 'claude',
+    sid: 'transcript-turn',
+    title: 'Turn in transcript',
+    project: 'acme/api',
+    state: 'idle',
+    turn_end_at: G - 200,
+    last_activity: G - 200,
+  },
+  {
+    harness: 'claude',
     sid: 'acme-lint',
     project: 'acme/website',
     project_key: '/acme/website',
@@ -860,9 +869,11 @@ export const TileColumn: Story = {
     const tileOf = (sid: string) => part(rowOf(canvasElement, sid), '[data-next-row-tile]');
 
     await expect(rowOf(canvasElement, 'missing-state')).toHaveTextContent('State not published');
-    await expect(
-      within(rowOf(canvasElement, 'finished-turn')).getByRole('img', { name: 'Quiet' }),
-    ).toBeVisible();
+    for (const sid of ['finished-turn', 'transcript-turn']) {
+      const row = rowOf(canvasElement, sid);
+      await expect(within(row).getByRole('img', { name: 'Quiet' })).toBeVisible();
+      await expect(row).not.toHaveTextContent('Idle, no finished turn seen');
+    }
     const lint = rowOf(canvasElement, 'acme-lint');
     const unknown = within(lint).getByRole('img', { name: 'State not known' });
     await expect(unknown.querySelector('[data-icon="state-not-known"]')).not.toBeNull();
