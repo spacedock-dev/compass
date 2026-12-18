@@ -358,6 +358,8 @@ message leaves out the entire offer. A draft, even with saved outcome lines, nev
 qualifies. The badge reply carries none of these fields.
 
 A slash command keeps literal argument text such as `<header>` after masking.
+A `NAME=value` word in a command whose arguments hold such a tag is masked in the title and
+direction too, a trade-off chosen to keep the tag.
 If a second delimiter makes the end of the arguments unclear, the panel leaves
 out Keep goal. The same applies when extraction stops in a run of spaces, even
 if only spaces remain.

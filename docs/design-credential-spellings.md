@@ -45,6 +45,10 @@ comparison, and a pattern that names letters must use `(?i:[a-z]...)` and never 
   in `Basic` is not the scheme, so a header spelled that way is not read as one and its value can
   stay visible.
 - A percent-escaped ASCII letter in an encoded scheme name.
+- An escaped scheme in a plain header, when more than the value follows. The scheme is decoded and
+  its value masked only when the value ends the text, a quote or the header. When more words or a
+  URL follow, or the first letter of the scheme is itself escaped, the value can show. The
+  ASCII-escaped spelling (`Ba%73ic`) behaves the same.
 
 ## Measured limits
 
@@ -52,5 +56,7 @@ A guard in this area is held by a mutation: break the fold at one site and a nam
 Two sites are deliberately not folded, because folding them changed no output. The `basic` and
 `bearer` comparisons on the previous word in the `mask_prose` word loop gave identical output on
 14,308 generated headers with and without the fold, because the header patterns mask those values
-first, and `bearer` has no letter that folds. The `isascii` condition on the non-ASCII assignment
+first, and `bearer` has no letter that folds. One case does change output: when the scheme word
+is quoted on its own, as in `Authorization: "Baſic" <value>`, the `basic` comparison in
+`mask_prose` differs with and without the fold. That case is left for later. The `isascii` condition on the non-ASCII assignment
 pass also changed nothing over 12,600 generated assignments, and stays as a saving of work.

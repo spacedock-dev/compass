@@ -260,6 +260,11 @@ def quoted_or_comma_flag_statuses() -> tuple[tuple[str, str], ...]:
         ("Ops --Ap\u0130-Key ,", "winter"),
         ("Ops --Ap\u0131Key '", "winter"),
         ("Ops --To\u212aen ,", "winter"),
+        # A digit after the same tails: the screen reads a letter or a digit, never a letter alone.
+        ("Ops --password '", "73"),
+        ("Ops --password ,", "73"),
+        ("Ops --password-", "73"),
+        ("Ops--secret ", "73"),
     )
 
 
