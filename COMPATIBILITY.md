@@ -313,6 +313,7 @@ claude plugin validate ./compass --strict
 agy plugin validate ./compass
 ```
 
-<!-- Reconciled 01125031d..efa449f1b across the user guide and security splits,
-     OpenCode store warnings, progress check consent, Paseo and progress readings. -->
-<!-- docs-synced-through: efa449f1b (2026-12-17) -->
+<!-- Reconciled efa449f1b..760a99f3a across progress check evidence and helper credit,
+     Forget and goal recovery, next steps, Pause all AI use, credential spellings,
+     Paseo first checks, CI runner shortages and burndown tooling. -->
+<!-- docs-synced-through: 760a99f3a (2026-12-18) -->
