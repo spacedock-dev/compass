@@ -843,13 +843,13 @@ def base_session(harness: str, sid: Any, project: str) -> Session:
         # deleted, and the sentences beside it read alike.
         "annotation_discarded_at": None,
         "annotation_discarded_why": "",
-        # The reader's answer to "does a later direction change what you asked
-        # for", as three scalars: when they answered, what they answered
-        # through, and the revision it rested on. None is nobody having
-        # answered, which is the ordinary case and not an error.
+        # A time-only receipt has no fact list. An empty list claims no identities.
+        # When Keep extends an older receipt, its exclusive boundary survives.
         "annotation_settled_at": None,
         "annotation_settled_through": None,
         "annotation_settled_revision": None,
+        "annotation_settled_facts": None,
+        "annotation_settled_before": None,
         # A reading of this session against those words, the number of presses
         # that reached the model, and the reason there is no reading. Declared
         # here at their absent values on the rule above: a missing key renders

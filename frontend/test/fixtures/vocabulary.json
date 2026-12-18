@@ -40,6 +40,8 @@
     "revision",
     "revision_count",
     "settled_at",
+    "settled_before",
+    "settled_facts",
     "settled_revision",
     "settled_through",
     "window_start"

@@ -8854,7 +8854,13 @@ class AnnotateRouteTest(unittest.TestCase):
             settled, body = self._post(
                 port,
                 json.dumps(
-                    {"harness": "claude", "sid": "abcd1234", "settle_through": 1.0}
+                    {
+                        "harness": "claude",
+                        "sid": "abcd1234",
+                        "settle_through": 1.0,
+                        "expected_revision": 1,
+                        "reviewed": [["m", 1.0]],
+                    }
                 ).encode(),
             )
 

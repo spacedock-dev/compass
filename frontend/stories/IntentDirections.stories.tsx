@@ -475,3 +475,20 @@ export const ATypedMessageBesideAnAnswerStillAsks: Story = {
     await expect(progress.queryByText(/^You sent \d+ messages after your goal/)).toBeNull();
   },
 };
+
+export const AMessageAtTheSameTimeStillAsks: Story = {
+  render: () => (
+    <DriftScenario
+      scenario={{
+        session: {
+          annotation_settled_through: 1010,
+          annotation_settled_revision: 3,
+          annotation_settled_facts: [['seen', 1010]],
+        },
+        facts: [{ ...answerFact, type: 'user_message', fact_id: 'seen' }, typedFact],
+        directionText: TYPED_WORDS,
+      }}
+    />
+  ),
+  play: async (context) => ATypedMessageBesideAnAnswerStillAsks.play?.(context),
+};

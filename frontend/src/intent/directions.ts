@@ -476,6 +476,8 @@ async function readWhole(
   revision: number,
   signal: AbortSignal,
 ): Promise<WholeResult> {
+  const ids = pending.map((entry) => String(entry.id || ''));
+  if (ids.includes('') || new Set(ids).size !== ids.length) return { kind: 'refused' };
   const key = compat(row);
   const held = ctx.held.wholes.get(key) ?? {
     texts: new Map(),
@@ -536,7 +538,6 @@ async function readWhole(
     held.revision = revision;
     return { kind: 'refused', message: refusal };
   }
-  const ids = pending.map((entry) => String(entry.id || ''));
   if (ids.every((id) => alreadyShown.has(id))) return { kind: 'read' };
   held.drawn = new Set(ids);
   held.revision = revision;
@@ -677,7 +678,13 @@ export async function keepIntent(ctx: Ctx, row: Row, projectKey: string): Promis
        are refused rather than settled over. `pending` is every drawn direction here, so `through` is too. */
     const reply = answered(
       await ctx.shell.runtime.client.postAnnotate(
-        { ...identity, ...adopt, settle_through: through, expected_revision: drawnAt },
+        {
+          ...identity,
+          ...adopt,
+          settle_through: through,
+          reviewed: pending.map((entry) => [entry.id, entry.at]),
+          expected_revision: drawnAt,
+        },
         press.signal,
       ),
     );

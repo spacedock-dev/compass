@@ -21,7 +21,15 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from unittest import mock
 
-from compass_runtime import aggregate, cli, departures, project_context, unasked
+from compass_runtime import (
+    aggregate,
+    cli,
+    correction,
+    departures,
+    drift_view,
+    project_context,
+    unasked,
+)
 from compass_runtime import annotations as annotation_store
 from compass_runtime import observer as runtime_observer
 from compass_runtime import reading as runtime_reading
@@ -782,8 +790,8 @@ class SettlingALaterDirectionTest(unittest.TestCase):
     """The reader's answer to an unresolved baseline conflict.
 
     DEC-16 forbids writing into a session, so the annotation store is the only
-    place Compass holds a decision the reader made. The mark is three scalars
-    and no prose, which is what keeps it out of DEC-15b's admission path.
+    place Compass holds a decision the reader made. The receipt holds times,
+    a revision and fact identities. It carries no prose.
     """
 
     NOW = 1_800_000_000.0
@@ -808,6 +816,129 @@ class SettlingALaterDirectionTest(unittest.TestCase):
     def _published(self) -> dict[str, Any]:
         return annotation_store.published(
             annotation_store.find(annotation_store.active(self.config, self.state), "pi", "s1")
+        )
+
+    def test_a_reader_can_distinguish_an_absent_receipt_from_an_empty_review(self) -> None:
+        self._typed()
+        for annotation in (annotation_store.published(None), self._published()):
+            self.assertIsNone(annotation["settled_facts"])
+            self.assertIsNone(annotation["settled_before"])
+        annotation_store.settle(
+            self.config, self.state, "pi", "s1", through=self.NOW, now=self.NOW + 1
+        )
+        self.assertEqual([], self._published()["settled_facts"])
+        self.assertIsNone(self._published()["settled_before"])
+
+    def test_a_reader_keeps_older_answers_without_settling_the_legacy_boundary(self) -> None:
+        self._typed()
+        args = (self.config, self.state, "pi", "s1")
+        at = self.NOW + 10
+        annotation_store.settle(*args, through=at, now=at + 1, expected_revision=1)
+        path = Path(annotation_store.store_path(self.config))
+        data = json.loads(path.read_text())
+        data["entries"][0]["settled"].pop("facts")
+        path.write_text(json.dumps(data))
+        for i in (3, 2):
+            self.assertEqual(
+                "stored",
+                annotation_store.settle(
+                    *args,
+                    through=at + i,
+                    now=at + 5,
+                    expected_revision=1,
+                    reviewed=[[str(i), at + i]],
+                ),
+            )
+        who = {"harness": "pi", "sid": "s1"}
+        facts = [
+            {"type": "user_message", "source_session": who, "fact_id": str(i), "at": at + i}
+            for i in (-2, -1, -1, 0, 2, 3)
+        ]
+        annotation = annotation_store.published(annotation_store.load(self.config)[0])
+        row = {**who, **{"annotation_" + k: v for k, v in annotation.items()}}
+        entries = drift_view.work_entries(row, {"facts": facts})
+        self.assertEqual(
+            ["-1", "-1", "0"],
+            [e.id for e in drift_view.conflict_candidates(annotation, entries, row, None)],
+        )
+        self.assertEqual(3, correction.unsettled_directions(row, facts, floor=self.NOW))
+
+    def test_a_reader_keeps_only_the_reviewed_identity_when_a_tie_arrives_during_or_after_save(
+        self,
+    ) -> None:
+        self._typed()
+        at = self.NOW + 5
+        who = {"harness": "pi", "sid": "s1"}
+        fact = {"type": "user_message", "fact_id": "seen", "source_session": who, "at": at}
+        facts = [fact]
+
+        def append(_entry: Any) -> bool:
+            facts.append({**fact, "fact_id": "during"})
+            return True
+
+        self.assertEqual(
+            "stored",
+            annotation_store.settle(
+                self.config,
+                self.state,
+                "pi",
+                "s1",
+                through=at,
+                now=at + 1,
+                expected_revision=1,
+                reviewed=[["seen", at]],
+                still_current=append,
+            ),
+        )
+        annotation = annotation_store.published(annotation_store.load(self.config)[0])
+        row = {**who, **{"annotation_" + k: v for k, v in annotation.items()}}
+        self.assertIsNone(runtime_reading.settlement({**row, "annotation_revision": 2}))
+        for invalid in ([["", at]], [["seen", at], ["seen", at]], [["seen", at + 1]]):
+            self.assertEqual(
+                "refused",
+                annotation_store.settle(
+                    self.config,
+                    self.state,
+                    "pi",
+                    "s1",
+                    through=at,
+                    now=at + 1,
+                    expected_revision=1,
+                    reviewed=invalid,
+                ),
+            )
+        for name, added, expected in (
+            ("tie", "after", 2),
+            ("duplicate", "seen", 4),
+            ("missing", "", 5),
+        ):
+            with self.subTest(name=name):
+                facts.append({**fact, "fact_id": added})
+                entries = drift_view.work_entries(
+                    row, drift_view.merged_facts({"facts": facts}, [])
+                )
+                self.assertEqual(
+                    expected, len(drift_view.conflict_candidates(annotation, entries, row, None))
+                )
+                self.assertEqual(
+                    expected, correction.unsettled_directions(row, facts, floor=self.NOW)
+                )
+                self.assertEqual(
+                    {"seen"} if name == "tie" else set(),
+                    runtime_reading.settled_reader_words(
+                        facts,
+                        "pi",
+                        "s1",
+                        floor=self.NOW,
+                        settled_through=runtime_reading.settlement(row),
+                    ),
+                )
+
+    def test_a_reader_with_a_legacy_receipt_still_sees_the_boundary_message(self) -> None:
+        self.assertTrue(
+            runtime_reading.unsettled_direction(
+                {"type": "user_message", "at": 20, "fact_id": "tie"}, floor=10, settled=20
+            )
         )
 
     def test_a_settlement_records_what_it_answered_and_the_revision_it_rested_on(self) -> None:

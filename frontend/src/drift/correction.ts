@@ -165,6 +165,7 @@ export function correctionStamp(annotation: Annotation | null | undefined): stri
     assessment && typeof assessment === 'object'
       ? nextNumber((assessment as Row)['read_at'])
       : null,
+    ...(annotation?.['settled_facts'] ? [annotation['settled_facts']] : []),
     ...(annotation?.['not_accurate'] === true ? [true] : []),
   ]);
 }

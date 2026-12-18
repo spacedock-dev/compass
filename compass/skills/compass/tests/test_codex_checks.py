@@ -36,6 +36,7 @@ from compass_runtime import (
     transcripts,
 )
 from compass_runtime import io as runtime_io
+from compass_runtime.collectors import codex
 from compass_runtime.config import build_runtime_config
 from compass_runtime.state import build_runtime_state
 
@@ -753,7 +754,8 @@ class ASubagentsWorkIsReadFromItsOwnRollout(CodexChecksTestCase):
         self.assertEqual(1, len(found), self.of("check"))
         return found[0]
 
-    def lifecycle(self, child: Rollout, *events: str, turn: str = "one") -> None:
+    @staticmethod
+    def lifecycle(child: Rollout, *events: str, turn: str = "one") -> None:
         for event in events:
             child._tick()
             child.rows.append(
@@ -1577,6 +1579,79 @@ class ASubagentsCheckReachesThePageFromTheStore(CodexChecksTestCase):
         found = observer.codex_child_rollouts(self.config, state, str(self.path))
         self.assertEqual(sorted([str(child), str(grandchild)]), sorted(found))
 
+    def test_a_reader_sees_no_work_split_between_two_codex_roots(self) -> None:
+        self.rollout.save(self.path)
+        other = Rollout(self.cwd, thread=GRANDCHILD)
+        other.rows[0]["payload"]["session_id"] = GRANDCHILD
+        other.save(self.store / f"rollout-other-{GRANDCHILD}.jsonl")
+        for root, parent in ((SID, GRANDCHILD), (CHILD, SID), (SID, SID)):
+            child = Rollout(self.cwd, thread=CHILD, parent=parent, start_ms=other.ms)
+            child.rows[0]["payload"]["session_id"] = root
+            del child.rows[0]["payload"]["source"]
+            child.rows[0]["payload"]["parent_thread_id"] = parent
+            ASubagentsWorkIsReadFromItsOwnRollout.lifecycle(child, "task_started", "task_complete")
+            child.command("pytest -q", "1 failed", exit_code=1)
+            child.save(self.store / f"rollout-child-{CHILD}.jsonl")
+            state = build_runtime_state(self.config, started=self.NOW)
+            rows = codex.collect(self.config, state, child.ms / 1000 + 1, 24, True)
+            paths = observer.codex_child_rollouts(self.config, state, str(self.path))
+            reports, scan = project_context.codex_tool_reports(
+                self.config, str(self.path), SHORT, child_paths=paths
+            )
+            self.assertEqual(
+                (2, 1, 0) if root == parent == SID else (0, 0, int(root == SID)),
+                (
+                    sum(len(r["subagent_events"]) for r in rows),
+                    len(reports),
+                    scan["subagent_transcripts_unread"],
+                ),
+            )
+
+    def test_a_reader_sees_neither_parent_take_work_when_the_heads_disagree(self) -> None:
+        self.rollout.subagent()
+        self.rollout.save(self.path)
+        other = Rollout(self.cwd, thread=GRANDCHILD)
+        other.rows[0]["payload"]["session_id"] = GRANDCHILD
+        other.save(self.store / f"rollout-other-{GRANDCHILD}.jsonl")
+        for top, nested in ((SID, None), (None, SID), (SID, SID), (SID, GRANDCHILD)):
+            with self.subTest(top=top, nested=nested):
+                child = Rollout(self.cwd, thread=CHILD, parent=SID, start_ms=self.rollout.ms)
+                meta = child.rows[0]["payload"]
+                if top:
+                    meta["parent_thread_id"] = top
+                if not nested:
+                    del meta["source"]
+                else:
+                    meta["source"]["subagent"]["thread_spawn"]["parent_thread_id"] = nested
+                ASubagentsWorkIsReadFromItsOwnRollout.lifecycle(
+                    child, "task_started", "task_complete"
+                )
+                child.command("pytest -q", "3 passed")
+                path = self.store / f"rollout-child-{CHILD}.jsonl"
+                child.save(path)
+                state = build_runtime_state(self.config, started=self.NOW)
+                conflict = nested == GRANDCHILD
+                entries, scan = project_context.codex_tool_reports(
+                    self.config, str(self.path), SHORT, child_paths=[str(path)]
+                )
+                with mock.patch.object(codex, "_child_lineage", wraps=codex._child_lineage) as join:
+                    rows = codex.collect(self.config, state, time.time(), 24, True)
+                    self.assertEqual(0 if conflict else 1, join.call_count)
+                self.assertEqual(2, len(rows))
+                self.assertEqual(
+                    None if conflict else SID,
+                    transcripts.codex_meta(self.config, state, str(path))["parent_session_id"],
+                )
+                if conflict:
+                    self.assertFalse(
+                        any(row["subagents"] or row["subagent_events"] for row in rows)
+                    )
+                    self.assertEqual([], entries)
+                    self.assertIn("parent", reading._helpers_note(scan))
+                    self.assertEqual(1, scan["subagent_transcripts_unread"])
+                else:
+                    self.assertEqual({"check", "helper"}, {r["subject"] for r in entries})
+
     def long_head_child(self) -> Path:
         """A child whose head is past the first-line cap, in the key order current Codex writes:
         the root's id, its own and its parent's first, then free text such as instructions."""
@@ -1596,20 +1671,18 @@ class ASubagentsCheckReachesThePageFromTheStore(CodexChecksTestCase):
         path.write_text("\n".join([head, *rows[1:]]) + "\n", encoding="utf-8")
         return path
 
-    def test_a_child_whose_head_is_past_the_cap_is_found_and_read(self) -> None:
-        # A head too long to parse is read for its fixed-format opening alone: without it the child
-        # was neither found nor counted (the 2026-10-30 security lens's N1).
+    def test_a_reader_sees_a_clipped_child_head_as_unread(self) -> None:
         self.rollout.save(self.path)
         child = self.long_head_child()
+        self.assertIsNone(transcripts.codex_child_head(str(child))["parent_session_id"])
         state = build_runtime_state(self.config, started=self.NOW)
         found = observer.codex_child_rollouts(self.config, state, str(self.path))
         self.assertEqual([str(child)], found)
         entries, scan = project_context.codex_tool_reports(
             self.config, str(self.path), SHORT, child_paths=found
         )
-        (check,) = [row for row in entries if row["subject"] == "check"]
-        self.assertEqual(("failed", "subagent"), (check["result"], check["worker_kind"]))
-        self.assertEqual(1, scan["subagent_transcripts"])
+        self.assertEqual([], entries)
+        self.assertEqual(1, scan["subagent_transcripts_unread"])
 
     def test_text_in_a_long_head_never_names_a_root(self) -> None:
         # Only the opening fields are read: a root's id written later in the head, inside text,

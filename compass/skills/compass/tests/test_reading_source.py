@@ -17,16 +17,20 @@ from compass_runtime import annotations as annotation_store
 from compass_runtime import (
     ci_read,
     drift_view,
+    http_api,
     levels,
+    observer,
     reading,
     reading_evidence,
     reading_route,
     reading_source,
+    terminal_drift,
 )
 from compass_runtime import project_context as context
 from compass_runtime.config import build_runtime_config
 from compass_runtime.state import build_runtime_state
 
+from . import test_codex_checks as cx
 from .test_claude_checks import SHORT, SID, Transcript
 
 if TYPE_CHECKING:
@@ -436,6 +440,330 @@ class CompleteReadingSourceTest(CompleteReadingSourceFixture):
                 self.assertEqual((verdict, why), (resolved["result"], resolved["why"]))
                 if why == reading.WHY_RECORDED_COMMAND:
                     self.assertEqual(command_fact["fact_id"], resolved["cites"][0])
+
+    def helper_credit(self, case: str) -> str:
+        task = "Edit src/a.py"
+        if case.startswith("claude"):
+            parent = Transcript(self.root)
+            args = {"prompt": task}
+            if case == "claude isolated":
+                args["isolation"] = "worktree"
+            call = parent.call("Agent", args)
+            amended = case in ("claude redirect", "claude other")
+            parent.result(
+                call,
+                "private",
+                tool_use_result={
+                    "agentId": "a1234567",
+                    "status": "async_launched" if amended else "completed",
+                },
+            )
+            if amended:
+                parent.call(
+                    "SendMessage",
+                    {"to": "another" if case == "claude other" else "a1234567", "message": "Stop"},
+                )
+                parent._entry(
+                    "attachment",
+                    [],
+                    attachment={
+                        "commandMode": "task-notification",
+                        "origin": {"kind": "task-notification", "producer": "session-task"},
+                        "prompt": f"<task-notification><task-id>a1234567</task-id><tool-use-id>{call}</tool-use-id><status>completed</status></task-notification>",
+                    },
+                )
+            path = self.root / f"{SID}.jsonl"
+            parent.save(path)
+            tally: context._ToolReportTally | None = context._claude_tally(self.config, str(path))
+        else:
+            root = cx.Rollout(self.root)
+            call = root.function_call("spawn_agent", {"message": task, "task_name": "worker"})
+            if case == "duplicate":
+                root.rows[1]["payload"]["arguments"] = (
+                    '{"message":"Stop","message":"Edit src/a.py"}'
+                )
+            if case in ("wrong", "follow"):
+                root.rows[1]["payload"].update(
+                    name="followup_task",
+                    arguments=json.dumps(
+                        {"target": cx.GRANDCHILD if case == "wrong" else cx.CHILD, "message": task}
+                    ),
+                )
+            if case == "late":
+                root.rows[1]["timestamp"] = "2026-11-01T00:00:00Z"
+            if case == "repeat":
+                root.rows.append(copy.deepcopy(root.rows[1]))
+            root.subagent()
+            root.rows[-1]["payload"]["item"]["id"] = call
+            if case in ("redirect", "other"):
+                root.function_call(
+                    "send_message",
+                    {
+                        "target": cx.CHILD if case == "redirect" else cx.GRANDCHILD,
+                        "message": "Stop",
+                    },
+                )
+            child = cx.Rollout(
+                self.root / "other" if case == "different" else self.root,
+                thread=cx.CHILD,
+                parent=cx.SID,
+                start_ms=root.ms,
+            )
+            cx.ASubagentsWorkIsReadFromItsOwnRollout.lifecycle(
+                child, "task_started", "task_complete"
+            )
+            path = self.root / f"rollout-{cx.SID}.jsonl"
+            cp = self.root / f"rollout-{cx.CHILD}.jsonl"
+            root.save(path)
+            child.save(cp)
+            tally = context._codex_tally(self.config, str(path), child_paths=[str(cp)])
+        assert tally
+        facts = context._semantic_model(tally.entries("sample"), [])["facts"]
+        self.assertEqual(1, sum(f.get("subject") == "helper" for f in facts))
+        lines = ("Review src/a.py", task)
+        matches = context.helper_matches(tally, "sample", lines, facts)
+        ledger = reading.build_ledger(
+            facts, tally.edges.harness, "sample", tool_output={}, helper_lines=matches
+        )
+        _, selected = reading.build_prompt(ledger, goal="Work", lines=lines, max_bytes=16384)
+        answer = reading.resolve(
+            {k: {"token": "consistent", "cites": [1]} for k in ("line_1", "line_2")},
+            selected,
+            goal="Work",
+            lines=lines,
+            helper_lines=matches,
+            detail_cap_chars=200,
+            line_cap_chars=800,
+        )
+        self.assertEqual(reading.RESULT_UNVERIFIABLE, answer["line_1"]["result"])
+        return answer["line_2"]["result"]
+
+    def test_a_reader_loses_helper_credit_when_the_assignment_changes_or_conflicts(self) -> None:
+        for case in (
+            "duplicate",
+            "late",
+            "wrong",
+            "follow",
+            "repeat",
+            "redirect",
+            "other",
+            "claude redirect",
+            "claude other",
+        ):
+            with self.subTest(case=case):
+                self.assertEqual(
+                    reading.RESULT_CONSISTENT
+                    if case in ("follow", "other", "claude other")
+                    else reading.RESULT_UNVERIFIABLE,
+                    self.helper_credit(case),
+                )
+
+    def test_a_reader_needs_the_same_checkout_for_helper_credit(self) -> None:
+        for case in ("same", "different", "claude plain", "claude isolated"):
+            with self.subTest(case=case):
+                self.assertEqual(
+                    reading.RESULT_CONSISTENT
+                    if case in ("same", "claude plain")
+                    else reading.RESULT_UNVERIFIABLE,
+                    self.helper_credit(case),
+                )
+
+    def test_a_reader_can_cite_only_one_verified_assignment_for_one_matching_line(self) -> None:  # noqa: PLR0915 - one transcript through every publication
+        tally: context._ToolReportTally | None
+        review = "Review src/a.py"
+        for harness in ("claude", "codex"):
+            for task, lines, expected in (
+                ("Please review src/a.py.", (review,), True),
+                ("Please edit src/a.py.", (review,), False),
+                ("Please edit src/a.py.", ("Edit src/a.py",), True),
+                ("Please review src/b.py.", (review,), False),
+                ("Please review src/a.py and edit src/b.py.", (review,), False),
+                ("Please review src/a.py.", (review, review), False),
+            ):
+                with self.subTest(harness=harness, task=task, lines=lines):
+                    if harness == "claude":
+                        parent = Transcript(self.root)
+                        call = parent.call("Agent", {"prompt": task})
+                        parent.result(
+                            call,
+                            "PRIVATE REPORT",
+                            tool_use_result={"agentId": "a1234567", "status": "completed"},
+                        )
+                        path = self.root / f"{SID}.jsonl"
+                        parent.save(path)
+                        tally = context._claude_tally(self.config, str(path))
+                    else:
+                        root = cx.Rollout(self.root)
+                        call = root.function_call(
+                            "spawn_agent", {"message": task, "task_name": "worker"}
+                        )
+                        root.subagent()
+                        root.rows[-1]["payload"]["item"]["id"] = call
+                        path = self.root / f"rollout-{cx.SID}.jsonl"
+                        root.save(path)
+                        child = cx.Rollout(
+                            self.root, thread=cx.CHILD, parent=cx.SID, start_ms=root.ms
+                        )
+                        cx.ASubagentsWorkIsReadFromItsOwnRollout.lifecycle(
+                            child, "task_started", "task_complete"
+                        )
+                        child_path = self.root / f"rollout-{cx.CHILD}.jsonl"
+                        child.save(child_path)
+                        tally = context._codex_tally(
+                            self.config, str(path), child_paths=[str(child_path)]
+                        )
+                    assert tally is not None
+                    events = tally.entries("sample")
+                    facts = context._semantic_model(events, [])["facts"]
+                    helper = next(f for f in facts if f.get("subject") == "helper")
+                    matches = context.helper_matches(tally, "sample", lines, facts)
+                    ledger = reading.build_ledger(
+                        facts, harness, "sample", tool_output={}, helper_lines=matches
+                    )
+                    prompt, selected = reading.build_prompt(
+                        ledger, goal="Do the work", lines=lines, max_bytes=16384
+                    )
+                    self.assertEqual(expected, "Helper finished" in prompt)
+                    answer = reading.resolve(
+                        {"line_1": {"token": "consistent", "cites": [1]}},
+                        selected,
+                        goal="Do the work",
+                        lines=lines,
+                        helper_lines=matches,
+                        detail_cap_chars=200,
+                        line_cap_chars=800,
+                    )
+                    self.assertEqual(
+                        reading.RESULT_CONSISTENT if expected else reading.RESULT_UNVERIFIABLE,
+                        answer["line_1"]["result"],
+                        answer,
+                    )
+                    row: dict[str, Any] = {
+                        "harness": harness,
+                        "sid": "sample",
+                        "annotation_revision": 1,
+                        "annotation_goal": "Do the work",
+                        "annotation_line_1": lines[0],
+                        "annotation_assessment": {
+                            "revision_read": 1,
+                            "read_at": helper["result_at"] + 10,
+                            "scope": "mid-flight",
+                            "criteria": json.loads(json.dumps(answer)),
+                        },
+                    }
+                    args = (
+                        row,
+                        {
+                            "annotate": True,
+                            "reading_routes": {
+                                harness: {"provider": harness, "destination": "test"}
+                            },
+                        },
+                        {"semantic": {"facts": facts}},
+                    )
+                    view = drift_view.derive(*args, helper_lines=matches)
+                    self.assertEqual(
+                        expected, view["lines"][1]["result"] == reading.RESULT_CONSISTENT, view
+                    )
+                    self.assertEqual("cant-tell", drift_view.derive(*args)["lines"][1]["state"])
+                    http, terminal = self.replay_helper(row, args[1], args[2], view, path, task)
+                    if expected:
+                        save = (
+                            self.config,
+                            build_runtime_state(self.config, started=10),
+                            harness,
+                            "sample",
+                        )
+                        annotation_store.annotate(
+                            *save, goal="Do the work", lines=list(lines), now=10
+                        )
+                        annotation_store.record_reading(
+                            *save,
+                            assessment=row["annotation_assessment"],
+                            completed_at=helper["result_at"] + 10,
+                        )
+                        saved = Path(annotation_store.store_path(self.config)).read_text()
+                        self.assertIn(helper["fact_id"], saved)
+                        self.assertNotIn(task, saved)
+                        self.assertNotIn("PRIVATE", saved)
+                        tally.helpers.append(tally.helpers[0])
+                        self.assertFalse(context.helper_matches(tally, "sample", lines, facts))
+                    outputs = json.dumps([events, facts, prompt, answer, view, http, terminal])
+                    if activity := context._activity(task):
+                        self.assertNotIn(json.dumps(activity), outputs)
+                    for private in (task, "PRIVATE"):
+                        self.assertNotIn(private, outputs)
+
+    def replay_helper(
+        self,
+        row: dict[str, Any],
+        inputs: dict[str, Any],
+        semantic: dict[str, Any],
+        view: dict[str, Any],
+        path: Path,
+        task: str,
+    ) -> tuple[Any, list[str]]:
+        harness = row["harness"]
+        app = mock.Mock(config=self.config, state=build_runtime_state(self.config, started=10))
+        row["project"] = "sample"
+        payload = {**inputs, "sessions": [row]}
+        with (
+            mock.patch.object(http_api, "_record_page", return_value={}),
+            mock.patch.object(http_api, "_remember_progress"),
+            mock.patch.object(observer, "resolve_transcript", return_value=str(path)),
+            mock.patch.object(
+                observer,
+                "codex_child_rollouts",
+                return_value=[str(self.root / f"rollout-{cx.CHILD}.jsonl")],
+            ),
+        ):
+
+            def replay() -> Any:
+                return http_api._with_drift_view(
+                    app, semantic, payload, (harness, "sample"), "sample", b"key"
+                )
+
+            with (
+                mock.patch.object(context, "local_helpers", wraps=context.local_helpers) as join,
+                mock.patch.object(drift_view, "derive", wraps=drift_view.derive) as derive,
+            ):
+                http = replay()
+                self.assertEqual(http, replay())
+                self.assertEqual(http, replay())
+                expected = int(bool(view["lines"][1]["cites"]))
+                self.assertEqual(expected, join.call_count)
+                self.assertEqual(1, derive.call_count)
+            published = http["sources"]["work"]["drift_views"][0]
+            self.assertEqual(view["lines"], published.get("lines"), published)
+            if published["lines"][1]["state"] == "consistent":
+                saved = row["annotation_assessment"]
+                for key, bad in (
+                    ("read_at", saved["read_at"] - 11),
+                    ("evidence_through", saved["read_at"] - 11),
+                    ("revision_read", 2),
+                ):
+                    with mock.patch.dict(saved, {key: bad}):
+                        late = replay()["sources"]["work"]["drift_views"][0]
+                        self.assertEqual([], late["lines"][1]["cites"], key)
+                        rendered = terminal_drift.render(
+                            row, payload, terminal_drift.adapt(late), adopted=None, again_hint=""
+                        )
+                        self.assertFalse(
+                            any("Consistent" in line and "src/a.py" in line for line in rendered)
+                        )
+                with mock.patch.dict(saved["criteria"]["line_1"], {"clause": "Other"}):
+                    self.assertFalse(
+                        replay()["sources"]["work"]["drift_views"][0]["lines"][1]["cites"]
+                    )
+            path.write_text(path.read_text().replace(task, "Unrelated task"), encoding="utf-8")
+            self.assertEqual(
+                "cant-tell",
+                replay()["sources"]["work"]["drift_views"][0]["lines"][1]["state"],
+            )
+        terminal = terminal_drift.render(
+            row, payload, terminal_drift.adapt(published), adopted=None, again_hint=""
+        )
+        return http, terminal
 
     def test_a_reader_receives_the_run_without_the_assignment_or_report(self) -> None:
         self.path = self.root / f"{SID}.jsonl"

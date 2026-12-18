@@ -2409,6 +2409,7 @@ def codex_child_rollouts(
     them a child's child, 132 in another day's folder than their root's), so this finds a child
     spawned anywhere in the session, before the part of the root a bounded read reaches too. A
     child rollout has none of its own: its descendants belong to the root's row.
+    These are candidates. Keep contradictory heads here so the scan can report unread work.
     """
     root = transcripts.codex_meta(config, state, rollout_path)
     session = root.get("session_id")

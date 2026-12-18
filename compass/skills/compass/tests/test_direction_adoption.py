@@ -347,7 +347,13 @@ class AddDirectionStoreTest(unittest.TestCase):
             revision["lines"],
         )
         self.assertEqual(
-            {"at": FIRST_AT + 120, "through": FIRST_AT + 60, "revision": 1}, entry["settled"]
+            {
+                "at": FIRST_AT + 120,
+                "through": FIRST_AT + 60,
+                "revision": 1,
+                "facts": [["fact:0123456789abcdef", FIRST_AT + 60]],
+            },
+            entry["settled"],
         )
 
     def test_a_refused_adoption_writes_nothing_at_all(self) -> None:
@@ -498,6 +504,7 @@ class AddDirectionStoreTest(unittest.TestCase):
         published = annotation_store.published(self._entry())
         self.assertEqual(FIRST_AT, published["goal_source_at"])
         self.assertEqual(FIRST_AT + 60, published["settled_through"])
+        self.assertEqual([["fact:0123456789abcdef", FIRST_AT + 60]], published["settled_facts"])
         self.assertEqual("entry", published["line_1_source"])
         self.assertEqual("fact:0123456789abcdef", published["line_1_source_id"])
 
@@ -765,6 +772,17 @@ class KeepStoreTest(unittest.TestCase):
     def _settled(self) -> Any:
         return annotation_store.load(self.config)[0].get("settled")
 
+    def test_a_reader_keeps_only_reviewed_facts_when_adopting_a_draft(self) -> None:
+        reviewed = [["seen", FIRST_AT + 1]]
+        self.assertEqual(
+            "stored",
+            self._adopt(
+                FIRST_AT + 2, settle_through=FIRST_AT + 1, reviewed=reviewed, expected_revision=0
+            ),
+        )
+        self.assertEqual(reviewed, self._settled()["facts"])
+        self.assertEqual(1, self._settled()["revision"])
+
     # The store lens's killing test (M5).
     def test_keep_over_a_draft_clamps_a_future_settlement_to_now(self) -> None:
         self.assertEqual(
@@ -860,7 +878,8 @@ class KeepStoreTest(unittest.TestCase):
         entry = annotation_store.load(self.config)[0]
         self.assertEqual(FIRST, entry["revisions"][-1]["goal"])
         self.assertEqual(
-            {"at": FIRST_AT + 200, "through": FIRST_AT + 150, "revision": 1}, entry["settled"]
+            {"at": FIRST_AT + 200, "through": FIRST_AT + 150, "revision": 1, "facts": []},
+            entry["settled"],
         )
 
     def test_a_refused_keep_settles_nothing(self) -> None:
@@ -1970,8 +1989,49 @@ class KeepRouteTest(_ReadingRouteHandler):
         "expected_prompt": FIRST,
         "expected_prompt_at": FIRST_AT,
         "settle_through": FIRST_AT + 60,
+        "reviewed": [["first", FIRST_AT + 60]],
         "expected_revision": 0,
     }
+
+    def test_a_reader_gets_a_refusal_for_keep_without_identities(self) -> None:
+        config, state = self._runtime()
+        annotation_store.annotate(config, state, "claude", SHORT, goal="Work", now=FIRST_AT)
+        self._handler(
+            config,
+            state,
+            {
+                "harness": "claude",
+                "sid": SHORT,
+                "settle_through": FIRST_AT + 60,
+                "expected_revision": 1,
+            },
+        )._annotate()
+        answer, _ = self.replies[-1]
+        self.assertEqual("refused", answer["outcome"])
+        self.assertFalse(answer["persisted"])
+        self.assertNotIn("settled", annotation_store.load(config)[0])
+
+    def test_a_reader_can_keep_a_second_tied_message_without_forgetting_the_first(self) -> None:
+        config, state = self._runtime()
+        at = FIRST_AT + 60
+        self._handler(config, state, dict(self.KEEP, reviewed=[["first", at]]))._annotate()
+        self.assertEqual([["first", at]], annotation_store.load(config)[0]["settled"]["facts"])
+        body = {
+            "harness": "claude",
+            "sid": SHORT,
+            "expected_revision": 1,
+            "settle_through": at,
+            "reviewed": [["second", at]],
+        }
+        self._handler(config, state, body)._annotate()
+        self.assertEqual(
+            [["first", at], ["second", at]], annotation_store.load(config)[0]["settled"]["facts"]
+        )
+        self._press(config, state, adopt=None, expected_revision=1, reviewed=[["third", at]])
+        self.assertEqual(
+            [["first", at], ["second", at], ["third", at]],
+            annotation_store.load(config)[0]["settled"]["facts"],
+        )
 
     def test_keep_with_no_reader_settles_on_the_annotate_route(self) -> None:
         config, state = self._runtime()
@@ -2299,6 +2359,7 @@ class APlainPressNamesItsRevisionTest(_ReadingRouteHandler):
                 config, other, "claude", SHORT, goal="OMEGA", now=FIRST_AT + 1
             ),
             settle_through=FIRST_AT + 60,
+            reviewed=[["first", FIRST_AT + 60]],
             expected_revision=1,
         )
         self.assertEqual(0, compose.call_count)

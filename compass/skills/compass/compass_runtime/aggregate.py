@@ -1913,7 +1913,10 @@ class Application:
                 collection, show_all=show_all, validate_progress=validate
             )
             snapshot_check = validate.prepare_snapshot(withheld) if validate else None
-            body = json.dumps(board_explanations.compact(collection, _BOARD_EXPLANATIONS)).encode()
+            # Whitespace alone can push a long history over the terminal's board limit.
+            body = json.dumps(
+                board_explanations.compact(collection, _BOARD_EXPLANATIONS), separators=(",", ":")
+            ).encode()
             built_at, built_monotonic = self.clock(), self.monotonic()
             waiting: runtime_snapshot.SessionWaits = ()
             if self.config.plan_enabled:

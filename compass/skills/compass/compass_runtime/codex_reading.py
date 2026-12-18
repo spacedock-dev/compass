@@ -63,7 +63,6 @@ from .reading import (
     parse_reply,
     recorded_from,
     resolve,
-    valid_prompt_time,
     window_start,
 )
 
@@ -80,7 +79,7 @@ def uncitable_reader_words(
     sid: str,
     *,
     floor: float | None,
-    settled_through: float | None,
+    settled_through: Any,
 ) -> frozenset[str]:
     return reading.settled_reader_words(
         facts, harness, sid, floor=floor, settled_through=settled_through
@@ -117,6 +116,7 @@ def _produce_codex(  # noqa: C901, PLR0911, PLR0913, PLR0915 - ordered gates and
     ) = None,
     record_coverage_lookup: Callable[[], Mapping[str, Any]] | None = None,
     command_counts_lookup: Callable[[], Mapping[str, Any]] | None = None,
+    helper_lines: Mapping[str, str] | None = None,
     helper_counts_lookup: Callable[[], Mapping[str, Any]] | None = None,
     final_source_lookup: FinalLookup | None = None,
     message_source_lookup: MessageLookup | None = None,
@@ -160,6 +160,7 @@ def _produce_codex(  # noqa: C901, PLR0911, PLR0913, PLR0915 - ordered gates and
             read_agent_words,
             failures_only,
             window_start(latest),
+            helper_lines=helper_lines,
         )
 
     ci_record, facts, early = _with_ci(
@@ -278,6 +279,7 @@ def _produce_codex(  # noqa: C901, PLR0911, PLR0913, PLR0915 - ordered gates and
         window_start=window_start(latest),
         scope=scope,
         line_requests=line_request_floors(latest, request_sources, harness, sid),
+        helper_lines=helper_lines,
         recorded=recorded_from(facts, harness, sid, tool_output=tool_output),
         masked_values=tool_output.masked_values if tool_output is not None else (),
         scrub_partial=tool_output.masked_values_partial if tool_output is not None else False,
@@ -293,10 +295,7 @@ def _produce_codex(  # noqa: C901, PLR0911, PLR0913, PLR0915 - ordered gates and
             harness,
             sid,
             floor=_later_direction_floor(latest),
-            settled_through=max(
-                valid_prompt_time(settled_through) or 0.0,
-                valid_prompt_time(row.get("annotation_settled_through")) or 0.0,
-            ),
+            settled_through=reading.settlement(row, settled_through),
         ),
         lean=not failures_only,
     )

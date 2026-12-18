@@ -50,6 +50,7 @@ import secrets
 import threading
 import time
 import unicodedata
+from collections import Counter
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, Literal, NamedTuple, NotRequired, TypedDict
@@ -2049,21 +2050,78 @@ def answers_agent_question(fact: Mapping[str, Any]) -> bool:
     return isinstance(evidence, Mapping) and evidence.get("source") == observer.ANSWER_SOURCE
 
 
+def replayed_helper(row: Mapping[str, Any], key: str, returned: Any) -> bool:
+    """The saved line and evidence window must still describe this return."""
+    saved = row.get("annotation_assessment")
+    if (
+        not key
+        or not isinstance(saved, dict)
+        or saved.get("revision_read") != row.get("annotation_revision")
+    ):
+        return False
+    criterion = records.as_dict(records.as_dict(saved.get("criteria")).get(key))
+    end = valid_prompt_time(saved.get("read_at"))
+    through = valid_prompt_time(saved.get("evidence_through"))
+    at = valid_prompt_time(returned)
+    return bool(
+        at
+        and end
+        and at <= end
+        and (through is None or at <= through)
+        and criterion.get("clause") == row.get("annotation_" + key)
+    )
+
+
+def settlement(row: Mapping[str, Any], through: Any = None, *, prefix: str = "annotation_") -> Any:
+    """Resolve the receipt once. A revision change invalidates its membership."""
+    revision = row.get(prefix + "settled_revision")
+    if revision is not None and revision != row.get(prefix + "revision"):
+        return None
+    reviewed = row.get(prefix + "settled_facts")
+    cutoff = valid_prompt_time(row.get(prefix + "settled_through"))
+    if reviewed is None:
+        return max(cutoff or 0, valid_prompt_time(through) or 0) or None
+    if not revision or not isinstance(reviewed, list) or not cutoff:
+        return None
+    # Fact ids are strings. Reserve None for the older receipt's exclusive boundary.
+    receipt: dict[str | None, float] = {
+        pair[0]: pair[1]
+        for pair in reviewed
+        if isinstance(pair, list)
+        and len(pair) == 2
+        and isinstance(pair[0], str)
+        and valid_prompt_time(pair[1])
+        and pair[1] <= cutoff
+    }
+    before = valid_prompt_time(row.get(prefix + "settled_before"))
+    if before and before <= cutoff:
+        receipt[None] = before
+    return receipt
+
+
+def direction_kept(key: Any, at: float, settled: Any) -> bool:
+    if not isinstance(key, str) or not key.strip():
+        return False
+    if isinstance(settled, dict):
+        return settled.get(key) == at or at < settled.get(None, 0)
+    # A legacy time cannot disambiguate the last tick.
+    return at < (valid_prompt_time(settled) or 0)
+
+
 def unsettled_direction(
     fact: Mapping[str, Any], *, floor: Any, settled: Any = None, until: Any = None
 ) -> bool:
     """A person's direction after the baseline, still open at the reading's cutoff.
 
     Both the correction and the Drift card use this rule, including person-authored gate
-    decisions and the exclusion of a correction copied from Compass. Keep settles through
-    its timestamp; a reading includes directions at its timestamp. An answer to the agent's own
+    decisions and the exclusion of a correction copied from Compass. Keep covers only reviewed
+    identities. A reading includes directions at its timestamp. An answer to the agent's own
     question is the reader's words and no direction to settle; the page's `laterDirections`
     excludes it too.
     """
     # [an answer is not a later direction](docs/design-reading-a-session.md#amended-2026-12-14-owner-an-answer-to-the-agents-question-is-not-a-later-direction)  # noqa: E501
     start = _number(floor)
     at = _number(fact.get("at"))
-    through = _number(settled)
     stopped = _number(until)
     return (
         author_of(fact) == AUTHOR_PERSON
@@ -2071,7 +2129,7 @@ def unsettled_direction(
         and start is not None
         and at is not None
         and at > start
-        and (through is None or at > through)
+        and not direction_kept(fact.get("fact_id"), at, settled)
         and (stopped is None or at <= stopped)
     )
 
@@ -2510,6 +2568,7 @@ def build_ledger(  # noqa: PLR0913 (each is one keyword its caller names)
     *,
     cap_chars: int = LEDGER_SUMMARY_CAP_CHARS,
     tool_output: Mapping[str, str] | None = None,
+    helper_lines: Mapping[str, str] | None = None,
     changed_after: frozenset[tuple[str, str]] = frozenset(),
     read_incomplete: frozenset[tuple[str, str]] = frozenset(),
     read_agent_words: bool = False,
@@ -2625,6 +2684,10 @@ def build_ledger(  # noqa: PLR0913 (each is one keyword its caller names)
             _add_report_fields(
                 row, fact, cap_chars, tool_output, changed_after, read_incomplete, window_start
             )
+            if row.get("subject") == HELPER_SUBJECT:
+                row["work"] = bool(
+                    helper_lines and fact_id in helper_lines and harness in ("claude", "codex")
+                )
         elif fact.get("subject") == CHECK_SUBJECT:
             _add_check_fields(row, fact)
         elif fact.get("type") == CI_CHECK_TYPE:
@@ -3255,7 +3318,7 @@ def cutoff_text(  # noqa: PLR0913 - each keyword is one measured omission the se
     return f"{opening} {tail[0].upper()}{tail[1:]}.{commands}"
 
 
-def _helpers_note(helpers: Mapping[str, Any]) -> str:
+def _helpers_note(helpers: Mapping[str, Any]) -> str:  # noqa: PLR0911 - one sentence per case
     """Whether the records of the helpers this session started were read (#1411).
 
     A helper's checks, commands and file writes are the parent's, read from the helper's own
@@ -3269,6 +3332,10 @@ def _helpers_note(helpers: Mapping[str, Any]) -> str:
     if len(counts) != len(HELPER_COUNT_KEYS):
         return ""
     read, unread = counts
+    if unread and helpers.get("ambiguous_parent") is True:
+        return (
+            " Compass left helper work out because it could not tell which session was its parent."
+        )
     kinds = "checks, commands and file writes"
     started = "this session started"
     records = f"the record of {read} helper" if read == 1 else f"the records of {read} helpers"
@@ -4162,9 +4229,11 @@ def build_prompt(  # noqa: PLR0913, PLR0915 - selection and allocation share one
     `Selection.newest_final` says so for the cutoff. Why:
     docs/design-reading-a-session.md#amended-2026-10-05-owner-the-newest-recorded-final-reply-is-read-whole
     """
-    # The local path and check matcher cannot bind an assignment to a delegated
-    # activity. Keep the run for cutoff accounting but never offer a citation.
-    ledger = [entry for entry in ledger if entry.get("subject") != HELPER_SUBJECT]
+    ledger = [
+        entry
+        for entry in ledger
+        if entry.get("subject") != HELPER_SUBJECT or demonstrates_work(entry)
+    ]
     budget = max(0, max_bytes)
     # The goal's own bound, a quarter of the budget, so it cannot crowd out
     # the record at any realistic cap. Lines are shorter than this by the
@@ -4614,7 +4683,13 @@ def settled_reader_words(
     reader's own sentence for the drift and dates it to the steer (DRC-4920). The first prompt
     and anything before `floor` are the words themselves, not a later direction, and stay out.
     """
-    through = valid_prompt_time(settled_through)
+    facts = tuple(facts)
+    counts = Counter(
+        f.get("fact_id")
+        for f in facts
+        if isinstance(f.get("fact_id"), str)
+        and f.get("source_session") == {"harness": harness, "sid": sid}
+    )
     found: set[str] = set()
     for fact in facts:
         session = fact.get("source_session")
@@ -4627,7 +4702,11 @@ def settled_reader_words(
         fact_id = records.safe_text(fact.get("fact_id"), 160).strip()
         at = valid_prompt_time(fact.get("at"))
         kept = (
-            floor is not None and through is not None and at is not None and floor < at <= through
+            floor is not None
+            and at is not None
+            and floor < at
+            and counts[fact_id] == 1
+            and direction_kept(fact_id, at, settled_through)
         )
         if fact_id and (fact.get(COPIED_FLAG) is True or kept):
             found.add(fact_id)
@@ -4705,7 +4784,7 @@ def creation_undone(reversal: object, clause: str) -> bool:
     )
 
 
-def check_supports(  # noqa: PLR0911 - one return per kind of entry
+def check_supports(  # noqa: C901, PLR0911 - one return per kind of entry
     entry: Mapping[str, Any],
     result: str,
     window_start: float,
@@ -4750,11 +4829,17 @@ def check_supports(  # noqa: PLR0911 - one return per kind of entry
     ):
         # A command that cannot fail carries nothing, whichever verdict is asked for.
         return False
-    if (
-        creation_undone(entry.get("creation_reversal"), clause)
-        or entry.get("subject") == HELPER_SUBJECT
-        or (entry.get("subject") == CHECK_SUBJECT and cannot_fail(entry))
-    ):
+    if creation_undone(entry.get("creation_reversal"), clause):
+        return False
+    if entry.get("subject") == HELPER_SUBJECT:
+        return (
+            is_report
+            and demonstrates_work(entry)
+            and result == RESULT_CONSISTENT
+            and 0 < (_number(entry.get("at")) or 0) <= (_number(entry.get("result_at")) or 0)
+            and not _before_window(entry, window_start)
+        )
+    if entry.get("subject") == CHECK_SUBJECT and cannot_fail(entry):
         return False
     if not is_report and entry.get("subject") != CHECK_SUBJECT:
         return not _subjectless_pi_check(entry)
@@ -5563,7 +5648,7 @@ def _shows_it_done(entry: Mapping[str, Any], window_start: float) -> bool:
         return False
     return (
         str(entry.get("type") or "") == CI_CHECK_TYPE
-        or entry.get("subject") in (CHECK_SUBJECT, CI_SUBJECT, *DONE_SUBJECTS)
+        or entry.get("subject") in (CHECK_SUBJECT, CI_SUBJECT, HELPER_SUBJECT, *DONE_SUBJECTS)
     ) and check_supports(entry, RESULT_CONSISTENT, window_start)
 
 
@@ -7379,6 +7464,7 @@ def resolve(  # noqa: PLR0913 - one keyword per fact the rules read, as `_resolv
     window_start: float = 0.0,
     scope: str = SCOPE_LAST_TURN,
     line_requests: Mapping[str, float] | None = None,
+    helper_lines: Mapping[str, str] | None = None,
     uncitable: frozenset[str] = frozenset(),
     recorded: Recorded | None = None,
     open_call_at: float | None = None,
@@ -7528,7 +7614,12 @@ def resolve(  # noqa: PLR0913 - one keyword per fact the rules read, as `_resolv
         running = _while_running(
             _resolve_one(
                 parsed.get(name) or {},
-                by_index,
+                {
+                    i: e
+                    for i, e in by_index.items()
+                    if e.get("subject") != HELPER_SUBJECT
+                    or (is_outcome_line(name) and (helper_lines or {}).get(e["id"]) == name)
+                },
                 name=name,
                 clause=clause,
                 detail_cap_chars=detail_cap_chars,
@@ -7724,6 +7815,7 @@ def produce(  # noqa: C901, PLR0911, PLR0913, PLR0915 - ordered gates and measur
     ) = None,
     record_coverage_lookup: Callable[[], Mapping[str, Any]] | None = None,
     command_counts_lookup: Callable[[], Mapping[str, Any]] | None = None,
+    helper_lines: Mapping[str, str] | None = None,
     helper_counts_lookup: Callable[[], Mapping[str, Any]] | None = None,
     final_source_lookup: FinalLookup | None = None,
     message_source_lookup: MessageLookup | None = None,
@@ -7821,6 +7913,7 @@ def produce(  # noqa: C901, PLR0911, PLR0913, PLR0915 - ordered gates and measur
             read_agent_words,
             failures_only,
             window_start(latest),
+            helper_lines=helper_lines,
         )
 
     ci_record, facts, early = _with_ci(
@@ -7929,6 +8022,7 @@ def produce(  # noqa: C901, PLR0911, PLR0913, PLR0915 - ordered gates and measur
         window_start=window_start(latest),
         scope=scope,
         line_requests=line_request_floors(latest, request_sources, harness, sid),
+        helper_lines=helper_lines,
         recorded=recorded_from(facts, harness, sid, tool_output=tool_output),
         masked_values=tool_output.masked_values if tool_output is not None else (),
         scrub_partial=tool_output.masked_values_partial if tool_output is not None else False,
@@ -7944,10 +8038,7 @@ def produce(  # noqa: C901, PLR0911, PLR0913, PLR0915 - ordered gates and measur
             harness,
             sid,
             floor=_later_direction_floor(latest),
-            settled_through=max(
-                valid_prompt_time(settled_through) or 0.0,
-                valid_prompt_time(row.get("annotation_settled_through")) or 0.0,
-            ),
+            settled_through=settlement(row, settled_through),
         ),
         lean=not failures_only,
     )
@@ -8194,7 +8285,11 @@ def _ledger_to_read(
     # Both ordinary and multi-prompt readings start here. Account for
     # arrivals after the stop before withholding unbound helper citations.
     if any(entry.get("subject") == HELPER_SUBJECT for entry in kept):
-        kept = [entry for entry in kept if entry.get("subject") != HELPER_SUBJECT]
+        kept = [
+            entry
+            for entry in kept
+            if entry.get("subject") != HELPER_SUBJECT or demonstrates_work(entry)
+        ]
         if not any(entry["type"] != CI_CHECK_TYPE for entry in kept):
             # The check could not produce a result, but the helper does name this session.
             return (), stopped, left_out, WITHHELD_MODEL_FAILED
@@ -8267,7 +8362,7 @@ def _failed_on_record(facts: Sequence[Any], harness: str, sid: str, window_start
     )
 
 
-def _ledger_and_superseded(
+def _ledger_and_superseded(  # noqa: PLR0913 - the evidence admitted at this press
     facts: list[Mapping[str, Any]],
     harness: str,
     sid: str,
@@ -8276,6 +8371,8 @@ def _ledger_and_superseded(
     read_agent_words: bool,
     failures_only: bool,
     window: float | None = None,
+    *,
+    helper_lines: Mapping[str, str] | None = None,
 ) -> tuple[tuple[LedgerEntry, ...], int]:
     """`produce`'s ledger, and under `failures_only` how many failures a later pass left out."""
     args: dict[str, Any] = {
@@ -8287,7 +8384,7 @@ def _ledger_and_superseded(
     }
     if failures_only:
         return failure_ledger(facts, harness, sid, cap_chars=LEDGER_SUMMARY_CAP_CHARS, **args)
-    ledger = build_ledger(facts, harness, sid, **args)
+    ledger = build_ledger(facts, harness, sid, helper_lines=helper_lines, **args)
     if tails is None:
         # With no destination only the helper's timing belongs in the window gate.
         ledger += tuple(

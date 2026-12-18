@@ -47,6 +47,18 @@ def first_line_meta(
         return m
 
 
+def codex_parent(meta: dict[str, Any]) -> str | None:
+    """Only a complete head can rule out a second, conflicting parent."""
+    spawn = records.as_dict(
+        records.as_dict(records.as_dict(meta.get("source")).get("subagent")).get("thread_spawn")
+    )
+    key = "parent_thread_id"
+    parent = meta.get(key, spawn.get(key))
+    if isinstance(parent, str) and parent.strip() and spawn.get(key, parent) == parent:
+        return parent
+    return None
+
+
 def codex_meta(config: RuntimeConfig, state: RuntimeState, path: str) -> dict[str, Any]:
     """Codex session_meta: identity, cwd, entrypoint and subagent thread lineage."""
 
@@ -73,13 +85,13 @@ def codex_meta(config: RuntimeConfig, state: RuntimeState, path: str) -> dict[st
         )
         return {
             "session_id": p.get("session_id") or p.get("id"),
+            # The thread fallback is not a claim about the root on older heads.
+            "declared_root": p.get("session_id"),
             # Current Codex subagent metadata carries two identities: session_id
             # is the top-level root and id is this rollout thread. Collection
             # groups on the former; nested-parent traversal needs the latter.
             "thread_id": p.get("id") or p.get("session_id"),
-            "parent_session_id": (
-                spawn.get("parent_thread_id") if isinstance(spawn, dict) else None
-            ),
+            "parent_session_id": codex_parent(p),
             "cwd": p.get("cwd"),
             # Only the measured source literals classify an entrypoint. IDE and child-source
             # objects say nothing about an interactive terminal; originator is not a fallback.
@@ -117,7 +129,7 @@ CODEX_HEAD_PREFIX_BYTES = 4096
 
 
 def codex_child_head(path: str) -> dict[str, Any]:
-    """A child rollout's root, thread and parent from the opening of its head alone, or {}.
+    """A child rollout's root and thread from the opening of its head alone, or {}.
 
     For a head `codex_meta` cannot parse, such as one past the first-line cap: a child whose head is
     too long would otherwise be neither found nor counted.
@@ -134,7 +146,7 @@ def codex_child_head(path: str) -> dict[str, Any]:
     return {
         "session_id": found[1].decode(),
         "thread_id": found[2].decode(),
-        "parent_session_id": found[3].decode(),
+        "parent_session_id": None,
         "subagent": True,
     }
 

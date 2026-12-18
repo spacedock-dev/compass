@@ -11,8 +11,8 @@ write, and the focused route draws a level only while every part still matches:
   hold a path);
 - `history`, the semantic-history bucket's lineage and generation after the press's own update;
 - `transcript_bytes`, the size of the transcript the press stamped before it read;
-- `direction_at`, the time of the reader's latest direction the check measured against, kept by
-  value so a 24-hour prune cannot erase it.
+- `direction_at`, the latest direction time, with `directions` holding each fact id
+  and time so a prune cannot hide another message at the same moment.
 
 The Not accurate mark is not a part: it lives on the same entry and is read live.
 
@@ -28,7 +28,7 @@ from __future__ import annotations
 import hashlib
 import math
 import re
-from typing import TYPE_CHECKING, Any, NamedTuple, TypedDict
+from typing import TYPE_CHECKING, Any, NamedTuple, NotRequired, TypedDict
 
 from . import codex_holds, levels, reading
 
@@ -74,6 +74,7 @@ class Record(TypedDict):
     history: History
     transcript_bytes: int
     direction_at: float | None
+    directions: NotRequired[list[list[Any]]]
 
 
 class Held(NamedTuple):
@@ -110,7 +111,7 @@ def _hex(value: Any) -> str | None:
 
 def validate(value: Any) -> Record | None:
     """A record exactly as this build writes it, or None. Closed: an extra key is not one."""
-    if not isinstance(value, dict) or set(value) != set(Record.__annotations__):
+    if not isinstance(value, dict) or set(value) | {"directions"} != set(Record.__annotations__):
         return None
     history = value.get("history")
     if not isinstance(history, dict) or set(history) != set(History.__annotations__):
@@ -131,7 +132,7 @@ def validate(value: Any) -> Record | None:
         or (direction is not None and direction_at is None)
     ):
         return None
-    return {
+    result: Record = {
         "v": VERSION,
         "read_at": read_at,
         "project": project,
@@ -139,6 +140,25 @@ def validate(value: Any) -> Record | None:
         "transcript_bytes": size,
         "direction_at": direction_at,
     }
+
+    if "directions" in value:
+        pairs = value["directions"]
+        if (
+            not isinstance(pairs, list)
+            or not 0 < len(pairs) <= 1024
+            or any(
+                not isinstance(pair, list)
+                or len(pair) != 2
+                or not isinstance(pair[0], str)
+                or len(pair[0]) > 160
+                or _time(pair[1]) is None
+                for pair in pairs
+            )
+            or max(pair[1] for pair in pairs) != direction_at
+        ):
+            return None
+        result["directions"] = pairs
+    return result
 
 
 def _mark(value: Any, key: str) -> History | None:
@@ -191,6 +211,14 @@ def capture(
     size = _count(transcript_bytes, 0)
     if read_at is None or history is None or size is None:
         return None
+    who = {"harness": row.get("harness"), "sid": row.get("sid")}
+    pairs = [
+        [fact.get("fact_id") or "", fact["at"]]
+        for fact in codex_holds.eligible_facts(facts)
+        if isinstance(fact, dict)
+        and fact.get("source_session") == who
+        and reading.unsettled_direction(fact, floor=floor, until=read_at)
+    ]
     return validate(
         {
             "v": VERSION,
@@ -198,8 +226,23 @@ def capture(
             "project": project_digest(key),
             "history": dict(history),
             "transcript_bytes": size,
-            "direction_at": latest_direction(row, facts, floor=floor, until=read_at),
+            "direction_at": max((at for _, at in pairs), default=None),
+            **({"directions": pairs} if pairs else {}),
         }
+    )
+
+
+def _open(record: Record, receipt: Any, floor: float) -> bool:
+    # Retain every identity across compaction. The newest alone can be
+    # answered while an older direction (or another on its tick) is open.
+    at = record["direction_at"]
+    if at is None or at <= floor:
+        return False
+    pairs = record.get("directions")
+    if not pairs:
+        return isinstance(receipt, dict) or at >= (_time(receipt) or 0)
+    return len({key for key, _ in pairs}) != len(pairs) or any(
+        stamp > floor and not reading.direction_kept(key, stamp, receipt) for key, stamp in pairs
     )
 
 
@@ -217,14 +260,7 @@ def check_level(
     """Snapshot the result before later work can change the page's recomputed level."""
     if record is None or row.get("harness") != "claude":
         return levels.NOT_ENOUGH
-    direction = record["direction_at"]
-    # Keep can land after the board snapshot. Use the same cutoff as the
-    # producer, including the annotation it checked before the call.
-    settled = (
-        max(_time(settled_through) or 0.0, _time(row.get("annotation_settled_through")) or 0.0)
-        or None
-    )
-    if direction is not None and (settled is None or direction > settled):
+    if _open(record, reading.settlement(row, settled_through), 0):
         return levels.NOT_ENOUGH
     sid = str(row["sid"])
     who = {"harness": "claude", "sid": sid}
@@ -304,8 +340,7 @@ def held(  # noqa: PLR0911 - one answer per part, in the order the reader is tol
     if read_at is None or record["read_at"] != read_at:
         return Held(False, PART_OTHER_READING)
     at = record["direction_at"]
-    settled = _time(row.get("annotation_settled_through"))
-    if at is not None and floor is not None and at > floor and (settled is None or at > settled):
+    if at is not None and floor is not None and _open(record, reading.settlement(row), floor):
         return Held(False, PART_ANSWER if _only_an_answer_at(row, facts, at) else PART_DIRECTION)
     key = project_key(row)
     if not key or record["project"] != project_digest(key):

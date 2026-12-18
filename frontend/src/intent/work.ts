@@ -234,6 +234,24 @@ export function workSource(
           fact['type'] === 'user_message' ? { ...fact, boardHoldVersion: version } : fact,
         )
     : [];
+  // Collapse overlap between pages, preserving duplicate directions within either page.
+  const extras = new Map<string, Row[]>();
+  for (const source of [facts, record?.entries ?? []]) {
+    const previous = new Map<string, Row>();
+    const repeats = new Map<string, Row[]>();
+    for (const item of source) {
+      if (item['type'] !== 'user_message') continue;
+      const id = String(item['fact_id'] || '');
+      const prior = previous.get(id);
+      if (prior) {
+        const group = repeats.get(id) ?? [];
+        group.push(prior);
+        repeats.set(id, group);
+      }
+      previous.set(id, item);
+    }
+    for (const [key, group] of repeats) extras.set(key, group);
+  }
   const merged = new Map(facts.map((fact) => [String(fact['fact_id'] || ''), fact]));
   for (const fact of record?.entries ?? []) {
     /* The record wins a conflict, but a page read while the server's message index was still building
@@ -254,7 +272,10 @@ export function workSource(
         : {}),
     });
   }
-  const all = workEntries(session, record ? { facts: [...merged.values()] } : { facts });
+  const all = workEntries(
+    session,
+    record ? { facts: [...merged.values(), ...Array.from(extras.values()).flat()] } : { facts },
+  );
   const entries = all.filter((row) => !row.readOnly);
   const others = all.filter((row) => row.type !== 'tool_report');
   const otherTotal = all.filter((row) => row.type !== 'tool_report').length;
@@ -521,7 +542,29 @@ export function conflictCandidates(
   draft: Pick<PromptCandidate, 'at'> | null,
 ): WorkEntry[] {
   const settled = nextNumber(annotation?.['settled_through']);
-  return laterDirections(annotation, entries, session, draft).filter(
-    (entry) => settled === null || (nextNumber(entry.at) ?? 0) > settled,
-  );
+  const later = laterDirections(annotation, entries, session, draft);
+  const reviewed = annotation?.['settled_facts'];
+  const revision = annotation?.['settled_revision'];
+  if (revision != null && revision !== annotation?.['revision']) return later;
+  const counts = new Map<string, number>();
+  for (const { id } of later) counts.set(id, (counts.get(id) ?? 0) + 1);
+  return later.filter(({ id, at }) => {
+    if (!id || counts.get(id) !== 1 || settled === null) return true;
+    const before = nextNumber(annotation?.['settled_before']);
+    if (revision && before !== null && before <= settled && typeof at === 'number' && at < before)
+      return false;
+    if (reviewed == null) return (nextNumber(at) ?? 0) >= settled;
+    return (
+      !revision ||
+      !Array.isArray(reviewed) ||
+      !reviewed.some(
+        (pair) =>
+          Array.isArray(pair) &&
+          pair[0] === id &&
+          pair[1] === at &&
+          typeof at === 'number' &&
+          at <= settled,
+      )
+    );
+  });
 }

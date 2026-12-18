@@ -1,8 +1,8 @@
 {
   "document": {
-    "bytes": 2674955,
+    "bytes": 2677075,
     "file": "react.html",
-    "sha256": "84a0833389d5558085ec5f41f9e0576a1d68eb4e37f1054ab679ad9854bd1ecb"
+    "sha256": "0192cd91aaea4138438556efd44e4e2f920e09fae64350beb14c989cd8c15250"
   },
   "format": 1,
   "frontend": "react",
@@ -671,7 +671,7 @@
       },
       {
         "file": "frontend/src/drift/correction.ts",
-        "sha256": "b805240e4f4c65c3c0c8f85f06bceba51b03b4c994a759d9439f8125764c3480"
+        "sha256": "fa71c0958633f1ebbf53d0d7420443ca8313d2e13032f8257a814e294967492c"
       },
       {
         "file": "frontend/src/drift/drift.css",
@@ -707,7 +707,7 @@
       },
       {
         "file": "frontend/src/drift/level.ts",
-        "sha256": "55cc290561d2ffea45b735eb86eb5ace6d58e083b57d030e061e711f630ad887"
+        "sha256": "8d40e9332dbd93282c7e69ca134effff0dd823ed91b81c4c22275881e97d3806"
       },
       {
         "file": "frontend/src/drift/longOutcome.ts",
@@ -715,7 +715,7 @@
       },
       {
         "file": "frontend/src/drift/model.ts",
-        "sha256": "56dad7e9732290a47901b39adb34d2e965fdb6a30b6262492d2f064248c48e55"
+        "sha256": "573ccf47c9505fee778f175ac27c92150c5f0a6d97d1021cd481d494ddd1ec2d"
       },
       {
         "file": "frontend/src/drift/monitor.ts",
@@ -755,7 +755,7 @@
       },
       {
         "file": "frontend/src/drift/shape.ts",
-        "sha256": "111fe4ca575c61095eeeb29a8383b492044bc3341ff70d8aa22d7b0ba61ebc73"
+        "sha256": "7cb1e8959a72d99044ffa789b6e30b8cd0f542cb8c3c170899cccf132c18b5c6"
       },
       {
         "file": "frontend/src/drift/state.ts",
@@ -867,7 +867,7 @@
       },
       {
         "file": "frontend/src/intent/annotation.ts",
-        "sha256": "8de5c2cb0876452a8bd47f390bc96ae056af5e80bf9e0cc0b10a2de137ca4855"
+        "sha256": "a5941ea74356308fbb015250ac6e0868be349f2647cf81fdfaeccdf920eba6f9"
       },
       {
         "file": "frontend/src/intent/api.ts",
@@ -887,7 +887,7 @@
       },
       {
         "file": "frontend/src/intent/directions.ts",
-        "sha256": "ed51dcfd97f8dbd31d06d8926394b0c4f250d791151fd63a5f648275a7d6e8d0"
+        "sha256": "fed3ca761402fd161d4af30f91e6cd3232260c07f5423e6cb6b18ec264cda240"
       },
       {
         "file": "frontend/src/intent/edit.ts",
@@ -951,7 +951,7 @@
       },
       {
         "file": "frontend/src/intent/work.ts",
-        "sha256": "f14ce8d5eddd156edc03680aad512b1ce18e59b5de52901f9827b04d5278dabf"
+        "sha256": "328aaccea489fcd19fb06e32b999dd37af84feea1f1d12ab8c36a5f82c5d4217"
       },
       {
         "file": "frontend/src/language/glossary.ts",

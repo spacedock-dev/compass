@@ -242,10 +242,20 @@ class AReadingIsSentThePullRequestAndSkillFacts(base.AClaudeCodeReadingProducer)
         self.assertEqual("", why)
         return cast("dict[str, Any]", cast("Any", assessment)["criteria"]["line_1"])
 
-    def test_the_reader_is_never_told_a_helper_only_window_has_no_record(self) -> None:
-        helper = base.entry(
-            id="fact:h1", type="tool_report", subject="helper", at=200.0, result_at=300.0
+    def _unmatched_helper(self) -> reading.LedgerEntry:
+        # An unmatched helper gets its work flag from the same join as a matched one.
+        (helper,) = reading.build_ledger(
+            [{**skill_fact(at=200), "subject": "helper", "result_at": 300}],
+            "claude",
+            "s1",
+            tool_output={},
+            helper_lines={"another-helper": "line_1"},
         )
+        self.assertFalse(reading.demonstrates_work(helper))
+        return helper
+
+    def test_the_reader_is_never_told_a_helper_only_window_has_no_record(self) -> None:
+        helper = self._unmatched_helper()
         kept, _, _, why = reading._ledger_to_read((helper,), {}, "final", 100.0)
         self.assertEqual((), kept)
         self.assertEqual(reading.WITHHELD_MODEL_FAILED, why)
@@ -257,9 +267,7 @@ class AReadingIsSentThePullRequestAndSkillFacts(base.AClaudeCodeReadingProducer)
         self.assertFalse(self.prompts)
 
     def test_the_reader_can_cite_their_message_but_never_the_helper_beside_it(self) -> None:
-        helper = base.entry(
-            id="fact:h1", type="tool_report", subject="helper", at=200.0, result_at=300.0
-        )
+        helper = self._unmatched_helper()
         person = base.person_entry(at=150.0)
         kept, _, _, why = reading._ledger_to_read((person, helper), {}, "final", 100.0)
         self.assertEqual(((person,), ""), (kept, why))

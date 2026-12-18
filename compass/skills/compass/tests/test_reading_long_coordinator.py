@@ -21,6 +21,7 @@ from compass_runtime import (
     observer,
     reading,
     reading_evidence,
+    reading_final_call,
     reading_route,
     reading_source_collect,
     semantic_history,
@@ -605,7 +606,20 @@ class ActualLongCoordinatorTest(unittest.TestCase):
         self.assertEqual([{"at": self.fixture.now, "outcome": "high"}], saved.get("check_attempts"))
 
     def test_a_reader_keeps_the_long_check_level_when_keep_follows_the_snapshot(self) -> None:
-        saved = self.actual_case(history=True, keep_after_snapshot=True)
+        observed = []
+        original = reading_final_call._request_data
+
+        def observe(inputs: reading_final_call.Inputs) -> Any:
+            data = original(inputs)
+            observed.append(data[1])
+            return data
+
+        with mock.patch.object(reading_final_call, "_request_data", side_effect=observe):
+            saved = self.actual_case(history=True, keep_after_snapshot=True)
+        receipt = saved["reading_evidence"]
+        assert receipt is not None
+        identities = {key for key, _ in receipt["directions"]}
+        self.assertTrue(identities and observed and identities <= observed[-1], observed)
         self.assertEqual([{"at": self.fixture.now, "outcome": "high"}], saved.get("check_attempts"))
 
     def test_a_completed_long_reading_keeps_the_record_of_what_it_read(self) -> None:
@@ -854,7 +868,13 @@ class ActualLongCoordinatorTest(unittest.TestCase):
             fixture.row[reading.COPIED_PROMPTS] = [
                 {"fact_id": f["fact_id"]} for f in prompts[:copies]
             ]
-        if keep_after_snapshot:
+        if keep_after_snapshot or settled:
+            assert fixture.collection.evidence is not None
+            reviewed = [
+                [f["fact_id"], f["at"]]
+                for f in fixture.collection.evidence.facts
+                if f["type"] == "user_message"
+            ]
             self.assertIsNone(fixture.row.get("annotation_settled_through"))
             self.assertEqual(
                 "stored",
@@ -863,13 +883,16 @@ class ActualLongCoordinatorTest(unittest.TestCase):
                     fixture.env.state,
                     "claude",
                     fixture.row["sid"],
-                    through=fixture.now,
+                    through=max(at for _, at in reviewed),
+                    reviewed=reviewed,
                     now=fixture.now,
                     expected_revision=1,
                 ),
             )
         if settled:
-            fixture.row["annotation_settled_through"] = fixture.now
+            fixture.row = annotation_store.with_settlement(
+                fixture.row, annotation_store.load(fixture.config)[0]
+            )
         if history:
             # A published row names its project, and the Session page a reader pressed from has
             # already filed the project's history.

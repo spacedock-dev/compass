@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect, userEvent, waitFor, within } from 'storybook/test';
-import { DriftScenario, fact, type Scenario } from './drift.scenario';
+import { openSessionTechnicalTab } from './sessionTechnical';
+import { DEPARTURE_READING, DriftScenario, fact, type Scenario } from './drift.scenario';
 
 /* The sentence "About this record" gives of what the whole scan of a session found: the check runs and their
    latest results, the files written, what was counted and not listed, and, where the session wrote the file a
@@ -268,3 +269,49 @@ export const NoHelperReturned: Story = {
     await expect(node).toHaveTextContent('No check ran');
   },
 };
+
+function helperLine(verified: boolean): Story {
+  const clause = 'Review src/a.py';
+  const line = { ...DEPARTURE_READING.criteria.line_1, clause };
+  return {
+    args: {
+      scenario: {
+        session: {
+          annotation_line_1: clause,
+          annotation_assessment: {
+            ...DEPARTURE_READING,
+            criteria: { ...DEPARTURE_READING.criteria, line_1: line },
+          },
+        },
+        facts: [fact('c2', 500, { subject: 'helper', result_at: 600, summary: 'The helper ran.' })],
+        work: {
+          drift_views: verified
+            ? [
+                {
+                  harness: 'claude',
+                  sid: 's1',
+                  revision: 3,
+                  read_at: 1000,
+                  lines: [{ key: 'line_1', ...line }],
+                },
+              ]
+            : [],
+        },
+      },
+    },
+    play: async ({ canvasElement }) => {
+      await openSessionTechnicalTab('Evidence', canvasElement);
+      await waitFor(() => {
+        const item = Array.from(canvasElement.querySelectorAll('[data-next-result-state]')).find(
+          (node) => node.textContent?.includes(clause),
+        );
+        expect(item).toHaveAttribute(
+          'data-next-result-state',
+          verified ? 'consistent' : 'cant-tell',
+        );
+      });
+    },
+  };
+}
+export const AVerifiedHelperSupportsTheMatchingLine = helperLine(true);
+export const WithoutTheMatchTheLineStaysOpen = helperLine(false);

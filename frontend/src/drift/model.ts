@@ -1,5 +1,5 @@
 import { nextNumber } from '../api/bootstrap';
-import { compatSessKey } from '../api/identity';
+import { compatSessKey, contextKey } from '../api/identity';
 import type { SessionIdentity } from '../api/types';
 import { annotateOn, annotationOf, storeUnreadable, type Annotation } from '../intent/annotation';
 import { identityOf } from '../intent/context';
@@ -22,7 +22,7 @@ import {
 import { endedAt, nativeSession, type Row } from '../observed';
 import type { RecordEntry } from '../store/board';
 import { harnessLabels } from '../sessions/rows';
-import { analysisLevel, liveEstimate, type Contexts, type DriftLevel } from './level';
+import { analysisLevel, liveEstimate, workOf, type Contexts, type DriftLevel } from './level';
 import { ciEntries } from './ciRead';
 import { resultStale, type Stale } from './result';
 import { readingJob, readingRoute } from './route';
@@ -180,6 +180,7 @@ function readingParts(input: ModelInput) {
      whether a baseline is settled. */
   const openDirections = annotate ? conflictCandidates(annotation, entries, session, draft) : [];
   const unsettled = openDirections.length > 0;
+  const focus = contexts.get(contextKey(input.projectKey, session as never));
   const shape = raw
     ? readingShape(
         raw,
@@ -190,6 +191,11 @@ function readingParts(input: ModelInput) {
         (line) => lineSource(line, source),
         lineRequestFloors(session, annotation, source),
         openDirections,
+        focus && focus.revision === payload['generated'] && focus.error === null
+          ? workOf(contexts, input.projectKey, session, 'drift_views').find(
+              (view) => view && compatSessKey(view) === compatSessKey(session),
+            )
+          : undefined,
       )
     : null;
   const generated = nextNumber(payload['generated']) ?? 0;

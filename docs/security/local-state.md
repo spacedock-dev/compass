@@ -699,7 +699,8 @@ The operator-cockpit prototype also reads dispatch evidence:
 - `project_context.claude_tool_reports` reads Claude Code and subagent `Bash` calls,
   plus paths (`file_path` or `notebook_path`) and result error flags for `Write`, `Edit`,
   `MultiEdit` and `NotebookEdit`. For helpers, `project_context._HelperStream` reads the
-  TaskOutput task id, launch and return ids and statuses, never the assignment or report.
+  TaskOutput id, launch and return ids and statuses, directory, isolation, name and
+  SendMessage target. It matches the prompt locally.
   The scan also reads the `skill` name of a `Skill` call (never its arguments), and for a pull request
   `toolUseResult.gitOperation.pr` (`number`, `url`, `action`), never the command or its output. Both
   require a recognized shape. [Tool output in a Claude
@@ -717,15 +718,15 @@ The operator-cockpit prototype also reads dispatch evidence:
   "Full-history forked agents inherit the parent agent type...", "agent path `...` already exists",
   "Provide either message or items, but not both"), by an anchored match over the output as it was
   recorded, with nothing parsed. Any other answer keeps the spawn counted. Nothing else of either
-  output is kept. Helper pairing reads launch and child turn metadata. [Tool output in a Codex reading](readings.md#tool-output-in-a-codex-reading) states the
-  bounds of the rest.
+  output is kept. Pairing reads launch and child turns, directories and message targets.
+  It matches spawn and follow-up messages locally.
+  [Codex output limits](readings.md#tool-output-in-a-codex-reading).
 
-These reads execute no command. In total, seventeen expressions in `compass_runtime`
+These reads run no command. In total, eighteen expressions in `compass_runtime`
 reach an input payload. `test_documentation` checks the counts and modules.
-DEC-23's named read for the checks a Claude Code session ran is the eighth, and
-[its entry](readings.md#tool-output-in-a-claude-code-reading) states its bounds. The ninth is the same
-ruling's read of a Codex session's commands, which is neither an `input` nor an `arguments` read
-and is counted by its own fields, every output field a command item carries among them. The tenth
+The eighth reads [Claude Code checks](readings.md#tool-output-in-a-claude-code-reading).
+The ninth reads Codex commands, counting command item fields including every output field
+separately from `input` and `arguments`. The tenth
 is that read's one look at a `write_stdin` call's `arguments`, parsed only to ask whether its
 `chars` is empty; nothing of them is kept. The eleventh is its look at an `exec` script's `input`,
 read only to ask whether a `write_stdin` call in it sends anything but an empty `chars`; nothing of

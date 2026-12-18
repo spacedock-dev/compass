@@ -56,6 +56,8 @@
           "revision": 2,
           "revision_count": 2,
           "settled_at": null,
+          "settled_before": null,
+          "settled_facts": null,
           "settled_revision": null,
           "settled_through": null,
           "sid": "a1b2c3d4",
@@ -66,7 +68,7 @@
     },
     "headers": {
       "Cache-Control": "no-store",
-      "Content-Length": "1169",
+      "Content-Length": "1212",
       "Content-Security-Policy": "frame-ancestors 'none'; object-src 'none'; base-uri 'none'",
       "Content-Type": "application/json"
     },

@@ -255,7 +255,7 @@ class APersonAnalyzesADraft(unittest.TestCase):
         self,
     ) -> None:
         through = 1_700_000_050.0
-        payload = {**self.payload, "settle_through": through}
+        payload = {**self.payload, "settle_through": through, "reviewed": [["m", through]]}
         payload.pop("consent_token", None)
         with (
             self.route._counting_model(harness="claude") as calls,
@@ -310,7 +310,11 @@ class APersonAnalyzesADraft(unittest.TestCase):
                 ):
                     status, raw = self.route._post(
                         port,
-                        {**self.payload, "settle_through": 1_700_000_050.0},
+                        {
+                            **self.payload,
+                            "settle_through": 1_700_000_050.0,
+                            "reviewed": [["m", 1_700_000_050.0]],
+                        },
                         path="/api/annotate",
                     )
                 answer = json.loads(raw)
@@ -376,7 +380,10 @@ class APersonAnalyzesADraft(unittest.TestCase):
                             {
                                 **self.route._press(**self.payload),
                                 **(
-                                    {"settle_through": 1_700_000_050.0}
+                                    {
+                                        "settle_through": 1_700_000_050.0,
+                                        "reviewed": [["m", 1_700_000_050.0]],
+                                    }
                                     if boundary.startswith("Keep")
                                     else {}
                                 ),

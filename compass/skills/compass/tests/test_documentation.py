@@ -3333,7 +3333,8 @@ class IrreversibleActionsContractDocumentationTest(unittest.TestCase):
                 "claude_data.py": 2,
                 "codex.py": 1,
                 "compass_turns.py": 2,
-                "project_context.py": 7,
+                # Includes the local Codex dispatch match for a helper citation.
+                "project_context.py": 8,
                 "reading_long_coordinator.py": 1,
                 "reading_long_diagnostics.py": 3,
                 "reading_long_reconcile.py": 4,
@@ -3342,9 +3343,7 @@ class IrreversibleActionsContractDocumentationTest(unittest.TestCase):
             },
             self.counted(self.INPUT_READS),
         )
-        self.assertIn(
-            "seventeen expressions in `compass_runtime` reach an input payload", self.FLAT
-        )
+        self.assertIn("eighteen expressions in `compass_runtime` reach an input payload", self.FLAT)
         self.assertIn(
             "Long coordinator, worker, reconciliation and diagnostic `input` fields are closed "
             "call measurements, not tool payloads.",

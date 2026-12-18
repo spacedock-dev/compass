@@ -524,6 +524,15 @@ class NativeProducerTest(unittest.TestCase):
         unbound = self.call_prepare(recovered_sources=()).prepared
         assert unbound is not None
         self.assertIsNone(unbound.context.value()["provenance"]["lines"][0]["requested_at"])
+        legacy = self.call_prepare(settled_through=requested["at"]).prepared
+        assert legacy is not None
+        self.assertNotIn(requested["fact_id"], legacy.context.value()["settlement"]["uncitable"])
+        self.row.update(
+            annotation_revision=self.revision["n"],
+            annotation_settled_revision=self.revision["n"],
+            annotation_settled_through=requested["at"],
+            annotation_settled_facts=[[requested["fact_id"], requested["at"]]],
+        )
         prepared = self.call_prepare(
             settled_through=requested["at"], recovered_sources=recovered
         ).prepared
