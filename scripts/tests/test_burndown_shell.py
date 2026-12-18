@@ -1,5 +1,5 @@
 """The burndown skill's shell scripts: both parse, `capped.sh` records how its command ended and
-kills the whole process group at the deadline, and `restack.sh` refuses to run without the
+kills the whole process tree at the deadline, and `restack.sh` refuses to run without the
 generated paths it may resolve."""
 
 from __future__ import annotations

@@ -530,3 +530,13 @@ Measured on the open-issues burndown of 2026-12-18, each a recurring cost:
   failed with `EPERM` and two builds spent their last minutes retrying. The profile now points
   npm's cache into the run directory.
 
+
+## [Caps end the whole process tree](cards/delegate.md#dispatch), 2026-12-18
+
+- On the open-issues burndown of 2026-12-18, two AGY lenses (lens-f4-b-r1, lens-w2-b-r1) reached
+  their caps and left `unittest` grandchildren running. `capped.sh` killed only its command's
+  process group, and a test that starts its child in a new session takes that child out of the
+  group. At the cap or on a stop it now also walks the parent links `ps` prints from the command,
+  freezes what it finds, and signals each process and each group one of them leads. Where setpgid
+  is refused the walk alone does it. `dispatch.py stop` already walked the tree; its test now
+  proves a grandchild in another session goes too.

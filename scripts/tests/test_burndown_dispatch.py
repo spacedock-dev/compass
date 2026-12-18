@@ -652,5 +652,70 @@ class StopAndRelaunchTest(LaunchFixture):
         self.assertEqual(dispatch.relaunch_label({"jobs": {}}, "lens-g2-a"), "lens-g2-a-r1")
 
 
+# A delegate that starts a test runner which leaves the job's process group, as a test that starts
+# its child in a new session does. It writes "<child pid> <grandchild pid>" once both are running.
+ESCAPING_CHILD = """
+import os, subprocess, sys, time
+grandchild = subprocess.Popen(
+    [sys.executable, "-c", "import time; time.sleep(120)"], start_new_session=True
+)
+with open(sys.argv[1] + ".tmp", "w") as handle:
+    handle.write(f"{os.getpid()} {grandchild.pid}")
+os.replace(sys.argv[1] + ".tmp", sys.argv[1])
+time.sleep(120)
+"""
+
+
+class ProcessTreeTest(LaunchFixture):
+    """A capped or stopped job leaves nothing running, even a grandchild in another session."""
+
+    # Waits out a real two-second cap and the kill of processes outside the job's group.
+    REAL_TIME_TESTS = True
+
+    def setUp(self) -> None:
+        super().setUp()
+        patcher = mock.patch.dict(os.environ, {"CAPPED_GRACE_SECONDS": "0"})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.pids_file = self.root / "pids.txt"
+
+    def start_escaping_job(self, label: str, typical: float) -> tuple[dict[str, Any], list[int]]:
+        args = self.args(label, sys.executable, "-c", ESCAPING_CHILD, str(self.pids_file))
+        args.typical = typical
+        job = dispatch.launch(self.run_dir, args, PROFILE)
+        deadline = time.time() + 10
+        while not self.pids_file.is_file() and time.time() < deadline:
+            time.sleep(0.05)
+        pids = [int(pid) for pid in self.pids_file.read_text(encoding="utf-8").split()]
+        self.addCleanup(self.kill_leftovers, pids)
+        self.assertNotEqual(os.getpgid(pids[1]), os.getpgid(pids[0]), "the grandchild escaped")
+        return job, pids
+
+    @staticmethod
+    def kill_leftovers(pids: list[int]) -> None:
+        for pid in pids:
+            with contextlib.suppress(ProcessLookupError, PermissionError):
+                os.kill(pid, 9)
+
+    def assert_all_gone(self, pids: list[int]) -> None:
+        deadline = time.time() + 5
+        while time.time() < deadline and any(bdlib.proc_start(pid) for pid in pids):
+            time.sleep(0.05)
+        self.assertEqual([pid for pid in pids if bdlib.proc_start(pid)], [], "left running")
+
+    def test_a_stopped_job_leaves_no_child_or_grandchild_running(self) -> None:
+        job, pids = self.start_escaping_job("lens-g1-b", typical=1)
+        dispatch.stop(self.run_dir, "lens-g1-b", "the cap is not the point here")
+        self.assert_all_gone([int(job["pid"]), *pids])
+
+    def test_a_job_at_its_cap_leaves_no_child_or_grandchild_running(self) -> None:
+        # Two minutes of typical time is a cap of two seconds.
+        job, pids = self.start_escaping_job("lens-g1-b", typical=2 / 120)
+        self.assertEqual(job["cap_s"], 2)
+        record = wait_for(Path(job["exit_file"]), seconds=20)
+        self.assertEqual(record["reason"], "timeout")
+        self.assert_all_gone(pids)
+
+
 if __name__ == "__main__":
     unittest.main()
