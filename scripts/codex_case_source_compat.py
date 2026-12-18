@@ -379,17 +379,6 @@ COMPATIBLE_PARSER_STAMPS: dict[str, str] = {
     "e0a76fab025e93c6765cea202a13b9cf6cd7ba733532f707294bacf4b5f95ea6": (
         "d0f843f5f0ace2ad1e1eab635985b2fb9736a7ab84eb5ac289691901ba854c1e"
     ),
-    # Check-evidence timing changes how live readings bound CI polls and order tied activity. The
-    # synthetic Codex case derivation output is unchanged.
-    "de5fc4def1e5b5f76201de1b91b3b05e9b510205436b4f8ea9be6990cb6daa27": (
-        "86a2eff36e064d7488dfb0492707688b62ba76eb714546dbd7dc2e7866102214"
-    ),
-    "9722aa852e25f0f693c8567cd2a39030bfe9445d9e4a387f4844e7cde11f5888": (
-        "4255678a3fc43ca41d339ccf36644a053530381253fe6ff4f53dafa13fdbea4c"
-    ),
-    "9ca3252687c7ba1fc52fcbce665bf7ab58c8247668de86697df7a79f4cd9dcab": (
-        "d0f843f5f0ace2ad1e1eab635985b2fb9736a7ab84eb5ac289691901ba854c1e"
-    ),
     # Only the dashboard's CodexGoalModel notice and pause handling and _observe_session stop result
     # changed. Offline Codex case derivation calls neither.
     "7484dc3395c816ad415ac62e04148fbce6cb05700316516ff91f696611f43e43": (
