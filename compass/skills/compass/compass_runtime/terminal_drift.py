@@ -118,13 +118,16 @@ EARLIER_LEVEL: Final = "Earlier level"
 PROMPT_TIME_UNPUBLISHED: Final = (
     "The prompt time was not published, so it cannot be adopted. Type a goal to check progress."
 )
+_REVIEW_RECIPIENT: Final = (
+    "Review What is sent on the session page to see who will receive the check."
+)
 PROVIDER_CHANGED: Final = (
-    "The reader for this session changed while this was sending, so nothing was sent; "
-    "run it again to read who reads it now."
+    "The reader for this session changed while this was sending, so nothing was sent. "
+    f"{_REVIEW_RECIPIENT}"
 )
 DESTINATION_CHANGED: Final = (
-    "Where this session would be sent changed while this was sending, so nothing was sent; "
-    "run it again to read where it goes now."
+    "Where this session would be sent changed while this was sending, so nothing was sent. "
+    f"{_REVIEW_RECIPIENT}"
 )
 REVISION_CHANGED: Final = (
     "No analysis was started: your intent changed while this was sending. "
@@ -1564,7 +1567,7 @@ class _Run:
         return EXIT_INTERRUPTED
 
     def refuse(self, sentence: str) -> int:
-        if sentence == SEND_SETTINGS_CHANGED:
+        if sentence in (SEND_SETTINGS_CHANGED, PROVIDER_CHANGED, DESTINATION_CHANGED):
             sentence = f"{sentence} {self.page}"
         if self.in_session and sentence == CLIENT_OUTDATED:
             sentence = CLIENT_OUTDATED_IN_SESSION.replace(
