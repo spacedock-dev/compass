@@ -383,12 +383,10 @@ def collect(
                     else:
                         running = sessions.is_fresh(config, now, upd, config.working_threshold_sec)
                     if running:
+                        title = r["title"]
+                        label = records.redact_clip(title, 70) if isinstance(title, str) else ""
                         children.setdefault(r["parent_id"], []).append(
-                            (
-                                records.redact_clip(r["title"] or "subagent", 70),
-                                upd,
-                                _session_model(r["model"]),
-                            )
+                            (label or "subagent", upd, _session_model(r["model"]))
                         )
                 else:
                     tops.append((r, upd))
@@ -555,12 +553,10 @@ def collect(
                     store_coverage.record_database_error(state, db, exc)
                     continue
         except Exception as exc:  # noqa: BLE001 — one bad store, not the harness
-            # The `except` this `try` never had. Everything the loop raises is
-            # already caught per row above, so what lands here was raised
-            # outside a row body and costs this store only: `out` is the
-            # accumulator across candidate stores, and the rows in it — this
-            # store's earlier rows included — publish.
+            # Classification precedes the per-parent guard. A failure there
+            # can hide every session in this store.
             store_coverage.record_database_error(state, db, exc)
+            _incomplete_listing()
         finally:
             con.close()
     return out
