@@ -29,6 +29,7 @@ from . import test_correction as correction_tests
 from .support import make_runtime, make_server, serve_until_closed
 from .test_claude_checks import SHORT
 from .test_direction_adoption import FIRST_AT, LONG, NOW, _ClaudeSession, _row
+from .test_mid_turn_directions import MidTurnSession
 
 DEPARTS = reading.RESULT_DEPARTURE
 CONSISTENT = reading.RESULT_CONSISTENT
@@ -211,9 +212,63 @@ class AnUnchangedGoalKeepsItsWindow(unittest.TestCase):
 
 
 class AListedDirectionReachesItsSource(_ClaudeSession):
+    def test_the_reader_sees_an_excerpt_when_extraction_stops_in_spaces(self) -> None:
+        words = "Check invoices." + " " * 2000
+        session = MidTurnSession(self.root / "work" / "billing")
+        session.queued(words + "later", typed=5, absorbed=6)
+        queued = session.rows[-1]
+        session.answered(
+            "call", [{"question": "Which?", "options": []}], {"Which?": words + "later"}
+        )
+        answer = session.rows[-1]
+        self.session.prompt(words)
+        ordinary = self.session.rows[-1]
+        for record in (
+            ordinary,
+            queued,
+            answer,
+            ordinary | {"message": {"content": " " * 100 + words + "later"}},
+            ordinary
+            | {"message": {"content": "<pasted_content>" + words + "</pasted_content>later"}},
+            {
+                "type": "response_item",
+                "timestamp": ordinary["timestamp"],
+                "payload": {
+                    "type": "message",
+                    "role": "user",
+                    "content": [{"type": "input_text", "text": part} for part in (words, "later")],
+                },
+            },
+        ):
+            harness = "codex" if "payload" in record else "claude"
+            with self.subTest(kind=record["type"]):
+                facts = project_context._transcript_user_scan(
+                    self.config, json.dumps(record).encode(), harness, SHORT, goal_choices=True
+                )
+                (choice,) = annotation_store.prompt_choices(
+                    {"harness": harness, "sid": SHORT}, facts, 2000
+                )
+                self.assertEqual("Check invoices.", choice["text"])
+                self.assertTrue(choice["cut"])
+                self.assertFalse(facts[0]["request_words_digest"])
+
+    def test_the_reader_cannot_credit_a_shortened_request_as_the_whole_message(self) -> None:
+        self.session.prompt("Check --token\u202ex Z")
+        (fact,) = project_context._transcript_user_scan(
+            self.config, json.dumps(self.session.rows[-1]).encode(), "claude", SHORT
+        )
+        self.assertEqual(
+            reading._request_digest("Check --token …REDACTED Z"), fact["request_words_digest"]
+        )
+
     def test_the_reader_sees_an_excerpt_only_when_the_menu_drops_words(self) -> None:
         marker = "a" * 995 + "…REDACTED"
+        flag = "a" * 987 + " --token\u202ex"
+        masked = "a" * 987 + " --token …REDACTED"
         cases = [
+            (flag, masked, False),
+            (flag + "!", masked, False),
+            (flag + " Z", masked, True),
             (marker, marker, False),
             (marker + " more", marker, True),
             ("Check" + " " * 1200 + "all tests.", "Check all tests.", False),

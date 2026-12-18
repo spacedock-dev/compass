@@ -62,20 +62,31 @@ def status_word(text: str) -> str:
 # The record redactor needs evidence in the value before it masks some schemes. A short
 # status can instead refuse the entire label, even when no value was marked.
 _STATUS_CUE = re.compile(
-    r"\b(?P<cue>basic|default +password|token|bearer|ntlm|negotiate|authorization"
-    r"|(?:login|machine) +\S+ +password)\b(?P<join>[ ,'\u2019-]+)(?=\S)",
+    r"\b(?P<cue>basic|default[ -]+password|token|bearer|ntlm|negotiate|authorization"
+    r"|(?:login|machine)[ -]+\S+[ -]+password)\b(?P<join>[ ,'\u2019-]+)(?=\S)",
     re.IGNORECASE,
 )
 # A netrc entry puts a machine, login or account before "default password <word>".
 _NETRC_ENTRY = re.compile(r"\b(?:machine|login|account)\b", re.IGNORECASE)
 
 
+# A credential flag followed by punctuation and a word. The shared scanner needs a whole
+# quoted value or a bare word after a flag, so an unclosed quote or a leading comma slips
+# past it. Refuse the label: a status has no use for a flag's value. Case folding comes
+# from IGNORECASE, which reads a long s, both I forms and the Kelvin sign as ASCII letters.
+_FLAG_BEFORE_VALUE = re.compile(
+    r"--(?:password|passwd|token|secret|api-?key)(?=[ ,'\u2019-]+[^\W_])", re.IGNORECASE
+)
+
+
 def _credential_in_label(text: str) -> bool:
+    if _FLAG_BEFORE_VALUE.search(text):
+        return True
     allowed = None
     match = _STATUS_CUE.search(text)
     if match:
         prefix = text[: match.start()]
-        cue = " ".join(match["cue"].split()).casefold()
+        cue = " ".join(match["cue"].replace("-", " ").split()).casefold()
         value = text[match.end() :]
         # Judge the entire tail. A second word can hide a later value from a one-word scan.
         if not (
@@ -93,12 +104,12 @@ def _credential_in_label(text: str) -> bool:
             return True
         allowed = (match[0], value)
 
-    # A hyphen can hide the opening boundary of a credential. Keep the remaining hyphens
-    # intact. Only a contextual match on the exact cue and word above can be set aside.
+    # Retry after each hyphen, since a hyphen can hide the opening boundary of a credential.
+    # Keep the original cue for comparison. A flag's own double hyphen is screened above.
     return any(
         not cued or (head, body) != allowed
-        for start in (0, *(i + 1 for i, char in enumerate(text) if char == "-"))
-        for head, body, cued in records.secret_values(text[start:])
+        for boundary in re.finditer(r"^|(?<=-)", text)
+        for head, body, cued in records.secret_values(text[boundary.start() :])
     )
 
 
@@ -129,8 +140,11 @@ def _lowercase_after_scheme(cue: str, value: str) -> bool:
 def _encoded_credential(cue: str, value: str, *, canonical: bool = True) -> bool:
     # A decoded login refuses either cue, even with nonzero pad bits. After Basic, any
     # canonical base64 is ambiguous, including eight letters with one initial capital.
+    # A lone trailing character cannot be padded. The complete groups can still
+    # contain the colon, but only the original word can pass the round trip.
+    candidate = value[:-1] if cue == "basic" and len(value) % 4 == 1 else value
     try:
-        decoded = base64.b64decode(value + "=" * (-len(value) % 4), validate=True)
+        decoded = base64.b64decode(candidate + "=" * (-len(candidate) % 4), validate=True)
     except ValueError:
         return False
     return b":" in decoded or (

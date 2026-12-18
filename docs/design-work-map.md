@@ -302,6 +302,41 @@ Blocked items open at first. If none need attention, the first goal with work in
 progress opens. Closed goals keep their progress bars. The story finds an issue by
 number in the fourth goal and confirms that a state filter reaches that goal too.
 
+## Status label screen
+
+`tracker_statuses.status_word` decides whether `--diagnose` may name a tracker or plan file status.
+A label is named only when it passes every check below, and `Status not recognised` stands in for
+one that fails. [The security page](security/work-map.md#plan-settings-and-source-admission) says
+what a reader can rely on. This section holds the exact rules.
+
+- **Shape.** At most 64 characters, one letter at least, and only letters, combining marks, decimal
+  digits, spaces, commas, apostrophes and hyphens. No hidden filler characters, token-shaped runs or
+  four-digit runs.
+- **Credential flags.** `--password`, `--passwd`, `--token`, `--secret`, `--api-key` and `--apikey`
+  rule out a label when punctuation (spaces, commas, apostrophes, hyphens) and then a letter or
+  digit follow, whether or not the flag is glued to the word before it. Mixed case, a long s, a
+  dotted or dotless I and the Kelvin sign read as their ASCII letters. The shared scanner needs a
+  whole quoted value or a bare word after a flag, so an unclosed quote or a leading comma slipped
+  past it. The screen therefore refuses any flag followed by a word, and a flag with nothing after
+  it (`Ops --password`) or a longer word (`--secretary`) stays readable.
+- **Cues.** `Basic`, `default password`, `Token`, `Bearer`, `NTLM`, `Negotiate`, `Authorization`
+  and `login` or `machine` followed by a name and `password`. Spaces or hyphens can separate the
+  words of `default password` and of the login and machine forms. The scan also retries after
+  each hyphen, because a hyphen can hide the opening boundary of a credential shape.
+- **After `Basic` or `default password`.** One word, fewer than 16 letters, with at least two
+  lowercase letters after each capital. A digit, punctuation mark, hyphen or second word rules the
+  label out. So does a word that decodes from base64 to bytes containing a colon. A word one
+  character past a group of four cannot decode, so its complete groups are checked for the colon
+  instead, and `Basic setup` is still named. After `Basic`, a word with a capital that round-trips
+  through base64 is also refused, even without padding. A `machine`, `login` or `account` before
+  `default password` rules the label out, because a netrc file writes a password that way.
+- **After the other cues.** Only a single lowercase word of up to 15 letters is named, as in
+  `Token review`.
+
+A five-character word after `Basic` holds one complete group of three bytes, so it is judged on
+those bytes. An ordinary lowercase word passes, because the screen cannot tell it from the first
+characters of a login that has not yet reached its colon.
+
 ## By status and item details, 2026-12-08
 
 The owner reviewed the By status view and the item details panel on 2026-12-08 and approved a

@@ -149,6 +149,8 @@ def ordinary_cue_statuses() -> tuple[str, ...]:
         "Negotiate scope",
         "Basic setup",
         "Docs Basic pending",
+        "Docs Basic Migration",
+        "Needs-default-password Reset",
         "Ops Bearer review",
     )
 
@@ -202,6 +204,67 @@ def private_cue_statuses() -> tuple[tuple[str, str], ...]:
         ("default password ", "winter"),
         ("Basic ", lowercase_basic_credential()),
         ("Ops Token ", "b" * 16),
+    )
+
+
+def joined_and_truncated_statuses() -> tuple[tuple[str, str], ...]:
+    phrase = "-".join(word.title() for word in ("red", "oak"))
+    lower = base64.b64encode(b"j:a" + b"jim" * 3).decode()
+    assert lower.isalpha() and lower.islower()
+    return (
+        ("default-password ", "winter"),
+        ("Ops-default-pa\u017fsword ", phrase),
+        ("default-password-", phrase),
+        ("Account-default-password ", "Quill"),
+        ("default--password-", phrase),
+        ("login-bot-password ", "winter"),
+        ("Log\u0130n bot-name-password ", phrase),
+        ("machine-a  password ", "winter"),
+        ("mach\u0131ne -db-password-", phrase),
+        *(
+            (f"{prefix}--{flag} ", "quill")
+            for prefix in ("Ops ", "Ops")
+            for flag in (
+                "PaSsWord",
+                "Pa\u017f\u017fwd",
+                "ToKen",
+                "\u017feCret",
+                "Ap\u0130-Key",
+                "Ap\u0131Key",
+            )
+        ),
+        ("Ops---password ", "Quill"),
+        ("Docs Bas\u0131c ", "Migration"),
+        ("Basic ", lower[:5]),
+        ("Docs Basic ", unpadded_basic_credential()[:9]),
+        ("Ops-Ba\u017fic ", lower[:13]),
+    )
+
+
+def quoted_or_comma_flag_statuses() -> tuple[tuple[str, str], ...]:
+    # A flag before an unclosed quote, or a comma, is not a value the redactor recognises.
+    return (
+        ("--password '", "winter"),
+        ("Ops --password ,", "winter"),
+        ("Ops--password ,'", "Quill"),
+        ("Ops --token ',", "winter"),
+        ("Ops--passwd ''", "winter"),
+        ("Ops --secret, ", "winter"),
+        ("Ops --api-key' ", "winter"),
+        ("Ops --apikey ,,", "winter"),
+        ("Ops --password\u2019", "winter"),
+        ("Ops--password-", "winter"),
+        ("Ops --PaSsWord '", "winter"),
+        ("Ops --Pa\u017f\u017fword ,", "winter"),
+        ("Ops --\u017fecret '", "winter"),
+        ("Ops --Ap\u0130-Key ,", "winter"),
+        ("Ops --Ap\u0131Key '", "winter"),
+        ("Ops --To\u212aen ,", "winter"),
+        # A digit after the same tails: the screen reads a letter or a digit, never a letter alone.
+        ("Ops --password '", "73"),
+        ("Ops --password ,", "73"),
+        ("Ops --password-", "73"),
+        ("Ops--secret ", "73"),
     )
 
 
@@ -4277,7 +4340,18 @@ class PlanPublicationTest(PlanRepoTestCase):
         self.assertNotIn("status_help", plan)
 
     def test_a_reader_can_locate_a_withheld_plan_file_status_without_seeing_its_value(self) -> None:
-        cases = private_cue_statuses()
+        self.assert_private_plan_statuses(private_cue_statuses())
+
+    def test_a_reader_sees_file_lines_in_place_of_joined_or_truncated_credentials(self) -> None:
+        self.assert_private_plan_statuses(joined_and_truncated_statuses())
+
+    def test_a_reader_sees_file_lines_in_place_of_a_flag_with_an_unclosed_quote_or_comma(
+        self,
+    ) -> None:
+        self.assert_private_plan_statuses(quoted_or_comma_flag_statuses())
+
+    def assert_private_plan_statuses(self, cases: tuple[tuple[str, str], ...]) -> None:
+        self.assertTrue(all(len(label + value) <= 32 for label, value in cases))
         text, output = self.plan_file_reports(tuple(label + value for label, value in cases))
         plan = json.loads(output)["plan"]
         for line, (_, value) in enumerate(cases, 3):
@@ -4345,7 +4419,14 @@ class PlanPublicationTest(PlanRepoTestCase):
     def test_a_reader_sees_hyphenated_plan_file_statuses_whose_second_half_holds_a_cue_word(
         self,
     ) -> None:
-        named = ("Docs-Basic JavaScript", "Needs-default password Reset")
+        named = (
+            "Docs-Basic JavaScript",
+            "Needs-default password Reset",
+            "Needs-Default - Password Reset",
+            "Ops--dry-run",
+            "Ops --password",
+            "Ops --secretary review",
+        )
         # Built at runtime so no credential-shaped literal sits in the file.
         joins = (
             ("Done-", "glpat-" + "aB2cD" * 4),

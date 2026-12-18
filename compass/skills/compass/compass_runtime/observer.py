@@ -1496,8 +1496,21 @@ def _is_codex_compass_command(role: Any, content: Any, harness: str) -> bool:
     return role == "user" and harness == "codex" and records.codex_compass_command(content)
 
 
+@dataclass
+class Extraction:
+    """Private to the reader asking whether the record supplied all its words."""
+
+    cut: bool = False
+
+
 def _message_from(
-    role: Any, content: Any, harness: str, cap: int, *, paste_tags: bool = False
+    role: Any,
+    content: Any,
+    harness: str,
+    cap: int,
+    *,
+    paste_tags: bool = False,
+    extraction: Extraction | None = None,
 ) -> dict[str, str] | None:
     """The (role, text) pair for one already-unwrapped message, or None.
 
@@ -1522,7 +1535,14 @@ def _message_from(
         return None
     if _blocks_carry_tool_result(content) or _is_codex_compass_command(role, content, harness):
         return None
-    text = records.extract_text(_redacted_message_content(content), cap=cap).strip()
+    # A run of spaces can straddle the bound. Measure before trimming it or
+    # removing paste wrappers, and never let the lookahead into the message.
+    prefix = records.extract_text(
+        _redacted_message_content(content), cap=cap + int(extraction is not None)
+    )
+    if extraction is not None:
+        extraction.cut = len(prefix) > cap
+    text = prefix[:cap].strip()
     if not text:
         return None
     if role == "assistant":
@@ -1576,7 +1596,7 @@ def message_record_role(record: Any) -> str | None:
 
 
 def _parse_message_record(
-    record: Any, cap: int, *, paste_tags: bool = False
+    record: Any, cap: int, *, paste_tags: bool = False, extraction: Extraction | None = None
 ) -> dict[str, str] | None:
     """One (role, text) pair from a JSONL message record, or None.
 
@@ -1600,7 +1620,7 @@ def _parse_message_record(
     if source is None:
         return None
     role, content, harness = source
-    return _message_from(role, content, harness, cap, paste_tags=paste_tags)
+    return _message_from(role, content, harness, cap, paste_tags=paste_tags, extraction=extraction)
 
 
 def parse_message_record(
@@ -1650,7 +1670,9 @@ def _queued_attachment(record: dict[str, Any]) -> dict[str, Any] | None:
     return attachment
 
 
-def _absorbed_message(record: dict[str, Any], cap: int) -> dict[str, str] | None:
+def _absorbed_message(
+    record: dict[str, Any], cap: int, extraction: Extraction | None
+) -> dict[str, str] | None:
     """The reader's message the agent took in mid-turn, from its `queued_command` attachment.
 
     Claude Code gives a message sent while a turn runs to the model inside a tool result, so the
@@ -1663,7 +1685,9 @@ def _absorbed_message(record: dict[str, Any], cap: int) -> dict[str, str] | None
     attachment = _queued_attachment(record)
     if attachment is None:
         return None
-    message = _message_from("user", _queued_prompt_text(attachment.get("prompt")), "claude", cap)
+    message = _message_from(
+        "user", _queued_prompt_text(attachment.get("prompt")), "claude", cap, extraction=extraction
+    )
     return None if message is None else {**message, "source": MID_TURN_SOURCE}
 
 
@@ -1738,7 +1762,9 @@ def answer_text_chars(record: Any) -> int:
     )
 
 
-def _answer_message(record: dict[str, Any], cap: int) -> dict[str, str] | None:
+def _answer_message(
+    record: dict[str, Any], cap: int, extraction: Extraction | None
+) -> dict[str, str] | None:
     """The reader's answer to the agent's multiple-choice question, from the tool's result.
 
     `toolUseResult.answers` maps each question's text to what the reader chose or typed, and is
@@ -1775,7 +1801,7 @@ def _answer_message(record: dict[str, Any], cap: int) -> dict[str, str] | None:
     if not lines:
         return None
     # The text reaches `_message_from` as a string, so its tool-result guard does not apply.
-    message = _message_from("user", "; ".join(lines), "claude", cap)
+    message = _message_from("user", "; ".join(lines), "claude", cap, extraction=extraction)
     return None if message is None else {**message, "source": ANSWER_SOURCE}
 
 
@@ -1793,6 +1819,7 @@ def parse_reader_record(
     cap: int = records.EXTRACT_TEXT_CAP_CHARS,
     *,
     paste_tags: bool = False,
+    extraction: Extraction | None = None,
 ) -> dict[str, str] | None:
     """`parse_message_record`, and the two records that carry the reader's words with no turn.
 
@@ -1801,10 +1828,10 @@ def parse_reader_record(
     agent took in mid-turn must not move a goal the reader set at the prompt. The two extra
     shapes carry a `source` label; an ordinary user turn carries none.
     """
-    message = _parse_message_record(record, cap, paste_tags=paste_tags)
+    message = _parse_message_record(record, cap, paste_tags=paste_tags, extraction=extraction)
     if message is not None or not isinstance(record, dict):
         return message
-    return _absorbed_message(record, cap) or _answer_message(record, cap)
+    return _absorbed_message(record, cap, extraction) or _answer_message(record, cap, extraction)
 
 
 def reader_source_content(record: Any) -> Any:

@@ -60,6 +60,7 @@ from .test_codex_checks import Rollout
 from .test_drift_views_published import _context, _payload, _row
 from .test_live_estimate import GOAL
 from .test_live_lease_http import LeaseRoute, _EndedSource
+from .test_slash_command_direction import prompt_command
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -3217,6 +3218,33 @@ class PanelKeepTest(_CodexPanel):
             self.assertFalse(self.press(body)[1]["persisted"])
             attempts.assert_not_called()
 
+    def test_the_reader_reviews_literal_command_words_before_keeping_the_goal(self) -> None:
+        words = "Change <header> only. Keep <footer> unchanged."
+        self.session.rows[-1]["message"]["content"] = prompt_command("review", words)
+        self.session.save(self.path)
+        keep = self.target()
+        self.assertEqual("/review " + words, keep["messages"][-1]["text"])
+        self.assertTrue(self.press(keep["request"])[1]["persisted"])
+
+    def test_the_reader_cannot_keep_a_command_with_unclear_boundaries(self) -> None:
+        raw = prompt_command("review", "Change <header>")
+        for command in (
+            raw + " omitted",
+            raw + " " * 2000,
+            raw.replace("</command-args>", "</command-name>"),
+            raw.replace("<command-args>Change <header></command-args>", "omitted"),
+            raw + " omitted</command-args>",
+            raw.replace("Change", "<command-args>Change"),
+            raw.replace("<command-args>", "omitted<command-args>"),
+            raw.replace("Change", "<command-name>/other</command-name>Change"),
+            raw.removesuffix("</command-args>"),
+        ):
+            with self.subTest(command=command):
+                self.session.rows[-1]["message"]["content"] = command
+                self.session.save(self.path)
+                self.application.snapshot.clear()
+                self.assertNotIn("keep_goal", self.panel())
+
     def test_a_reader_can_keep_after_a_harness_command_before_or_after_the_goal(self) -> None:
         for command, index in (("compact", 1), ("model", -1)):
             with self.subTest(command=command):
@@ -4165,6 +4193,14 @@ class FirstMessageDraftTest(LeaseRoute):
             self.assertNotIn("DEMO_ONLY", draft["text"])
             self.assertTrue(draft["text"].startswith("Fix the build. Use --password "))
             self.assertEqual(draft["text"], self.adopt(port, "claude", SID, draft))
+
+    def test_the_reader_sees_a_cut_when_masking_expands_the_first_message(self) -> None:
+        app = self.claude_app("a" * 987 + " --token\u202ex Z")
+        with self.serving(app) as port:
+            app.warm_row_progress = None
+            draft = self.drafted(port, "claude", SID)
+        self.assertTrue(draft["cut"])
+        self.assertNotIn(" Z", draft["text"])
 
     def test_a_first_message_at_the_bound_is_whole_and_one_past_it_is_cut(self) -> None:
         cap = self.config.annotation_goal_cap_chars

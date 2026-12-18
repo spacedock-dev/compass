@@ -45,8 +45,10 @@ from compass_runtime.plan import (
 from . import test_plan_linear as linear
 from .support import SERVER_PATH
 from .test_plan_publish import (
+    joined_and_truncated_statuses,
     ordinary_cue_statuses,
     private_cue_statuses,
+    quoted_or_comma_flag_statuses,
     request,
     word_shaped_basic_credential,
 )
@@ -1764,6 +1766,10 @@ class TrackerStatusDiagnosisTest(TrackerTestCase):
         named = (
             "Docs-Basic JavaScript",
             "Needs-default password Reset",
+            "Needs-Default - Password Reset",
+            "Ops--dry-run",
+            "Ops --password",
+            "Ops --secretary review",
             "Ops-Docs-Basic JavaScript",
             "Docs-BASIC JavaScript",
         )
@@ -1838,6 +1844,19 @@ class TrackerStatusDiagnosisTest(TrackerTestCase):
     def test_a_reader_can_locate_a_withheld_tracker_status_without_seeing_its_value(self) -> None:
         # Sixteen letters after the cue run past a plan file's 32 characters, so only here.
         cases = (*private_cue_statuses(), ("Ops default password ", "A".ljust(16, "b")))
+        self.assert_private_tracker_statuses(cases)
+
+    def test_a_reader_can_share_both_tracker_reports_without_joined_or_truncated_credentials(
+        self,
+    ) -> None:
+        self.assert_private_tracker_statuses(joined_and_truncated_statuses())
+
+    def test_a_reader_can_share_both_tracker_reports_without_an_unclosed_quote_or_comma_flag(
+        self,
+    ) -> None:
+        self.assert_private_tracker_statuses(quoted_or_comma_flag_statuses())
+
+    def assert_private_tracker_statuses(self, cases: tuple[tuple[str, str], ...]) -> None:
         self.read_statuses_from_both_trackers(tuple(label + value for label, value in cases))
         text = self.diagnose()
         output = self.diagnose(as_json=True)
@@ -1881,6 +1900,24 @@ class TrackerStatusDiagnosisTest(TrackerTestCase):
         self.assertIn("(tracker 1): Docs-Basic JavaScript\n", self.diagnose())
         tracker = json.loads(self.diagnose(as_json=True))["plan"]["trackers"][0]
         self.assertEqual(["Alpha", "Docs-Basic JavaScript"], tracker["statuses"]["unmapped"])
+
+    def test_a_reader_gets_no_statuses_from_an_old_record_with_a_joined_or_truncated_credential(
+        self,
+    ) -> None:
+        target, valid = self.planted_record()
+        for case, (label, value) in enumerate(joined_and_truncated_statuses()):
+            with self.subTest(case=case):
+                target.write_text(json.dumps({**valid, "unmapped": ["Alpha", label + value]}))
+                self.assert_statuses_unavailable()
+
+    def test_a_reader_gets_no_statuses_from_an_old_record_with_an_unclosed_quote_or_comma_flag(
+        self,
+    ) -> None:
+        target, valid = self.planted_record()
+        for case, (label, value) in enumerate(quoted_or_comma_flag_statuses()):
+            with self.subTest(case=case):
+                target.write_text(json.dumps({**valid, "unmapped": ["Alpha", label + value]}))
+                self.assert_statuses_unavailable()
 
     def test_a_reader_does_not_see_a_saved_hyphen_joined_credential(self) -> None:
         target, valid = self.planted_record()

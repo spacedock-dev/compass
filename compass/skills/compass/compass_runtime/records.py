@@ -163,6 +163,7 @@ _AUTH_QUOTED_VALUE: Final = (
 )
 _AUTH_CLOSED_QUOTED_VALUE: Final = r"(?:\"(?:[^\"\\\r\n]|\\[^\r\n])*\"|'(?:[^'\\\r\n]|\\[^\r\n])*')"
 _AUTH_SPACE: Final = r"(?:[ \t]|\\[ \t])"
+_FOLDED_ESCAPE: Final = r"%(?:C5%BF|C4%B[01]|E2%84%AA)"
 _AUTH_NAME: Final = r"(?:(?<![\w-])|(?<=-H))(?i:(?:proxy-)?authorization)[\"']?"
 _AUTH_PARAMETER: Final = (
     r"[A-Za-z][\w-]*[ \t]*=[ \t]*"
@@ -362,11 +363,16 @@ _SECRET_SHAPES: Final = (
         (
             rf"{_AUTH_NAME}[ \t]*(?:[:=]|,){_AUTH_SPACE}*"
             r"(?P<authquote>[\"'])?(?P<authkind>(?:(?P<authparams>(?i:digest|aws4-hmac-sha256))"
-            rf"|[A-Za-z][A-Za-z0-9!#$%&'*+.^_`|~-]*)){_AUTH_SPACE}+"
+            r"|(?P<authbasic>(?i:basic))"
+            rf"|(?i:[a-z][a-z0-9!#$%&'*+.^_`|~-]*))){_AUTH_SPACE}+"
             r"(?P<authval>(?(authquote)"
             r"(?:(?!(?P=authquote))[^\\\r\n]|\\(?:[^\r\n]|(?=[\r\n]|$)))+"
             r"(?:(?=(?P=authquote))|(?=[\r\n])|$)"
-            rf"|(?:(?:{_AUTH_PARAMETER})(?:{_AUTH_SPACE}*,{_AUTH_SPACE}*(?:{_AUTH_PARAMETER}))*"
+            # Basic padding can look like a parameter assignment. Let the token
+            # branch stop at a semicolon before an ordinary word. At the
+            # 16-character credential floor keep the longer parameter mask.
+            r"|(?:(?(authbasic)(?![A-Za-z0-9+/]+={1,2};[A-Za-z]{0,15}(?=\s|$)))"
+            rf"(?:{_AUTH_PARAMETER})(?:{_AUTH_SPACE}*,{_AUTH_SPACE}*(?:{_AUTH_PARAMETER}))*"
             rf"|{_AUTH_QUOTED_VALUE}"
             r"|\{[^{}\s]*\}|[^\s\"'`,;&)}]+)))"
         ),
@@ -388,7 +394,10 @@ _SECRET_SHAPES: Final = (
         False,
         (
             r"(?<![\w-])(?i:(?:proxy-)?authorization%3a)(?i:%20|\+)*"
-            r"(?P<encodedkind>[A-Za-z][A-Za-z0-9-]*)(?i:%20|\+)+"
+            # A scheme's Unicode letters can arrive percent-escaped (`Ba%C5%BFic`):
+            # the long s, both I forms and the Kelvin sign, as UTF-8.
+            rf"(?P<encodedkind>(?i:(?:[a-z]|{_FOLDED_ESCAPE})(?:[a-z0-9-]|{_FOLDED_ESCAPE})*))"
+            r"(?i:%20|\+)+"
             r"(?P<encodedval>[^\s\"'`,;&)]+)"
         ),
     ),
@@ -696,6 +705,14 @@ _CURL_HEADER_FLAG: Final = re.compile(
 )
 
 
+def _credential_name_lower(text: str) -> str:
+    # Match IGNORECASE on ASCII letters. Lowercasing alone handles the Kelvin
+    # sign but misses long s and both dotted and dotless I.
+    if not text.isascii():
+        text = text.replace("\u017f", "s").replace("\u0130", "i").replace("\u0131", "i")
+    return text.lower()
+
+
 def _standalone_base64_is_secret(scheme: str, value: str) -> bool:
     if _BASIC_BASE64.fullmatch(value):
         return True
@@ -714,7 +731,8 @@ def _standalone_base64_is_secret(scheme: str, value: str) -> bool:
 
 
 def _explicit_basic_value_is_secret(value: str, *, at_end: bool) -> bool:
-    value = unquote(value.strip("'\""))
+    # Quotes can arrive percent-encoded around the value, so strip again after decoding.
+    value = unquote(value.strip("'\"")).strip("'\"")
     return (
         value.lower() not in _BASIC_PROSE
         and not _CODE_VALUE_RE.match(value)
@@ -796,7 +814,7 @@ def _literal_bearer_value(
 
 
 def _cued_value_is_secret(
-    match: re.Match[str], source_slice: Callable[[int, int], str] | None
+    match: re.Match[str], source_slice: Callable[[int, int], str] | None, *, prose: bool
 ) -> bool:
     """Whether a `cued` candidate holds a credential, per the rules beside the shape."""
     quoted = match.group("cuedquoted")
@@ -816,7 +834,7 @@ def _cued_value_is_secret(
     if match.group("cuebearer") is not None:
         return len(value) >= 16 and credential_like
     raw_name = match.group("cuename") or ""
-    name = raw_name.lower()
+    name = _credential_name_lower(raw_name)
     bare_key = name.endswith("key") and not re.search(r"(?i:api_?key)$", raw_name)
     if bare_key and (
         not name.endswith("_key")
@@ -828,13 +846,19 @@ def _cued_value_is_secret(
         return False
     if quoted is not None:
         return True
-    if match.group("cuesep") == ":" or name.endswith(_CUE_STRICT):
+    # Preserve the model's earlier mask even where spacing or markup keeps
+    # the assignment out of the word scan. Only the page gains the exemption.
+    strict_name = raw_name.lower() if prose else name
+    if match.group("cuesep") == ":" or strict_name.endswith(_CUE_STRICT):
         return credential_like
     return len(value) >= 3
 
 
 def _mark_secret(
-    match: re.Match[str], *, source_slice: Callable[[int, int], str] | None = None
+    match: re.Match[str],
+    *,
+    source_slice: Callable[[int, int], str] | None = None,
+    prose: bool = False,
 ) -> str | None:
     """The marked replacement, or None if admission rejects the candidate.
 
@@ -859,7 +883,7 @@ def _mark_secret(
         if (previous == "-" and name != "google") or not (name in _SECRET_DISTINCTIVE or evidence):
             return None
     if name == "cued":
-        if not _cued_value_is_secret(match, source_slice):
+        if not _cued_value_is_secret(match, source_slice, prose=prose):
             return None
         quoted = match.group("cuedquoted") is not None
         start = match.start("cuedquoted" if quoted else "cuedvalue") - match.start()
@@ -869,7 +893,7 @@ def _mark_secret(
         first, last = match.span(value_group)
         if name == "authorization":
             value = match.group(value_group)
-            kind = match.group("authkind").lower()
+            kind = _credential_name_lower(unquote(match.group("authkind")))
             escaped_header = "\\" in match.string[match.start() : match.start("authkind")]
             # Keep a bracket only if the older recognizer left it visible.
             if (
@@ -940,17 +964,16 @@ def _mark_secret(
                 return None
         elif name in {"authbare", "authencoded"}:
             value = match.group(value_group)
-            explicit_basic = name == "authencoded" and match.group("encodedkind").lower() == "basic"
+            kind = _credential_name_lower(unquote(match.group("encodedkind") or ""))
             if not (
                 _explicit_basic_value_is_secret(
                     value, at_end=bool(_AUTH_VALUE_END.match(match.string, last))
                 )
-                if explicit_basic
+                if kind == "basic"
                 else _auth_value_is_secret(
                     value,
-                    basic=name == "authencoded"
-                    and match.group("encodedkind").lower() in _AUTH_TOKEN_SCHEMES,
-                    bearer=name == "authencoded" and match.group("encodedkind").lower() == "bearer",
+                    basic=kind in _AUTH_TOKEN_SCHEMES,
+                    bearer=kind == "bearer",
                     literal=_literal_bearer_value(value, first, source_slice),
                 )
             ):
@@ -979,7 +1002,7 @@ def _secret_span(first: int, last: int, marked: str, *, contextual: bool = False
 
 
 def _secret_matches(
-    text: str, *, source_slice: Callable[[int, int], str] | None = None
+    text: str, *, source_slice: Callable[[int, int], str] | None = None, prose: bool = False
 ) -> list[_SecretSpan]:
     """Accepted full and masked-body spans, merged by `_write_marked`."""
     found: list[_SecretSpan] = []
@@ -993,7 +1016,7 @@ def _secret_matches(
     for pattern in _OVERLAP_CONTEXT_RES:
         pos = 0
         while (match := pattern.search(text, pos)) is not None:
-            marked = _mark_secret(match, source_slice=source_slice)
+            marked = _mark_secret(match, source_slice=source_slice, prose=prose)
             if marked is not None:
                 found.append(
                     _secret_span(
@@ -1213,7 +1236,7 @@ def _ordered_secret_spans(found: list[_SecretSpan]) -> list[_SecretSpan]:
 
 
 def _inline_secret_matches(
-    text: str, *, source_slice: Callable[[int, int], str] | None = None
+    text: str, *, source_slice: Callable[[int, int], str] | None = None, prose: bool = False
 ) -> list[_SecretSpan]:
     """Map credentials in a formatting-free view back to their original spans.
 
@@ -1270,7 +1293,7 @@ def _inline_secret_matches(
         )
 
     found = (
-        [original(match) for match in _secret_matches(plain, source_slice=from_source)]
+        [original(match) for match in _secret_matches(plain, source_slice=from_source, prose=prose)]
         if scan
         else []
     )
@@ -1298,7 +1321,7 @@ def _inline_secret_matches(
                 match = matcher.match(piece)
                 if match is not None and match.end() == _CUT_MATCH_CHARS:
                     match = matcher.match(plain[cut : cut + _CUT_MATCH_LONGEST])
-                if match is not None and (marked := _mark_secret(match)) is not None:
+                if match is not None and (marked := _mark_secret(match, prose=prose)) is not None:
                     found.append(
                         original(
                             _secret_span(
@@ -1323,11 +1346,7 @@ def _needs_secret_scan(text: str) -> bool:
         return False
     if any(hint in text for hint in _SECRET_HINTS):
         return True
-    # IGNORECASE also matches long s and both dotted and dotless I in ASCII
-    # cues. Lowercasing alone handles the Kelvin sign but misses those three.
-    if not text.isascii():
-        text = text.replace("\u017f", "s").replace("\u0130", "i").replace("\u0131", "i")
-    lowered = text.lower()
+    lowered = _credential_name_lower(text)
     return any(hint in lowered for hint in _SECRET_CUE_HINTS)
 
 
@@ -1514,15 +1533,15 @@ def secret_values(text: str) -> list[tuple[str, str, bool]]:
 
 
 def _redaction_spans(
-    text: str, *, source_slice: Callable[[int, int], str] | None = None
+    text: str, *, source_slice: Callable[[int, int], str] | None = None, prose: bool = False
 ) -> list[_SecretSpan]:
     # Primary recognizers read the same input. Publishing a marker between them
     # can destroy a later cue, command opener, or overlapping credential prefix.
-    inline = _inline_secret_matches(text, source_slice=source_slice)
+    inline = _inline_secret_matches(text, source_slice=source_slice, prose=prose)
     found = list(inline)
     found.extend(_curl_secret_matches(text, source_slice=source_slice))
     if _needs_secret_scan(text):
-        found.extend(_secret_matches(text, source_slice=source_slice))
+        found.extend(_secret_matches(text, source_slice=source_slice, prose=prose))
     if inline:
         view, project, source_interval = _marked_view(text, found)
 
@@ -1531,7 +1550,9 @@ def _redaction_spans(
             return text[first:last] if source_slice is None else source_slice(first, last)
 
         derived = (
-            _secret_matches(view, source_slice=derived_source) if _needs_secret_scan(view) else []
+            _secret_matches(view, source_slice=derived_source, prose=prose)
+            if _needs_secret_scan(view)
+            else []
         )
         derived.extend(_curl_secret_matches(view, source_slice=derived_source))
         found.extend(project(derived))
@@ -3281,7 +3302,7 @@ def mask_words(  # noqa: PLR0915 - one branch per masked form, read in one pass
     for index, word in enumerate(words):
         header_here = not prose and index > 0 and words[index - 1] in _MASK_HEADER_FLAGS
         if header_owed:
-            if scheme_next and word.lower() in _MASK_AUTH_WORDS:
+            if scheme_next and _credential_name_lower(word) in _MASK_AUTH_WORDS:
                 masked.append(word)
                 scheme_next = False
                 continue
@@ -3409,12 +3430,18 @@ _MASK_QUOTED_USERINFO: Final = re.compile(r"(['\"])([^\s:/@'\"]+:)[^'\"]*@")
 # Only assignments join quoted words here: joining every prose quote would
 # change header and line-wrapped credential recognition. Keep the source quotes
 # so the spans still address the original text.
-_MASK_PROSE_TOKEN: Final = re.compile(
-    r"[A-Za-z_][A-Za-z0-9_]*=(?:[^\s'\"\\]++|\\[\s\S]|'[^']*'"
+_MASK_PROSE_VALUE: Final = (
+    r"(?:[^\s'\"\\]++|\\[\s\S]|'[^']*'"
     r'|"(?:[^"\\]++|\\[\s\S])*"'
     # Userinfo redaction admits an opening quote through `@`, even without
     # its closing quote. That admitted assignment must still be one argument.
-    rf"|{_MASK_QUOTED_USERINFO.pattern}[^\s]*|['\"])*|\S+"
+    rf"|{_MASK_QUOTED_USERINFO.pattern}[^\s]*|['\"])*"
+)
+_MASK_PROSE_TOKEN: Final = re.compile(rf"[A-Za-z_][A-Za-z0-9_]*={_MASK_PROSE_VALUE}|\S+")
+# Keep the command's word boundaries intact. Joining a newly recognized
+# assignment can otherwise change which later words the command masks.
+_MASK_PROSE_ASSIGNMENT: Final = re.compile(
+    rf"(?<!\S)(?P<name>(?i:{_MASK_ASSIGNMENT_NAME}))(?P<value>{_MASK_PROSE_VALUE})"
 )
 _MASK_PROSE_LINE_BREAK: Final = re.compile(r"[\n\r\v\f\x1c-\x1e\x85\u2028\u2029]")
 
@@ -3487,7 +3514,7 @@ def _control_secret_matches(
         parts.extend((context[at:first], original[first:last]))
         at = last
     parts.append(context[at:])
-    return _redaction_spans("".join(parts), source_slice=source_slice)
+    return _redaction_spans("".join(parts), source_slice=source_slice, prose=True)
 
 
 def mask_prose(text: str, *, preserve_layout_if_unmasked: bool = False) -> str:
@@ -3523,7 +3550,7 @@ def mask_prose(text: str, *, preserve_layout_if_unmasked: bool = False) -> str:
             _before_view_cut(cuts, removed, first) : _after_view_cut(cuts, removed, last)
         ]
 
-    found = _redaction_spans(text, source_slice=source_slice if cuts else None)
+    found = _redaction_spans(text, source_slice=source_slice if cuts else None, prose=True)
     # An ASCII stand-in keeps a key-shaped NAME=value syntactically an
     # assignment in the derived command view. It is never published.
     raw_evidence = _ordered_secret_spans(found)
@@ -3609,6 +3636,10 @@ def _prose_secret_matches(
     source_slice: Callable[[int, int], str] | None = None,
 ) -> list[_SecretSpan]:
     found = _prose_userinfo_matches(context)
+    if not context.isascii():
+        for assignment in _MASK_PROSE_ASSIGNMENT.finditer(context):
+            if not assignment["name"].isascii() and assignment["value"]:
+                found.append(_secret_span(*assignment.span("value"), _SECRET_MARKER))
     tokens = [(m.start(), m.end(), m.group()) for m in _MASK_PROSE_TOKEN.finditer(context)]
     token_lines: list[list[tuple[int, int, str]]] = []
     previous_end = 0
@@ -3653,7 +3684,7 @@ def _prose_secret_matches(
                 and not (
                     _AUTH_CREDENTIAL_WORD.fullmatch(word.strip("'\""))
                     or (
-                        word.lower() in _MASK_AUTH_SCHEMES
+                        _credential_name_lower(word) in _MASK_AUTH_SCHEMES
                         and index + 1 < len(line)
                         and (
                             _AUTH_CREDENTIAL_WORD.fullmatch(line[index + 1].strip("'\""))
@@ -3668,7 +3699,7 @@ def _prose_secret_matches(
                 header
                 and scheme_next
                 and (
-                    word.strip("'\"").lower() in _MASK_AUTH_SCHEMES
+                    _credential_name_lower(word.strip("'\"")) in _MASK_AUTH_SCHEMES
                     or (
                         index + 1 < len(line)
                         and (
@@ -3708,7 +3739,7 @@ def _prose_secret_matches(
             if (
                 named is not None
                 and named.group(1)
-                and (named.group(1).strip("'\"").lower() not in _MASK_AUTH_SCHEMES)
+                and (_credential_name_lower(named.group(1).strip("'\"")) not in _MASK_AUTH_SCHEMES)
             ):
                 header = False
 
