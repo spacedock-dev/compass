@@ -1,8 +1,8 @@
 {
   "document": {
-    "bytes": 2669723,
+    "bytes": 2669967,
     "file": "react.html",
-    "sha256": "919901811227beb5e080ce9aa7dbee6119f07634c17c10a919793b85573d801a"
+    "sha256": "f120db1844c74095e2c5dc65a3c5e4471533cfa2973b390ccd76cbdd12346f9d"
   },
   "format": 1,
   "frontend": "react",
@@ -839,7 +839,7 @@
       },
       {
         "file": "frontend/src/intent/HowTo.tsx",
-        "sha256": "29d13dcf2c65c0955794164b53a25af8e032968f34e0cd76378b3f0d03208b6b"
+        "sha256": "88076bbda807e5bf1b230cc5fd0a334e964778150f4cc695495960381b2d3b97"
       },
       {
         "file": "frontend/src/intent/IntentLog.tsx",
@@ -879,7 +879,7 @@
       },
       {
         "file": "frontend/src/intent/cues.ts",
-        "sha256": "561ae9b8b1a1a67c3486f07114163c0834e75f08b61aa170994b473d9cf006cc"
+        "sha256": "8878a38e2c66cb2b17a8e9c0087d8959d629b1db1ee7317972745f1117e4a62f"
       },
       {
         "file": "frontend/src/intent/derive.ts",
@@ -935,11 +935,11 @@
       },
       {
         "file": "frontend/src/intent/save.ts",
-        "sha256": "1ec7a06a3d85bfd73ecab010e474041837951472248161cb720c66f86ce3e1ed"
+        "sha256": "f9bbc2e96e55402ee578695ddb1587fa6f5826ad4208258f0876b7fc9e4bbecc"
       },
       {
         "file": "frontend/src/intent/sentences.ts",
-        "sha256": "c578d184d04264db9b073fecf5691c857d7befc53adcf1004fecef67b2a1c389"
+        "sha256": "dab7f5d33bbdb11295c3b8774dd4ed8be718b8c8f6e280c1fbabb4b2a646cb84"
       },
       {
         "file": "frontend/src/intent/testing.tsx",
