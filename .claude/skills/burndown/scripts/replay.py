@@ -40,7 +40,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Callable, Iterator
 
 SCRIPTS = Path(__file__).resolve().parent
 SKILL_REPO = SCRIPTS.parents[3]
@@ -90,24 +90,50 @@ def guard_writes(log: str) -> None:
 
 
 def guard_model(log: str) -> None:
-    """Replace the model behind every GuardedModel with one that refuses and logs the attempt."""
+    """Install both refusals before the archived CLI can import either wrapper."""
     from compass_runtime import reading_policy  # noqa: PLC0415 (the archived tree, on sys.path now)
+
+    def refusal(provider: object, unasked: object) -> Callable[..., tuple[str, str]]:
+        def refused(*_args: object, **_kwargs: object) -> tuple[str, str]:
+            _log(
+                log,
+                {
+                    "model_call_refused": True,
+                    "t": time.time(),
+                    "provider": provider,
+                    "unasked": unasked,
+                },
+            )
+            return "", "unavailable"
+
+        return refused
 
     guarded = getattr(reading_policy, "GuardedModel", None)
     if not isinstance(guarded, type):
         raise ReplayError("this commit has no reading_policy.GuardedModel to guard")
 
     class Refused(guarded):  # type: ignore[misc, valid-type]
-        def __init__(self, config: object, _model: object, *args: object, **kwargs: object) -> None:
-            def refused(*_a: object, **_k: object) -> tuple[str, str]:
-                record: dict[str, object] = {"model_call_refused": True, "t": time.time()}
-                record.update({k: kwargs.get(k) for k in ("provider", "unasked")})
-                _log(log, record)
-                return "", "unavailable"
+        def __init__(self, config: object, model: object, *args: object, **kwargs: object) -> None:
+            del model
+            deny = refusal(kwargs.get("provider"), kwargs.get("unasked"))
+            super().__init__(config, deny, *args, **kwargs)
 
-            super().__init__(config, refused, *args, **kwargs)
+    reading_policy.GuardedModel = Refused  # type: ignore[misc]
 
-    reading_policy.GuardedModel = Refused  # type: ignore[assignment, misc]
+    from compass_runtime import summary_jobs  # noqa: PLC0415 (after guarding reading imports)
+
+    summary = getattr(summary_jobs, "GuardedSummaryModel", None)
+    if not isinstance(summary, type):
+        raise ReplayError("this commit has no summary_jobs.GuardedSummaryModel to guard")
+
+    class RefusedSummary(summary):  # type: ignore[misc, valid-type]
+        def __init__(
+            self, application: object, job: object, model: object, **kwargs: object
+        ) -> None:
+            del model
+            super().__init__(application, job, refusal("claude", False), **kwargs)
+
+    summary_jobs.GuardedSummaryModel = RefusedSummary  # type: ignore[misc]
 
 
 def serve(skill_dir: str, log: str, server_args: list[str]) -> int:

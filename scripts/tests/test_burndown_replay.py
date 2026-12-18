@@ -47,11 +47,21 @@ class GuardedModel:
         return self.model(*args)
 """
 
+FAKE_SUMMARY = """
+class GuardedSummaryModel:
+    def __init__(self, application, job, model, *, deadline):
+        self.model = model
+
+    def __call__(self, prompt, *, output_cap_bytes):
+        return self.model(prompt, output_cap_bytes=output_cap_bytes)
+"""
+
 FAKE_CLI = """
 import json, os, socketserver
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from compass_runtime import reading_policy
+from compass_runtime.summary_jobs import GuardedSummaryModel
 
 ANSWERS = Path(os.environ["FAKE_ANSWERS"])
 
@@ -65,10 +75,14 @@ def main(argv):
     port = int(argv[argv.index("--port") + 1])
     note("argv", json.dumps(argv))
     if os.environ.get("FAKE_MODEL_CALL"):
-        def real(*args):
+        def real(*args, **kwargs):
             note("model-ran", "ran")
             return "a reading", "ok"
-        reading_policy.GuardedModel(None, real, None, provider="claude", unasked=True)("prompt")
+        if os.environ["FAKE_MODEL_CALL"] == "summary":
+            model = GuardedSummaryModel(None, None, real, deadline=10)
+            model("prompt", output_cap_bytes=256)
+        else:
+            reading_policy.GuardedModel(None, real, None, provider="claude", unasked=True)("prompt")
 
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):
@@ -193,6 +207,7 @@ def fake_tree(root: Path) -> Path:
     package.mkdir(parents=True)
     (package / "__init__.py").write_text("", encoding="utf-8")
     (package / "reading_policy.py").write_text(textwrap.dedent(FAKE_POLICY), encoding="utf-8")
+    (package / "summary_jobs.py").write_text(textwrap.dedent(FAKE_SUMMARY), encoding="utf-8")
     (package / "cli.py").write_text(textwrap.dedent(FAKE_CLI), encoding="utf-8")
     return tree
 
@@ -413,6 +428,17 @@ class GuardTest(ReplayTest):
         log = [json.loads(line) for line in (out / "serve.log").read_text().splitlines()]
         refused = [r for r in log if r.get("model_call_refused")]
         self.assertEqual((refused[0]["provider"], refused[0]["unasked"]), ("claude", True))
+
+    def test_the_reader_sees_one_refusal_and_no_provider_call_for_a_summary_without_post(
+        self,
+    ) -> None:
+        out = self.root / "out"
+        with mock.patch.dict(os.environ, {"FAKE_MODEL_CALL": "summary"}):
+            code, printed = self.run_replay(out)
+        record = json.loads((out / "run.json").read_text(encoding="utf-8"))
+        self.assertEqual((record["model_calls"], len(self.note("model-ran"))), (1, 0))
+        self.assertEqual((code, record["writes_refused"]), (1, 0))
+        self.assertIn("FAILED: the board attempted 1 model call(s)", printed)
 
     def test_the_baseline_diff_names_what_changed(self) -> None:
         first, second = self.root / "first", self.root / "second"
