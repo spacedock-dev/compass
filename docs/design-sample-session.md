@@ -649,7 +649,7 @@ On 2026-12-18 the page grew by 1,656 bytes to keep dismissal feedback visible th
 
 On 2026-12-18 the page grew by 140 bytes to show continuation advice only when the focused session read matches the current board.
 
-On 2026-12-18 the page grew by 124 bytes to recognize the progress check snapshot time and distinguish a later command from a recorded write.
+On 2026-12-18 the page grew by 120 bytes to recognize the progress check snapshot time and distinguish a later command from a recorded write.
 On 2026-12-18 the page shrank by 4 bytes when the board began using a check’s result time to decide whether a reading is out of date.
 The packaged page may be at most **2,671,883 bytes**.
 
