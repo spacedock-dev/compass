@@ -46,6 +46,7 @@ export const ANNOTATION_FIELDS: readonly string[] = [
   'settled_through',
   'settled_revision',
   'settled_facts',
+  'settled_before',
   'assessment',
   'reading_count',
   'reading_withheld',
@@ -69,7 +70,9 @@ export function annotationOf(session: Row | null | undefined): Annotation | null
   if (!known) return null;
   return Object.fromEntries(
     ANNOTATION_FIELDS.filter(
-      (name) => name !== 'settled_facts' || session['annotation_settled_facts'] != null,
+      (name) =>
+        !['settled_facts', 'settled_before'].includes(name) ||
+        session[`annotation_${name}`] != null,
     ).map((name) => [name, session[`annotation_${name}`]]),
   );
 }

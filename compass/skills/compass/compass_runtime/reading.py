@@ -2050,6 +2050,28 @@ def answers_agent_question(fact: Mapping[str, Any]) -> bool:
     return isinstance(evidence, Mapping) and evidence.get("source") == observer.ANSWER_SOURCE
 
 
+def replayed_helper(row: Mapping[str, Any], key: str, returned: Any) -> bool:
+    """The saved line and evidence window must still describe this return."""
+    saved = row.get("annotation_assessment")
+    if (
+        not key
+        or not isinstance(saved, dict)
+        or saved.get("revision_read") != row.get("annotation_revision")
+    ):
+        return False
+    criterion = records.as_dict(records.as_dict(saved.get("criteria")).get(key))
+    end = valid_prompt_time(saved.get("read_at"))
+    through = valid_prompt_time(saved.get("evidence_through"))
+    at = valid_prompt_time(returned)
+    return bool(
+        at
+        and end
+        and at <= end
+        and (through is None or at <= through)
+        and criterion.get("clause") == row.get("annotation_" + key)
+    )
+
+
 def settlement(row: Mapping[str, Any], through: Any = None, *, prefix: str = "annotation_") -> Any:
     """Resolve the receipt once. A revision change invalidates its membership."""
     revision = row.get(prefix + "settled_revision")
@@ -2061,7 +2083,8 @@ def settlement(row: Mapping[str, Any], through: Any = None, *, prefix: str = "an
         return max(cutoff or 0, valid_prompt_time(through) or 0) or None
     if not revision or not isinstance(reviewed, list) or not cutoff:
         return None
-    return {
+    # Fact ids are strings. Reserve None for the older receipt's exclusive boundary.
+    receipt: dict[str | None, float] = {
         pair[0]: pair[1]
         for pair in reviewed
         if isinstance(pair, list)
@@ -2070,13 +2093,17 @@ def settlement(row: Mapping[str, Any], through: Any = None, *, prefix: str = "an
         and valid_prompt_time(pair[1])
         and pair[1] <= cutoff
     }
+    before = valid_prompt_time(row.get(prefix + "settled_before"))
+    if before and before <= cutoff:
+        receipt[None] = before
+    return receipt
 
 
 def direction_kept(key: Any, at: float, settled: Any) -> bool:
     if not isinstance(key, str) or not key.strip():
         return False
     if isinstance(settled, dict):
-        return settled.get(key) == at
+        return settled.get(key) == at or at < settled.get(None, 0)
     # A legacy time cannot disambiguate the last tick.
     return at < (valid_prompt_time(settled) or 0)
 

@@ -73,6 +73,29 @@ describe('the question before the press', () => {
     expect(page.posts('/api/annotate')).toBe(0);
   });
 
+  it('keeps the reader’s earlier answers after the first Keep on upgrade', async () => {
+    const page = mountSession({
+      store: { ...SAVED, settled_through: 700 },
+      session: {
+        ...SAVED_AT,
+        annotation_settled_revision: 1,
+        annotation_settled_facts: [['f3', 700]],
+        annotation_settled_before: 650,
+      },
+      routes: {
+        '/api/project-context': record(
+          ...ONE,
+          fact('f2', 650, 'Legacy boundary'),
+          fact('f3', 700, 'Kept'),
+        ),
+      },
+    });
+    await settle(page);
+    expect(text('.next-cockpit-direction-question')).toContain('You sent this message later');
+    expect(text('.next-cockpit-direction-whole')).toContain('Legacy boundary');
+    expect(text('.next-cockpit-direction-whole')).not.toContain('careful way');
+  });
+
   it('keeps a reader’s unseen message open at the reviewed time', async () => {
     const page = mountSession({
       store: { ...SAVED, settled_through: 600 },

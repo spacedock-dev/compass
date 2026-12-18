@@ -56,7 +56,9 @@ and takes nothing; the page's Discard everything sends the revision it had drawn
 was armed, so words another tab or dashboard saved after the warning was shown stay, even once a
 refresh has drawn them here),
 or `settle_through` with the latest reviewed time, `expected_revision` and `reviewed`,
-a list of `[fact_id, timestamp]` pairs. Only those directions settle. The reply says what happened: `persisted` is whether the words are
+a list of `[fact_id, timestamp]` pairs. Only those directions settle. Keep without reviewed
+identities is refused. Earlier answers on the same revision still count, including those
+strictly before an older receipt's cutoff. In the reply, `persisted` is whether the words are
 on disk, and `outcome` is which of six things the store did — `stored` (a new revision),
 `unchanged` (the same words again, so no revision was minted and `persisted` is still true),
 `refused` (the request named nothing the store would take, such as a settle on a session with no
@@ -172,7 +174,8 @@ Without a named destination Compass leaves these tool reports out.
 When Compass can match a Claude Code or Codex helper's launch to its successful return,
 Work shows Helper finished at the return time. A line like `Review src/a.py` or
 `Edit src/a.py` can cite that run if exactly one assignment matches the activity and
-file. Compass checks the match locally each time. The assignment and report stay out
+file in the same working directory. An isolated or redirected helper cannot back
+the line. Compass checks the match locally. The assignment and report stay out
 of the reading. The return shows that the helper ran. Its findings and the result of
 an edit still need evidence. Its checks, commands and file writes can count separately.
 

@@ -2436,7 +2436,13 @@ class AnnotateRefusalReasonsTest(unittest.TestCase):
 
         status, body = self.post(
             json.dumps(
-                {"harness": "claude", "sid": sid, "settle_through": NOW, "expected_revision": 1}
+                {
+                    "harness": "claude",
+                    "sid": sid,
+                    "settle_through": NOW,
+                    "expected_revision": 1,
+                    "reviewed": [["m", NOW]],
+                }
             ).encode()
         )
 

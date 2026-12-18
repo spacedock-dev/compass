@@ -64,6 +64,7 @@ _ANNOTATION_FIELDS = (
     "settled_at",
     "settled_through",
     "settled_revision",
+    "settled_before",
     "settled_facts",
     "assessment",
     "reading_count",
@@ -1733,6 +1734,7 @@ def _read(
         entries = [
             dataclasses.replace(entry, helper_line=helper_lines.get(entry.id, ""))
             if entry.subject == "helper"
+            and reading.replayed_helper(session, helper_lines.get(entry.id, ""), entry.result_at)
             else entry
             for entry in entries
         ]

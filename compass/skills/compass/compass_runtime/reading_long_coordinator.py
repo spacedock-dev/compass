@@ -299,6 +299,12 @@ def _evidence(
     )
 
 
+def _press_inputs(started: admission.Started) -> dict[str, Any]:
+    inputs = started.inputs
+    inputs["row"] = annotation_store.with_settlement(inputs["row"], inputs["entry"])
+    return inputs
+
+
 def _completed(
     application: Application,
     started: admission.Started,
@@ -342,7 +348,7 @@ def _completed(
                 else frozenset()
             )
             stage.keep(on_a_check)
-            inputs = started.inputs
+            inputs = _press_inputs(started)
             evidence = _evidence(inputs, collected, facts, finished.assessment, mark)
             check_level = reading_evidence.check_level(
                 inputs["row"],
@@ -352,7 +358,6 @@ def _completed(
                 facts,
                 collected.evidence.scan if collected.evidence else {},
                 collected.recovered_sources or (),
-                settled_through=(inputs["entry"].get("settled") or {}).get("through"),
             )
             progress = deepcopy(finished.progress)
             progress["stage"] = "publication"
@@ -434,7 +439,7 @@ def _run(
     checkpoint = context_owner.Checkpoint(application.config, started.context)
     try:
         prepare_started = started.context.active.owner.live.prepared.clock()
-        inputs = started.inputs
+        inputs = _press_inputs(started)
         if checkpoint(force=True):
             finish_withheld(application, started, checkpoint.reason)
             return

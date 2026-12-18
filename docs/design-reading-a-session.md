@@ -469,8 +469,10 @@ up to 1,024 reviewed fact ids paired with their recorded times. Keep names the f
 on screen. Adopting a draft binds them to the resulting revision in the same write.
 Adding a line answers only its source and carries forward earlier answers on the
 revision it extends. An unseen tie, duplicate, missing id or expired receipt stays
-open. Older receipts cover only messages strictly before their boundary. The check
-retains direction identities across compaction so a later Keep can answer them.
+open. Older receipts cover only messages strictly before their boundary. A later Keep
+on that revision preserves that boundary alongside the reviewed pairs. A time alone
+cannot answer a new direction. Long checks read the receipt saved with the press and
+retain direction identities across compaction so a later Keep can answer them.
 
 **The window is the record's own.** A direction older than the tail `io.read_tail` keeps is not in
 the entries and cannot be counted, so on a long session the suppression can release because the
@@ -8422,8 +8424,11 @@ The following are coordinator defaults. The owner may revisit them.
   The path preserves it. An opening Please, a leading `./` and a final period are
   optional. The launch must name a unique activity and file among verified returns
   before the listing cap, and exactly one line must match. The generic citation
-  counts only for that line. The focused view repeats the join on replay, even if
-  the published facts look unchanged. A missing match leaves the line at Can't tell.
+  counts only for that line. The recorded working directories must agree. An isolated
+  launch, contradictory dispatch or redirect during the run rules out the match.
+  Steer back and the focused view check the saved line, revision and return window
+  against the current match. The view can reuse that work while the reading and the
+  parent and child files stay unchanged. A missing match leaves the line at Can't tell.
   A sole goal, compound instructions, other activities and claims about the result
   still need independent evidence.
 - Keep the [Attention launch](#amended-2026-10-04-owner-delegated-launches) separate.

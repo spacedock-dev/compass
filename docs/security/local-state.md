@@ -699,7 +699,8 @@ The operator-cockpit prototype also reads dispatch evidence:
 - `project_context.claude_tool_reports` reads Claude Code and subagent `Bash` calls,
   plus paths (`file_path` or `notebook_path`) and result error flags for `Write`, `Edit`,
   `MultiEdit` and `NotebookEdit`. For helpers, `project_context._HelperStream` reads the
-  TaskOutput task id, launch and return ids and statuses, and matches the prompt locally.
+  TaskOutput id, launch and return ids and statuses, directory, isolation, name and
+  SendMessage target. It matches the prompt locally.
   The scan also reads the `skill` name of a `Skill` call (never its arguments), and for a pull request
   `toolUseResult.gitOperation.pr` (`number`, `url`, `action`), never the command or its output. Both
   require a recognized shape. [Tool output in a Claude
@@ -717,9 +718,9 @@ The operator-cockpit prototype also reads dispatch evidence:
   "Full-history forked agents inherit the parent agent type...", "agent path `...` already exists",
   "Provide either message or items, but not both"), by an anchored match over the output as it was
   recorded, with nothing parsed. Any other answer keeps the spawn counted. Nothing else of either
-  output is kept. Helper pairing reads launch and child turn metadata and matches the `spawn_agent` or
-  `followup_task` message locally. [Tool output in a Codex reading](readings.md#tool-output-in-a-codex-reading) states the
-  bounds of the rest.
+  output is kept. Pairing reads launch and child turns, directories and message targets.
+  It matches spawn and follow-up messages locally.
+  [Codex output limits](readings.md#tool-output-in-a-codex-reading).
 
 These reads run no command. In total, eighteen expressions in `compass_runtime`
 reach an input payload. `test_documentation` checks the counts and modules.

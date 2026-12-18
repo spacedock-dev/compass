@@ -1579,6 +1579,34 @@ class ASubagentsCheckReachesThePageFromTheStore(CodexChecksTestCase):
         found = observer.codex_child_rollouts(self.config, state, str(self.path))
         self.assertEqual(sorted([str(child), str(grandchild)]), sorted(found))
 
+    def test_a_reader_sees_no_work_split_between_two_codex_roots(self) -> None:
+        self.rollout.save(self.path)
+        other = Rollout(self.cwd, thread=GRANDCHILD)
+        other.rows[0]["payload"]["session_id"] = GRANDCHILD
+        other.save(self.store / f"rollout-other-{GRANDCHILD}.jsonl")
+        for root, parent in ((SID, GRANDCHILD), (CHILD, SID), (SID, SID)):
+            child = Rollout(self.cwd, thread=CHILD, parent=parent, start_ms=other.ms)
+            child.rows[0]["payload"]["session_id"] = root
+            del child.rows[0]["payload"]["source"]
+            child.rows[0]["payload"]["parent_thread_id"] = parent
+            ASubagentsWorkIsReadFromItsOwnRollout.lifecycle(child, "task_started", "task_complete")
+            child.command("pytest -q", "1 failed", exit_code=1)
+            child.save(self.store / f"rollout-child-{CHILD}.jsonl")
+            state = build_runtime_state(self.config, started=self.NOW)
+            rows = codex.collect(self.config, state, child.ms / 1000 + 1, 24, True)
+            paths = observer.codex_child_rollouts(self.config, state, str(self.path))
+            reports, scan = project_context.codex_tool_reports(
+                self.config, str(self.path), SHORT, child_paths=paths
+            )
+            self.assertEqual(
+                (2, 1, 0) if root == parent == SID else (0, 0, int(root == SID)),
+                (
+                    sum(len(r["subagent_events"]) for r in rows),
+                    len(reports),
+                    scan["subagent_transcripts_unread"],
+                ),
+            )
+
     def test_a_reader_sees_neither_parent_take_work_when_the_heads_disagree(self) -> None:
         self.rollout.subagent()
         self.rollout.save(self.path)

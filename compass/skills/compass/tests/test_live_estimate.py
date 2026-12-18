@@ -1006,7 +1006,13 @@ class TheRouteTest(_Replay):
             quiet = self.get(port, path)["sources"]["work"]["live_levels"][0]
             self.session.prompt("Also do the lexer")
             self.session.save(self.path)
-            later = self.get(port, path)["sources"]["work"]["live_levels"][0]
+            context = self.get(port, path)
+            later = context["sources"]["work"]["live_levels"][0]
+            reviewed = [
+                [f["fact_id"], f["at"]]
+                for f in context["semantic"]["facts"]
+                if f["type"] == "user_message"
+            ]
             # Keep, as the page sends it with no reader.
             conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
             try:
@@ -1014,7 +1020,13 @@ class TheRouteTest(_Replay):
                     "POST",
                     "/api/annotate",
                     body=json.dumps(
-                        {"harness": "claude", "sid": SHORT, "settle_through": self.now}
+                        {
+                            "harness": "claude",
+                            "sid": SHORT,
+                            "settle_through": self.now,
+                            "reviewed": reviewed,
+                            "expected_revision": 1,
+                        }
                     ).encode(),
                     headers={"Content-Type": "application/json"},
                 )

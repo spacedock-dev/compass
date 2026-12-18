@@ -1100,6 +1100,63 @@ def _drift_context(context: dict[str, Any], row: dict[str, Any]) -> dict[str, An
     }
 
 
+def _cites_helper(row: dict[str, Any], context: dict[str, Any]) -> bool:
+    assessment = runtime_records.as_dict(row.get("annotation_assessment"))
+    if assessment.get("revision_read") != row.get("annotation_revision"):
+        return False
+    ids = {
+        f["fact_id"]
+        for f in _facts_of(context)
+        if isinstance(f, dict)
+        and f.get("subject") == "helper"
+        and isinstance(f.get("fact_id"), str)
+    }
+    return bool(ids) and any(
+        runtime_reading.is_outcome_line(key)
+        and isinstance(line, dict)
+        and line.get("result") == runtime_reading.RESULT_CONSISTENT
+        and isinstance(line.get("cites"), (list, tuple))
+        and any(isinstance(c, str) and c in ids for c in line["cites"])
+        for key, line in runtime_records.as_dict(assessment.get("criteria")).items()
+    )
+
+
+def _replay_helpers(
+    application: Any, row: dict[str, Any], context: dict[str, Any], path: str | None = None
+) -> dict[str, str]:
+    if not _cites_helper(row, context):
+        return {}
+    lines = tuple(
+        str(row.get(f"annotation_line_{i}") or "")
+        for i in range(1, runtime_reading.MAX_OUTCOME_LINES + 1)
+    )
+    return runtime_project_context.local_helpers(
+        application.config, application.state, row, _facts_of(context), lines, path=path
+    )
+
+
+def _helper_sources(
+    application: Any, focus: tuple[str, str]
+) -> tuple[row_progress.Transcript, ...]:
+    config, state = application.config, application.state
+    harness, sid = focus
+    path = runtime_observer.resolve_transcript(config, state, harness, sid)
+    if not path:
+        return ()
+    children = (
+        runtime_observer.codex_child_rollouts(config, state, path)
+        if harness == "codex"
+        else runtime_project_context._subagent_transcripts(path)  # noqa: SLF001 - stamp exactly the streams the join reads
+    )
+    stamps = []
+    for source in (path, *children):
+        stamp = row_progress.transcript(source)
+        if stamp is None:
+            return ()
+        stamps.append(stamp)
+    return tuple(stamps)
+
+
 def _with_drift_view(  # noqa: C901, PLR0913 - the panel needs the exact record page used for numbering
     application: Any,
     context: dict[str, Any],
@@ -1174,42 +1231,29 @@ def _with_drift_view(  # noqa: C901, PLR0913 - the panel needs the exact record 
         # must not rebuild an unchanged reading, and a new dependency must enter this projection.
         session, inputs = row_progress.derive_inputs(row, payload)
         keyed_context = _drift_context(context, row)
-        # An assignment can change without changing any published fact.
-        # Recheck against the current transcript before consulting the view cache.
-        helpers = {}
+        # Assignments can change while every published fact stays the same.
         assessment = row.get("annotation_assessment")
-        if isinstance(assessment, dict) and assessment.get("revision_read") == row.get(
-            "annotation_revision"
-        ):
-            lines = tuple(
-                str(row.get(f"annotation_line_{i}") or "")
-                for i in range(1, runtime_reading.MAX_OUTCOME_LINES + 1)
-            )
-            helpers = runtime_project_context.local_helpers(
-                application.config, application.state, row, _facts_of(context), lines
-            )
+        sources = _helper_sources(application, focus) if _cites_helper(row, context) else ()
         digest = hashlib.sha256(
-            json.dumps([session, inputs, keyed_context, record], sort_keys=True).encode()
+            json.dumps([session, inputs, keyed_context, record, sources], sort_keys=True).encode()
         ).hexdigest()
         state = application.state
         with state.drift_view_lock:
-            view = None if helpers else state.drift_view_cache.get(digest)
-            if view is None:
-                # The page reads the wire shape. In-process annotations use tuples for citations.
-                view = drift_view.derive(
-                    json.loads(json.dumps(session)),
-                    inputs,
-                    keyed_context,
-                    record,
-                    helper_lines=helpers,
+            view = state.drift_view_cache.get(digest)
+        if view is None:
+            helpers = _replay_helpers(application, row, context, sources[0].path) if sources else {}
+            if sources and sources != _helper_sources(application, focus):
+                helpers = {}
+            view = drift_view.derive(
+                json.loads(json.dumps(session)), inputs, keyed_context, record, helper_lines=helpers
+            )
+            with state.drift_view_lock:
+                runtime_state.bounded_put(
+                    state.drift_view_cache,
+                    digest,
+                    view,
+                    limit=min(128, application.config.max_cache_entries),
                 )
-                if not helpers:
-                    runtime_state.bounded_put(
-                        state.drift_view_cache,
-                        digest,
-                        view,
-                        limit=min(128, application.config.max_cache_entries),
-                    )
         if isinstance(assessment, dict) and any(
             isinstance(f, dict) and f.get("subject") == "helper" for f in _facts_of(context)
         ):
@@ -3965,9 +4009,8 @@ class _RequestHandler(BaseHTTPRequestHandler):
             harness,
             sid,
             through=payload["settle_through"],
-            reviewed=reviewed,
+            reviewed=reviewed or [],
             now=application.clock(),
-            # The older "The baseline still applies" press on the board sends no revision.
             expected_revision=payload.get("expected_revision"),
             still_current=guard,
             reason=reason,
@@ -5276,7 +5319,9 @@ class _RequestHandler(BaseHTTPRequestHandler):
                 expected_revision=expected,
                 diagnostic_sink=application.diagnostic_sink,
             )
-            if isinstance(expected, int) and not isinstance(expected, bool)
+            if payload.get("reviewed")
+            and isinstance(expected, int)
+            and not isinstance(expected, bool)
             else annotation_store.OUTCOME_REFUSED
         )
         self._keep_outcome = outcome
@@ -5409,6 +5454,8 @@ class _RequestHandler(BaseHTTPRequestHandler):
     ) -> str:
         application = self.server.application
         expected = payload.get("expected_revision")
+        if settle_through is not None and not payload.get("reviewed"):
+            return annotation_store.OUTCOME_REFUSED
         # Keep names its revision as Looks right does (`annotations.adopt`).
         guarded = standalone or settle_through is not None
         if guarded and (isinstance(expected, bool) or not isinstance(expected, int)):
@@ -5815,6 +5862,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
             answer = correction.compose(
                 row,
                 _facts_of(context),
+                helper_lines=_replay_helpers(application, row, context),
                 clock=clock,
                 person_at=_scan_of(context, str(harness), str(sid)).get("last_user_at"),
                 floor=annotation_store.direction_floor(entry, row),
@@ -6299,15 +6347,8 @@ class _RequestHandler(BaseHTTPRequestHandler):
                 read_ci.append(_read_ci(application, row, entry, transcript, facts, hooks))
                 return read_ci[-1]
 
-            settled_through = settled["through"] if (settled := entry.get("settled")) else None
-            # The collection may predate a Keep in this press.
-            row = {
-                **row,
-                "annotation_revision": revisions[-1]["n"] if revisions else None,
-                "annotation_settled_through": settled_through,
-                "annotation_settled_revision": settled["revision"] if settled else None,
-                "annotation_settled_facts": settled.get("facts") if settled else None,
-            }
+            row = annotation_store.with_settlement(row, entry)
+            settled_through = row["annotation_settled_through"]
             outcome = codex_reading.produce(
                 application.config,
                 row,

@@ -818,6 +818,40 @@ class SettlingALaterDirectionTest(unittest.TestCase):
             annotation_store.find(annotation_store.active(self.config, self.state), "pi", "s1")
         )
 
+    def test_a_reader_keeps_older_answers_without_settling_the_legacy_boundary(self) -> None:
+        self._typed()
+        args = (self.config, self.state, "pi", "s1")
+        at = self.NOW + 10
+        annotation_store.settle(*args, through=at, now=at + 1, expected_revision=1)
+        path = Path(annotation_store.store_path(self.config))
+        data = json.loads(path.read_text())
+        data["entries"][0]["settled"].pop("facts")
+        path.write_text(json.dumps(data))
+        for i in (3, 2):
+            self.assertEqual(
+                "stored",
+                annotation_store.settle(
+                    *args,
+                    through=at + i,
+                    now=at + 5,
+                    expected_revision=1,
+                    reviewed=[[str(i), at + i]],
+                ),
+            )
+        who = {"harness": "pi", "sid": "s1"}
+        facts = [
+            {"type": "user_message", "source_session": who, "fact_id": str(i), "at": at + i}
+            for i in (-2, -1, -1, 0, 2, 3)
+        ]
+        annotation = annotation_store.published(annotation_store.load(self.config)[0])
+        row = {**who, **{"annotation_" + k: v for k, v in annotation.items()}}
+        entries = drift_view.work_entries(row, {"facts": facts})
+        self.assertEqual(
+            ["-1", "-1", "0"],
+            [e.id for e in drift_view.conflict_candidates(annotation, entries, row, None)],
+        )
+        self.assertEqual(3, correction.unsettled_directions(row, facts, floor=self.NOW))
+
     def test_a_reader_keeps_only_the_reviewed_identity_when_a_tie_arrives_during_or_after_save(
         self,
     ) -> None:

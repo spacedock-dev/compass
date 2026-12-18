@@ -568,6 +568,7 @@ class Settlement(TypedDict):
     through: float
     revision: int
     facts: NotRequired[list[list[Any]]]
+    before: NotRequired[float]
 
 
 class PriorDeparture(TypedDict):
@@ -1536,12 +1537,11 @@ def _settlement(value: Any) -> Settlement | None:
     at = value.get("at")
     through = value.get("through")
     revision = value.get("revision")
-    if isinstance(revision, bool):
-        return None
     if not isinstance(at, (int, float)) or not isinstance(through, (int, float)):
         return None
     if (
-        not isinstance(revision, int)
+        isinstance(revision, bool)
+        or not isinstance(revision, int)
         or revision < 1
         or not _settle_moment_ok(at)
         or not _settle_moment_ok(through)
@@ -1552,6 +1552,11 @@ def _settlement(value: Any) -> Settlement | None:
         if not _reviewed(value["facts"], through):
             return None
         result["facts"] = value["facts"]
+        if "before" in value:
+            before = reading.valid_prompt_time(value["before"])
+            if not before or before > through:
+                return None
+            result["before"] = before
     return result
 
 
@@ -2659,12 +2664,13 @@ def published(
         "window_start": (reading.window_start(latest) or None) if latest else None,
         "binding_why": binding_why,
         "reading_refused": bool(entry.get("refused")) if entry else False,
-        # Three scalars and no prose, which is what keeps this out of DEC-15b's
+        # Times and identities only. This stays outside DEC-15b's
         # admission path: `history.OBSERVATION_FIELDS` is a closed tuple and a
         # new published field does not enter the store by being published.
         "settled_at": settled["at"] if settled else None,
         "settled_through": settled["through"] if settled else None,
-        "settled_facts": settled.get("facts") if settled else None,
+        **({"settled_before": settled["before"]} if settled and "before" in settled else {}),
+        **({"settled_facts": settled["facts"]} if settled and "facts" in settled else {}),
         "settled_revision": settled["revision"] if settled else None,
         # A reading, the count of presses that reached the model, and the
         # reason there is no reading. Three keys and not one, because a reader
@@ -3866,6 +3872,20 @@ def _with_entry(
     return added
 
 
+def with_settlement(row: Mapping[str, Any], entry: Annotation) -> dict[str, Any]:
+    """Use the receipt captured with this press, even if Keep followed collection."""
+    settled = entry.get("settled")
+    revisions = entry["revisions"]
+    return {
+        **row,
+        "annotation_revision": revisions[-1]["n"] if revisions else None,
+        "annotation_settled_through": settled["through"] if settled else None,
+        "annotation_settled_revision": settled["revision"] if settled else None,
+        "annotation_settled_before": settled.get("before") if settled else None,
+        "annotation_settled_facts": settled.get("facts") if settled else None,
+    }
+
+
 def _settlement_at(
     existing: Annotation | None, through: float, stamp: float, revision: int, reviewed: Any
 ) -> Settlement:
@@ -3880,17 +3900,22 @@ def _settlement_at(
     if prior:
         moment = max(moment, prior["through"])
     facts: dict[str, Any] = {}
+    before = None
     if prior and existing and prior["revision"] == existing["revisions"][-1]["n"]:
+        before = prior.get("before") if "facts" in prior else prior["through"]
         facts.update((key, at) for key, at in prior.get("facts", []))
     if reviewed:
         facts.update((key, at) for key, at in reviewed if at <= stamp)
     # Eviction can only reopen an old question.
-    return {
+    result: Settlement = {
         "at": stamp,
         "through": moment,
         "revision": revision,
         "facts": [[key, facts[key]] for key in list(facts)[-1024:]],
     }
+    if before:
+        result["before"] = before
+    return result
 
 
 def direction_floor(
@@ -4246,10 +4271,6 @@ def settle(  # noqa: PLR0913 - independent write guards and receipts
         # Finite, or one stored NaN makes every later payload invalid JSON.
         or not _settle_moment_ok(through)
         or (
-            reviewed is not None
-            and (expected_revision is None or not reviewed or not _reviewed(reviewed, through))
-        )
-        or (
             expected_revision is not None
             and (isinstance(expected_revision, bool) or not isinstance(expected_revision, int))
         )
@@ -4265,12 +4286,16 @@ def settle(  # noqa: PLR0913 - independent write guards and receipts
         if store is None or refused:
             # Settlement has always refused a baseline this build cannot read.
             return OUTCOME_REFUSED if refused == OUTCOME_UNREADABLE else refused
+        # Report an unreadable revision even to an older page that sent only a time.
+        invalid = reviewed is not None and (
+            expected_revision is None or not reviewed or not _reviewed(reviewed, through)
+        )
         current = store.entries
         existing = find(current, *key)
         # A discard record has no baseline to answer about, which is the rule
         # the docstring already states; reading its latest revision would also
         # raise, since it has none.
-        if existing is None or is_discarded(existing):
+        if invalid or existing is None or is_discarded(existing):
             return OUTCOME_REFUSED
         revision = existing["revisions"][-1]["n"]
         if expected_revision is not None and expected_revision != revision:

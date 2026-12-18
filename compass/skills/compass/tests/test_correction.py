@@ -25,7 +25,7 @@ from typing import Any
 from unittest import mock
 
 from compass_runtime import annotations as annotation_store
-from compass_runtime import correction, http_api, observer, records
+from compass_runtime import correction, http_api, observer, project_context, reading_route, records
 
 from .support import make_config, make_server, serve_until_closed
 from .test_claims_and_adopted_goal import _agent
@@ -933,6 +933,39 @@ class CorrectionRouteTest(_App):
             now=START.timestamp() + self.session.seconds + 1,
         )
         self.assertIn(outcome, {annotation_store.OUTCOME_STORED})
+
+    def test_a_reader_gets_only_current_helper_credit_in_steer_back(self) -> None:
+        line = "Review src/a.py"
+        row = session_row(
+            annotation_line_1=line,
+            annotation_line_2="Edit src/a.py",
+            annotation_assessment=reading(line_1=row_of(CONSISTENT, ("h",), clause=line)),
+        )
+        facts = [
+            fact("p", 100, "user_message"),
+            fact("h", 105, "tool_report", subject="helper", result_at=110),
+            check("bad", 115, "failed"),
+        ]
+        with (
+            self.serving() as port,
+            mock.patch.object(http_api._RequestHandler, "_session_row", return_value=row),
+            mock.patch.object(
+                http_api, "_session_context", return_value={"semantic": {"facts": facts}}
+            ),
+            mock.patch.object(
+                reading_route,
+                "resolve",
+                return_value={"provider": "claude", "destination": "test"},
+            ),
+            mock.patch.object(project_context, "local_helpers") as join,
+        ):
+            for key in ("line_1", "line_2", ""):
+                with self.subTest(key=key):
+                    join.return_value = {"h": key} if key else {}
+                    _, answer = self.post(port, WHO)
+                    text = rendered(answer["parts"])
+                    self.assertEqual(key == "line_1", "{h}" in text, text)
+                    self.assertEqual(key != "line_1", f"{line}: can you show evidence" in text)
 
     def test_a_failed_check_after_the_words_composes_a_correction_with_no_command(self) -> None:
         self.save_goal()

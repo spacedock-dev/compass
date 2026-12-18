@@ -1989,8 +1989,27 @@ class KeepRouteTest(_ReadingRouteHandler):
         "expected_prompt": FIRST,
         "expected_prompt_at": FIRST_AT,
         "settle_through": FIRST_AT + 60,
+        "reviewed": [["first", FIRST_AT + 60]],
         "expected_revision": 0,
     }
+
+    def test_a_reader_gets_a_refusal_for_keep_without_identities(self) -> None:
+        config, state = self._runtime()
+        annotation_store.annotate(config, state, "claude", SHORT, goal="Work", now=FIRST_AT)
+        self._handler(
+            config,
+            state,
+            {
+                "harness": "claude",
+                "sid": SHORT,
+                "settle_through": FIRST_AT + 60,
+                "expected_revision": 1,
+            },
+        )._annotate()
+        answer, _ = self.replies[-1]
+        self.assertEqual("refused", answer["outcome"])
+        self.assertFalse(answer["persisted"])
+        self.assertNotIn("settled", annotation_store.load(config)[0])
 
     def test_a_reader_can_keep_a_second_tied_message_without_forgetting_the_first(self) -> None:
         config, state = self._runtime()
@@ -2340,6 +2359,7 @@ class APlainPressNamesItsRevisionTest(_ReadingRouteHandler):
                 config, other, "claude", SHORT, goal="OMEGA", now=FIRST_AT + 1
             ),
             settle_through=FIRST_AT + 60,
+            reviewed=[["first", FIRST_AT + 60]],
             expected_revision=1,
         )
         self.assertEqual(0, compose.call_count)

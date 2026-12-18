@@ -428,7 +428,7 @@ def _reading_window(assessment: Mapping[str, Any]) -> float:
 class _Rows:
     """A stored reading of the current words, read against the record as it stands now."""
 
-    def __init__(
+    def __init__(  # noqa: PLR0913 - replay needs the current helper matches alongside the saved reading
         self,
         assessment: Mapping[str, Any],
         facts: list[dict[str, Any]],
@@ -439,6 +439,7 @@ class _Rows:
         sid: str = "",
         line_requests: Mapping[str, float] | None = None,
         settled: frozenset[str] = frozenset(),
+        helper_lines: Mapping[str, str] | None = None,
     ) -> None:
         criteria = assessment.get("criteria")
         self.criteria: Mapping[str, Any] = criteria if isinstance(criteria, dict) else {}
@@ -453,6 +454,7 @@ class _Rows:
         self.line_requests = line_requests or {}
         # The reader's kept directions and the correction pasted back, which no departure stands on.
         self.settled = settled
+        self.helper_lines = helper_lines or {}
 
     def state(self, name: str) -> tuple[str, dict[str, Any] | None]:
         """One constraint's state and the entry its time is read from."""
@@ -482,7 +484,9 @@ class _Rows:
         cites = [
             self.by_id[c]
             for c in (raw if isinstance(raw, list) else [])
-            if isinstance(c, str) and c in self.by_id
+            if isinstance(c, str)
+            and c in self.by_id
+            and (self.by_id[c].get("subject") != "helper" or self.helper_lines.get(c) == name)
         ]
         cites = [
             f
@@ -653,6 +657,7 @@ def _current_rows(
     lines_judged: bool,
     line_requests: Mapping[str, float] | None = None,
     floor: float | None = None,
+    helper_lines: Mapping[str, str] | None = None,
 ) -> _Rows | None:
     """The stored reading, only while it read the words saved now."""
     assessment = row.get("annotation_assessment")
@@ -671,6 +676,12 @@ def _current_rows(
         lines_judged=lines_judged,
         sid=str(row.get("sid") or ""),
         line_requests=line_requests,
+        helper_lines={
+            f["fact_id"]: key
+            for f in facts
+            if (key := (helper_lines or {}).get(f["fact_id"]))
+            and reading.replayed_helper(row, key, f.get("result_at"))
+        },
         settled=codex_reading.uncitable_reader_words(
             facts,
             str(row.get("harness") or ""),
@@ -882,7 +893,7 @@ def _goal_head(
     return [f"Back to my goal: {goal.rstrip('…')}…"]
 
 
-def compose(
+def compose(  # noqa: PLR0913 - replay needs the current helper matches alongside the saved reading
     row: Mapping[str, Any],
     facts: Iterable[Any],
     *,
@@ -892,6 +903,7 @@ def compose(
     person_at: float | None = None,
     line_requests: Mapping[str, float] | None = None,
     bound_goal_fact: str | None = None,
+    helper_lines: Mapping[str, str] | None = None,
 ) -> dict[str, Any]:
     """The correction for one session, or why there is none.
 
@@ -930,6 +942,7 @@ def compose(
     rows = _current_rows(
         row,
         own,
+        helper_lines=helper_lines,
         unsettled=unsettled,
         lines_judged=lines_judged,
         line_requests=line_requests,

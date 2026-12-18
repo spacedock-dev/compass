@@ -1,3 +1,4 @@
+import { pageView } from './terminalParity.view.test.helper';
 import { describe, expect, it } from 'vitest';
 import { CONSISTENT, DEPARTURE } from './sentences';
 import { checkScan, toolReportParts, workList } from './workList';
@@ -98,4 +99,58 @@ it('labels the return time in cited evidence and the Work list', () => {
       answer: { kind: 'departures', count: 1, departures: [{ citedIds: ['e1'] }] } as never,
     }),
   ).toContain(`a helper finishing at ${clock(7200)}`);
+});
+
+it('shows the reader only a helper returned within the saved reading on that line', () => {
+  const who = { harness: 'claude', sid: 's' };
+  const clause = 'Edit src/a.py';
+  const line = { clause, result: CONSISTENT, cites: ['h'], why: '', detail: '' };
+  const reading = {
+    revision_read: 1,
+    read_at: 150,
+    scope: 'mid-flight',
+    criteria: { line_1: line },
+  };
+  const session = {
+    ...who,
+    annotation_revision: 1,
+    annotation_goal: 'Work',
+    annotation_line_1: clause,
+    annotation_assessment: reading,
+  };
+  const payload = {
+    generated: 1,
+    annotate: true,
+    reading_routes: { claude: { provider: 'claude', destination: 'test' } },
+  };
+  const replay = { ...who, revision: 1, read_at: 150, lines: [{ ...line, key: 'line_1' }] };
+  const cites = (result_at: number, over = {}) => {
+    const context = {
+      semantic: {
+        facts: [
+          {
+            type: 'tool_report',
+            subject: 'helper',
+            summary: 'The helper ran.',
+            evidence: { source: 'Claude helper launch and return' },
+            source_session: who,
+            at: 110,
+            result_at,
+            fact_id: 'h',
+          },
+        ],
+      },
+      sources: { work: { drift_views: [{ ...replay, ...over }] } },
+    };
+    return (pageView({ session, payload, context } as never) as { lines: { cites: string[] }[] })
+      .lines[1]?.cites;
+  };
+  expect(cites(150)).toEqual(['h']);
+  expect(cites(151)).toEqual([]);
+  for (const over of [
+    { revision: 2 },
+    { read_at: 149 },
+    { lines: [{ ...line, key: 'line_1', clause: 'Other' }] },
+  ])
+    expect(cites(150, over)).toEqual([]);
 });

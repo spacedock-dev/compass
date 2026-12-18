@@ -62,13 +62,11 @@ def _request_data(inputs: Inputs) -> tuple[dict[str, float], frozenset[str], flo
     if inputs.unposed_rows:
         revision = {**revision, "lines": list(inputs.unposed_rows)}
     floors = reading.line_request_floors(revision, sources, harness, sid)
-    through = (
-        max(
-            reading.valid_prompt_time(inputs.settled_through) or 0.0,
-            reading.valid_prompt_time(inputs.row.get("annotation_settled_through")) or 0.0,
+    through = reading.valid_prompt_time(inputs.row.get("annotation_settled_through"))
+    if inputs.row.get("annotation_settled_facts") is None:
+        through = (
+            max(through or 0.0, reading.valid_prompt_time(inputs.settled_through) or 0.0) or None
         )
-        or None
-    )
     uncitable = codex_reading.uncitable_reader_words(
         inputs.facts,
         harness,

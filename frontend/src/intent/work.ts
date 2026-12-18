@@ -550,6 +550,9 @@ export function conflictCandidates(
   for (const { id } of later) counts.set(id, (counts.get(id) ?? 0) + 1);
   return later.filter(({ id, at }) => {
     if (!id || counts.get(id) !== 1 || settled === null) return true;
+    const before = nextNumber(annotation?.['settled_before']);
+    if (revision && before !== null && before <= settled && typeof at === 'number' && at < before)
+      return false;
     if (reviewed == null) return (nextNumber(at) ?? 0) >= settled;
     return (
       !revision ||

@@ -1049,6 +1049,8 @@ export function readingShape(
       const proof =
         !historical &&
         readAt &&
+        revisionRead === current &&
+        clause === annotation?.[key] &&
         replay?.['read_at'] === readAt &&
         replay['revision'] === current &&
         Array.isArray(replay['lines'])
@@ -1081,7 +1083,16 @@ export function readingShape(
           floor <= readAt
           ? floor
           : null,
-        isRecord(proof) && Array.isArray(proof['cites']) ? proof['cites'] : [],
+        isRecord(proof) && Array.isArray(proof['cites']) && readAt
+          ? proof['cites'].filter((id: unknown) =>
+              held.some(
+                (entry) =>
+                  entry.id === id &&
+                  (nextNumber(entry.resultAt) ?? Infinity) <=
+                    Math.min(readAt, nextNumber(source['evidence_through']) ?? readAt),
+              ),
+            )
+          : [],
       );
     })
     .map(

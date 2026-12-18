@@ -8672,6 +8672,9 @@ def _helper_blocks(record: dict[str, Any]) -> Iterator[tuple[str, dict[str, Any]
 class _HelperStream:
     # Keep these joins separate from Attention. A failure stops its clock, but
     # cannot establish that a helper finished the assigned work.
+    directory: str = ""
+    redirects: dict[str, list[float]] = dataclasses.field(default_factory=dict)
+    names: dict[str, str] = dataclasses.field(default_factory=dict)
     activities: dict[str, tuple[str, str] | None] = dataclasses.field(default_factory=dict)
     calls: dict[str, float] = dataclasses.field(default_factory=dict)
     polls: dict[str, tuple[str, float]] = dataclasses.field(default_factory=dict)
@@ -8695,13 +8698,13 @@ class _HelperStream:
         blocks = list(_helper_blocks(record))
         for call, block in blocks:
             if block["type"] == "tool_use":
-                self.launch(call, block, at)
+                self.launch(call, block, at, record.get("cwd"))
             elif len(blocks) != 1 or block.get("is_error", False) is not False:
                 self.ambiguous.add(call)
             else:
                 self.result(call, records.as_dict(record.get("toolUseResult")), at)
 
-    def launch(self, call: str, block: dict[str, Any], at: float) -> None:
+    def launch(self, call: str, block: dict[str, Any], at: float, cwd: Any) -> None:
         if call in self.calls or call in self.polls:
             self.ambiguous.add(call)
         args = block.get("input")
@@ -8709,7 +8712,20 @@ class _HelperStream:
             self.ambiguous.add(call)
         elif block.get("name") in ("Agent", "Task"):
             self.calls[call] = at
-            self.activities[call] = _activity(args.get("prompt"))
+            if isinstance(args.get("name"), str):
+                self.names[call] = args["name"]
+            self.activities[call] = (
+                _activity(args.get("prompt"))
+                if self.directory
+                and cwd == self.directory
+                and not args.get("isolation")
+                and args.get("cwd", cwd) == cwd
+                else None
+            )
+        elif block.get("name") == "SendMessage":
+            target = args.get("to") or args.get("recipient")
+            if isinstance(target, str):
+                self.redirects.setdefault(target, []).append(at)
         elif block.get("name") == "TaskOutput" and isinstance(args.get("task_id"), str):
             task = args["task_id"]
             if task not in self.acknowledged:
@@ -8783,12 +8799,20 @@ class _HelperStream:
                 (session, stream, call),
                 self.calls[call],
                 returned,
-                self.activities.get(call),
+                None
+                if any(
+                    self.calls[call] <= at <= returned
+                    for name in (agent, self.names.get(call, ""), "*")
+                    for at in self.redirects.get(name, ())
+                )
+                else self.activities.get(call),
             )
 
 
-def _helper_stream(rows: list[dict[str, Any]], session: str, child: str = "") -> _HelperStream:
-    pairs = _HelperStream()
+def _helper_stream(
+    rows: list[dict[str, Any]], session: str, directory: str, child: str = ""
+) -> _HelperStream:
+    pairs = _HelperStream(directory=directory)
     for record in rows:
         if (
             record.get("sessionId") != session
@@ -8807,13 +8831,13 @@ def _claude_helpers(scan: _CheckScan) -> Iterator[dict[str, Any]]:
     if scan.parent_failed:
         return
     session = os.path.basename(scan.source_reads[0][0]).removesuffix(".jsonl")
-    yield from _helper_stream(scan.parent, session).finished(session, "parent")
+    yield from _helper_stream(scan.parent, session, scan.session_dir).finished(session, "parent")
     # Workflow and flat layouts can hold copies. Compare the joins before
     # publishing any of them, including failures that produced no return.
     streams: dict[str, _HelperStream] = {}
     conflicts: set[str] = set()
     for child, rows in zip(scan.child_ids, scan.children, strict=True):
-        pairs = _helper_stream(rows, session, child)
+        pairs = _helper_stream(rows, session, scan.session_dir, child)
         if streams.setdefault(child, pairs) != pairs:
             conflicts.add(child)
     for child, pairs in streams.items():
@@ -9094,6 +9118,9 @@ def _codex_cwd(raw: object) -> str:
 
 @dataclasses.dataclass
 class _CodexRead:
+    assignments: dict[str, tuple[float, Any, str]] = dataclasses.field(default_factory=dict)
+    redirects: dict[str, list[float]] = dataclasses.field(default_factory=dict)
+    directory: str = ""
     calls: list[tuple[float, str, str, str, dict[str, Any], str]] = dataclasses.field(
         default_factory=list
     )
@@ -9374,21 +9401,44 @@ def _codex_running(found: _CodexRead) -> None:
         found.ends[running] = at
 
 
+def _unique_arguments(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    obj = dict(pairs)
+    if len(obj) != len(pairs):
+        raise ValueError
+    return obj
+
+
 def _codex_assignment(
-    found: _CodexRead, payload: dict[str, Any], call_id: str, repeated: bool
+    found: _CodexRead, payload: dict[str, Any], call_id: str, repeated: bool, at: float | None
 ) -> None:
     if repeated or call_id in found.launch_threads:
         found.activities[call_id] = None
-    elif payload.get("type") == "function_call" and payload.get("name") in (
+        return
+    name = payload.get("name")
+    if payload.get("type") != "function_call" or name not in (
         "spawn_agent",
         "followup_task",
+        "send_message",
     ):
-        raw = payload.get("arguments")
-        try:
-            args = records.as_dict(json.loads(raw)) if isinstance(raw, str) else {}
-        except (ValueError, RecursionError):
-            args = {}
-        found.activities[call_id] = _activity(args.get("message"))
+        return
+    raw = payload.get("arguments")
+    try:
+        args = (
+            records.as_dict(json.loads(raw, object_pairs_hook=_unique_arguments))
+            if isinstance(raw, str)
+            else {}
+        )
+    except (ValueError, RecursionError):
+        return
+    target = args.get("target")
+    if name == "send_message":
+        if isinstance(target, str):
+            found.redirects.setdefault(target, []).append(at or 0)
+        return
+    if not at or ("items" in args or (name == "followup_task" and not target)):
+        return
+    found.assignments[call_id] = (at, target, payload.get("turn_id", ""))
+    found.activities[call_id] = _activity(args.get("message"))
 
 
 def codex_calls(rollout: list[dict[str, Any]]) -> _CodexRead:  # noqa: C901 - one branch per row kind
@@ -9421,7 +9471,9 @@ def codex_calls(rollout: list[dict[str, Any]]) -> _CodexRead:  # noqa: C901 - on
             name = "local_shell_call" if kind == "local_shell_call" else payload.get("name")
             call_id = payload.get("call_id")
             if isinstance(call_id, str) and isinstance(name, str):
-                _codex_assignment(found, payload, call_id, call_id in names)
+                _codex_assignment(
+                    found, payload, call_id, call_id in names, _record_timestamp(record)
+                )
                 names[call_id] = name
             found.spawns += name == "spawn_agent"
             # A spawn is counted rather than flagged, so one that failed names no child.
@@ -9491,6 +9543,7 @@ class _CodexScan(NamedTuple):
     found: _CodexRead
     # The thread that spawned this rollout, "" for a root or where its head says nothing.
     parent: str = ""
+    session: str = ""
 
 
 def _codex_parent(head: dict[str, Any], _path: str = "") -> str:
@@ -9522,6 +9575,7 @@ def _codex_scan(
     version = _codex_version(meta.get("cli_version"))
     cwd = meta.get("cwd")
     found = codex_calls(rollout)
+    found.directory = cwd if isinstance(cwd, str) and os.path.isabs(cwd) else ""
     # A rollout with no structured exit status is not read at all: zero commands counted on a
     # record whose commands are unreadable is the schema, not the session. Where the head names no
     # version, shell calls with no command item say the same.
@@ -9535,6 +9589,7 @@ def _codex_scan(
         unreadable,
         found,
         _codex_parent(head),
+        meta.get("session_id", ""),
     )
 
 
@@ -9622,6 +9677,10 @@ def _record_dispatch(
         return
     if call in found.launch_threads:
         found.invalid_launches.update((thread, found.launch_threads[call]))
+    if call in found.assignments:
+        at, target, source_turn = found.assignments[call]
+        if at > started or target not in (None, thread) or source_turn not in ("", turn):
+            found.activities[call] = None
     found.launch_threads[call] = thread
     found.launches.setdefault(thread, []).append((call, started, turn))
 
@@ -9655,6 +9714,7 @@ def _codex_helpers(
     launches: list[tuple[str, float, str]],
     rows: list[dict[str, Any]],
     activities: Mapping[str, tuple[str, str] | None] | None = None,
+    redirects: Sequence[float] = (),
 ) -> Iterator[dict[str, Any]]:
     # Validate the entire sequence before yielding. Skipping one bad interval
     # would let its neighbour inherit a completion in the same thread.
@@ -9683,7 +9743,7 @@ def _codex_helpers(
         )
     ):
         return
-    yield from _paired_turns(root, thread, launches, rows[1:], activities)
+    yield from _paired_turns(root, thread, launches, rows[1:], activities, redirects)
 
 
 def _paired_turns(  # noqa: C901, PLR0912 - refuse the sequence at its first ambiguous endpoint
@@ -9692,6 +9752,7 @@ def _paired_turns(  # noqa: C901, PLR0912 - refuse the sequence at its first amb
     launches: list[tuple[str, float, str]],
     rows: list[dict[str, Any]],
     activities: Mapping[str, tuple[str, str] | None] | None = None,
+    redirects: Sequence[float] = (),
 ) -> Iterator[dict[str, Any]]:
     turns: dict[str, tuple[str, float, str]] = {}
     ends: dict[str, float] = {}
@@ -9741,8 +9802,34 @@ def _paired_turns(  # noqa: C901, PLR0912 - refuse the sequence at its first amb
                 (root, thread, call, turn),
                 started,
                 ends[turn],
-                (activities or {}).get(call),
+                None
+                if any(not at or started <= at <= ends[turn] for at in redirects)
+                else (activities or {}).get(call),
             )
+
+
+def _reaches_root(
+    config: RuntimeConfig,
+    root: str,
+    parent: str,
+    paths: dict[str, str],
+    verified: dict[str, bool],
+) -> bool:
+    """Validate each intermediate head once, including ancestors outside the body budget."""
+    seen = set()
+    while parent not in verified:
+        path = paths.get(parent)
+        if not path or parent in seen or os.path.islink(path):
+            break
+        seen.add(parent)
+        head = runtime_io.read_first_json(config, path)
+        meta = records.as_dict(head.get("payload"))
+        if meta.get("id") != parent or meta.get("session_id", root) != root:
+            break
+        parent = _codex_parent(head)
+    reaches = verified.get(parent, False)
+    verified.update(dict.fromkeys(seen, reaches))
+    return reaches
 
 
 def _codex_children(
@@ -9771,6 +9858,8 @@ def _codex_children(
     found = _CodexChildren([], {}, {}, 0, 0, horizon)
     helpers: list[dict[str, Any]] = []
     counts = Counter(_codex_thread_of(path) for path in paths)
+    unique = {_codex_thread_of(p): p for p in paths if counts[_codex_thread_of(p)] == 1}
+    verified = {root_thread: True} if root_thread else {}
     named = {root_thread: {thread for thread in root.threads if thread}}
     anonymous = "" in root.threads or root.delegated
     spawns = {root_thread: root.spawns}
@@ -9788,7 +9877,10 @@ def _codex_children(
             if budget.remaining and thread not in threads_read
             else None
         )
-        if scan is not None and not scan.parent:
+        if scan is not None and (
+            scan.session not in ("", root_thread)
+            or not _reaches_root(config, root_thread, scan.parent, unique, verified)
+        ):
             parents[path] = ""
             found = found._replace(ambiguous_parent=True)
             scan = None
@@ -9811,7 +9903,10 @@ def _codex_children(
                     thread,
                     root.launches.get(thread, []),
                     scan.rollout,
-                    root.activities,
+                    root.activities
+                    if root.directory and scan.session_dir == root.directory
+                    else None,
+                    root.redirects.get(thread, ()),
                 )
             )
         child = scan.found

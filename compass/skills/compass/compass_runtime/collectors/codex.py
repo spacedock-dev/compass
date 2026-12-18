@@ -190,6 +190,11 @@ def _child_lineage(
         seen.add(parent_sid)
         parent_sid = next_parent
         depth += 1
+    if any(
+        meta_by_sid.get(thread, {}).get("declared_root") not in (None, parent_sid)
+        for thread in seen
+    ):
+        return "", 0, None
     immediate_meta = meta_by_sid.get(immediate_parent)
     parent_name = (
         records.safe_text(immediate_meta.get("agent_label") or "subagent", 70)
@@ -551,6 +556,8 @@ def collect(
                 found,
                 meta_by_sid,
             )
+            if parent_sid not in found:
+                continue
             data = agent_data.setdefault(
                 parent_sid,
                 {"agents": [], "activity": [], "rate": 0, "lifecycle": []},
