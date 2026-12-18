@@ -1,8 +1,8 @@
 {
   "document": {
-    "bytes": 2669967,
+    "bytes": 2671623,
     "file": "react.html",
-    "sha256": "f120db1844c74095e2c5dc65a3c5e4471533cfa2973b390ccd76cbdd12346f9d"
+    "sha256": "e357fb9bf650f94f6f69dc63f454245c8a1fc9b7272eb8e402984254adfcff62"
   },
   "format": 1,
   "frontend": "react",
@@ -267,7 +267,7 @@
       },
       {
         "file": "frontend/src/api/types.ts",
-        "sha256": "ed02512da99e94030e73e6816e9fab294ce865aa5f102da9984c5656e04edaa0"
+        "sha256": "ec657efd38ba5cccf14e30feccadd45d48d9f8998b68a59343d2c6fb07ad4846"
       },
       {
         "file": "frontend/src/attention/AttentionAnnouncer.tsx",
@@ -279,7 +279,7 @@
       },
       {
         "file": "frontend/src/attention/AttentionView.tsx",
-        "sha256": "f13caa813c442e82b05b385dba1f2b99a7183be82e7bff67316de81616a13291"
+        "sha256": "6b86e1a3c3ffba10d14cbe077137728f57de3eb4d4047fb17d0cbfd22063e317"
       },
       {
         "file": "frontend/src/attention/Coverage.tsx",
@@ -287,7 +287,7 @@
       },
       {
         "file": "frontend/src/attention/Items.tsx",
-        "sha256": "7887b1503b8ce489fe5f4a3f1c8391e0e2fab5d976e0bdb372b8befc71e1c4bb"
+        "sha256": "49f11cab52063c42d8eb1f2b1d40fa9dcfa785769baa9fe9807c18353bc4494f"
       },
       {
         "file": "frontend/src/attention/WorthALookFlag.tsx",
@@ -551,7 +551,7 @@
       },
       {
         "file": "frontend/src/drift/DriftLevelView.tsx",
-        "sha256": "d430596b57f285f6cbbcf726fea2cbc50a4e769295b71b89f7bfe061db789e53"
+        "sha256": "e135ba98321d0871b755aeef46555c9a5587fe666586b43edfe7aaa1b2be6a17"
       },
       {
         "file": "frontend/src/drift/DriftProvider.tsx",
@@ -787,7 +787,7 @@
       },
       {
         "file": "frontend/src/help/Help.tsx",
-        "sha256": "887e0e584d8881014ab59bc94cb32f052af8f1619b425780597b52f2251bb426"
+        "sha256": "178f2dbd3a2f4c256f1e5f5eac875f365e8275380d19357fcb17a89c0a83c9ab"
       },
       {
         "file": "frontend/src/help/HelpDocLinks.tsx",
@@ -863,7 +863,7 @@
       },
       {
         "file": "frontend/src/intent/PromptSelect.tsx",
-        "sha256": "1219cff0868abceaf64bd556c5aada1fa0821ff1ee3ac8bf4cb558682bc27bb7"
+        "sha256": "9441e6f5e7e4838b3f4a727baaaa24f8fb28d5defe0f96bedeb977e8b43cc34f"
       },
       {
         "file": "frontend/src/intent/annotation.ts",
@@ -919,7 +919,7 @@
       },
       {
         "file": "frontend/src/intent/logModel.ts",
-        "sha256": "bd613573a8227a133ede37ca174c749cac758b95a5cbfbb911b424cec783b5b7"
+        "sha256": "701af144b464ae6ac5626f5b35b3779b2e6aea485da8ce63bcf4ce24a62eda29"
       },
       {
         "file": "frontend/src/intent/logStore.ts",
@@ -955,7 +955,7 @@
       },
       {
         "file": "frontend/src/language/glossary.ts",
-        "sha256": "0489dfa7a83cbbc09639f548eb997457b35095f0e8b7d963b80f334590f94333"
+        "sha256": "7d44ac7212033533bcfe055da5d7b2204ff51cfdac4a045f6b9dea03e89c4536"
       },
       {
         "file": "frontend/src/lib/utils.ts",
@@ -1027,7 +1027,7 @@
       },
       {
         "file": "frontend/src/observed/session.ts",
-        "sha256": "e288248c5e9d71125fd31d41f4e913117c579bfe54b09126a7f51e5a09c056be"
+        "sha256": "1b7f8313306bdaf37f87972f4e659151e7f43395167e50b85cd00412e38ee2da"
       },
       {
         "file": "frontend/src/observed/values.ts",
@@ -1243,7 +1243,7 @@
       },
       {
         "file": "frontend/src/sessions/DeclaredRelationships.tsx",
-        "sha256": "59746268adeb67599b60708246f079372756e567043aa2e563a0c438b7a60a15"
+        "sha256": "90ea5d4c95035b0db3ded124cd13f3cfd5b8d9e91e75d4dac7907a50a78ce1a9"
       },
       {
         "file": "frontend/src/sessions/DepartureParts.tsx",
@@ -1291,7 +1291,7 @@
       },
       {
         "file": "frontend/src/sessions/SessionsView.tsx",
-        "sha256": "9519d28bf809ffcd1e0c0532f7b14aa0d68c46445b8531baeb37cab7f5946ed2"
+        "sha256": "a5e898fc7b11759863768d77e4c15804a0783d202b63fc50e74a6c734d64606e"
       },
       {
         "file": "frontend/src/sessions/SummaryParts.tsx",
@@ -1319,7 +1319,7 @@
       },
       {
         "file": "frontend/src/sessions/filters.ts",
-        "sha256": "714ae56b20e399317ac43d31c44daba159d150e8151e5bed338fce002555a10b"
+        "sha256": "d88b556d218b7e73e58202c575e5a94ca58ca14aaf35d2444be6311ba2b1d17b"
       },
       {
         "file": "frontend/src/sessions/fullActivityKey.ts",
@@ -1343,7 +1343,7 @@
       },
       {
         "file": "frontend/src/sessions/outline.ts",
-        "sha256": "f098260a0346a9402de0b262dc1dcbc4082c95a068f2452843875e0d87054af6"
+        "sha256": "80793b1bd63176085f8ba8a42a3ad81d067634834fb6f24c59baad38762c923e"
       },
       {
         "file": "frontend/src/sessions/rows.ts",
@@ -1631,7 +1631,7 @@
       },
       {
         "file": "frontend/src/store/selectors.ts",
-        "sha256": "8a78e25764bf4de59bebeea6b960c93aed1b7dd76f4a24ab336389b8dbaa64b6"
+        "sha256": "0637f617a2d8fd8edf1ab857bd5aa7549b6277485b503815986d5359eecdc166"
       },
       {
         "file": "frontend/src/styles/controls.css",
