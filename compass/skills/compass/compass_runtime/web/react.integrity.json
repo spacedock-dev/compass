@@ -1,8 +1,8 @@
 {
   "document": {
-    "bytes": 2673651,
+    "bytes": 2673979,
     "file": "react.html",
-    "sha256": "11bee9ff5842e830ff6de6fb272614dbf3de462d19386bd31f1b8cc77ec68970"
+    "sha256": "24796b50f9bec8551db8e12bca8f8568de2c4cc119306ae1b6812f71743504aa"
   },
   "format": 1,
   "frontend": "react",
@@ -331,7 +331,7 @@
       },
       {
         "file": "frontend/src/capacity/ObserverControls.tsx",
-        "sha256": "7c3162e5363cfac867cd40c6d673adc70cd502924779f53bce1afa27d147b16a"
+        "sha256": "d703eb4c914fa8356c2485939497ae35c446dabed69e37efb288f000803c84be"
       },
       {
         "file": "frontend/src/capacity/UsageConsent.tsx",
@@ -895,7 +895,7 @@
       },
       {
         "file": "frontend/src/intent/find.ts",
-        "sha256": "576d6cbab0cc19175a1a1e3cc44b9a2893d23ca3c531bfe48cfb90ede74bb7de"
+        "sha256": "270ddf7934ad160ba5d5147db1cf8d37284502436380561aa920d8eaf62056b6"
       },
       {
         "file": "frontend/src/intent/held.ts",
@@ -1615,7 +1615,7 @@
       },
       {
         "file": "frontend/src/store/board.ts",
-        "sha256": "867acc022d85a0e0ba562116f2f2fec57dcf6fb587f72d0228611eac7ec46794"
+        "sha256": "d7dfded7e72b371f19da7deb51c2bff6199796149b114015863359ae76878503"
       },
       {
         "file": "frontend/src/store/codexHolds.ts",
@@ -1743,7 +1743,7 @@
       },
       {
         "file": "frontend/src/transport/context.ts",
-        "sha256": "0467020a60e39f5cbd04e99a9ef1226b4ed7eb3c7be89ce14febb7c14e5348b6"
+        "sha256": "2f04cae4cf1a3f88aec328a610c6fe30796c2a82891f99360053479cc9861ae9"
       },
       {
         "file": "frontend/src/transport/hooks.ts",
