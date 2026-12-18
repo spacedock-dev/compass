@@ -153,7 +153,12 @@ def analysis_levels(
     evidence = levels.Evidence(
         mine,
         scan,
-        correction.unsettled_directions(row, facts, floor=floor, until=assessment.get("read_at")),
+        correction.unsettled_directions(
+            row,
+            facts,
+            floor=floor,
+            until=levels.turn_boundary(assessment) or assessment.get("read_at"),
+        ),
     )
     level = levels.analysis_level(
         assessment,

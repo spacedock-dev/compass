@@ -573,9 +573,12 @@ class TheHttpPressAsksForItsOwnWindow(PressReachTestCase):
         fact = producer.fact(at=110.0, source_session={"harness": "claude", "sid": checks.SHORT})
         return {"semantic": {"facts": [fact]}}
 
-    def press(self, context: dict[str, Any]) -> tuple[dict[str, Any], list[Any]]:
-        self.long_session(turns=2)
-        self.session.save(self.path)
+    def press(
+        self, context: dict[str, Any], *, stop: float | None = None
+    ) -> tuple[dict[str, Any], list[Any]]:
+        if not self.path.exists():
+            self.long_session(turns=2)
+            self.session.save(self.path)
         asked: list[Any] = []
         handler = SimpleNamespace(
             server=SimpleNamespace(
@@ -608,13 +611,100 @@ class TheHttpPressAsksForItsOwnWindow(PressReachTestCase):
                     "harness": "claude",
                     "sid": checks.SHORT,
                     "resume_id": checks.SID,
-                    "state": "working",
+                    "state": "working" if stop is None else "idle",
+                    "finished_at": stop,
+                    "acquisition": "event",
                 },
                 {"revisions": [{"n": 1, "at": 50.0, "goal": "Keep retry", "output": "Done"}]},
                 press_route(),
                 SimpleNamespace(phase=None, capture=lambda _value: None),
             )
         return got, asked
+
+    def test_the_reader_only_gets_a_snapshot_beyond_evidence_and_within_the_press(self) -> None:
+        for stop, omitted, expected in (
+            (80, 90, None),
+            (80, 80, 80),
+            (80, 65, 65),
+            (80, 60, None),
+            (80, 59, None),
+            (None, NOW + 10, None),
+            (None, NOW, NOW),
+        ):
+            with self.subTest(stop=stop, omitted=omitted):
+                context = self.context()
+                context["semantic"]["facts"][0]["at"] = 60.0
+                context["sources"] = {
+                    "message_reach": {
+                        "tail_truncated": True,
+                        "tail_start": omitted,
+                        "snapshot_through": omitted,
+                    }
+                }
+                raw, _ = self.press(context, stop=stop)
+                self.assertEqual(60.0, raw["evidence_through"])
+                self.assertEqual(expected, raw.get("snapshot_through"))
+
+    def test_the_reader_sees_a_failure_as_new_only_if_it_arrived_after_the_press(self) -> None:
+        self.config = replace(self.config, git_probe_enabled=False)
+        row = {"harness": "claude", "sid": checks.SHORT}
+        for oversized in (True, False):
+            for resolved in (False, True):
+                with self.subTest(oversized=oversized, resolved=resolved):
+                    self.session = checks.Transcript(self.cwd)
+                    self.session.prompt("Keep retry")
+                    self.say(EARLY)
+                    cid = self.session.call("Bash", {"command": "pytest"})
+                    if oversized:
+                        self.say("." * 264000)
+                    if resolved:
+                        self.session.seconds = 20
+                        self.session.result(cid, "Exit code 1\n1 failed", is_error=True)
+                    raw, _ = self.press(self.collect(reach=self.window_at(), config=self.config))
+                    entries = drift_view.work_entries(
+                        row, self.collect(config=self.config)["semantic"]
+                    )
+                    shape = drift_view.reading_shape(
+                        raw, None, entries, limit=False, unsettled=False, line_requests={}
+                    )
+                    self.assertEqual(
+                        checks.START.timestamp() + (25 if resolved else 15), raw["evidence_through"]
+                    )
+                    self.assertIsNone(drift_view.result_stale(shape, raw, None, entries))
+                    legacy = {"read_at": NOW}
+                    self.assertIsNone(drift_view.result_stale(shape, legacy, None, entries))
+                    if not resolved:
+                        self.session.seconds = 3700
+                        self.session.result(cid, "Exit code 1\n1 failed", is_error=True)
+                        later = drift_view.work_entries(
+                            row, self.collect(config=self.config)["semantic"]
+                        )
+                        for saved in (raw, legacy):
+                            self.assertEqual(
+                                {"kind": "work", "before": None},
+                                drift_view.result_stale(shape, saved, None, later),
+                            )
+
+    def test_the_reader_sees_only_work_after_the_oversized_reply_as_new(self) -> None:
+        self.say(EARLY)
+        self.say("." * 264000)
+        page = self.collect(config=self.config)
+        context = self.collect(reach=self.window_at(), config=self.config)
+        row = {"harness": "claude", "sid": checks.SHORT}
+        entries = drift_view.work_entries(row, page["semantic"])
+        raw, _ = self.press(context)
+        self.assertTrue(raw["coverage"]["tail_truncated"])
+        self.assertLess(raw["evidence_through"], entries[-1].at)
+        shape = drift_view.reading_shape(
+            raw, None, entries, limit=False, unsettled=False, line_requests={}
+        )
+        old = dict(raw)
+        old.pop("snapshot_through", None)
+        self.assertIsNotNone(drift_view.result_stale(shape, old, None, entries))
+        self.assertIsNone(drift_view.result_stale(shape, raw, None, entries))
+        self.say("New work")
+        later = drift_view.work_entries(row, self.collect(config=self.config)["semantic"])
+        self.assertIsNotNone(drift_view.result_stale(shape, raw, None, later))
 
     def test_the_window_is_the_revision_being_read_and_carries_the_stamp(self) -> None:
         _got, asked = self.press(self.context())

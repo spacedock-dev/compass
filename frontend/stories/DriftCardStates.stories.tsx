@@ -373,6 +373,57 @@ async function expectNoEarlierLevel(canvasElement: HTMLElement): Promise<void> {
   await expect(canvasElement).not.toHaveTextContent('Earlier level');
 }
 
+const limited = {
+  ...STORED_READING,
+  annotation_assessment: {
+    ...DEPARTURE_READING,
+    evidence_through: 600,
+    snapshot_through: 900,
+    coverage: { ...DEPARTURE_READING.coverage, tail_truncated: true },
+    cutoff: 'The last reply was too long to read.',
+  },
+};
+const snapshot = [...READ_FACTS, fact('reply', 900, { type: 'agent_message', by: 'agent' })];
+
+export const OversizedReplyAtCheck: Story = {
+  ...scenario({ session: limited, facts: snapshot, work: HIGH }),
+  play: async ({ canvasElement }) => {
+    const card = await drawn(canvasElement);
+    await expect(
+      await within(card).findByText('Off course', { selector: '[data-next-drift-pill] strong' }),
+    ).toBeVisible();
+    await expect(card.querySelector('[data-next-result-stale]')).toBeNull();
+  },
+};
+
+export const WorkAfterOversizedReply: Story = {
+  ...scenario({ session: limited, facts: [...snapshot, passedCheck('next', 1200)], work: HIGH }),
+  play: async ({ canvasElement }) => {
+    const card = await drawn(canvasElement);
+    await waitFor(() =>
+      expect(card.querySelector('[data-next-result-stale="work"]')).toHaveTextContent(
+        'Out of date',
+      ),
+    );
+  },
+};
+
+export const FailureAfterOversizedReply: Story = {
+  ...scenario({
+    session: limited,
+    facts: [...snapshot, { ...failedCheck('next', 550), result_at: 1200 }],
+    work: HIGH,
+  }),
+  play: async ({ canvasElement }) => {
+    const card = await drawn(canvasElement);
+    await waitFor(() =>
+      expect(card.querySelector('[data-next-result-stale="work"]')).toHaveTextContent(
+        'Out of date',
+      ),
+    );
+  },
+};
+
 /* New work: the marker sits in the header beside the read time, with Check progress again. It is not a box between
    the level and the result, and it holds no counter and no What is sent of its own. The check's level stays,
    marked as earlier. */

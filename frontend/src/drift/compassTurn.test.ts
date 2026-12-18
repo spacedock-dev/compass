@@ -17,6 +17,64 @@ const message = (extra: Partial<WorkEntry> = {}): WorkEntry =>
   after({ type: 'agent_message', subject: '', summary: 'Compass printed this', ...extra });
 
 describe('a Compass turn after a reading', () => {
+  it('shows a failure as new only when it arrives after the scan', () => {
+    const pending = after({ at: 15, resultAt: null, result: 'not-recorded' });
+    const failure = { ...pending, result: 'failed', resultAt: 3705 };
+    for (const raw of [
+      { read_at: 3600, evidence_through: 15, snapshot_through: 20 },
+      { read_at: 3600, evidence_through: 15 },
+      { read_at: 3600 },
+    ]) {
+      const reply = raw.snapshot_through ? [message({ at: 20 })] : [];
+      expect(resultStale(SHAPE, raw, null, [...reply, pending])).toBeNull();
+      expect(
+        resultStale(SHAPE, { ...raw, evidence_through: 25 }, null, [
+          ...reply,
+          { ...failure, resultAt: 25 },
+        ]),
+      ).toBeNull();
+      expect(resultStale(SHAPE, raw, null, [...reply, failure])?.kind).toBe('work');
+    }
+  });
+
+  it('dates messages and writes by their own time even with a stray result timestamp', () => {
+    for (const raw of [{ read_at: 120 }, { read_at: 100, evidence_through: 250 }]) {
+      for (const entry of [
+        message({ at: 110, resultAt: 300 }),
+        after({ type: 'user_message', subject: 'check', at: 110, resultAt: 300 }),
+        after({ subject: 'write', at: 110, resultAt: 300 }),
+      ]) {
+        expect(resultStale(SHAPE, raw, null, [entry])).toBeNull();
+        expect(resultStale(SHAPE, raw, null, [{ ...entry, at: 300, resultAt: 110 }])?.kind).toBe(
+          'work',
+        );
+      }
+    }
+  });
+
+  it('shows a new check even if its recorded result predates the call', () => {
+    const check = after({ at: 205, resultAt: 120 });
+    expect(resultStale(SHAPE, { read_at: 120 }, null, [check])?.kind).toBe('work');
+  });
+
+  it('shows the reader a late tool or Pi check result even on an older reading', () => {
+    for (const entry of [
+      after({ subject: 'command' }),
+      after({ subject: 'ci_command' }),
+      after({ subject: 'helper' }),
+      after({ type: 'result', subject: 'check', sourceSession: { harness: 'pi', sid: 's1' } }),
+    ]) {
+      const late = { ...entry, at: 110, resultAt: 300 };
+      expect(resultStale(SHAPE, { read_at: 120 }, null, [late])?.kind).toBe('work');
+    }
+  });
+
+  it('shows the reader only work after the bounded snapshot as new', () => {
+    const raw = { ...RAW, snapshot_through: 1100 };
+    expect(resultStale(SHAPE, raw, ANNOTATION, [message()])).toBeNull();
+    expect(resultStale(SHAPE, raw, ANNOTATION, [message({ at: 1101 })])?.kind).toBe('work');
+  });
+
   it('is new work when the agent did it', () => {
     expect(resultStale(SHAPE, RAW, ANNOTATION, [message()])?.head).toBe(
       'New work since this analysis.',

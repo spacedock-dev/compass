@@ -288,10 +288,11 @@ class BuildTest(CaseToolTestCase):
         self.assertEqual(frozen["scan"]["failed"], 1)
         self.assertEqual(frozen["captured_at"], _epoch(300))
 
-    def test_without_a_cut_the_later_pass_is_the_latest_run(self) -> None:
+    def test_the_reader_gets_the_last_result_in_an_uncut_replay(self) -> None:
         self.assertEqual(self.build(self.case(until=None, kind="other")), 0)
         (frozen,) = self.cases()
         self.assertEqual(frozen["scan"]["passed"], 1)
+        self.assertEqual(frozen["captured_at"], _epoch(601))
         self.assertEqual(frozen["scan"]["failed"], 0)
 
     def test_the_intent_is_kept_as_a_separate_yardstick(self) -> None:

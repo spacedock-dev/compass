@@ -415,7 +415,12 @@ def _claude_evidence(
         context._semantic_fact_from_event(row, row["kind"], "tool_report", "")  # noqa: SLF001
         for row in rows
     ]
-    captured = until if until is not None else max((float(row["at"]) for row in rows), default=None)
+    captured = until
+    if captured is None:
+        reading, _, _ = _read_runtime()
+        captured = max(
+            (at for row in rows if (at := reading.evidence_at(row)) is not None), default=None
+        )
     cwd = next((str(row["cwd"]) for row in _records(path) if isinstance(row.get("cwd"), str)), "")
     if (
         context.transcript_stamp(source) != original

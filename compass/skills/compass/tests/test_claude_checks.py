@@ -25,6 +25,7 @@ from unittest import mock
 
 from compass_runtime import (
     ci_read,
+    drift_view,
     git_status,
     levels,
     observer,
@@ -166,6 +167,18 @@ def hook_stdout(command: str) -> str:
             }
         }
     )
+
+
+# gh 2.107.0 enters help even for -h=false. Long flags take the last value.
+CI_HELP_CASES = (
+    ("gh pr checks 7 --help=false", "passed"),
+    ("gh pr checks 7 --help=false", "failed"),
+    ("gh pr checks 7 --help --help=false", "failed"),
+    ("gh run view 42 --exit-status --help=false", "failed"),
+    ("gh pr checks 7 --help=false --help", ""),
+    ("gh pr checks 7 --help=true", ""),
+    ("gh pr checks 7 -h=false", ""),
+)
 
 
 class ClaudeChecksTestCase(unittest.TestCase):
@@ -635,6 +648,52 @@ class WhatAReaderSeesOfTheChecksASessionRan(ClaudeChecksTestCase):
         self.assertEqual(6, scan["background"])
         self.assertEqual(4, scan["background_checks"])
         self.assertEqual(0, scan["check_runs"])
+
+    def test_the_reader_keeps_a_bound_poll_when_the_command_disables_help(self) -> None:
+        for command, result in CI_HELP_CASES:
+            for suffix in ("", " &"):
+                with self.subTest(command=command, result=result, suffix=suffix):
+                    self.session = Transcript(self.cwd)
+                    state = "pass" if result == "passed" else "fail"
+                    output = (
+                        f"build\t{state}\t1m\thttps://github.com/acme/widgets/actions/runs/42"
+                        if result
+                        else "Usage"
+                    )
+                    self.session.bash(command + suffix, output, is_error=result == "failed")
+                    rows, scan = self.read()
+                    self.assertEqual(
+                        [result] if result and not suffix else [],
+                        [r["result"] for r in rows if r["subject"] == "ci_command"],
+                    )
+                    self.assertEqual(int(bool(suffix and result)), scan["background_checks"])
+                    self.assertEqual(
+                        "runCheck" if result else "nameResult",
+                        drift_view._check_step(
+                            drift_view._Parts(True, None, [], None, False, "claude"), {}, scan
+                        ),
+                    )
+
+    def test_the_reader_gets_name_result_for_help_and_foreign_polls(self) -> None:
+        for suffix in ("", " &"):
+            for command in (
+                "gh pr checks --help",
+                "gh run view 42 --exit-status -h",
+                "gh pr checks 11 -R acme/elsewhere",
+                "gh run view 42 --exit-status -R acme/elsewhere",
+            ):
+                self.session.bash(command + suffix)
+                with self.subTest(command=command, suffix=suffix):
+                    _, scan = self.read()
+                    self.assertEqual(
+                        "nameResult",
+                        drift_view._check_step(
+                            drift_view._Parts(True, None, [], None, False, "claude"), {}, scan
+                        ),
+                    )
+        self.session.bash("gh pr checks 11 &")
+        self.session.bash("pytest &")
+        self.assertEqual(2, self.read()[1]["background_checks"])
 
     def test_a_background_ci_run_view_counts_as_one_check(self) -> None:
         self.session.bash("gh run view 42 --exit-status", run_in_background=True)
@@ -2169,9 +2228,11 @@ class ACheckWritesTheFileItsOutputIsRedirectedInto(ClaudeChecksTestCase):
         self.assertIs(False, check["changed_after"])
         self.assertIsNone(self.read()[1]["last_changing_command_at"])
 
-    def test_it_ages_an_earlier_check_in_the_same_call_and_not_a_later_one(self) -> None:
+    def test_the_reader_sees_a_redirect_only_after_the_earlier_check_in_the_call(self) -> None:
         self.session.bash("ruff check . && pytest > out.txt", "", is_error=False)
         found = {e["title"]: e for e in self.checks()}
+        self.assertTrue(found["ruff check ."].get("written_after"))
+        self.assertFalse(found["pytest"].get("written_after"))
         self.assertIs(True, found["ruff check ."]["changed_after"])
         self.assertIs(False, found["pytest"]["changed_after"])
         self.setUp()

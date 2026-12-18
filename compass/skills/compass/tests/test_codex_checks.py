@@ -25,6 +25,7 @@ from unittest import mock
 
 from compass_runtime import (
     ci_read,
+    drift_view,
     entry_numbers,
     git_status,
     observer,
@@ -39,6 +40,7 @@ from compass_runtime.config import build_runtime_config
 from compass_runtime.state import build_runtime_state
 
 from .codex_fork_support import exec_meta, subagent_fork_meta
+from .test_claude_checks import CI_HELP_CASES
 
 SID = "019a2b3c-0000-7000-8000-000000000001"
 SHORT = SID[:8]
@@ -435,6 +437,28 @@ class AnUnknownExitStatusRecordsNoResult(CodexChecksTestCase):
 
 
 class PatchesAreWrittenFiles(CodexChecksTestCase):
+    def test_the_reader_keeps_zeta_across_tied_patches_and_eviction(self) -> None:
+        index = entry_numbers.MessageIndex("codex", SHORT)
+        index._add("prompt", 1.0)
+
+        def positions(cap: int = 12) -> dict[str, int]:
+            self.rollout.save(self.path)
+            rows, _ = project_context.codex_tool_reports(
+                self.config, str(self.path), SHORT, index_provider=lambda: index, listed_cap=cap
+            )
+            return {row["title"]: row["ordinal_sub"] for row in rows}
+
+        clock = self.rollout.ms
+        self.rollout.patch({self.file("zeta.md"): {"type": "add"}})
+        self.assertEqual({"zeta.md": 1}, positions())
+        self.rollout.ms = clock
+        self.rollout.patch({self.file("alpha.md"): {"type": "add"}})
+        self.assertEqual({"zeta.md": 1, "alpha.md": 2}, positions())
+        self.rollout.patch({self.file("alpha.md"): {"type": "update"}})
+        self.assertEqual({"alpha.md": 2}, positions(1))
+        self.rollout.patch({self.file("zeta.md"): {"type": "update"}})
+        self.assertEqual({"zeta.md": 1}, positions(1))
+
     def test_added_and_updated_paths_are_written_relative_to_the_session_folder(self) -> None:
         self.rollout.patch(
             {
@@ -2022,6 +2046,33 @@ class ACiReadUsesTheStructuredExitCode(CodexChecksTestCase):
         found = self.of("ci_command")
         self.assertEqual(1, len(found), found)
         return found[0]
+
+    def test_the_reader_keeps_a_bound_poll_when_the_command_disables_help(self) -> None:
+        for command, result in CI_HELP_CASES:
+            for suffix in ("", " &"):
+                with self.subTest(command=command, result=result, suffix=suffix):
+                    self.rollout = Rollout(self.cwd)
+                    state = "pass" if result == "passed" else "fail"
+                    output = (
+                        f"build\t{state}\t1m\thttps://github.com/acme/widgets/actions/runs/42"
+                        if result
+                        else "Usage"
+                    )
+                    self.rollout.command(
+                        command + suffix, output, exit_code=int(result == "failed")
+                    )
+                    rows, scan = self.read()
+                    self.assertEqual(
+                        [result] if result and not suffix else [],
+                        [r["result"] for r in rows if r["subject"] == "ci_command"],
+                    )
+                    self.assertEqual(int(bool(suffix and result)), scan["background_checks"])
+                    self.assertEqual(
+                        "runCheck" if result else "nameResult",
+                        drift_view._check_step(
+                            drift_view._Parts(True, None, [], None, False, "codex"), {}, scan
+                        ),
+                    )
 
     def test_exit_1_with_checks_reported_is_a_failure(self) -> None:
         self.assertEqual("failed", self.ci(1, self.ROWS)["result"])

@@ -1122,8 +1122,9 @@ def _criterion(value: Any, cap: int, clause_cap: int | None = None) -> reading.C
 
 
 class _VerdictKey(TypedDict, total=False):
-    """The one optional key of a stored reading that `_provenance` does not carry."""
+    """Optional fields of a stored reading outside its provenance."""
 
+    snapshot_through: float
     goal_verdict: reading.GoalVerdictCheck
     ci: dict[str, Any]
 
@@ -1260,6 +1261,13 @@ def _assessment(
     extra = _VerdictKey(goal_verdict=verdict) if verdict is not None else _VerdictKey()
     if ci is not None:
         extra["ci"] = ci
+    snapshot = records.norm_epoch(value.get("snapshot_through"))
+    if (
+        snapshot
+        and snapshot <= records.norm_epoch(value.get("read_at"))
+        and snapshot > records.norm_epoch(value.get("evidence_through"))
+    ):
+        extra["snapshot_through"] = snapshot
     assessment: reading.Assessment = {
         **provenance,
         "revision_read": revision,
@@ -1721,7 +1729,8 @@ def _published_withheld(entry: Annotation | None) -> str:
         if entry.get("withheld_spent") is True:
             sentence = (
                 sentence.replace(
-                    "The check was counted and nothing was saved.", "Nothing was saved."
+                    "The check was counted and no new reading was saved.",
+                    "No new reading was saved.",
                 )
                 .replace("The attempt was counted, but the model", "The model")
                 .replace("Any recorded calls remain counted, and a", "A")

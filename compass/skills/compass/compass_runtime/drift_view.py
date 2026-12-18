@@ -1944,6 +1944,17 @@ def live_estimate(
     return {"level": level, "source": "live"}
 
 
+def _arrived_after(entry: Entry, through: float) -> bool:
+    """Mirror arrivedAfter. An earlier result time cannot hide a later call."""
+    if (_number(entry.at) or 0) > through:
+        return True
+    paired = (
+        entry.type == "tool_report"
+        and (entry.subject in _RESULT_SUBJECTS or entry.subject == "helper")
+    ) or (entry.type == "result" and entry.subject == "check")
+    return paired and (_evidence_at(entry) or 0) > through
+
+
 def result_stale(
     shape: Shape, raw: Json, annotation: dict[str, Json] | None, entries: list[Entry]
 ) -> dict[str, Json] | None:
@@ -1961,11 +1972,12 @@ def result_stale(
         shape.revision_read is not None and current is not None and shape.revision_read != current
     )
     evidence = _number(_get(raw, "evidence_through"))
-    through = evidence if evidence is not None else _number(_get(raw, "read_at"))
+    snapshot = _number(_get(raw, "snapshot_through"))
+    through = max(evidence or 0, snapshot or 0) or _number(_get(raw, "read_at"))
     newer = (
         not superseded
         and through is not None
-        and any((_number(entry.at) or 0) > through for entry in held)
+        and any(_arrived_after(entry, through) for entry in held)
     )
     if not superseded and not newer:
         return None

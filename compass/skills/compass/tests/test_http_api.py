@@ -5007,7 +5007,9 @@ _FOLDER_IDENTITY = runtime_git_status.GitIdentity("b" * 40, "github.com", "acme/
 def _charged(sentence: str) -> str:
     """The published form of a withheld sentence once the check is confirmed charged."""
     return (
-        sentence.replace("The check was counted and nothing was saved.", "Nothing was saved.")
+        sentence.replace(
+            "The check was counted and no new reading was saved.", "No new reading was saved."
+        )
         + " This check counted against your daily limit."
     )
 

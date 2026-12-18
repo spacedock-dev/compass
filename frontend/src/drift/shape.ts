@@ -930,6 +930,7 @@ export const ASSESSMENT_KEYS = [
   'scope_text',
   'ended_at_read',
   'evidence_through',
+  'snapshot_through',
   'coverage',
   'goal_verdict',
   'ci',

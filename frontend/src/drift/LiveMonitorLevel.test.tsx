@@ -130,6 +130,16 @@ const detail = () =>
 const card = () => document.querySelector('[data-next-drift-level]')?.textContent ?? '';
 
 describe('the level the monitor draws', () => {
+  it('tells the reader a command followed the pass in the live estimate', async () => {
+    await open({
+      work: { live_levels: [{ ...ESTIMATE('medium'), reasons: ['pass-then-command'] }] },
+    });
+    await openSessionTechnicalTab('Evidence');
+    expect(textOf('[data-next-technical-evidence]')).toContain(
+      'A check passed, then a command ran after it.',
+    );
+  });
+
   it('labels the monitor only in technical details', async () => {
     const first = await open({
       work: {

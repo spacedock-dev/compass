@@ -2447,6 +2447,22 @@ class AReadingIsKeptBesideTheWordsItReadTest(unittest.TestCase):
         self.assertEqual(expected, self._published())
         self.assertEqual(annotation_store.FORGET_NOTHING, annotation_store.forget(off))
 
+    def test_the_reader_keeps_the_snapshot_and_evidence_separate_after_reload(self) -> None:
+        for snapshot, expected in ((80, 80), (100, None), (55, None)):
+            with self.subTest(snapshot=snapshot):
+                annotation_store.record_reading(
+                    self.config,
+                    self.state,
+                    "claude",
+                    "s1",
+                    assessment=self._assessment(
+                        read_at=90, evidence_through=60, snapshot_through=snapshot
+                    ),
+                )
+                stored = self._published()["assessment"]
+                self.assertEqual(60, stored["evidence_through"])
+                self.assertEqual(expected, stored.get("snapshot_through"))
+
     def test_reading_time_survives_a_restart_and_legacy_age_is_unknown(self) -> None:
         for supplied, expected in (({}, None), ({"read_at": 90.0}, 90.0)):
             with self.subTest(supplied=supplied):
@@ -2486,7 +2502,7 @@ class AReadingIsKeptBesideTheWordsItReadTest(unittest.TestCase):
     def test_a_failed_progress_check_names_the_available_retry(self) -> None:
         expected = (
             "The progress check failed: Claude Code said it is not logged in. "
-            "Nothing was saved. Fix that, then press {}. This check counted against your daily limit."
+            "No new reading was saved. Fix that, then press {}. This check counted against your daily limit."
         )
         for button in ("Check progress", "Check progress again"):
             with self.subTest(button=button):
@@ -2551,6 +2567,20 @@ class AReadingIsKeptBesideTheWordsItReadTest(unittest.TestCase):
                 )
                 self.assertEqual(reason, self._published().get("reading_withheld_reason"))
 
+    def test_the_reader_can_still_read_the_previous_progress_check_login_failure(self) -> None:
+        path = Path(annotation_store.store_path(self.config))
+        stored = json.loads(path.read_text())
+        stored["entries"][0]["withheld"] = (
+            "The progress check failed: Claude Code said it is not logged in. "
+            "Nothing was saved. Fix that, then press Check progress."
+        )
+        path.write_text(json.dumps(stored))
+        self.assertEqual(
+            "The progress check failed: Claude Code said it is not logged in. "
+            "No new reading was saved. Fix that, then press Check progress.",
+            self._published()["reading_withheld"],
+        )
+
     def test_an_old_saved_failure_still_explains_what_to_press(self) -> None:
         path = Path(annotation_store.store_path(self.config))
         stored = json.loads(path.read_text())
@@ -2562,7 +2592,7 @@ class AReadingIsKeptBesideTheWordsItReadTest(unittest.TestCase):
         path.write_text(json.dumps(stored))
         self.assertEqual(
             "The progress check failed: Claude Code said it is not logged in. "
-            "Nothing was saved. Fix that, then press Check progress.",
+            "No new reading was saved. Fix that, then press Check progress.",
             self._published()["reading_withheld"],
         )
 
@@ -2574,7 +2604,7 @@ class AReadingIsKeptBesideTheWordsItReadTest(unittest.TestCase):
             for sentence, reason in runtime_reading.LEGACY_WITHHELD.items()
             if reason == runtime_reading.WITHHELD_CONTEXT_LIMIT
         ]
-        self.assertEqual(2, len(old_sentences))
+        self.assertEqual(3, len(old_sentences))
         path = Path(annotation_store.store_path(self.config))
         for sentence in old_sentences:
             with self.subTest(sentence=sentence[:40]):
