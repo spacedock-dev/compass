@@ -379,4 +379,14 @@ COMPATIBLE_PARSER_STAMPS: dict[str, str] = {
     "5f20c9dacea4b94628a18e07db5a657e97da3af051164a8ff5788003bff717a5": (
         "a8089689158dbd9bb5cc4befea447a880f87d6815642afb0e78c74dda384c258"
     ),
+    # Only approve_google_send diagnostics changed. Codex derivation does not call it.
+    "47f4506a43b4e1ab4115b1ec5d605b15962c92c6fcdfd31f4d44562e87d152c8": (
+        "45cb2e098cc4109cd170a9fb8495994ed0a466addc9492c33c3cf51b525676d6"
+    ),
+    "527025cccf5a53964f52df38ce79c125064dc4914d82a6032522272d7eb0d8ca": (
+        "73481c391bf00e3b1f17dfc663fa3177261367e5f5f597d6213669b8c4f3b317"
+    ),
+    "03c7145f174281d53f154520fcc814f52d4823f018202000d44da420d0f46f92": (
+        "a8089689158dbd9bb5cc4befea447a880f87d6815642afb0e78c74dda384c258"
+    ),
 }
