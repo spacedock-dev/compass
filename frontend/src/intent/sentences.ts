@@ -91,6 +91,9 @@ export const GOAL_HINT =
 export const ENDED_CAVEAT =
   'This session has ended. Compass keeps goals you save now for reference. A progress check uses the goal you saved before the session ended or a goal taken from one of your prompts.';
 
+const unreadableSave =
+  "Compass found a saved goal record for this session but can't read it. Open the session in the version of Compass that saved it. Your changes weren't saved. Keep a copy of what you typed.";
+
 /* What the last save attempt is still worth saying. `persisted:false` is its own cue and not a success: the
    annotation is then held only in this process, and the next collection reloads the store from disk and
    the words are gone. One sentence per store outcome, chosen from the reply's `outcome` token and not from
@@ -112,8 +115,7 @@ export const HELD_CUES: Readonly<Record<string, string>> = {
   'settle-untrusted':
     'Not settled. Compass could not read compass-annotations.json, so nothing was saved and nothing was overwritten. Move or repair that file to settle again.',
   /* This session's own entry is one this build cannot read: it is kept as it was, never saved over. */
-  unreadable:
-    "Not saved. This session's words were saved by a build of Compass that can read more than this one, so nothing was saved over them, and what you typed is still in the box. Save from that build, or remove this session's entry from compass-annotations.json.",
+  unreadable: unreadableSave,
 };
 
 /* The cue Read from my latest message earns carries the time it moved the start to, so its kind does too. A static table
@@ -159,8 +161,7 @@ export const DISCARD_DWELL_MS = 1_200;
 export const ADOPT_REFUSED: Readonly<Record<string, string>> = {
   untrusted:
     'Compass could not read compass-annotations.json, so your prompt was not saved as the goal and nothing was overwritten. Move or repair that file to save again.',
-  unreadable:
-    "This session's words were saved by a build of Compass that can read more than this one, so your prompt was not saved as the goal. Save from that build, or remove this session's entry from compass-annotations.json.",
+  unreadable: unreadableSave,
 };
 
 export const ADOPT_CHANGED =
@@ -232,6 +233,12 @@ export const lineOverLimit = (line: number, length: number, cap: number): string
   `Line ${String(line)} is ${count(length)} characters; the limit is ${count(cap)}.`;
 export const goalOverLimit = (length: number, cap: number): string =>
   `The goal is ${count(length)} characters; the limit is ${count(cap)}.`;
+
+export function unreadableRefusal(reason: AnnotateReceipt['reason']): string {
+  return reason?.code === 'unreadable_revision' && reason.message?.trim()
+    ? reason.message
+    : unreadableSave;
+}
 
 export function saveRefusal(reason: AnnotateReceipt['reason']): string {
   switch (reason?.code) {

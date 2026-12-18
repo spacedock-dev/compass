@@ -201,8 +201,8 @@ STOPPED_WAITING: Final = (
     "running; the session page shows it:"
 )
 CONTEXT_UNREAD: Final = (
-    "Compass answered, but this session's reading could not be read, so nothing was read or "
-    "spent. Read it on the session page:"
+    "Compass couldn't show the progress check. Open the session page. "
+    "Once it loads, look for the last saved check before trying again."
 )
 INTERRUPTED: Final = (
     "Interrupted before Compass said whether a reading started, so nothing was cancelled. "
@@ -264,10 +264,11 @@ LEAN_WORDS: Final[dict[str, str]] = {
     "consistent": "Leaning: in line with your goal · low confidence",
 }
 # The terminal names the place to act when the board would offer a control.
-UPDATE_GOAL: Final = (
+GOAL_COMMAND: Final = (
     'In your own terminal, run `spacedock-compass --goal "..." --session HARNESS:ID` '
-    "with the result you expect in place of the dots, then check progress again."
+    "with the result you expect in place of the dots"
 )
+UPDATE_GOAL: Final = GOAL_COMMAND + ", then check progress again."
 # The terminal view carries no inventory of checks that ran.
 NAME_RESULT: Final = (
     "Check progress again, or use the goal command to name a recorded result, such as a "
@@ -690,7 +691,8 @@ def _discarded(row: Mapping[str, Any]) -> bool:
 
 def unavailable_goal_reason(row: Mapping[str, Any]) -> str:
     return (
-        printable(row.get("annotation_binding_why"))
+        printable(row.get("annotation_goal_why"))
+        or printable(row.get("annotation_binding_why"))
         or "Saved goal unavailable. Open the session page to review it."
     )
 
@@ -1042,16 +1044,14 @@ def publishes_views(context: object) -> bool:
     return work is not None and isinstance(work.get("drift_views"), list)
 
 
-def unavailable_sentence(view: Mapping[str, Any] | None) -> str:
+def unavailable_sentence(view: Mapping[str, Any] | None, url: str) -> str:
     if view is None or view.get("state") != "unavailable":
         return ""
-    sentence = {
-        "derivation-failed": "Compass could not build this session's drift view",
-        "identity-not-unique": (
-            "Compass could not uniquely identify this session for its drift view"
-        ),
-    }.get(_text(view.get("reason")), "Compass could not read this session's drift view")
-    return f"{sentence}, so nothing was read or spent."
+    if view.get("reason") == "identity-not-unique":
+        return (
+            "Compass couldn't tell which session you meant. Open the board and choose the session."
+        )
+    return f"{CONTEXT_UNREAD} {url}"
 
 
 def _numbers(value: object) -> tuple[str, ...]:
@@ -1288,14 +1288,20 @@ def _outcome_line(
     # The page's order under a "Can't tell": its lean, then its reason, then its next step.
     lean = f"{LEAN_WORDS[line.lean]}. " if line.lean in LEAN_WORDS else ""
     why = WHY_WORDS.get(line.why, "")
-    name = (
-        drift_steps.ABSENCE["goal-unclear"]
-        if _vague_goal(line)
-        else drift_steps.line(line.why, line.limit, failed_check=failed_check)
-    )
-    if name == "runCheckLine":
-        name = check_step
-    step = f"Next step: {NEXT_STEP_WORDS[name]}"
+    if _vague_goal(line):
+        eligibility = row.get("reading_eligibility")
+        ended = (_number(row.get("ended_at")) or 0) > 0 or (
+            _rec(eligibility) and eligibility.get("reason") == "revision-after-end"
+        )
+        advice = (
+            GOAL_COMMAND + ". Resume work in this session before you check progress again."
+            if ended
+            else UPDATE_GOAL
+        )
+    else:
+        name = drift_steps.line(line.why, line.limit, failed_check=failed_check)
+        advice = NEXT_STEP_WORDS[check_step if name == "runCheckLine" else name]
+    step = f"Next step: {advice}"
     return f"{text} — {lean}{why} {step}" if why else f"{text} — {lean}{step}"
 
 
@@ -1611,7 +1617,7 @@ class _Run:
                 "This dashboard does not publish the reading this command prints, so nothing was "
                 f"read. Read the session on its page: {self.url(row)}"
             )
-        return unavailable_sentence(view_of(context, self.harness, self.sid))
+        return unavailable_sentence(view_of(context, self.harness, self.sid), self.url(row))
 
     def goal_refusal(self, sentence: str, row: Mapping[str, Any]) -> str:
         """Identify the goal's session without offering words from any other session."""
@@ -1830,16 +1836,13 @@ class _Run:
         *,
         adopted: str | None,
     ) -> int:
-        refusal = self.context_refusal(context, row)
+        raw = view_of(context, self.harness, self.sid)
+        refusal = unavailable_sentence(raw, self.url(row))
         if refusal:
             return self.refuse(refusal)
-        raw = view_of(context, self.harness, self.sid)
         view = adapt(raw) if raw is not None else None
         if view is None or view.malformed:
-            return self.refuse(
-                f"This build cannot read the stored reading, so it is not shown here. Read it on "
-                f"the session page: {self.url(row)}"
-            )
+            return self.refuse(f"{CONTEXT_UNREAD} {self.url(row)}")
         if self.harness not in LEVEL_HARNESSES:
             # A Codex reading draws no level on the page, whatever a view carries
             # ([DEC-26](docs/design-reading-a-session.md#dec-26-four-drift-levels-and-a-live-estimate-after-every-turn)).  # noqa: E501

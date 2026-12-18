@@ -7,6 +7,7 @@ import {
   isReadsFrom,
   readsFromSentence,
   saveRefusal,
+  unreadableRefusal,
 } from './sentences';
 
 /* The sentence a marked kind earns, for the element that draws it and the region that carries it. Two
@@ -19,6 +20,7 @@ export function heldSentence(
   reason?: AnnotateReceipt['reason'],
 ): string {
   if (!kind) return '';
+  if (kind === 'unreadable') return unreadableRefusal(reason);
   if (kind === 'error' && reason) return saveRefusal(reason);
   if (kind === 'discard-unconfirmed') return DISCARD_UNCONFIRMED;
   if (isReadsFrom(kind)) return readsFromSentence(kind);

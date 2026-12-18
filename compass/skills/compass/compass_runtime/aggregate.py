@@ -677,13 +677,14 @@ def _attach_cached_goals(config: RuntimeConfig, rows: list[Session]) -> None:
         )
 
 
-def _attach_annotations(
+def _attach_annotations(  # noqa: PLR0913 - collection inputs and independent store refusals
     rows: list[Session],
     entries: tuple[annotation_store.Annotation, ...],
     *,
     now: float | None = None,
     settle_sec: float = 0.0,
     held: frozenset[tuple[str, str]] = frozenset(),
+    damaged: frozenset[tuple[str, str]] = frozenset(),
     unproven: frozenset[str] = frozenset(),
     claude_owners: Mapping[str, str | None] | None = None,
     configured_prompt_bytes: int | None = None,
@@ -712,7 +713,7 @@ def _attach_annotations(
         entry = annotation_store.find(entries, harness, sid)
         unreadable = entry is None and annotation_store.held_key(held, harness, sid)
         binding = annotation_store.BINDING_EXACT
-        if annotation_store.codex_id_capped(harness, sid):
+        if annotation_store.codex_id_unproven(harness, sid):
             binding, unreadable = annotation_store.CODEX_ID_UNPROVEN, True
         elif annotation_store.claude_prefix(harness, sid) and (
             claude_owners is not None or entry or unreadable
@@ -742,6 +743,7 @@ def _attach_annotations(
             entry,
             binding_why=binding,
             held=unreadable,
+            damaged=unreadable and annotation_store.held_key(damaged, harness, sid),
             configured_prompt_bytes=configured_prompt_bytes,
         )
         _withdraw_stale_finality(row, published.get("assessment"))
@@ -1050,6 +1052,7 @@ class Application:
             now=now if config.annotations_enabled else None,
             settle_sec=config.reading_settle_sec,
             held=state.annotations_held if config.annotations_enabled else frozenset(),
+            damaged=state.annotations_damaged,
             unproven=state.annotations_unproven if config.annotations_enabled else frozenset(),
             claude_owners=state.claude_transcript_owners if config.annotations_enabled else None,
             configured_prompt_bytes=settings.load(config).analyze_prompt_bytes

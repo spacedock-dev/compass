@@ -292,29 +292,27 @@ The posture rests on two invariants:
    retain unknown request age. The fingerprints check continuity, not authenticity against a local
    process that can change both the store and the source.
 
-   For Claude Code, a new annotation under the eight-character board key stores
-   the full transcript filename without its directory or `.jsonl` suffix in
-   `claude_id`. This private field covers all revisions, the group, the reading
-   and any discard marker. API responses omit the field. The session's existing
-   `resume_id` still comes from the current transcript. Compass requires a single
-   matching transcript and checks the full id again before saving. If the file
-   disappears, the id changes, two files share the key or an older record lacks
-   the id, Compass withholds the annotation and refuses edits. Other saves and
-   `--forget` preserve these records, including discard markers.
+   Claude Code annotations under eight-character keys bind all revisions, groups,
+   readings and discard markers to the transcript filename without directory or
+   `.jsonl`. The API omits this private `claude_id`. The current transcript still
+   supplies `resume_id`. Compass requires one matching transcript and rechecks the
+   full id before saving. Missing files, changed ids, shared prefixes and older notes
+   without that id prevent a match.
 
-   Earlier builds clipped Codex session ids to 64 characters. If the original id or
-   the key after redaction reaches that length, Compass cannot verify who owns the
-   annotation. It omits the record from the board,
-   session page and Goal history and refuses changes to it. The whole record stays on
-   disk, including any discard marker, even after other saves or `--forget`.
+   Earlier builds clipped Codex ids to 64 characters. Ids that long or longer, ids
+   with a redaction marker and ids changed by masking, control removal or trimming
+   cannot prove ownership. For either harness, unmatched records stay off the board,
+   session page and Goal history. Compass refuses edits and preserves the entire
+   record through other saves and `--forget`.
 
-   Two consequences of storing it here rather than in session history, both accepted rather than
-   discovered. `--forget` deletes the session-history, session-end and summary stores and **deletes nothing
-   a reader typed and no reading of it**, nor any earlier departure kept beside one, so a reader who
-   wants a model-authored reading gone clears that session's annotation, which deletes the reading
-   and its earlier departures with the words that produced them.
-   The command clears the progress check list and the discard records described below
-   on annotations Compass can match. A reading and its earlier departures have no fourteen-day
+   `--forget` deletes session history, ends and summaries. It keeps all typed words,
+   even revisions with invalid or missing numbers, and all readings and earlier
+   departures. Clear the annotation to delete those together. Forget clears progress
+   check history and discard records except on unmatched records, changed harness
+   or session ids and repeated top-level fields. Removing a discard marker requires
+   a valid time and an empty revision list. Only a matched short Claude Code id
+   authorizes removing `claude_id`.
+   A reading and its earlier departures have no fourteen-day
    expiry. Compass evicts them with the annotation, oldest save first at the session count above. The fourth disk writer, `POST /api/tripwire`, saves, rearms or removes
    workflow stage conditions in Compass's own store; [Saved workflow stage conditions](docs/security/integrations.md#saved-workflow-stage-conditions)
    owns its bounds. The fifth, `POST /api/reading/cancel`, marks the running analysis cancelled,

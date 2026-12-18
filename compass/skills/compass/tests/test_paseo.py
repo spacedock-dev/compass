@@ -3506,8 +3506,13 @@ class ReusedPrefixAfterChurnTest(LeaseRoute):
             before = path.read_bytes()
             self.refresh()
             row = self.goal_row(port)
+            why = (
+                "Compass found a saved goal record for this session but can't read it. "
+                "Open the session in the version of Compass that saved it."
+            )
             with self.subTest(case="newer schema"):
                 self.assertTrue(row["annotation_goal_unreadable"])
+                self.assertEqual(why, row["annotation_goal_why"])
                 self.assertEqual("", row["annotation_binding_why"])
             for change in ({"goal": "Edited"}, {"settle_through": self.now}):
                 with self.subTest(change=change):
@@ -3518,8 +3523,38 @@ class ReusedPrefixAfterChurnTest(LeaseRoute):
                         {"harness": "claude", "sid": SID[:8], **change},
                     )
                     self.assertFalse(reply["persisted"])
-                    self.assertIsNone(reply["reason"])
+                    self.assertEqual(
+                        "unreadable" if "goal" in change else "refused", reply["outcome"]
+                    )
+                    self.assertEqual(
+                        {
+                            "code": "unreadable_revision",
+                            "message": why
+                            + " Your changes weren't saved. Keep a copy of what you typed.",
+                        },
+                        reply["reason"],
+                    )
                     self.assertEqual(before, path.read_bytes())
+
+    def test_a_reader_never_hears_a_replaced_transcripts_unreadable_goal_is_theirs(self) -> None:
+        path = Path(annotation_store.store_path(self.config))
+        raw = json.loads(path.read_bytes())
+        raw["entries"][0]["revisions"][0]["lines"] = [{"source": "future", "text": "Private"}]
+        path.write_text(json.dumps(raw))
+        before = path.read_bytes()
+        other = SID[:-1] + "2"
+        self.path.unlink()
+        self.make(other)
+        self.board.state = build_runtime_state(self.config, started=self.now)
+        with self.serving(self.board) as port:
+            row = self.goal_row(port)
+            self.assertEqual(other, row["resume_id"])
+            with self.subTest(action="open"):
+                self.assertEqual("", row["annotation_goal_why"])
+                self.assertNotIn("Private", json.dumps(row))
+                self.refused_goal(port)
+            self.refused_save(port, goal="Edit", expected_resume_id=other)
+            self.assertEqual(before, path.read_bytes())
 
     def test_a_reader_cannot_see_or_edit_the_previous_goal_after_a_cold_replacement(self) -> None:
         entry = annotation_store.load(self.config)[0]

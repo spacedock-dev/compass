@@ -31,6 +31,7 @@ import {
   savedLines,
   intentDrafted,
   intentKey,
+  goalRecordUnreadable,
   intentStatus,
   noDraftWhy,
 } from './derive';
@@ -48,10 +49,10 @@ import { GoalBinding, GoalExplanation } from './HowTo';
 /* The controls sit together on the left and are always drawn, as the design has them: Save goal and Undo
    changes, inert until there is something to undo. Add a line lives inside the Expected outcome accordion. */
 function Footer() {
-  const { ctx, input, session, payload } = usePanel();
+  const { ctx, input, session } = usePanel();
   const key = intentKey(session);
   const changes = intentChanges(input);
-  const unreadable = Boolean(storeUnreadable(payload)) || goalUnavailable(session);
+  const unreadable = goalRecordUnreadable(input);
   const absent = unreadable
     ? []
     : (
@@ -187,7 +188,11 @@ export function IntentSection({ editable }: { readonly editable: boolean }) {
   const stamp = discardStamp(annotation, generated);
   const drafted = intentDrafted(input);
   const why = drafted ? '' : noDraftWhy(session, annotation, payload);
-  const unreadable = storeUnreadable(payload) || (goalUnavailable(session) ? GOAL_UNAVAILABLE : '');
+  const unreadable =
+    storeUnreadable(payload) ||
+    (goalUnavailable(session) ? String(session['annotation_goal_why'] || GOAL_UNAVAILABLE) : '');
+  const explainedBySave =
+    ctx.held.kind(intentKey(session)) === 'unreadable' && status === 'Not saved';
   const key = goalKey(session);
   const saved =
     !editable || unreadable || annotationDiscarded(annotation)
@@ -250,7 +255,9 @@ export function IntentSection({ editable }: { readonly editable: boolean }) {
               {why}
             </p>
           ) : null}
-          {unreadable ? <p className="next-cockpit-held-absent">{unreadable}</p> : null}
+          {unreadable && !explainedBySave ? (
+            <p className="next-cockpit-held-absent">{unreadable}</p>
+          ) : null}
           {goalUnavailable(session) ? <GoalBinding /> : null}
           {stamp ? (
             <div className="next-cockpit-held-stamp">

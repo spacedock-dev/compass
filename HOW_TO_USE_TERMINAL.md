@@ -208,29 +208,32 @@ spacedock-compass --goal "Ship the parser with tests" --session claude:ID   # sa
 spacedock-compass --goal --adopt --session claude:ID                        # save the drafted goal
 ```
 
-With no text, `--goal` prints the goal a reading would use and where it came from. If no goal is
-saved, the first reading saves that draft. Save from your own terminal, not a pipe, and while the
-session is still running. A reading cannot use a goal saved after the session ended, and
-`--drift again` stops with `Your goal was saved after this session ended.` To have the reading use
-your prompt instead, run `--goal --clear` and then `--goal --adopt`, each with `--session`. Outcome
-lines, the results you expect, are edited on the session page. Then ask for the reading:
+Without text, `--goal` shows the goal and its source. The first check saves an unsaved draft.
+Save from your own terminal while the session runs. A pipe cannot save. After an end,
+`--drift again` refuses later goals with `Your goal was saved after this session ended.`
+To use your prompt, run `--goal --clear` then `--goal --adopt`, both with `--session`.
+Edit expected outcome lines on the session page.
 
 ```bash
 spacedock-compass --drift --session claude:ID         # the stored reading, or a new one if none
 spacedock-compass --drift again --session codex:ID    # a new reading, or wait on one already running
 ```
 
-For Codex, `--goal` offers the latest eligible prompt if Compass cannot tell the opening
-prompts apart. If no draft is available, type the goal or open the session page to choose a prompt.
+For an unreadable goal, keep a copy of your edits and reopen the session in the version
+that saved it. Compass preserves the record and refuses edits. For a vague goal on an
+ended session, clarify it and resume work before retrying. For an unavailable result,
+check the session page first. The check may have run.
 
-Before it asks for a new check, Compass prints the prompt allowance, what it will send,
-where it goes and whether it can read pull request checks. The command runs without a
-confirmation prompt. Any first-use notice follows acceptance. Inside a session you may
-see all the output together when the command returns.
+If Codex opening prompts are ambiguous, `--goal` offers the latest eligible one.
+Without a draft, type a goal or choose a prompt on the session page.
 
-If the settings changed, no check started. Open the session link and review What is sent
-before running the command again. If Compass cannot confirm the settings, update Compass
-and restart the board on the computer running it. The command never retries a refused check.
+Before a check Compass prints the allowance, what it sends, where and whether it can read
+pull request checks. No confirmation prompt follows. First-use notices follow acceptance.
+Inside a session the output may arrive together on return.
+
+Changed settings prevent a check. Review What is sent at the session link before retrying.
+For unconfirmed settings, update Compass and restart the board on its host. Compass never
+retries a refusal.
 
 Plain `--drift` costs nothing when a reading is stored. If the reading is stale, it says Out of date
 and prints no current level. When the only reason is newer work in the session, the line under Out

@@ -3720,7 +3720,8 @@ class _RequestHandler(BaseHTTPRequestHandler):
         changes truth value (decisions.md, DRC-4543).
 
         Each HTTP 200 reply carries `reason`: a closed object for `line_too_long`,
-        `too_many_lines`, `unmatchable_session` or `stale_found_goal`, and null on every other
+        `too_many_lines`, `unmatchable_session`, `unreadable_revision` or `stale_found_goal`,
+        and null on every other
         arm. Line diagnostics come from the store. An identity that cannot
         match a published row uses HTTP 200 with `outcome: refused`, rather
         than the malformed-body 400, so clients receive this structured
@@ -3808,7 +3809,11 @@ class _RequestHandler(BaseHTTPRequestHandler):
             "removed": receipt.get("removed_revisions"),
         }
         if "group" in payload:
-            answer["saved_group"] = annotation_store.group_text(payload["group"]) or None
+            answer["saved_group"] = (
+                (annotation_store.group_text(payload["group"]) or None)
+                if answer["persisted"]
+                else None
+            )
         self._send(json.dumps(answer, separators=(",", ":")).encode(), "application/json")
 
     def _annotation_outcome(
@@ -3830,7 +3835,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
             "not_accurate" not in payload and ("adopt" in payload or settle_through is None)
         )
         key = annotation_store._key(harness, sid)  # noqa: SLF001 - store identity
-        if annotation_store.codex_id_capped(harness, sid):
+        if annotation_store.codex_id_unproven(harness, sid):
             reason.update(code="unmatchable_session", message=annotation_store.CODEX_ID_UNPROVEN)
             return annotation_store.OUTCOME_REFUSED, withdrew, summary
         if payload.get("clear") is not True and changes_words and not dismissals.is_matchable(*key):

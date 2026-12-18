@@ -23,7 +23,8 @@ export function GoalBinding() {
   const hasWords = Boolean(
     annotation?.['goal'] ||
       annotationLines(annotation).length ||
-      (session['harness'] === 'claude' && session['annotation_goal_unreadable']),
+      ((session['harness'] === 'claude' || session['harness'] === 'codex') &&
+        session['annotation_goal_unreadable']),
   );
   return (
     <>

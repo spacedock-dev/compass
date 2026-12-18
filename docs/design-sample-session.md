@@ -643,7 +643,9 @@ On 2026-12-17 the fallback for missing goal advice added 520 bytes, bringing the
 
 On 2026-12-17 the page grew by 84 bytes to distinguish background checks from other background commands when suggesting a next step.
 
-The packaged page may be at most **2,669,839 bytes**.
+On 2026-12-18 the page grew by 128 bytes to explain how to recover a damaged goal record and to warn, when the Goal card opens, that a short Codex session ID cannot be matched.
+
+The packaged page may be at most **2,669,967 bytes**.
 
 Codex Steer back, delivery hints, hold receipts and source-backed goal saves package at 2,539,575
 bytes on Node 26.10.0 and pnpm 12.19.0.

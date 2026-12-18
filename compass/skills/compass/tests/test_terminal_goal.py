@@ -17,8 +17,8 @@ from pathlib import Path
 from typing import Any
 from unittest import mock
 
-from compass_runtime import annotations as annotation_store
 from compass_runtime import (
+    aggregate,
     claude_data,
     footer_lines,
     http_api,
@@ -27,6 +27,7 @@ from compass_runtime import (
     terminal_drift,
     terminal_goal,
 )
+from compass_runtime import annotations as annotation_store
 
 from .support import SERVER_PATH
 from .test_claude_checks import SHORT, SID, START
@@ -301,6 +302,74 @@ class APersonUsesTheirGoal(LeaseRoute):
             code, out, err = self.command(port, "--goal", "New goal", "--session", "claude:" + SID)
         self.assertEqual((1, ""), (code, out))
         self.assertIn("not saved", err)
+
+    def test_a_reader_can_recover_a_damaged_goal_without_another_build(self) -> None:
+        why = "This session's saved goal record is damaged. Back up the file, then remove this session's entry from compass-annotations.json."
+        self._check_unreadable_goal(why, missing_number=True)
+
+    def test_a_reader_can_find_the_build_that_saved_an_unreadable_goal_and_keep_their_edit(
+        self,
+    ) -> None:
+        why = "Compass found a saved goal record for this session but can't read it. Open the session in the version of Compass that saved it."
+        self._check_unreadable_goal(why, missing_number=False)
+
+    def _check_unreadable_goal(self, why: str, *, missing_number: bool) -> None:
+        refusal = why + " Your changes weren't saved. Keep a copy of what you typed."
+        with self.serving() as port:
+            annotation_store.annotate(
+                self.config, self.state, "claude", SHORT, goal="Private", lines=["Outcome"]
+            )
+            path = Path(annotation_store.store_path(self.config))
+            raw = json.loads(path.read_bytes())
+            revision = raw["entries"][0]["revisions"][0]
+            if missing_number:
+                del revision["n"]
+            else:
+                revision["lines"][0]["source"] = "future"
+            path.write_text(json.dumps(raw))
+            before = path.read_bytes()
+            args = ("--session", "claude:" + SID)
+            code, out, err = self.command(port, "--goal", *args)
+            self.assertEqual((0, ""), (code, err))
+            self.assertEqual([why], out.splitlines()[:-1])
+            self.assertEqual(
+                (1, "", refusal + "\n"), self.command(port, "--goal", "--adopt", *args)
+            )
+            reply = terminal_client.post(
+                port,
+                "/api/annotate",
+                {"harness": "claude", "sid": SHORT, "goal": "Edit", "expected_resume_id": SID},
+            ).data
+            self.assertEqual("unreadable", reply["outcome"])
+            self.assertIs(False, reply["persisted"])
+            self.assertEqual({"code": "unreadable_revision", "message": refusal}, reply["reason"])
+            self.assertEqual((1, "", refusal + "\n"), self.command(port, "--goal", "Edit", *args))
+            self.assertEqual(before, path.read_bytes())
+
+    def test_a_reader_hears_the_goal_reason_before_a_generic_prefix_note(self) -> None:
+        rows: list[Any] = [{"harness": "pi", "sid": "short"}, {"harness": "claude", "sid": SHORT}]
+        aggregate._attach_annotations(
+            rows,
+            (),
+            held=frozenset({("pi", "short"), ("claude", SHORT)}),
+            unproven=frozenset({SHORT}),
+        )
+        pi, claude = rows
+        self.assertEqual(annotation_store.BINDING_BY_PREFIX, pi["annotation_binding_why"])
+        self.assertEqual(annotation_store.UNREADABLE_REVISION, pi["annotation_goal_why"])
+        self.assertEqual(
+            [pi["annotation_goal_why"], "http://127.0.0.1:8080/#n=session::pi:short"],
+            terminal_goal.render({"session": pi, "annotate": True}, port=8080),
+        )
+        self.assertEqual("", claude["annotation_goal_why"])
+        self.assertEqual(
+            [
+                "Goal: Saved goal unavailable",
+                annotation_store.CLAUDE_ID_UNPROVEN,
+                "http://127.0.0.1:8080/#n=session::claude:" + SHORT,
+            ],
+            terminal_goal.render({"session": claude, "annotate": True}, port=8080),
+        )
 
     def test_a_reader_sees_a_withheld_goal_without_a_draft_or_absence_claims(self) -> None:
         sid = "a" * 64

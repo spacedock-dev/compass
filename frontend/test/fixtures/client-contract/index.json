@@ -113,14 +113,14 @@
       "method": "POST",
       "name": "annotate-unreadable",
       "route": "/api/annotate",
-      "sha256": "f30af9ab7d6787cbd0c210374b20fce0786f99662488e7de6a977c3594f2a6b2",
+      "sha256": "9f13f5edfe209bff92a23489337cce4bdde8c4ab0c7e2d39fdc309dbdc1235f8",
       "status": 200
     },
     {
       "method": "POST",
       "name": "annotate-unreadable-settle",
       "route": "/api/annotate",
-      "sha256": "483da834fdd5188bfeac2f2a0c2c6737b405945ba4d205903e3900740f2af531",
+      "sha256": "610ea7b9dcb79ca9665fbaab08845e30f843808cf01a5dded0d8e6adbb9653db",
       "status": 200
     },
     {

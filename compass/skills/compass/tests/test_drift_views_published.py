@@ -381,11 +381,13 @@ class OverARealServerTest(LeaseRoute):
             )
             self.assertEqual(1, code)
             sentence = (
-                "Compass could not build this session's drift view"
+                "Compass couldn't show the progress check. Open the session page. "
+                "Once it loads, look for the last saved check before trying again. "
+                f"http://127.0.0.1:{port}/#n=session:billing:claude:{SHORT}"
                 if reason == "derivation-failed"
-                else "Compass could not uniquely identify this session for its drift view"
+                else "Compass couldn't tell which session you meant. Open the board and choose the session."
             )
-            self.assertIn(sentence, err.getvalue())
+            self.assertEqual(sentence + "\n", err.getvalue())
             self.assertNotIn("does not publish", err.getvalue())
             self.assertNotIn("private failure", err.getvalue())
             board.post.assert_not_called()

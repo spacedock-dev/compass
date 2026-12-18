@@ -64,6 +64,7 @@ from compass_runtime import settings as runtime_settings
 from compass_runtime import supervise as runtime_supervise
 from compass_runtime.board_explanations import expand
 from compass_runtime.config import COMPASS_HOME_ENV
+from compass_runtime.state import build_runtime_state
 from compass_runtime.web import page as frontend_page
 
 from . import fixtures
@@ -8545,6 +8546,136 @@ class AnnotateRouteTest(unittest.TestCase):
         finally:
             conn.close()
 
+    def test_a_reader_cannot_share_or_clear_a_note_through_a_lossy_codex_id(self) -> None:
+        config, state = self._runtime()
+        path = Path(annotation_store.store_path(config))
+        stem = "token=1234567 " + "a" * 47
+        unsafe = ("mine ", "token=1234567", "token=7654321", stem + " x", stem + " y")
+        for run in range(2):
+            state = build_runtime_state(config, started=time.time())
+            with self._serving(cli.build_application(config, state, clock=time.time)) as port:
+
+                def send(sid: str, **change: Any) -> Any:
+                    body = {"harness": "codex", "sid": sid, **change}
+                    reply = terminal_client.post(port, "/api/annotate", body)
+                    self.assertEqual(200, reply.status)
+                    return reply.data
+
+                if not run:
+                    self.assertEqual("stored", send("mine", goal="Mine", group="Work")["outcome"])
+                before = path.read_bytes()
+                for sid in unsafe:
+                    for edit in ({"goal": "Other"}, {"group": "Other"}, {"clear": True}):
+                        with self.subTest(run=run, sid=sid, edit=edit):
+                            reply = send(sid, **edit)
+                            self.assertEqual("refused", reply["outcome"])
+                            self.assertEqual("unmatchable_session", reply["reason"]["code"])
+                            self.assertFalse(reply["persisted"])
+                            self.assertIsNone(reply["revision"])
+                            self.assertEqual(before, path.read_bytes())
+                history = terminal_client.get(port, "/api/annotations").data["annotations"]
+                self.assertEqual([("mine", "Mine")], [(r["sid"], r["goal"]) for r in history])
+
+    def test_a_reader_keeps_their_group_when_masking_would_clip_a_suffix(self) -> None:
+        config, state = self._runtime()
+        key = {"harness": "pi", "sid": "mine"}
+        path = Path(annotation_store.store_path(config))
+        with self._serving(cli.build_application(config, state, clock=time.time)) as port:
+            saved = terminal_client.post(port, "/api/annotate", {**key, "group": "Prior"})
+            self.assertEqual("Prior", saved.data["saved_group"])
+            before = path.read_bytes()
+            label = "x" * 23 + " token=1234567 y"
+            reply = terminal_client.post(port, "/api/annotate", {**key, "group": label})
+            self.assertEqual(400, reply.status)
+            self.assertNotIn("saved_group", reply.data or {})
+            self.assertEqual(before, path.read_bytes())
+
+    def test_a_reader_can_reload_every_group_the_save_accepts_after_masking(self) -> None:
+        config, state = self._runtime()
+        key = {"harness": "pi", "sid": "mine"}
+        path = Path(annotation_store.store_path(config))
+        for run, outcome in enumerate(("stored", "unchanged")):
+            state = build_runtime_state(config, started=time.time())
+            with self._serving(cli.build_application(config, state, clock=time.time)) as port:
+                for size in (37, 38, 39):
+                    with self.subTest(run=run, size=size):
+                        label = "x" * (size - 14) + " token=1234567"
+                        body = {**key, "sid": str(size), "group": label}
+                        before = path.read_bytes() if path.exists() else None
+                        reply = terminal_client.post(port, "/api/annotate", body)
+                        if size == 39:
+                            self.assertEqual(400, reply.status)
+                            self.assertEqual(before, path.read_bytes())
+                        else:
+                            self.assertEqual(200, reply.status)
+                            self.assertEqual(outcome, reply.data["outcome"])
+                            self.assertTrue(reply.data["persisted"])
+                            self.assertEqual(size + 2, len(reply.data["saved_group"]))
+                            entry = annotation_store.find(
+                                annotation_store.load(config), "pi", str(size)
+                            )
+                            assert entry is not None
+                            self.assertEqual(reply.data["saved_group"], entry["group"])
+
+    def test_a_reader_can_clear_an_absent_group_only_on_a_unique_claude_session(self) -> None:
+        config, state = self._runtime(
+            claude_ids=("abcd1234-first", "abcd1234-second", "12345678-only")
+        )
+        with self._serving(cli.build_application(config, state, clock=time.time)) as port:
+            for sid, outcome in (("abcd1234", "refused"), ("12345678", "unchanged")):
+                body = {"harness": "claude", "sid": sid, "group": ""}
+                reply = terminal_client.post(port, "/api/annotate", body)
+                self.assertEqual(200, reply.status)
+                self.assertEqual(outcome, reply.data["outcome"])
+                self.assertIs(reply.data["persisted"], outcome == "unchanged")
+                if outcome == "refused":
+                    self.assertEqual("unmatchable_session", reply.data["reason"]["code"])
+                else:
+                    self.assertIsNone(reply.data["reason"])
+                self.assertIsNone(reply.data["saved_revision"])
+                self.assertIsNone(reply.data["saved_group"])
+                self.assertEqual((), annotation_store.active(config, state))
+                self.assertFalse(Path(annotation_store.store_path(config)).exists())
+
+    def test_a_reader_gets_a_group_label_only_when_the_group_persists(self) -> None:
+        config, state = self._runtime(claude_ids=("abcd1234-first", "abcd1234-second"))
+        with self._serving(cli.build_application(config, state, clock=time.time)) as port:
+
+            def send(**changes: Any) -> Any:
+                body = {"harness": "pi", "sid": "session", **changes}
+                reply = terminal_client.post(port, "/api/annotate", body)
+                self.assertEqual(200, reply.status)
+                return reply.data
+
+            for outcome in ("stored", "unchanged"):
+                result = send(group="  Work  ")
+                self.assertEqual(outcome, result["outcome"])
+                self.assertTrue(result["persisted"])
+                self.assertEqual("Work", result["saved_group"])
+                self.assertIsNone(result["saved_revision"])
+            goal = send(goal="Mine")
+            self.assertNotIn("saved_group", goal)
+            self.assertEqual(1, goal["saved_revision"])
+            collision = send(harness="claude", sid="abcd1234", group="New")
+            self.assertEqual("unmatchable_session", collision["reason"]["code"])
+            stale = send(goal="Other", expected_revision=0, group="New")
+            with mock.patch.object(annotation_store, "save", return_value=False):
+                failed = send(group="New")
+            for result, outcome in (
+                (collision, "refused"),
+                (stale, "refused"),
+                (failed, "unwritable"),
+            ):
+                with self.subTest(outcome=outcome):
+                    self.assertEqual(outcome, result["outcome"])
+                    self.assertFalse(result["persisted"])
+                    self.assertIsNone(result["saved_revision"])
+                    self.assertIsNone(result["saved_group"])
+            cleared = send(group="")
+            self.assertEqual("stored", cleared["outcome"])
+            self.assertTrue(cleared["persisted"])
+            self.assertIsNone(cleared["saved_group"])
+
     def test_a_reader_retrying_an_expanded_codex_key_cannot_evict_another_goal(self) -> None:
         config, state = self._runtime(claude_ids=("12345678-full",))
         root = Path(config.state_home) / "rollouts"
@@ -8554,7 +8685,8 @@ class AnnotateRouteTest(unittest.TestCase):
             store_roots={**config.store_roots, "codex.sessions": (str(root),)},
         )
         now = time.time()
-        ids = ("token=1234567 " + "a" * 47 + "1", "x" * 46 + " password=abcdefg")
+        stem = "token=1234567 " + "a" * 47
+        ids = (stem + "1", "x" * 46 + " password=abcdefg", stem + " ", stem + " x", stem + " y")
         for index, sid in enumerate(ids):
             codex_fixture.CodexUsageTest()._rollout(
                 root,

@@ -40,6 +40,7 @@ import threading
 import time
 import uuid
 from copy import deepcopy
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Final, NamedTuple, NotRequired, TypedDict, cast
 
 from compass_runtime import (
@@ -130,6 +131,14 @@ def published_check() -> str:
     return ABSTENTION_CHECK
 
 
+UNREADABLE_REVISION = (
+    "Compass found a saved goal record for this session but can't read it. "
+    "Open the session in the version of Compass that saved it."
+)
+DAMAGED_REVISION = (
+    "This session's saved goal record is damaged. Back up the file, "
+    "then remove this session's entry from compass-annotations.json."
+)
 NO_GOAL_TYPED = "No goal typed for this session."
 NO_LINES_TYPED = "No expected outcome typed."
 
@@ -458,8 +467,7 @@ DISPLAY_ID_FLOOR = 8
 
 BINDING_EXACT = ""
 CODEX_ID_UNPROVEN = (
-    "This Codex session ID is too long for Compass to match a goal safely. "
-    "Keep a copy of your goal outside Compass."
+    "Compass cannot match this goal to one Codex session. Keep a copy of your goal outside Compass."
 )
 CLAUDE_ID_UNPROVEN = (
     "Compass cannot match this goal to one Claude Code session. "
@@ -926,10 +934,7 @@ def _locked_store(
             # Kept from every whole read, not only a collection's: a save sees entries another
             # dashboard wrote since, and the next row published must say which of them are held.
             if state is not None:
-                state.annotations_unproven = store.unproven
-                state.annotations_held = frozenset(
-                    _key(value.get("harness"), value.get("sid")) for value in store.kept_raw
-                )
+                _remember_held(state, store)
             yield store._replace(writable=False) if held == runtime_io.LOCK_UNCREATABLE else store
             return
         runtime_io.diag(said, diagnostic_sink)
@@ -1017,6 +1022,17 @@ def _lines(value: Mapping[str, Any], cap: int) -> tuple[OutcomeLine, ...] | None
     return tuple(line for line in parsed if line is not None and line["text"].strip())
 
 
+def _revision_number(value: Any) -> int | None:
+    if not isinstance(value, dict):
+        return None
+    number = value.get("n")
+    # `isinstance(True, int)` is True, and a bool here would publish as a JSON
+    # boolean where the shape declares a number.
+    if isinstance(number, bool) or not isinstance(number, int) or number < 1:
+        return None
+    return number
+
+
 def _revision(value: Any, cap: int, goal_cap: int | None = None) -> Revision | None:
     """One untrusted revision, or nothing.
 
@@ -1024,12 +1040,8 @@ def _revision(value: Any, cap: int, goal_cap: int | None = None) -> Revision | N
     load-bearing and `records.redact_clip` records why: clipping first can cut a
     key's tail off, leaving a head the shape list no longer matches.
     """
-    if not isinstance(value, dict):
-        return None
-    number = value.get("n")
-    # `isinstance(True, int)` is True, and a bool here would publish as a JSON
-    # boolean where the shape declares a number.
-    if isinstance(number, bool) or not isinstance(number, int) or number < 1:
+    number = _revision_number(value)
+    if number is None:
         return None
     raw_goal = value.get("goal")
     provenance = _revision_provenance(value)
@@ -1946,7 +1958,7 @@ def _refused_entry(value: Any) -> bool:
     """
     if not isinstance(value, dict):
         return False
-    if codex_id_capped(value.get("harness"), value.get("sid")):
+    if codex_id_unproven(value.get("harness"), value.get("sid")):
         return True
     key = _key(value.get("harness"), value.get("sid"))
     raw = value.get("revisions")
@@ -2014,20 +2026,23 @@ def _parse_entries(config: RuntimeConfig, entries: list[Any]) -> _Store:
             revision_cap=config.annotation_max_revisions,
             goal_cap=config.annotation_goal_cap_chars,
         )
-        if entry is None:
-            if _refused_entry(value):
-                refused.append(value)
+        if entry is None and not _refused_entry(value):
             continue
-        if claude_prefix(entry["harness"], entry["sid"]):
+        # Recovery advice also claims ownership, even when no words can be parsed.
+        harness, sid = _key(value.get("harness"), value.get("sid"))
+        if claude_prefix(harness, sid):
             if paths is None:
                 paths = _claude_paths(config)
-            native = _native_id(paths.get(entry["sid"]))
-            # A single file today cannot identify the writer of a legacy record.
+            native = _native_id(paths.get(sid))
             if not native or value.get("claude_id") != native:
                 refused.append(value)
-                unproven.add(entry["sid"])
+                unproven.add(sid)
                 continue
-            entry["claude_id"] = native
+            if entry is not None:
+                entry["claude_id"] = native
+        if entry is None:
+            refused.append(value)
+            continue
         parsed.append(entry)
     return _Store(
         _bounded(parsed, config.annotation_max_sessions),
@@ -2251,9 +2266,32 @@ def _commit(  # noqa: PLR0913 - independent write guards and receipts
     )
 
 
-def _held(store: _Store, key: tuple[str, str]) -> bool:
-    """Whether this session's own entry is one this build refused on read."""
-    return any(_key(value.get("harness"), value.get("sid")) == key for value in store.kept_raw)
+def _damaged_number(value: dict[str, Any]) -> bool:
+    # An unknown revision shape alone does not prove damage.
+    revisions = value.get("revisions")
+    return isinstance(revisions, list) and any(
+        isinstance(r, dict) and "goal" in r and _revision_number(r) is None for r in revisions
+    )
+
+
+def _remember_held(state: RuntimeState, store: _Store) -> None:
+    state.annotations_unproven = store.unproven
+    state.annotations_held = frozenset(
+        _key(value.get("harness"), value.get("sid")) for value in store.kept_raw
+    )
+    state.annotations_damaged = frozenset(
+        _key(value.get("harness"), value.get("sid"))
+        for value in store.kept_raw
+        if _damaged_number(value)
+    )
+
+
+def _held(store: _Store, key: tuple[str, str]) -> dict[str, Any] | None:
+    """The raw entry this build refused on read, if any."""
+    return next(
+        (value for value in store.kept_raw if _key(value.get("harness"), value.get("sid")) == key),
+        None,
+    )
 
 
 def _unwritten(
@@ -2274,10 +2312,7 @@ def _unwritten(
         return OUTCOME_UNWRITABLE
     if not store.trusted:
         return OUTCOME_UNTRUSTED
-    if key[0] == "claude" and key[1] in store.unproven:
-        return _unmatched(reason)
-    if _held(store, key):
-        return OUTCOME_UNREADABLE
+    held = _held(store, key)
     # Even repeats and empty labels acknowledge a save without reaching _commit.
     if claude_prefix(*key):
         native = claude_owner(config, state, key[1])
@@ -2285,15 +2320,26 @@ def _unwritten(
         # None is a local writer. An empty string is an HTTP draft missing its
         # proof. Older clients can still edit a known, nonzero revision.
         if (
-            not native
+            key[1] in store.unproven
+            or not native
+            or (held and held.get("claude_id") != native)
             or (previous and previous.get("claude_id") != native)
             or (expected_resume_id and expected_resume_id != native)
             or (
-                expected_resume_id == ""
+                not held
+                and expected_resume_id == ""
                 and (not previous or not previous["revisions"] or expected_revision == 0)
             )
         ):
             return _unmatched(reason)
+    if held:
+        if reason is not None:
+            why = DAMAGED_REVISION if _damaged_number(held) else UNREADABLE_REVISION
+            reason.update(
+                code="unreadable_revision",
+                message=why + " Your changes weren't saved. Keep a copy of what you typed.",
+            )
+        return OUTCOME_UNREADABLE
     return ""
 
 
@@ -2339,6 +2385,7 @@ def refresh(
             state.annotations_trusted = True
             state.annotations_unproven = frozenset()
             state.annotations_held = frozenset()
+            state.annotations_damaged = frozenset()
         return ()
     # No file, so no handle to hold open, and a collection on a home that never
     # saved makes no lock file there (`--diagnose` writes nothing). Checked
@@ -2350,6 +2397,7 @@ def refresh(
             state.annotations_trusted = True
             state.annotations_unproven = frozenset()
             state.annotations_held = frozenset()
+            state.annotations_damaged = frozenset()
             return ()
         cold = state.annotations is None
     wait = _STORE_LOCK_WAIT_SECONDS if cold else _REFRESH_LOCK_WAIT_SECONDS
@@ -2365,10 +2413,7 @@ def refresh(
         store = _read_store(config)
         state.annotations = _stored(store.entries)
         state.annotations_trusted = store.trusted
-        state.annotations_unproven = store.unproven
-        state.annotations_held = frozenset(
-            _key(value.get("harness"), value.get("sid")) for value in store.kept_raw
-        )
+        _remember_held(state, store)
         return store.entries
 
 
@@ -2513,6 +2558,7 @@ def published(
     *,
     binding_why: str = BINDING_EXACT,
     held: bool = False,
+    damaged: bool = False,
     configured_prompt_bytes: int | None = None,
 ) -> dict[str, Any]:
     """The latest revision as the board renders it, absences named.
@@ -2535,14 +2581,15 @@ def published(
     # same slots, and the sentence that says "nobody typed here" over a
     # session whose words a reader deleted is the false one this replaces.
     discarded = is_discarded(entry)
+    goal_why = "" if goal else DISCARDED_GOAL if discarded else NO_GOAL_TYPED
+    if held:
+        # A withheld identity does not prove this session owns a record.
+        goal_why = DAMAGED_REVISION if damaged else UNREADABLE_REVISION
+        if binding_why in (CLAUDE_ID_UNPROVEN, CODEX_ID_UNPROVEN):
+            goal_why = ""
     return {
         "goal": goal,
-        # A session held raw has words this build cannot show. "No goal typed" would be a sentence
-        # about a session whose words exist, so it publishes no reason and says so in
-        # `goal_unreadable`.
-        "goal_why": (DISCARDED_GOAL if discarded else NO_GOAL_TYPED)
-        if not goal and not held
-        else "",
+        "goal_why": goal_why,
         "goal_unreadable": held,
         "lines_why": (DISCARDED_LINES if discarded else NO_LINES_TYPED)
         if not lines and not held
@@ -2651,16 +2698,18 @@ def _key_part(value: Any) -> str:
     return records.safe_text(value, KEY_CAP_CHARS).strip()
 
 
-def codex_id_capped(harness: Any, sid: Any) -> bool:
-    """An exact fit can be a clipped id. Trimming can hide the cap and redaction can reach it."""
+def codex_id_unproven(harness: Any, sid: Any) -> bool:
+    """A clipped or masked legacy key could belong to more than one session."""
     return _key_part(harness) == "codex" and (
-        len(str(sid or "")) >= KEY_CAP_CHARS or len(_key_part(sid)) >= KEY_CAP_CHARS
+        len(str(sid or "")) >= KEY_CAP_CHARS
+        or _key_part(sid) != sid
+        or records.SECRET_MARKER in str(sid)
     )
 
 
 def _key(harness: Any, sid: Any) -> tuple[str, str]:
     """Every writer rejects an empty key."""
-    if codex_id_capped(harness, sid):
+    if codex_id_unproven(harness, sid):
         return "", ""
     return _key_part(harness), _key_part(sid)
 
@@ -3374,7 +3423,10 @@ def group_text(value: Any) -> str | None:
     """Same masking as intent, with a short input cap and no silent truncation."""
     if not isinstance(value, str) or len(value) > GROUP_CAP_CHARS:
         return None
-    return records.safe_text(value, GROUP_CAP_CHARS).strip()
+    # A cut inside a redaction marker keeps the whole marker. Look one
+    # character past the limit so expansion cannot silently clip a suffix.
+    masked = records.safe_text(value, GROUP_CAP_CHARS + 1)
+    return masked.strip() if len(masked) <= GROUP_CAP_CHARS else None
 
 
 def _group_record(
@@ -4386,7 +4438,40 @@ def _json_members(source: str, start: int) -> Iterator[tuple[str, int, int, int,
         pos = end
 
 
-def _sweep(config: RuntimeConfig, source: str) -> tuple[str | None, bool]:
+@dataclass
+class ForgetReceipt:
+    unmatched: bool = False
+    repeated_fields: bool = False
+    damaged_numbers: bool = False
+    retained_markers: bool = False
+
+
+def _sweep_fields(source: str, begin: int, row: dict[str, Any], receipt: ForgetReceipt) -> set[str]:
+    revisions = row.get("revisions")
+    if isinstance(revisions, list) and any(_revision_number(r) is None for r in revisions):
+        receipt.damaged_numbers = True
+    if "discarded" not in row and "check_attempts" not in row:
+        return set()
+    # The decoder keeps the last value for a repeated key. An empty second
+    # revisions list can hide the reader's words in the first.
+    count = 0
+    has_history = False
+    for key, _, _, _, value in _json_members(source, begin):
+        count += 1
+        if key == "check_attempts" and value:
+            has_history = True
+    if count != len(row):
+        if has_history or "discarded" in row:
+            receipt.repeated_fields = True
+        return set()
+    if revisions == [] and reading.valid_prompt_time(row.get("discarded")) is not None:
+        return {"check_attempts", "discarded", "discarded_revision"}
+    if "discarded" in row:
+        receipt.retained_markers = True
+    return {"check_attempts"} if row.get("check_attempts") else set()
+
+
+def _sweep(config: RuntimeConfig, source: str, receipt: ForgetReceipt) -> str | None:
     # The display cap, revision parser and history validator can each hide
     # records. Only the locked original can account for every owner.
     (bounds,) = [
@@ -4397,35 +4482,32 @@ def _sweep(config: RuntimeConfig, source: str) -> tuple[str | None, bool]:
     start, stop = bounds
     paths = None
     kept: list[str] = []
-    changed = unbound = False
+    changed = False
     for _, begin, _, end, row in _json_members(source, start):
         kept.append(source[begin:end])
         if not isinstance(row, dict):
             continue
-        discard = (
-            row.get("revisions") == []
-            and reading.valid_prompt_time(row.get("discarded")) is not None
-        )
-        if not discard and not row.get("check_attempts"):
+        remove = _sweep_fields(source, begin, row, receipt)
+        if not remove:
             continue
-        harness, sid = _key(row.get("harness"), row.get("sid"))
-        if not harness or not sid:
-            unbound = True
+        owner = row.get("harness"), row.get("sid")
+        harness, sid = _key(*owner)
+        if not harness or not sid or (harness, sid) != owner:
+            receipt.unmatched = True
             continue
+        marker_fields = {"harness", "sid", "revisions"}
         if claude_prefix(harness, sid):
             if paths is None:
                 paths = _claude_paths(config)
             native = _native_id(paths.get(sid))
             if not native or row.get("claude_id") != native:
-                unbound = True
+                receipt.unmatched = True
                 continue
+            marker_fields.add("claude_id")
         changed = True
-        if discard and not row.get("group"):
+        if "discarded" in remove and row.keys() - remove <= marker_fields:
             kept.pop()
             continue
-        remove = (
-            {"check_attempts", "discarded", "discarded_revision"} if discard else {"check_attempts"}
-        )
         kept[-1] = (
             "{"
             + ",".join(
@@ -4436,11 +4518,11 @@ def _sweep(config: RuntimeConfig, source: str) -> tuple[str | None, bool]:
             + "}"
         )
     if not changed:
-        return None, unbound
-    return source[: start + 1] + ",".join(kept) + source[stop - 1 :], unbound
+        return None
+    return source[: start + 1] + ",".join(kept) + source[stop - 1 :]
 
 
-def forget(config: RuntimeConfig) -> str:
+def forget(config: RuntimeConfig, *, receipt: ForgetReceipt | None = None) -> str:
     """Drop check attempts and discard records, keeping words and unbound records intact.
 
     A sweep and not a delete, which is the whole of the distinction `--forget`
@@ -4477,12 +4559,12 @@ def forget(config: RuntimeConfig) -> str:
             # A store this build cannot read is never written over: the sweep
             # would keep only what it could parse, which is nothing.
             return FORGET_UNWRITABLE if store is None else FORGET_UNTRUSTED
+        receipt = receipt or ForgetReceipt()
         try:
-            swept, kept_unbound = (
-                _sweep(config, store.source.decode("utf-8")) if store.source else (None, False)
-            )
+            swept = _sweep(config, store.source.decode("utf-8"), receipt) if store.source else None
         except (ValueError, RecursionError):
             return FORGET_UNTRUSTED
+        kept_unbound = receipt.unmatched or receipt.repeated_fields or receipt.retained_markers
         if swept is None:
             return FORGET_KEPT_UNBOUND if kept_unbound else FORGET_NOTHING
         if store.writable and _write(config, (), diagnostic_sink=silent, swept=swept):
