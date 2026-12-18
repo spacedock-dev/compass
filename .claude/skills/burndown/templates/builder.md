@@ -29,12 +29,15 @@ code that calls it, and write your analysis to `{{RUN_DIR}}/out/{{LABEL}}-analys
    **Suites** section as each run below finishes. Before hand-back, once: the full dashboard suite through the lock; the scripts suite too if you
    touched `scripts/` or a file `python3 scripts/codex_parser_stamp.py --files` lists; `ruff check`,
    `ruff format --check`, `mypy` and `python3 scripts/validate_plugins.py`; `pnpm test:stories` if you
-   touched a story or component.
+   touched a story or component; and `pnpm exec vitest run <dir>` for each frontend directory you
+   touched, which includes its `*.differential.test.ts` files: they hold the retired page's
+   recorded answers.
 5. Docs the change makes stale, in this layer. Generated files are the last commits: a page change
    ends with `pnpm build`, the built files committed, then `pnpm build:check`; fingerprint stamps
    follow `docs/abstention/README.md` and are their own last commit. When the build changes the size
-   of `react.html`, add a dated sentence saying what grew to `docs/design-sample-session.md` above
-   "The packaged page may be at most", raise that figure to the new size, and run
+   of `react.html`, add a dated sentence ("On <date> the page grew by <n> bytes to …") to
+   `docs/design-sample-session.md` above "The packaged page may be at most", raise that figure to
+   the new size, and run
    `node --test frontend/build/page-size.test.mjs`. CI fails a page over its recorded bound.
 6. Do only the task. A criterion that needs a later layer: build the reachable part and list the
    rest under `Deferred to <issue>`. A problem that predates the task: report it, do not fix it.

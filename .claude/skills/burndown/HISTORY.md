@@ -569,3 +569,27 @@ Measured on the open-issues burndown of 2026-12-18, each a recurring cost:
 - To fit the full-run load, the review card's note on runs without Codex or AGY moved into the
   delegate card's section on them, and the delegate card drops a reminder to stop one-shot agents
   that the same section and the cleanup card already give.
+
+## [Agent rules](templates/agent-rules.md), [builder checks](templates/builder.md) and [fix-round checks](templates/fix-round.md), 2026-12-18
+
+From the open-issues burndown of 2026-12-18, whose working copies of the templates ran ahead of the
+skill's:
+
+- The relaunch prompts for lens-f4-b and lens-w2-b forbade `scripts/run_tests.py -p` for one module
+  because its worker pool seemed to deadlock in AGY's sandbox. The later diagnosis found no
+  deadlock: the sandbox refuses `setpgid`, so session tests waited out their timeouts while the
+  main thread polled. The run's agent rules gained both rules: `python3 -m unittest` for one
+  module, and `timeout 600` around each single-module command in such a sandbox, never around a
+  full suite.
+- fix-f4 ran only the Vitest files it touched and missed `result.differential.test.ts`, a retired
+  page's recorded answer, failing on its own change. CI caught it after the PR was queued. Builders
+  and fix rounds now run every Vitest file in each frontend directory they touch.
+- fix-i5 set `TMPDIR` to the run's scratch directory for its suites. On macOS the runtime refuses
+  work directories that share an ancestor under `/private/tmp`, and its locked suites reported 133
+  false failures. Lens-w2-a and the w2 arbiter saw the `test_session_outline` cached-native-EOF
+  fixture fail under a long `TMPDIR` too. The agent rules now forbid setting it for a suite run.
+- i6 rebased a branch that carried compatible parser stamps onto a `main` that had changed
+  fingerprinted files, which left its stamps stale. The agent rules now say to take `main`'s copies
+  and recompute after such a rebase.
+- The builder rule for page growth now gives the sentence's wording, which `resolve_page.py`
+  needs to find the branch's sentence.
