@@ -25,13 +25,17 @@ code that calls it, and write your analysis to `{{RUN_DIR}}/out/{{LABEL}}-analys
 2. For each new guard, break the code it defends, watch a test go red, and restore it by file copy.
 3. Run the modules you touch while iterating, and one story file at a time
    (`node node_modules/vitest/vitest.mjs run --config frontend/.storybook/vitest.config.mts <file>`).
-4. Before hand-back, once: the full dashboard suite through the lock; the scripts suite too if you
+4. Write the hand-back as soon as the fixes are committed, so review can start, then update its
+   **Suites** section as each run below finishes. Before hand-back, once: the full dashboard suite through the lock; the scripts suite too if you
    touched `scripts/` or a file `python3 scripts/codex_parser_stamp.py --files` lists; `ruff check`,
    `ruff format --check`, `mypy` and `python3 scripts/validate_plugins.py`; `pnpm test:stories` if you
    touched a story or component.
 5. Docs the change makes stale, in this layer. Generated files are the last commits: a page change
    ends with `pnpm build`, the built files committed, then `pnpm build:check`; fingerprint stamps
-   follow `docs/abstention/README.md` and are their own last commit.
+   follow `docs/abstention/README.md` and are their own last commit. When the build changes the size
+   of `react.html`, add a dated sentence saying what grew to `docs/design-sample-session.md` above
+   "The packaged page may be at most", raise that figure to the new size, and run
+   `node --test frontend/build/page-size.test.mjs`. CI fails a page over its recorded bound.
 6. Do only the task. A criterion that needs a later layer: build the reachable part and list the
    rest under `Deferred to <issue>`. A problem that predates the task: report it, do not fix it.
 
