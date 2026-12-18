@@ -17,6 +17,7 @@ import hashlib
 import json
 import os
 import re
+import selectors
 import shutil
 import subprocess
 import sys
@@ -206,51 +207,111 @@ def build_command(  # noqa: PLR0913 - mirrors the launch arguments one to one
 # changed nothing. Everything else is hashed: an allowlist of risky keys missed `diff.external`,
 # `pager.*`, `branch.*.pushRemote` and others that run code or redirect a push. `branch.*.remote`
 # stays hashed unless it names a configured remote, since a URL there redirects a plain push.
-def _coordinator_tracking(entry: str, remotes: set[str]) -> bool:
-    key, _, value = entry.partition("\n")
-    section, _, rest = key.partition(".")
-    subsection, _, variable = rest.rpartition(".")
-    if section.lower() != "branch" or not subsection:
+def _coordinator_tracking(entry: bytes, remotes: set[bytes]) -> bool:
+    key, _, value = entry.partition(b"\n")
+    section, _, rest = key.partition(b".")
+    subsection, _, variable = rest.rpartition(b".")
+    if section.lower() != b"branch" or not subsection:
         return False
     variable = variable.lower()
-    return variable == "merge" or (variable == "remote" and (value in remotes or value == "."))
+    return variable == b"merge" or (variable == b"remote" and (value in remotes or value == b"."))
 
 
-def _watched_config(worktree: str, path: Path, remotes: set[str]) -> bytes:
-    if not path.is_file():
-        return b""
-    try:
-        listed = bdlib.git(worktree, "config", "--file", str(path), "--null", "--list")
-    except (BurndownError, OSError, subprocess.SubprocessError):
-        return path.read_bytes()  # unreadable as config: hash it whole rather than miss a change
-    entries = [e for e in listed.split("\0") if e]
-    return "\0".join(sorted(e for e in entries if not _coordinator_tracking(e, remotes))).encode()
+# The supervisor holds the run lock during this check. A repeated include can expand a
+# small file many times before Git reaches its recursion limit.
+CONFIG_MAX_BYTES = 4 * 1024 * 1024
+CONFIG_TIMEOUT_S = 5
+
+
+def _snapshot_git(worktree: str, deadline: float, *args: str) -> bytes:
+    """Bound the pipes themselves. Even a Git diagnostic can contain a config value."""
+    # Dispatch and the long-lived supervisor may run under different shells. Use
+    # the system Git when available and compare files, not shell-specific -c entries.
+    search = os.pathsep.join([os.defpath, *sorted(os.get_exec_path())])
+    executable = shutil.which("git", path=search) or "git"
+    argv = [executable, "-C", worktree, *args]
+    data = bytearray()
+    # GIT_CONFIG redirects only "git config", never an ordinary checkout command.
+    # Disable tracing at the source. Any remaining stderr is a diagnostic.
+    env = {
+        key: value
+        for key, value in os.environ.items()
+        if key not in {"GIT_CONFIG", "GIT_CONFIG_COUNT", "GIT_CONFIG_PARAMETERS"}
+        and not key.startswith(("GIT_CONFIG_KEY_", "GIT_CONFIG_VALUE_", "GIT_TRACE"))
+    }
+    with subprocess.Popen(argv, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as child:
+        try:
+            if child.stdout is None or child.stderr is None:
+                raise ValueError
+            with selectors.DefaultSelector() as pipes:
+                pipes.register(child.stdout, selectors.EVENT_READ)
+                pipes.register(child.stderr, selectors.EVENT_READ)
+                while pipes.get_map():
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0 or not (ready := pipes.select(remaining)):
+                        raise TimeoutError
+                    for key, _ in ready:
+                        chunk = os.read(key.fd, 65536)
+                        if not chunk:
+                            pipes.unregister(key.fd)
+                        elif (
+                            key.fileobj is child.stderr or len(data) + len(chunk) > CONFIG_MAX_BYTES
+                        ):
+                            raise ValueError
+                        else:
+                            data.extend(chunk)
+            if child.wait(timeout=deadline - time.monotonic()):
+                raise ValueError
+        finally:
+            if child.poll() is None:
+                child.kill()
+    return bytes(data)
+
+
+def _watched_config(listed: bytes, remotes: set[bytes]) -> bytes:
+    # --null --show-origin alternates origin and key/value records. Repeated settings
+    # can override earlier ones, so keep Git's order and the original byte boundaries.
+    fields = listed.split(b"\0")
+    if fields.pop() or len(fields) % 2:
+        raise ValueError
+    watched = bytearray()
+    pairs = iter(fields)
+    for origin, entry in zip(pairs, pairs, strict=True):
+        if not origin or not entry:
+            raise ValueError
+        if not _coordinator_tracking(entry, remotes):
+            watched.extend(origin + b"\0" + entry + b"\0")
+    return bytes(watched)
 
 
 def hooks_digest(worktree: str) -> str | None:
-    """Hash the hooks and config (less our branch tracking), to see a delegate change them."""
+    """None means the comparison is incomplete, never that the config is unchanged."""
+    deadline = time.monotonic() + CONFIG_TIMEOUT_S
     try:
-        common = Path(bdlib.git(worktree, "rev-parse", "--git-common-dir").strip())
-    except (BurndownError, OSError, subprocess.SubprocessError):
+        location = _snapshot_git(worktree, deadline, "rev-parse", "--git-common-dir")
+        if not location.endswith(b"\n") or location == b"\n":
+            return None
+        common = Path(os.fsdecode(location[:-1]))
+        if not common.is_absolute():
+            common = Path(worktree) / common
+        remotes = set(_snapshot_git(worktree, deadline, "remote").splitlines())
+        options = ("config", "--null", "--show-origin", "--list")
+        listed = _snapshot_git(worktree, deadline, *options, "--includes")
+        digest = hashlib.sha256(_watched_config(listed, remotes))
+        # Retain the earlier alarm for edits to other checkouts' private files too.
+        for path in [
+            common / "config.worktree",
+            *sorted(common.glob("worktrees/*/config.worktree")),
+        ]:
+            if path.is_file():
+                listed = _snapshot_git(worktree, deadline, *options, "--file", str(path))
+                digest.update(_watched_config(listed, remotes))
+        for path in sorted((common / "hooks").glob("*")):
+            if path.is_file() and not path.name.endswith(".sample"):
+                digest.update(path.name.encode())
+                digest.update(path.read_bytes())
+    except (OSError, ValueError, subprocess.SubprocessError):
         return None
-    if not common.is_absolute():
-        common = Path(worktree) / common
-    try:
-        remotes = set(bdlib.git(worktree, "remote").split())
-    except (BurndownError, OSError, subprocess.SubprocessError):
-        remotes = set()
-    digest = hashlib.sha256()
-    for config in [
-        common / "config",
-        common / "config.worktree",
-        *sorted(common.glob("worktrees/*/config.worktree")),
-    ]:
-        digest.update(config.name.encode())
-        digest.update(_watched_config(worktree, config, remotes))
-    for path in sorted((common / "hooks").glob("*")):
-        if path.is_file() and not path.name.endswith(".sample"):
-            digest.update(path.name.encode())
-            digest.update(path.read_bytes())
     return digest.hexdigest()
 
 

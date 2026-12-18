@@ -47,11 +47,21 @@ class GuardedModel:
         return self.model(*args)
 """
 
+FAKE_SUMMARY = """
+class GuardedSummaryModel:
+    def __init__(self, application, job, model, *, deadline):
+        self.model = model
+
+    def __call__(self, prompt, *, output_cap_bytes):
+        return self.model(prompt, output_cap_bytes=output_cap_bytes)
+"""
+
 FAKE_CLI = """
 import json, os, socketserver
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from compass_runtime import reading_policy
+from compass_runtime.summary_jobs import GuardedSummaryModel
 
 ANSWERS = Path(os.environ["FAKE_ANSWERS"])
 
@@ -65,10 +75,15 @@ def main(argv):
     port = int(argv[argv.index("--port") + 1])
     note("argv", json.dumps(argv))
     if os.environ.get("FAKE_MODEL_CALL"):
-        def real(*args):
+        def real(*args, **kwargs):
             note("model-ran", "ran")
             return "a reading", "ok"
-        reading_policy.GuardedModel(None, real, None, provider="claude", unasked=True)("prompt")
+        if os.environ["FAKE_MODEL_CALL"] == "summary":
+            model = GuardedSummaryModel(None, None, real, deadline=10)
+            result = model("prompt", output_cap_bytes=256)
+            note("denied", str(result == ("", "unavailable")))
+        else:
+            reading_policy.GuardedModel(None, real, None, provider="claude", unasked=True)("prompt")
 
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):
@@ -193,6 +208,7 @@ def fake_tree(root: Path) -> Path:
     package.mkdir(parents=True)
     (package / "__init__.py").write_text("", encoding="utf-8")
     (package / "reading_policy.py").write_text(textwrap.dedent(FAKE_POLICY), encoding="utf-8")
+    (package / "summary_jobs.py").write_text(textwrap.dedent(FAKE_SUMMARY), encoding="utf-8")
     (package / "cli.py").write_text(textwrap.dedent(FAKE_CLI), encoding="utf-8")
     return tree
 
@@ -365,13 +381,13 @@ class GuardTest(ReplayTest):
             os.killpg(board, 0)
         self.assertFalse(replay.port_in_use(port))
 
-    def run_replay(self, out: Path) -> tuple[int, str]:
+    def run_replay(self, out: Path, tree: Path | None = None) -> tuple[int, str]:
         argv = ["run", "--repo", str(REPO_ROOT), "--commit", "HEAD", "--home", str(self.copy())]
         argv += ["--port", str(free_port()), "--out", str(out), "--sid", PREFIX]
         argv += ["--now", str(READ_AT + 60), "--start-timeout", "30"]
         printed = io.StringIO()
         with (
-            mock.patch.object(replay, "prepare_tree", return_value=fake_tree(self.root)),
+            mock.patch.object(replay, "prepare_tree", return_value=tree or fake_tree(self.root)),
             mock.patch.object(replay, "render_card", return_value=CARD) as render,
             mock.patch.dict(os.environ, {"BURNDOWN_PROFILE": "compass"}),
             contextlib.redirect_stdout(printed),
@@ -381,6 +397,41 @@ class GuardTest(ReplayTest):
         render.assert_called_once()
         self.assertEqual(render.call_args.args[3], READ_AT + 60)
         return code, printed.getvalue()
+
+    def pre_summary_tree(self) -> Path:
+        tree = fake_tree(self.root)
+        package = tree / replay.SKILL_DIR / "compass_runtime"
+        (package / "summary_jobs.py").unlink()
+        cli = FAKE_CLI.replace("from compass_runtime.summary_jobs import GuardedSummaryModel", "")
+        (package / "cli.py").write_text(textwrap.dedent(cli), encoding="utf-8")
+        return tree
+
+    def test_the_reader_can_replay_an_archive_from_before_summaries(self) -> None:
+        code, printed = self.run_replay(self.root / "out", self.pre_summary_tree())
+        self.assertEqual(code, 0)
+        self.assertIn("model calls attempted: 0", printed)
+
+    def test_the_reader_still_gets_a_reading_refusal_in_a_pre_summary_archive(self) -> None:
+        with mock.patch.dict(os.environ, {"FAKE_MODEL_CALL": "1"}):
+            code, printed = self.run_replay(self.root / "out", self.pre_summary_tree())
+        self.assertEqual(code, 1)
+        self.assertIn("model calls attempted: 1", printed)
+        self.assertEqual(self.note("model-ran"), [])
+
+    def test_the_reader_gets_a_startup_refusal_for_an_unguardable_summary_module(self) -> None:
+        tree = self.pre_summary_tree()
+        (tree / replay.SKILL_DIR / "compass_runtime" / "summary_jobs.py").touch()
+        out, port = self.root / "out", free_port()
+        out.mkdir()
+        with (
+            replay.serving(tree / replay.SKILL_DIR, self.copy(), port, out, []) as board,
+            self.assertRaises(replay.ReplayError),
+        ):
+            replay.wait_ready(board, port, 30, out)
+        self.assertEqual(self.note("argv"), [])
+        self.assertTrue(
+            "no summary_jobs.GuardedSummaryModel to guard" in (out / "serve.out").read_text()
+        )
 
     def test_a_clean_run_captures_with_gets_only_and_writes_the_summary(self) -> None:
         out = self.root / "out"
@@ -413,6 +464,23 @@ class GuardTest(ReplayTest):
         log = [json.loads(line) for line in (out / "serve.log").read_text().splitlines()]
         refused = [r for r in log if r.get("model_call_refused")]
         self.assertEqual((refused[0]["provider"], refused[0]["unasked"]), ("claude", True))
+
+    def test_the_reader_sees_one_refusal_and_no_provider_call_for_a_summary_without_post(
+        self,
+    ) -> None:
+        out = self.root / "out"
+        with mock.patch.dict(os.environ, {"FAKE_MODEL_CALL": "summary"}):
+            code, printed = self.run_replay(out)
+        record = json.loads((out / "run.json").read_text(encoding="utf-8"))
+        self.assertEqual((record["model_calls"], len(self.note("model-ran"))), (1, 0))
+        self.assertEqual((code, record["writes_refused"]), (1, 0))
+        self.assertEqual(self.note("denied"), ["True"])
+        log = [json.loads(line) for line in (out / "serve.log").read_text().splitlines()]
+        refused = [row for row in log if row.get("model_call_refused")]
+        self.assertEqual(len(refused), 1)
+        self.assertTrue(refused[0]["provider"] == "claude")
+        self.assertIs(refused[0]["unasked"], False)
+        self.assertIn("FAILED: the board attempted 1 model call(s)", printed)
 
     def test_the_baseline_diff_names_what_changed(self) -> None:
         first, second = self.root / "first", self.root / "second"
