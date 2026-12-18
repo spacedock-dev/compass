@@ -135,8 +135,9 @@ UNREADABLE_REVISION = (
     "Compass found a saved goal record for this session but can't read it. "
     "Open the session in the version of Compass that saved it."
 )
-UNREADABLE_SAVE = (
-    UNREADABLE_REVISION + " Your changes weren't saved. Keep a copy of what you typed."
+DAMAGED_REVISION = (
+    "This session's saved goal record is damaged. Back up the file, "
+    "then remove this session's entry from compass-annotations.json."
 )
 NO_GOAL_TYPED = "No goal typed for this session."
 NO_LINES_TYPED = "No expected outcome typed."
@@ -933,10 +934,7 @@ def _locked_store(
             # Kept from every whole read, not only a collection's: a save sees entries another
             # dashboard wrote since, and the next row published must say which of them are held.
             if state is not None:
-                state.annotations_unproven = store.unproven
-                state.annotations_held = frozenset(
-                    _key(value.get("harness"), value.get("sid")) for value in store.kept_raw
-                )
+                _remember_held(state, store)
             yield store._replace(writable=False) if held == runtime_io.LOCK_UNCREATABLE else store
             return
         runtime_io.diag(said, diagnostic_sink)
@@ -2028,20 +2026,23 @@ def _parse_entries(config: RuntimeConfig, entries: list[Any]) -> _Store:
             revision_cap=config.annotation_max_revisions,
             goal_cap=config.annotation_goal_cap_chars,
         )
-        if entry is None:
-            if _refused_entry(value):
-                refused.append(value)
+        if entry is None and not _refused_entry(value):
             continue
-        if claude_prefix(entry["harness"], entry["sid"]):
+        # Recovery advice also claims ownership, even when no words can be parsed.
+        harness, sid = _key(value.get("harness"), value.get("sid"))
+        if claude_prefix(harness, sid):
             if paths is None:
                 paths = _claude_paths(config)
-            native = _native_id(paths.get(entry["sid"]))
-            # A single file today cannot identify the writer of a legacy record.
+            native = _native_id(paths.get(sid))
             if not native or value.get("claude_id") != native:
                 refused.append(value)
-                unproven.add(entry["sid"])
+                unproven.add(sid)
                 continue
-            entry["claude_id"] = native
+            if entry is not None:
+                entry["claude_id"] = native
+        if entry is None:
+            refused.append(value)
+            continue
         parsed.append(entry)
     return _Store(
         _bounded(parsed, config.annotation_max_sessions),
@@ -2265,9 +2266,32 @@ def _commit(  # noqa: PLR0913 - independent write guards and receipts
     )
 
 
-def _held(store: _Store, key: tuple[str, str]) -> bool:
-    """Whether this session's own entry is one this build refused on read."""
-    return any(_key(value.get("harness"), value.get("sid")) == key for value in store.kept_raw)
+def _damaged_number(value: dict[str, Any]) -> bool:
+    # An unknown revision shape alone does not prove damage.
+    revisions = value.get("revisions")
+    return isinstance(revisions, list) and any(
+        isinstance(r, dict) and "goal" in r and _revision_number(r) is None for r in revisions
+    )
+
+
+def _remember_held(state: RuntimeState, store: _Store) -> None:
+    state.annotations_unproven = store.unproven
+    state.annotations_held = frozenset(
+        _key(value.get("harness"), value.get("sid")) for value in store.kept_raw
+    )
+    state.annotations_damaged = frozenset(
+        _key(value.get("harness"), value.get("sid"))
+        for value in store.kept_raw
+        if _damaged_number(value)
+    )
+
+
+def _held(store: _Store, key: tuple[str, str]) -> dict[str, Any] | None:
+    """The raw entry this build refused on read, if any."""
+    return next(
+        (value for value in store.kept_raw if _key(value.get("harness"), value.get("sid")) == key),
+        None,
+    )
 
 
 def _unwritten(
@@ -2288,12 +2312,7 @@ def _unwritten(
         return OUTCOME_UNWRITABLE
     if not store.trusted:
         return OUTCOME_UNTRUSTED
-    if key[0] == "claude" and key[1] in store.unproven:
-        return _unmatched(reason)
-    if _held(store, key):
-        if reason is not None:
-            reason.update(code="unreadable_revision", message=UNREADABLE_SAVE)
-        return OUTCOME_UNREADABLE
+    held = _held(store, key)
     # Even repeats and empty labels acknowledge a save without reaching _commit.
     if claude_prefix(*key):
         native = claude_owner(config, state, key[1])
@@ -2301,15 +2320,26 @@ def _unwritten(
         # None is a local writer. An empty string is an HTTP draft missing its
         # proof. Older clients can still edit a known, nonzero revision.
         if (
-            not native
+            key[1] in store.unproven
+            or not native
+            or (held and held.get("claude_id") != native)
             or (previous and previous.get("claude_id") != native)
             or (expected_resume_id and expected_resume_id != native)
             or (
-                expected_resume_id == ""
+                not held
+                and expected_resume_id == ""
                 and (not previous or not previous["revisions"] or expected_revision == 0)
             )
         ):
             return _unmatched(reason)
+    if held:
+        if reason is not None:
+            why = DAMAGED_REVISION if _damaged_number(held) else UNREADABLE_REVISION
+            reason.update(
+                code="unreadable_revision",
+                message=why + " Your changes weren't saved. Keep a copy of what you typed.",
+            )
+        return OUTCOME_UNREADABLE
     return ""
 
 
@@ -2355,6 +2385,7 @@ def refresh(
             state.annotations_trusted = True
             state.annotations_unproven = frozenset()
             state.annotations_held = frozenset()
+            state.annotations_damaged = frozenset()
         return ()
     # No file, so no handle to hold open, and a collection on a home that never
     # saved makes no lock file there (`--diagnose` writes nothing). Checked
@@ -2366,6 +2397,7 @@ def refresh(
             state.annotations_trusted = True
             state.annotations_unproven = frozenset()
             state.annotations_held = frozenset()
+            state.annotations_damaged = frozenset()
             return ()
         cold = state.annotations is None
     wait = _STORE_LOCK_WAIT_SECONDS if cold else _REFRESH_LOCK_WAIT_SECONDS
@@ -2381,10 +2413,7 @@ def refresh(
         store = _read_store(config)
         state.annotations = _stored(store.entries)
         state.annotations_trusted = store.trusted
-        state.annotations_unproven = store.unproven
-        state.annotations_held = frozenset(
-            _key(value.get("harness"), value.get("sid")) for value in store.kept_raw
-        )
+        _remember_held(state, store)
         return store.entries
 
 
@@ -2529,6 +2558,7 @@ def published(
     *,
     binding_why: str = BINDING_EXACT,
     held: bool = False,
+    damaged: bool = False,
     configured_prompt_bytes: int | None = None,
 ) -> dict[str, Any]:
     """The latest revision as the board renders it, absences named.
@@ -2554,9 +2584,9 @@ def published(
     goal_why = "" if goal else DISCARDED_GOAL if discarded else NO_GOAL_TYPED
     if held:
         # A withheld identity does not prove this session owns a record.
-        goal_why = (
-            "" if binding_why in (CLAUDE_ID_UNPROVEN, CODEX_ID_UNPROVEN) else UNREADABLE_REVISION
-        )
+        goal_why = DAMAGED_REVISION if damaged else UNREADABLE_REVISION
+        if binding_why in (CLAUDE_ID_UNPROVEN, CODEX_ID_UNPROVEN):
+            goal_why = ""
     return {
         "goal": goal,
         "goal_why": goal_why,
@@ -4424,8 +4454,15 @@ def _sweep_fields(source: str, begin: int, row: dict[str, Any], receipt: ForgetR
         return set()
     # The decoder keeps the last value for a repeated key. An empty second
     # revisions list can hide the reader's words in the first.
-    if sum(1 for _ in _json_members(source, begin)) != len(row):
-        receipt.repeated_fields = True
+    count = 0
+    has_history = False
+    for key, _, _, _, value in _json_members(source, begin):
+        count += 1
+        if key == "check_attempts" and value:
+            has_history = True
+    if count != len(row):
+        if has_history or "discarded" in row:
+            receipt.repeated_fields = True
         return set()
     if revisions == [] and reading.valid_prompt_time(row.get("discarded")) is not None:
         return {"check_attempts", "discarded", "discarded_revision"}

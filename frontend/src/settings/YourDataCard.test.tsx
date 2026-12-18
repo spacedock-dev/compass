@@ -67,7 +67,7 @@ describe('Forget everything in Settings', () => {
       ['Copied-correction digests', 'copied_corrections.forget(config)'],
       [
         'Discard records and progress check history on matched annotations',
-        'annotation_store.forget(config)',
+        'annotation_store.forget(config, receipt=receipt)',
       ],
       ['Reading permission', 'reading_policy.forget(config)'],
       ['Learned context limits', 'context_windows.forget(config)'],

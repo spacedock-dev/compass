@@ -8576,6 +8576,20 @@ class AnnotateRouteTest(unittest.TestCase):
                 history = terminal_client.get(port, "/api/annotations").data["annotations"]
                 self.assertEqual([("mine", "Mine")], [(r["sid"], r["goal"]) for r in history])
 
+    def test_a_reader_keeps_their_group_when_masking_would_clip_a_suffix(self) -> None:
+        config, state = self._runtime()
+        key = {"harness": "pi", "sid": "mine"}
+        path = Path(annotation_store.store_path(config))
+        with self._serving(cli.build_application(config, state, clock=time.time)) as port:
+            saved = terminal_client.post(port, "/api/annotate", {**key, "group": "Prior"})
+            self.assertEqual("Prior", saved.data["saved_group"])
+            before = path.read_bytes()
+            label = "x" * 23 + " token=1234567 y"
+            reply = terminal_client.post(port, "/api/annotate", {**key, "group": label})
+            self.assertEqual(400, reply.status)
+            self.assertNotIn("saved_group", reply.data or {})
+            self.assertEqual(before, path.read_bytes())
+
     def test_a_reader_can_reload_every_group_the_save_accepts_after_masking(self) -> None:
         config, state = self._runtime()
         key = {"harness": "pi", "sid": "mine"}

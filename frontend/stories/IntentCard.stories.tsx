@@ -610,6 +610,29 @@ export const UnprovenClaudeGoal: Story = {
   },
 };
 
+export const ReaderOpensAnUnprovenShortCodexGoal: Story = {
+  args: {
+    setup: {
+      session: {
+        harness: 'codex',
+        sid: 'mine ',
+        annotation_goal_unreadable: true,
+        annotation_goal_why: '',
+        annotation_lines_why: '',
+        annotation_binding_why: ownershipMessage,
+        annotation_revision: null,
+      },
+    },
+  },
+  play: async ({ canvasElement }) => {
+    const card = await within(canvasElement).findByRole('region', { name: 'Goal' });
+    const view = within(card);
+    await expect(view.getByText('Saved goal unavailable')).toBeVisible();
+    await expect(view.getByText(ownershipMessage)).toBeVisible();
+    await expect(view.getByRole('textbox', { name: 'Goal' })).toHaveValue('');
+  },
+};
+
 export const UnprovenCodexGoal: Story = {
   args: {
     setup: {
@@ -2571,7 +2594,7 @@ export const ReaderOpensAnUnreadableGoal: Story = {
   },
 };
 
-const refusedEdit = (session: Record<string, unknown>): Story => ({
+const refusedEdit = (session: Record<string, unknown>, message = unreadableSave): Story => ({
   args: {
     setup: {
       session,
@@ -2580,7 +2603,7 @@ const refusedEdit = (session: Record<string, unknown>): Story => ({
           ok: true,
           outcome: 'unreadable',
           persisted: false,
-          reason: { code: 'unreadable_revision', message: unreadableSave },
+          reason: { code: 'unreadable_revision', message },
         }),
     },
   },
@@ -2594,11 +2617,13 @@ const refusedEdit = (session: Record<string, unknown>): Story => ({
     await waitFor(async () => {
       await expect(
         card.querySelector('.next-cockpit-held-footer .next-cockpit-held-cue'),
-      ).toHaveTextContent(unreadableSave);
+      ).toHaveTextContent(message);
     });
     await expect(goal).toHaveValue('Ship the parser');
     await expect(card).not.toHaveTextContent(/No goal typed|No expected outcome typed/);
-    await expect(card.textContent?.split(unreadableGoal)).toHaveLength(2);
+    await expect(
+      card.textContent?.split(message === unreadableSave ? unreadableGoal : message),
+    ).toHaveLength(2);
   },
 });
 
@@ -2612,7 +2637,7 @@ export const ReaderSeesTheReasonOnceAfterEditingAnUnreadableGoal = refusedEdit({
   annotation_lines_why: '',
 });
 
-export const ReaderKeepsAChosenPromptAfterAnUnreadableSave: Story = {
+const refusedPrompt = (message: string): Story => ({
   args: {
     setup: {
       onAnnotate: () =>
@@ -2620,7 +2645,7 @@ export const ReaderKeepsAChosenPromptAfterAnUnreadableSave: Story = {
           ok: true,
           outcome: 'unreadable',
           persisted: false,
-          reason: { code: 'unreadable_revision', message: unreadableSave },
+          reason: { code: 'unreadable_revision', message },
         }),
     },
   },
@@ -2632,11 +2657,78 @@ export const ReaderKeepsAChosenPromptAfterAnUnreadableSave: Story = {
     await userEvent.click(await doc.findByRole('option', { name: /Add streaming tokenizer/ }));
     await userEvent.click(view.getByRole('button', { name: 'Save goal' }));
     await waitFor(async () => {
-      await expect(card).toHaveTextContent(unreadableSave);
+      await expect(card).toHaveTextContent(message);
       await expect(card).not.toHaveTextContent(/No goal typed|No expected outcome typed/);
     });
     await expect(view.getByRole('textbox', { name: 'Goal' })).toHaveValue(
       'Add streaming tokenizer benchmarks before touching the AST',
     );
+  },
+});
+
+const damagedSave =
+  "This session's saved goal record is damaged. Back up the file, then remove this session's entry from compass-annotations.json. Your changes weren't saved. Keep a copy of what you typed.";
+export const ReaderKeepsAChosenPromptAfterAnUnreadableSave = refusedPrompt(unreadableSave);
+export const ReaderKeepsAnEditOverADamagedGoal = refusedEdit(
+  { first_prompt: '', latest_prompt: '' },
+  damagedSave,
+);
+export const ReaderKeepsAChosenPromptOverADamagedGoal = refusedPrompt(damagedSave);
+
+export const ReaderSeesNoAbsenceClaimsWhenTheStoreIsUnreadable: Story = {
+  args: {
+    setup: {
+      payload: { annotate_unreadable: 'The store could not be read.' },
+      session: { first_prompt: '', latest_prompt: '' },
+    },
+  },
+  play: async ({ canvasElement }) => {
+    const card = await within(canvasElement).findByRole('region', { name: 'Goal' });
+    await expect(card).toHaveTextContent('The store could not be read.');
+    await expect(card).not.toHaveTextContent(/No goal typed|No expected outcome typed/);
+  },
+};
+
+let releaseUnreadableSave: (() => void) | undefined;
+export const ReaderClearsTheGoalWhileAnUnreadableSaveIsPending: Story = {
+  args: {
+    setup: {
+      session: { first_prompt: '', latest_prompt: '' },
+      onAnnotate: async () => {
+        await new Promise<void>((resolve) => {
+          releaseUnreadableSave = resolve;
+        });
+        return Response.json({
+          ok: true,
+          outcome: 'unreadable',
+          persisted: false,
+          reason: { code: 'unreadable_revision', message: unreadableSave },
+        });
+      },
+    },
+  },
+  play: async ({ canvasElement }) => {
+    const card = await within(canvasElement).findByRole('region', { name: 'Goal' });
+    const view = within(card);
+    const goal = view.getByRole('textbox', { name: 'Goal' });
+    await userEvent.type(goal, 'Edited');
+    try {
+      await userEvent.click(view.getByRole('button', { name: 'Save goal' }));
+      await waitFor(async () => {
+        await expect(releaseUnreadableSave).toBeDefined();
+      });
+      await userEvent.clear(goal);
+    } finally {
+      releaseUnreadableSave?.();
+      releaseUnreadableSave = undefined;
+    }
+    await waitFor(async () => {
+      await expect(card).toHaveTextContent(unreadableSave);
+    });
+    const save = view.getByRole('button', { name: 'Save goal' });
+    await expect(save).toHaveAttribute('aria-disabled', 'true');
+    for (const id of save.getAttribute('aria-describedby')?.split(/\s+/) ?? []) {
+      await expect(save.ownerDocument.getElementById(id)).toBeInTheDocument();
+    }
   },
 };

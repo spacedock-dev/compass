@@ -234,6 +234,12 @@ export const lineOverLimit = (line: number, length: number, cap: number): string
 export const goalOverLimit = (length: number, cap: number): string =>
   `The goal is ${count(length)} characters; the limit is ${count(cap)}.`;
 
+export function unreadableRefusal(reason: AnnotateReceipt['reason']): string {
+  return reason?.code === 'unreadable_revision' && reason.message?.trim()
+    ? reason.message
+    : unreadableSave;
+}
+
 export function saveRefusal(reason: AnnotateReceipt['reason']): string {
   switch (reason?.code) {
     case 'line_too_long':

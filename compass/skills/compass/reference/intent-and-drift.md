@@ -65,13 +65,15 @@ words, or a list saved without the revision it was drafted against, and nothing 
 fit the store even alone, so nothing was written and nothing is held), `untrusted` (the store
 file exists and could not be read whole, so nothing was written over it, and the page says so
 in place of "nothing typed" until the file is moved or repaired) or `unreadable` (this session's
-own entry was saved by a build that can read more than this one, so it is kept as it was and not
-saved over). A save may send `origins`, the saved position each line came from, so two lines that
-share text each keep their own source. The page draws a different sentence for each, and
-re-saving the same words never mints a revision.
+own entry cannot be read, so Compass keeps it as it was). A save may send `origins`, the saved
+position each line came from, so two lines that share text each keep their own source.
+The page draws a different sentence for each, and re-saving the same words never mints a revision.
 
 A typed save against an unreadable revision returns `reason.code: unreadable_revision`.
-Keep a copy of your changes and open the session in the version of Compass that saved it.
+Keep a copy of your changes. If a revision number is missing or invalid, the record is damaged.
+Back up `compass-annotations.json` before you remove this session's entry from it. Removing
+the entry also removes the session's saved notes and history. If Compass does not recognize
+the format, open the session in the version of Compass that saved it.
 
 A group label must fit in 40 characters before and after masking. Longer labels
 receive HTTP 400. For an accepted request with `group`, the reply includes `saved_group`. Check `persisted` first. When true,

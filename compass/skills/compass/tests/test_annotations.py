@@ -240,6 +240,82 @@ class AnnotationStoreTest(unittest.TestCase):
         self.assertEqual(annotation_store.FORGET_UNTRUSTED, annotation_store.forget(self.config))
         self.assertEqual(before, path.read_bytes())
 
+    def test_a_reader_gets_recovery_advice_only_for_their_own_unreadable_claude_goal(self) -> None:
+        folder = Path(self.config.store_roots["claude.projects"][0]) / "project"
+        folder.mkdir(parents=True)
+        owner = "abcdef12-mine"
+        row = {
+            "harness": "claude",
+            "sid": "abcdef12",
+            "claude_id": owner,
+            "revisions": [
+                {
+                    "n": 1,
+                    "at": 10,
+                    "goal": "Private",
+                    "lines": [{"source": "future", "text": "Done"}],
+                }
+            ],
+        }
+        self.assertTrue(annotation_store.save(self.config, (), raw=[row]))
+        path = Path(annotation_store.store_path(self.config))
+        for case in ("missing transcript", "matching", "missing id", "stale draft", "ambiguous"):
+            with self.subTest(case=case):
+                if case == "matching":
+                    (folder / f"{owner}.jsonl").touch()
+                if case == "ambiguous":
+                    (folder / "abcdef12-second.jsonl").touch()
+                record = row.copy()
+                if case == "missing id":
+                    del record["claude_id"]
+                before = json.dumps({"v": 3, "entries": [record]}).encode()
+                path.write_bytes(before)
+                reason: dict[str, str | int] = {}
+                result = annotation_store.annotate(
+                    self.config,
+                    self.state,
+                    "claude",
+                    "abcdef12",
+                    goal="Edit",
+                    reason=reason,
+                    expected_resume_id="abcdef12-other" if case == "stale draft" else None,
+                )
+                self.assertEqual(before, path.read_bytes())
+                if case == "matching":
+                    self.assertEqual(
+                        ("unreadable", "unreadable_revision"), (result, reason["code"])
+                    )
+                else:
+                    self.assertEqual(("refused", "unmatchable_session"), (result, reason["code"]))
+                    self.assertNotIn("saved goal record", str(reason))
+
+    def test_a_reader_gets_an_identity_warning_if_an_unreadable_goals_owner_changes_during_save(
+        self,
+    ) -> None:
+        folder = Path(self.config.store_roots["claude.projects"][0]) / "project"
+        folder.mkdir(parents=True)
+        original = folder / "abcdef12-original.jsonl"
+        original.touch()
+        key = (self.config, self.state, "claude", "abcdef12")
+        self.assertEqual("stored", annotation_store.annotate(*key, goal="Original"))
+        path = Path(annotation_store.store_path(self.config))
+        raw = json.loads(path.read_bytes())
+        del raw["entries"][0]["revisions"][0]["n"]
+        path.write_text(json.dumps(raw))
+        before = path.read_bytes()
+        read = annotation_store._read_store
+
+        def replace_after_read(config: RuntimeConfig) -> Any:
+            store = read(config)
+            original.rename(folder / "abcdef12-new.jsonl")
+            return store
+
+        reason: dict[str, str | int] = {}
+        with mock.patch.object(annotation_store, "_read_store", side_effect=replace_after_read):
+            self.assertEqual("refused", annotation_store.annotate(*key, goal="Edit", reason=reason))
+        self.assertEqual("unmatchable_session", reason["code"])
+        self.assertEqual(before, path.read_bytes())
+
     def test_a_reader_cannot_save_a_goal_for_a_missing_claude_transcript(self) -> None:
         folder = Path(self.config.store_roots["claude.projects"][0]) / "project"
         folder.mkdir(parents=True)

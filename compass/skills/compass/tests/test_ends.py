@@ -1094,6 +1094,27 @@ class OneShotCommandsAndTheStoreTest(unittest.TestCase):
         self.assertIn("There was nothing else to remove.", said)
         self.assertNotIn("no discard records or progress check history", said)
 
+    def test_a_reader_hears_about_repeated_fields_only_if_forget_kept_history(self) -> None:
+        path = self._record_discard()
+        for extra, kept in (
+            ('"sid":"other",', False),
+            ('"check_attempts":[{"at":12,"outcome":"failed"}],', True),
+            ("", False),
+        ):
+            with self.subTest(extra=extra):
+                before = (
+                    '{"v":3,"entries":[{"harness":"pi","sid":"keep",'
+                    '"revisions":[{"n":1,"at":1,"goal":"Mine","lines":[]}],'
+                    + extra
+                    + '"check_attempts":[]}]}'
+                ).encode()
+                path.write_bytes(before)
+                status, said = self._run_forget()
+                self.assertEqual(0, status)
+                self.assertEqual(before, path.read_bytes())
+                self.assertEqual(kept, "kept annotations with repeated fields" in said)
+                self.assertEqual(not kept, "no discard records or progress check history" in said)
+
     def test_a_reader_gets_no_skip_notice_for_repeated_fields_outside_the_cleanup(self) -> None:
         said = self._forget_beside_discard(
             '{"harness":"pi","sid":"keep","revisions":[{"n":1,"goal":"Mine"}],"revisions":[]}'
