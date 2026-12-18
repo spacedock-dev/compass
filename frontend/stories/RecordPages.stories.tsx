@@ -581,7 +581,11 @@ function holdRecoveryWorld() {
               annotation_at: now - 200,
               annotation_goal_saved_at: now - 200,
               annotation_window_start: now - 200,
+              annotation_settled_at: recoveredPrompt.at + 1,
               annotation_settled_through: recoveredPrompt.at,
+              annotation_settled_revision: 1,
+              annotation_settled_facts: [[recoveredPrompt.fact_id, recoveredPrompt.at]],
+              annotation_settled_before: null,
               annotation_assessment: {
                 ...ASSESSMENT,
                 criteria: {
