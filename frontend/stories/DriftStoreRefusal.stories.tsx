@@ -90,6 +90,7 @@ const REVIEW =
 
 export const ReaderMustReloadAnOutdatedPage: Story = {
   ...scenario({
+    board: {},
     facts: [PERSON],
     readingRefusal: {
       status: 400,
@@ -105,6 +106,11 @@ export const ReaderMustReloadAnOutdatedPage: Story = {
   play: async ({ canvasElement, args }) => {
     const card = await pressAnalyze(canvasElement);
     await expect(await within(card).findByText(RELOAD)).toBeVisible();
+    await args.scenario.board?.refresh?.();
+    await expect(card.querySelector('[data-next-step-line]')).toHaveTextContent(
+      'Reload this page and review What is sent.',
+    );
+    await expect(card).not.toHaveTextContent('CLI working');
     await expect(card).not.toHaveTextContent(REVIEW);
     await expect(card).not.toHaveTextContent('Reload this page before resuming model calls');
     await expect(

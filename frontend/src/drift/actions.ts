@@ -104,6 +104,7 @@ export async function askForReading(
   const key = compatSessKey(session);
   /* A press in flight, or a running job, is the answer to a second press: nothing is sent. */
   if (
+    ctx.drift.checksNeedingReload.has(key) ||
     pendingHas(intent, `reading:${key}`) ||
     held.requests.get(key)?.pending ||
     readingJob(payload, session)
@@ -279,6 +280,16 @@ export async function askForReading(
     if (reply.kind === 'lost') throw new Error('reading not confirmed');
     const answer: Row | null = reply.body as Row | null;
     const status = reply.status;
+    if (!plan && status === 400 && answer?.['reason'] === 'page-outdated') {
+      ctx.drift.checksNeedingReload.add(key);
+      note.message = CHECK_PAGE_OUTDATED;
+      // Outside the editor focus moves to the notice itself.
+      if (ctx.drift.editor.focused === key) {
+        note['announced'] = true;
+        announce(intent, `reading:${key}`, CHECK_PAGE_OUTDATED);
+      }
+      return;
+    }
     if (isRecord(answer?.['route'])) {
       /* The server's route for this harness now. Kept before the refresh so the sentence below and the
          disclosure it points at agree at once. */
@@ -333,10 +344,6 @@ export async function askForReading(
       note['announced'] = true;
       announce(intent, `keep:${key}`, KEEP_REFUSED);
       await refresh(intent);
-      return;
-    }
-    if (status === 400 && answer?.['reason'] === 'page-outdated') {
-      note.message = CHECK_PAGE_OUTDATED;
       return;
     }
     if (status === 409 && answer?.['reason'] === 'send-settings-changed') {
@@ -416,8 +423,10 @@ export async function askForReading(
   } finally {
     note.pending = false;
     pendingEnd(intent, control, press);
-    // A settings retry can finish while the reader is still editing a correction.
-    if (request?.message !== SEND_SETTINGS_CHANGED || ctx.drift.editor.focused !== key) {
+    // A refused press must not move focus out of a correction the reader is editing.
+    const keepEditor =
+      request?.message === SEND_SETTINGS_CHANGED || note.message === CHECK_PAGE_OUTDATED;
+    if (!keepEditor || ctx.drift.editor.focused !== key) {
       requestFocus(ctx, drawn.focusKey ?? `reading:${key}`);
     }
   }

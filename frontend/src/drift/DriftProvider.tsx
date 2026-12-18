@@ -1,5 +1,5 @@
 import './drift.css';
-import { SEND_SETTINGS_CHANGED } from './sentences';
+import { CHECK_PAGE_OUTDATED, SEND_SETTINGS_CHANGED } from './sentences';
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { payloadSessions } from '../api/bootstrap';
 import { compatSessKey, contextKey, stableProjectKey } from '../api/identity';
@@ -12,7 +12,7 @@ import {
 import { workObject } from './level';
 import { monitorLevel, parseLease } from './monitor';
 import { useHeldVersion } from '../intent/useIntent';
-import type { Row } from '../observed';
+import { isRecord, type Row } from '../observed';
 import { useDisplayed, useShell } from '../shell/context';
 import {
   DriftContext,
@@ -117,11 +117,25 @@ export function DriftProvider({
   const held = useMonitorEntry(session);
   const monitor = liveOn && held.lease ? monitorLevel(held.lease) : null;
   const record = records.get(contextKey(projectKey, session as never));
+  // Apply the refusal after choosing the held or live card. Neither may offer the old route.
+  const routes = view.payload['reading_routes'];
   const model: DriftModel = buildModel({
     liveOn,
     monitor,
     session: view.session,
-    payload: view.payload,
+    payload: ctx.drift.checksNeedingReload.has(key)
+      ? {
+          ...view.payload,
+          reading_routes: {
+            ...(isRecord(routes) ? routes : {}),
+            [String(session['harness'])]: {
+              provider: '',
+              reason: 'page-outdated',
+              note: CHECK_PAGE_OUTDATED,
+            },
+          },
+        }
+      : view.payload,
     base: view.base,
     project,
     projectKey,

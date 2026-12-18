@@ -3,20 +3,29 @@ import { act, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { SAMPLE_FRAGMENT } from '../sample/ids';
 import { LONG_PLAN } from '../../test/longPlan';
-import { json, mountDrift, press, readingPosts, ROUTE, driftBoard, POLICY } from './testing';
+import {
+  json,
+  mountDrift,
+  press,
+  readingPosts,
+  ROUTE,
+  driftBoard,
+  POLICY,
+  textOf,
+} from './testing';
 
 const gets = (page: ReturnType<typeof mountDrift>) =>
   page.state.requests.filter((r) => r.path === '/api/reading-long-plan');
 async function opened(
   over: Record<string, unknown> = {},
-  reply = { ok: true, produced: false },
+  reply = () => json({ ok: true, produced: false }),
   route: Record<string, unknown> = ROUTE,
 ) {
   const page = mountDrift({
     payload: { reading_routes: { claude: { ...route, ci_read: 'on' } } },
     routes: {
       '/api/reading-long-plan': () => json({ ok: true, long_plan: { ...LONG_PLAN, ...over } }),
-      '/api/reading': () => json(reply),
+      '/api/reading': reply,
     },
   });
   await page.settle();
@@ -37,6 +46,16 @@ describe('explicit long preview and Start', () => {
       { mode: 'long', plan_binding: LONG_PLAN.binding },
     ]);
     expect(readingPosts(page)[0]?.body).not.toHaveProperty('consent_token');
+  });
+
+  it('gives the reader the long analysis refusal when a long press gets a page-outdated reply', async () => {
+    const page = await opened({}, () => json({ ok: false, reason: 'page-outdated' }, 400));
+    await press(screen.getByRole('button', { name: 'Start long analysis' }));
+    await page.settle();
+    expect(readingPosts(page).map(({ body }) => body?.mode)).toEqual(['long']);
+    const answer = textOf('.next-session-drift-check');
+    expect(answer).toContain('Could not confirm whether long analysis started.');
+    expect(answer).not.toContain('Reload this page and review What is sent.');
   });
 
   it('adopts a drafted source goal first and starts only after a fresh preview and another press', async () => {

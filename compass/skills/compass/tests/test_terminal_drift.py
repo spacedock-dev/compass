@@ -2463,15 +2463,18 @@ class RefusalTest(unittest.TestCase):
             terminal_drift.STORE_UNUSABLE,
         )
 
-    def test_a_reader_that_changed(self) -> None:
+    def test_the_reader_reviews_who_receives_the_check_after_a_provider_change(self) -> None:
         self.press_refused(
-            (409, {"ok": False, "reason": "provider-changed"}), terminal_drift.PROVIDER_CHANGED
+            (409, {"ok": False, "reason": "provider-changed"}),
+            "The reader for this session changed while this was sending, so nothing was sent. "
+            f"Review What is sent on the session page to see who will receive the check. {PAGE}",
         )
 
-    def test_a_destination_that_changed(self) -> None:
+    def test_the_reader_reviews_who_receives_the_check_after_a_destination_change(self) -> None:
         self.press_refused(
             (409, {"ok": False, "reason": "destination-changed"}),
-            terminal_drift.DESTINATION_CHANGED,
+            "Where this session would be sent changed while this was sending, so nothing was sent. "
+            f"Review What is sent on the session page to see who will receive the check. {PAGE}",
         )
 
     def test_words_that_changed_while_sending(self) -> None:

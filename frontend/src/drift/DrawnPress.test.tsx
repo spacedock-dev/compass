@@ -1,5 +1,6 @@
 import { act, fireEvent } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { REGION_IDS } from '../shell/announcer';
 import {
   ROUTE,
   byAction,
@@ -151,6 +152,77 @@ describe('a press uses the settings and revision the reader saw', () => {
     expect(readingPosts(page)).toEqual([]);
     expect(textOf('.next-session-drift')).toContain('Check settings changed. No check started.');
     expect(document.querySelector('[data-next-ci-switch="off"]')).not.toBeNull();
+  });
+
+  it('stops directing the reader to a stale result’s unavailable check after a poll', async () => {
+    const page = mountDrift({
+      session,
+      facts: FACTS,
+      routes: {
+        ...routes,
+        '/api/reading': () => json({ ok: false, reason: 'page-outdated' }, 400),
+      },
+    });
+    await page.settle();
+    await page.settle();
+    expect(byAction('next-step-check')).not.toBeNull();
+    await press(byAction('reading-ask'));
+    await page.settle();
+    await page.poll(later({}));
+    expect(textOf('[data-next-result-stale]')).toContain('Out of date');
+    expect(textOf('.next-session-drift')).not.toContain('Check progress again');
+    expect(byAction('next-step-check')).toBeNull();
+    expect(readingPosts(page)).toHaveLength(1);
+  });
+
+  it('moves the reader’s focus to the reload notice outside the editor', async () => {
+    const page = mountDrift({
+      routes: { '/api/reading': () => json({ ok: false, reason: 'page-outdated' }, 400) },
+    });
+    await page.settle();
+    await press(byAction('reading-ask'));
+    await page.settle();
+    const notice = document.querySelector('[data-next-reading-no-reader]');
+    expect(notice?.textContent).toContain('Reload this page and review What is sent.');
+    expect(document.activeElement).toBe(notice);
+    expect(document.getElementById(REGION_IDS.cue)?.textContent).not.toContain('Reload this page');
+  });
+
+  it('keeps the reader editing a correction when the first press needs a page reload', async () => {
+    const page = mountDrift({
+      session,
+      facts: FACTS,
+      routes: {
+        ...routes,
+        '/api/reading': () => json({ ok: false, reason: 'page-outdated' }, 400),
+      },
+    });
+    await page.settle();
+    const editor = await hold(page);
+    if (!editor) throw new Error('Missing correction box');
+    const draft = 'Keep the queue tests.';
+    await act(async () => {
+      fireEvent.input(editor, { target: { value: draft } });
+      editor.setSelectionRange(5, 14);
+    });
+    const announce = vi.spyOn(page.shell.announcer, 'announce');
+    await press(byAction('reading-ask'));
+    await page.settle();
+    const refusal =
+      'Compass could not confirm what this check would send. No check started. Reload this page and review What is sent.';
+    expect(document.activeElement).toBe(editor);
+    expect(editor.value).toBe(draft);
+    expect([editor.selectionStart, editor.selectionEnd]).toEqual([5, 14]);
+    expect(textOf('.next-session-drift').split(refusal)).toHaveLength(2);
+    const cue = document.getElementById(REGION_IDS.cue);
+    expect(cue?.getAttribute('aria-live')).toBe('polite');
+    expect(cue?.textContent).toBe(refusal);
+    const live = document.querySelectorAll('[role="status"], [role="alert"], [aria-live]');
+    expect([...live].filter((node) => node.textContent?.includes(refusal))).toEqual([cue]);
+    await page.poll(later({}));
+    expect(announce.mock.calls.filter(([, message]) => message === refusal)).toHaveLength(1);
+    expect(byAction('reading-ask')).toBeNull();
+    expect(readingPosts(page)).toHaveLength(1);
   });
 
   it('keeps the reviewed route visible while the reader holds the editor through a retry and refusal', async () => {

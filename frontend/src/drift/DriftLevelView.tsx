@@ -389,13 +389,15 @@ type Absence = readonly [word: string, sentence: string, step: NextStep | null, 
 
 function absence(model: ReturnType<typeof useDrift>['model'], refusal: string): Absence | null {
   const { annotation, raw, shape, entries, source, analysis, estimate, stale } = model;
+  // The reload notice at the refused button is itself the next step.
+  const reload = model.route?.['reason'] === 'page-outdated';
   if (stale) {
     return [
       GLOSSARY.outOfDate.plain,
       stale.kind === 'withdrawn'
         ? stale.head
         : 'This check describes earlier work or an earlier goal.',
-      absenceStep('out-of-date'),
+      reload ? null : absenceStep('out-of-date'),
     ];
   }
   if (model.latestCheckWithheld) {
@@ -531,7 +533,7 @@ function absence(model: ReturnType<typeof useDrift>['model'], refusal: string): 
         ? 'The Live monitor has not completed a check yet.'
         : 'Compass has no saved progress check for this goal.',
     // With no CLI to run it, the press is not offered, so the step cannot point at it.
-    noReader ? absenceStep('no-reader') : (blocked ?? absenceStep('not-checked')),
+    reload ? null : noReader ? absenceStep('no-reader') : (blocked ?? absenceStep('not-checked')),
   ];
 }
 

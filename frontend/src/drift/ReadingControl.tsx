@@ -373,7 +373,7 @@ function NoReader({ reason }: { readonly reason: string }) {
     ctx.shell.controls.focusLane,
     `reading:${model.key}`,
   );
-  return (
+  const notice = (
     <p
       ref={ref}
       className="next-cockpit-reading-why"
@@ -384,6 +384,13 @@ function NoReader({ reason }: { readonly reason: string }) {
     >
       {reason}
     </p>
+  );
+  if (model.route?.['reason'] !== 'page-outdated') return notice;
+  return (
+    <div data-next-step-line data-next-step-control="none">
+      <span className="font-semibold text-label">{GLOSSARY.nextStep.plain}</span>
+      {notice}
+    </div>
   );
 }
 
@@ -443,7 +450,9 @@ export function WhatIsSent({
   const request = ctx.intent.held.requests.get(model.key);
   // A prior notice names the last destination. A refused check needs the current one.
   const notice =
-    (off && !technical) || request?.message === SEND_SETTINGS_CHANGED
+    (off && !technical) ||
+    route?.['reason'] === 'page-outdated' ||
+    request?.message === SEND_SETTINGS_CHANGED
       ? null
       : sessionNotice(request, model.job);
   const aboutWhy = about ? (
