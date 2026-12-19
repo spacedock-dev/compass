@@ -8,6 +8,7 @@ import json
 import os
 import re
 import shlex
+import subprocess
 import tempfile
 import time
 import unittest
@@ -4669,7 +4670,8 @@ CHECK_WORDS: dict[str, tuple[tuple[str, str, tuple[str, ...]], ...]] = {
     "docs/how-to/07-droid-hooks.md": (
         ("Idle, no finished turn seen", RUNTIME + "terminal_sessions.py", ()),
         ("Ended", RUNTIME + "terminal_sessions.py", ()),
-        ("No plugins installed.", "", ()),
+        ("compass@compass", "", ()),
+        ("Enabled", "", ()),
     ),
     "docs/how-to/08-pi-prompts.md": (
         ("Waiting on you", RUNTIME + "terminal_sessions.py", ()),
@@ -5458,21 +5460,70 @@ class UserDocsFrontDoorTest(unittest.TestCase):
         )
         self.assertIn("this is an accepted limit", reference)
 
-    def test_droid_hooks_are_not_offered_as_an_install_that_fails(self) -> None:
+    @unittest.skipUnless(Path("/bin/bash").exists(), "requires Bash")
+    def test_a_reader_pasting_the_droid_block_installs_only_after_add_succeeds(self) -> None:
+        install = self.text(GUIDE_DROID).split("## Install\n", 1)[1]
+        block = install.split("```bash\n", 1)[1].split("```", 1)[0]
+        stub = """
+droid() {
+    echo "$2"
+    if [ "$2" = marketplace ]; then return "$add_status"; fi
+}
+"""
+        for status, calls in ((1, ["marketplace"]), (0, ["marketplace", "install"])):
+            with self.subTest(add_status=status), tempfile.TemporaryDirectory() as home:
+                result = subprocess.run(
+                    ["/bin/bash", "-c", stub + block],
+                    check=False,
+                    cwd=home,
+                    env={"HOME": home, "PATH": "", "add_status": str(status)},
+                    text=True,
+                    capture_output=True,
+                )
+                self.assertEqual(result.stdout.splitlines(), calls, result.stderr)
+                self.assertEqual(result.returncode, status)
+
+    def test_a_reader_adds_the_clone_before_installing_the_droid_hooks(self) -> None:
         row = next(r for r in self.install_rows() if r[0] == "Droid")
-        self.assertNotIn("droid plugin install", row[1])
-        for said in ("1.33.0", "plugin@marketplace", "compass-droid/"):
-            with self.subTest(said=said, page="README.md"):
-                self.assertIn(said, row[1])
-        section = self.text(GUIDE_DROID).split("# Install or migrate Droid hooks", 1)[1]
-        self.assertNotIn("droid plugin install", section)
-        self.assertNotIn("no Droid marketplace lists Compass", section)
-        for said in ("1.33.0", "plugin@marketplace", "compass-droid/", "Claude Code plugin"):
-            with self.subTest(said=said, page=GUIDE_DROID):
-                self.assertIn(said, section)
-        compat = self.text("COMPATIBILITY.md")
-        self.assertIn("Droid 1.33.0", compat)
-        self.assertIn("plugin@marketplace", compat)
+        compat = self.text("COMPATIBILITY.md").splitlines()
+        droid = next(line for line in compat if line.startswith("| Droid |"))
+        for instructions in (row[1], self.text(GUIDE_DROID), droid):
+            self.assertIn(
+                'droid plugin marketplace add "$PWD" && droid plugin install compass@compass',
+                instructions,
+            )
+        for prefix in ("| Droid |", "| Hooks |"):
+            line = next(line for line in compat if line.startswith(prefix))
+            self.assertIn("Droid 1.33.0", line)
+            self.assertIn("compass@compass", line)
+            self.assertNotIn("cannot install", line)
+
+    def test_a_reader_migrating_to_droid_can_keep_the_enabled_droid_copy(self) -> None:
+        guide = self.text(GUIDE_DROID)
+        before, example, _ = guide.partition("droid plugin uninstall compass@marketplace")
+        self.assertTrue(example)
+        self.assertIn("Match the ID after `@` to the marketplace source.", before)
+        self.assertIn("Remove only a confirmed Claude copy in its original scope.", before)
+        for phrase in (
+            "Claude Code plugin",
+            "/api/events/claude",
+            "droid plugin marketplace list",
+            "MARKETPLACE",
+            "DISPLAY NAME",
+            "folder name",
+        ):
+            self.assertIn(phrase, guide)
+        check = guide.split("## Check it worked")[1]
+        for phrase in (
+            "droid plugin marketplace list",
+            "SOURCE",
+            "this clone",
+            "droid plugin list",
+            "compass@compass",
+            "Enabled",
+        ):
+            self.assertIn(phrase, check)
+        self.assertNotIn("No plugins installed.", check)
 
     def test_the_promise_map_keeps_the_moment_worth_waiting_for(self) -> None:
         promises = " ".join(self.text("docs/promise-map.md").split())

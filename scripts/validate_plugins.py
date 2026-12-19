@@ -1140,6 +1140,14 @@ def validate_gemini_extension(
     return manifest
 
 
+def validate_droid_marketplace(path: Path, expected_name: str, validation: Validation) -> None:
+    # Both roots name the plugin compass. Only the source selects Droid's event route.
+    catalog = load_json(path, validation)
+    entry = {"name": expected_name, "source": f"./{DROID_EXTENSION_ROOT}"}
+    if catalog is not None and catalog != {"name": DROID_EXTENSION_ROOT, "plugins": [entry]}:
+        validation.error(path, f"expected marketplace {DROID_EXTENSION_ROOT!r} with only {entry}")
+
+
 def validate_droid_extension(
     extension_root: Path, expected_name: str, validation: Validation
 ) -> dict[str, Any] | None:
@@ -2046,6 +2054,9 @@ def main() -> int:
         )
         droid_root = ROOT / DROID_EXTENSION_ROOT
         validate_droid_extension(droid_root, plugin_name, validation)
+        validate_droid_marketplace(
+            ROOT / ".factory-plugin/marketplace.json", plugin_name, validation
+        )
         mcp_config = validate_antigravity_mcp_config(plugin_root, validation)
         validate_mcp_endpoint_parity(
             gemini_root, gemini_manifests[plugin_name], mcp_config, validation
