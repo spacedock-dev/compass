@@ -132,6 +132,9 @@ export const DirectRequestAndOnePressOff: Story = {
     await expect(await canvas.findByText('Words go to: goal.example')).toBeVisible();
     const notice = canvas.getByRole('region', { name: 'Model request notice' });
     await expect(notice).toBeVisible();
+    await expect(notice).toHaveTextContent(
+      'Pause stops Compass from sending session text to Claude Code or Codex until you resume. It cannot undo charges for text already sent.',
+    );
     await expect(notice).toHaveTextContent('Each prompt is capped at 16 KB');
     await expect(notice).toHaveTextContent(
       'Pause all AI use or --no-observer-model stops these calls.',

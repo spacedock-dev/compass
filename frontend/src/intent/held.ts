@@ -121,7 +121,10 @@ export interface RequestNote {
   message?: string;
   refusal?: boolean;
   announced?: boolean;
-  notice?: Readonly<Record<string, unknown>> | null;
+  receipt?: {
+    readonly notice: Readonly<Record<string, unknown>>;
+    readonly jobId: string | null;
+  } | null;
   [field: string]: unknown;
 }
 

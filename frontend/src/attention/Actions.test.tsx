@@ -64,7 +64,7 @@ it('dismisses, undoes and marks read through the server and waits for the board 
   page.backend.data = { ...board, sessions: [waiting] };
   await act(async () => void (await page.shell.runtime.refresh()));
   expect(screen.queryByText('Finish the migration')).toBeNull();
-  expect(screen.queryByText('Update the guide')).toBeNull();
+  expect(screen.queryByRole('heading', { name: 'Update the guide' })).toBeNull();
   expect(post).toHaveBeenCalledTimes(3);
 });
 
@@ -116,4 +116,64 @@ it('keeps one waiting row and shows its measured dirty end', async () => {
   expect(screen.getByText('Review the report?')).toBeVisible();
   expect(screen.getByText('Session ended with uncommitted work: 2 changed entries')).toBeVisible();
   expect(screen.getByRole('link', { name: 'Needs you 1' })).toBeVisible();
+});
+
+it('lets the reader undo a dismissal after another row rejects Mark as read', async () => {
+  const page = mountShell({ hash: '#n=attention', data: board });
+  await page.settle();
+  const reply = (persisted: boolean) => ({
+    kind: 'ok' as const,
+    body: { ok: true, persisted },
+    status: 200,
+    revision: '',
+  });
+  const post = vi
+    .spyOn(page.shell.runtime.client, 'postDismiss')
+    .mockResolvedValueOnce(reply(true))
+    .mockResolvedValueOnce(reply(false))
+    .mockResolvedValue(reply(true));
+  page.backend.failing = true;
+  const dismiss = screen.getByRole('button', { name: 'Dismiss' });
+  fireEvent.click(dismiss);
+  const read = screen.getByRole('button', { name: 'Mark as read' });
+  await waitFor(() => expect((read as HTMLButtonElement).disabled).toBe(false));
+  fireEvent.click(read);
+  await screen.findAllByText('Compass could not save that change.');
+  expect((dismiss as HTMLButtonElement).disabled).toBe(true);
+  const undo = screen.getByRole('button', { name: 'Undo' });
+  expect(undo.closest('[data-next-dismiss-receipt]')?.textContent).toContain(
+    'Finish the migration',
+  );
+  fireEvent.click(undo);
+  expect(post).toHaveBeenNthCalledWith(3, { harness: 'claude', sid: 'dirty', clear: false });
+  await screen.findAllByText('Restored.');
+});
+
+it('keeps the reader’s warnings until an accepted board and never revives them', async () => {
+  const page = mountShell({ hash: '#n=attention', data: board });
+  await page.settle();
+  vi.spyOn(page.shell.runtime.client, 'postDismiss').mockResolvedValue({
+    kind: 'ok',
+    body: { ok: true, persisted: true },
+    status: 200,
+    revision: '',
+  });
+  page.backend.failing = true;
+  for (const name of ['Dismiss', 'Mark as read']) {
+    fireEvent.click(screen.getByRole('button', { name }));
+    await waitFor(() => expect(page.shell.runtime.store.getSnapshot().pending).toHaveLength(0));
+  }
+  const refresh = () => act(async () => void (await page.shell.runtime.refresh()));
+  await refresh();
+  expect(screen.getAllByRole('button', { name: 'Undo' })).toHaveLength(2);
+  expect(document.querySelectorAll('[data-next-dismiss-receipt]')).toHaveLength(2);
+  expect(screen.getAllByText(/press Refresh/).length).toBeGreaterThanOrEqual(2);
+  page.backend.failing = false;
+  page.backend.data = { ...board, sessions: [waiting] };
+  await refresh();
+  expect(screen.queryByText(/press Refresh/)).toBeNull();
+  expect(screen.getAllByRole('button', { name: 'Undo' })).toHaveLength(1);
+  page.backend.failing = true;
+  await refresh();
+  expect(screen.queryByText(/press Refresh/)).toBeNull();
 });

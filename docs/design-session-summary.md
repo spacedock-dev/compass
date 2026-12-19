@@ -87,7 +87,7 @@ map's wording for this changes with the work that ships it, not in this record.
 
 The owner renamed "Turn off readings" to
 **Pause model calls**, with **Resume model calls** as its opposite. This supersedes the
-earlier wording here and in SECURITY.md. Beside the control the page says:
+earlier wording here and in SECURITY.md. The original explanation below was superseded on 2026-12-19. Pause stops new sends until you resume. It cannot undo charges for text already sent. The original wording was
 "Compass stops sending session text to Claude Code or Codex, so it uses none of your tokens,
 and stays paused until you resume."
 

@@ -808,7 +808,7 @@ export const absenceAttr = (text: string): Record<string, string> => {
 };
 
 export const MODEL_PAUSE_EXPLANATION =
-  'Compass stops sending session text to Claude Code or Codex, so it uses none of your tokens, and stays paused until you resume.';
+  'Pause stops Compass from sending session text to Claude Code or Codex until you resume. It cannot undo charges for text already sent.';
 export const READINGS_OFF = 'AI use is paused. Nothing is sent until you resume.';
 export const CHECK_PAGE_OUTDATED =
   'Compass could not confirm what this check would send. No check started. Reload this page and review What is sent.';
