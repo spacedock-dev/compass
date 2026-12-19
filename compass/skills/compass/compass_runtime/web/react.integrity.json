@@ -1,8 +1,8 @@
 {
   "document": {
-    "bytes": 2678607,
+    "bytes": 2678859,
     "file": "react.html",
-    "sha256": "d3743d0b318227542468dd98571543a3e92cd84e2988820cbe909d9aa8522e57"
+    "sha256": "4aa466227a6e133bb4d57a0268c7f4c6d56a83e7776c654a3f5815b2d45c1d15"
   },
   "format": 1,
   "frontend": "react",
@@ -279,7 +279,7 @@
       },
       {
         "file": "frontend/src/attention/AttentionView.tsx",
-        "sha256": "2bb063facd7fd7bf4ecc3cd4be4b2da3390fb2fe5ed4bf1d345b70c2b2da665c"
+        "sha256": "69bae246bf6c2bca46c930f1ccf723688ae2029cb34ec8af2f84cb93cf096b97"
       },
       {
         "file": "frontend/src/attention/Coverage.tsx",
@@ -307,7 +307,7 @@
       },
       {
         "file": "frontend/src/attention/model.ts",
-        "sha256": "f92482bae911e16524b413731f24aa80492b609895e8bc630a8852772e109842"
+        "sha256": "24ec5249526c7353ebe6f88b3ae4624e3f09c6859dd643355a9074714c29b85e"
       },
       {
         "file": "frontend/src/attention/reports.ts",
