@@ -8,8 +8,8 @@ calls. Those tests exercise what a stamp gates, not how the stamp is computed; t
 tests call the real functions with nothing installed.
 
 The memo calls the real function whenever the sources could give a different answer: its key is
-the bytes of every Python file under the marker's `_SKILL/compass_runtime` (a superset of what
-either digest reads), both scripts' own bytes, and the globals that choose the files. A test that
+the bytes of every Python file under the marker's `_SKILL/compass_runtime`, both scripts' own bytes,
+and the globals that choose the files. A named file outside that walk bypasses the memo. A test that
 edits a runtime copy, points `_SKILL` elsewhere or narrows `_PARSER_FILES` gets a fresh digest. A
 test that patches `parser_digest` itself gets its patch, which wins while it is active.
 
@@ -45,7 +45,7 @@ def _sources_key() -> str | None:
     runtime = Path(marker._SKILL, "compass_runtime")
     digest.update(repr((str(runtime), tuple(marker._PARSER_FILES))).encode())
     digest.update(repr(sorted(vars(sources)["COMPATIBLE_PARSER_STAMPS"].items())).encode())
-    paths = [Path(sources.__file__), Path(marker.__file__)]
+    paths: set[Path] = set()
 
     # rglob skips linked directories. The parser opens named files through them.
     def unreadable(error: OSError) -> None:
@@ -57,7 +57,10 @@ def _sources_key() -> str | None:
             if path.is_symlink():
                 return None
             if name.endswith(".py"):
-                paths.append(path)
+                paths.add(path)
+    if any(runtime / name not in paths for name in marker._PARSER_FILES):
+        return None
+    paths.update((Path(sources.__file__), Path(marker.__file__)))
     for path in sorted(paths):
         digest.update(str(path).encode() + b"\0" + path.read_bytes() + b"\0")
     return digest.hexdigest()
