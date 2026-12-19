@@ -18,7 +18,10 @@ _DB_GLOB = ("opencode*.db",)
 # The `session` selects, widest first. Each one down is a column the widest read
 # wants and an older store may not have, substituted with NULL so every caller
 # indexes the same row shape. Keep the 1.x reads first for stores with those tables.
-_SESSION_COLUMNS = "SELECT id, ifnull(parent_id, '') AS parent_id, directory, title, time_updated, "
+_SESSION_COLUMNS = (
+    "SELECT id, ifnull(parent_id, '') AS parent_id, directory, title, time_updated, "
+    "time_updated IS NULL AS updated_is_null, "
+)
 _SESSION_SELECTS: tuple[str, ...] = (
     (
         f"{_SESSION_COLUMNS}time_archived, model, "
@@ -32,13 +35,17 @@ _SESSION_SELECTS: tuple[str, ...] = (
         f"{_SESSION_COLUMNS}NULL AS time_archived, NULL AS model, "
         "0 AS v2, NULL AS time_busy, NULL AS time_idle FROM session"
     ),
-    (f"{_SESSION_COLUMNS}time_archived, model, 1 AS v2, time_busy, time_idle FROM session_v2"),
+    (
+        f"{_SESSION_COLUMNS}ifnull(time_archived, 0) AS time_archived, "
+        "model, 1 AS v2, time_busy, time_idle FROM session_v2"
+    ),
 )
 
 
 def _session_text(raw: bytes) -> str | None:
     # Replacement characters could merge unrelated session IDs. The selects
-    # map a real NULL parent to empty text so a decoding failure stays distinct.
+    # distinguish real NULLs from decoding failures for parent links,
+    # 2.x archive markers and 1.x activity times.
     try:
         return raw.decode("utf-8")
     except UnicodeDecodeError:
@@ -380,7 +387,11 @@ def collect(
             for r in rows:
                 if r["time_archived"]:
                     continue  # archival bumps time_updated; don't ghost as working
-                if r["id"] is None or r["parent_id"] is None:
+                if (
+                    r["id"] is None
+                    or r["parent_id"] is None
+                    or (r["v2"] and r["time_archived"] is None)
+                ):
                     _incomplete_listing()
                     continue
                 upd = records.norm_epoch(r["time_updated"])
@@ -422,6 +433,14 @@ def collect(
                         session_state, own_activity = _v2_lifecycle(
                             config, now, r, upd, max(activity.values(), default=0)
                         )
+                    unknown_activity = (
+                        not r["v2"]
+                        and not agents
+                        and r["time_updated"] is None
+                        and not r["updated_is_null"]
+                    )
+                    if unknown_activity:
+                        _incomplete_listing()
                     activity_sources = (own_activity, *(m for _, m, _ in agents))
                     last_activity = sessions.newest_plausible(config, now, activity_sources)
                     active = sessions.is_fresh(config, now, last_activity, window_hours * 3600)
@@ -449,7 +468,7 @@ def collect(
                     ]
                     if not r["v2"]:
                         model = _session_model(r["model"])
-                        session_state = "idle"
+                        session_state = None if unknown_activity else "idle"
                         if sessions.is_fresh(
                             config, now, last_activity, config.working_threshold_sec
                         ):
