@@ -296,6 +296,9 @@ def _screen_eligible(rendered: str) -> bool:
     return bool(rendered.replace(SECRET_MARKER, "").strip())
 
 
+_GOOGLE_SEND_PURPOSES = ("blind-marking", "review-batch-1", "review-batch-2", "review-batch-3")
+
+
 def prepare_google_send(
     payloads: Sequence[bytes],
     *,
@@ -350,7 +353,7 @@ def _google_send_inventory(
     if (
         not snapshot
         or any(not isinstance(p, bytes) or bytes.__len__(p) == 0 for p in snapshot)
-        or purpose not in ("blind-marking", "review-batch-1", "review-batch-2", "review-batch-3")
+        or purpose not in _GOOGLE_SEND_PURPOSES
         or not recipients
         or any(not isinstance(r, str) or not r.strip() for r in recipients)
         or type(call_ceiling) is not int
@@ -392,22 +395,24 @@ def approve_google_send(path: pathlib.Path, inventory: dict[str, Any]) -> None:
     """After owner review, seal exactly one send's inventory. Never send data here."""
     _check_google_model(inventory.get("purpose"), inventory.get("model"), inventory.get("effort"))
     purpose = inventory.get("purpose")
-    digests = inventory.get("payload_digests")
-    if (
-        not isinstance(purpose, str)
-        or not purpose.strip()
-        or not isinstance(digests, list)
-        or not digests
+    supplied = inventory.get("payload_digests")
+    digests = list(supplied) if isinstance(supplied, list) else []
+    field = None
+    if not isinstance(purpose, str) or purpose not in _GOOGLE_SEND_PURPOSES:
+        field = "purpose"
+    elif not digests or any(
+        not isinstance(d, str) or not re.fullmatch(r"[0-9a-f]{64}", d) for d in digests
     ):
-        field = "purpose" if isinstance(digests, list) and digests else "payload_digests"
+        field = "payload_digests"
+    if field:
         raise abstention_ledger.LedgerError(
-            f"The Google send inventory field {field} is missing or empty. "
+            f"The Google send inventory field {field} is missing or invalid. "
             "Regenerate it with prepare_google_send and review it before approval."
         )
     _google_send_receipt(
         path,
         {
-            "inventory": inventory,
+            "inventory": {**inventory, "payload_digests": digests},
             "artifact_digest": abstention_ledger.digest(str(path.absolute())),
         },
     )
