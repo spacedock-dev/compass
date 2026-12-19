@@ -2083,7 +2083,7 @@ class CollectorFailureBoundaryTest(RuntimeTestCase):
 
     Only the published payload shows whether the board set `harness["error"]`.
     An exception escaping `collect` or a whole-store report on normal return
-    sets the badge. An isolated row failure leaves it clear.
+    sets the badge. A lost OpenCode parent also makes the listing incomplete.
 
     The scope decision these tests pin, and the argument for it, are in
     docs/design-unread-sources.md, section U-5.
@@ -2320,55 +2320,104 @@ class CollectorFailureBoundaryTest(RuntimeTestCase):
             self.assertEqual(["healthy"], sids)
             self.assertIn("Check your sessions in OpenCode", badge or "")
 
-    def test_opencode_loses_one_row_to_a_non_sqlite_raise_and_nothing_else(self) -> None:
-        # DRC-4470: the `try` around the session loop carried only a `finally`,
-        # so nothing raised between it and the loop's end was caught at all, and
-        # the escape reached the boundary that badges the harness.
-        millis = int((time.time() - 10) * 1000)
+    def test_a_reader_keeps_opencode_sessions_and_helpers_when_titles_are_unreadable(self) -> None:
+        for layout in ("v2", "v1", "no_model", "minimal"):
+            with tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                now = time.time()
+                db = root / "opencode.db"
+                if layout == "v2":
+                    test_plan_links.LaneJoinPublicationTest.seed_opencode_v2_store(
+                        root, root / "atlas", root / "signal", now
+                    )
+                    table = "session_v2"
+                else:
+                    table = "session"
+                    stamp = int(now * 1000)
+                    data = [
+                        ("ses_work", None, "/w", "Fix the queue", stamp, None),
+                        ("ses_child", "ses_work", "/w", "Check retries", stamp, None),
+                        ("ses_idle", None, "/other", "Read the log", stamp, None),
+                    ]
+                    SqliteCollectorTest._opencode_db(
+                        db,
+                        [row[:-1] for row in data] if layout == "minimal" else data,
+                        with_archived=layout != "minimal",
+                        with_model=layout == "v1",
+                        models={"ses_child": "worker-model"},
+                    )
+                worker = "worker-model" if layout in ("v1", "v2") else None
+                for target in ("ses_work", "ses_child"):
+                    for expression in ("X'616263'", "CAST(X'80FF' AS TEXT)"):
+                        with contextlib.closing(sqlite3.connect(db)) as con, con:
+                            con.execute(f"UPDATE {table} SET title = '測試'")  # noqa: S608 -- fixed layouts
+                            con.execute(
+                                f"UPDATE {table} SET title = {expression} WHERE id = ?",  # noqa: S608 -- fixed cases
+                                (target,),
+                            )
+                        for plan in (True, False):
+                            with self.subTest(
+                                layout=layout, target=target, expression=expression, plan=plan
+                            ):
+                                rows, harness = self._opencode_board(root, plan=plan)
+                                self.assertEqual({"ses_work", "ses_idle"}, rows.keys())
+                                parent = rows["ses_work"]
+                                self.assertEqual(
+                                    None if target == "ses_work" else "測試", parent["title"]
+                                )
+                                self.assertEqual("測試", rows["ses_idle"]["title"])
+                                name = "subagent" if target == "ses_child" else "測試"
+                                self.assertEqual(
+                                    [(name, worker)],
+                                    [(a["name"], a["model"]) for a in parent["subagents"]],
+                                )
+                                self.assertIsNone(harness["error"])
+                                self.assertNotIn("next_step", harness)
+
+    def test_a_reader_never_sees_a_helper_as_a_parent_or_an_invented_opencode_id(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            db = Path(tmp) / "opencode.db"
+            root = Path(tmp)
+            db = test_plan_links.LaneJoinPublicationTest.seed_opencode_v2_store(
+                root, root / "atlas", root / "signal", time.time()
+            )
+            with contextlib.closing(sqlite3.connect(db)) as con, con:
+                con.execute(
+                    "UPDATE session_v2 SET parent_id = CAST(X'80' AS TEXT) WHERE id = 'ses_child'"
+                )
+                con.execute("UPDATE session_v2 SET id = CAST(X'FF' AS TEXT) WHERE id = 'ses_idle'")
+                con.execute(
+                    "UPDATE session_v2 SET directory = CAST(X'FE' AS TEXT) WHERE id = 'ses_work'"
+                )
+            rows, harness = self._opencode_board(root, plan=False)
+            self.assertEqual({"ses_work"}, rows.keys())
+            self.assertEqual([], rows["ses_work"]["subagents"])
+            self.assertEqual("check_opencode", harness.get("next_step"))
+
+    def test_a_reader_is_told_to_check_opencode_when_one_parent_is_lost(self) -> None:
+        stamp = int(time.time() * 1000)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            db = root / "opencode.db"
             SqliteCollectorTest._opencode_db(
                 db,
-                [
-                    (f"s{i}", None, "/w/proj", f"Session {i}", millis - i, None)
-                    for i in range(1, self.SESSIONS + 1)
-                ],
+                [(f"s{i}", None, "/w", f"Session {i}", stamp - i, None) for i in range(1, 7)],
             )
-            with (
-                store_patch(OPENCODE_DATA=str(tmp)),
-                self._row_raises("opencode", "s4", ValueError("simulated malformed opencode row")),
-            ):
-                sids, badge = self._published("opencode")
-                errors = dict(state_of().store_errors)
-
-        self.assertIsNone(badge, "one bad row must not badge the harness")
-        self.assertEqual(["s1", "s2", "s3", "s5", "s6"], sids)
-        self.assertIn(str(db), errors, "a lost row must still be disclosed somewhere")
-
-    def test_opencode_handles_a_sqlite_raise_outside_its_one_inner_guard(self) -> None:
-        # The inner `except sqlite3.Error` covers only the message read, so a
-        # SQLite error anywhere else in the loop escaped too. The escape was
-        # never limited to the non-SQLite classes the issue title names.
-        millis = int((time.time() - 10) * 1000)
-        with tempfile.TemporaryDirectory() as tmp:
-            db = Path(tmp) / "opencode.db"
-            SqliteCollectorTest._opencode_db(
-                db,
-                [
-                    (f"s{i}", None, "/w/proj", f"Session {i}", millis - i, None)
-                    for i in range(1, self.SESSIONS + 1)
-                ],
-            )
-            with (
-                store_patch(OPENCODE_DATA=str(tmp)),
-                self._row_raises("opencode", "s4", sqlite3.DatabaseError("row 4 is unreadable")),
-            ):
-                sids, badge = self._published("opencode")
-                errors = dict(state_of().store_errors)
-
-        self.assertIsNone(badge)
-        self.assertEqual(["s1", "s2", "s3", "s5", "s6"], sids)
-        self.assertIn(str(db), errors)
+            for plan in (True, False):
+                for error in (ValueError, sqlite3.DatabaseError):
+                    with self.subTest(plan=plan, error=error):
+                        with self._row_raises("opencode", "s4", error("private detail")):
+                            rows, harness = self._opencode_board(root, plan=plan)
+                            self.assertEqual({"s1", "s2", "s3", "s5", "s6"}, rows.keys())
+                            self.assertIn(str(db), state_of().store_errors)
+                            self.assertEqual(
+                                "Compass can't list all OpenCode sessions. Check your sessions in OpenCode.",
+                                harness["error"],
+                            )
+                            self.assertEqual("check_opencode", harness.get("next_step"))
+                        rows, harness = self._opencode_board(root, plan=plan)
+                        self.assertEqual(self.SESSIONS, len(rows))
+                        self.assertIsNone(harness["error"])
+                        self.assertNotIn("next_step", harness)
 
 
 class SqliteDiagnosticTest(unittest.TestCase):

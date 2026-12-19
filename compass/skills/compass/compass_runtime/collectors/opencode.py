@@ -18,25 +18,31 @@ _DB_GLOB = ("opencode*.db",)
 # The `session` selects, widest first. Each one down is a column the widest read
 # wants and an older store may not have, substituted with NULL so every caller
 # indexes the same row shape. Keep the 1.x reads first for stores with those tables.
+_SESSION_COLUMNS = "SELECT id, ifnull(parent_id, '') AS parent_id, directory, title, time_updated, "
 _SESSION_SELECTS: tuple[str, ...] = (
     (
-        "SELECT id, parent_id, directory, title, time_updated, time_archived, model, "
+        f"{_SESSION_COLUMNS}time_archived, model, "
         "0 AS v2, NULL AS time_busy, NULL AS time_idle FROM session"
     ),
     (
-        "SELECT id, parent_id, directory, title, time_updated, time_archived, "
+        f"{_SESSION_COLUMNS}time_archived, "
         "NULL AS model, 0 AS v2, NULL AS time_busy, NULL AS time_idle FROM session"
     ),
     (
-        "SELECT id, parent_id, directory, title, time_updated, "
-        "NULL AS time_archived, NULL AS model, "
+        f"{_SESSION_COLUMNS}NULL AS time_archived, NULL AS model, "
         "0 AS v2, NULL AS time_busy, NULL AS time_idle FROM session"
     ),
-    (
-        "SELECT id, parent_id, directory, title, time_updated, time_archived, model, "
-        "1 AS v2, time_busy, time_idle FROM session_v2"
-    ),
+    (f"{_SESSION_COLUMNS}time_archived, model, 1 AS v2, time_busy, time_idle FROM session_v2"),
 )
+
+
+def _session_text(raw: bytes) -> str | None:
+    # Replacement characters could merge unrelated session IDs. The selects
+    # map a real NULL parent to empty text so a decoding failure stays distinct.
+    try:
+        return raw.decode("utf-8")
+    except UnicodeDecodeError:
+        return None
 
 
 def _json(raw: Any) -> dict[str, Any]:
@@ -357,7 +363,9 @@ def collect(
             # Release the snapshot before scanning messages and parts.
             try:
                 con.execute("BEGIN")
+                con.text_factory = _session_text
                 rows = _session_rows(con, state, db, -1 if show_all else 200)
+                con.text_factory = str
                 con.rollback()
             except sqlite3.Error as exc:
                 store_coverage.record_database_error(state, db, exc)
@@ -372,6 +380,9 @@ def collect(
             for r in rows:
                 if r["time_archived"]:
                     continue  # archival bumps time_updated; don't ghost as working
+                if r["id"] is None or r["parent_id"] is None:
+                    _incomplete_listing()
+                    continue
                 upd = records.norm_epoch(r["time_updated"])
                 if r["parent_id"]:
                     if r["v2"]:
@@ -529,10 +540,12 @@ def collect(
                         sessions.project_from_cwd(config, r["directory"] or "") or "opencode",
                     )
                     sessions.apply_project_identity(config, s, str(r["directory"] or ""))
+                    title = r["title"]
                     s.update(
                         {
                             "title": records.redact_clip(
-                                (r["title"] or "").strip(), records.PROMPT_TITLE_CAP_CHARS
+                                title.strip() if isinstance(title, str) else "",
+                                records.PROMPT_TITLE_CAP_CHARS,
                             )
                             or None,
                             "first_prompt": first_prompt,
@@ -551,6 +564,7 @@ def collect(
                     out.append(s)
                 except Exception as exc:  # noqa: BLE001 — one bad row, not the harness
                     store_coverage.record_database_error(state, db, exc)
+                    _incomplete_listing()
                     continue
         except Exception as exc:  # noqa: BLE001 — one bad store, not the harness
             # Classification precedes the per-parent guard. A failure there
