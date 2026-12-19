@@ -8610,6 +8610,42 @@ class AnnotateRouteTest(unittest.TestCase):
                         self.assertEqual("untouched", answer["summary"])
                         self.assertEqual(before, path.read_bytes())
 
+    def test_a_reader_on_an_older_client_can_change_a_group_at_the_current_revision(self) -> None:
+        config, state = self._runtime(claude_ids=("abcd1234-new",))
+        self.assertEqual(
+            "stored",
+            annotation_store.annotate(
+                config,
+                state,
+                "claude",
+                "abcd1234",
+                goal="Ship",
+                group="Work",
+                expected_resume_id="abcd1234-new",
+            ),
+        )
+        with self._serving(cli.build_application(config, state, clock=time.time)) as port:
+            for label, proof in (("First", {}), ("Second", {"expected_resume_id": ""})):
+                with self.subTest(proof=proof):
+                    body = {
+                        "harness": "claude",
+                        "sid": "abcd1234",
+                        "group": label,
+                        "expected_revision": 1,
+                        **proof,
+                    }
+                    reply = terminal_client.post(port, "/api/annotate", body)
+                    self.assertEqual(200, reply.status)
+                    self.assertEqual("stored", reply.data["outcome"])
+                    self.assertTrue(reply.data["persisted"])
+                    self.assertEqual(label, reply.data["saved_group"])
+                    self.assertEqual(1, reply.data["revision"])
+                    entry = annotation_store.find(
+                        annotation_store.load(config), "claude", "abcd1234"
+                    )
+                    assert entry is not None
+                    self.assertEqual(label, entry["group"])
+
     def test_a_reader_cannot_group_a_replacement_or_confirm_its_label(self) -> None:
         config, state = self._runtime(claude_ids=("abcd1234-new",))
         self.assertEqual(
