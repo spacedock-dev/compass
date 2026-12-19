@@ -1275,6 +1275,7 @@ class ARecordedCiPollIsReadForWhatItNames(unittest.TestCase):
     def test_a_poll_it_cannot_read_binds_to_nothing(self) -> None:
         for line in (
             "gh pr checks 1 2",
+            "gh pr checks 7 --dry-run",
             "gh pr checks 0",
             "gh pr checks --repo nowhere",
             "gh pr checks 4 --repo a/b -R c/d",

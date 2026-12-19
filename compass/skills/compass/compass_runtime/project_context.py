@@ -4788,25 +4788,6 @@ def _tail_result(tail: str) -> tuple[str, str] | None:
 _always_zero = records.always_zero
 
 
-# `gh pr checks` short flags that take a value: the rest of a cluster, or the next word, is it.
-_PR_CHECKS_SHORT_VALUE = frozenset("iqtR")
-
-
-def _clustered_web_flag(rest: list[str]) -> bool:
-    """Whether a short-flag cluster such as `-wi` or `-w5` carries `-w` ahead of any flag that
-    swallows the rest of the word (`-iw` is an interval of `w`, `-Rwidgets/x` a repository)."""
-    for word in rest:
-        if word == "--":
-            return False
-        if len(word) > 2 and word[0] == "-" and word[1] != "-":
-            for letter in word[1:]:
-                if letter == "w":
-                    return True
-                if letter in _PR_CHECKS_SHORT_VALUE:
-                    break
-    return False
-
-
 _GH_REPO = r"https://github\.com/[\w.-]+/[\w.-]+/"
 _GH_PROJECT = r"https://github\.com/(?:users|orgs)/[\w.-]+/projects/[0-9]+"
 _LINEAR = r"https://linear\.app/[\w-]+/"
@@ -4991,44 +4972,17 @@ def _reversed_key(words: list[str], binding: _CiBinding | None, cwd: str) -> str
     return _artifact_key(words[1], owner, target) if owner else ""
 
 
-def _ci_run_kind(words: list[str]) -> str:
-    """The tier-2 CI read a read-only segment is, or "" where it records no result.
-
-    `gh pr checks` exits 1 on a failing check and 8 on a pending one. `gh run view --exit-status`
-    exits non-zero on a failed run but 0 on one still in progress, so only its failure counts;
-    without the flag it exits 0 on a failed run and the command is a read that records nothing,
-    and `glab ci status` records nothing until a later measurement shows it exits non-zero on a
-    failed pipeline, as the CI rule for these reads says.
-    """
-    # gh 2.107.0 prints help for -h=false. Repeated long flags use the last value.
-    help_enabled = False
-    for word in words[3:]:
-        flag, _, value = word.partition("=")
-        if flag == "-h":
-            help_enabled = True
-            break
-        if flag == "--help":
-            help_enabled = value not in {"0", "f", "F", "false", "False", "FALSE"}
-    if help_enabled:
-        return ""
-    if words[:3] == ["gh", "pr", "checks"]:
-        # `--web` only opens a browser: it prints no check and exits 0 whatever the checks say.
-        if any(word in ("-w", "--web") or word.startswith("--web=") for word in words[3:]):
-            return ""
-        if _clustered_web_flag(words[3:]):
-            return ""
-        return "pr_checks"
-    if words[:3] == ["gh", "run", "view"] and "--exit-status" in words[3:]:
-        return "run_view"
-    return ""
-
-
 # gh's own error shapes. gh prints an error and no check rows, and a check row is tab-separated
 # (name, state, time, link), so output holding a tab is a run that reported checks, whatever a
 # check name or a line among the rows looks like, and a failing run keeps its failure.
 _NOT_A_CI_FAILURE = re.compile(
     r"^(?:\w+: )*(?:no checks reported|HTTP \d{3}\b|could not resolve|authentication\b"
     r"|.*\bgh auth login\b|.*\(HTTP \d{3}\)$)",
+    re.IGNORECASE,
+)
+_GH_FLAG_ERROR = re.compile(
+    r"^(?:gh: )?(?:unknown (?:shorthand )?flag:|unknown JSON field:|flag needs an argument:"
+    r"|cannot use `--|specify only one of --|invalid argument .* for .* flag\b)",
     re.IGNORECASE,
 )
 # gh's longest error is the login prompt, three lines; more than this is not one message.
@@ -5062,16 +5016,22 @@ def _ci_outcome(
     is read from Claude Code's `Exit code N` line; Codex's output carries no such line, so reading
     only the text would leave every Codex CI read with no result.
     """
-    if ci == "pr_checks" and outcome == "failed":
+    if ci and outcome == "failed" and "\t" not in text:
+        # Usage and field lists can follow a flag error for many lines.
+        first = _EXIT_CODE_RE.sub("", text, count=1).lstrip()[:_GH_ERROR_LINE_MAX].splitlines()
+        if first and _GH_FLAG_ERROR.match(first[0]):
+            return "not-recorded", ""
+    if ci in ("pr_checks", "run_view") and outcome == "failed":
         # Only exit 1 is a failing check. 8 is pending, 2 a cancelled run and 4 a missing login,
         # and exit 1 also reports a pull request with no CI or a request that failed.
         if exit_code is not None:
-            exited_one = exit_code == 1
+            failure = exit_code == 1
         else:
             exited = _EXIT_CODE_RE.match(text)
-            # Compared as text: a code of thousands of digits is no integer Python will parse.
-            exited_one = exited is not None and exited[1].lstrip("0") == "1"
-        if not exited_one or _gh_error_line(text):
+            # Claude can report a run failure with only the tool error flag.
+            # Compare as text since an exit code may contain thousands of digits.
+            failure = exited[1].lstrip("0") == "1" if exited else ci == "run_view"
+        if not failure or _gh_error_line(text):
             return "not-recorded", ""
     elif ci == "run_view" and outcome == "passed":
         # Exit 0 also means a run still in progress, so only its failure counts.
@@ -5988,13 +5948,12 @@ class _ShellCall:
                 continue
             if i in self.checks:
                 tests += 1
-            elif self._reads_only(i) and (kind := _ci_run_kind(self.words[i][0])):
-                polls.append((self.poll(i, kind), self.poll_directory(i)))
+            elif self._reads_only(i) and (poll := self.poll(i)[1]) is not None:
+                polls.append((poll, self.poll_directory(i)))
         return tests, polls
 
-    def poll(self, index: int, kind: str) -> ci_read.Poll:
-        return ci_read.parse_poll(
-            kind,
+    def poll(self, index: int) -> tuple[str, ci_read.Poll | None]:
+        return ci_read.recorded_poll(
             self.words[index][0],
             self.parts[index].raw,
             earlier_sets_environment=self.environment_set_before(index),
@@ -6863,11 +6822,10 @@ class _ToolReportTally:
                 continue
             words, _rtk = call.words[index]
             reads_only = call._reads_only(index)  # noqa: SLF001
-            ci = _ci_run_kind(words) if reads_only else ""
+            ci, poll = call.poll(index) if reads_only else ("", None)
             over_limit = call.parts[index].over_limit
             if (reads_only and not ci) or (not over_limit and _always_zero(words)):
                 continue
-            poll = call.poll(index, ci) if ci else None
             outcome, source = "not-recorded", ""
             masked = call.status_masked(index)
             if result is not None and not (
