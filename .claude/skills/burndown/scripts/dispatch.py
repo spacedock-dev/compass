@@ -224,7 +224,9 @@ CONFIG_MAX_BYTES = 4 * 1024 * 1024
 CONFIG_TIMEOUT_S = 5
 
 
-def _snapshot_git(worktree: str, deadline: float, *args: str) -> bytes:
+def _snapshot_git(
+    worktree: str, deadline: float, *args: str, limit: int = CONFIG_MAX_BYTES
+) -> bytes:
     """Bound the pipes themselves. Even a Git diagnostic can contain a config value."""
     # Dispatch and the long-lived supervisor may run under different shells. Use
     # the system Git when available and compare files, not shell-specific -c entries.
@@ -252,12 +254,10 @@ def _snapshot_git(worktree: str, deadline: float, *args: str) -> bytes:
                     if remaining <= 0 or not (ready := pipes.select(remaining)):
                         raise TimeoutError
                     for key, _ in ready:
-                        chunk = os.read(key.fd, 65536)
+                        chunk = os.read(key.fd, min(65536, limit - len(data) + 1))
                         if not chunk:
                             pipes.unregister(key.fd)
-                        elif (
-                            key.fileobj is child.stderr or len(data) + len(chunk) > CONFIG_MAX_BYTES
-                        ):
+                        elif key.fileobj is child.stderr or len(data) + len(chunk) > limit:
                             raise ValueError
                         else:
                             data.extend(chunk)
@@ -296,33 +296,35 @@ def _watched_config(checkout: str, listed: bytes, remotes: set[bytes], branch: b
     return bytes(watched)
 
 
-def _checkouts(worktree: str, deadline: float) -> list[str]:
+def _checkouts(worktree: str, deadline: float) -> tuple[list[str], str]:
     listing = _snapshot_git(worktree, deadline, "worktree", "list", "--porcelain", "-z")
     if not listing.endswith(b"\0\0"):
         raise ValueError
     paths = []
+    stale = bytearray()
     for record in listing[:-2].split(b"\0\0"):
         first, *attributes = record.split(b"\0")
         path = first.removeprefix(b"worktree ")
         if first == path or not os.path.isabs(path):
             raise ValueError
         if b"bare" not in attributes:
-            paths.append(os.fsdecode(path))
-    return paths
+            if any(field.startswith(b"prunable ") for field in attributes):
+                stale.extend(path + b"\0")
+            else:
+                paths.append(os.fsdecode(path))
+    return paths, hashlib.sha256(stale).hexdigest() if stale else ""
 
 
 def hooks_digest(worktree: str, launch_branch: str | None = None) -> dict[str, str] | None:
-    """None means the comparison is incomplete, never that the config is unchanged."""
+    """Keep a definite delegate comparison even if a later checkout read fails."""
     deadline = time.monotonic() + CONFIG_TIMEOUT_S
     options = ("config", "--null", "--show-origin", "--list")
     remaining = CONFIG_MAX_BYTES
 
     def read(checkout: str, *args: str) -> bytes:
         nonlocal remaining
-        listed = _snapshot_git(checkout, deadline, *options, *args)
+        listed = _snapshot_git(checkout, deadline, *options, *args, limit=remaining)
         remaining -= len(listed)
-        if remaining < 0:
-            raise ValueError
         return _watched_config(checkout, listed, remotes, branch)
 
     try:
@@ -345,15 +347,12 @@ def hooks_digest(worktree: str, launch_branch: str | None = None) -> dict[str, s
             branch = bytes.fromhex(launch_branch)
         remotes = set(_snapshot_git(worktree, deadline, "remote").splitlines())
         digest = hashlib.sha256(read(worktree, "--includes"))
-        # Keep the delegate distinct. Sibling churn alone must not change the alarm.
-        delegate = os.path.realpath(worktree)
-        others = set()
-        for checkout in _checkouts(worktree, deadline):
-            if os.path.realpath(checkout) != delegate:
-                others.add(hashlib.sha256(read(checkout, "--includes")).digest())
-        others.discard(digest.digest())
-        for snapshot in sorted(others):
-            digest.update(b"\0checkout\0" + snapshot)
+        effective = digest.digest()
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+
+    result = {"branch": branch.hex(), "delegate": effective.hex()}
+    try:
         # Retain the earlier alarm for edits to other checkouts' private files too.
         for path in [
             common / "config.worktree",
@@ -365,9 +364,29 @@ def hooks_digest(worktree: str, launch_branch: str | None = None) -> dict[str, s
             if path.is_file() and not path.name.endswith(".sample"):
                 digest.update(path.name.encode())
                 digest.update(path.read_bytes())
+        result["local"] = digest.hexdigest()
+        delegate = os.path.realpath(worktree)
+        others = set()
+        paths, result["stale"] = _checkouts(worktree, deadline)
+        for checkout in paths:
+            if os.path.realpath(checkout) != delegate:
+                # A locked record can outlive its checkout. Git config still succeeds
+                # in an empty replacement directory, possibly using a parent repo.
+                root = _snapshot_git(
+                    checkout, deadline, "rev-parse", "--show-prefix", "--git-common-dir"
+                )
+                if not root.startswith(b"\n") or not root.endswith(b"\n"):
+                    return result
+                if not common.samefile(Path(checkout) / os.fsdecode(root[1:-1])):
+                    return result
+                others.add(hashlib.sha256(read(checkout, "--includes")).digest())
+        others.discard(effective)
+        for snapshot in sorted(others):
+            digest.update(b"\0checkout\0" + snapshot)
     except (OSError, ValueError, subprocess.SubprocessError):
-        return None
-    return {"branch": branch.hex(), "digest": digest.hexdigest()}
+        return result
+    result["digest"] = digest.hexdigest()
+    return result
 
 
 def remote_head(worktree: str) -> str | None:

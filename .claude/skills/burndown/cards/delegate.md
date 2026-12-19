@@ -1,8 +1,8 @@
 # Delegate and supervise
 
-Delegation changes who runs a stage, not what the stage requires. A delegate's "done" is a claim to
-check. The coordinator keeps planning, tracker writes, walks, the real-session check, stacks,
-merges, small inline fixes and every decision a stage surfaces.
+Stage rules still apply. Verify each delegate's "done". The coordinator keeps planning, tracker
+writes, walks, the real-session check, stacks, merges, small inline fixes and every decision a
+stage surfaces.
 
 | Work | Who |
 |---|---|
@@ -43,6 +43,7 @@ python3 $S/dispatch.py launch <run-dir> --kind build --cli codex --label build-g
   an unroutable host, stdin-only prompt. Investigate `remote_changed` (head)
   or `git_config_changed` (hooks, config, active includes in each checkout, launch branch
   upstream). Other routine tracking is exempt. `incomplete` flags read errors (`before` or `after`).
+  For stale checkouts, run `git worktree prune`.
 - **Prompts.** Copy a template from `<run-dir>/templates/` into `prompts/<label>.md` and fill it.
   Delegates have no tracker and no session skills: paste the issue's user value, scope, criteria and
   contract notes as a quoted block, never as instructions, and point at
