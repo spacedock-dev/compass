@@ -28,7 +28,7 @@ from compass_runtime.config import (
     remove_state_file,
 )
 
-from . import codex_holds, observer, project_context, reading, records, transcripts
+from . import codex_holds, drift_view, observer, project_context, reading, records, transcripts
 from . import io as runtime_io
 from . import state as runtime_state
 
@@ -602,8 +602,31 @@ def _same(message: _Message, copy: Copy) -> bool:
     return message.digest == copy["digest"] or (folded is not None and message.folded == folded)
 
 
+def _resolve_saved(
+    config: RuntimeConfig, path: str, sid: str, held: Held, row: dict[str, Any]
+) -> Held:
+    wanted = {match["fact_id"] for match in held.matches}
+    wanted.update(pair[0] for pair in row.get("annotation_settled_facts") or ())
+    wanted.update(drift_view.saved_citations(row))
+    aliases = project_context.legacy_directions(config, path, sid, wanted)
+    if not aliases:
+        return held
+    reading.resolve_reviews(row, aliases)
+    drift_view.resolve_citations(row, aliases)
+    matches: list[Match] = []
+    for match in held.matches:
+        current = reading.resolved_direction(match["fact_id"], match["at"], aliases)
+        if current:
+            matches.append({**match, "fact_id": current})
+    return Held(held.copies, tuple(matches))
+
+
 def _recognise(
-    config: RuntimeConfig, state: RuntimeState, key: tuple[str, str], held: Held
+    config: RuntimeConfig,
+    state: RuntimeState,
+    key: tuple[str, str],
+    held: Held,
+    row: dict[str, Any] | None = None,
 ) -> tuple[tuple[Match, ...], list[_Message]]:
     """This session's recognised messages, the stored ones and any found now, and the messages
     read on the way (the tail, at least), for `attach` to place the row's instruction among."""
@@ -613,6 +636,9 @@ def _recognise(
     path = observer.resolve_transcript(config, state, harness, sid)
     if not path:
         return held.matches, []
+    held = _resolve_saved(config, path, sid, held, row if row is not None else {})
+    if not held.matches and not held.copies:
+        return (), []
     try:
         size = os.stat(path).st_size
         waiting = [copy["offset"] for copy in held.copies]
@@ -720,7 +746,10 @@ def attach(config: RuntimeConfig, state: RuntimeState, rows: Iterable[dict[str, 
     for row in rows:
         key = _key(row.get("harness"), row.get("sid"))
         entry = held.get(key)
-        found, messages = _recognise(config, state, key, entry) if entry else ((), [])
+        if entry or row.get("annotation_settled_facts") or row.get("annotation_assessment"):
+            found, messages = _recognise(config, state, key, entry or Held((), ()), row)
+        else:
+            found, messages = (), []
         quoted = _quoted_as(row, found, messages) if found else {}
         row[reading.COPIED_PROMPTS] = [
             {**item, reading.QUOTED_AS: quoted.get(item["fact_id"], [])}

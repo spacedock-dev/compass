@@ -51,6 +51,95 @@ class ProjectContextTest(unittest.TestCase):
     NOW = 1_800_000_000.0
     SID = "project-session"
 
+    def test_a_reader_sees_each_direction_once_across_restarts_an_append_and_history_expiry(
+        self,
+    ) -> None:
+        row = {
+            "harness": "claude",
+            "sid": "session",
+            "resume_id": "session",
+            "project": "sample",
+            "active": True,
+            "state": "working",
+        }
+        rows = [
+            {
+                "type": "user",
+                "uuid": str(i),
+                "timestamp": stamp,
+                "message": {"role": "user", "content": text},
+            }
+            for i, (stamp, text) in enumerate(
+                (
+                    ("2027-01-15T07:58:00Z", "Build the parser."),
+                    ("2027-01-15T07:59:00Z", "Keep the tests."),
+                )
+            )
+        ]
+        self.transcript.write_text("".join(json.dumps(r) + "\n" for r in rows))
+
+        def restart(now: float, *, update: bool = True) -> dict[str, Any]:
+            state = build_runtime_state(self.config, started=now)
+            with mock.patch.object(
+                observer, "resolve_transcript", return_value=str(self.transcript)
+            ):
+                return dict(
+                    project_context.collect(
+                        self.config,
+                        state,
+                        [row],
+                        "sample",
+                        now=now,
+                        focus=("claude", "session"),
+                        update_history=update,
+                    )["semantic"]
+                )
+
+        # Seed the original writer's coverage marker against the unchanged UUID transcript.
+        with mock.patch.object(project_context, "_set_instruction_identity"):
+            seed = restart(self.NOW)
+        self.assertEqual(2, len(seed["projections"]["operator_intents"]))
+        for step in ("read only", "restart", "again", "append", "expired"):
+            with self.subTest(step=step):
+                if step == "append":
+                    with self.transcript.open("a") as stream:
+                        stream.write(
+                            json.dumps(
+                                {
+                                    "type": "assistant",
+                                    "uuid": "answer",
+                                    "timestamp": "2027-01-15T07:59:30Z",
+                                    "message": {"role": "assistant", "content": "Done."},
+                                }
+                            )
+                            + "\n"
+                        )
+                now = self.NOW + (86500 if step == "expired" else 0)
+                result = restart(now, update=step != "read only")
+                facts = [f for f in result["facts"] if f["type"] == "user_message"]
+                self.assertEqual(2, len(facts))
+                ids = {f["fact_id"] for f in facts}
+                self.assertEqual({"0", "1"}, {f["branch"]["record_id"] for f in facts})
+                self.assertCountEqual(
+                    ids,
+                    [
+                        intent["derived_from"]
+                        for intent in result["projections"]["operator_intents"]
+                    ],
+                )
+                persisted = semantic_history.read(
+                    self.config, build_runtime_state(self.config, started=now), "sample"
+                )
+                for history in (result["history"], persisted):
+                    stored = [
+                        e["event_id"]
+                        for e in history["events"]
+                        if e["event_type"] == "operator_direction"
+                    ]
+                    self.assertEqual(0 if step == "expired" else 2, len(stored))
+                    if step not in ("read only", "expired"):
+                        self.assertCountEqual(ids, stored)
+
     def test_a_reader_using_a_project_label_and_key_gets_one_history(self) -> None:
         row = {
             "project": "recce/example",

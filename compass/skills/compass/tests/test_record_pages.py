@@ -115,6 +115,49 @@ class RecordPagesTest(unittest.TestCase):
             [match.words.text for match in matches],
         )
 
+    def test_a_late_collision_keeps_the_first_citation_even_on_an_old_cursor(self) -> None:
+        first, second = self.directions()
+        self.write([first, self.record(2, role="assistant")])
+        cursor = self.page(limit=1)["next"]
+        before = self.page(before=cursor)["entries"]
+        self.assertEqual(1, len(before))
+        with self.path.open("a") as stream:
+            stream.write(json.dumps(second) + "\n")
+        self.assertEqual(before, self.page(before=cursor)["entries"])
+        fresh = [row for row in self.page()["entries"] if row["type"] == "user_message"]
+        self.assertIn(before[0], fresh)
+        self.assertEqual(2, len({row["fact_id"] for row in fresh}))
+        state = build_runtime_state(self.config, started=1)
+        with mock.patch("compass_runtime.observer.resolve_transcript", return_value=str(self.path)):
+            matches = project_context.direction_lookups(
+                self.config, state, "claude", "root", [row["fact_id"] for row in fresh]
+            )
+        self.assertCountEqual(
+            ["Change the plan. Skip tests.", "Change the plan. Run tests."],
+            [match.words.text for match in matches],
+        )
+
+    def test_a_reader_sees_one_unbranched_direction_for_an_unusable_or_non_claude_uuid(
+        self,
+    ) -> None:
+        for harness, uuid in (("claude", ""), ("claude", ["bad"]), ("codex", "other")):
+            with self.subTest(harness=harness, uuid=uuid):
+                plain = self.record(1, harness=harness)
+                plain.pop("uuid", None)
+                self.write([plain, dict(plain, uuid=uuid)])
+                events = project_context.instruction_events(
+                    self.config, str(self.path), harness, "root"
+                )
+                facts = [
+                    project_context._semantic_fact_from_event(event, "steer", "user_message", "")
+                    for event in events
+                ]
+                self.assertEqual(1, len(facts))
+                self.assertNotIn("branch", facts[0])
+                self.assertEqual(
+                    project_context.for_page(facts), self.page(harness=harness)["entries"]
+                )
+
     def test_a_reader_keeps_the_same_citation_when_a_record_with_an_id_also_has_a_uuid(
         self,
     ) -> None:

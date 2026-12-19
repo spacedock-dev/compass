@@ -822,6 +822,30 @@ def _attach_relations(events: list[dict[str, Any]], relations: object) -> list[d
     return events
 
 
+def reconcile_directions(
+    events: list[dict[str, Any]], directions: Mapping[str, list[dict[str, Any]]]
+) -> list[dict[str, Any]]:
+    kept = []
+    incoming: list[dict[str, Any]] = []
+    for event in events:
+        facts = directions.get(event.get("event_id", ""))
+        if not facts or event.get("event_type") != "operator_direction":
+            kept.append(event)
+            continue
+        prior_count = len(incoming)
+        for fact in facts:
+            replacement = _event_from_fact(fact, {})
+            if (
+                replacement
+                and replacement["at"] == event["at"]
+                and replacement["source_identity"] == event["source_identity"]
+            ):
+                incoming.append(replacement)
+        if len(incoming) == prior_count:
+            kept.append(event)
+    return _merge(kept, incoming)
+
+
 def update(
     config: RuntimeConfig,
     state: RuntimeState,
@@ -865,6 +889,9 @@ def update(
         projects = payload["projects"]
         prior = projects.get(project)
         existing = prior.get("events", []) if isinstance(prior, dict) else []
+        directions = semantic.get("direction_replacements")
+        if directions and isinstance(existing, list):
+            existing = reconcile_directions(existing, directions)
         _bind_final_output_events([*(existing if isinstance(existing, list) else []), *incoming])
         merged = _redact_history(_merge(existing if isinstance(existing, list) else [], incoming))
         if isinstance(now, (int, float)):

@@ -220,9 +220,11 @@ opens that listed direction too. The prompt menu resolves choices when opened. A
 or before a stored reading demotes its intent rows; a later message labels the reading as preceding it.
 The correction uses the same rule: your messages and your gate decisions count as directions; an
 answer to the agent's own question and a correction copied from Compass do not. An unseen message stays open even if it shares the time of a message you reviewed.
-Compass uses Claude Code’s message ID to tell two directions apart even when they start with the
-same sentence. After an update, you may need to review older Claude Code messages once more.
-A saved citation that used the earlier ID may no longer open the message.
+Compass uses Claude Code's message ID to tell directions apart even when they start with the
+same sentence in the same second. Earlier citations, reviews and copied corrections still work
+when Compass can match the old ID to exactly one message in the session. If several messages
+share the old ID or Compass cannot check the whole record, it leaves the citation closed and
+does not apply the earlier review or copied correction. Open the Direction picker to review the current directions.
 Older receipts leave messages at their cutoff open. A reading includes directions at its cutoff.
 
 Delegated work appears in Right now. An unpaired launch followed by thirty quiet

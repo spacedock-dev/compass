@@ -49,7 +49,7 @@ from . import state as runtime_state
 if TYPE_CHECKING:
     from collections.abc import Iterable, Iterator, Sequence
 
-    from . import git_status
+    from . import git_status, record_pages
     from .config import RuntimeConfig
     from .state import RuntimeState
 
@@ -11632,6 +11632,43 @@ def _failed_user_read(coverage: dict[str, Any] | None) -> list[dict[str, Any]]:
     return []
 
 
+def _scan_user_ranges(
+    config: RuntimeConfig,
+    path: str,
+    source_version: tuple[int, int, int, int],
+    visit: Callable[[bytes], None],
+) -> list[record_pages.SourceScan]:
+    """Share one clock across newest and opening coverage; never scan overlapping records."""
+    from . import record_pages  # noqa: PLC0415 - shared reader imports the fact builders
+
+    deadline = time.monotonic() + config.direction_scan_max_seconds
+    scans: list[record_pages.SourceScan] = []
+
+    tail = record_pages.scan_source(
+        config,
+        path,
+        visit,
+        max_bytes=config.direction_scan_max_bytes,
+        deadline=deadline,
+        expected_stamp=source_version,
+    )
+    scans.append(tail)
+    if tail.state == "ok" and not tail.reached_start:
+        scans.append(
+            record_pages.scan_source(
+                config,
+                path,
+                visit,
+                max_bytes=SEMANTIC_BACKFILL_MAX_BYTES,
+                deadline=deadline,
+                end=min(SEMANTIC_BACKFILL_MAX_BYTES - 1, tail.start),
+                expected_stamp=source_version,
+            )
+        )
+
+    return scans
+
+
 def _read_user_sources(
     config: RuntimeConfig,
     path: str,
@@ -11641,34 +11678,10 @@ def _read_user_sources(
     goal_choices: bool,
     coverage: dict[str, Any] | None,
 ) -> list[dict[str, Any]] | None:
-    """Share one clock across newest and opening coverage; never scan overlapping records."""
-    from . import record_pages  # noqa: PLC0415 - shared reader imports the fact builders
-
-    deadline = time.monotonic() + config.direction_scan_max_seconds
     scans: list[record_pages.SourceScan] = []
 
     def read(visit: Callable[[bytes], None]) -> None:
-        tail = record_pages.scan_source(
-            config,
-            path,
-            visit,
-            max_bytes=config.direction_scan_max_bytes,
-            deadline=deadline,
-            expected_stamp=source_version,
-        )
-        scans.append(tail)
-        if tail.state == "ok" and not tail.reached_start:
-            scans.append(
-                record_pages.scan_source(
-                    config,
-                    path,
-                    visit,
-                    max_bytes=SEMANTIC_BACKFILL_MAX_BYTES,
-                    deadline=deadline,
-                    end=min(SEMANTIC_BACKFILL_MAX_BYTES - 1, tail.start),
-                    expected_stamp=source_version,
-                )
-            )
+        scans.extend(_scan_user_ranges(config, path, source_version, visit))
 
     facts = _transcript_user_scan(config, b"", harness, sid, goal_choices=goal_choices, read=read)
     if any(scan.state != "ok" for scan in scans):
@@ -11693,7 +11706,7 @@ def _read_user_sources(
 
 def _instruction_facts(
     config: RuntimeConfig, raw: bytes, harness: str, sid: str
-) -> Iterable[tuple[dict[str, Any], dict[str, Any], bytes]]:
+) -> Iterable[tuple[dict[str, Any], dict[str, Any], bytes, dict[str, Any]]]:
     """The same bounded records used by the words and their private source proof."""
     for line in raw.splitlines():
         if not _could_be_instruction(line, harness):
@@ -11704,7 +11717,7 @@ def _instruction_facts(
             continue
         event = _instruction_event(config, record, harness, sid)
         if event is not None:
-            yield record, _semantic_fact_from_event(event, "steer", "user_message", ""), line
+            yield record, _semantic_fact_from_event(event, "steer", "user_message", ""), line, event
 
 
 def _remember_request(
@@ -11819,7 +11832,7 @@ def _transcript_user_scan(
         item = next(iter(_instruction_facts(config, line, harness, sid)), None)
         if item is None:
             return
-        record, fact, line = item
+        record, fact, line, _ = item
         fact_id = str(fact["fact_id"])
         if not _admit_user_source(
             facts, fact, request_seen, request_ambiguous, goal_sources, seen, request_times
@@ -12205,27 +12218,68 @@ def _direction_scan_once(
     return 0, False, True, False
 
 
-def _direction_visitor(
-    config: RuntimeConfig,
-    harness: str,
-    sid: str,
-    wanted: set[str],
-    matches: dict[str, tuple[bytes, DirectionText, dict[str, Any]]],
-    ambiguous: set[str],
-) -> Callable[[bytes], None]:
-    def visit(raw: bytes) -> None:
-        for record, fact, _ in _instruction_facts(config, raw, harness, sid):
-            fact_id = str(fact["fact_id"])
-            if fact_id not in wanted:
-                continue
-            signature = _direction_signature(record, harness)
-            previous = matches.get(fact_id)
-            if previous is not None and previous[0] != signature:
-                ambiguous.add(fact_id)
-            elif previous is None:
-                matches[fact_id] = (signature, _direction_words(config, record, harness), fact)
+@dataclasses.dataclass
+class _DirectionMatches:
+    wanted: set[str]
+    matches: dict[str, tuple[bytes, DirectionText, dict[str, Any]]] = dataclasses.field(
+        default_factory=dict
+    )
+    ambiguous: set[str] = dataclasses.field(default_factory=set)
+    legacy: set[str] = dataclasses.field(default_factory=set)
+    native: set[str] = dataclasses.field(default_factory=set)
 
-    return visit
+    def visit(
+        self, config: RuntimeConfig, harness: str, sid: str, raw: bytes, *, words: bool
+    ) -> None:
+        for record, fact, _, event in _instruction_facts(config, raw, harness, sid):
+            current = str(fact["fact_id"])
+            keys = {current} if words else set()
+            if current in self.wanted and event.get("record_id"):
+                self.native.add(current)
+            # Before UUID admission, an explicit id already participated in the hash.
+            # An id-less row can occupy the old key itself, so group it before lookup.
+            if harness == "claude" and "turn_id" not in event:
+                old = _fact_identity(event, "steer", None)
+                if old in self.wanted:
+                    self.legacy.add(old)
+                    keys.add(old)
+            for key in keys & self.wanted:
+                signature = (
+                    records.record_fingerprint(record)
+                    if key in self.legacy
+                    else _direction_signature(record, harness)
+                )
+                previous = self.matches.get(key)
+                if previous is None:
+                    text = _direction_words(config, record, harness) if words else DirectionText("")
+                    self.matches[key] = signature, text, fact
+                elif previous[0] != signature:
+                    self.ambiguous.add(key)
+
+
+def legacy_directions(
+    config: RuntimeConfig, path: str, sid: str, wanted: set[str]
+) -> dict[str, dict[str, Any] | None]:
+    """Only old Claude identities, grouped before any tail, page or timeline reduction.
+
+    None refuses even a direct match under that key. Never retain the source words for
+    saved references or retry a background scan against a moving session.
+    """
+    if not wanted:
+        return {}
+    stamp = transcript_stamp(path)
+    if stamp is None:
+        return dict.fromkeys(wanted)
+    group = _DirectionMatches(wanted)
+    visit = functools.partial(group.visit, config, "claude", sid, words=False)
+    scans = _scan_user_ranges(config, path, stamp, visit)
+    if any(scan.state != "ok" for scan in scans) or transcript_stamp(path) != stamp:
+        return dict.fromkeys(wanted)
+    # An opening range can confirm a native copy. It cannot prove uniqueness
+    # for a legacy reference beyond the allowance of a direction lookup.
+    if not scans[0].reached_start or any(scan.skipped for scan in scans):
+        return dict.fromkeys(wanted - group.native)
+    return {key: None if key in group.ambiguous else group.matches[key][2] for key in group.legacy}
 
 
 def direction_lookups(
@@ -12240,11 +12294,6 @@ def direction_lookups(
         config, state, harness, sid
     )
     wanted = set(fact_ids)
-    matches: dict[str, tuple[bytes, DirectionText, dict[str, Any]]] = {}
-    ambiguous: set[str] = set()
-
-    visit = _direction_visitor(config, harness, sid, wanted, matches, ambiguous)
-
     # A working session appends to its record every few seconds, and a press that lands while
     # the agent writes would otherwise be refused at random. Each attempt is a whole scan of an
     # unchanged file, so the ruling that an append refuses the read holds; only the number of
@@ -12254,8 +12303,8 @@ def direction_lookups(
         stamp = transcript_stamp(path) if path else None
         if not path or stamp is None:
             return [DirectionLookup(DirectionText("")) for _ in fact_ids]
-        matches.clear()
-        ambiguous.clear()
+        group = _DirectionMatches(wanted)
+        visit = functools.partial(group.visit, config, harness, sid, words=True)
         outcome = _direction_scan_once(config, path, harness, stamp, visit)
         if outcome is None:
             return [DirectionLookup(DirectionText("")) for _ in fact_ids]
@@ -12266,8 +12315,8 @@ def direction_lookups(
             break
     return [
         _direction_result(
-            matches.get(fact_id),
-            fact_id in ambiguous,
+            group.matches.get(fact_id) if not bounded or fact_id not in group.legacy else None,
+            fact_id in group.ambiguous,
             stable,
             bounded,
             scanned,
@@ -13158,9 +13207,7 @@ def _semantic_actor_claim(source_event: dict[str, Any], raw_kind: str) -> str:
     return ""
 
 
-def _semantic_fact_from_event(
-    source_event: dict[str, Any], raw_kind: str, fact_type: str, work_item_id: str
-) -> dict[str, Any]:
+def _fact_identity(source_event: Mapping[str, Any], raw_kind: str, record_id: Any) -> str:
     # `record_id` joined the hash on 2026-09-12 (DRC-4544 item 2), and only
     # when present. `_dedupe_project_events` already keys on it, so two events
     # differing in nothing else both survive as facts, and without it here
@@ -13182,8 +13229,7 @@ def _semantic_fact_from_event(
     # words had a title that carried the tag, the strip took it off, and every reading stored
     # before it cited an id that no longer existed (DRC-4935). `ID_TITLE_FIELD` holds the title
     # as it was hashed, so those ids stay what they were while the published title is clean.
-    record_id = source_event.get("record_id")
-    fact_id = _semantic_id(
+    return _semantic_id(
         "fact",
         raw_kind,
         source_event.get("harness"),
@@ -13195,6 +13241,12 @@ def _semantic_fact_from_event(
         source_event.get(ID_TITLE_FIELD) or source_event.get("title"),
         *((record_id,) if record_id not in (None, "") else ()),
     )
+
+
+def _semantic_fact_from_event(
+    source_event: dict[str, Any], raw_kind: str, fact_type: str, work_item_id: str
+) -> dict[str, Any]:
+    fact_id = _fact_identity(source_event, raw_kind, source_event.get("record_id"))
     fact: dict[str, Any] = {
         "fact_id": fact_id,
         "at": source_event.get("at"),
@@ -13917,6 +13969,45 @@ def _semantic_model(
             "candidate_goal_shifts": [],
         },
     }
+
+
+def _history_directions(
+    config: RuntimeConfig,
+    paths: Mapping[tuple[str, str], str],
+    history: Mapping[str, Any],
+    source: Iterable[dict[str, Any]],
+) -> dict[str, list[dict[str, Any]]]:
+    """Replace old history buckets with source facts, never copy a review to a contender."""
+    pending: dict[str, dict[str, float]] = {}
+    for row in history.get("events", []):
+        fact = records.as_dict(row.get("fact")) if isinstance(row, dict) else {}
+        harness, sid = _fact_session_identity(fact, "source_session")
+        if (
+            harness == "claude"
+            and (harness, sid) in paths
+            and fact.get("type") == "user_message"
+            and not records.as_dict(fact.get("branch")).get("record_id")
+        ):
+            pending.setdefault(sid, {})[str(fact.get("fact_id"))] = fact.get("at", 0)
+    replacements: dict[str, list[dict[str, Any]]] = {}
+    for sid, times in pending.items():
+        resolved = legacy_directions(config, paths["claude", sid], sid, set(times))
+        for key, verified in resolved.items():
+            if verified and verified["at"] == times[key]:
+                if verified["fact_id"] != key:
+                    replacements[key] = [verified]
+                del times[key]
+    # When uniqueness is unproven, retire the overlapping history row as a group.
+    # Only records independently admitted by the tail or backfill can take its place.
+    for event in source:
+        if event.get("kind") != "steer" or event.get("harness") != "claude" or event.get("turn_id"):
+            continue
+        stamps = pending.get(str(event.get("sid")))
+        if stamps and stamps.get(key := _fact_identity(event, "steer", None)) == event["at"]:
+            replacements.setdefault(key, []).append(
+                _semantic_fact_from_event(event, "steer", "user_message", "")
+            )
+    return replacements
 
 
 def _history_sources(
@@ -14664,6 +14755,7 @@ def collect(  # noqa: PLR0913, PLR0915 - the press's window rides beside the foc
     history_events: list[dict[str, Any]] = []
     gate_events: list[dict[str, Any]] = []
     history_source_scans: dict[str, dict[str, Any]] = {}
+    transcript_paths: dict[tuple[str, str], str] = {}
     tool_report_scans: list[dict[str, Any]] = []
     unavailable: list[dict[str, str]] = []
     briefings = 0
@@ -14719,6 +14811,7 @@ def collect(  # noqa: PLR0913, PLR0915 - the press's window rides beside the foc
                 sinks=(events, history_events, history_source_scans, unavailable),
             )
             continue
+        transcript_paths[harness, sid] = transcript_path
         result = _observe_session(
             config,
             state,
@@ -14793,6 +14886,9 @@ def collect(  # noqa: PLR0913, PLR0915 - the press's window rides beside the foc
     gate_events.extend(project_gate_rows)
     briefings += prepared
     history = semantic_history.read(config, state, history_project)
+    replacements = _history_directions(
+        config, transcript_paths, history, [*events, *history_events]
+    )
     _scope_gate_events(events, history_events, gate_events, None, child_assignments, history)
 
     timeline = _project_timeline(
@@ -14806,6 +14902,7 @@ def collect(  # noqa: PLR0913, PLR0915 - the press's window rides beside the foc
     if update_history:
         history_timeline = _dedupe_project_events(history_events)
         history_semantic = _semantic_model(history_timeline, observers, now=now)
+        history_semantic["direction_replacements"] = replacements
         history = semantic_history.update(
             config,
             state,
@@ -14816,6 +14913,8 @@ def collect(  # noqa: PLR0913, PLR0915 - the press's window rides beside the foc
             now=now,
             source_scans=history_source_scans,
         )
+    elif replacements:
+        history["events"] = semantic_history.reconcile_directions(history["events"], replacements)
     semantic = _with_command_attention(
         _semantic_for_focus(
             _merge_semantic_history(semantic, history, now=now),
