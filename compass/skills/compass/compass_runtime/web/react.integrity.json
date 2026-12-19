@@ -1,8 +1,8 @@
 {
   "document": {
-    "bytes": 2679835,
+    "bytes": 2679959,
     "file": "react.html",
-    "sha256": "15748b902c9d297e3ad70af048d313484f77a837608fb550854d8bcaeb35ff13"
+    "sha256": "a0dcb5308060a92a6abb2f1ffcbff47c3e9135e6fd89d6b1b4d6a564b3e3569a"
   },
   "format": 1,
   "frontend": "react",
@@ -951,7 +951,7 @@
       },
       {
         "file": "frontend/src/intent/work.ts",
-        "sha256": "7ada7c1d0f6138747a325a9a1d50f3934797b1f8a24a69a73fb8d860ee3fea58"
+        "sha256": "6e16fcea64ed9c911ffaa46320e4c05ffc512bb8cdc0f44828fb6ad71f138a74"
       },
       {
         "file": "frontend/src/language/glossary.ts",
