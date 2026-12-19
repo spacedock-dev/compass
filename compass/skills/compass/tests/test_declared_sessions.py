@@ -858,7 +858,12 @@ class GroupWrites(LeaseRoute):
                     port,
                     "POST",
                     "/api/annotate",
-                    {"harness": "claude", "sid": REAL_SHORT, "group": "x" * 40},
+                    {
+                        "harness": "claude",
+                        "sid": REAL_SHORT,
+                        "expected_resume_id": REAL_SID,
+                        "group": "x" * 40,
+                    },
                 )[0],
             )
         application.config = dataclasses.replace(self.config, annotations_enabled=False)
@@ -996,7 +1001,12 @@ class GroupWrites(LeaseRoute):
                 port,
                 "POST",
                 "/api/annotate",
-                {"harness": "claude", "sid": REAL_SHORT, "group": "a\nb\u202ec"},
+                {
+                    "harness": "claude",
+                    "sid": REAL_SHORT,
+                    "expected_resume_id": REAL_SID,
+                    "group": "a\nb\u202ec",
+                },
             )
             self.assertEqual((200, True), (status, answer.get("persisted")))
             self.assertEqual("a b c", self.entry()["group"])

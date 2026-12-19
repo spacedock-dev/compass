@@ -8583,6 +8583,62 @@ class AnnotateRouteTest(unittest.TestCase):
         finally:
             conn.close()
 
+    def test_a_reader_keeps_their_pi_note_when_a_spaced_id_is_saved_or_cleared(self) -> None:
+        config, state = self._runtime()
+        path = Path(annotation_store.store_path(config))
+        with self._serving(cli.build_application(config, state, clock=time.time)) as port:
+
+            def send(sid: str, **change: Any) -> Any:
+                body = {"harness": "pi", "sid": sid, **change}
+                reply = terminal_client.post(port, "/api/annotate", body)
+                self.assertEqual(200, reply.status)
+                return reply.data
+
+            self.assertEqual("stored", send("abc", goal="Mine", group="Work")["outcome"])
+            before = path.read_bytes()
+            for sid in ("abc ", " abc"):
+                for edit in ({"clear": True}, {"group": "Other"}, {"goal": "Other"}):
+                    with self.subTest(sid=sid, edit=edit):
+                        answer = send(sid, **edit)
+                        self.assertEqual("refused", answer["outcome"])
+                        self.assertFalse(answer["persisted"])
+                        self.assertEqual("unmatchable_session", answer["reason"]["code"])
+                        self.assertIn("Keep a copy", answer["reason"]["message"])
+                        self.assertNotIn("Codex", answer["reason"]["message"])
+                        self.assertIsNone(answer["revision"])
+                        self.assertIsNone(answer["removed"])
+                        self.assertEqual("untouched", answer["summary"])
+                        self.assertEqual(before, path.read_bytes())
+
+    def test_a_reader_cannot_group_a_replacement_or_confirm_its_label(self) -> None:
+        config, state = self._runtime(claude_ids=("abcd1234-new",))
+        self.assertEqual(
+            "stored", annotation_store.annotate(config, state, "pi", "other", goal="Mine")
+        )
+        path = Path(annotation_store.store_path(config))
+        with self._serving(cli.build_application(config, state, clock=time.time)) as port:
+
+            def send(group: str, **proof: str) -> Any:
+                body = {"harness": "claude", "sid": "abcd1234", "group": group, **proof}
+                reply = terminal_client.post(port, "/api/annotate", body)
+                self.assertEqual(200, reply.status)
+                return reply.data
+
+            for existing in (False, True):
+                if existing:
+                    saved = send("Work", expected_resume_id="abcd1234-new")
+                    self.assertEqual(("stored", "Work"), (saved["outcome"], saved["saved_group"]))
+                before = path.read_bytes()
+                for proof in ({"expected_resume_id": "abcd1234-old"}, {}):
+                    for group in ("Work", ""):
+                        with self.subTest(existing=existing, proof=proof, group=group):
+                            answer = send(group, **proof)
+                            self.assertEqual("refused", answer["outcome"])
+                            self.assertFalse(answer["persisted"])
+                            self.assertIsNone(answer["saved_group"])
+                            self.assertEqual("unmatchable_session", answer["reason"]["code"])
+                            self.assertEqual(before, path.read_bytes())
+
     def test_a_reader_cannot_share_or_clear_a_note_through_a_lossy_codex_id(self) -> None:
         config, state = self._runtime()
         path = Path(annotation_store.store_path(config))
@@ -8660,7 +8716,12 @@ class AnnotateRouteTest(unittest.TestCase):
         )
         with self._serving(cli.build_application(config, state, clock=time.time)) as port:
             for sid, outcome in (("abcd1234", "refused"), ("12345678", "unchanged")):
-                body = {"harness": "claude", "sid": sid, "group": ""}
+                body = {
+                    "harness": "claude",
+                    "sid": sid,
+                    "group": "",
+                    "expected_resume_id": sid + ("-only" if sid == "12345678" else "-first"),
+                }
                 reply = terminal_client.post(port, "/api/annotate", body)
                 self.assertEqual(200, reply.status)
                 self.assertEqual(outcome, reply.data["outcome"])
