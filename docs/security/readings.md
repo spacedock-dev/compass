@@ -462,7 +462,7 @@ folder's `origin` wherever the call ran. One that names none counts only when th
 folder or a checkout of the same remote, so a `cd` into another clone does not count (`command cd` and
 `builtin cd` move the directory as `cd` does), and a directory the shell decides (a variable, a command
 substitution, a conditional `cd`, or an `eval`, `source`, `.` or a variable's value run earlier in the call) binds nothing.
-`gh pr checks --web` only opens a browser, so it reads nothing and is not published as a CI read. A poll set up by
+Neither command counts for help, browser views or invalid flags. A poll set up by
 `GH_HOST`, `GH_ENTERPRISE_TOKEN` or an exported `GH_REPO` in the same call binds nothing; a variable
 exported in an earlier call is not seen. Any other poll, and every poll in a folder with no `origin` on
 `github.com` or when `--no-git` is set, is published as a plain command with its exit status and counts for

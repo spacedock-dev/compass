@@ -10530,6 +10530,10 @@ tiers exist to refuse.
   `pr-link` or a created pull request is often recorded after the first poll and the entry cache never sees one
   arrive. The live estimate replays each call position, so a poll made before the record shows unbound there
   until the next replay, and the stored reading reads the full transcript.
+- **Recorded options.** Both commands skip help, browser launches and unrecognized or malformed
+  flags, even in the background. In `-vh`, the second letter asks for help. In `-vRacme/widgets`,
+  everything after `R` names the repository. A value can also take the next word. The last boolean
+  setting wins, except that `gh` prints help even for `-h=false`. A bare `--` ends option parsing.
 - **Edges closed 2026-10-28.** `gh pr checks --web` (or `-w`) only opens a browser and exits 0 whatever the
   checks say, so it is not a CI read, as `gh run view` without `--exit-status` is not. `command cd` and
   `builtin cd` run the builtin and move the directory like `cd`. A call that runs `eval` or a variable's value

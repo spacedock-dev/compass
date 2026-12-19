@@ -44,7 +44,7 @@ from . import git_status, supervise
 from . import io as runtime_io
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable, Mapping, Sequence
+    from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 
     from .config import RuntimeConfig
 
@@ -316,14 +316,26 @@ class Poll:
     valid: bool = True
 
 
-# Options that take a value, by command: the word after one is not the positional target.
-_POLL_VALUE_FLAGS: Final = {
-    "pr_checks": frozenset({"-i", "--interval", "--json", "-q", "--jq", "-t", "--template"}),
-    "run_view": frozenset(
-        {"-j", "--job", "-a", "--attempt", "--json", "-q", "--jq", "-t", "--template"}
-    ),
+_POLL_SHORT: Final = {
+    "R": "repo",
+    "q": "jq",
+    "t": "template",
+    "w": "web",
+    "i": "interval",
+    "v": "verbose",
+    "j": "job",
+    "a": "attempt",
 }
-_REPO_FLAGS: Final = ("-R", "--repo")
+_POLL_VALUES: Final = {
+    "pr_checks": {"repo", "json", "jq", "template", "interval"},
+    "run_view": {"repo", "json", "jq", "template", "attempt", "job"},
+}
+_POLL_SWITCHES: Final = {
+    "pr_checks": {"help", "web", "watch", "required", "fail-fast"},
+    "run_view": {"help", "web", "exit-status", "verbose", "log", "log-failed"},
+}
+_TRUE: Final = {"1", "t", "T", "true", "True", "TRUE"}
+_FALSE: Final = {"0", "f", "F", "false", "False", "FALSE"}
 
 
 def _poll_repository(value: str) -> str | None:
@@ -346,30 +358,77 @@ def _poll_repository(value: str) -> str | None:
     return text if len(parts) == 2 and _github_repository(text) else None
 
 
-def _poll_operands(kind: str, rest: Sequence[str]) -> tuple[list[str], list[str]]:
-    """The `--repo` values and the positional words among a poll's arguments."""
-    repos: list[str] = []
+def _poll_value(name: str, value: str) -> bool:
+    if name not in ("interval", "attempt"):
+        return bool(value)
+    if not value.isascii() or value.strip() != value:
+        return False
+    try:
+        number = int(value, 0)
+    except ValueError:
+        return False
+    if name == "attempt":
+        return not value.startswith(("-", "+")) and 0 <= number < 2**64
+    return -(2**63) <= number < 2**63
+
+
+@dataclass
+class _PollOptions:
+    kind: str
+    repos: list[str]
+    switches: dict[str, bool]
+
+    def consume(self, word: str, words: Iterator[str]) -> bool:
+        """A short value owns the rest of its cluster, even letters like h, w and R."""
+        if word.startswith("--"):
+            name, equals, value = word[2:].partition("=")
+            return self.option(name, value if equals else None, words)
+        for index in range(1, len(word)):
+            # gh 2.107.0 enters help even for -h=false.
+            if word[index] == "h":
+                return False
+            name = _POLL_SHORT.get(word[index], "")
+            if word.startswith("=", index + 1):
+                return self.option(name, word[index + 2 :], words)
+            if name in _POLL_VALUES[self.kind]:
+                return self.option(name, word[index + 1 :] or None, words)
+            if not self.option(name, None, words):
+                return False
+        return word != "-"
+
+    def option(self, name: str, inline: str | None, words: Iterator[str]) -> bool:
+        if name in _POLL_VALUES[self.kind]:
+            value = next(words, "") if inline is None else inline
+            if name == "repo":
+                self.repos.append(value)
+            return _poll_value(name, value)
+        if name not in _POLL_SWITCHES[self.kind]:
+            return False
+        if inline is not None and inline not in _TRUE and inline not in _FALSE:
+            return False
+        self.switches[name] = inline is None or inline in _TRUE
+        return True
+
+    def eligible(self) -> bool:
+        return not (self.switches.get("help") or self.switches.get("web")) and (
+            self.kind == "pr_checks" or self.switches.get("exit-status", False)
+        )
+
+
+def _poll_operands(kind: str, rest: Sequence[str]) -> tuple[_PollOptions, list[str]] | None:
+    """Read eligibility and binding together so a value can never double as a switch."""
+    options = _PollOptions(kind, [], {})
     positional: list[str] = []
-    value_flags = _POLL_VALUE_FLAGS[kind]
-    at = 0
-    while at < len(rest):
-        word = rest[at]
-        at += 1
-        flag, equals, inline = word.partition("=")
+    words = iter(rest)
+    for word in words:
         if word == "--":
-            positional.extend(rest[at:])
+            positional.extend(words)
             break
-        if flag in _REPO_FLAGS:
-            if not equals and at < len(rest):
-                inline, at = rest[at], at + 1
-            repos.append(inline)
-        elif word.startswith("-R") and not word.startswith("--"):
-            repos.append(word[2:])
-        elif flag in value_flags:
-            at += 0 if equals else 1
-        elif not word.startswith("-"):
+        if not word.startswith("-"):
             positional.append(word)
-    return repos, positional
+        elif not options.consume(word, words):
+            return None
+    return options, positional
 
 
 # Environment names that point `gh` at another repository or host. Any word of the call that
@@ -425,6 +484,23 @@ def sets_poll_environment(word: str) -> bool:
     return word.startswith(_POLL_ENVIRONMENT)
 
 
+def recorded_poll(
+    words: Sequence[str], raw: Sequence[str], *, earlier_sets_environment: bool
+) -> tuple[str, Poll | None]:
+    """Only run views with exit status can report failure. A zero also covers pending runs."""
+    command = tuple(words[:3])
+    if command == ("gh", "pr", "checks"):
+        kind = "pr_checks"
+    elif command == ("gh", "run", "view"):
+        kind = "run_view"
+    else:
+        return "", None
+    operands = _poll_operands(kind, words[3:])
+    if operands is None or not operands[0].eligible():
+        return "", None
+    return kind, _poll_target(*operands, raw, earlier_sets_environment)
+
+
 def parse_poll(
     kind: str,
     words: Sequence[str],
@@ -444,19 +520,31 @@ def parse_poll(
     seen. A caller with many polls in one call passes `earlier_sets_environment`, decided once for
     the call, instead of `earlier`: scanning every earlier word for every poll is quadratic.
     """
-    if (
-        earlier_sets_environment
-        or any(word.startswith(_POLL_ENVIRONMENT[1:]) for word in raw)
-        or any(sets_poll_environment(word) for word in earlier)
-    ):
+    operands = _poll_operands(kind, words[3:])
+    if operands is None:
         return Poll(valid=False)
-    repos, positional = _poll_operands(kind, words[3:])
+    return _poll_target(
+        *operands,
+        raw,
+        earlier_sets_environment or any(sets_poll_environment(word) for word in earlier),
+    )
+
+
+def _poll_target(
+    options: _PollOptions,
+    positional: list[str],
+    raw: Sequence[str],
+    earlier_sets_environment: bool,
+) -> Poll:
+    if earlier_sets_environment or any(word.startswith(_POLL_ENVIRONMENT[1:]) for word in raw):
+        return Poll(valid=False)
+    repos = options.repos.copy()
     repos.extend(word.partition("=")[2] for word in raw if word.startswith("GH_REPO="))
     named = {_poll_repository(value) for value in repos}
     if len(named) > 1 or None in named or len(positional) > 1:
         return Poll(valid=False)
     repository = next(iter(named), "") or ""
-    if kind == "run_view":
+    if options.kind == "run_view":
         return _run_view_target(positional[0] if positional else "", repository)
     return _pull_request_target(positional[0] if positional else "", repository)
 
