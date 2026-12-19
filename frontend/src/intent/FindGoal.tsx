@@ -18,7 +18,14 @@ import { usePanel } from './useIntent';
    is what the reader does not yet have. Its title says who reads the prompts, from the same route Analyze names. */
 export function FindGoal() {
   const { ctx, input, session, payload } = usePanel();
-  if (!findGoalOffered(input) || goalSearchNeedsReload(ctx, session)) return null;
+  if (!findGoalOffered(input)) return null;
+  if (goalSearchNeedsReload(ctx, session)) {
+    return (
+      <span className="text-body text-muted-foreground">
+        Reload this page before Compass looks for a goal.
+      </span>
+    );
+  }
   const route = readingRoute(payload, session);
   const label = String(route?.['label'] || '') || 'the model';
   const identity = identityOf(session);

@@ -290,10 +290,15 @@ export async function askForReading(
       }
       return;
     }
-    if (isRecord(answer?.['route'])) {
+    // Only the status and reason checked above can require a reload.
+    const replyRoute =
+      isRecord(answer?.['route']) && answer['route']['reason'] !== 'page-outdated'
+        ? answer['route']
+        : null;
+    if (replyRoute) {
       /* The server's route for this harness now. Kept before the refresh so the sentence below and the
          disclosure it points at agree at once. */
-      showRoute(ctx, String(session['harness'] || ''), answer['route']);
+      showRoute(ctx, String(session['harness'] || ''), replyRoute);
     }
     if (!reply.ok) {
       /* The store refused before anything started: a named cause, not a lost answer. Any other refusal falls
@@ -360,7 +365,7 @@ export async function askForReading(
         'A reading is already in progress for this session. Wait for it to finish; this press did not start another.';
       return;
     }
-    if (isRecord(answer?.['route']) && !answer['route']['provider']) {
+    if (replyRoute && !replyRoute['provider']) {
       const now2 = currentPayload(ctx) ?? payload;
       note.message = routeRefusal(now2, session);
       note['refusal'] = true;

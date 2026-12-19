@@ -614,7 +614,11 @@ export const ReaderCannotFindAGoalUntilReload: Story = {
       'Compass could not confirm what this check would send. No check started. Reload this page and review What is sent.';
     await waitFor(() => expect(card).toHaveTextContent(reload));
     await expect(page.queryByRole('button', { name: 'Find goal' })).toBeNull();
+    await expect(
+      canvasElement.querySelector('[data-next-cockpit-held-field="goal"]'),
+    ).toHaveTextContent('Reload this page before Compass looks for a goal.');
     await args.scenario.board?.refresh?.();
+    await expect(page.queryByRole('button', { name: 'What a reading reads' })).toBeNull();
     await expect(card.querySelector('[data-next-step-line]')).toHaveTextContent(reload);
     await expect(page.queryAllByRole('button', { name: 'Check progress' })).toHaveLength(0);
   },
