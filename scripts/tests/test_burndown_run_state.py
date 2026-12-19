@@ -56,6 +56,36 @@ class SetAndEventTest(TempDirTest):
         super().setUp()
         self.run_dir = make_run(self.root)
 
+    def test_i_see_unknown_after_clearing_either_allowance_or_saving_invalid_minutes(self) -> None:
+        directory = str(self.run_dir)
+        cases = {
+            "clearfix": ("review_minutes=80", "fix_minutes=null"),
+            "clearreview": ("review_minutes=null",),
+            "small": ("review_minutes=30", "fix_minutes=60"),
+            "empty": ("review_minutes=90", "fix_minutes="),
+            "half": ("review_minutes=90",),
+            "otherhalf": ("fix_minutes=60",),
+            "negative": ("review_minutes=90", "fix_minutes=-1"),
+            "boolean": ("review_minutes=90", "fix_minutes=true"),
+        }
+        for name, fields in cases.items():
+            if name.startswith("clear"):
+                code, _, err = run("group", directory, name, "review_minutes=90", "fix_minutes=60")
+                self.assertEqual(code, 0, err)
+            code, _, err = run("group", directory, name, "tier=standard", *fields)
+            self.assertEqual(code, 0, err)
+        run("approve", directory)
+        for name in cases:
+            for stage in ("BUILD", "REVIEW"):
+                code, _, err = run("set", directory, f"groups.{name}.stage", stage)
+                self.assertEqual(code, 0, err)
+        _, status = run_state.report(self.run_dir)
+        page = status.read_text(encoding="utf-8")
+        for name in cases:
+            with self.subTest(group=name):
+                row = page.split(f"<tr><td>{name}</td>")[1].split("</tr>")[0]
+                self.assertIn("<td>REVIEW</td><td>unknown</td>", row)
+
     def test_i_see_the_approved_fix_allowance_after_resuming_review_and_fix(self) -> None:
         directory = str(self.run_dir)
         for tier, total, fix in (

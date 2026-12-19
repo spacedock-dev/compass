@@ -1,12 +1,13 @@
 # Plan
 
-Reads only until approval. Under `--plan`, stop after printing the plan.
+Reads only until approval. `--plan` stops after printing.
 
 ## Load the scope
 
 Page all adapter **Load** collections fully. Body links give context only. Report failed reads
-as unavailable. Defer **repairs** (stale text, missing relations, wrong states) until approval.
-Reserve `Verification` for last. Record `run_state.py scope <run-dir> --planned <n>`.
+as unavailable. Never count unavailable reads as empty.
+Defer **repairs** (stale text, missing relations, wrong states) until approval.
+Keep `Verification` last. Record `run_state.py scope <run-dir> --planned <n>`.
 
 ## Tag each issue
 
@@ -18,8 +19,8 @@ Reserve `Verification` for last. Record `run_state.py scope <run-dir> --planned 
   making behaviour reachable for combined review.
 - **Real payloads.** A parity or shape test plans its fixture from a captured payload
   (`docs/captures/`, a recorded hook, `scripts/session_smoke.py`).
-- **Estimate.** XS 1, S 2, M 3, L 5. Mark an inferred estimate as yours.
-- **Design reference.** When the design read is unavailable, leave the issue out and say so.
+- **Estimate.** XS 1, S 2, M 3, L 5. Label inferred estimates as yours.
+- **Design reference.** If unavailable, omit the issue and say so.
 
 ## Group
 

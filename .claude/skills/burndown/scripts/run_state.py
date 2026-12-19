@@ -31,7 +31,8 @@ GROUP_COLUMNS: tuple[str, ...] = ("Group", "Issues", "Tier", "Stack", "Stage", "
 GROUP_COLUMNS += ("Worktree", "Base", "Head", "PR", "Fix", "Next", "Blocked on")
 GROUP_FIELDS: tuple[str, ...] = ("issues", "tier", "order", "surfaces", "stack", "estimate")
 GROUP_FIELDS += ("branch", "base", "worktree", "pr", "head", "next", "blocked_on")
-GROUP_FIELDS += ("review_minutes", "fix_minutes")
+BUDGET_FIELDS = ("review_minutes", "fix_minutes")
+GROUP_FIELDS += BUDGET_FIELDS
 VERDICTS = {
     "GO": "GO",
     "GO-SF": "GO-SF",
@@ -165,7 +166,7 @@ def write_group(run_dir: Path, group: str, fields: dict[str, object]) -> dict[st
         raise BurndownError(f"unknown group fields {unknown}; known: {', '.join(GROUP_FIELDS)}")
     with bdlib.update_state(run_dir) as state:
         record = state["groups"].setdefault(group, {"stage": "PLAN", "fix_rounds": 0})
-        record.update({k: v for k, v in fields.items() if v is not None})
+        record.update({k: v for k, v in fields.items() if v is not None or k in BUDGET_FIELDS})
         bdlib.append_event_unlocked(run_dir, "group", group=group, **fields)
         return dict(record)
 
@@ -443,8 +444,15 @@ def _scope_svg(history: list[dict[str, Any]]) -> str:
 
 
 def _review_budget(group: dict[str, Any]) -> str:
-    total, fixes = group.get("review_minutes"), group.get("fix_minutes")
+    def minutes(value: object) -> int | float | None:
+        if isinstance(value, (int, float)) and not isinstance(value, bool):
+            return value
+        return None
+
+    total, fixes = minutes(group.get("review_minutes")), minutes(group.get("fix_minutes"))
     if total is None or fixes is None:
+        return "unknown"
+    if not 0 <= fixes <= total < float("inf"):
         return "unknown"
     return f"{total} min including {fixes} min for fixes"
 
