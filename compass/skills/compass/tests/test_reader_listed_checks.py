@@ -155,6 +155,14 @@ class WhatCannotBeACheckIsIgnoredAndDiagnoseSaysSo(ReaderChecksTestCase):
             {reader_checks.NOT_ONE_COMMAND_REASON}, {i["reason"] for i in report["ignored"]}
         )
 
+    def test_the_reader_cannot_list_a_check_behind_four_wrappers(self) -> None:
+        entries = ["env env env env make verify", "env env nice env make verify"]
+        self.list_checks({str(self.cwd): [*entries, "env nice env make test"]})
+        self.assertEqual(1, self.report()["listed"])
+        for entry in entries:
+            self.session.bash(entry, "ok")
+        self.assertEqual([], self.titles())
+
     def test_exit_and_a_wrapped_command_that_cannot_fail_are_ignored(self) -> None:
         entries = ["exit 1", "return 1", "nice true", "sudo true", "xargs echo hi", "sudo ls"]
         self.list_checks({str(self.cwd): [*entries, BAZEL]})

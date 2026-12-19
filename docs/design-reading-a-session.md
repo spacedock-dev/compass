@@ -10682,6 +10682,12 @@ The same rule applies after a command hook rewrites the call (#1614). Compass re
 A bare `read` is a shell builtin. Neither `rtk proxy` nor `rtk bypass` turns it
 into a file read.
 
+Compass looks through up to three wrappers in a command, including when it
+reopens a saved title or checks a command the reader listed. For example,
+`command env rtk git branch -vv` leaves a pass current. Options and assignments
+add no layers. A fourth wrapper ages an earlier pass and cannot earn a new
+one, even around `pytest`.
+
 An older record can call a read a passed command. Compass checks the command again
 even when the record says it could fail. The read supplies no work or support for
 a consistent goal or outcome line, even on a saved reading. A passing test or a

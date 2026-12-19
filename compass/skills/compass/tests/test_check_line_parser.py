@@ -1344,8 +1344,8 @@ class ACiPollingLoopIsReadOnly(CheckLineTestCase):
                 )
         for command, verb in rewrites:
             with self.subTest(command=command):
-                words, filtered = project_context._stripped(command.split())
-                self.assertEqual((verb, True), (words[0], filtered))
+                stripped = project_context._stripped(command.split())
+                self.assertEqual((verb, True), (stripped.words[0], stripped.filtered))
                 self.assertFalse(
                     project_context._ShellCall(0.0, "/w", {"command": command}).changes()
                 )

@@ -2647,8 +2647,7 @@ _DIGITS: Final = re.compile(r"[0-9]+")
 
 ASSIGNMENT_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 _DURATION_RE = re.compile(r"^\d+(?:\.\d+)?[smhd]?$")
-# `time -p` is a pair: its `-p` is the POSIX format flag, not an argument of the timed command.
-_WRAPPER_PAIRS = (["poetry", "run"], ["pipenv", "run"], ["pnpm", "exec"], ["time", "-p"])
+_WRAPPER_PAIRS = (["poetry", "run"], ["pipenv", "run"], ["pnpm", "exec"])
 _UV_VALUE_OPTIONS = frozenset(
     {"--with", "--with-requirements", "--python", "-p", "--project", "--directory", "--extra",
      "--group", "--package", "--env-file", "--index"}
@@ -2661,34 +2660,53 @@ def skip_options(words: list[str], takes_value: frozenset[str]) -> list[str]:
     return words
 
 
+MAX_COMMAND_WRAPPERS: Final = 3
+
+
+class StrippedCommand(NamedTuple):
+    words: list[str]
+    filtered: bool
+    depth: int
+
+    @property
+    def over_limit(self) -> bool:
+        return self.depth > MAX_COMMAND_WRAPPERS
+
+
 def strip_wrappers(
-    words: list[str], *, shorthand: Callable[[list[str]], bool] | None = None
-) -> tuple[list[str], bool]:
-    """Item 3's stripping, and whether `rtk` wrapped the runner (owner, 2026-09-24)."""
-    if tuple(words[:4]) == ("command", "env", "rtk", "read"):
-        return unwrap_rtk(words[2:]), True
+    words: list[str],
+    *,
+    shorthand: Callable[[list[str]], bool] | None = None,
+    listed: Mapping[str, frozenset[str]] | None = None,
+    depth: int = 0,
+) -> StrippedCommand:
+    """Keep the whole title on overflow. A suffix could look like a read when reopened."""
+    original = words
     rtk = False
     while words:
         if ASSIGNMENT_RE.match(words[0]):
             words = words[1:]
-        elif words[0] == "rtk":
+            continue
+        program = os.path.basename(words[0])
+        if words[0] == "rtk":
             # `rtk proxy` and its 1.1.0 name `rtk bypass` are unfiltered: the runner's
             # own output and status pass through, so only another `rtk` form reads the
             # flag alone.
             proxied = words[1:2] in (["proxy"], ["bypass"])
             words, rtk = unwrap_rtk(words), rtk or not proxied
-        elif words[0] in LAUNCH_WRAPPERS and words[0] != "time":
-            launched = launched_words(words)
-            if launched[:1] != ["rtk"]:
-                break
-            words = launched
+        elif program in LAUNCH_WRAPPERS:
+            words = words[1:]
+            while words[:1] == ["-p"]:
+                words = words[1:]
+        elif listed and program in listed:
+            words = skip_options(words[1:], listed[program])
         elif words[:2] == ["uv", "run"]:
             words = skip_options(words[2:], _UV_VALUE_OPTIONS)
         elif words[:2] in _WRAPPER_PAIRS:
             words = words[2:]
-        elif words[0] in ("npx", "bunx", "time") or (shorthand and shorthand(words)):
+        elif words[0] in ("npx", "bunx") or (shorthand and shorthand(words)):
             words = words[1:]
-        elif os.path.basename(words[0]) == "env":
+        elif program == "env":
             command = _env_command(words[1:])
             if command is None:
                 break
@@ -2699,7 +2717,10 @@ def strip_wrappers(
             words = words[1:] if words and _DURATION_RE.match(words[0]) else words
         else:
             break
-    return words, rtk
+        depth += 1
+        if depth > MAX_COMMAND_WRAPPERS:
+            return StrippedCommand(original, rtk, depth)
+    return StrippedCommand(words, rtk, depth)
 
 
 def _env_command(words: list[str]) -> list[str] | None:
@@ -3066,12 +3087,11 @@ def summary_words(line: str) -> list[str]:
         words = shlex.split(line)
     except ValueError:
         words = line.split()
-    while words:
-        stripped, _ = strip_wrappers(launched_words(words))
-        if len(stripped) == len(words):
-            return stripped
-        words = stripped
-    return []
+    command = strip_wrappers(words)
+    if command.over_limit or not command.words:
+        return []
+    head, *args = command.words
+    return [os.path.basename(head) or head, *args]
 
 
 def read_only_report(entry: Mapping[str, Any], line: str | None = None) -> bool:

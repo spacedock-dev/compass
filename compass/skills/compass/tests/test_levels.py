@@ -13,7 +13,7 @@ import unittest
 from typing import TYPE_CHECKING, Any
 from unittest import mock
 
-from compass_runtime import levels, reading
+from compass_runtime import levels, project_context, reading
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -1142,6 +1142,83 @@ class RecordedCreationTest(unittest.TestCase):
         for cmd in ("sed -ni 1p input", "sed -n --in-place=.bak 1p input"):
             with self.subTest(cmd=cmd):
                 self.assert_change(cmd)
+
+    def test_the_reader_keeps_a_pass_after_three_wrappers_around_a_read(self) -> None:
+        for cmd in (
+            "command env rtk git branch -vv",
+            "command env rtk sed -n 1p f",
+            "env -i -u NAME X=1 command -p rtk read f",
+            "rtk time -p env -- cat f",
+            "command nohup exec cat f",
+        ):
+            for codex in (False, True):
+                with self.subTest(cmd=cmd, codex=codex):
+                    (test,) = self.commands(("pytest", ""), (cmd, ""), codex=codex)
+                    for key in ("goal", "line_1"):
+                        row = a_reading(
+                            **{key: criterion(reading.RESULT_CONSISTENT, test["fact_id"])}
+                        )
+                        self.assertEqual(
+                            levels.NONE_OR_LOW, analyze(row, evidence([test], scan())).level
+                        )
+                    self.assertEqual([], self.commands((cmd, ""), codex=codex))
+
+    def test_the_reader_needs_a_fresh_test_after_a_fourth_wrapper(self) -> None:
+        for codex in (False, True):
+            for cmd in (
+                "env env env env cat f",
+                "env env env env pytest",
+                "command time -p env rtk pytest",
+            ):
+                with self.subTest(codex=codex, cmd=cmd):
+                    facts = self.commands(("env env env pytest", ""), (cmd, ""), codex=codex)
+                    self.assertCountEqual(["check", "command"], [f["subject"] for f in facts])
+                    for fact in facts:
+                        row = a_reading(goal=criterion(reading.RESULT_CONSISTENT, fact["fact_id"]))
+                        expected = (
+                            levels.MEDIUM if fact["subject"] == "check" else levels.NOT_ENOUGH
+                        )
+                        self.assertEqual(expected, analyze(row, evidence(facts, scan())).level)
+
+    def test_the_reader_gets_the_same_answer_when_reopening_a_wrapped_read(self) -> None:
+        for codex in (False, True):
+            for depth in (3, 4):
+                cmd = "command " * depth + "cat f"
+                with self.subTest(codex=codex, depth=depth):
+                    (fact,) = self.commands((cmd + " > out", ""), codex=codex)
+                    self.assertEqual("cat f" if depth == 3 else cmd, fact["summary"])
+                    saved = dict(fact, summary=cmd, output_redirected=False)
+                    self.assertEqual(
+                        depth == 3, project_context.for_page(saved).get("read_only", False)
+                    )
+                    harness = "codex" if codex else "claude"
+                    (entry,) = reading.build_ledger([saved], harness, "s", tool_output={})
+                    self.assertEqual(depth == 4, entry["work"])
+                    self.assertFalse(reading.check_supports(entry, reading.RESULT_CONSISTENT, SAVE))
+
+    def test_the_reader_can_cite_a_later_write_after_a_wrapped_redirect(self) -> None:
+        for codex in (False, True):
+            for cmd in ("sed -ni 1p f", "git branch -d old", "proxy read f", "bypass read f"):
+                with self.subTest(codex=codex, cmd=cmd):
+                    facts = self.commands(
+                        ("pytest", ""),
+                        ("command env rtk read f > out", ""),
+                        ("command env rtk " + cmd, ""),
+                        codex=codex,
+                    )
+                    self.assertCountEqual(
+                        ["pytest", "cat f", cmd.removeprefix("proxy ").removeprefix("bypass ")],
+                        [f["summary"] for f in facts],
+                    )
+                    for fact in facts:
+                        row = a_reading(
+                            line_1=criterion(reading.RESULT_CONSISTENT, fact["fact_id"])
+                        )
+                        expected = {
+                            "pytest": levels.MEDIUM,
+                            "cat f": levels.NOT_ENOUGH,
+                        }.get(fact["summary"], levels.NONE_OR_LOW)
+                        self.assertEqual(expected, analyze(row, evidence(facts, scan())).level)
 
     def test_the_reader_sees_a_fourth_wrapper_age_pytest_without_proving_completion(self) -> None:
         cmd = "command env env rtk read f"
