@@ -466,6 +466,9 @@ FORGET_UNTRUSTED = "untrusted"
 DISPLAY_ID_FLOOR = 8
 
 BINDING_EXACT = ""
+SESSION_ID_UNPROVEN = (
+    "Compass cannot match these notes to one session. Keep a copy of your notes outside Compass."
+)
 CODEX_ID_UNPROVEN = (
     "Compass cannot match this goal to one Codex session. Keep a copy of your goal outside Compass."
 )
@@ -1996,14 +1999,14 @@ def _read(config: RuntimeConfig) -> tuple[Annotation, ...]:
 
 
 def _refused_entry(value: Any) -> bool:
-    """Keep unbound Codex records whole, including groups and discard records.
+    """Keep unbound records whole, including groups and discard records.
 
     Otherwise keep keyed revisions a newer build wrote, such as a seventh
     line or a source this one does not know.
     """
     if not isinstance(value, dict):
         return False
-    if codex_id_unproven(value.get("harness"), value.get("sid")):
+    if isinstance(value.get("sid"), str) and session_id_refusal(value.get("harness"), value["sid"]):
         return True
     key = _key(value.get("harness"), value.get("sid"))
     raw = value.get("revisions")
@@ -2630,7 +2633,7 @@ def published(
     if held:
         # A withheld identity does not prove this session owns a record.
         goal_why = DAMAGED_REVISION if damaged else UNREADABLE_REVISION
-        if binding_why in (CLAUDE_ID_UNPROVEN, CODEX_ID_UNPROVEN):
+        if binding_why in (CLAUDE_ID_UNPROVEN, CODEX_ID_UNPROVEN, SESSION_ID_UNPROVEN):
             goal_why = ""
     return {
         "goal": goal,
@@ -2745,20 +2748,23 @@ def _key_part(value: Any) -> str:
     return records.safe_text(value, KEY_CAP_CHARS).strip()
 
 
-def codex_id_unproven(harness: Any, sid: Any) -> bool:
-    """A clipped or masked legacy key could belong to more than one session."""
-    return _key_part(harness) == "codex" and (
-        len(str(sid or "")) >= KEY_CAP_CHARS
+def session_id_refusal(harness: Any, sid: Any) -> str:
+    """At the cap even an intact id could be a longer session's legacy key."""
+    if (
+        not isinstance(sid, str)
+        or len(sid) >= KEY_CAP_CHARS
         or _key_part(sid) != sid
-        or records.SECRET_MARKER in str(sid)
-    )
+        or records.SECRET_MARKER in sid
+    ):
+        return CODEX_ID_UNPROVEN if _key_part(harness) == "codex" else SESSION_ID_UNPROVEN
+    return ""
 
 
 def _key(harness: Any, sid: Any) -> tuple[str, str]:
     """Every writer rejects an empty key."""
-    if codex_id_unproven(harness, sid):
+    if session_id_refusal(harness, sid):
         return "", ""
-    return _key_part(harness), _key_part(sid)
+    return _key_part(harness), sid
 
 
 def _carried(existing: Annotation, updated: Annotation) -> Annotation:
@@ -3507,7 +3513,7 @@ def published_group(entry: Annotation | None) -> dict[str, Any]:
     return {"group": label or None, "group_source": "set" if label else None}
 
 
-def set_group(
+def set_group(  # noqa: PLR0913 - independent write guards and receipts
     config: RuntimeConfig,
     state: RuntimeState,
     harness: Any,
@@ -3515,6 +3521,7 @@ def set_group(
     *,
     reason: MutableMapping[str, str | int] | None = None,
     group: Any,
+    expected_resume_id: str | None = None,
     now: float | None = None,
     diagnostic_sink: Callable[[str], None] = print,
 ) -> str:
@@ -3524,7 +3531,7 @@ def set_group(
     if not config.annotations_enabled or not all(key) or label is None:
         return OUTCOME_REFUSED
     with _locked_store(config, state, diagnostic_sink) as store:
-        refused = _unwritten(config, state, store, key, reason)
+        refused = _unwritten(config, state, store, key, reason, expected_resume_id)
         if store is None or refused:
             return refused
         existing = find(store.entries, *key)
@@ -3549,6 +3556,7 @@ def set_group(
             others,
             reason=reason,
             diagnostic_sink=diagnostic_sink,
+            expected_resume_id=expected_resume_id or None,
             preserve_intent=True,
         )
 
@@ -3610,6 +3618,7 @@ def annotate(  # noqa: PLR0913
             harness,
             sid,
             group=group,
+            expected_resume_id=expected_resume_id,
             now=now,
             reason=reason,
             diagnostic_sink=diagnostic_sink,
