@@ -2326,7 +2326,9 @@ class CollectorFailureBoundaryTest(RuntimeTestCase):
         table: str,
         *,
         title: str = "Check retries",
-        parent: str | bytes = "main-model",
+        parent: str | bytes | None = "main-model",
+        assistant: str | None = None,
+        plan: bool = False,
         child: str | bytes = '{"id":"worker-model"}',
     ) -> dict[str, Any]:
         with tempfile.TemporaryDirectory() as tmp:
@@ -2338,8 +2340,13 @@ class CollectorFailureBoundaryTest(RuntimeTestCase):
                     root, root / "atlas", root / "signal", now
                 )
                 with contextlib.closing(sqlite3.connect(db)) as con, con:
-                    # No assistant model to fill in for an unreadable session model.
-                    con.execute("DELETE FROM session_message WHERE type = 'assistant'")
+                    if assistant is None:
+                        con.execute("DELETE FROM session_message WHERE type = 'assistant'")
+                    else:
+                        con.execute(
+                            "UPDATE session_message SET data = ? WHERE type = 'assistant'",
+                            (assistant,),
+                        )
                     con.execute("UPDATE session_v2 SET model = ? WHERE id = 'ses_work'", (parent,))
                     con.execute(
                         "UPDATE session_v2 SET model = ?, title = ? WHERE id = 'ses_child'",
@@ -2356,14 +2363,54 @@ class CollectorFailureBoundaryTest(RuntimeTestCase):
                         ("ses_idle", None, "/other", "Read the log", stamp, None),
                     ],
                     models={"ses_work": parent, "ses_child": child, "ses_idle": "idle-model"},
+                    messages=[("a", "ses_work", stamp, stamp, assistant)] if assistant else [],
                 )
-            rows, harness = self._opencode_board(root, plan=False)
+            rows, harness = self._opencode_board(root, plan=plan)
             self.assertEqual({"ses_work", "ses_idle"}, rows.keys())
             self.assertIsNone(harness["error"])
             self.assertNotIn("next_step", harness)
             self.assertEqual("idle-model", rows["ses_idle"]["model"])
             work: dict[str, Any] = rows["ses_work"]
             return work
+
+    def test_a_reader_keeps_the_opencode_prompt_and_helper_when_the_assistant_model_is_too_deep(
+        self,
+    ) -> None:
+        assistant = '{"model":{"id":' + "[" * 10000 + "0" + "]" * 10000 + "}}"
+        for parent in (b'{"id":"binary-model"}', None):
+            for plan in (False, True):
+                with self.subTest(parent=parent, plan=plan):
+                    row = self._opencode_labels(
+                        "session_v2", parent=parent, assistant=assistant, plan=plan
+                    )
+                    self.assertIsNone(row["model"])
+                    self.assertEqual("Check the timeout too", row["last_prompt"])
+                    self.assertIn("message history", row["source_gaps"])
+                    (helper,) = row["subagents"]
+                    self.assertEqual("Check retries", helper["name"])
+                    self.assertEqual("worker-model", helper["model"])
+
+    def test_a_reader_sees_only_nonblank_text_as_an_opencode_assistant_model(self) -> None:
+        deep = "[" * 10000 + "0" + "]" * 10000
+        for table in ("session", "session_v2"):
+            for parent in (b'{"id":"binary-model"}', deep, None):
+                for identifier in ({"other": "unusable"}, [42], 42, "  ", "valid-assistant"):
+                    with self.subTest(
+                        table=table, binary=isinstance(parent, bytes), identifier=identifier
+                    ):
+                        assistant = (
+                            {"role": "assistant", "modelID": identifier}
+                            if table == "session"
+                            else {"model": {"id": identifier}}
+                        )
+                        row = self._opencode_labels(
+                            table, parent=parent, assistant=json.dumps(assistant)
+                        )
+                        expected = "valid-assistant" if identifier == "valid-assistant" else None
+                        self.assertEqual(expected, row["model"])
+                        (helper,) = row["subagents"]
+                        self.assertEqual("Check retries", helper["name"])
+                        self.assertEqual("worker-model", helper["model"])
 
     def test_a_reader_sees_the_first_70_characters_of_a_long_opencode_helper_name(self) -> None:
         title = "ordinary title " * 6
@@ -2421,6 +2468,8 @@ class CollectorFailureBoundaryTest(RuntimeTestCase):
             (2, b"\x80\xff"),
             (2, None),
             (2, "   "),
+            (2, " " * 70 + "Check retries"),
+            (1, " " * 70 + "Check retries"),
             (1, "\t "),
             (1, b"\x80\xff"),
         ):
