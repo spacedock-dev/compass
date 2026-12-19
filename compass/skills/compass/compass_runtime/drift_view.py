@@ -1629,41 +1629,6 @@ class Prior:
     answer: str
 
 
-def saved_citations(row: dict[str, Json]) -> set[str]:
-    assessment = records.as_dict(row.get("annotation_assessment"))
-    criteria = records.as_dict(assessment.get("criteria"))
-    priors = row.get("annotation_prior_departures") or ()
-    return {
-        key
-        for criterion in (*criteria.values(), *(item["criterion"] for item in priors))
-        for key in criterion.get("cites", ())
-    }
-
-
-def resolve_citations(row: dict[str, Json], aliases: dict[str, dict[str, Json] | None]) -> None:
-    """Translate only the published copies. The next append can invalidate an old citation."""
-
-    def resolved(criterion: dict[str, Json]) -> dict[str, Json]:
-        cites = []
-        for key in criterion.get("cites", ()):
-            if key not in aliases:
-                cites.append(key)
-            elif fact := aliases[key]:
-                cites.append(fact["fact_id"])
-        return {**criterion, "cites": cites}
-
-    assessment = row.get("annotation_assessment")
-    if assessment:
-        row["annotation_assessment"] = {
-            **assessment,
-            "criteria": {key: resolved(value) for key, value in assessment["criteria"].items()},
-        }
-    if priors := row.get("annotation_prior_departures"):
-        row["annotation_prior_departures"] = [
-            {**item, "criterion": resolved(item["criterion"])} for item in priors
-        ]
-
-
 def prior_departures(  # noqa: C901 - one continue per rule an earlier departure must pass
     stored: Json, shape: Shape | None, entries: list[Entry]
 ) -> list[Prior]:

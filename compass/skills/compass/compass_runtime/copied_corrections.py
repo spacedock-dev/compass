@@ -28,7 +28,7 @@ from compass_runtime.config import (
     remove_state_file,
 )
 
-from . import codex_holds, drift_view, observer, project_context, reading, records, transcripts
+from . import codex_holds, observer, project_context, reading, records, transcripts
 from . import io as runtime_io
 from . import state as runtime_state
 
@@ -607,12 +607,12 @@ def _resolve_saved(
 ) -> Held:
     wanted = {match["fact_id"] for match in held.matches}
     wanted.update(pair[0] for pair in row.get("annotation_settled_facts") or ())
-    wanted.update(drift_view.saved_citations(row))
+    wanted.update(reading.saved_citations(row))
     aliases = project_context.legacy_directions(config, path, sid, wanted)
     if not aliases:
         return held
     reading.resolve_reviews(row, aliases)
-    drift_view.resolve_citations(row, aliases)
+    reading.resolve_citations(row, aliases)
     matches: list[Match] = []
     for match in held.matches:
         current = reading.resolved_direction(match["fact_id"], match["at"], aliases)

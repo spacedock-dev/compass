@@ -2072,6 +2072,44 @@ def replayed_helper(row: Mapping[str, Any], key: str, returned: Any) -> bool:
     )
 
 
+def saved_citations(row: dict[str, Any]) -> set[str]:
+    assessment = records.as_dict(row.get("annotation_assessment"))
+    criteria = records.as_dict(assessment.get("criteria"))
+    priors = row.get("annotation_prior_departures") or ()
+    return {
+        key
+        for criterion in (*criteria.values(), *(item["criterion"] for item in priors))
+        # A recorded-write departure cites only writes. Polling it must not
+        # reopen a transcript to search for a reader message.
+        if criterion.get("why") != WHY_RECORDED_WRITE
+        for key in criterion.get("cites", ())
+    }
+
+
+def resolve_citations(row: dict[str, Any], aliases: dict[str, dict[str, Any] | None]) -> None:
+    """Translate only the published copies. The next append can invalidate an old citation."""
+
+    def resolved(criterion: dict[str, Any]) -> dict[str, Any]:
+        cites = []
+        for key in criterion.get("cites", ()):
+            if key not in aliases:
+                cites.append(key)
+            elif fact := aliases[key]:
+                cites.append(fact["fact_id"])
+        return {**criterion, "cites": cites}
+
+    assessment = row.get("annotation_assessment")
+    if assessment:
+        row["annotation_assessment"] = {
+            **assessment,
+            "criteria": {key: resolved(value) for key, value in assessment["criteria"].items()},
+        }
+    if priors := row.get("annotation_prior_departures"):
+        row["annotation_prior_departures"] = [
+            {**item, "criterion": resolved(item["criterion"])} for item in priors
+        ]
+
+
 def resolved_direction(
     key: str, at: float, aliases: Mapping[str, dict[str, Any] | None]
 ) -> str | None:

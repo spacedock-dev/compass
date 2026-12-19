@@ -14887,7 +14887,7 @@ def collect(  # noqa: PLR0913, PLR0915 - the press's window rides beside the foc
     briefings += prepared
     history = semantic_history.read(config, state, history_project)
     replacements = _history_directions(
-        config, transcript_paths, history, [*events, *history_events]
+        config, transcript_paths, records.as_dict(history), [*events, *history_events]
     )
     _scope_gate_events(events, history_events, gate_events, None, child_assignments, history)
 
