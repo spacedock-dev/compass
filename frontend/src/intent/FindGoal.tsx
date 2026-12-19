@@ -8,7 +8,7 @@ import { clock as clockText } from '../observed';
 import { missingSentence } from '../sessions/outline';
 import { ActionButton } from './ActionButton';
 import { foundGoal, findGoalOffered } from './derive';
-import { findGoal, findKey } from './find';
+import { findGoal, findKey, goalSearchNeedsReload } from './find';
 import { identityOf } from './context';
 import { FIND_GOAL_TITLE } from './sentences';
 import { usePanel } from './useIntent';
@@ -19,6 +19,13 @@ import { usePanel } from './useIntent';
 export function FindGoal() {
   const { ctx, input, session, payload } = usePanel();
   if (!findGoalOffered(input)) return null;
+  if (goalSearchNeedsReload(ctx, session)) {
+    return (
+      <span className="text-body text-muted-foreground">
+        Reload this page before Compass looks for a goal.
+      </span>
+    );
+  }
   const route = readingRoute(payload, session);
   const label = String(route?.['label'] || '') || 'the model';
   const identity = identityOf(session);

@@ -658,7 +658,9 @@ On 2026-12-18 the page grew by 976 bytes to withdraw reversed creations, keep ve
 
 On 2026-12-18 the page grew by 2,120 bytes to keep unseen messages open at a shared timestamp, keep earlier Keep coverage and check helper citations against the current assignment and saved window.
 
-The packaged page may be at most **2,677,075 bytes**.
+On 2026-12-19 the page grew by 380 bytes to keep Find goal, the check buttons and the long analysis preview stopped until reload after an outdated-page refusal, say why in the Goal card, and ignore an outdated route on a reply that is not that refusal.
+
+The packaged page may be at most **2,677,455 bytes**.
 
 Codex Steer back, delivery hints, hold receipts and source-backed goal saves package at 2,539,575
 bytes on Node 26.10.0 and pnpm 12.19.0.

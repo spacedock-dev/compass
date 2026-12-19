@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect, userEvent, waitFor, within } from 'storybook/test';
 import { LONG_PLAN } from '../test/longPlan';
-import { DriftScenario, readingScenario } from './drift.scenario';
+import { DriftScenario, healthyRoute, readingScenario } from './drift.scenario';
 import { openSessionTechnicalTab } from './sessionTechnical';
 
 const meta = { title: 'Drift/Long analysis preview', component: DriftScenario } satisfies Meta<
@@ -131,5 +131,49 @@ export const UnavailablePreviewDoesNotStart: Story = {
     await userEvent.keyboard('{Enter}');
     await expect(unavailable.gets).toBe(2);
     await expect(idle.posts).toHaveLength(0);
+  },
+};
+
+export const ReaderLosesTheOldPreviewUntilReload: Story = {
+  args: {
+    scenario: {
+      longPlan: { descriptor: LONG_PLAN, gets: 0 },
+      board: {},
+      readingRefusal: {
+        status: 400,
+        body: { ok: false, reason: 'page-outdated' },
+        posts: 0,
+        after: {
+          reading_routes: {
+            claude: {
+              ...healthyRoute('claude'),
+              words_destination: 'new.example',
+              destination: 'new.example',
+            },
+          },
+        },
+      },
+    },
+  },
+  play: async ({ canvasElement, args }) => {
+    const page = within(canvasElement);
+    const checks = await openSessionTechnicalTab('Check settings', canvasElement);
+    await userEvent.click(
+      await checks.findByRole('button', { name: 'Long check for very long sessions' }),
+    );
+    await checks.findByRole('button', { name: 'Start long analysis' });
+    await expect(canvasElement).toHaveTextContent('Session words: api. Tool output: api.');
+    const card = page.getByRole('region', { name: 'Is it on track?' });
+    await userEvent.click(within(card).getByRole('button', { name: 'Check progress' }));
+    await waitFor(() =>
+      expect(card).toHaveTextContent('Reload this page and review What is sent.'),
+    );
+    await args.scenario.board?.refresh?.();
+    await expect(canvasElement).not.toHaveTextContent('Session words: api. Tool output: api.');
+    await expect(page.queryByRole('button', { name: 'Start long analysis' })).toBeNull();
+    await expect(
+      page.queryByRole('button', { name: 'Long check for very long sessions' }),
+    ).toBeNull();
+    await expect(args.scenario.longPlan?.gets).toBe(1);
   },
 };

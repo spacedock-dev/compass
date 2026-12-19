@@ -123,6 +123,7 @@ export function LongPlanControl({ board }: { readonly board: Board }) {
     };
   }, []);
   if (
+    model.route?.['reason'] === 'page-outdated' ||
     !model.annotate ||
     !model.identity ||
     model.harness !== 'claude' ||

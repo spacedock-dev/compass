@@ -3,6 +3,7 @@ import { compatSessKey } from '../api/identity';
 import type { GoalFindRequest, SessionIdentity } from '../api/types';
 import { policyReason, readingRoute, routeRefusal } from '../drift/route';
 import { DESTINATION_CHANGED, PAGE_OUTDATED, PROVIDER_CHANGED } from '../drift/sentences';
+import { driftCtxFor } from '../drift/state';
 import { isRecord, type Row } from '../observed';
 import { holdsUnclassifiable, responseHoldProof } from '../store/codexHolds';
 import {
@@ -112,10 +113,15 @@ function refusal(
   return FIND_GOAL_REFUSED;
 }
 
+// The Intent panel reads the live route even while Drift holds a reload refusal.
+export function goalSearchNeedsReload(ctx: Ctx, session: Row): boolean {
+  return driftCtxFor(ctx.shell).drift.checksNeedingReload.has(compatSessKey(session));
+}
+
 export async function findGoal(ctx: Ctx, identity: SessionIdentity): Promise<void> {
   const row = liveRow(ctx, identity);
   const input = row ? readInput(ctx, identity, row) : null;
-  if (!row || !input || !findGoalOffered(input)) return;
+  if (!row || !input || !findGoalOffered(input) || goalSearchNeedsReload(ctx, row)) return;
   const key = compatSessKey(row);
   const control = findKey(row);
   if (pendingHas(ctx, control)) return;

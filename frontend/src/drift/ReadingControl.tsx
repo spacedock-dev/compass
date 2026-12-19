@@ -16,7 +16,7 @@ import { PROMPT_SOURCES } from '../sessions/intent';
 import { askForReading, cancelReading, readingOff, readingOn } from './actions';
 import { useDrift } from './context';
 import type { Board } from './flip';
-import { readingsOff, disclosureParts, readingJob, routeRefusal, withheldAge } from './route';
+import { readingsOff, disclosureParts, readingJob, checkRouteRefusal, withheldAge } from './route';
 import {
   absenceAttr,
   CANCEL_FAILED,
@@ -296,9 +296,9 @@ export function ReadingControl({
   /* No reader on this machine: the route's reason stands where the button would be, and no inert button is
      drawn, because there is no press to refuse. A narrowing of
      [NUI-18](../../../docs/design-next-ui.md#nui-18-one-control-primitive-and-an-inert-control-stays-on-the-page)
-     for this one case; every other refusal keeps the inert control and its sentence. `--no-annotations` is one
-     of those, so the store's state is checked first. */
-  const noReader = model.annotate ? routeRefusal(payload, session) : '';
+     for a missing reader. A page that needs reloading keeps this same place for the reload step,
+     even when annotations turn off. */
+  const noReader = checkRouteRefusal(model);
   if (noReader) {
     return (
       <>
@@ -607,7 +607,7 @@ export function RerunControl({
   readonly focusKey?: string;
 }) {
   const { model } = useDrift();
-  if (model.annotate && routeRefusal(model.payload, model.session)) return null;
+  if (checkRouteRefusal(model)) return null;
   const key = model.key;
   return (
     <RunPress
