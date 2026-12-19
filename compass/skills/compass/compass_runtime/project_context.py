@@ -4982,7 +4982,7 @@ _NOT_A_CI_FAILURE = re.compile(
 )
 _GH_FLAG_ERROR = re.compile(
     r"^(?:gh: )?(?:unknown (?:shorthand )?flag:|unknown JSON field:|flag needs an argument:"
-    r"|invalid argument .* for .* flag\b)",
+    r"|cannot use `--|specify only one of --|invalid argument .* for .* flag\b)",
     re.IGNORECASE,
 )
 # gh's longest error is the login prompt, three lines; more than this is not one message.
@@ -5021,16 +5021,17 @@ def _ci_outcome(
         first = _EXIT_CODE_RE.sub("", text, count=1).lstrip()[:_GH_ERROR_LINE_MAX].splitlines()
         if first and _GH_FLAG_ERROR.match(first[0]):
             return "not-recorded", ""
-    if ci == "pr_checks" and outcome == "failed":
+    if ci in ("pr_checks", "run_view") and outcome == "failed":
         # Only exit 1 is a failing check. 8 is pending, 2 a cancelled run and 4 a missing login,
         # and exit 1 also reports a pull request with no CI or a request that failed.
         if exit_code is not None:
-            exited_one = exit_code == 1
+            failure = exit_code == 1
         else:
             exited = _EXIT_CODE_RE.match(text)
-            # Compared as text: a code of thousands of digits is no integer Python will parse.
-            exited_one = exited is not None and exited[1].lstrip("0") == "1"
-        if not exited_one or _gh_error_line(text):
+            # Claude can report a run failure with only the tool error flag.
+            # Compare as text since an exit code may contain thousands of digits.
+            failure = exited[1].lstrip("0") == "1" if exited else ci == "run_view"
+        if not failure or _gh_error_line(text):
             return "not-recorded", ""
     elif ci == "run_view" and outcome == "passed":
         # Exit 0 also means a run still in progress, so only its failure counts.

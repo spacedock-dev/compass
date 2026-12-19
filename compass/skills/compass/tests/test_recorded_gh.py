@@ -13,16 +13,18 @@ class RecordedPolls(unittest.TestCase):
             for suffix in ("", " &"):
                 with self.subTest(adapter=adapter.__name__, command=command + suffix):
                     case = adapter()
-                    self.addCleanup(case.doCleanups)
-                    case.setUp()
-                    if isinstance(case, ClaudeChecksTestCase):
-                        text = f"Exit code {code}\n{output}" if code else output
-                        case.session.bash(command + suffix, text, is_error=bool(code))
-                    else:
-                        case.rollout.command(command + suffix, output, exit_code=code)
-                    with mock.patch("compass_runtime.project_scripts.load", return_value=None):
-                        rows, scan = case.read()
-                    case.doCleanups()
+                    try:
+                        case.setUp()
+                        if isinstance(case, ClaudeChecksTestCase):
+                            text = f"Exit code {code}\n{output}" if code else output
+                            case.session.bash(command + suffix, text, is_error=bool(code))
+                        else:
+                            case.rollout.command(command + suffix, output, exit_code=code)
+                        # These recorded gh calls need no project script discovery.
+                        with mock.patch("compass_runtime.project_scripts.load", return_value=None):
+                            rows, scan = case.read()
+                    finally:
+                        case.doCleanups()
                     polls = [r for r in rows if r["subject"] in ("command", "ci_command")]
                     local = expected not in ("", "foreign")
                     self.assertEqual(int(bool(suffix and local)), scan["background_checks"])
@@ -65,8 +67,16 @@ class RecordedPolls(unittest.TestCase):
             "gh pr checks 7 -x",
             "gh pr checks 7 --interval",
             "gh pr checks 7 --watch=maybe",
-            "gh pr checks 7 -iwrong",
+            "gh pr checks 7 --watch -iwrong",
             "gh pr checks 7 -v",
+            "gh pr checks 7 -",
+            "gh pr checks 7 --watch -i09",
+            "gh pr checks 7 --watch -i9223372036854775808",
+            "gh pr checks 7 --watch -i\u0661",
+            'gh pr checks 7 --watch -i " 5"',
+            "gh run view 42 --exit-status -a+1",
+            "gh run view 42 --exit-status -a18446744073709551616",
+            "gh run view 42 --exit-status -a09",
             "gh run view 42 --exit-status -vR",
             "gh run view 42 --exit-status --watch",
             "gh run view 42 --exit-status -a=-1",
@@ -75,9 +85,9 @@ class RecordedPolls(unittest.TestCase):
             self.check_poll(command, "", 1, "unknown flag: --dry-run")
 
     def test_the_reader_keeps_results_when_values_look_like_switches(self) -> None:
-        self.check_poll("gh pr checks --web -w=false -i5 -- 7", "passed", 0, "build\tpass")
+        self.check_poll("gh pr checks --web -w=false -- 7", "passed", 0, "build\tpass")
         self.check_poll("gh pr checks --json name -thwR -- 7", "failed", 1, "build\tfail")
-        self.check_poll("gh pr checks --interval=5 7", "not-recorded", 8, "pending")
+        self.check_poll("gh pr checks 7", "not-recorded", 8, "pending")
         self.check_poll("gh run view 42 --exit-status=true -vj123", "failed", 1, "failed")
         self.check_poll("gh pr checks 7 --json name -t --help", "passed", 0, "build")
 
@@ -96,3 +106,71 @@ class RecordedPolls(unittest.TestCase):
             "unknown flag: --required\n\nUsage: gh pr checks",
         )
         self.check_poll("gh pr checks 7", "failed", 1, "unknown flag: --dry-run\tfail\t1m")
+        for error in (
+            "unknown shorthand flag: 'x' in -x",
+            "flag needs an argument: --required",
+            'invalid argument "oops" for "--required" flag: must be true or false',
+            "gh: unknown flag: --required",
+            "cannot use `--jq` without specifying `--json`",
+            "specify only one of --log or --log-failed",
+        ):
+            self.check_poll("gh pr checks 7 --required", "not-recorded", 1, error)
+
+    def test_the_reader_skips_polls_that_only_print_usage(self) -> None:
+        for command, error in (
+            (
+                "gh run view 42 --exit-status=true --log --log-failed",
+                "specify only one of --log or --log-failed",
+            ),
+            (
+                "gh run view 42 --exit-status --log --log-failed",
+                "specify only one of --log or --log-failed",
+            ),
+            (
+                "gh run view 42 --exit-status=true --jq .",
+                "cannot use `--jq` without specifying `--json`",
+            ),
+            (
+                "gh pr checks --web -w=false -i5 -- 7",
+                "cannot use `--interval` flag without `--watch` flag",
+            ),
+            ("gh pr checks --interval=5 7", "cannot use `--interval` flag without `--watch` flag"),
+            (
+                "gh pr checks 7 --watch=false -i5",
+                "cannot use `--interval` flag without `--watch` flag",
+            ),
+            (
+                "gh run view 42 --exit-status=false --log --log-failed",
+                "specify only one of --log or --log-failed",
+            ),
+            ("gh pr checks 7 --web=true --json name", "cannot use `--web` with `--json`"),
+            ("gh pr checks 7 --web --json name", "cannot use `--web` with `--json`"),
+            ("gh pr checks 7 --web=false --json name", "cannot use `--web` with `--json`"),
+            ("gh pr checks 7 --fail-fast", "cannot use `--fail-fast` flag without `--watch` flag"),
+            ("gh pr checks 7 --watch --json name", "cannot use `--watch` with `--json` flag"),
+            ("gh pr checks 7 --jq .", "cannot use `--jq` without specifying `--json`"),
+            ("gh pr checks 7 --template x", "cannot use `--template` without specifying `--json`"),
+        ):
+            self.check_poll(command, "", 1, error)
+
+    def test_the_reader_sees_no_run_failure_for_login_or_cancellation(self) -> None:
+        for command in ("gh run view 42 --exit-status", "gh run view 42 --exit-status=true"):
+            for code, output in (
+                (4, "login required"),
+                (2, "cancelled"),
+                (1, "To get started with GitHub CLI, please run:  gh auth login"),
+            ):
+                self.check_poll(command, "not-recorded", code, output)
+            self.check_poll(command, "failed", 1, "build\tfail\t1m")
+
+    def test_the_reader_keeps_failures_with_valid_integer_and_boolean_spellings(self) -> None:
+        for command in (
+            "gh run view 42 --exit-status -a01",
+            "gh pr checks 7 --watch -i05",
+            "gh pr checks 7 --watch --fail-fast --interval=5",
+            "gh run view 42 --exit-status=T --attempt=1 --log",
+            "gh run view 42 --exit-status --log-failed",
+            "gh pr checks 7 --web=F --required",
+            "gh pr checks 7 --json name --jq .",
+        ):
+            self.check_poll(command, "failed", 1, "build\tfail")

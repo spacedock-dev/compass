@@ -10531,7 +10531,8 @@ tiers exist to refuse.
   arrive. The live estimate replays each call position, so a poll made before the record shows unbound there
   until the next replay, and the stored reading reads the full transcript.
 - **Recorded options.** Both commands skip help, browser launches and unrecognized or malformed
-  flags, even in the background. In `-vh`, the second letter asks for help. In `-vRacme/widgets`,
+  flags, even in the background. They skip known conflicts too. For example, `--interval` needs
+  `--watch`, and `--web=false` still conflicts with `--json`. In `-vh`, the second letter asks for help. In `-vRacme/widgets`,
   everything after `R` names the repository. A value can also take the next word. The last boolean
   setting wins, except that `gh` prints help even for `-h=false`. A bare `--` ends option parsing.
 - **Edges closed 2026-10-28.** `gh pr checks --web` (or `-w`) only opens a browser and exits 0 whatever the

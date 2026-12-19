@@ -364,7 +364,9 @@ def _poll_value(name: str, value: str) -> bool:
     if not value.isascii() or value.strip() != value:
         return False
     try:
-        number = int(value, 0)
+        # gh also accepts Go's legacy octal prefix, including 0_7.
+        legacy = re.match(r"^[+-]?0[0-9_]", value)
+        number = int(value, 8 if legacy else 0)
     except ValueError:
         return False
     if name == "attempt":
@@ -377,6 +379,7 @@ class _PollOptions:
     kind: str
     repos: list[str]
     switches: dict[str, bool]
+    values: set[str]
 
     def consume(self, word: str, words: Iterator[str]) -> bool:
         """A short value owns the rest of its cluster, even letters like h, w and R."""
@@ -399,6 +402,7 @@ class _PollOptions:
     def option(self, name: str, inline: str | None, words: Iterator[str]) -> bool:
         if name in _POLL_VALUES[self.kind]:
             value = next(words, "") if inline is None else inline
+            self.values.add(name)
             if name == "repo":
                 self.repos.append(value)
             return _poll_value(name, value)
@@ -410,14 +414,25 @@ class _PollOptions:
         return True
 
     def eligible(self) -> bool:
-        return not (self.switches.get("help") or self.switches.get("web")) and (
-            self.kind == "pr_checks" or self.switches.get("exit-status", False)
-        )
+        if self.switches.get("help") or self.switches.get("web"):
+            return False
+        # gh checks whether --web was supplied, even as --web=false, for JSON output.
+        if "json" in self.values:
+            if "web" in self.switches or self.switches.get("watch"):
+                return False
+        elif self.values & {"jq", "template"}:
+            return False
+        if self.kind == "pr_checks":
+            needs_watch = "interval" in self.values or self.switches.get("fail-fast", False)
+            return not needs_watch or self.switches.get("watch", False)
+        if self.switches.get("log") and self.switches.get("log-failed"):
+            return False
+        return self.switches.get("exit-status", False)
 
 
 def _poll_operands(kind: str, rest: Sequence[str]) -> tuple[_PollOptions, list[str]] | None:
     """Read eligibility and binding together so a value can never double as a switch."""
-    options = _PollOptions(kind, [], {})
+    options = _PollOptions(kind, [], {}, set())
     positional: list[str] = []
     words = iter(rest)
     for word in words:
