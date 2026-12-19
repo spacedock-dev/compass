@@ -19,6 +19,7 @@
           "intent_promotable": true,
           "kind": "steer",
           "phase": "user-role instruction",
+          "record_id": "u0",
           "sid": "a1b2c3d4",
           "source": "timestamped non-meta user-role record",
           "title": "Build the parser with bounded input and preserve every reader-facing explanation and preserve every reader-facin",
@@ -39,11 +40,16 @@
           {
             "actor_claim": "timestamped non-meta user-role record",
             "at": 1899999940.0,
+            "branch": {
+              "harness": "claude",
+              "record_id": "u0",
+              "sid": "a1b2c3d4"
+            },
             "evidence": {
               "confidence": "exact",
               "source": "timestamped non-meta user-role record"
             },
-            "fact_id": "fact:f5058c8ae3398ca9",
+            "fact_id": "fact:6f1c7645fbdcf7b6",
             "intent_promoted": true,
             "scope": "session",
             "source_kind": "steer",
@@ -60,17 +66,17 @@
           "cursors": {
             "claude:a1b2c3d4": {
               "at": 1899999940.0,
-              "event_id": "fact:f5058c8ae3398ca9"
+              "event_id": "fact:6f1c7645fbdcf7b6"
             }
           },
           "event_count": 1,
           "events": [
             {
               "at": 1899999940.0,
-              "event_id": "fact:f5058c8ae3398ca9",
+              "event_id": "fact:6f1c7645fbdcf7b6",
               "event_type": "operator_direction",
               "source_identity": "claude:a1b2c3d4",
-              "source_ref": "fact:f5058c8ae3398ca9",
+              "source_ref": "fact:6f1c7645fbdcf7b6",
               "summary": "Build the parser with bounded input and preserve every reader-facing explanation and preserve every reader-facin…",
               "work_binding": null
             }
@@ -106,9 +112,9 @@
             {
               "at": 1899999940.0,
               "confidence": "derived-deterministic",
-              "derived_from": "fact:f5058c8ae3398ca9",
+              "derived_from": "fact:6f1c7645fbdcf7b6",
               "kind": "operator_intent",
-              "projection_id": "intent:9eccee296ac0e112",
+              "projection_id": "intent:44b98bc2979248a2",
               "summary": "Build the parser with bounded input and preserve every reader-facing explanation and preserve every reader-facin…"
             }
           ],
@@ -118,9 +124,9 @@
         "relations": [
           {
             "confidence": "exact",
-            "from": "intent:9eccee296ac0e112",
+            "from": "intent:44b98bc2979248a2",
             "provenance": "bounded semantic-line extraction",
-            "to": "fact:f5058c8ae3398ca9",
+            "to": "fact:6f1c7645fbdcf7b6",
             "type": "derived_from"
           }
         ],
@@ -227,7 +233,7 @@
     },
     "headers": {
       "Cache-Control": "no-store",
-      "Content-Length": "4329",
+      "Content-Length": "4410",
       "Content-Security-Policy": "frame-ancestors 'none'; object-src 'none'; base-uri 'none'",
       "Content-Type": "application/json"
     },

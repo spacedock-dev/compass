@@ -19,6 +19,7 @@
           "intent_promotable": true,
           "kind": "steer",
           "phase": "user-role instruction",
+          "record_id": "u0",
           "sid": "a1b2c3d4",
           "source": "timestamped non-meta user-role record",
           "title": "Build the parser",
@@ -39,11 +40,16 @@
           {
             "actor_claim": "timestamped non-meta user-role record",
             "at": 1899999940.0,
+            "branch": {
+              "harness": "claude",
+              "record_id": "u0",
+              "sid": "a1b2c3d4"
+            },
             "evidence": {
               "confidence": "exact",
               "source": "timestamped non-meta user-role record"
             },
-            "fact_id": "fact:f4f70f181fd4ddaf",
+            "fact_id": "fact:b366c4a0b86d4a1a",
             "intent_promoted": true,
             "scope": "session",
             "source_kind": "steer",
@@ -60,17 +66,17 @@
           "cursors": {
             "claude:a1b2c3d4": {
               "at": 1899999940.0,
-              "event_id": "fact:f4f70f181fd4ddaf"
+              "event_id": "fact:b366c4a0b86d4a1a"
             }
           },
           "event_count": 1,
           "events": [
             {
               "at": 1899999940.0,
-              "event_id": "fact:f4f70f181fd4ddaf",
+              "event_id": "fact:b366c4a0b86d4a1a",
               "event_type": "operator_direction",
               "source_identity": "claude:a1b2c3d4",
-              "source_ref": "fact:f4f70f181fd4ddaf",
+              "source_ref": "fact:b366c4a0b86d4a1a",
               "summary": "Build the parser",
               "work_binding": null
             }
@@ -106,9 +112,9 @@
             {
               "at": 1899999940.0,
               "confidence": "derived-deterministic",
-              "derived_from": "fact:f4f70f181fd4ddaf",
+              "derived_from": "fact:b366c4a0b86d4a1a",
               "kind": "operator_intent",
-              "projection_id": "intent:e0d41a8484a97394",
+              "projection_id": "intent:c0c9062aba685622",
               "summary": "Build the parser"
             }
           ],
@@ -118,9 +124,9 @@
         "relations": [
           {
             "confidence": "exact",
-            "from": "intent:e0d41a8484a97394",
+            "from": "intent:c0c9062aba685622",
             "provenance": "bounded semantic-line extraction",
-            "to": "fact:f4f70f181fd4ddaf",
+            "to": "fact:b366c4a0b86d4a1a",
             "type": "derived_from"
           }
         ],
@@ -209,7 +215,7 @@
     },
     "headers": {
       "Cache-Control": "no-store",
-      "Content-Length": "3722",
+      "Content-Length": "3803",
       "Content-Security-Policy": "frame-ancestors 'none'; object-src 'none'; base-uri 'none'",
       "Content-Type": "application/json"
     },

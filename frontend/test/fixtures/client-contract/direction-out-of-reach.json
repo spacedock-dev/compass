@@ -4,7 +4,7 @@
   "notes": "A known direction beyond the search allowance is distinct from a missing record, still HTTP 200.",
   "request": {
     "body": {
-      "fact_id": "fact:4aae9c22a7d95d9a",
+      "fact_id": "fact:e5f9d0b7a6d2897f",
       "harness": "claude",
       "sid": "a1b2c3d4"
     },

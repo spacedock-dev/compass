@@ -1118,11 +1118,19 @@ class DirectionReReadTest(_ClaudeSession):
             ).text,
         )
 
-    def test_claude_user_message_ids_still_carry_no_record_id(self) -> None:
-        # Claude spells it `uuid`; joining it to the hash would move every
-        # stored citation of a Claude user message (the 2026-09-12 precedent).
+    def test_a_reader_cannot_open_a_uuid_direction_with_its_old_title_only_citation(self) -> None:
         fact = self.direction()
-        self.assertNotIn("record_id", fact.get("branch") or {})
+        self.assertEqual("u3", fact["branch"]["record_id"])
+        rows = [json.loads(line) for line in self.path.read_text().splitlines()]
+        for row in rows:
+            row.pop("uuid", None)
+        self.path.write_text("".join(json.dumps(row) + "\n" for row in rows))
+        old_id = self.direction()["fact_id"]
+        self.session.save(self.path)
+        self.assertEqual(
+            "",
+            project_context.direction_text(self.config, self.state, "claude", SHORT, old_id).text,
+        )
 
     def test_an_unknown_id_reads_nothing_and_an_older_message_reaches_its_source(self) -> None:
         fact_id = str(self.direction()["fact_id"])

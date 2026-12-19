@@ -1743,10 +1743,13 @@ class PaseoTest(RuntimeTestCase):
                 "timestamp": message["timestamp"],
             },
         }
+        for distinct in ({**message, "uuid": FULL}, queued):
+            with self.subTest(distinct=distinct):
+                path.write_text(json.dumps(message) + "\n" + json.dumps(distinct) + "\n")
+                self.assertEqual(SID, self.get(url)[1]["citations"][0]["uuid"])
         for other in (
-            {**message, "uuid": FULL},
             {**message, "uuid": SID.upper(), "timestamp": "1970-01-01T00:03:21Z"},
-            queued,
+            {**queued, "uuid": SID},
         ):
             with self.subTest(other=other):
                 path.write_text(json.dumps(message) + "\n" + json.dumps(other) + "\n")

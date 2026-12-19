@@ -1,6 +1,6 @@
 {
   "mid_turn": {
-    "fact_id": "fact:7494d9934b1b9fb0",
+    "fact_id": "fact:597b40dd14eb2cfa",
     "at": 1790218900.0,
     "type": "user_message",
     "source_kind": "steer",
@@ -16,10 +16,15 @@
     "source_session": {
       "harness": "claude",
       "sid": "4a1c9e7d"
+    },
+    "branch": {
+      "harness": "claude",
+      "sid": "4a1c9e7d",
+      "record_id": "u5"
     }
   },
   "answer": {
-    "fact_id": "fact:c7520ad692641e39",
+    "fact_id": "fact:d1960fe3ca26fa5b",
     "at": 1790218825.0,
     "type": "user_message",
     "source_kind": "steer",
@@ -35,6 +40,11 @@
     "source_session": {
       "harness": "claude",
       "sid": "4a1c9e7d"
+    },
+    "branch": {
+      "harness": "claude",
+      "sid": "4a1c9e7d",
+      "record_id": "u7"
     }
   }
 }

@@ -16,11 +16,16 @@
         {
           "actor_claim": "timestamped non-meta user-role record",
           "at": 1899998200.0,
+          "branch": {
+            "harness": "claude",
+            "record_id": "u2",
+            "sid": "a1b2c3d4"
+          },
           "evidence": {
             "confidence": "exact",
             "source": "timestamped non-meta user-role record"
           },
-          "fact_id": "fact:4aae9c22a7d95d9a",
+          "fact_id": "fact:e5f9d0b7a6d2897f",
           "intent_promoted": true,
           "ordinal": 3,
           "scope": "session",
@@ -60,11 +65,16 @@
         {
           "actor_claim": "timestamped non-meta user-role record",
           "at": 1899996400.0,
+          "branch": {
+            "harness": "claude",
+            "record_id": "u0",
+            "sid": "a1b2c3d4"
+          },
           "evidence": {
             "confidence": "exact",
             "source": "timestamped non-meta user-role record"
           },
-          "fact_id": "fact:1b3f7a63986acb47",
+          "fact_id": "fact:6f87d42402c82d11",
           "intent_promoted": true,
           "ordinal": 1,
           "scope": "session",
@@ -93,7 +103,7 @@
     },
     "headers": {
       "Cache-Control": "no-store",
-      "Content-Length": "1464",
+      "Content-Length": "1592",
       "Content-Security-Policy": "frame-ancestors 'none'; object-src 'none'; base-uri 'none'",
       "Content-Type": "application/json"
     },

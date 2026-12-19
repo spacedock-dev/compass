@@ -36,7 +36,7 @@
       "method": "POST",
       "name": "annotate-direction-added",
       "route": "/api/annotate",
-      "sha256": "e401990d5786a66d6d6b5dd62e7037177a0a18e3380ff1de352b57e4afe13c64",
+      "sha256": "075109c9ccf05164367899828a006aaf50b53080001f2c805cc00376e9620b21",
       "status": 200
     },
     {
@@ -211,70 +211,70 @@
       "method": "GET",
       "name": "context-focused-drift",
       "route": "/api/project-context",
-      "sha256": "3ac5d422f3b96544a559d7c1860772987c806ff6d02df2999fecfdd289a3a470",
+      "sha256": "701363fb12be6740b86964acf1edf4417923e1c434fb335a185d560cbd39eb17",
       "status": 200
     },
     {
       "method": "GET",
       "name": "context-focused-drift-completed",
       "route": "/api/project-context",
-      "sha256": "967f68ec958e2231dbddc6f2799360517736c57df8a402c611fcf7e2a0856b58",
+      "sha256": "e47eda037188a0b79b6159831915408280cb34d077d82de5e60444f4cbdcbea0",
       "status": 200
     },
     {
       "method": "GET",
       "name": "context-focused-drift-held",
       "route": "/api/project-context",
-      "sha256": "c1b856afa0e96014e6a58ea45757a52d0afad0253278e2dd0508446168403613",
+      "sha256": "2a2f285cb86d00a6e66fafb185e522c9cfa6a3fc2a7c3ca276dff206fea64689",
       "status": 200
     },
     {
       "method": "GET",
       "name": "context-focused-drift-inaccurate",
       "route": "/api/project-context",
-      "sha256": "b4f19c1cf69e4c0d64f000e50cc99d0e1852e50191876daba10e16178bdcb95b",
+      "sha256": "e37006961f1ad9a94d9c91fffb74d26cc94d9f7842ad868e045b5ed598b3e0fb",
       "status": 200
     },
     {
       "method": "GET",
       "name": "context-focused-drift-medium",
       "route": "/api/project-context",
-      "sha256": "76b014f43279788af6bca298b3435a78da12d56eddb43d633dc029eba129e2a5",
+      "sha256": "f0dfd37e96e748d2a38b47ae178e006d534bb844de1698208da861cdccd659da",
       "status": 200
     },
     {
       "method": "GET",
       "name": "context-focused-drift-missing-evidence",
       "route": "/api/project-context",
-      "sha256": "3e04345f6bdd6858b138e99c868e9ab17cdecd7039c0c44aed6034b84a835a28",
+      "sha256": "55658567e1a65d984c2de5044316c13b1f36772471f273b6b1c3b35474fdf10f",
       "status": 200
     },
     {
       "method": "GET",
       "name": "context-focused-drift-stale",
       "route": "/api/project-context",
-      "sha256": "10e6eafe3f4af9cc762b7ece184a4f464d6bf63b8412fe2b06dc5cf34432c66e",
+      "sha256": "5dec4a7349cd2e883df6b63f6949345a24d087edbd19365925459da3727deecd",
       "status": 200
     },
     {
       "method": "GET",
       "name": "context-focused-drift-withdrawn",
       "route": "/api/project-context",
-      "sha256": "bb1235bc4621e13cde4611eb1c3f595d41dd85ce6c90e6a183d7de4ed53b0f20",
+      "sha256": "31a0fedde39d92c5f5a55ed1a3612c10c7eb8e239cb6201c265ef82e9e9fed19",
       "status": 200
     },
     {
       "method": "GET",
       "name": "context-focused-facts",
       "route": "/api/project-context",
-      "sha256": "d1a39130d3506290f47c7a8c4660c7d87b5f56222fee194b29da6ff0e422a473",
+      "sha256": "ddde45369c07522ee9cf457f5f0944f203cdeb2992df8dc723933ff8aa6d41fe",
       "status": 200
     },
     {
       "method": "GET",
       "name": "context-focused-prompts",
       "route": "/api/project-context",
-      "sha256": "58e7c195566150f8711e461fbc0e8f1582dd847dc009e03d940a1ccf5181448d",
+      "sha256": "e68a97c0108994465ce63e75b97ebe4e720961a78a7efbdcf46c9dc0c121451a",
       "status": 200
     },
     {
@@ -295,7 +295,7 @@
       "method": "GET",
       "name": "context-live-row",
       "route": "/api/project-context",
-      "sha256": "f7ed4d1c7f16c1460b9e38a805ade06ae11ec2deb1e2838ddd200fa7f43cade8",
+      "sha256": "4419ccc22f374c44b33bdc34a50de906507d0b01b94439b2d926bfa57c0f1e7b",
       "status": 200
     },
     {
@@ -351,21 +351,21 @@
       "method": "GET",
       "name": "context-task-preview-whole",
       "route": "/api/project-context",
-      "sha256": "96fc1a366e50bc8070ab3faa48e7158b53e581c467344eb94de98b2f36625bad",
+      "sha256": "dfca463128f0bf5189280e7e79beb57f5860d1dc22217f21d8b4dda3d22bf215",
       "status": 200
     },
     {
       "method": "GET",
       "name": "context-task-preview-xml",
       "route": "/api/project-context",
-      "sha256": "3fd2f7c4f757b9e3b73894b5648a44098f5a6e1c7cfedec1a643b291853a2cf1",
+      "sha256": "f1af46aa33e3866a6444b22d28ccd07a239637f6355f8557fdb7a4bc15665556",
       "status": 200
     },
     {
       "method": "GET",
       "name": "context-terminal-project",
       "route": "/api/project-context",
-      "sha256": "a74b05ff15335a3984549bea1603a725e380ed496916c74b520e17d19af66a17",
+      "sha256": "91a8e1f3945b1b257a9b15c7850990539b18cdb86593bbe9c935f1ce97a43523",
       "status": 200
     },
     {
@@ -407,7 +407,7 @@
       "method": "GET",
       "name": "data-focused-drift",
       "route": "/api/data",
-      "sha256": "b3c68a519bf2e24a6e603504d4f41197e1a99777935675ff4b444dc529b68b18",
+      "sha256": "fa5e3e1abad6e71646afd7cd96d67d5f3ab13d43c02ade4c55c63656f500ec4a",
       "status": 200
     },
     {
@@ -589,7 +589,7 @@
       "method": "POST",
       "name": "direction-batch-mixed",
       "route": "/api/direction",
-      "sha256": "7296089161fba35db9653b14f80b809fef52ecb710fbda5f5885bbc28863b013",
+      "sha256": "165d2f29d9949a11366938d1c01ee0ad31d0014da3291b4144cb8acefe0cf0e2",
       "status": 200
     },
     {
@@ -617,14 +617,14 @@
       "method": "POST",
       "name": "direction-opened",
       "route": "/api/direction",
-      "sha256": "6d6c0ff22dc07092b9b56fcd3066c2677bc5ee45580da207862fc26b881874bc",
+      "sha256": "3f261934d02f6428edd40325b644d823e85fb9e48dec4f2beef9adf6e1f4b460",
       "status": 200
     },
     {
       "method": "POST",
       "name": "direction-out-of-reach",
       "route": "/api/direction",
-      "sha256": "0932daae67e563123b52f3c571afa0503033b39c16321853f861dc3f524ebae6",
+      "sha256": "5a42c277e89239ab3e6ca061c5dada380dc91df11006ed2f6c3dbb90c11c921f",
       "status": 200
     },
     {
@@ -883,7 +883,7 @@
       "method": "GET",
       "name": "record-newest-to-start",
       "route": "/api/session-record",
-      "sha256": "68b6294f78a3d9b218c11e2acc05e1698c295c31fbfc7024353b8897d2131004",
+      "sha256": "7b2e97a0451d6ed2dbbb46c689c544e8f58d3c1ce4470bf7214dcbbe3da11ad7",
       "status": 200
     },
     {
