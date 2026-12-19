@@ -108,19 +108,59 @@ function entryWords(fact: Row): string {
   );
 }
 
+// Old payloads lack the server's read_only marker. Restrict this fallback
+// to saved checks so ordinary edits keep the collector's verdict.
+function savedCheckRead(summary: string): boolean {
+  if (/^(?:cat|git status)(?: |$)/.test(summary)) return true;
+  if (summary.startsWith('gh api ')) {
+    const args = summary
+      .slice(7)
+      .replace(/(?:^| )(?:-X |--method[= ])GET(?: |$)/, ' ')
+      .trim();
+    return /^(?!\/?graphql$)[^- ]\S*$/.test(args);
+  }
+  if (/^git branch(?: |$)/.test(summary)) {
+    const args = summary.split(' ').slice(2);
+    if (
+      args.some((arg) =>
+        /^(-[dDmMcCf]+|-[dD]r|-r[dD]|--(?:delete|move|copy|force|edit-description|(?:un)?set-upstream(?:-to)?)(?:=.*)?)$/.test(
+          arg,
+        ),
+      )
+    )
+      return false;
+    return (
+      !args.some((arg) => !arg.startsWith('-')) ||
+      args.some((arg) =>
+        /^(?:--(?:list|(?:no-)?merged|(?:no-)?contains|points-at|sort|format)|-[iarvq]*l[iarvql]*)$/.test(
+          arg,
+        ),
+      )
+    );
+  }
+  if (summary.startsWith('sed ')) {
+    return !/(?:^| )(?:--in-place(?:=| |$)|-[nErsuzb]*i|['"]?(?:\d+|\$)?[wWe] |s\S+[we] )/.test(
+      summary,
+    );
+  }
+  return false;
+}
+
 // Older boards saved tracker reads as commands or reader-listed checks.
 function savedLookup(fact: Row): boolean {
   if (fact['subject'] !== 'command' && fact['subject'] !== 'check') return false;
+  if (fact['output_redirected'] === true && fact['cannot_fail'] === false) return false;
+  const summary = String(fact['summary'] || '')
+    .trim()
+    .replace(/\s+/g, ' ');
   if (
-    fact['subject'] === 'command' &&
-    fact['output_redirected'] === true &&
-    fact['cannot_fail'] === false
+    fact['subject'] === 'check' &&
+    fact['multiline_sed_write'] !== true &&
+    savedCheckRead(summary)
   )
-    return false;
+    return true;
   return /^(?:gh (?:issue (?:view|list)|label list|project (?:view|item-list|field-list)|auth status|pr (?:diff|checks|view)|run (?:view|list|watch))|glab (?:ci (?:status|list|get|trace)|mr view))(?:\s|$)/.test(
-    String(fact['summary'] || '')
-      .trim()
-      .replace(/\s+/g, ' '),
+    summary,
   );
 }
 

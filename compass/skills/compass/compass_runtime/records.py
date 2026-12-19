@@ -3029,7 +3029,7 @@ def _branch_listing(args: list[str]) -> bool | None:
             patterns = True
         elif re.fullmatch(r"-[iarvql]+", word):
             patterns |= "l" in word
-        elif word in options:
+        elif word in options or re.fullmatch(r"--abbrev=[0-9]+", word):
             continue
         elif word in {"--sort", "--format", "--points-at"}:
             if not next(rest, None):
@@ -3062,10 +3062,12 @@ def uncertain_listing(words: list[str]) -> bool:
     return words[:1] == ["sed"] and _sed_view(words[1:], require_n=True) is None
 
 
-def read_only_command(words: list[str]) -> bool:
+def read_only_command(words: list[str], *, check: bool = False) -> bool:
     """Shared by parsed segments and stored command summaries, before shell redirects."""
     if words[0] == "sed":
-        return sed_is_view(words[1:], require_n=True)
+        # A literal print without -n cannot prove a check either. Only quiet
+        # views belong to the narrower list that keeps an earlier pass fresh.
+        return sed_is_view(words[1:], require_n=not check)
     if words[:2] == ["git", "branch"]:
         return _branch_listing(words[2:]) is True
     if words[0] == "date":
@@ -3112,15 +3114,17 @@ def read_only_report(entry: Mapping[str, Any], line: str | None = None) -> bool:
     """Older collectors marked successful reads as ordinary commands that could fail."""
     if entry.get("subject") not in ("command", "check"):
         return False
-    if entry.get("subject") == "check":
-        words = summary_words(str(entry.get("summary") or "") if line is None else line)
-        return " ".join(words[:3]) in READ_ONLY_TRIPLES
     if entry.get("output_redirected") is True and entry.get("cannot_fail") is False:
         return False
     words = summary_words(str(entry.get("summary") or "") if line is None else line)
     if words[:1] == ["sed"] and entry.get("multiline_sed_write") is True:
         return False
-    return bool(words) and (read_only_command(words) or words[0] in _NEVER_FAILS_WORDS)
+    check = entry.get("subject") == "check"
+    return bool(words) and (
+        read_only_command(words, check=check)
+        or (check and uncertain_listing(words))
+        or words[0] in _NEVER_FAILS_WORDS
+    )
 
 
 def launched_words(words: list[str]) -> list[str]:

@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Any
 from unittest import mock
 from uuid import uuid4
 
-from compass_runtime import drift_view, levels, project_context, reading, records
+from compass_runtime import drift_view, levels, project_context, project_scripts, reading, records
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -996,12 +996,34 @@ class RecordedCreationTest(unittest.TestCase):
         failed: bool = False,
         write: bool = False,
         codex: bool = False,
+        listed: tuple[str, ...] = (),
+        bound_poll: bool = False,
         operation: dict[str, Any] | None = None,
     ) -> list[dict[str, Any]]:
         from compass_runtime import project_context as context  # noqa: PLC0415
 
+        binding = mock.Mock(spec=context._CiBinding) if bound_poll else None
+        if binding is not None:
+            binding.bound.return_value = True
         tally = context._ToolReportTally(
-            {}, "/repo", edges=context._CODEX_EDGES if codex else context._CLAUDE_EDGES
+            {},
+            "/repo",
+            ci_binding=binding,
+            declared=project_scripts.Declarations(
+                "/repo",
+                "",
+                {},
+                {},
+                {},
+                listed=frozenset(
+                    context._listed_words(cmd)
+                    for cmd in listed
+                    if not context.listed_entry_refusal(cmd)[0]
+                ),
+            )
+            if listed
+            else None,
+            edges=context._CODEX_EDGES if codex else context._CLAUDE_EDGES,
         )
         for i, (command, output) in enumerate(calls):
             at = SAVE + 2 * i + 1
@@ -1143,6 +1165,102 @@ class RecordedCreationTest(unittest.TestCase):
         for cmd in ("sed -ni 1p input", "sed -n --in-place=.bak 1p input"):
             with self.subTest(cmd=cmd):
                 self.assert_change(cmd)
+
+    def test_the_reader_keeps_a_pass_after_listing_branches_or_printing_lines(self) -> None:
+        for cmd in (
+            "git branch --abbrev=8",
+            "env rtk git branch -vv --abbrev=12",
+            "sed -n 1p f",
+        ):
+            for codex in (True, False):
+                with self.subTest(cmd=cmd, codex=codex):
+                    (test,) = self.commands(("pytest", ""), (cmd, ""), codex=codex, listed=(cmd,))
+                    self.assertFalse(test.get("changed_after"))
+                    self.assertEqual(
+                        "only reads, so it is never a check",
+                        project_context.listed_entry_refusal(cmd)[0],
+                    )
+        for codex in (True, False):
+            test, deletion = self.commands(
+                ("pytest", ""), ("git branch --abbrev=8 -d old", ""), codex=codex
+            )
+            self.assertTrue(test["changed_after"])
+            self.assertEqual("passed", deletion["result"])
+
+    def test_the_reader_cannot_list_a_literal_sed_print_as_a_test(self) -> None:
+        self.assertIn("only reads", project_context.listed_entry_refusal("sed 1p f")[0])
+
+    def test_the_reader_needs_a_new_pass_after_an_unknown_listed_option(self) -> None:
+        for cmd in ("git branch --unknown", "sed --unknown 1p f"):
+            for codex in (True, False):
+                with self.subTest(cmd=cmd, codex=codex):
+                    test, other = self.commands(
+                        ("pytest", ""), (cmd, ""), listed=(cmd,), codex=codex
+                    )
+                    self.assertTrue(test["changed_after"])
+                    self.assertEqual(
+                        ("command", "not-recorded"), (other["subject"], other["result"])
+                    )
+                    self.assertIn(
+                        "unrecognized option", project_context.listed_entry_refusal(cmd)[0]
+                    )
+
+    def test_the_reader_cannot_back_a_saved_goal_or_line_with_a_read(self) -> None:
+        for harness in ("claude", "codex"):
+            (test,) = self.commands(("pytest", ""), codex=harness == "codex")
+            test.pop("cannot_fail", None)
+            for cmd in (
+                "gh api repos/a/b/issues/1",
+                "cat results.txt",
+                "git status",
+                "git branch --abbrev=8",
+                "git branch --unknown",
+                "sed --unknown 1p f",
+                "sed -n 1p f",
+                "sed 1p f",
+            ):
+                for listed in ({}, {"listed_by_reader": True}):
+                    for flags in ({}, {"cannot_fail": False}):
+                        with self.subTest(cmd=cmd, harness=harness, listed=listed, flags=flags):
+                            fact = dict(test, summary=cmd, **listed, **flags)
+                            for key in ("goal", "line_1"):
+                                row = a_reading(
+                                    **{key: criterion(reading.RESULT_CONSISTENT, fact["fact_id"])}
+                                )
+                                self.assertEqual(
+                                    levels.NOT_ENOUGH, analyze(row, evidence([fact], scan())).level
+                                )
+                            self.assertTrue(project_context.for_page(fact)["read_only"])
+                            (terminal,) = drift_view.work_entries(
+                                fact["source_session"], {"facts": [fact]}
+                            )
+                            self.assertFalse(terminal.work)
+                            self.assertFalse(
+                                drift_view.check_supports(terminal, reading.RESULT_CONSISTENT, SAVE)
+                            )
+                            self.assertFalse(
+                                reading.check_supports(fact, reading.RESULT_CONSISTENT, SAVE)
+                            )
+
+    def test_the_reader_keeps_a_listed_test_a_runner_and_a_bound_poll(self) -> None:
+        for codex in (False, True):
+            for cmd in ("bazel test //...", "pytest", "gh pr checks 1"):
+                with self.subTest(cmd=cmd, codex=codex):
+                    (fact,) = self.commands(
+                        (cmd, "all pass"),
+                        bound_poll=cmd.startswith("gh"),
+                        listed=("bazel test //...",),
+                        codex=codex,
+                    )
+                    if cmd.startswith("gh"):
+                        self.assertEqual("ci_command", fact["subject"])
+                    if cmd.startswith("bazel"):
+                        self.assertTrue(fact["listed_by_reader"])
+                    self.assertTrue(reading.check_supports(fact, reading.RESULT_CONSISTENT, SAVE))
+                    (terminal,) = drift_view.work_entries(fact["source_session"], {"facts": [fact]})
+                    self.assertTrue(
+                        drift_view.check_supports(terminal, reading.RESULT_CONSISTENT, SAVE)
+                    )
 
     def test_the_reader_keeps_a_pass_after_three_wrappers_around_a_read(self) -> None:
         for cmd in (

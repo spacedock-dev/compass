@@ -4045,21 +4045,26 @@ def listed_entry_refusal(entry: str) -> tuple[str, str]:
         return reader_checks.WRAPPER_LIMIT_REASON, program
     if not command.words:
         return reader_checks.NOT_ONE_COMMAND_REASON, program
-    listed = command.words
+    return _listed_program_refusal(command.words, part.raw), program
+
+
+def _listed_program_refusal(listed: list[str], raw: tuple[str, ...]) -> str:
     reason = ""
     if _always_zero(listed) or _exits_zero_by_flag(listed):
         reason = reader_checks.CANNOT_FAIL_REASON
     elif _runs_nothing(listed):
         reason = reader_checks.RUNS_NOTHING_REASON
     elif os.path.basename(listed[0]) in _LISTED_BUILTINS or (
-        part.raw and os.path.basename(part.raw[0]) in _LISTED_BUILTINS
+        raw and os.path.basename(raw[0]) in _LISTED_BUILTINS
     ):
         reason = reader_checks.BUILTIN_REASON
-    elif _reads_only([], listed):
+    elif records.uncertain_listing(listed):
+        reason = reader_checks.UNKNOWN_OPTION_REASON
+    elif _reads_only([], listed, check=True):
         reason = reader_checks.READ_ONLY_REASON
     elif _is_fixer(listed) or any(w.split("=", 1)[0] in _BODY_WRITING_ARGS for w in listed):
         reason = reader_checks.WRITES_REASON
-    return reason, program
+    return reason
 
 
 def _listed_check(
@@ -4172,7 +4177,7 @@ def _output_redirected(redirects: list[_Redirect], words: list[str]) -> bool:
     )
 
 
-def _reads_only(redirects: list[_Redirect], words: list[str]) -> bool:
+def _reads_only(redirects: list[_Redirect], words: list[str], *, check: bool = False) -> bool:
     """Whether one segment is on the closed read-only list.
 
     A redirect into a file writes something the list does not name (review,
@@ -4180,7 +4185,11 @@ def _reads_only(redirects: list[_Redirect], words: list[str]) -> bool:
     """
     if _output_redirected(redirects, words):
         return False
-    return _for_header(words) or words[0] in _LOOP_WORDS or records.read_only_command(words)
+    return (
+        _for_header(words)
+        or words[0] in _LOOP_WORDS
+        or records.read_only_command(words, check=check)
+    )
 
 
 # `time -p for ((…))` is the longest header that can precede a `do` without a separator.

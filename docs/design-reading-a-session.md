@@ -10688,7 +10688,12 @@ reopens a saved title or checks a command the reader listed. For example,
 add no layers. A fourth wrapper ages an earlier pass and cannot earn a new
 one, even around `pytest`.
 
-An older record can call a read a passed command. Compass checks the command again
+A numeric abbreviation such as `git branch --abbrev=8` still lists branches. A
+later `-d old` deletes one. An unknown branch or sed option ages the earlier
+pass and cannot prove success, even if the reader listed the command. Compass
+also refuses a listed literal sed print without `-n` as a check.
+
+An older record can call a read a passed command or check. Compass checks the command again
 even when the record says it could fail. The read supplies no work or support for
 a consistent goal or outcome line, even on a saved reading. A passing test or a
 CI result bound to the session can still show the outcome. Compass can resolve

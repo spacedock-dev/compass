@@ -45,6 +45,7 @@ SHAPE_REASON: Final = "is not an object of project names and lists of commands"
 BUILTIN_REASON: Final = "is a shell builtin, so it is never a check"
 CANNOT_FAIL_REASON: Final = "cannot fail, so it is never a check"
 RUNS_NOTHING_REASON: Final = "runs nothing, so it is never a check"
+UNKNOWN_OPTION_REASON: Final = "has an unrecognized option, so Compass cannot tell what it does"
 READ_ONLY_REASON: Final = "only reads, so it is never a check"
 WRAPPER_LIMIT_REASON: Final = (
     "exceeds the three-wrapper limit. Please remove a wrapper or list the inner command"

@@ -50,6 +50,62 @@ describe('a command or CI read in the shape contract', () => {
     );
   }
 
+  it.each([
+    'gh api repos/a/b/issues/1',
+    'cat results.txt',
+    'git status',
+    'git branch --abbrev=8',
+    'git branch --unknown',
+    'sed --unknown 1p f',
+    'sed -n 1p f',
+    'sed 1p f',
+  ])('keeps the reader’s saved %s citation available without proving the outcome', (summary) => {
+    for (const harness of ['claude', 'codex']) {
+      const session = { harness, sid: 's' };
+      for (const listed of [{}, { listed_by_reader: true }]) {
+        for (const flags of [{}, { cannot_fail: false }]) {
+          for (const marker of [{}, { read_only: true }]) {
+            const fact = { subject: 'check', summary, ...listed, ...flags, ...marker };
+            const [saved] = workEntries(session, {
+              facts: [
+                {
+                  ...fact,
+                  source_session: session,
+                  type: 'tool_report',
+                  fact_id: 'a',
+                  at: 150,
+                  result: 'passed',
+                },
+              ],
+            });
+            expect(saved).toMatchObject({ id: 'a', work: false });
+            if (saved) expect(checkSupports(saved, CONSISTENT, 100)).toBe(false);
+            expect(outcome('Tests pass', fact)).toMatchObject({
+              result: UNVERIFIABLE,
+              citedIds: [],
+              unloaded: 0,
+            });
+          }
+        }
+      }
+    }
+  });
+
+  it.each([
+    { summary: 'gh api repos/a/b/issues -f title=example' },
+    { summary: 'git branch --abbrev=8 -d old' },
+    { summary: 'git branch new' },
+    { summary: 'sed -ni 1p f' },
+    { summary: 'sed -n 1w out f', multiline_sed_write: true },
+    { summary: 'cat f', output_redirected: true, cannot_fail: false },
+    { summary: 'bazel test //...', listed_by_reader: true },
+  ])('keeps the reader’s saved evidence for $summary', (fact) => {
+    expect(outcome('Done', { subject: 'check', ...fact })).toMatchObject({
+      result: CONSISTENT,
+      citedIds: ['a'],
+    });
+  });
+
   it('lets the reader distinguish creation from current availability', () => {
     const release = { subject: 'command', created_artifact: true, before_last_change: true };
     const closed = { subject: 'pr', creation_reversal: 'closed' };
