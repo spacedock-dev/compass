@@ -261,7 +261,13 @@ def _snapshot_git(worktree: str, deadline: float, *args: str) -> bytes:
                             raise ValueError
                         else:
                             data.extend(chunk)
-            if child.wait(timeout=deadline - time.monotonic()):
+            status = child.wait(timeout=deadline - time.monotonic())
+            # symbolic-ref -q exits 1 without output for a detached HEAD.
+            if args == ("symbolic-ref", "--quiet", "HEAD") and not data:
+                if status == 1:
+                    return b""
+                raise ValueError
+            if status:
                 raise ValueError
         finally:
             if child.poll() is None:
@@ -285,7 +291,7 @@ def _watched_config(listed: bytes, remotes: set[bytes], branch: bytes) -> bytes:
     return bytes(watched)
 
 
-def hooks_digest(worktree: str) -> str | None:
+def hooks_digest(worktree: str, launch_branch: str | None = None) -> dict[str, str] | None:
     """None means the comparison is incomplete, never that the config is unchanged."""
     deadline = time.monotonic() + CONFIG_TIMEOUT_S
     try:
@@ -295,14 +301,17 @@ def hooks_digest(worktree: str) -> str | None:
         common = Path(os.fsdecode(location[:-1]))
         if not common.is_absolute():
             common = Path(worktree) / common
-        # Keep the delegate's tracking even when its upstream names a known remote.
-        head = _snapshot_git(worktree, deadline, "rev-parse", "--symbolic-full-name", "HEAD")
-        if head == b"HEAD\n":  # detached
-            branch = b""
-        elif head.startswith(b"refs/heads/") and head.endswith(b"\n"):
-            branch = head[:-1].removeprefix(b"refs/heads/")
+        # A checkout alone must not change which tracking entries we compare.
+        if launch_branch is None:
+            head = _snapshot_git(worktree, deadline, "symbolic-ref", "--quiet", "HEAD")
+            if not head:  # detached
+                branch = b""
+            elif re.fullmatch(rb"refs/heads/[^\s\x00]+\n", head):
+                branch = head[:-1].removeprefix(b"refs/heads/")
+            else:
+                return None
         else:
-            return None
+            branch = bytes.fromhex(launch_branch)
         remotes = set(_snapshot_git(worktree, deadline, "remote").splitlines())
         options = ("config", "--null", "--show-origin", "--list")
         listed = _snapshot_git(worktree, deadline, *options, "--includes")
@@ -321,7 +330,7 @@ def hooks_digest(worktree: str) -> str | None:
                 digest.update(path.read_bytes())
     except (OSError, ValueError, subprocess.SubprocessError):
         return None
-    return digest.hexdigest()
+    return {"branch": branch.hex(), "digest": digest.hexdigest()}
 
 
 def remote_head(worktree: str) -> str | None:

@@ -41,7 +41,7 @@ python3 $S/dispatch.py launch <run-dir> --kind build --cli codex --label build-g
   profile's seed). The supervisor reports `overrun` past typical.
 - **Sandbox.** Profile sandbox flags, no GitHub or SSH tokens, temporary `gh` config, pushes
   redirected to an unroutable host, prompt on stdin only. Investigate `remote_changed` (head)
-  or `git_config_changed` (hooks, config, includes, delegate upstream) first. Other branches'
+  or `git_config_changed` (hooks, config, includes, launch branch upstream). Other branches'
   routine tracking is exempt. `incomplete` marks a failed read (`before` or `after`).
 - **Prompts.** Copy a template from `<run-dir>/templates/` into `prompts/<label>.md` and fill it.
   Delegates have no tracker and no session skills: paste the issue's user value, scope, criteria and
