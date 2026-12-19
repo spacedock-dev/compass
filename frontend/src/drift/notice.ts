@@ -1,3 +1,4 @@
+import type { RequestNote } from '../intent/held';
 import type { Row } from '../observed';
 import { isRecord } from '../observed';
 import { useDrift } from './context';
@@ -46,12 +47,11 @@ export function noticeAnnouncement(notice: Row): {
   };
 }
 
-export function sessionNotice(
-  request: { readonly notice?: Readonly<Record<string, unknown>> | null } | undefined,
-  job: Row | null,
-): Row | null {
-  const notice = isRecord(job?.['notice']) ? job['notice'] : request?.notice;
-  return isRecord(notice) ? notice : null;
+export function sessionNotice(request: RequestNote | undefined, job: Row | null): Row | null {
+  if (isRecord(job?.['notice'])) return job['notice'];
+  const receipt = request?.receipt;
+  if (job && (!receipt?.jobId || job['id'] !== receipt.jobId)) return null;
+  return receipt?.notice ?? null;
 }
 
 /* Whether a notice is drawn for this session, so a control beside it can leave the off switch to it. */

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { LIVE_LINE } from './sentences';
+import { LIVE_LINE, MODEL_PAUSE_EXPLANATION } from './sentences';
 
 describe('the live estimate line', () => {
   it('keeps the clause the design record quotes and names the files it does not weigh', () => {
@@ -9,4 +9,9 @@ describe('the live estimate line', () => {
     );
     expect(LIVE_LINE).toContain('Files written by shell commands, such as a build, are not seen.');
   });
+});
+
+it('tells the reader pausing AI use that earlier sends can still cost tokens', () => {
+  expect(MODEL_PAUSE_EXPLANATION).toContain('until you resume');
+  expect(MODEL_PAUSE_EXPLANATION).toContain('cannot undo charges for text already sent');
 });

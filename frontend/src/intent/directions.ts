@@ -652,19 +652,13 @@ export async function keepIntent(ctx: Ctx, row: Row, projectKey: string): Promis
   const drawnAt = nextNumber(annotation?.['revision']) || 0;
   const press = pendingStart(ctx, control, 'Keeping…', 'Keeping your goal.');
   if (!press) return;
-  const previousNotice = ctx.held.requests.get(key)?.notice;
+  const receipt = ctx.held.requests.get(key)?.receipt;
   const request = {
-    ...(previousNotice !== undefined ? { notice: previousNotice } : {}),
+    ...(receipt !== undefined ? { receipt } : {}),
     pending: true,
     message: '',
     adoption: adopt,
     announced: true,
-  } as {
-    pending: boolean;
-    message: string;
-    adoption: Record<string, unknown>;
-    announced: boolean;
-    notice?: Readonly<Record<string, unknown>> | null;
   };
   ctx.held.requests.set(key, request);
   ctx.held.notify();

@@ -740,7 +740,7 @@ export const ModelCallsPausedUntilResume: Story = {
     await expect(on).toBeVisible();
     await expect(card.querySelector('header')?.contains(on)).toBe(true);
     await expect(card).toHaveTextContent(
-      'Compass stops sending session text to Claude Code or Codex, so it uses none of your tokens, and stays paused until you resume.',
+      'Pause stops Compass from sending session text to Claude Code or Codex until you resume. It cannot undo charges for text already sent.',
     );
     await expect(offReading.posts).toHaveLength(0);
     await userEvent.click(on);
@@ -781,3 +781,46 @@ export const ReadingsOffWithARunningJobAndAnOpenDirection: Story = {
     await expect(within(card).getByRole('button', { name: 'Resume AI use' })).toBeVisible();
   },
 };
+
+function runningAfterRefusal(id: string, own = false): Story {
+  const reading = readingScenario([firstNotice]);
+  const refusal = {
+    posts: 0,
+    status: 409 as const,
+    body: { ok: false, reason: 'annotation-store-busy' },
+    after: {
+      reading_jobs: {
+        'claude:s1': {
+          ...JOB,
+          id,
+          ...(own ? { notice: { ...firstNotice, destination: 'second.example' } } : {}),
+        },
+      },
+    },
+  };
+  return {
+    ...scenario({ reading, readingRefusal: refusal }),
+    play: async ({ canvasElement }) => {
+      const card = await drawn(canvasElement);
+      await userEvent.click(await analyzeButton(card));
+      await within(card).findByText('Words go to: first.example');
+      await reading.finish?.();
+      await userEvent.click(await analyzeButton(card));
+      await waitFor(() => expect(refusal.posts).toBe(1));
+      await reading.finish?.();
+      await within(card).findByText(JOB_TITLE);
+      const notice = card.querySelector('[data-next-reading-notice]');
+      if (own) await expect(notice).toHaveTextContent('Words go to: second.example');
+      else if (id === 'notice-0')
+        await expect(notice).toHaveTextContent('Words go to: first.example');
+      else {
+        await expect(notice).toBeNull();
+        await expect(card).not.toHaveTextContent('Words go to:');
+      }
+      await expect(within(card).getByRole('button', { name: 'Pause all AI use' })).toBeVisible();
+    },
+  };
+}
+export const ReaderSeesNoRecipientForAnotherJob = runningAfterRefusal('other');
+export const ReaderSeesMatchingReceipt = runningAfterRefusal('notice-0');
+export const ReaderSeesJobsOwnRecipient = runningAfterRefusal('notice-0', true);

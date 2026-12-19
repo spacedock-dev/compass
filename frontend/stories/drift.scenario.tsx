@@ -389,7 +389,11 @@ function DriftScenario({ scenario }: { readonly scenario: Scenario }) {
             saved_revision: 4,
           });
         }
-        if (url.startsWith('/api/reading') && scenario.readingRefusal) {
+        if (
+          url.startsWith('/api/reading') &&
+          scenario.readingRefusal &&
+          (!scenario.reading || scenario.reading.posts.length >= scenario.reading.replies.length)
+        ) {
           scenario.readingRefusal.posts += 1;
           afterRefusal = scenario.readingRefusal.after ?? {};
           return json(scenario.readingRefusal.body, scenario.readingRefusal.status);

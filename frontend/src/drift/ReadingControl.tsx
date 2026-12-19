@@ -232,7 +232,7 @@ export function ReadingControl({
      session" standing under a button that is no longer refused, which is the board asserting an absence after
      it stopped being true. A response is an event and is kept. */
   const stale = Boolean(raw?.refusal) && raw?.message !== refusalOf;
-  const request = stale ? (raw?.notice !== undefined ? { notice: raw.notice } : undefined) : raw;
+  const request = stale ? (raw?.receipt !== undefined ? { receipt: raw.receipt } : undefined) : raw;
   useEffect(() => {
     if (stale) {
       if (request) held.requests.set(key, request);
@@ -412,7 +412,8 @@ export function ReadingNotice() {
   const { ctx, model } = useDrift();
   if (!model.job) return null;
   const notice = sessionNotice(ctx.intent.held.requests.get(model.key), model.job);
-  if (!notice || readingsOff(model.payload)) return null;
+  if (readingsOff(model.payload)) return null;
+  if (!notice) return <TurnOff />;
   return (
     <ModelNotice
       notice={notice}
