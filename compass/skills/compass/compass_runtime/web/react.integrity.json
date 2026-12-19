@@ -1,8 +1,8 @@
 {
   "document": {
-    "bytes": 2677231,
+    "bytes": 2677455,
     "file": "react.html",
-    "sha256": "8a73a78f40b580e559b1ab4e5de0e83d722935c4853b7e1e90e074d13f8ba6ca"
+    "sha256": "18052dbe64ff1f0c519348700d6e782ad7a060aa4d4ebd5b90e490a9402e4a15"
   },
   "format": 1,
   "frontend": "react",
@@ -651,7 +651,7 @@
       },
       {
         "file": "frontend/src/drift/actions.ts",
-        "sha256": "1fca21c102b5987e64c64e3a4ffabbf9741da5a48b8f12a6f509d20cf57888a2"
+        "sha256": "f1e2bd3a65330fbfc28cfff0a8240ba74a7080ddbbabcd418f56a3609be3f6e9"
       },
       {
         "file": "frontend/src/drift/ciRead.ts",
@@ -827,7 +827,7 @@
       },
       {
         "file": "frontend/src/intent/FindGoal.tsx",
-        "sha256": "354df723e879883d5bbfcbaa828b16123b39ce53e25c856122268396cb244609"
+        "sha256": "32e635653aaf3bb5979f267d0dd2c5b31d80da7d19462cc716a79d07829ebdd3"
       },
       {
         "file": "frontend/src/intent/GoalField.tsx",
