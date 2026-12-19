@@ -56,6 +56,45 @@ class SetAndEventTest(TempDirTest):
         super().setUp()
         self.run_dir = make_run(self.root)
 
+    def test_i_see_the_approved_fix_allowance_after_resuming_review_and_fix(self) -> None:
+        directory = str(self.run_dir)
+        for tier, total, fix in (
+            ("standard", 90, 60),
+            ("full-adversarial", 120, 50),
+            ("self-verify", 0, 0),
+        ):
+            code, _, err = run(
+                "group",
+                directory,
+                tier,
+                f"tier={tier}",
+                f"review_minutes={total}",
+                f"fix_minutes={fix}",
+            )
+            self.assertEqual(code, 0, err)
+        run("group", directory, "legacy", "tier=standard")
+        run("approve", directory)
+        for stage in ("BUILD", "REVIEW", "FIX"):
+            for group in ("standard", "full-adversarial"):
+                code, _, err = run("set", directory, f"groups.{group}.stage", stage)
+                self.assertEqual(code, 0, err)
+            if stage == "BUILD":
+                continue
+            _, status = run_state.report(self.run_dir)
+            page = status.read_text(encoding="utf-8")
+            groups = page.split("<h2>Groups</h2>")[1].split("</table>")[0]
+            self.assertIn("<th>Review budget</th>", groups)
+            for group, expected in (
+                ("standard", "90 min including 60 min for fixes"),
+                ("full-adversarial", "120 min including 50 min for fixes"),
+                ("self-verify", "0 min including 0 min for fixes"),
+                ("legacy", "unknown"),
+            ):
+                row = groups.split(f"<tr><td>{group}</td>")[1].split("</tr>")[0]
+                self.assertIn(f"<td>{expected}</td>", row)
+                if group in ("standard", "full-adversarial"):
+                    self.assertIn(f"<td>{stage}</td>", row)
+
     def test_set_and_get_round_trip_json_and_plain_values(self) -> None:
         run("set", str(self.run_dir), "tracker_ids.status_comments.12", "987654")
         run("set", str(self.run_dir), "rulings.12", "Can't tell is safe")

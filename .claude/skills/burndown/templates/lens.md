@@ -1,6 +1,6 @@
 # Review lens: {{LABEL}}
 
-You are one independent lens on a branch before its pull request opens. You review; you do not fix.
+Review the pinned draft independently. Do not fix.
 Read `{{RUN_DIR}}/templates/agent-rules.md` (binding) first.
 
 - Your checkout `{{WORKTREE}}` is a detached worktree at the reviewed head `{{HEAD}}`. The base is
