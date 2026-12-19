@@ -471,6 +471,49 @@ describe('notices and the durable off switch', () => {
     expect(readingPosts(page)).toHaveLength(2);
   });
 
+  it.each([
+    ['no recipient for another tab', 'j1', 'j2', false, null],
+    ['no recipient from an unbound receipt', null, 'j2', false, null],
+    ['no recipient when both IDs are empty', '', '', false, null],
+    ['the matching recipient after refusal', 'j1', 'j1', false, 'first.example'],
+    ['the running job’s own recipient', 'j1', 'j1', true, 'second.example'],
+  ] as const)('shows the reader %s', async (_, start, id, own, expected) => {
+    let first = true;
+    const page = mountDrift({
+      routes: {
+        '/api/reading': () => {
+          if (!first) return json({ ok: false, reason: 'annotation-store-busy' }, 409);
+          first = false;
+          if (start === null) return json({ ok: true, produced: false, notice });
+          return json({ ok: true, job: { id: start, steps: [] }, notice }, 202);
+        },
+      },
+    });
+    await page.settle();
+    for (let i = 0; i < 2; i++) {
+      await press(byAction('reading-ask'));
+      await page.settle();
+    }
+    await page.poll({
+      ...(page.state.data as object),
+      ...fresh,
+      generated: 1200,
+      reading_routes: { claude: { ...ROUTE, words_destination: 'second.example' } },
+      reading_jobs: {
+        'claude:s1': {
+          id,
+          steps: [],
+          ...(own ? { notice: { ...notice, destination: 'second.example' } } : {}),
+        },
+      },
+    });
+    expect(document.querySelector('[data-next-analyzing]')).toBeVisible();
+    const shown = document.querySelector('[data-next-reading-notice]');
+    if (expected) expect(shown?.textContent).toContain('Words go to: ' + expected);
+    else expect(shown).toBeNull();
+    expect(byAction('reading-off')).toBeVisible();
+  });
+
   it('shows the reader the new destination even when a prior check left a notice', async () => {
     let first = true;
     const route = {
@@ -598,7 +641,9 @@ describe('notices and the durable off switch', () => {
   it('draws one Pause model calls beside a notice when no disclosure popover is drawn', async () => {
     const page = mountDrift({
       payload: { ...fresh, reading_routes: { claude: { ...ROUTE, disclosure: '' } } },
-      routes: { '/api/reading': () => json({ ok: true, produced: false, notice }) },
+      routes: {
+        '/api/reading': () => json({ ok: true, job: { id: 'j', steps: [] }, notice }, 202),
+      },
     });
     await page.settle();
     await page.settle();

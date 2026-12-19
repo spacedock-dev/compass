@@ -255,7 +255,7 @@ export async function askForReading(
     return;
   }
   const note: Record<string, unknown> & { pending: boolean; message: string } = {
-    ...(request?.notice !== undefined ? { notice: request.notice } : {}),
+    ...(request?.receipt !== undefined ? { receipt: request.receipt } : {}),
     pending: true,
     message: '',
     adoption,
@@ -401,17 +401,21 @@ export async function askForReading(
       return;
     }
     if (!reply.ok) throw new Error(`HTTP ${String(status)}`);
-    const started = answer?.['ok'] === true && isRecord(answer['job']);
+    const started = answer?.['ok'] === true && isRecord(answer['job']) ? answer['job'] : null;
     if (!started && (answer?.['ok'] !== true || typeof answer['produced'] !== 'boolean')) {
       throw new Error('reading not confirmed');
     }
-    note['notice'] = isRecord(answer?.['notice']) ? answer['notice'] : null;
-    sayNotice(shell, note['notice']);
-    if (started && answer && isRecord(answer['job'])) {
+    const notice = answer?.['notice'];
+    const jobId = started?.['id'];
+    note['receipt'] = isRecord(notice)
+      ? { notice, jobId: typeof jobId === 'string' ? jobId : null }
+      : null;
+    sayNotice(shell, notice);
+    if (started) {
       /* Drawn now from the reply, then replaced by the board: a job can end before its own reply arrives,
          and a merged job the board has dropped would stand until the next poll and swallow every press.
          Every later phase and the result arrive with the revisions the job publishes. */
-      showJob(ctx, key, answer['job']);
+      showJob(ctx, key, started);
       // The box is the answer from here on, so the press stops being busy.
       pendingEnd(intent, control, press);
       held.notify();

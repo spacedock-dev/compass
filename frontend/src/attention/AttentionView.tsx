@@ -123,6 +123,54 @@ function Title() {
   );
 }
 
+const REFRESH_WARNING = 'Compass could not update the board. To try again, press Refresh.';
+
+interface Receipt {
+  readonly identity: { readonly harness: string; readonly sid: string };
+  readonly titleText: string;
+  readonly text: string;
+  readonly canUndo: boolean;
+  readonly rowError: boolean;
+  readonly warning: boolean;
+  readonly at: number;
+}
+
+function undoKey(id: string) {
+  return `attention:undo:${id}`;
+}
+
+function Undo({
+  id,
+  label,
+  busy,
+  disabled,
+  onUndo,
+}: {
+  readonly id: string;
+  readonly label: string;
+  readonly busy: boolean;
+  readonly disabled: boolean;
+  readonly onUndo: () => void;
+}) {
+  const controls = useControls();
+  const ref = useFocusKey<HTMLButtonElement>(controls.focusLane, undoKey(id), {
+    fallback: 'attention:title',
+  });
+  return (
+    <Button
+      ref={ref}
+      aria-describedby={label}
+      type="button"
+      aria-busy={busy || undefined}
+      busyLabel="Saving…"
+      aria-disabled={disabled || undefined}
+      onClick={onUndo}
+    >
+      Undo
+    </Button>
+  );
+}
+
 function Board({
   model,
   observed,
@@ -133,12 +181,9 @@ function Board({
   readonly selection: AttentionSelection | null;
 }) {
   const data = useDisplayed((snapshot) => snapshot.data);
-  const refreshFailed = useDisplayed((snapshot) => snapshot.failures > 0);
+  const accepted = useDisplayed((snapshot) => snapshot.acceptedCount);
   const pending = useDisplayed((snapshot) => snapshot.pending.find(isDismissalWrite));
   const { runtime, controls } = useShell();
-  const undoRef = useFocusKey<HTMLButtonElement>(controls.focusLane, 'attention:undo', {
-    fallback: 'attention:title',
-  });
   const reports = useMemo(() => boardReports(data), [data]);
   const quotaOff = useConsent('usage') === 'declined';
   /* Turn off quota reading hides Claude's and Cursor's quota pressure here as on the strip. The board's
@@ -147,15 +192,17 @@ function Board({
     () => (quotaOff ? observeCapacity(withoutHiddenQuota(asPayload(data), true)).risks : null),
     [quotaOff, data],
   );
-  const [action, setAction] = useState<{
-    readonly identity: { readonly harness: string; readonly sid: string };
-    readonly text: string;
-    readonly canUndo: boolean;
-    readonly rowError?: string;
-    readonly refreshWarning?: string;
-  } | null>(null);
+  const [receipts, setReceipts] = useState(new Map<string, Receipt>());
+  // The latest receipt keeps its ordinary Undo even after the board removes the row.
+  const actions = new Map(
+    [...receipts].filter(([, action], index) => index === 0 || action.at === accepted),
+  );
 
-  async function mark(row: Pick<ObservedSession, 'harness' | 'sid'>, text: string, undo = false) {
+  async function mark(
+    row: Pick<ObservedSession, 'harness' | 'sid' | 'titleText'>,
+    text: string,
+    undo = false,
+  ) {
     // The dismissals store replaces the whole file. Keep this page's writes in sequence.
     if (runtime.store.getSnapshot().pending.some(isDismissalWrite)) return;
     const identity = { harness: row.harness, sid: row.sid };
@@ -164,22 +211,39 @@ function Board({
     if (!token) return;
     try {
       // Start the write immediately, but keep a fast loopback reply from erasing the spinner before it paints.
-      const [result] = await Promise.all([
-        runtime.client.postDismiss(undo ? { ...identity, clear: false } : identity),
+      const [{ result, at }] = await Promise.all([
+        runtime.client
+          .postDismiss(undo ? { ...identity, clear: false } : identity)
+          .then((result) => ({ result, at: runtime.store.getSnapshot().acceptedCount })),
         new Promise<void>((resolve) => setTimeout(resolve, 300)),
       ]);
       const saved =
         result.kind === 'ok' && result.body?.ok === true && result.body.persisted === true;
       const message = saved ? `${text}.` : 'Compass could not save that change.';
-      const receipt = { identity, text: message, canUndo: saved ? !undo : undo };
-      setAction(saved || undo ? receipt : { ...receipt, rowError: message });
+      const id = sessionKey(identity);
+      const receipt: Receipt = {
+        identity,
+        titleText: row.titleText,
+        text: message,
+        canUndo: saved ? !undo : undo,
+        rowError: !saved && !undo,
+        at,
+        warning: !saved && undo && actions.get(id)?.at === at && Boolean(actions.get(id)?.warning),
+      };
+      function record(value: Receipt) {
+        setReceipts(
+          (previous) =>
+            new Map([
+              [id, value],
+              ...[...previous].filter(([key, other]) => key !== id && other.at === at),
+            ]),
+        );
+      }
+      record(receipt);
       controls.announce(key, message);
       if (saved) {
         await runtime.refresh();
-        if (runtime.store.getSnapshot().failures) {
-          const warning = 'Compass could not update the board. To try again, press Refresh.';
-          setAction({ ...receipt, refreshWarning: warning });
-        }
+        if (runtime.store.getSnapshot().failures) record({ ...receipt, warning: true });
       }
     } finally {
       runtime.pending.end(key, token);
@@ -188,18 +252,22 @@ function Board({
 
   function rowMark(row: ObservedSession, text: string) {
     if (data?.dismiss !== true) return {};
+    const id = sessionKey(row);
+    const action = actions.get(id);
+    const unresolved = action?.at === accepted;
     return {
       onMark: () => void mark(row, text),
       markPending: pending === markKey(row),
       markError:
-        !pending && action && sessionKey(action.identity) === sessionKey(row)
-          ? (action.rowError ?? (refreshFailed ? action.refreshWarning : undefined))
-          : undefined,
-      markDisabled: pending !== undefined,
-      markFallback:
-        action?.canUndo && sessionKey(action.identity) === sessionKey(row)
-          ? 'attention:undo'
-          : 'attention:title',
+        pending === markKey(row)
+          ? undefined
+          : action?.rowError
+            ? action.text
+            : unresolved && action.warning
+              ? REFRESH_WARNING
+              : undefined,
+      markDisabled: pending !== undefined || (unresolved && action.canUndo),
+      markFallback: action?.canUndo ? undoKey(id) : 'attention:title',
     };
   }
 
@@ -271,27 +339,28 @@ function Board({
           {`No sessions in this ${model.windowHours == null ? 'payload' : `${String(model.windowHours)}-hour payload`}`}
         </p>
       )}
-      {action ? (
-        <div
-          className="next-attention-actions sticky top-2 z-10 bg-card p-2"
-          data-next-dismiss-receipt
-        >
-          <p>
-            {action.text}
-            {refreshFailed && action.refreshWarning ? ` ${action.refreshWarning}` : null}
-          </p>
-          {action.canUndo && dismiss ? (
-            <Button
-              ref={undoRef}
-              type="button"
-              aria-busy={pending === markKey(action.identity, true) || undefined}
-              busyLabel="Saving…"
-              aria-disabled={pending !== undefined || undefined}
-              onClick={() => void mark(action.identity, 'Restored', true)}
-            >
-              Undo
-            </Button>
-          ) : null}
+      {actions.size ? (
+        <div className="sticky top-2 z-10 max-h-[40vh] overflow-auto bg-card p-2">
+          {[...actions].map(([id, action], index) => (
+            <div className="next-attention-actions" data-next-dismiss-receipt key={id}>
+              <span id={`attention-receipt-${index}`}>{action.titleText}</span>
+              <p>
+                {action.text}
+                {action.at === accepted && action.warning ? ' ' + REFRESH_WARNING : null}
+              </p>
+              {action.canUndo && dismiss ? (
+                <Undo
+                  id={id}
+                  label={`attention-receipt-${index}`}
+                  busy={pending === markKey(action.identity, true)}
+                  disabled={pending !== undefined}
+                  onUndo={() =>
+                    void mark({ ...action.identity, titleText: action.titleText }, 'Restored', true)
+                  }
+                />
+              ) : null}
+            </div>
+          ))}
         </div>
       ) : null}
       <QueueSection section="needs" title={SESSION_ROW_WORDS.waitingOnYou} size={waiting.length}>

@@ -660,7 +660,9 @@ On 2026-12-18 the page grew by 2,120 bytes to keep unseen messages open at a sha
 
 On 2026-12-19 the page grew by 380 bytes to keep Find goal, the check buttons and the long analysis preview stopped until reload after an outdated-page refusal, say why in the Goal card, and ignore an outdated route on a reply that is not that refusal.
 
-The packaged page may be at most **2,677,455 bytes**.
+On 2026-12-19 the page grew by 1,152 bytes to match notices to running checks, keep Undo for each unresolved save and explain that Pause cannot undo earlier charges.
+
+The packaged page may be at most **2,678,607 bytes**.
 
 Codex Steer back, delivery hints, hold receipts and source-backed goal saves package at 2,539,575
 bytes on Node 26.10.0 and pnpm 12.19.0.
