@@ -100,8 +100,8 @@ Every HTTP 200 reply also carries `reason`, which is `null` except for these dia
 - `{"code": "unmatchable_session"}` means the id cannot match a published row or Compass
   cannot verify which session owns the notes. If Compass cannot match Claude Code
   notes to one transcript or a session id fails the checks above, `reason.message`
-  gives the next step. Keep a copy of your notes outside Compass. Malformed body fields
-  still answer 400.
+  gives the next step. For example, if a Codex id reaches 64 characters, keep a
+  copy of your notes outside Compass. Malformed body fields still answer 400.
 - `{"code": "stale_found_goal"}` means the Codex Find result's receipt no longer verifies,
   for example after the dashboard restarts. Run Find goal again to get a fresh result.
 
