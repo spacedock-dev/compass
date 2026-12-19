@@ -2321,10 +2321,109 @@ class CollectorFailureBoundaryTest(RuntimeTestCase):
             rows, _ = self._opencode_board(root, plan=False)
             self.assertIn("message history", rows["ses_work"]["source_gaps"])
 
-    def test_a_reader_keeps_both_opencode_sessions_when_a_helper_title_is_binary_or_null(
+    def _opencode_labels(
+        self,
+        table: str,
+        *,
+        title: str = "Check retries",
+        parent: str | bytes = "main-model",
+        child: str | bytes = '{"id":"worker-model"}',
+    ) -> dict[str, Any]:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            now = time.time()
+            db = root / "opencode.db"
+            if table == "session_v2":
+                test_plan_links.LaneJoinPublicationTest.seed_opencode_v2_store(
+                    root, root / "atlas", root / "signal", now
+                )
+                with contextlib.closing(sqlite3.connect(db)) as con, con:
+                    # No assistant model to fill in for an unreadable session model.
+                    con.execute("DELETE FROM session_message WHERE type = 'assistant'")
+                    con.execute("UPDATE session_v2 SET model = ? WHERE id = 'ses_work'", (parent,))
+                    con.execute(
+                        "UPDATE session_v2 SET model = ?, title = ? WHERE id = 'ses_child'",
+                        (child, title),
+                    )
+                    con.execute("UPDATE session_v2 SET model = 'idle-model' WHERE id = 'ses_idle'")
+            else:
+                stamp = int(now * 1000)
+                SqliteCollectorTest._opencode_db(
+                    db,
+                    [
+                        ("ses_work", None, "/w", "Fix the queue", stamp, None),
+                        ("ses_child", "ses_work", "/w", title, stamp, None),
+                        ("ses_idle", None, "/other", "Read the log", stamp, None),
+                    ],
+                    models={"ses_work": parent, "ses_child": child, "ses_idle": "idle-model"},
+                )
+            rows, harness = self._opencode_board(root, plan=False)
+            self.assertEqual({"ses_work", "ses_idle"}, rows.keys())
+            self.assertIsNone(harness["error"])
+            self.assertNotIn("next_step", harness)
+            self.assertEqual("idle-model", rows["ses_idle"]["model"])
+            work: dict[str, Any] = rows["ses_work"]
+            return work
+
+    def test_a_reader_sees_the_first_70_characters_of_a_long_opencode_helper_name(self) -> None:
+        title = "ordinary title " * 6
+        for table in ("session", "session_v2"):
+            with self.subTest(table=table):
+                (helper,) = self._opencode_labels(table, title=title)["subagents"]
+                self.assertEqual(title[:70], helper["name"])
+
+    def test_a_reader_sees_no_binary_model_on_an_opencode_parent_or_helper(self) -> None:
+        for table in ("session", "session_v2"):
+            for model in (b"\x80\xff", b'{"id":"binary-model"}'):
+                with self.subTest(table=table, model=model):
+                    row = self._opencode_labels(table, parent=model, child=model)
+                    (helper,) = row["subagents"]
+                    self.assertEqual("Check retries", helper["name"])
+                    self.assertIsNone(row["model"])
+                    self.assertIsNone(helper["model"])
+
+    def _check_deep_opencode_model(self, *, on_helper: bool) -> None:
+        deep = "[" * 100 + "]" * 100
+        decode = opencode_collector._json
+
+        def decode_model(raw: Any) -> dict[str, Any]:
+            if raw == deep:
+                raise RecursionError
+            return decode(raw)
+
+        for table in ("session", "session_v2"):
+            with (
+                self.subTest(table=table),
+                mock.patch.object(opencode_collector, "_json", decode_model),
+            ):
+                row = (
+                    self._opencode_labels(table, child=deep)
+                    if on_helper
+                    else self._opencode_labels(table, parent=deep)
+                )
+                (helper,) = row["subagents"]
+                self.assertEqual("Check retries", helper["name"])
+                self.assertEqual("main-model" if on_helper else None, row["model"])
+                self.assertEqual(None if on_helper else "worker-model", helper["model"])
+
+    def test_a_reader_keeps_both_opencode_sessions_when_a_helper_model_is_too_deep(self) -> None:
+        self._check_deep_opencode_model(on_helper=True)
+
+    def test_a_reader_keeps_the_opencode_parent_and_helper_when_the_parent_model_is_too_deep(
         self,
     ) -> None:
-        for version, title in ((2, b"\x80\xff"), (2, None), (1, b"\x80\xff")):
+        self._check_deep_opencode_model(on_helper=False)
+
+    def test_a_reader_keeps_both_opencode_sessions_when_a_helper_title_is_binary_null_or_blank(
+        self,
+    ) -> None:
+        for version, title in (
+            (2, b"\x80\xff"),
+            (2, None),
+            (2, "   "),
+            (1, "\t "),
+            (1, b"\x80\xff"),
+        ):
             with tempfile.TemporaryDirectory() as tmp:
                 root = Path(tmp)
                 now = time.time()

@@ -69,9 +69,13 @@ def _session_model(raw: Any) -> str | None:
     the column is untyped text and an older build's spelling is not measured
     here.
     """
-    if not raw:
+    if not isinstance(raw, str) or not raw:
         return None
-    data = _json(raw)
+    try:
+        data = _json(raw)
+    except RecursionError:
+        # The bare-name fallback would publish the opening brackets.
+        return None
     ident = data.get("id") if data else raw
     return records.safe_text(ident, sessions.MODEL_CAP_CHARS).strip() or None
 
@@ -406,7 +410,11 @@ def collect(
                         running = sessions.is_fresh(config, now, upd, config.working_threshold_sec)
                     if running:
                         title = r["title"]
-                        label = records.redact_clip(title, 70) if isinstance(title, str) else ""
+                        label = (
+                            records.redact_clip(title, 70)
+                            if isinstance(title, str) and not title.isspace()
+                            else ""
+                        )
                         children.setdefault(r["parent_id"], []).append(
                             (label or "subagent", upd, _session_model(r["model"]))
                         )
