@@ -970,10 +970,10 @@ an escape after the colon or closing punctuation on a value. Joined curl header 
 and escaped spaces between Digest or AWS parameters are covered. Header-setting call arguments
 and tuples cover every scheme and whole parameter lists.
 A credential-shaped token directly after the header name is masked without a scheme too.
-Percent-encoded headers such as `Authorization%3A%20Basic%20...` are covered, with
-their encoded base64 padding, `+`, `/` and quotes.
-An explicit Basic header also masks short values, even four-character base64 ones,
-when the value ends the line, quote or header. Ordinary words before prose stay readable.
+Plain and encoded headers accept escapes in known schemes, as in `Authorization%3A%20%42asic%20...`.
+The mask covers encoded `+`, `/`, quotes and base64 padding, even with a line break between
+two `%3D` marks in a Basic value. An explicit Basic header masks even four-character base64
+values at the end of a line, quote or header. Ordinary words before prose stay readable.
 Basic, Token, Negotiate and NTLM also cue a standalone
 credential, including in f-strings, escaped JSON, header-setting calls and wrapped headers.
 These standalone values need at least 12 characters from the base64 or token alphabet and
