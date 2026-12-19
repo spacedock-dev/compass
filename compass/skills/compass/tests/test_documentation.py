@@ -8,6 +8,7 @@ import json
 import os
 import re
 import shlex
+import subprocess
 import tempfile
 import time
 import unittest
@@ -5459,14 +5460,38 @@ class UserDocsFrontDoorTest(unittest.TestCase):
         )
         self.assertIn("this is an accepted limit", reference)
 
+    @unittest.skipUnless(Path("/bin/bash").exists(), "requires Bash")
+    def test_a_reader_pasting_the_droid_block_installs_only_after_add_succeeds(self) -> None:
+        install = self.text(GUIDE_DROID).split("## Install\n", 1)[1]
+        block = install.split("```bash\n", 1)[1].split("```", 1)[0]
+        stub = """
+droid() {
+    echo "$2"
+    if [ "$2" = marketplace ]; then return "$add_status"; fi
+}
+"""
+        for status, calls in ((1, ["marketplace"]), (0, ["marketplace", "install"])):
+            with self.subTest(add_status=status), tempfile.TemporaryDirectory() as home:
+                result = subprocess.run(
+                    ["/bin/bash", "-c", stub + block],
+                    check=False,
+                    cwd=home,
+                    env={"HOME": home, "PATH": "", "add_status": str(status)},
+                    text=True,
+                    capture_output=True,
+                )
+                self.assertEqual(result.stdout.splitlines(), calls, result.stderr)
+                self.assertEqual(result.returncode, status)
+
     def test_a_reader_adds_the_clone_before_installing_the_droid_hooks(self) -> None:
         row = next(r for r in self.install_rows() if r[0] == "Droid")
-        for instructions in (row[1], self.text(GUIDE_DROID)):
-            self.assertLess(
-                instructions.index('droid plugin marketplace add "$PWD"'),
-                instructions.index("droid plugin install compass@compass"),
-            )
         compat = self.text("COMPATIBILITY.md").splitlines()
+        droid = next(line for line in compat if line.startswith("| Droid |"))
+        for instructions in (row[1], self.text(GUIDE_DROID), droid):
+            self.assertIn(
+                'droid plugin marketplace add "$PWD" && droid plugin install compass@compass',
+                instructions,
+            )
         for prefix in ("| Droid |", "| Hooks |"):
             line = next(line for line in compat if line.startswith(prefix))
             self.assertIn("Droid 1.33.0", line)
@@ -5475,10 +5500,13 @@ class UserDocsFrontDoorTest(unittest.TestCase):
 
     def test_a_reader_migrating_to_droid_can_keep_the_enabled_droid_copy(self) -> None:
         guide = self.text(GUIDE_DROID)
+        before, example, _ = guide.partition("droid plugin uninstall compass@marketplace")
+        self.assertTrue(example)
+        self.assertIn("Match the ID after `@` to the marketplace source.", before)
+        self.assertIn("Remove only a confirmed Claude copy in its original scope.", before)
         for phrase in (
             "Claude Code plugin",
             "/api/events/claude",
-            "droid plugin uninstall compass@",
             "droid plugin marketplace list",
             "MARKETPLACE",
             "DISPLAY NAME",
@@ -5486,7 +5514,14 @@ class UserDocsFrontDoorTest(unittest.TestCase):
         ):
             self.assertIn(phrase, guide)
         check = guide.split("## Check it worked")[1]
-        for phrase in ("droid plugin list", "compass@compass", "Enabled"):
+        for phrase in (
+            "droid plugin marketplace list",
+            "SOURCE",
+            "this clone",
+            "droid plugin list",
+            "compass@compass",
+            "Enabled",
+        ):
             self.assertIn(phrase, check)
         self.assertNotIn("No plugins installed.", check)
 

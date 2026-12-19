@@ -15,21 +15,22 @@ For example, if its listed ID is `compass@marketplace`, run `droid plugin uninst
 
 ## Install
 
-Droid accepts `plugin@marketplace` and refuses a plugin folder path. For the default clone named
-`compass`, run these commands in order.
+Droid needs `plugin@marketplace`, not a folder path. For a clone named `compass`, run
 
 ```bash
-droid plugin marketplace add "$PWD"
-droid plugin install compass@compass
+droid plugin marketplace add "$PWD" && droid plugin install compass@compass
 ```
 
-With another folder name, replace the part after `@` with the ID printed by the first command.
-In `droid plugin marketplace list`, use the `MARKETPLACE` column. The `DISPLAY NAME` is `compass-droid`.
+For another folder name, use the ID from `add` after `@`. If the marketplace already exists,
+run `droid plugin marketplace list`. Run the install command alone only if that `MARKETPLACE`
+ID's `SOURCE` matches this clone. Otherwise retry from a uniquely named clone.
+The `DISPLAY NAME` is `compass-droid`.
 
 ## Check it worked
 
-1. Run `droid plugin list`. Look for `compass@compass` (or your ID) with status `Enabled`.
-2. [Start the dashboard](../../README.md#install). Run the launcher with `--sessions` (for a dashboard not on port 4553, add `--port PORT`). Look for rows named `Droid`. Without hooks, look for
+1. In `droid plugin marketplace list`, confirm the ID's `SOURCE` points to this clone.
+2. Run `droid plugin list`. Look for `compass@compass` (or your ID) with status `Enabled`.
+3. [Start the dashboard](../../README.md#install). Run the launcher with `--sessions` (for a dashboard not on port 4553, add `--port PORT`). Look for rows named `Droid`. Without hooks, look for
    `Idle, no finished turn seen` or `Ended`.
 
 If sessions are missing, [check the session store](10-missing-harness.md).

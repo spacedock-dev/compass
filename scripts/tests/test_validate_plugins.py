@@ -401,6 +401,30 @@ class ValidatorTests(unittest.TestCase):
         validator.validate_droid_marketplace(path, "compass", validation)
         self.assertEqual(validation.errors, [])
 
+    def test_a_reader_running_validation_sees_a_droid_catalog_pointing_to_claude(self) -> None:
+        catalog = ".factory-plugin/marketplace.json"
+        load_json = validator.load_json
+
+        def load(path: Path, validation: validator.Validation) -> dict[str, Any] | None:
+            if path == validator.ROOT / catalog:
+                entry = {"name": "compass", "source": "./compass"}
+                return {"name": "compass-droid", "plugins": [entry]}
+            return load_json(path, validation)
+
+        with (
+            mock.patch.object(validator, "load_json", load),
+            mock.patch.object(sys, "argv", ["validate_plugins.py"]),
+            contextlib.redirect_stdout(io.StringIO()) as output,
+        ):
+            self.assertNotEqual(validator.main(), 0)
+        self.assertTrue(
+            any(
+                catalog in line and "./compass-droid" in line
+                for line in output.getvalue().splitlines()
+            ),
+            output.getvalue(),
+        )
+
     def test_a_reader_is_warned_when_the_droid_catalog_cannot_select_the_right_hooks(self) -> None:
         entry = {"name": "compass", "source": "./compass-droid"}
         catalog = {"name": "compass-droid", "plugins": [entry]}

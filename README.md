@@ -82,7 +82,7 @@ never hears about permission prompts, Codex approvals or questions until you add
 | Codex | From the clone: `codex plugin marketplace add .`, then `codex plugin add compass@compass-marketplace`. Restart Codex. | Ask "open compass", or run `$compass` |
 | Antigravity / AGY | From the clone: `agy plugin install "$PWD/compass"`. Restart AGY. | Ask "open compass" |
 | Gemini CLI | From the clone: `gemini extensions install "$PWD/compass-gemini"`. Restart Gemini CLI. It carries hooks only, so there is no skill to ask. | Start the dashboard from the clone: `python3 compass/skills/compass/launch.py compass/skills/compass/server.py --daemon`, then open `http://127.0.0.1:4553/` |
-| Droid | From the clone, `droid plugin marketplace add "$PWD"`, then `droid plugin install compass@compass` ([other folder names or migration](docs/how-to/07-droid-hooks.md)). | `python3 compass/skills/compass/launch.py compass/skills/compass/server.py --daemon` from the clone, then open `http://127.0.0.1:4553/` |
+| Droid | From the clone, `droid plugin marketplace add "$PWD" && droid plugin install compass@compass` ([other folder names or migration](docs/how-to/07-droid-hooks.md)). | `python3 compass/skills/compass/launch.py compass/skills/compass/server.py --daemon` from the clone, then open `http://127.0.0.1:4553/` |
 | Homebrew | `brew install spacedock-dev/tap/compass` (macOS or Linux). Dashboard alone. | `spacedock-compass --daemon`, then open `http://127.0.0.1:4553/` |
 | A release archive | [Download and verify](#standalone-binary). Run `gh auth login` first if signed out. Without `gh`, use the [clone](#install). Dashboard alone. | `./compass/compass --daemon` from the folder you unpacked it in, then open `http://127.0.0.1:4553/` |
 
