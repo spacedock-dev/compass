@@ -144,6 +144,35 @@ class GoogleSendApprovalTest(unittest.TestCase):
                     mark_abstention.consume_google_send(receipt, [b"screen"], **options)
                 self.assertFalse(receipt.exists())
 
+    def _assert_refused(self, field: str, value: object) -> None:
+        inventory = mark_abstention.prepare_google_send(
+            [b"first", b"second"],
+            purpose="review-batch-1",
+            recipients=["reviewer"],
+            model="gemini-4-hydrogen-high",
+            effort="high",
+            call_ceiling=1,
+        )
+        if field == "payload_digests":
+            inventory[field][1] = value
+        else:
+            inventory[field] = value
+        with tempfile.TemporaryDirectory() as folder:
+            receipt = Path(folder) / "approval.json"
+            with self.assertRaisesRegex(
+                abstention_ledger.LedgerError, f"{field}.*prepare_google_send.*review"
+            ):
+                mark_abstention.approve_google_send(receipt, inventory)
+            self.assertFalse(receipt.exists())
+
+    def test_a_reviewer_cannot_seal_even_one_malformed_payload_digest(self) -> None:
+        for value in ("", None, "a" * 63, "a" * 65, "g" * 64, "A" * 64, "a" * 64 + "\n"):
+            with self.subTest(value=value):
+                self._assert_refused("payload_digests", value)
+
+    def test_a_reviewer_can_seal_only_a_purpose_offered_by_preparation(self) -> None:
+        self._assert_refused("purpose", "review-batch-4")
+
     def test_a_reviewer_cannot_seal_an_incomplete_google_inventory(self) -> None:
         inventory = mark_abstention.prepare_google_send(
             [b"screen"],

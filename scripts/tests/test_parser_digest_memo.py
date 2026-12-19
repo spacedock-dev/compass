@@ -30,9 +30,29 @@ class ParserDigestMemoTest(unittest.TestCase):
             self.runtime,
             ignore=shutil.ignore_patterns("__pycache__", "web"),
         )
+        self.real_marker = marker.parser_digest
         self.real = sources.parser_digest
         memo.install()
         self.addCleanup(memo.uninstall)
+
+    def test_a_reader_sees_the_current_stamp_after_a_named_file_is_replaced(self) -> None:
+        with mock.patch.object(marker, "_SKILL", str(self.skill)):
+            for name in ("../outside.py", "sample.inc", "inside.py"):
+                with mock.patch.object(marker, "_PARSER_FILES", (name,)):
+                    path = self.runtime / name
+                    path.write_text("x = 1")
+                    before = marker.parser_digest(), sources.parser_digest()
+                    replacement = self.skill / "next"
+                    replacement.write_text("x = 2")
+                    replacement.replace(path)
+                    for old, real, current in (
+                        (before[0], self.real_marker, marker.parser_digest),
+                        (before[1], self.real, sources.parser_digest),
+                    ):
+                        with self.subTest(name=name, parser=real.__module__):
+                            expected = real()
+                            self.assertNotEqual(old, expected)
+                            self.assertEqual(current(), expected)
 
     def test_a_reader_sees_changes_to_files_only_the_codex_parser_reads(self) -> None:
         with mock.patch.object(marker, "_SKILL", str(self.skill)):
