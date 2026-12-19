@@ -26,6 +26,7 @@ from unittest import mock
 
 from compass_runtime import annotations as annotation_store
 from compass_runtime import correction, http_api, observer, project_context, reading_route, records
+from compass_runtime import reading as reading_runtime
 
 from .support import make_config, make_server, serve_until_closed
 from .test_claims_and_adopted_goal import _agent
@@ -365,18 +366,41 @@ class TemplateTest(unittest.TestCase):
         self.assertIn("- PR #2 is open: can you show evidence for this?", text)
         self.assertNotIn("{created}", text)
 
-    def test_the_reader_can_still_cite_when_a_deleted_release_was_created(self) -> None:
-        line = "Release v1 was created"
-        text = self.creation_text(
-            line,
-            reading(line_1=row_of(CONSISTENT, ("created",), clause=line)),
-            subject="command",
-            created_artifact=True,
-            creation_reversal="deleted",
-        )
-        self.assertIn(
-            "- Release v1 was created: consistent with T105{created}, as the tool reported", text
-        )
+    def test_reader_gets_the_open_question_for_blank_or_missing_numbered_clauses(self) -> None:
+        for criterion in (
+            row_of(CONSISTENT, ("created",), clause="   "),
+            row_of(CONSISTENT, ("created",)),
+        ):
+            with self.subTest(criterion=criterion):
+                text = self.creation_text(
+                    "PR #2 is open",
+                    reading(line_1=criterion),
+                    subject="pr",
+                    creation_reversal="closed",
+                )
+                self.assertIn("- PR #2 is open: can you show evidence for this?", text)
+                self.assertNotIn("{created}", text)
+
+    def test_reader_gets_no_creation_citation_for_a_question_or_current_availability(self) -> None:
+        for key, line in (
+            ("output", "Release v1 was created?"),
+            ("line_1", "Release v1 exists"),
+            ("line_1", "Release v1 is still available and was created"),
+        ):
+            with self.subTest(line=line):
+                criterion = row_of(CONSISTENT, ("created",))
+                if key == "line_1":
+                    criterion["clause"] = line
+                text = self.creation_text(
+                    line,
+                    reading(**{key: criterion}),
+                    subject="command",
+                    created_artifact=True,
+                    creation_reversal="deleted",
+                    changed_after=False,
+                )
+                self.assertIn(f"- {line.rstrip('?')}: can you show evidence for this?", text)
+                self.assertNotIn("{created}", text)
 
     def test_a_consistent_line_on_an_aged_pass_is_not_shown(self) -> None:
         facts = (
@@ -987,6 +1011,98 @@ class CorrectionRouteTest(_App):
             now=START.timestamp() + self.session.seconds + 1,
         )
         self.assertIn(outcome, {annotation_store.OUTCOME_STORED})
+
+    def deleted_release(self, lines: list[str], *, ordered: bool) -> tuple[str, str]:
+        session = self.session
+        args = self.config, self.state, "claude", SHORT
+        when = START.timestamp() + session.seconds + 1
+        self.assertEqual(
+            annotation_store.OUTCOME_STORED,
+            annotation_store.annotate(*args, goal=GOAL, lines=lines, now=when),
+        )
+        session.bash("gh release create v1 -R a/b", "https://github.com/a/b/releases/tag/v1")
+        session.save(self.path)
+        app = self.app()
+
+        def creation() -> dict[str, Any]:
+            row = app.collect(show_all=True)["sessions"][0]
+            facts = http_api._facts_of(http_api._session_context(app, row))
+            return dict(next(f for f in facts if f.get("created_artifact")))
+
+        fid = creation()["fact_id"]
+        read_at = START.timestamp() + session.seconds + 1
+        scope = reading_runtime.SCOPE_MID_FLIGHT
+
+        def consistent(line: str) -> reading_runtime.Criterion:
+            return {
+                "result": CONSISTENT,
+                "cites": (fid,),
+                "detail": DETAIL,
+                "clause": line,
+                "why": "",
+            }
+
+        criteria = {f"line_{i}": consistent(line) for i, line in enumerate(lines, 1)}
+        criteria["goal"] = consistent(GOAL)
+        assessment: reading_runtime.Assessment = {
+            "criteria": criteria,
+            "revision_read": 1,
+            "revision_read_at": when,
+            "window_start": when,
+            "read_at": read_at,
+            "scope": scope,
+            "scope_text": reading_runtime.SCOPE_TEXT[scope],
+            "stamp": "reading",
+            "cutoff": "Read",
+            "ended_at_read": None,
+            "evidence_through": read_at - 1,
+        }
+        self.assertEqual(
+            annotation_store.OUTCOME_STORED,
+            annotation_store.record_reading(*args, assessment=assessment, completed_at=read_at),
+        )
+        session.bash("gh release delete v1 -R a/b --yes", "Deleted")
+        if not ordered:
+            # Keep each call with its result and preserve the later deletion timestamps.
+            rows = session.rows
+            rows[-4:] = rows[-2:] + rows[-4:-2]
+            for i, record in enumerate(rows):
+                record["parentUuid"] = rows[i - 1]["uuid"] if i else None
+        session.bash("python3 -m unittest tests.test_retry", "1 failed", is_error=True)
+        session.save(self.path)
+        updated = creation()
+        self.assertEqual(fid, updated["fact_id"])
+        self.assertEqual("deleted", updated["creation_reversal"])
+        self.assertIs(ordered, updated["changed_after"])
+        with (
+            self.serving() as port,
+            mock.patch.object(
+                reading_route, "resolve", return_value={"provider": "claude", "destination": "test"}
+            ),
+        ):
+            status, answer = self.post(
+                port, {"harness": "claude", "sid": SHORT, "utc_offset_minutes": 0}
+            )
+        self.assertEqual(200, status)
+        self.assertTrue(answer["ok"])
+        return rendered(answer["parts"]), "{" + fid + "}"
+
+    def test_reader_gets_evidence_only_for_creation_after_out_of_order_delete(self) -> None:
+        mixed = "Release v1 is still available at the URL where it was created"
+        history = ["Release v1 was created", "Release v1 has been created"]
+        text, cite = self.deleted_release([mixed, *history], ordered=False)
+        self.assertIn(f"- {mixed}: can you show evidence for this?", text.splitlines())
+        for line in history:
+            self.assertIn(f"- {line}: consistent with ", text)
+        self.assertEqual(2, text.count(cite))
+
+    def test_reader_sees_the_effect_of_an_ordered_deletion(self) -> None:
+        history = "Release v1 was created"
+        current = "Release v1 exists"
+        text, cite = self.deleted_release([history, current], ordered=True)
+        self.assertIn(f"- {history}: can you show evidence for this?", text.splitlines())
+        self.assertNotIn(cite, text)
+        self.assertIn(f"- {current}: can you show evidence for this?", text.splitlines())
 
     def test_a_reader_gets_only_current_helper_credit_in_steer_back(self) -> None:
         line = "Review src/a.py"
