@@ -127,6 +127,7 @@ def board() -> dict[str, Any]:
         _row("codex", FULL, resume_id=FULL, state="idle", annotation_goal_source="typed"),
     )
     data["explanations"] = {"why:prefix": "Goals share a prefix.", "why:wait": "Ready soon."}
+    data["reading_check"] = "passed"
     data["reading"] = {"limit": 100, "used": 2, "reason": ""}
     data["reading_routes"]["claude"].update(
         model="test",
@@ -220,7 +221,7 @@ class PaseoTest(RuntimeTestCase):
         self.enterContext(
             mock.patch.object(http_api, "_live_leases")
         ).return_value.state.return_value = {"on": True}
-        self.enterContext(
+        self.stored_work = self.enterContext(
             mock.patch.object(
                 focused_reading,
                 "stored_work",
@@ -509,6 +510,100 @@ class PaseoTest(RuntimeTestCase):
                 self.assertEqual(expected, body["session"]["reading_eligibility"])
                 self.assertEqual(held, row["reading_eligibility"])
                 self.app.clock.assert_called_once_with()
+
+    def test_a_reader_can_check_each_card_as_soon_as_settling_ends(self) -> None:
+        self.stored_work.return_value["analysis_levels"][0]["reasons"] = ["reading-malformed"]
+        ready = {"ok": True, "reason": None, "until": None, "sentence": None}
+        for card in ("low", "stored", "fallback"):
+            monitor = {
+                "level": "none_or_low" if card == "low" else "high",
+                "floor_applied": card == "fallback",
+                "fallback_reasons": ["reading-malformed"],
+            }
+            with mock.patch.object(http_api, "_live_leases") as leases:
+                leases.return_value.state.return_value = {"on": card != "stored", "level": monitor}
+                for until, gate in (
+                    (999, "passed"),
+                    (1000, "accepted"),
+                    (1001, "passed"),
+                    (None, "passed"),
+                ):
+                    with self.subTest(card=card, until=until):
+                        self.data = board()
+                        self.data.update(reading_jobs={}, reading_check=gate)
+                        row = self.data["sessions"][0]
+                        if card != "stored":
+                            row["annotation_assessment"] = None
+                        held = {
+                            "ok": False,
+                            "reason": "settling",
+                            "until": until,
+                            "sentence": "Still settling.",
+                        }
+                        row["reading_eligibility"] = held.copy()
+                        self.app.state.drift_view_cache.clear()
+                        body = self.get(PANEL + SHORT)[1]
+                        allowed = until is not None and until <= 1000
+                        self.assertEqual(
+                            ready if allowed else held, body["session"]["reading_eligibility"]
+                        )
+                        self.assertEqual(held, row["reading_eligibility"])
+                        if card == "low":
+                            self.assertIsNone(body["next_step"])
+                        else:
+                            self.assertEqual(
+                                "check-progress" if allowed else None, body["next_step"]["control"]
+                            )
+
+    def test_a_reader_sees_why_a_check_is_blocked_even_without_a_next_step(self) -> None:
+        self.data["reading_jobs"] = {}
+        row = self.data["sessions"][0]
+        build = (
+            "Progress checks are unavailable in this build because the required accuracy "
+            "check has not been recorded. It waits on a later release. Nothing in this "
+            "panel lifts it."
+        )
+        for source, level in (
+            ("monitor", "none_or_low"),
+            ("analysis", "high"),
+            ("monitor", "high"),
+        ):
+            view = {
+                "lines": [],
+                "pill": {"source": source, "level": level},
+                "analysis": {"reasons": ["reading-malformed"]},
+                "estimate": {"reasons": ["reading-malformed"]},
+            }
+            context = {"sources": {"work": {"drift_views": [view]}}}
+            for policy, gate, sentence in (
+                ({}, "not-run", build),
+                (None, "passed", terminal_drift.MODEL_UNREAD),
+                (None, "not-run", terminal_drift.MODEL_UNREAD),
+                ({"reason": "daily-cap", "retry_at": 2000}, "passed", "Daily check limit reached."),
+            ):
+                with self.subTest(source=source, level=level, policy=policy, gate=gate):
+                    self.data.update(reading=policy, reading_check=gate)
+                    row["reading_eligibility"] = {
+                        "ok": True,
+                        "reason": None,
+                        "until": None,
+                        "sentence": None,
+                    }
+                    self.app.clock = mock.Mock(side_effect=[1000, 1001])
+                    body = paseo.panel(self.app, self.data, row, context, {"entries": []}, None)
+                    self.app.clock.assert_called_once_with()
+                    self.assertEqual((policy or {}).get("retry_at"), body.get("retry_at"))
+                    if level == "high":
+                        self.assertEqual(
+                            {"kind": "wait", "sentence": sentence, "control": None},
+                            body["next_step"],
+                        )
+                    else:
+                        self.assertIsNone(body["next_step"])
+                    self.assertEqual(
+                        {"ok": False, "reason": None, "until": None, "sentence": sentence},
+                        body["session"]["reading_eligibility"],
+                    )
 
     def test_a_withheld_check_offers_resume_only_while_paused(self) -> None:
         self.data["reading_jobs"] = {}
@@ -1281,7 +1376,10 @@ class PaseoTest(RuntimeTestCase):
                         name = words["withheldPaused"].get(
                             token, name if token in words["withheld"] else "resumeAi"
                         )
-                    self.assertEqual(card_words(words, name, "codex"), panel()["next_step"])
+                    expected = card_words(words, name, "codex")
+                    if paused and expected["control"] == "check-progress":
+                        expected["control"] = None
+                    self.assertEqual(expected, panel()["next_step"])
                     self.assertEqual(
                         words["steps"][name], terminal_drift.withheld_step(row, paused=paused)
                     )

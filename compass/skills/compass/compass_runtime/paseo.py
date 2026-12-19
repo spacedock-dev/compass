@@ -576,7 +576,7 @@ def _unchecked_step(row: Row, view: Row, has_lines: bool) -> str:
     return drift_steps.ABSENCE["not-checked"]
 
 
-def _first_check(board: Row, row: Row, now: float) -> Row | None:
+def _check_step(board: Row, row: Row, now: float) -> Row | None:
     route = board.get("reading_routes", {}).get(row["harness"])
     if route is None:
         return None
@@ -898,7 +898,7 @@ def _panel_steps(
     entries: list[drift_view.Entry],
     scan: Row,
     answer: str,
-    now: float,
+    check: Row | None,
 ) -> tuple[Row | None, dict[str, drift_steps.Step]]:
     # Views outside the blocked goal and line cases can omit the step. Reuse the scan
     # selector there without treating a missing count as zero.
@@ -917,14 +917,18 @@ def _panel_steps(
 
     policy = board.get("reading") or {}
     paused = policy.get("off") is True or policy.get("reason") == "model-calls-paused"
-    route = board.get("reading_routes", {}).get(row["harness"])
-    press = bool(route and route.get("provider"))
+    press = (check or {}).get("kind") == "check-progress"
     next_step = None
     if step == "checkFirst":
-        next_step = _first_check(board, row, now)
+        next_step = check
     elif step:
         step = "nameResult" if view.get("goal_messages_only") else recorded(step)
-        next_step = _card_step(step, press=press, paused=paused, levelled=row["harness"] != "codex")
+        if not press and step in ("checkAgain", "checkAgainNow", "tryAgain"):
+            next_step = check
+        else:
+            next_step = _card_step(
+                step, press=press, paused=paused, levelled=row["harness"] != "codex"
+            )
     if (view.get("stale") or {}).get("kind") == "intent":
         return next_step, {}
     line_names = {
@@ -1046,21 +1050,22 @@ def panel(
         draft = _whole_draft(app, session, draft)
 
     now = app.clock()
+    check = _check_step(board, row, now)
     next_step, line_steps = (
-        _panel_steps(step, board, row, view, entries, scan, answer, now)
+        _panel_steps(step, board, row, view, entries, scan, answer, check)
         if available
         else (None, {})
     )
     panel_session = {field: row.get(field) for field in _SESSION_FIELDS}
-    # Paseo checks this flag again before posting. Keep a live hold intact, but
-    # once it expires only the admitted first check can clear the block.
-    if step == "checkFirst" and terminal_drift._withheld(row, now) is None:  # noqa: SLF001
-        ok = (next_step or {}).get("kind") == "check-progress"
+    # A quiet monitor can allow a press and an Edit step can accompany a refusal.
+    # Preserve the board's hold metadata only while that hold is live.
+    if terminal_drift._withheld(row, now) is None:  # noqa: SLF001
+        ok = (check or {}).get("kind") == "check-progress"
         panel_session["reading_eligibility"] = {
             "ok": ok,
             "reason": None,
             "until": None,
-            "sentence": None if ok or not next_step else next_step["sentence"],
+            "sentence": None if ok or not check else check["sentence"],
         }
     history = _history(entry, row) if readable else None
     keep = None

@@ -109,7 +109,7 @@ publish a missing answer. The names below identify today's producers in the
 | Check route and disclosure | Exists. `aggregate._reading_permissions` publishes `reading_routes` by harness from `reading_route.resolve_all`, including provider, model, destinations, reason, `disclosure`, `disclosure_parts` and, for usable requested routes, `consent_token`. Use the selected route even when the provider differs from the harness. |
 | First press | Exists. `reading_policy.notice_due` sets the route flag. `reading_policy.note` supplies the actual `notice` on the press and running job. |
 | Job and progress | Exists. `reading.published_jobs` supplies `reading_jobs` by harness and board sid, with `id`, `phase`, `phase_at`, `started_at`, `steps` and `cancelling`. Show phases for an ordinary check. Numeric long-analysis progress belongs to long jobs. |
-| Checks left and availability | Exists as inputs. `reading_policy.status` supplies `reading.limit`, `used` and `reason`. Withhold the count for `store-unavailable`, `run-disabled` or missing inputs. Show `max(0, limit - used)` only when both values are safe integers, `used >= 0` and `limit > 0`. The session's `reading_eligibility` starts with `reading.press_eligibility`. The first check also accounts for the refusals below. |
+| Checks left and availability | Exists as inputs. `reading_policy.status` supplies `reading.limit`, `used` and `reason`. Withhold the count for `store-unavailable`, `run-disabled` or missing inputs. Show `max(0, limit - used)` only when both values are safe integers, `used >= 0` and `limit > 0`. The session's `reading_eligibility` starts with `reading.press_eligibility`. Every card also accounts for the refusals below. |
 | Live monitor | Exists. `http_api._with_lease` attaches `sources.work.live_monitor`. `drift_view.derive` gives `live_on`. |
 | Running for | `running_for_seconds` uses the collector's `turns.started_at`, the session's observed `ended_at` and the board's `generated` time. |
 | Files changed | `files_changed` uses `written_paths` from the selected harness and session in `sources.work.tool_reports`. |
@@ -118,7 +118,8 @@ The server chooses each step from the same closed reasons as the board. No model
 writes the sentence. The optional control names a board action (`direction`,
 `goal-editor`, `add-line`, `prompt-size`, `check-progress` or `resume-ai`) or is null.
 The panel shows the supplied sentence. For `goal-editor` it can open the goal editor.
-For `check-progress` it can focus an available Check progress button. Only a separate
+The server sends a `check-progress` control only when the board allows the check.
+It can focus the Check progress button. Only a separate
 press runs a check. For `direction`, `add-line`, `prompt-size` and `resume-ai` the
 sentence directs the reader to the Compass board. Draw no local control for these
 four or for null. In particular, show "Resume AI use on the Compass board." Polling
@@ -247,12 +248,18 @@ Only when the estimate sets the monitor's level does the panel use its fallback 
 Above On track, `next_step` follows the displayed level's reasons in `drift_steps.LEVEL`.
 An independent monitor reading follows the same first-check rules as a card without a level.
 
-For a first check, a missing reader takes precedence. A pause points to Resume AI use
-even while the record settles. If the board has no reading policy yet, say so before
-naming a missing accuracy check. The panel uses the same board time for `next_step`
-and `session.reading_eligibility`. A hold with no end stays in force. At or after
-`until`, the panel clears the settling message and sets `ok` to true only if the
-other checks pass. Paseo reads that flag again before it sends the request.
+Every card uses the board's `terminal_drift.press_refusal` decision and one clock
+sample for `next_step` and `session.reading_eligibility`. This includes a saved
+reading, a monitor using fallback reasons and an On track monitor with no next
+step. A hold with no end stays in force. At or after `until`, the panel clears the
+settling message. If another check blocks the request, `ok` stays false and the
+sentence explains why. A missing reading policy takes precedence over a missing
+accuracy check. Paseo reads the flag again before it sends the request.
+
+For a first check or a step that simply asks the reader to retry, a missing reader
+takes precedence. A pause points to Resume AI use even while the record settles.
+At the daily limit the panel gives the reason and, when known, the reset time.
+Other advice, such as editing the goal, stays available while checks are blocked.
 
 - Show "Not checked yet" when only `no-passing-check` blocks a live estimate.
   `intent-names-no-folder` can accompany it. Another blocker or a monitor's
