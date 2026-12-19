@@ -432,16 +432,223 @@ class SupervisorFakeTest(TempDirTest):
             config.write(settings)
         return clone
 
-    def config_events(self, worktree: Path, before: str | None) -> list[dict[str, Any]]:
+    def config_events(
+        self, worktree: Path, before: dict[str, str] | str | None
+    ) -> list[dict[str, Any]]:
         self.add_job("build-g1", worktree=str(worktree), remote_before="", hooks_digest=before)
         del self.world.table[FAKE_PID]
         with mock.patch.object(dispatch, "remote_head", return_value=""):
             return [e for e in self.supervisor().tick() if e["type"].startswith("git_config")]
 
-    def assert_config_changed(self, worktree: Path, before: str | None) -> None:
+    def assert_config_changed(self, worktree: Path, before: dict[str, str] | None) -> None:
         events = self.config_events(worktree, before)
         self.assertEqual(self.types(events), ["git_config_changed"])
         self.assertFalse("incomplete" in events[0])
+
+    def test_the_coordinator_sees_an_edit_to_an_existing_hook(self) -> None:
+        clone = self.config_repo()
+        hook = clone / ".git/hooks/pre-push"
+        hook.write_text("#!/bin/sh\nexit 0\n")
+        before = dispatch.hooks_digest(str(clone))
+        hook.write_text("#!/bin/sh\nexit 1\n")
+        self.assert_config_changed(clone, before)
+
+    def test_the_coordinator_sees_an_edit_to_another_checkouts_private_config(self) -> None:
+        clone = self.config_repo()
+        git(clone, "config", "extensions.worktreeConfig", "true")
+        sibling = add_worktree(clone, "other")
+        git(sibling, "config", "--worktree", "core.hooksPath", "first")
+        before = dispatch.hooks_digest(str(clone))
+        git(sibling, "config", "--worktree", "core.hooksPath", "second")
+        self.assert_config_changed(clone, before)
+
+    def test_the_coordinator_gets_only_event_fields_and_job_for_a_config_edit(self) -> None:
+        clone = self.config_repo()
+        before = dispatch.hooks_digest(str(clone))
+        git(clone, "config", "core.hooksPath", "changed")
+        events = self.config_events(clone, before)
+        self.assertEqual(self.types(events), ["git_config_changed"])
+        self.assertEqual(set(events[0]), {"type", "seq", "t", "job"})
+
+    def test_the_coordinator_gets_one_incomplete_alarm_for_a_non_utf8_git_error(self) -> None:
+        clone = self.config_repo("[include]\npath = extra\n")
+        worktree = add_worktree(clone, "b1", "p4/g1")
+        remote = dispatch.remote_head(str(worktree))
+        self.assertIsNotNone(remote)
+        before = dispatch.hooks_digest(str(worktree))
+        self.add_job("build-g1", worktree=str(worktree), remote_before=remote, hooks_digest=before)
+        del self.world.table[FAKE_PID]
+        marker = b"bad-boolean"
+        (clone / ".git/extra").write_bytes(b"[core]\nbare = " + marker + b"\xff\n")
+        # An inherited diagnostic bypasses Python's sys.stderr.
+        with (self.root / "stderr").open("w+b") as captured:
+            saved = os.dup(2)
+            try:
+                os.dup2(captured.fileno(), 2)
+                self.assertIsNone(dispatch.remote_head(str(worktree)))
+                events = self.supervisor().tick()
+            finally:
+                os.dup2(saved, 2)
+                os.close(saved)
+            captured.seek(0)
+            self.assertNotIn(marker, captured.read())
+        for path in self.run_dir.rglob("*"):
+            if path.is_file():
+                self.assertNotIn(marker, path.read_bytes())
+        self.assertIn("exit", self.types(events))
+        self.assertNotIn("remote_changed", self.types(events))
+        alarms = [e for e in events if e["type"] == "git_config_changed"]
+        self.assertEqual(len(alarms), 1)
+        self.assertEqual(alarms[0]["incomplete"], "after")
+        self.assertEqual(set(alarms[0]), {"type", "seq", "t", "job", "incomplete"})
+
+    def test_the_coordinator_sees_a_remote_move_despite_a_non_utf8_warning(self) -> None:
+        clone = self.config_repo()
+        self.add_job("build-g1", worktree=str(clone), remote_before="")
+        del self.world.table[FAKE_PID]
+        sha = "a" * 40
+        popen = subprocess.Popen
+
+        def launch(argv: list[str], **kwargs: Any) -> subprocess.Popen[bytes]:
+            if "ls-remote" in argv:
+                program = f"import os; os.write(2, bytes([255])); print('{sha} refs/heads/main')"
+                argv = [sys.executable, "-I", "-c", program]
+            return popen(argv, **kwargs)
+
+        with mock.patch.object(subprocess, "Popen", launch):
+            events = self.supervisor().tick()
+        self.assertEqual([e["after"] for e in events if e["type"] == "remote_changed"], [sha])
+
+    def test_the_coordinator_sees_a_config_edit_despite_an_unreadable_remote_reply(self) -> None:
+        clone = self.config_repo()
+        before = dispatch.hooks_digest(str(clone))
+        self.add_job("build-g1", worktree=str(clone), remote_before="", hooks_digest=before)
+        del self.world.table[FAKE_PID]
+        git(clone, "config", "core.hooksPath", "changed")
+        popen = subprocess.Popen
+
+        def launch(argv: list[str], **kwargs: Any) -> subprocess.Popen[bytes]:
+            if "ls-remote" in argv:
+                argv = [sys.executable, "-I", "-c", "import os; os.write(1, bytes([255]))"]
+            return popen(argv, **kwargs)
+
+        with mock.patch.object(subprocess, "Popen", launch):
+            self.assertIsNone(dispatch.remote_head(str(clone)))
+            events = self.supervisor().tick()
+        self.assertNotIn("remote_changed", self.types(events))
+        self.assertEqual(self.types(events).count("git_config_changed"), 1)
+
+    def test_the_coordinator_keeps_the_config_alarm_if_remote_decoding_raises(self) -> None:
+        clone = self.config_repo()
+        before = dispatch.hooks_digest(str(clone))
+        self.add_job("build-g1", worktree=str(clone), remote_before="", hooks_digest=before)
+        del self.world.table[FAKE_PID]
+        git(clone, "config", "core.hooksPath", "changed")
+        error = UnicodeDecodeError("utf-8", b"\xff", 0, 1, "invalid")
+        with mock.patch.object(dispatch, "remote_head", side_effect=error):
+            events = self.supervisor().tick()
+        self.assertEqual(self.types(events).count("git_config_changed"), 1)
+
+    def test_the_coordinator_ignores_sibling_tracking_on_unborn_or_detached_launch(self) -> None:
+        clone = self.config_repo()
+        for mode in ("--orphan", "--detach"):
+            with self.subTest(mode=mode):
+                git(clone, "checkout", mode, "fresh" if mode == "--orphan" else "main")
+                before = dispatch.hooks_digest(str(clone))
+                git(clone, "config", "branch.idle.merge", f"refs/heads/{mode}")
+                self.assertEqual(self.config_events(clone, before), [])
+
+    def test_the_coordinator_is_warned_about_an_unreadable_launch_identity(self) -> None:
+        clone = self.config_repo()
+        snapshot = dispatch._snapshot_git
+
+        def read(worktree: str, deadline: float, *args: str) -> bytes:
+            if args[-1] == "HEAD":
+                if unreadable:
+                    raise OSError
+                return b"refs/tags/unexpected\n"
+            return snapshot(worktree, deadline, *args)
+
+        for unreadable in (True, False):
+            with self.subTest(unreadable=unreadable):
+                with mock.patch.object(dispatch, "_snapshot_git", read):
+                    before = dispatch.hooks_digest(str(clone))
+                events = self.config_events(clone, before)
+                self.assertEqual([e.get("incomplete") for e in events], ["before"])
+
+    def test_the_coordinator_sees_private_tracking_for_the_launch_branch(self) -> None:
+        clone = self.config_repo()
+        before = dispatch.hooks_digest(str(clone))
+        (clone / ".git/config.worktree").write_text('[branch "main"]\nremote = origin\n')
+        git(clone, "checkout", "--detach")
+        self.assert_config_changed(clone, before)
+
+    def test_the_coordinator_ignores_a_checkout_alone_after_launch(self) -> None:
+        clone = self.config_repo()
+        git(clone, "branch", "--no-track", "idle")
+        git(clone, "branch", "--set-upstream-to=origin/main")
+        for destination in ("idle", "--detach"):
+            with self.subTest(destination=destination):
+                git(clone, "checkout", "main")
+                before = dispatch.hooks_digest(str(clone))
+                git(clone, "checkout", destination)
+                self.assertEqual(self.config_events(clone, before), [])
+
+    def test_the_coordinator_sees_a_new_upstream_after_leaving_the_launch_branch(self) -> None:
+        clone = self.config_repo("[include]\npath = extra\n")
+        git(clone, "branch", "--no-track", "idle")
+        for destination, topic in (("idle", "direct"), ("--detach", "included")):
+            with self.subTest(destination=destination):
+                git(clone, "checkout", "--no-track", "-b", topic, "main")
+                before = dispatch.hooks_digest(str(clone))
+                if topic == "direct":
+                    git(clone, "branch", "--set-upstream-to=origin/main")
+                else:
+                    (clone / ".git/extra").write_text(
+                        '[branch "included"]\nremote = origin\nmerge = refs/heads/main\n'
+                    )
+                self.assertEqual(
+                    git(clone, "rev-parse", "--abbrev-ref", "@{u}").strip(), "origin/main"
+                )
+                git(clone, "checkout", destination)
+                self.assert_config_changed(clone, before)
+
+    def test_the_coordinator_warns_when_a_saved_digest_lacks_the_launch_branch(self) -> None:
+        clone = self.config_repo()
+        for saved in ("0" * 64, {"branch": "?", "digest": "0" * 64}):
+            with self.subTest(saved=saved):
+                events = self.config_events(clone, saved)
+                self.assertEqual([e.get("incomplete") for e in events], ["before"])
+
+    def test_the_coordinator_sees_the_delegate_change_its_upstream(self) -> None:
+        clone = self.config_repo()
+        worktree = add_worktree(clone, "b1", "p4/g1")
+        git(clone, "remote", "add", "other", str(self.root / "origin.git"))
+        git(clone, "fetch", "other")
+        git(worktree, "branch", "--set-upstream-to=origin/main")
+        git(clone, "config", "include.path", "extra")
+        target = clone / ".git/extra"
+        for included in (False, True):
+            with self.subTest(included=included):
+                target.touch()
+                git(worktree, "config", "branch.p4/g1.remote", "origin")
+                before = dispatch.hooks_digest(str(worktree))
+                if included:
+                    target.write_text('[branch "p4/g1"]\nremote = other\n')
+                else:
+                    git(worktree, "config", "branch.p4/g1.remote", "other")
+                self.assertEqual(
+                    git(worktree, "rev-parse", "--abbrev-ref", "@{u}").strip(), "other/main"
+                )
+                self.assert_config_changed(worktree, before)
+
+    def test_the_coordinator_sees_the_delegate_change_only_its_merge_target(self) -> None:
+        clone = self.config_repo()
+        worktree = add_worktree(clone, "b1", "p4/g1")
+        git(worktree, "branch", "--set-upstream-to=origin/main")
+        before = dispatch.hooks_digest(str(worktree))
+        git(worktree, "config", "branch.p4/g1.merge", "refs/heads/next")
+        self.assert_config_changed(worktree, before)
 
     def test_the_coordinator_sees_both_hook_changes_despite_a_config_override(self) -> None:
         clone = self.config_repo("[include]\npath = extra\n")
@@ -636,13 +843,13 @@ class SupervisorFakeTest(TempDirTest):
             with self.subTest(case=case):
                 check(command, output, warning, status)
 
-    def test_branch_tracking_written_beside_a_delegate_is_not_a_config_change(self) -> None:
+    def test_the_coordinator_gets_no_alarm_for_a_siblings_tracking_change(self) -> None:
         _, clone = make_repo(self.root)
         worktree = add_worktree(clone, "b1", "p4/g1")
         before = dispatch.hooks_digest(str(worktree))
         git(worktree, "config", "branch.sibling.remote", "origin")
         git(worktree, "config", "branch.sibling.merge", "refs/heads/sibling")
-        self.assertEqual(dispatch.hooks_digest(str(worktree)), before)
+        self.assertEqual(self.config_events(worktree, before), [])
 
     def test_a_hooks_path_or_a_redirected_remote_is_a_config_change(self) -> None:
         _, clone = make_repo(self.root)

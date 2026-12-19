@@ -466,19 +466,25 @@ class Supervisor:
         )
         from dispatch import hooks_digest, remote_head  # noqa: PLC0415 - avoids a cycle
 
-        before = job.get("remote_before")
-        if before is not None:
-            after = remote_head(job["worktree"])
-            if after is not None and after != before:
-                emit("remote_changed", job=job_id, before=before, after=after)
         if "hooks_digest" in job and job.get("cli") != "cmd":
             baseline = job["hooks_digest"]
-            if baseline is None:
+            branch = baseline.get("branch") if isinstance(baseline, dict) else None
+            if not isinstance(branch, str) or not re.fullmatch(r"(?:[0-9a-f]{2})*", branch):
                 emit("git_config_changed", job=job_id, incomplete="before")
-            elif (current := hooks_digest(job["worktree"])) is None:
+            elif (current := hooks_digest(job["worktree"], branch)) is None:
                 emit("git_config_changed", job=job_id, incomplete="after")
             elif current != baseline:
                 emit("git_config_changed", job=job_id)
+        before = job.get("remote_before")
+        if before is not None:
+            # A tick commits its pending events together. A remote decoding error
+            # must not roll back the exit and config reports.
+            try:
+                after = remote_head(job["worktree"])
+            except UnicodeDecodeError:
+                after = None
+            if after is not None and after != before:
+                emit("remote_changed", job=job_id, before=before, after=after)
         return bool(
             self.auto_reroute
             and failed
