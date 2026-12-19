@@ -1,8 +1,8 @@
 {
   "document": {
-    "bytes": 2677075,
+    "bytes": 2677231,
     "file": "react.html",
-    "sha256": "0192cd91aaea4138438556efd44e4e2f920e09fae64350beb14c989cd8c15250"
+    "sha256": "8a73a78f40b580e559b1ab4e5de0e83d722935c4853b7e1e90e074d13f8ba6ca"
   },
   "format": 1,
   "frontend": "react",
@@ -559,7 +559,7 @@
       },
       {
         "file": "frontend/src/drift/DriftStamp.tsx",
-        "sha256": "eaa2fb96e14dafe64142b0c024d0145b203d3b7569402df094714e5c6df6e790"
+        "sha256": "22d102235841ed2957c11ee6424ce3859fcdf9e0c89fe3a683a2acabf986ceb9"
       },
       {
         "file": "frontend/src/drift/EntrySource.tsx",
@@ -591,7 +591,7 @@
       },
       {
         "file": "frontend/src/drift/LongPlanControl.tsx",
-        "sha256": "2ec307b874cc317f5be8f7e118ff36d6ddc8065eda7c006333b58d0cd4bfcbaf"
+        "sha256": "dfb7c6a0334801fc5fd769656c008fd5396ef4c3575cb1ecda001e0672ad0e9d"
       },
       {
         "file": "frontend/src/drift/LongProgress.tsx",
@@ -623,7 +623,7 @@
       },
       {
         "file": "frontend/src/drift/ReadingControl.tsx",
-        "sha256": "1027da6aff52469bf9d3eb73672d28738a7e0b31eca78668c7f3152a65c775da"
+        "sha256": "b34d87b3c4a4f7d2a81791f27bfa8504ebd12e98acbf998e4b360a4b18fd6825"
       },
       {
         "file": "frontend/src/drift/ReadingResult.tsx",
@@ -747,7 +747,7 @@
       },
       {
         "file": "frontend/src/drift/route.ts",
-        "sha256": "3b29218a538a0f04082d5a2736f091e64f3d3f83eb278695b723b25b332d9be6"
+        "sha256": "93eb01c8c92e822e60e9bafd30979a6364099f3d15b6eac1281f92bf39a58eec"
       },
       {
         "file": "frontend/src/drift/sentences.ts",
@@ -827,7 +827,7 @@
       },
       {
         "file": "frontend/src/intent/FindGoal.tsx",
-        "sha256": "0f17ccf115a785588110c432be848cec3f3d6733c32bfd35ddffb4375c846040"
+        "sha256": "354df723e879883d5bbfcbaa828b16123b39ce53e25c856122268396cb244609"
       },
       {
         "file": "frontend/src/intent/GoalField.tsx",
@@ -895,7 +895,7 @@
       },
       {
         "file": "frontend/src/intent/find.ts",
-        "sha256": "270ddf7934ad160ba5d5147db1cf8d37284502436380561aa920d8eaf62056b6"
+        "sha256": "9c6f21bdd39a87923e60eabad187fe18bcf3d3f7250da22f67d3c3fcff0ddf95"
       },
       {
         "file": "frontend/src/intent/held.ts",
