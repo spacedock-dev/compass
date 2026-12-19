@@ -3877,7 +3877,8 @@ class ReusedPrefixAfterChurnTest(LeaseRoute):
         self.assertEqual("refused", reply["outcome"])
         self.assertFalse(reply["persisted"])
         self.assertEqual("unmatchable_session", reply["reason"]["code"])
-        self.assertIn("Keep a copy", reply["reason"]["message"])
+        advice = "Select the session again" if "group" in change else "Keep a copy"
+        self.assertIn(advice, reply["reason"]["message"])
         self.assertIsNone(reply["revision"])
         self.assertIsNone(reply["saved_revision"])
         self.assertEqual(before, path.read_bytes() if path.exists() else None)

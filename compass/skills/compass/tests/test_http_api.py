@@ -9144,7 +9144,11 @@ class AnnotateRouteTest(unittest.TestCase):
                     self.assertEqual(
                         {
                             "code": "unmatchable_session",
-                            "message": annotation_store.CLAUDE_ID_UNPROVEN,
+                            "message": (
+                                annotation_store.CLAUDE_GROUP_UNPROVEN
+                                if "group" in change
+                                else annotation_store.CLAUDE_ID_UNPROVEN
+                            ),
                         },
                         reply["reason"],
                     )
