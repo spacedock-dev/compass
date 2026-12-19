@@ -1,0 +1,6 @@
+{
+  "name": "compass-droid",
+  "plugins": [
+    {"name": "compass", "source": "./compass-droid"}
+  ]
+}

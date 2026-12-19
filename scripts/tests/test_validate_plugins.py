@@ -392,6 +392,37 @@ class ValidatorTests(unittest.TestCase):
                 "the directory name must not be required to match",
             )
 
+    def test_a_reader_can_install_only_the_droid_hooks_from_the_root_catalog(self) -> None:
+        path = validator.ROOT / ".factory-plugin/marketplace.json"
+        entry = {"name": "compass", "source": "./compass-droid"}
+        catalog = {"name": "compass-droid", "plugins": [entry]}
+        self.assertEqual(json.loads(path.read_text()), catalog)
+        validation = validator.Validation()
+        validator.validate_droid_marketplace(path, "compass", validation)
+        self.assertEqual(validation.errors, [])
+
+    def test_a_reader_is_warned_when_the_droid_catalog_cannot_select_the_right_hooks(self) -> None:
+        entry = {"name": "compass", "source": "./compass-droid"}
+        catalog = {"name": "compass-droid", "plugins": [entry]}
+        for body in (
+            None,
+            "{",
+            "[]",
+            json.dumps(dict(catalog, name=1)),
+            json.dumps(dict(catalog, name="wrong")),
+            json.dumps(dict(catalog, plugins=entry)),
+            json.dumps(dict(catalog, plugins=[entry, entry])),
+            json.dumps(dict(catalog, plugins=[dict(entry, name="wrong")])),
+            json.dumps(dict(catalog, plugins=[dict(entry, source="./compass")])),
+        ):
+            with self.subTest(body=body), tempfile.TemporaryDirectory() as directory:
+                path = Path(directory) / "marketplace.json"
+                if body is not None:
+                    path.write_text(body)
+                validation = validator.Validation()
+                validator.validate_droid_marketplace(path, "compass", validation)
+                self.assertTrue(validation.errors)
+
     def test_the_droid_manifest_name_is_the_plugin_name_not_the_directory(self) -> None:
         with tempfile.TemporaryDirectory(prefix="compass-validator-plugin-") as directory:
             extension_root = Path(directory) / "compass-droid"

@@ -152,8 +152,10 @@ presence unsafe.
 Like Gemini CLI (`compass-gemini/`), Droid ships its own dedicated root with `.factory-plugin/plugin.json`,
 its own `hooks/hooks.json` mapping only the measured `SessionStart` and `SessionEnd` events to
 `event_hook.py` with the literal harness argument `droid`, and byte-identical copies of `event_hook.py`
-and `notify_hook.py`. Droid users install from `compass-droid` (migrating away from `compass/` if
-previously installed).
+and `notify_hook.py`. The repository's `.factory-plugin/marketplace.json` points to `./compass-droid`.
+Droid 1.33.0 refused a direct folder install. Adding local copies named `compass` and `renamed`
+gave those folder names as marketplace IDs. Both displayed `compass-droid` and installed identical
+Droid hooks. See [Install or migrate Droid hooks](how-to/07-droid-hooks.md).
 
 `events.py` registers `"droid": _whole_uuid_sid` in `IDENTITY_NORMALIZERS`, preserving the measured
 full 36-character UUID identity without truncation. `collectors/droid.py` handles both the header
