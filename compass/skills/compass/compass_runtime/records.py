@@ -182,12 +182,41 @@ _AUTH_BASIC: Final = _scheme_pattern("basic")
 _AUTH_OTHER_TOKENS: Final = _scheme_pattern("token", "negotiate", "ntlm")
 _AUTH_OTHER: Final = _scheme_pattern("bearer", "signature")
 _AUTH_SCHEME: Final = rf"(?:{_AUTH_BASIC}|{_AUTH_OTHER_TOKENS}|{_AUTH_OTHER}|{_AUTH_PARAMS})"
-_FOLDED_ESCAPE: Final = r"%(?:C5%BF|C4%B[01]|E2%84%AA)"
 _AUTH_NAME: Final = r"(?:(?<![\w-])|(?<=-H))(?i:(?:proxy-)?authorization)[\"']?"
 _AUTH_PARAMETER: Final = (
     r"[A-Za-z][\w-]*[ \t]*=[ \t]*"
     rf"(?:(?(authparams){_AUTH_QUOTED_VALUE}|{_AUTH_CLOSED_QUOTED_VALUE})|[^\s,\"'`)}}]+)"
 )
+
+
+def _authorization_pattern(*, extended: bool) -> str:
+    # Keep the original scan independent. A scheme-like word may already
+    # be hidden as a bare credential, or start another standalone match.
+    opening = r"""(?P<authquote>["'])?"""
+    closing = ""
+    word = r"(?i:[a-z][a-z0-9!#$%&'*+.^_`|~-]*)"
+    if extended:
+        opening = r"""(?:(?P<kindquote>["'])|(?P<authquote>["']))?"""
+        closing = r"(?(kindquote)(?P=kindquote))"
+        word = r"[\w!#$%&'*+.^`|~-]+"
+    return (
+        rf"{_AUTH_NAME}[ \t]*(?:[:=]|,){_AUTH_SPACE}*"
+        rf"{opening}(?P<authkind>(?P<authparams>{_AUTH_PARAMS})"
+        rf"|(?P<authbasic>{_AUTH_BASIC})|{_AUTH_OTHER_TOKENS}|{_AUTH_OTHER}"
+        rf"|{word}){closing}(?P<authspace>{_AUTH_SPACE}+)"
+        r"(?P<authval>(?(authquote)"
+        r"(?:(?!(?P=authquote))[^\\\r\n]|\\(?:[^\r\n]|(?=[\r\n]|$)))+"
+        r"(?:(?=(?P=authquote))|(?=[\r\n])|$)"
+        # Basic padding can look like a parameter assignment. Let the token
+        # branch stop at a semicolon before an ordinary word. At the
+        # 16-character credential floor keep the longer parameter mask.
+        r"|(?:(?(authbasic)(?![A-Za-z0-9+/]+={1,2};[A-Za-z]{0,15}(?=\s|$)))"
+        rf"(?:{_AUTH_PARAMETER})(?:{_AUTH_SPACE}*,{_AUTH_SPACE}*(?:{_AUTH_PARAMETER}))*"
+        rf"|{_AUTH_QUOTED_VALUE}"
+        r"|\{[^{}\s]*\}|[^\s\"'`,;&)}]+)))"
+    )
+
+
 _SECRET_SHAPES: Final = (
     # `sk-ant-api03-`, `sk-ant-oat01-`, `sk-ant-ort01-` are the three variants in
     # the store; the shared prefix is matched rather than the three, so the
@@ -379,24 +408,7 @@ _SECRET_SHAPES: Final = (
         "authorization",
         0,
         False,
-        (
-            rf"{_AUTH_NAME}[ \t]*(?:[:=]|,){_AUTH_SPACE}*"
-            # A leading escape can also start a schemeless credential. Only
-            # known schemes may start that way before a second candidate.
-            rf"(?P<authquote>[\"'])?(?P<authkind>(?:(?P<authparams>{_AUTH_PARAMS})"
-            rf"|(?P<authbasic>{_AUTH_BASIC})|{_AUTH_OTHER_TOKENS}|{_AUTH_OTHER}"
-            rf"|(?i:[a-z][a-z0-9!#$%&'*+.^_`|~-]*))){_AUTH_SPACE}+"
-            r"(?P<authval>(?(authquote)"
-            r"(?:(?!(?P=authquote))[^\\\r\n]|\\(?:[^\r\n]|(?=[\r\n]|$)))+"
-            r"(?:(?=(?P=authquote))|(?=[\r\n])|$)"
-            # Basic padding can look like a parameter assignment. Let the token
-            # branch stop at a semicolon before an ordinary word. At the
-            # 16-character credential floor keep the longer parameter mask.
-            r"|(?:(?(authbasic)(?![A-Za-z0-9+/]+={1,2};[A-Za-z]{0,15}(?=\s|$)))"
-            rf"(?:{_AUTH_PARAMETER})(?:{_AUTH_SPACE}*,{_AUTH_SPACE}*(?:{_AUTH_PARAMETER}))*"
-            rf"|{_AUTH_QUOTED_VALUE}"
-            r"|\{[^{}\s]*\}|[^\s\"'`,;&)}]+)))"
-        ),
+        _authorization_pattern(extended=False),
     ),
     # A header may carry a token without naming its scheme. The replacer still
     # requires a credential shape, so `authorization: required for all routes` stays.
@@ -415,10 +427,9 @@ _SECRET_SHAPES: Final = (
         False,
         (
             r"(?<![\w-])(?i:(?:proxy-)?authorization%3a)(?i:%20|\+)*"
-            # A scheme's Unicode letters can arrive percent-escaped (`Ba%C5%BFic`):
-            # the long s, both I forms and the Kelvin sign, as UTF-8.
+            # A percent escape can start a UTF-8 letter. Leave %20 for the separator.
             rf"(?P<encodedkind>{_AUTH_SCHEME}|"
-            rf"(?i:(?:[a-z]|{_FOLDED_ESCAPE})(?:[a-z0-9-]|{_FOLDED_ESCAPE})*))"
+            r"(?:[\w!#$&*.^`|~-]|%(?!20)[a-fA-F0-9]{2})+)"
             r"(?i:%20|\+)+"
             r"(?P<encodedval>[^\s\"'`,;&)]+)"
         ),
@@ -488,7 +499,9 @@ _OVERLAP_PREFIX_RE: Final = re.compile(
 # reinterpret a scheme that the complete header grammar has already admitted.
 _CAPPED_CONTEXT_NAMES: Final = frozenset({"aws_secret", "netrc", "querysig", "cued"})
 _AUTH_SECRET_NAMES: Final = frozenset({"authorization", "authbare", "authencoded", "authscheme"})
+_EXTRA_AUTH_RE: Final = re.compile(rf"(?P<authorization>{_authorization_pattern(extended=True)})")
 _OVERLAP_CONTEXT_RES: Final = (
+    _EXTRA_AUTH_RE,
     re.compile(
         "|".join(
             f"(?P<{name}>{pattern})"
@@ -741,6 +754,10 @@ def _auth_scheme(word: str, *, decode: bool = True) -> str:
     return _credential_name_lower(unquote(word) if decode else word)
 
 
+def _has_non_ascii_letter(word: str) -> bool:
+    return any(not ch.isascii() and ch.isalpha() for ch in unquote(word))
+
+
 def _standalone_base64_is_secret(scheme: str, value: str) -> bool:
     if _BASIC_BASE64.fullmatch(value):
         return True
@@ -882,6 +899,69 @@ def _cued_value_is_secret(
     return len(value) >= 3
 
 
+def _mark_authorization(
+    match: re.Match[str], source_slice: Callable[[int, int], str] | None
+) -> str | None:
+    first, last = match.span("authval")
+    value = match["authval"]
+    non_ascii = match.re is _EXTRA_AUTH_RE and _has_non_ascii_letter(match["authkind"])
+    if match.re is _EXTRA_AUTH_RE and not (match["kindquote"] or non_ascii):
+        return None
+    kind = _auth_scheme(match.group("authkind"))
+    escaped_header = "\\" in match.string[match.start() : match.start("authkind")]
+    # Keep a bracket only if the older recognizer left it visible.
+    if (
+        kind == "basic"
+        and not match.group("authquote")
+        and (token := _BASIC_TOKEN_END.fullmatch(value))
+        and (escaped_header or not _auth_value_is_secret(value))
+    ):
+        last = first + token.end(1)
+        value = token[1]
+    at_end = bool(_AUTH_VALUE_END.match(match.string, last)) or (
+        len(value) > 1 and value[0] in "'\"" and value[-1] == value[0]
+    )
+    # A following URL leaves a curl header argument as explicit as a closing quote.
+    basic_cued = at_end or (
+        match.string[match.start("authspace")] == "\\"
+        and (
+            not escaped_header
+            or _CURL_HEADER_FLAG.search(match.string, max(0, match.start() - 64), match.start())
+            is not None
+        )
+    )
+    secret = (
+        non_ascii
+        or _auth_value_is_secret(
+            value,
+            cued=bool(match.group("authparams")),
+            basic=kind in _AUTH_TOKEN_SCHEMES and (kind != "basic" or basic_cued),
+            bearer=kind == "bearer",
+            literal=_literal_bearer_value(value, first, source_slice),
+        )
+        or (kind == "basic" and _explicit_basic_value_is_secret(value, at_end=basic_cued))
+    )
+    if non_ascii and re.fullmatch(r"[A-Za-z0-9+/=]+<[^<>]+>", value):
+        last = first + value.index("<")
+    if not secret:
+        # A schemeless token followed by prose can occupy the scheme
+        # slot. Mark that token, keeping the sentence after it.
+        if (
+            kind not in _AUTH_TOKEN_SCHEMES
+            and _auth_value_is_secret(match.group("authkind"))
+            and not _CODE_VALUE_RE.match(value.strip("'\""))
+            and not _AUTH_PLACEHOLDER.fullmatch(value.strip("'\""))
+        ):
+            first, last = match.span("authkind")
+        else:
+            return None
+    elif value.startswith(("'", '"')):
+        first += 1
+        if value[-1:] == value[:1] and len(value) > 1:
+            last -= 1
+    return match.string[match.start() : first] + _SECRET_MARKER + match.string[last : match.end()]
+
+
 def _mark_secret(
     match: re.Match[str],
     *,
@@ -920,56 +1000,8 @@ def _mark_secret(
     if value_group is not None:
         first, last = match.span(value_group)
         if name == "authorization":
-            value = match.group(value_group)
-            kind = _auth_scheme(match.group("authkind"))
-            escaped_header = "\\" in match.string[match.start() : match.start("authkind")]
-            # Keep a bracket only if the older recognizer left it visible.
-            if (
-                kind == "basic"
-                and not match.group("authquote")
-                and (token := _BASIC_TOKEN_END.fullmatch(value))
-                and (escaped_header or not _auth_value_is_secret(value))
-            ):
-                last = first + token.end(1)
-                value = token[1]
-            at_end = bool(_AUTH_VALUE_END.match(match.string, last)) or (
-                len(value) > 1 and value[0] in "'\"" and value[-1] == value[0]
-            )
-            # A following URL leaves a curl header argument as explicit as a closing quote.
-            basic_cued = at_end or (
-                match.string[match.end("authkind")] == "\\"
-                and (
-                    not escaped_header
-                    or _CURL_HEADER_FLAG.search(
-                        match.string, max(0, match.start() - 64), match.start()
-                    )
-                    is not None
-                )
-            )
-            secret = _auth_value_is_secret(
-                value,
-                cued=bool(match.group("authparams")),
-                basic=kind in _AUTH_TOKEN_SCHEMES and (kind != "basic" or basic_cued),
-                bearer=kind == "bearer",
-                literal=_literal_bearer_value(value, first, source_slice),
-            ) or (kind == "basic" and _explicit_basic_value_is_secret(value, at_end=basic_cued))
-            if not secret:
-                # A schemeless token followed by prose can occupy the scheme
-                # slot. Mark that token, keeping the sentence after it.
-                if (
-                    kind not in _AUTH_TOKEN_SCHEMES
-                    and _auth_value_is_secret(match.group("authkind"))
-                    and not _CODE_VALUE_RE.match(value.strip("'\""))
-                    and not _AUTH_PLACEHOLDER.fullmatch(value.strip("'\""))
-                ):
-                    first, last = match.span("authkind")
-                else:
-                    return None
-            elif value.startswith(("'", '"')):
-                first += 1
-                if value[-1:] == value[:1] and len(value) > 1:
-                    last -= 1
-        elif name == "authscheme":
+            return _mark_authorization(match, source_slice)
+        if name == "authscheme":
             value = match.group(value_group)
             # A formatting-free view can reconstruct the documentation example from a credential.
             if value == "PowerShell" and match.group("schemeheader") is None:
@@ -994,7 +1026,7 @@ def _mark_secret(
         elif name in {"authbare", "authencoded"}:
             value = match.group(value_group)
             kind = _auth_scheme(match.group("encodedkind") or "")
-            if not (
+            if not _has_non_ascii_letter(match["encodedkind"] or "") and not (
                 _explicit_basic_value_is_secret(
                     value, at_end=bool(_AUTH_VALUE_END.match(match.string, last))
                 )
@@ -3407,6 +3439,7 @@ def mask_words(  # noqa: PLR0915 - one branch per masked form, read in one pass
             flags |= _MASK_AWS_VALUE_FLAGS
             word_forms += (_MASK_AWS_VALUE_FORM,)
     positional = _positional_credential(words, start, program)
+    extra_values: list[int] = []
     masked: list[str] = []
     mask_next = header_owed = scheme_next = plugin_flag = pair_next = False
     user_flag = ""
@@ -3414,16 +3447,23 @@ def mask_words(  # noqa: PLR0915 - one branch per masked form, read in one pass
         header_here = not prose and index > 0 and words[index - 1] in _MASK_HEADER_FLAGS
         if header_owed:
             # A cookie or API key may itself spell an escaped scheme.
-            if (
-                scheme_next
-                and _auth_scheme(
-                    word, decode=bool(re.search(r"(?i:authorization)\s*:$", words[index - 1]))
-                )
-                in _MASK_AUTH_WORDS
-            ):
+            authorization = bool(re.search(r"(?i:authorization)\s*:$", words[index - 1]))
+            if scheme_next and _auth_scheme(word, decode=authorization) in _MASK_AUTH_WORDS:
                 masked.append(word)
                 scheme_next = False
                 continue
+            if (
+                scheme_next
+                and authorization
+                and index + 1 < len(words)
+                and (
+                    _has_non_ascii_letter(word)
+                    or _auth_scheme(word.strip("'\"")) in _MASK_AUTH_WORDS
+                )
+            ):
+                # Keep the old mask on the scheme too. The following word
+                # can itself be a flag whose argument still needs masking.
+                extra_values.append(index + 1)
             masked.append(_SECRET_MARKER)
             header_owed = scheme_next = False
             continue
@@ -3491,6 +3531,8 @@ def mask_words(  # noqa: PLR0915 - one branch per masked form, read in one pass
             masked.append(word)
         else:
             masked.append(_mask_one_word(word, word_forms, header_here=header_here, prose=prose))
+    for index in extra_values:
+        masked[index] = _SECRET_MARKER
     return masked
 
 

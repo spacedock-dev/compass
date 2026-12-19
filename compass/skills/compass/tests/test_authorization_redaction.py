@@ -29,6 +29,94 @@ class APersonSharingAuthorization(unittest.TestCase):
                 self.assertNotIn(value, masked)
                 self.assertIn(records.SECRET_MARKER, masked)
 
+    def test_a_reader_can_share_a_header_with_any_non_ascii_scheme_letter(self) -> None:
+        for scheme in (
+            "\u0392asic",
+            "Ba\u0455ic",
+            "\uff22asic",
+            "\u0392eta",
+            "X-雪",
+            "Ba\u017fic",
+            "Ba%C5%BFic",
+        ):
+            for spelling in (scheme, percent_escape(scheme, safe="%")):
+                for prefix in (
+                    f"Authorization: {spelling} ",
+                    f'Proxy-Authorization: "{spelling}" ',
+                    f"Authorization%3A%20{spelling}%20",
+                    f"Authorization%3A+{spelling}+",
+                ):
+                    raw = prefix + "winter"
+                    with self.subTest(raw=raw):
+                        for shown in (
+                            records.redact_secrets(raw),
+                            records.safe_text(raw, 4000),
+                            records.mask_prose(raw),
+                        ):
+                            self.assertNotIn("winter", shown)
+                            self.assertTrue(shown.endswith("…REDACTED"))
+                        self.assertNotIn("win", records.safe_text(raw, len(prefix) + 4))
+        self.assert_shared_text(
+            "Authorization: %CE%92asic winter", "Authorization: …REDACTED …REDACTED"
+        )
+        self.assert_shared_text(
+            "Authorization: Ba\u017fic Authentication is deprecated here",
+            "Authorization: Ba\u017fic …REDACTED is deprecated here",
+        )
+        self.assert_shared_text(
+            "Authorization%3A%20Ba%C5%BFic%20Authentication",
+            "Authorization%3A%20Ba%C5%BFic%20…REDACTED",
+        )
+
+    def test_a_reader_can_split_a_non_ascii_scheme_from_its_value_in_a_command(self) -> None:
+        for scheme in (
+            "\u0392asic",
+            "Ba\u0455ic",
+            "%CE%92eta",
+            "\uff22asic",
+            '"Basic"',
+            "'Negotiate'",
+        ):
+            words = ["curl", "-H", "Proxy-Authorization:", scheme, "winter", "then"]
+            with self.subTest(scheme=scheme):
+                self.assertNotIn("winter", records.mask_words(words))
+                self.assertIn("winter", records.masked_values(words))
+        self.assertEqual(
+            "Authorization: \u0392asic", records.mask_prose("Authorization: \u0392asic")
+        )
+
+    def test_a_reader_keeps_a_password_flag_private_after_a_split_header(self) -> None:
+        words = ["curl", "-H", "Authorization:", "\u0392asic", "--password", "winter"]
+        self.assertEqual(["…REDACTED"] * 3, records.mask_words(words)[-3:])
+
+    def test_a_reader_can_discuss_an_unknown_ascii_scheme_or_a_standalone_word(self) -> None:
+        for raw in (
+            "Authorization: Future winter",
+            "\u0392asic winter",
+            "Ba\u017fic Authentication",
+        ):
+            self.assert_shared_text(raw, raw)
+
+    def test_a_reader_can_escape_the_space_after_a_quoted_basic_scheme(self) -> None:
+        self.assert_shared_text(
+            r'Authorization: "Basic"\ winter then', r'Authorization: "Basic"\ …REDACTED then'
+        )
+
+    def test_a_reader_can_quote_just_the_scheme_and_keep_the_value_private(self) -> None:
+        for scheme in ("Basic", "Ba\u017fic", "Negotiate", "Negot\u0131ate", "%42asic"):
+            for quote in ("'", '"'):
+                prefix = f"Authorization: {quote}{scheme}{quote} "
+                shown = prefix.replace("%42asic", "…REDACTED")
+                self.assert_shared_text(prefix + "AbCdEfGh", shown + "…REDACTED")
+                self.assertNotIn("AbC", records.safe_text(prefix + "AbCdEfGh", len(prefix) + 4))
+                raw = f"Authorization: {quote}{scheme} AbCdEfGh{quote} then retry"
+                expected = raw.replace("AbCdEfGh", "…REDACTED")
+                self.assertEqual(expected, records.redact_secrets(raw))
+                self.assertEqual(expected, records.safe_text(raw, 4000))
+                self.assertEqual(
+                    expected.replace(quote + " then", " then"), records.mask_prose(raw)
+                )
+
     def test_a_person_can_escape_any_letter_of_a_url_encoded_authorization_scheme(self) -> None:
         for scheme, value in (
             ("%42asic", _LOGIN),
@@ -67,7 +155,7 @@ class APersonSharingAuthorization(unittest.TestCase):
                     self.assertEqual(expected.replace("\n", " "), records.mask_prose(raw))
 
     def test_a_person_can_read_prose_after_an_escaped_scheme(self) -> None:
-        for scheme in ("%42asic", "Ba%73ic", "Ba%C5%BFic"):
+        for scheme in ("%42asic", "Ba%73ic"):
             for words in ("Authentication", "JavaScript clients", "TestAbCdTest then retry"):
                 raw = f"Authorization: {scheme} {words}"
                 self.assert_shared_text(raw, raw)
@@ -1053,7 +1141,6 @@ class APersonSharingAuthorization(unittest.TestCase):
     def test_a_person_can_name_basic_authentication_in_prose(self) -> None:
         for raw in (
             "Authorization: Basic Authentication is deprecated here",
-            "Authorization: Ba\u017fic Authentication is deprecated here",
             "Authorization: Basic Authentication",
             'Use "Authorization: Basic Authentication"',
             "Basic Authentication",
@@ -1295,7 +1382,6 @@ class APersonSharingAnAuthorizationWithUnicodeLetters(unittest.TestCase):
     def test_a_person_can_still_name_a_scheme_in_percent_encoded_prose(self) -> None:
         for raw in (
             "Authorization%3A%20Basic%20Authentication",
-            "Authorization%3A%20Ba%C5%BFic%20Authentication",
             "Authorization%3A%20%22Basic%22",
         ):
             with self.subTest(raw=raw):
