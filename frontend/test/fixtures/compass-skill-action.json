@@ -121,7 +121,8 @@
         "harness": "claude",
         "sid": "4a1c9e7d",
         "record_id": "toolu_001"
-      }
+      },
+      "read_only": false
     },
     {
       "fact_id": "fact:2d15504dd7a6805b",

@@ -339,7 +339,7 @@ class TheServedViewWithholdsWhatThePageWithholdsTest(unittest.TestCase):
         page = project_context.for_page({"semantic": {"facts": [fact]}, "entries": [fact, check]})
         self.assertTrue(page["semantic"]["facts"][0].get("read_only"))
         self.assertTrue(page["entries"][0].get("read_only"))
-        self.assertNotIn("read_only", page["entries"][1])
+        self.assertIs(page["entries"][1]["read_only"], False)
 
     def test_a_terminal_reader_cannot_verify_a_claim_from_the_helpers_return(self) -> None:
         case = self.case()
