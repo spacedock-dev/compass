@@ -32,10 +32,14 @@ comparison, and a pattern that names letters must use `(?i:[a-z]...)` and never 
   the fold, so a header given to curl as separate arguments masks the value and puts it in the list
   used to scrub command output. The `mask_prose` word loop reads a quoted header name joined to a
   scheme the same way.
-- **Percent-escaped letters.** An encoded header's scheme can carry the four letters as UTF-8
-  escapes (`%C5%BF`, `%C4%B0`, `%C4%B1`, `%E2%84%AA`), and a plain header's scheme is decoded before
-  the comparison. Quotes written as `%22` or `%27` around a short Basic value are stripped after the
-  value is decoded.
+- In plain and URL-encoded headers, a known scheme can start with a percent escape or have one
+  inside it. `%42asic`, `Ba%73ic` and `Ba%C5%BFic` take the same value rules as `Basic`, including
+  before prose or a curl URL. The four letters above use UTF-8 escapes (`%C5%BF`, `%C4%B0`,
+  `%C4%B1`, `%E2%84%AA`). The pattern needs the spelling before it picks a grammar for Basic,
+  Digest or AWS parameters. Decoding the whole header would move the boundaries of the value.
+  Quotes written as `%22` or `%27` around a short Basic value are stripped after decoding the value.
+- A line break between the two `%3D` padding marks of a Basic value stays inside the mask.
+  `safe_text` checks the original break because it has already turned it into a space.
 - **Status labels.** The Work map screen reads credential flags through the same fold. See
   [the status label screen](design-work-map.md#status-label-screen).
 
@@ -44,11 +48,7 @@ comparison, and a pattern that names letters must use `(?i:[a-z]...)` and never 
 - A letter that is not a case-fold equivalent: a Greek capital Beta, a Cyrillic dze or a fullwidth B
   in `Basic` is not the scheme, so a header spelled that way is not read as one and its value can
   stay visible.
-- A percent-escaped ASCII letter in an encoded scheme name.
-- An escaped scheme in a plain header, when more than the value follows. The scheme is decoded and
-  its value masked only when the value ends the text, a quote or the header. When more words or a
-  URL follow, or the first letter of the scheme is itself escaped, the value can show. The
-  ASCII-escaped spelling (`Ba%73ic`) behaves the same.
+- A space between padding marks without a line break leaves the second mark separate.
 
 ## Measured limits
 
