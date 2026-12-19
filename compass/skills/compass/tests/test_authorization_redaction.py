@@ -162,6 +162,24 @@ class APersonSharingAuthorization(unittest.TestCase):
             self.assert_shared_text(raw, expected)
             self.assertEqual(expected, records.redact_clip(raw, 4000))
 
+    def test_a_reader_can_share_a_split_header_ending_at_the_scheme(self) -> None:
+        words = ["curl", "-H", "Authorization:", "\u0392asic"]
+        self.assertEqual(["curl", "-H", "Authorization:", "…REDACTED"], records.mask_words(words))
+
+    def test_a_reader_can_discuss_scheme_words_with_non_ascii_digits_or_symbols(self) -> None:
+        for raw in ("Authorization: X\uff12 winter", "Authorization%3A%20X-%E2%98%83%20winter"):
+            self.assert_shared_text(raw, raw)
+
+    def test_a_reader_keeps_the_first_word_of_an_encoded_value_private(self) -> None:
+        self.assert_shared_text(
+            "Authorization%3A%20%CE%92asic%20zq7Wv9Kp%20b%20c",
+            "Authorization%3A%20%CE%92asic%20…REDACTED",
+        )
+
+    def test_a_reader_can_use_mismatched_quotes_in_prose(self) -> None:
+        raw = """After authorization, "Basic' mode"""
+        self.assert_shared_text(raw, raw)
+
     def test_a_reader_can_escape_the_space_after_a_quoted_basic_scheme(self) -> None:
         self.assert_shared_text(
             r'Authorization: "Basic"\ winter then', r'Authorization: "Basic"\ …REDACTED then'
