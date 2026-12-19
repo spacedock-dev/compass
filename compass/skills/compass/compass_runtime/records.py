@@ -908,8 +908,13 @@ def _mark_authorization(
     non_ascii = match.re is _EXTRA_AUTH_RE and _has_non_ascii_letter(match["authkind"])
     if match.re is _EXTRA_AUTH_RE and not (match["kindquote"] or non_ascii):
         return None
+    prefix = match.string[match.start() : match.start("authkind")]
+    # After a comma, a quoted name or argument distinguishes a header call
+    # from prose such as "Without authorization, José cannot deploy."
+    if non_ascii and "," in prefix and '"' not in prefix and "'" not in prefix:
+        return None
     kind = _auth_scheme(match.group("authkind"))
-    escaped_header = "\\" in match.string[match.start() : match.start("authkind")]
+    escaped_header = "\\" in prefix
     # Keep a bracket only if the older recognizer left it visible.
     if (
         kind == "basic"

@@ -142,6 +142,26 @@ class APersonSharingAuthorization(unittest.TestCase):
         ):
             self.assert_shared_text(raw, raw)
 
+    def test_a_reader_can_mention_a_name_after_authorization_in_a_sentence(self) -> None:
+        for raw in (
+            "Without authorization, José cannot deploy.",
+            "After authorization, Zoë merged the branch.",
+        ):
+            self.assert_shared_text(raw, raw)
+            self.assertEqual(raw, records.redact_clip(raw, 4000))
+            self.assertEqual(raw.split(), records.mask_words(raw.split()))
+
+    def test_a_reader_can_share_quoted_header_arguments_without_the_value(self) -> None:
+        for raw in (
+            'headers.add("Authorization", "\u0392asic winter")',
+            "('Authorization', '\u0392asic winter')",
+            'headers.add("Authorization", \u0392asic winter)',
+            'headers.add(Authorization, "\u0392asic winter")',
+        ):
+            expected = raw.replace("winter", "…REDACTED")
+            self.assert_shared_text(raw, expected)
+            self.assertEqual(expected, records.redact_clip(raw, 4000))
+
     def test_a_reader_can_escape_the_space_after_a_quoted_basic_scheme(self) -> None:
         self.assert_shared_text(
             r'Authorization: "Basic"\ winter then', r'Authorization: "Basic"\ …REDACTED then'
