@@ -664,7 +664,9 @@ On 2026-12-19 the page grew by 1,152 bytes to match notices to running checks, k
 
 On 2026-12-19 the page grew by 1,404 bytes to 2,678,859 bytes compared with main, including 252 bytes to name projects in receipts and keep Undo and refresh warnings through recovery.
 
-The packaged page may be at most **2,678,859 bytes**.
+On 2026-12-20 the page grew by 976 bytes to 2,679,835 bytes compared with main so older saved checks that only read cannot support an outcome.
+
+The packaged page may be at most **2,679,835 bytes**.
 
 Codex Steer back, delivery hints, hold receipts and source-backed goal saves package at 2,539,575
 bytes on Node 26.10.0 and pnpm 12.19.0.
