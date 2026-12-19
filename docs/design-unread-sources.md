@@ -142,7 +142,7 @@ The rule, now the same in all five:
 |---|---|---|
 | Inside one row's build | That row | The rows already built, this store's or a sibling's |
 | Outside a row's build (the connection, the session select, the classification pass) | That store | Every other candidate store for the harness |
-| Anywhere | Nothing | The harness. `harness["error"]` is not a rendering of a bad row |
+| Anywhere | Nothing | Sessions from other readable stores |
 
 ### What the two escapes cost, measured
 
@@ -159,8 +159,9 @@ than off the collector:
 
 In the first arm, the exception escaped `collect` before it could return the sessions it had
 collected across stores. One malformed row cost a healthy store all three sessions and left
-no diagnostic. An isolated row failure now leaves the badge clear. When a collector reports
-a whole store as unread, the board shows the badge and keeps sessions from readable stores.
+no diagnostic. Goose still leaves the badge clear for an isolated row failure. OpenCode now
+warns when a parent is lost, even with Work map off. The board keeps the other sessions
+and the diagnostic stays local.
 
 ### Why the row, and not a field
 
@@ -221,7 +222,12 @@ backing table leaves the listing uncertain. Compass also warns when neither layo
 read, even with Work map off. A database with no schema and a lone empty 2.x session table
 with fewer columns are two known empty cases.
 
-For a whole OpenCode store failure, the board publishes a fixed sentence in
+Compass decodes text in the session listing one value at a time. An unreadable title
+costs only the title. A missing parent link in SQLite identifies a top-level session,
+so the query distinguishes it from a link that failed to decode. Compass skips rows
+whose identity or parent link it cannot decode and warns that the listing is incomplete.
+
+For a partial listing or a whole OpenCode store failure, the board publishes a fixed sentence in
 `harnesses[].error` and an action code in `harnesses[].next_step`.
 
 | When | Code | Server message |
