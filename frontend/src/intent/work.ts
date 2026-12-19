@@ -120,7 +120,10 @@ function savedCheckRead(summary: string): boolean {
     return /^(?!\/?graphql$)[^- ]\S*$/.test(args);
   }
   if (/^git branch(?: |$)/.test(summary)) {
-    const args = summary.split(' ').slice(2);
+    const args = summary
+      .replace(/ --(?:sort|format) [^- ]\S*/g, '')
+      .split(' ')
+      .slice(2);
     if (
       args.some((arg) =>
         /^(-[dDmMcCf]+|-[dD]r|-r[dD]|--(?:delete|move|copy|force|edit-description|(?:un)?set-upstream(?:-to)?)(?:=.*)?)$/.test(
@@ -132,14 +135,14 @@ function savedCheckRead(summary: string): boolean {
     return (
       !args.some((arg) => !arg.startsWith('-')) ||
       args.some((arg) =>
-        /^(?:--(?:list|(?:no-)?merged|(?:no-)?contains|points-at|sort|format)|-[iarvq]*l[iarvql]*)$/.test(
+        /^(?:--(?:list|(?:(?:no-)?(?:merged|contains)|points-at)(?:=.*)?)|-[iarvq]*l[iarvql]*)$/.test(
           arg,
         ),
       )
     );
   }
   if (summary.startsWith('sed ')) {
-    return !/(?:^| )(?:--in-place(?:=| |$)|-[nErsuzb]*i|['"]?(?:\d+|\$)?[wWe] |s\S+[we] )/.test(
+    return !/(?:^| )(?:--in-place(?:=| |$)|-[nErsuzb]*i|(?:--expression=)?['"]?(?:[\d$,]+|\/\S*\/)?[wWe] |['"]?s\S+[we] )/.test(
       summary,
     );
   }
@@ -172,7 +175,8 @@ export function workEntries(session: Row, semantic: unknown): WorkEntry[] {
     .sort(order)
     .map((fact) => {
       const evidence = isRecord(fact['evidence']) ? fact['evidence'] : {};
-      const readOnly = fact['read_only'] === true || savedLookup(fact);
+      const readOnly =
+        fact['read_only'] === true || (fact['read_only'] === undefined && savedLookup(fact));
       const createdArtifact = fact['subject'] === 'command' && fact['created_artifact'] === true;
       const claim = String(fact['actor_claim'] || '');
       const holdUnavailable =

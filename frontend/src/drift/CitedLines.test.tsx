@@ -133,3 +133,46 @@ describe('the cited entries on a claim row and a departure card', () => {
     expect(cited.map((row) => row.getAttribute('data-next-entry-id'))).toContain('c1');
   });
 });
+
+it.each(['claude', 'codex'])(
+  'shows the reader why a saved %s display proves neither the goal nor the outcome',
+  async (harness) => {
+    const one = { ...ASSESSMENT.criteria.goal, cites: ['a'], clause: 'Tests pass' };
+    const assessment = {
+      ...ASSESSMENT,
+      criteria: { goal: one, line_1: { ...one, clause: 'Build passes' } },
+    };
+
+    const summary = 'git branch --abbrev=8 --contains=HEAD main';
+    const page = mountDrift({
+      hash: '#n=session:alpha%2Fapp:' + harness + ':s1',
+      session: {
+        harness,
+        annotation_assessment: assessment,
+        annotation_window_start: 100,
+        annotation_reading_count: 1,
+      },
+      facts: [
+        check('a', 500, 'passed', {
+          subject: 'check',
+          summary,
+          source_session: { harness, sid: 's1' },
+          listed_by_reader: true,
+          cannot_fail: false,
+        }),
+      ],
+    });
+    await page.settle();
+    await openSessionTechnicalTab('Evidence');
+    await page.settle();
+
+    const text = document.querySelector('[data-next-result]')?.textContent;
+    expect(text).toContain("Can't tell · “Tests pass”What it cited does not show this");
+    expect(text).toContain('Next step · Run a check that shows this line is done');
+    expect(text).toContain(
+      "Can't tell · “Build passes”" +
+        (harness === 'codex' ? 'Codex records the checks' : 'What it cited does not show this'),
+    );
+    expect(text?.match(/Next step · /g)).toHaveLength(2);
+  },
+);

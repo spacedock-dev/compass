@@ -3024,7 +3024,7 @@ def _branch_listing(args: list[str]) -> bool | None:
     rest = iter(args)
     for word in rest:
         if word == "--":
-            return patterns
+            return patterns or next(rest, None) is None
         if word == "--list":
             patterns = True
         elif re.fullmatch(r"-[iarvql]+", word):
@@ -3037,7 +3037,7 @@ def _branch_listing(args: list[str]) -> bool | None:
         elif word in filters:
             patterns = True
         elif "=" in word and word.partition("=")[0] in valued:
-            continue
+            patterns |= word.partition("=")[0] in filters
         elif word.startswith("-"):
             if re.fullmatch(r"-(?:[dDmMcCf]+|[dD]r|r[dD])", word) or word.partition("=")[0] in {
                 "--delete",

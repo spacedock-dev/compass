@@ -299,9 +299,10 @@ to it through a heredoc, a here-string or a pipe. A `cat`, `grep`, `head` or `wc
 pure viewer such as `jq`, and neither does running a listed script. A listed script follows the same rule.
 What this does not see is a write that builds the path indirectly, through a script or a variable. A listed
 script named by a relative path counts only from the project's root and only when the session did not write
-it. An entry that is a shell builtin, cannot fail, only reads, writes files or is not one plain command never
-counts, so a listing cannot turn `echo ok` into a pass. A listed command that runs nothing (`pytest --collect-only`) is refused the same way. Nothing read from the file leaves the machine; the
-session's own command line is published as any check's is.
+it. Compass skips shell builtins, commands that cannot fail, only read, write files or run no
+tests (`pytest --collect-only`), and entries beyond one plain command. It also skips unrecognized
+branch or sed options. Listing `echo ok` cannot earn a pass. The file stays local. Compass publishes
+the session's command line as for any check.
 The rulings, [the listing](../design-reading-a-session.md#amended-2026-10-27-owner-a-reader-may-list-a-projects-checks)
 and [what counts as a write](../design-reading-a-session.md#amended-2026-10-28-owner-a-read-of-a-listed-file-is-not-a-write),
 hold the rest.

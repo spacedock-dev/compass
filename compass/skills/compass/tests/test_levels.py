@@ -1169,11 +1169,15 @@ class RecordedCreationTest(unittest.TestCase):
     def test_the_reader_keeps_a_pass_after_listing_branches_or_printing_lines(self) -> None:
         for cmd in (
             "git branch --abbrev=8",
+            "git branch --abbrev=8 --",
+            "env rtk git branch --abbrev=8 --contains=HEAD main",
             "env rtk git branch -vv --abbrev=12",
             "sed -n 1p f",
         ):
             for codex in (True, False):
                 with self.subTest(cmd=cmd, codex=codex):
+                    (ordinary,) = self.commands(("pytest", ""), (cmd, ""), codex=codex)
+                    self.assertFalse(ordinary.get("changed_after"))
                     (test,) = self.commands(("pytest", ""), (cmd, ""), codex=codex, listed=(cmd,))
                     self.assertFalse(test.get("changed_after"))
                     self.assertEqual(
@@ -1188,10 +1192,15 @@ class RecordedCreationTest(unittest.TestCase):
             self.assertEqual("passed", deletion["result"])
 
     def test_the_reader_cannot_list_a_literal_sed_print_as_a_test(self) -> None:
-        self.assertIn("only reads", project_context.listed_entry_refusal("sed 1p f")[0])
+        reason = project_context.listed_entry_refusal("sed 1p f")[0]
+        self.assertNotIn("only reads", reason)
+        self.assertIn("list the test command", reason)
+        for codex in (False, True):
+            test, _ = self.commands(("pytest", ""), ("sed 1p f", ""), codex=codex)
+            self.assertTrue(test["changed_after"])
 
     def test_the_reader_needs_a_new_pass_after_an_unknown_listed_option(self) -> None:
-        for cmd in ("git branch --unknown", "sed --unknown 1p f"):
+        for cmd in ("git branch --unknown", "git branch --abbrev=notNumeric", "sed --unknown 1p f"):
             for codex in (True, False):
                 with self.subTest(cmd=cmd, codex=codex):
                     test, other = self.commands(
@@ -1201,9 +1210,9 @@ class RecordedCreationTest(unittest.TestCase):
                     self.assertEqual(
                         ("command", "not-recorded"), (other["subject"], other["result"])
                     )
-                    self.assertIn(
-                        "unrecognized option", project_context.listed_entry_refusal(cmd)[0]
-                    )
+                    reason = project_context.listed_entry_refusal(cmd)[0]
+                    self.assertIn("unrecognized option", reason)
+                    self.assertIn("list the test command", reason)
 
     def test_the_reader_cannot_back_a_saved_goal_or_line_with_a_read(self) -> None:
         for harness in ("claude", "codex"):
@@ -1214,6 +1223,9 @@ class RecordedCreationTest(unittest.TestCase):
                 "cat results.txt",
                 "git status",
                 "git branch --abbrev=8",
+                "git branch --abbrev=8 --",
+                "env rtk git branch --abbrev=8 --contains=HEAD main",
+                "sleep 1",
                 "git branch --unknown",
                 "sed --unknown 1p f",
                 "sed -n 1p f",
@@ -1241,6 +1253,31 @@ class RecordedCreationTest(unittest.TestCase):
                             self.assertFalse(
                                 reading.check_supports(fact, reading.RESULT_CONSISTENT, SAVE)
                             )
+
+    def test_the_reader_keeps_evidence_of_listed_and_saved_writes(self) -> None:
+        for codex in (False, True):
+            (saved,) = self.commands(("pytest", ""), codex=codex)
+            writes = [
+                dict(saved, summary="cat f", output_redirected=True, cannot_fail=False),
+                dict(saved, summary="sed -n 1p f", multiline_sed_write=True),
+            ]
+            for cmd in (
+                "git branch --abbrev=8 --sort refname new",
+                "git branch --abbrev=8 -- new",
+                "git branch --abbrev=8 --contains=HEAD -d old",
+                "sed -n '1,2w out' f",
+            ):
+                (fact,) = self.commands((cmd, ""), codex=codex, listed=(cmd,))
+                self.assertTrue(fact["listed_by_reader"])
+                writes.append(fact)
+            for fact in writes:
+                with self.subTest(cmd=fact["summary"], codex=codex):
+                    self.assertIs(project_context.for_page(fact)["read_only"], False)
+                    self.assertTrue(reading.check_supports(fact, reading.RESULT_CONSISTENT, SAVE))
+                    (terminal,) = drift_view.work_entries(fact["source_session"], {"facts": [fact]})
+                    self.assertTrue(
+                        drift_view.check_supports(terminal, reading.RESULT_CONSISTENT, SAVE)
+                    )
 
     def test_the_reader_keeps_a_listed_test_a_runner_and_a_bound_poll(self) -> None:
         for codex in (False, True):
@@ -1517,7 +1554,7 @@ class RecordedCreationTest(unittest.TestCase):
                 self.assertEqual(levels.MEDIUM, analyze(row, evidence(facts, scan())).level)
 
     def test_the_reader_needs_known_syntax_to_count_a_possible_change_as_completion(self) -> None:
-        for cmd in ("git branch --unknown", "sed --unknown 1p f"):
+        for cmd in ("git branch --unknown", "git branch --abbrev=notNumeric", "sed --unknown 1p f"):
             with self.subTest(cmd=cmd):
                 facts = self.commands((cmd, ""))
                 self.assertEqual(1, len(facts))

@@ -23,8 +23,8 @@ const entry = (subject: string, result: string, extra: Partial<WorkEntry> = {}):
   }) as unknown as WorkEntry;
 
 describe('a command or CI read in the shape contract', () => {
-  function outcome(clause: string, fields: Record<string, unknown>) {
-    const session = { harness: 'claude', sid: 's' };
+  function outcome(clause: string, fields: Record<string, unknown>, harness = 'claude') {
+    const session = { harness, sid: 's' };
     const entries = workEntries(session, {
       facts: [
         {
@@ -54,6 +54,11 @@ describe('a command or CI read in the shape contract', () => {
     'gh api repos/a/b/issues/1',
     'cat results.txt',
     'git status',
+    'gh api -X GET repos/a/b/issues',
+    'git branch --list main',
+    'git branch --abbrev=8 --sort refname',
+    'git branch --abbrev=8 --',
+    'git branch --abbrev=8 --contains=HEAD main',
     'git branch --abbrev=8',
     'git branch --unknown',
     'sed --unknown 1p f',
@@ -80,7 +85,7 @@ describe('a command or CI read in the shape contract', () => {
             });
             expect(saved).toMatchObject({ id: 'a', work: false });
             if (saved) expect(checkSupports(saved, CONSISTENT, 100)).toBe(false);
-            expect(outcome('Tests pass', fact)).toMatchObject({
+            expect(outcome('Tests pass', fact, harness)).toMatchObject({
               result: UNVERIFIABLE,
               citedIds: [],
               unloaded: 0,
@@ -92,6 +97,19 @@ describe('a command or CI read in the shape contract', () => {
   });
 
   it.each([
+    { summary: 'gh api graphql' },
+    { summary: 'git branch --unset-upstream' },
+    { summary: 'git branch --list -d old' },
+    { summary: 'git branch --abbrev=8 --sort refname new' },
+    { summary: 'git branch --format x newname' },
+    { summary: "sed -n '1,2w out' f" },
+    { summary: "sed -n '/x/w out' f" },
+    { summary: "sed --expression='1w out' f" },
+    { summary: 'sed -n 1w out f' },
+    { summary: 'sed --in-place 1d f' },
+    { summary: "sed -n 's/a/b/w out' f" },
+    { summary: 'sed -n 1p f', multiline_sed_write: true },
+    { summary: 'sed 1p f', subject: 'command' },
     { summary: 'gh api repos/a/b/issues -f title=example' },
     { summary: 'git branch --abbrev=8 -d old' },
     { summary: 'git branch new' },
@@ -104,6 +122,18 @@ describe('a command or CI read in the shape contract', () => {
       result: CONSISTENT,
       citedIds: ['a'],
     });
+  });
+
+  it('respects the current classification and requires more than a redirect flag for a saved write', () => {
+    for (const fields of [
+      { summary: 'ls -la', read_only: true },
+      { summary: 'cat f', output_redirected: true },
+    ]) {
+      expect(outcome('Done', { subject: 'check', ...fields }).result).toBe(UNVERIFIABLE);
+    }
+    expect(
+      outcome('Done', { subject: 'check', summary: 'sed -n 1p f', read_only: false }).result,
+    ).toBe(CONSISTENT);
   });
 
   it('lets the reader distinguish creation from current availability', () => {
@@ -134,7 +164,10 @@ describe('a command or CI read in the shape contract', () => {
 
   it('gives the reader no citation for a check marked unable to fail', () => {
     const fact = { subject: 'check', summary: 'pytest', listed_by_reader: true, cannot_fail: true };
-    expect(outcome('Tests pass', fact)).toMatchObject({ result: UNVERIFIABLE, citedIds: [] });
+    expect(outcome('Tests pass', fact)).toMatchObject({
+      result: UNVERIFIABLE,
+      citedIds: [],
+    });
     const session = { harness: 'claude', sid: 's' };
     expect(
       workEntries(session, {

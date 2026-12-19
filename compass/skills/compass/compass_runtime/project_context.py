@@ -1153,8 +1153,10 @@ def for_page(value: Any) -> Any:
             key: for_page(item) for key, item in value.items() if key not in _SERVER_ONLY_FIELDS
         }
         # Keep a loaded citation resolvable without describing a read as a forced exit.
-        if value.get("type") == "tool_report" and records.read_only_report(value):
-            page["read_only"] = True
+        if value.get("type") == "tool_report":
+            read_only = records.read_only_report(value)
+            if read_only or value.get("subject") == "check":
+                page["read_only"] = read_only
         return page
     if isinstance(value, list):
         return [for_page(item) for item in value]
@@ -4061,7 +4063,11 @@ def _listed_program_refusal(listed: list[str], raw: tuple[str, ...]) -> str:
     elif records.uncertain_listing(listed):
         reason = reader_checks.UNKNOWN_OPTION_REASON
     elif _reads_only([], listed, check=True):
-        reason = reader_checks.READ_ONLY_REASON
+        reason = (
+            reader_checks.SED_PRINT_REASON
+            if listed[0] == "sed" and not _reads_only([], listed)
+            else reader_checks.READ_ONLY_REASON
+        )
     elif _is_fixer(listed) or any(w.split("=", 1)[0] in _BODY_WRITING_ARGS for w in listed):
         reason = reader_checks.WRITES_REASON
     return reason
