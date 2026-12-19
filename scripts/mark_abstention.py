@@ -395,14 +395,13 @@ def approve_google_send(path: pathlib.Path, inventory: dict[str, Any]) -> None:
     """After owner review, seal exactly one send's inventory. Never send data here."""
     _check_google_model(inventory.get("purpose"), inventory.get("model"), inventory.get("effort"))
     purpose = inventory.get("purpose")
-    digests = inventory.get("payload_digests")
+    supplied = inventory.get("payload_digests")
+    digests = list(supplied) if isinstance(supplied, list) else []
     field = None
     if not isinstance(purpose, str) or purpose not in _GOOGLE_SEND_PURPOSES:
         field = "purpose"
-    elif (
-        not isinstance(digests, list)
-        or not digests
-        or any(not isinstance(d, str) or not re.fullmatch(r"[0-9a-f]{64}", d) for d in digests)
+    elif not digests or any(
+        not isinstance(d, str) or not re.fullmatch(r"[0-9a-f]{64}", d) for d in digests
     ):
         field = "payload_digests"
     if field:
@@ -413,7 +412,7 @@ def approve_google_send(path: pathlib.Path, inventory: dict[str, Any]) -> None:
     _google_send_receipt(
         path,
         {
-            "inventory": inventory,
+            "inventory": {**inventory, "payload_digests": digests},
             "artifact_digest": abstention_ledger.digest(str(path.absolute())),
         },
     )

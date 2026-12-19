@@ -20,7 +20,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Iterator
 
     from tests import parser_digest_memo
 else:
@@ -153,10 +153,7 @@ class GoogleSendApprovalTest(unittest.TestCase):
             effort="high",
             call_ceiling=1,
         )
-        if field == "payload_digests":
-            inventory[field][1] = value
-        else:
-            inventory[field] = value
+        inventory[field] = value
         with tempfile.TemporaryDirectory() as folder:
             receipt = Path(folder) / "approval.json"
             with self.assertRaisesRegex(
@@ -167,8 +164,54 @@ class GoogleSendApprovalTest(unittest.TestCase):
 
     def test_a_reviewer_cannot_seal_even_one_malformed_payload_digest(self) -> None:
         for value in ("", None, "a" * 63, "a" * 65, "g" * 64, "A" * 64, "a" * 64 + "\n"):
+            valid = hashlib.sha256(b"screen").hexdigest()
+            for digests in (
+                [value],
+                [value, valid, valid],
+                [valid, value, valid],
+                [valid, valid, value],
+            ):
+                with self.subTest(digests=digests):
+                    self._assert_refused("payload_digests", digests)
+
+    def test_a_reviewer_must_supply_payload_digests_as_a_list(self) -> None:
+        digest = hashlib.sha256(b"screen").hexdigest()
+        for value in (digest, {digest: True}):
             with self.subTest(value=value):
                 self._assert_refused("payload_digests", value)
+
+    def test_a_reviewer_seals_only_the_draft_checked_at_approval(self) -> None:
+        options: dict[str, Any] = {
+            "purpose": "review-batch-1",
+            "recipients": ["reviewer"],
+            "model": "gemini-4-hydrogen-high",
+            "effort": "high",
+            "call_ceiling": 1,
+        }
+        reviewed = (b"first", b"reviewed")
+        edited = (b"first", b"later edit")
+        inventory = mark_abstention.prepare_google_send(reviewed, **options)
+        later = mark_abstention.prepare_google_send(edited, **options)
+
+        class Revisions(list[str]):
+            read = False
+
+            def __iter__(self) -> Iterator[str]:
+                if self.read:
+                    return iter(later["payload_digests"])
+                self.read = True
+                return super().__iter__()
+
+        with tempfile.TemporaryDirectory() as folder:
+            receipt = Path(folder) / "approval.json"
+            draft = {**inventory, "payload_digests": Revisions(inventory["payload_digests"])}
+            mark_abstention.approve_google_send(receipt, draft)
+            self.assertEqual(json.loads(receipt.read_bytes())["inventory"], inventory)
+            with self.assertRaises(abstention_ledger.LedgerError):
+                mark_abstention.consume_google_send(receipt, edited, **options)
+            self.assertEqual(
+                mark_abstention.consume_google_send(receipt, reviewed, **options), reviewed
+            )
 
     def test_a_reviewer_can_seal_only_a_purpose_offered_by_preparation(self) -> None:
         self._assert_refused("purpose", "review-batch-4")

@@ -38,7 +38,7 @@ class ParserDigestMemoTest(unittest.TestCase):
     def test_a_reader_sees_the_current_stamp_after_a_named_file_is_replaced(self) -> None:
         with mock.patch.object(marker, "_SKILL", str(self.skill)):
             for name in ("../outside.py", "sample.inc", "inside.py"):
-                with mock.patch.object(marker, "_PARSER_FILES", (name,)):
+                with mock.patch.object(marker, "_PARSER_FILES", ("records.py", name)):
                     path = self.runtime / name
                     path.write_text("x = 1")
                     before = marker.parser_digest(), sources.parser_digest()
