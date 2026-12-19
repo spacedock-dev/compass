@@ -163,6 +163,25 @@ _AUTH_QUOTED_VALUE: Final = (
 )
 _AUTH_CLOSED_QUOTED_VALUE: Final = r"(?:\"(?:[^\"\\\r\n]|\\[^\r\n])*\"|'(?:[^'\\\r\n]|\\[^\r\n])*')"
 _AUTH_SPACE: Final = r"(?:[ \t]|\\[ \t])"
+
+
+def _scheme_pattern(*names: str) -> str:
+    # Digest and Basic select different value grammars before the replacer runs.
+    # Match only the scheme's spellings here so delimiters and source offsets survive.
+    folded = {"s": "|%C5%BF", "i": "|%C4%B[01]", "k": "|%E2%84%AA"}
+
+    def letter(ch: str) -> str:
+        upper = f"|%{ord(ch.upper()):02X}" if ch.isalpha() else ""
+        return f"(?:{ch}|%{ord(ch):02X}{upper}{folded.get(ch, '')})"
+
+    return "(?i:" + "|".join("".join(map(letter, name)) for name in names) + ")"
+
+
+_AUTH_PARAMS: Final = _scheme_pattern("digest", "aws4-hmac-sha256")
+_AUTH_BASIC: Final = _scheme_pattern("basic")
+_AUTH_OTHER_TOKENS: Final = _scheme_pattern("token", "negotiate", "ntlm")
+_AUTH_OTHER: Final = _scheme_pattern("bearer", "signature")
+_AUTH_SCHEME: Final = rf"(?:{_AUTH_BASIC}|{_AUTH_OTHER_TOKENS}|{_AUTH_OTHER}|{_AUTH_PARAMS})"
 _FOLDED_ESCAPE: Final = r"%(?:C5%BF|C4%B[01]|E2%84%AA)"
 _AUTH_NAME: Final = r"(?:(?<![\w-])|(?<=-H))(?i:(?:proxy-)?authorization)[\"']?"
 _AUTH_PARAMETER: Final = (
@@ -362,8 +381,10 @@ _SECRET_SHAPES: Final = (
         False,
         (
             rf"{_AUTH_NAME}[ \t]*(?:[:=]|,){_AUTH_SPACE}*"
-            r"(?P<authquote>[\"'])?(?P<authkind>(?:(?P<authparams>(?i:digest|aws4-hmac-sha256))"
-            r"|(?P<authbasic>(?i:basic))"
+            # A leading escape can also start a schemeless credential. Only
+            # known schemes may start that way before a second candidate.
+            rf"(?P<authquote>[\"'])?(?P<authkind>(?:(?P<authparams>{_AUTH_PARAMS})"
+            rf"|(?P<authbasic>{_AUTH_BASIC})|{_AUTH_OTHER_TOKENS}|{_AUTH_OTHER}"
             rf"|(?i:[a-z][a-z0-9!#$%&'*+.^_`|~-]*))){_AUTH_SPACE}+"
             r"(?P<authval>(?(authquote)"
             r"(?:(?!(?P=authquote))[^\\\r\n]|\\(?:[^\r\n]|(?=[\r\n]|$)))+"
@@ -396,7 +417,8 @@ _SECRET_SHAPES: Final = (
             r"(?<![\w-])(?i:(?:proxy-)?authorization%3a)(?i:%20|\+)*"
             # A scheme's Unicode letters can arrive percent-escaped (`Ba%C5%BFic`):
             # the long s, both I forms and the Kelvin sign, as UTF-8.
-            rf"(?P<encodedkind>(?i:(?:[a-z]|{_FOLDED_ESCAPE})(?:[a-z0-9-]|{_FOLDED_ESCAPE})*))"
+            rf"(?P<encodedkind>{_AUTH_SCHEME}|"
+            rf"(?i:(?:[a-z]|{_FOLDED_ESCAPE})(?:[a-z0-9-]|{_FOLDED_ESCAPE})*))"
             r"(?i:%20|\+)+"
             r"(?P<encodedval>[^\s\"'`,;&)]+)"
         ),
@@ -410,7 +432,7 @@ _SECRET_SHAPES: Final = (
         False,
         (
             rf"(?<![\w-])(?P<schemeheader>{_AUTH_NAME}\s*[:=](?:\\[ \t]|\s)*[\"']?)?"
-            r"(?P<schemeword>(?i:basic|token|negotiate|ntlm))\s+"
+            rf"(?P<schemeword>{_AUTH_BASIC}|{_AUTH_OTHER_TOKENS})\s+"
             r"(?P<schemeval>[A-Za-z0-9._~+/=-]{8,})"
         ),
     ),
@@ -575,6 +597,7 @@ _SECRET_OPENER_RE: Final = re.compile(
 )
 _SECRET_HINTS: Final = (
     *_SECRET_OPENERS,
+    "%",
     "secret_access_key",
     "SECRET_ACCESS_KEY",
     "secretAccessKey",
@@ -699,6 +722,7 @@ _BASIC_PROSE: Final = frozenset(
 )
 # Match at the value's end without slicing the remaining text on each candidate.
 _AUTH_VALUE_END: Final = re.compile(r"[ \t]*(?=$|[\r\n`),;}<\]&]|\\?[\"'])")
+_BASIC_WRAPPED_PAD: Final = re.compile(r"(?i:(?<=%3d)([ \t\r\n]+)%3d)(?=$|[\s`),;}<\]&\"'])")
 _BASIC_TOKEN_END: Final = re.compile(r"([A-Za-z0-9+/=]+)\]")
 _CURL_HEADER_FLAG: Final = re.compile(
     r"(?:^|\s)(?:-H[ \t]*|--(?:proxy-)?header(?:=|[ \t]+))[\"']?$"
@@ -711,6 +735,10 @@ def _credential_name_lower(text: str) -> str:
     if not text.isascii():
         text = text.replace("\u017f", "s").replace("\u0130", "i").replace("\u0131", "i")
     return text.lower()
+
+
+def _auth_scheme(word: str, *, decode: bool = True) -> str:
+    return _credential_name_lower(unquote(word) if decode else word)
 
 
 def _standalone_base64_is_secret(scheme: str, value: str) -> bool:
@@ -893,7 +921,7 @@ def _mark_secret(
         first, last = match.span(value_group)
         if name == "authorization":
             value = match.group(value_group)
-            kind = _credential_name_lower(unquote(match.group("authkind")))
+            kind = _auth_scheme(match.group("authkind"))
             escaped_header = "\\" in match.string[match.start() : match.start("authkind")]
             # Keep a bracket only if the older recognizer left it visible.
             if (
@@ -929,7 +957,8 @@ def _mark_secret(
                 # A schemeless token followed by prose can occupy the scheme
                 # slot. Mark that token, keeping the sentence after it.
                 if (
-                    _auth_value_is_secret(match.group("authkind"))
+                    kind not in _AUTH_TOKEN_SCHEMES
+                    and _auth_value_is_secret(match.group("authkind"))
                     and not _CODE_VALUE_RE.match(value.strip("'\""))
                     and not _AUTH_PLACEHOLDER.fullmatch(value.strip("'\""))
                 ):
@@ -958,13 +987,13 @@ def _mark_secret(
                 _AUTH_CREDENTIAL_WORD.fullmatch(value)
                 or (
                     _AUTH_VALUE_END.match(match.string, last)
-                    and _standalone_base64_is_secret(match.group("schemeword"), value)
+                    and _standalone_base64_is_secret(_auth_scheme(match.group("schemeword")), value)
                 )
             ):
                 return None
         elif name in {"authbare", "authencoded"}:
             value = match.group(value_group)
-            kind = _credential_name_lower(unquote(match.group("encodedkind") or ""))
+            kind = _auth_scheme(match.group("encodedkind") or "")
             if not (
                 _explicit_basic_value_is_secret(
                     value, at_end=bool(_AUTH_VALUE_END.match(match.string, last))
@@ -1017,14 +1046,22 @@ def _secret_matches(
         pos = 0
         while (match := pattern.search(text, pos)) is not None:
             marked = _mark_secret(match, source_slice=source_slice, prose=prose)
+            end = match.end()
             if marked is not None:
+                if (
+                    match.lastgroup in {"authorization", "authencoded"}
+                    and (pad := _BASIC_WRAPPED_PAD.match(text, end))
+                    and _auth_scheme(match["authkind"] or match["encodedkind"]) == "basic"
+                ):
+                    # safe_text flattens a line break to a space before this scan.
+                    gap = pad[1] if source_slice is None else source_slice(*pad.span(1))
+                    if "\n" in gap or "\r" in gap:
+                        end = pad.end()
                 found.append(
-                    _secret_span(
-                        match.start(), match.end(), marked, contextual=match.lastgroup != "pem"
-                    )
+                    _secret_span(match.start(), end, marked, contextual=match.lastgroup != "pem")
                 )
             pos = (
-                match.end()
+                end
                 if marked is not None and match.lastgroup not in _CAPPED_CONTEXT_NAMES
                 else match.start() + 1
             )
@@ -3338,7 +3375,14 @@ def mask_words(  # noqa: PLR0915 - one branch per masked form, read in one pass
     for index, word in enumerate(words):
         header_here = not prose and index > 0 and words[index - 1] in _MASK_HEADER_FLAGS
         if header_owed:
-            if scheme_next and _credential_name_lower(word) in _MASK_AUTH_WORDS:
+            # A cookie or API key may itself spell an escaped scheme.
+            if (
+                scheme_next
+                and _auth_scheme(
+                    word, decode=bool(re.search(r"(?i:authorization)\s*:$", words[index - 1]))
+                )
+                in _MASK_AUTH_WORDS
+            ):
                 masked.append(word)
                 scheme_next = False
                 continue
@@ -3735,7 +3779,8 @@ def _prose_secret_matches(
                 header
                 and scheme_next
                 and (
-                    _credential_name_lower(word.strip("'\"")) in _MASK_AUTH_SCHEMES
+                    _auth_scheme(word.strip("'\""), decode=not unshaped_header)
+                    in _MASK_AUTH_SCHEMES
                     or (
                         index + 1 < len(line)
                         and (

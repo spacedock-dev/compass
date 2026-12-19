@@ -29,6 +29,146 @@ class APersonSharingAuthorization(unittest.TestCase):
                 self.assertNotIn(value, masked)
                 self.assertIn(records.SECRET_MARKER, masked)
 
+    def test_a_person_can_escape_any_letter_of_a_url_encoded_authorization_scheme(self) -> None:
+        for scheme, value in (
+            ("%42asic", _LOGIN),
+            ("Ba%73ic", _LOGIN),
+            ("%62%41%C5%BF%c4%b1%43", _LOGIN),
+            ("%54o%e2%84%aaen", _LOGIN),
+            ("Neg%6ftiate", _LOGIN),
+            ("%4eTL%4d", _LOGIN),
+            ("%42earer", _LOGIN),
+            ("Di%67est", "TestAbCdTestAbCd"),
+            ("%53ignature", "Example123"),
+            ("%41WS%34%2dHMAC-SHA256", "TestAbCdTestAbCd"),
+        ):
+            for sep in ("%20", "+"):
+                prefix = f"Authorization%3A{sep}{scheme}{sep}"
+                self.assert_shared_text(prefix + value, prefix + "…REDACTED")
+        for sep in ("%20", "+"):
+            raw = f"Authorization%3A{sep}%42asic{sep}Authentication"
+            self.assert_shared_text(raw, raw)
+
+    def test_a_person_can_follow_an_escaped_header_with_words_a_url_or_a_line_break(self) -> None:
+        value = "TestAbCdTestAbCd"
+        for scheme in ("%42asic", "Ba%73ic", "Ba%C5%BFic", "%42a%73%C4%B0c"):
+            for before, after in (
+                ("", ""),
+                ("", " then retry"),
+                ("", "\nthen retry"),
+                ("curl -H ", " https://example.test"),
+            ):
+                prefix = f"{before}Authorization: {scheme} "
+                raw = prefix + value + after
+                expected = prefix + "…REDACTED" + after
+                with self.subTest(raw=raw):
+                    self.assertEqual(expected, records.redact_secrets(raw))
+                    self.assertEqual(expected.replace("\n", " "), records.safe_text(raw, 4000))
+                    self.assertEqual(expected.replace("\n", " "), records.mask_prose(raw))
+
+    def test_a_person_can_read_prose_after_an_escaped_scheme(self) -> None:
+        for scheme in ("%42asic", "Ba%73ic", "Ba%C5%BFic"):
+            for words in ("Authentication", "JavaScript clients", "TestAbCdTest then retry"):
+                raw = f"Authorization: {scheme} {words}"
+                self.assert_shared_text(raw, raw)
+            raw = f"Authorization: {scheme} TestAbCdTest\nretry"
+            self.assertEqual(raw.replace("\n", " "), records.safe_text(raw, 4000))
+
+    def test_a_person_can_escape_a_scheme_without_losing_its_value_rules(self) -> None:
+        for scheme, value in (
+            ("%42earer", "tiny"),
+            ("%C5%BFignature", "Example123"),
+            ("%54oken", _LOGIN),
+            ("To%E2%84%AAen", _LOGIN),
+            ("%4Eegotiate", _LOGIN),
+            ("%4eTLM", _LOGIN),
+            ("Di%67est", "tiny"),
+            ("Dige%C5%BFt", 'username="Synthetic Reader", response="Synthetic99"'),
+            ("%41WS%34%2DHMAC-SHA256", "short"),
+        ):
+            prefix = f"Authorization: {scheme} "
+            self.assert_shared_text(prefix + value + " then retry", prefix + "…REDACTED then retry")
+        for scheme in ("Ba%73ic", "%42asic"):
+            prefix = f"Authorization: {scheme} "
+            raw = prefix + "YWJjZA==;retry now"
+            self.assertEqual(prefix + "…REDACTED;retry now", records.redact_secrets(raw))
+            self.assertEqual(prefix + "…REDACTED;retry now", records.safe_text(raw, 4000))
+
+    def test_a_person_can_put_markup_after_an_escaped_scheme_value(self) -> None:
+        for scheme in ("To%6ben", "%42asic", "Ba%C5%BFic"):
+            prefix = f"Authorization: {scheme} "
+            raw = prefix + "TestAbCd<end>"
+            with self.subTest(scheme=scheme):
+                self.assertEqual(prefix + "…REDACTED<end>", records.redact_secrets(raw))
+                self.assertEqual(prefix + "…REDACTED<end>", records.safe_text(raw, 4000))
+                self.assertNotIn("TestAbCd", records.mask_prose(raw))
+
+    def test_a_person_can_share_an_escaped_basic_login_with_only_one_capital(self) -> None:
+        value = base64.b64encode(b"g:ozYb").decode("ascii")
+        for scheme in ("%42asic", "Ba%73ic", "Ba%C5%BFic"):
+            self.assert_shared_text(f"{scheme} {value}", f"{scheme} …REDACTED")
+
+    def test_a_person_can_split_an_escaped_curl_scheme_and_value_across_arguments(self) -> None:
+        for scheme in ("%42asic", "Ba%73ic", "Ba%C5%BFic", "T%6fken", "%42earer"):
+            for header in (
+                ["curl", "-H", "Authorization:"],
+                ["curl", "-H", "Proxy-Authorization:"],
+                ["curl", "--header=Authorization:"],
+                ["git", "-c", "http.extraheader=Authorization:"],
+                ["curl", "-HAuthorization:"],
+            ):
+                words = [*header, scheme, _LOGIN, "https://example.test"]
+                with self.subTest(header=header, scheme=scheme):
+                    expected = [*header, scheme, "…REDACTED", words[-1]]
+                    self.assertEqual(expected, records.mask_words(words))
+                    self.assertEqual([_LOGIN], records.masked_values(words))
+
+    def test_a_person_keeps_a_key_that_looks_like_an_escaped_scheme_private(self) -> None:
+        for header in ("X-Api-Key:", "Cookie:"):
+            words = ["curl", "-H", header, "%42asic", "then"]
+            with self.subTest(header=header):
+                self.assertEqual([*words[:3], "…REDACTED", "then"], records.mask_words(words))
+        self.assertEqual("X-Api-Key: …REDACTED then", records.mask_prose("X-Api-Key: %42asic then"))
+        self.assert_shared_text(
+            "Authorization: %41Synthetic99 next2", "Authorization: …REDACTED next2"
+        )
+
+    def test_a_person_can_wrap_a_basic_value_between_encoded_padding_marks(self) -> None:
+        for scheme in ("Basic", "Ba\u017fic", "%42asic", "Ba%C5%BFic"):
+            for sep in ("\n", "\r", "\r\n  "):
+                for prefix in (f"Authorization: {scheme} ", f"Authorization%3A+{scheme}+"):
+                    raw = prefix + "TestAbCdTestAbCdAA%3D" + sep + "%3d then retry"
+                    expected = prefix + "…REDACTED then retry"
+                    with self.subTest(raw=raw):
+                        self.assertEqual(expected, records.redact_secrets(raw))
+                        self.assertEqual(expected, records.safe_text(raw, 4000))
+                        # The prose wrap check masks a whole encoded header split across lines.
+                        prose = expected if ":" in prefix else "…REDACTED then retry"
+                        self.assertEqual(prose, records.mask_prose(raw))
+        for raw in (
+            "Authorization: Basic TestAbCdTestAbCdAA%3D %3D",
+            "Authorization: Basic TestAbCdTestAbCdAA%3D\n%3Details",
+            "Authorization: Token TestAbCdTestAbCdAA%3D\n%3D",
+            "Authorization: Basic TestAbCdTestAbCdAA\n%3D",
+        ):
+            expected = raw.replace(raw.split()[2], "…REDACTED")
+            with self.subTest(raw=raw):
+                self.assertEqual(expected, records.redact_secrets(raw))
+                self.assertEqual(expected.replace("\n", " "), records.safe_text(raw, 4000))
+                self.assertEqual(expected.replace("\n", " "), records.mask_prose(raw))
+
+    def test_a_person_can_wrap_encoded_padding_without_a_basic_scheme(self) -> None:
+        value = "TestAbCdAA%3D\n%3D"
+        password = "password=" + value
+        self.assertEqual("password=…REDACTED\n%3D", records.redact_secrets(password))
+        self.assertEqual("password=…REDACTED %3D", records.safe_text(password, 4000))
+        self.assertEqual("…REDACTED …REDACTED", records.mask_prose(password))
+
+        header = "Authorization: " + value
+        self.assertEqual("Authorization: …REDACTED\n%3D", records.redact_secrets(header))
+        self.assertEqual("Authorization: TestAbCdAA%3D …REDACTED", records.safe_text(header, 4000))
+        self.assertEqual("Authorization: …REDACTED %3D", records.mask_prose(header))
+
     def test_a_person_can_escape_a_curl_header_without_publishing_its_value(self) -> None:
         for scheme in ("Basic", "Token", "Bearer", "Negotiate"):
             value = "dXNlcjpwYXNz"
