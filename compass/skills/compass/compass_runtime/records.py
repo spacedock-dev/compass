@@ -3397,7 +3397,7 @@ def _curl_word_example(word: str, *, joined: bool = False) -> bool:
     return word in _CURL_EXAMPLES
 
 
-def mask_words(  # noqa: PLR0915 - one branch per masked form, read in one pass
+def mask_words(
     words: list[str],
     *,
     prose: bool = False,
@@ -3413,6 +3413,16 @@ def mask_words(  # noqa: PLR0915 - one branch per masked form, read in one pass
     name flags. An identified HTTP client still supplies a cue for `-u`.
     [DEC-23](docs/design-reading-a-session.md#dec-23-a-claude-code-sessions-record-of-its-checks-may-show-the-work)
     """
+    return _mask_words(words, prose=prose, pytest=pytest, source_unchanged=source_unchanged)[0]
+
+
+def _mask_words(  # noqa: PLR0915 - one branch per masked form, read in one pass
+    words: list[str],
+    *,
+    prose: bool = False,
+    pytest: bool = False,
+    source_unchanged: Callable[[int], bool] | None = None,
+) -> tuple[list[str], list[tuple[str, str]]]:
     start = _program(words)
     program = os.path.basename(words[start]) if start < len(words) else ""
     if program.lower() == "curl" and "://" not in words[start]:
@@ -3531,9 +3541,14 @@ def mask_words(  # noqa: PLR0915 - one branch per masked form, read in one pass
             masked.append(word)
         else:
             masked.append(_mask_one_word(word, word_forms, header_here=header_here, prose=prose))
+    # Output may echo just the password inside a URL or flag, even when
+    # the split header requires us to hide the entire argument.
+    inner = []
     for index in extra_values:
+        if masked[index] != words[index] and masked[index] != _SECRET_MARKER:
+            inner.append((words[index], masked[index]))
         masked[index] = _SECRET_MARKER
-    return masked
+    return masked, inner
 
 
 def _is_header_word(word: str, header_here: bool) -> bool:
@@ -3926,7 +3941,8 @@ def masked_values(words: list[str]) -> list[str]:
     each `=`, because an agent quotes the bare secret and not the pair.
     """
     found = []
-    for word, masked in zip(words, mask_words(words), strict=True):
+    shown, inner = _mask_words(words)
+    for word, masked in itertools.chain(zip(words, shown, strict=True), inner):
         if word == masked:
             continue
         start = len(os.path.commonprefix([word, masked]))

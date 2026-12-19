@@ -9,7 +9,7 @@ import base64
 import unittest
 from urllib.parse import quote as percent_escape
 
-from compass_runtime import records
+from compass_runtime import project_context, records
 
 
 class APersonSharingAuthorization(unittest.TestCase):
@@ -88,6 +88,38 @@ class APersonSharingAuthorization(unittest.TestCase):
     def test_a_reader_keeps_a_password_flag_private_after_a_split_header(self) -> None:
         words = ["curl", "-H", "Authorization:", "\u0392asic", "--password", "winter"]
         self.assertEqual(["…REDACTED"] * 3, records.mask_words(words)[-3:])
+
+    def test_a_reader_can_share_echoes_of_values_inside_a_split_header(self) -> None:
+        value = "zq7Wv9Kp"
+        for scheme in ("\u0392asic", '"Basic"', "%CE%92asic"):
+            for word in (
+                f"-p{value}",
+                f"-ualice:{value}",
+                f"https://alice:{value}@example.test",
+                f"X-Api-Key:{value}",
+                f"--from-literal=k={value}",
+            ):
+                words = ["curl", "-H", "Authorization:", scheme, word]
+                values = records.masked_values(words)
+                with self.subTest(scheme=scheme, word=word):
+                    self.assertIn(value, values)
+                    self.assertEqual(
+                        "echoed …REDACTED", records.scrub(f"echoed {value}", values).text
+                    )
+
+    def test_a_reader_keeps_the_entire_padded_value_private_after_a_quoted_scheme(self) -> None:
+        words = ["curl", "-H", "Authorization:", '"Basic"', "dXM6cA==", "https://example.test"]
+        self.assertEqual("…REDACTED", records.mask_words(words)[4])
+        self.assertIn("dXM6cA==", records.masked_values(words))
+
+    def test_a_reader_sees_no_echo_of_a_split_header_in_a_check_path_or_tail(self) -> None:
+        value = "zq7Wv9Kp"
+        command = f"curl -H Authorization: \u0392asic -p{value} https://example.test; pytest > out-{value}.log"
+        call = project_context._ShellCall(0.0, "/work", {"command": command})
+        [(_, target, at)] = call.redirect_writes
+        self.assertIsNone(call.written_path(target, at, "/work", "/work"))
+        tail = project_context._scrubbed_tail(f"connecting with {value}", call.masked_values)
+        self.assertEqual("connecting with …REDACTED", tail)
 
     def test_a_reader_can_discuss_an_unknown_ascii_scheme_or_a_standalone_word(self) -> None:
         for raw in (
