@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import argparse
 import fcntl
+import json
 import os
 import shutil
 import signal
@@ -734,7 +735,7 @@ class SupervisorFakeTest(TempDirTest):
     def test_the_coordinator_sees_only_the_active_branch_include_change(self) -> None:
         clone = self.config_repo(
             '[includeIf "onbranch:p4/g1"]\npath = active\n'
-            '[includeIf "onbranch:main"]\npath = inactive\n'
+            '[includeIf "onbranch:unused"]\npath = inactive\n'
         )
         worktree = add_worktree(clone, "b1", "p4/g1")
         target = clone / ".git" / "active"
@@ -744,6 +745,150 @@ class SupervisorFakeTest(TempDirTest):
         self.assertEqual(self.types(self.config_events(worktree, before)), [])
         target.write_text("[core]\nhooksPath = changed\n")
         self.assert_config_changed(worktree, before)
+
+    def assert_main_include_alarm(self, clone: Path) -> None:
+        delegate = add_worktree(clone, "b1", "p4/g1")
+        target = clone / ".git/extra"
+        target.write_text("[core]\nhooksPath = first\n")
+        probe = ("rev-parse", "--git-path", "hooks/pre-commit")
+        main_path = git(clone, *probe)
+        delegate_path = git(delegate, *probe)
+        before = dispatch.hooks_digest(str(delegate))
+        target.write_text("[core]\nhooksPath = second\n")
+        self.assertTrue(main_path != git(clone, *probe))
+        self.assertTrue(delegate_path == git(delegate, *probe))
+        events = self.config_events(delegate, before)
+        self.assertEqual(self.types(events), ["git_config_changed"])
+        self.assertEqual(set(events[0]), {"type", "seq", "t", "job"})
+
+    def test_the_coordinator_sees_an_include_active_only_on_main(self) -> None:
+        self.assert_main_include_alarm(
+            self.config_repo('[includeIf "onbranch:main"]\npath = extra\n')
+        )
+
+    def test_the_coordinator_sees_an_include_private_to_main(self) -> None:
+        clone = self.config_repo()
+        git(clone, "config", "extensions.worktreeConfig", "true")
+        git(clone, "config", "--worktree", "include.path", "extra")
+        self.assert_main_include_alarm(clone)
+
+    def test_the_coordinator_ignores_equivalent_checkouts_coming_and_going(self) -> None:
+        clone = self.config_repo("[include]\npath = extra\n")
+        (clone / ".git/extra").write_text("[core]\nhooksPath = shared\n")
+        before = dispatch.hooks_digest(str(clone))
+        sibling = add_worktree(clone, "detached sibling")
+        self.assertEqual(self.config_events(clone, before), [])
+        before = dispatch.hooks_digest(str(clone))
+        git(clone, "worktree", "remove", str(sibling))
+        self.assertEqual(self.config_events(clone, before), [])
+
+    def test_the_coordinator_is_warned_when_a_moved_checkout_leaves_an_empty_directory(
+        self,
+    ) -> None:
+        clone = self.config_repo()
+        for locked in (False, True):
+            with self.subTest(locked=locked):
+                sibling = add_worktree(clone, f"sibling-{locked}")
+                if locked:
+                    git(clone, "worktree", "lock", str(sibling))
+                before = dispatch.hooks_digest(str(clone))
+                sibling.rename(self.root / f"moved-{locked}")
+                sibling.mkdir()
+                events = self.config_events(clone, before)
+                self.assertEqual([event.get("incomplete") for event in events], ["after"])
+
+    def test_the_coordinator_still_sees_delegate_edits_with_a_prunable_checkout(self) -> None:
+        clone = self.config_repo()
+        shutil.rmtree(add_worktree(clone, "gone"))
+        before = dispatch.hooks_digest(str(clone))
+        self.assertEqual(self.config_events(clone, before), [])
+        git(clone, "config", "core.hooksPath", "changed")
+        self.assert_config_changed(clone, before)
+
+    def test_the_coordinator_sees_a_delegate_edit_even_when_a_sibling_read_fails(self) -> None:
+        clone = self.config_repo()
+        sibling = add_worktree(clone, "locked")
+        git(clone, "worktree", "lock", str(sibling))
+        before = dispatch.hooks_digest(str(clone))
+        sibling.rename(self.root / "gone")
+        git(clone, "config", "core.hooksPath", "changed")
+        self.assert_config_changed(clone, before)
+
+    def test_the_coordinator_sees_an_include_in_a_later_linked_checkout(self) -> None:
+        clone = self.config_repo('[includeIf "onbranch:coord"]\npath = extra\n')
+        delegate = add_worktree(clone, "delegate")
+        add_worktree(clone, "later", "coord")
+        before = dispatch.hooks_digest(str(delegate))
+        (clone / ".git/extra").write_text("[core]\nhooksPath = changed\n")
+        self.assert_config_changed(delegate, before)
+
+    def test_the_coordinator_ignores_a_second_copy_of_distinct_sibling_settings(self) -> None:
+        clone = self.config_repo('[includeIf "onbranch:topic/*"]\npath = extra\n')
+        (clone / ".git/extra").write_text("[core]\nhooksPath = shared\n")
+        add_worktree(clone, "a", "topic/a")
+        before = dispatch.hooks_digest(str(clone))
+        add_worktree(clone, "b", "topic/b")
+        self.assertEqual(self.config_events(clone, before), [])
+
+    def test_the_coordinator_skips_the_bare_root(self) -> None:
+        clone = self.config_repo()
+        bare = self.root / "bare"
+        git(clone, "clone", "--bare", str(clone), str(bare))
+        delegate = add_worktree(bare, "delegate")
+        before = dispatch.hooks_digest(str(delegate))
+        with mock.patch.object(dispatch, "_snapshot_git", wraps=dispatch._snapshot_git) as reads:
+            self.assertEqual(self.config_events(delegate, before), [])
+        self.assertNotIn(
+            bare.resolve(), [Path(call.args[0]).resolve() for call in reads.call_args_list]
+        )
+
+    def test_the_coordinator_uses_one_deadline_across_checkouts(self) -> None:
+        clone = self.config_repo()
+        add_worktree(clone, "other")
+        before = dispatch.hooks_digest(str(clone))
+        with mock.patch.object(dispatch, "_snapshot_git", wraps=dispatch._snapshot_git) as reads:
+            self.assertEqual(self.config_events(clone, before), [])
+        self.assertEqual(len({call.args[1] for call in reads.call_args_list}), 1)
+
+    def test_the_coordinator_sees_the_same_siblings_across_processes(self) -> None:
+        clone = self.config_repo()
+        git(clone, "config", "extensions.worktreeConfig", "true")
+        for index in range(6):
+            sibling = add_worktree(clone, f"s{index}")
+            git(sibling, "config", "--worktree", "core.hooksPath", f"path{index}")
+        program = "import dispatch,json,sys; print(json.dumps(dispatch.hooks_digest(sys.argv[1])))"
+        for seed in ("1", "2", "3"):
+            result = subprocess.run(
+                [sys.executable, "-c", program, str(clone)],
+                cwd=Path(dispatch.__file__).parent,
+                env={**os.environ, "PYTHONHASHSEED": seed},
+                capture_output=True,
+                check=True,
+                timeout=15,
+            )
+            self.assertEqual(self.config_events(clone, json.loads(result.stdout)), [])
+
+    def test_the_coordinator_does_not_spend_the_budget_twice_on_the_delegate(self) -> None:
+        clone = self.config_repo("[example]\ntext = " + "x" * 6000 + "\n")
+        before = dispatch.hooks_digest(str(clone))
+        with mock.patch.object(dispatch, "CONFIG_MAX_BYTES", 11000):
+            self.assertEqual(self.config_events(clone, before), [])
+
+    def test_the_coordinator_counts_the_final_private_file_against_the_budget(self) -> None:
+        clone = self.config_repo("[example]\ntext = " + "x" * 6000 + "\n")
+        (clone / ".git/config.worktree").write_text("[example]\ntext = " + "y" * 6000 + "\n")
+        before = dispatch.hooks_digest(str(clone))
+        with mock.patch.object(dispatch, "CONFIG_MAX_BYTES", 11000):
+            events = self.config_events(clone, before)
+        self.assertEqual([event.get("incomplete") for event in events], ["after"])
+
+    def test_the_coordinator_is_warned_when_a_checkout_becomes_unavailable(self) -> None:
+        clone = self.config_repo()
+        sibling = add_worktree(clone, "sibling")
+        before = dispatch.hooks_digest(str(clone))
+        sibling.rename(sibling.with_name("moved"))
+        events = self.config_events(clone, before)
+        self.assertEqual([event.get("incomplete") for event in events], ["after"])
 
     def test_the_coordinator_sees_a_reversal_of_config_precedence(self) -> None:
         clone = self.config_repo()
@@ -774,6 +919,33 @@ class SupervisorFakeTest(TempDirTest):
                 events = self.config_events(clone, before)
                 self.assertEqual(self.types(events), ["git_config_changed"])
                 self.assertTrue(events[0].get("incomplete") == "after")
+
+    def test_the_coordinator_is_warned_when_checkouts_together_exceed_the_read_limit(self) -> None:
+        clone = self.config_repo("[example]\ntext = " + "x" * 6000 + "\n")
+        delegate = add_worktree(clone, "b1")
+        before = dispatch.hooks_digest(str(delegate))
+        consumed = 0
+        snapshot, read = dispatch._snapshot_git, os.read
+
+        def count(fd: int, size: int) -> bytes:
+            nonlocal consumed
+            chunk = read(fd, size)
+            consumed += len(chunk)
+            return chunk
+
+        def measure(path: str, deadline: float, *args: str, **kwargs: Any) -> bytes:
+            if args[0] == "config":
+                with mock.patch.object(os, "read", count):
+                    return snapshot(path, deadline, *args, **kwargs)
+            return snapshot(path, deadline, *args, **kwargs)
+
+        with (
+            mock.patch.object(dispatch, "CONFIG_MAX_BYTES", 11000),
+            mock.patch.object(dispatch, "_snapshot_git", measure),
+        ):
+            events = self.config_events(delegate, before)
+        self.assertEqual([event.get("incomplete") for event in events], ["after"])
+        self.assertEqual(consumed, 11001)
 
     def test_the_coordinator_sees_a_change_even_without_a_remote_reading(self) -> None:
         clone = self.config_repo()
@@ -838,6 +1010,9 @@ class SupervisorFakeTest(TempDirTest):
             ("empty origin", "--includes", b"\0key\0", b"", 0),
             ("empty entry", "--includes", b"file:fixture\0\0", b"", 0),
             ("unterminated", "--includes", valid + b"partial", b"", 0),
+            ("truncated list", "--porcelain", b"worktree /\0bare\0", b"", 0),
+            ("missing prefix", "--porcelain", b"/absolute\0bare\0\0", b"", 0),
+            ("relative checkout", "--porcelain", b"worktree relative\0bare\0\0", b"", 0),
             ("common directory", "--git-common-dir", b".git", b"", 0),
         ):
             with self.subTest(case=case):

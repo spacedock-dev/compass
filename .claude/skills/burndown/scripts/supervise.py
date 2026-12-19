@@ -473,7 +473,18 @@ class Supervisor:
                 emit("git_config_changed", job=job_id, incomplete="before")
             elif (current := hooks_digest(job["worktree"], branch)) is None:
                 emit("git_config_changed", job=job_id, incomplete="after")
-            elif current != baseline:
+            elif any(
+                key in baseline and key in current and current[key] != baseline[key]
+                for key in ("delegate", "local")
+            ):
+                emit("git_config_changed", job=job_id)
+            elif "digest" not in baseline or "delegate" not in baseline:
+                emit("git_config_changed", job=job_id, incomplete="before")
+            elif "digest" not in current or (
+                current["stale"] and current["stale"] != baseline.get("stale")
+            ):
+                emit("git_config_changed", job=job_id, incomplete="after")
+            elif current["digest"] != baseline["digest"]:
                 emit("git_config_changed", job=job_id)
         before = job.get("remote_before")
         if before is not None:
