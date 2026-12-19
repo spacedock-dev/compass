@@ -456,7 +456,7 @@ class _Rows:
         self.settled = settled
         self.helper_lines = helper_lines or {}
 
-    def state(self, name: str) -> tuple[str, dict[str, Any] | None]:
+    def state(self, name: str, saved: str = "") -> tuple[str, dict[str, Any] | None]:
         """One constraint's state and the entry its time is read from."""
         row = self.criteria.get(name)
         # A stored `why` the page knows explains only a row its own rules already left
@@ -535,11 +535,13 @@ class _Rows:
             return (_DEPARTED, _headline(standing)) if standing else (_NOT_SHOWN, None)
         # "As the tool reported" is the only consistent form the template has, and on an
         # outcome line it is the only one the page lets stand (item 6).
+        carried = row.get("clause")
+        clause = carried.strip() if isinstance(carried, str) else ""
         reported = [
             f
             for f in timed
             if f.get("type") == reading.TOOL_REPORT_TYPE
-            and reading.check_supports(f, result, self.window)
+            and reading.check_supports(f, result, self.window, clause=clause or saved)
             and reading.demonstrates_work(f)
         ]
         said = [
@@ -757,7 +759,7 @@ def _body(
         name = reading.outcome_line(k)
         if rows is not None and name not in rows.criteria and len(lines) == 1:
             name = reading.CONSTRAINT_OUTPUT
-        state, cited = rows.state(name) if rows is not None else (_NOT_SHOWN, None)
+        state, cited = rows.state(name, saved) if rows is not None else (_NOT_SHOWN, None)
         if state == _DEPARTED and cited is not None and rows is not None:
             if first_departure is None:
                 first_departure = text

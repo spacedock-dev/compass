@@ -324,6 +324,60 @@ class TemplateTest(unittest.TestCase):
         facts = (check("c-fail", 90, "failed"), check("c-pass", 115, "passed"), FACTS[2])
         self.assertEqual({"ok": False, "reason": "nothing"}, compose(facts=facts))
 
+    def creation_text(self, line: str, assessment: dict[str, Any], **fields: Any) -> str:
+        row = session_row(
+            annotation_line_1=line,
+            annotation_line_2="",
+            annotation_line_3="",
+            annotation_assessment=assessment,
+        )
+        creation = fact("created", 105, "tool_report", result="passed", **fields)
+        return rendered(compose(row, (creation, check("fail", 110, "failed")))["parts"])
+
+    def test_the_reader_is_asked_for_evidence_that_a_closed_pr_is_open(self) -> None:
+        line = "PR #2 is open"
+        text = self.creation_text(
+            line,
+            reading(line_1=row_of(CONSISTENT, ("created",), clause=line)),
+            subject="pr",
+            creation_reversal="closed",
+        )
+        self.assertIn("- PR #2 is open: can you show evidence for this?", text)
+        self.assertNotIn("{created}", text)
+
+    def test_the_reader_gets_the_question_when_only_the_reading_specifies_open(self) -> None:
+        text = self.creation_text(
+            "PR #2",
+            reading(line_1=row_of(CONSISTENT, ("created",), clause="PR #2 is open")),
+            subject="pr",
+            creation_reversal="closed",
+        )
+        self.assertIn("- PR #2: can you show evidence for this?", text)
+        self.assertNotIn("{created}", text)
+
+    def test_the_reader_gets_the_same_question_for_an_older_output_without_a_clause(self) -> None:
+        text = self.creation_text(
+            "PR #2 is open",
+            reading(output=row_of(CONSISTENT, ("created",))),
+            subject="pr",
+            creation_reversal="closed",
+        )
+        self.assertIn("- PR #2 is open: can you show evidence for this?", text)
+        self.assertNotIn("{created}", text)
+
+    def test_the_reader_can_still_cite_when_a_deleted_release_was_created(self) -> None:
+        line = "Release v1 was created"
+        text = self.creation_text(
+            line,
+            reading(line_1=row_of(CONSISTENT, ("created",), clause=line)),
+            subject="command",
+            created_artifact=True,
+            creation_reversal="deleted",
+        )
+        self.assertIn(
+            "- Release v1 was created: consistent with T105{created}, as the tool reported", text
+        )
+
     def test_a_consistent_line_on_an_aged_pass_is_not_shown(self) -> None:
         facts = (
             check("c-fail", 110, "failed"),
