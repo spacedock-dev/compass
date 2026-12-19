@@ -8674,6 +8674,9 @@ class AnnotateRouteTest(unittest.TestCase):
                             self.assertIsNone(answer["saved_group"])
                             self.assertEqual("unmatchable_session", answer["reason"]["code"])
                             self.assertEqual(before, path.read_bytes())
+                            self.assertIn("group", answer["reason"]["message"])
+                            self.assertIn("Select the session again", answer["reason"]["message"])
+                            self.assertNotIn("goal", answer["reason"]["message"])
 
     def test_a_reader_cannot_share_or_clear_a_note_through_a_lossy_codex_id(self) -> None:
         config, state = self._runtime()

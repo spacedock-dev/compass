@@ -175,6 +175,7 @@ class AnnotationStoreTest(unittest.TestCase):
         self.assertEqual("refused", result)
         self.assertEqual("unmatchable_session", reason["code"])
         self.assertEqual(before, path.read_bytes())
+        self.assertIn("group", str(reason["message"]))
 
     def test_a_reader_cannot_save_or_discard_under_a_capped_codex_id_even_on_an_empty_store(
         self,
