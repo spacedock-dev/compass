@@ -4779,8 +4779,13 @@ def failure_followed_by_write(
 def creation_undone(reversal: object, clause: str) -> bool:
     if reversal == "closed":
         return bool(re.search(r"\bopen\b", clause, re.IGNORECASE))
-    return reversal == "deleted" and not re.search(
-        r"\b(?:was|has been) created[.!]?\s*$", clause, re.IGNORECASE
+    # A creation can establish the event alone. A suffix can also end a claim about
+    # present availability, as in "available at the URL where it was created".
+    return reversal == "deleted" and not re.fullmatch(
+        r"(?:(?:the |an? )?(?:release|issue|project|project item)(?: [\w./#-]+)? )?"
+        r"(?:was|has been) created[.!]?",
+        clause.strip(),
+        re.IGNORECASE,
     )
 
 
