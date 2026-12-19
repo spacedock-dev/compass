@@ -3916,8 +3916,8 @@ class _RequestHandler(BaseHTTPRequestHandler):
             "not_accurate" not in payload and ("adopt" in payload or settle_through is None)
         )
         key = annotation_store._key(harness, sid)  # noqa: SLF001 - store identity
-        if annotation_store.codex_id_unproven(harness, sid):
-            reason.update(code="unmatchable_session", message=annotation_store.CODEX_ID_UNPROVEN)
+        if refusal := annotation_store.session_id_refusal(harness, sid):
+            reason.update(code="unmatchable_session", message=refusal)
             return annotation_store.OUTCOME_REFUSED, withdrew, summary
         if payload.get("clear") is not True and changes_words and not dismissals.is_matchable(*key):
             reason["code"] = "unmatchable_session"

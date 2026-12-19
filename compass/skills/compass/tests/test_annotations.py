@@ -92,6 +92,56 @@ class AnnotationStoreTest(unittest.TestCase):
         self.assertEqual(before, sorted(os.listdir(self.harness_store)))
         self.assertTrue(annotation_store.store_path(self.config).startswith(str(self.root)))
 
+    def test_a_reader_can_change_only_the_note_for_the_exact_session_id(self) -> None:
+        path = Path(annotation_store.store_path(self.config))
+        sid = "a b" + "c" * 60
+        for harness in ("pi", "gemini", "claude", "codex"):
+            args = (self.config, self.state, harness)
+            self.assertEqual("stored", annotation_store.annotate(*args, sid, goal="Mine"))
+            before = path.read_bytes()
+            for other in (" " + sid, sid + " ", sid + "d", "token=1234567", "…REDACTED", "ab "):
+                with self.subTest(harness=harness, other=other):
+                    self.assertIsNone(
+                        annotation_store.find(annotation_store.load(self.config), harness, other)
+                    )
+                    self.assertEqual("refused", annotation_store.annotate(*args, other, goal="New"))
+                    self.assertEqual(
+                        "refused", annotation_store.set_group(*args, other, group="New")
+                    )
+                    self.assertEqual("refused", annotation_store.clear(*args, other))
+                    self.assertEqual(before, path.read_bytes())
+
+    def test_a_reader_keeps_an_unmatched_pi_group_when_saving_another_note(self) -> None:
+        legacy = {"harness": "pi", "sid": "a" * 64, "revisions": [], "group": "Work", "extra": 1}
+        self.assertTrue(annotation_store.save(self.config, (), raw=[legacy]))
+        self.assertEqual((), annotation_store.load(self.config))
+        self.assertEqual(
+            "stored", annotation_store.annotate(self.config, self.state, "pi", "other", goal="Mine")
+        )
+        path = Path(annotation_store.store_path(self.config))
+        self.assertIn(legacy, json.loads(path.read_bytes())["entries"])
+
+    def test_a_reader_cannot_group_a_transcript_replaced_during_the_save(self) -> None:
+        args = (self.config, self.state)
+        self.assertEqual("stored", annotation_store.annotate(*args, "pi", "other", goal="Mine"))
+        path = Path(annotation_store.store_path(self.config))
+        before = path.read_bytes()
+        reason: dict[str, str | int] = {}
+        with mock.patch.object(
+            annotation_store, "claude_owner", side_effect=["abcd1234-old", "abcd1234-new"]
+        ):
+            result = annotation_store.annotate(
+                *args,
+                "claude",
+                "abcd1234",
+                group="Work",
+                expected_resume_id="abcd1234-old",
+                reason=reason,
+            )
+        self.assertEqual("refused", result)
+        self.assertEqual("unmatchable_session", reason["code"])
+        self.assertEqual(before, path.read_bytes())
+
     def test_a_reader_cannot_save_or_discard_under_a_capped_codex_id_even_on_an_empty_store(
         self,
     ) -> None:
@@ -152,7 +202,7 @@ class AnnotationStoreTest(unittest.TestCase):
         )
         self.assertEqual(
             "stored",
-            annotation_store.annotate(self.config, self.state, "pi", "p" * 64, goal="Mine"),
+            annotation_store.annotate(self.config, self.state, "pi", "p" * 63, goal="Mine"),
         )
         (entry,) = annotation_store.load(self.config)
         self.assertEqual("Mine", entry["revisions"][-1]["goal"])
@@ -2059,7 +2109,7 @@ class AnnotationOnTheRowTest(unittest.TestCase):
         self.assertIs(False, rows[1]["annotation_goal_unreadable"])
         self.assertTrue(rows[1]["annotation_goal_why"])
 
-    def test_a_reader_never_sees_a_cached_goal_on_a_capped_codex_row(self) -> None:
+    def test_a_reader_never_sees_a_cached_goal_on_a_capped_session_row(self) -> None:
         rows: list[Any] = [{"harness": "codex", "sid": "a" * n} for n in (64, 65, 70)]
         rows.append({"harness": "pi", "sid": "a" * 64})
         entries: Any = [
@@ -2072,14 +2122,14 @@ class AnnotationOnTheRowTest(unittest.TestCase):
             for harness in ("pi", "codex")
         ]
         aggregate._attach_annotations(rows, entries)
-        for row in rows[:-1]:
+        for row in rows:
             self.assertEqual("", row["annotation_goal"])
             self.assertIsNone(row["group"])
             self.assertEqual("", row["annotation_goal_why"])
             self.assertIsNone(row["annotation_revision"])
             self.assertTrue(row["annotation_goal_unreadable"])
             self.assertIn("Keep a copy", row["annotation_binding_why"])
-        self.assertEqual("Private", rows[-1]["annotation_goal"])
+        self.assertNotIn("Codex", rows[-1]["annotation_binding_why"])
 
     def test_binding_on_the_row_is_the_full_sid_not_the_display_prefix(self) -> None:
         """`sessions.py` publishes both. Keying on `session` would let one
