@@ -3810,7 +3810,9 @@ class _RequestHandler(BaseHTTPRequestHandler):
         to the store's normalized key; native Claude UUIDs must first resolve
         to the row's published sid. Discards and metadata updates can still
         reach entries stored under native Claude UUIDs by earlier builds.
-        A capped Codex id cannot prove ownership for any operation.
+        For every harness, Compass refuses saves and clears if the session
+        id has 64 characters or more, contains a redaction marker or changes
+        under masking, control removal or trimming.
         """
         application = self.server.application
         config = application.config

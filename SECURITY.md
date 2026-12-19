@@ -299,9 +299,10 @@ The posture rests on two invariants:
    full id before saving. Missing files, changed ids, shared prefixes and older notes
    without that id prevent a match.
 
-   Earlier builds clipped Codex ids to 64 characters. Ids that long or longer, ids
-   with a redaction marker and ids changed by masking, control removal or trimming
-   cannot prove ownership. For either harness, unmatched records stay off the board,
+   Earlier builds clipped Codex ids to 64 characters. For every harness, Compass
+   refuses saves and clears if the session id has 64 characters or more, contains
+   a redaction marker or changes under masking, control removal or trimming.
+   These ids cannot prove ownership. Unmatched records stay off the board,
    session page and Goal history. Compass refuses edits and preserves the entire
    record through other saves and `--forget`.
 
