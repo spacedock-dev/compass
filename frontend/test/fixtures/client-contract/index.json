@@ -295,7 +295,7 @@
       "method": "GET",
       "name": "context-live-row",
       "route": "/api/project-context",
-      "sha256": "4419ccc22f374c44b33bdc34a50de906507d0b01b94439b2d926bfa57c0f1e7b",
+      "sha256": "d1bfccba9bcb1bfc3661735cd915e63d0a128ed394a4ad90236055aabaeb5968",
       "status": 200
     },
     {

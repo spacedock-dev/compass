@@ -119,6 +119,7 @@
           "number": "1.1",
           "at": 1790218810.0,
           "subject": "check",
+          "read_only": false,
           "result": "passed",
           "uuid": "abcde123-1234-4234-abcd-0123456789ab"
         }
@@ -711,6 +712,7 @@
           "number": "1.1",
           "at": 1790218810.0,
           "subject": "check",
+          "read_only": false,
           "result": "passed",
           "uuid": "abcde123-1234-4234-abcd-0123456789ab"
         }
