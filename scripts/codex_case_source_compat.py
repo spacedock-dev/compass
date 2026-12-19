@@ -401,4 +401,14 @@ COMPATIBLE_PARSER_STAMPS: dict[str, str] = {
     "7b29ce12bed6407d0e777427920ff216b2dbcb3b34de0137dec40ea51f89c320": (
         "d0f843f5f0ace2ad1e1eab635985b2fb9736a7ab84eb5ac289691901ba854c1e"
     ),
+    # Google send inventory and approval checks are outside Codex case derivation.
+    "be1ebca0ed4dc9a63f05dc323e741f740cf05d9640c4c8c53f8ec072d61426ba": (
+        "0caa9d16825a05d12f77650934caca822d7af2f29c12934a4c4e72abe6048e71"
+    ),
+    "c5fe142c8c7eb1b48ed6856e02dbab939ea03def584c77700f65c7f851722f30": (
+        "563daa281e0ec8e19f6d69eb189a560cdf3f09884d0a8b39b33d4738af94e056"
+    ),
+    "a8ac466dd7fcd9f89b1e6edf4114520dcd568360919e1905330373cfe806b1be": (
+        "54370a38dd6138076de60d23cd518d51a6c2fadd9d60e92c608d9e2f109214c4"
+    ),
 }
