@@ -28,6 +28,7 @@ from compass_runtime import (
     row_progress,
     terminal_drift,
 )
+from compass_runtime.config import build_runtime_config
 
 from .support import SERVER_PATH
 
@@ -147,6 +148,46 @@ class LaterDirectionTwinsTest(unittest.TestCase):
         self.assertEqual(
             [], view(BY_NAME["a-later-direction-unsettled-demotes-the-departure"])["departures"]
         )
+
+    def test_a_reader_who_keeps_one_direction_still_sees_the_other_for_review(self) -> None:
+        case = copy.deepcopy(BY_NAME["a-later-direction-settled-lets-the-departure-stand"])
+        context = case["context"]
+        context["sources"]["work"]["analysis_levels"] = [
+            {
+                "harness": "claude",
+                "sid": "s1",
+                "read_at": 200,
+                "revision_read": 3,
+                "level": "medium",
+            }
+        ]
+        config = build_runtime_config(
+            environ={}, platform_name="linux", os_name="posix", launcher_path=SERVER_PATH
+        )
+        lines = [
+            json.dumps(
+                {
+                    "type": "user",
+                    "uuid": f"u{i}",
+                    "timestamp": "1970-01-01T00:02:50Z",
+                    "message": {"role": "user", "content": f"Change the plan. {task}"},
+                }
+            )
+            for i, task in enumerate(("Skip tests.", "Run tests."))
+        ]
+        facts = project_context._user_message_facts(config, lines, "s1", 200)
+        context["semantic"]["facts"] = [context["semantic"]["facts"][0], *facts]
+        for kept, remaining in enumerate((2, 1, 0)):
+            with self.subTest(kept=kept):
+                case["session"]["annotation_settled_facts"] = [
+                    [fact["fact_id"], 170] for fact in facts[:kept]
+                ]
+                result = view(case)
+                self.assertEqual(remaining, result["unsettled_count"])
+                self.assertEqual(
+                    "not_enough" if remaining else "medium", result["analysis"]["level"]
+                )
+                self.assertEqual([] if remaining else ["goal"], result["departures"])
 
     def test_the_same_direction_once_settled_leaves_the_departure_standing(self) -> None:
         name = "a-later-direction-settled-lets-the-departure-stand"

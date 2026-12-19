@@ -568,6 +568,23 @@ def _before_message() -> None:
         checkpoint()
 
 
+def _set_instruction_identity(
+    event: dict[str, Any], record: Mapping[str, Any], harness: str
+) -> None:
+    record_id = record.get("id")
+    if isinstance(record_id, str) and record_id:
+        event["record_id"] = record_id
+        event["turn_id"] = record_id
+        event["branch_id"] = record_id
+    elif harness == "claude":
+        uuid = record.get("uuid")
+        if isinstance(uuid, str) and uuid:
+            event["record_id"] = uuid
+    parent_id = record.get("parentId")
+    if isinstance(parent_id, str) and parent_id:
+        event["parent_id"] = parent_id
+
+
 def _instruction_event(
     config: RuntimeConfig,
     record: Any,
@@ -614,14 +631,7 @@ def _instruction_event(
         "intent_promotable": message.get("source") != observer.ANSWER_SOURCE
         and _intent_promotable(text, title),
     }
-    record_id = record.get("id")
-    if isinstance(record_id, str) and record_id:
-        event["record_id"] = record_id
-        event["turn_id"] = record_id
-        event["branch_id"] = record_id
-    parent_id = record.get("parentId")
-    if isinstance(parent_id, str) and parent_id:
-        event["parent_id"] = parent_id
+    _set_instruction_identity(event, record, harness)
     lower = text.casefold()
     for tag, markers in _DIRECTIVE_TAGS:
         if any(marker in lower for marker in markers):
@@ -10953,7 +10963,7 @@ def _user_message_facts(
 ) -> list[dict[str, Any]]:
     """`instruction_events` over these lines, cut at `until`, as `collect` publishes them."""
     facts: list[dict[str, Any]] = []
-    seen: set[tuple[float, str]] = set()
+    seen: set[tuple[object, ...]] = set()
     for raw in lines:
         if not raw or not raw.lstrip().startswith("{"):
             continue
@@ -10964,7 +10974,7 @@ def _user_message_facts(
         event = _instruction_event(config, record, "claude", sid)
         if event is None or float(event["at"]) > until:
             continue
-        key = (event["at"], event["title"])
+        key = _message_key(event)
         if key in seen:
             continue
         seen.add(key)
@@ -12047,7 +12057,7 @@ def instruction_events(
 ) -> list[dict[str, Any]]:
     """Timestamped non-meta user-role messages from the bounded transcript tail."""
     events: list[dict[str, Any]] = []
-    seen: set[tuple[float, str]] = set()
+    seen: set[tuple[object, ...]] = set()
     # Antigravity admits a native brain layout before this read. A later leaf
     # substitution must not redirect it, while generic parent links remain usable.
     follow = harness != "antigravity"
@@ -12077,7 +12087,7 @@ def instruction_events(
             continue
         if since is not None and float(event.get("at") or 0) < since:
             continue
-        key = (event["at"], event["title"])
+        key = _message_key(event)
         if key in seen:
             continue
         seen.add(key)
