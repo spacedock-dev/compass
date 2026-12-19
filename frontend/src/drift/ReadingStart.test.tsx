@@ -1,6 +1,7 @@
 import { act, fireEvent, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { openSessionTechnicalTab } from '../../test/sessionTechnical';
+import { findGoal } from '../intent/find';
 import { askForReading } from './actions';
 import { driftCtxFor } from './state';
 import {
@@ -224,6 +225,45 @@ describe('what a reader agrees to send', () => {
     });
     await page.settle();
     expect(textOf('[data-next-step-line]')).toContain('Claude Code or Codex CLI working');
+  });
+
+  it.each([
+    [400, 'annotation-store-busy', 'nothing was started or spent. Try again in a moment.'],
+    [502, 'page-outdated', 'Could not confirm the reading. The request has not been retried.'],
+  ] as const)(
+    'the reader sees the ordinary error for %i %s and can try again',
+    async (status, reason, message) => {
+      const page = mountDrift({
+        routes: { '/api/reading': () => json({ ok: false, reason }, status) },
+      });
+      await page.settle();
+      await press(byAction('reading-ask'));
+      await page.settle();
+      expect(textOf('.next-session-drift')).toContain(message);
+      await page.poll({ ...driftBoard(), generated: 1200 });
+      expect(textOf('.next-session-drift')).not.toContain('Reload this page');
+      expect(byAction('reading-ask')).not.toBeNull();
+      expect(readingPosts(page)).toHaveLength(1);
+    },
+  );
+
+  it('the reader cannot send a goal search from a press drawn before the reload refusal', async () => {
+    const store = { goal: '', lines: [] };
+    const page = mountDrift({
+      store,
+      routes: { '/api/reading': () => json({ ok: false, reason: 'page-outdated' }, 400) },
+    });
+    await page.settle();
+    expect(screen.getByRole('button', { name: 'Find goal' })).toBeTruthy();
+    await press(byAction('reading-ask'));
+    await page.settle();
+    await page.poll({ ...driftBoard({ store }), generated: 1200 });
+    expect(textOf('.next-session-drift')).toContain('Reload this page and review What is sent.');
+    expect(screen.queryByRole('button', { name: 'Find goal' })).toBeNull();
+    await act(() => findGoal(driftCtxFor(page.shell).intent, { harness: 'claude', sid: 's1' }));
+    expect(
+      page.state.requests.filter((r) => r.method === 'POST' && r.path === '/api/goal/find'),
+    ).toEqual([]);
   });
 
   it('tells the reader to reload an outdated page without retrying the check', async () => {

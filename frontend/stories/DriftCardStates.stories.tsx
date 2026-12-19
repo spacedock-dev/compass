@@ -593,6 +593,33 @@ export const ReviewedSettingsStayWithTheOpenEditor: Story = {
   },
 };
 
+export const ReaderCannotFindAGoalUntilReload: Story = {
+  ...scenario({
+    session: { annotation_goal: '', annotation_line_1: '' },
+    facts: READ_FACTS,
+    board: {},
+    readingRefusal: {
+      status: 400,
+      body: { ok: false, reason: 'page-outdated' },
+      posts: 0,
+      after: { annotate: false },
+    },
+  }),
+  play: async ({ canvasElement, args }) => {
+    const card = await drawn(canvasElement);
+    const page = within(canvasElement);
+    await page.findByRole('button', { name: 'Find goal' });
+    await userEvent.click(within(card).getByRole('button', { name: 'Check progress' }));
+    const reload =
+      'Compass could not confirm what this check would send. No check started. Reload this page and review What is sent.';
+    await waitFor(() => expect(card).toHaveTextContent(reload));
+    await expect(page.queryByRole('button', { name: 'Find goal' })).toBeNull();
+    await args.scenario.board?.refresh?.();
+    await expect(card.querySelector('[data-next-step-line]')).toHaveTextContent(reload);
+    await expect(page.queryAllByRole('button', { name: 'Check progress' })).toHaveLength(0);
+  },
+};
+
 export const ReaderSeesNoRetryForAnOutdatedCheckOfNewWork: Story = {
   ...scenario({
     session: STORED_READING,
@@ -609,6 +636,7 @@ export const ReaderSeesNoRetryForAnOutdatedCheckOfNewWork: Story = {
       expect(card).toHaveTextContent('Reload this page and review What is sent.'),
     );
     await args.scenario.board?.refresh?.();
+    await expect(rerun(canvasElement)).toHaveLength(0);
     await expect(card).toHaveTextContent('Out of date');
     await expect(card).not.toHaveTextContent('Check progress again');
     await expect(within(card).queryByRole('button', { name: 'Go to Check progress' })).toBeNull();

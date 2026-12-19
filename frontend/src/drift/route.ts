@@ -305,16 +305,27 @@ export function progressBudget(
   return { remaining: Math.max(0, limit - used), limit };
 }
 
+/* Annotations off normally keeps an inert check button. A reload refusal outlasts that board setting. */
+export function checkRouteRefusal(
+  model: Pick<DriftModel, 'annotate' | 'payload' | 'session' | 'route'>,
+): string {
+  return model.annotate || model.route?.['reason'] === 'page-outdated'
+    ? routeRefusal(model.payload, model.session)
+    : '';
+}
+
 /* Whether Check progress is drawn and which label it carries. The session header and Is it on track? both ask
    here, so the card's copy is drawn exactly when the header's is, with the same label. */
 export function checkProgressShown(
-  model: Pick<DriftModel, 'raw' | 'annotation' | 'annotate' | 'payload' | 'session' | 'job'>,
+  model: Pick<
+    DriftModel,
+    'raw' | 'annotation' | 'annotate' | 'payload' | 'session' | 'job' | 'route'
+  >,
 ): {
   readonly shown: boolean;
   readonly again: boolean;
 } {
   const again = Boolean(model.raw || model.annotation?.['reading_refused'] === true);
-  const hidden =
-    (model.annotate && routeRefusal(model.payload, model.session)) || (model.job && !again);
+  const hidden = checkRouteRefusal(model) || (model.job && !again);
   return { shown: !hidden, again };
 }

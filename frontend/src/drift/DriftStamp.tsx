@@ -2,7 +2,7 @@ import { useDrift } from './context';
 import { GLOSSARY } from '../language/glossary';
 import type { Board } from './flip';
 import { RerunControl, RunPress, WhatIsSent } from './ReadingControl';
-import { checkProgressShown, routeRefusal } from './route';
+import { checkProgressShown, checkRouteRefusal } from './route';
 import { useRunBoard } from './useRunBoard';
 import { SCOPE } from './sentences';
 
@@ -59,7 +59,7 @@ export function DriftStamp() {
 
 export function ProgressDisclosure() {
   const { model } = useDrift();
-  if (model.job || (model.annotate && routeRefusal(model.payload, model.session))) return null;
+  if (model.job || checkRouteRefusal(model)) return null;
   const again = Boolean(model.raw || model.annotation?.['reading_refused'] === true);
   return <WhatIsSent about={again ? '' : SCOPE} />;
 }

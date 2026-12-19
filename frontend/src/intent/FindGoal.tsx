@@ -8,7 +8,7 @@ import { clock as clockText } from '../observed';
 import { missingSentence } from '../sessions/outline';
 import { ActionButton } from './ActionButton';
 import { foundGoal, findGoalOffered } from './derive';
-import { findGoal, findKey } from './find';
+import { findGoal, findKey, goalSearchNeedsReload } from './find';
 import { identityOf } from './context';
 import { FIND_GOAL_TITLE } from './sentences';
 import { usePanel } from './useIntent';
@@ -18,7 +18,7 @@ import { usePanel } from './useIntent';
    is what the reader does not yet have. Its title says who reads the prompts, from the same route Analyze names. */
 export function FindGoal() {
   const { ctx, input, session, payload } = usePanel();
-  if (!findGoalOffered(input)) return null;
+  if (!findGoalOffered(input) || goalSearchNeedsReload(ctx, session)) return null;
   const route = readingRoute(payload, session);
   const label = String(route?.['label'] || '') || 'the model';
   const identity = identityOf(session);
