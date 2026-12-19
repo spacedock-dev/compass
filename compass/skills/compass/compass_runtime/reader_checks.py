@@ -46,6 +46,9 @@ BUILTIN_REASON: Final = "is a shell builtin, so it is never a check"
 CANNOT_FAIL_REASON: Final = "cannot fail, so it is never a check"
 RUNS_NOTHING_REASON: Final = "runs nothing, so it is never a check"
 READ_ONLY_REASON: Final = "only reads, so it is never a check"
+WRAPPER_LIMIT_REASON: Final = (
+    "exceeds the three-wrapper limit. Please remove a wrapper or list the inner command"
+)
 NOT_ONE_COMMAND_REASON: Final = "is not one plain command"
 WRITES_REASON: Final = "changes files, so it is never a check"
 LENGTH_REASON: Final = "is over the length cap"

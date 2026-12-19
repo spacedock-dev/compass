@@ -2647,8 +2647,7 @@ _DIGITS: Final = re.compile(r"[0-9]+")
 
 ASSIGNMENT_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 _DURATION_RE = re.compile(r"^\d+(?:\.\d+)?[smhd]?$")
-# `time -p` is a pair: its `-p` is the POSIX format flag, not an argument of the timed command.
-_WRAPPER_PAIRS = (["poetry", "run"], ["pipenv", "run"], ["pnpm", "exec"], ["time", "-p"])
+_WRAPPER_PAIRS = (["poetry", "run"], ["pipenv", "run"], ["pnpm", "exec"])
 _UV_VALUE_OPTIONS = frozenset(
     {"--with", "--with-requirements", "--python", "-p", "--project", "--directory", "--extra",
      "--group", "--package", "--env-file", "--index"}
@@ -2661,35 +2660,61 @@ def skip_options(words: list[str], takes_value: frozenset[str]) -> list[str]:
     return words
 
 
+MAX_COMMAND_WRAPPERS: Final = 3
+
+
+class StrippedCommand(NamedTuple):
+    words: list[str]
+    filtered: bool
+    depth: int
+    overflow_start: int = 0
+    assignments: tuple[str, ...] = ()
+
+    @property
+    def over_limit(self) -> bool:
+        return self.depth > MAX_COMMAND_WRAPPERS
+
+
 def strip_wrappers(
-    words: list[str], *, shorthand: Callable[[list[str]], bool] | None = None
-) -> tuple[list[str], bool]:
-    """Item 3's stripping, and whether `rtk` wrapped the runner (owner, 2026-09-24)."""
-    if tuple(words[:4]) == ("command", "env", "rtk", "read"):
-        return unwrap_rtk(words[2:]), True
+    words: list[str],
+    *,
+    shorthand: Callable[[list[str]], bool] | None = None,
+    listed: Mapping[str, frozenset[str]] | None = None,
+    depth: int = 0,
+) -> StrippedCommand:
+    """On overflow retain only the masking boundary. No suffix can prove a read."""
+    original = words
+    assignments: list[str] = []
     rtk = False
     while words:
         if ASSIGNMENT_RE.match(words[0]):
+            assignments.append(words[0])
             words = words[1:]
-        elif words[0] == "rtk":
+            continue
+        program = os.path.basename(words[0])
+        if words[0] == "rtk":
             # `rtk proxy` and its 1.1.0 name `rtk bypass` are unfiltered: the runner's
             # own output and status pass through, so only another `rtk` form reads the
             # flag alone.
             proxied = words[1:2] in (["proxy"], ["bypass"])
             words, rtk = unwrap_rtk(words), rtk or not proxied
-        elif words[0] in LAUNCH_WRAPPERS and words[0] != "time":
-            launched = launched_words(words)
-            if launched[:1] != ["rtk"]:
+        elif program in LAUNCH_WRAPPERS:
+            if program == "command" and words[1:2] == ["--"]:
                 break
-            words = launched
+            at = 1
+            while at < len(words) and words[at] == "-p":
+                at += 1
+            words = words[at:]
+        elif listed and program in listed:
+            words = skip_options(words[1:], listed[program])
         elif words[:2] == ["uv", "run"]:
             words = skip_options(words[2:], _UV_VALUE_OPTIONS)
         elif words[:2] in _WRAPPER_PAIRS:
             words = words[2:]
-        elif words[0] in ("npx", "bunx", "time") or (shorthand and shorthand(words)):
+        elif words[0] in ("npx", "bunx") or (shorthand and shorthand(words)):
             words = words[1:]
-        elif os.path.basename(words[0]) == "env":
-            command = _env_command(words[1:])
+        elif program == "env":
+            command = _env_command(words[1:], assignments)
             if command is None:
                 break
             words = command
@@ -2699,16 +2724,22 @@ def strip_wrappers(
             words = words[1:] if words and _DURATION_RE.match(words[0]) else words
         else:
             break
-    return words, rtk
+        depth += 1
+        if depth > MAX_COMMAND_WRAPPERS:
+            return StrippedCommand([], rtk, depth, len(original) - len(words))
+    return StrippedCommand(words, rtk, depth, assignments=tuple(assignments))
 
 
-def _env_command(words: list[str]) -> list[str] | None:
+def _env_command(words: list[str], assignments: list[str]) -> list[str] | None:
     """The command `env` runs, past assignments, `-i`, `-u NAME` and `--`; None
     for any other option. `-S` re-splits a string and `-C` changes directory,
     so neither is a wrapper (owner, 2026-09-25)."""
     while words:
         word = words[0]
-        if ASSIGNMENT_RE.match(word) or word in ("-i", "--ignore-environment", "-"):
+        if ASSIGNMENT_RE.match(word):
+            assignments.append(word)
+            words = words[1:]
+        elif word in ("-i", "--ignore-environment", "-"):
             words = words[1:]
         elif word in ("-u", "--unset"):
             words = words[2:]
@@ -3061,17 +3092,20 @@ def read_only_command(words: list[str]) -> bool:
 _NEVER_FAILS_WORDS = frozenset({"sleep", "seq", "test", "[", "[["})
 
 
-def summary_words(line: str) -> list[str]:
+def summary_command(line: str) -> StrippedCommand:
     try:
         words = shlex.split(line)
     except ValueError:
         words = line.split()
-    while words:
-        stripped, _ = strip_wrappers(launched_words(words))
-        if len(stripped) == len(words):
-            return stripped
-        words = stripped
-    return []
+    return strip_wrappers(words)
+
+
+def summary_words(line: str) -> list[str]:
+    command = summary_command(line)
+    if command.over_limit or not command.words:
+        return []
+    head, *args = command.words
+    return [os.path.basename(head) or head, *args]
 
 
 def read_only_report(entry: Mapping[str, Any], line: str | None = None) -> bool:

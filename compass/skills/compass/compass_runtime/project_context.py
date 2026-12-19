@@ -2450,13 +2450,16 @@ def _decides_the_command(words: list[str]) -> bool:
     return False
 
 
-def _stripped(words: list[str]) -> tuple[list[str], bool]:
-    words, filtered = records.strip_wrappers(words, shorthand=_is_pnpm_shorthand)
-    return _cd_behind(words) or words, filtered
+def _stripped(words: list[str]) -> records.StrippedCommand:
+    command = records.strip_wrappers(words, shorthand=_is_pnpm_shorthand)
+    if command.over_limit:
+        return command
+    return command._replace(words=_cd_behind(command.words) or command.words)
 
 
 def _strip_runner_prefix(words: list[str]) -> list[str]:
-    return _stripped(words)[0]
+    command = _stripped(words)
+    return [] if command.over_limit else command.words
 
 
 class _Unbalanced(Exception):  # noqa: N818 - a parse outcome, not an error the caller reports
@@ -3185,6 +3188,10 @@ class _Part(NamedTuple):
     # Named values in executed substitutions can be echoed into the same tail.
     hidden_values: tuple[str, ...] = ()
     has_substitution: bool = False
+    wrapper_depth: int = 0
+    over_limit: bool = False
+    overflow_title: str = ""
+    assignments: tuple[str, ...] = ()
 
 
 def _body_facts(body: str) -> tuple[bool, tuple[str, ...]]:
@@ -3199,7 +3206,8 @@ def _body_facts(body: str) -> tuple[bool, tuple[str, ...]]:
     except _Unbalanced:
         return False, ()
     reads = all(
-        not part.hides_change
+        not part.over_limit
+        and not part.hides_change
         and not _writes_a_file(part.redirects)
         and (
             not part.words
@@ -3257,7 +3265,17 @@ def _call_parts(text: str, depth: int = 0) -> list[_Part]:
     ):
         first_part.append(len(parts))
         outer = tuple((redirect, first_part[at]) for redirect, at in segment.outer)
-        words, rtk = _stripped(segment.words)
+        command = _stripped(segment.words)
+        overflow_title = ""
+        if command.over_limit:
+            # Keep a nonempty opaque command for change tracking. Only the title
+            # masker needs the program boundary beyond the fourth launcher.
+            at = command.overflow_start
+            suffix = segment.words[at:]
+            overflow_title = _command_line([*segment.words[:at], *records.mask_words(suffix)])
+            words, rtk = [_OPAQUE_WORD], False
+        else:
+            words, rtk = command.words, command.filtered
         bodies = [_body_facts(body) for body in segment.bodies]
         hides = not all(reads for reads, _values in bodies)
         hidden_values = tuple(value for _reads, values in bodies for value in values)
@@ -3273,7 +3291,8 @@ def _call_parts(text: str, depth: int = 0) -> list[_Part]:
             parts.append(
                 _Part(words, rtk, segment.joiner, segment.redirects, hides, background,
                       launches, segment.opens, segment.closes, outer, tuple(segment.words),
-                      segment.syntax, hidden_values, bool(bodies))
+                      segment.syntax, hidden_values, bool(bodies), command.depth,
+                      command.over_limit, overflow_title, command.assignments)
             )  # fmt: skip
             continue
         last, offset = len(spliced) - 1, len(parts)
@@ -3287,6 +3306,7 @@ def _call_parts(text: str, depth: int = 0) -> list[_Part]:
             part._replace(
                 outer=(*((r, at + offset) for r, at in part.outer), *outer, *wrapper),
                 raw=(*outer_words, *part.raw) if index == 0 else part.raw,
+                assignments=(*command.assignments, *part.assignments),
                 hidden_values=(*hidden_values, *part.hidden_values)
                 if index == 0
                 else part.hidden_values,
@@ -3848,7 +3868,8 @@ def _script_line_is_check(
     for index, part in enumerate(parts):
         words = part.words
         if (
-            not words
+            part.over_limit
+            or not words
             or part.hides_change
             or part.background
             or part.opens
@@ -3859,6 +3880,7 @@ def _script_line_is_check(
             or _is_fixer(words)
             or _always_zero(words)
             or _defeated_by_arguments(words)
+            or _assigns_environment(part.assignments)
             or _steers_a_script(part.raw, words, steering[index])
             or _manager_steered(declared, words, part.raw)
             or any(word.split("=", 1)[0] in _BODY_WRITING_ARGS for word in words)
@@ -3966,40 +3988,21 @@ _LISTED_BUILTINS = frozenset(
 # options that take a value of their own.
 _LISTED_WRAPPERS: dict[str, frozenset[str]] = {
     "nice": frozenset({"-n", "--adjustment"}),
-    "nohup": frozenset(),
     "ionice": frozenset({"-c", "-n", "-p", "-P", "-u"}),
     "sudo": frozenset({"-u", "-g", "-h", "-p", "-C", "-D", "-R", "-T", "-U"}),
     "xargs": frozenset({"-n", "-I", "-P", "-d", "-L", "-s", "-E", "-a"}),
 }
 
 
-def _listed_inner(words: list[str]) -> list[str]:
-    """The command a listed entry runs once its wrappers are looked through.
-
-    The stripping the rest of the reader applies to a session's command (`env`, `timeout`,
-    `time`, `uv run`, assignments), then the wrappers above, repeated until neither changes it.
-    """
-    current = list(words)
-    for _ in range(8):
-        stripped, _rtk = _stripped(current)
-        if stripped and os.path.basename(stripped[0]) in _LISTED_WRAPPERS:
-            takes = _LISTED_WRAPPERS[os.path.basename(stripped[0])]
-            stripped = records.skip_options(stripped[1:], takes)
-        if stripped == current or not stripped:
-            return stripped or current
-        current = stripped
-    return current
-
-
-def _listed_words(entry: str) -> tuple[str, ...]:
+def _listed_part(entry: str) -> _Part | None:
     """The words of one command a reader listed, as a session's segment would carry them, or none
     where it is not one plain command."""
     try:
         parts = _call_parts(entry)
     except Exception:  # noqa: BLE001 - any parser fault is an entry that does not count
-        return ()
+        return None
     if len(parts) != 1:
-        return ()
+        return None
     part = parts[0]
     if (
         not part.words
@@ -4011,8 +4014,13 @@ def _listed_words(entry: str) -> tuple[str, ...]:
         or part.redirects
         or part.joiner
     ):
-        return ()
-    return tuple(part.words)
+        return None
+    return part
+
+
+def _listed_words(entry: str) -> tuple[str, ...]:
+    part = _listed_part(entry)
+    return tuple(part.words) if part and not part.over_limit else ()
 
 
 def listed_entry_refusal(entry: str) -> tuple[str, str]:
@@ -4024,17 +4032,28 @@ def listed_entry_refusal(entry: str) -> tuple[str, str]:
     and a listed command is held to the same rules as a declared script's body: one plain command,
     no redirect, no fixer.
     """
-    words = _listed_words(entry)
-    if not words:
+    part = _listed_part(entry)
+    if not part:
         return reader_checks.NOT_ONE_COMMAND_REASON, reader_checks.program_of(entry.split(None, 16))
-    program = reader_checks.program_of(words)
-    listed = _listed_inner(list(words))
+    if part.over_limit:
+        return reader_checks.WRAPPER_LIMIT_REASON, reader_checks.program_of(entry.split(None, 16))
+    program = reader_checks.program_of(part.words)
+    command = records.strip_wrappers(
+        part.words, shorthand=_is_pnpm_shorthand, listed=_LISTED_WRAPPERS, depth=part.wrapper_depth
+    )
+    if command.over_limit:
+        return reader_checks.WRAPPER_LIMIT_REASON, program
+    if not command.words:
+        return reader_checks.NOT_ONE_COMMAND_REASON, program
+    listed = command.words
     reason = ""
     if _always_zero(listed) or _exits_zero_by_flag(listed):
         reason = reader_checks.CANNOT_FAIL_REASON
     elif _runs_nothing(listed):
         reason = reader_checks.RUNS_NOTHING_REASON
-    elif os.path.basename(listed[0]) in _LISTED_BUILTINS:
+    elif os.path.basename(listed[0]) in _LISTED_BUILTINS or (
+        part.raw and os.path.basename(part.raw[0]) in _LISTED_BUILTINS
+    ):
         reason = reader_checks.BUILTIN_REASON
     elif _reads_only([], listed):
         reason = reader_checks.READ_ONLY_REASON
@@ -5556,16 +5575,25 @@ class _ShellCall:
         # segment, which its own words do not show. A runner's own variable steers the runners it
         # can reach, and only from an export or its own segment (`_segment_steering`).
         steered_from = next(
-            (i for i, part in enumerate(self.parts) if _assigns_environment(part.raw)),
+            (
+                i
+                for i, part in enumerate(self.parts)
+                if _assigns_environment(part.assignments) or _assigns_environment(part.raw)
+            ),
             len(self.parts),
         )
         self.steering = _segment_steering(self.parts)
         # A typed runner is held to what a declared one is: its own arguments and the variables
         # before it. The steering segment is itself refused, so `<`; a declared script reads `<=`
         # because it rechecks its own segment's words.
-        self.checks = [
+        candidates = [
             i
             for i in self.meaningful
+            if not self.parts[i].over_limit and not _assigns_environment(self.parts[i].assignments)
+        ]
+        self.checks = [
+            i
+            for i in candidates
             if _is_check(self.words[i][0])
             and i < steered_from
             and not _family_reaches(self.steering[i], self.words[i][0], self.parts[i].raw)
@@ -5581,7 +5609,7 @@ class _ShellCall:
         # its own output from being read as the call's one check's.
         self.declared_checks = [
             i
-            for i in self.meaningful
+            for i in candidates
             if i not in self.checks
             and i <= steered_from
             and self.placed[i]
@@ -5596,7 +5624,7 @@ class _ShellCall:
         # A command the reader listed is one too, and the page says it counted because they did.
         self.listed_checks = {
             i
-            for i in self.meaningful
+            for i in candidates
             if i not in self.checks
             and i not in self.declared_checks
             and i <= steered_from
@@ -5683,7 +5711,11 @@ class _ShellCall:
 
     def _reads_only(self, index: int) -> bool:
         part = self.parts[index]
-        return not part.hides_change and _reads_only(part.redirects, part.words)
+        return (
+            not part.over_limit
+            and not part.hides_change
+            and _reads_only(part.redirects, part.words)
+        )
 
     def _directories(self, cwd: str) -> tuple[list[str], list[bool]]:
         """The directory each segment runs in, following the call's `cd`s, and
@@ -6817,7 +6849,8 @@ class _ToolReportTally:
             words, _rtk = call.words[index]
             reads_only = call._reads_only(index)  # noqa: SLF001
             ci = _ci_run_kind(words) if reads_only else ""
-            if (reads_only and not ci) or _always_zero(words):
+            over_limit = call.parts[index].over_limit
+            if (reads_only and not ci) or (not over_limit and _always_zero(words)):
                 continue
             poll = call.poll(index, ci) if ci else None
             outcome, source = "not-recorded", ""
@@ -6836,7 +6869,11 @@ class _ToolReportTally:
                 )
                 if flag_result:
                     outcome, source = flag_result, "flag"
-                if outcome == "passed" and not reads_only and records.uncertain_listing(words):
+                if (
+                    outcome == "passed"
+                    and not reads_only
+                    and (over_limit or records.uncertain_listing(words))
+                ):
                     outcome, source = "not-recorded", ""
                 outcome, source = _ci_outcome(
                     ci, outcome, source, text, found.exit_code if found is not None else None
@@ -6845,12 +6882,12 @@ class _ToolReportTally:
                 tail = _call_tail(tails, text, call.masked_values)
             identity = _check_identity(
                 call.directories[index],
-                words,
+                [call.parts[index].overflow_title] if over_limit else words,
                 unplaced=f"{worker}:{call_id}:{index}" if not call.placed[index] else "",
             )
             if self._hash_identities:
                 identity = hashlib.sha256(identity.encode("utf-8", "replace")).hexdigest()
-            title = _command_line(words)
+            title = call.parts[index].overflow_title or _command_line(words)
             run = {
                 "at": call.at,
                 "record_id": call_id,

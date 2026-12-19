@@ -830,6 +830,12 @@ def check_supports(  # noqa: C901, PLR0911 - one return per kind of entry, as th
     at = _evidence_at(entry)
     if at is None or at <= 0 or (window_start is not None and at < window_start):
         return False
+    if (
+        entry.subject in ("command", "check")
+        and entry.result == "passed"
+        and records.summary_command(entry.summary).over_limit
+    ):
+        return False
     if result == reading.RESULT_DEPARTURE:
         return entry.result == "failed" or (
             recorded_command and report and entry.subject == "command" and entry.result == "passed"

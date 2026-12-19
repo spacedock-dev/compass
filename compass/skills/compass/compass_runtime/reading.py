@@ -4933,6 +4933,12 @@ def check_supports(  # noqa: C901, PLR0911 - one return per kind of entry
     at = evidence_at(entry) or 0.0
     if at <= 0 or at < window_start:
         return False
+    if (
+        entry.get("subject") in (COMMAND_SUBJECT, CHECK_SUBJECT)
+        and entry.get("result") == RESULT_PASSED
+        and records.summary_command(_command_summary(entry)).over_limit
+    ):
+        return False
     if result == RESULT_DEPARTURE:
         return entry.get("result") == RESULT_FAILED or (
             recorded_command
