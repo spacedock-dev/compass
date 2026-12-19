@@ -165,7 +165,11 @@ class StoreErrorFormatterTest(RuntimeTestCase):
                 rows = [row for row in payload["sessions"] if row["harness"] == "opencode"]
                 self.assertCountEqual(["before", "after"], [row["sid"] for row in rows])
                 harness = next(h for h in payload["harnesses"] if h["key"] == "opencode")
-                self.assertIsNone(harness["error"])
+                self.assertEqual(
+                    "Compass can't list all OpenCode sessions. Check your sessions in OpenCode.",
+                    harness["error"],
+                )
+                self.assertEqual("check_opencode", harness.get("next_step"))
                 self.assertNotIn("store_errors", payload)
                 self.assertNotIn("PROMPT_START", str(payload))
                 report: dict[str, Any] = diagnose()
