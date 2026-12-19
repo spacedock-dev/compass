@@ -427,9 +427,10 @@ _SECRET_SHAPES: Final = (
         False,
         (
             r"(?<![\w-])(?i:(?:proxy-)?authorization%3a)(?i:%20|\+)*"
-            # A percent escape can start a UTF-8 letter. Leave %20 for the separator.
+            # Leave %20 for the separator and stop at the next encoded colon.
+            # Otherwise every header can rescan all later headers as one scheme.
             rf"(?P<encodedkind>{_AUTH_SCHEME}|"
-            r"(?:[\w!#$&*.^`|~-]|%(?!20)[a-fA-F0-9]{2})+)"
+            r"(?:[\w!#$&*.^`|~-]|%(?!20|3[aA])[a-fA-F0-9]{2})+)"
             r"(?i:%20|\+)+"
             r"(?P<encodedval>[^\s\"'`,;&)]+)"
         ),

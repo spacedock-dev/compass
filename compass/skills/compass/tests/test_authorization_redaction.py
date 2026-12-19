@@ -6,10 +6,23 @@ Every credential below is made up for this test; no credential store is read.
 from __future__ import annotations
 
 import base64
+import time
 import unittest
 from urllib.parse import quote as percent_escape
 
 from compass_runtime import project_context, records
+
+
+class APersonSharingRepeatedHeaders(unittest.TestCase):
+    REAL_TIME_TESTS = True
+
+    def test_a_reader_can_open_output_with_many_encoded_headers_promptly(self) -> None:
+        unit = "authorization%3a."
+        size = 256 * 1024
+        raw = (unit * (size // len(unit) + 1))[:size]
+        start = time.process_time()
+        records.redact_secrets(raw)
+        self.assertLess(time.process_time() - start, 5.0)
 
 
 class APersonSharingAuthorization(unittest.TestCase):
