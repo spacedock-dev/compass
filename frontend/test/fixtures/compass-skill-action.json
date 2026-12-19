@@ -124,7 +124,7 @@
       }
     },
     {
-      "fact_id": "fact:cf9b2fa235a25ca4",
+      "fact_id": "fact:2d15504dd7a6805b",
       "at": 1790218805.0,
       "type": "user_message",
       "source_kind": "steer",
@@ -140,6 +140,11 @@
       "source_session": {
         "harness": "claude",
         "sid": "4a1c9e7d"
+      },
+      "branch": {
+        "harness": "claude",
+        "sid": "4a1c9e7d",
+        "record_id": "u0"
       },
       "ordinal": 1
     }
@@ -163,14 +168,14 @@
     "blocks": [
       {
         "prompt": {
-          "fact_id": "fact:cf9b2fa235a25ca4",
+          "fact_id": "fact:2d15504dd7a6805b",
           "title": "Add retry with backoff to the webhook handler.",
           "at": 1790218805.0
         },
         "opening": true,
         "partial": false,
         "span": {
-          "first": "fact:cf9b2fa235a25ca4",
+          "first": "fact:2d15504dd7a6805b",
           "last": "fact:ae6febb03061f5bf",
           "entries": 3,
           "from_at": 1790218805.0,

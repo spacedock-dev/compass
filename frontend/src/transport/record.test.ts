@@ -240,8 +240,20 @@ function liveRecord(initial: number, pageSize = 2) {
     await vi.waitFor(() => expect(record()?.status).toBe('loaded'));
     return leave;
   };
-  return { asked, grow, loader, scope, record, ids, opened, state, store };
+  return { asked, grow, loader, scope, record, ids, opened, state, store, entries };
 }
+
+it('a reader sees a repeated direction once when it straddles two pages', async () => {
+  const { entries, loader, scope, ids, opened } = liveRecord(0);
+  const first = { fact_id: 'u0', at: 170, summary: 'Change the plan.' };
+  const second = { ...first, fact_id: 'u1' };
+  entries.push(first, second, second, { fact_id: 'later', at: 171 });
+  const leave = await opened();
+  await loader.more(scope);
+  expect(ids()).toEqual(['later', 'u0', 'u1']);
+  leave();
+  loader.dispose();
+});
 
 it('a refresh adds what arrived after the opening and leaves the older cursor where it was', async () => {
   const { asked, grow, loader, scope, record, ids, opened } = liveRecord(6);

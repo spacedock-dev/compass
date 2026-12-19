@@ -4,7 +4,7 @@
   "notes": "The reviewed direction saved as an outcome line, revision 2.",
   "request": {
     "body": {
-      "add_direction": "fact:4aae9c22a7d95d9a",
+      "add_direction": "fact:e5f9d0b7a6d2897f",
       "expected_revision": 1,
       "harness": "claude",
       "sid": "a1b2c3d4",

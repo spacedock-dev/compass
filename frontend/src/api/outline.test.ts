@@ -19,7 +19,7 @@ describe('parseOutline', () => {
     expect(outline?.blocks).toHaveLength(2);
     const [first] = outline?.blocks ?? [];
     expect(first?.prompt?.title).toBe('Add retry with backoff to the webhook handler.');
-    expect(first?.span).toMatchObject({ entries: 2, first: 'fact:1b3f7a63986acb47' });
+    expect(first?.span).toMatchObject({ entries: 2, first: 'fact:6f87d42402c82d11' });
     expect(first?.counts).toMatchObject({ agentMessages: 1, checks: 0, files: 0 });
     expect(outline?.coverage).toMatchObject({
       startOffset: 0,

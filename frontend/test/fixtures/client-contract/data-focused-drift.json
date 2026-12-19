@@ -84,7 +84,7 @@
         }
       ],
       "in_quiet_hours": false,
-      "intent_revision": "5177c1ae7a482e049ae215ee5e37cfdd682fa926e721f5e4cf18deb568e045f5",
+      "intent_revision": "0298deb12fcf83e158a1c9dcd593531a83f31368a67a45f5237be96707e36f2f",
       "irreversible_enabled": false,
       "native_notify": "disabled",
       "rate_window_sec": 600,
@@ -154,7 +154,7 @@
             "criteria": {
               "goal": {
                 "cites": [
-                  "fact:1b3f7a63986acb47"
+                  "fact:6f87d42402c82d11"
                 ],
                 "clause": "Add retry with backoff",
                 "detail": "It asked for a different change",

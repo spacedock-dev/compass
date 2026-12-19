@@ -27,6 +27,8 @@ from unittest import mock
 
 from compass_runtime import (
     aggregate,
+    copied_corrections,
+    drift_view,
     history,
     http_api,
     observer,
@@ -1092,6 +1094,14 @@ class _ClaudeSession(unittest.TestCase):
         self.session.prompt(LONG)
         self.session.save(self.path)
 
+    def old_direction(self) -> dict[str, Any]:
+        original = self.session.rows[-1]
+        legacy = dict(original)
+        del legacy["uuid"]
+        event = project_context._instruction_event(self.config, legacy, "claude", SHORT)
+        assert event is not None
+        return project_context._semantic_fact_from_event(event, "steer", "user_message", "")
+
     def facts(self) -> list[dict[str, Any]]:
         context = project_context.collect(
             self.config, self.state, [_row()], "billing", now=NOW, focus=("claude", SHORT)
@@ -1107,6 +1117,46 @@ class _ClaudeSession(unittest.TestCase):
 
 
 class DirectionReReadTest(_ClaudeSession):
+    def test_only_a_complete_source_with_one_distinct_direction_opens_an_old_citation(self) -> None:
+        key = self.old_direction()["fact_id"]
+        original = self.session.rows[-1]
+        other = dict(original, uuid="other")
+        conflict = dict(original, message={"role": "user", "content": LONG + " Stop."})
+        anonymous = dict(original)
+        del anonymous["uuid"]
+        for contender, expected in ((original, LONG), (other, ""), (conflict, ""), (anonymous, "")):
+            with self.subTest(expected=expected, uuid=contender.get("uuid")):
+                self.session.rows.append(contender)
+                self.session.save(self.path)
+                self.session.rows.pop()
+                result = project_context.direction_lookup(
+                    self.config, self.state, "claude", SHORT, key
+                )
+                self.assertEqual(expected, result.words.text)
+        self.session.rows.append(anonymous)
+        self.session.save(self.path)
+        narrow = dataclasses.replace(
+            self.config, direction_scan_max_bytes=len(json.dumps(anonymous)) + 2
+        )
+        for config in (narrow, self.config):
+            with self.subTest(limit=config.direction_scan_max_bytes):
+                if config is self.config:
+                    original["padding"] = "x" * (17 * 1024 * 1024)
+                    self.session.save(self.path)
+                result = project_context.direction_lookup(config, self.state, "claude", SHORT, key)
+                self.assertFalse(result.words.text)
+
+    def test_a_reader_never_transfers_a_review_when_the_scan_cannot_reach_the_message(self) -> None:
+        old = self.old_direction()
+        other = dict(self.session.rows[-1])
+        del other["uuid"]
+        self.session.rows.append(other)
+        self.session.save(self.path)
+        row = _row(annotation_settled_facts=[[old["fact_id"], old["at"]]])
+        config = dataclasses.replace(self.config, direction_scan_max_seconds=0)
+        copied_corrections.attach(config, self.state, [row])
+        self.assertEqual([], row["annotation_settled_facts"])
+
     def test_the_recomputed_fact_id_finds_the_full_text_of_a_claude_message(self) -> None:
         fact = self.direction()
         # The summary is the first sentence clipped; the re-read is the message.
@@ -1118,11 +1168,44 @@ class DirectionReReadTest(_ClaudeSession):
             ).text,
         )
 
-    def test_claude_user_message_ids_still_carry_no_record_id(self) -> None:
-        # Claude spells it `uuid`; joining it to the hash would move every
-        # stored citation of a Claude user message (the 2026-09-12 precedent).
+    def test_a_reader_can_open_a_unique_pre_upgrade_citation_to_the_original_words(self) -> None:
+        old = self.old_direction()
         fact = self.direction()
-        self.assertNotIn("record_id", fact.get("branch") or {})
+        self.assertEqual("u3", fact["branch"]["record_id"])
+        self.assertNotEqual(old["fact_id"], fact["fact_id"])
+        result = project_context.direction_lookup(
+            self.config, self.state, "claude", SHORT, old["fact_id"]
+        )
+        self.assertEqual(("", LONG, old["at"]), (result.reason, result.words.text, result.at))
+        self.assertEqual(fact["fact_id"], (result.fact or {}).get("fact_id"))
+
+    def test_an_earlier_departure_follows_only_a_unique_source_and_a_review_must_match_its_time(
+        self,
+    ) -> None:
+        old = self.old_direction()
+        key, at = old["fact_id"], old["at"]
+        current = self.direction()["fact_id"]
+        for collision in (False, True):
+            with self.subTest(collision=collision):
+                if collision:
+                    self.session.rows.append(dict(self.session.rows[-1], uuid="another"))
+                    self.session.save(self.path)
+                criterion = {"cites": [key, "assistant"]}
+                row = _row(
+                    annotation_settled_facts=[[key, at - 1]],
+                    annotation_assessment={"criteria": {"goal": criterion}},
+                    annotation_prior_departures=[{"criterion": criterion}],
+                )
+                copied_corrections.attach(self.config, self.state, [row])
+                expected = ["assistant"] if collision else [current, "assistant"]
+                self.assertEqual(
+                    expected, row["annotation_prior_departures"][0]["criterion"]["cites"]
+                )
+                self.assertEqual(
+                    expected, row["annotation_assessment"]["criteria"]["goal"]["cites"]
+                )
+                self.assertEqual([], row["annotation_settled_facts"])
+                self.assertEqual([key, "assistant"], criterion["cites"])
 
     def test_an_unknown_id_reads_nothing_and_an_older_message_reaches_its_source(self) -> None:
         fact_id = str(self.direction()["fact_id"])
@@ -1141,6 +1224,103 @@ class DirectionReReadTest(_ClaudeSession):
 
 class DirectionRouteTest(_ClaudeSession):
     """`POST /api/direction` and the `add_direction` arm over a real socket."""
+
+    def test_a_reader_keeps_their_review_and_stored_departure_after_upgrade(self) -> None:
+        old = self.old_direction()
+        key, at = old["fact_id"], old["at"]
+        args = self.config, self.state, "claude", SHORT
+        with mock.patch.object(project_context, "_set_instruction_identity"):
+            self.facts()
+        self.assertEqual(
+            "stored", annotation_store.annotate(*args, goal=FIRST, lines=[], now=FIRST_AT)
+        )
+        self.assertEqual(
+            "stored",
+            annotation_store.settle(
+                *args, through=at, reviewed=[[key, at]], expected_revision=1, now=at + 1
+            ),
+        )
+        scope = runtime_reading.SCOPE_LAST_TURN
+        assessment: runtime_reading.Assessment = {
+            "revision_read": 1,
+            "stamp": "",
+            "cutoff": "",
+            "scope": scope,
+            "scope_text": runtime_reading.SCOPE_TEXT[scope],
+            "ended_at_read": None,
+            "read_at": NOW - 60,
+            "evidence_through": NOW - 60,
+            "revision_read_at": FIRST_AT,
+            "window_start": FIRST_AT,
+            "criteria": {
+                "goal": {
+                    "result": runtime_reading.RESULT_DEPARTURE,
+                    "cites": (key,),
+                    "detail": "It asked for a different change",
+                    "why": runtime_reading.WHY_STANDS,
+                    "clause": FIRST,
+                }
+            },
+        }
+        self.assertEqual("stored", annotation_store.record_reading(*args, assessment=assessment))
+        for now in (NOW, NOW + 86500):
+            with self.subTest(now=now):
+                self.state = build_runtime_state(self.config, started=now)
+                payload = json.loads(json.dumps(self._app().collect(show_all=True)))
+                row = payload["sessions"][0]
+                context = project_context.collect(
+                    self.config, self.state, [row], "billing", now=now, focus=("claude", SHORT)
+                )
+                view = drift_view.derive(row, payload, context)
+                self.assertEqual((0, ["goal"]), (view["unsettled_count"], view["departures"]))
+                self.assertEqual("It asked for a different change", view["lines"][0]["detail"])
+                self.assertEqual([self.direction()["fact_id"]], view["lines"][0]["cites"])
+        self.assertEqual([[key, at]], annotation_store.load(self.config)[0]["settled"]["facts"])
+
+    def test_an_old_keep_and_citation_refuse_a_late_collision(self) -> None:
+        old = self.old_direction()
+        key, at = old["fact_id"], old["at"]
+        args = self.config, self.state, "claude", SHORT
+        self.assertEqual(
+            "stored", annotation_store.annotate(*args, goal=FIRST, lines=[], now=FIRST_AT)
+        )
+        self.assertEqual(
+            "stored",
+            annotation_store.settle(
+                *args, through=at, reviewed=[[key, at]], expected_revision=1, now=at + 1
+            ),
+        )
+        original = self.session.rows[-1]
+        second = dict(
+            original,
+            message={
+                "role": "user",
+                "content": LONG.split(".", maxsplit=1)[0] + ". Delete the tests.",
+            },
+        )
+        del second["uuid"]
+        self.session.rows.append(second)
+        self.session.save(self.path)
+        app = self._app()
+        with self._serving(app) as port:
+            status, answer = self._open(port, key)
+        with self.subTest("words"):
+            self.assertEqual(
+                (200, False, "not_found"), (status, answer["ok"], answer.get("reason"))
+            )
+            self.assertNotIn("goal_choice", answer)
+            self.assertNotIn("text", answer)
+        row = app.collect(show_all=True)["sessions"][0]
+        receipt = runtime_reading.settlement(row)
+        directions = [f for f in self.facts() if f["type"] == "user_message" and f["at"] == at]
+        self.assertEqual(2, len(directions))
+        self.assertEqual(
+            2,
+            sum(
+                runtime_reading.unsettled_direction(f, floor=FIRST_AT, settled=receipt)
+                for f in directions
+            ),
+        )
 
     def _adoption_payload(self, **over: Any) -> dict[str, Any]:
         return {

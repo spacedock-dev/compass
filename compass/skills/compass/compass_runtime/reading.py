@@ -2072,6 +2072,70 @@ def replayed_helper(row: Mapping[str, Any], key: str, returned: Any) -> bool:
     )
 
 
+def saved_citations(row: dict[str, Any]) -> set[str]:
+    assessment = records.as_dict(row.get("annotation_assessment"))
+    criteria = records.as_dict(assessment.get("criteria"))
+    priors = row.get("annotation_prior_departures") or ()
+    return {
+        key
+        for criterion in (*criteria.values(), *(item["criterion"] for item in priors))
+        # A recorded-write departure cites only writes. Polling it must not
+        # reopen a transcript to search for a reader message.
+        if criterion.get("why") != WHY_RECORDED_WRITE
+        for key in criterion.get("cites", ())
+    }
+
+
+def resolve_citations(row: dict[str, Any], aliases: dict[str, dict[str, Any] | None]) -> None:
+    """Translate only the published copies. The next append can invalidate an old citation."""
+
+    def resolved(criterion: dict[str, Any]) -> dict[str, Any]:
+        cites = []
+        for key in criterion.get("cites", ()):
+            if key not in aliases:
+                cites.append(key)
+            elif fact := aliases[key]:
+                cites.append(fact["fact_id"])
+        return {**criterion, "cites": cites}
+
+    assessment = row.get("annotation_assessment")
+    if assessment:
+        row["annotation_assessment"] = {
+            **assessment,
+            "criteria": {key: resolved(value) for key, value in assessment["criteria"].items()},
+        }
+    if priors := row.get("annotation_prior_departures"):
+        row["annotation_prior_departures"] = [
+            {**item, "criterion": resolved(item["criterion"])} for item in priors
+        ]
+
+
+def resolved_direction(
+    key: str, at: float, aliases: Mapping[str, dict[str, Any] | None]
+) -> str | None:
+    """A stored review or copy must agree on time as well as identity."""
+    if key not in aliases:
+        return key
+    fact = aliases[key]
+    return str(fact["fact_id"]) if fact and fact["at"] == at else None
+
+
+def resolve_reviews(row: dict[str, Any], aliases: Mapping[str, dict[str, Any] | None]) -> None:
+    reviewed = row.get("annotation_settled_facts")
+    if not reviewed:
+        return
+    # Press evidence captured alongside an old receipt still names its old key.
+    # Keep that spelling only when the same source proved it unambiguous.
+    pairs = []
+    for key, at in reviewed:
+        current = resolved_direction(key, at, aliases)
+        if current:
+            pairs.append([key, at])
+            if current != key:
+                pairs.append([current, at])
+    row["annotation_settled_facts"] = pairs
+
+
 def settlement(row: Mapping[str, Any], through: Any = None, *, prefix: str = "annotation_") -> Any:
     """Resolve the receipt once. A revision change invalidates its membership."""
     revision = row.get(prefix + "settled_revision")

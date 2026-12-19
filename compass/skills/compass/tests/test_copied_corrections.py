@@ -28,7 +28,7 @@ from pathlib import Path
 from typing import Any
 from unittest import mock
 
-from compass_runtime import aggregate, http_api, observer, project_context
+from compass_runtime import aggregate, http_api, observer, project_context, record_pages
 from compass_runtime import annotations as annotation_store
 from compass_runtime import copied_corrections as copies
 from compass_runtime import io as runtime_io
@@ -319,6 +319,38 @@ class MatchingTest(_Store):
                 self.assertFalse(any(fact["at"] == pasted_at for fact in facts))
 
     """The collector half: each user message's digest from its raw text, before any clipping."""
+
+    def test_a_reader_still_sees_a_consumed_copy_on_the_page_and_in_the_timeline_after_upgrade(
+        self,
+    ) -> None:
+        self.register(now=START.timestamp() + self.session.seconds + 1)
+        at = _paste(self.session, STORED)
+        self.session.save(self.path)
+        with mock.patch.object(project_context, "_set_instruction_identity"):
+            old = self.matched()[0]["fact_id"]
+            self.facts()
+        self.assertFalse(copies.load(self.config)["claude", SHORT].copies)
+        for now in (NOW, NOW + 86500):
+            with self.subTest(now=now):
+                state = build_runtime_state(self.config, started=now)
+                row = _row()
+                copies.attach(self.config, state, [row])
+                live = project_context.collect(
+                    self.config, state, [row], "billing", now=now, focus=("claude", SHORT)
+                )
+                page = record_pages.read(
+                    self.config, str(self.path), "claude", SHORT, cursor_key=b"test"
+                )
+                for facts in (live["semantic"]["facts"], page["entries"]):
+                    marked = copies.mark({"semantic": {"facts": facts}}, [row])["semantic"]["facts"]
+                    (paste,) = [f for f in marked if f["at"] == at]
+                    self.assertNotEqual(old, paste["fact_id"])
+                    self.assertTrue(paste.get("copied"))
+        other = dict(self.session.rows[-1])
+        del other["uuid"]
+        self.session.rows.append(other)
+        self.session.save(self.path)
+        self.assertEqual((), self.matched())
 
     def test_an_exact_paste_after_the_copy_is_recognised_and_a_different_message_is_not(
         self,

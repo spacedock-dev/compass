@@ -19,6 +19,7 @@
           "intent_promotable": true,
           "kind": "steer",
           "phase": "user-role instruction",
+          "record_id": "u2",
           "sid": "a1b2c3d4",
           "source": "timestamped non-meta user-role record",
           "title": "Keep the diff small and leave the tests alone.",
@@ -40,6 +41,7 @@
           "intent_promotable": true,
           "kind": "steer",
           "phase": "user-role instruction",
+          "record_id": "u0",
           "sid": "a1b2c3d4",
           "source": "timestamped non-meta user-role record",
           "title": "Add retry with backoff to the webhook handler.",
@@ -64,11 +66,16 @@
           {
             "actor_claim": "timestamped non-meta user-role record",
             "at": 1899998200.0,
+            "branch": {
+              "harness": "claude",
+              "record_id": "u2",
+              "sid": "a1b2c3d4"
+            },
             "evidence": {
               "confidence": "exact",
               "source": "timestamped non-meta user-role record"
             },
-            "fact_id": "fact:4aae9c22a7d95d9a",
+            "fact_id": "fact:e5f9d0b7a6d2897f",
             "intent_promoted": true,
             "ordinal": 3,
             "scope": "session",
@@ -108,11 +115,16 @@
           {
             "actor_claim": "timestamped non-meta user-role record",
             "at": 1899996400.0,
+            "branch": {
+              "harness": "claude",
+              "record_id": "u0",
+              "sid": "a1b2c3d4"
+            },
             "evidence": {
               "confidence": "exact",
               "source": "timestamped non-meta user-role record"
             },
-            "fact_id": "fact:1b3f7a63986acb47",
+            "fact_id": "fact:6f87d42402c82d11",
             "intent_promoted": true,
             "ordinal": 1,
             "scope": "session",
@@ -130,26 +142,26 @@
           "cursors": {
             "claude:a1b2c3d4": {
               "at": 1899998200.0,
-              "event_id": "fact:4aae9c22a7d95d9a"
+              "event_id": "fact:e5f9d0b7a6d2897f"
             }
           },
           "event_count": 2,
           "events": [
             {
               "at": 1899998200.0,
-              "event_id": "fact:4aae9c22a7d95d9a",
+              "event_id": "fact:e5f9d0b7a6d2897f",
               "event_type": "operator_direction",
               "source_identity": "claude:a1b2c3d4",
-              "source_ref": "fact:4aae9c22a7d95d9a",
+              "source_ref": "fact:e5f9d0b7a6d2897f",
               "summary": "Keep the diff small and leave the tests alone.",
               "work_binding": null
             },
             {
               "at": 1899996400.0,
-              "event_id": "fact:1b3f7a63986acb47",
+              "event_id": "fact:6f87d42402c82d11",
               "event_type": "operator_direction",
               "source_identity": "claude:a1b2c3d4",
-              "source_ref": "fact:1b3f7a63986acb47",
+              "source_ref": "fact:6f87d42402c82d11",
               "summary": "Add retry with backoff to the webhook handler.",
               "work_binding": null
             }
@@ -172,9 +184,9 @@
               {
                 "at": 1899998200.0,
                 "confidence": "derived-deterministic",
-                "derived_from": "fact:4aae9c22a7d95d9a",
+                "derived_from": "fact:e5f9d0b7a6d2897f",
                 "kind": "operator_intent",
-                "projection_id": "intent:473c716f5b018f13",
+                "projection_id": "intent:46e21bbf9326a98a",
                 "summary": "Keep the diff small and leave the tests alone."
               }
             ]
@@ -193,17 +205,17 @@
             {
               "at": 1899998200.0,
               "confidence": "derived-deterministic",
-              "derived_from": "fact:4aae9c22a7d95d9a",
+              "derived_from": "fact:e5f9d0b7a6d2897f",
               "kind": "operator_intent",
-              "projection_id": "intent:473c716f5b018f13",
+              "projection_id": "intent:46e21bbf9326a98a",
               "summary": "Keep the diff small and leave the tests alone."
             },
             {
               "at": 1899996400.0,
               "confidence": "derived-deterministic",
-              "derived_from": "fact:1b3f7a63986acb47",
+              "derived_from": "fact:6f87d42402c82d11",
               "kind": "operator_intent",
-              "projection_id": "intent:c23a27792d321270",
+              "projection_id": "intent:c79aaff34521d068",
               "summary": "Add retry with backoff to the webhook handler."
             }
           ],
@@ -213,16 +225,16 @@
         "relations": [
           {
             "confidence": "exact",
-            "from": "intent:c23a27792d321270",
+            "from": "intent:c79aaff34521d068",
             "provenance": "bounded semantic-line extraction",
-            "to": "fact:1b3f7a63986acb47",
+            "to": "fact:6f87d42402c82d11",
             "type": "derived_from"
           },
           {
             "confidence": "exact",
-            "from": "intent:473c716f5b018f13",
+            "from": "intent:46e21bbf9326a98a",
             "provenance": "bounded semantic-line extraction",
-            "to": "fact:4aae9c22a7d95d9a",
+            "to": "fact:e5f9d0b7a6d2897f",
             "type": "derived_from"
           }
         ],
@@ -259,12 +271,12 @@
               "partial": false,
               "prompt": {
                 "at": 1899996400.0,
-                "fact_id": "fact:1b3f7a63986acb47",
+                "fact_id": "fact:6f87d42402c82d11",
                 "title": "Add retry with backoff to the webhook handler."
               },
               "span": {
                 "entries": 2,
-                "first": "fact:1b3f7a63986acb47",
+                "first": "fact:6f87d42402c82d11",
                 "from_at": 1899996400.0,
                 "last": "fact:97096f7eb5b6d42d",
                 "to_at": 1899996460.0
@@ -287,14 +299,14 @@
               "partial": false,
               "prompt": {
                 "at": 1899998200.0,
-                "fact_id": "fact:4aae9c22a7d95d9a",
+                "fact_id": "fact:e5f9d0b7a6d2897f",
                 "title": "Keep the diff small and leave the tests alone."
               },
               "span": {
                 "entries": 1,
-                "first": "fact:4aae9c22a7d95d9a",
+                "first": "fact:e5f9d0b7a6d2897f",
                 "from_at": 1899998200.0,
-                "last": "fact:4aae9c22a7d95d9a",
+                "last": "fact:e5f9d0b7a6d2897f",
                 "to_at": 1899998200.0
               }
             }
@@ -384,7 +396,7 @@
               "lines": [
                 {
                   "cites": [
-                    "fact:1b3f7a63986acb47"
+                    "fact:6f87d42402c82d11"
                   ],
                   "clause": "Add retry with backoff",
                   "detail": "",
@@ -515,7 +527,7 @@
     },
     "headers": {
       "Cache-Control": "no-store",
-      "Content-Length": "9037",
+      "Content-Length": "9199",
       "Content-Security-Policy": "frame-ancestors 'none'; object-src 'none'; base-uri 'none'",
       "Content-Type": "application/json"
     },

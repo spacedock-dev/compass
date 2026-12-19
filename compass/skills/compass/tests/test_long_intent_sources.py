@@ -80,6 +80,7 @@ class _LongIntentSourcesCase(unittest.TestCase):
     def record(n: int) -> dict[str, Any]:
         return {
             "type": "user",
+            "uuid": f"native-{n}",
             "timestamp": f"2026-10-01T00:00:0{n}Z",
             "message": {
                 "role": "user",

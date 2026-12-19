@@ -6,8 +6,8 @@
     "body": {
       "fact_ids": [
         "fact:missing",
-        "fact:4aae9c22a7d95d9a",
-        "fact:4aae9c22a7d95d9a"
+        "fact:e5f9d0b7a6d2897f",
+        "fact:e5f9d0b7a6d2897f"
       ],
       "harness": "claude",
       "sid": "a1b2c3d4"
@@ -29,12 +29,12 @@
         },
         {
           "clipped": false,
-          "fact_id": "fact:4aae9c22a7d95d9a",
+          "fact_id": "fact:e5f9d0b7a6d2897f",
           "fits": true,
           "goal_choice": {
             "at": 1899998200.0,
             "cut": false,
-            "fact_id": "fact:4aae9c22a7d95d9a",
+            "fact_id": "fact:e5f9d0b7a6d2897f",
             "text": "Keep the diff small and leave the tests alone."
           },
           "ok": true,
@@ -42,12 +42,12 @@
         },
         {
           "clipped": false,
-          "fact_id": "fact:4aae9c22a7d95d9a",
+          "fact_id": "fact:e5f9d0b7a6d2897f",
           "fits": true,
           "goal_choice": {
             "at": 1899998200.0,
             "cut": false,
-            "fact_id": "fact:4aae9c22a7d95d9a",
+            "fact_id": "fact:e5f9d0b7a6d2897f",
             "text": "Keep the diff small and leave the tests alone."
           },
           "ok": true,

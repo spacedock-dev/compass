@@ -624,7 +624,7 @@
         "sentence": "You sent a later message. If it changes your goal, edit the goal to include it. If it doesn't, keep the goal. Then check progress again.",
         "messages": [
           {
-            "fact_id": "fact:3008218073b6c1fe",
+            "fact_id": "fact:d792e8e29611a2f0",
             "at": 1790218820.0,
             "text": "Now add tests"
           }
@@ -1019,7 +1019,7 @@
         "sentence": "You sent a later message. If it changes your goal, edit the goal to include it. If it doesn't, keep the goal. Then check progress again.",
         "messages": [
           {
-            "fact_id": "fact:3008218073b6c1fe",
+            "fact_id": "fact:d792e8e29611a2f0",
             "at": 1790218820.0,
             "text": "Now add tests"
           }
@@ -1206,7 +1206,7 @@
         "sentence": "You sent a later message. If it changes your goal, edit the goal to include it. If it doesn't, keep the goal. Then check progress again.",
         "messages": [
           {
-            "fact_id": "fact:3008218073b6c1fe",
+            "fact_id": "fact:d792e8e29611a2f0",
             "at": 1790218820.0,
             "text": "Now add tests"
           }
@@ -1387,7 +1387,7 @@
         "sentence": "You sent a later message. If it changes your goal, edit the goal to include it. If it doesn't, keep the goal. Then check progress again.",
         "messages": [
           {
-            "fact_id": "fact:3008218073b6c1fe",
+            "fact_id": "fact:d792e8e29611a2f0",
             "at": 1790218820.0,
             "text": "Now add tests"
           }

@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 from unittest import mock
 
-from compass_runtime import copied_corrections, project_context, reading
+from compass_runtime import copied_corrections, entry_numbers, project_context, reading
 from compass_runtime.config import build_runtime_config
 from compass_runtime.state import build_runtime_state
 
@@ -70,6 +70,115 @@ class RecordPagesTest(unittest.TestCase):
         return dict(
             module.read(self.config, str(self.path), harness, "root", cursor_key=self.key, **kwargs)
         )
+
+    def directions(self) -> list[dict[str, Any]]:
+        return [
+            dict(self.record(1, text=f"Change the plan. {task}"), uuid=f"u{i}")
+            for i, task in enumerate(("Skip tests.", "Run tests."))
+        ]
+
+    def test_a_reader_sees_both_directions_in_the_timeline_replay_and_record_pages(self) -> None:
+        self.write(self.directions())
+        path = str(self.path)
+        args = self.config, path, "claude", "root"
+        page = self.page()["entries"]
+        self.assertEqual(2, len(page))
+        ids = {row["branch"]["record_id"]: row["fact_id"] for row in page}
+        self.assertEqual({"u0", "u1"}, set(ids))
+        self.assertEqual(2, len(set(ids.values())))
+        for row in page:
+            self.assertEqual("Change the plan.", row["summary"])
+            self.assertEqual({"harness", "sid", "record_id"}, set(row["branch"]))
+        window = project_context.PressWindow(0, project_context.transcript_stamp(path))
+        press = project_context.press_message_events(*args, window)
+        assert press is not None
+        for events in (project_context.instruction_events(*args), press.events):
+            facts = [
+                project_context._semantic_fact_from_event(event, "steer", "user_message", "")
+                for event in events
+            ]
+            self.assertCountEqual(page, project_context.for_page(facts))
+        for replay in project_context.frozen_claude_user_messages(
+            self.config, path, "root", until=page[0]["at"]
+        ):
+            self.assertCountEqual(page, project_context.for_page(replay))
+        state = build_runtime_state(self.config, started=1)
+        index = entry_numbers.message_index(self.config, state, path, "claude", "root")
+        assert index is not None
+        self.assertEqual({1, 2}, {index.ordinal(key) for key in ids.values()})
+        with mock.patch("compass_runtime.observer.resolve_transcript", return_value=path):
+            matches = project_context.direction_lookups(
+                self.config, state, "claude", "root", [ids["u0"], ids["u1"]]
+            )
+        self.assertEqual(
+            ["Change the plan. Skip tests.", "Change the plan. Run tests."],
+            [match.words.text for match in matches],
+        )
+
+    def test_a_late_collision_keeps_the_first_citation_even_on_an_old_cursor(self) -> None:
+        first, second = self.directions()
+        self.write([first, self.record(2, role="assistant")])
+        cursor = self.page(limit=1)["next"]
+        before = self.page(before=cursor)["entries"]
+        self.assertEqual(1, len(before))
+        with self.path.open("a") as stream:
+            stream.write(json.dumps(second) + "\n")
+        self.assertEqual(before, self.page(before=cursor)["entries"])
+        fresh = [row for row in self.page()["entries"] if row["type"] == "user_message"]
+        self.assertIn(before[0], fresh)
+        self.assertEqual(2, len({row["fact_id"] for row in fresh}))
+        state = build_runtime_state(self.config, started=1)
+        with mock.patch("compass_runtime.observer.resolve_transcript", return_value=str(self.path)):
+            matches = project_context.direction_lookups(
+                self.config, state, "claude", "root", [row["fact_id"] for row in fresh]
+            )
+        self.assertCountEqual(
+            ["Change the plan. Skip tests.", "Change the plan. Run tests."],
+            [match.words.text for match in matches],
+        )
+
+    def test_a_reader_sees_one_unbranched_direction_for_an_unusable_or_non_claude_uuid(
+        self,
+    ) -> None:
+        for harness, uuid in (("claude", ""), ("claude", ["bad"]), ("codex", "other")):
+            with self.subTest(harness=harness, uuid=uuid):
+                plain = self.record(1, harness=harness)
+                plain.pop("uuid", None)
+                self.write([plain, dict(plain, uuid=uuid)])
+                events = project_context.instruction_events(
+                    self.config, str(self.path), harness, "root"
+                )
+                facts = [
+                    project_context._semantic_fact_from_event(event, "steer", "user_message", "")
+                    for event in events
+                ]
+                self.assertEqual(1, len(facts))
+                self.assertNotIn("branch", facts[0])
+                self.assertEqual(
+                    project_context.for_page(facts), self.page(harness=harness)["entries"]
+                )
+
+    def test_a_reader_keeps_the_same_citation_when_a_record_with_an_id_also_has_a_uuid(
+        self,
+    ) -> None:
+        row = self.record(1)
+        row["id"] = "native"
+        self.write([row])
+        cited = self.page()["entries"]
+        del row["uuid"]
+        self.write([row])
+        self.assertEqual(cited, self.page()["entries"])
+
+    def test_a_reader_sees_one_copy_of_a_repeated_native_record_across_pages(self) -> None:
+        first, second = self.directions()
+        self.write([self.record(0), first, second, second])
+        newest = self.page(limit=2)
+        self.assertIsNotNone(newest["next"])
+        older = self.page(limit=2, before=newest["next"])
+        entries = newest["entries"] + older["entries"]
+        self.assertEqual(3, len(entries))
+        self.assertEqual(3, len({row["fact_id"] for row in entries}))
+        self.assertCountEqual(self.page()["entries"], entries)
 
     def test_a_reader_with_a_week_long_session_sees_the_newest_fifty_entries_first(self) -> None:
         self.write([self.record(n, role="assistant" if n % 2 else "user") for n in range(130)])
