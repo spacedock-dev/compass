@@ -256,8 +256,11 @@ settling message. If another check blocks the request, `ok` stays false and the
 sentence explains why. A missing reading policy takes precedence over a missing
 accuracy check. Paseo reads the flag again before it sends the request.
 
-For a first check or a step that simply asks the reader to retry, a missing reader
-takes precedence. A pause points to Resume AI use even while the record settles.
+When annotations are off, the panel says so before checking for a reader.
+A missing route explains the block in eligibility and leaves the first check
+without a step. An empty goal points to Edit goal. While checks are blocked,
+the card and its lines omit steps that only ask the reader to retry.
+A pause points to Resume AI use even while the record settles.
 At the daily limit the panel gives the reason and, when known, the reset time.
 Other advice, such as editing the goal, stays available while checks are blocked.
 

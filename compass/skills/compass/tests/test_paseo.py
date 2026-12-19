@@ -605,6 +605,111 @@ class PaseoTest(RuntimeTestCase):
                         body["session"]["reading_eligibility"],
                     )
 
+    def test_a_reader_keeps_edit_goal_but_sees_no_blocked_retry_on_the_card_or_lines(self) -> None:
+        words = terminal_fixture.ANextStepUnderEveryReasonTest.words()
+        for case, row, board, context in self.readings():
+            name = case["name"]
+            if name not in ("zero-span", "held", "changed", "vague"):
+                continue
+            if name == "zero-span":
+                # Without a scan count neither the goal nor the saved line can suggest a test.
+                semantic = context["semantic"]
+                semantic["facts"] = [f for f in semantic["facts"] if f["type"] != "tool_report"]
+                work = context["sources"]["work"]
+                work["tool_reports"] = []
+                work["drift_views"] = [
+                    drift_view.derive(*row_progress.derive_inputs(row, board), context, [])
+                ]
+            for policy, kind, sentence in (
+                ({"reason": "daily-cap", "retry_at": 2000}, "wait", "Daily check limit reached."),
+                ({"reason": "run-disabled"}, "restart-model-calls", terminal_drift.MODEL_OFF),
+            ):
+                with self.subTest(card=name, policy=policy):
+                    board["reading"] = policy
+                    body = paseo.panel(self.app, board, row, context, {"entries": []}, None)
+                    self.assertEqual(policy.get("retry_at"), body.get("retry_at"))
+                    self.assertEqual(
+                        {"ok": False, "reason": None, "until": None, "sentence": sentence},
+                        body["session"]["reading_eligibility"],
+                    )
+                    expected = (
+                        card_words(words, "rewriteGoal")
+                        if name == "vague"
+                        else {"kind": kind, "sentence": sentence, "control": None}
+                    )
+                    self.assertEqual(expected, body["next_step"])
+                    if name == "zero-span":
+                        self.assertEqual({}, body["line_steps"])
+                        self.assertNotIn("Check progress again", json.dumps(body))
+                    if name == "held":
+                        self.assertEqual("model-failed", row["annotation_reading_withheld_reason"])
+                        self.assertTrue(body["drift_view"]["latest_check_withheld"])
+                        self.assertIn("line_1", body["line_steps"])
+                        self.assertIn("Run a check", body["line_steps"]["line_1"]["sentence"])
+
+    def test_a_reader_knows_why_an_unpublished_route_blocks_checks_and_keeps_other_advice(
+        self,
+    ) -> None:
+        for case, row, board, context in self.readings():
+            if case["name"] not in ("no-route", "changed"):
+                continue
+            with self.subTest(card=case["name"]):
+                board["reading_routes"] = {}
+                body = paseo.panel(self.app, board, row, context, {"entries": []}, None)
+                self.assertEqual(
+                    {
+                        "ok": False,
+                        "reason": None,
+                        "until": None,
+                        "sentence": terminal_drift.ROUTE_UNREAD,
+                    },
+                    body["session"]["reading_eligibility"],
+                )
+                if case["name"] == "changed":
+                    self.assertEqual(
+                        {"kind": "wait", "sentence": terminal_drift.ROUTE_UNREAD, "control": None},
+                        body["next_step"],
+                    )
+                else:
+                    self.assertIn("Fix the failing check", body["next_step"]["sentence"])
+
+    def test_a_reader_can_edit_an_empty_goal_before_or_after_a_check(self) -> None:
+        row = self.data["sessions"][0]
+        row["annotation_goal"] = ""
+        self.data["reading_jobs"] = {}
+        for saved in (True, False):
+            with self.subTest(saved=saved):
+                view: dict[str, Any] = {"lines": [], "reading": saved}
+                if saved:
+                    view["stale"] = {"kind": "intent"}
+                else:
+                    row["annotation_assessment"] = None
+                context = {"sources": {"work": {"drift_views": [view]}}}
+                body = paseo.panel(self.app, self.data, row, context, {"entries": []}, None)
+                eligibility = body["session"]["reading_eligibility"]
+                self.assertFalse(eligibility["ok"])
+                self.assertIn("Edit goal", eligibility["sentence"])
+                self.assertEqual("goal-editor", body["next_step"]["control"])
+
+    def test_a_reader_sees_annotations_off_even_without_a_reader_installed(self) -> None:
+        self.data["annotate"] = False
+        row = self.data["sessions"][0]
+        for provider in ("claude", None):
+            with self.subTest(provider=provider):
+                self.data["reading_routes"]["claude"]["provider"] = provider
+                body = paseo.panel(
+                    self.app,
+                    self.data,
+                    row,
+                    {"sources": {"work": {"drift_views": [{"lines": []}]}}},
+                    {"entries": []},
+                    None,
+                )
+                self.assertEqual(
+                    "Annotations are off for this run. Start without --no-annotations to type a goal and an expected output here.",
+                    body["session"]["reading_eligibility"]["sentence"],
+                )
+
     def test_a_withheld_check_offers_resume_only_while_paused(self) -> None:
         self.data["reading_jobs"] = {}
         self.data["sessions"][0].update(
