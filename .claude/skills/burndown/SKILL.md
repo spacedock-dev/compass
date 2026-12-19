@@ -5,8 +5,8 @@ description: Use when burning down a Compass GitHub issue tree, issue list, mile
 
 # burndown
 
-Plan a frozen scope, build it in groups, land each on `main` and reconcile every issue. Scripts own
-the mechanics; the run directory has the state. `$S` is `.claude/skills/burndown/scripts`.
+Freeze scope, build groups, land on `main` and reconcile every issue.
+`$S` is `.claude/skills/burndown/scripts`.
 [HISTORY.md](HISTORY.md) says why each rule exists; never load it during a run.
 
 ## Target and flags
@@ -35,15 +35,16 @@ python3 $S/supervise.py start <run-dir>
 python3 $S/run_state.py watch <run-dir> --name coord   # in the background
 ```
 
-Run dir in the scratchpad; the owner reads `status.html`. Re-arm the watcher the turn it exits,
-before replying; its cursor resumes. Wrap owner waits in `run_state.py wait <run-dir> start|stop`.
-Log owner decisions with `run_state.py ruling <run-dir> "<text>"`, and only the owner correcting
-you with `correction`. After a compaction, run `run_state.py report <run-dir>` and read only
-`HANDOFF.md`. Read `checkpoint.py status <run-dir>` at every event.
+Keep run state in the scratchpad. The owner reads `status.html`. Always ask the owner in plain text.
+Never use blocking question dialogs. Hold dependent work. Re-arm the watcher on exit
+that turn before replying (cursor resumes). Log waits with `run_state.py wait <run-dir> start|stop`,
+decisions with `run_state.py ruling <run-dir> "<text>"`, only owner corrections with `correction`.
+After compaction run `run_state.py report <run-dir>` and read only `HANDOFF.md`.
+Check `checkpoint.py status <run-dir>` every event.
 
 ## Stages
 
-A group moves only along these edges (`run_state.py set <run-dir> groups.<g>.stage <STAGE>`).
+Only these moves (`run_state.py set <run-dir> groups.<g>.stage <STAGE>`).
 
 | Stage | Card | Leaves for |
 |---|---|---|

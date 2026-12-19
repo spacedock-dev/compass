@@ -31,6 +31,8 @@ GROUP_COLUMNS: tuple[str, ...] = ("Group", "Issues", "Tier", "Stack", "Stage", "
 GROUP_COLUMNS += ("Worktree", "Base", "Head", "PR", "Fix", "Next", "Blocked on")
 GROUP_FIELDS: tuple[str, ...] = ("issues", "tier", "order", "surfaces", "stack", "estimate")
 GROUP_FIELDS += ("branch", "base", "worktree", "pr", "head", "next", "blocked_on")
+BUDGET_FIELDS = ("review_minutes", "fix_minutes")
+GROUP_FIELDS += BUDGET_FIELDS
 VERDICTS = {
     "GO": "GO",
     "GO-SF": "GO-SF",
@@ -164,7 +166,7 @@ def write_group(run_dir: Path, group: str, fields: dict[str, object]) -> dict[st
         raise BurndownError(f"unknown group fields {unknown}; known: {', '.join(GROUP_FIELDS)}")
     with bdlib.update_state(run_dir) as state:
         record = state["groups"].setdefault(group, {"stage": "PLAN", "fix_rounds": 0})
-        record.update({k: v for k, v in fields.items() if v is not None})
+        record.update({k: v for k, v in fields.items() if v is not None or k in BUDGET_FIELDS})
         bdlib.append_event_unlocked(run_dir, "group", group=group, **fields)
         return dict(record)
 
@@ -441,6 +443,20 @@ def _scope_svg(history: list[dict[str, Any]]) -> str:
     )
 
 
+def _review_budget(group: dict[str, Any]) -> str:
+    def minutes(value: object) -> int | float | None:
+        if isinstance(value, (int, float)) and not isinstance(value, bool):
+            return value
+        return None
+
+    total, fixes = minutes(group.get("review_minutes")), minutes(group.get("fix_minutes"))
+    if total is None or fixes is None:
+        return "unknown"
+    if not 0 <= fixes <= total < float("inf"):
+        return "unknown"
+    return f"{total} min including {fixes} min for fixes"
+
+
 def render_status(
     state: dict[str, Any], events: list[dict[str, Any]], sample: dict[str, Any]
 ) -> str:
@@ -485,6 +501,7 @@ def render_status(
                 " ".join(str(i) for i in group.get("issues", [])),
                 group.get("tier"),
                 group.get("stage"),
+                _review_budget(group),
                 f"#{group['pr']}" if group.get("pr") else "",
                 str(group.get("head") or "")[:10],
                 group.get("next"),
@@ -516,8 +533,9 @@ td,th{{padding:2px 8px;text-align:left}}</style>
 {esc(str(state.get("estimate_hours")))} h estimated. Updated {time.strftime("%H:%M:%S")}.</p>
 <h2>Scope</h2><p>{esc(", ".join(f"{k} {v}" for k, v in counts.items()))}</p>
 {_scope_svg(state.get("scope", {}).get("history", []))}
-<h2>Groups</h2><table><tr><th>Group</th><th>Issues</th><th>Tier</th><th>Stage</th><th>PR</th>
-<th>Head</th><th>Next</th></tr>{group_rows or "<tr><td>no groups yet</td></tr>"}</table>
+<h2>Groups</h2><table><tr><th>Group</th><th>Issues</th><th>Tier</th><th>Stage</th>
+<th>Review budget</th><th>PR</th><th>Head</th><th>Next</th></tr>
+{group_rows or "<tr><td>no groups yet</td></tr>"}</table>
 <h2>Waiting on the owner</h2><ul>{owner_items}</ul>
 <p>Owner rulings {owner_count["rulings"]}, corrections {owner_count["corrections"]}.</p>
 <h2>Running</h2><table><tr><th>Job</th><th>Kind</th><th>Model</th><th>Elapsed</th><th>RSS</th>

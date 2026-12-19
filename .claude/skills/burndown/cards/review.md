@@ -1,23 +1,24 @@
 # Review and fix
 
-Open the PR as a draft when the build hands back; `gh pr ready <n>` after review, any fix round
-and a clean [replay](land.md#before-opening). One lens round per PR.
+Open a draft at hand-back. Mark ready only after [final checks](land.md#final-heads).
+One lens round per PR. Keep main changes out through review and fixes.
+Recheck packet impact on each fix before pushing.
 
 ## Lenses
 
 - **Self-verify:** no lens. **Low risk** (standard tier, S or smaller, no serial surface): one lens.
   **Standard:** two lenses from different model families. **Full adversarial:** a third lens of
-  another model, then an arbiter; the plan's estimate carries one fix round for it.
+  another model, then an arbiter.
 - **Lens b on Compass Python is Claude, not AGY**: AGY's sandbox refuses `setpgid`, so session
   tests wait out their timeouts and the lens is capped before it reports. AGY suits npm work.
-- Each lens gets its own detached worktree at the reviewed head
-  (`wt.py new <run-dir> rv-<g>-a --detach --base <head> --group <g>`) and a probe directory under the
-  run directory. A lens never shares a builder's worktree.
-- You make the lens's base checkout too, since a sandboxed lens cannot write `.git/worktrees`:
-  `wt.py new <run-dir> base --root <probe dir> --detach --base <base>`, passed as `{{BASE_DIR}}`.
-- Launch with `dispatch.py launch --kind lens --probe <dir>`. It refuses a head that does not contain
-  `origin/main`; rebase first, or pass `--stale-ok` for a stacked layer reviewed on its own diff
-  (`git diff <lower head>..HEAD`), naming the lower head in the prompt.
+- Pin the draft head and base SHAs once. Use the contained lower tip for an upper layer,
+  `git merge-base origin/main <head>` for all main-based drafts (including parallel builds and stack roots).
+- Give each lens a separate probe dir under the run dir and a detached checkout, never the builder's:
+  `wt.py new <run-dir> rv-<g>-a --detach --base <head> --group <g>`.
+- Sandboxed lenses cannot write `.git/worktrees`. Supply `{{BASE_DIR}}` via
+  `wt.py new <run-dir> base --root <probe dir> --detach --base <base>`.
+- Use those SHAs for every `{{BASE}}`, `{{HEAD}}` and
+  `dispatch.py launch --kind lens --probe <dir> --base-ref <base>`. Keep ancestry checks.
 - The [lens template](../templates/lens.md) requires a reproduction for every finding, a base
   comparison marking it introduced, made worse or pre-existing, and a mutation test of each new guard.
 - **Freeze the group while a lens reads:** no rebase, restack, amend or stack on top

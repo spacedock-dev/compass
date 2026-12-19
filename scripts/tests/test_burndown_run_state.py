@@ -56,6 +56,75 @@ class SetAndEventTest(TempDirTest):
         super().setUp()
         self.run_dir = make_run(self.root)
 
+    def test_i_see_unknown_after_clearing_either_allowance_or_saving_invalid_minutes(self) -> None:
+        directory = str(self.run_dir)
+        cases = {
+            "clearfix": ("review_minutes=80", "fix_minutes=null"),
+            "clearreview": ("review_minutes=null",),
+            "small": ("review_minutes=30", "fix_minutes=60"),
+            "empty": ("review_minutes=90", "fix_minutes="),
+            "half": ("review_minutes=90",),
+            "otherhalf": ("fix_minutes=60",),
+            "negative": ("review_minutes=90", "fix_minutes=-1"),
+            "boolean": ("review_minutes=90", "fix_minutes=true"),
+        }
+        for name, fields in cases.items():
+            if name.startswith("clear"):
+                code, _, err = run("group", directory, name, "review_minutes=90", "fix_minutes=60")
+                self.assertEqual(code, 0, err)
+            code, _, err = run("group", directory, name, "tier=standard", *fields)
+            self.assertEqual(code, 0, err)
+        run("approve", directory)
+        for name in cases:
+            for stage in ("BUILD", "REVIEW"):
+                code, _, err = run("set", directory, f"groups.{name}.stage", stage)
+                self.assertEqual(code, 0, err)
+        _, status = run_state.report(self.run_dir)
+        page = status.read_text(encoding="utf-8")
+        for name in cases:
+            with self.subTest(group=name):
+                row = page.split(f"<tr><td>{name}</td>")[1].split("</tr>")[0]
+                self.assertIn("<td>REVIEW</td><td>unknown</td>", row)
+
+    def test_i_see_the_approved_fix_allowance_after_resuming_review_and_fix(self) -> None:
+        directory = str(self.run_dir)
+        for tier, total, fix in (
+            ("standard", 90, 60),
+            ("full-adversarial", 120, 50),
+            ("self-verify", 0, 0),
+        ):
+            code, _, err = run(
+                "group",
+                directory,
+                tier,
+                f"tier={tier}",
+                f"review_minutes={total}",
+                f"fix_minutes={fix}",
+            )
+            self.assertEqual(code, 0, err)
+        run("group", directory, "legacy", "tier=standard")
+        run("approve", directory)
+        for stage in ("BUILD", "REVIEW", "FIX"):
+            for group in ("standard", "full-adversarial"):
+                code, _, err = run("set", directory, f"groups.{group}.stage", stage)
+                self.assertEqual(code, 0, err)
+            if stage == "BUILD":
+                continue
+            _, status = run_state.report(self.run_dir)
+            page = status.read_text(encoding="utf-8")
+            groups = page.split("<h2>Groups</h2>")[1].split("</table>")[0]
+            self.assertIn("<th>Review budget</th>", groups)
+            for group, expected in (
+                ("standard", "90 min including 60 min for fixes"),
+                ("full-adversarial", "120 min including 50 min for fixes"),
+                ("self-verify", "0 min including 0 min for fixes"),
+                ("legacy", "unknown"),
+            ):
+                row = groups.split(f"<tr><td>{group}</td>")[1].split("</tr>")[0]
+                self.assertIn(f"<td>{expected}</td>", row)
+                if group in ("standard", "full-adversarial"):
+                    self.assertIn(f"<td>{stage}</td>", row)
+
     def test_set_and_get_round_trip_json_and_plain_values(self) -> None:
         run("set", str(self.run_dir), "tracker_ids.status_comments.12", "987654")
         run("set", str(self.run_dir), "rulings.12", "Can't tell is safe")

@@ -34,6 +34,11 @@ If an existing checkout shows `.agents/skills/*` as plain files, configure symli
 again; changing the setting does not repair files already checked out. See the
 [Git for Windows symlink guidance](https://gitforwindows.org/symbolic-links.html).
 
+On macOS, Spotlight can slow tests while it indexes a batch of new worktrees. Before creating
+the batch, you can add only this checkout's hidden `.claude/worktrees` folder to Spotlight
+Privacy in System Settings. Spotlight won't index files there, so they won't appear in its
+search results.
+
 Run the dashboard locally without installing any plugin:
 
 ```bash

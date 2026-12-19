@@ -39,6 +39,134 @@ NARRATIVE = [
 ]
 
 
+def section(file: str, heading: str) -> str:
+    text = (SKILL_DIR / file).read_text(encoding="utf-8")
+    body = text.partition(f"\n## {heading}\n")[2].split("\n## ", 1)[0]
+    return " ".join(body.split())
+
+
+class CoordinatorInstructionsTest(unittest.TestCase):
+    def test_my_active_upper_draft_stays_off_trunk_after_partial_landing(self) -> None:
+        stacks = section("cards/land.md", "Stacks")
+        self.assertIn("Open parallel drafts separately", stacks)
+        self.assertIn("Only for permitted restacks use `gh stack rebase --no-trunk`", stacks)
+        self.assertNotIn("`gh stack rebase`", stacks)
+        final = section("cards/land.md", "Final heads")
+        self.assertIn("Every sync must wait for review and fixes on all branches it touches", final)
+        watch = section("cards/land.md", "Watch and land")
+        self.assertIn("After partial landing defer `gh stack sync` to Final heads", watch)
+        self.assertIn("Only after the whole stack lands run `gh stack sync --prune`", watch)
+
+    def test_each_issue_links_to_the_layer_that_finishes_it(self) -> None:
+        body = section("cards/land.md", "Titles and bodies")
+        self.assertIn("finishing links only on the layer finishing each issue", body)
+
+    def test_i_never_count_an_unavailable_scope_read_as_empty(self) -> None:
+        self.assertIn(
+            "Never count unavailable reads as empty.", section("cards/plan.md", "Load the scope")
+        )
+
+    def test_a_failed_replay_blocks_ready_even_without_a_diff(self) -> None:
+        self.assertIn(
+            "Failed replay or unintended diff blocks ready.",
+            section("cards/land.md", "Before opening"),
+        )
+
+    def test_my_ready_dependent_pair_lands_together(self) -> None:
+        stacks = section("cards/land.md", "Stacks")
+        self.assertIn("Keep dependent drafts together across hand-backs", stacks)
+        self.assertIn("never queue the base first within a slice of two or three", stacks)
+        self.assertIn("Never link onto a queued PR", stacks)
+        land = section("cards/land.md", "Watch and land")
+        self.assertIn("whole ready stack once with `gh stack merge --squash --yes`", land)
+        self.assertIn("at most five consecutive entries", land)
+
+    def test_i_get_every_lens_on_the_same_draft_after_a_sibling_lands(self) -> None:
+        lenses = section("cards/review.md", "Lenses")
+        for phrase in (
+            "Pin the draft head and base SHAs once",
+            "contained lower tip",
+            "git merge-base origin/main <head>",
+            "wt.py new <run-dir> rv-<g>-a --detach --base <head> --group <g>",
+            "--detach --base <base>",
+            "--base-ref <base>",
+            "{{BASE}}",
+            "{{HEAD}}",
+        ):
+            self.assertIn(phrase, lenses)
+        self.assertNotRegex(lenses, r"--stale-ok|rebase first|--base-ref origin/main")
+        prompt = (SKILL_DIR / "templates/lens.md").read_text(encoding="utf-8")
+        self.assertIn("draft", prompt.split("## What", 1)[0])
+        self.assertIn("git diff {{BASE}}..{{HEAD}}", prompt)
+
+    def test_i_see_only_final_verified_heads_enter_the_queue(self) -> None:
+        submit = section("cards/land.md", "Final heads")
+        for phrase in (
+            "Wait for all layers in the slice to finish review and fixes.",
+            "No main sync or rebase through REVIEW and FIX",
+            "At SUBMIT before ready or arming",
+            "once if needed",
+            "gh stack sync",
+            "rebase an independent branch",
+            "reassess stamps and claims, rerun checks, probes and replay",
+            "Push updated heads.",
+            "headRefOid` matches local tip before waiting on CI.",
+            "Only then `gh pr ready <n>`.",
+        ):
+            self.assertIn(phrase, submit)
+            submit = submit.split(phrase, 1)[1]
+        self.assertIn("current-head checks green", section("cards/land.md", "Watch and land"))
+
+    def test_i_can_decide_packet_impact_for_each_group_before_approval(self) -> None:
+        plan = section("cards/plan.md", "Print the plan")
+        for phrase in (
+            "Intersect each group's predicted paths",
+            "scripts/codex_parser_stamp.py --files",
+            "exact matches or none",
+            "unknown on failed or incomplete reads",
+            "inapplicable without the command",
+            "Trace Codex callers.",
+            "For each hit show reachability and packet decision.",
+            "Changed derivation code requires re-freeze and fresh marks on merged `main`",
+            "compatibility proof (no derivation path, PR explanation, case-source tests on 3.12 to 3.15)",
+        ):
+            self.assertIn(phrase, plan)
+        review = (SKILL_DIR / "cards/review.md").read_text(encoding="utf-8")
+        self.assertIn(
+            "Recheck packet impact on each fix before pushing.", review.split("## Lenses")[0]
+        )
+        self.assertIn("including fixes", section("cards/land.md", "Before opening"))
+        self.assertIn("ask again if impact changes", section("cards/land.md", "Before opening"))
+
+    def test_i_see_expected_fix_time_before_review_begins(self) -> None:
+        estimate = section("cards/plan.md", "Estimate and models")
+        self.assertIn("both estimates", estimate)
+        self.assertIn(
+            "For standard and full adversarial include one fix round per group (assume 60 min given",
+            estimate,
+        )
+        self.assertIn("lens time separately", estimate)
+        self.assertIn("once on the critical path", estimate)
+        approved = section("cards/plan.md", "After approval")
+        self.assertIn("review_minutes=90 fix_minutes=60", approved)
+        self.assertIn("estimate_hours", approved)
+
+    def test_i_can_answer_in_plain_text_while_events_keep_flowing(self) -> None:
+        start = section("SKILL.md", "Start or resume")
+        self.assertIn("Always ask the owner in plain text", start)
+        self.assertIn("Never use blocking question dialogs", start)
+        self.assertIn("Re-arm the watcher", start)
+        self.assertIn("wait <run-dir> start|stop", start)
+        self.assertIn("Hold dependent work", start)
+
+    def test_i_can_exclude_only_the_worktree_folder_before_a_macos_batch(self) -> None:
+        setup = section(str(REPO_ROOT / "CONTRIBUTING.md"), "Development setup")
+        self.assertIn("On macOS", setup)
+        self.assertIn("only this checkout's hidden `.claude/worktrees` folder", setup)
+        self.assertIn("Spotlight", setup)
+        self.assertIn("won't index", setup)
+
+
 class SkillSizeTest(unittest.TestCase):
     def test_every_loaded_file_has_a_byte_budget_and_stays_within_it(self) -> None:
         for path in LOADED:
