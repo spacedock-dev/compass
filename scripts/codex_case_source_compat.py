@@ -401,4 +401,15 @@ COMPATIBLE_PARSER_STAMPS: dict[str, str] = {
     "7b29ce12bed6407d0e777427920ff216b2dbcb3b34de0137dec40ea51f89c320": (
         "d0f843f5f0ace2ad1e1eab635985b2fb9736a7ab84eb5ac289691901ba854c1e"
     ),
+    # Only a cited reply can reach the deleted creation wording check. The freeze returns an empty
+    # reply.
+    "ede53e636ccf3bc0d237027dc747f75a9e31cfba97aa15247c62ac9d99a16f18": (
+        "0caa9d16825a05d12f77650934caca822d7af2f29c12934a4c4e72abe6048e71"
+    ),
+    "41ac9e5e370be77900a7b110ab196ca809632c6349bcbf680131cdf857aa0d5d": (
+        "563daa281e0ec8e19f6d69eb189a560cdf3f09884d0a8b39b33d4738af94e056"
+    ),
+    "c2d783c9b6dce12a251898d6131fb58672e0d4a0ab74b08ab1f528b42883eda2": (
+        "54370a38dd6138076de60d23cd518d51a6c2fadd9d60e92c608d9e2f109214c4"
+    ),
 }
