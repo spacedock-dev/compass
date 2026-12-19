@@ -155,10 +155,22 @@ class WhatCannotBeACheckIsIgnoredAndDiagnoseSaysSo(ReaderChecksTestCase):
             {reader_checks.NOT_ONE_COMMAND_REASON}, {i["reason"] for i in report["ignored"]}
         )
 
+    def test_the_reader_cannot_list_a_bare_launcher_or_an_overflow(self) -> None:
+        self.assertTrue(project_context.listed_entry_refusal("nice")[0])
+        self.assertEqual((), project_context._listed_words("env env env env make verify"))
+
     def test_the_reader_cannot_list_a_check_behind_four_wrappers(self) -> None:
-        entries = ["env env env env make verify", "env env nice env make verify"]
+        entries = [
+            "env env env env make xyz",
+            "env env env nice make verify",
+            "env env nice env make verify",
+        ]
         self.list_checks({str(self.cwd): [*entries, "env nice env make test"]})
-        self.assertEqual(1, self.report()["listed"])
+        report = self.report()
+        self.assertEqual(1, report["listed"])
+        text = diagnostics.render_reader_checks(report)
+        self.assertEqual(len(entries), text.count("exceeds the three-wrapper limit"))
+        self.assertIn("remove a wrapper or list the inner command", text)
         for entry in entries:
             self.session.bash(entry, "ok")
         self.assertEqual([], self.titles())

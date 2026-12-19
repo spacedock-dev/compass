@@ -2667,6 +2667,8 @@ class StrippedCommand(NamedTuple):
     words: list[str]
     filtered: bool
     depth: int
+    overflow_start: int = 0
+    assignments: tuple[str, ...] = ()
 
     @property
     def over_limit(self) -> bool:
@@ -2680,11 +2682,13 @@ def strip_wrappers(
     listed: Mapping[str, frozenset[str]] | None = None,
     depth: int = 0,
 ) -> StrippedCommand:
-    """Keep the whole title on overflow. A suffix could look like a read when reopened."""
+    """On overflow retain only the masking boundary. No suffix can prove a read."""
     original = words
+    assignments: list[str] = []
     rtk = False
     while words:
         if ASSIGNMENT_RE.match(words[0]):
+            assignments.append(words[0])
             words = words[1:]
             continue
         program = os.path.basename(words[0])
@@ -2695,9 +2699,12 @@ def strip_wrappers(
             proxied = words[1:2] in (["proxy"], ["bypass"])
             words, rtk = unwrap_rtk(words), rtk or not proxied
         elif program in LAUNCH_WRAPPERS:
-            words = words[1:]
-            while words[:1] == ["-p"]:
-                words = words[1:]
+            if program == "command" and words[1:2] == ["--"]:
+                break
+            at = 1
+            while at < len(words) and words[at] == "-p":
+                at += 1
+            words = words[at:]
         elif listed and program in listed:
             words = skip_options(words[1:], listed[program])
         elif words[:2] == ["uv", "run"]:
@@ -2707,7 +2714,7 @@ def strip_wrappers(
         elif words[0] in ("npx", "bunx") or (shorthand and shorthand(words)):
             words = words[1:]
         elif program == "env":
-            command = _env_command(words[1:])
+            command = _env_command(words[1:], assignments)
             if command is None:
                 break
             words = command
@@ -2719,17 +2726,20 @@ def strip_wrappers(
             break
         depth += 1
         if depth > MAX_COMMAND_WRAPPERS:
-            return StrippedCommand(original, rtk, depth)
-    return StrippedCommand(words, rtk, depth)
+            return StrippedCommand([], rtk, depth, len(original) - len(words))
+    return StrippedCommand(words, rtk, depth, assignments=tuple(assignments))
 
 
-def _env_command(words: list[str]) -> list[str] | None:
+def _env_command(words: list[str], assignments: list[str]) -> list[str] | None:
     """The command `env` runs, past assignments, `-i`, `-u NAME` and `--`; None
     for any other option. `-S` re-splits a string and `-C` changes directory,
     so neither is a wrapper (owner, 2026-09-25)."""
     while words:
         word = words[0]
-        if ASSIGNMENT_RE.match(word) or word in ("-i", "--ignore-environment", "-"):
+        if ASSIGNMENT_RE.match(word):
+            assignments.append(word)
+            words = words[1:]
+        elif word in ("-i", "--ignore-environment", "-"):
             words = words[1:]
         elif word in ("-u", "--unset"):
             words = words[2:]
@@ -3082,12 +3092,16 @@ def read_only_command(words: list[str]) -> bool:
 _NEVER_FAILS_WORDS = frozenset({"sleep", "seq", "test", "[", "[["})
 
 
-def summary_words(line: str) -> list[str]:
+def summary_command(line: str) -> StrippedCommand:
     try:
         words = shlex.split(line)
     except ValueError:
         words = line.split()
-    command = strip_wrappers(words)
+    return strip_wrappers(words)
+
+
+def summary_words(line: str) -> list[str]:
+    command = summary_command(line)
     if command.over_limit or not command.words:
         return []
     head, *args = command.words

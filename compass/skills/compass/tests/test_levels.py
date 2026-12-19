@@ -12,8 +12,9 @@ from __future__ import annotations
 import unittest
 from typing import TYPE_CHECKING, Any
 from unittest import mock
+from uuid import uuid4
 
-from compass_runtime import levels, project_context, reading
+from compass_runtime import drift_view, levels, project_context, reading, records
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -1162,6 +1163,111 @@ class RecordedCreationTest(unittest.TestCase):
                             levels.NONE_OR_LOW, analyze(row, evidence([test], scan())).level
                         )
                     self.assertEqual([], self.commands((cmd, ""), codex=codex))
+
+    def test_the_reader_never_sees_a_login_value_after_overflow(self) -> None:
+        marker = uuid4().hex
+        for codex in (False, True):
+            for prefix in (
+                "timeout 5 env env env",
+                "env env env timeout 5",
+                "env env env uv run --python 3.12",
+                "env env env pipenv run",
+                "timeout 5 env env",
+            ):
+                with self.subTest(prefix=prefix, codex=codex):
+                    (fact,) = self.commands((f"{prefix} vault login {marker}", ""), codex=codex)
+                    title = project_context.for_page(fact)["summary"]
+                    self.assertNotIn(marker, title)
+                    if prefix == "timeout 5 env env":
+                        self.assertEqual("vault login …REDACTED", title)
+            line = "command -- env rtk git branch -vv"
+            (fact,) = self.commands((line, ""), codex=codex)
+            self.assertEqual(line, fact["summary"])
+
+    def test_the_reader_cannot_count_an_assignment_as_an_overflow_check(self) -> None:
+        for codex in (False, True):
+            for inner in ("sed -ni 1p f", "cat f"):
+                cmd = f"REPORT=./test.sh env env env env {inner}"
+                with self.subTest(cmd=cmd, codex=codex):
+                    facts = self.commands(("pytest -q", ""), (cmd, ""), codex=codex)
+                    (prior,) = (f for f in facts if f["summary"] == "pytest -q")
+                    (other,) = (f for f in facts if f is not prior)
+                    self.assertEqual(
+                        ("command", "not-recorded"), (other["subject"], other["result"])
+                    )
+                    self.assertTrue(prior["changed_after"])
+
+    def test_the_reader_gets_no_check_for_wrapped_collection_only(self) -> None:
+        for codex in (False, True):
+            for prefix in ("command env", "command env env"):
+                cmd = f"{prefix} PYTEST_ADDOPTS=--collect-only pytest"
+                with self.subTest(cmd=cmd, codex=codex):
+                    facts = self.commands(("pytest -q", ""), (cmd, ""), codex=codex)
+                    (prior,) = (f for f in facts if f["summary"] == "pytest -q")
+                    (other,) = (f for f in facts if f is not prior)
+                    self.assertEqual("command", other["subject"])
+                    self.assertTrue(prior["changed_after"])
+
+    def test_the_reader_cannot_prove_completion_from_an_old_overflow_pass(self) -> None:
+        for harness in ("claude", "codex"):
+            for inner in ("cat f", "gh issue view 1"):
+                with self.subTest(harness=harness, inner=inner):
+                    (fact,) = self.commands(("make build", ""), codex=harness == "codex")
+                    saved = dict(
+                        fact,
+                        subject="command",
+                        result="passed",
+                        summary=f"command env env env {inner}",
+                    )
+                    (terminal,) = drift_view.work_entries(
+                        {"harness": harness, "sid": "s"}, {"facts": [saved]}
+                    )
+                    (entry,) = reading.build_ledger([saved], harness, "s", tool_output={})
+                    self.assertTrue(terminal.work and entry["work"])
+                    self.assertFalse(terminal.read_only)
+                    result = reading.RESULT_CONSISTENT
+                    self.assertFalse(drift_view.check_supports(terminal, result, SAVE))
+                    self.assertFalse(reading.check_supports(entry, result, SAVE))
+                    row = a_reading(goal=criterion(result, saved["fact_id"]))
+                    self.assertEqual(
+                        levels.NOT_ENOUGH, analyze(row, evidence([saved], scan())).level
+                    )
+
+    def test_the_reader_can_repeat_launcher_options_without_copying_each_suffix(self) -> None:
+        class CountedWords(list[str]):
+            slices = 0
+
+            def __getitem__(self, key: Any) -> Any:
+                value = super().__getitem__(key)
+                if isinstance(key, slice):
+                    CountedWords.slices += 1
+                    return CountedWords(value)
+                return value
+
+        words = CountedWords(["command", *(["-p"] * 4096), "cat", "f"])
+        self.assertEqual(["cat", "f"], records.strip_wrappers(words).words)
+        self.assertLessEqual(CountedWords.slices, 10)
+
+    def test_the_reader_sees_overflow_even_for_directory_changes_and_echo(self) -> None:
+        for codex in (False, True):
+            for inner in ("cd sub", "echo ok"):
+                with self.subTest(codex=codex, inner=inner):
+                    (fact,) = self.commands(("command " * 4 + inner, ""), codex=codex)
+                    self.assertEqual(("command", "not-recorded"), (fact["subject"], fact["result"]))
+
+    def test_the_reader_can_reopen_a_blank_command_title(self) -> None:
+        for codex in (False, True):
+            (fact,) = self.commands(("make build", ""), codex=codex)
+            page = project_context.for_page(dict(fact, subject="command", summary=""))
+            self.assertFalse(page.get("read_only", False))
+
+    def test_the_reader_can_prefix_three_wrappers_with_an_assignment(self) -> None:
+        for codex in (False, True):
+            self.assertEqual(
+                [], self.commands(("A=1 command env rtk git branch -vv", ""), codex=codex)
+            )
+            (fact,) = self.commands(("A=1 command env env rtk git branch -vv", ""), codex=codex)
+            self.assertEqual(("command", "not-recorded"), (fact["subject"], fact["result"]))
 
     def test_the_reader_needs_a_fresh_test_after_a_fourth_wrapper(self) -> None:
         for codex in (False, True):
