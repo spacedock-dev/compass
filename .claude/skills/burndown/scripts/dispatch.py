@@ -275,25 +275,56 @@ def _snapshot_git(worktree: str, deadline: float, *args: str) -> bytes:
     return bytes(data)
 
 
-def _watched_config(listed: bytes, remotes: set[bytes], branch: bytes) -> bytes:
+def _watched_config(checkout: str, listed: bytes, remotes: set[bytes], branch: bytes) -> bytes:
     # --null --show-origin alternates origin and key/value records. Repeated settings
     # can override earlier ones, so keep Git's order and the original byte boundaries.
     fields = listed.split(b"\0")
     if fields.pop() or len(fields) % 2:
         raise ValueError
+    root = os.fsencode(os.path.realpath(checkout))
     watched = bytearray()
     pairs = iter(fields)
     for origin, entry in zip(pairs, pairs, strict=True):
         if not origin or not entry:
             raise ValueError
         if not _coordinator_tracking(entry, remotes, branch):
-            watched.extend(origin + b"\0" + entry + b"\0")
+            # Git reports .git/config in main and its absolute path in linked checkouts.
+            source = origin
+            if origin.startswith(b"file:"):
+                source = b"file:" + os.path.join(root, origin[5:])
+            watched.extend(source + b"\0" + entry + b"\0")
     return bytes(watched)
+
+
+def _checkouts(worktree: str, deadline: float) -> list[str]:
+    listing = _snapshot_git(worktree, deadline, "worktree", "list", "--porcelain", "-z")
+    if not listing.endswith(b"\0\0"):
+        raise ValueError
+    paths = []
+    for record in listing[:-2].split(b"\0\0"):
+        first, *attributes = record.split(b"\0")
+        path = first.removeprefix(b"worktree ")
+        if first == path or not os.path.isabs(path):
+            raise ValueError
+        if b"bare" not in attributes:
+            paths.append(os.fsdecode(path))
+    return paths
 
 
 def hooks_digest(worktree: str, launch_branch: str | None = None) -> dict[str, str] | None:
     """None means the comparison is incomplete, never that the config is unchanged."""
     deadline = time.monotonic() + CONFIG_TIMEOUT_S
+    options = ("config", "--null", "--show-origin", "--list")
+    remaining = CONFIG_MAX_BYTES
+
+    def read(checkout: str, *args: str) -> bytes:
+        nonlocal remaining
+        listed = _snapshot_git(checkout, deadline, *options, *args)
+        remaining -= len(listed)
+        if remaining < 0:
+            raise ValueError
+        return _watched_config(checkout, listed, remotes, branch)
+
     try:
         location = _snapshot_git(worktree, deadline, "rev-parse", "--git-common-dir")
         if not location.endswith(b"\n") or location == b"\n":
@@ -313,17 +344,23 @@ def hooks_digest(worktree: str, launch_branch: str | None = None) -> dict[str, s
         else:
             branch = bytes.fromhex(launch_branch)
         remotes = set(_snapshot_git(worktree, deadline, "remote").splitlines())
-        options = ("config", "--null", "--show-origin", "--list")
-        listed = _snapshot_git(worktree, deadline, *options, "--includes")
-        digest = hashlib.sha256(_watched_config(listed, remotes, branch))
+        digest = hashlib.sha256(read(worktree, "--includes"))
+        # Keep the delegate distinct. Sibling churn alone must not change the alarm.
+        delegate = os.path.realpath(worktree)
+        others = set()
+        for checkout in _checkouts(worktree, deadline):
+            if os.path.realpath(checkout) != delegate:
+                others.add(hashlib.sha256(read(checkout, "--includes")).digest())
+        others.discard(digest.digest())
+        for snapshot in sorted(others):
+            digest.update(b"\0checkout\0" + snapshot)
         # Retain the earlier alarm for edits to other checkouts' private files too.
         for path in [
             common / "config.worktree",
             *sorted(common.glob("worktrees/*/config.worktree")),
         ]:
             if path.is_file():
-                listed = _snapshot_git(worktree, deadline, *options, "--file", str(path))
-                digest.update(_watched_config(listed, remotes, branch))
+                digest.update(read(worktree, "--file", str(path)))
         for path in sorted((common / "hooks").glob("*")):
             if path.is_file() and not path.name.endswith(".sample"):
                 digest.update(path.name.encode())

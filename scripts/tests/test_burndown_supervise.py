@@ -734,7 +734,7 @@ class SupervisorFakeTest(TempDirTest):
     def test_the_coordinator_sees_only_the_active_branch_include_change(self) -> None:
         clone = self.config_repo(
             '[includeIf "onbranch:p4/g1"]\npath = active\n'
-            '[includeIf "onbranch:main"]\npath = inactive\n'
+            '[includeIf "onbranch:unused"]\npath = inactive\n'
         )
         worktree = add_worktree(clone, "b1", "p4/g1")
         target = clone / ".git" / "active"
@@ -744,6 +744,50 @@ class SupervisorFakeTest(TempDirTest):
         self.assertEqual(self.types(self.config_events(worktree, before)), [])
         target.write_text("[core]\nhooksPath = changed\n")
         self.assert_config_changed(worktree, before)
+
+    def assert_main_include_alarm(self, clone: Path) -> None:
+        delegate = add_worktree(clone, "b1", "p4/g1")
+        target = clone / ".git/extra"
+        target.write_text("[core]\nhooksPath = first\n")
+        probe = ("rev-parse", "--git-path", "hooks/pre-commit")
+        main_path = git(clone, *probe)
+        delegate_path = git(delegate, *probe)
+        before = dispatch.hooks_digest(str(delegate))
+        target.write_text("[core]\nhooksPath = second\n")
+        self.assertTrue(main_path != git(clone, *probe))
+        self.assertTrue(delegate_path == git(delegate, *probe))
+        events = self.config_events(delegate, before)
+        self.assertEqual(self.types(events), ["git_config_changed"])
+        self.assertEqual(set(events[0]), {"type", "seq", "t", "job"})
+
+    def test_the_coordinator_sees_an_include_active_only_on_main(self) -> None:
+        self.assert_main_include_alarm(
+            self.config_repo('[includeIf "onbranch:main"]\npath = extra\n')
+        )
+
+    def test_the_coordinator_sees_an_include_private_to_main(self) -> None:
+        clone = self.config_repo()
+        git(clone, "config", "extensions.worktreeConfig", "true")
+        git(clone, "config", "--worktree", "include.path", "extra")
+        self.assert_main_include_alarm(clone)
+
+    def test_the_coordinator_ignores_equivalent_checkouts_coming_and_going(self) -> None:
+        clone = self.config_repo("[include]\npath = extra\n")
+        (clone / ".git/extra").write_text("[core]\nhooksPath = shared\n")
+        before = dispatch.hooks_digest(str(clone))
+        sibling = add_worktree(clone, "detached sibling")
+        self.assertEqual(self.config_events(clone, before), [])
+        before = dispatch.hooks_digest(str(clone))
+        git(clone, "worktree", "remove", str(sibling))
+        self.assertEqual(self.config_events(clone, before), [])
+
+    def test_the_coordinator_is_warned_when_a_checkout_becomes_unavailable(self) -> None:
+        clone = self.config_repo()
+        sibling = add_worktree(clone, "sibling")
+        before = dispatch.hooks_digest(str(clone))
+        sibling.rename(sibling.with_name("moved"))
+        events = self.config_events(clone, before)
+        self.assertEqual([event.get("incomplete") for event in events], ["after"])
 
     def test_the_coordinator_sees_a_reversal_of_config_precedence(self) -> None:
         clone = self.config_repo()
@@ -774,6 +818,14 @@ class SupervisorFakeTest(TempDirTest):
                 events = self.config_events(clone, before)
                 self.assertEqual(self.types(events), ["git_config_changed"])
                 self.assertTrue(events[0].get("incomplete") == "after")
+
+    def test_the_coordinator_is_warned_when_checkouts_together_exceed_the_read_limit(self) -> None:
+        clone = self.config_repo("[example]\ntext = " + "x" * 6000 + "\n")
+        delegate = add_worktree(clone, "b1")
+        before = dispatch.hooks_digest(str(delegate))
+        with mock.patch.object(dispatch, "CONFIG_MAX_BYTES", 11000):
+            events = self.config_events(delegate, before)
+        self.assertEqual([event.get("incomplete") for event in events], ["after"])
 
     def test_the_coordinator_sees_a_change_even_without_a_remote_reading(self) -> None:
         clone = self.config_repo()
@@ -838,6 +890,8 @@ class SupervisorFakeTest(TempDirTest):
             ("empty origin", "--includes", b"\0key\0", b"", 0),
             ("empty entry", "--includes", b"file:fixture\0\0", b"", 0),
             ("unterminated", "--includes", valid + b"partial", b"", 0),
+            ("truncated list", "--porcelain", b"worktree /\0bare\0", b"", 0),
+            ("relative checkout", "--porcelain", b"worktree relative\0bare\0\0", b"", 0),
             ("common directory", "--git-common-dir", b".git", b"", 0),
         ):
             with self.subTest(case=case):

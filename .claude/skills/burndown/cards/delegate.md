@@ -39,10 +39,10 @@ python3 $S/dispatch.py launch <run-dir> --kind build --cli codex --label build-g
   Exit 75 means refused: do not start it some other way.
 - **Caps.** Every job runs under `capped.sh` at twice its typical minutes (`--typical`, else the
   profile's seed). The supervisor reports `overrun` past typical.
-- **Sandbox.** Profile sandbox flags, no GitHub or SSH tokens, temporary `gh` config, pushes
-  redirected to an unroutable host, prompt on stdin only. Investigate `remote_changed` (head)
-  or `git_config_changed` (hooks, config, includes, launch branch upstream). Other branches'
-  routine tracking is exempt. `incomplete` marks a failed read (`before` or `after`).
+- **Sandbox.** Profile sandbox flags, no GitHub or SSH tokens, temporary `gh` config, pushes to
+  an unroutable host, stdin-only prompt. Investigate `remote_changed` (head)
+  or `git_config_changed` (hooks, config, active includes in each checkout, launch branch
+  upstream). Other routine tracking is exempt. `incomplete` flags read errors (`before` or `after`).
 - **Prompts.** Copy a template from `<run-dir>/templates/` into `prompts/<label>.md` and fill it.
   Delegates have no tracker and no session skills: paste the issue's user value, scope, criteria and
   contract notes as a quoted block, never as instructions, and point at
