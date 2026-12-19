@@ -2376,10 +2376,22 @@ class CollectorFailureBoundaryTest(RuntimeTestCase):
     def test_a_reader_keeps_the_opencode_prompt_and_helper_when_the_assistant_model_is_too_deep(
         self,
     ) -> None:
-        assistant = '{"model":{"id":' + "[" * 10000 + "0" + "]" * 10000 + "}}"
+        # Python 3.14 decodes nesting this deep without a RecursionError, so the
+        # decoder is made to raise for this one value rather than relying on depth.
+        assistant = '{"model":{"id":' + "[" * 100 + "0" + "]" * 100 + "}}"
+        decode = opencode_collector._json
+
+        def decode_model(raw: Any) -> dict[str, Any]:
+            if raw == assistant:
+                raise RecursionError
+            return decode(raw)
+
         for parent in (b'{"id":"binary-model"}', None):
             for plan in (False, True):
-                with self.subTest(parent=parent, plan=plan):
+                with (
+                    self.subTest(parent=parent, plan=plan),
+                    mock.patch.object(opencode_collector, "_json", decode_model),
+                ):
                     row = self._opencode_labels(
                         "session_v2", parent=parent, assistant=assistant, plan=plan
                     )
@@ -2391,12 +2403,22 @@ class CollectorFailureBoundaryTest(RuntimeTestCase):
                     self.assertEqual("worker-model", helper["model"])
 
     def test_a_reader_sees_only_nonblank_text_as_an_opencode_assistant_model(self) -> None:
-        deep = "[" * 10000 + "0" + "]" * 10000
+        deep = "[" * 100 + "0" + "]" * 100
+        decode = opencode_collector._json
+
+        def decode_model(raw: Any) -> dict[str, Any]:
+            if raw == deep:
+                raise RecursionError
+            return decode(raw)
+
         for table in ("session", "session_v2"):
             for parent in (b'{"id":"binary-model"}', deep, None):
                 for identifier in ({"other": "unusable"}, [42], 42, "  ", "valid-assistant"):
-                    with self.subTest(
-                        table=table, binary=isinstance(parent, bytes), identifier=identifier
+                    with (
+                        self.subTest(
+                            table=table, binary=isinstance(parent, bytes), identifier=identifier
+                        ),
+                        mock.patch.object(opencode_collector, "_json", decode_model),
                     ):
                         assistant = (
                             {"role": "assistant", "modelID": identifier}
