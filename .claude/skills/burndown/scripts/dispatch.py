@@ -208,11 +208,11 @@ def build_command(  # noqa: PLR0913 - mirrors the launch arguments one to one
 # changed nothing. Everything else is hashed: an allowlist of risky keys missed `diff.external`,
 # `pager.*`, `branch.*.pushRemote` and others that run code or redirect a push. `branch.*.remote`
 # stays hashed unless it names a configured remote, since a URL there redirects a plain push.
-def _coordinator_tracking(entry: bytes, remotes: set[bytes]) -> bool:
+def _coordinator_tracking(entry: bytes, remotes: set[bytes], branch: bytes) -> bool:
     key, _, value = entry.partition(b"\n")
     section, _, rest = key.partition(b".")
     subsection, _, variable = rest.rpartition(b".")
-    if section.lower() != b"branch" or not subsection:
+    if section.lower() != b"branch" or not subsection or subsection == branch:
         return False
     variable = variable.lower()
     return variable == b"merge" or (variable == b"remote" and (value in remotes or value == b"."))
@@ -269,7 +269,7 @@ def _snapshot_git(worktree: str, deadline: float, *args: str) -> bytes:
     return bytes(data)
 
 
-def _watched_config(listed: bytes, remotes: set[bytes]) -> bytes:
+def _watched_config(listed: bytes, remotes: set[bytes], branch: bytes) -> bytes:
     # --null --show-origin alternates origin and key/value records. Repeated settings
     # can override earlier ones, so keep Git's order and the original byte boundaries.
     fields = listed.split(b"\0")
@@ -280,7 +280,7 @@ def _watched_config(listed: bytes, remotes: set[bytes]) -> bytes:
     for origin, entry in zip(pairs, pairs, strict=True):
         if not origin or not entry:
             raise ValueError
-        if not _coordinator_tracking(entry, remotes):
+        if not _coordinator_tracking(entry, remotes, branch):
             watched.extend(origin + b"\0" + entry + b"\0")
     return bytes(watched)
 
@@ -295,10 +295,18 @@ def hooks_digest(worktree: str) -> str | None:
         common = Path(os.fsdecode(location[:-1]))
         if not common.is_absolute():
             common = Path(worktree) / common
+        # Keep the delegate's tracking even when its upstream names a known remote.
+        head = _snapshot_git(worktree, deadline, "rev-parse", "--symbolic-full-name", "HEAD")
+        if head == b"HEAD\n":  # detached
+            branch = b""
+        elif head.startswith(b"refs/heads/") and head.endswith(b"\n"):
+            branch = head[:-1].removeprefix(b"refs/heads/")
+        else:
+            return None
         remotes = set(_snapshot_git(worktree, deadline, "remote").splitlines())
         options = ("config", "--null", "--show-origin", "--list")
         listed = _snapshot_git(worktree, deadline, *options, "--includes")
-        digest = hashlib.sha256(_watched_config(listed, remotes))
+        digest = hashlib.sha256(_watched_config(listed, remotes, branch))
         # Retain the earlier alarm for edits to other checkouts' private files too.
         for path in [
             common / "config.worktree",
@@ -306,7 +314,7 @@ def hooks_digest(worktree: str) -> str | None:
         ]:
             if path.is_file():
                 listed = _snapshot_git(worktree, deadline, *options, "--file", str(path))
-                digest.update(_watched_config(listed, remotes))
+                digest.update(_watched_config(listed, remotes, branch))
         for path in sorted((common / "hooks").glob("*")):
             if path.is_file() and not path.name.endswith(".sample"):
                 digest.update(path.name.encode())
@@ -317,11 +325,22 @@ def hooks_digest(worktree: str) -> str | None:
 
 
 def remote_head(worktree: str) -> str | None:
-    with contextlib.suppress(BurndownError, OSError, subprocess.SubprocessError):
-        branch = bdlib.git(worktree, "symbolic-ref", "--quiet", "--short", "HEAD").strip()
+    def read(*args: str, timeout: int = 120) -> str:
+        # Git can echo arbitrary config bytes on stderr, even on a failed lookup.
+        result = subprocess.run(
+            [shutil.which("git") or "git", "-C", worktree, *args],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            timeout=timeout,
+            check=True,
+        )
+        return result.stdout.decode("utf-8").strip()
+
+    with contextlib.suppress(UnicodeDecodeError, OSError, subprocess.SubprocessError):
+        branch = read("symbolic-ref", "--quiet", "--short", "HEAD")
         if branch:
-            out = bdlib.git(worktree, "ls-remote", "origin", f"refs/heads/{branch}", timeout=30)
-            return out.split()[0] if out.strip() else ""
+            out = read("ls-remote", "origin", f"refs/heads/{branch}", timeout=30)
+            return out.split()[0] if out else ""
     return None
 
 
