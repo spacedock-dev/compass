@@ -59,6 +59,12 @@ def _json(raw: Any) -> dict[str, Any]:
         return {}
 
 
+def _assistant_model(identifier: Any) -> str | None:
+    if not isinstance(identifier, str) or not identifier.strip():
+        return None
+    return records.safe_text(identifier, sessions.MODEL_CAP_CHARS).strip() or None
+
+
 def _session_model(raw: Any) -> str | None:
     """The model on a `session` or `session_v2` row.
 
@@ -69,9 +75,13 @@ def _session_model(raw: Any) -> str | None:
     the column is untyped text and an older build's spelling is not measured
     here.
     """
-    if not raw:
+    if not isinstance(raw, str) or not raw:
         return None
-    data = _json(raw)
+    try:
+        data = _json(raw)
+    except RecursionError:
+        # The bare-name fallback would publish the opening brackets.
+        return None
     ident = data.get("id") if data else raw
     return records.safe_text(ident, sessions.MODEL_CAP_CHARS).strip() or None
 
@@ -338,11 +348,12 @@ def _v2_history(
         elif role == "assistant":
             events.append((activity[message["id"]], False))
             if message["assistant_data"] is not None:
-                data = records.as_dict(_json(message["assistant_data"]).get("model"))
-                from_message = (
-                    records.safe_text(data.get("id"), sessions.MODEL_CAP_CHARS).strip()
-                    or from_message
-                )
+                try:
+                    data = records.as_dict(_json(message["assistant_data"]).get("model"))
+                except RecursionError:
+                    gaps.add(sessions.UNREAD_HISTORY)
+                    continue
+                from_message = _assistant_model(data.get("id")) or from_message
         elif role != "synthetic":
             gaps.add(sessions.UNREAD_HISTORY)
     return first_prompt, first_at, last_prompt, model or from_message, events
@@ -407,8 +418,10 @@ def collect(
                     if running:
                         title = r["title"]
                         label = records.redact_clip(title, 70) if isinstance(title, str) else ""
+                        if not label.strip():
+                            label = "subagent"
                         children.setdefault(r["parent_id"], []).append(
-                            (label or "subagent", upd, _session_model(r["model"]))
+                            (label, upd, _session_model(r["model"]))
                         )
                 else:
                     tops.append((r, upd))
@@ -533,10 +546,7 @@ def collect(
                                     # a row can carry none while its transcript
                                     # still names what ran.
                                     from_message = (
-                                        records.safe_text(
-                                            data.get("modelID"), sessions.MODEL_CAP_CHARS
-                                        ).strip()
-                                        or from_message
+                                        _assistant_model(data.get("modelID")) or from_message
                                     )
                         except sqlite3.Error:
                             # The turn, the prompt and the model fallback all ride
