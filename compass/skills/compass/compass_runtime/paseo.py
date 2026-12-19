@@ -576,18 +576,36 @@ def _unchecked_step(row: Row, view: Row, has_lines: bool) -> str:
     return drift_steps.ABSENCE["not-checked"]
 
 
-def _first_check(board: Row, row: Row, now: float) -> Row | None:
+def _check_step(board: Row, row: Row, now: float) -> Row:
+    refusal = terminal_drift.press_refusal(board, row, now)
+    if refusal == terminal_drift.ANNOTATIONS_OFF:
+        return {
+            "kind": "wait",
+            "sentence": (
+                "Annotations are off for this run. Start without --no-annotations to type "
+                "a goal and an expected output here."
+            ),
+            "control": None,
+        }
     route = board.get("reading_routes", {}).get(row["harness"])
     if route is None:
-        return None
+        return {"kind": "wait", "sentence": terminal_drift.ROUTE_UNREAD, "control": None}
     if not route.get("provider"):
         return dict(drift_steps.panel_step("noReader", press=False, paused=False))
-    refusal = terminal_drift.press_refusal(board, row, now)
+    if refusal == terminal_drift.NO_WORDS:
+        return {
+            "sentence": "Choose Edit goal and save a goal to check progress.",
+            "control": "goal-editor",
+        }
     if not refusal:
         return {
             "kind": "check-progress",
             **drift_steps.panel_step("checkFirst", press=True, paused=False),
         }
+    return _check_refusal(board, refusal, now)
+
+
+def _check_refusal(board: Row, refusal: str, now: float) -> Row:
     # DriftLevelView points to Resume even when the press itself stops at a hold.
     policy = board.get("reading")
     policy_refusal = terminal_drift.policy_reason(policy, now)
@@ -898,7 +916,7 @@ def _panel_steps(
     entries: list[drift_view.Entry],
     scan: Row,
     answer: str,
-    now: float,
+    check: Row,
 ) -> tuple[Row | None, dict[str, drift_steps.Step]]:
     # Views outside the blocked goal and line cases can omit the step. Reuse the scan
     # selector there without treating a missing count as zero.
@@ -917,14 +935,23 @@ def _panel_steps(
 
     policy = board.get("reading") or {}
     paused = policy.get("off") is True or policy.get("reason") == "model-calls-paused"
-    route = board.get("reading_routes", {}).get(row["harness"])
-    press = bool(route and route.get("provider"))
+    press = check.get("kind") == "check-progress"
+
+    def offered(step: str) -> str | None:
+        return None if not press and step in ("checkAgain", "checkAgainNow", "tryAgain") else step
+
     next_step = None
     if step == "checkFirst":
-        next_step = _first_check(board, row, now)
+        next_step = (
+            check if board.get("reading_routes", {}).get(row["harness"]) is not None else None
+        )
     elif step:
         step = "nameResult" if view.get("goal_messages_only") else recorded(step)
-        next_step = _card_step(step, press=press, paused=paused, levelled=row["harness"] != "codex")
+        next_step = (
+            _card_step(step, press=press, paused=paused, levelled=row["harness"] != "codex")
+            if offered(step)
+            else check
+        )
     if (view.get("stale") or {}).get("kind") == "intent":
         return next_step, {}
     line_names = {
@@ -946,6 +973,7 @@ def _panel_steps(
     line_steps = {
         key: drift_steps.panel_step(name, press=False, paused=paused)
         for key, name in line_names.items()
+        if offered(name)
         # With no saved line the goal row and a card about the goal are one step, though the card's
         # sentence can carry the level note the row never does. A saved line's row stays: it says
         # which line the card's "this line" means.
@@ -1046,21 +1074,22 @@ def panel(
         draft = _whole_draft(app, session, draft)
 
     now = app.clock()
+    check = _check_step(board, row, now)
     next_step, line_steps = (
-        _panel_steps(step, board, row, view, entries, scan, answer, now)
+        _panel_steps(step, board, row, view, entries, scan, answer, check)
         if available
         else (None, {})
     )
     panel_session = {field: row.get(field) for field in _SESSION_FIELDS}
-    # Paseo checks this flag again before posting. Keep a live hold intact, but
-    # once it expires only the admitted first check can clear the block.
-    if step == "checkFirst" and terminal_drift._withheld(row, now) is None:  # noqa: SLF001
-        ok = (next_step or {}).get("kind") == "check-progress"
+    # A quiet monitor can allow a press and an Edit step can accompany a refusal.
+    # Preserve the board's hold metadata only while that hold is live.
+    if terminal_drift._withheld(row, now) is None:  # noqa: SLF001
+        ok = check.get("kind") == "check-progress"
         panel_session["reading_eligibility"] = {
             "ok": ok,
             "reason": None,
             "until": None,
-            "sentence": None if ok or not next_step else next_step["sentence"],
+            "sentence": None if ok else check["sentence"],
         }
     history = _history(entry, row) if readable else None
     keep = None
