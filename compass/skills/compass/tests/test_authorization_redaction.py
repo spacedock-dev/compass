@@ -110,10 +110,18 @@ class APersonSharingAuthorization(unittest.TestCase):
 
     def test_a_person_can_split_an_escaped_curl_scheme_and_value_across_arguments(self) -> None:
         for scheme in ("%42asic", "Ba%73ic", "Ba%C5%BFic", "T%6fken", "%42earer"):
-            words = ["curl", "-H", "Authorization:", scheme, _LOGIN, "https://example.test"]
-            with self.subTest(scheme=scheme):
-                self.assertEqual([*words[:4], "…REDACTED", words[-1]], records.mask_words(words))
-                self.assertEqual([_LOGIN], records.masked_values(words))
+            for header in (
+                ["curl", "-H", "Authorization:"],
+                ["curl", "-H", "Proxy-Authorization:"],
+                ["curl", "--header=Authorization:"],
+                ["git", "-c", "http.extraheader=Authorization:"],
+                ["curl", "-HAuthorization:"],
+            ):
+                words = [*header, scheme, _LOGIN, "https://example.test"]
+                with self.subTest(header=header, scheme=scheme):
+                    expected = [*header, scheme, "…REDACTED", words[-1]]
+                    self.assertEqual(expected, records.mask_words(words))
+                    self.assertEqual([_LOGIN], records.masked_values(words))
 
     def test_a_person_keeps_a_key_that_looks_like_an_escaped_scheme_private(self) -> None:
         for header in ("X-Api-Key:", "Cookie:"):
@@ -127,7 +135,7 @@ class APersonSharingAuthorization(unittest.TestCase):
 
     def test_a_person_can_wrap_a_basic_value_between_encoded_padding_marks(self) -> None:
         for scheme in ("Basic", "Ba\u017fic", "%42asic", "Ba%C5%BFic"):
-            for sep in ("\n", "\r\n  "):
+            for sep in ("\n", "\r", "\r\n  "):
                 for prefix in (f"Authorization: {scheme} ", f"Authorization%3A+{scheme}+"):
                     raw = prefix + "TestAbCdTestAbCdAA%3D" + sep + "%3d then retry"
                     expected = prefix + "…REDACTED then retry"
@@ -148,6 +156,18 @@ class APersonSharingAuthorization(unittest.TestCase):
                 self.assertEqual(expected, records.redact_secrets(raw))
                 self.assertEqual(expected.replace("\n", " "), records.safe_text(raw, 4000))
                 self.assertEqual(expected.replace("\n", " "), records.mask_prose(raw))
+
+    def test_a_person_can_wrap_encoded_padding_without_a_basic_scheme(self) -> None:
+        value = "TestAbCdAA%3D\n%3D"
+        password = "password=" + value
+        self.assertEqual("password=…REDACTED\n%3D", records.redact_secrets(password))
+        self.assertEqual("password=…REDACTED %3D", records.safe_text(password, 4000))
+        self.assertEqual("…REDACTED …REDACTED", records.mask_prose(password))
+
+        header = "Authorization: " + value
+        self.assertEqual("Authorization: …REDACTED\n%3D", records.redact_secrets(header))
+        self.assertEqual("Authorization: TestAbCdAA%3D …REDACTED", records.safe_text(header, 4000))
+        self.assertEqual("Authorization: …REDACTED %3D", records.mask_prose(header))
 
     def test_a_person_can_escape_a_curl_header_without_publishing_its_value(self) -> None:
         for scheme in ("Basic", "Token", "Bearer", "Negotiate"):
