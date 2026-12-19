@@ -2006,7 +2006,10 @@ def _refused_entry(value: Any) -> bool:
     """
     if not isinstance(value, dict):
         return False
-    if isinstance(value.get("sid"), str) and session_id_refusal(value.get("harness"), value["sid"]):
+    sid = value.get("sid")
+    if type(sid) in (int, float) or (
+        isinstance(sid, str) and session_id_refusal(value.get("harness"), sid)
+    ):
         return True
     key = _key(value.get("harness"), value.get("sid"))
     raw = value.get("revisions")

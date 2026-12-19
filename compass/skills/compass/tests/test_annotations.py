@@ -121,6 +121,40 @@ class AnnotationStoreTest(unittest.TestCase):
         path = Path(annotation_store.store_path(self.config))
         self.assertIn(legacy, json.loads(path.read_bytes())["entries"])
 
+    def test_a_reader_keeps_numeric_id_notes_off_text_rows_and_on_disk(self) -> None:
+        records = [
+            {
+                "harness": harness,
+                "sid": sid,
+                "group": "Work",
+                "revisions": [{"n": 1, "at": 5, "goal": "Repair pump", "lines": []}],
+                "extra": 1,
+            }
+            for harness, sid in (("pi", 42), ("codex", 43))
+        ]
+        self.assertTrue(annotation_store.save(self.config, (), raw=records))
+        entries = annotation_store.load(self.config)
+        for record in records:
+            harness, sid = record["harness"], record["sid"]
+            with self.subTest(harness=harness):
+                row: dict[str, Any] = {"harness": harness, "sid": str(sid)}
+                aggregate._attach_annotations([row], entries)
+                self.assertEqual(("", None), (row["annotation_goal"], row["group"]))
+            with self.subTest(writer=harness):
+                result = annotation_store.set_group(
+                    self.config, self.state, harness, sid, group="New"
+                )
+                self.assertEqual("refused", result)
+
+        self.assertEqual(
+            "stored",
+            annotation_store.set_group(self.config, self.state, "pi", "other", group="Other"),
+        )
+        saved = json.loads(Path(annotation_store.store_path(self.config)).read_bytes())["entries"]
+        for record in records:
+            with self.subTest(retained=record["harness"]):
+                self.assertIn(record, saved)
+
     def test_a_reader_cannot_group_a_transcript_replaced_during_the_save(self) -> None:
         args = (self.config, self.state)
         self.assertEqual("stored", annotation_store.annotate(*args, "pi", "other", goal="Mine"))
