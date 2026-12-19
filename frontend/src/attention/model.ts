@@ -914,3 +914,21 @@ export function attentionAnnouncement(
   if (!parts.length) parts.push('0 need you', '0 at risk');
   return `Attention updated: ${parts.join(', ')}`;
 }
+
+export interface Receipt {
+  readonly identity: { readonly harness: string; readonly sid: string };
+  readonly titleText: string;
+  readonly text: string;
+  readonly canUndo: boolean;
+  readonly rowError: boolean;
+  readonly warning: boolean;
+  readonly at: number;
+}
+
+export function recordReceipt(previous: ReadonlyMap<string, Receipt>, id: string, value: Receipt) {
+  const at = value.at;
+  return new Map<string, Receipt>([
+    [id, value],
+    ...[...previous].filter(([key, other]) => key !== id && other.at === at),
+  ]);
+}

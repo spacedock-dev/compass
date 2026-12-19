@@ -15,7 +15,7 @@ import { selectDataStatus } from '../store/selectors';
 import { RouteAnchor } from '../sessions';
 import { CommandReportsSection, CoverageBlock } from './Coverage';
 import { RiskItem, SessionItem } from './Items';
-import type { AttentionModel } from './model';
+import { type AttentionModel, type Receipt, recordReceipt } from './model';
 import { boardReports } from './reports';
 import { selectAttention, selectAttentionSelection, type AttentionSelection } from './select';
 import { riskSubject, modelQuotaRisk } from './subjects';
@@ -125,16 +125,6 @@ function Title() {
 
 const REFRESH_WARNING = 'Compass could not update the board. To try again, press Refresh.';
 
-interface Receipt {
-  readonly identity: { readonly harness: string; readonly sid: string };
-  readonly titleText: string;
-  readonly text: string;
-  readonly canUndo: boolean;
-  readonly rowError: boolean;
-  readonly warning: boolean;
-  readonly at: number;
-}
-
 function undoKey(id: string) {
   return `attention:undo:${id}`;
 }
@@ -193,9 +183,10 @@ function Board({
     [quotaOff, data],
   );
   const [receipts, setReceipts] = useState(new Map<string, Receipt>());
-  // The latest receipt keeps its ordinary Undo even after the board removes the row.
+  // A rejected mark must not displace the last saved row’s Undo when a board arrives.
+  const latest = [...receipts.values()].find((action) => !action.rowError);
   const actions = new Map(
-    [...receipts].filter(([, action], index) => index === 0 || action.at === accepted),
+    [...receipts].filter(([, action]) => action === latest || action.at === accepted),
   );
 
   async function mark(
@@ -231,19 +222,15 @@ function Board({
         warning: !saved && undo && actions.get(id)?.at === at && Boolean(actions.get(id)?.warning),
       };
       function record(value: Receipt) {
-        setReceipts(
-          (previous) =>
-            new Map([
-              [id, value],
-              ...[...previous].filter(([key, other]) => key !== id && other.at === at),
-            ]),
-        );
+        setReceipts((previous) => recordReceipt(previous, id, value));
       }
       record(receipt);
       controls.announce(key, message);
       if (saved) {
         await runtime.refresh();
-        if (runtime.store.getSnapshot().failures) record({ ...receipt, warning: true });
+        // A board accepted during the spinner can predate the write.
+        const snapshot = runtime.store.getSnapshot();
+        if (snapshot.failures) record({ ...receipt, at: snapshot.acceptedCount, warning: true });
       }
     } finally {
       runtime.pending.end(key, token);
@@ -253,10 +240,14 @@ function Board({
   function rowMark(row: ObservedSession, text: string) {
     if (data?.dismiss !== true) return {};
     const id = sessionKey(row);
-    const action = actions.get(id);
+    const action = receipts.get(id);
     const unresolved = action?.at === accepted;
     return {
-      onMark: () => void mark(row, text),
+      onMark: () =>
+        void mark(
+          { ...row, titleText: row.project ? row.titleText + ' · ' + row.project : row.titleText },
+          text,
+        ),
       markPending: pending === markKey(row),
       markError:
         pending === markKey(row)
@@ -267,7 +258,7 @@ function Board({
               ? REFRESH_WARNING
               : undefined,
       markDisabled: pending !== undefined || (unresolved && action.canUndo),
-      markFallback: action?.canUndo ? undoKey(id) : 'attention:title',
+      markFallback: actions.get(id)?.canUndo ? undoKey(id) : 'attention:title',
     };
   }
 

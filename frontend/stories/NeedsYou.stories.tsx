@@ -196,6 +196,7 @@ function Example({
     | 'missing'
     | 'failed'
     | 'partial'
+    | 'same-title'
     | 'wait-and-dirty'
     | 'ended-collision';
   readonly removeOnWrite?: boolean;
@@ -238,6 +239,10 @@ function Example({
         sessions: [board.sessions.find(({ sid }) => sid === 'untimed')],
         harnesses: [failed, { key: 'codex', discovered: true }],
       };
+    if (collection === 'same-title') {
+      const review = board.sessions.find(({ sid }) => sid === 'review');
+      payload = { ...board, sessions: [review, { ...review, sid: 'second', project: 'acme/web' }] };
+    }
     if (collection === 'wait-and-dirty')
       payload = {
         ...board,
@@ -1044,7 +1049,7 @@ export const ReaderKeepsUndoWhenMarkAsReadFails: Story = {
     await second.findByText('Compass could not save that change.');
     await expect(first.getByRole('button', { name: 'Dismiss' })).toBeDisabled();
     await expect(canvas.getByRole('button', { name: 'Undo' })).toHaveAccessibleDescription(
-      'Review pull request #482',
+      'Review pull request #482 · acme/api',
     );
     await refresh?.();
     await expect(first.getByText(/press Refresh/)).toBeVisible();
@@ -1052,6 +1057,28 @@ export const ReaderKeepsUndoWhenMarkAsReadFails: Story = {
     await refresh?.();
     await waitFor(() => expect(first.queryByText(/press Refresh/)).toBeNull());
     await expect(first.getByRole('button', { name: 'Dismiss' })).toBeEnabled();
-    await expect(canvas.queryByRole('button', { name: 'Undo' })).toBeNull();
+    await expect(second.getByText('Compass could not save that change.')).toBeVisible();
+    await expect(second.getByRole('button', { name: 'Mark as read' })).toBeEnabled();
+    await expect(canvas.getByRole('button', { name: 'Undo' })).toHaveAccessibleDescription(
+      'Review pull request #482 · acme/api',
+    );
+  },
+};
+
+export const ReaderCanTellSameTitledUndosApart: Story = {
+  play: async ({ canvasElement, mount }) => {
+    await mount(<Example collection="same-title" beforeRefresh={async () => false} />);
+    const canvas = within(canvasElement);
+    const buttons = await canvas.findAllByRole('button', { name: 'Dismiss' });
+    await expect(buttons).toHaveLength(2);
+    for (const button of buttons) {
+      await userEvent.click(button);
+      await within(button.closest('article') as HTMLElement).findByText(/press Refresh/);
+    }
+    for (const project of ['acme/api', 'acme/web']) {
+      const label = 'Review pull request #482 · ' + project;
+      await expect(canvas.getByText(label)).toBeVisible();
+      await expect(canvas.getByRole('button', { name: 'Undo', description: label })).toBeVisible();
+    }
   },
 };

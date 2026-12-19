@@ -9,6 +9,7 @@ import {
   ROUTE,
   byAction,
   driftBoard,
+  fact,
   json,
   mountDrift,
   press,
@@ -433,6 +434,61 @@ describe('notices and the durable off switch', () => {
     at: 1000,
   };
 
+  it('shows the reader the previous recipient when a stale refusal clears', async () => {
+    const page = mountDrift({
+      routes: {
+        '/api/reading': () => json({ ok: true, job: { id: 'j1', steps: [] }, notice }, 202),
+      },
+    });
+    await page.settle();
+    await press(byAction('reading-ask'));
+    await page.settle();
+
+    const data = page.state.data as object;
+    await page.poll({ ...data, generated: 1100, reading_check: 'failed' });
+    await press(byAction('reading-ask'));
+    await page.settle();
+    expect(textOf('#next-cockpit-reading-refused')).toContain('unavailable in this build');
+    await page.poll({ ...data, generated: 1150, reading_check: 'passed' });
+    await page.settle();
+
+    await page.poll({
+      ...(page.state.data as object),
+      generated: 1200,
+      reading_jobs: { 'claude:s1': { id: 'j1', steps: [] } },
+    });
+    expect(textOf('[data-next-reading-notice]')).toContain('first.example');
+  });
+
+  it('shows the reader the previous recipient after Leave it', async () => {
+    const page = mountDrift({
+      facts: [fact('d1', 995, { summary: 'Do it the careful way' })],
+      session: { annotation_goal_saved_at: 500, annotation_at: 500 },
+      payload: {
+        reading: { providers: { claude: true }, words: { claude: true }, used: 0, limit: 10 },
+        reading_routes: { claude: ROUTE },
+      },
+      routes: {
+        '/api/direction': () => json({ ok: true, text: 'Do it the careful way', clipped: false }),
+        '/api/annotate': () => json({ ok: true, outcome: 'stored', persisted: true, revision: 4 }),
+        '/api/reading': () => json({ ok: true, job: { id: 'j1', steps: [] }, notice }, 202),
+      },
+    });
+    await page.settle();
+    await press(byAction('reading-ask'));
+    await page.settle();
+
+    await press(byAction('direction-keep'));
+    await page.settle();
+
+    await page.poll({
+      ...(page.state.data as object),
+      generated: 1200,
+      reading_jobs: { 'claude:s1': { id: 'j1', steps: [] } },
+    });
+    expect(textOf('[data-next-reading-notice]')).toContain('first.example');
+  });
+
   it('keeps the reader from retrying an outdated check after the board refreshes', async () => {
     let first = true;
     const page = mountDrift({
@@ -472,6 +528,7 @@ describe('notices and the durable off switch', () => {
   });
 
   it.each([
+    ['no recipient for a numeric job ID', 123, '123', false, null],
     ['no recipient for another tab', 'j1', 'j2', false, null],
     ['no recipient from an unbound receipt', null, 'j2', false, null],
     ['no recipient when both IDs are empty', '', '', false, null],

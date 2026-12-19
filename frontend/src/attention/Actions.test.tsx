@@ -1,6 +1,7 @@
 import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import { mountShell } from '../shell/testing';
+import { recordReceipt } from './model';
 
 const waiting = {
   harness: 'claude',
@@ -176,4 +177,119 @@ it('keeps the reader’s warnings until an accepted board and never revives them
   page.backend.failing = true;
   await refresh();
   expect(screen.queryByText(/press Refresh/)).toBeNull();
+});
+
+const reply = (persisted: boolean) => ({
+  kind: 'ok' as const,
+  body: { ok: true, persisted },
+  status: 200,
+  revision: '',
+});
+
+it('keeps the saved Undo and lets the reader retry the rejected row after recovery', async () => {
+  const page = mountShell({ hash: '#n=attention', data: board });
+  await page.settle();
+  vi.spyOn(page.shell.runtime.client, 'postDismiss')
+    .mockResolvedValueOnce(reply(true))
+    .mockResolvedValueOnce(reply(false));
+  page.backend.failing = true;
+  for (const name of ['Dismiss', 'Mark as read']) {
+    fireEvent.click(screen.getByRole('button', { name }));
+    await waitFor(() => expect(page.shell.runtime.store.getSnapshot().pending).toHaveLength(0));
+  }
+  page.backend.failing = false;
+  page.backend.data = { ...board, sessions: [clean, waiting] };
+  await act(async () => void (await page.shell.runtime.refresh()));
+  expect(screen.getByRole('button', { name: 'Undo' })).toHaveAccessibleDescription(
+    /Finish the migration/,
+  );
+  const retry = screen.getByRole('button', { name: 'Mark as read' });
+  expect((retry as HTMLButtonElement).disabled).toBe(false);
+  expect(retry.closest('article')?.textContent).toContain('Compass could not save that change.');
+});
+
+it('warns the reader when a pre-save snapshot arrives during Saving and the next refresh fails', async () => {
+  let release: () => void = () => undefined;
+  let gets = 0;
+  const page = mountShell({
+    hash: '#n=attention',
+    data: board,
+    getResponses: {
+      '/api/data?usage=1': () => {
+        const before = Response.json(board, { headers: { 'X-Compass-Revision': '7.1' } });
+        if (++gets === 1) return Promise.resolve(before);
+        if (gets === 2)
+          return new Promise<Response>((resolve) => {
+            release = () => resolve(before);
+          });
+        return Promise.resolve(new Response('', { status: 503 }));
+      },
+    },
+  });
+  await page.settle();
+  const post = vi.spyOn(page.shell.runtime.client, 'postDismiss').mockResolvedValue(reply(true));
+  const earlier = page.shell.runtime.refresh();
+  expect(gets).toBe(2);
+  const dismiss = screen.getByRole('button', { name: 'Dismiss' });
+  fireEvent.click(dismiss);
+  await page.settle();
+  expect(post).toHaveBeenCalledTimes(1);
+  await act(async () => {
+    release();
+    await earlier;
+  });
+  await waitFor(() => expect(page.shell.runtime.store.getSnapshot().pending).toHaveLength(0));
+  expect(page.shell.runtime.store.getSnapshot().failures).toBe(1);
+  expect(document.querySelector('[data-next-dismiss-receipt]')?.textContent).toContain(
+    'press Refresh',
+  );
+  expect((dismiss as HTMLButtonElement).disabled).toBe(true);
+});
+
+it('lets the reader retry the right Undo when two projects have the same title', async () => {
+  const page = mountShell({
+    hash: '#n=attention',
+    data: { ...board, sessions: [flagged, { ...flagged, project: 'web', sid: 'second' }] },
+  });
+  await page.settle();
+  const post = vi.spyOn(page.shell.runtime.client, 'postDismiss').mockResolvedValue(reply(true));
+  page.backend.failing = true;
+  const click = async (button: HTMLElement | undefined) => {
+    if (!button) throw new Error('Missing session action');
+    fireEvent.click(button);
+    await waitFor(() => expect(page.shell.runtime.store.getSnapshot().pending).toHaveLength(0));
+  };
+  await click(screen.getAllByRole('button', { name: 'Dismiss' })[0]);
+  post.mockResolvedValueOnce(reply(false));
+  await click(screen.getByRole('button', { name: 'Undo' }));
+  expect(
+    screen.getByRole('button', { name: 'Undo' }).closest('[data-next-dismiss-receipt]')
+      ?.textContent,
+  ).toContain('press Refresh');
+  await click(screen.getAllByRole('button', { name: 'Dismiss' })[1]);
+  expect(screen.getAllByRole('button', { name: 'Undo' })).toHaveLength(2);
+  const undo = (project: string) =>
+    screen.getByRole('button', { name: 'Undo', description: 'Finish the migration · ' + project });
+  expect(undo('web')).toBeVisible();
+  await click(undo('api'));
+  expect(post).toHaveBeenNthCalledWith(4, { harness: 'claude', sid: 'dirty', clear: false });
+});
+
+it('drops stored receipts from older boards when the reader saves again', () => {
+  const receipt = {
+    identity: { harness: 'claude', sid: 'dirty' },
+    titleText: 'First',
+    text: 'Dismissed.',
+    canUndo: true,
+    rowError: false,
+    warning: false,
+    at: 1,
+  };
+  const previous = new Map([['first', receipt]]);
+  const next = recordReceipt(previous, 'second', {
+    ...receipt,
+    identity: { harness: 'claude', sid: 'clean' },
+    at: 2,
+  });
+  expect([...next.keys()]).toEqual(['second']);
 });
