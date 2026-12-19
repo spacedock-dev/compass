@@ -51,9 +51,9 @@ Greek Beta, Cyrillic dze and fullwidth B without a list of look-alikes. It also 
 `Authentication` in `Authorization: Baſic Authentication`. The owner accepted that cost on
 2026-12-19. Standalone prose still uses the fold and the usual value rules.
 
-Single or double quotes can enclose the scheme alone. The following value uses the same rules
-as after an unquoted scheme. A second scan keeps both readings when the scheme itself could
-be a bare credential. A split command can likewise hide both words.
+In plain headers, single or double quotes can enclose the scheme alone. The following value
+uses the same rules as after an unquoted scheme. A second scan keeps both readings when
+the scheme itself could be a bare credential. A split command can likewise hide both words.
 
 ## What it leaves alone
 

@@ -962,8 +962,9 @@ All four public text redactors share this credential admission rule. `mask_prose
 `NAME=value` assignment independently of credential admission, including ordinary identifiers,
 code references and short values, whatever the spelling of the name. That broader prose protection remains in place.
 Authorization schemes include Basic, Digest, Token, AWS4-HMAC-SHA256, Negotiate and Bearer.
-Header names ignore case. Quotes can enclose just the scheme. Any non-ASCII letter in it,
-even percent-encoded, hides the next value. Other unknown schemes hide credential-shaped values.
+Header names ignore case. In plain headers, quotes can enclose just the scheme.
+Any non-ASCII letter in it, even percent-encoded, hides the next value.
+Other unknown schemes hide credential-shaped values.
 Header lines, quoted JSON and YAML values, curl `-H` and `--header` values,
 and assignments use the same rule. Header values can follow shell-escaped spaces, repeated or not, after the colon
 and scheme. The word-level mask in model-bound prose also covers
@@ -990,8 +991,9 @@ shape; a following ordinary word stays readable. The scheme may itself be masked
 comma-separated Digest or AWS list. A quote encloses a whole value; an unquoted token
 ends at whitespace or punctuation. A header name or scheme with no value is left alone, as are
 "use basic auth", "Bearer tokens expire" and `grep -n 'Authorization:' server.log`.
-Instructions such as "authorization: required for all routes" and "set the Authorization:
-Basic header and retry", and placeholders such as `<base64>`, `{token}` and `...`, stay readable.
+Both "authorization: required for all routes" and "set the Authorization: Basic header and retry"
+stay readable. So do placeholders like `<base64>`, `{token}` and `...` unless the scheme
+contains a non-ASCII letter.
 The Bearer examples `<token>` and `%3Ctoken%3E` stay visible in authorization headers when the
 source contains the placeholder literally. The escape's hex digits can use either case.
 Direct `-u` and `--user` credentials on lowercase `curl` mask the whole login in published and
