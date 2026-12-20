@@ -987,8 +987,8 @@ own when the value decodes to bytes containing the colon between a username and 
 "Basic Authentication" and "Basic JavaScript tutorial" stay readable. Standalone schemes read only the
 [four non-ASCII equivalents](../design-credential-spellings.md) as ASCII. The standalone example
 `Token PowerShell` stays readable when written literally at the end of a line.
-The page and model prose mask credential-shaped values across line breaks.
-A new sentence keeps its first word. The scheme usually stays visible, but model prose can
+The page and model prose mask credential-shaped values across line breaks and keep the
+first word of a new sentence. The scheme usually stays visible, but model prose can
 hide a whole wrapped, encoded header. A row may hide an unfinished scheme.
 The marker replaces a value or a whole Digest or AWS list. Quotes enclose a value.
 Unquoted tokens end at whitespace or punctuation. A bare header name stays readable, as do
