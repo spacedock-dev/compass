@@ -9,6 +9,8 @@ import math
 import os
 import re
 import shlex
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
@@ -26,9 +28,11 @@ from compass_runtime import (
 from compass_runtime import io as runtime_io
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
+
     from compass_runtime.config import RuntimeConfig
     from compass_runtime.sessions import Session
-    from compass_runtime.state import RuntimeState
+    from compass_runtime.state import CodexHeads, CodexOwner, RuntimeState
 
 
 def discover(config: RuntimeConfig, _state: RuntimeState) -> bool:
@@ -176,7 +180,7 @@ def _subagent_rate(
 def _child_lineage(
     sid: str,
     parent_sid: str,
-    top_level: dict[str, tuple[float, str]],
+    top_level: Roots,
     meta_by_sid: dict[str, dict[str, Any]],
 ) -> tuple[str, int, str | None]:
     """Resolve a child root, depth, and immediate named parent from recorded links."""
@@ -356,17 +360,60 @@ def _child_assignment(
     return None, "unavailable", "", "", ""
 
 
+type Roots = dict[str, tuple[float, str, dict[str, Any]]]
+
+
 type Rollouts = tuple[
-    dict[str, tuple[float, str]],
+    Roots,
     list[tuple[str, float, str, dict[str, Any]]],
     dict[str, dict[str, Any]],
 ]
+
+
+def same_owner(config: RuntimeConfig, state: RuntimeState, path: str, owner: CodexOwner) -> bool:
+    return bool(transcripts.codex_meta(config, state, path).get("owner") == owner)
+
+
+class Board(bytes):
+    """Private ownership evidence travels with the exact response, even after a memo clear."""
+
+    owners: dict[str, tuple[str, CodexOwner]]
+
+
+_owners: ContextVar[dict[str, tuple[str, CodexOwner]] | None] = ContextVar(
+    "codex_owners", default=None
+)
+
+
+@contextmanager
+def capture_owners() -> Iterator[dict[str, tuple[str, CodexOwner]]]:
+    owners: dict[str, tuple[str, CodexOwner]] = {}
+    token = _owners.set(owners)
+    try:
+        yield owners
+    finally:
+        _owners.reset(token)
+
+
+def _current_root(
+    config: RuntimeConfig, state: RuntimeState, path: str, meta: dict[str, Any], *, active: bool
+) -> bool:
+    owner = meta.get("owner")
+    if owner:
+        if active and not same_owner(config, state, path, owner):
+            store_coverage.mark_unread()
+            return False
+        owners = _owners.get()
+        if owners is not None:
+            owners[meta["session_id"]] = (path, owner)
+    return True
 
 
 @dataclass
 class RolloutScan:
     """One request's identity evidence. Writers always start a fresh scan under the lock."""
 
+    generation: int = 0
     result: Rollouts | None = None
     incomplete: bool = False
     error: Exception | None = None
@@ -384,9 +431,17 @@ class RolloutScan:
                 raise
         return self.result
 
+    def witnesses(self) -> dict[str, str | None]:
+        """A listed path with no verified owner cannot disprove an earlier spelling."""
+        if self.result is None:
+            return {}
+        return {
+            path: sid if meta.get("owner") else None
+            for sid, _, path, meta in self.result[1]
+            if not (meta.get("owner") and meta.get("subagent"))
+        }
+
     def for_collection(self, config: RuntimeConfig, state: RuntimeState) -> Rollouts:
-        if self.result is None and self.error is None:
-            return _rollouts(config, state)
         result = self.read(config, state)
         if self.incomplete:
             store_coverage.mark_unread()
@@ -402,9 +457,10 @@ def _rollouts(
     state: RuntimeState,
 ) -> Rollouts:
     """Read Codex rollout identity once and separate dashboard roots."""
-    found: dict[str, tuple[float, str]] = {}
+    found: Roots = {}
     rollouts: list[tuple[str, float, str, dict[str, Any]]] = []
     meta_by_sid: dict[str, dict[str, Any]] = {}
+    inventory: CodexHeads = {}
     for fp in store_coverage.glob_stores(
         config,
         "codex.sessions",
@@ -416,13 +472,15 @@ def _rollouts(
         mtime = store_coverage.mtime(fp)
         if mtime is None:
             continue
-        meta = transcripts.codex_meta(config, state, fp) or transcripts.codex_child_head(fp)
+        meta = transcripts.codex_meta(config, state, fp, inventory=inventory)
         session_sid = meta.get("session_id") or os.path.basename(fp)[: -len(".jsonl")][-36:]
         sid = (meta.get("thread_id") or session_sid) if meta.get("subagent") else session_sid
         rollouts.append((sid, mtime, fp, meta))
         meta_by_sid[sid] = meta
         if not meta.get("subagent") and (session_sid not in found or mtime > found[session_sid][0]):
-            found[session_sid] = (mtime, fp)
+            found[session_sid] = (mtime, fp, meta)
+    with state.cache_lock:
+        state.codex_heads = inventory
     return found, rollouts, meta_by_sid
 
 
@@ -560,22 +618,14 @@ def _published_prompts(
     }
 
 
-def collect(
-    config: RuntimeConfig,
-    state: RuntimeState,
-    now: float,
-    window_hours: float,
-    show_all: bool,
-    *,
-    shared: RolloutScan | None = None,
-) -> list[Session]:
+def _agents(
+    config: RuntimeConfig, state: RuntimeState, now: float, window_hours: float, inventory: Rollouts
+) -> dict[str, dict[str, Any]]:
     # Resumes and subagent threads each write their own rollout file, so group
     # by the session_meta session_id rather than by file.
     # parent session_id -> running agents, recent child activity, and rate
     agent_data: dict[str, dict[str, Any]] = {}
-    found, rollouts, meta_by_sid = (
-        shared.for_collection(config, state) if shared else _rollouts(config, state)
-    )
+    found, rollouts, meta_by_sid = inventory
     path_by_sid = {sid: fp for sid, _, fp, _ in rollouts}
     assignment_cache: dict[tuple[str, str], tuple[str | None, str, str, str, str]] = {}
     lifecycle_paths = set(
@@ -666,8 +716,23 @@ def collect(
                 )
             continue
 
+    return agent_data
+
+
+def collect(
+    config: RuntimeConfig,
+    state: RuntimeState,
+    now: float,
+    window_hours: float,
+    show_all: bool,
+    *,
+    shared: RolloutScan | None = None,
+) -> list[Session]:
+    inventory = (shared or RolloutScan()).for_collection(config, state)
+    found = inventory[0]
+    agent_data = _agents(config, state, now, window_hours, inventory)
     out: list[Session] = []
-    for sid, (mtime, fp) in found.items():
+    for sid, (mtime, fp, root_meta) in found.items():
         data = agent_data.get(sid) or {
             "agents": [],
             "activity": [],
@@ -768,7 +833,7 @@ def collect(
             ),
         )
 
-        cwd = transcripts.codex_meta(config, state, fp).get("cwd") or ""
+        cwd = root_meta.get("cwd") or ""
         # The session's own `/goal`, behind the same guard as the first prompt below, so a row
         # the rollout was not read for publishes none. Read before the clear, which comes from
         # the same cache entry.
@@ -803,7 +868,7 @@ def collect(
                 **_published_prompts(config, state, fp, sid, asked, read_opening=bool(info)),
                 "session_goal": goal,
                 "session_goal_cleared": (
-                    claude_data.session_goal_cleared(state, fp) if info else None
+                    claude_data.session_goal_cleared(state, fp, sid=sid) if info else None
                 ),
                 "last_prompt": asked["last_prompt"],
                 "instruction": asked["instruction"],
@@ -817,7 +882,7 @@ def collect(
                     info,
                     activity_sources,
                     blocked=bool(subagents),
-                    headless=transcripts.codex_meta(config, state, fp).get("headless"),
+                    headless=root_meta.get("headless"),
                     session_state=session_state,
                     state_detail=state_detail,
                 ),
@@ -861,5 +926,6 @@ def collect(
                 # one, so no number is the honest reading until that walk exists.
             }
         )
-        out.append(s)
+        if _current_root(config, state, fp, root_meta, active=active):
+            out.append(s)
     return out

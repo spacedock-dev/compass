@@ -13,6 +13,7 @@ from compass_runtime import snapshot as runtime_snapshot
 from compass_runtime import stream as runtime_stream
 
 if TYPE_CHECKING:
+    import os
     from _thread import LockType
     from array import array
 
@@ -26,6 +27,9 @@ class UsageFetchEntry(TypedDict):
     entries: list[dict[str, Any]]
 
 
+CodexOwner = tuple[int, int, str, str, bool]
+CodexKey = tuple[int, int, int, int, CodexOwner | None]
+CodexHeads = dict[str, tuple[tuple[int, int, int, int], dict[str, Any]]]
 SubagentTreeStamp = dict[str, tuple[int, int, int, int] | None]
 
 
@@ -81,6 +85,9 @@ class RuntimeState:
     # Plan file dates use the same lock and a smaller cap because they hold a time per line.
     plan_blame_cache: dict[tuple[str, str, str, str], array[int]] = field(default_factory=dict)
     metadata_cache: dict[str, dict[str, Any]] = field(default_factory=dict)
+    # One listing, replaced as a unit. A rotating cache evicts the next
+    # rollout in scan order on every miss once a store outgrows it.
+    codex_heads: CodexHeads = field(default_factory=dict)
     claude_transcript_owners: dict[str, str | None] | None = None
     claude_transcript_collisions: frozenset[str] = frozenset()
     # Claude short ids with a Live monitor lease, replaced whole by the lease table on each change,
@@ -122,7 +129,7 @@ class RuntimeState:
     # opposite case — an idle or `?all=1` row re-read on each refresh, where the
     # walk is over a file that stopped changing — and that is the population
     # where the walk is long, because it reaches back through a finished turn.
-    codex_instruction_cache: dict[str, tuple[int, int, int, dict[str, Any]]] = field(
+    codex_instruction_cache: dict[str, tuple[CodexKey, dict[str, Any]]] = field(
         default_factory=dict
     )
     claude_instruction_cache: dict[str, tuple[int, int, dict[str, Any] | None]] = field(
@@ -132,14 +139,14 @@ class RuntimeState:
     # separate entry rather than a key inside it: the plan walk stops at the
     # newest `update_plan` and the instruction walk at the newest prompt, so one
     # of them reaching its record says nothing about how far the other must go.
-    codex_plan_cache: dict[str, tuple[int, int, list[dict[str, Any]]]] = field(default_factory=dict)
+    codex_plan_cache: dict[str, tuple[CodexKey, list[dict[str, Any]]]] = field(default_factory=dict)
     # Same key and lock as the two caches above, for a read duplicated WITHIN
     # one cycle rather than across cycles: `Application.collect` calls
     # `spec.collect` and then `spec.usage` back to back, and Codex's two readers
     # overlap on any rollout that is both active and among the eight newest.
     # Only those files are ever analyzed, so the live entry count is the active
     # sessions plus at most eight and never approaches `max_cache_entries`.
-    codex_analysis_cache: dict[str, tuple[int, int, dict[str, Any]]] = field(default_factory=dict)
+    codex_analysis_cache: dict[str, tuple[CodexKey, dict[str, Any]]] = field(default_factory=dict)
     # transcript -> (directory mtimes, subagent transcript paths). Collection
     # prunes missing transcripts. FIFO would rescan every tree in a stable walk
     # over the limit, including workers that can reactivate archived parents.
@@ -246,6 +253,9 @@ class RuntimeState:
     annotations_damaged: frozenset[tuple[str, str]] = frozenset()
     # Board evidence, independent of which notes a store refresh can parse.
     codex_collisions: frozenset[str] = frozenset()
+    codex_conflict_paths: dict[str, dict[str, set[str]]] = field(default_factory=dict)
+    codex_note_paths: dict[str, str] = field(default_factory=dict)
+    codex_scan_generation: int = 0
     codex_unverified: frozenset[str] = frozenset()
     # Only the Claude keys held for lack of ownership proof get an identity warning.
     annotations_unproven: frozenset[str] = frozenset()
@@ -288,6 +298,12 @@ class RuntimeState:
     dispute_episodes: dict[tuple[str, str], tuple[tuple[str, str, int], dict[str, Any]]] = field(
         default_factory=dict
     )
+
+    def codex_key(self, path: str, info: os.stat_result) -> CodexKey:
+        stamp = info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns
+        with self.cache_lock:
+            head = self.codex_heads.get(path)
+        return (*stamp, head[1].get("owner") if head and head[0] == stamp else None)
 
     def __post_init__(self) -> None:
         # Built here rather than by a default_factory because they need fields of

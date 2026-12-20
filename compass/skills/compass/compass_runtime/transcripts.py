@@ -10,14 +10,14 @@ import unicodedata
 from typing import TYPE_CHECKING, Any, Final, NamedTuple
 
 from . import io as runtime_io
-from . import records, sessions
+from . import records, sessions, store_coverage
 from . import state as runtime_state
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
     from .config import RuntimeConfig
-    from .state import RuntimeState
+    from .state import CodexHeads, RuntimeState
 
 # ---------------------------------------------------------------------------
 # First-line metadata cache (JSONL harnesses write immutable line-1 metadata)
@@ -59,7 +59,17 @@ def codex_parent(meta: dict[str, Any]) -> str | None:
     return None
 
 
-def codex_meta(config: RuntimeConfig, state: RuntimeState, path: str) -> dict[str, Any]:
+def _codex_stamp(path: str) -> tuple[int, int, int, int]:
+    return file_stamp(os.stat(path))
+
+
+def file_stamp(info: os.stat_result) -> tuple[int, int, int, int]:
+    return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns
+
+
+def codex_meta(
+    config: RuntimeConfig, state: RuntimeState, path: str, *, inventory: CodexHeads | None = None
+) -> dict[str, Any]:
     """Codex session_meta: identity, cwd, entrypoint and subagent thread lineage."""
 
     def parse(d: dict[str, Any]) -> dict[str, Any]:
@@ -103,7 +113,56 @@ def codex_meta(config: RuntimeConfig, state: RuntimeState, path: str) -> dict[st
             "agent_path": agent_path if isinstance(agent_path, str) and agent_path else None,
         }
 
-    return first_line_meta(config, state, path, parse)
+    with state.cache_lock:
+        cached = state.codex_heads.get(path)
+    try:
+        for _ in range(3):
+            stamp = _codex_stamp(path)
+            if cached is not None and cached[0] == stamp:
+                meta = cached[1]
+                break
+            head = runtime_io.read_first_json(config, path)
+            if file_stamp(head.descriptor()) != stamp:
+                continue
+            child = codex_child_head(path) if not head and inventory is not None else {}
+            if _codex_stamp(path) != stamp:
+                continue
+            if not head:
+                if cached:
+                    state.snapshot.clear()
+                return child
+            meta = parse(head)
+            if head.get("type") == "session_meta" and all(
+                isinstance(meta[key], str) and meta[key].strip()
+                for key in ("session_id", "thread_id")
+            ):
+                meta["owner"] = (
+                    *stamp[:2],
+                    meta["session_id"],
+                    meta["thread_id"],
+                    meta["subagent"],
+                )
+            if cached and (not meta.get("owner") or cached[1].get("owner") != meta["owner"]):
+                state.snapshot.clear()
+            break
+        else:
+            store_coverage.mark_unread()
+            if cached:
+                state.snapshot.clear()
+            return {}
+    except OSError:
+        store_coverage.mark_unread()
+        if cached:
+            state.snapshot.clear()
+        return {}
+    if inventory is not None:
+        inventory[path] = (stamp, meta)
+    else:
+        with state.cache_lock:
+            runtime_state.bounded_put(
+                state.codex_heads, path, (stamp, meta), limit=config.max_cache_entries
+            )
+    return meta
 
 
 # A child rollout's head opens with fixed-format fields before any free text: the root's id, its
@@ -804,12 +863,12 @@ def codex_instruction(
             "prompt_states_work": False,
             "prompt_at": None,
         }
-    cache_key = (stat.st_ino, stat.st_mtime_ns, stat.st_size)
+    cache_key = state.codex_key(path, stat)
     cache_slot = f"{sid}\0{path}" if sid else path
     with state.cache_lock:
         cached = state.codex_instruction_cache.get(cache_slot)
-    if cached is not None and cached[:3] == cache_key:
-        return cached[3]
+    if cached is not None and cached[0] == cache_key:
+        return cached[1]
 
     prompt, preamble, older, prompt_record = _codex_walk(config, path)
 
@@ -840,7 +899,7 @@ def codex_instruction(
         runtime_state.bounded_put(
             state.codex_instruction_cache,
             cache_slot,
-            (*cache_key, result),
+            (cache_key, result),
             limit=config.max_cache_entries,
         )
     return result
@@ -1032,17 +1091,17 @@ def codex_analysis(config: RuntimeConfig, state: RuntimeState, path: str) -> dic
         # being written is read again next cycle instead of being remembered
         # as absent.
         return analyze_codex_transcript(config, path)
-    cache_key = (stat.st_mtime_ns, stat.st_size)
+    cache_key = state.codex_key(path, stat)
     with state.cache_lock:
         cached = state.codex_analysis_cache.get(path)
-    if cached is not None and cached[:2] == cache_key:
-        return cached[2]
+    if cached is not None and cached[0] == cache_key:
+        return cached[1]
     info = analyze_codex_transcript(config, path)
     with state.cache_lock:
         runtime_state.bounded_put(
             state.codex_analysis_cache,
             path,
-            (*cache_key, info),
+            (cache_key, info),
             limit=config.max_cache_entries,
         )
     return info
@@ -1539,11 +1598,11 @@ def codex_plan(config: RuntimeConfig, state: RuntimeState, path: str) -> list[di
         stat = os.stat(path)
     except OSError:
         return []
-    cache_key = (stat.st_mtime_ns, stat.st_size)
+    cache_key = state.codex_key(path, stat)
     with state.cache_lock:
         cached = state.codex_plan_cache.get(path)
-    if cached is not None and cached[:2] == cache_key:
-        return cached[2]
+    if cached is not None and cached[0] == cache_key:
+        return cached[1]
 
     steps: list[dict[str, Any]] = []
     for raw in runtime_io.reverse_lines(config, path, contains=b"update_plan"):
@@ -1585,7 +1644,7 @@ def codex_plan(config: RuntimeConfig, state: RuntimeState, path: str) -> list[di
         runtime_state.bounded_put(
             state.codex_plan_cache,
             path,
-            (*cache_key, tasks),
+            (cache_key, tasks),
             limit=config.max_cache_entries,
         )
     return tasks
@@ -1622,7 +1681,11 @@ def first_prompt(
     except OSError:
         return empty
     key = f"first-prompt:{harness}:{sid}:{path}"
-    stamp = (stat.st_ino, stat.st_mtime_ns, stat.st_size)
+    stamp = (
+        state.codex_key(path, stat)
+        if harness == "codex"
+        else (stat.st_ino, stat.st_mtime_ns, stat.st_size)
+    )
     with state.cache_lock:
         cached = state.metadata_cache.get(key)
     if cached is not None and cached.get("stamp") == stamp:

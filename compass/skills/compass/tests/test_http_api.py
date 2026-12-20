@@ -29,6 +29,7 @@ from urllib.parse import urlparse
 from compass_runtime import (
     aggregate,
     analyze_diagnostics,
+    claude_data,
     claude_settings,
     cli,
     codex_reading,
@@ -48,6 +49,7 @@ from compass_runtime import (
     terminal_drift,
     terminal_goal,
     terminal_sessions,
+    transcripts,
 )
 from compass_runtime import annotations as annotation_store
 from compass_runtime import asks as runtime_asks
@@ -8825,6 +8827,514 @@ class AnnotateRouteTest(unittest.TestCase):
                 rows = terminal_client.get(port, url).data["sessions"]
                 self.assertEqual("", next(r for r in rows if r["sid"] == "abc")["annotation_goal"])
 
+    def test_a_reader_sees_the_new_session_when_a_codex_file_changes_in_place(self) -> None:
+        for change in ("inode", "size", "mtime"):
+            app, root = self._legacy_codex_note(("abc",))
+            path = next(root.rglob("rollout-0.jsonl"))
+            with self.subTest(change=change), self._serving(app) as port:
+                url = "/api/data?all=1"
+                (old,) = terminal_client.get(port, url).data["sessions"]
+                self.assertEqual("Legacy", old["annotation_goal"])
+                stamp = path.stat().st_mtime_ns
+                new_id = "longer" if change == "size" else "xyz"
+                target = path.with_suffix(".new") if change == "inode" else path
+                target.write_bytes(path.read_bytes().replace(b'"abc"', json.dumps(new_id).encode()))
+                if change == "mtime":
+                    stamp -= 2_000_000_000
+                os.utime(target, ns=(stamp, stamp))
+                if target != path:
+                    target.replace(path)
+                app.snapshot.clear()
+                (row,) = terminal_client.get(port, url).data["sessions"]
+                self.assertEqual(
+                    (new_id, "", None), (row["sid"], row["annotation_goal"], row["group"])
+                )
+                self.assertEqual(
+                    [], terminal_client.get(port, "/api/annotations").data["annotations"]
+                )
+                save = {"harness": "codex", "sid": new_id, "goal": "New"}
+                self.assertTrue(terminal_client.post(port, "/api/annotate", save).data["persisted"])
+
+    def test_a_reader_cannot_edit_or_discard_a_note_from_before_a_codex_replacement(self) -> None:
+        app, root = self._legacy_codex_note(("abc",))
+        path = next(root.rglob("rollout-0.jsonl"))
+        notes = Path(annotation_store.store_path(app.config))
+        before = notes.read_bytes()
+        with self._serving(app) as port:
+            url = "/api/session?harness=codex&sid=abc"
+            self.assertEqual(
+                "Legacy", terminal_client.get(port, url).data["session"]["annotation_goal"]
+            )
+            original = path.read_bytes()
+            path.write_bytes(original.replace(b'"abc"', b'"different"'))
+            for edit in ({"goal": "Late"}, {"clear": True}, {"group": "Late"}):
+                body = dict(harness="codex", sid="abc", expected_revision=1, **edit)
+                reply = terminal_client.post(port, "/api/annotate", body).data
+                self.assertFalse(reply["persisted"])
+                self.assertEqual(before, notes.read_bytes())
+            self.assertEqual((), annotation_store.fresh(app.config, app.state).entries)
+            self.assertEqual(404, terminal_client.get(port, url).status)
+            path.write_bytes(original)
+            self.assertEqual(
+                "Legacy", terminal_client.get(port, url).data["session"]["annotation_goal"]
+            )
+
+    def test_a_reader_refreshing_more_codex_sessions_than_the_cache_rereads_only_changes(
+        self,
+    ) -> None:
+        ids = ("abc", "two", "three", "four", "five")
+        app, root = self._legacy_codex_note(ids)
+        app.config = dataclasses.replace(app.config, max_cache_entries=3)
+        old = app.clock() - (app.config.window_hours + 1) * 3600
+        for path in root.rglob("rollout-*.jsonl"):
+            os.utime(path, (old, old))
+        with self._serving(app) as port:
+            url = "/api/data?all=1"
+            self.assertCountEqual(
+                ids, [row["sid"] for row in terminal_client.get(port, url).data["sessions"]]
+            )
+            changed = next(root.rglob("rollout-2.jsonl"))
+            changed.write_bytes(changed.read_bytes().replace(b'"three"', b'"third"'))
+            app.snapshot.clear()
+            with mock.patch.object(
+                runtime_io, "read_first_json", wraps=runtime_io.read_first_json
+            ) as read:
+                rows = terminal_client.get(port, url).data["sessions"]
+            self.assertEqual([str(changed)], [call.args[1] for call in read.call_args_list])
+            self.assertCountEqual(("abc", "two", "third", "four", "five"), [r["sid"] for r in rows])
+            self.assertEqual(
+                "Legacy", next(r for r in rows if r["sid"] == "abc")["annotation_goal"]
+            )
+
+    def test_a_reader_keeps_a_conflict_when_show_all_cannot_list_a_day_without_work_map(
+        self,
+    ) -> None:
+        app, spaced = self._older_spelling()
+        app.config = dataclasses.replace(app.config, plan_enabled=False)
+        day = spaced.parent.with_name("05")
+        day.mkdir()
+        spaced.rename(day / spaced.name)
+        # A wrapped collector walks independently of the identity check.
+        app.harnesses = tuple(
+            dataclasses.replace(spec, collect=mock.Mock(wraps=codex.collect))
+            if spec.key == "codex"
+            else spec
+            for spec in app.harnesses
+        )
+        scandir = os.scandir
+        visits = 0
+
+        def listing(path: Any) -> Any:
+            nonlocal visits
+            if path == str(day):
+                visits += 1
+                if visits > 1:
+                    raise PermissionError
+            return scandir(path)
+
+        with self._serving(app) as port, mock.patch.object(os, "scandir", listing):
+            (row,) = terminal_client.get(port, "/api/data?all=1").data["sessions"]
+            self.assertEqual(self.COLLISION_ADVICE, row["annotation_binding_why"])
+            self.assertEqual("", row["annotation_goal"])
+
+    def test_a_reader_keeps_a_newer_conflict_when_an_earlier_show_all_finishes_late(self) -> None:
+        app, root = self._legacy_codex_note(("abc",))
+        finish = app._codex_collisions
+
+        def intervening_check(*args: Any, **kwargs: Any) -> Any:
+            codex_fixture.CodexUsageTest()._rollout(
+                root,
+                "rollout-new.jsonl",
+                app.clock(),
+                [{"type": "session_meta", "payload": {"id": "abc "}}],
+            )
+            annotation_store.refresh(app.config, app.state)
+            return finish(*args, **kwargs)
+
+        with (
+            self._serving(app) as port,
+            mock.patch.object(app, "_codex_collisions", intervening_check),
+        ):
+            (row,) = terminal_client.get(port, "/api/data?all=1").data["sessions"]
+            self.assertEqual("", row["annotation_goal"])
+            self.assertEqual(self.COLLISION_ADVICE, row["annotation_binding_why"])
+
+    def test_codex_append_during_read_keeps_uuid_goal_and_locked_save(self) -> None:
+        sid = "12345678-1234-1234-1234-123456789012"
+        app, root = self._legacy_codex_note((sid,))
+        self.assertEqual(
+            "stored", annotation_store.annotate(app.config, app.state, "codex", sid, goal="Mine")
+        )
+        old = next(root.rglob("rollout-0.jsonl"))
+        path = old.rename(old.with_name(f"rollout-{sid}.jsonl"))
+        read = runtime_io.read_first_json
+        check = annotation_store._check_codex
+        raced: list[str] = []
+
+        def append(config: Any, filename: str) -> Any:
+            result = read(config, filename)
+            if not raced:
+                with path.open("ab") as stream:
+                    stream.write(b"{}\n")
+                raced.append(filename)
+            return result
+
+        def locked(
+            config: Any, state: Any, store: Any, target: Any = None, scan: Any = None
+        ) -> Any:
+            if target == ("codex", sid):
+                with path.open("ab") as stream:
+                    stream.write(b"{}\n")
+                with mock.patch.object(runtime_io, "read_first_json", append):
+                    return check(config, state, store, target, scan)
+            return check(config, state, store, target, scan)
+
+        with self._serving(app) as port:
+            with mock.patch.object(runtime_io, "read_first_json", append):
+                (row,) = terminal_client.get(port, "/api/data?all=1").data["sessions"]
+            with self.subTest("row"):
+                self.assertEqual(
+                    ("Mine", root.name), (row["annotation_goal"], Path(row["project"]).name)
+                )
+            raced.clear()
+            with mock.patch.object(annotation_store, "_check_codex", locked):
+                reply = terminal_client.post(
+                    port,
+                    "/api/annotate",
+                    {"harness": "codex", "sid": sid, "goal": "Next", "expected_revision": 1},
+                ).data
+            self.assertEqual([str(path)], raced)
+            self.assertTrue(reply["persisted"])
+
+    def test_codex_head_matches_open_descriptor_and_retries_replacement(self) -> None:
+        app, root = self._legacy_codex_note(("abc", "xyz"))
+        path, foreign = sorted(root.rglob("rollout-*.jsonl"))
+        opened = runtime_io.open_harness
+        with mock.patch.object(
+            runtime_io, "open_harness", side_effect=[opened(str(foreign)), opened(str(path))]
+        ):
+            self.assertEqual(
+                "abc", transcripts.codex_meta(app.config, app.state, str(path))["session_id"]
+            )
+        app.state.codex_heads.clear()
+        read = runtime_io.read_first_json
+
+        def replace(config: Any, filename: str) -> Any:
+            result = read(config, filename)
+            if foreign.exists():
+                foreign.replace(path)
+            return result
+
+        with mock.patch.object(runtime_io, "read_first_json", replace):
+            self.assertEqual(
+                "xyz", transcripts.codex_meta(app.config, app.state, str(path))["session_id"]
+            )
+
+    def test_codex_incomplete_walk_cannot_retire_other_conflict(self) -> None:
+        for mode in ("stat", "append"):
+            with self.subTest(mode=mode):
+                self._check_incomplete_walk(mode)
+
+    def _check_incomplete_walk(self, mode: str) -> None:
+        app, spaced = self._older_spelling()
+        app.config = dataclasses.replace(app.config, plan_enabled=False)
+        with self._serving(app) as port:
+            url = "/api/data?all=1"
+            terminal_client.get(port, url)
+            extra = spaced.with_name("rollout-extra.jsonl")
+            spaced.rename(extra)
+            extra.write_bytes(extra.read_bytes().replace(b'"abc "', b'"other"'))
+            app.snapshot.clear()
+            read = runtime_io.read_first_json
+            stamp = transcripts._codex_stamp
+
+            def race(config: Any, filename: str) -> Any:
+                result = read(config, filename)
+                if filename == str(extra):
+                    with extra.open("ab") as out:
+                        out.write(b"{}\n")
+                return result
+
+            def fail(filename: str) -> Any:
+                if filename == str(extra) and mode == "stat":
+                    raise OSError
+                return stamp(filename)
+
+            with (
+                mock.patch.object(runtime_io, "read_first_json", race),
+                mock.patch.object(transcripts, "_codex_stamp", fail),
+            ):
+                rows = terminal_client.get(port, url).data["sessions"]
+                self.assertEqual(
+                    "", next(row for row in rows if row["sid"] == "abc")["annotation_goal"]
+                )
+                self.assertIn("abc", app.state.codex_collisions)
+                scan = codex.RolloutScan()
+                scan.read(app.config, app.state)
+                self.assertTrue(scan.incomplete)
+                self.assertIn("abc", app.state.codex_unverified)
+
+    @staticmethod
+    def _codex_words(sid: str, word: str) -> list[dict[str, Any]]:
+        return [
+            {"type": "session_meta", "payload": {"id": sid}},
+            {
+                "type": "event_msg",
+                "payload": {
+                    "type": "thread_goal_updated",
+                    "goal": {"createdAt": 1700000000, "objective": word + " goal"},
+                },
+            },
+            {
+                "type": "response_item",
+                "payload": {
+                    "type": "message",
+                    "role": "assistant",
+                    "phase": "final_answer",
+                    "content": [{"type": "output_text", "text": word + " reply"}],
+                },
+            },
+        ]
+
+    def test_codex_adopts_only_current_rollout(self) -> None:
+        for atomic in (False, True):
+            app, root = self._legacy_codex_note(("abc",))
+            path = next(root.rglob("rollout-0.jsonl"))
+            fixtures._jsonl(path, self._codex_words("abc", "Old"), app.clock())
+            with self.subTest(atomic=atomic), self._serving(app) as port:
+                url = "/api/data?all=1"
+                terminal_client.get(port, url)
+                if atomic:
+                    new = path.with_suffix(".new")
+                    fixtures._jsonl(new, self._codex_words("xyz", "New"), app.clock())
+                    new.replace(path)
+                else:
+                    fixtures._jsonl(path, [*self._codex_words("xyz", "New"), {}], app.clock())
+                app.snapshot.clear()
+                (row,) = terminal_client.get(port, url).data["sessions"]
+                self.assertEqual(("xyz", "New reply"), (row["sid"], row["last_output"]))
+                save = {
+                    "harness": "codex",
+                    "sid": "xyz",
+                    "adopt": runtime_reading.SESSION_GOAL,
+                    "expected_revision": 0,
+                    "expected_prompt": row["session_goal"]["text"],
+                    "expected_prompt_at": 1700000000,
+                }
+                self.assertTrue(terminal_client.post(port, "/api/annotate", save).data["persisted"])
+                (saved,) = terminal_client.get(port, url).data["sessions"]
+                self.assertEqual(
+                    ("New goal", 1), (saved["annotation_goal"], saved["annotation_revision"])
+                )
+
+    def test_codex_replacement_before_adoption_refuses_old_words(self) -> None:
+        for resumed in (False, True):
+            with self.subTest(resumed=resumed):
+                self._check_adoption_replacement(resumed)
+
+    def _check_adoption_replacement(self, resumed: bool) -> None:
+        app, root = self._legacy_codex_note(("xyz",))
+        path = next(root.rglob("rollout-0.jsonl"))
+        fixtures._jsonl(path, self._codex_words("xyz", "Old"), app.clock())
+        adopt = annotation_store.adopt
+
+        def replace(*args: Any, **kwargs: Any) -> Any:
+            new = path.with_name("rollout-new.jsonl")
+            fixtures._jsonl(new, self._codex_words("xyz", "New"), app.clock() + 1)
+            if not resumed:
+                new.replace(path)
+            return adopt(*args, **kwargs)
+
+        with self._serving(app) as port, mock.patch.object(annotation_store, "adopt", replace):
+            save = {
+                "harness": "codex",
+                "sid": "xyz",
+                "adopt": runtime_reading.SESSION_GOAL,
+                "expected_revision": 0,
+                "expected_prompt": "Old goal",
+                "expected_prompt_at": 1700000000,
+            }
+            self.assertFalse(terminal_client.post(port, "/api/annotate", save).data["persisted"])
+
+    def test_codex_row_rechecks_the_head_after_reading_the_goal(self) -> None:
+        app, root = self._legacy_codex_note(("abc",))
+        path = next(root.rglob("rollout-0.jsonl"))
+        fixtures._jsonl(path, self._codex_words("abc", "Old"), app.clock())
+        read = claude_data.codex_session_goal
+
+        def replace(*args: Any) -> Any:
+            fixtures._jsonl(path, [*self._codex_words("xyz", "New"), {}], app.clock())
+            return read(*args)
+
+        with mock.patch.object(claude_data, "codex_session_goal", replace):
+            self.assertEqual([], app.collect(show_all=True)["sessions"])
+        (fresh,) = app.collect(show_all=True)["sessions"]
+        self.assertEqual(("xyz", "New goal"), (fresh["sid"], fresh["session_goal"]["text"]))
+
+    def test_codex_turn_and_goal_cursors_follow_the_thread(self) -> None:
+        app, root = self._legacy_codex_note(("abc",))
+        path = next(root.rglob("rollout-0.jsonl"))
+        for thread, word, when in (("first", "Old", 10), ("second", "New", 20)):
+            rows = self._codex_words(thread, word)
+            rows[0]["payload"]["session_id"] = "abc"
+            rows[0]["timestamp"] = fixtures._iso(app.clock() - when)
+            fixtures._jsonl(path, rows, app.clock())
+            (row,) = app.collect(show_all=True)["sessions"]
+            self.assertEqual(word + " goal", row["session_goal"]["text"])
+            self.assertAlmostEqual(app.clock() - when, row["started_at"], delta=1)
+
+    def test_codex_race_exhaustion_refuses_a_locked_save(self) -> None:
+        app, root = self._legacy_codex_note(("abc",))
+        path = next(root.rglob("rollout-0.jsonl"))
+        read = runtime_io.read_first_json
+
+        def append(config: Any, filename: str) -> Any:
+            head = read(config, filename)
+            with path.open("ab") as stream:
+                stream.write(b"{}\n")
+            return head
+
+        with mock.patch.object(runtime_io, "read_first_json", side_effect=append) as calls:
+            outcome = annotation_store.annotate(app.config, app.state, "codex", "abc", goal="Next")
+        self.assertEqual("refused", outcome)
+        self.assertEqual(3, calls.call_count)
+        self.assertNotIn(str(path), app.state.codex_heads)
+
+    def test_codex_device_and_direct_cache_limit(self) -> None:
+        app, root = self._legacy_codex_note(("abc", "two", "three"))
+        config = dataclasses.replace(app.config, max_cache_entries=2)
+        paths = sorted(str(p) for p in root.rglob("rollout-*.jsonl"))
+        state = app.state
+        transcripts.codex_meta(config, state, paths[0])
+        info = os.stat(paths[0])
+        device = SimpleNamespace(
+            st_dev=info.st_dev + 1,
+            st_ino=info.st_ino,
+            st_size=info.st_size,
+            st_mtime_ns=info.st_mtime_ns,
+        )
+        with (
+            mock.patch.object(transcripts, "os", stat=mock.Mock(return_value=device)),
+            mock.patch.object(
+                runtime_io,
+                "read_first_json",
+                return_value=runtime_io.FirstRecord(
+                    cast("os.stat_result", device), {"payload": {"id": "abc"}}
+                ),
+            ) as changed,
+        ):
+            transcripts.codex_meta(config, state, paths[0])
+            changed.assert_called_once()
+        with mock.patch.object(
+            runtime_io, "read_first_json", wraps=runtime_io.read_first_json
+        ) as read:
+            for path in paths:
+                transcripts.codex_meta(config, state, path)
+        self.assertEqual(3, read.call_count)
+        self.assertEqual(2, len(state.codex_heads))
+
+    def test_codex_inventory_shrinks_after_rotation(self) -> None:
+        app, root = self._legacy_codex_note(("abc", "two", "three", "four"))
+        config = dataclasses.replace(app.config, max_cache_entries=2)
+        for index in range(2):
+            codex.RolloutScan().read(config, app.state)
+            self.assertEqual(4, len(app.state.codex_heads))
+            for path in sorted(root.rglob("rollout-*.jsonl"))[1:]:
+                if index:
+                    path.unlink()
+                else:
+                    path.rename(path.with_suffix(".new.jsonl"))
+        codex.RolloutScan().read(config, app.state)
+        self.assertEqual([str(next(root.rglob("rollout-*.jsonl")))], list(app.state.codex_heads))
+
+    def test_a_reader_does_not_get_an_old_goal_if_a_rollout_changes_during_the_head_read(
+        self,
+    ) -> None:
+        app, root = self._legacy_codex_note(("abc",))
+        path = next(root.rglob("rollout-0.jsonl"))
+        read = runtime_io.read_first_json
+
+        def replace(config: Any, filename: str) -> Any:
+            result = read(config, filename)
+            if Path(filename) == path:
+                path.write_bytes(path.read_bytes().replace(b'"abc"', b'"other"'))
+            return result
+
+        with self._serving(app) as port:
+            with mock.patch.object(runtime_io, "read_first_json", replace):
+                rows = terminal_client.get(port, "/api/data?all=1").data["sessions"]
+                self.assertFalse(any(row["annotation_goal"] for row in rows))
+            app.snapshot.clear()
+            (row,) = terminal_client.get(port, "/api/data?all=1").data["sessions"]
+            self.assertEqual("other", row["sid"])
+
+    def test_a_reader_opening_a_session_does_not_reuse_a_scan_superseded_by_a_replacement(
+        self,
+    ) -> None:
+        app, root = self._legacy_codex_note(("abc",))
+        path = next(root.rglob("rollout-0.jsonl"))
+        collect = app.collect_json
+
+        def replaced(**kwargs: Any) -> Any:
+            if not kwargs["show_all"]:
+                path.write_bytes(path.read_bytes().replace(b'"abc"', b'"different"'))
+                annotation_store.refresh(app.config, app.state)
+            return collect(**kwargs)
+
+        with self._serving(app) as port, mock.patch.object(app, "collect_json", replaced):
+            self.assertEqual(
+                404, terminal_client.get(port, "/api/session?harness=codex&sid=abc").status
+            )
+
+    def test_a_reader_can_still_find_a_departed_note_and_a_resumed_codex_session(self) -> None:
+        app, root = self._legacy_codex_note(("abc",))
+        path = next(root.rglob("rollout-0.jsonl"))
+        with self._serving(app) as port:
+            url = "/api/data?all=1"
+            terminal_client.get(port, url)
+            original = path.read_bytes()
+            path.unlink()
+            history = terminal_client.get(port, "/api/annotations").data["annotations"]
+            self.assertEqual(["abc"], [row["sid"] for row in history])
+            path.write_bytes(original.replace(b'"abc"', b'"different"'))
+            path.with_name("rollout-resumed.jsonl").write_bytes(original)
+            app.snapshot.clear()
+            rows = terminal_client.get(port, url).data["sessions"]
+            self.assertEqual(
+                {"abc": "Legacy", "different": ""}, {r["sid"]: r["annotation_goal"] for r in rows}
+            )
+
+    def test_a_reader_does_not_lose_replacement_proof_to_an_empty_filename_match(self) -> None:
+        sid = "12345678-1234-1234-1234-123456789012"
+        app, root = self._legacy_codex_note((sid,))
+        self.assertEqual(
+            "stored", annotation_store.annotate(app.config, app.state, "codex", sid, goal="Mine")
+        )
+        path = next(root.rglob("rollout-0.jsonl"))
+        with self._serving(app) as port:
+            path.write_bytes(path.read_bytes().replace(sid.encode(), b"other"))
+            empty = path.with_name(f"rollout-{sid}.jsonl")
+            empty.touch()
+            for stage in ("empty", "gone"):
+                if stage == "gone":
+                    empty.unlink()
+                history = terminal_client.get(port, "/api/annotations").data["annotations"]
+                self.assertEqual(["abc"], [entry["sid"] for entry in history])
+
+    def test_a_reader_keeps_the_board_after_an_ordinary_codex_append(self) -> None:
+        app, root = self._legacy_codex_note(("abc",))
+        path = next(root.rglob("rollout-0.jsonl"))
+        with self._serving(app) as port:
+            terminal_client.get(port, "/api/data")
+            with path.open("ab") as output:
+                output.write(b"{}\n")
+            with mock.patch.object(app, "collect", wraps=app.collect) as collect:
+                row = terminal_client.get(port, "/api/session?harness=codex&sid=abc").data[
+                    "session"
+                ]
+                self.assertEqual("Legacy", row["annotation_goal"])
+                collect.assert_not_called()
+
     def test_a_reader_needs_one_rollout_walk_per_board_or_session_read(self) -> None:
         app, _ = self._legacy_codex_note(("abc",))
         with (
@@ -9019,6 +9529,113 @@ class AnnotateRouteTest(unittest.TestCase):
                         "repair", terminal_client.get(port, "/api/data").data["annotate_unreadable"]
                     )
                     self.assertEqual(before, path.read_bytes())
+
+    def test_codex_unreadable_conflict_witness_holds_discard(self) -> None:
+        for mode in ("empty", "partial", "oversize", "other"):
+            app, spaced = self._older_spelling()
+            app.config = dataclasses.replace(app.config, plan_enabled=False)
+            store = Path(annotation_store.store_path(app.config))
+            before = store.read_bytes()
+            with self.subTest(mode=mode), self._serving(app) as port:
+                url = "/api/data?all=1"
+                terminal_client.get(port, url)
+                if mode == "oversize":
+                    fixtures._jsonl(
+                        spaced,
+                        [
+                            {
+                                "type": "session_meta",
+                                "payload": {
+                                    "id": "abc ",
+                                    "padding": "x" * app.config.first_line_json_cap_bytes,
+                                },
+                            }
+                        ],
+                        app.clock(),
+                    )
+                else:
+                    spaced.write_text(
+                        {"empty": "", "partial": '{"type":', "other": '{"type":"event_msg"}\n'}[
+                            mode
+                        ]
+                    )
+                for _ in range(2):
+                    app.snapshot.clear()
+                    rows = terminal_client.get(port, url).data["sessions"]
+                    self.assertEqual(
+                        "", next(row for row in rows if row["sid"] == "abc")["annotation_goal"]
+                    )
+                self.assertEqual(
+                    [], terminal_client.get(port, "/api/annotations").data["annotations"]
+                )
+                self.assertFalse(
+                    terminal_client.post(
+                        port,
+                        "/api/annotate",
+                        {"harness": "codex", "sid": "abc", "clear": True, "expected_revision": 1},
+                    ).data["persisted"]
+                )
+                self.assertEqual(before, store.read_bytes())
+                spaced.unlink()
+                app.snapshot.clear()
+                self.assertEqual(
+                    "Legacy", terminal_client.get(port, url).data["sessions"][0]["annotation_goal"]
+                )
+
+    def test_codex_conflict_needs_verified_survivor_and_all_paths(self) -> None:
+        app, root = self._legacy_codex_note(("abc", "abc ", "abc "))
+        plain, first, second = sorted(root.rglob("rollout-*.jsonl"))
+
+        def check(held: bool) -> None:
+            app.collect(show_all=True)
+            self.assertEqual(held, "abc" in app.state.codex_collisions)
+
+        check(True)
+        first.unlink()
+        second.write_text("")
+        check(True)
+        plain.unlink()
+        second.unlink()
+        fallback = second.with_name("rollout-abc.jsonl")
+        fallback.write_text('{"type":"event_msg","payload":{"id":"abc"}}\n')
+        check(True)
+        fixtures._jsonl(plain, [{"type": "session_meta", "payload": {"id": "abc"}}], app.clock())
+        fixtures._jsonl(
+            second, [{"type": "session_meta", "payload": {"id": "another"}}], app.clock()
+        )
+        check(False)
+
+    def test_codex_conflict_retires_without_note_keys(self) -> None:
+        app, spaced = self._older_spelling()
+        app.collect(show_all=True)
+        self.assertTrue(annotation_store.save(app.config, ()))
+        self.assertGreater(app.state.codex_scan_generation, 0)
+        spaced.unlink()
+        app.collect(show_all=True)
+        self.assertFalse(app.state.codex_collisions)
+
+    def test_codex_failed_scan_retries_after_newer_check(self) -> None:
+        app, _ = self._legacy_codex_note(("abc",))
+        scan = codex.RolloutScan()
+        with mock.patch.object(codex, "_rollouts", side_effect=OSError):
+            annotation_store.refresh(app.config, app.state, codex_scan=scan)
+        self.assertIsInstance(scan.error, OSError)
+        annotation_store.refresh(app.config, app.state)
+        annotation_store.refresh(app.config, app.state, codex_scan=scan)
+        self.assertIsNotNone(scan.result)
+        self.assertFalse(app.state.codex_unverified)
+
+    def test_codex_note_paths_shrink(self) -> None:
+        app, _ = self._legacy_codex_note(("abc", "xyz"))
+        annotation_store.annotate(app.config, app.state, "codex", "xyz", goal="Second")
+        self.assertEqual({"abc", "xyz"}, set(app.state.codex_note_paths))
+        entry = annotation_store.find(
+            annotation_store.refresh(app.config, app.state), "codex", "xyz"
+        )
+        assert entry
+        self.assertTrue(annotation_store.save(app.config, (entry,)))
+        annotation_store.refresh(app.config, app.state)
+        self.assertEqual({"xyz"}, set(app.state.codex_note_paths))
 
     def _older_spelling(self) -> Any:
         app, root = self._legacy_codex_note(("abc", "abc "))

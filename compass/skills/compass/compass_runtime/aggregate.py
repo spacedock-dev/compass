@@ -989,7 +989,13 @@ class Application:
         return out_sessions, harnesses, usage, usage_supported, usage_fetch_active, codex_complete
 
     def _codex_collisions(
-        self, rows: list[Session], *, show_all: bool, complete: bool
+        self,
+        rows: list[Session],
+        *,
+        show_all: bool,
+        complete: bool,
+        generation: int,
+        scan: codex.RolloutScan,
     ) -> frozenset[str]:
         # A narrow window, failed scan or empty board cannot disprove an older spelling.
         ids = {r["sid"] for r in rows if r["harness"] == "codex" and isinstance(r["sid"], str)}
@@ -997,9 +1003,25 @@ class Application:
         state = self.state
         with state.annotation_lock:
             prior = state.codex_collisions
-            if complete:
-                singles = {sid.strip() for sid in ids} - state.codex_unverified
-                prior = prior - singles
+            witnesses = scan.witnesses()
+            annotation_store.remember_codex_paths(state, witnesses, prior | conflicts)
+            if complete and generation == state.codex_scan_generation:
+                verified = {
+                    raw.strip() for raw in witnesses.values() if raw in ids and raw is not None
+                }
+                unresolved = {
+                    key
+                    for key, spellings in state.codex_conflict_paths.items()
+                    if any(
+                        path in witnesses and witnesses[path] is None
+                        for paths in spellings.values()
+                        for path in paths
+                    )
+                }
+                retired = (prior & verified) - conflicts - state.codex_unverified - unresolved
+                for key in retired:
+                    state.codex_conflict_paths.pop(key, None)
+                prior = prior - retired
             conflicts |= prior
             if conflicts != state.codex_collisions:
                 state.codex_collisions = conflicts
@@ -1032,7 +1054,7 @@ class Application:
         # other is picked up here rather than at the next restart.
         # No history lane is `--diagnose` (`cli.build_application`'s one signal for
         # it), which reads the store and must not make a lock file beside it.
-        codex_scan = codex_scan or codex.RolloutScan()
+        codex_scan = codex_scan or codex.RolloutScan(generation=state.codex_scan_generation)
         annotation_entries = annotation_store.refresh(
             config, state, create_lock=self.history_lane is not None, codex_scan=codex_scan
         )
@@ -1058,7 +1080,11 @@ class Application:
 
         out_sessions = _redact_published_text(sessions.dedupe_sessions(out_sessions))
         collisions = self._codex_collisions(
-            out_sessions, show_all=show_all, complete=codex_complete
+            out_sessions,
+            show_all=show_all,
+            complete=codex_complete,
+            generation=codex_scan.generation,
+            scan=codex_scan,
         )
         annotation_entries = annotation_store.without_codex_collisions(
             annotation_entries, collisions | state.codex_unverified
@@ -1940,6 +1966,7 @@ class Application:
             generation = self.snapshot.generation()
             stamp = row_progress.annotation_stamp(self.config) if self.state.row_progress else None
             with (
+                codex.capture_owners() as owners,
                 sessions.capture_folders(enabled=self.config.plan_enabled) as captured,
                 sessions.capture_edits(enabled=self.config.plan_enabled) as edited,
                 store_coverage.capture(
@@ -1973,6 +2000,10 @@ class Application:
             body = json.dumps(
                 board_explanations.compact(collection, _BOARD_EXPLANATIONS), separators=(",", ":")
             ).encode()
+            if owners:
+                board = codex.Board(body)
+                board.owners = owners
+                body = board
             built_at, built_monotonic = self.clock(), self.monotonic()
             waiting: runtime_snapshot.SessionWaits = ()
             if self.config.plan_enabled:

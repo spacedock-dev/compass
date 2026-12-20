@@ -35,6 +35,7 @@ if TYPE_CHECKING:
     from collections.abc import Iterator
 
     from .aggregate import Application
+    from .state import CodexOwner
 
 CONTRACT_VERSION = 1
 MAX_PAIRS = 50
@@ -233,25 +234,42 @@ def _checks_left(policy: Row) -> int | None:
 _UUID = re.compile(r"[a-fA-F0-9]{8}(?:-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}")
 
 
-def codex_owner(app: Application, transcript: row_progress.Transcript, sid: str) -> bool:
-    # The collector caches metadata by path. A replacement can keep the thread
+def codex_owner(
+    app: Application,
+    transcript: row_progress.Transcript | None,
+    sid: str,
+    proof: tuple[str, CodexOwner] | None,
+) -> bool:
+    if transcript is None:
+        return not proof or not observer.codex_path_present(proof[0])
+    # Check the open transcript independently. A replacement can keep the thread
     # id while changing the root session id, even when there is no saved goal.
     try:
         with os.fdopen(runtime_io.open_harness(transcript.path), "rb") as source:
+            opened = os.fstat(source.fileno())
             head = json.loads(
                 source.readline(min(transcript.size, app.config.first_line_json_cap_bytes))
             )
         payload = records.as_dict(records.as_dict(head).get("payload"))
         root = payload.get("session_id") or payload.get("id")
+        child = payload.get("thread_source") == "subagent"
+        identity = (opened.st_dev, opened.st_ino, root, payload.get("id") or root, child)
         if (
-            records.as_dict(head).get("type") == "session_meta"
-            and (payload.get("id") if payload.get("thread_source") == "subagent" else root) == sid
+            (
+                proof is None
+                or (
+                    proof == (transcript.path, identity)
+                    and identity[:2] == (transcript.device, transcript.inode)
+                )
+            )
+            and records.as_dict(head).get("type") == "session_meta"
+            and (payload.get("id") if child else root) == sid
         ):
             return True
     except (OSError, ValueError, RecursionError):
         pass
     with app.state.cache_lock:
-        app.state.metadata_cache.pop(transcript.path, None)
+        app.state.codex_heads.pop(transcript.path, None)
     # A second poll could otherwise reuse the first poll's draft without a matching path.
     app.snapshot.clear()
     return False

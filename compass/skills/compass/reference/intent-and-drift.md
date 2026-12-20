@@ -37,9 +37,10 @@ send the original row's `resume_id` as `expected_resume_id` alongside the short
 `sid`. A first save needs this proof even if the dashboard restarted. Older clients
 without the full id can still change a group or discard notes by sending the
 current nonzero `expected_revision`. A stale full id always fails, even if the
-revision matches. Select the session again before retrying. Compass checks the
-id again before saving. If the transcript
-is missing, has changed ids or shares its prefix with another file, Compass cannot
+revision matches. This includes a full id you give `--goal` when the board
+shows only the short id. Select the session again before retrying. Compass checks
+the id again before saving. If the transcript is missing, has changed ids or
+shares its prefix with another file, Compass cannot
 match the notes safely. The same applies to older notes without a full id. Compass
 keeps the notes on disk and refuses to show or change them. Keep a copy of your
 goal outside Compass.
@@ -49,12 +50,21 @@ reaches 64 characters, contains a redaction marker or changes when masked or tri
 Even a trailing space can make two ids look alike. Compass leaves existing notes
 intact. Keep a copy outside Compass.
 
+If a Codex file starts naming a different session, the new session gets none
+of the old session's notes. While the dashboard remembers the original file,
+it withholds those notes if another session occupies that path and it can't
+find the original session elsewhere. A missing file alone leaves the notes
+in Goal history.
+
 Older versions of Compass trimmed spaces from both ends of a Codex session id
 when saving a goal or group. The saved id cannot tell you which spelling you
 used. Compass checks for both spellings even outside the usual time window.
 If it finds both, it keeps the note on disk and won't show, send, change or
 discard it. Open Show all again when only one spelling remains. If Compass
-detects an incomplete scan or finds neither spelling, the conflict stays open.
+detects an incomplete scan or finds neither spelling, the conflict stays open
+even with Work map off. If a file that showed the other spelling is still
+there, Compass needs to read its session ID again. A filename alone can't
+resolve the conflict.
 If Compass can't finish checking session IDs, try again. If only the plain id
 was ever visible to Compass, the note may belong to another session.
 

@@ -70,7 +70,7 @@ if TYPE_CHECKING:
     )
 
     from compass_runtime.config import RuntimeConfig
-    from compass_runtime.state import RuntimeState
+    from compass_runtime.state import CodexOwner, RuntimeState
 
 # Read but not enforced, for `dismissals.SCHEMA_VERSION`'s reason: every field
 # is re-validated on the way in, so refusing a whole file on an unrecognised
@@ -2125,6 +2125,14 @@ def _claude_paths(config: RuntimeConfig) -> dict[str, str | None]:
     return paths
 
 
+def _matches_resume(expected: str, native: str) -> bool:
+    return expected == native or (
+        isinstance(expected, str)
+        and re.fullmatch(r"[a-fA-F0-9-]+", native) is not None
+        and expected.lower() == native.lower()
+    )
+
+
 def _native_id(path: str | None) -> str | None:
     return sessions.resume_token(os.path.basename(path).removesuffix(".jsonl")) if path else None
 
@@ -2457,6 +2465,7 @@ def _commit(  # noqa: PLR0913 - independent write guards and receipts
     expected_resume_id: str | None = None,
     reason: MutableMapping[str, str | int] | None = None,
     diagnostic_sink: Callable[[str], None],
+    rollout: tuple[str, CodexOwner] | None = None,
     preserve_intent: bool = False,
     unmatched_message: str = CLAUDE_ID_UNPROVEN,
 ) -> str:
@@ -2469,14 +2478,22 @@ def _commit(  # noqa: PLR0913 - independent write guards and receipts
     if claude_prefix(*key):
         native = claude_owner(config, state, key[1])
         previous = find(store.entries, *key)
-        if not native or (previous and previous.get("claude_id") != native):
-            return _unmatched(reason, unmatched_message)
-        if expected_resume_id is not None and expected_resume_id != native:
+        if (
+            not native
+            or (previous and previous.get("claude_id") != native)
+            or (expected_resume_id is not None and not _matches_resume(expected_resume_id, native))
+        ):
             return _unmatched(reason, unmatched_message)
         entries = tuple(entries)
         target = find(entries, *key)
         if target is not None:
             target["claude_id"] = native
+    if rollout:
+        path, owner = rollout
+        if state.codex_note_paths.get(key[1]) != path or not codex.same_owner(
+            config, state, path, owner
+        ):
+            return _unmatched(reason, CODEX_SCAN_INCOMPLETE)
     raw = store.kept_raw
     kept = _kept(config, entries, keep=key, raw=raw, store=store)
     if kept is None:
@@ -2572,7 +2589,7 @@ def _unwritten(  # noqa: PLR0913 - independent write guards and receipts
             or not native
             or (held and held.get("claude_id") != native)
             or (previous and previous.get("claude_id") != native)
-            or (expected_resume_id and expected_resume_id != native)
+            or (expected_resume_id and not _matches_resume(expected_resume_id, native))
             or (
                 not held
                 and expected_resume_id == ""
@@ -2615,6 +2632,16 @@ def codex_conflicts(ids: set[str]) -> frozenset[str]:
     return frozenset(sid for sid, count in spellings.items() if count > 1)
 
 
+def remember_codex_paths(
+    state: RuntimeState, witnesses: dict[str, str | None], conflicts: frozenset[str]
+) -> None:
+    # Under annotation_lock. Keep every spelling's paths through unreadable
+    # heads and cache eviction until a complete board can retire the conflict.
+    for path, raw in witnesses.items():
+        if raw is not None and raw.strip() in conflicts:
+            state.codex_conflict_paths.setdefault(raw.strip(), {}).setdefault(raw, set()).add(path)
+
+
 def _check_codex(
     config: RuntimeConfig,
     state: RuntimeState,
@@ -2631,15 +2658,34 @@ def _check_codex(
     if target and target[0] == "codex":
         keys |= {target[1]}
     if not keys:
+        state.codex_note_paths.clear()
         return frozenset()
     previous = state.codex_collisions | state.codex_unverified
     try:
         scan = scan or codex.RolloutScan()
+        # A session request can reuse its scan across two views. Another
+        # note check in between takes precedence over that earlier evidence.
+        if scan.generation != state.codex_scan_generation:
+            scan.result = None
+            scan.error = None
+        state.codex_scan_generation += 1
+        scan.generation = state.codex_scan_generation
         found, rollouts, _ = scan.read(config, state)
         ids = {sid for sid in found if isinstance(sid, str)}
         state.codex_collisions |= codex_conflicts(ids)
+        remember_codex_paths(state, scan.witnesses(), state.codex_collisions)
         # The collector falls back to the filename UUID for an unreadable head.
         missing = {sid.strip() for sid, _, _, meta in rollouts if not meta}
+        # History includes departed sessions. A path now occupied by a
+        # different session is stronger evidence than an absent file.
+        occupied = {path for _, _, path, _ in rollouts}
+        paths = {sid: path for sid, path in state.codex_note_paths.items() if sid in keys}
+        for sid in keys:
+            if sid in found and sid not in missing:
+                paths[sid] = found[sid][1]
+            elif paths.get(sid) in occupied:
+                missing.add(sid)
+        state.codex_note_paths = paths
         failed = scan.incomplete
     except Exception:  # noqa: BLE001 - match the collector's failure boundary
         failed = True
@@ -4521,6 +4567,7 @@ def _annotate(  # noqa: PLR0913
             store,
             key,
             [*others, updated],
+            rollout=options.get("rollout"),
             expected_resume_id=expected_resume_id or None,
             unmatched_message=CLAUDE_GROUP_UNPROVEN if group is not None else CLAUDE_ID_UNPROVEN,
             reason=reason,
@@ -5268,6 +5315,7 @@ def adopt(  # noqa: PLR0913
     reviewed: Any = None,
     chosen: PromptChoice | None = None,
     native_source_lookup: Callable[[], Sequence[Mapping[str, Any]]] | None = None,
+    rollout: tuple[str, CodexOwner] | None = None,
     latest_source_lookup: Callable[[], Mapping[str, Any] | None] | None = None,
     whole_first_prompt: Callable[[], PromptChoice | None] | None = None,
     expected_fact: Any = None,
@@ -5337,6 +5385,7 @@ def adopt(  # noqa: PLR0913
         adoption={
             **options,
             "native_source_lookup": native_source_lookup,
+            "rollout": rollout,
             "empty_goal_only": expected_revision is None,
             "empty_intent_only": empty_intent_only,
             "reject_discarded": reject_discarded,

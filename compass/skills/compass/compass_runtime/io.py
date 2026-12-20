@@ -316,20 +316,33 @@ def read_tail(
     return lines
 
 
-def read_first_json(config: RuntimeConfig, path: str) -> dict[str, Any]:
+class FirstRecord(dict[str, Any]):
+    """Keep the open file's identity off the wire and out of the parsed fields."""
+
+    def __init__(self, opened: os.stat_result | None, value: dict[str, Any] | None = None) -> None:
+        super().__init__(value or {})
+        self.opened = opened
+
+    def descriptor(self) -> os.stat_result:
+        if self.opened is None:
+            raise OSError
+        return self.opened
+
+
+def read_first_json(config: RuntimeConfig, path: str) -> FirstRecord:
     try:
         with os.fdopen(open_harness(path), "rb") as source:
-            size = os.fstat(source.fileno()).st_size
+            opened = os.fstat(source.fileno())
             raw = source.readline(config.first_line_json_cap_bytes)
     except OSError:
-        return {}
-    if size > len(raw) and raw and not raw.endswith(b"\n"):
-        return {}
+        return FirstRecord(None)
+    if opened.st_size > len(raw) and raw and not raw.endswith(b"\n"):
+        return FirstRecord(opened)
     try:
         value = json.loads(raw)
     except (UnicodeDecodeError, ValueError):
-        return {}
-    return value if isinstance(value, dict) else {}
+        return FirstRecord(opened)
+    return FirstRecord(opened, value if isinstance(value, dict) else {})
 
 
 def read_prefix_bytes(

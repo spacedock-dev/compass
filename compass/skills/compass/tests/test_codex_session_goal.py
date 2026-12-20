@@ -95,6 +95,31 @@ def read(rollout: list[dict[str, Any]]) -> tuple[dict[str, Any] | None, dict[str
 
 
 class TheCodexGoalReadFromTheRolloutTest(unittest.TestCase):
+    def test_codex_growth_under_a_new_owner_starts_over(self) -> None:
+        config, state = make_runtime()
+        with tempfile.TemporaryDirectory() as home:
+            path = Path(home, "rollout.jsonl")
+            _jsonl(path, set_goal(T0), T0)
+            self.assertIsNotNone(claude_data.codex_session_goal(config, state, str(path), "first"))
+            _jsonl(path, [*set_goal(T0, EDITED), {}], T0)
+            self.assertEqual(
+                EDITED,
+                (claude_data.codex_session_goal(config, state, str(path), "other") or {})["text"],
+            )
+
+    def test_codex_clear_cannot_follow_a_replaced_rollout(self) -> None:
+        config, state = make_runtime()
+        with tempfile.TemporaryDirectory() as home:
+            path = Path(home, "rollout.jsonl")
+            _jsonl(path, [*set_goal(T0), goal_line(T0 + 30, CLEARED)], T0)
+            claude_data.codex_session_goal(config, state, str(path), "first")
+            self.assertIsNotNone(claude_data.session_goal_cleared(state, str(path), sid="first"))
+            self.assertIsNone(claude_data.session_goal_cleared(state, str(path), sid="second"))
+            new = path.with_suffix(".new")
+            _jsonl(new, set_goal(T0), T0)
+            new.replace(path)
+            self.assertIsNone(claude_data.session_goal_cleared(state, str(path), sid="first"))
+
     def test_a_set_publishes_the_objective_at_the_moment_it_was_set(self) -> None:
         self.assertEqual(({"text": OBJECTIVE, "at": T0 + 5}, None), read(set_goal(T0 + 5)))
 

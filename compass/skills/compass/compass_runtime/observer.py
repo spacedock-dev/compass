@@ -2426,6 +2426,18 @@ def _mtime(path: str) -> float:
         return 0.0
 
 
+def codex_path_present(path: str) -> bool:
+    # A vanished target permits a panel without file totals. A failed check
+    # on a still-present rollout cannot authorize that same fallback.
+    try:
+        os.stat(path)
+    except FileNotFoundError:
+        return False
+    except OSError:
+        return True
+    return True
+
+
 def _resolve_codex_transcript(
     config: RuntimeConfig,
     state: RuntimeState,
