@@ -4952,6 +4952,7 @@ def _created_key(words: list[str], text: str) -> str:
 def _close_arguments(args: list[str]) -> tuple[list[str], str]:
     """Keep flag values out of the positional target."""
     help_requested = False
+    duplicate = False
     positional: list[str] = []
     repo = ""
     words = iter(args)
@@ -4992,8 +4993,10 @@ def _close_arguments(args: list[str]) -> tuple[list[str], str]:
                 "--match-head-commit",
             }
             or (option == "-r" and positional[:1] == ["issue"])
-            or (option == "--duplicate-of" and positional[:2] == ["issue", "close"])
+            or option == "--duplicate-of"
         ):
+            # The flag can precede the subcommand, so check its scope after collecting the words.
+            duplicate = duplicate or option == "--duplicate-of"
             if not equals:
                 next(words, None)
         elif not word.startswith("-"):
@@ -5002,7 +5005,8 @@ def _close_arguments(args: list[str]) -> tuple[list[str], str]:
             # An expanded flag name can request help or select another repo.
             # Expansion in an attached value leaves the flag itself known.
             return [], ""
-    return ([], "") if help_requested else (positional, repo)
+    misplaced = duplicate and positional[:2] != ["issue", "close"]
+    return ([], "") if help_requested or misplaced else (positional, repo)
 
 
 def _closed_key(
@@ -5025,6 +5029,8 @@ def _closed_key(
         if remote and host.lower() != "github.com":
             return ""
         owner = remote
+    # A PR operand can also name a branch. Only normalize issue numbers to the creation URL.
+    target = target.removeprefix("#").lstrip("0") if kind == "issue" else target
     if action == "merge":
         # Exit zero can mean queued. Only the command's own confirmation counts.
         merged = re.search(
