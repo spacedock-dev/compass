@@ -117,7 +117,7 @@ class ApplicationSnapshotTest(support.RuntimeTestCase):
         calls: list[int] = []
         real = app.collect
 
-        def counting(**options: bool) -> dict[str, object]:
+        def counting(**options: Any) -> dict[str, object]:
             calls.append(1)
             return real(**options)
 
@@ -145,7 +145,7 @@ class ApplicationSnapshotTest(support.RuntimeTestCase):
         self.addCleanup(app.state.streams.release, client)
         collect = app.collect
 
-        def during_poll(**options: bool) -> dict[str, Any]:
+        def during_poll(**options: Any) -> dict[str, Any]:
             result = collect(**options)
             app.snapshot.progress_changed()
             return result

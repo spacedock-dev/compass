@@ -1589,7 +1589,10 @@ class RuntimeImportGraphTest(unittest.TestCase):
         # shape belongs with the producer, and it stays a DAG: `reading`
         # imports neither this module nor `state`. `sessions` for the resume
         # token a Claude Code goal is bound to; it imports only `config`.
+        # The writer and cold reads use the collector's rollout identities and
+        # incomplete-scan signal before there is a dashboard snapshot to consult.
         "compass_runtime.annotations": {
+            "compass_runtime.collectors",
             "compass_runtime.levels",
             "compass_runtime.codex_holds",
             "compass_runtime.reading_evidence",
@@ -2153,6 +2156,8 @@ class RuntimeImportGraphTest(unittest.TestCase):
         # question and option text it stores. The register route builds the
         # `PendingAsk` and is therefore the one place that bounding can happen.
         "compass_runtime.http_api": {
+            # Session lookup shares one rollout scan with the board it reads.
+            "compass_runtime.collectors",
             "compass_runtime.paseo",
             "compass_runtime.context_windows",
             "compass_runtime.codex_goal_sources",

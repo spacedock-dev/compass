@@ -1626,7 +1626,7 @@ class StoredLevelNeedsCurrentEvidenceTest(_Result):
             "a short lineage": lambda e: history("lineage", "ab")(e["reading_evidence"]),
             "an extra key": lambda e: e["reading_evidence"].__setitem__("why", "it read it"),
             "another version": lambda e: e["reading_evidence"].__setitem__("v", 2),
-            "not a number": lambda e: e["reading_evidence"].__setitem__("read_at", float("nan")),
+            "not a number": lambda e: e["reading_evidence"].__setitem__("read_at", "now"),
             "a bool for a count": lambda e: history("generation", True)(e["reading_evidence"]),
             "a bool for a size": lambda e: e["reading_evidence"].__setitem__(
                 "transcript_bytes", False

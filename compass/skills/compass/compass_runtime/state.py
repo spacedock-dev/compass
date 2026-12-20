@@ -246,6 +246,7 @@ class RuntimeState:
     annotations_damaged: frozenset[tuple[str, str]] = frozenset()
     # Board evidence, independent of which notes a store refresh can parse.
     codex_collisions: frozenset[str] = frozenset()
+    codex_unverified: frozenset[str] = frozenset()
     # Only the Claude keys held for lack of ownership proof get an identity warning.
     annotations_unproven: frozenset[str] = frozenset()
     # When a dashboard tab last reported a working notification lane in itself,

@@ -45,6 +45,7 @@ from . import ends as runtime_ends
 from . import events as runtime_events
 from . import io as runtime_io
 from . import snapshot as runtime_snapshot
+from .collectors import codex
 from .web import page as frontend_page
 
 # Transport tokens are closed here, over producer-owned sentences. The in-process rows and
@@ -369,7 +370,6 @@ def default_harnesses(*, usage_fetch_enabled: bool = True) -> tuple[HarnessSpec,
     from .collectors import (  # noqa: PLC0415 — deferred to keep import order acyclic
         antigravity,
         claude,
-        codex,
         copilot,
         cursor,
         droid,
@@ -686,6 +686,7 @@ def _attach_annotations(  # noqa: PLR0913 - collection inputs and independent st
     held: frozenset[tuple[str, str]] = frozenset(),
     damaged: frozenset[tuple[str, str]] = frozenset(),
     codex_collisions: frozenset[str] = frozenset(),
+    codex_unverified: frozenset[str] = frozenset(),
     unproven: frozenset[str] = frozenset(),
     claude_owners: Mapping[str, str | None] | None = None,
     configured_prompt_bytes: int | None = None,
@@ -716,6 +717,8 @@ def _attach_annotations(  # noqa: PLR0913 - collection inputs and independent st
         binding = annotation_store.BINDING_EXACT
         if harness == "codex" and isinstance(sid, str) and sid.strip() in codex_collisions:
             binding, unreadable = annotation_store.CODEX_ID_COLLISION, True
+        elif harness == "codex" and sid in codex_unverified:
+            binding, unreadable = annotation_store.CODEX_SCAN_INCOMPLETE, True
         elif refusal := annotation_store.session_id_refusal(harness, sid):
             binding, unreadable = refusal, True
         elif annotation_store.claude_prefix(harness, sid) and (
@@ -937,14 +940,15 @@ class Application:
             return []
 
     def _collect_harnesses(
-        self, now: float, window_hours: float, show_all: bool
-    ) -> tuple[list[Session], list[dict[str, Any]], list[dict[str, Any]], bool, bool]:
+        self, now: float, window_hours: float, show_all: bool, codex_scan: codex.RolloutScan
+    ) -> tuple[list[Session], list[dict[str, Any]], list[dict[str, Any]], bool, bool, bool]:
         config, state = self.config, self.state
         out_sessions: list[Session] = []
         harnesses: list[dict[str, Any]] = []
         usage: list[dict[str, Any]] = []
         usage_supported = False
         usage_fetch_active = False
+        codex_complete = False
         for spec in self.harnesses:
             with store_coverage.collecting(spec.key) as report:
                 try:
@@ -957,8 +961,16 @@ class Application:
                 if not found:
                     continue
                 try:
-                    out_sessions.extend(spec.collect(config, state, now, window_hours, show_all))
+                    args = (config, state, now, window_hours, show_all)
+                    rows = (
+                        codex.collect(*args, shared=codex_scan)
+                        if spec.collect is codex.collect
+                        else spec.collect(*args)
+                    )
+                    out_sessions.extend(rows)
                     harness["error"] = report.error
+                    if spec.key == "codex":
+                        codex_complete = show_all and not report.unread and not report.error
                     if report.next_step is not None:
                         harness["next_step"] = report.next_step
                 except Exception as e:  # noqa: BLE001 — one broken harness must not take down the rest
@@ -974,25 +986,34 @@ class Application:
             usage_supported = True
             usage_fetch_active = usage_fetch_active or spec.usage_is_fetch
             usage.extend(self._usage_for(spec, now, window_hours))
-        return out_sessions, harnesses, usage, usage_supported, usage_fetch_active
+        return out_sessions, harnesses, usage, usage_supported, usage_fetch_active, codex_complete
 
-    def _codex_collisions(self, rows: list[Session], *, show_all: bool) -> frozenset[str]:
-        # Older writers trimmed the key without recording which spelling supplied the note.
+    def _codex_collisions(
+        self, rows: list[Session], *, show_all: bool, complete: bool
+    ) -> frozenset[str]:
+        # A narrow window, failed scan or empty board cannot disprove an older spelling.
         ids = {r["sid"] for r in rows if r["harness"] == "codex" and isinstance(r["sid"], str)}
-        collisions = frozenset(s.strip() for s in ids if s != s.strip() and s.strip() in ids)
+        conflicts = annotation_store.codex_conflicts(ids)
         state = self.state
-        other = (self.config.window_hours, not show_all)
-        # The normal window can omit the older spelling while Show all still displays it.
-        wider = not show_all and state.codex_collisions and self._fresh_snapshot(other)
         with state.annotation_lock:
-            if wider:
-                collisions |= state.codex_collisions
-            if collisions != state.codex_collisions:
-                state.codex_collisions = collisions
-                self.snapshot.drop_variant(other)
-        return collisions
+            prior = state.codex_collisions
+            if complete:
+                singles = {sid.strip() for sid in ids} - state.codex_unverified
+                prior = prior - singles
+            conflicts |= prior
+            if conflicts != state.codex_collisions:
+                state.codex_collisions = conflicts
+                self.snapshot.drop_variant((self.config.window_hours, not show_all))
+        return conflicts
 
-    def collect(self, *, show_all: bool, notify: bool = True, passive: bool = False) -> Collection:
+    def collect(
+        self,
+        *,
+        show_all: bool,
+        notify: bool = True,
+        passive: bool = False,
+        codex_scan: codex.RolloutScan | None = None,
+    ) -> Collection:
         config, state, window_hours, now = (
             self.config,
             self.state,
@@ -1011,8 +1032,9 @@ class Application:
         # other is picked up here rather than at the next restart.
         # No history lane is `--diagnose` (`cli.build_application`'s one signal for
         # it), which reads the store and must not make a lock file beside it.
+        codex_scan = codex_scan or codex.RolloutScan()
         annotation_entries = annotation_store.refresh(
-            config, state, create_lock=self.history_lane is not None
+            config, state, create_lock=self.history_lane is not None, codex_scan=codex_scan
         )
         # Sampled before the harness loop for the reason Claude's collector used
         # to sample it before its transcript scan: a SessionEnd that commits
@@ -1025,7 +1047,8 @@ class Application:
             usage,
             usage_supported,
             usage_fetch_active,
-        ) = self._collect_harnesses(now, window_hours, show_all)
+            codex_complete,
+        ) = self._collect_harnesses(now, window_hours, show_all, codex_scan)
 
         # After every producer has reported and before anything is published, so
         # one collection records at most one reading per window and the page sees
@@ -1034,9 +1057,11 @@ class Application:
         quota.observe_windows(config, state, usage)
 
         out_sessions = _redact_published_text(sessions.dedupe_sessions(out_sessions))
-        collisions = self._codex_collisions(out_sessions, show_all=show_all)
+        collisions = self._codex_collisions(
+            out_sessions, show_all=show_all, complete=codex_complete
+        )
         annotation_entries = annotation_store.without_codex_collisions(
-            annotation_entries, collisions
+            annotation_entries, collisions | state.codex_unverified
         )
         _hide_unmeasured_rates(out_sessions, self.harnesses)
         self._mark_unreachable_by_events(out_sessions)
@@ -1076,6 +1101,7 @@ class Application:
             settle_sec=config.reading_settle_sec,
             held=state.annotations_held if config.annotations_enabled else frozenset(),
             codex_collisions=collisions,
+            codex_unverified=state.codex_unverified,
             damaged=state.annotations_damaged,
             unproven=state.annotations_unproven if config.annotations_enabled else frozenset(),
             claude_owners=state.claude_transcript_owners if config.annotations_enabled else None,
@@ -1885,7 +1911,7 @@ class Application:
         return self.state.snapshot
 
     def collect_json(
-        self, *, show_all: bool, passive: bool = False
+        self, *, show_all: bool, passive: bool = False, codex_scan: codex.RolloutScan | None = None
     ) -> tuple[runtime_snapshot.Revision, bytes]:
         """The published response for one variant, collecting only if stale.
 
@@ -1925,11 +1951,17 @@ class Application:
             ):
                 # Keep the permission local to the request that wins the lock. A panel
                 # may share the bytes, but must never launch the board's background work.
-                collection = (
-                    self.collect(show_all=show_all, notify=False, passive=True)
-                    if passive
-                    else self.collect(show_all=show_all)
-                )
+                if codex_scan is not None:
+                    collection = self.collect(
+                        show_all=show_all,
+                        notify=not passive,
+                        passive=passive,
+                        codex_scan=codex_scan,
+                    )
+                elif passive:
+                    collection = self.collect(show_all=show_all, notify=False, passive=True)
+                else:
+                    collection = self.collect(show_all=show_all)
             validate = row_progress.publish(collection, self.config, self.state, self.clock, stamp)
             # A footer check can find a collision the collector missed. Use its decision
             # before encoding the response and keep the generation fence for concurrent clears.

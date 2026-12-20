@@ -39,6 +39,7 @@ import re
 import threading
 import time
 import uuid
+from collections import Counter
 from copy import deepcopy
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Final, NamedTuple, NotRequired, TypedDict, cast
@@ -55,6 +56,7 @@ from compass_runtime import (
     sessions,
 )
 from compass_runtime import io as runtime_io
+from compass_runtime.collectors import codex
 
 if TYPE_CHECKING:
     from collections.abc import (
@@ -471,7 +473,11 @@ SESSION_ID_UNPROVEN = (
 )
 CODEX_ID_COLLISION = (
     "Two Codex sessions have IDs that differ only by surrounding spaces. "
-    "The note will reappear when only one spelling is on the board."
+    "Open Show all again when only one spelling remains."
+)
+CODEX_SCAN_INCOMPLETE = (
+    "Compass cannot match this goal to one Codex session yet. "
+    "The session check was incomplete. Try again."
 )
 CODEX_ID_UNPROVEN = (
     "Compass cannot match this goal to one Codex session. Keep a copy of your goal outside Compass."
@@ -479,6 +485,10 @@ CODEX_ID_UNPROVEN = (
 CLAUDE_ID_UNPROVEN = (
     "Compass cannot match this goal to one Claude Code session. "
     "Keep a copy of your goal outside Compass."
+)
+CLAUDE_DISCARD_UNPROVEN = (
+    "Compass cannot match this discard to one Claude Code session. "
+    "Select the session again before retrying."
 )
 CLAUDE_GROUP_UNPROVEN = (
     "Compass cannot match this group change to one Claude Code session. "
@@ -879,6 +889,7 @@ def _locked_store(
     diagnostic_sink: Callable[[str], None],
     *,
     why: list[str] | None = None,
+    target: tuple[str, str] | None = None,
 ) -> Iterator[_Store | None]:
     """One write's read, check and rename, exclusive across dashboards (DRC-4661).
 
@@ -942,11 +953,16 @@ def _locked_store(
         else:
             if held == runtime_io.LOCK_UNSUPPORTED:
                 _name_unlockable(config, diagnostic_sink)
-            store = (
-                _read_store(config, state.codex_collisions)
-                if state and state.codex_collisions
-                else _read_store(config)
-            )
+            store = _read_store(config)
+            if state is not None:
+                withheld = _check_codex(config, state, store, target)
+                if withheld and store.source:
+                    store = _parse_entries(
+                        config,
+                        _envelope(store.source, config.annotation_read_cap_bytes) or [],
+                        withheld,
+                        raw=store.source,
+                    )
             # Kept from every whole read, not only a collection's: a save sees entries another
             # dashboard wrote since, and the next row published must say which of them are held.
             if state is not None:
@@ -1017,7 +1033,9 @@ def _line(value: Any, cap: int) -> OutcomeLine | None:
     return line
 
 
-def _lines(value: Mapping[str, Any], cap: int) -> tuple[OutcomeLine, ...] | None:
+def _lines(
+    value: Mapping[str, Any], cap: int, *, sources: list[Any] | None = None
+) -> tuple[OutcomeLine, ...] | None:
     """A revision's outcome lines, or None when they cannot be trusted.
 
     A revision written before the checklist carries one `output` and reads as
@@ -1035,7 +1053,13 @@ def _lines(value: Mapping[str, Any], cap: int) -> tuple[OutcomeLine, ...] | None
     parsed = [_line(item, cap) for item in raw]
     if any(line is None for line in parsed):
         return None
-    return tuple(line for line in parsed if line is not None and line["text"].strip())
+    kept = []
+    for index, line in enumerate(parsed):
+        if line is not None and line["text"].strip():
+            kept.append(line)
+            if sources is not None:
+                sources.append(raw[index])
+    return tuple(kept)
 
 
 def _revision_number(value: Any) -> int | None:
@@ -1917,7 +1941,7 @@ def _on_disk(entry: Annotation) -> dict[str, Any]:
     }
 
 
-class _RejectedDiscard(dict[str, Any]):
+class _RawRecord(dict[str, Any]):
     """Keep the original JSON spelling, including numbers and escapes, across saves."""
 
     def __init__(self, row: dict[str, Any], source: str) -> None:
@@ -1925,8 +1949,12 @@ class _RejectedDiscard(dict[str, Any]):
         self.source = source
 
 
+class _RejectedDiscard(_RawRecord):
+    """A held record with its own repair advice."""
+
+
 def _raw_json(value: Any) -> str:
-    return value.source if isinstance(value, _RejectedDiscard) else json.dumps(value)
+    return value.source if isinstance(value, _RawRecord) else json.dumps(value)
 
 
 def _kept(
@@ -1934,7 +1962,7 @@ def _kept(
     entries: Iterable[Annotation],
     *,
     keep: tuple[str, str] | None = None,
-    collision_count: int = 0,
+    store: _Store | None = None,
     raw: Sequence[Any] = (),
 ) -> tuple[Annotation, ...] | None:
     """The entries a write keeps: the count bound, then the read limit.
@@ -1961,13 +1989,13 @@ def _kept(
     written = [entry for entry in ordered if (entry["harness"], entry["sid"]) == keep]
     others = [entry for entry in ordered if (entry["harness"], entry["sid"]) != keep]
     # A colliding note counts as a parsed row on the very next refresh.
-    limit = config.annotation_max_sessions - collision_count - len(written)
+    limit = config.annotation_max_sessions - (store.collision_count if store else 0) - len(written)
     if limit < 0:
         return None
     omitted = others[:-limit] if limit else others[:]
     others = others[-limit:] if limit else []
-    sizes = [len(json.dumps(_on_disk(entry))) for entry in others]
-    fixed = [len(json.dumps(_on_disk(entry))) for entry in written]
+    sizes = [len(json.dumps(_on_disk(_with_extensions(entry, store)))) for entry in others]
+    fixed = [len(json.dumps(_on_disk(_with_extensions(entry, store)))) for entry in written]
     fixed += [len(_raw_json(value).encode("utf-8")) for value in raw]
     count = len(sizes) + len(fixed)
     total = len(json.dumps({"v": SCHEMA_VERSION, "entries": []})) + sum(sizes) + sum(fixed)
@@ -2009,6 +2037,7 @@ class _Store(NamedTuple):
     unproven: frozenset[str] = frozenset()
     source: bytes = b""
     collision_count: int = 0
+    originals: dict[tuple[str, str], dict[str, Any]] | None = None
 
 
 def load(config: RuntimeConfig) -> tuple[Annotation, ...]:
@@ -2045,12 +2074,19 @@ def _refused_entry(value: Any) -> bool:
     return bool(key[0] and key[1] and isinstance(raw, list) and raw)
 
 
+def _finite_float(token: str) -> float:
+    value = float(token)
+    if not math.isfinite(value):
+        raise ValueError
+    return value
+
+
 def _envelope(raw: bytes | None, cap: int) -> list[Any] | None:
     """The file's entry list, or None when the file cannot be trusted whole."""
     if raw is None or len(raw) > cap:
         return None
     try:
-        data = json.loads(raw)
+        data = json.loads(raw, parse_constant=_finite_float, parse_float=_finite_float)
     except (ValueError, RecursionError):
         return None
     entries = data.get("entries") if isinstance(data, dict) else None
@@ -2093,14 +2129,39 @@ def _native_id(path: str | None) -> str | None:
     return sessions.resume_token(os.path.basename(path).removesuffix(".jsonl")) if path else None
 
 
-def _rejected_discards(entries: list[Any], raw: bytes) -> dict[int, Any]:
-    rejected = {
-        i: row
+def _conflicting_revisions(row: dict[str, Any]) -> bool:
+    revisions = row.get("revisions")
+    if not isinstance(revisions, list):
+        return False
+    seen: dict[int, Any] = {}
+    for revision in revisions:
+        number = _revision_number(revision)
+        if number is not None:
+            prior = seen.setdefault(number, revision)
+            if prior is not revision and json.dumps(prior, sort_keys=True) != json.dumps(
+                revision, sort_keys=True
+            ):
+                return True
+    return False
+
+
+def _held_records(entries: list[Any], raw: bytes) -> dict[int, Any]:
+    # Only unique keys and revision numbers can identify the source of a field after an edit.
+    keys = {
+        i: _key(row.get("harness"), row.get("sid"))
         for i, row in enumerate(entries)
         if isinstance(row, dict)
-        and "discarded" in row
-        and _discard_record(row, *_key(row.get("harness"), row.get("sid"))) is None
     }
+    counts = Counter(keys.values())
+    rejected = {}
+    invalid_discards = set()
+    for i, key in keys.items():
+        row = entries[i]
+        if "discarded" in row and _discard_record(row, *key) is None:
+            invalid_discards.add(i)
+        elif not all(key) or (counts[key] == 1 and not _conflicting_revisions(row)):
+            continue
+        rejected[i] = row
     if rejected and raw:
         source = raw.decode("utf-8")
         # Match json.loads when the envelope repeats the entries key.
@@ -2111,8 +2172,22 @@ def _rejected_discards(entries: list[Any], raw: bytes) -> dict[int, Any]:
         ][-1]
         for i, (_, begin, _, end, row) in enumerate(_json_members(source, start)):
             if i in rejected:
-                rejected[i] = _RejectedDiscard(row, source[begin:end])
+                kind = _RejectedDiscard if i in invalid_discards else _RawRecord
+                rejected[i] = kind(row, source[begin:end])
     return rejected
+
+
+def _original(value: dict[str, Any], cap: int) -> dict[str, Any]:
+    """Keep each surviving line's source position when blank lines disappear."""
+    revisions = []
+    for revision in value["revisions"]:
+        if isinstance(revision, dict) and revision.get("lines"):
+            sources: list[Any] = []
+            _lines(revision, cap, sources=sources)
+            revisions.append({**revision, "lines": sources})
+        else:
+            revisions.append(revision)
+    return {**value, "revisions": revisions}
 
 
 def _parse_entries(
@@ -2122,8 +2197,9 @@ def _parse_entries(
     *,
     raw: bytes = b"",
 ) -> _Store:
-    rejected = _rejected_discards(entries, raw)
+    rejected = _held_records(entries, raw)
     parsed: list[Annotation] = []
+    originals = {}
     refused: list[Any] = []
     collision_count = 0
     paths = None
@@ -2162,6 +2238,7 @@ def _parse_entries(
             refused.append(value)
             continue
         parsed.append(entry)
+        originals[harness, sid] = _original(value, config.annotation_line_cap_chars)
     return _Store(
         _bounded(parsed, config.annotation_max_sessions - collision_count),
         tuple(refused),
@@ -2169,6 +2246,7 @@ def _parse_entries(
         unproven=frozenset(unproven),
         collision_count=collision_count,
         source=raw,
+        originals=originals,
     )
 
 
@@ -2336,6 +2414,39 @@ def _unmatched(reason: MutableMapping[str, str | int] | None, message: str) -> s
     return OUTCOME_REFUSED
 
 
+def _with_extensions(entry: Annotation, store: _Store | None) -> Annotation:
+    """Restore unknown fields only on disk copies, before measuring their size."""
+    if not store or not store.originals:
+        return entry
+    original = store.originals.get((entry["harness"], entry["sid"]))
+    if not original or (is_discarded(entry) and "discarded" not in original):
+        return entry
+    extras = {k: v for k, v in original.items() if k not in Annotation.__annotations__}
+    # Revision numbers survive trimming and edits. Never carry old fields to a new revision.
+    prior = {n: r for r in original["revisions"] if (n := _revision_number(r)) is not None}
+    revisions = []
+    for revision in entry["revisions"]:
+        old = prior.get(revision["n"], {})
+        fields = {
+            k: v for k, v in old.items() if k not in Revision.__annotations__ and k != "output"
+        }
+        lines = revision["lines"]
+        old_lines = old.get("lines")
+        if isinstance(old_lines, list) and len(old_lines) == len(lines):
+            lines = tuple(
+                cast(
+                    "OutcomeLine",
+                    {
+                        **{k: v for k, v in raw.items() if k not in OutcomeLine.__annotations__},
+                        **line,
+                    },
+                )
+                for raw, line in zip(old_lines, lines, strict=True)
+            )
+        revisions.append({**fields, **revision, "lines": lines})
+    return cast("Annotation", {**extras, **entry, "revisions": tuple(revisions)})
+
+
 def _commit(  # noqa: PLR0913 - independent write guards and receipts
     config: RuntimeConfig,
     state: RuntimeState,
@@ -2367,7 +2478,7 @@ def _commit(  # noqa: PLR0913 - independent write guards and receipts
         if target is not None:
             target["claude_id"] = native
     raw = store.kept_raw
-    kept = _kept(config, entries, keep=key, raw=raw, collision_count=store.collision_count)
+    kept = _kept(config, entries, keep=key, raw=raw, store=store)
     if kept is None:
         return OUTCOME_UNWRITABLE
     if preserve_intent:
@@ -2383,7 +2494,12 @@ def _commit(  # noqa: PLR0913 - independent write guards and receipts
         return OUTCOME_UNWRITABLE
     return (
         OUTCOME_STORED
-        if save(config, kept, diagnostic_sink=diagnostic_sink, raw=raw)
+        if save(
+            config,
+            tuple(_with_extensions(entry, store) for entry in kept),
+            diagnostic_sink=diagnostic_sink,
+            raw=raw,
+        )
         else OUTCOME_UNWRITABLE
     )
 
@@ -2416,7 +2532,7 @@ def _held(store: _Store, key: tuple[str, str]) -> dict[str, Any] | None:
     )
 
 
-def _unwritten(
+def _unwritten(  # noqa: PLR0913 - independent write guards and receipts
     config: RuntimeConfig,
     state: RuntimeState,
     store: _Store | None,
@@ -2425,6 +2541,7 @@ def _unwritten(
     expected_resume_id: str | None = None,
     expected_revision: int | None = None,
     *,
+    require_current_revision: bool = False,
     unmatched_message: str = CLAUDE_ID_UNPROVEN,
 ) -> str:
     """Why a write to this session must not go ahead, or "" when it may.
@@ -2436,15 +2553,20 @@ def _unwritten(
         return OUTCOME_UNWRITABLE
     if not store.trusted:
         return OUTCOME_UNTRUSTED
-    if key[0] == "codex" and key[1] in state.codex_collisions:
-        return _unmatched(reason, CODEX_ID_COLLISION)
+    if key[0] == "codex" and key[1] in state.codex_collisions | state.codex_unverified:
+        return _unmatched(
+            reason,
+            CODEX_ID_COLLISION if key[1] in state.codex_collisions else CODEX_SCAN_INCOMPLETE,
+        )
     held = _held(store, key)
     # Even repeats and empty labels acknowledge a save without reaching _commit.
     if claude_prefix(*key):
         native = claude_owner(config, state, key[1])
         previous = find(store.entries, *key)
         # None is a local writer. An empty string is an HTTP draft missing its
-        # proof. Older clients can still edit a known, nonzero revision.
+        # proof. Group changes and discards require a live matching revision
+        # in its place. Plain goal edits keep their existing stale-save rules.
+        current = previous["revisions"][-1]["n"] if previous and previous["revisions"] else 0
         if (
             key[1] in store.unproven
             or not native
@@ -2454,7 +2576,14 @@ def _unwritten(
             or (
                 not held
                 and expected_resume_id == ""
-                and (not previous or not previous["revisions"] or expected_revision == 0)
+                and (
+                    not current
+                    or expected_revision == 0
+                    or (
+                        require_current_revision
+                        and (type(expected_revision) is not int or expected_revision != current)
+                    )
+                )
             )
         ):
             return _unmatched(reason, unmatched_message)
@@ -2481,8 +2610,52 @@ def _cache(state: RuntimeState, entries: tuple[Annotation, ...]) -> None:
     state.annotations_trusted = True
 
 
+def codex_conflicts(ids: set[str]) -> frozenset[str]:
+    spellings = Counter(sid.strip() for sid in ids)
+    return frozenset(sid for sid, count in spellings.items() if count > 1)
+
+
+def _check_codex(
+    config: RuntimeConfig,
+    state: RuntimeState,
+    store: _Store,
+    target: tuple[str, str] | None = None,
+    scan: codex.RolloutScan | None = None,
+) -> frozenset[str]:
+    """Check rollout heads under the note lock. Cached rows cannot authorize a write.
+
+    This also protects a cold reading or unrelated save before the first board
+    collection. Only a successful Show all collection can retire known conflicts.
+    """
+    keys = frozenset(sid for harness, sid in store.originals or {} if harness == "codex")
+    if target and target[0] == "codex":
+        keys |= {target[1]}
+    if not keys:
+        return frozenset()
+    previous = state.codex_collisions | state.codex_unverified
+    try:
+        scan = scan or codex.RolloutScan()
+        found, rollouts, _ = scan.read(config, state)
+        ids = {sid for sid in found if isinstance(sid, str)}
+        state.codex_collisions |= codex_conflicts(ids)
+        # The collector falls back to the filename UUID for an unreadable head.
+        missing = {sid.strip() for sid, _, _, meta in rollouts if not meta}
+        failed = scan.incomplete
+    except Exception:  # noqa: BLE001 - match the collector's failure boundary
+        failed = True
+    state.codex_unverified = keys if failed else keys & missing
+    withheld = state.codex_collisions | state.codex_unverified
+    if withheld != previous:
+        state.snapshot.clear()
+    return withheld & keys
+
+
 def refresh(
-    config: RuntimeConfig, state: RuntimeState, *, create_lock: bool = True
+    config: RuntimeConfig,
+    state: RuntimeState,
+    *,
+    create_lock: bool = True,
+    codex_scan: codex.RolloutScan | None = None,
 ) -> tuple[Annotation, ...]:
     """Re-read the store into this process's copy, and return it.
 
@@ -2539,6 +2712,7 @@ def refresh(
         # read is the one it always was: this process's own saves cannot run
         # beside it either.
         store = _read_store(config)
+        _check_codex(config, state, store, scan=codex_scan)
         state.annotations = _stored(store.entries)
         state.annotations_trusted = store.trusted
         _remember_held(state, store)
@@ -2600,7 +2774,7 @@ def without_codex_collisions(
 def _visible(
     config: RuntimeConfig, state: RuntimeState, entries: tuple[Annotation, ...]
 ) -> tuple[Annotation, ...]:
-    entries = without_codex_collisions(entries, state.codex_collisions)
+    entries = without_codex_collisions(entries, state.codex_collisions | state.codex_unverified)
     # History and a reading can open before the next collection sees a replacement.
     if not any(claude_prefix(e["harness"], e["sid"]) for e in entries):
         return entries
@@ -2722,7 +2896,13 @@ def published(
     if held:
         # A withheld identity does not prove this session owns a record.
         goal_why = DAMAGED_REVISION if damaged else UNREADABLE_REVISION
-        if binding_why in (CLAUDE_ID_UNPROVEN, CODEX_ID_UNPROVEN, SESSION_ID_UNPROVEN):
+        if binding_why in (
+            CLAUDE_ID_UNPROVEN,
+            CODEX_ID_UNPROVEN,
+            CODEX_ID_COLLISION,
+            CODEX_SCAN_INCOMPLETE,
+            SESSION_ID_UNPROVEN,
+        ):
             goal_why = ""
     return {
         "goal": goal,
@@ -3611,6 +3791,7 @@ def set_group(  # noqa: PLR0913 - independent write guards and receipts
     reason: MutableMapping[str, str | int] | None = None,
     group: Any,
     expected_resume_id: str | None = None,
+    expected_revision: int | None = None,
     now: float | None = None,
     diagnostic_sink: Callable[[str], None] = print,
 ) -> str:
@@ -3619,7 +3800,7 @@ def set_group(  # noqa: PLR0913 - independent write guards and receipts
     label = group_text(group)
     if not config.annotations_enabled or not all(key) or label is None:
         return OUTCOME_REFUSED
-    with _locked_store(config, state, diagnostic_sink) as store:
+    with _locked_store(config, state, diagnostic_sink, target=key) as store:
         refused = _unwritten(
             config,
             state,
@@ -3627,6 +3808,8 @@ def set_group(  # noqa: PLR0913 - independent write guards and receipts
             key,
             reason,
             expected_resume_id,
+            expected_revision,
+            require_current_revision=True,
             unmatched_message=CLAUDE_GROUP_UNPROVEN,
         )
         if store is None or refused:
@@ -3716,6 +3899,7 @@ def annotate(  # noqa: PLR0913
             harness,
             sid,
             group=group,
+            expected_revision=expected_revision,
             expected_resume_id=expected_resume_id,
             now=now,
             reason=reason,
@@ -4188,12 +4372,20 @@ def _annotate(  # noqa: PLR0913
     # From disk under the lock rather than from the cached copy, so a save
     # made by a second dashboard since this one's last collection is carried
     # forward instead of being written away.
-    with _locked_store(config, state, diagnostic_sink) as store:
+    with _locked_store(config, state, diagnostic_sink, target=key) as store:
         # A session held raw is refused like an unreadable store: its words
         # are on disk, this build cannot read them, and a save here would
         # renumber from 1 over them.
         refused = _unwritten(
-            config, state, store, key, reason, expected_resume_id, options.get("expected_revision")
+            config,
+            state,
+            store,
+            key,
+            reason,
+            expected_resume_id,
+            options.get("expected_revision"),
+            require_current_revision=group is not None,
+            unmatched_message=CLAUDE_GROUP_UNPROVEN if group is not None else CLAUDE_ID_UNPROVEN,
         )
         if store is None or refused:
             return refused
@@ -4330,6 +4522,7 @@ def _annotate(  # noqa: PLR0913
             key,
             [*others, updated],
             expected_resume_id=expected_resume_id or None,
+            unmatched_message=CLAUDE_GROUP_UNPROVEN if group is not None else CLAUDE_ID_UNPROVEN,
             reason=reason,
             diagnostic_sink=diagnostic_sink,
         )
@@ -4512,6 +4705,7 @@ def clear(  # noqa: PLR0913 - independent write guards and receipts
     diagnostic_sink: Callable[[str], None] = print,
     receipt: dict[str, int] | None = None,
     expected_revision: Any = None,
+    expected_resume_id: str | None = None,
 ) -> str:
     """Forget one session's words entirely. Returns an `OUTCOMES` token.
 
@@ -4560,7 +4754,17 @@ def clear(  # noqa: PLR0913 - independent write guards and receipts
         return OUTCOME_REFUSED
     stamp = time.time() if now is None else now
     with _locked_store(config, state, diagnostic_sink) as store:
-        refused = _unwritten(config, state, store, key, reason)
+        refused = _unwritten(
+            config,
+            state,
+            store,
+            key,
+            reason,
+            expected_resume_id,
+            expected_revision,
+            require_current_revision=True,
+            unmatched_message=CLAUDE_DISCARD_UNPROVEN,
+        )
         if store is None or refused:
             return refused
         current = store.entries
@@ -4591,7 +4795,15 @@ def clear(  # noqa: PLR0913 - independent write guards and receipts
             kept = [*others, record]
         # Inside the lock, for `annotate`'s reason.
         outcome = _commit(
-            config, state, store, key, kept, reason=reason, diagnostic_sink=diagnostic_sink
+            config,
+            state,
+            store,
+            key,
+            kept,
+            reason=reason,
+            diagnostic_sink=diagnostic_sink,
+            expected_resume_id=expected_resume_id or None,
+            unmatched_message=CLAUDE_DISCARD_UNPROVEN,
         )
         if receipt is not None and outcome == OUTCOME_STORED:
             receipt["removed_revisions"] = removed

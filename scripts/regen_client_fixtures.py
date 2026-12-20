@@ -2187,7 +2187,7 @@ def adoption_scenarios(recorder: Recorder, scratch: Scratch) -> None:
             recorder.capture(
                 rig,
                 "annotate-cleared",
-                post("/api/annotate", {**SESSION, "clear": True}),
+                post("/api/annotate", {**SESSION, "clear": True, "expected_revision": 2}),
                 "Clearing withdraws every revision and stamps the discard. The server stamps it "
                 "from the wall clock, so this module's clock is pinned for the one request.",
             )

@@ -9,6 +9,7 @@ import math
 import os
 import re
 import shlex
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 # Absolute on the canonical top-level package: a sub-package cannot use
@@ -355,14 +356,51 @@ def _child_assignment(
     return None, "unavailable", "", "", ""
 
 
-def _rollouts(
-    config: RuntimeConfig,
-    state: RuntimeState,
-) -> tuple[
+type Rollouts = tuple[
     dict[str, tuple[float, str]],
     list[tuple[str, float, str, dict[str, Any]]],
     dict[str, dict[str, Any]],
-]:
+]
+
+
+@dataclass
+class RolloutScan:
+    """One request's identity evidence. Writers always start a fresh scan under the lock."""
+
+    result: Rollouts | None = None
+    incomplete: bool = False
+    error: Exception | None = None
+
+    def read(self, config: RuntimeConfig, state: RuntimeState) -> Rollouts:
+        if self.error is not None:
+            raise self.error
+        if self.result is None:
+            try:
+                with store_coverage.capture(enabled=True) as coverage:
+                    self.result = _rollouts(config, state)
+                self.incomplete = coverage.incomplete
+            except Exception as exc:
+                self.error = exc
+                raise
+        return self.result
+
+    def for_collection(self, config: RuntimeConfig, state: RuntimeState) -> Rollouts:
+        if self.result is None and self.error is None:
+            return _rollouts(config, state)
+        result = self.read(config, state)
+        if self.incomplete:
+            store_coverage.mark_unread()
+        # The shared walk happened before discover registered the root for Work map.
+        if store_coverage.tracking():
+            for root in config.store_roots.get("codex.sessions", ()):
+                store_coverage._account_for_store(root)  # noqa: SLF001 - same check as glob_stores
+        return result
+
+
+def _rollouts(
+    config: RuntimeConfig,
+    state: RuntimeState,
+) -> Rollouts:
     """Read Codex rollout identity once and separate dashboard roots."""
     found: dict[str, tuple[float, str]] = {}
     rollouts: list[tuple[str, float, str, dict[str, Any]]] = []
@@ -528,12 +566,16 @@ def collect(
     now: float,
     window_hours: float,
     show_all: bool,
+    *,
+    shared: RolloutScan | None = None,
 ) -> list[Session]:
     # Resumes and subagent threads each write their own rollout file, so group
     # by the session_meta session_id rather than by file.
     # parent session_id -> running agents, recent child activity, and rate
     agent_data: dict[str, dict[str, Any]] = {}
-    found, rollouts, meta_by_sid = _rollouts(config, state)
+    found, rollouts, meta_by_sid = (
+        shared.for_collection(config, state) if shared else _rollouts(config, state)
+    )
     path_by_sid = {sid: fp for sid, _, fp, _ in rollouts}
     assignment_cache: dict[tuple[str, str], tuple[str | None, str, str, str, str]] = {}
     lifecycle_paths = set(

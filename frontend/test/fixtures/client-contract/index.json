@@ -22,7 +22,7 @@
       "method": "POST",
       "name": "annotate-cleared",
       "route": "/api/annotate",
-      "sha256": "d6fd0fb05fa6aa57bb038a1f2ae6abcad660f508e337a4370e44e08d22489dbb",
+      "sha256": "b6566999228c82e157b4dfd0d0b5320a4fe5fd0f9f9dbc53aee6edcbc4809e3e",
       "status": 200
     },
     {

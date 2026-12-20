@@ -20,6 +20,7 @@ import socketserver
 import sys
 import threading
 import time
+from functools import partial
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar, NamedTuple, cast
@@ -88,6 +89,7 @@ from compass_runtime import (
     state as runtime_state,
 )
 from compass_runtime import stream as runtime_stream
+from compass_runtime.collectors import codex
 from compass_runtime.frontend_dev import DevelopmentFrontend
 
 _WEBSOCKET_GUID = b"258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
@@ -3027,10 +3029,16 @@ class _RequestHandler(BaseHTTPRequestHandler):
         if not harness or not sid:
             self.send_error(400, "harness and sid are required")
             return
+        application = self.server.application
+        collect = application.collect_json
+        if harness == "codex":
+            scan = codex.RolloutScan()
+            annotation_store.refresh(application.config, application.state, codex_scan=scan)
+            collect = partial(collect, codex_scan=scan)
         # Keep board history on the server; a terminal needs only its session's row.
         answer: dict[str, Any]
         for show_all in (False, True):
-            _, body = self.server.application.collect_json(show_all=show_all)
+            _, body = collect(show_all=show_all)
             collection = board_explanations.expand(json.loads(body))
             rows = [
                 row
@@ -3970,6 +3978,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
                 reason=reason,
                 diagnostic_sink=application.diagnostic_sink,
                 receipt=counted,
+                expected_resume_id=payload.get("expected_resume_id") or "",
                 # Checked when sent, as Keep's is: a discard from a page drawn
                 # before another tab's or dashboard's save is refused rather
                 # than taking words its reader never saw.

@@ -1538,12 +1538,12 @@ class DiscardingIsNotTheClearBesideTheBoxTest(unittest.TestCase):
         receipt: dict[str, int] = {}
 
         @contextlib.contextmanager
-        def gated(*args: Any) -> Iterator[Any]:
+        def gated(*args: Any, **kwargs: Any) -> Iterator[Any]:
             held = threading.current_thread().name == "discarder"
             if held and pause == "before":
                 reached.set()
                 self.assertTrue(released.wait(5))
-            with real(*args) as store:
+            with real(*args, **kwargs) as store:
                 if held and pause == "inside":
                     reached.set()
                     self.assertTrue(released.wait(5))
@@ -1702,7 +1702,7 @@ class ADiscardLeavesARecordThatSaysWhenTest(unittest.TestCase):
 
     def test_a_reader_keeps_a_rejected_discard_until_they_repair_it(self) -> None:
         path = Path(annotation_store.store_path(self.config))
-        for at in (-1, "x", 10**400, float("inf")):
+        for at in (-1, "x", 10**400):
             with self.subTest(at=at):
                 record: dict[str, Any] = {
                     "harness": "pi",

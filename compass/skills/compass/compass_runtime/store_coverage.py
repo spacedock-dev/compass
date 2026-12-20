@@ -61,6 +61,7 @@ def capture(
 
 @dataclass
 class HarnessReport:
+    unread: bool = False
     error: str | None = None
     next_step: str | None = None
 
@@ -100,6 +101,8 @@ def tracking() -> bool:
 
 
 def mark_unread() -> None:
+    if (report := _harness_report.get()) is not None:
+        report.unread = True
     coverage = _session_store_coverage.get()
     if coverage is not None:
         coverage.incomplete = True

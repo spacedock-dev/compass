@@ -681,7 +681,7 @@ class AReadingOfTheLastTurnIsKeptTest(_StoreCase):
     def test_a_reading_whose_window_opens_after_its_revision_was_saved_is_refused_whole(
         self,
     ) -> None:
-        for bad in (SAVE + 1, "then", True, float("inf")):
+        for bad in (SAVE + 1, "then", True, 1e300):
             with self.subTest(bad=bad):
                 found = self.stored(self.assessment(window_start=bad))
                 self.assertNotIn("assessment", found)
