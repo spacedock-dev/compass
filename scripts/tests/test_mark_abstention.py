@@ -101,13 +101,20 @@ class GoogleSendApprovalTest(unittest.TestCase):
                 self.assertFalse(receipt.exists())
 
     def test_a_reviewer_does_not_see_private_text_from_a_malformed_purpose(self) -> None:
-        for purpose in ("review-batch-4 private", "private", ["review-batch-4"]):
+        for purpose in (
+            "review-batch-4 private",
+            "review-batch-4private",
+            "review-batch-private",
+            "private",
+            ["review-batch-4"],
+        ):
             options = {**self._review("review-batch-1"), "purpose": purpose}
             with self.subTest(purpose=purpose):
                 with self.assertRaises(abstention_ledger.LedgerError) as error:
                     mark_abstention.prepare_google_send([b"screen"], **options)
-                self.assertIn("purpose", str(error.exception))
+                self.assertIn("purpose is missing or invalid", str(error.exception))
                 self.assertNotIn("private", str(error.exception))
+                self.assertNotIn("unsupported", str(error.exception))
 
     def test_a_reviewer_still_hears_when_the_inventory_is_incomplete(self) -> None:
         with self.assertRaisesRegex(abstention_ledger.LedgerError, "inventory is incomplete"):
