@@ -116,12 +116,15 @@ shell. It stops every model call Compass makes, and these are all of them:
 - The Live monitor, for a browser tab and for a terminal holder.
 
 A call that has not started is refused until you press Resume AI use on the board.
-Pause stops calls already running. It also stops Find goal and Codex goal summaries while
-Compass prepares the request or checks the answer. If you pause during a goal summary,
-Compass keeps any previous summary and saves nothing from that request, even for child sessions.
+Pause stops calls already running, including Find goal and Codex goal summaries.
 If either is starting, Compass waits until the launch fails or it can ask the program to stop
 before it confirms the pause. It does not wait for the model's answer.
 If Compass cannot confirm that a goal call stopped, it warns you that the call may still be running.
+
+Pause also stops Find goal and goal summaries while Compass prepares the request or checks the
+answer. If you pause during a goal summary, Compass keeps any previous summary and saves
+nothing from that request, even for child sessions.
+
 Compass ignores late replies. It cannot take back text already sent. Resume starts no calls. To retry,
 press Find goal or Summarize this session again after you resume. Charged attempts still
 count against the rolling cap. `--no-observer-model` refuses the same calls for a whole run
