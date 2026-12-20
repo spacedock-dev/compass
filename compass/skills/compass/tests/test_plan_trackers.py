@@ -1873,6 +1873,8 @@ class TrackerStatusDiagnosisTest(TrackerTestCase):
                 ("Review--pass rate --auth ", "syntheticfive"),
                 ("Waiting--auth review -P ", "syntheticsix"),
                 ("Ops,-pass ", "syntheticseven"),
+                ("Ops---auth ", "syntheticeight"),
+                ("Ops---pass ", "syntheticnine"),
             )
         )
 

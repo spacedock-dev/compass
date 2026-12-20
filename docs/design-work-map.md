@@ -124,7 +124,9 @@ record locally and reports the age of stale reads. It checks the saved list for 
 the 20-name cap before applying the expanded flag screen. An older board could save `Phase -P review`.
 Diagnosis now shows one `Status not recognised` for all withheld names, in the position of the first.
 It keeps the other names, the original cap notice and read time, and leaves the file alone.
-Malformed records and names that already failed the earlier screen still invalidate the read.
+Malformed records still invalidate the read, and so do names that fail the original flag or cue
+checks, except a complete flag name such as `--secret-string` with no value, which the earlier
+screen misread.
 
 A session joined by folder publishes the matched folder's final name. A tracker folder
 also names the matching `lane_folders` entry. A folder match wins over a branch because the
