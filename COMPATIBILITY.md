@@ -313,7 +313,8 @@ claude plugin validate ./compass --strict
 agy plugin validate ./compass
 ```
 
-<!-- Reconciled efa449f1b..760a99f3a across progress check evidence and helper credit,
-     Forget and goal recovery, next steps, Pause all AI use, credential spellings,
-     Paseo first checks, CI runner shortages and burndown tooling. -->
-<!-- docs-synced-through: 760a99f3a (2026-12-18) -->
+<!-- Reconciled 760a99f3a..ec1476f22 across saved notes and Codex session verification,
+     Pause all AI use stopping pending launches, credential spellings and diagnose labels,
+     closed pull requests and CI reads in Steer back and progress checks, OpenCode sessions,
+     the Droid marketplace, Paseo progress checks, study approval tooling and burndown tooling. -->
+<!-- docs-synced-through: ec1476f22 (2026-12-20) -->

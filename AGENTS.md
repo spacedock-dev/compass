@@ -97,7 +97,9 @@ tests/                              # pushback session fixtures (not shipped, no
 └── annotated_sessions/<session_id>/ # annotation.md: goal -> drift -> steering per part
 ```
 
-The Codex/AGY marketplace lives at `.agents/plugins/marketplace.json`. There is no Claude
+The Codex/AGY marketplace lives at `.agents/plugins/marketplace.json`. Droid's lives at
+`.factory-plugin/marketplace.json`, whose one entry points at `./compass-droid` so Droid never
+installs the Claude hooks; `scripts/validate_plugins.py` holds it to that entry. There is no Claude
 marketplace in this repository: compass is listed in the shared
 [spacedock-dev/marketplace](https://github.com/spacedock-dev/marketplace), which tracks the
 `stable` branch that the Release workflow advances on every release.
@@ -353,7 +355,7 @@ python3 scripts/validate_plugins.py
 python3 scripts/bump_version.py --current   # version-field parity across all owned locations
 # `--current` proves the three version fields AGREE; `version-guard` additionally proves they
 # have not MOVED since the merge base. Check that half yourself — nothing local does. No
-# `*marketplace.json` pathspec: the one marketplace file left carries no `version` key at all.
+# `*marketplace.json` pathspec: neither marketplace file here carries a `version` key at all.
 git diff "$(git merge-base origin/main HEAD)"..HEAD \
   -- '*plugin.json' '*gemini-extension.json' | grep -E '^[+-].*"version"'
 pnpm install --frozen-lockfile   # exact Node from .node-version; pnpm from package.json
