@@ -672,7 +672,9 @@ On 2026-12-20 the page grew by 4,512 bytes to 2,684,471 bytes compared with main
 
 On 2026-12-20 the page grew by 5,400 bytes to 2,685,359 bytes compared with main, including 888 bytes to retire Undo when a session resumes and match the server's spelling of creation claims.
 
-The packaged page may be at most **2,685,359 bytes**.
+On 2026-12-20 the page grew by 1,284 bytes to 2,686,643 bytes compared with main to show when a stop is pending and identify goal presses that expired during a pause.
+
+The packaged page may be at most **2,686,643 bytes**.
 
 Codex Steer back, delivery hints, hold receipts and source-backed goal saves package at 2,539,575
 bytes on Node 26.10.0 and pnpm 12.19.0.
