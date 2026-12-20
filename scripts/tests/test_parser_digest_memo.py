@@ -13,9 +13,13 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from tests import parser_digest_memo as memo
+    from tests import test_abstention_claude as claude
 else:
     import parser_digest_memo as memo
+    import test_abstention_claude as claude
 
 import codex_case_sources as sources
 import mark_abstention as marker
@@ -30,10 +34,47 @@ class ParserDigestMemoTest(unittest.TestCase):
             self.runtime,
             ignore=shutil.ignore_patterns("__pycache__", "web"),
         )
-        self.real_marker = marker.parser_digest
-        self.real = sources.parser_digest
+        self.real_marker = mock.patch.object(marker, "parser_ast", marker.parser_ast)(
+            marker.parser_digest
+        )
+        self.real = mock.patch.object(marker, "parser_ast", marker.parser_ast)(
+            sources.parser_digest
+        )
         memo.install()
         self.addCleanup(memo.uninstall)
+
+    def _assert_swap(self, real: Callable[[], str], current: Callable[[], str]) -> None:
+        path = self.runtime / "sample.py"
+        original = b"value = 1"
+        read = Path.read_bytes
+
+        def swap_after_read(file: Path) -> bytes:
+            data = read(file)
+            if file == path:
+                path.write_bytes(b"value = 2")
+            return data
+
+        with mock.patch.multiple(marker, _SKILL=str(self.skill), _PARSER_FILES=(path.name,)):
+            path.write_bytes(original)
+            expected = real()
+            with mock.patch.object(Path, "read_bytes", swap_after_read):
+                during = current()
+            self.assertNotEqual(original, path.read_bytes())
+            path.write_bytes(original)
+            self.assertEqual(expected, current())
+            self.assertEqual(expected, during)
+
+    def test_a_reader_gets_the_original_stamp_after_a_swap_during_a_read(self) -> None:
+        for real, current in (
+            (self.real_marker, marker.parser_digest),
+            (self.real, sources.parser_digest),
+        ):
+            with self.subTest(parser=real.__module__):
+                self._assert_swap(real, current)
+
+    def test_a_reader_borrowing_a_claude_case_gets_the_original_stamp_after_a_swap(self) -> None:
+        memo.uninstall()
+        self._assert_swap(self.real_marker, lambda: str(claude._claude_case()["parser"]))
 
     def test_a_reader_sees_the_current_stamp_after_a_named_file_is_replaced(self) -> None:
         with mock.patch.object(marker, "_SKILL", str(self.skill)):

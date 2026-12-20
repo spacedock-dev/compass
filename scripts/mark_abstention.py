@@ -2249,6 +2249,11 @@ def capture_prefix(transcript: str, captured: float) -> int:
 _PARSER_FILES = ("io.py", "project_context.py", "reading.py", "compass_turns.py")
 
 
+def parser_ast(source: bytes, filename: str = "<unknown>") -> bytes:
+    tree = ast.parse(source, filename=filename)
+    return ast.dump(tree, include_attributes=False).encode()
+
+
 def parser_digest() -> str:
     """Versioned AST digest: comments/layout do not change the derivation contract.
 
@@ -2258,10 +2263,9 @@ def parser_digest() -> str:
     """
     digest = hashlib.sha256(b"compass-parser-ast-v1\0")
     for name in _PARSER_FILES:
-        with open(os.path.join(_SKILL, "compass_runtime", name), "rb") as handle:
-            tree = ast.parse(handle.read(), filename=name)
+        source = pathlib.Path(_SKILL, "compass_runtime", name).read_bytes()
         digest.update(name.encode() + b"\0")
-        digest.update(ast.dump(tree, include_attributes=False).encode() + b"\0")
+        digest.update(parser_ast(source, name) + b"\0")
     return digest.hexdigest()
 
 

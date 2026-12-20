@@ -9,7 +9,6 @@ identity, descendant membership, capture prefix and every derived field are rebu
 # ruff: noqa: INP001, SLF001, PLC0415
 from __future__ import annotations
 
-import ast
 import contextlib
 import hashlib
 import json
@@ -93,9 +92,7 @@ def parser_digest() -> str:
     paths += [Path(__file__), Path(marker.__file__)]
     for path in paths:
         digest.update(path.name.encode() + b"\0")
-        digest.update(
-            ast.dump(ast.parse(path.read_bytes()), include_attributes=False).encode() + b"\0"
-        )
+        digest.update(marker.parser_ast(path.read_bytes()) + b"\0")
     stamp = digest.hexdigest()
     return COMPATIBLE_PARSER_STAMPS.get(stamp, stamp)
 
