@@ -3,6 +3,8 @@ import { expect, it, vi } from 'vitest';
 import { mountShell } from '../shell/testing';
 import { recordReceipt } from './model';
 
+const retryUndo = 'The board declined Undo. You can try Undo again now.';
+const refreshBoard = 'The board may be out of date. To update it, press Refresh.';
 const declined = 'The board declined the save. You can try again.';
 const waiting = {
   harness: 'claude',
@@ -251,6 +253,54 @@ it('warns the reader when a pre-save snapshot arrives during Saving and the next
   expect((dismiss as HTMLButtonElement).disabled).toBe(true);
 });
 
+it.each([true, false])(
+  'offers retry only while Undo is available (board disables before reply=%s)',
+  async (beforeReply) => {
+    const page = mountShell({ hash: '#n=attention', data: board });
+    await page.settle();
+    let refuse: () => void = () => undefined;
+    vi.spyOn(page.shell.runtime.client, 'postDismiss')
+      .mockResolvedValueOnce(reply(true))
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            refuse = () => resolve({ kind: 'http-error', status: 503, body: null });
+          }),
+      );
+    const settled = () =>
+      waitFor(() => expect(page.shell.runtime.store.getSnapshot().pending).toHaveLength(0));
+    const refresh = async (dismiss: boolean) => {
+      page.backend.data = { ...board, dismiss };
+      await act(async () => void (await page.shell.runtime.refresh()));
+    };
+    const receipt = () => document.querySelector('[data-next-dismiss-receipt]');
+    page.backend.data = { ...board, sessions: [] };
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
+    await settled();
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    if (beforeReply) await refresh(false);
+    refuse();
+    await settled();
+    if (!beforeReply) {
+      expect(receipt()?.textContent).toContain(retryUndo);
+      await refresh(false);
+    }
+    await page.go('#n=sessions');
+    await page.go('#n=attention');
+    expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
+    expect(receipt()?.textContent).toContain('Dismissals are unavailable.');
+    expect(receipt()?.textContent).not.toMatch(/try .*again/i);
+    expect(document.getElementById('next-cockpit-cue-status')?.textContent).toBe(
+      'The board declined Undo.',
+    );
+    await refresh(true);
+    expect(receipt()?.textContent).toContain(retryUndo);
+    expect(screen.getByRole('button', { name: 'Undo' }).getAttribute('aria-disabled')).not.toBe(
+      'true',
+    );
+  },
+);
+
 it('lets the reader retry the right Undo when two projects have the same title', async () => {
   const page = mountShell({
     hash: '#n=attention',
@@ -267,17 +317,23 @@ it('lets the reader retry the right Undo when two projects have the same title',
   await click(screen.getAllByRole('button', { name: 'Dismiss' })[0]);
   post.mockResolvedValueOnce(reply(false));
   await click(screen.getByRole('button', { name: 'Undo' }));
-  expect(document.querySelector('[data-next-dismiss-receipt]')?.textContent).toContain(declined);
-  expect(
-    screen.getByRole('button', { name: 'Undo' }).closest('[data-next-dismiss-receipt]')
-      ?.textContent,
-  ).toContain('press Refresh');
-  await click(screen.getAllByRole('button', { name: 'Dismiss' })[1]);
+  const undoReceipt = screen
+    .getByRole('button', { name: 'Undo' })
+    .closest('[data-next-dismiss-receipt]');
+  expect(undoReceipt?.textContent).toContain(retryUndo + ' ' + refreshBoard);
+  expect(screen.getByRole('button', { name: 'Undo' }).getAttribute('aria-disabled')).not.toBe(
+    'true',
+  );
+  const saving = click(screen.getAllByRole('button', { name: 'Dismiss' })[1]);
+  expect(undoReceipt?.textContent).not.toContain('try Undo again now');
+  await saving;
+  expect(undoReceipt?.textContent).toContain(retryUndo);
   expect(screen.getAllByRole('button', { name: 'Undo' })).toHaveLength(2);
   const undo = (project: string) =>
     screen.getByRole('button', { name: 'Undo', description: 'Finish the migration · ' + project });
   expect(undo('web')).toBeVisible();
   await click(undo('api'));
+  expect(undoReceipt?.textContent).not.toContain('try Undo again now');
   expect(post).toHaveBeenNthCalledWith(4, { harness: 'claude', sid: 'dirty', clear: false });
 });
 
@@ -499,6 +555,7 @@ it.each([
     fireEvent.click(button);
     await waitFor(() => expect(button.closest('article')?.textContent).toContain(declined));
     expect(button.disabled).toBe(false);
+    expect(document.querySelector('[data-next-dismiss-receipt] p')?.textContent).toBe(declined);
     expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
   },
 );

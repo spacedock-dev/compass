@@ -18,6 +18,8 @@ import { atPageWidth } from './PageFit';
 import { fakeBackend } from '../test/storage_backends';
 import { settledRect } from './settled-layout';
 
+const retryUndo = 'The board declined Undo. You can try Undo again now.';
+const refreshBoard = 'The board may be out of date. To update it, press Refresh.';
 const declined = 'The board declined the save. You can try again.';
 const generated = new Date(2026, 10, 23, 12).getTime() / 1000;
 const claude = { project: 'acme/api', harness: 'claude' };
@@ -207,7 +209,7 @@ function Example({
   readonly removedSid?: string;
   readonly beforeRefresh?: () => Promise<boolean>;
   readonly beforeWrite?: () => Promise<void>;
-  readonly canDismiss?: boolean;
+  readonly canDismiss?: boolean | (() => boolean);
   readonly onRefresh?: (refresh: () => Promise<void>) => void;
   /** Codex's pressure beside Claude's, with Turn off quota reading as this browser recorded it. */
   readonly quota?: 'on' | 'off';
@@ -281,6 +283,7 @@ function Example({
             ),
             generated: generated + 20,
           };
+        if (typeof canDismiss === 'function') payload = { ...payload, dismiss: canDismiss() };
         const writing = url.startsWith('/api/dismiss');
         if (writing) wrote = true;
         if (wrote && beforeRefresh && url.startsWith('/api/data'))
@@ -757,7 +760,18 @@ export const DismissFails: Story = {
 export const ReaderCanRetryARejectedUndo: Story = {
   play: async ({ canvasElement, mount }) => {
     let reject = true;
-    await mount(<Example removeOnWrite persisted={(undo) => !undo || !reject} />);
+    let enabled = true;
+    let refresh: (() => Promise<void>) | undefined;
+    await mount(
+      <Example
+        removeOnWrite
+        persisted={(undo) => !undo || !reject}
+        canDismiss={() => enabled}
+        onRefresh={(run) => {
+          refresh = run;
+        }}
+      />,
+    );
     const canvas = within(canvasElement);
     const title = 'Review pull request #482';
     const row = (await canvas.findByRole('heading', { name: title })).closest(
@@ -768,7 +782,15 @@ export const ReaderCanRetryARejectedUndo: Story = {
     const undo = () => canvas.getByRole('button', { name: 'Undo' });
     await userEvent.click(undo());
     const receipt = canvasElement.querySelector('[data-next-dismiss-receipt]');
-    await waitFor(() => expect(receipt).toHaveTextContent(declined));
+    await waitFor(() => expect(receipt).toHaveTextContent(retryUndo));
+    enabled = false;
+    await refresh?.();
+    await waitFor(() => expect(receipt).toHaveTextContent('Dismissals are unavailable.'));
+    await expect(receipt).not.toHaveTextContent(/try .*again/i);
+    await expect(canvas.queryByRole('button', { name: 'Undo' })).toBeNull();
+    enabled = true;
+    await refresh?.();
+    await waitFor(() => expect(receipt).toHaveTextContent(retryUndo));
     await expect(undo()).not.toHaveAttribute('aria-disabled', 'true');
     reject = false;
     await userEvent.click(undo());
@@ -1018,7 +1040,9 @@ export const ReaderCanRetryUndoAfterAnotherSave: Story = {
     undo.focus();
     await userEvent.keyboard('{Enter}');
     await waitFor(() =>
-      expect(undo.closest('[data-next-dismiss-receipt]')).toHaveTextContent(declined),
+      expect(undo.closest('[data-next-dismiss-receipt]')).toHaveTextContent(
+        retryUndo + ' ' + refreshBoard,
+      ),
     );
     await expect(undo).toHaveFocus();
     await userEvent.click(second.getByRole('button', { name: 'Mark as read' }));

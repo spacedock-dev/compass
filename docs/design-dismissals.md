@@ -115,8 +115,10 @@ reveal endpoint; both timestamps go through `records.norm_epoch`, where a string
 And 0 is the safe direction, since it lapses on the session's next write.
 
 An unwritable store returns `persisted: false`. The next collection rereads the disk store and can
-lose the in-memory mark. Needs you reports that Compass could not save the change and offers Undo
-only for a saved mark or dismissal.
+lose the in-memory mark. Needs you says the board declined the save and lets the reader try
+again while the button is available. Only a saved mark or dismissal gets an Undo button.
+If the board declines Undo, its receipt keeps the retry available when dismissals are on.
+Refresh updates the board if the previous update failed.
 
 More than one Compass can bind on one machine, and they share the one file. Each re-reads it at
 the top of every collection, so a mark made in one dashboard is picked up by the other within a
