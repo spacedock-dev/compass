@@ -958,11 +958,12 @@ controls inside name fragments while recognizing credentials, including when for
 so credentials there keep their protection. Sanitizing name controls does not create a new
 credential cue. The value rules below still apply.
 
-All four public text redactors use this rule. The page also masks flag values after a leading
-comma or an unfinished quote. `mask_prose` masks every `NAME=value` assignment regardless of
-the name, including ordinary identifiers, code references and short values.
+All four text redactors use this rule. The page masks flag values after a leading comma.
+A quoted flag value stays hidden up to the closing quote or line end.
+`mask_prose` masks every `NAME=value` assignment,
+including ordinary identifiers, code references and short values.
 Authorization schemes include Basic, Digest, Token, AWS4-HMAC-SHA256, Negotiate and Bearer.
-Header names ignore case. In plain headers, quotes can enclose just the scheme.
+Header names ignore case. Plain or encoded quotes can enclose just the scheme.
 Any non-ASCII letter in it, even percent-encoded, hides the next value.
 Other unknown schemes hide credential-shaped values.
 Header lines, quoted JSON and YAML values, curl `-H` and `--header` values,
@@ -986,11 +987,11 @@ own when the value decodes to bytes containing the colon between a username and 
 "Basic Authentication" and "Basic JavaScript tutorial" stay readable. Standalone schemes read only the
 [four non-ASCII equivalents](../design-credential-spellings.md) as ASCII. The standalone example
 `Token PowerShell` stays readable when written literally at the end of a line.
-The page and model prose mask credential-shaped header values on the next line.
-In prose, a new sentence keeps its first word. The scheme may itself be masked.
-The marker replaces the value or a whole
-comma-separated Digest or AWS list. A quote encloses a whole value; an unquoted token
-ends at whitespace or punctuation. A header name or scheme with no value is left alone, as are
+The page and model prose mask credential-shaped values across line breaks.
+A new sentence keeps its first word. The scheme usually stays visible, but model prose can
+hide a whole wrapped, encoded header. A row may hide an unfinished scheme.
+The marker replaces a value or a whole Digest or AWS list. Quotes enclose a value.
+Unquoted tokens end at whitespace or punctuation. A bare header name stays readable, as do
 "use basic auth", "Bearer tokens expire" and `grep -n 'Authorization:' server.log`.
 Both "authorization: required for all routes" and "set the Authorization: Basic header and retry"
 stay readable. So do placeholders like `<base64>`, `{token}` and `...` unless the scheme
@@ -1006,13 +1007,13 @@ in full. The word-level mask in model-bound prose can consume a quote or semicol
 a credential.
 `git push -u` and `docker run -u 1000:1000` stay readable.
 Other cues mask the value up to whitespace or punctuation, and a quoted value whole, spaces and
-all. The cue stays and the value becomes the marker. Cued masking was added when the agent's own messages
-began reaching a reading model, because an agent repeats what it read. Left alone, because each
-names a value rather than holding one or is ordinary prose: `None`, `null`, `true`, a `$VAR` or
-`${VAR}`, `self.…`, `os.environ…`, a call such as `next_token()`, `PWD=/a/path`, `sort_key=name`;
-after a bare `Bearer`, anything shorter than 16 characters or with no digit or symbol ("bearer
-auth"); and after `secret`, `token` or a `:`, a value with neither a digit, a symbol nor 16
-characters (`secret=staging`, "the token: next"). It is the withholding direction and was not
+all. Compass masks these values in messages sent to a reading model because an agent can
+repeat what it read. Code references and ordinary words stay visible, including `None`, `null`,
+`true`, `$VAR`, `${VAR}`, `self.…`, `os.environ…`, `next_token()`, `PWD=/a/path` and `sort_key=name`.
+After a bare `Bearer`, a value stays visible if shorter than 16 characters or free of digits
+and symbols ("bearer auth"). After `secret`, `token` or a `:`, a value stays visible if shorter
+than 16 characters and free of digits and symbols (`secret=staging`, "the token: next").
+It is the withholding direction and was not
 measured against the corpus the shapes were, so a harmless value that looks like a credential is
 masked too. A title a cue newly masks hashes to a new fact id once (`project_context` records the
 precedent).
