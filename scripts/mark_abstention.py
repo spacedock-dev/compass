@@ -286,7 +286,10 @@ def redact_google_screen(payload: bytes) -> bytes:
     try:
         text = payload.decode("utf-8")
     except UnicodeDecodeError as error:
-        raise abstention_ledger.LedgerError("the Google screen must be UTF-8 text") from error
+        raise abstention_ledger.LedgerError(
+            "The Google screen must be UTF-8 text. Save the screen as UTF-8 "
+            "and run redact_google_screen."
+        ) from error
     return _screen_text(text).encode("utf-8")
 
 
@@ -366,25 +369,37 @@ def _google_send_inventory(
 ) -> tuple[tuple[bytes, ...], dict[str, Any]]:
     # A caller's sequence can yield different bytes on its next pass.
     snapshot = tuple(payloads)
-    if (
-        not snapshot
-        or any(not isinstance(p, bytes) or bytes.__len__(p) == 0 for p in snapshot)
-        or not recipients
-        or any(not isinstance(r, str) or not r.strip() for r in recipients)
-        or type(call_ceiling) is not int
-        or call_ceiling < 1
-    ):
-        raise abstention_ledger.LedgerError("the Google send inventory is incomplete")
+    if not snapshot or any(not isinstance(p, bytes) or bytes.__len__(p) == 0 for p in snapshot):
+        raise abstention_ledger.LedgerError(
+            "The Google send inventory is incomplete. Supply the missing screens as nonempty "
+            "bytes and run prepare_google_send again. Review the inventory before approval."
+        )
+    if not recipients or any(not isinstance(r, str) or not r.strip() for r in recipients):
+        raise abstention_ledger.LedgerError(
+            "The Google send inventory needs nonblank recipients. "
+            "Regenerate it with prepare_google_send and review it before approval."
+        )
+    if type(call_ceiling) is not int or call_ceiling < 1:
+        raise abstention_ledger.LedgerError(
+            "The Google send inventory needs a positive integer for call_ceiling. "
+            "Regenerate it with prepare_google_send and review it before approval."
+        )
     _check_google_purpose(purpose)
     _check_google_model(purpose, model, effort)
     # A bytes subclass can override decode or equality but its buffer is the data hashed.
     snapshot = tuple(p if type(p) is bytes else memoryview(p).tobytes() for p in snapshot)
     if any(redact_google_screen(payload) != payload for payload in snapshot):
-        raise abstention_ledger.LedgerError("redact the Google screens before approval")
+        raise abstention_ledger.LedgerError(
+            "You must redact the Google screens. "
+            "Run redact_google_screen on each screen before prepare_google_send."
+        )
     if purpose == "blind-marking" and any(
         not _screen_eligible(payload.decode("utf-8")) for payload in snapshot
     ):
-        raise abstention_ledger.LedgerError("screening withheld a blind-marking screen")
+        raise abstention_ledger.LedgerError(
+            "Screening withheld a blind-marking screen. "
+            "Check that the screen contains reviewable text after redaction."
+        )
     return snapshot, {
         "v": 1,
         "provider": "Google",
@@ -416,8 +431,15 @@ def _google_send_receipt(
             f"The Google send approval {status}. {reason} Do not retry this step."
         ) from error
     except OSError as error:
+        # Staging can also raise FileExistsError. Only the link names the destination.
+        if isinstance(error, FileExistsError) and error.filename2 == str(path):
+            raise abstention_ledger.LedgerError(
+                "The Google send receipt already exists. "
+                "Keep the records and do not replay the send."
+            ) from error
         raise abstention_ledger.LedgerError(
-            "the Google send receipt exists or cannot be written"
+            "The Google send receipt cannot be written. Check the destination and whether "
+            "the send was published. Do not replay the send."
         ) from error
 
 
@@ -473,7 +495,9 @@ def consume_google_send(
     }
     if abstention_ledger.digest(approved) != abstention_ledger.digest(expected_receipt):
         raise abstention_ledger.LedgerError(
-            "the Google payload digests or send binding differ from approval"
+            "The Google payload digests or send binding differ from approval. "
+            "Compare the screens and send settings with the approved inventory. "
+            "Do not replay a consumed send."
         )
     _google_send_receipt(
         path,
