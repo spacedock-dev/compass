@@ -4374,5 +4374,49 @@ class MoreSecretFormsTimeTest(unittest.TestCase):
                 self.assertLess(time.process_time() - start, 1.0)
 
 
+class AReaderSharingFlags(unittest.TestCase):
+    def check_flag(self, raw: str) -> None:
+        for shown in (
+            records.redact_secrets(raw),
+            records.safe_text(raw, 400),
+            records.mask_prose(raw),
+        ):
+            with self.subTest(raw=raw, shown=shown):
+                self.assertNotIn("Synthetic", shown)
+                self.assertIn(records.SECRET_MARKER, shown)
+                self.assertIn("Next", shown)
+
+    def test_a_reader_can_leave_a_flag_quote_unfinished_without_sharing_its_contents(self) -> None:
+        for sep in (" ", "="):
+            for quote in ("'", '"'):
+                self.check_flag(f"--password{sep}{quote}SyntheticFirst SyntheticLast\nNext")
+
+    def test_a_reader_can_put_a_comma_before_a_private_flag_value(self) -> None:
+        for sep in (" ,", " , ", "=,", "=, "):
+            self.check_flag(f"--password{sep}SyntheticWord Next")
+
+    def test_a_reader_can_share_a_split_flag_and_its_echo(self) -> None:
+        for sep in (" ,", " , ", "=,", "=, ", " '", "='"):
+            words = ("--password" + sep + "SyntheticWord").split()
+            with self.subTest(sep=sep):
+                self.assertNotIn("SyntheticWord", " ".join(records.mask_words(words)))
+                self.assertNotIn(
+                    "SyntheticWord",
+                    records.scrub_values("SyntheticWord", records.masked_values(words)),
+                )
+
+    def test_a_reader_keeps_code_references_and_sentence_delimiters_on_the_page(self) -> None:
+        for raw in ("--password , $SYNTHETIC", "--password 'os.getenv('"):
+            self.assertEqual(raw, records.redact_secrets(raw))
+        self.assertEqual(
+            "--password , …REDACTED; Next",
+            records.redact_secrets("--password , SyntheticWord; Next"),
+        )
+
+    def test_a_reader_keeps_the_argument_after_a_closed_flag_quote(self) -> None:
+        self.check_flag("--password 'SyntheticWord' --Next")
+        self.check_flag("--password , 'SyntheticFirst SyntheticLast' --Next")
+
+
 if __name__ == "__main__":
     unittest.main()
