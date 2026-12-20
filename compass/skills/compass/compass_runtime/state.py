@@ -266,6 +266,7 @@ class RuntimeState:
     codex_collisions: frozenset[str] = frozenset()
     codex_conflict_paths: dict[str, dict[str, set[str]]] = field(default_factory=dict)
     codex_note_paths: dict[str, str] = field(default_factory=dict)
+    codex_note_witnesses: frozenset[tuple[str, str]] = frozenset()
     codex_scan_generation: int = 0
     codex_unverified: frozenset[str] = frozenset()
     codex_undeclared: frozenset[str] = frozenset()

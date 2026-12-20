@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import itertools
 import json
 import os
@@ -63,8 +64,28 @@ def _codex_stamp(path: str) -> runtime_state.CodexStamp:
     return runtime_state.codex_stamp(os.stat(path))
 
 
+@dataclasses.dataclass
+class CodexNoteCheck:
+    keys: frozenset[str]
+    paths: frozenset[str]
+    unreadable: set[str] = dataclasses.field(default_factory=set)
+
+    def needs_read(self, path: str, meta: dict[str, Any]) -> bool:
+        # Windows creation time and coarse change times can stand still
+        # across a rewrite. Include displaced paths so a restore works too.
+        sid = meta.get("session_id")
+        return path in self.paths or (
+            not meta.get("subagent") and isinstance(sid, str) and sid.strip() in self.keys
+        )
+
+
 def codex_meta(
-    config: RuntimeConfig, state: RuntimeState, path: str, *, inventory: CodexHeads | None = None
+    config: RuntimeConfig,
+    state: RuntimeState,
+    path: str,
+    *,
+    inventory: CodexHeads | None = None,
+    check: CodexNoteCheck | None = None,
 ) -> dict[str, Any]:
     """Codex session_meta: identity, cwd, entrypoint and subagent thread lineage."""
 
@@ -114,7 +135,11 @@ def codex_meta(
     try:
         for _ in range(3):
             stamp = _codex_stamp(path)
-            if cached is not None and cached[0] == stamp:
+            if (
+                cached is not None
+                and cached[0] == stamp
+                and not (check and check.needs_read(path, cached[1]))
+            ):
                 meta = cached[1]
                 break
             head = runtime_io.read_first_json(config, path)
@@ -147,7 +172,10 @@ def codex_meta(
                 state.snapshot.clear()
             return {}
     except OSError:
-        store_coverage.mark_unread()
+        if check is None:
+            store_coverage.mark_unread()
+        else:
+            check.unreadable.add(path)
         if cached:
             state.snapshot.clear()
         return {}

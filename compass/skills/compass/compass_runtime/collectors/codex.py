@@ -417,15 +417,42 @@ class RolloutScan:
     result: Rollouts | None = None
     incomplete: bool = False
     error: Exception | None = None
+    verified_sibling: str | None = None
 
-    def read(self, config: RuntimeConfig, state: RuntimeState) -> Rollouts:
+    def read(
+        self, config: RuntimeConfig, state: RuntimeState, *, verify: frozenset[str] = frozenset()
+    ) -> Rollouts:
         if self.error is not None:
             raise self.error
         if self.result is None:
             try:
+                check = (
+                    transcripts.CodexNoteCheck(
+                        verify,
+                        frozenset(
+                            path
+                            for sid, path in state.codex_note_paths.items()
+                            | state.codex_note_witnesses
+                            if sid in verify
+                        ),
+                    )
+                    if verify
+                    else None
+                )
                 with store_coverage.capture(enabled=True) as coverage:
-                    self.result = _rollouts(config, state)
+                    self.result = _rollouts(config, state, check=check)
                 self.incomplete = coverage.incomplete
+                self.verified_sibling = None
+                if check and check.unreadable and not self.incomplete:
+                    # Keep coverage incomplete for Work map and collision
+                    # retirement. Only the declared namesake has a match.
+                    self.incomplete = True
+                    found, rollouts, _ = self.result
+                    names = {sid for sid, _, path, _ in rollouts if path in check.unreadable}
+                    if len(names) == 1:
+                        name = names.pop()
+                        if found[name][2].get("owner"):
+                            self.verified_sibling = name
             except Exception as exc:
                 self.error = exc
                 raise
@@ -448,7 +475,9 @@ class RolloutScan:
         }
 
     def for_collection(self, config: RuntimeConfig, state: RuntimeState) -> Rollouts:
-        result = self.read(config, state)
+        # A busy note store can leave the collector with cached notes
+        # and no locked scan to reuse.
+        result = self.read(config, state, verify=frozenset(state.codex_note_paths))
         if self.incomplete:
             store_coverage.mark_unread()
         # The shared walk happened before discover registered the root for Work map.
@@ -461,6 +490,8 @@ class RolloutScan:
 def _rollouts(
     config: RuntimeConfig,
     state: RuntimeState,
+    *,
+    check: transcripts.CodexNoteCheck | None,
 ) -> Rollouts:
     """Read Codex rollout identity once and separate dashboard roots."""
     found: Roots = {}
@@ -478,7 +509,7 @@ def _rollouts(
         mtime = store_coverage.mtime(fp)
         if mtime is None:
             continue
-        meta = transcripts.codex_meta(config, state, fp, inventory=inventory)
+        meta = transcripts.codex_meta(config, state, fp, inventory=inventory, check=check)
         session_sid = meta.get("session_id") or os.path.basename(fp)[: -len(".jsonl")][-36:]
         sid = (meta.get("thread_id") or session_sid) if meta.get("subagent") else session_sid
         rollouts.append((sid, mtime, fp, meta))

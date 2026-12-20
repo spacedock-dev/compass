@@ -2311,7 +2311,10 @@ class AnnotateRefusalReasonsTest(unittest.TestCase):
         self.assertIs(True, answer["ok"])
         self.assertEqual("refused", answer["outcome"])
         self.assertIs(False, answer["persisted"])
-        self.assertEqual({"code": "unmatchable_session"}, answer["reason"])
+        self.assertEqual(
+            {"code": "unmatchable_session", "message": annotation_store.CLAUDE_SHORT_ID},
+            answer["reason"],
+        )
         self.assertEqual((), annotation_store.load(self.config))
         self.assertEqual((), annotation_store.active(self.config, self.state))
 
@@ -2332,7 +2335,10 @@ class AnnotateRefusalReasonsTest(unittest.TestCase):
                 answer = json.loads(body)
                 self.assertEqual("refused", answer["outcome"])
                 self.assertIs(False, answer["persisted"])
-                self.assertEqual({"code": "unmatchable_session"}, answer["reason"])
+                self.assertEqual(
+                    {"code": "unmatchable_session", "message": annotation_store.CLAUDE_SHORT_ID},
+                    answer["reason"],
+                )
                 self.assertEqual((), annotation_store.load(self.config))
                 self.assertEqual((), annotation_store.active(self.config, self.state))
 
@@ -2367,7 +2373,10 @@ class AnnotateRefusalReasonsTest(unittest.TestCase):
                 answer = json.loads(body)
                 self.assertEqual("refused", answer["outcome"])
                 self.assertIs(False, answer["persisted"])
-                self.assertEqual({"code": "unmatchable_session"}, answer["reason"])
+                self.assertEqual(
+                    {"code": "unmatchable_session", "message": annotation_store.CLAUDE_SHORT_ID},
+                    answer["reason"],
+                )
                 self.assertIsNone(answer["saved_revision"])
                 self.assertEqual((), annotation_store.load(self.config))
                 self.assertEqual((), annotation_store.active(self.config, self.state))

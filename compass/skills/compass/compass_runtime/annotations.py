@@ -25,8 +25,7 @@ under `docs/captures/`, which desk research cannot produce. And the
 later-conflicting-instruction rule needs a detector that does not exist. The
 resolution shape is buildable; nothing in this module carries it yet.
 
-A leaf: `config` for paths and caps, `records` for the untrusted-input
-discipline, `io` for the diagnostic sink. It reads nothing else in the runtime.
+The module map and dependency rules are in docs/design-runtime-architecture.md.
 """
 
 from __future__ import annotations
@@ -48,6 +47,7 @@ from compass_runtime import (
     analyze_diagnostics,
     ci_read,
     codex_holds,
+    dismissals,
     levels,
     reading,
     reading_evidence,
@@ -485,6 +485,9 @@ CODEX_UNDECLARED = (
 )
 CODEX_ID_UNPROVEN = (
     "Compass cannot match this goal to one Codex session. Keep a copy of your goal outside Compass."
+)
+CLAUDE_SHORT_ID = (
+    "Use the short ID shown on the board and the original resume ID for this Claude Code session."
 )
 CLAUDE_ID_UNPROVEN = (
     "Compass cannot match this goal to one Claude Code session. "
@@ -2652,6 +2655,38 @@ def codex_advice(sid: str, undeclared: frozenset[str]) -> str:
     return CODEX_UNDECLARED if sid in undeclared else CODEX_SCAN_INCOMPLETE
 
 
+def _remember_note_witnesses(
+    state: RuntimeState,
+    keys: frozenset[str],
+    witnesses: dict[str, str | None],
+    occupied: set[str],
+    *,
+    incomplete: bool,
+) -> None:
+    # A retired spelling can return without changing either timestamp.
+    # Keep its path eligible for rereads, independently of the selected owner.
+    state.codex_note_witnesses = frozenset(
+        (sid, path)
+        for sid, path in state.codex_note_witnesses
+        if sid in keys and (incomplete or path in occupied)
+    ) | frozenset(
+        (raw.strip(), path)
+        for path, raw in witnesses.items()
+        if raw is not None and raw.strip() in keys
+    )
+
+
+def _pending_codex_paths(state: RuntimeState, sid: str) -> set[str]:
+    # A first edit has no stored path. Capture the roots the reader saw
+    # before the locked scan replaces the previous inventory.
+    with state.cache_lock:
+        return {
+            path
+            for path, (_, meta) in state.codex_heads.items()
+            if meta.get("owner") and not meta["subagent"] and meta["session_id"] == sid
+        }
+
+
 def _check_codex(
     config: RuntimeConfig,
     state: RuntimeState,
@@ -2665,10 +2700,13 @@ def _check_codex(
     collection. Only a successful Show all collection can retire known conflicts.
     """
     keys = frozenset(sid for harness, sid in store.originals or {} if harness == "codex")
-    if target and target[0] == "codex":
-        keys |= {target[1]}
+    pending = ""
+    if target and target[0] == "codex" and target[1] not in keys:
+        pending = target[1]
+        keys |= {pending}
     if not keys:
         state.codex_note_paths.clear()
+        state.codex_note_witnesses = frozenset()
         return frozenset()
     previous = state.codex_collisions | state.codex_unverified, state.codex_undeclared
     try:
@@ -2680,28 +2718,33 @@ def _check_codex(
             scan.error = None
         state.codex_scan_generation += 1
         scan.generation = state.codex_scan_generation
-        found, rollouts, _ = scan.read(config, state)
+        prior = _pending_codex_paths(state, pending) if pending else set()
+        found, rollouts, _ = scan.read(config, state, verify=keys)
         ids = {sid for sid in found if isinstance(sid, str)}
         state.codex_collisions |= codex_conflicts(ids)
-        remember_codex_paths(state, scan.witnesses(), state.codex_collisions)
-        # The collector falls back to the filename UUID for an unreadable head.
-        missing = {sid.strip() for sid, _, _, meta in rollouts if not meta}
+        witnesses = scan.witnesses()
+        remember_codex_paths(state, witnesses, state.codex_collisions)
+        # The collector already prefers a declaration to a filename. Only
+        # the winning root can say whether the note has an owner.
         undeclared = scan.unverified_roots()
-        missing.update(undeclared)
-        # History includes departed sessions. A path now occupied by a
-        # different session is stronger evidence than an absent file.
+        missing = {sid.strip() for sid in undeclared if isinstance(sid, str)}
         occupied = {path for _, _, path, _ in rollouts}
+        _remember_note_witnesses(state, keys, witnesses, occupied, incomplete=scan.incomplete)
+        # History includes departed sessions. Only a positive replacement
+        # can disprove a first edit based on a previously cached declaration.
         paths = {sid: path for sid, path in state.codex_note_paths.items() if sid in keys}
+        paths.update((pending, path) for path in sorted(prior) if witnesses.get(path))
         for sid in keys:
             if sid in found and sid not in missing:
                 paths[sid] = found[sid][1]
             elif paths.get(sid) in occupied:
                 missing.add(sid)
-        # An empty sibling can block a match even when another file declares
-        # the session. Only advise restoring the file when no declaration won.
         undeclared.update(missing - ids)
         state.codex_note_paths = paths
         failed = scan.incomplete
+        if scan.verified_sibling:
+            missing.update(keys - {scan.verified_sibling})
+            failed = False
     except Exception:  # noqa: BLE001 - match the collector's failure boundary
         failed = True
     state.codex_unverified = keys if failed else keys & missing
@@ -2761,6 +2804,7 @@ def refresh(
             state.annotations_unproven = frozenset()
             state.annotations_held = frozenset()
             state.annotations_damaged = frozenset()
+            state.codex_note_witnesses = frozenset()
             return ()
         cold = state.annotations is None
     wait = _STORE_LOCK_WAIT_SECONDS if cold else _REFRESH_LOCK_WAIT_SECONDS
@@ -4758,6 +4802,28 @@ def mark_not_accurate(
         )
 
 
+def unmatchable_key(key: tuple[str, str], reason: MutableMapping[str, str | int] | None) -> str:
+    if key[0] and key[1]:
+        return _unmatched(reason, CLAUDE_SHORT_ID)
+    if reason is not None:
+        reason["code"] = "unmatchable_session"
+    return OUTCOME_REFUSED
+
+
+def _discard_absent(
+    key: tuple[str, str],
+    reason: MutableMapping[str, str | int] | None,
+    receipt: dict[str, int] | None,
+) -> str:
+    # An older, overlong Claude key can still have words to withdraw.
+    # Without an entry the same matchability rule as a first save applies.
+    if not dismissals.is_matchable(*key):
+        return unmatchable_key(key, reason)
+    if receipt is not None:
+        receipt["removed_revisions"] = 0
+    return OUTCOME_STORED
+
+
 def clear(  # noqa: PLR0913 - independent write guards and receipts
     config: RuntimeConfig,
     state: RuntimeState,
@@ -4817,7 +4883,7 @@ def clear(  # noqa: PLR0913 - independent write guards and receipts
     ):
         return OUTCOME_REFUSED
     stamp = time.time() if now is None else now
-    with _locked_store(config, state, diagnostic_sink) as store:
+    with _locked_store(config, state, diagnostic_sink, target=key) as store:
         refused = _unwritten(
             config,
             state,
@@ -4833,9 +4899,12 @@ def clear(  # noqa: PLR0913 - independent write guards and receipts
             return refused
         current = store.entries
         existing = find(current, *key)
+        if existing is None:
+            _cache(state, current)
+            return _discard_absent(key, reason, receipt)
         others = tuple(e for e in current if (e["harness"], e["sid"]) != key)
         removed = 0
-        if existing is None or (not existing["revisions"] and not is_discarded(existing)):
+        if not existing["revisions"] and not is_discarded(existing):
             kept: list[Annotation] = list(others)
         elif is_discarded(existing):
             # Already recorded, and the stamp does not move: the record says
