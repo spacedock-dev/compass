@@ -8879,6 +8879,290 @@ class AnnotateRouteTest(unittest.TestCase):
                 "Legacy", terminal_client.get(port, url).data["session"]["annotation_goal"]
             )
 
+    def test_a_reader_cannot_discard_or_see_the_old_note_after_a_same_size_codex_rewrite(
+        self,
+    ) -> None:
+        app, root = self._legacy_codex_note(("abc",))
+        path = next(root.rglob("rollout-0.jsonl"))
+        notes = Path(annotation_store.store_path(app.config))
+        before = notes.read_bytes()
+        url = "/api/session?harness=codex&sid=abc&latest_prompt=1"
+        with self._serving(app) as port:
+            data = terminal_client.get(port, url).data
+            self.assertIn("Goal: Legacy", terminal_goal.render(data, port=port))
+            old = path.stat()
+            path.write_bytes(path.read_bytes().replace(b'"abc"', b'"xyz"'))
+            os.utime(path, ns=(old.st_atime_ns, old.st_mtime_ns))
+            new = path.stat()
+            self.assertEqual(
+                (old.st_ino, old.st_size, old.st_mtime_ns),
+                (new.st_ino, new.st_size, new.st_mtime_ns),
+            )
+            if old.st_ctime_ns == new.st_ctime_ns:
+                self.skipTest("The filesystem did not report a change time")
+
+            with self.subTest("late discard before refresh"):
+                clear = {"harness": "codex", "sid": "abc", "expected_revision": 1, "clear": True}
+                self.assertFalse(
+                    terminal_client.post(port, "/api/annotate", clear).data["persisted"]
+                )
+                self.assertEqual(before, notes.read_bytes())
+            self.assertEqual(404, terminal_client.get(port, url).status)
+            (row,) = terminal_client.get(port, "/api/data").data["sessions"]
+            self.assertEqual(("xyz", "", None), (row["sid"], row["annotation_goal"], row["group"]))
+            self.assertEqual([], terminal_client.get(port, "/api/annotations").data["annotations"])
+
+    DECLARATION_ADVICE = (
+        "Compass couldn't verify this session from the first record of its Codex file. "
+        "Restore the original Codex session file and refresh Compass."
+    )
+
+    def test_a_reader_sees_no_saved_goal_before_a_codex_file_declares_its_session(self) -> None:
+        sid = "12345678-1234-1234-1234-123456789012"
+        declaration = json.dumps({"type": "session_meta", "payload": {"id": sid}}) + "\n"
+        reply = '{"type":"response_item","payload":{"role":"assistant"}}\n'
+        heads = ("", declaration[:32], json.dumps({"id": sid}), reply, reply + declaration)
+        for unrelated in (False, True):
+            for head in heads:
+                with self.subTest(unrelated=unrelated, head=head):
+                    self._check_undeclared_codex_goal(sid, head, declaration, unrelated=unrelated)
+
+    def _check_undeclared_codex_goal(
+        self, sid: str, head: str, declaration: str, *, unrelated: bool
+    ) -> None:
+        app, root = self._legacy_codex_note((sid,))
+        notes = Path(annotation_store.store_path(app.config))
+        if unrelated:
+            # Neither a readable nor a held note from another harness owns this UUID.
+            other = {"n": 1, "at": app.clock(), "goal": "Other", "lines": []}
+            raw = [
+                {"harness": "pi", "sid": sid, "revisions": [other]},
+                {"harness": "gemini", "sid": sid, "revisions": [{**other, "n": -1}]},
+            ]
+            self.assertTrue(
+                annotation_store.save(app.config, annotation_store.load(app.config), raw=raw)
+            )
+        else:
+            notes.unlink()
+        before = notes.read_bytes() if unrelated else None
+        path = next(root.rglob("rollout-0.jsonl"))
+        path = path.rename(path.with_name(f"rollout-{sid}.jsonl"))
+        path.write_text(head)
+        url = f"/api/session?harness=codex&sid={sid}&latest_prompt=1"
+        save = {"harness": "codex", "sid": sid, "goal": "New", "expected_revision": 0}
+        with self._serving(app) as port:
+            for stage in ("initial", "refused", "declared"):
+                if stage == "declared":
+                    path.write_text(declaration)
+                app.snapshot.clear()
+                (row,) = terminal_client.get(port, "/api/data").data["sessions"]
+                self.assertFalse(row["annotation_goal_unreadable"])
+                self.assertEqual(annotation_store.NO_GOAL_TYPED, row["annotation_goal_why"])
+                self.assertIsNone(row["annotation_revision"])
+                data = terminal_client.get(port, url).data
+                self.assertEqual(
+                    ["Goal: No goal offered.", "No saved revision."],
+                    terminal_goal.render(data, port=port)[:2],
+                )
+                if stage == "initial":
+                    result = terminal_client.post(port, "/api/annotate", save).data
+                    self.assertFalse(result["persisted"])
+                    self.assertEqual("unmatchable_session", result["reason"]["code"])
+                    self.assertEqual(before, notes.read_bytes() if notes.exists() else None)
+                    self.assertEqual(self.DECLARATION_ADVICE, result["reason"]["message"])
+            self.assertTrue(terminal_client.post(port, "/api/annotate", save).data["persisted"])
+
+    def test_a_reader_gets_declaration_advice_for_a_codex_note_held_raw(self) -> None:
+        sid = "12345678-1234-1234-1234-123456789012"
+        app, root = self._legacy_codex_note((sid,))
+        raw = {"harness": "codex", "sid": sid, "revisions": [{"n": -1, "goal": "Mine"}]}
+        self.assertTrue(annotation_store.save(app.config, (), raw=[raw]))
+        path = next(root.rglob("rollout-0.jsonl"))
+        path = path.rename(path.with_name(f"rollout-{sid}.jsonl"))
+        path.write_text('{"type":"response_item","payload":{"role":"assistant"}}\n')
+        (row,) = app.collect(show_all=False)["sessions"]
+        self.assertIn(("codex", sid), app.state.annotations_held)
+        self.assertTrue(row["annotation_goal_unreadable"])
+        self.assertEqual("", row["annotation_goal_why"])
+        self.assertEqual(self.DECLARATION_ADVICE, row["annotation_binding_why"])
+
+    def test_a_reader_needs_a_declaration_to_recover_a_displaced_codex_note(self) -> None:
+        sid = "12345678-1234-1234-1234-123456789012"
+        app, root = self._legacy_codex_note((sid,))
+        self.assertEqual(
+            "stored",
+            annotation_store.annotate(
+                app.config, app.state, "codex", sid, goal="Mine", group="Work"
+            ),
+        )
+        notes = Path(annotation_store.store_path(app.config))
+        before = notes.read_bytes()
+        path = next(root.rglob("rollout-0.jsonl"))
+        original = path.read_bytes()
+        path.write_bytes(original.replace(sid.encode(), b"other"))
+        sibling = path.with_name(f"rollout-{sid}.jsonl")
+        url = f"/api/session?harness=codex&sid={sid}&latest_prompt=1"
+        with self._serving(app) as port:
+            self.assertEqual(404, terminal_client.get(port, url).status)
+            reply = {
+                "type": "response_item",
+                "payload": {
+                    "type": "message",
+                    "role": "assistant",
+                    "phase": "final_answer",
+                    "content": [{"type": "output_text", "text": "Unrelated reply"}],
+                },
+            }
+            sibling.write_text(json.dumps(reply) + "\n")
+            app.snapshot.clear()
+            data = terminal_client.get(port, url).data
+            with self.subTest("terminal"):
+                self.assertIn(self.DECLARATION_ADVICE, terminal_goal.render(data, port=port))
+            with self.subTest("board"):
+                rows = terminal_client.get(port, "/api/data").data["sessions"]
+                row = next(row for row in rows if row["sid"] == sid)
+                self.assertEqual(self.DECLARATION_ADVICE, row["annotation_binding_why"])
+                self.assertTrue(row["annotation_goal_unreadable"])
+                self.assertEqual("", row["annotation_goal_why"])
+                self.assertEqual(
+                    ("", None, None),
+                    (row["annotation_goal"], row["group"], row["annotation_revision"]),
+                )
+            with self.subTest("late discard"):
+                clear = {"harness": "codex", "sid": sid, "expected_revision": 1, "clear": True}
+                result = terminal_client.post(port, "/api/annotate", clear).data
+                self.assertFalse(result["persisted"])
+                self.assertEqual(self.DECLARATION_ADVICE, result["reason"]["message"])
+                self.assertEqual(before, notes.read_bytes())
+            sibling.unlink()
+            history = terminal_client.get(port, "/api/annotations").data["annotations"]
+            self.assertEqual(["abc"], [entry["sid"] for entry in history])
+            sibling.write_bytes(original)
+            data = terminal_client.get(port, url).data
+            self.assertIn("Goal: Mine", terminal_goal.render(data, port=port))
+            self.assertTrue(terminal_client.post(port, "/api/annotate", clear).data["persisted"])
+
+    def test_a_reader_cannot_see_a_cached_note_on_a_filename_match_while_a_save_waits(
+        self,
+    ) -> None:
+        sid = "12345678-1234-1234-1234-123456789012"
+        app, root = self._legacy_codex_note((sid,))
+        self.assertEqual(
+            "stored", annotation_store.annotate(app.config, app.state, "codex", sid, goal="Mine")
+        )
+        path = next(root.rglob("rollout-0.jsonl"))
+        sibling = path.rename(path.with_name(f"rollout-{sid}.jsonl"))
+        sibling.write_text('{"type":"response_item","payload":{"role":"assistant"}}\n')
+        with mock.patch.object(
+            annotation_store,
+            "_store_locks",
+            return_value=contextlib.nullcontext(runtime_io.LOCK_BUSY),
+        ):
+            (row,) = app.collect(show_all=True)["sessions"]
+            self.assertEqual("", row["annotation_goal"])
+            self.assertEqual(self.DECLARATION_ADVICE, row["annotation_binding_why"])
+
+    def test_a_reader_gets_new_advice_when_a_codex_scan_finishes_without_a_declaration(
+        self,
+    ) -> None:
+        app, root = self._legacy_codex_note(("abc",))
+        path = next(root.rglob("rollout-0.jsonl"))
+        path.write_text('{"type":"response_item","payload":{"id":"abc"}}\n')
+        scan = codex.RolloutScan(generation=app.state.codex_scan_generation)
+        scan.read(app.config, app.state)
+        scan.incomplete = True
+        (row,) = app.collect(show_all=True, codex_scan=scan)["sessions"]
+        self.assertEqual(annotation_store.CODEX_SCAN_INCOMPLETE, row["annotation_binding_why"])
+        generation = app.snapshot.generation()
+        self.assertEqual((), annotation_store.fresh(app.config, app.state).entries)
+        self.assertGreater(app.snapshot.generation(), generation)
+        (row,) = app.collect(show_all=True)["sessions"]
+        self.assertEqual(self.DECLARATION_ADVICE, row["annotation_binding_why"])
+
+    def test_a_hidden_codex_note_cannot_change_intent_revision_while_a_save_waits(self) -> None:
+        sid = "12345678-1234-1234-1234-123456789012"
+        app, root = self._legacy_codex_note((sid,))
+        baseline = app.intent_revision(annotation_store.load(app.config), (), now=app.clock())
+        self.assertEqual(
+            "stored", annotation_store.annotate(app.config, app.state, "codex", sid, goal="Mine")
+        )
+        path = next(root.rglob("rollout-0.jsonl"))
+        sibling = path.rename(path.with_name(f"rollout-{sid}.jsonl"))
+        sibling.write_text('{"type":"response_item","payload":{"role":"assistant"}}\n')
+        old = app.clock() - (app.config.window_hours + 1) * 3600
+        os.utime(sibling, (old, old))
+        with mock.patch.object(
+            annotation_store,
+            "_store_locks",
+            return_value=contextlib.nullcontext(runtime_io.LOCK_BUSY),
+        ):
+            payload = app.collect(show_all=False)
+        self.assertEqual([], payload["sessions"])
+        self.assertEqual(baseline, payload["intent_revision"])
+
+    def test_a_reader_keeps_the_codex_refusal_until_the_next_collection_after_recovery(
+        self,
+    ) -> None:
+        app, root = self._legacy_codex_note(("abc",))
+        path = next(root.rglob("rollout-0.jsonl"))
+        original = path.read_bytes()
+        path.write_text('{"type":"response_item","payload":{"id":"abc"}}\n')
+        cached = annotation_store.refresh(app.config, app.state)
+        path.write_bytes(original)
+        overlays = app._apply_overlays
+
+        def recover(rows: Any, *, now: float) -> Any:
+            self.assertTrue(annotation_store.fresh(app.config, app.state).entries)
+            return overlays(rows, now=now)
+
+        with (
+            mock.patch.object(annotation_store, "refresh", return_value=cached),
+            mock.patch.object(app, "_apply_overlays", recover),
+        ):
+            (row,) = app.collect(show_all=True)["sessions"]
+        self.assertEqual("", row["annotation_goal"])
+        self.assertEqual(self.DECLARATION_ADVICE, row["annotation_binding_why"])
+        (restored,) = app.collect(show_all=True)["sessions"]
+        self.assertEqual("Legacy", restored["annotation_goal"])
+
+    def test_a_reader_loses_a_goal_when_a_newer_check_displaces_it_during_collection(self) -> None:
+        app, root = self._legacy_codex_note(("abc",))
+        path = next(root.rglob("rollout-0.jsonl"))
+        overlays = app._apply_overlays
+
+        def replace(rows: Any, *, now: float) -> Any:
+            path.write_bytes(path.read_bytes().replace(b'"abc"', b'"another"'))
+            self.assertEqual((), annotation_store.fresh(app.config, app.state).entries)
+            return overlays(rows, now=now)
+
+        with mock.patch.object(app, "_apply_overlays", replace):
+            (row,) = app.collect(show_all=True)["sessions"]
+        self.assertEqual(("", None), (row["annotation_goal"], row["group"]))
+        self.assertEqual(self.DECLARATION_ADVICE, row["annotation_binding_why"])
+
+    def test_a_reader_keeps_the_declared_session_when_a_reply_repeats_its_id(self) -> None:
+        app, root = self._legacy_codex_note(("abc",))
+        path = next(root.rglob("rollout-0.jsonl"))
+        other = path.with_name("rollout-reply.jsonl")
+        fixtures._jsonl(other, [{"type": "event_msg", "payload": {"id": "abc"}}], app.clock() + 1)
+        for ordered in ((path, other), (other, path)):
+            with (
+                self.subTest(first=ordered[0].name),
+                mock.patch.object(
+                    store_coverage, "glob_stores", return_value=[str(p) for p in ordered]
+                ),
+            ):
+                scan = codex.RolloutScan(generation=app.state.codex_scan_generation)
+                scan.read(app.config, app.state)
+            (row,) = app.collect(show_all=True, codex_scan=scan)["sessions"]
+            with self.subTest(board=ordered[0].name):
+                self.assertEqual(
+                    ("Legacy", root.name), (row["annotation_goal"], Path(row["project"]).name)
+                )
+        self.assertEqual(
+            str(path), runtime_observer.resolve_transcript(app.config, app.state, "codex", "abc")
+        )
+
     def test_a_reader_refreshing_more_codex_sessions_than_the_cache_rereads_only_changes(
         self,
     ) -> None:
@@ -9212,6 +9496,7 @@ class AnnotateRouteTest(unittest.TestCase):
             st_ino=info.st_ino,
             st_size=info.st_size,
             st_mtime_ns=info.st_mtime_ns,
+            st_ctime_ns=info.st_ctime_ns,
         )
         with (
             mock.patch.object(transcripts, "os", stat=mock.Mock(return_value=device)),
@@ -9744,7 +10029,9 @@ class AnnotateRouteTest(unittest.TestCase):
                 port, "/api/annotate", {"harness": "codex", "sid": "abc", "clear": True}
             )
             self.assertFalse(reply.data["persisted"])
-            self.assertIn("cannot match", reply.data["reason"]["message"])
+            self.assertEqual(
+                annotation_store.CODEX_SCAN_INCOMPLETE, reply.data["reason"]["message"]
+            )
             self.assertEqual(before, path.read_bytes())
 
     def test_a_reader_cannot_discard_while_two_padded_spellings_remain(self) -> None:
