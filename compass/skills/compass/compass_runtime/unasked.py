@@ -164,7 +164,7 @@ class Lane:
         self.spawn = spawn
         self._checked: dict[str, dict[str, str]] = {}
         self._call_lock = threading.Lock()
-        self._group: supervise.Group | None = None
+        self._launch = supervise.Launch()
         self._provider = ""
         self._cancelled = False
 
@@ -383,7 +383,6 @@ class Lane:
             )
         finally:
             with self._call_lock:
-                self._group = None
                 self._provider = ""
             # A reading that returned before asking for either leaves nothing behind.
             slot = (str(row.get("harness") or ""), str(row.get("sid") or ""))
@@ -406,6 +405,7 @@ class Lane:
             return
         with self._call_lock:
             self._provider = provider
+            self._launch = launch = supervise.Launch()
             self._cancelled = False
         facts = self.facts_for(state, row, now)
         # Count the evidence, not the row transition or the number of facts: a pending call's
@@ -445,7 +445,11 @@ class Lane:
             if provider == reading_route.CLAUDE
             else runtime_reading.CodexReadingModel
         )
-        model = model_type(self.config, on_spawn=self._on_spawn)
+        model = model_type(
+            self.config,
+            runner=runtime_observer.CheckedRunner.for_launch(supervise.run, launch),
+            on_spawn=launch.on_spawn,
+        )
         assessment, _why, _spent = self.produce(
             self.config,
             row,
@@ -609,22 +613,15 @@ class Lane:
         checked["withdrawn"] = True
         departures.record(self.config, [checked], diagnostic_sink=self.diagnostic_sink)
 
-    def stop(self, provider: str = "") -> None:
+    def stop(self, provider: str = "") -> supervise.Launch:
         """Stop this daemon's current unasked call on revoke or Pause model calls."""
         with self._call_lock:
+            launch = self._launch
             if provider and provider != self._provider:
-                return
+                return launch
             self._cancelled = True
-            group = self._group
-        if group is not None:
-            group.cancel()
-
-    def _on_spawn(self, group: supervise.Group) -> None:
-        with self._call_lock:
-            self._group = group
-            cancelled = self._cancelled
-        if cancelled:
-            group.cancel()
+        launch.stop()
+        return launch
 
     def _check(
         self, assessment: Mapping[str, Any], row: Mapping[str, Any], now: float

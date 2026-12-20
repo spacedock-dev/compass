@@ -1,5 +1,6 @@
 import { payloadAsks, payloadSessions, type RowCollection } from '../api/bootstrap';
 import { contextKey } from '../api/identity';
+import { isRecord } from '../observed';
 import type { PayloadAsk, PayloadSession, ProjectContext, SessionIdentity } from '../api/types';
 import type { BoardSnapshot, ContextEntry, ObserverRequestState } from './board';
 
@@ -161,6 +162,8 @@ export function selectObserverOff(
 ): boolean {
   // A goal answer can outlive Resume; the current master answer owns permission.
   if (typeof snapshot.data?.reading?.off === 'boolean') return selectReadingsOff(snapshot);
+  const summaries = snapshot.data?.summaries;
+  if (isRecord(summaries) && summaries['reason'] === 'model-calls-paused') return true;
   return (
     selectReadingsOff(snapshot) ||
     snapshot.contexts

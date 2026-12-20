@@ -115,10 +115,14 @@ export function createContextLoader(deps: ContextLoaderDeps) {
       const owned = controller();
       const data = store.getSnapshot().data;
       try {
+        const pauseId =
+          data?.reading?.pause_id ??
+          (isRecord(data?.summaries) ? data.summaries['pause_id'] : null);
         const result = await client.getProjectContext({
           project: scope.projectKey,
           session: compatSessKey(focus),
           refresh: true,
+          ...(typeof pauseId === 'string' ? { pauseId } : {}),
           observerModel: true,
           signal: owned.signal,
         });
@@ -135,10 +139,11 @@ export function createContextLoader(deps: ContextLoaderDeps) {
           store.setObserverState(key, 'ready');
         } else if (
           result.kind === 'http-error' &&
-          result.status === 409 &&
           isRecord(result.body) &&
-          (result.body['reason'] === 'stopped-by-pause' ||
-            result.body['reason'] === 'unstopped-after-pause')
+          ((result.status === 503 && result.body['reason'] === 'store-unavailable') ||
+            (result.status === 409 &&
+              (result.body['reason'] === 'stopped-by-pause' ||
+                result.body['reason'] === 'unstopped-after-pause')))
         ) {
           store.setObserverNotice(key, null);
           store.setObserverState(key, result.body['reason']);

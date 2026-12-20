@@ -5049,9 +5049,9 @@ class ReadingRouteTest(unittest.TestCase):
             return subprocess.CompletedProcess(command, 1)
 
         def model(configuration: Any, **kwargs: Any) -> Any:
+            kwargs["runner"] = runner
             return actual_model(
                 configuration,
-                runner=runner,
                 binary_resolver=lambda _name: "/synthetic/claude",
                 **kwargs,
             )
@@ -5113,9 +5113,9 @@ class ReadingRouteTest(unittest.TestCase):
             return subprocess.CompletedProcess(command, 1)
 
         def model(configuration: Any, **kwargs: Any) -> Any:
+            kwargs["runner"] = runner
             return actual_model(
                 configuration,
-                runner=runner,
                 binary_resolver=lambda _n: "/synthetic/claude",
                 **kwargs,
             )
@@ -5232,9 +5232,9 @@ class ReadingRouteTest(unittest.TestCase):
         actual_model = runtime_reading.ClaudeReadingModel
 
         def model(configuration: Any, **kwargs: Any) -> Any:
+            kwargs["runner"] = runner
             return actual_model(
                 configuration,
-                runner=runner,
                 binary_resolver=lambda _name: "/synthetic/claude",
                 **kwargs,
             )
@@ -5559,9 +5559,9 @@ class ReadingRouteTest(unittest.TestCase):
             return subprocess.CompletedProcess(command, 1)
 
         def model(configuration: Any, **kwargs: Any) -> Any:
+            kwargs["runner"] = runner
             return actual_model(
                 configuration,
-                runner=runner,
                 binary_resolver=lambda _n: "/synthetic/claude",
                 **kwargs,
             )
@@ -10675,7 +10675,10 @@ class ConsentNoticeHandlerTest(unittest.TestCase):
         ) -> tuple[int, bytes]:
             handler: Any = object.__new__(http_api._RequestHandler)
             handler.server = SimpleNamespace(
-                application=application, server_port=port, record_cursor_key=b"k"
+                application=application,
+                server_port=port,
+                record_cursor_key=b"k",
+                model_switch=threading.Lock(),
             )
             handler.client_address = ("127.0.0.1", port)
             handler.headers = email.message.Message()
@@ -11026,7 +11029,10 @@ class SummaryStoreHTTPTest(unittest.TestCase):
     ) -> Any:
         handler: Any = object.__new__(http_api._RequestHandler)
         handler.server = SimpleNamespace(
-            application=self.application, server_port=12345, record_cursor_key=b"k"
+            application=self.application,
+            server_port=12345,
+            record_cursor_key=b"k",
+            model_switch=threading.Lock(),
         )
         handler.path = path
         handler.headers = _headers({"Content-Length": str(len(body)), "Host": "127.0.0.1:12345"})

@@ -89,7 +89,14 @@ class APersonReadsASummary(unittest.TestCase):
             for case in expected["stamps"]:
                 self.assertEqual(case["expected"], terminal_summary._stamp(case["input"]))
         self.assertEqual(expected["ledeReasons"], terminal_summary.LEDE_REASONS)
-        self.assertEqual(expected["jobReasons"], terminal_summary.JOB_REASONS)
+        self.assertEqual(
+            {
+                **expected["jobReasons"],
+                "model-calls-paused": "Pausing AI use stopped this summary.",
+                "stopped-by-pause": "Pausing AI use stopped this summary.",
+            },
+            terminal_summary.JOB_REASONS,
+        )
         for case in expected["unlinked"]:
             with mock.patch.object(terminal_summary, "_unlinked", return_value=case["count"]):
                 self.assertIn(
@@ -463,8 +470,15 @@ class APersonReadsASummary(unittest.TestCase):
         with mock.patch.object(board, "summary", side_effect=[first, board.payload]):
             code, out, _ = self.run_command(board, again=True, sleep=lambda _: None)
         self.assertEqual(0, code)
-        self.assertIn("Summary job: cancelled (model-calls-paused)", out)
+        self.assertIn("Pausing AI use stopped this summary.", out)
         self.assertIn("Merging PRs", out)
+
+    def test_a_past_pause_explains_a_refused_job_without_a_saved_summary(self) -> None:
+        board = Board({"exists": False, "job": {"state": "refused", "reason": "stopped-by-pause"}})
+        board.payload["summary"]["job"]["id"] = "mine"
+        board.answer = (202, {"job": {"id": "mine", "state": "running"}})
+        _, _, err = self.run_command(board, sleep=lambda _: None)
+        self.assertIn("Pausing AI use stopped this summary.", err)
 
     def test_a_person_whose_settings_stop_the_summary_reads_why_and_where_to_look(self) -> None:
         # The summary model refuses before its charge when Claude Code's settings could move the

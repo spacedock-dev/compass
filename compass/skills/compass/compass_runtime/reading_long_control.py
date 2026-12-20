@@ -63,6 +63,7 @@ def admit(
     )
     if ui_job is None:
         return None
+    ui_job.permission = permission
     owner = None
     try:
         owner = reading_long_markers.begin(config, permission=permission, job=job, now=now)

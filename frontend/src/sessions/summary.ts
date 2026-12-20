@@ -74,12 +74,18 @@ const SOURCE_READ_LINES: Readonly<Record<string, string>> = {
     'The record changed while Compass was reading it, so the summary stopped before sending it.',
 };
 
+const STOPPED_BY_PAUSE = 'Pausing AI use stopped this summary.';
+
 /* Every reason the grant block, a refused press or a job can carry, in the reader's words. A token the table
    does not hold is said as an unknown stop rather than dropped. */
 export const SUMMARY_REASONS: Readonly<Record<string, (context: ReasonContext) => string>> = {
   'summaries-off': () => SUMMARY_OFF,
-  'model-calls-paused': () =>
-    'Model calls are paused. Nothing is sent for a session summary until you resume.',
+  'stopped-by-pause': () => STOPPED_BY_PAUSE,
+  // Older jobs and refusals can outlive the pause that stopped them.
+  'model-calls-paused': ({ grant }) =>
+    grant?.reason === 'model-calls-paused'
+      ? 'Model calls are paused. Nothing is sent for a session summary until you resume.'
+      : STOPPED_BY_PAUSE,
   'daily-cap': ({ grant }) =>
     `Summaries have used their ${String(grant?.limit || 'daily')} model calls for the last 24 hours${grant?.retryAt ? `. They can run again at ${clock(grant.retryAt)}` : ''}.`,
   'run-disabled': () =>

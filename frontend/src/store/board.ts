@@ -9,7 +9,12 @@ import type {
   SessionRecord,
 } from '../api/types';
 
-export type ObserverRequestState = 'ready' | 'error' | 'stopped-by-pause' | 'unstopped-after-pause';
+export type ObserverRequestState =
+  | 'ready'
+  | 'error'
+  | 'store-unavailable'
+  | 'stopped-by-pause'
+  | 'unstopped-after-pause';
 
 export type DataFailure =
   | { readonly kind: 'http-error'; readonly status: number }

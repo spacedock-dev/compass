@@ -26,6 +26,7 @@ from . import reading_source_collect as source
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
 
+    from . import reading_policy
     from .aggregate import Application
 
 
@@ -55,10 +56,30 @@ def stop(application: Application, key: str, *, reason: str) -> bool:
     return accepted
 
 
-def stop_all(application: Application) -> None:
-    for key, value in reading.published_jobs(application.config).items():
-        if value.get("mode") == "long":
-            stop(application, key, reason="permission-changed")
+def stop_all(
+    application: Application, revoked: reading_policy.LongPermission | None = None
+) -> list[supervise.Launch]:
+    launches = []
+    for key in reading.published_jobs(application.config):
+        # stop_long_job checks both long mode and object identity under the slot lock.
+        job = reading.job(application.config, key)
+        if job is None:
+            continue
+        if revoked is not None and (
+            job.permission is None
+            or job.permission.lineage != revoked.lineage
+            or job.permission.epoch > revoked.epoch
+        ):
+            continue
+        accepted, group = reading.stop_long_job(
+            application.config, key, job, reason="permission-changed"
+        )
+        if accepted:
+            job.launch.stop()
+            launches.append(job.launch)
+            if group is not None:
+                group.cancel()
+    return launches
 
 
 def cancel(application: Application, key: str, job_id: str) -> bool:

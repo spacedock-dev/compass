@@ -5,6 +5,7 @@ from __future__ import annotations
 import dataclasses
 import json
 import os
+import sys
 import tempfile
 import threading
 import unittest
@@ -943,6 +944,141 @@ class SummaryJobTest(_SummaryCase):
         self.assertTrue(turned.is_set())
         self.assertEqual([], replies.prompts)
         self.assertEqual("summaries-off", self.state.summary_jobs["claude:s1"].reason)
+        self.assertIsNone(summary_store.get(self.config, "claude", "s1"))
+
+    def test_a_reader_keeps_the_saved_summary_if_another_board_pauses_then_resumes(self) -> None:
+        self.run_job()
+        old = summary_store.get(self.config, "claude", "s1")
+        self.assertIsNotNone(old)
+        replies = Replies()
+
+        def model(prompt: str, *, output_cap_bytes: int) -> tuple[str, str]:
+            reading_policy.pause(self.config, now=100)
+            reading_policy.resume(self.config, now=101)
+            return replies(prompt, output_cap_bytes=output_cap_bytes)
+
+        self.run_job(model)
+        grant = summary_jobs.board(self.config, now=101)
+        job = summary_jobs.published(self.application, "claude", "s1")
+        assert job is not None
+        self.assertTrue(grant["consent"])
+        self.assertFalse(grant["off"])
+        self.assertEqual(5, grant["used"])
+        self.assertEqual(1, len(replies.prompts))
+        self.assertEqual(
+            ("refused", "stopped-by-pause", 1), (job["state"], job["reason"], job["attempts"])
+        )
+        self.assertEqual(old, summary_store.get(self.config, "claude", "s1"))
+
+    def test_a_second_pause_stops_the_summary_started_after_resume(self) -> None:
+        reading_policy.pause(self.config, now=90)
+        reading_policy.resume(self.config, now=91)
+        replies = Replies()
+        stopped = []
+
+        def model(prompt: str, *, output_cap_bytes: int) -> tuple[str, str]:
+            _, revoked, _ = reading_policy.pause(self.config, now=100)
+            stopped.extend(
+                summary_jobs.stop_running(self.application, "model-calls-paused", revoked)
+            )
+            return replies(prompt, output_cap_bytes=output_cap_bytes)
+
+        self.run_job(model)
+        job = self.state.summary_jobs["claude:s1"]
+        self.assertNotEqual("0", job.pause_id)
+        self.assertEqual([job.launch], stopped)
+        self.assertTrue(job.launch.stopped.is_set())
+
+    def test_a_reader_starting_a_summary_after_resume_keeps_the_result(self) -> None:
+        _, revoked, _ = reading_policy.pause(self.config, now=100)
+        reading_policy.resume(self.config, now=101)
+        replies = Replies()
+
+        def model(prompt: str, *, output_cap_bytes: int) -> tuple[str, str]:
+            summary_jobs.stop_running(self.application, "model-calls-paused", revoked)
+            return replies(prompt, output_cap_bytes=output_cap_bytes)
+
+        self.run_job(model)
+        self.assertIsNotNone(summary_store.get(self.config, "claude", "s1"))
+
+    def test_a_reader_keeps_a_summary_from_a_new_store_after_an_old_pause(self) -> None:
+        reading_policy.pause(self.config, now=100)
+        reading_policy.resume(self.config, now=101)
+        old = reading_policy.LongPermission("a" * 32, 100)
+        replies = Replies()
+
+        def model(prompt: str, *, output_cap_bytes: int) -> tuple[str, str]:
+            summary_jobs.stop_running(self.application, "model-calls-paused", old)
+            return replies(prompt, output_cap_bytes=output_cap_bytes)
+
+        self.run_job(model)
+        self.assertIsNotNone(summary_store.get(self.config, "claude", "s1"))
+
+    def test_a_reader_keeps_a_replacement_summary_marker_after_an_old_pause(self) -> None:
+        job = summary_jobs.Job("old", "claude", "s1", 100, "", 0, 1)
+        self.state.summary_jobs["claude:s1"] = job
+        marker = summary_jobs._marker(self.config, "claude", "s1")
+        marker.parent.mkdir(parents=True, exist_ok=True)
+        marker.write_text('{"id":"new","state":"running"}')
+        _, revoked, _ = reading_policy.pause(self.config, now=100)
+        summary_jobs.stop_running(self.application, "model-calls-paused", revoked)
+        self.assertEqual("running", json.loads(marker.read_text())["state"])
+
+    def test_a_reader_can_stop_a_starting_summary_even_if_the_marker_lock_fails(self) -> None:
+        pending: list[str] = []
+
+        def model(prompt: str, *, output_cap_bytes: int) -> tuple[str, str]:
+            del prompt, output_cap_bytes
+            _, revoked, _ = reading_policy.pause(self.config, now=100)
+            job = self.state.summary_jobs["claude:s1"]
+            with (
+                job.launch.launch(),
+                mock.patch.object(summary_jobs, "_locked", side_effect=OSError),
+            ):
+                launches = summary_jobs.stop_running(
+                    self.application, "model-calls-paused", revoked
+                )
+                pending.extend(
+                    item.kind for item in reading_policy.await_launches(launches, timeout=0)
+                )
+            return "", "failed"
+
+        with mock.patch.object(supervise, "_spawn", side_effect=OSError) as spawn:
+            self.run_job(model)
+            job = self.state.summary_jobs["claude:s1"]
+            with self.assertRaises(OSError):
+                supervise.run(["stand-in"], launch=job.launch)
+            spawn.assert_not_called()
+        self.assertEqual(["summary"], pending)
+        self.assertIsNone(summary_store.get(self.config, "claude", "s1"))
+
+    def test_a_reader_pausing_as_a_summary_starts_gets_a_pending_stop_and_sends_nothing(
+        self,
+    ) -> None:
+        launches: list[Any] = []
+        pending: list[str] = []
+
+        def spawn(*_args: Any, **_kwargs: Any) -> Any:
+            _, revoked, _ = reading_policy.pause(self.config, now=100)
+            launches.extend(
+                summary_jobs.stop_running(self.application, "model-calls-paused", revoked)
+            )
+            pending.extend(item.kind for item in reading_policy.await_launches(launches, timeout=0))
+            raise OSError("stand-in failed to start")
+
+        with (
+            mock.patch.object(supervise, "_spawn", spawn),
+            mock.patch.object(summary_jobs.ClaudeSummaryModel, "available", return_value=True),
+            mock.patch.object(
+                observer, "reading_workdir_root", return_value=str(self.config.state_dir)
+            ),
+            mock.patch("shutil.which", return_value=sys.executable),
+            mock.patch.object(observer, "claude_lane_refusal", return_value=""),
+        ):
+            self.jobs.start(self.application, self.page, action="start", destination="Anthropic")
+            wait_job(self.application, "claude", "s1", timeout=WAIT_SEC)
+        self.assertEqual(["summary"], pending)
+        self.assertEqual("model-calls-paused", self.state.summary_jobs["claude:s1"].reason)
         self.assertIsNone(summary_store.get(self.config, "claude", "s1"))
 
     def test_summary_off_cancels_a_call_already_running(self) -> None:

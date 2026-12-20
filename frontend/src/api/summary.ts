@@ -30,6 +30,7 @@ export interface SummaryGrant {
   readonly limit: number;
   readonly retryAt: number | null;
   readonly reason: string;
+  readonly pausePending?: string;
   readonly noticeDue: boolean;
   readonly provider: string;
   readonly destination: string;
@@ -47,6 +48,7 @@ export function parseGrant(value: unknown): SummaryGrant | null {
     limit: count(raw['limit']),
     retryAt: time(raw['retry_at']),
     reason: text(raw['reason']),
+    pausePending: text(raw['pause_pending']),
     noticeDue: raw['notice_due'] === true,
     provider: text(raw['provider']),
     destination: text(raw['destination']),

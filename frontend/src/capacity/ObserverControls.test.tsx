@@ -108,6 +108,54 @@ describe('an offer nothing has read is not an offer that is off', () => {
 });
 
 describe('reader-started goal summaries', () => {
+  it('shows a reader with annotations off the pending stop and sends only a fresh press', async () => {
+    const page = mount(offer());
+    await page.settle();
+    await page.poll({
+      ...board,
+      generated: 1001,
+      summaries: { reason: 'model-calls-paused', pause_pending: 'summary', pause_id: 'seen.9' },
+    });
+    expect(text()).toContain('cannot yet confirm that a summary has stopped');
+    expect(action('request')).toBeNull();
+    await page.poll({ ...board, generated: 1002, summaries: { reason: '', pause_id: 'seen.9' } });
+    expect(text()).not.toContain('cannot yet confirm');
+    press('request');
+    await page.settle();
+    expect(modelRequests(page)).toHaveLength(1);
+    expect(modelRequests(page)[0]?.url).toContain('pause_id=seen.9');
+  });
+
+  it('offers another press when Compass cannot read permission', async () => {
+    const page = mount(offer(), {
+      routes: {
+        '/api/project-context': (req) =>
+          req.url.includes('observer_model=1')
+            ? json({ reason: 'store-unavailable' }, 503)
+            : json({ observer_model: offer() }),
+      },
+    });
+    await page.settle();
+    press('request');
+    await page.settle();
+    expect(text()).toContain(
+      'Compass could not read permission. Try Summarize this session again.',
+    );
+    expect(text()).not.toMatch(/after you resume|resume AI use/i);
+    press('request');
+    await page.settle();
+    expect(modelRequests(page)).toHaveLength(2);
+  });
+
+  it('carries the pause the reader saw with a goal summary', async () => {
+    const page = mount(offer());
+    await page.settle();
+    await page.poll({ ...board, generated: 1001, reading: { off: false, pause_id: 'seen.9' } });
+    press('request');
+    await page.settle();
+    expect(modelRequests(page)[0]?.url).toContain('pause_id=seen.9');
+  });
+
   it.each([undefined, 'granted'])(
     'offers a direct request with no stored decline (%s), and Pause all AI use beside it',
     async (answer) => {

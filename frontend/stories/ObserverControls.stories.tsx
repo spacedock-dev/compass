@@ -19,13 +19,18 @@ function GoalExample({
 }: {
   readonly declined?: boolean;
   readonly failure?: { status: number; body: unknown };
-  readonly outcome?: 'stopped' | 'unconfirmed';
+  readonly outcome?: 'stopped' | 'unconfirmed' | 'pending';
 }) {
   const [shell] = useState(() => {
     requests.length = 0;
     let summaries = 0;
     let off = false;
-    const reading = () => ({ consent: !off, off, reason: off ? 'model-calls-paused' : '' });
+    const reading = () => ({
+      ...(off && outcome === 'pending' ? { pause_pending: 'summary' } : {}),
+      consent: !off,
+      off,
+      reason: off ? 'model-calls-paused' : '',
+    });
     let generated = 1;
     // One backend for the story: the provider is consulted on every access.
     const backend = fakeBackend(
@@ -156,6 +161,17 @@ export const DirectRequestAndOnePressOff: Story = {
       press: true,
       observer_model: 1,
     });
+  },
+};
+
+export const ReaderPausesAsASummaryStarts: Story = {
+  args: { outcome: 'pending' },
+  play: async ({ canvas }) => {
+    await userEvent.click(await canvas.findByRole('button', { name: 'Pause all AI use' }));
+    await expect(
+      await canvas.findByText(/cannot yet confirm that a summary has stopped/),
+    ).toBeVisible();
+    await expect(canvas.queryByText(/Nothing is sent until/)).toBeNull();
   },
 };
 

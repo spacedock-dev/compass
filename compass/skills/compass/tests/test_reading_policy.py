@@ -111,6 +111,46 @@ class ReadingPolicyTest(unittest.TestCase):
                 reading_policy.set_consent(self.config, True, now=104.0)
                 self.assertEqual(before, reading_policy.summary_status(self.config, now=100.0))
 
+    def test_damaged_lineage_never_advertises_a_pause_id(self) -> None:
+        reading_policy.pause(self.config, now=100)
+        reading_policy.resume(self.config, now=101)
+        with contextlib.closing(sqlite3.connect(reading_policy.store_path(self.config))) as db:
+            db.execute("UPDATE long_permission SET lineage='bad' WHERE id=1")
+            db.commit()
+        answer = reading_policy.status(self.config, now=102)
+        self.assertEqual("store-unavailable", answer["reason"])
+        self.assertNotIn("pause_id", answer)
+
+    def test_launches_share_one_deadline(self) -> None:
+        first, second = supervise.Launch(), supervise.Launch()
+        clock = mock.Mock()
+        clock.monotonic.side_effect = [10.0, 10.25, 11.0, 11.0, 11.0]
+        with (
+            mock.patch.object(reading_policy, "time", clock),
+            mock.patch.object(supervise, "time", clock),
+            mock.patch.object(first.launch_done, "wait", return_value=False) as one,
+            mock.patch.object(second.launch_done, "wait", return_value=False) as two,
+        ):
+            self.assertEqual([first, second], reading_policy.await_launches([first, second]))
+        one.assert_called_once_with(0.75)
+        two.assert_called_once_with(0.0)
+
+    def test_independent_stops_stay_with_their_home_until_each_settles(self) -> None:
+        other, _ = make_runtime(state_dir=Path(self.home.name) / "other")
+        reading_policy.pause(self.config, now=100)
+        reading_policy.pause(other, now=100)
+        first, second = supervise.Launch("summary"), supervise.Launch("search")
+        with mock.patch.object(reading_policy, "_PENDING", {}):
+            with first.launch():
+                reading_policy.remember_pending(self.config, [first])
+                self.assertNotIn("pause_pending", reading_policy.status(other, now=101))
+                with second.launch():
+                    reading_policy.remember_pending(self.config, [second])
+                self.assertEqual(
+                    "summary", reading_policy.status(self.config, now=86500).get("pause_pending")
+                )
+            self.assertNotIn("pause_pending", reading_policy.status(self.config, now=86501))
+
     def test_resume_lifts_the_pause_and_grants_no_provider(self) -> None:
         reading_policy.set_consent(self.config, False, now=100.0)
         self.assertEqual(

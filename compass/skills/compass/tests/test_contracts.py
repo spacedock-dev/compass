@@ -1809,6 +1809,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.records",
         },
         "compass_runtime.reading_long_coordinator": {
+            "compass_runtime.reading_policy",
             "compass_runtime.annotations",
             "compass_runtime.reading_evidence",
             "compass_runtime.semantic_history",

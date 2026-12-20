@@ -215,8 +215,8 @@ class EveryClaudeLaneRefusesSettingsThatMoveTheCall(unittest.TestCase):
     def test_a_summary_refuses_before_the_charge_and_the_spawn(self) -> None:
         self.settings({"awsAuthRefresh": "/never/run"})
         application = SimpleNamespace(config=self.config)
-        job = SimpleNamespace(reason="")
-        model = summary_jobs.ClaudeSummaryModel(application, job)  # type: ignore[arg-type]
+        job = summary_jobs.Job("j1", "claude", "s1", time.time(), "", 0, 1)
+        model = summary_jobs.ClaudeSummaryModel(application, job)
         self.assertEqual(observer.SETTINGS_REFUSED, model.settings_refusal())
         self.assertIn(observer.SETTINGS_REFUSED, summary_jobs.PRODUCER_STOPS)
         with (

@@ -1040,6 +1040,23 @@ class PauseCommandTest(HomeCase):
             )
         return code, out.getvalue(), err.getvalue()
 
+    def test_a_person_pausing_in_a_shell_hears_when_a_search_may_still_start(self) -> None:
+        with FakeDashboard(
+            answers={
+                "/api/reading": (
+                    200,
+                    {},
+                    b'{"ok":true,"reading":{"off":true,"pause_pending":"search"}}',
+                )
+            }
+        ) as fake:
+            code, out, err = self.pause(fake.port)
+        self.assertEqual((0, ""), (code, err))
+        self.assertIn("AI use is paused", out)
+        self.assertIn("cannot yet confirm that a goal search has stopped", out)
+        self.assertIn("If the warning stays, leave AI use paused.", out)
+        self.assertIn("check whether the command is still running", out)
+
     def test_a_person_in_any_shell_can_pause_without_a_session(self) -> None:
         bodies = []
         real_post = terminal_client.post

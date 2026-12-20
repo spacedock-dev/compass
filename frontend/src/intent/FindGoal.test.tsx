@@ -111,6 +111,17 @@ describe('the Find goal button', () => {
 });
 
 describe('a press', () => {
+  it('carries the pause the reader saw with Find goal', async () => {
+    const page = mount({
+      data: data({}, {}, { reading: { ...POLICY, pause_id: 'seen.9' } }),
+      find: () => json(FOUND),
+    });
+    await settle(page);
+    await press(find());
+    await settle(page);
+    expect(finds(page)[0]?.body).toMatchObject({ pause_id: 'seen.9' });
+  });
+
   it('sends one request that names the session, its reader and the press, and nothing else', async () => {
     const page = mount({ find: () => json(FOUND) });
     await settle(page);

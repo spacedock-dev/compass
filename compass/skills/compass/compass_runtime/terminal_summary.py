@@ -375,6 +375,8 @@ LEDE_REASONS = {
 
 # The job stops said in summary.ts's words rather than as their token; any other is printed raw.
 JOB_REASONS = {
+    "stopped-by-pause": "Pausing AI use stopped this summary.",
+    "model-calls-paused": "Pausing AI use stopped this summary.",
     "settings-refused": (
         "Compass stopped the summary before its next model call, because your Claude Code "
         "settings could send it somewhere Compass cannot name. That call was not sent or "

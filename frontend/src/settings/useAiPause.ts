@@ -1,4 +1,5 @@
 import { overlaid } from '../drift/overlay';
+import { pendingPause } from '../drift/sentences';
 import { readingsOff, readingsOn } from '../drift/route';
 import { driftCtxFor, useDriftVersion } from '../drift/state';
 import { isRecord, type Row } from '../observed';
@@ -31,5 +32,7 @@ export function useAiPause() {
   const pending = board.pending.some(
     (key) => key === 'reading-on' || key === 'reading-off' || /^reading-(off|on):/.test(key),
   );
-  return { ctx, paused, fresh, pending };
+  const reading = payload?.['reading'] ?? payload?.['summaries'];
+  const warning = paused && isRecord(reading) ? pendingPause(reading['pause_pending']) : '';
+  return { ctx, paused, fresh, pending, warning };
 }

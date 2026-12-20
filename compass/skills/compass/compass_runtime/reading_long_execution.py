@@ -143,6 +143,7 @@ def guard(  # noqa: C901, PLR0913 - bounded per-slot callbacks share the fresh p
             authorized = False
 
     def spawned(group: supervise.Group) -> None:
+        active.job.launch.on_spawn(group)
         if reading.hand_over(active.job, group):
             group.cancel()
         elif on_spawn is not None:
@@ -153,26 +154,25 @@ def guard(  # noqa: C901, PLR0913 - bounded per-slot callbacks share the fresh p
         if reason := jobs.deadline_reason(active.owner.live, plan["limits"]["job_ms"]):
             _refuse(reason)
 
-    checked_runner = observer.CheckedRunner(runner, before_runner, before_spawn)
-    model = (
-        reading.ClaudeReadingModel(
-            config,
-            runner=checked_runner,
-            binary_resolver=resolver(binary_resolver),
-            on_spawn=spawned,
-            analyze=True,
-        )
-        if route.provider == "claude"
-        else reading.CodexReadingModel(
-            config,
-            runner=checked_runner,
-            binary_resolver=resolver(binary_resolver),
-            on_spawn=spawned,
-        )
-    )
+    checked_runner = observer.CheckedRunner(runner, before_runner, before_spawn, active.job.launch)
     return policy.GuardedModel(
         config,
-        model,
+        (
+            reading.ClaudeReadingModel(
+                config,
+                runner=checked_runner,
+                binary_resolver=resolver(binary_resolver),
+                on_spawn=spawned,
+                analyze=True,
+            )
+            if route.provider == "claude"
+            else reading.CodexReadingModel(
+                config,
+                runner=checked_runner,
+                binary_resolver=resolver(binary_resolver),
+                on_spawn=spawned,
+            )
+        ),
         clock,
         provider=route.provider,
         destination=route.destination,

@@ -26,6 +26,7 @@ from compass_runtime import (
     analyze_capacity,
     analyze_diagnostics,
     context_windows,
+    http_api,
     reading,
     reading_jobs,
     reading_policy,
@@ -961,6 +962,48 @@ class CancelAnAnalysisTest(unittest.TestCase):
 
     def _used(self) -> int:
         return reading_policy.status(self.config, now=NOW)["used"]
+
+    def test_a_reader_pausing_as_a_progress_check_starts_sees_the_unconfirmed_stop(self) -> None:
+        for provider in ("claude", "codex"):
+            with self.subTest(provider=provider):
+                self._pause_during_launch(provider)
+                reading.end_job(self.config, KEY)
+                reading_policy.resume(self.config, now=NOW)
+
+    def _pause_during_launch(self, provider: str) -> None:
+        job = reading_jobs.start_job(self.config, KEY, provider=provider, label=provider, now=NOW)
+        assert job is not None
+        hooks = reading_jobs.Hooks(self.application, job)
+        handler = mock.Mock()
+        handler.server.application = self.application
+        route: Any = {
+            "provider": provider,
+            "model": "synthetic-model",
+            "harness": "claude",
+            "destination": "",
+            "words_destination": "synthetic",
+        }
+        arguments = http_api._RequestHandler._reading_arguments(
+            handler, {"sid": "s1"}, self._entry(), route, hooks
+        )
+        pending: list[str] = []
+
+        def spawn(*_args: Any, **_kwargs: Any) -> Any:
+            _, revoked, _ = reading_policy.pause(self.config, now=NOW)
+            launches = reading_jobs.pause_all(self.application, revoked)
+            pending.extend(call.kind for call in reading_policy.await_launches(launches, timeout=0))
+            raise OSError("stand-in failed to start")
+
+        with mock.patch.object(supervise, "_spawn", spawn), self.assertRaises(OSError):
+            arguments["model"].model.runner(["fake"], on_spawn=hooks.spawned)
+        with (
+            mock.patch.object(supervise, "_spawn", side_effect=OSError) as retry,
+            self.assertRaises(OSError),
+        ):
+            arguments["model"].model.runner(["stand-in"], on_spawn=hooks.spawned)
+        retry.assert_not_called()
+        self.assertEqual(["check"], pending)
+        self.assertTrue(reading.published_jobs(self.config)[KEY]["cancelling"])
 
     def test_a_person_who_pauses_stops_a_running_reading_and_keeps_its_charge(self) -> None:
         _job, thread = self._start()

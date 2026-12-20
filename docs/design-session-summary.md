@@ -91,9 +91,9 @@ earlier wording here and in SECURITY.md. The original explanation below was supe
 "Compass stops sending session text to Claude Code or Codex, so it uses none of your tokens,
 and stays paused until you resume."
 
-- **Paused:** Analyze drift, goal summaries and session summaries send nothing and refuse
-  with `model-calls-paused`. A running summary stops at its next part; a call already
-  spawned is cancelled and its reply cannot publish.
+- **Paused:** Compass refuses new model calls and discards late replies. It gives launches and
+  prompt writes one shared second to settle. While a stop remains unconfirmed, the board
+  shows the warning and how to check the command. Resume does not confirm a stop.
 - **Resumed:** each kind of call runs on the reader's action, showing its one-time notice
   the first time. Resume changes permission only; it starts no Analyze or summary.
 - **Turn off summaries:** stops only session summaries. While model calls are paused its
@@ -1963,6 +1963,10 @@ records their admission and publication shapes. No new session field is added.
   notice, including a failed model attempt and a call made for an active child session.
   The page must still send `observer_model=1` on the focused refresh (the reader's act), with
   refresh, loopback and non-navigation guards unchanged, but removes its browser consent card.
+  The focused model refresh checks permission before collecting the session. An unreadable
+  store returns 503 `store-unavailable` without replacing a saved goal with local analysis.
+  Only a successful read can supply the initial default `pause_id` of `"0"`. A pause or an
+  expired press returns 409 `stopped-by-pause`. A local-only refresh skips this check.
   Passive or cached reads do not record notices. Goal status is `model-calls-paused` for stored off,
   `disabled` for the run's model refusal, and `consent-required` only when no reader request was
   supplied. A stored off is `model-calls-paused` even when the rolling cap is also spent. Goal calls
@@ -2185,9 +2189,10 @@ Summary off refuses starts with 403 `summaries-off`; the rolling cap refuses the
 A stored master pause refuses starts with 403 `model-calls-paused` and stops each later part.
 The summary `off` field still reports only the summary answer. Summary-switch presses while
 paused answer 403 `model-calls-paused` and leave that answer and its generation untouched.
-Turning summaries off, and Pause model calls, stop every job this process runs: the job is marked
-`stopping` with that reason, its marker is rewritten, and a call already spawned is cancelled. A
-part already charged rechecks the grant after the board publish that follows its charge and before
+Turning summaries off stops every active summary. Pause stops jobs admitted through its
+permission epoch. A later Resume can admit a replacement before that sweep finishes. Compass
+checks the job ID before rewriting its marker and signals the original launch even if the
+marker lock fails. A part already charged rechecks the grant after the board publish that follows its charge and before
 the model seam, so an off that lands in between sends nothing (the charge stays).
 The master pause outranks the cap and summary off in board status; neither turning on nor off resets spend. `--forget`
 stores summaries off and model calls paused, summaries first, so the summary off is written even
@@ -2248,6 +2253,8 @@ store-unavailable. `off` means an explicit stored off (false when that answer ca
 null. `reason` is exactly `""`, `daily-cap`, `summaries-off`, `model-calls-paused`, `run-disabled` or
 `store-unavailable`; `consent` is also false under `model-calls-paused`. Under `--no-observer-model`, `off`
 still reads the stored summary answer, read-only, while `reason` stays `run-disabled`.
+While paused, `pause_pending` names a `search`, `summary` or `check` whose stop is unconfirmed.
+After Resume, `pause_id` identifies the current permission. The initial grant omits it.
 The summary content tier is 1 and has its own epoch, independent of the reading's epoch.
 
 Each row's already-declared `summary.job` and focused `sources.summary.job` is null until this
@@ -2267,7 +2274,13 @@ becomes an `interrupted` job carrying its saved part numbers and charged attempt
 metadata itself is not a new persistent store. A later restart without a marker still serves
 saved prose, but no longer carries that process's terminal job metadata.
 
-Job reasons are `""`, `cancelled`, `deleted`, `summaries-off`, `model-calls-paused`, `grant-changed` (including
+When another board pauses and resumes during a call, the changed permission ID stops
+the job with `stopped-by-pause`. The attempt stays charged. Compass discards the late reply
+and keeps the previous summary. Both this reason and `model-calls-paused` on a finished job
+describe the interruption. Only the current grant says whether AI use is still paused.
+
+Job reasons are `""`, `cancelled`, `deleted`, `summaries-off`, `model-calls-paused`,
+`stopped-by-pause`, `grant-changed` (including
 off then on while a reply was in flight), `destination-changed`, `daily-cap`, `run-disabled`,
 `store-unavailable`, `stopping`, `model-unavailable`, `interrupted`, `job-failed`, `store-refused`,
 `store-unwritable`, and producer outcomes `gaps`, `bytes`, `source_incomplete`, `no_entries`,

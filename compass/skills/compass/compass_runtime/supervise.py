@@ -246,6 +246,8 @@ class Group:
         # A successful runner cleanup, distinct from the PID-safety marker
         # above, which can also be set on an unconfirmed group shutdown.
         self._cleanup_complete = False
+        self.prompt_done = threading.Event()
+        self.prompt_done.set()
         # Set by a Cancel, from any thread; the call's own wait reads it.
         self._cancelled = threading.Event()
         # The output file and its bound, and whether the bound was passed.
@@ -538,13 +540,91 @@ def _spawn(
 _CREATE_SUSPENDED = 0x00000004
 
 
-def _feed(stream: IO[Any], data: str | bytes) -> None:
+class Launch:
+    """One job's sticky stop, shared by successive supervised calls."""
+
+    def __init__(self, kind: str = "check") -> None:
+        self.kind = kind
+        self.stopped = threading.Event()
+        self.group: Group | None = None
+        self.launch_done = threading.Event()
+        self.launch_done.set()
+
+    @contextlib.contextmanager
+    def launch(self) -> Iterator[None]:
+        # Clear before the last check. If Pause already passed this event,
+        # the sticky stop will refuse launch even after a Resume.
+        self.launch_done.clear()
+        try:
+            yield
+        finally:
+            self.launch_done.set()
+
+    def before_spawn(self) -> None:
+        if self.stopped.is_set():
+            raise ClosedError("AI use paused")
+
+    def on_spawn(self, group: Group) -> None:
+        self.group = group
+        if self.stopped.is_set():
+            group.cancel()
+        self.launch_done.set()
+
+    def stop(self) -> None:
+        self.stopped.set()
+        if self.group is not None:
+            self.group.cancel()
+
+    def settled(self, deadline: float) -> bool:
+        if not self.launch_done.wait(max(0.0, deadline - time.monotonic())):
+            return False
+        return self.group is None or self.group.prompt_done.wait(
+            max(0.0, deadline - time.monotonic())
+        )
+
+
+def _feed(stream: IO[Any], data: str | bytes, group: Group) -> None:
     """Write a prompt to stdin from its own thread: the pipe is smaller than 16 KiB."""
-    if data:
+    # Publish a possible write before checking cancellation. Either Pause
+    # waits through the flush or this thread sees the stop and sends nothing.
+    group.prompt_done.clear()
+    try:
+        if data and not group.cancelled():
+            with contextlib.suppress(OSError, ValueError):
+                stream.write(data)
         with contextlib.suppress(OSError, ValueError):
-            stream.write(data)
-    with contextlib.suppress(OSError, ValueError):
-        stream.close()
+            stream.close()
+    finally:
+        group.prompt_done.set()
+
+
+def _check_launch(before_spawn: Callable[[], None] | None, launch: Launch | None) -> None:
+    if before_spawn is not None:
+        before_spawn()
+    if launch is not None:
+        launch.before_spawn()
+
+
+def _register(group: Group, launch: Launch | None) -> None:
+    # Registration itself can fail after the child exists. Retain the
+    # handle even then so no caller can mistake that for a failed spawn.
+    if launch is not None:
+        launch.group = group
+    try:
+        _LIVE.add(group)
+    except BaseException:
+        group.cancel()
+        try:
+            if group._process.stdin is not None:  # noqa: SLF001
+                with contextlib.suppress(OSError):
+                    group._process.stdin.close()  # noqa: SLF001
+            if sys.platform == "win32":
+                group._finish_windows()  # noqa: SLF001
+            else:
+                group._finish()  # noqa: SLF001
+        finally:
+            group.close()
+        raise
 
 
 def _prepare_spawn(prepare: Callable[[], None]) -> None:
@@ -568,6 +648,7 @@ def run(  # noqa: PLR0913 (subprocess.run's keywords, one each)
     check: bool = False,
     on_spawn: Callable[[Group], None] | None = None,
     prepare_spawn: Callable[[], None] | None = None,
+    launch: Launch | None = None,
     before_spawn: Callable[[], None] | None = None,
     output_limit: tuple[str, int] | None = None,
     output_limits: tuple[tuple[str, int], ...] = (),
@@ -601,8 +682,7 @@ def run(  # noqa: PLR0913 (subprocess.run's keywords, one each)
             raise ClosedError("Compass is shutting down")
         if deadline is not None and time.monotonic() >= deadline:
             raise subprocess.TimeoutExpired(command, timeout or 0.0)
-        if before_spawn is not None:
-            before_spawn()
+        _check_launch(before_spawn, launch)
         group = _spawn(
             command,
             stdin=subprocess.PIPE if input is not None else None,
@@ -613,7 +693,7 @@ def run(  # noqa: PLR0913 (subprocess.run's keywords, one each)
             text=text,
             encoding=encoding,
         )
-        _LIVE.add(group)
+        _register(group, launch)
     if deadline is not None:
         remaining = max(deadline - time.monotonic(), 0.0)
         timeout = remaining if timeout is None else min(timeout, remaining)
@@ -656,7 +736,7 @@ def _run_posix(
         if on_spawn is not None:
             on_spawn(group)
         if data is not None and process.stdin is not None:
-            threading.Thread(target=_feed, args=(process.stdin, data), daemon=True).start()
+            threading.Thread(target=_feed, args=(process.stdin, data, group), daemon=True).start()
         timed_out = _wait_posix(group, 1e9 if timeout is None else timeout)
     except BaseException:
         # The timeout, a failing `on_spawn`, or an interrupt: kill before
@@ -715,7 +795,7 @@ def _run_windows(
         if on_spawn is not None:
             on_spawn(group)
         if data is not None and stdin is not None:
-            threading.Thread(target=_feed, args=(stdin, data), daemon=True).start()
+            threading.Thread(target=_feed, args=(stdin, data, group), daemon=True).start()
         _wait_windows(group, timeout)
     except UnstoppedError:
         raise

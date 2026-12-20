@@ -855,7 +855,8 @@ def policy_reason(policy: object, now: float) -> str:  # noqa: PLR0911 - the pag
     if reason == "store-unavailable":
         return POLICY_UNREADABLE
     if policy.get("off") is True or reason == "model-calls-paused":
-        return READINGS_OFF
+        warning = terminal_sessions.pending_pause(policy.get("pause_pending"))
+        return f"AI use is paused. {warning}" if warning else READINGS_OFF
     if reason == "daily-cap":
         at = _number(policy.get("retry_at"))
         if at is None:
@@ -1803,7 +1804,9 @@ class _Run:
         if withheld and (started_at is None or (withheld_at or 0) >= started_at):
             if drafted:
                 _emit(self.out, self.goal_line(payload, row))
-            paused = policy_reason(payload.get("reading"), self.clock()) == READINGS_OFF
+            paused = policy_reason(payload.get("reading"), self.clock()).startswith(
+                "AI use is paused."
+            )
             return self.refuse(
                 f"{printable(withheld)} Next step: {withheld_step(row, paused=paused)}"
             )

@@ -809,6 +809,20 @@ export const absenceAttr = (text: string): Record<string, string> => {
 
 export const MODEL_PAUSE_EXPLANATION =
   'Pause stops Compass from sending session text to Claude Code or Codex until you resume. It cannot undo charges for text already sent.';
+export function pendingPause(value: unknown): string {
+  const subject =
+    value === 'search'
+      ? 'goal search'
+      : value === 'check'
+        ? 'progress check'
+        : value === 'summary'
+          ? 'summary'
+          : '';
+  return subject
+    ? `AI use is paused. Compass cannot yet confirm that a ${subject} has stopped. Wait for the warning on the board to clear before you resume. If the warning stays, leave AI use paused. On the computer running Compass, check whether the command is still running. If you can't tell, ask the person who runs Compass to check before you resume.`
+    : '';
+}
+
 export const READINGS_OFF = 'AI use is paused. Nothing is sent until you resume.';
 export const CHECK_PAGE_OUTDATED =
   'Compass could not confirm what this check would send. No check started. Reload this page and review What is sent.';

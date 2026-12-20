@@ -85,6 +85,12 @@ class LongPermission:
     lineage: str
     epoch: int
 
+    def covers(self, pause_id: str) -> bool:
+        if pause_id == "0":
+            return True
+        lineage, epoch = pause_id.split(".")
+        return lineage == reading_long_jobs.digest(self.lineage) and int(epoch) <= self.epoch
+
 
 def _valid_long_permission(value: Any) -> bool:
     return (
@@ -135,6 +141,8 @@ class Notice(TypedDict):
 
 class Status(TypedDict):
     generation: NotRequired[int]
+    pause_id: NotRequired[str]
+    pause_pending: NotRequired[str]
     consent: bool
     off: bool
     notices: dict[str, dict[str, Notice]]
@@ -812,6 +820,19 @@ def _change_permissions(
         # the legacy row's write above fires, as for an older build's off.
 
 
+def _pause_id(db: Any) -> str:
+    # A new board has no database yet. Keep that first press valid when
+    # another action creates the store without pausing.
+    if not db.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='long_permission'"
+    ).fetchone():
+        return "0"
+    row = db.execute("SELECT lineage, epoch FROM long_permission WHERE id=1").fetchone()
+    if not row or not _valid_long_permission(token := LongPermission(*row)):
+        raise ValueError("Invalid pause identity")
+    return f"{reading_long_jobs.digest(token.lineage)}.{token.epoch}" if token.epoch else "0"
+
+
 def _transaction(  # noqa: PLR0913 - the optional long-job token joins the same reservation transaction
     config: RuntimeConfig,
     now: float,
@@ -941,6 +962,9 @@ def _transaction(  # noqa: PLR0913 - the optional long-job token joins the same 
             off=_off(db),
             notices=_notices(db),
         )
+        # Only a board that can offer a press needs a noninitial identity.
+        if operation == "read" and not answer["off"] and (seen := _pause_id(db)) != "0":
+            answer["pause_id"] = seen
         # Under the same writer lock as Pause's notice reset. A stopped lookup
         # cannot insert a notice after Resume or delete a newer press's notice.
         if isinstance(operation, dict) and cancelled is not None and cancelled():
@@ -1068,7 +1092,10 @@ def status(
         return _answer(reason="store-unavailable")
     if not os.path.lexists(store_path(config)):
         return _answer()
-    return _run(config, now, "read", provider, today=destinations, content=content)
+    answer = _run(config, now, "read", provider, today=destinations, content=content)
+    if answer["off"]:
+        _attach_pending(config, answer)
+    return answer
 
 
 def set_consent(
@@ -1105,49 +1132,19 @@ class GoalStoppedError(Exception):
         self.reason = reason
 
 
-class GoalCall:
+class GoalCall(supervise.Launch):
     def __init__(self) -> None:
-        self.stopped = threading.Event()
+        super().__init__("search")
         self.published = threading.Event()
         self.published.set()
         self.sidecars: dict[tuple[str, str], dict[str, Any]] = {}
         self.on_publish: list[Callable[[], object]] = []
-        self.group: supervise.Group | None = None
-        self.launch_done = threading.Event()
-        self.launch_done.set()
-
-    @contextlib.contextmanager
-    def launch(self) -> Iterator[None]:
-        # Clear before the first stop check. If Pause already passed this event,
-        # the sticky stop will refuse launch even after a Resume.
-        self.launch_done.clear()
-        try:
-            yield
-        finally:
-            # A refusal or spawn failure never reaches on_spawn.
-            self.launch_done.set()
-
-    def before_spawn(self) -> None:
-        if self.stopped.is_set():
-            raise supervise.ClosedError("AI use paused")
-
-    def on_spawn(self, group: supervise.Group) -> None:
-        # Pause can win between the last launch check and receiving the handle.
-        self.group = group
-        if self.stopped.is_set():
-            group.cancel()
-        self.launch_done.set()
 
     def stop_error(self) -> GoalStoppedError:
         # A cancellation signal alone does not prove every process exited.
         if self.group is not None and not self.group.cleanup_complete():
             return GoalStoppedError("unstopped-after-pause")
         return GoalStoppedError()
-
-    def stop(self) -> None:
-        self.stopped.set()
-        if self.group is not None:
-            self.group.cancel()
 
 
 _GOAL_LOCK = threading.Lock()
@@ -1205,10 +1202,41 @@ def pause(
         return answer, permission, calls
 
 
-def await_goal_launches(calls: list[GoalCall]) -> None:
-    # A slow spawn must not hold up registration or completion on other boards.
-    for call in calls:
-        call.launch_done.wait()
+_PENDING_LOCK = threading.Lock()
+# A poll can outlive a goal request. Keep only the outstanding signals,
+# never the request, its staged sidecars or its publication callbacks.
+_PENDING: dict[str, dict[threading.Event, str]] = {}
+
+
+def _attach_pending(config: RuntimeConfig, answer: Status) -> None:
+    with _PENDING_LOCK:
+        directory = os.path.realpath(config.state_dir)
+        pending = {
+            event: kind for event, kind in _PENDING.get(directory, {}).items() if not event.is_set()
+        }
+        if pending:
+            _PENDING[directory] = pending
+            answer["pause_pending"] = next(iter(pending.values()))
+        else:
+            _PENDING.pop(directory, None)
+
+
+def await_launches(
+    calls: list[supervise.Launch], *, timeout: float = 1.0
+) -> list[supervise.Launch]:
+    # One budget across jobs, outside all admission and publication locks.
+    deadline = time.monotonic() + timeout
+    return [call for call in calls if not call.settled(deadline)]
+
+
+def remember_pending(config: RuntimeConfig, pending: list[supervise.Launch]) -> None:
+    with _PENDING_LOCK:
+        directory = os.path.realpath(config.state_dir)
+        signals = _PENDING.setdefault(directory, {})
+        for call in pending:
+            signals[call.launch_done] = call.kind
+            if call.group is not None:
+                signals[call.group.prompt_done] = call.kind
 
 
 def await_goal_publications(calls: list[GoalCall]) -> None:
@@ -2150,6 +2178,8 @@ def _summary_read(config: RuntimeConfig, now: float) -> Status:
             generation=row[1] if row else 0,
             notices=_notices(db) if "notice" in tables else {},
         )
+        if answer["reason"] != "model-calls-paused" and (seen := _pause_id(db)) != "0":
+            answer["pause_id"] = seen
         db.execute("COMMIT")
         return answer
 
@@ -2195,11 +2225,16 @@ def _summary_run(config: RuntimeConfig, now: float, operation: str, receipt: str
         return _summary_answer(config, reason="store-unavailable")
 
 
-def summary_status(config: RuntimeConfig, *, now: float) -> Status:
-    """The summary grant and its own rolling ledger; never Analyze's answer."""
+def summary_status(config: RuntimeConfig, *, now: float, include_pause: bool = False) -> Status:
+    """Read the independent summary grant, optionally with the board pause seen beside it."""
     if not os.path.lexists(store_path(config)) and not config.model_calls_disabled:
         return _summary_answer(config)
-    return _summary_run(config, now, "read")
+    answer = _summary_run(config, now, "read")
+    if not include_pause:
+        answer.pop("pause_id", None)
+    elif answer["reason"] == "model-calls-paused":
+        _attach_pending(config, answer)
+    return answer
 
 
 def set_summary_consent(config: RuntimeConfig, allowed: bool, *, now: float) -> Status:
