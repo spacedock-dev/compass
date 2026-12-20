@@ -227,7 +227,7 @@ function summaryCases() {
       ]),
     ),
     jobReasons: Object.fromEntries(
-      ['settings-refused'].map((reason) => [
+      ['permission-unconfirmed', 'settings-refused'].map((reason) => [
         reason,
         reasonSentence(reason, { grant: null, harness: 'claude', largest: null }),
       ]),

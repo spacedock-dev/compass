@@ -1286,6 +1286,26 @@ export const ResumedAfterInterruption: Story = {
   },
 };
 
+export const PermissionUnconfirmed: Story = {
+  render: () => (
+    <SummaryPage
+      ended={false}
+      grant={grant()}
+      summary={storedSummary({ job: job({ state: 'refused', reason: 'permission-unconfirmed' }) })}
+    />
+  ),
+  play: async ({ canvasElement }) => {
+    const region = await card(canvasElement);
+    await stateOf(region, 'ready');
+    await expect(region).toHaveTextContent(
+      'Compass could no longer confirm permission for this summary. Check AI use in Settings, then choose Summarize again.',
+    );
+    await expect(region).not.toHaveTextContent('Pausing AI use');
+    await expect(within(region).getByRole('button', { name: 'Summarize again' })).toBeVisible();
+    await expect(script.posts).toHaveLength(0);
+  },
+};
+
 /* The master pause leaves the summary switch visible and disabled. */
 export const ModelCallsPaused: Story = {
   render: () => (

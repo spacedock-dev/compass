@@ -375,6 +375,10 @@ LEDE_REASONS = {
 
 # The job stops said in summary.ts's words rather than as their token; any other is printed raw.
 JOB_REASONS = {
+    "permission-unconfirmed": (
+        "Compass could no longer confirm permission for this summary. "
+        "Check AI use in Settings, then choose Summarize again."
+    ),
     "stopped-by-pause": "Pausing AI use stopped this summary.",
     "model-calls-paused": "Pausing AI use stopped this summary.",
     "settings-refused": (

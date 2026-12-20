@@ -1,8 +1,8 @@
 {
   "document": {
-    "bytes": 2687727,
+    "bytes": 2687971,
     "file": "react.html",
-    "sha256": "ebf5af2c0143d041b843ddf7ffbeb4a886212cbdb95377bfbcb35ac4d2453d22"
+    "sha256": "b374539ef948796e3862ade6035234cb7bf159822317e75b5bd84d781f7b49e6"
   },
   "format": 1,
   "frontend": "react",
@@ -1295,7 +1295,7 @@
       },
       {
         "file": "frontend/src/sessions/SummaryParts.tsx",
-        "sha256": "309368546269fe1d51dc98527a263612d1db3904de4f59d83d6a19513874cfe3"
+        "sha256": "88700d536ee2bc5e8588c8ea3ca55b8a4711fa77b0be323c695b8cdc6c4063a8"
       },
       {
         "file": "frontend/src/sessions/WaitingBlock.tsx",
@@ -1359,7 +1359,7 @@
       },
       {
         "file": "frontend/src/sessions/summary.ts",
-        "sha256": "5289ede4fc1a6a7444c7996ad8d2ac7c49523f2dda0cb9b3e3a909781f17b2d0"
+        "sha256": "e0a2ea6fabd5f1201c37905d42fa53652315a08bba4580239546be6aceb8652d"
       },
       {
         "file": "frontend/src/sessions/summaryActions.ts",

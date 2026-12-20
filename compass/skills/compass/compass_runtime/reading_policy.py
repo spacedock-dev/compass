@@ -2146,6 +2146,15 @@ def _summary_transaction(
         return answer, recorded
 
 
+def summary_permission_change(admitted: str, current: str) -> str:
+    """Only an epoch change in the admitting store establishes a Pause."""
+    if admitted == current:
+        return ""
+    if admitted.partition(".")[0] != current.partition(".")[0]:
+        return "permission-unconfirmed"
+    return "stopped-by-pause"
+
+
 def _charge_summary(
     db: Any, answer: Status, now: float, receipt: str, pause_id: str | None
 ) -> None:
@@ -2157,8 +2166,10 @@ def _charge_summary(
             elif db.execute("SELECT 1 FROM summary_spends WHERE receipt=?", (receipt,)).fetchone():
                 # A replay acknowledges the original charge even after Resume.
                 return
-            elif pause_id is not None and pause_id != _pause_id(db, private=True):
-                answer["reason"] = "stopped-by-pause"
+            elif pause_id is not None and (
+                reason := summary_permission_change(pause_id, _pause_id(db, private=True))
+            ):
+                answer["reason"] = reason
             else:
                 db.execute("INSERT INTO summary_spends VALUES (?, ?)", (receipt, now))
                 answer["used"] += 1

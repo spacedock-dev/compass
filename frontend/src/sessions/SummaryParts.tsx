@@ -356,10 +356,12 @@ export function SummaryControls({
   if (stored) {
     const outdated = outOfDateLine(stored, state.reasons);
     const unfinished = incomplete(stored, job);
-    const retryPause =
+    const retryRefusal =
       job?.state === 'refused' &&
-      (job.reason === 'stopped-by-pause' || job.reason === 'model-calls-paused');
-    const again = outdated?.action !== 'rerun' && (retryPause || unfinished);
+      (job.reason === 'stopped-by-pause' ||
+        job.reason === 'model-calls-paused' ||
+        job.reason === 'permission-unconfirmed');
+    const again = outdated?.action !== 'rerun' && (retryRefusal || unfinished);
     return (
       <div className="flex flex-col gap-2 empty:hidden" data-next-summary-state="ready">
         <Notice state={state} collapsed />

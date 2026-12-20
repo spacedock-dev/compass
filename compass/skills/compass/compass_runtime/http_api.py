@@ -4509,6 +4509,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
             # Live and unasked checks have no permission epoch. Finish their
             # sweep before Resume can admit replacements on this dashboard.
             with self.server.model_switch:
+                active_summaries = summary_jobs.active_jobs(application)
                 answer, permission, calls = reading_policy.pause(
                     application.config, now=application.clock()
                 )
@@ -4528,7 +4529,9 @@ class _RequestHandler(BaseHTTPRequestHandler):
             launches.extend(reading_long_coordinator.stop_all(application, permission))
             launches.extend(runtime_reading_jobs.pause_all(application, permission))
             launches.extend(
-                summary_jobs.stop_running(application, "model-calls-paused", permission)
+                summary_jobs.stop_running(
+                    application, "model-calls-paused", permission, active=active_summaries
+                )
             )
             if pending := reading_policy.await_launches(launches):
                 reading_policy.remember_pending(application.config, pending)

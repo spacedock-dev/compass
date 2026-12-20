@@ -964,19 +964,83 @@ class SummaryJobTest(_SummaryCase):
         self.assertEqual(0, summary_jobs.board(self.config, now=101)["used"])
         self.assertEqual(0, job["attempts"])
 
-    def test_a_reader_never_pays_for_an_old_job_in_a_new_unpaused_store(self) -> None:
+    def test_a_reader_keeps_the_summary_when_permission_disappears_around_a_receipt(self) -> None:
+        self.run_job()
+        saved = summary_store.get(self.config, "claude", "s1")
+        self.assertIsNotNone(saved)
+        reserve = reading_policy.reserve_summary
+
+        def replace() -> None:
+            reading_policy.store_path(self.config).unlink()
+            if recreate:
+                reading_policy.capture_long_permission(self.config, now=100)
+
+        def interrupt(*args: Any, **kwargs: Any) -> Any:
+            if before:
+                replace()
+            answer = reserve(*args, **kwargs)
+            if not before:
+                replace()
+            return answer
+
+        for before, recreate in ((True, True), (False, True), (True, False), (False, False)):
+            with self.subTest(before=before, recreate=recreate):
+                replies = Replies()
+                with mock.patch.object(reading_policy, "reserve_summary", side_effect=interrupt):
+                    self.run_job(replies)
+                job = summary_jobs.published(self.application, "claude", "s1")
+                assert job is not None
+                self.assertEqual(
+                    ("refused", "permission-unconfirmed"), (job["state"], job["reason"])
+                )
+                self.assertEqual(int(not before), job["attempts"])
+                self.assertEqual(0, summary_jobs.board(self.config, now=101)["used"])
+                self.assertEqual([], replies.prompts)
+                self.assertEqual(saved, summary_store.get(self.config, "claude", "s1"))
+
+    def test_shutdown_at_summary_receipt_refuses_without_spending(self) -> None:
         reserve = reading_policy.reserve_summary
         replies = Replies()
 
-        def replace(*args: Any, **kwargs: Any) -> Any:
-            reading_policy.store_path(self.config).unlink()
-            reading_policy.capture_long_permission(self.config, now=100)
+        def interrupt(*args: Any, **kwargs: Any) -> Any:
+            supervise._SHUTDOWN.set()
             return reserve(*args, **kwargs)
 
-        with mock.patch.object(reading_policy, "reserve_summary", side_effect=replace):
+        with mock.patch.object(reading_policy, "reserve_summary", side_effect=interrupt):
             self.run_job(replies)
+        self.assertEqual("stopping", self.state.summary_jobs["claude:s1"].reason)
         self.assertEqual(0, summary_jobs.board(self.config, now=101)["used"])
         self.assertEqual([], replies.prompts)
+
+    def test_summary_receipt_replay_at_cap_respects_summaries_off(self) -> None:
+        self.config = dataclasses.replace(self.config, session_summary_rolling_cap=1)
+        self.application.config = self.config
+        reserve = reading_policy.reserve_summary
+        reasons = []
+        replies = Replies()
+
+        def replay(*args: Any, **kwargs: Any) -> Any:
+            reasons.append(reserve(*args, **kwargs)["reason"])
+            reading_policy.set_summary_consent(self.config, False, now=100)
+            answer = reserve(*args, **kwargs)
+            reasons.append(answer["reason"])
+            return answer
+
+        with mock.patch.object(reading_policy, "reserve_summary", side_effect=replay):
+            self.run_job(replies)
+        self.assertEqual(["", "summaries-off"], reasons)
+        self.assertEqual(1, summary_jobs.board(self.config, now=101)["used"])
+        self.assertEqual([], replies.prompts)
+
+    def test_retired_pause_ignores_a_summary_without_a_private_identity(self) -> None:
+        job = summary_jobs.Job("old", "claude", "s1", 100, "", 0, 1)
+        self.state.summary_jobs["claude:s1"] = job
+        retired = reading_policy.LongPermission("a" * 32, 1)
+        self.assertFalse(retired.covers("0"))
+        self.assertEqual(
+            [], summary_jobs.stop_running(self.application, "model-calls-paused", retired)
+        )
+        self.assertFalse(job.launch.stopped.is_set())
 
     def test_a_reader_keeps_one_charge_when_a_receipt_replays_after_resume(self) -> None:
         reserve = reading_policy.reserve_summary
