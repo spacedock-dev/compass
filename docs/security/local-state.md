@@ -961,9 +961,11 @@ credential cue. The value rules below still apply.
 All four public text redactors share this credential admission rule. `mask_prose` also masks every
 `NAME=value` assignment independently of credential admission, including ordinary identifiers,
 code references and short values, whatever the spelling of the name. That broader prose protection remains in place.
-Authorization schemes include Basic, Digest, Token, AWS4-HMAC-SHA256, Negotiate and Bearer;
-so is an unknown scheme word before a credential-shaped value. Header names are
-case-insensitive. Header lines, quoted JSON and YAML values, curl `-H` and `--header` values,
+Authorization schemes include Basic, Digest, Token, AWS4-HMAC-SHA256, Negotiate and Bearer.
+Header names ignore case. In plain headers, quotes can enclose just the scheme.
+Any non-ASCII letter in it, even percent-encoded, hides the next value.
+Other unknown schemes hide credential-shaped values.
+Header lines, quoted JSON and YAML values, curl `-H` and `--header` values,
 and assignments use the same rule. Header values can follow shell-escaped spaces, repeated or not, after the colon
 and scheme. The word-level mask in model-bound prose also covers
 an escape after the colon or closing punctuation on a value. Joined curl header flags
@@ -981,17 +983,17 @@ a digit, `+`, `/` or `=`, or at least eight base64 characters with both uppercas
 letters. The mixed-case rule applies at a value's end. Token, Negotiate and NTLM
 require a capital after the first character. Basic also counts an initial capital on its
 own when the value decodes to bytes containing the colon between a username and password.
-"Basic Authentication" and "Basic JavaScript tutorial" stay readable. The scan reads
-case variants of the scheme. Only the long s, dotted and dotless I and the Kelvin sign read as ASCII
-([why](../design-credential-spellings.md)); a Greek capital Beta or a fullwidth B does not, so its value can show. The standalone example
+"Basic Authentication" and "Basic JavaScript tutorial" stay readable. Standalone schemes read only the
+[four non-ASCII equivalents](../design-credential-spellings.md) as ASCII. The standalone example
 `Token PowerShell` stays readable when written literally at the end of a line.
 In prose, a header's value can continue on the next line when it meets that
-shape; a following ordinary word stays readable. The scheme stays visible and the value becomes the marker, as does a whole
+shape; a following ordinary word stays readable. The scheme may itself be masked. The marker replaces the value or a whole
 comma-separated Digest or AWS list. A quote encloses a whole value; an unquoted token
 ends at whitespace or punctuation. A header name or scheme with no value is left alone, as are
 "use basic auth", "Bearer tokens expire" and `grep -n 'Authorization:' server.log`.
-Instructions such as "authorization: required for all routes" and "set the Authorization:
-Basic header and retry", and placeholders such as `<base64>`, `{token}` and `...`, stay readable.
+Both "authorization: required for all routes" and "set the Authorization: Basic header and retry"
+stay readable. So do placeholders like `<base64>`, `{token}` and `...` unless the scheme
+contains a non-ASCII letter.
 The Bearer examples `<token>` and `%3Ctoken%3E` stay visible in authorization headers when the
 source contains the placeholder literally. The escape's hex digits can use either case.
 Direct `-u` and `--user` credentials on lowercase `curl` mask the whole login in published and

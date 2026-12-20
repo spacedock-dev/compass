@@ -33,7 +33,7 @@ comparison, and a pattern that names letters must use `(?i:[a-z]...)` and never 
   used to scrub command output. The `mask_prose` word loop reads a quoted header name joined to a
   scheme the same way.
 - In plain and URL-encoded headers, a known scheme can start with a percent escape or have one
-  inside it. `%42asic`, `Ba%73ic` and `Ba%C5%BFic` take the same value rules as `Basic`, including
+  inside it. `%42asic` and `Ba%73ic` take the same value rules as `Basic`, including
   before prose or a curl URL. The four letters above use UTF-8 escapes (`%C5%BF`, `%C4%B0`,
   `%C4%B1`, `%E2%84%AA`). The pattern needs the spelling before it picks a grammar for Basic,
   Digest or AWS parameters. Decoding the whole header would move the boundaries of the value.
@@ -43,20 +43,27 @@ comparison, and a pattern that names letters must use `(?i:[a-z]...)` and never 
 - **Status labels.** The Work map screen reads credential flags through the same fold. See
   [the status label screen](design-work-map.md#status-label-screen).
 
+## When a scheme is enough
+
+In Authorization and Proxy-Authorization headers Compass checks the scheme after one percent
+decode, before folding. Any non-ASCII letter is enough to mask the following value. This covers
+Greek Beta, Cyrillic dze and fullwidth B without a list of look-alikes. It also hides
+`Authentication` in `Authorization: Baſic Authentication`. The owner accepted that cost on
+2026-12-19. Standalone prose still uses the fold and the usual value rules.
+
+In plain headers, single or double quotes can enclose the scheme alone. The following value
+uses the same rules as after an unquoted scheme. A second scan keeps both readings when
+the scheme itself could be a bare credential. A split command can likewise hide both words.
+
 ## What it leaves alone
 
-- A letter that is not a case-fold equivalent: a Greek capital Beta, a Cyrillic dze or a fullwidth B
-  in `Basic` is not the scheme, so a header spelled that way is not read as one and its value can
-  stay visible.
 - A space between padding marks without a line break leaves the second mark separate.
 
 ## Measured limits
 
 A guard in this area is held by a mutation: break the fold at one site and a named test fails.
-Two sites are deliberately not folded, because folding them changed no output. The `basic` and
-`bearer` comparisons on the previous word in the `mask_prose` word loop gave identical output on
-14,308 generated headers with and without the fold, because the header patterns mask those values
-first, and `bearer` has no letter that folds. One case does change output: when the scheme word
-is quoted on its own, as in `Authorization: "Baſic" <value>`, the `basic` comparison in
-`mask_prose` differs with and without the fold. That case is left for later. The `isascii` condition on the non-ASCII assignment
-pass also changed nothing over 12,600 generated assignments, and stays as a saving of work.
+The previous-word comparison in `mask_prose` once decided whether a quoted `"Baſic"` hid
+its value. The shared header scan now masks it first. Folding that comparison and admitting
+the other token schemes changed no answer in the authorization tests. The `isascii` condition
+on the non-ASCII assignment pass also changed nothing over 12,600 generated assignments,
+and stays as a saving of work.
