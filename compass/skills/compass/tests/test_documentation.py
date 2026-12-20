@@ -551,6 +551,27 @@ class APersonKnowsTheTerminalConsentLimitsTest(unittest.TestCase):
 
 
 class APersonCanReadEachReferenceOnItsOwnTest(unittest.TestCase):
+    def test_a_reader_knows_which_session_ids_prevent_saves_and_clears_on_every_harness(
+        self,
+    ) -> None:
+        security = security_text("SECURITY.md").split("Earlier builds clipped Codex ids", 1)[1]
+        source = (SERVER_PATH.parent / "compass_runtime" / "http_api.py").read_text(
+            encoding="utf-8"
+        )
+        route = handler_methods(source)["_annotate"].split('"""', 2)[1]
+        for name, text in (("SECURITY.md", security.split("\n\n", 1)[0]), ("_annotate", route)):
+            with self.subTest(document=name):
+                rule = " ".join(text.split())
+                self.assertIn("For every harness, Compass refuses saves and clears", rule)
+                for term in (
+                    "64 characters",
+                    "redaction marker",
+                    "masking",
+                    "control removal",
+                    "trimming",
+                ):
+                    self.assertIn(term, rule)
+
     def test_a_reader_can_find_the_next_step_for_both_ownership_refusals(self) -> None:
         reference = SERVER_PATH.parent / "reference" / "intent-and-drift.md"
         text = reference.read_text(encoding="utf-8")

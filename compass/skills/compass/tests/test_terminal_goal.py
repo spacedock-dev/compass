@@ -395,6 +395,33 @@ class APersonUsesTheirGoal(LeaseRoute):
         self.assertIn(annotation_store.CODEX_ID_UNPROVEN, err)
         post.assert_not_called()
 
+    def test_a_reader_sets_and_clears_a_group_for_the_selected_transcript(self) -> None:
+        with (
+            self.serving() as port,
+            mock.patch.object(terminal_client, "post", wraps=terminal_client.post) as post,
+        ):
+            for label, notice in (("Work", "Group saved."), ("", "Group cleared.")):
+                with self.subTest(label=label):
+                    code, out, err = self.command(
+                        port, "--set-group", label, "--session", "claude:" + SHORT
+                    )
+                    self.assertEqual((0, notice, ""), (code, out.strip(), err))
+                    self.assertEqual(SID, post.call_args.args[2]["expected_resume_id"])
+
+    def test_a_reader_knows_to_reselect_the_session_after_a_refused_group_change(self) -> None:
+        stale = SID[:-1] + "2"
+        path = Path(annotation_store.store_path(self.config))
+        before = path.read_bytes()
+        with self.serving(self.app(resume_id=stale)) as port:
+            code, out, err = self.command(
+                port, "--set-group", "Work", "--session", "claude:" + stale
+            )
+        self.assertEqual((1, ""), (code, out))
+        self.assertEqual(before, path.read_bytes())
+        self.assertIn("Group not saved.", err)
+        self.assertIn("Select the session again", err)
+        self.assertNotIn("goal", err)
+
     def test_a_reader_grouping_a_visible_codex_session_learns_why_it_cannot_be_saved(self) -> None:
         sid = "a" * 64
         with self.serving(self.app(harness="codex", sid=sid)) as port:

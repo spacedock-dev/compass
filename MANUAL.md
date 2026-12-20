@@ -217,10 +217,10 @@ still stop calls. See [the workflow](docs/how-to/12-check-progress.md) and
 ### History and annotations
 
 Dashboards sharing a Compass home share history and annotations across ports.
-Claude Code notes need one transcript matching the saved full id. Codex ids must
-fit in 63 characters, contain no redaction marker and survive masking and trimming
-unchanged. Compass hides unmatched notes, including older ones without the full
-Claude Code id, and refuses goal and group edits. Keep a separate copy.
+All session ids must fit in 63 characters, contain no redaction marker and survive
+masking and trimming unchanged. Claude Code goals and groups need one transcript
+matching the full id. Compass hides unmatched notes, including older ones without
+the full Claude Code id, and refuses edits and discards. Keep a separate copy.
 
 `--forget` reports and skips unmatched records, damaged ids and repeated top-level
 fields. It reports damaged revision numbers but can still clear checks. Repair

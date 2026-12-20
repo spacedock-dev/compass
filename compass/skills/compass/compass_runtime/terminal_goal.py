@@ -84,6 +84,13 @@ def _adopt_refusal(row: Mapping[str, Any]) -> str:
     return terminal_drift.unavailable_goal_reason(row)
 
 
+def _identity(row: Mapping[str, Any]) -> dict[str, Any]:
+    body = {"harness": row["harness"], "sid": row["sid"]}
+    if row["harness"] == "claude" and row.get("resume_id"):
+        body["expected_resume_id"] = row["resume_id"]
+    return body
+
+
 def _body(request: GoalRequest, payload: Mapping[str, Any]) -> dict[str, Any] | str:
     row = payload["session"]
     if payload.get("annotate") is not True or payload.get("annotate_unreadable"):
@@ -91,9 +98,7 @@ def _body(request: GoalRequest, payload: Mapping[str, Any]) -> dict[str, Any] | 
     revision = row.get("annotation_revision")
     if revision is not None and (type(revision) is not int or revision < 0):
         return "Goal not saved: the saved revision could not be read."
-    body = {"harness": row["harness"], "sid": row["sid"], "expected_revision": revision or 0}
-    if row["harness"] == "claude" and row.get("resume_id"):
-        body["expected_resume_id"] = row["resume_id"]
+    body = {**_identity(row), "expected_revision": revision or 0}
     if request.adopt:
         candidate = terminal_drift.session_goal_candidate(row) or terminal_drift.draft(row, payload)
         if candidate is None or row.get("annotation_goal_unreadable"):
@@ -204,14 +209,7 @@ def set_group(label: str, *, named: Session, board: Board, out: TextIO, err: Tex
             print("Group not saved: the session or annotation store is unavailable.", file=err)
             return 1
         row = payload["session"]
-        status, answer = board.post(
-            "/api/annotate",
-            {
-                "harness": row["harness"],
-                "sid": row["sid"],
-                "group": label,
-            },
-        )
+        status, answer = board.post("/api/annotate", {**_identity(row), "group": label})
         if (
             status != 200
             or not isinstance(answer, dict)

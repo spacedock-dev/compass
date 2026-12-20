@@ -2372,7 +2372,7 @@ class AnnotateRefusalReasonsTest(unittest.TestCase):
                 self.assertEqual((), annotation_store.load(self.config))
                 self.assertEqual((), annotation_store.active(self.config, self.state))
 
-    def test_a_padded_valid_claude_identity_stores_under_the_normalized_key(self) -> None:
+    def test_a_reader_cannot_save_under_a_padded_claude_id_even_with_the_full_id(self) -> None:
         status, body = self.post(
             json.dumps(
                 {
@@ -2386,15 +2386,13 @@ class AnnotateRefusalReasonsTest(unittest.TestCase):
 
         self.assertEqual(200, status)
         answer = json.loads(body)
-        self.assertEqual("stored", answer["outcome"])
-        self.assertIs(True, answer["persisted"])
-        self.assertIsNone(answer["reason"])
-        self.assertEqual(1, answer["revision"])
-        entry = annotation_store.find(annotation_store.load(self.config), "claude", "abcd1234")
-        assert entry is not None
-        self.assertEqual("claude", entry["harness"])
-        self.assertEqual("abcd1234", entry["sid"])
-        self.assertEqual("Ship it", entry["revisions"][-1]["goal"])
+        self.assertEqual("refused", answer["outcome"])
+        self.assertIs(False, answer["persisted"])
+        self.assertEqual("unmatchable_session", answer["reason"]["code"])
+        self.assertIn("Keep a copy", answer["reason"]["message"])
+        self.assertIsNone(answer["revision"])
+        self.assertIsNone(answer["saved_revision"])
+        self.assertFalse(Path(annotation_store.store_path(self.config)).exists())
 
     def test_clear_discards_words_stored_under_a_legacy_full_claude_uuid(self) -> None:
         sid = "abcd1234-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
