@@ -938,7 +938,11 @@ def _locked_store(
         else:
             if held == runtime_io.LOCK_UNSUPPORTED:
                 _name_unlockable(config, diagnostic_sink)
-            store = _read_store(config)
+            store = (
+                _read_store(config, state.codex_collisions)
+                if state and state.codex_collisions
+                else _read_store(config)
+            )
             # Kept from every whole read, not only a collection's: a save sees entries another
             # dashboard wrote since, and the next row published must say which of them are held.
             if state is not None:
@@ -2068,7 +2072,9 @@ def _native_id(path: str | None) -> str | None:
     return sessions.resume_token(os.path.basename(path).removesuffix(".jsonl")) if path else None
 
 
-def _parse_entries(config: RuntimeConfig, entries: list[Any]) -> _Store:
+def _parse_entries(
+    config: RuntimeConfig, entries: list[Any], collisions: frozenset[str] = frozenset()
+) -> _Store:
     parsed: list[Annotation] = []
     refused: list[Any] = []
     paths = None
@@ -2085,6 +2091,10 @@ def _parse_entries(config: RuntimeConfig, entries: list[Any]) -> _Store:
             continue
         # Recovery advice also claims ownership, even when no words can be parsed.
         harness, sid = _key(value.get("harness"), value.get("sid"))
+        # An unrelated save must neither normalize nor evict an older ambiguous note.
+        if harness == "codex" and sid in collisions:
+            refused.append(value)
+            continue
         if claude_prefix(harness, sid):
             if paths is None:
                 paths = _claude_paths(config)
@@ -2107,7 +2117,7 @@ def _parse_entries(config: RuntimeConfig, entries: list[Any]) -> _Store:
     )
 
 
-def _read_store(config: RuntimeConfig) -> _Store:
+def _read_store(config: RuntimeConfig, collisions: frozenset[str] = frozenset()) -> _Store:
     """The file, told apart from no file and from a file this build cannot trust.
 
     Read to a cap with RecursionError caught, for `lifecycle.read_state`'s
@@ -2132,7 +2142,7 @@ def _read_store(config: RuntimeConfig) -> _Store:
     entries = _envelope(raw, cap)
     if entries is None or raw is None:
         return _Store((), (), trusted=False)
-    return _parse_entries(config, entries)._replace(source=raw)
+    return _parse_entries(config, entries, collisions)._replace(source=raw)
 
 
 def _fsync_directory(path: str) -> None:
@@ -2370,6 +2380,8 @@ def _unwritten(
         return OUTCOME_UNWRITABLE
     if not store.trusted:
         return OUTCOME_UNTRUSTED
+    if key[0] == "codex" and key[1] in state.codex_collisions:
+        return _unmatched(reason, CODEX_ID_UNPROVEN)
     held = _held(store, key)
     # Even repeats and empty labels acknowledge a save without reaching _commit.
     if claude_prefix(*key):
@@ -2519,9 +2531,18 @@ def active(config: RuntimeConfig, state: RuntimeState) -> tuple[Annotation, ...]
     return _visible(config, state, entries)
 
 
+def without_codex_collisions(
+    entries: tuple[Annotation, ...], collisions: frozenset[str]
+) -> tuple[Annotation, ...]:
+    if not collisions:
+        return entries
+    return tuple(e for e in entries if e["harness"] != "codex" or e["sid"] not in collisions)
+
+
 def _visible(
     config: RuntimeConfig, state: RuntimeState, entries: tuple[Annotation, ...]
 ) -> tuple[Annotation, ...]:
+    entries = without_codex_collisions(entries, state.codex_collisions)
     # History and a reading can open before the next collection sees a replacement.
     if not any(claude_prefix(e["harness"], e["sid"]) for e in entries):
         return entries

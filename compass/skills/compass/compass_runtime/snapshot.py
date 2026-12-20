@@ -261,6 +261,11 @@ class Snapshot:
             return entry.revision, entry.body
         return None
 
+    def drop_variant(self, key: SnapshotKey) -> None:
+        """A newly collected view can disprove an identity in the other view."""
+        with self._lock:
+            self._entries.pop(key, None)
+
     def clear(self) -> None:
         """Drop every published variant, so the next read collects.
 

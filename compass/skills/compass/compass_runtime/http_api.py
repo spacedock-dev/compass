@@ -3389,6 +3389,9 @@ class _RequestHandler(BaseHTTPRequestHandler):
             self.send_error(503, "annotations are disabled on this server")
             return
         entries = annotation_store.active(application.config, application.state)
+        if application.state.codex_collisions or any(e["harness"] == "codex" for e in entries):
+            application.collect_json(show_all=True, passive=True)
+            entries = annotation_store.active(application.config, application.state)
         # Read once for the whole response, and served here rather than on the
         # polled payload for the reason this route exists at all: the payload
         # only carries sessions still on the board, and the rows this route is
@@ -3899,6 +3902,16 @@ class _RequestHandler(BaseHTTPRequestHandler):
             )
         self._send(json.dumps(answer, separators=(",", ":")).encode(), "application/json")
 
+    def _annotation_refusal(self, harness: str, sid: str) -> str:
+        if refusal := annotation_store.session_id_refusal(harness, sid):
+            return refusal
+        if harness == "codex":
+            application = self.server.application
+            application.collect_json(show_all=True, passive=True)
+            if sid in application.state.codex_collisions:
+                return annotation_store.CODEX_ID_UNPROVEN
+        return ""
+
     def _annotation_outcome(
         self,
         harness: str,
@@ -3918,7 +3931,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
             "not_accurate" not in payload and ("adopt" in payload or settle_through is None)
         )
         key = annotation_store._key(harness, sid)  # noqa: SLF001 - store identity
-        if refusal := annotation_store.session_id_refusal(harness, sid):
+        if refusal := self._annotation_refusal(key[0], sid):
             reason.update(code="unmatchable_session", message=refusal)
             return annotation_store.OUTCOME_REFUSED, withdrew, summary
         if payload.get("clear") is not True and changes_words and not dismissals.is_matchable(*key):
