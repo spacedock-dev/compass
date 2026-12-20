@@ -1702,7 +1702,7 @@ class ADiscardLeavesARecordThatSaysWhenTest(unittest.TestCase):
 
     def test_a_reader_keeps_a_rejected_discard_until_they_repair_it(self) -> None:
         path = Path(annotation_store.store_path(self.config))
-        for at in (-1, "x", 10**400, float("inf")):
+        for at in (-1, "x", 10**400):
             with self.subTest(at=at):
                 record: dict[str, Any] = {
                     "harness": "pi",

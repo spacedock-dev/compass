@@ -39,6 +39,7 @@ import re
 import threading
 import time
 import uuid
+from collections import Counter
 from copy import deepcopy
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Final, NamedTuple, NotRequired, TypedDict, cast
@@ -53,8 +54,10 @@ from compass_runtime import (
     reading_long_diagnostics,
     records,
     sessions,
+    store_coverage,
 )
 from compass_runtime import io as runtime_io
+from compass_runtime.collectors import codex
 
 if TYPE_CHECKING:
     from collections.abc import (
@@ -471,7 +474,7 @@ SESSION_ID_UNPROVEN = (
 )
 CODEX_ID_COLLISION = (
     "Two Codex sessions have IDs that differ only by surrounding spaces. "
-    "The note will reappear when only one spelling is on the board."
+    "Open Show all again when only one spelling remains."
 )
 CODEX_ID_UNPROVEN = (
     "Compass cannot match this goal to one Codex session. Keep a copy of your goal outside Compass."
@@ -479,6 +482,10 @@ CODEX_ID_UNPROVEN = (
 CLAUDE_ID_UNPROVEN = (
     "Compass cannot match this goal to one Claude Code session. "
     "Keep a copy of your goal outside Compass."
+)
+CLAUDE_DISCARD_UNPROVEN = (
+    "Compass cannot match this discard to one Claude Code session. "
+    "Select the session again before retrying."
 )
 CLAUDE_GROUP_UNPROVEN = (
     "Compass cannot match this group change to one Claude Code session. "
@@ -942,11 +949,16 @@ def _locked_store(
         else:
             if held == runtime_io.LOCK_UNSUPPORTED:
                 _name_unlockable(config, diagnostic_sink)
-            store = (
-                _read_store(config, state.codex_collisions)
-                if state and state.codex_collisions
-                else _read_store(config)
-            )
+            store = _read_store(config)
+            if state is not None:
+                withheld = _check_codex(config, state, store)
+                if withheld and store.source:
+                    store = _parse_entries(
+                        config,
+                        _envelope(store.source, config.annotation_read_cap_bytes) or [],
+                        withheld,
+                        raw=store.source,
+                    )
             # Kept from every whole read, not only a collection's: a save sees entries another
             # dashboard wrote since, and the next row published must say which of them are held.
             if state is not None:
@@ -1934,7 +1946,7 @@ def _kept(
     entries: Iterable[Annotation],
     *,
     keep: tuple[str, str] | None = None,
-    collision_count: int = 0,
+    store: _Store | None = None,
     raw: Sequence[Any] = (),
 ) -> tuple[Annotation, ...] | None:
     """The entries a write keeps: the count bound, then the read limit.
@@ -1961,13 +1973,13 @@ def _kept(
     written = [entry for entry in ordered if (entry["harness"], entry["sid"]) == keep]
     others = [entry for entry in ordered if (entry["harness"], entry["sid"]) != keep]
     # A colliding note counts as a parsed row on the very next refresh.
-    limit = config.annotation_max_sessions - collision_count - len(written)
+    limit = config.annotation_max_sessions - (store.collision_count if store else 0) - len(written)
     if limit < 0:
         return None
     omitted = others[:-limit] if limit else others[:]
     others = others[-limit:] if limit else []
-    sizes = [len(json.dumps(_on_disk(entry))) for entry in others]
-    fixed = [len(json.dumps(_on_disk(entry))) for entry in written]
+    sizes = [len(json.dumps(_on_disk(_with_extensions(entry, store)))) for entry in others]
+    fixed = [len(json.dumps(_on_disk(_with_extensions(entry, store)))) for entry in written]
     fixed += [len(_raw_json(value).encode("utf-8")) for value in raw]
     count = len(sizes) + len(fixed)
     total = len(json.dumps({"v": SCHEMA_VERSION, "entries": []})) + sum(sizes) + sum(fixed)
@@ -2009,6 +2021,7 @@ class _Store(NamedTuple):
     unproven: frozenset[str] = frozenset()
     source: bytes = b""
     collision_count: int = 0
+    originals: dict[tuple[str, str], dict[str, Any]] | None = None
 
 
 def load(config: RuntimeConfig) -> tuple[Annotation, ...]:
@@ -2045,12 +2058,16 @@ def _refused_entry(value: Any) -> bool:
     return bool(key[0] and key[1] and isinstance(raw, list) and raw)
 
 
+def _reject_constant(_token: str) -> None:
+    raise ValueError
+
+
 def _envelope(raw: bytes | None, cap: int) -> list[Any] | None:
     """The file's entry list, or None when the file cannot be trusted whole."""
     if raw is None or len(raw) > cap:
         return None
     try:
-        data = json.loads(raw)
+        data = json.loads(raw, parse_constant=_reject_constant)
     except (ValueError, RecursionError):
         return None
     entries = data.get("entries") if isinstance(data, dict) else None
@@ -2124,6 +2141,7 @@ def _parse_entries(
 ) -> _Store:
     rejected = _rejected_discards(entries, raw)
     parsed: list[Annotation] = []
+    originals = {}
     refused: list[Any] = []
     collision_count = 0
     paths = None
@@ -2162,6 +2180,7 @@ def _parse_entries(
             refused.append(value)
             continue
         parsed.append(entry)
+        originals[harness, sid] = value
     return _Store(
         _bounded(parsed, config.annotation_max_sessions - collision_count),
         tuple(refused),
@@ -2169,6 +2188,7 @@ def _parse_entries(
         unproven=frozenset(unproven),
         collision_count=collision_count,
         source=raw,
+        originals=originals,
     )
 
 
@@ -2336,6 +2356,39 @@ def _unmatched(reason: MutableMapping[str, str | int] | None, message: str) -> s
     return OUTCOME_REFUSED
 
 
+def _with_extensions(entry: Annotation, store: _Store | None) -> Annotation:
+    """Restore unknown fields only on disk copies, before measuring their size."""
+    if not store or not store.originals:
+        return entry
+    original = store.originals.get((entry["harness"], entry["sid"]))
+    if not original:
+        return entry
+    extras = {k: v for k, v in original.items() if k not in Annotation.__annotations__}
+    # Revision numbers survive trimming and edits. Never carry old fields to a new revision.
+    prior = {n: r for r in original["revisions"] if (n := _revision_number(r)) is not None}
+    revisions = []
+    for revision in entry["revisions"]:
+        old = prior.get(revision["n"], {})
+        fields = {
+            k: v for k, v in old.items() if k not in Revision.__annotations__ and k != "output"
+        }
+        lines = revision["lines"]
+        old_lines = old.get("lines")
+        if isinstance(old_lines, list) and len(old_lines) == len(lines):
+            lines = tuple(
+                cast(
+                    "OutcomeLine",
+                    {
+                        **{k: v for k, v in raw.items() if k not in OutcomeLine.__annotations__},
+                        **line,
+                    },
+                )
+                for raw, line in zip(old_lines, lines, strict=True)
+            )
+        revisions.append({**fields, **revision, "lines": lines})
+    return cast("Annotation", {**extras, **entry, "revisions": tuple(revisions)})
+
+
 def _commit(  # noqa: PLR0913 - independent write guards and receipts
     config: RuntimeConfig,
     state: RuntimeState,
@@ -2367,7 +2420,7 @@ def _commit(  # noqa: PLR0913 - independent write guards and receipts
         if target is not None:
             target["claude_id"] = native
     raw = store.kept_raw
-    kept = _kept(config, entries, keep=key, raw=raw, collision_count=store.collision_count)
+    kept = _kept(config, entries, keep=key, raw=raw, store=store)
     if kept is None:
         return OUTCOME_UNWRITABLE
     if preserve_intent:
@@ -2383,7 +2436,12 @@ def _commit(  # noqa: PLR0913 - independent write guards and receipts
         return OUTCOME_UNWRITABLE
     return (
         OUTCOME_STORED
-        if save(config, kept, diagnostic_sink=diagnostic_sink, raw=raw)
+        if save(
+            config,
+            tuple(_with_extensions(entry, store) for entry in kept),
+            diagnostic_sink=diagnostic_sink,
+            raw=raw,
+        )
         else OUTCOME_UNWRITABLE
     )
 
@@ -2436,8 +2494,10 @@ def _unwritten(
         return OUTCOME_UNWRITABLE
     if not store.trusted:
         return OUTCOME_UNTRUSTED
-    if key[0] == "codex" and key[1] in state.codex_collisions:
-        return _unmatched(reason, CODEX_ID_COLLISION)
+    if key[0] == "codex" and key[1] in state.codex_collisions | state.codex_unverified:
+        return _unmatched(
+            reason, CODEX_ID_COLLISION if key[1] in state.codex_collisions else CODEX_ID_UNPROVEN
+        )
     held = _held(store, key)
     # Even repeats and empty labels acknowledge a save without reaching _commit.
     if claude_prefix(*key):
@@ -2454,7 +2514,12 @@ def _unwritten(
             or (
                 not held
                 and expected_resume_id == ""
-                and (not previous or not previous["revisions"] or expected_revision == 0)
+                and (
+                    not previous
+                    or not previous["revisions"]
+                    or type(expected_revision) is not int
+                    or previous["revisions"][-1]["n"] != expected_revision
+                )
             )
         ):
             return _unmatched(reason, unmatched_message)
@@ -2479,6 +2544,36 @@ def _cache(state: RuntimeState, entries: tuple[Annotation, ...]) -> None:
     """
     state.annotations = _stored(entries)
     state.annotations_trusted = True
+
+
+def codex_conflicts(ids: set[str]) -> frozenset[str]:
+    spellings = Counter(sid.strip() for sid in ids)
+    return frozenset(sid for sid, count in spellings.items() if count > 1)
+
+
+def _check_codex(config: RuntimeConfig, state: RuntimeState, store: _Store) -> frozenset[str]:
+    """Check rollout heads under the note lock. Cached rows cannot authorize a write.
+
+    This also protects a cold reading or unrelated save before the first board
+    collection. Only a successful Show all collection can retire known conflicts.
+    """
+    keys = frozenset(sid for harness, sid in store.originals or {} if harness == "codex")
+    if not keys:
+        return frozenset()
+    previous = state.codex_collisions | state.codex_unverified
+    try:
+        with store_coverage.capture(enabled=True) as coverage:
+            found, rollouts, _ = codex._rollouts(config, state)  # noqa: SLF001 - same identities as the collector
+        ids = {sid for sid in found if isinstance(sid, str)}
+        state.codex_collisions |= codex_conflicts(ids)
+        failed = coverage.incomplete or any(not meta for _, _, _, meta in rollouts)
+    except Exception:  # noqa: BLE001 - match the collector's failure boundary
+        failed = True
+    state.codex_unverified = keys if failed else frozenset()
+    withheld = state.codex_collisions | state.codex_unverified
+    if withheld != previous:
+        state.snapshot.clear()
+    return withheld & keys
 
 
 def refresh(
@@ -2539,6 +2634,7 @@ def refresh(
         # read is the one it always was: this process's own saves cannot run
         # beside it either.
         store = _read_store(config)
+        _check_codex(config, state, store)
         state.annotations = _stored(store.entries)
         state.annotations_trusted = store.trusted
         _remember_held(state, store)
@@ -2600,7 +2696,7 @@ def without_codex_collisions(
 def _visible(
     config: RuntimeConfig, state: RuntimeState, entries: tuple[Annotation, ...]
 ) -> tuple[Annotation, ...]:
-    entries = without_codex_collisions(entries, state.codex_collisions)
+    entries = without_codex_collisions(entries, state.codex_collisions | state.codex_unverified)
     # History and a reading can open before the next collection sees a replacement.
     if not any(claude_prefix(e["harness"], e["sid"]) for e in entries):
         return entries
@@ -3611,6 +3707,7 @@ def set_group(  # noqa: PLR0913 - independent write guards and receipts
     reason: MutableMapping[str, str | int] | None = None,
     group: Any,
     expected_resume_id: str | None = None,
+    expected_revision: int | None = None,
     now: float | None = None,
     diagnostic_sink: Callable[[str], None] = print,
 ) -> str:
@@ -3627,6 +3724,7 @@ def set_group(  # noqa: PLR0913 - independent write guards and receipts
             key,
             reason,
             expected_resume_id,
+            expected_revision,
             unmatched_message=CLAUDE_GROUP_UNPROVEN,
         )
         if store is None or refused:
@@ -3716,6 +3814,7 @@ def annotate(  # noqa: PLR0913
             harness,
             sid,
             group=group,
+            expected_revision=expected_revision,
             expected_resume_id=expected_resume_id,
             now=now,
             reason=reason,
@@ -4512,6 +4611,7 @@ def clear(  # noqa: PLR0913 - independent write guards and receipts
     diagnostic_sink: Callable[[str], None] = print,
     receipt: dict[str, int] | None = None,
     expected_revision: Any = None,
+    expected_resume_id: str | None = None,
 ) -> str:
     """Forget one session's words entirely. Returns an `OUTCOMES` token.
 
@@ -4560,7 +4660,16 @@ def clear(  # noqa: PLR0913 - independent write guards and receipts
         return OUTCOME_REFUSED
     stamp = time.time() if now is None else now
     with _locked_store(config, state, diagnostic_sink) as store:
-        refused = _unwritten(config, state, store, key, reason)
+        refused = _unwritten(
+            config,
+            state,
+            store,
+            key,
+            reason,
+            expected_resume_id,
+            expected_revision,
+            unmatched_message=CLAUDE_DISCARD_UNPROVEN,
+        )
         if store is None or refused:
             return refused
         current = store.entries
@@ -4591,7 +4700,15 @@ def clear(  # noqa: PLR0913 - independent write guards and receipts
             kept = [*others, record]
         # Inside the lock, for `annotate`'s reason.
         outcome = _commit(
-            config, state, store, key, kept, reason=reason, diagnostic_sink=diagnostic_sink
+            config,
+            state,
+            store,
+            key,
+            kept,
+            reason=reason,
+            diagnostic_sink=diagnostic_sink,
+            expected_resume_id=expected_resume_id or None,
+            unmatched_message=CLAUDE_DISCARD_UNPROVEN,
         )
         if receipt is not None and outcome == OUTCOME_STORED:
             receipt["removed_revisions"] = removed

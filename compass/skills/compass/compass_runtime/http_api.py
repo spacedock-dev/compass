@@ -3027,6 +3027,9 @@ class _RequestHandler(BaseHTTPRequestHandler):
         if not harness or not sid:
             self.send_error(400, "harness and sid are required")
             return
+        if harness == "codex":
+            application = self.server.application
+            annotation_store.refresh(application.config, application.state)
         # Keep board history on the server; a terminal needs only its session's row.
         answer: dict[str, Any]
         for show_all in (False, True):
@@ -3970,6 +3973,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
                 reason=reason,
                 diagnostic_sink=application.diagnostic_sink,
                 receipt=counted,
+                expected_resume_id=payload.get("expected_resume_id") or "",
                 # Checked when sent, as Keep's is: a discard from a page drawn
                 # before another tab's or dashboard's save is refused rather
                 # than taking words its reader never saw.

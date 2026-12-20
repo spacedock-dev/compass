@@ -209,7 +209,11 @@ def set_group(label: str, *, named: Session, board: Board, out: TextIO, err: Tex
             print("Group not saved: the session or annotation store is unavailable.", file=err)
             return 1
         row = payload["session"]
-        status, answer = board.post("/api/annotate", {**_identity(row), "group": label})
+        identity = _identity(row)
+        # A full selector may have matched only by prefix when the row lacks a resume id.
+        if named.harness == "claude" and named.sid.lower() != row["sid"].lower():
+            identity.setdefault("expected_resume_id", named.sid.lower())
+        status, answer = board.post("/api/annotate", {**identity, "group": label})
         if (
             status != 200
             or not isinstance(answer, dict)
