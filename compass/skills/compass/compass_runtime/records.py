@@ -770,6 +770,10 @@ def _standalone_base64_is_secret(scheme: str, value: str) -> bool:
         or not re.fullmatch(r"[A-Z](?=[^a-z]*[a-z])[a-z0-9+/]{7,}={0,2}", value)
     ):
         return False
+    return _decodes_to_login(value)
+
+
+def _decodes_to_login(value: str) -> bool:
     try:
         return b":" in binascii.a2b_base64(value + "=" * (-len(value) % 4))
     except binascii.Error:
@@ -1038,7 +1042,11 @@ def _mark_secret(
                 kind = kind[1:-1]
             if (
                 not _has_non_ascii_letter(match["encodedkind"] or "")
-                and not (quoted_kind and _auth_value_is_secret(value))
+                and not (
+                    quoted_kind
+                    and not _AUTH_PLACEHOLDER.fullmatch(unquote(value))
+                    and _auth_value_is_secret(value)
+                )
                 and not (
                     _explicit_basic_value_is_secret(
                         value, at_end=bool(_AUTH_VALUE_END.match(match.string, last))
@@ -1082,8 +1090,12 @@ _HEADER_BREAK = r"[ \t]*+[\r\n][ \t\r\n]*+"
 _WRAPPED_PARAMS = re.compile(
     rf"{_AUTH_NAME}[ \t]*[:=](?:(?P<before>{_HEADER_BREAK})|[ \t]*)"
     rf"(?P<authparams>{_AUTH_PARAMS})"
-    rf"(?(before)(?:[ \t]++|(?P<both>{_HEADER_BREAK}))|{_HEADER_BREAK})"
+    rf"(?(before)(?:[ \t]++|(?P<both>{_HEADER_BREAK}))|(?P<after>{_HEADER_BREAK}))"
     rf"(?P<params>{_AUTH_PARAMETER}(?:{_AUTH_SPACE}*,{_AUTH_SPACE}*{_AUTH_PARAMETER})*)"
+)
+_NAMED_AUTH_PARAMETER = re.compile(
+    r"(?:^|,)[ \t]*(?i:username|realm|nonce|cnonce|uri|response|opaque|qop|nc|algorithm"
+    r"|credential|signature)[ \t]*="
 )
 _SCHEME_WORD = r"[^\W\d_](?:[^\W\d_]|-)*"
 _HEADER_SCHEME_WORD = re.compile(r"[^\W\d_][\w-]*")
@@ -1107,17 +1119,21 @@ def _wrapped_start_is_secret(
         return True
     if not header["quote"] and kind not in _AUTH_TOKEN_SCHEMES and kind != "bearer":
         return False
-    return _auth_value_is_secret(
+    at_end = bool(_AUTH_VALUE_END.match(header.string, header.end()))
+    if _auth_value_is_secret(
         value,
         bearer=kind == "bearer",
-        basic=kind in _AUTH_TOKEN_SCHEMES,
+        basic=kind in _AUTH_TOKEN_SCHEMES and (kind != "basic" or at_end),
         literal=_literal_bearer_value(value, header.start("value"), source_slice),
-    ) or (
-        kind == "basic"
-        and _explicit_basic_value_is_secret(
-            value, at_end=bool(_AUTH_VALUE_END.match(header.string, header.end()))
-        )
-    )
+    ):
+        return True
+    if kind != "basic":
+        return False
+    if _explicit_basic_value_is_secret(value, at_end=at_end):
+        return True
+    # Mixed case alone would hide the subject of a Basic JavaScript tutorial.
+    bare = value.strip("'\"")
+    return bool(_BASIC_BASE64.fullmatch(bare)) and _decodes_to_login(bare)
 
 
 def protect_header_sentence(text: str) -> str:
@@ -1131,6 +1147,7 @@ def protect_header_sentence(text: str) -> str:
         for header in _WRAPPED_SCHEME.finditer(text)
         if _has_non_ascii_letter(header["kind"])
         and header["value"].isalpha()
+        and (header["value"].islower() or header["value"].istitle())
         and not _auth_value_is_secret(header["value"], basic=True)
         and _SENTENCE_REST.match(text, header.end())
     ]
@@ -1193,7 +1210,7 @@ def _flag_fallbacks(text: str, source_slice: Callable[[int, int], str] | None) -
             last = bare.end()
         else:
             continue
-        if last > first and not _CODE_VALUE_RE.match(text[first:last].strip()):
+        if last > first and not _CODE_VALUE_RE.match(text[first:last].strip().strip("'\"")):
             found.append(
                 _secret_span(
                     flag.start(), last, text[flag.start() : first] + _SECRET_MARKER, contextual=True
@@ -1216,13 +1233,13 @@ def _secret_matches(
                 contextual=True,
             )
             for header in _WRAPPED_PARAMS.finditer(text)
-            # On three lines a lone status=ready may start unrelated output.
-            if not header["both"]
-            or re.search(r"[,\"']", header["params"])
-            or re.match(
-                r"(?i:username|realm|nonce|uri|response|credential|signature)[ \t]*=",
-                header["params"],
+            # After a blank line or a scheme on its own line, even a quoted
+            # assignment or a comma-separated list may be unrelated output.
+            if (
+                not header["both"]
+                and (not header["after"] or header["after"].strip(" \t") in ("\r", "\n", "\r\n"))
             )
+            or _NAMED_AUTH_PARAMETER.search(header["params"])
         )
         found.extend(
             _secret_span(*header.span("value"), _SECRET_MARKER, contextual=True)
@@ -3783,8 +3800,15 @@ def _mask_words(  # noqa: PLR0915 - one branch per masked form, read in one pass
             if "=" not in words[at]:
                 break
             for field in words[at].split(","):
-                _, equals, parameter = field.partition("=")
-                if equals and parameter:
+                name, _, parameter = field.partition("=")
+                if parameter and name.strip().lower() in {
+                    "response",
+                    "cnonce",
+                    "nonce",
+                    "opaque",
+                    "signature",
+                    "credential",
+                }:
                     inner.append((parameter.strip("'\""), _SECRET_MARKER))
             if not words[at].endswith(","):
                 break
