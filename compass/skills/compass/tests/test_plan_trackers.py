@@ -2243,22 +2243,48 @@ class TrackerStatusDiagnosisTest(TrackerTestCase):
             "truncated": False,
         }
 
-    def test_a_reader_can_refresh_a_tracker_when_its_saved_read_is_unusable(self) -> None:
+    def tracker_blocks(self) -> tuple[str, str]:
+        text = self.diagnose().split("  Tracker 1. ")[1].split("\n\n", 1)[0]
+        first, second = text.split("  Tracker 2. ")
+        return first, second
+
+    def test_a_reader_can_install_a_tracker_cli_before_refreshing_work_map(self) -> None:
+        self.binary.unlink()
+        advice = "No usable saved read is available. Install the CLI, then refresh Work map."
+        tracker = json.loads(self.diagnose(as_json=True))["plan"]["trackers"][0]
+        self.assertFalse(tracker["resolves"])
+        self.assertIsNone(tracker["statuses"])
+        self.assertEqual(advice, tracker.get("status_help"))
+        self.assertIn(advice, self.tracker_blocks()[0])
+        self.assertNotIn(advice, self.diagnose("--no-plan-trackers"))
+        self.assertNotIn(advice, self.diagnose("--no-plan-trackers", as_json=True))
+
+    @mock.patch.object(tracker_cli, "resolve", return_value="available")
+    def test_a_reader_can_refresh_a_tracker_when_its_saved_read_is_unusable(
+        self, _resolve: mock.Mock
+    ) -> None:
         target, valid = self.planted_record()
         target.write_text(
             json.dumps({**valid, "unmapped": ["Alpha", "Ops --password \u0301synthetic"]})
         )
-        advice = "No usable saved read is available. Refresh the tracker on the board."
-        tracker = json.loads(self.diagnose(as_json=True))["plan"]["trackers"][0]
-        self.assertIsNone(tracker["statuses"])
-        self.assertEqual(advice, tracker.get("status_help"))
-        self.assertIn(advice, self.diagnose())
+        advice = "No usable saved read is available. Refresh Work map on the board."
+        for tracker in json.loads(self.diagnose(as_json=True))["plan"]["trackers"]:
+            self.assertIsNone(tracker["statuses"])
+            self.assertEqual(advice, tracker.get("status_help"))
+        first, second = self.tracker_blocks()
+        self.assertIn(advice, first)
+        self.assertIn(advice, second)
         self.assertNotIn(advice, self.diagnose("--no-plan-trackers"))
         self.assertNotIn(advice, self.diagnose("--no-plan-trackers", as_json=True))
         target.write_text(json.dumps(valid))
-        tracker = json.loads(self.diagnose(as_json=True))["plan"]["trackers"][0]
-        self.assertNotIn("status_help", tracker)
-        self.assertEqual(["Alpha"], tracker["statuses"]["unmapped"])
+        saved, missing = json.loads(self.diagnose(as_json=True))["plan"]["trackers"]
+        self.assertNotIn("status_help", saved)
+        self.assertEqual(["Alpha"], saved["statuses"]["unmapped"])
+        self.assertIsNone(missing["statuses"])
+        self.assertEqual(advice, missing.get("status_help"))
+        first, second = self.tracker_blocks()
+        self.assertNotIn(advice, first)
+        self.assertIn(advice, second)
 
     def assert_statuses_unavailable(self, *extra_flags: str) -> None:
         tracker = json.loads(self.diagnose(*extra_flags, as_json=True))["plan"]["trackers"][0]

@@ -125,9 +125,12 @@ def _plan_report(state: RuntimeState) -> dict[str, Any]:
                 else None
             )
             if config.plan_trackers_enabled and tracker["statuses"] is None:
-                tracker["status_help"] = (
-                    "No usable saved read is available. Refresh the tracker on the board."
+                action = (
+                    "Refresh Work map on the board."
+                    if resolves
+                    else "Install the CLI, then refresh Work map."
                 )
+                tracker["status_help"] = f"No usable saved read is available. {action}"
         report["trackers"].append(tracker)
     result = plan_readers.read_plan(
         loaded.settings, git_timeout_sec=config.git_probe_timeout_sec, state=state
