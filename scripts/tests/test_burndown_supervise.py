@@ -761,11 +761,17 @@ class SupervisorFakeTest(TempDirTest):
         events = self.config_events(delegate, before)
         self.assertEqual(self.types(events), ["git_config_changed"])
         self.assertEqual(set(events[0]), {"type", "seq", "t", "job"})
+        self.assertEqual(events[0]["job"], "build-g1")
 
     def test_the_coordinator_sees_an_include_active_only_on_main(self) -> None:
         self.assert_main_include_alarm(
             self.config_repo('[includeIf "onbranch:main"]\npath = extra\n')
         )
+
+    def test_a_stale_sibling_does_not_hide_an_include_edit_on_main(self) -> None:
+        clone = self.config_repo('[includeIf "onbranch:main"]\npath = extra\n')
+        shutil.rmtree(add_worktree(clone, "gone"))
+        self.assert_main_include_alarm(clone)
 
     def test_the_coordinator_sees_an_include_private_to_main(self) -> None:
         clone = self.config_repo()
@@ -812,6 +818,16 @@ class SupervisorFakeTest(TempDirTest):
                     {k: v for k, v in events[0].items() if k not in ("type", "seq", "t")},
                     {"job": "build-g1", "incomplete": "before", "next": "git worktree prune"},
                 )
+
+    def test_a_returning_checkout_cannot_prove_a_config_edit(self) -> None:
+        clone = self.config_repo('[includeIf "onbranch:topic"]\npath = extra\n')
+        (clone / ".git/extra").write_text("[core]\nhooksPath = other\n")
+        sibling = add_worktree(clone, "away", "topic")
+        saved = sibling.rename(self.root / "saved")
+        before = dispatch.hooks_digest(str(clone))
+        saved.rename(sibling)
+        events = self.config_events(clone, before)
+        self.assertEqual([event.get("incomplete") for event in events], ["before"])
 
     def test_the_coordinator_still_sees_delegate_edits_with_a_prunable_checkout(self) -> None:
         clone = self.config_repo()
@@ -1211,6 +1227,12 @@ class SupervisorRealJobTest(TempDirTest):
             loop.assert_not_called()
         script = str(Path(supervise.__file__).resolve())
         owner = self.root / "test-owner"
+        with mock.patch.dict(os.environ):
+            os.environ.pop("BURNDOWN_TEST_OWNER", None)
+            self.assertFalse(supervise._test_owner_gone())
+            os.environ["BURNDOWN_TEST_OWNER"] = str(owner)
+            self.assertTrue(supervise._test_owner_gone())
+
         lease = self.enterContext(owner.open("w"))
         fcntl.flock(lease, fcntl.LOCK_EX)
         starts = [

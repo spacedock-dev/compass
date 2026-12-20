@@ -2,11 +2,12 @@
 
 ## Before opening
 
-- `python3 $S/surface_lock.py claim <run-dir> <g>` records diff surfaces.
+- `python3 $S/surface_lock.py claim <run-dir> <g>` records surfaces.
   If the fingerprint read fails, the old claim stands. Retry with `--repo <checkout>`.
   Recheck paths and Codex callers including fixes. Stop and ask again if impact changes.
-- `can-queue <run-dir> <g>` requires first place on each serial surface to ready or queue,
-  not to draft. `can-stack <run-dir> <g> --on <parent>` refuses parents in REVIEW or FIX.
+- Drafts skip `can-queue <run-dir> <g>`. Ready and queue need first place on serial
+  surfaces and shared fingerprint sources.
+  `can-stack <run-dir> <g> --on <parent>` refuses parents in REVIEW or FIX.
 - Diff independent PRs from `git merge-base origin/main HEAD`. Hold web edits under
   `Needs the page line`.
 - **Zero-call replay**: personally run `$S/replay.py` locally on named real sessions at group head,

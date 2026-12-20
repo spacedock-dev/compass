@@ -166,18 +166,58 @@ class SizedSuitesTest(TempDirTest):
 
     def test_i_only_pay_for_the_full_scripts_suite_when_scripts_change(self) -> None:
         with mock.patch.dict(os.environ, {"BURNDOWN_PROFILE": "compass"}):
-            suites = bdlib.load_profile()["suites"]["commands"]
+            profile = bdlib.load_profile()
         for path, expected in (
             (".claude/tool.py", False),
             (".github/check.yml", False),
             ("runtime.py", False),
             ("scripts/tests/test_x.py", True),
         ):
-            with self.subTest(path=path), mock.patch("affected_tests.affected", return_value=["x"]):
+            with (
+                self.subTest(path=path),
+                mock.patch("affected_tests.affected", return_value=["x"]),
+                mock.patch("surface_lock.stamp_files", return_value=["other.py"]),
+            ):
                 decisions = sized_suites.decide(
-                    self.repo, [path], suites, {"python_suites": True}, ""
+                    self.repo, [path], profile, {"python_suites": True}, ""
                 )
-                self.assertEqual(next(d.run for d in decisions if d.name == "scripts"), expected)
+                scripts = next(d for d in decisions if d.name == "scripts")
+                self.assertEqual(scripts.run, expected)
+                if not expected:
+                    self.assertEqual(scripts.reason, "no changed path matched scripts/*")
+
+    def test_my_fingerprint_edit_runs_both_stamp_checks_by_name(self) -> None:
+        source = "compass/skills/compass/compass_runtime/io.py"
+        with (
+            mock.patch.dict(os.environ, {"BURNDOWN_PROFILE": "compass"}),
+            mock.patch("affected_tests.changed_files", return_value=[source]) as changed,
+            mock.patch("affected_tests.affected") as scan,
+            contextlib.redirect_stdout(io.StringIO()) as out,
+        ):
+            argv = ["run", str(REPO_ROOT), "--base", "main", "--dry-run"]
+            self.assertEqual(sized_suites.main(argv), 0)
+            self.assertIn("run   scripts: fingerprint", out.getvalue())
+            self.assertIn(
+                "python3 -m unittest scripts.tests.test_codex_case_sources scripts.tests.test_codex_parser_stamp",
+                out.getvalue(),
+            )
+            self.assertNotIn("-s scripts/tests", out.getvalue())
+            scan.assert_not_called()
+            out.seek(0)
+            out.truncate()
+            changed.return_value = [source, "scripts/tool.py"]
+            self.assertEqual(sized_suites.main(argv), 0)
+            self.assertIn("-s scripts/tests", out.getvalue())
+            self.assertNotIn("test_codex_case_sources", out.getvalue())
+
+    def test_a_failed_fingerprint_read_keeps_the_full_scripts_suite(self) -> None:
+        self.profile = bdlib.load_profile(bdlib.profile_path("compass"))
+        self.profile["suites"]["scope_command"] = ["scope.py"]
+        self.change("rt/used.py")
+        self.lanes(python_suites=True, frontend=False, contract=False, frontend_docs=False)
+        found, _ = self.plan()
+        self.assertIn("fail open", found["scripts"].reason)
+        self.assertIn("-s scripts/tests", found["scripts"].commands[0])
 
     def test_compass_knows_every_lane_pre_pr_knows(self) -> None:
         # Read without importing: pre_pr imports ci_scope from its own folder.
@@ -218,9 +258,7 @@ class SizedSuitesTest(TempDirTest):
         self.change("README.md", "x\n")
         found, _ = self.plan()
         self.assertFalse(found["install"].run)
-        self.assertEqual(
-            found["install"].reason, "no changed path or test of this suite reaches the change"
-        )
+        self.assertEqual(found["install"].reason, "no changed path matched */*")
         self.change(".github/ci.yml", "x\n")
         found, _ = self.plan()
         self.assertEqual(found["install"].reason, "no changed folder holds a package")

@@ -484,12 +484,15 @@ class Supervisor:
                 current["stale"] and current["stale"] != baseline.get("stale")
             ):
                 emit("git_config_changed", job=job_id, incomplete="after")
+            elif (
+                current["stale"] == baseline.get("stale", "")
+                and current["digest"] != baseline["digest"]
+            ):
+                emit("git_config_changed", job=job_id)
             elif baseline.get("stale"):
                 emit(
                     "git_config_changed", job=job_id, incomplete="before", next="git worktree prune"
                 )
-            elif current["digest"] != baseline["digest"]:
-                emit("git_config_changed", job=job_id)
         before = job.get("remote_before")
         if before is not None:
             # A tick commits its pending events together. A remote decoding error

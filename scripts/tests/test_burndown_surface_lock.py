@@ -54,10 +54,19 @@ class ClassifyTest(TempDirTest):
                         "stack": "a",
                         "order": 1,
                         "surfaces": ["web", "fingerprint"],
+                        "fingerprint_sources": ["other.py"],
                     },
-                    ready={"stage": "SUBMIT", "order": 2, "surfaces": found},
+                    ready={
+                        "stage": "SUBMIT",
+                        "order": 2,
+                        "surfaces": found,
+                        "fingerprint_sources": sorted(set(paths) & {"parser.py"}),
+                    },
                 )
                 self.assertEqual(surface_lock.can_queue(state, "ready", serial)[0], expected)
+                self.assertFalse(
+                    surface_lock.can_queue(state, "ready", [*serial, "fingerprint"])[0]
+                )
 
     def test_paths_map_to_their_surfaces(self) -> None:
         profile = bdlib.load_profile()
@@ -117,6 +126,31 @@ class QueueOrderTest(TempDirTest):
         self.assertEqual(len(lines), 1)
         self.assertIn("stack:s1 is next", lines[0])
 
+    def test_all_layers_wait_for_a_shared_source_until_the_other_unit_lands(self) -> None:
+        state = state_with(
+            first={
+                "order": 1,
+                "stage": "REVIEW",
+                "surfaces": ["fingerprint"],
+                "fingerprint_sources": ["io.py"],
+            },
+            lower={"order": 2, "stage": "SUBMIT", "stack": "a"},
+            upper={
+                "order": 3,
+                "stage": "SUBMIT",
+                "stack": "a",
+                "surfaces": ["fingerprint"],
+                "fingerprint_sources": ["io.py"],
+            },
+        )
+        serial = bdlib.load_profile()["surfaces"]["serial"]
+        self.assertFalse(surface_lock.can_queue(state, "lower", serial)[0])
+        state["groups"]["first"]["stage"] = "LANDED"
+        self.assertTrue(surface_lock.can_queue(state, "lower", serial)[0])
+        state["groups"]["upper"]["stage"] = "LANDED"
+        state["groups"]["first"]["stage"] = "REVIEW"
+        self.assertTrue(surface_lock.can_queue(state, "lower", serial)[0])
+
     def test_a_landed_holder_releases_the_surface(self) -> None:
         state = state_with(
             g1={"order": 1, "stage": "LANDED", "surfaces": ["web"]},
@@ -148,31 +182,95 @@ class QueueOrderTest(TempDirTest):
 
 
 class ClaimTest(TempDirTest):
+    def test_i_wait_for_shared_parser_sources_but_can_pass_a_shared_stamp(self) -> None:
+        run_dir = make_run(self.root)
+        with bdlib.update_state(run_dir) as state:
+            state["groups"] = {
+                "first": {"order": 1, "stage": "REVIEW", "stack": "a"},
+                "ready": {"order": 2, "stage": "SUBMIT"},
+            }
+
+        def claim(group: str, *paths: str) -> str:
+            with (
+                mock.patch.object(surface_lock, "changed_paths", return_value=paths),
+                mock.patch.object(
+                    surface_lock, "stamp_files", return_value=["io.py", "records.py"]
+                ),
+                contextlib.redirect_stdout(io.StringIO()) as out,
+            ):
+                self.assertEqual(surface_lock.main(["claim", str(run_dir), group]), 0)
+            return out.getvalue()
+
+        def queue(group: str) -> tuple[int, str]:
+            with contextlib.redirect_stdout(io.StringIO()) as out:
+                status = surface_lock.main(["can-queue", str(run_dir), group])
+            return status, out.getvalue().strip()
+
+        stamp = "scripts/codex_case_source_compat.py"
+        claim("ready", stamp, "io.py")
+        self.assertIn("shares fingerprint with ready", claim("first", stamp, "io.py"))
+        self.assertEqual(queue("ready"), (1, "WAIT: fingerprint: stack:a lands first"))
+        self.assertEqual(queue("first"), (0, "QUEUE"))
+        self.assertNotIn("shares", claim("ready", stamp, "records.py"))
+        saved = bdlib.read_state(run_dir)["groups"]["ready"]
+        self.assertEqual(saved["fingerprint_sources"], ["records.py"])
+        self.assertEqual(
+            bdlib.read_jsonl(run_dir / bdlib.EVENTS)[-1]["fingerprint_sources"], ["records.py"]
+        )
+        self.assertEqual(queue("ready"), (0, "QUEUE"))
+        with bdlib.update_state(run_dir) as state:
+            del state["groups"]["first"]["fingerprint_sources"]
+        self.assertEqual(queue("ready")[0], 1)
+        self.assertNotIn("shares", claim("ready", stamp))
+        self.assertEqual(queue("ready"), (0, "QUEUE"))
+        with bdlib.update_state(run_dir) as state:
+            del state["groups"]["ready"]["fingerprint_sources"]
+        claim("first", stamp, "io.py")
+        self.assertEqual(queue("ready")[0], 1)
+        claim("first", stamp)
+        self.assertEqual(queue("ready"), (0, "QUEUE"))
+        claim("ready", "io.py")
+        claim("ready", "README.md")
+        self.assertNotIn("fingerprint_sources", bdlib.read_state(run_dir)["groups"]["ready"])
+
     def test_the_coordinator_keeps_the_claim_and_gets_retry_advice_when_the_read_fails(
         self,
     ) -> None:
-        _, clone = make_repo(self.root)
         run_dir = make_run(self.root)
+        previous = {"surfaces": ["fingerprint"], "fingerprint_sources": ["io.py"]}
         with bdlib.update_state(run_dir) as state:
-            state["groups"]["g1"] = {"surfaces": ["fingerprint"]}
-        argv = ["claim", str(run_dir), "g1", "--repo", str(clone), "--base", "main"]
-        script = clone / "scripts/codex_parser_stamp.py"
+            state["groups"]["g1"] = previous
+        argv = ["claim", str(run_dir), "g1", "--repo", str(self.root), "--base", "main"]
+
+        def assert_refused() -> None:
+            with (
+                mock.patch.object(surface_lock, "changed_paths", return_value=[]),
+                contextlib.redirect_stderr(io.StringIO()) as err,
+                contextlib.redirect_stdout(io.StringIO()) as out,
+            ):
+                try:
+                    self.assertEqual(surface_lock.main(argv), 2)
+                except (UnicodeDecodeError, OSError) as error:
+                    self.fail(f"claim leaked {error!r} instead of returning retry advice")
+            self.assertEqual(out.getvalue(), "")
+            self.assertIn("could not check the fingerprint claim", err.getvalue())
+            self.assertIn("--repo", err.getvalue())
+            self.assertEqual(bdlib.read_state(run_dir)["groups"]["g1"], previous)
+
+        script = self.root / "scripts/codex_parser_stamp.py"
         script.parent.mkdir()
-        for program in (None, "print('partial'); raise SystemExit(1)", "print(' ')"):
+        for program in (
+            None,
+            "print('partial'); raise SystemExit(1)",
+            "print(' ')",
+            "import sys; sys.stdout.buffer.write(bytes([255]))",
+        ):
             with self.subTest(program=program):
                 if program:
                     script.write_text(program, encoding="utf-8")
-                with (
-                    contextlib.redirect_stderr(io.StringIO()) as err,
-                    contextlib.redirect_stdout(io.StringIO()) as out,
-                ):
-                    self.assertEqual(surface_lock.main(argv), 2)
-                self.assertEqual(out.getvalue(), "")
-                self.assertIn("could not check the fingerprint claim", err.getvalue())
-                self.assertIn("--repo", err.getvalue())
-                self.assertEqual(
-                    bdlib.read_state(run_dir)["groups"]["g1"]["surfaces"], ["fingerprint"]
-                )
+                assert_refused()
+        with mock.patch("subprocess.run", side_effect=OSError):
+            assert_refused()
 
     def test_claim_records_the_surfaces_from_the_diff_and_flags_a_shared_one(self) -> None:
         _, clone = make_repo(self.root)

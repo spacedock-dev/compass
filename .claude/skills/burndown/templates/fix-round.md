@@ -33,7 +33,7 @@ included: they hold the retired page's recorded answers, and running only your o
 them. Run static checks. Unless the findings waive full suites, run the dashboard suite
 through the lock and the scripts suite only if you touched `scripts/`.
 Otherwise, for a file `python3 scripts/codex_parser_stamp.py --files` lists, run only
-`python3 -m unittest scripts.tests.test_codex_case_sources` from that suite.
+`python3 -m unittest scripts.tests.test_codex_case_sources scripts.tests.test_codex_parser_stamp`.
 Report any expected raw-stamp failure separately.
 Regenerate page files last as the original task says.
 Do not commit Codex parser stamps. The coordinator refreshes them once after the final

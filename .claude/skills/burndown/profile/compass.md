@@ -11,17 +11,16 @@ Repository facts; scripts read the JSON block. AGENTS.md stays the authority.
   `docs/flaky-tests.md`.
 - **Fingerprint**: follow `docs/abstention/README.md`, "Changing a runtime file in the Codex parser
   fingerprint". The coordinator stamps each affected head after final rebase only.
-  Track fingerprint claims for merge groups, outside plan order.
+  Shared sources wait in plan order. The stamp alone affects only merge groups.
 - **macOS-sensitive**: `python3 scripts/ci_scope.py --paths <files>` prints `platform=true`.
 
 ## Checks
 
 - Focused: `python3 -m unittest <module> -v`, `ruff check <files>`, `ruff format --check <files>`,
   `mypy`, `python3 scripts/validate_plugins.py`.
-- Full suites: `suite_lock.py --lock <run-dir>/suite.lock -- <command>`, a `suites` command
-  below: `dashboard` before hand-back,
-  `scripts` only for `scripts/` edits. Otherwise test fingerprint edits with
-  `python3 -m unittest scripts.tests.test_codex_case_sources`.
+- `suite_lock.py --lock <run-dir>/suite.lock -- <command>` (commands below).
+  Run dashboard before hand-back, scripts for `scripts/` edits and `fingerprint_run`
+  for other fingerprint edits.
 - One story file while iterating:
   `node node_modules/vitest/vitest.mjs run --config frontend/.storybook/vitest.config.mts <StoryFile>`.
   Read positions after layout settles
@@ -101,6 +100,7 @@ full-adversarial lens. CI takes about 25 minutes and a queue batch about 15.
        "run": "python3 scripts/run_tests.py -s compass/skills/compass/tests -t . -j {j}"},
       {"name": "scripts", "lanes": ["python_suites"], "typical_s": 702,
        "paths": ["scripts/*"],
+       "fingerprint_run": "python3 -m unittest scripts.tests.test_codex_case_sources scripts.tests.test_codex_parser_stamp",
        "run": "python3 scripts/run_tests.py -s scripts/tests -t scripts/tests -j {j}"},
       {"name": "vitest", "lanes": ["frontend", "contract", "frontend_docs"], "run": "pnpm -s test"}
     ]

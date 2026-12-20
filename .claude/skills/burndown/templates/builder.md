@@ -29,7 +29,7 @@ code that calls it, and write your analysis to `{{RUN_DIR}}/out/{{LABEL}}-analys
    **Suites** section as each run below finishes. Run the dashboard suite once through
    the lock and the scripts suite only if you touched `scripts/`.
    Otherwise, for a file `python3 scripts/codex_parser_stamp.py --files` lists, run only
-   `python3 -m unittest scripts.tests.test_codex_case_sources` from that suite.
+   `python3 -m unittest scripts.tests.test_codex_case_sources scripts.tests.test_codex_parser_stamp`.
    Report any expected raw-stamp failure separately. Run `ruff check`,
    `ruff format --check`, `mypy` and `python3 scripts/validate_plugins.py`; `pnpm test:stories` if you
    touched a story or component; and `pnpm exec vitest run <dir>` for each frontend directory you

@@ -28,8 +28,8 @@ the same file.
    <run-dir>/suite.lock` (profile, Checks).
    On macOS keep `TMPDIR` outside `/private/tmp`. The reading workdir check rejects that
    shared ancestor. Use the system default.
-   Run the scripts suite only for `scripts/` changes. For other fingerprint edits run only
-   `scripts.tests.test_codex_case_sources` from it.
+   Run all scripts tests for `scripts/` edits. For other fingerprint edits run only the
+   profile's `fingerprint_run`.
 5. **Docs.** `sync-docs` in the layer that ships the behaviour, never once for the stack. Never
    advance `docs-synced-through` in a layer. A docs-only branch on a base with a new page layer reruns
    the Vitest files `scripts/ci_scope.py` lists in `frontend_docs_tests`.
