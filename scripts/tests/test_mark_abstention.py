@@ -116,9 +116,62 @@ class GoogleSendApprovalTest(unittest.TestCase):
                 self.assertNotIn("private", str(error.exception))
                 self.assertNotIn("unsupported", str(error.exception))
 
-    def test_a_reviewer_still_hears_when_the_inventory_is_incomplete(self) -> None:
-        with self.assertRaisesRegex(abstention_ledger.LedgerError, "inventory is incomplete"):
-            mark_abstention.prepare_google_send([], **self._review("review-batch-1"))
+    def test_a_reviewer_knows_to_prepare_the_inventory_again_with_nonempty_screens(self) -> None:
+        cases: tuple[list[Any], ...] = ([], [b"private", b""], ["private"])
+        for screens in cases:
+            with self.subTest(count=len(screens)):
+                with self.assertRaisesRegex(
+                    abstention_ledger.LedgerError,
+                    "inventory is incomplete.*screens.*prepare_google_send",
+                ) as raised:
+                    mark_abstention.prepare_google_send(screens, **self._review("review-batch-1"))
+                self.assertNotIn("private", str(raised.exception))
+
+    def test_a_reviewer_with_valid_screens_learns_which_other_field_to_fix(self) -> None:
+        for field, value in (
+            ("recipients", []),
+            ("recipients", [" "]),
+            ("recipients", [42]),
+            ("call_ceiling", 0),
+            ("call_ceiling", True),
+        ):
+            options = self._review("review-batch-1")
+            options[field] = value
+            with self.assertRaisesRegex(
+                abstention_ledger.LedgerError, f"{field}.*prepare_google_send"
+            ):
+                mark_abstention.prepare_google_send([b"screen"], **options)
+
+    def test_i_check_the_destination_and_publication_when_the_write_fails(self) -> None:
+        folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        inventory = mark_abstention.prepare_google_send(
+            [b"screen"], **self._review("review-batch-1")
+        )
+        advice = "cannot be written.*Check the destination.*whether the send was published"
+        with self.assertRaisesRegex(abstention_ledger.LedgerError, advice):
+            mark_abstention.approve_google_send(folder / "missing" / "send.json", inventory)
+        receipt = folder / "send.json"
+        for error in (
+            FileExistsError(),
+            PermissionError(13, "denied", "stage", None, str(receipt)),
+        ):
+            with (
+                mock.patch.object(abstention_ledger, "write_receipt", side_effect=error),
+                self.assertRaisesRegex(abstention_ledger.LedgerError, advice),
+            ):
+                mark_abstention.approve_google_send(receipt, inventory)
+
+    def test_i_keep_the_records_and_do_not_replay_after_either_duplicate(self) -> None:
+        receipt = Path(self.enterContext(tempfile.TemporaryDirectory())) / "approval.json"
+        options = self._review("review-batch-1")
+        inventory = mark_abstention.prepare_google_send([b"screen"], **options)
+        advice = "already exists.*Keep the records.*do not replay"
+        mark_abstention.approve_google_send(receipt, inventory)
+        with self.assertRaisesRegex(abstention_ledger.LedgerError, advice):
+            mark_abstention.approve_google_send(receipt, inventory)
+        mark_abstention.consume_google_send(receipt, [b"screen"], **options)
+        with self.assertRaisesRegex(abstention_ledger.LedgerError, advice):
+            mark_abstention.consume_google_send(receipt, [b"screen"], **options)
 
     def test_a_reviewer_can_prepare_the_third_batch(self) -> None:
         inventory = mark_abstention.prepare_google_send(

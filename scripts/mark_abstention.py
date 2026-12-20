@@ -366,15 +366,21 @@ def _google_send_inventory(
 ) -> tuple[tuple[bytes, ...], dict[str, Any]]:
     # A caller's sequence can yield different bytes on its next pass.
     snapshot = tuple(payloads)
-    if (
-        not snapshot
-        or any(not isinstance(p, bytes) or bytes.__len__(p) == 0 for p in snapshot)
-        or not recipients
-        or any(not isinstance(r, str) or not r.strip() for r in recipients)
-        or type(call_ceiling) is not int
-        or call_ceiling < 1
-    ):
-        raise abstention_ledger.LedgerError("the Google send inventory is incomplete")
+    if not snapshot or any(not isinstance(p, bytes) or bytes.__len__(p) == 0 for p in snapshot):
+        raise abstention_ledger.LedgerError(
+            "The Google send inventory is incomplete. Supply the missing screens as nonempty "
+            "bytes and run prepare_google_send again. Review the inventory before approval."
+        )
+    if not recipients or any(not isinstance(r, str) or not r.strip() for r in recipients):
+        raise abstention_ledger.LedgerError(
+            "The Google send inventory needs nonblank recipients. "
+            "Regenerate it with prepare_google_send and review it before approval."
+        )
+    if type(call_ceiling) is not int or call_ceiling < 1:
+        raise abstention_ledger.LedgerError(
+            "The Google send inventory needs a positive integer for call_ceiling. "
+            "Regenerate it with prepare_google_send and review it before approval."
+        )
     _check_google_purpose(purpose)
     _check_google_model(purpose, model, effort)
     # A bytes subclass can override decode or equality but its buffer is the data hashed.
@@ -416,8 +422,15 @@ def _google_send_receipt(
             f"The Google send approval {status}. {reason} Do not retry this step."
         ) from error
     except OSError as error:
+        # Staging can also raise FileExistsError. Only the link names the destination.
+        if isinstance(error, FileExistsError) and error.filename2 == str(path):
+            raise abstention_ledger.LedgerError(
+                "The Google send receipt already exists. "
+                "Keep the records and do not replay the send."
+            ) from error
         raise abstention_ledger.LedgerError(
-            "the Google send receipt exists or cannot be written"
+            "The Google send receipt cannot be written. Check the destination and whether "
+            "the send was published. Do not replay the send."
         ) from error
 
 
