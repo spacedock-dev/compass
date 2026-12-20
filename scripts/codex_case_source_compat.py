@@ -423,4 +423,15 @@ COMPATIBLE_PARSER_STAMPS: dict[str, str] = {
     "3796fad20fd983aaa26970270ff8a2abbb3f7f2b2bc93ab6aad1f8f8b5b53234": (
         "3061c06038fe2a979bf6bbe9e7538e37768a24433cb5f19baacd19cc9b3da2a2"
     ),
+    # Codex note checks reuse rollout identities in dashboard collection. Frozen cases call
+    # transcript_turn_end, which does not call the collector or the rollout scan.
+    "1c5498f4331ccdeed0a523d4174ed4f6ad78d8ff85706a9ac75de201221fe29f": (
+        "f73b629ab9c6a40763a368ae88bb2bc5714077be873eeab4bd45996366f68c4c"
+    ),
+    "1ef7dd59c5c37dc6a72fafe4a245607ef3fa0a1b63ba5dfb081ef6ac57b019f9": (
+        "4ab788477eca2b31c2436f8e2d94d502bd9a682f3236f2db0ebe43fe3c622b92"
+    ),
+    "a3c14bc45e84988436e99e0c76115fd6a875250fb1f19500906112e36d1b62e8": (
+        "13cab85a689735c8012df12149bc05b500a6735be2862f3efdd4d8dc56595da6"
+    ),
 }
