@@ -1540,7 +1540,11 @@ export const ProgressBeforeEvidence: Story = {
   },
 };
 
-function deletedRelease(clause: string, historical: boolean): Story {
+function deletedRelease(
+  clause: string,
+  historical: boolean,
+  command = 'gh release create v1',
+): Story {
   return {
     ...scenario({
       session: stored(
@@ -1554,7 +1558,7 @@ function deletedRelease(clause: string, historical: boolean): Story {
         PERSON,
         PASSED,
         fact('release', 550, {
-          summary: 'gh release create v1',
+          summary: command,
           subject: 'command',
           result: 'passed',
           created_artifact: true,
@@ -1579,4 +1583,9 @@ export const ReaderCanCiteADeletedReleaseCreation = deletedRelease('Release v1 w
 export const ReaderCannotCiteCurrentAvailability = deletedRelease(
   'Release v1 is still available at the URL where it was created',
   false,
+);
+export const ReaderCanCiteADeletedIssueCreation = deletedRelease(
+  'İssue #2 was created',
+  true,
+  'gh issue create',
 );

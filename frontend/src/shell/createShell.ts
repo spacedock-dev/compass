@@ -1,4 +1,5 @@
 import { createControls, type Announce, type ControlsDeps } from '../controls/kit';
+import { selectSession } from '../store/selectors';
 import { startWorkstream } from '../workstream';
 import { choiceOpenIn, createDisplayGate } from '../controls/displayGate';
 import { createRouter, type Router } from '../router/router';
@@ -77,6 +78,24 @@ export function createShell(options: ShellOptions = {}): Shell {
       ? { focus: (identity: Parameters<typeof runtime.focus>[0]) => runtime.focus(identity) }
       : {}),
     ...(options.clipboard ? { clipboard: options.clipboard } : {}),
+  });
+  // A dismissal can lapse while Needs you is unmounted. Only a later accepted
+  // board can retire Undo, even if a pre-save poll finished during the spinner.
+  const receipts = controls.dismissalReceipts;
+  let accepted = runtime.store.getSnapshot().acceptedCount;
+  runtime.store.subscribe(() => {
+    const snapshot = runtime.store.getSnapshot();
+    if (snapshot.acceptedCount === accepted) return;
+    accepted = snapshot.acceptedCount;
+    for (const [id, action] of receipts.get()) {
+      if (!action.canUndo) continue;
+      const activity = selectSession(snapshot, action.identity)?.last_activity;
+      if (typeof activity === 'number' && activity > (action.lastActivityAt ?? 0)) {
+        const remaining = new Map(receipts.get());
+        remaining.delete(id);
+        receipts.set(remaining);
+      }
+    }
   });
   return {
     runtime,

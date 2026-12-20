@@ -78,6 +78,7 @@ const board = {
       sid: 'review',
       title: 'Review pull request #482',
       ended_at: generated - 1500,
+      last_activity: generated - 1500,
       dirty: true,
       changed: 2,
     },
@@ -180,6 +181,7 @@ function Example({
   writeFails = false,
   persisted = true,
   collection = 'loaded',
+  resumeAfterDismissal,
   removeOnWrite = false,
   removedSid = 'review',
   beforeWrite,
@@ -199,6 +201,7 @@ function Example({
     | 'same-title'
     | 'wait-and-dirty'
     | 'ended-collision';
+  readonly resumeAfterDismissal?: () => boolean;
   readonly removeOnWrite?: boolean;
   readonly removedSid?: string;
   readonly beforeRefresh?: () => Promise<boolean>;
@@ -267,6 +270,16 @@ function Example({
       search: '',
       reducedMotion: () => true,
       fetch: (url, init) => {
+        if (resumeAfterDismissal?.())
+          payload = {
+            ...board,
+            sessions: board.sessions.map((row) =>
+              row.sid === 'review'
+                ? { ...row, title: 'New activity', last_activity: generated + 10 }
+                : row,
+            ),
+            generated: generated + 20,
+          };
         const writing = url.startsWith('/api/dismiss');
         if (writing) wrote = true;
         if (wrote && beforeRefresh && url.startsWith('/api/data'))
@@ -1158,5 +1171,39 @@ export const ReaderKeepsUndoAfterOnlineRejection: Story = {
     await expect(canvas.getByRole('button', { name: 'Undo' })).toHaveAccessibleDescription(
       'Review pull request #482 · acme/api',
     );
+  },
+};
+
+export const ReaderReturnsToNewActivityWithoutUndo: Story = {
+  play: async ({ mount, canvasElement }) => {
+    let resumed = false;
+    let refresh: (() => Promise<void>) | undefined;
+    await mount(
+      <Example
+        removeOnWrite
+        resumeAfterDismissal={() => resumed}
+        onRefresh={(run) => {
+          refresh = run;
+        }}
+      />,
+    );
+    const canvas = within(canvasElement);
+    const title = await canvas.findByRole('heading', { name: 'Review pull request #482' });
+    await userEvent.click(
+      within(title.closest('article') as HTMLElement).getByRole('button', { name: 'Dismiss' }),
+    );
+    await waitFor(() => expect(title).not.toBeInTheDocument());
+    await expect(canvas.getByRole('button', { name: 'Undo' })).toBeVisible();
+    const nav = () => within(canvas.getByRole('navigation', { name: 'Primary' }));
+    await userEvent.click(nav().getByRole('link', { name: 'Sessions' }));
+    await waitFor(() =>
+      expect(canvasElement.querySelector('[data-next-view-body="sessions"]')).toBeVisible(),
+    );
+    resumed = true;
+    await refresh?.();
+    await userEvent.click(nav().getByRole('link', { name: /^Needs you/ }));
+    await expect(await canvas.findByRole('heading', { name: 'New activity' })).toBeVisible();
+    await expect(canvas.queryByRole('button', { name: 'Undo' })).toBeNull();
+    await expect(canvasElement.querySelector('[data-next-dismiss-receipt]')).toBeNull();
   },
 };

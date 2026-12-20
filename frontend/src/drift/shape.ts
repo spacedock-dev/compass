@@ -248,7 +248,7 @@ export function checkSupports(
   // Match reading.creation_undone. A present claim can also end in "was created".
   if (
     entry.creationReversal === 'deleted' &&
-    !/^(?:(?:the |an? )?(?:release|issue|project|project item)(?: [\p{L}\p{N}_./#-]+)? )?(?:was|has been) created[.!]?$/iu.test(
+    !/^(?:(?:the |an? )?(?:release|[iİı]ssue|project|project [iİı]tem)(?: [\p{L}\p{N}_./#-]+)? )?(?:was|has been) created[.!]?$/iu.test(
       clause.trim(),
     )
   )

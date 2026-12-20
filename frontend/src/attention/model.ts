@@ -916,6 +916,7 @@ export function attentionAnnouncement(
 }
 
 export interface Receipt {
+  readonly lastActivityAt: number | null;
   readonly identity: { readonly harness: string; readonly sid: string };
   readonly titleText: string;
   readonly text: string;

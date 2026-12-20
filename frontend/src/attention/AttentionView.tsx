@@ -190,7 +190,7 @@ function Board({
   );
 
   async function mark(
-    row: Pick<ObservedSession, 'harness' | 'sid' | 'titleText'>,
+    row: Pick<ObservedSession, 'harness' | 'sid' | 'titleText' | 'lastActivityAt'>,
     text: string,
     undo = false,
   ) {
@@ -223,6 +223,7 @@ function Board({
       const receipt: Receipt = {
         identity,
         titleText: row.titleText,
+        lastActivityAt: row.lastActivityAt,
         text: message,
         canUndo: saved ? !undo : undo,
         rowError: !saved && !undo,
@@ -233,6 +234,8 @@ function Board({
         const store = controls.dismissalReceipts;
         store.set(recordReceipt(store.get(), id, value));
       }
+      // A newer board may have retired this dismissal while Undo was in flight.
+      if (undo && !saved && !controls.dismissalReceipts.get().has(id)) return;
       record(receipt);
       controls.announce(key, message);
       if (saved) {
@@ -355,7 +358,15 @@ function Board({
                   busy={pending === markKey(action.identity, true)}
                   disabled={pending !== undefined}
                   onUndo={() =>
-                    void mark({ ...action.identity, titleText: action.titleText }, 'Restored', true)
+                    void mark(
+                      {
+                        ...action.identity,
+                        titleText: action.titleText,
+                        lastActivityAt: action.lastActivityAt,
+                      },
+                      'Restored',
+                      true,
+                    )
                   }
                 />
               ) : null}
