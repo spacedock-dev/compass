@@ -666,7 +666,9 @@ On 2026-12-19 the page grew by 1,404 bytes to 2,678,859 bytes compared with main
 
 On 2026-12-20 the page grew by 1,100 bytes to 2,679,959 bytes compared with main to exclude saved reads from outcomes and keep listed writes visible.
 
-The packaged page may be at most **2,679,959 bytes**.
+On 2026-12-20 the page grew by 3,572 bytes to 2,683,531 bytes compared with main to recognize wrapped reads in older saved commands and checks.
+
+The packaged page may be at most **2,683,531 bytes**.
 
 Codex Steer back, delivery hints, hold receipts and source-backed goal saves package at 2,539,575
 bytes on Node 26.10.0 and pnpm 12.19.0.
