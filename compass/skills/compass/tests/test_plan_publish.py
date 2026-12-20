@@ -4339,6 +4339,38 @@ class PlanPublicationTest(PlanRepoTestCase):
                 self.assertEqual(name, plan["unknown_statuses"][line - 3]["word"])
         self.assertNotIn("status_help", plan)
 
+    def test_a_reader_can_share_diagnostics_for_every_redactor_flag(self) -> None:
+        self.assert_private_plan_statuses(
+            tuple(
+                (f"Ops {flag} ", f"synthetic{i}")
+                for i, flag in enumerate(sorted(records.MASK_FLAGS))
+            )
+        )
+
+    def test_a_reader_can_share_diagnostics_for_additional_credential_flags(self) -> None:
+        self.assert_private_plan_statuses(
+            (
+                ("Ops--passwd,", "synthetic0"),
+                ("Ops--client-secret\u2019", "synthetic1"),
+                ("Ops--access-token ", "synthetictwo"),
+                ("Ops--bearer ", "syntheticthree"),
+                ("Ops--pa\u017f\u017fphrase-", "synthetic4"),
+            )
+        )
+
+    def test_a_reader_still_sees_flags_without_values_and_ordinary_status_words(self) -> None:
+        names = ("Ops --passphrase", "--passenger review", "Phase-P review", "Ops -p")
+        text, words = self.diagnose_plan_file_statuses(names)
+        self.assertEqual(list(names), words)
+        for name in names:
+            self.assertIn(name, text)
+
+    def test_a_reader_knows_why_a_status_may_be_hidden(self) -> None:
+        text, output = self.plan_file_reports(("Ops --password synthetic",))
+        explanation = "Compass hides status labels that may contain private information."
+        self.assertIn(explanation, text)
+        self.assertIn(explanation, json.loads(output)["plan"]["status_help"])
+
     def test_a_reader_can_locate_a_withheld_plan_file_status_without_seeing_its_value(self) -> None:
         self.assert_private_plan_statuses(private_cue_statuses())
 

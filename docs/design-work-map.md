@@ -312,12 +312,14 @@ what a reader can rely on. This section holds the exact rules.
 - **Shape.** At most 64 characters, one letter at least, and only letters, combining marks, decimal
   digits, spaces, commas, apostrophes and hyphens. No hidden filler characters, token-shaped runs or
   four-digit runs.
-- **Credential flags.** `--password`, `--passwd`, `--token`, `--secret`, `--api-key` and `--apikey`
-  rule out a label when punctuation (spaces, commas, apostrophes, hyphens) and then a letter or
-  digit follow, whether or not the flag is glued to the word before it. Mixed case, a long s, a
-  dotted or dotless I and the Kelvin sign read as their ASCII letters. The page masks values after
-  a leading comma or an unfinished quote. The status screen refuses the whole label even
-  when the flag touches the preceding word, and a flag with nothing after
+- **Credential flags.** The screen uses the redactor's shared `records.MASK_FLAGS` plus
+  `--passwd`, `--client-secret`, `--access-token` and `--bearer`. A flag rules out a label when
+  spaces, commas, apostrophes or hyphens and then a letter or digit follow it. A long flag can
+  touch the preceding word. A short flag needs a boundary so `Phase-P review` stays readable.
+  The label grammar already excludes underscores. Mixed case, a long s, a
+  dotted or dotless I and the Kelvin sign read as their ASCII letters. The page masks values after a
+  leading comma or an unfinished quote; the screen refuses any flag followed by a word, and a flag
+  with nothing after
   it (`Ops --password`) or a longer word (`--secretary`) stays readable.
 - **Cues.** `Basic`, `default password`, `Token`, `Bearer`, `NTLM`, `Negotiate`, `Authorization`
   and `login` or `machine` followed by a name and `password`. Spaces or hyphens can separate the
