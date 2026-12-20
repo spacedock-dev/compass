@@ -22,6 +22,7 @@ from urllib.parse import urlparse
 
 from compass_runtime import http_api, live_lease, live_monitor, monitor_store, reading_policy
 from compass_runtime import terminal_client as client
+from compass_runtime.state import build_runtime_state
 
 from .support import SERVER_PATH, ThreadingLoopbackHTTPServer, make_config
 
@@ -127,6 +128,7 @@ class ProcessTest(unittest.TestCase):
         class Board(ThreadingLoopbackHTTPServer):
             application = types.SimpleNamespace(
                 config=config,
+                state=build_runtime_state(config, started=outer.started),
                 live_leases=outer.leases,
                 collect_json=lambda **_kwargs: ("revision", json.dumps({"sessions": outer.rows})),
             )

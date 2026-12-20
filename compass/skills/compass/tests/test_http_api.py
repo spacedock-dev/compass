@@ -8624,6 +8624,7 @@ class AnnotateRouteTest(unittest.TestCase):
                 for revision in ({}, {"expected_revision": 0}, {"expected_revision": 2}):
                     for edit in (
                         {"group": "Team"},
+                        {"group": "Team", "goal": "Ship"},
                         {"group": "Work"},
                         {"group": ""},
                         {"clear": True},

@@ -1589,7 +1589,11 @@ class RuntimeImportGraphTest(unittest.TestCase):
         # shape belongs with the producer, and it stays a DAG: `reading`
         # imports neither this module nor `state`. `sessions` for the resume
         # token a Claude Code goal is bound to; it imports only `config`.
+        # The writer and cold reads use the collector's rollout identities and
+        # incomplete-scan signal before there is a dashboard snapshot to consult.
         "compass_runtime.annotations": {
+            "compass_runtime.collectors",
+            "compass_runtime.store_coverage",
             "compass_runtime.levels",
             "compass_runtime.codex_holds",
             "compass_runtime.reading_evidence",

@@ -2474,7 +2474,7 @@ def _held(store: _Store, key: tuple[str, str]) -> dict[str, Any] | None:
     )
 
 
-def _unwritten(
+def _unwritten(  # noqa: PLR0913 - independent write guards and receipts
     config: RuntimeConfig,
     state: RuntimeState,
     store: _Store | None,
@@ -2483,6 +2483,7 @@ def _unwritten(
     expected_resume_id: str | None = None,
     expected_revision: int | None = None,
     *,
+    require_current_revision: bool = False,
     unmatched_message: str = CLAUDE_ID_UNPROVEN,
 ) -> str:
     """Why a write to this session must not go ahead, or "" when it may.
@@ -2504,7 +2505,9 @@ def _unwritten(
         native = claude_owner(config, state, key[1])
         previous = find(store.entries, *key)
         # None is a local writer. An empty string is an HTTP draft missing its
-        # proof. Older clients can still edit a known, nonzero revision.
+        # proof. Group changes and discards require a live matching revision
+        # in its place. Plain goal edits keep their existing stale-save rules.
+        current = previous["revisions"][-1]["n"] if previous and previous["revisions"] else 0
         if (
             key[1] in store.unproven
             or not native
@@ -2515,10 +2518,12 @@ def _unwritten(
                 not held
                 and expected_resume_id == ""
                 and (
-                    not previous
-                    or not previous["revisions"]
-                    or type(expected_revision) is not int
-                    or previous["revisions"][-1]["n"] != expected_revision
+                    not current
+                    or expected_revision == 0
+                    or (
+                        require_current_revision
+                        and (type(expected_revision) is not int or expected_revision != current)
+                    )
                 )
             )
         ):
@@ -3725,6 +3730,7 @@ def set_group(  # noqa: PLR0913 - independent write guards and receipts
             reason,
             expected_resume_id,
             expected_revision,
+            require_current_revision=True,
             unmatched_message=CLAUDE_GROUP_UNPROVEN,
         )
         if store is None or refused:
@@ -4292,7 +4298,15 @@ def _annotate(  # noqa: PLR0913
         # are on disk, this build cannot read them, and a save here would
         # renumber from 1 over them.
         refused = _unwritten(
-            config, state, store, key, reason, expected_resume_id, options.get("expected_revision")
+            config,
+            state,
+            store,
+            key,
+            reason,
+            expected_resume_id,
+            options.get("expected_revision"),
+            require_current_revision=group is not None,
+            unmatched_message=CLAUDE_GROUP_UNPROVEN if group is not None else CLAUDE_ID_UNPROVEN,
         )
         if store is None or refused:
             return refused
@@ -4429,6 +4443,7 @@ def _annotate(  # noqa: PLR0913
             key,
             [*others, updated],
             expected_resume_id=expected_resume_id or None,
+            unmatched_message=CLAUDE_GROUP_UNPROVEN if group is not None else CLAUDE_ID_UNPROVEN,
             reason=reason,
             diagnostic_sink=diagnostic_sink,
         )
@@ -4668,6 +4683,7 @@ def clear(  # noqa: PLR0913 - independent write guards and receipts
             reason,
             expected_resume_id,
             expected_revision,
+            require_current_revision=True,
             unmatched_message=CLAUDE_DISCARD_UNPROVEN,
         )
         if store is None or refused:

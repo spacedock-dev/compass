@@ -2639,7 +2639,9 @@ class AStaleDiscardIsRefusedTest(_ReadingRouteHandler):
         annotation_store.annotate(config, state, "claude", SHORT, goal="Drawn", now=FIRST_AT)
         annotation_store.annotate(config, other, "claude", SHORT, goal="Newer", now=FIRST_AT + 1)
 
-        answer = self._discard(config, state, expected_revision=1)
+        answer = self._discard(
+            config, state, expected_revision=1, expected_resume_id=SHORT + "-full"
+        )
 
         self.assertEqual(
             (annotation_store.OUTCOME_REFUSED, False, None, "untouched"),
