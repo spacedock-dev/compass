@@ -1490,6 +1490,10 @@ def _codex_sync_dir(folder: str) -> None:
             os.close(descriptor)
 
 
+class ReceiptSyncError(OSError):
+    """The receipt is visible, but its directory sync failed."""
+
+
 def write_receipt(path: str, body: Mapping[str, Any], *, staging_folder: str | None = None) -> None:
     """Publish a complete durable receipt exclusively."""
     folder = os.path.dirname(path) or "."
@@ -1504,7 +1508,11 @@ def write_receipt(path: str, body: Mapping[str, Any], *, staging_folder: str | N
             handle.flush()
             os.fsync(handle.fileno())
         os.link(staged, path)
-        _codex_sync_dir(folder)
+        try:
+            _codex_sync_dir(folder)
+        except OSError as error:
+            # A reader may already have acted on the link. Removing it could allow a replay.
+            raise ReceiptSyncError(*error.args) from error
 
 
 def checkpoint_root() -> str:

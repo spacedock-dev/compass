@@ -72,6 +72,56 @@ def _collect(sink: list[str]) -> Callable[..., None]:
 
 
 class GoogleSendApprovalTest(unittest.TestCase):
+    @staticmethod
+    def _review(purpose: str) -> dict[str, Any]:
+        return {
+            "purpose": purpose,
+            "recipients": ["reviewer"],
+            "model": "gemini-4-hydrogen-high",
+            "effort": "high",
+            "call_ceiling": 1,
+        }
+
+    def test_a_reviewer_cannot_prepare_a_fourth_batch(self) -> None:
+        with self.assertRaisesRegex(abstention_ledger.LedgerError, "inventory is incomplete"):
+            mark_abstention.prepare_google_send([b"screen"], **self._review("review-batch-4"))
+
+    def test_a_reviewer_can_prepare_the_third_batch(self) -> None:
+        inventory = mark_abstention.prepare_google_send(
+            [b"screen"], **self._review("review-batch-3")
+        )
+        self.assertEqual("review-batch-3", inventory["purpose"])
+        self.assertEqual([hashlib.sha256(b"screen").hexdigest()], inventory["payload_digests"])
+
+    def test_an_owner_knows_the_approval_stands_if_directory_sync_fails(self) -> None:
+        receipt = Path(self.enterContext(tempfile.TemporaryDirectory())) / "approval.json"
+        options = self._review("review-batch-1")
+        inventory = mark_abstention.prepare_google_send([b"screen"], **options)
+        with (
+            mock.patch.object(abstention_ledger, "_codex_sync_dir", side_effect=OSError),
+            self.assertRaisesRegex(abstention_ledger.LedgerError, "approval stands.*sync"),
+        ):
+            mark_abstention.approve_google_send(receipt, inventory)
+        with self.assertRaisesRegex(abstention_ledger.LedgerError, "exists"):
+            mark_abstention.approve_google_send(receipt, inventory)
+        self.assertEqual(
+            (b"screen",), mark_abstention.consume_google_send(receipt, [b"screen"], **options)
+        )
+
+    def test_an_owner_knows_the_approval_was_consumed_if_directory_sync_fails(self) -> None:
+        receipt = Path(self.enterContext(tempfile.TemporaryDirectory())) / "approval.json"
+        options = self._review("review-batch-1")
+        mark_abstention.approve_google_send(
+            receipt, mark_abstention.prepare_google_send([b"screen"], **options)
+        )
+        with (
+            mock.patch.object(abstention_ledger, "_codex_sync_dir", side_effect=OSError),
+            self.assertRaisesRegex(abstention_ledger.LedgerError, "consumed.*sync.*Do not retry"),
+        ):
+            mark_abstention.consume_google_send(receipt, [b"screen"], **options)
+        with self.assertRaisesRegex(abstention_ledger.LedgerError, "exists"):
+            mark_abstention.consume_google_send(receipt, [b"screen"], **options)
+
     def test_a_reviewer_cannot_request_a_retired_model_or_the_wrong_effort(self) -> None:
         guidance = (
             "For AGY review, use gemini-4-hydrogen-medium with effort medium or "
