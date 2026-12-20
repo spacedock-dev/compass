@@ -43,6 +43,13 @@ class ParserDigestMemoTest(unittest.TestCase):
         memo.install()
         self.addCleanup(memo.uninstall)
 
+    def test_the_memo_keeps_only_32_distinct_sources(self) -> None:
+        memo.cached_ast.cache_clear()
+        self.addCleanup(memo.cached_ast.cache_clear)
+        for value in range(33):
+            marker.parser_ast(f"value = {value}".encode())
+        self.assertEqual(32, memo.cached_ast.cache_info().currsize)
+
     def _assert_swap(self, real: Callable[[], str], current: Callable[[], str]) -> None:
         path = self.runtime / "sample.py"
         original = b"value = 1"
