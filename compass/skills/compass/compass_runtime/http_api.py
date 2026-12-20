@@ -5019,9 +5019,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
                     config,
                     adapter(
                         config,
-                        runner=runtime_observer.CheckedRunner(
-                            supervise.run, call.before_spawn, call.before_spawn
-                        ),
+                        runner=runtime_observer.CheckedRunner.for_goal(supervise.run, call),
                         on_spawn=call.on_spawn,
                     ),
                     application.clock,

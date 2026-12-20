@@ -1099,6 +1099,19 @@ class GoalCall:
     def __init__(self) -> None:
         self.stopped = threading.Event()
         self.group: supervise.Group | None = None
+        self.launch_done = threading.Event()
+        self.launch_done.set()
+
+    @contextlib.contextmanager
+    def launch(self) -> Iterator[None]:
+        # Clear before the first stop check. If Pause already passed this event,
+        # the sticky stop will refuse launch even after a Resume.
+        self.launch_done.clear()
+        try:
+            yield
+        finally:
+            # A refusal or spawn failure never reaches on_spawn.
+            self.launch_done.set()
 
     def before_spawn(self) -> None:
         if self.stopped.is_set():
@@ -1109,6 +1122,7 @@ class GoalCall:
         self.group = group
         if self.stopped.is_set():
             group.cancel()
+        self.launch_done.set()
 
     def stop_error(self) -> GoalStoppedError:
         # A cancellation signal alone does not prove every process exited.
@@ -1150,10 +1164,14 @@ def pause(config: RuntimeConfig, *, now: float) -> tuple[Status, LongPermission 
     """Order goal admission and completion against the stored pause, never the model wait."""
     directory = os.path.realpath(config.state_dir)
     with _GOAL_LOCK:
-        for call, owner in _GOALS.items():
-            if owner == directory:
-                call.stop()
-        return _store_pause(config, now=now)
+        calls = [call for call, owner in _GOALS.items() if owner == directory]
+        for call in calls:
+            call.stop()
+        result = _store_pause(config, now=now)
+    # A slow spawn must not hold up registration or completion on other boards.
+    for call in calls:
+        call.launch_done.wait()
+    return result
 
 
 def _store_pause(config: RuntimeConfig, *, now: float) -> tuple[Status, LongPermission | None]:

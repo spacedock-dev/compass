@@ -117,6 +117,8 @@ shell. It stops every model call Compass makes, and these are all of them:
 
 A call that has not started is refused until you press Resume AI use on the board.
 Pause stops calls already running, including Find goal and Codex goal summaries.
+If either is starting, Compass waits until the launch fails or it can ask the program to stop
+before it confirms the pause. It does not wait for the model's answer.
 If Compass cannot confirm that a goal call stopped, it warns you that the call may still be running.
 Compass ignores late replies. It cannot take back text already sent. Resume starts no calls. To retry,
 press Find goal or Summarize this session again after you resume. Charged attempts still
