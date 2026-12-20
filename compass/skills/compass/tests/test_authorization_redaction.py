@@ -1654,6 +1654,20 @@ class AReaderSharingCopiedCommands(unittest.TestCase):
         for gap in ("\r", "\n"):
             self.check_readable(f"Authorization: \u0392asic{gap}Next sentence")
 
+    def test_a_reader_sees_the_flag_name_and_no_value_after_an_intervening_tag(self) -> None:
+        for join in ("\u202e", "\u200c", "\u200b"):
+            self.assertEqual(
+                "Use --token …REDACTED next", records.mask_prose(f"Use --token{join}winter next")
+            )
+            self.check_private(f"Use --token{join}<header> SynthQ1w2e3r4 next", "SynthQ1w2e3r4")
+            for tail in ("", " next"):
+                raw = f"Use --token{join}<SynthQ1w2e3r4>{tail}"
+                self.assertNotIn("SynthQ1w2e3r4", records.redact_secrets(raw))
+        self.assertEqual(
+            "Use --password ,…REDACTED next",
+            records.redact_secrets("Use --password ,<header> next"),
+        )
+
     def test_a_reader_can_paste_long_flags_joined_by_invisible_characters(self) -> None:
         for code in (
             0x034F,

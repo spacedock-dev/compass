@@ -1273,6 +1273,9 @@ _FLAG_START = re.compile(
 )
 _FLAG_ARGUMENT = re.compile(rf"{_JOINED_FLAG}(?:{_FLAG_SEPARATOR}(?P<value>.*))?")
 _FLAG_INVISIBLE = re.compile(rf"(?<![\w-])({_JOINED_FLAG})(?:{_FLAG_CONTROL_JOIN})")
+# A slash command also reads tags as spaces. Masking the tag alone
+# before that reading would leave the flag's actual argument visible.
+_FLAG_TAGS = re.compile(r"(?:</?[a-z][a-z0-9_-]*/?>[ \t]*+)++", re.IGNORECASE)
 _FLAG_COMMA = re.compile(r",[ \t]*")
 _FLAG_BARE = re.compile(r"""[^\s"'\x60,;&)]++""")
 
@@ -1296,6 +1299,9 @@ def _flag_fallbacks(text: str, source_slice: Callable[[int, int], str] | None) -
             and _MASK_PROSE_LINE_BREAK.search(source_slice(flag.end() + 1, first))
         ):
             continue
+        tags = _FLAG_TAGS.match(text, first) if control else None
+        if tags and tags.end() < len(text):
+            first = tags.end()
         quote = text[first]
         if quote in "'\"":
             first += 1
@@ -1339,9 +1345,10 @@ def _flag_fallbacks(text: str, source_slice: Callable[[int, int], str] | None) -
                 # Only a control match covers the whole remaining run.
                 if control:
                     bare_end = last
+            body = tags.start() if tags else first
             found.append(
                 _secret_span(
-                    flag.start(), last, text[flag.start() : first] + _SECRET_MARKER, contextual=True
+                    flag.start(), last, text[flag.start() : body] + _SECRET_MARKER, contextual=True
                 )
             )
     return found
@@ -4081,7 +4088,7 @@ def _mask_words(  # noqa: PLR0915 - one branch per masked form, read in one pass
             continue
         if flag["control"]:
             extra_values.append(index)
-        empty_join = flag["control"] and not flag["value"]
+        empty_join = flag["control"] and (not flag["value"] or _FLAG_TAGS.fullmatch(flag["value"]))
         separate = flag["value"] is None or bool(empty_join)
         at = index + separate
         if at >= len(words):
@@ -4286,14 +4293,15 @@ def mask_prose(text: str, *, preserve_layout_if_unmasked: bool = False) -> str:
     def control(ch: str) -> bool:
         return unicodedata.category(ch) == "Cc" and ch not in _LINE_BREAKS
 
-    # Keep a control in the shape view before stripping invisible characters.
-    # It becomes a space in the rendered text, even for an unfinished flag.
+    # A space retains a long flag's name in excerpts. The short form
+    # still needs the control to distinguish it from ordinary -p options.
+    def flag_separator(match: re.Match[str]) -> str:
+        if match[1] == "-p" or _FLAG_TAGS.match(match.string, match.end()):
+            return match[1] + "\x00"
+        return match[1] + " "
+
     source = text
-    original = (
-        _FLAG_INVISIBLE.sub(r"\1" + "\x00", text)
-        if ("--" in text or "-p" in text) and _MASK_INVISIBLE.search(text)
-        else text
-    )
+    original = _FLAG_INVISIBLE.sub(flag_separator, text) if "--" in text or "-p" in text else text
     invisible = [match.span() for match in _MASK_INVISIBLE.finditer(original)]
     text, cuts, removed = _view(original, invisible) if invisible else (original, [], [])
 
