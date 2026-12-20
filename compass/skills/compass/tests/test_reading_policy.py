@@ -135,6 +135,16 @@ class ReadingPolicyTest(unittest.TestCase):
         one.assert_called_once_with(0.75)
         two.assert_called_once_with(0.0)
 
+    def test_a_reader_keeps_the_warning_until_both_pause_sweeps_finish(self) -> None:
+        with reading_policy.pause_sweep(self.config):
+            reading_policy.pause(self.config, now=100)
+            with reading_policy.pause_sweep(self.config):
+                reading_policy.pause(self.config, now=101)
+            self.assertEqual(
+                "sweep", reading_policy.status(self.config, now=102).get("pause_pending")
+            )
+        self.assertNotIn("pause_pending", reading_policy.status(self.config, now=103))
+
     def test_independent_stops_stay_with_their_home_until_each_settles(self) -> None:
         other, _ = make_runtime(state_dir=Path(self.home.name) / "other")
         reading_policy.pause(self.config, now=100)

@@ -1214,6 +1214,20 @@ _PENDING_LOCK = threading.Lock()
 _PENDING: dict[str, dict[threading.Event, str]] = {}
 
 
+@contextlib.contextmanager
+def pause_sweep(config: RuntimeConfig) -> Iterator[None]:
+    # Polls can see the committed pause before we have found every launch.
+    # Give overlapping sweeps separate signals, just like individual writes.
+    directory = os.path.realpath(config.state_dir)
+    done = threading.Event()
+    with _PENDING_LOCK:
+        _PENDING.setdefault(directory, {})[done] = "sweep"
+    try:
+        yield
+    finally:
+        done.set()
+
+
 def _attach_pending(config: RuntimeConfig, answer: Status) -> None:
     with _PENDING_LOCK:
         directory = os.path.realpath(config.state_dir)

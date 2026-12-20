@@ -1230,6 +1230,25 @@ export const RefusedTooLarge: Story = {
   },
 };
 
+export const ReaderWaitsWhilePauseChecksForWrites: Story = {
+  render: () => (
+    <SummaryPage
+      ended={false}
+      grant={grant({ consent: false, reason: 'model-calls-paused', pause_pending: 'sweep' })}
+      summary={storedSummary()}
+    />
+  ),
+  play: async ({ canvasElement }) => {
+    const region = await card(canvasElement);
+    await stateOf(region, 'blocked');
+    await expect(region).toHaveTextContent(
+      'Compass cannot yet confirm that a model call has stopped.',
+    );
+    await expect(region).toHaveTextContent('If the warning stays, leave AI use paused.');
+    await expect(region).not.toHaveTextContent('Nothing is sent');
+  },
+};
+
 export const SummaryStillStopping: Story = {
   render: () => (
     <SummaryPage

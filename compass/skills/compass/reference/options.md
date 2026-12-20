@@ -122,7 +122,7 @@ across all such calls. If any are still pending, the pause holds. Wait for the w
 board to clear before you resume. If the warning stays, leave AI use paused. On the computer
 running Compass, check whether the command is still running. If you can't tell, ask the person
 who runs Compass to check before you resume. Compass withholds prompts it has yet to send,
-even if the program fails to stop.
+even if the program fails to stop. A send already in progress can still finish.
 If Compass cannot confirm that a goal call stopped, it warns you that the call may still be running.
 
 Pause also stops Find goal and goal summaries while Compass prepares the request or checks the
@@ -131,8 +131,10 @@ nothing from that request, even for child sessions.
 
 Compass ignores late replies. It cannot take back text already sent. Resume starts no calls. To retry,
 press Find goal or Summarize this session again after you resume. Charged attempts still
-count against the rolling cap. `--no-observer-model` refuses the same calls for a whole run
-instead of until you resume. Turn off summaries is separate and covers session summaries only.
+count against the rolling cap. If you pause before Compass records a session summary attempt,
+that attempt costs no slot, even if you resume right away.
+`--no-observer-model` refuses the same calls for a whole run instead of until you resume.
+Turn off summaries is separate and covers session summaries only.
 
 A Find goal or goal summary press still on its way when you pause expires even if you resume
 before it arrives. The page sends the board's `reading.pause_id` (or `summaries.pause_id` when
@@ -141,7 +143,8 @@ annotations are off) as `pause_id` in the Find goal body or the goal summary que
 If Compass cannot read permission for a goal summary, it returns 503 `store-unavailable`
 before collecting the session or saving anything. Try Summarize this session again.
 An expired press after Resume returns 409 `stopped-by-pause` without a charge or save. While
-paused, `pause_pending` on the same policy names a pending `search`, `summary` or `check`.
+paused, `pause_pending` on the same policy can say `sweep` while Compass checks for calls
+in progress. It names a pending `search`, `summary` or `check` if one still needs to stop.
 
 ## Daily release lookup
 

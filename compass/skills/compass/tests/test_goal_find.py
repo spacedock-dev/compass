@@ -1315,6 +1315,54 @@ class FindGoalRouteTest(unittest.TestCase):
                 release.set()
         self.assertNotIn("pause_pending", reading_policy.status(config, now=NOW))
 
+    def test_a_reader_sees_the_first_poll_warn_while_pause_checks_a_failed_kill(self) -> None:
+        config, state = self._runtime(collect_memo_sec=60)
+        group = runtime_supervise.Group(mock.Mock())
+        entered, finish = threading.Event(), threading.Event()
+        stream = mock.Mock()
+        polls: list[Any] = []
+        launches = live_monitor.launches
+
+        def write(_data: str) -> None:
+            entered.set()
+            finish.wait(10)
+
+        def poll(runtime: Any) -> Any:
+            polls.append(self._post(port, None, path="/api/data?all=1")[1])
+            return launches(runtime)
+
+        stream.write.side_effect = write
+        with (
+            mock.patch.object(group, "_kill", return_value=False),
+            mock.patch.object(live_monitor, "launches", side_effect=poll),
+            self._serving(self._app(config, state)) as port,
+            ThreadPoolExecutor(1) as pool,
+            self.assertRaises(reading_policy.GoalStoppedError),
+            reading_policy.goal_call(config) as call,
+        ):
+            _, before = self._post(port, None, path="/api/data?all=1")
+            call.on_spawn(group)
+            writer = pool.submit(runtime_supervise._feed, stream, "synthetic", group)
+            try:
+                self.assertTrue(entered.wait(5))
+                _, response = self._post(
+                    port,
+                    {"consent": "off", "press": True, "observer_model": 1},
+                    path="/api/reading",
+                )
+                self.assertFalse(writer.done())
+                polls.append(self._post(port, None, path="/api/data?all=1")[1])
+            finally:
+                finish.set()
+            writer.result(timeout=5)
+        self.assertFalse(before["reading"]["off"])
+        self.assertTrue(polls[0]["reading"]["off"])
+        for lane in ("reading", "summaries"):
+            self.assertEqual("sweep", polls[0][lane].get("pause_pending"))
+            self.assertEqual("search", polls[1][lane].get("pause_pending"))
+        self.assertEqual("search", response["reading"].get("pause_pending"))
+        self.assertNotIn("pause_pending", reading_policy.status(config, now=NOW))
+
     def test_a_reader_waits_for_an_in_progress_prompt_even_if_the_kill_fails(self) -> None:
         config, state = self._runtime()
         group = runtime_supervise.Group(mock.Mock())
