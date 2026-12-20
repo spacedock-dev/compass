@@ -283,9 +283,13 @@ class ClaimTest(TempDirTest):
         script = self.root / "scripts/codex_parser_stamp.py"
         script.parent.mkdir()
         (self.root / "io.py").touch()
+        # Python 3.12 raises RuntimeError resolving a symlink loop; later versions do not.
+        (self.root / "loop").symlink_to("loop")
         for program in (
             None,
             "pass",
+            "print('io.py'); raise SystemExit(1)",
+            "print('loop')",
             "print('../outside.py')",
             "print('could not read file inventory')",
             "print('io.py'); print('missing.py')",
@@ -304,6 +308,16 @@ class ClaimTest(TempDirTest):
                 assert_refused()
         with mock.patch("subprocess.run", side_effect=OSError):
             assert_refused()
+
+    def test_a_checkout_reached_through_a_symlink_still_lists_its_fingerprint(self) -> None:
+        real = self.root / "real"
+        (real / "scripts").mkdir(parents=True)
+        (real / "io.py").touch()
+        (real / "scripts/codex_parser_stamp.py").write_text("print('io.py')", encoding="utf-8")
+        alias = self.root / "alias"
+        alias.symlink_to(real, target_is_directory=True)
+        profile = {"surfaces": {"fingerprint_command": ["scripts/codex_parser_stamp.py"]}}
+        self.assertEqual(surface_lock.stamp_files(alias, profile), ["io.py"])
 
     def test_claim_records_the_surfaces_from_the_diff_and_flags_a_shared_one(self) -> None:
         _, clone = make_repo(self.root)
