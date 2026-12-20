@@ -846,7 +846,7 @@ def reconcile_directions(
     return _merge(kept, incoming)
 
 
-def update(
+def update(  # noqa: PLR0913 - a pending refresh previews the same bounded merge
     config: RuntimeConfig,
     state: RuntimeState,
     project: str,
@@ -856,8 +856,9 @@ def update(
     *,
     now: float | None = None,
     source_scans: Mapping[str, Mapping[str, Any]] | None = None,
+    persist: bool = True,
 ) -> dict[str, Any]:
-    """Merge current source-backed meaning into the durable bounded history."""
+    """Merge into bounded history, optionally previewing a pending refresh in memory."""
     facts = semantic.get("facts")
     work_rows = semantic.get("work_items")
     work_items = (
@@ -930,7 +931,7 @@ def update(
             )[:MAX_PROJECTS]
             payload["projects"] = {key: projects[key] for key in ranked}
         _fit(payload, config.semantic_history_read_cap_bytes)
-        persisted = _write(config, payload)
+        persisted = persist and _write(config, payload)
         # What is on disk now: none when the write failed or the cap evicted this very bucket.
         mark = mark_of(payload, project) if persisted else None
         kept = payload["projects"].get(project)

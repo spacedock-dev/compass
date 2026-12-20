@@ -29,6 +29,7 @@ import subprocess
 import tempfile
 import threading
 import time
+import weakref
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final, NamedTuple, Protocol
@@ -1297,7 +1298,7 @@ def _cleanup_claude_output(output: BinaryIO | None, descriptor: int, path: str) 
 class CodexGoalModel:
     """One bounded, ephemeral Codex call for an observer goal line."""
 
-    def __init__(
+    def __init__(  # noqa: PLR0913 - share the refresh across child and parent calls
         self,
         config: RuntimeConfig,
         *,
@@ -1306,6 +1307,7 @@ class CodexGoalModel:
         child_assignment: bool = False,
         consent: bool = False,
         session_key: str = "",
+        goal_call: reading_policy.GoalCall | None = None,
         resolve_destination: Callable[[], str] | None = None,
         clock: Callable[[], float] = time.time,
     ) -> None:
@@ -1321,6 +1323,7 @@ class CodexGoalModel:
         self.child_assignment = child_assignment
         self.consent = consent
         self.session_key = session_key
+        self.goal_call = goal_call
         self.notice: reading_policy.Notice | None = None
         self.status = self._refusal() or (
             "not-run" if consent and session_key else "consent-required"
@@ -1389,6 +1392,16 @@ class CodexGoalModel:
             raise reading_policy.RefusedError(reading_policy.status(self.config, now=self.clock()))
 
     def _invoke(self, recent_text: str, entity_stage: str) -> str | None:
+        with (
+            contextlib.nullcontext(self.goal_call)
+            if self.goal_call is not None
+            else reading_policy.goal_call(self.config)
+        ) as call:
+            return self._summarize(recent_text, entity_stage, call)
+
+    def _summarize(
+        self, recent_text: str, entity_stage: str, call: reading_policy.GoalCall
+    ) -> str | None:
         instruction = (
             "Summarize the child worker's current concrete assignment in at most 12 words. "
             "Describe what it is changing now, not its validation or deployment procedure. "
@@ -1420,17 +1433,16 @@ class CodexGoalModel:
             self.status = SETTINGS_REFUSED
             return None
         try:
-            with reading_policy.goal_call(self.config) as call:
-                enhanced, status = codex_exec(
-                    self.config,
-                    prompt,
-                    output_cap_bytes=self.config.observer_goal_cap_chars * 4,
-                    runner=CheckedRunner.for_goal(self.runner, call),
-                    on_spawn=call.on_spawn,
-                    binary_resolver=self.binary_resolver,
-                    timeout=OBSERVER_MODEL_TIMEOUT_SEC,
-                    before_call=lambda: self._note(call),
-                )
+            enhanced, status = codex_exec(
+                self.config,
+                prompt,
+                output_cap_bytes=self.config.observer_goal_cap_chars * 4,
+                runner=CheckedRunner.for_goal(self.runner, call),
+                on_spawn=call.on_spawn,
+                binary_resolver=self.binary_resolver,
+                timeout=OBSERVER_MODEL_TIMEOUT_SEC,
+                before_call=lambda: self._note(call),
+            )
         except reading_policy.RefusedError as exc:
             # A stored off is named as one, though the cap outranks it in the answer.
             self.status = "model-calls-paused" if exc.answer["off"] else exc.answer["reason"]
@@ -2285,6 +2297,38 @@ def sidecar_path(config: RuntimeConfig, harness: str, sid: str) -> str | None:
     if os.path.dirname(os.path.normpath(path)) != os.path.normpath(root):
         return None
     return path
+
+
+_SIDECAR_LOCK = threading.Lock()
+_SIDECAR_LOCKS: weakref.WeakValueDictionary[str, threading.Lock] = weakref.WeakValueDictionary()
+
+
+def publish_sidecar(config: RuntimeConfig, harness: str, sid: str, sidecar: dict[str, Any]) -> bool:
+    return publish_family(config, {(harness, sid): sidecar})
+
+
+def publish_family(
+    config: RuntimeConfig,
+    sidecars: dict[tuple[str, str], dict[str, Any]],
+    on_accept: Callable[[], object] | None = None,
+) -> bool:
+    # A slower page may finish after a later press. Check every sibling before
+    # writing any, and order history with the same decision on this board.
+    directory = os.path.realpath(config.state_dir)
+    with _SIDECAR_LOCK:
+        lock = _SIDECAR_LOCKS.setdefault(directory, threading.Lock())
+    with lock:
+        for identity, sidecar in sidecars.items():
+            stored = (read_sidecar(config, *identity) or {}).get("observed_at")
+            if isinstance(stored, (int, float)) and stored > sidecar["observed_at"]:
+                return False
+        saved = True
+        for identity, sidecar in sidecars.items():
+            if write_sidecar(config, *identity, sidecar) is None:
+                saved = False
+        if on_accept is not None:
+            on_accept()
+        return saved
 
 
 def write_sidecar(
