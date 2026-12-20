@@ -248,21 +248,22 @@ class AnnotationStoreTest(unittest.TestCase):
             ),
         )
         entries = annotation_store.load(self.config)
-        for collision in (False, True):
-            with self.subTest(collision=collision):
+        for collision, undeclared, advice in (
+            (False, False, annotation_store.CODEX_SCAN_INCOMPLETE),
+            (False, True, annotation_store.CODEX_UNDECLARED),
+            (True, True, annotation_store.CODEX_ID_COLLISION),
+        ):
+            with self.subTest(advice=advice):
                 row: Any = {"harness": "codex", "sid": "abc"}
                 aggregate._attach_annotations(
                     [row],
                     entries,
                     codex_unverified=frozenset({"abc"}),
+                    codex_undeclared=frozenset({"abc"}) if undeclared else frozenset(),
                     codex_collisions=frozenset({"abc"}) if collision else frozenset(),
                 )
-                self.assertEqual(
-                    annotation_store.CODEX_ID_COLLISION
-                    if collision
-                    else annotation_store.CODEX_SCAN_INCOMPLETE,
-                    row["annotation_binding_why"],
-                )
+                self.assertEqual(advice, row["annotation_binding_why"])
+                self.assertEqual("", row["annotation_goal_why"])
                 self.assertEqual(
                     ("", None, None),
                     (row["annotation_goal"], row["group"], row["annotation_revision"]),

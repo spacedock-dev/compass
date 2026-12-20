@@ -268,6 +268,7 @@ class RuntimeState:
     codex_note_paths: dict[str, str] = field(default_factory=dict)
     codex_scan_generation: int = 0
     codex_unverified: frozenset[str] = frozenset()
+    codex_undeclared: frozenset[str] = frozenset()
     # Only the Claude keys held for lack of ownership proof get an identity warning.
     annotations_unproven: frozenset[str] = frozenset()
     # When a dashboard tab last reported a working notification lane in itself,

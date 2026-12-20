@@ -687,6 +687,7 @@ def _attach_annotations(  # noqa: PLR0913 - collection inputs and independent st
     damaged: frozenset[tuple[str, str]] = frozenset(),
     codex_collisions: frozenset[str] = frozenset(),
     codex_unverified: frozenset[str] = frozenset(),
+    codex_undeclared: frozenset[str] = frozenset(),
     unproven: frozenset[str] = frozenset(),
     claude_owners: Mapping[str, str | None] | None = None,
     configured_prompt_bytes: int | None = None,
@@ -718,7 +719,8 @@ def _attach_annotations(  # noqa: PLR0913 - collection inputs and independent st
         if harness == "codex" and isinstance(sid, str) and sid.strip() in codex_collisions:
             entry, binding, unreadable = None, annotation_store.CODEX_ID_COLLISION, True
         elif harness == "codex" and sid in codex_unverified:
-            entry, binding, unreadable = None, annotation_store.CODEX_SCAN_INCOMPLETE, True
+            entry, unreadable = None, True
+            binding = annotation_store.codex_advice(sid, codex_undeclared)
         elif refusal := annotation_store.session_id_refusal(harness, sid):
             binding, unreadable = refusal, True
         elif annotation_store.claude_prefix(harness, sid) and (
@@ -1086,9 +1088,17 @@ class Application:
             generation=codex_scan.generation,
             scan=codex_scan,
         )
+        # A refused first save can leave a write target in the identity check
+        # even when there is no store. Only a stored note can be withheld.
+        codex_notes = frozenset(e["sid"] for e in annotation_entries if e["harness"] == "codex")
+        codex_notes |= {sid for harness, sid in state.annotations_held if harness == "codex"}
         # A busy store can leave refresh using cached notes. This board's
         # own rollout still needs a declaration before it can carry one.
-        unverified = state.codex_unverified | codex_scan.unverified_roots()
+        roots = codex_scan.unverified_roots()
+        unverified = (state.codex_unverified | roots) & codex_notes
+        undeclared = state.codex_undeclared
+        if not codex_scan.incomplete:
+            undeclared |= roots
         annotation_entries = annotation_store.without_codex_collisions(
             annotation_entries, collisions | unverified
         )
@@ -1131,7 +1141,8 @@ class Application:
             held=state.annotations_held if config.annotations_enabled else frozenset(),
             codex_collisions=collisions,
             # Another locked check may have displaced a note since the filter.
-            codex_unverified=unverified | state.codex_unverified,
+            codex_unverified=unverified | (state.codex_unverified & codex_notes),
+            codex_undeclared=undeclared | state.codex_undeclared,
             damaged=state.annotations_damaged,
             unproven=state.annotations_unproven if config.annotations_enabled else frozenset(),
             claude_owners=state.claude_transcript_owners if config.annotations_enabled else None,

@@ -479,6 +479,10 @@ CODEX_SCAN_INCOMPLETE = (
     "Compass cannot match this goal to one Codex session yet. "
     "The session check was incomplete. Try again."
 )
+CODEX_UNDECLARED = (
+    "Compass couldn't verify this session from the first record of its Codex file. "
+    "Restore the original Codex session file and refresh Compass."
+)
 CODEX_ID_UNPROVEN = (
     "Compass cannot match this goal to one Codex session. Keep a copy of your goal outside Compass."
 )
@@ -2573,7 +2577,9 @@ def _unwritten(  # noqa: PLR0913 - independent write guards and receipts
     if key[0] == "codex" and key[1] in state.codex_collisions | state.codex_unverified:
         return _unmatched(
             reason,
-            CODEX_ID_COLLISION if key[1] in state.codex_collisions else CODEX_SCAN_INCOMPLETE,
+            CODEX_ID_COLLISION
+            if key[1] in state.codex_collisions
+            else codex_advice(key[1], state.codex_undeclared),
         )
     held = _held(store, key)
     # Even repeats and empty labels acknowledge a save without reaching _commit.
@@ -2642,6 +2648,10 @@ def remember_codex_paths(
             state.codex_conflict_paths.setdefault(raw.strip(), {}).setdefault(raw, set()).add(path)
 
 
+def codex_advice(sid: str, undeclared: frozenset[str]) -> str:
+    return CODEX_UNDECLARED if sid in undeclared else CODEX_SCAN_INCOMPLETE
+
+
 def _check_codex(
     config: RuntimeConfig,
     state: RuntimeState,
@@ -2660,7 +2670,7 @@ def _check_codex(
     if not keys:
         state.codex_note_paths.clear()
         return frozenset()
-    previous = state.codex_collisions | state.codex_unverified
+    previous = state.codex_collisions | state.codex_unverified, state.codex_undeclared
     try:
         scan = scan or codex.RolloutScan()
         # A session request can reuse its scan across two views. Another
@@ -2676,7 +2686,8 @@ def _check_codex(
         remember_codex_paths(state, scan.witnesses(), state.codex_collisions)
         # The collector falls back to the filename UUID for an unreadable head.
         missing = {sid.strip() for sid, _, _, meta in rollouts if not meta}
-        missing.update(scan.unverified_roots())
+        undeclared = scan.unverified_roots()
+        missing.update(undeclared)
         # History includes departed sessions. A path now occupied by a
         # different session is stronger evidence than an absent file.
         occupied = {path for _, _, path, _ in rollouts}
@@ -2686,13 +2697,17 @@ def _check_codex(
                 paths[sid] = found[sid][1]
             elif paths.get(sid) in occupied:
                 missing.add(sid)
+        # An empty sibling can block a match even when another file declares
+        # the session. Only advise restoring the file when no declaration won.
+        undeclared.update(missing - ids)
         state.codex_note_paths = paths
         failed = scan.incomplete
     except Exception:  # noqa: BLE001 - match the collector's failure boundary
         failed = True
     state.codex_unverified = keys if failed else keys & missing
+    state.codex_undeclared = frozenset() if failed else keys & undeclared
     withheld = state.codex_collisions | state.codex_unverified
-    if withheld != previous:
+    if (withheld, state.codex_undeclared) != previous:
         state.snapshot.clear()
     return withheld & keys
 
@@ -2948,6 +2963,7 @@ def published(
             CODEX_ID_UNPROVEN,
             CODEX_ID_COLLISION,
             CODEX_SCAN_INCOMPLETE,
+            CODEX_UNDECLARED,
             SESSION_ID_UNPROVEN,
         ):
             goal_why = ""
