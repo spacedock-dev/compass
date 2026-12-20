@@ -62,7 +62,9 @@ used. Compass checks for both spellings even outside the usual time window.
 If it finds both, it keeps the note on disk and won't show, send, change or
 discard it. Open Show all again when only one spelling remains. If Compass
 detects an incomplete scan or finds neither spelling, the conflict stays open
-even with Work map off.
+even with Work map off. If a file that showed the other spelling is still
+there, Compass needs to read its session ID again. A filename alone can't
+resolve the conflict.
 If Compass can't finish checking session IDs, try again. If only the plain id
 was ever visible to Compass, the note may belong to another session.
 

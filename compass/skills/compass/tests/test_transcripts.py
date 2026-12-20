@@ -1143,6 +1143,30 @@ class CodexInstructionTest(unittest.TestCase):
             path.write_text("".join(json.dumps(e) + "\n" for e in entries), encoding="utf-8")
             return runtime_transcripts.codex_instruction(config, state, str(path))
 
+    def test_codex_atomic_replacement_resets_plan_and_prompt(self) -> None:
+        config, state = make_runtime()
+        with tempfile.TemporaryDirectory() as home:
+            path = Path(home, "rollout.jsonl")
+            for word in ("Old", "New"):
+                plan = {
+                    "type": "response_item",
+                    "payload": {
+                        "type": "function_call",
+                        "name": "update_plan",
+                        "arguments": {"plan": [{"step": word, "status": "pending"}]},
+                    },
+                }
+                new = path.with_suffix(".new")
+                new.write_text(json.dumps(self._user_old(0, word)) + "\n" + json.dumps(plan) + "\n")
+                os.utime(new, (100, 100))
+                new.replace(path)
+                self.assertEqual(
+                    word, runtime_transcripts.codex_instruction(config, state, str(path))["title"]
+                )
+                self.assertEqual(
+                    word, runtime_transcripts.codex_plan(config, state, str(path))[0]["subject"]
+                )
+
     def test_prompt_eligibility_uses_the_source_body_not_the_clipped_title(self) -> None:
         for prompt, accepted in (
             ("continue", False),

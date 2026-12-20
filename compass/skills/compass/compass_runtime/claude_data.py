@@ -638,7 +638,7 @@ def codex_session_goal(
     config: RuntimeConfig, state: RuntimeState, path: str, sid: str
 ) -> dict[str, Any] | None:
     """The `/goal` a Codex rollout holds, with Codex's own `complete` on it where recorded."""
-    goal = session_goal(config, state, path, "codex")
+    goal = session_goal(config, state, path, "codex", sid=sid)
     verdict = codex_goal_verdict(config, state, sid, goal)
     return {**goal, "verdict": verdict} if goal is not None and verdict is not None else goal
 
@@ -776,8 +776,16 @@ def _after_verdict(state: GoalState, words: str, at: float | None, reason: str) 
     return {**state, "goal": {**goal, "verdict": verdict}}
 
 
+def _goal_file(
+    state: RuntimeState, path: str, harness: str, sid: str
+) -> tuple[os.stat_result, tuple[Any, ...] | None]:
+    info = os.stat(path)
+    owner = (info.st_dev, sid, state.codex_key(path, info)[4]) if harness == "codex" else None
+    return info, owner
+
+
 def session_goal(
-    config: RuntimeConfig, state: RuntimeState, path: str, harness: str = "claude"
+    config: RuntimeConfig, state: RuntimeState, path: str, harness: str = "claude", *, sid: str = ""
 ) -> dict[str, Any] | None:
     """The `/goal` this Claude, Codex or Antigravity session holds, `{"text", "at"}`, or None.
 
@@ -801,7 +809,7 @@ def session_goal(
     """
     key = f"session-goal:{path}"
     try:
-        stat = os.stat(path)
+        stat, owner = _goal_file(state, path, harness, sid)
     except OSError:
         with state.cache_lock:
             state.metadata_cache.pop(key, None)
@@ -814,6 +822,8 @@ def session_goal(
     if (
         cached is not None
         and cached.get("ino") == stat.st_ino
+        and cached.get("owner") == owner
+        and (owner is None or owner[2] is not None or cached["size"] == stat.st_size)
         and cached["size"] <= stat.st_size
         and (cached["size"] < stat.st_size or cached["mtime_ns"] == stat.st_mtime_ns)
         and cached["pos"] <= stat.st_size
@@ -868,6 +878,7 @@ def session_goal(
                 "size": stat.st_size,
                 "mtime_ns": stat.st_mtime_ns,
                 "pos": pos,
+                "owner": owner,
                 **goal_state,
                 "seen": seen,
                 "headless": headless,
@@ -931,21 +942,28 @@ def _cached_goal_state(cached: dict[str, Any]) -> GoalState:
     return {key: cached.get(key) for key in ("goal", "gave_up", "cleared")}
 
 
-def _goal_ending(state: RuntimeState, path: str, key: str) -> dict[str, Any] | None:
+def _goal_ending(state: RuntimeState, path: str, key: str, sid: str = "") -> dict[str, Any] | None:
     with state.cache_lock:
         cached = state.metadata_cache.get(f"session-goal:{path}")
+    if sid:
+        try:
+            info, owner = _goal_file(state, path, "codex", sid)
+        except OSError:
+            return None
+        if not cached or cached.get("owner") != owner or cached["ino"] != info.st_ino:
+            return None
     value = cached.get(key) if cached else None
     return dict(value) if value is not None else None
 
 
-def session_goal_cleared(state: RuntimeState, path: str) -> dict[str, Any] | None:
+def session_goal_cleared(state: RuntimeState, path: str, *, sid: str = "") -> dict[str, Any] | None:
     """`{"at"}` when the last `session_goal` read saw this session clear its goal and none since.
 
     Read from the same cache entry, so call it after `session_goal`. None means no clear was seen
     in the bytes read, which is unknown and not "was not cleared": a cold read that starts
     mid-file publishes only what it saw.
     """
-    return _goal_ending(state, path, "cleared")
+    return _goal_ending(state, path, "cleared", sid)
 
 
 def session_goal_gave_up(state: RuntimeState, path: str) -> dict[str, Any] | None:

@@ -406,6 +406,58 @@ class APersonUsesTheirGoal(LeaseRoute):
         self.assertEqual((0, "Group saved.", ""), (code, out.strip(), err))
         self.assertEqual("Work", self.entry()["group"])
 
+    def test_a_reader_edits_a_mixed_case_full_id_without_resume_proof(self) -> None:
+        self.session.rows.extend(set_goal(START.timestamp() + 100))
+        self.session.save(self.path)
+        for native in (SID.upper(), SHORT + "-ABCD-4000-8000-000000000001"):
+            self.state.snapshot.clear()
+            prefix = native[:8]
+            self.path = self.path.rename(self.path.with_suffix(".tmp")).rename(
+                self.path.with_name(native + ".jsonl")
+            )
+            self.assertTrue(annotation_store.save(self.config, ()))
+            self.assertEqual(
+                "stored",
+                annotation_store.annotate(
+                    self.config, self.state, "claude", prefix, goal="Earlier"
+                ),
+            )
+            with self.serving(self.app(sid=prefix, resume_id=None)) as port:
+                for option, edit, selector in (
+                    ("--goal", "Current", native),
+                    ("--set-group", "Work", native.swapcase()),
+                    ("--goal", "--clear", native.swapcase()),
+                    ("--goal", "--adopt", native),
+                ):
+                    with (
+                        self.subTest(native=native, edit=edit),
+                        mock.patch.object(
+                            terminal_client, "post", wraps=terminal_client.post
+                        ) as post,
+                    ):
+                        code, _, err = self.command(
+                            port, option, edit, "--session", "claude:" + selector
+                        )
+                        self.assertEqual((0, ""), (code, err))
+                        proof = post.call_args.args[2]["expected_resume_id"]
+                        if option == "--set-group":
+                            self.assertEqual(selector.lower(), proof.lower())
+                        else:
+                            self.assertEqual(selector, proof)
+                entry = annotation_store.find(annotation_store.load(self.config), "claude", prefix)
+                assert entry
+                self.assertEqual(native, entry["claude_id"])
+                self.assertEqual(CONDITION, entry["revisions"][-1]["goal"])
+
+    def test_a_reader_cannot_use_a_full_id_to_choose_between_two_prefix_owners(self) -> None:
+        self.path.with_name(SID[:-1] + "2.jsonl").write_bytes(self.path.read_bytes())
+        path = Path(annotation_store.store_path(self.config))
+        before = path.read_bytes()
+        with self.serving(self.app(resume_id=None)) as port:
+            code, _, _ = self.command(port, "--goal", "Late", "--session", "claude:" + SID.upper())
+            self.assertEqual(1, code)
+        self.assertEqual(before, path.read_bytes())
+
     def test_a_reader_cannot_change_the_goal_with_a_stale_full_id_and_no_resume_id(self) -> None:
         self.session.rows.extend(set_goal(START.timestamp() + 100))
         self.session.save(self.path)

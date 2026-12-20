@@ -2983,14 +2983,10 @@ class _RequestHandler(BaseHTTPRequestHandler):
             path = runtime_observer.resolve_transcript(app.config, app.state, *owner)
             return row_progress.current_transcript(app.state, owner, path) if path else None
 
-        generation = app.snapshot.generation()
+        proof = body.owners.get(owner[1]) if isinstance(body, codex.Board) else None
+
         seen = current()
-        # A replacement can invalidate the board during resolution. An
-        # absent transcript alone still permits a panel without file totals.
-        if owner[0] == "codex" and (
-            (not seen and generation != app.snapshot.generation())
-            or (seen and not paseo.codex_owner(app, seen, owner[1]))
-        ):
+        if owner[0] == "codex" and not paseo.codex_owner(app, seen, owner[1], proof):
             return 409, {"reason": "changed"}
         if owner[0] == "claude":
             paths = app.state.claude_transcript_owners
@@ -3017,11 +3013,13 @@ class _RequestHandler(BaseHTTPRequestHandler):
         )
         answer = paseo.panel(app, board, row, context, page, seen)
         after = current()
-        if seen and (
-            not after
-            or (seen.device, seen.inode) != (after.device, after.inode)
-            or after.size < seen.size
-            or (owner[0] == "codex" and not paseo.codex_owner(app, after, owner[1]))
+        if (owner[0] == "codex" and not paseo.codex_owner(app, after, owner[1], proof)) or (
+            seen
+            and (
+                not after
+                or (seen.device, seen.inode) != (after.device, after.inode)
+                or after.size < seen.size
+            )
         ):
             return 409, {"reason": "changed"}
         return (
@@ -5556,6 +5554,9 @@ class _RequestHandler(BaseHTTPRequestHandler):
             application.config,
             application.state,
             rows[0],
+            rollout=body.owners.get(sid)
+            if harness == "codex" and isinstance(body, codex.Board)
+            else None,
             source=source,
             reason=reason,
             expected_resume_id=payload.get("expected_resume_id"),

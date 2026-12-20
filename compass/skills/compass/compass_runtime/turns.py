@@ -7,13 +7,13 @@ import os
 from typing import TYPE_CHECKING, Any
 
 from . import io as runtime_io
-from . import records, sessions
+from . import records, sessions, transcripts
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
 
     from .config import RuntimeConfig
-    from .state import RuntimeState
+    from .state import CodexKey, RuntimeState
 
 
 # Record types Claude Code appends to an open, idle session with no `timestamp`.
@@ -298,6 +298,18 @@ def _snapshot(st: dict[str, Any], size: int) -> dict[str, Any]:
     return snapshot
 
 
+def _codex_key(
+    config: RuntimeConfig, state: RuntimeState, path: str, info: os.stat_result
+) -> CodexKey:
+    key = state.codex_key(path, info)
+    if key[4] is None:
+        # Direct scans can precede collection. A cold restart here would
+        # lose a model declared before a long gap outside the tail budget.
+        transcripts.codex_meta(config, state, path)
+        key = state.codex_key(path, info)
+    return key
+
+
 def scan_turns(
     config: RuntimeConfig,
     state: RuntimeState,
@@ -314,13 +326,22 @@ def scan_turns(
 
     Returns a snapshot, never the accumulator itself; see ``_snapshot``."""
     try:
-        size = os.path.getsize(path)
+        info = os.stat(path)
+        size = info.st_size
+        key = _codex_key(config, state, path, info) if harness == "codex" else None
     except OSError:
         return None
     with state.scanner_lock:
         st = state.turn_scan.get(path)
+        if st and key:
+            previous = st.get("codex_key")
+            if not previous or (
+                previous != key
+                and not (key[4] is not None and previous[4] == key[4] and previous[2] < size)
+            ):
+                st = None
         if st is None or st["pos"] > size:  # new, truncated, or rotated file
-            if len(state.turn_scan) >= config.max_cache_entries:
+            if path not in state.turn_scan and len(state.turn_scan) >= config.max_cache_entries:
                 state.turn_scan.pop(next(iter(state.turn_scan)))
             st = {
                 "pos": 0,
@@ -367,6 +388,7 @@ def scan_turns(
                 "gemini_snapshot_tail": None,
             }
             state.turn_scan[path] = st
+        st["codex_key"] = key
         if size == st["pos"]:
             return _snapshot(st, size)
         if size - st["pos"] > config.turn_scan_max_bytes:
@@ -383,7 +405,7 @@ def scan_turns(
             st["pos"] = tail_start
         with os.fdopen(runtime_io.open_harness(path), "rb") as f:
             f.seek(st["pos"])
-            data = f.read()
+            data = f.read(size - st["pos"] if key else -1)
         end = data.rfind(b"\n")
         if end < 0:
             return _snapshot(st, size)  # incomplete line, wait for more bytes

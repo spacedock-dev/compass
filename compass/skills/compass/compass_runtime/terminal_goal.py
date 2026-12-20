@@ -91,7 +91,7 @@ def _identity(row: Mapping[str, Any], named: Session) -> dict[str, Any]:
             body["expected_resume_id"] = row["resume_id"]
         elif named.sid.lower() != row["sid"].lower():
             # Without a resume id the lookup may have matched only the prefix.
-            body["expected_resume_id"] = named.sid.lower()
+            body["expected_resume_id"] = named.sid
     return body
 
 

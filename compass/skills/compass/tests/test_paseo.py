@@ -3169,8 +3169,14 @@ class PaseoTranscriptTest(LeaseRoute):
             )
 
     def test_a_reader_cannot_reopen_a_foreign_draft_after_a_header_conflict(self) -> None:
+        for mode in ("empty", "child", "role", "thread", "physical", "same-stamp", "foreign"):
+            with self.subTest(mode=mode):
+                self._check_panel_replacement(mode)
+
+    def _check_panel_replacement(self, mode: str) -> None:
         app = self.app()
-        root = self.root / "rollouts"
+        app.snapshot.clear()
+        root = self.root / mode
         app.config = dataclasses.replace(
             app.config, store_roots={**app.config.store_roots, "codex.sessions": (str(root),)}
         )
@@ -3189,17 +3195,36 @@ class PaseoTranscriptTest(LeaseRoute):
         with self.serving(app) as port:
             app.warm_row_progress = None
             self.assertEqual(200, self.call(port, "GET", url)[0])
-            replacement = path.with_suffix(".new")
-            replacement.write_text(
-                path.read_text().replace(FULL, SID).replace("Original", "Foreign")
-            )
-            os.utime(replacement, (self.now, self.now))
-            # Keep the board memo warm so the panel has to check its cached row.
             app.config = dataclasses.replace(app.config, collect_memo_sec=60)
             app.collect_json(show_all=False)
-            replacement.replace(path)
-            self.assertEqual(409, self.call(port, "GET", url)[0])
-            self.assertEqual(404, self.call(port, "GET", url)[0])
+            old = path.stat()
+            replacement = (
+                path if mode in ("same-stamp", "role", "thread") else path.with_suffix(".new")
+            )
+            if mode == "empty":
+                replacement.write_bytes(b"")
+            elif mode in ("role", "child", "thread"):
+                rollout.rows[0]["payload"].update(id=SID)
+                if mode != "thread":
+                    rollout.rows[0]["payload"].update(
+                        thread_source="subagent", parent_thread_id=FULL
+                    )
+                replacement.write_text("".join(json.dumps(row) + "\n" for row in rollout.rows))
+            else:
+                text = path.read_text().replace("Original", "Foreign!")
+                replacement.write_text(text if mode == "physical" else text.replace(FULL, SID))
+            os.utime(replacement, ns=(old.st_mtime_ns, old.st_mtime_ns))
+            if replacement != path:
+                replacement.replace(path)
+            with mock.patch.object(
+                http_api, "assemble_project_drift", wraps=http_api.assemble_project_drift
+            ) as assemble:
+                status, answer = self.call(port, "GET", url)
+                self.assertEqual((409, "changed"), (status, answer.get("reason")))
+                self.assertNotIn("session", answer)
+                assemble.assert_not_called()
+            if mode in ("same-stamp", "foreign"):
+                self.assertEqual(404, self.call(port, "GET", url)[0])
 
     def test_a_reader_cannot_inherit_another_codex_sessions_goals_or_check(self) -> None:
         rollouts = self.root / "rollouts"

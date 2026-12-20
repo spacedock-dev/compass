@@ -2645,6 +2645,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.record_pages",
             "compass_runtime.records",
             "compass_runtime.row_progress",
+            "compass_runtime.state",  # CodexOwner type only.
             # The press refusals and the hold expiry the terminal gives, so the panel never differs.
             "compass_runtime.terminal_drift",
             "compass_runtime.transcripts",  # Recognize harness commands in Keep reviews.
@@ -2696,6 +2697,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.project_context",
         },
         "compass_runtime.turns": {
+            "compass_runtime.transcripts",  # Direct Codex scans check the rollout owner.
             "compass_runtime.config",
             "compass_runtime.io",
             "compass_runtime.records",
