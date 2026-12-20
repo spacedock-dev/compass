@@ -10689,14 +10689,26 @@ into a file read.
 
 Compass looks through up to three wrappers in a command, including when it
 reopens a saved title or checks a command the reader listed. For example,
-`command env rtk git branch -vv` leaves a pass current. Options and assignments
-add no layers. A fourth wrapper ages an earlier pass and cannot earn a new
-one, even around `pytest`.
+`command -- env rtk git branch -vv` leaves a pass current. Options and assignments
+add no layers. The limit includes launchers in the listing itself. If you list
+`nice make verify`, two more launchers fit. A fourth wrapper ages an earlier
+pass and cannot earn a new one, even around `pytest`. The title and output
+masker keeps looking for the program past that limit.
+
+`xargs` counts toward that limit. Its input can add arguments that the title
+does not show. For example, `xargs git log < options` can write a file if the
+input supplies `--output`. Compass ages the earlier pass and withholds success
+even if you listed the command.
+
+Compass recognizes the same reads by absolute path and after Git options.
+For example, `/usr/bin/git -C sub status` and `git --no-pager log -1` leave a
+pass current. A file named by `git log --output` still counts as a write.
 
 A numeric abbreviation such as `git branch --abbrev=8` still lists branches. A
 later `-d old` deletes one. An unknown branch or sed option ages the earlier
 pass and cannot prove success, even if the reader listed the command. Compass
-also refuses a listed literal sed print without `-n` as a check.
+also withholds success for a literal sed print without `-n`. It still ages
+an earlier pass, even when you listed it as a check.
 
 An older record can call a read a passed command or check. Compass checks the command again
 even when the record says it could fail. The read supplies no work or support for

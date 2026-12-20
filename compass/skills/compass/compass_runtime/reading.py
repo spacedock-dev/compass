@@ -4936,7 +4936,7 @@ def check_supports(  # noqa: C901, PLR0911 - one return per kind of entry
     if (
         entry.get("subject") in (COMMAND_SUBJECT, CHECK_SUBJECT)
         and entry.get("result") == RESULT_PASSED
-        and records.summary_command(_command_summary(entry)).over_limit
+        and records.summary_command(_command_summary(entry)).incomplete
     ):
         return False
     if result == RESULT_DEPARTURE:

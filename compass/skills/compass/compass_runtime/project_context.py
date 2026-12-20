@@ -1166,7 +1166,7 @@ def for_page(value: Any) -> Any:
         # Keep a loaded citation resolvable without describing a read as a forced exit.
         if value.get("type") == "tool_report":
             read_only = records.read_only_report(value)
-            if read_only or value.get("subject") == "check":
+            if read_only or value.get("subject") in ("check", "command"):
                 page["read_only"] = read_only
         return page
     if isinstance(value, list):
@@ -2456,7 +2456,7 @@ def _decides_the_command(words: list[str]) -> bool:
     for word in words:
         if _ASSIGNMENT_RE.match(word) or os.path.basename(word) in records.LAUNCH_WRAPPERS:
             continue
-        if word == "-p":
+        if word in ("-p", "--"):
             continue
         # `source` and `.` run a file this reading cannot see, which can `cd` or set any variable.
         return os.path.basename(word) in ("eval", "source", ".") or word.startswith(("$", "`"))
@@ -3201,10 +3201,10 @@ class _Part(NamedTuple):
     # Named values in executed substitutions can be echoed into the same tail.
     hidden_values: tuple[str, ...] = ()
     has_substitution: bool = False
-    wrapper_depth: int = 0
     over_limit: bool = False
     overflow_title: str = ""
     assignments: tuple[str, ...] = ()
+    appends_args: bool = False
 
 
 def _body_facts(body: str) -> tuple[bool, tuple[str, ...]]:
@@ -3304,8 +3304,9 @@ def _call_parts(text: str, depth: int = 0) -> list[_Part]:
             parts.append(
                 _Part(words, rtk, segment.joiner, segment.redirects, hides, background,
                       launches, segment.opens, segment.closes, outer, tuple(segment.words),
-                      segment.syntax, hidden_values, bool(bodies), command.depth,
-                      command.over_limit, overflow_title, command.assignments)
+                      segment.syntax, hidden_values, bool(bodies),
+                      command.over_limit, overflow_title, command.assignments,
+                      command.appends_args)
             )  # fmt: skip
             continue
         last, offset = len(spliced) - 1, len(parts)
@@ -3997,15 +3998,6 @@ _LISTED_BUILTINS = frozenset(
      "true", "type", "typeset", "ulimit", "umask", "unalias", "unset", "wait", "[", "[[", ".", ":"}
 )  # fmt: skip
 
-# Programs that run another command: a listed `nice true` is judged as `true`. Each with the
-# options that take a value of their own.
-_LISTED_WRAPPERS: dict[str, frozenset[str]] = {
-    "nice": frozenset({"-n", "--adjustment"}),
-    "ionice": frozenset({"-c", "-n", "-p", "-P", "-u"}),
-    "sudo": frozenset({"-u", "-g", "-h", "-p", "-C", "-D", "-R", "-T", "-U"}),
-    "xargs": frozenset({"-n", "-I", "-P", "-d", "-L", "-s", "-E", "-a"}),
-}
-
 
 def _listed_part(entry: str) -> _Part | None:
     """The words of one command a reader listed, as a session's segment would carry them, or none
@@ -4051,12 +4043,10 @@ def listed_entry_refusal(entry: str) -> tuple[str, str]:
     if part.over_limit:
         return reader_checks.WRAPPER_LIMIT_REASON, reader_checks.program_of(entry.split(None, 16))
     program = reader_checks.program_of(part.words)
-    command = records.strip_wrappers(
-        part.words, shorthand=_is_pnpm_shorthand, listed=_LISTED_WRAPPERS, depth=part.wrapper_depth
-    )
-    if command.over_limit:
-        return reader_checks.WRAPPER_LIMIT_REASON, program
-    if not command.words:
+    # The first walk already counted the entire chain. Strip the retained
+    # listing suffix only to judge the program at its end.
+    command = records.strip_wrappers(part.words, shorthand=_is_pnpm_shorthand, listed=True)
+    if not command.words or command.appends_args:
         return reader_checks.NOT_ONE_COMMAND_REASON, program
     return _listed_program_refusal(command.words, part.raw), program
 
@@ -4076,7 +4066,7 @@ def _listed_program_refusal(listed: list[str], raw: tuple[str, ...]) -> str:
     elif _reads_only([], listed, check=True):
         reason = (
             reader_checks.SED_PRINT_REASON
-            if listed[0] == "sed" and not _reads_only([], listed)
+            if os.path.basename(listed[0]) == "sed" and not _reads_only([], listed)
             else reader_checks.READ_ONLY_REASON
         )
     elif _is_fixer(listed) or any(w.split("=", 1)[0] in _BODY_WRITING_ARGS for w in listed):
@@ -4190,7 +4180,8 @@ def _withheld_reason(
 
 def _output_redirected(redirects: list[_Redirect], words: list[str]) -> bool:
     return _writes_a_file(redirects) or (
-        words[0] == "jq" and any(r.kind in _WRITE_OPERATORS for r in redirects)
+        records.lookup_words(words)[0] == "jq"
+        and any(r.kind in _WRITE_OPERATORS for r in redirects)
     )
 
 
@@ -5278,13 +5269,27 @@ def _ordered_summaries(  # noqa: C901 - each early return is one way the lines c
             run.update(result=result, result_source=source, result_reason="")
 
 
-def _check_line(words: list[str]) -> str:
+def _title_words(words: list[str], raw: tuple[str, ...]) -> list[str]:
+    pytest = _is_pytest(words)
+    masked = records.mask_words(words, pytest=pytest)
+    # A launcher option can look like a program once the prefix is gone.
+    # Keep the raw mask on the unchanged suffix without undoing the inner mask.
+    if words and len(raw) > len(words) and raw[-len(words) :] == tuple(words):
+        outer = records.mask_words(list(raw), pytest=pytest)[-len(words) :]
+        # A launcher flag like command -p can mask the program itself as a password.
+        for i in range(1, len(words)):
+            if masked[i] == words[i]:
+                masked[i] = outer[i]
+    return masked
+
+
+def _check_line(words: list[str], raw: tuple[str, ...] = ()) -> str:
     """The runner form and the rest of its own segment, masked, redacted, clipped.
 
     Its own segment only, never the rest of the shell line (owner, 2026-09-24).
     Each word is masked before the words are joined and re-quoted.
     """
-    masked = records.mask_words(words, pytest=_is_pytest(words))
+    masked = _title_words(words, raw)
     line = " ".join(shlex.quote(word) if re.search(r"\s", word) else word for word in masked)
     bounded = records.redact_clip(line, TOOL_REPORT_LINE_CHARS)
     return records.safe_text(bounded, len(bounded))
@@ -5326,9 +5331,9 @@ def _readable_word(word: str) -> bool:
     return records.mask_words(pieces) == pieces
 
 
-def _command_line(words: list[str]) -> str:
+def _command_line(words: list[str], raw: tuple[str, ...] = ()) -> str:
     """A tier 3 command's line: masked as a check's is, an unreadable quoted word hidden whole."""
-    masked = records.mask_words(words, pytest=_is_pytest(words))
+    masked = _title_words(words, raw)
     scripts = records.inline_script_words(words)
     shown = [
         scripts[at] + _OPAQUE_WORD
@@ -5575,7 +5580,9 @@ class _ShellCall:
         candidates = [
             i
             for i in self.meaningful
-            if not self.parts[i].over_limit and not _assigns_environment(self.parts[i].assignments)
+            if not self.parts[i].over_limit
+            and not self.parts[i].appends_args
+            and not _assigns_environment(self.parts[i].assignments)
         ]
         self.checks = [
             i
@@ -6698,15 +6705,14 @@ class _ToolReportTally:
             if self._hash_identities:
                 identity = hashlib.sha256(identity.encode("utf-8", "replace")).hexdigest()
             self._remember_source(f"check:{identity}", call_id)
+            title = _check_line(words, call.parts[index].raw)
             self.runs.setdefault(identity, []).append(
                 {
                     "at": call.at,
                     "record_id": call_id,
-                    "title": _check_line(words),
+                    "title": title,
                     "title_n": (
-                        0
-                        if call.background(index)
-                        else call.title_ordinal(_check_line(words), identity)
+                        0 if call.background(index) else call.title_ordinal(title, identity)
                     ),
                     "segment": index,
                     "result": outcome,
@@ -6832,6 +6838,7 @@ class _ToolReportTally:
             if index in call.checks or call.background(index):
                 continue
             words, _rtk = call.words[index]
+            redirected = _output_redirected(call.parts[index].redirects, words)
             reads_only = call._reads_only(index)  # noqa: SLF001
             ci, poll = call.poll(index) if reads_only else ("", None)
             over_limit = call.parts[index].over_limit
@@ -6856,7 +6863,11 @@ class _ToolReportTally:
                 if (
                     outcome == "passed"
                     and not reads_only
-                    and (over_limit or records.uncertain_listing(words))
+                    and (
+                        over_limit
+                        or call.parts[index].appends_args
+                        or (not redirected and records.excluded_lookup(words))
+                    )
                 ):
                     outcome, source = "not-recorded", ""
                 outcome, source = _ci_outcome(
@@ -6871,7 +6882,7 @@ class _ToolReportTally:
             )
             if self._hash_identities:
                 identity = hashlib.sha256(identity.encode("utf-8", "replace")).hexdigest()
-            title = call.parts[index].overflow_title or _command_line(words)
+            title = call.parts[index].overflow_title or _command_line(words, call.parts[index].raw)
             run = {
                 "at": call.at,
                 "record_id": call_id,
@@ -6901,9 +6912,9 @@ class _ToolReportTally:
                 # An unplaced directory binds nothing: a `cd` the shell decides could be anywhere.
                 "cwd": call.poll_directory(index),
                 # Titles omit redirects. Keep the distinction without publishing a target.
-                "output_redirected": _output_redirected(call.parts[index].redirects, words),
+                "output_redirected": redirected,
                 # The displayed title flattens newlines. A comment could then hide a write.
-                "multiline_sed_write": words[0] == "sed"
+                "multiline_sed_write": records.lookup_words(words)[0] == "sed"
                 and any(
                     re.search(r"\n[ \t]*(?:(?:[0-9]+|\$)[ \t]*)?[wW][ \t]+\S", word)
                     for word in words[1:]

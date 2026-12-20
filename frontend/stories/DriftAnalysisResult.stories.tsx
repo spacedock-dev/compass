@@ -149,35 +149,53 @@ export const ACommandCitedInADepartureAndInAConsistentLine: Story = {
   },
 };
 
-export const ASavedBranchDisplayCannotProveTestsPassed: Story = {
-  ...scenario({
-    session: {
-      ...STORED_READING,
-      annotation_assessment: {
-        ...COMMAND_READING,
-        criteria: {
-          goal: COMMAND_READING.criteria.line_1,
-          line_1: { ...COMMAND_READING.criteria.line_1, clause: 'Build passes' },
+function savedLookup(subject: 'command' | 'check', summary: string): Story {
+  return {
+    ...scenario({
+      session: {
+        ...STORED_READING,
+        annotation_assessment: {
+          ...COMMAND_READING,
+          criteria: {
+            goal: COMMAND_READING.criteria.line_1,
+            line_1: { ...COMMAND_READING.criteria.line_1, clause: 'Build passes' },
+          },
         },
       },
+      facts: [
+        {
+          ...passedCheck('k2', 600),
+          subject,
+          summary,
+          listed_by_reader: subject === 'check',
+        },
+      ],
+    }),
+    play: async ({ canvasElement }) => {
+      const root = await card(canvasElement);
+      await foot(root);
+      await expect(root).not.toHaveTextContent('Passed check');
+      await expect(root).toHaveTextContent("Can't tell · “Tests pass”");
+      await expect(root).toHaveTextContent("Can't tell · “Build passes”");
+      await expect(root).toHaveTextContent('What it cited does not show this');
+      await expect(root).toHaveTextContent(
+        subject === 'check'
+          ? 'Next step · Run a check that shows this line is done'
+          : 'Next step · Check progress again.',
+      );
     },
-    facts: [
-      {
-        ...passedCheck('k2', 600),
-        summary: 'git branch --abbrev=8 --contains=HEAD main',
-        listed_by_reader: true,
-      },
-    ],
-  }),
-  play: async ({ canvasElement }) => {
-    const root = await card(canvasElement);
-    await foot(root);
-    await expect(root).toHaveTextContent("Can't tell · “Tests pass”");
-    await expect(root).toHaveTextContent("Can't tell · “Build passes”");
-    await expect(root).toHaveTextContent('What it cited does not show this');
-    await expect(root).toHaveTextContent('Next step · Run a check that shows this line is done');
-  },
-};
+  };
+}
+
+export const ASavedBranchDisplayCannotProveTestsPassed = savedLookup(
+  'check',
+  'env rtk git branch --abbrev=8',
+);
+export const ASavedBranchFilterCannotProveTestsPassed = savedLookup(
+  'check',
+  'git -C . branch --points-at HEAD main',
+);
+export const ASavedCommandCannotProveTestsPassedByPrinting = savedLookup('command', 'sed 1p f');
 
 export const UnderTheLimitSaysNothingAboutIt: Story = {
   ...scenario(RESULT),

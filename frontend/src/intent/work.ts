@@ -108,60 +108,172 @@ function entryWords(fact: Row): string {
   );
 }
 
-// Old payloads lack the server's read_only marker. Restrict this fallback
-// to saved checks so ordinary edits keep the collector's verdict.
-function savedCheckRead(summary: string): boolean {
-  if (/^(?:cat|git status)(?: |$)/.test(summary)) return true;
-  if (summary.startsWith('gh api ')) {
-    const args = summary
-      .slice(7)
-      .replace(/(?:^| )(?:-X |--method[= ])GET(?: |$)/, ' ')
-      .trim();
-    return /^(?!\/?graphql$)[^- ]\S*$/.test(args);
+// A null result means the title cannot establish a complete command. Keep
+// the row as work, but do not rely on a saved pass (see records.py).
+function savedProgram(summary: string): string[] | null {
+  // Quotes can cover just the expression in -e'w out' or --jq='...'.
+  const words =
+    summary
+      .match(/(?:[^\s'"]+|'[^']*'|"[^"]*")+/g)
+      ?.map((word) => word.replace(/'([^']*)'|"([^"]*)"/g, '$1$2')) ?? [];
+  let i = 0;
+  function options(value?: RegExp) {
+    while (words[i]?.startsWith('-')) {
+      const option = words[i++] ?? '';
+      if (option === '--') break;
+      if (value?.test(option)) i++;
+    }
   }
-  if (/^git branch(?: |$)/.test(summary)) {
-    const args = summary
-      .replace(/ --(?:sort|format) [^- ]\S*/g, '')
-      .split(' ')
-      .slice(2);
+  for (let depth = 0; depth <= 3; depth++) {
+    while (/^[A-Za-z_]\w*=/.test(words[i] ?? '')) i++;
+    const name = words[i++]?.split('/').pop();
+    if (!name) return [];
+    if (name === 'env') {
+      while (i < words.length) {
+        const arg = words[i] ?? '';
+        if (/^(-u|--unset)$/.test(arg)) i += 2;
+        else if (/^(-|-i|--ignore-environment|-u.+|--unset=.*|[A-Za-z_]\w*=.*)$/.test(arg)) i++;
+        else {
+          if (arg === '--') i++;
+          break;
+        }
+      }
+    } else if (/^(command|builtin|nohup|exec|time)$/.test(name)) {
+      while (words[i] === '-p') i++;
+      if (words[i] === '--') i++;
+    } else if (name === 'rtk') {
+      if (words[i] === 'proxy' || words[i] === 'bypass') i++;
+      else if (words[i] === 'read') words[i] = 'cat';
+    } else if (name === 'nice') {
+      options(/^(-n|--adjustment)$/);
+    } else if (name === 'ionice') {
+      options(/^-[cnpPu]$/);
+    } else if (name === 'sudo') {
+      options(/^-[ughpCDRTU]$/);
+    } else if (name === 'xargs') {
+      return null;
+    } else if (name === 'timeout') {
+      options(/^(-s|-k|--signal|--kill-after)$/);
+      if (/^(?:\d+(?:\.\d*)?|\.\d+)[smhd]?$/.test(words[i] ?? '')) i++;
+    } else if (name === 'uv' && words[i] === 'run') {
+      i++;
+      options(
+        /^(-p|--(?:with|with-requirements|python|project|directory|extra|group|package|env-file|index))$/,
+      );
+    } else if (/^(poetry run|pipenv run|pnpm exec)$/.test(name + ' ' + words[i])) {
+      i++;
+      options();
+    } else if (name === 'npx' || name === 'bunx') {
+      options(/^(-p|--package)$/);
+    } else {
+      if (name === 'git') {
+        while (i < words.length) {
+          const arg = words[i] ?? '';
+          if (/^(-C|-c|--(?:git-dir|work-tree|namespace|config-env|super-prefix))$/.test(arg))
+            i += 2;
+          else if (
+            /^(-[Cc].+|-[pP]|--(?:no-pager|paginate|bare|no-replace-objects|no-optional-locks|literal-pathspecs|glob-pathspecs|noglob-pathspecs|icase-pathspecs|no-lazy-fetch)|--(?:git-dir|work-tree|namespace|config-env|super-prefix|exec-path)=.*)$/.test(
+              arg,
+            )
+          )
+            i++;
+          else break;
+        }
+      }
+      return [name, ...words.slice(i)];
+    }
+  }
+  return null;
+}
+
+export function incompleteCommand(summary: string): boolean {
+  return savedProgram(summary) === null;
+}
+
+function savedBranchDisplay(args: string[]): boolean {
+  let patterns = false;
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i] ?? '';
+    if (arg === '--') return patterns || i + 1 === args.length;
     if (
-      args.some((arg) =>
-        /^(-[dDmMcCf]+|-[dD]r|-r[dD]|--(?:delete|move|copy|force|edit-description|(?:un)?set-upstream(?:-to)?)(?:=.*)?)$/.test(
-          arg,
-        ),
+      /^(-[dDmMcCf]+|-[iarvql]*[dD][iarvqldDf]*|-u.*|--(?:delete|move|copy|force|edit-description|(?:un)?set-upstream(?:-to)?)(?:=.*)?)$/.test(
+        arg,
       )
     )
       return false;
-    return (
-      !args.some((arg) => !arg.startsWith('-')) ||
-      args.some((arg) =>
-        /^(?:--(?:list|(?:(?:no-)?(?:merged|contains)|points-at)(?:=.*)?)|-[iarvq]*l[iarvql]*)$/.test(
-          arg,
-        ),
+    if (/^--(?:sort|format|points-at)$/.test(arg)) {
+      if (!args[++i]) return false;
+      if (arg === '--points-at') patterns = true;
+    } else if (
+      /^(?:--(?:list|(?:no-)?(?:merged|contains)(?:=.*)?|points-at=.*)|-[iarvq]*l[iarvql]*)$/.test(
+        arg,
       )
-    );
+    )
+      patterns = true;
+    else if (!arg.startsWith('-')) {
+      if (!patterns) return false;
+    } else if (
+      !/^(-[iarvq]+|--(?:all|remotes|verbose|show-current|(?:no-)?(?:color|column)|ignore-case|no-abbrev|column=always|abbrev=\d+|(?:sort|format|color)=.*))$/.test(
+        arg,
+      )
+    ) {
+      // An unknown option cannot establish a write, even before a name.
+      return true;
+    }
   }
-  if (summary.startsWith('sed ')) {
-    return !/(?:^| )(?:--in-place(?:=| |$)|-[nErsuzb]*i|(?:--expression=)?['"]?(?:[\d$,]+|\/\S*\/)?[wWe] |['"]?s\S+[we] )/.test(
-      summary,
-    );
-  }
-  return false;
+  return true;
 }
 
-// Older boards saved tracker reads as commands or reader-listed checks.
+function savedApiRead(args: string[]): boolean {
+  let endpoint = '';
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i] ?? '';
+    if (/^(--(?:paginate|slurp|silent|include|verbose|allow-escape-sequences)|-i)$/.test(arg))
+      continue;
+    const option = /^(-[Xqt]|--(?:method|jq|template|hostname)(?==|$))=?(.*)$/.exec(arg);
+    if (option) {
+      const value = option[2] || args[++i];
+      if (!value || ((option[1] === '-X' || option[1] === '--method') && value !== 'GET'))
+        return false;
+    } else if (arg.startsWith('-') || endpoint) return false;
+    else endpoint = arg;
+  }
+  return !!endpoint && !/^\/*graphql$/.test(endpoint);
+}
+
 function savedLookup(fact: Row): boolean {
   if (fact['subject'] !== 'command' && fact['subject'] !== 'check') return false;
   if (fact['output_redirected'] === true && fact['cannot_fail'] === false) return false;
-  const summary = String(fact['summary'] || '')
-    .trim()
-    .replace(/\s+/g, ' ');
+  const words = savedProgram(String(fact['summary'] || ''));
+  if (!words) return false;
+  const summary = words.join(' ');
   if (
-    fact['subject'] === 'check' &&
-    fact['multiline_sed_write'] !== true &&
-    savedCheckRead(summary)
+    /^(ls|cat|head|tail|grep|rg|wc|pwd|echo|which|file|stat|jq|sleep|seq|test|\[\[?)( |$)/.test(
+      summary,
+    )
   )
     return true;
+  if (words[0] === 'find')
+    return !/ -(delete|exec|execdir|ok|okdir|fprint|fprint0|fprintf|fls)([ =]|$)/.test(summary);
+  if (words[0] === 'tree') return !/ -o([ =]|$)/.test(summary);
+  if (words[0] === 'less') return !/ -(?:[a-z]*o|-log-file)/i.test(summary);
+  if (/^git (status|rev-parse|merge-base|fetch)( |$)/.test(summary)) return true;
+  if (/^git (log|diff|show)( |$)/.test(summary)) return !/ --output([ =]|$)/.test(summary);
+  if (summary.startsWith('gh api ')) return savedApiRead(words.slice(2));
+  if (words[0] === 'date') {
+    const args = words.slice(1).filter((arg) => !/^(-u|--utc|--universal)$/.test(arg));
+    return !args.length || (args.length === 1 && args[0]?.startsWith('+') === true);
+  }
+  if (/^git branch(?: |$)/.test(summary)) return savedBranchDisplay(words.slice(2));
+  if (summary.startsWith('sed ') && fact['multiline_sed_write'] !== true) {
+    return !words.slice(1).some((word) => {
+      if (/^(?:--in-place(?:=|$)|-[nErsuzb]*i)/.test(word)) return true;
+      const program = word.replace(/^(?:--expression=|-[nErsuzb]*e)/, '');
+      return /(?:^|;)\s*(?:[\d$,]+|\/[^/]*\/)?\s*(?:[wWe]|s([/#|:@%]).*\1.*\1[gpIi]*[we])(?:\s|$)/.test(
+        program,
+      );
+    });
+  }
   return /^(?:gh (?:issue (?:view|list)|label list|project (?:view|item-list|field-list)|auth status|pr (?:diff|checks|view)|run (?:view|list|watch))|glab (?:ci (?:status|list|get|trace)|mr view))(?:\s|$)/.test(
     summary,
   );
