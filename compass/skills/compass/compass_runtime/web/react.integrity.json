@@ -1,8 +1,8 @@
 {
   "document": {
-    "bytes": 2684019,
+    "bytes": 2684471,
     "file": "react.html",
-    "sha256": "9e21bfe41c54bf857d51da1296edd3fc63b2185f054f653bc99cb5c07ec7732e"
+    "sha256": "c9b70a83d340e9b39a5b83ca403123701be39526899adf6bbd3f441d76e8e3ec"
   },
   "format": 1,
   "frontend": "react",
@@ -279,7 +279,7 @@
       },
       {
         "file": "frontend/src/attention/AttentionView.tsx",
-        "sha256": "69bae246bf6c2bca46c930f1ccf723688ae2029cb34ec8af2f84cb93cf096b97"
+        "sha256": "51d92175d25e9ddda2c65e0ce7badc41fb4aade0f1efb55fa5fc94ea3c8bb133"
       },
       {
         "file": "frontend/src/attention/Coverage.tsx",
@@ -307,7 +307,7 @@
       },
       {
         "file": "frontend/src/attention/model.ts",
-        "sha256": "24ec5249526c7353ebe6f88b3ae4624e3f09c6859dd643355a9074714c29b85e"
+        "sha256": "5c02fb42190a296365844c15f4a3338662449d6853a66d32747761e78ee417d8"
       },
       {
         "file": "frontend/src/attention/reports.ts",
@@ -431,7 +431,7 @@
       },
       {
         "file": "frontend/src/controls/kit.ts",
-        "sha256": "601cc1a06b2b671489d7841c3771b797ca97a97b9a5c8804716111a9ef1c27b4"
+        "sha256": "84d18451bcbba769c4c949061739ed77514730c0324d873c1d30024bb8edae91"
       },
       {
         "file": "frontend/src/controls/popoverEscape.ts",
@@ -623,7 +623,7 @@
       },
       {
         "file": "frontend/src/drift/ReadingControl.tsx",
-        "sha256": "061a6cd765e575e1eaf966b5ed9ce8273aa718eb1586ad9aa5034b3d8597758d"
+        "sha256": "23b025d94a9a94171e6ec962a3a4dad88b800066ce2c6ef855f5d4df536ab14f"
       },
       {
         "file": "frontend/src/drift/ReadingResult.tsx",
@@ -727,7 +727,7 @@
       },
       {
         "file": "frontend/src/drift/notice.ts",
-        "sha256": "1e0f9ecc44b41da64ff4bb4525e3b59d8d4c58592eb097a44458d6752b9e8647"
+        "sha256": "26ff21621fd37f819e62da2a62e5676430abf751bfdaea9a54231a81a42e14cb"
       },
       {
         "file": "frontend/src/drift/overlay.ts",
@@ -755,7 +755,7 @@
       },
       {
         "file": "frontend/src/drift/shape.ts",
-        "sha256": "69e0d96e9d536c58cf0376b149fd2b82489767064db23aff03bf001441558af3"
+        "sha256": "248485e987a1ab7205032fced45183872d6e9d62ae55f068f122b1624f364882"
       },
       {
         "file": "frontend/src/drift/state.ts",
