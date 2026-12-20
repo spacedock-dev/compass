@@ -32,10 +32,13 @@ whole checklist) does the same thing without the page. Use the `harness` and `si
 `/api/data` or `/api/session`: Claude Code's `sid` is the eight-character transcript prefix,
 and saving words under a full native session UUID is refused rather than stored under a key
 no row can show. Discard and settle can still reach entries an earlier build stored under one.
-When saving a Claude Code goal or checklist, or setting or clearing a group,
-send the original row's `resume_id` as
-`expected_resume_id` alongside the short `sid`. A first save needs this proof even
-if the dashboard restarted. Compass checks the id again before saving. If the transcript
+When saving a Claude Code goal or checklist, changing a group or discarding notes,
+send the original row's `resume_id` as `expected_resume_id` alongside the short
+`sid`. A first save needs this proof even if the dashboard restarted. Older clients
+without the full id can still change a group or discard notes by sending the
+current nonzero `expected_revision`. A stale full id always fails, even if the
+revision matches. Select the session again before retrying. Compass checks the
+id again before saving. If the transcript
 is missing, has changed ids or shares its prefix with another file, Compass cannot
 match the notes safely. The same applies to older notes without a full id. Compass
 keeps the notes on disk and refuses to show or change them. Keep a copy of your
@@ -48,9 +51,15 @@ intact. Keep a copy outside Compass.
 
 Older versions of Compass trimmed spaces from both ends of a Codex session id
 when saving a goal or group. The saved id cannot tell you which spelling you
-used. When both spellings appear on the board, Compass keeps the note on disk
-and refuses to show, change or discard it. If only the plain id appears, you
-may see or discard a different session's note.
+used. Compass checks for both spellings even outside the usual time window.
+If it finds both, it keeps the note on disk and won't show, send, change or
+discard it. Open Show all again when only one spelling remains. A failed scan
+or a scan that finds neither spelling cannot resolve the conflict. If only the
+plain id was ever visible to Compass, the note may belong to another session.
+
+Saving preserves extra fields on notes and discard records. If the file contains
+`Infinity`, `-Infinity` or `NaN`, Compass leaves it untouched. Back up and repair
+`compass-annotations.json` before saving again.
 
 `expected_revision` refuses a goal or a list
 saved from a view of an older revision (the page sends it with both and keeps what you typed), and
