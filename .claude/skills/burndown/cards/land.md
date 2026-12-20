@@ -4,8 +4,10 @@ AGENTS.md "Parallel Work" governs queues.
 
 ## Before opening
 
-- `python3 $S/surface_lock.py claim <run-dir> <g>` records diff surfaces. Recheck actual paths
-  and Codex callers against plan including fixes. Stop and ask again if impact changes.
+- `python3 $S/surface_lock.py claim <run-dir> <g>` records diff surfaces.
+  If the fingerprint read fails, the old claim stands. Retry with `--repo <checkout>`.
+  Recheck actual paths and Codex callers against plan including fixes. Stop and ask again
+  if impact changes.
 - `can-queue <run-dir> <g>` requires first place on each serial surface to ready or queue,
   not to draft. `can-stack <run-dir> <g> --on <parent>` refuses parents in REVIEW or FIX.
 - Check independent diffs from `git merge-base origin/main HEAD`. Hold web edits under

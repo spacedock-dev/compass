@@ -444,6 +444,7 @@ class SupervisorFakeTest(TempDirTest):
     def assert_config_changed(self, worktree: Path, before: dict[str, str] | None) -> None:
         events = self.config_events(worktree, before)
         self.assertEqual(self.types(events), ["git_config_changed"])
+        self.assertEqual(events[0]["job"], "build-g1")
         self.assertFalse("incomplete" in events[0])
 
     def test_the_coordinator_sees_an_edit_to_an_existing_hook(self) -> None:
@@ -797,11 +798,25 @@ class SupervisorFakeTest(TempDirTest):
                 events = self.config_events(clone, before)
                 self.assertEqual([event.get("incomplete") for event in events], ["after"])
 
+    def test_the_coordinator_gets_one_launch_warning_for_a_stale_sibling(self) -> None:
+        clone = self.config_repo()
+        sibling = add_worktree(clone, "gone")
+        shutil.rmtree(sibling)
+        for empty in (False, True):
+            with self.subTest(empty=empty):
+                if empty:
+                    sibling.mkdir()
+                events = self.config_events(clone, dispatch.hooks_digest(str(clone)))
+                self.assertEqual(self.types(events), ["git_config_changed"])
+                self.assertEqual(
+                    {k: v for k, v in events[0].items() if k not in ("type", "seq", "t")},
+                    {"job": "build-g1", "incomplete": "before", "next": "git worktree prune"},
+                )
+
     def test_the_coordinator_still_sees_delegate_edits_with_a_prunable_checkout(self) -> None:
         clone = self.config_repo()
         shutil.rmtree(add_worktree(clone, "gone"))
         before = dispatch.hooks_digest(str(clone))
-        self.assertEqual(self.config_events(clone, before), [])
         git(clone, "config", "core.hooksPath", "changed")
         self.assert_config_changed(clone, before)
 
@@ -1018,6 +1033,13 @@ class SupervisorFakeTest(TempDirTest):
             with self.subTest(case=case):
                 check(command, output, warning, status)
 
+    def test_the_coordinator_gets_no_alarm_when_a_sibling_tracks_the_local_remote(self) -> None:
+        clone = self.config_repo()
+        before = dispatch.hooks_digest(str(clone))
+        git(clone, "config", "branch.sibling.remote", ".")
+        git(clone, "config", "branch.sibling.merge", "refs/heads/main")
+        self.assertEqual(self.config_events(clone, before), [])
+
     def test_the_coordinator_gets_no_alarm_for_a_siblings_tracking_change(self) -> None:
         _, clone = make_repo(self.root)
         worktree = add_worktree(clone, "b1", "p4/g1")
@@ -1081,11 +1103,6 @@ class SupervisorRealJobTest(TempDirTest):
         current = state.get("supervisor", {})
         if current.get("pid") and bdlib.same_process(int(current["pid"]), current.get("start")):
             supervise.stop(self.run_dir)
-        # A supervisor a broken start let through would outlive the test; this run's are ours.
-        mine = f"supervise.py run {self.run_dir}"
-        for proc in bdlib.process_table().values():
-            if mine in proc.command:
-                bdlib.stop_tree([proc], grace=2)
 
     def launch(self, label: str, *argv: str, typical: float = 0.05) -> dict[str, Any]:
         worktree = self.root / f"wt-{label}"
@@ -1185,7 +1202,7 @@ class SupervisorRealJobTest(TempDirTest):
         self.assertIn(("rss_kill", "hungry"), seen)
         self.assertIn(("exit", "hungry"), seen)
 
-    def test_one_supervisor_per_run(self) -> None:
+    def test_the_coordinator_has_one_supervisor_until_the_test_owner_exits(self) -> None:
         with (self.run_dir / supervise.LOCK_NAME).open("a") as held:
             fcntl.flock(held, fcntl.LOCK_EX)
             sup = supervise.Supervisor(self.run_dir, profile(), pause=False)
@@ -1193,9 +1210,13 @@ class SupervisorRealJobTest(TempDirTest):
                 self.assertEqual(supervise.run_loop(sup, 1), 3)
             loop.assert_not_called()
         script = str(Path(supervise.__file__).resolve())
+        owner = self.root / "test-owner"
+        lease = self.enterContext(owner.open("w"))
+        fcntl.flock(lease, fcntl.LOCK_EX)
         starts = [
             subprocess.Popen(
                 [sys.executable, script, "start", str(self.run_dir), "--interval", "1"],
+                env={**os.environ, "BURNDOWN_TEST_OWNER": str(owner)},
                 stdout=subprocess.PIPE,
                 text=True,
             )
@@ -1207,6 +1228,16 @@ class SupervisorRealJobTest(TempDirTest):
         current = bdlib.read_state(self.run_dir)["supervisor"]
         time.sleep(1.5)
         self.assertTrue(bdlib.same_process(int(current["pid"]), current.get("start")))
+
+        lease.close()
+        for _ in range(100):
+            if not bdlib.same_process(int(current["pid"]), current.get("start")):
+                break
+            time.sleep(0.1)
+        else:
+            self.fail("the supervisor outlived its test owner")
+        events = bdlib.read_jsonl(self.run_dir / bdlib.EVENTS)
+        self.assertIn("supervisor_stopped", [event["type"] for event in events])
 
 
 LATER = "Thu Dec  4 10:05:00 2026"

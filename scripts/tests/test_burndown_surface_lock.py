@@ -126,9 +126,36 @@ class QueueOrderTest(TempDirTest):
 
 
 class ClaimTest(TempDirTest):
+    def test_the_coordinator_keeps_the_claim_and_gets_retry_advice_when_the_read_fails(
+        self,
+    ) -> None:
+        _, clone = make_repo(self.root)
+        run_dir = make_run(self.root)
+        with bdlib.update_state(run_dir) as state:
+            state["groups"]["g1"] = {"surfaces": ["fingerprint"]}
+        argv = ["claim", str(run_dir), "g1", "--repo", str(clone), "--base", "main"]
+        script = clone / "scripts/codex_parser_stamp.py"
+        script.parent.mkdir()
+        for program in (None, "print('partial'); raise SystemExit(1)", "print(' ')"):
+            with self.subTest(program=program):
+                if program:
+                    script.write_text(program, encoding="utf-8")
+                with (
+                    contextlib.redirect_stderr(io.StringIO()) as err,
+                    contextlib.redirect_stdout(io.StringIO()) as out,
+                ):
+                    self.assertEqual(surface_lock.main(argv), 2)
+                self.assertEqual(out.getvalue(), "")
+                self.assertIn("could not check the fingerprint claim", err.getvalue())
+                self.assertIn("--repo", err.getvalue())
+                self.assertEqual(
+                    bdlib.read_state(run_dir)["groups"]["g1"]["surfaces"], ["fingerprint"]
+                )
+
     def test_claim_records_the_surfaces_from_the_diff_and_flags_a_shared_one(self) -> None:
         _, clone = make_repo(self.root)
         worktree = add_worktree(clone, "b1", "p4/g2")
+        commit(worktree, "scripts/codex_parser_stamp.py", "print('other.py')", "test: stamp")
         commit(worktree, "compass/skills/compass/SKILL.md", "# skill\n", "docs: skill")
         run_dir = make_run(self.root)
         with bdlib.update_state(run_dir) as state:

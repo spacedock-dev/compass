@@ -28,6 +28,10 @@ def stamp_files(repo: Path, profile: dict[str, Any]) -> list[str]:
     if not command:
         # A repository with no fingerprint; an empty argv would start an interactive Python.
         return []
+    failure = (
+        "could not check the fingerprint claim. Check the profile command and retry "
+        "with --repo pointing to a checkout containing the fingerprint script."
+    )
     try:
         done = subprocess.run(
             [sys.executable, *command],
@@ -35,11 +39,14 @@ def stamp_files(repo: Path, profile: dict[str, Any]) -> list[str]:
             capture_output=True,
             text=True,
             timeout=60,
-            check=False,
+            check=True,
         )
-    except (OSError, subprocess.SubprocessError):
-        return []
-    return [line.strip() for line in done.stdout.splitlines() if line.strip()]
+    except (OSError, ValueError, subprocess.SubprocessError) as error:
+        raise BurndownError(failure) from error
+    files = [line.strip() for line in done.stdout.splitlines() if line.strip()]
+    if not files:
+        raise BurndownError(failure)
+    return files
 
 
 def classify(paths: list[str], profile: dict[str, Any], fingerprint: list[str]) -> list[str]:

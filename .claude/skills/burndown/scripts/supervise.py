@@ -484,6 +484,10 @@ class Supervisor:
                 current["stale"] and current["stale"] != baseline.get("stale")
             ):
                 emit("git_config_changed", job=job_id, incomplete="after")
+            elif baseline.get("stale"):
+                emit(
+                    "git_config_changed", job=job_id, incomplete="before", next="git worktree prune"
+                )
             elif current["digest"] != baseline["digest"]:
                 emit("git_config_changed", job=job_id)
         before = job.get("remote_before")
@@ -515,6 +519,22 @@ def run_loop(supervisor: Supervisor, interval: float) -> int:
         return _loop(supervisor, interval)
 
 
+def _test_owner_gone() -> bool:
+    # The two start commands exit immediately. Only the test runner holds this
+    # lock, which the OS releases even when the runner dies before cleanup.
+    owner = os.environ.get("BURNDOWN_TEST_OWNER")
+    if not owner:
+        return False
+    try:
+        with Path(owner).open("rb") as lease:
+            fcntl.flock(lease, fcntl.LOCK_SH | fcntl.LOCK_NB)
+    except BlockingIOError:
+        return False
+    except FileNotFoundError:
+        return True
+    return True
+
+
 def _loop(supervisor: Supervisor, interval: float) -> int:
     stop = {"flag": False}
 
@@ -523,7 +543,7 @@ def _loop(supervisor: Supervisor, interval: float) -> int:
 
     signal.signal(signal.SIGTERM, handle)
     signal.signal(signal.SIGINT, handle)
-    while not stop["flag"]:
+    while not stop["flag"] and not _test_owner_gone():
         try:
             supervisor.tick()
             report = Path(__file__).resolve().parent / "run_state.py"
