@@ -845,9 +845,7 @@ class OneShotCommandsAndTheStoreTest(unittest.TestCase):
                 self.assertEqual(config.annotation_max_sessions + 1, len(expected["entries"]))
                 owner = next(row for row in expected["entries"] if row["sid"] == checked[-1])
                 self.assertTrue(owner.pop("check_attempts"))
-                self.assertIn(
-                    "cleared discard records and progress check history", self._forget_message()
-                )
+                self.assertIn("cleared progress check history", self._forget_message())
                 self.assertEqual(expected, json.loads(path.read_bytes()))
 
     def test_a_reader_is_told_only_about_nonempty_unmatched_history(self) -> None:
@@ -890,9 +888,7 @@ class OneShotCommandsAndTheStoreTest(unittest.TestCase):
                 entry = dict(row, harness="pi", sid="mine")
                 self.assertTrue(annotation_store.save(self.config, (), raw=[entry]))
                 del entry["check_attempts"]
-                self.assertIn(
-                    "cleared discard records and progress check history", self._forget_message()
-                )
+                self.assertIn("cleared progress check history", self._forget_message())
                 self.assertEqual([entry], json.loads(path.read_bytes())["entries"])
 
     def test_a_reader_is_told_forget_cleared_the_check_record_without_a_discard(self) -> None:
@@ -991,7 +987,8 @@ class OneShotCommandsAndTheStoreTest(unittest.TestCase):
 
                     self.assertEqual(0, status)
                     self.assertEqual(expected, json.loads(path.read_bytes()))
-                    self.assertIn("cleared discard records and progress check history", said)
+                    self.assertIn("cleared discard records", said)
+                    self.assertEqual(checked, "and progress check history in" in said)
                     self.assertEqual(
                         number != {"n": 2},
                         "kept goal revisions with missing or invalid numbers" in said,
@@ -1025,7 +1022,7 @@ class OneShotCommandsAndTheStoreTest(unittest.TestCase):
         status, said = self._run_forget()
 
         self.assertEqual(0, status)
-        self.assertIn("cleared discard records and progress check history", said)
+        self.assertIn("cleared discard records in", said)
         self.assertEqual([], json.loads(path.read_bytes())["entries"])
 
     def test_a_reader_can_clear_checks_when_the_revision_list_is_damaged_or_missing(self) -> None:
@@ -1119,7 +1116,7 @@ class OneShotCommandsAndTheStoreTest(unittest.TestCase):
         said = self._forget_beside_discard(
             '{"harness":"pi","sid":"keep","revisions":[{"n":1,"goal":"Mine"}],"revisions":[]}'
         )
-        self.assertIn("cleared discard records and progress check history", said)
+        self.assertIn("cleared discard records in", said)
         self.assertNotIn("repeated fields", said)
 
     def test_a_reader_keeps_history_when_a_damaged_owner_only_looks_like_a_match(self) -> None:
@@ -1175,6 +1172,23 @@ class OneShotCommandsAndTheStoreTest(unittest.TestCase):
                     self.assertNotIn("cleared discard records", said)
                     self.assertEqual(attempt == 0, "removed the other discard records" in said)
 
+    def test_a_reader_forgetting_only_checks_hears_that_the_oversized_marker_stayed(self) -> None:
+        bad = {"harness": "pi", "sid": "bad", "revisions": [], "discarded": 10**400}
+        note = {
+            "harness": "pi",
+            "sid": "other",
+            "revisions": [{"n": 1, "at": 100, "goal": "Keep", "lines": []}],
+        }
+        checked = dict(note, check_attempts=[{"at": 110, "outcome": "failed"}])
+        self.assertTrue(annotation_store.save(self.config, (), raw=[bad, checked]))
+        said = self._forget_message()
+        self.assertIn("kept discard markers", said)
+        self.assertIn("Compass removed progress check history.", said)
+        self.assertNotIn("removed the other discard records", said)
+        self.assertIn("Repair the affected annotations", said)
+        path = Path(annotation_store.store_path(self.config))
+        self.assertEqual([bad, note], json.loads(path.read_bytes())["entries"])
+
     def test_a_reader_can_forget_a_safe_discard_beside_an_oversized_time(self) -> None:
         path = self._record_discard()
         data = json.loads(path.read_bytes())
@@ -1216,7 +1230,7 @@ class OneShotCommandsAndTheStoreTest(unittest.TestCase):
 
         self.assertEqual(0, status)
         self.assertEqual([row], json.loads(path.read_bytes())["entries"])
-        self.assertIn("cleared discard records and progress check history", said)
+        self.assertIn("cleared discard records in", said)
 
     def test_a_reader_gets_a_failure_and_a_retry_step_when_forget_cannot_write_annotations(
         self,

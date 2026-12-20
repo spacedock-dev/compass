@@ -714,10 +714,10 @@ def _attach_annotations(  # noqa: PLR0913 - collection inputs and independent st
         entry = annotation_store.find(entries, harness, sid)
         unreadable = entry is None and annotation_store.held_key(held, harness, sid)
         binding = annotation_store.BINDING_EXACT
-        if refusal := annotation_store.session_id_refusal(harness, sid):
+        if harness == "codex" and isinstance(sid, str) and sid.strip() in codex_collisions:
+            binding, unreadable = annotation_store.CODEX_ID_COLLISION, True
+        elif refusal := annotation_store.session_id_refusal(harness, sid):
             binding, unreadable = refusal, True
-        elif harness == "codex" and sid in codex_collisions:
-            binding, unreadable = annotation_store.CODEX_ID_UNPROVEN, True
         elif annotation_store.claude_prefix(harness, sid) and (
             claude_owners is not None or entry or unreadable
         ):

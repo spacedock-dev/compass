@@ -3388,10 +3388,11 @@ class _RequestHandler(BaseHTTPRequestHandler):
         if not application.config.annotations_enabled:
             self.send_error(503, "annotations are disabled on this server")
             return
-        entries = annotation_store.active(application.config, application.state)
-        if application.state.codex_collisions or any(e["harness"] == "codex" for e in entries):
+        # The visible list omits exactly the notes that can return after a collision.
+        stored = annotation_store.refresh(application.config, application.state)
+        if any(e["harness"] == "codex" for e in stored):
             application.collect_json(show_all=True, passive=True)
-            entries = annotation_store.active(application.config, application.state)
+        entries = annotation_store.active(application.config, application.state)
         # Read once for the whole response, and served here rather than on the
         # polled payload for the reason this route exists at all: the payload
         # only carries sessions still on the board, and the rows this route is
@@ -3903,14 +3904,16 @@ class _RequestHandler(BaseHTTPRequestHandler):
         self._send(json.dumps(answer, separators=(",", ":")).encode(), "application/json")
 
     def _annotation_refusal(self, harness: str, sid: str) -> str:
-        if refusal := annotation_store.session_id_refusal(harness, sid):
-            return refusal
+        refusal = annotation_store.session_id_refusal(harness, sid)
         if harness == "codex":
             application = self.server.application
-            application.collect_json(show_all=True, passive=True)
-            if sid in application.state.codex_collisions:
-                return annotation_store.CODEX_ID_UNPROVEN
-        return ""
+            if not refusal:
+                stored = annotation_store.refresh(application.config, application.state)
+                if annotation_store.find(stored, harness, sid) is not None:
+                    application.collect_json(show_all=True, passive=True)
+            if sid.strip() in application.state.codex_collisions:
+                return annotation_store.CODEX_ID_COLLISION
+        return refusal
 
     def _annotation_outcome(
         self,

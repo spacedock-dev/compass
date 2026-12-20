@@ -68,6 +68,23 @@ class AnnotationStoreTest(unittest.TestCase):
 
     # --- what the reader typed comes back ---------------------------------
 
+    def test_a_reader_loading_an_overfull_store_counts_the_hidden_codex_note(self) -> None:
+        config = dataclasses.replace(self.config, annotation_max_sessions=2)
+        rows = [
+            {
+                "harness": harness,
+                "sid": sid,
+                "revisions": [{"n": 1, "at": at, "goal": sid, "lines": []}],
+            }
+            for at, (harness, sid) in enumerate(
+                (("pi", "older"), ("pi", "newer"), ("codex", "abc")), start=1
+            )
+        ]
+        self.assertTrue(annotation_store.save(self.config, (), raw=rows))
+        self.state.codex_collisions = frozenset({"abc"})
+        visible = annotation_store.fresh(config, self.state).entries
+        self.assertEqual(["newer"], [entry["sid"] for entry in visible or ()])
+
     def test_an_annotation_survives_a_restart_and_writes_only_to_our_own_store(self) -> None:
         """Given a typed goal, when the process restarts, it is still there.
 
@@ -1682,6 +1699,38 @@ class ADiscardLeavesARecordThatSaysWhenTest(unittest.TestCase):
         self.home = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, self.home, True)
         self.config, self.state = make_runtime(state_home=self.home, state_dir=Path(self.home))
+
+    def test_a_reader_keeps_a_rejected_discard_until_they_repair_it(self) -> None:
+        path = Path(annotation_store.store_path(self.config))
+        for at in (-1, "x", 10**400, float("inf")):
+            with self.subTest(at=at):
+                record: dict[str, Any] = {
+                    "harness": "pi",
+                    "sid": "bad",
+                    "discarded": at,
+                    "discarded_revision": 7,
+                    "revisions": [],
+                    "group": "Team",
+                    "future": True,
+                }
+                self.assertTrue(annotation_store.save(self.config, (), raw=[record]))
+                raw = json.dumps(record, separators=(",", ":")).encode()
+                path.write_bytes(path.read_bytes().replace(json.dumps(record).encode(), raw))
+                self.assertEqual(
+                    "stored",
+                    annotation_store.annotate(self.config, self.state, "pi", "other", goal="Other"),
+                )
+                before = path.read_bytes()
+                self.assertIn(raw, before)
+                reason: dict[str, str | int] = {}
+                self.assertEqual(
+                    "unreadable",
+                    annotation_store.annotate(
+                        self.config, self.state, "pi", "bad", goal="New", reason=reason
+                    ),
+                )
+                self.assertIn("repair", str(reason["message"]).lower())
+                self.assertEqual(before, path.read_bytes())
 
     def test_a_reader_sees_only_the_valid_discard_beside_an_oversized_time(self) -> None:
         rows = [

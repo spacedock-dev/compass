@@ -469,6 +469,10 @@ BINDING_EXACT = ""
 SESSION_ID_UNPROVEN = (
     "Compass cannot match these notes to one session. Keep a copy of your notes outside Compass."
 )
+CODEX_ID_COLLISION = (
+    "Two Codex sessions have IDs that differ only by surrounding spaces. "
+    "The note will reappear when only one spelling is on the board."
+)
 CODEX_ID_UNPROVEN = (
     "Compass cannot match this goal to one Codex session. Keep a copy of your goal outside Compass."
 )
@@ -1913,11 +1917,24 @@ def _on_disk(entry: Annotation) -> dict[str, Any]:
     }
 
 
+class _RejectedDiscard(dict[str, Any]):
+    """Keep the original JSON spelling, including numbers and escapes, across saves."""
+
+    def __init__(self, row: dict[str, Any], source: str) -> None:
+        super().__init__(row)
+        self.source = source
+
+
+def _raw_json(value: Any) -> str:
+    return value.source if isinstance(value, _RejectedDiscard) else json.dumps(value)
+
+
 def _kept(
     config: RuntimeConfig,
     entries: Iterable[Annotation],
     *,
     keep: tuple[str, str] | None = None,
+    collision_count: int = 0,
     raw: Sequence[Any] = (),
 ) -> tuple[Annotation, ...] | None:
     """The entries a write keeps: the count bound, then the read limit.
@@ -1938,17 +1955,20 @@ def _kept(
     Sized from each entry's own serialisation, for `history._store_bytes`'
     reason: `json.dump` uses the default separators and `ensure_ascii`, so the
     file is the empty envelope plus each entry plus two bytes between entries,
-    exactly, and one character is one byte.
+    exactly. A rejected discard retains its original UTF-8 bytes.
     """
     ordered = sorted(entries, key=_eviction_rank)
     written = [entry for entry in ordered if (entry["harness"], entry["sid"]) == keep]
     others = [entry for entry in ordered if (entry["harness"], entry["sid"]) != keep]
-    limit = max(0, config.annotation_max_sessions - len(written))
+    # A colliding note counts as a parsed row on the very next refresh.
+    limit = config.annotation_max_sessions - collision_count - len(written)
+    if limit < 0:
+        return None
     omitted = others[:-limit] if limit else others[:]
     others = others[-limit:] if limit else []
     sizes = [len(json.dumps(_on_disk(entry))) for entry in others]
     fixed = [len(json.dumps(_on_disk(entry))) for entry in written]
-    fixed += [len(json.dumps(value)) for value in raw]
+    fixed += [len(_raw_json(value).encode("utf-8")) for value in raw]
     count = len(sizes) + len(fixed)
     total = len(json.dumps({"v": SCHEMA_VERSION, "entries": []})) + sum(sizes) + sum(fixed)
     total += 2 * max(0, count - 1)
@@ -1988,6 +2008,7 @@ class _Store(NamedTuple):
     writable: bool = True
     unproven: frozenset[str] = frozenset()
     source: bytes = b""
+    collision_count: int = 0
 
 
 def load(config: RuntimeConfig) -> tuple[Annotation, ...]:
@@ -2072,14 +2093,45 @@ def _native_id(path: str | None) -> str | None:
     return sessions.resume_token(os.path.basename(path).removesuffix(".jsonl")) if path else None
 
 
+def _rejected_discards(entries: list[Any], raw: bytes) -> dict[int, Any]:
+    rejected = {
+        i: row
+        for i, row in enumerate(entries)
+        if isinstance(row, dict)
+        and "discarded" in row
+        and _discard_record(row, *_key(row.get("harness"), row.get("sid"))) is None
+    }
+    if rejected and raw:
+        source = raw.decode("utf-8")
+        # Match json.loads when the envelope repeats the entries key.
+        start = [
+            pos
+            for key, _, pos, _, _ in _json_members(source, source.index("{"))
+            if key == "entries"
+        ][-1]
+        for i, (_, begin, _, end, row) in enumerate(_json_members(source, start)):
+            if i in rejected:
+                rejected[i] = _RejectedDiscard(row, source[begin:end])
+    return rejected
+
+
 def _parse_entries(
-    config: RuntimeConfig, entries: list[Any], collisions: frozenset[str] = frozenset()
+    config: RuntimeConfig,
+    entries: list[Any],
+    collisions: frozenset[str] = frozenset(),
+    *,
+    raw: bytes = b"",
 ) -> _Store:
+    rejected = _rejected_discards(entries, raw)
     parsed: list[Annotation] = []
     refused: list[Any] = []
+    collision_count = 0
     paths = None
     unproven: set[str] = set()
-    for value in entries:
+    for i, value in enumerate(entries):
+        if i in rejected:
+            refused.append(rejected[i])
+            continue
         entry = _entry(
             value,
             text_cap=config.annotation_line_cap_chars,
@@ -2093,6 +2145,7 @@ def _parse_entries(
         harness, sid = _key(value.get("harness"), value.get("sid"))
         # An unrelated save must neither normalize nor evict an older ambiguous note.
         if harness == "codex" and sid in collisions:
+            collision_count += 1
             refused.append(value)
             continue
         if claude_prefix(harness, sid):
@@ -2110,10 +2163,12 @@ def _parse_entries(
             continue
         parsed.append(entry)
     return _Store(
-        _bounded(parsed, config.annotation_max_sessions),
+        _bounded(parsed, config.annotation_max_sessions - collision_count),
         tuple(refused),
         trusted=True,
         unproven=frozenset(unproven),
+        collision_count=collision_count,
+        source=raw,
     )
 
 
@@ -2142,7 +2197,11 @@ def _read_store(config: RuntimeConfig, collisions: frozenset[str] = frozenset())
     entries = _envelope(raw, cap)
     if entries is None or raw is None:
         return _Store((), (), trusted=False)
-    return _parse_entries(config, entries, collisions)._replace(source=raw)
+    try:
+        return _parse_entries(config, entries, collisions, raw=raw)
+    except UnicodeDecodeError:
+        # Re-encoding a foreign store would change the bytes we must preserve.
+        return _Store((), (), trusted=False)
 
 
 def _fsync_directory(path: str) -> None:
@@ -2201,12 +2260,9 @@ def _write(
     try:
         if swept is None:
             kept = _kept(config, entries, raw=raw) or ()
-            swept = json.dumps(
-                {
-                    "v": SCHEMA_VERSION,
-                    "entries": [*(_on_disk(entry) for entry in kept), *raw],
-                }
-            )
+            rows = [json.dumps(_on_disk(entry)) for entry in kept]
+            rows.extend(_raw_json(value) for value in raw)
+            swept = f'{{"v": {SCHEMA_VERSION}, "entries": [{", ".join(rows)}]}}'
         runtime_io.atomic_write_owner_only(
             target,
             swept,
@@ -2311,7 +2367,7 @@ def _commit(  # noqa: PLR0913 - independent write guards and receipts
         if target is not None:
             target["claude_id"] = native
     raw = store.kept_raw
-    kept = _kept(config, entries, keep=key, raw=raw)
+    kept = _kept(config, entries, keep=key, raw=raw, collision_count=store.collision_count)
     if kept is None:
         return OUTCOME_UNWRITABLE
     if preserve_intent:
@@ -2381,7 +2437,7 @@ def _unwritten(
     if not store.trusted:
         return OUTCOME_UNTRUSTED
     if key[0] == "codex" and key[1] in state.codex_collisions:
-        return _unmatched(reason, CODEX_ID_UNPROVEN)
+        return _unmatched(reason, CODEX_ID_COLLISION)
     held = _held(store, key)
     # Even repeats and empty labels acknowledge a save without reaching _commit.
     if claude_prefix(*key):
@@ -2405,6 +2461,8 @@ def _unwritten(
     if held:
         if reason is not None:
             why = DAMAGED_REVISION if _damaged_number(held) else UNREADABLE_REVISION
+            if isinstance(held, _RejectedDiscard):
+                why = "Back up compass-annotations.json and repair this session's discard time."
             reason.update(
                 code="unreadable_revision",
                 message=why + " Your changes weren't saved. Keep a copy of what you typed.",
@@ -4571,6 +4629,8 @@ class ForgetReceipt:
     repeated_fields: bool = False
     damaged_numbers: bool = False
     retained_markers: bool = False
+    removed_markers: bool = False
+    removed_checks: bool = False
 
 
 def _sweep_fields(source: str, begin: int, row: dict[str, Any], receipt: ForgetReceipt) -> set[str]:
@@ -4632,6 +4692,8 @@ def _sweep(config: RuntimeConfig, source: str, receipt: ForgetReceipt) -> str | 
                 continue
             marker_fields.add("claude_id")
         changed = True
+        receipt.removed_markers |= "discarded" in remove
+        receipt.removed_checks |= bool(row.get("check_attempts"))
         if "discarded" in remove and row.keys() - remove <= marker_fields:
             kept.pop()
             continue
