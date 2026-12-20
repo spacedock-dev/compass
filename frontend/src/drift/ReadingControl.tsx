@@ -608,7 +608,6 @@ export function RerunControl({
   readonly focusKey?: string;
 }) {
   const { model } = useDrift();
-  if (checkRouteRefusal(model)) return null;
   const key = model.key;
   return (
     <RunPress

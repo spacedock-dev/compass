@@ -399,10 +399,11 @@ So is a successful command in the same window whose own output gives the link to
 created. Compass recognizes GitHub issues, pull requests, projects, project items and
 releases, and Linear issues and projects. It does not open the link. On Claude Code, a
 pull request the command's own structured result records as created counts the same way,
-even when the agent only mentions it in passing; a push or a mention alone does not. A
-later file write never undoes a recorded creation. A later successful GitHub command that
-deletes the same release, issue or project does, and closing the same pull request leaves
-"was created" standing but rules out "is open". A later command can
+even when the agent only mentions it in passing. A push or a mention alone does not.
+A later file write or deletion leaves the creation on record. After a successful GitHub
+command deletes the release, issue or project, that record can no longer show it exists.
+Closing the issue or pull request, or confirming a merge, rules out "is open".
+A later command can
 make an earlier pass too old to rely on. That alone counts toward Slightly off course
 only when Compass knows what the earlier command checks. A lookup Compass recognizes
 as read-only, such as `gh issue view`, leaves a pass current and cannot show that

@@ -84,6 +84,7 @@ export function healthyRoute(harness: Harness): Record<string, unknown> {
 }
 
 export interface ReadingScenario {
+  readonly receiptOnlyId?: string;
   readonly replies: readonly (Record<string, unknown> | null)[];
   readonly posts: Record<string, unknown>[];
   finish: (() => Promise<void>) | null;
@@ -433,7 +434,11 @@ function DriftScenario({ scenario }: { readonly scenario: Scenario }) {
           reading = POLICY;
           if (body['consent'] === 'on') return json({ ok: true, reading });
           const notice = scenario.reading.replies[index];
-          job = { ...JOB, id: `notice-${index}`, ...(notice ? { notice } : {}) };
+          const id = scenario.reading.receiptOnlyId;
+          job =
+            id === undefined
+              ? { ...JOB, id: `notice-${index}`, ...(notice ? { notice } : {}) }
+              : { ...JOB, id };
           return new Response(JSON.stringify({ ok: true, job, ...(notice ? { notice } : {}) }), {
             status: 202,
           });

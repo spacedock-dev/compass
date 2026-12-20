@@ -50,7 +50,7 @@ export function noticeAnnouncement(notice: Row): {
 export function sessionNotice(request: RequestNote | undefined, job: Row | null): Row | null {
   if (isRecord(job?.['notice'])) return job['notice'];
   const receipt = request?.receipt;
-  if (job && (!receipt?.jobId || job['id'] !== receipt.jobId)) return null;
+  if (job && (!receipt?.jobId?.trim() || job['id'] !== receipt.jobId)) return null;
   return receipt?.notice ?? null;
 }
 

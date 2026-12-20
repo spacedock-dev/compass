@@ -255,6 +255,33 @@ describe('a command or CI read in the shape contract', () => {
     ).toBe(CONSISTENT);
   });
 
+  it('shows the reader only the history of a deleted artifact after later commands', () => {
+    const deleted = {
+      subject: 'command',
+      created_artifact: true,
+      creation_reversal: 'deleted',
+      changed_after: true,
+    };
+    for (const line of [
+      'Release v1 was created',
+      'Issue #2 has been created.',
+      'İssue #2 was created',
+      'ıssue #2 was created',
+      'Project İtem #2 was created',
+      'Project ıtem #2 was created',
+      'The project Démo was created',
+    ]) {
+      expect(outcome(line, deleted)).toMatchObject({ result: CONSISTENT, citedIds: ['a'] });
+    }
+    expect(outcome('Issue #2 was created and remains available', deleted)).toMatchObject({
+      result: UNVERIFIABLE,
+      citedIds: [],
+    });
+    expect(
+      outcome('Release v1 is still available at the URL where it was created', deleted),
+    ).toMatchObject({ result: UNVERIFIABLE, citedIds: [] });
+  });
+
   it('lets the reader distinguish creation from current availability', () => {
     const release = { subject: 'command', created_artifact: true, before_last_change: true };
     const closed = { subject: 'pr', creation_reversal: 'closed' };

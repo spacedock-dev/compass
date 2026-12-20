@@ -1,8 +1,8 @@
 import { SESSION_ROW_WORDS, SHOWN } from '../language/glossary';
 import { UnaskedAttentionCue } from '../drift/UnaskedPermission';
 import { Button } from '../ui/button';
-import { useMemo, useState, type ReactNode } from 'react';
-import { Disclosure, useControls } from '../controls';
+import { useMemo, type ReactNode } from 'react';
+import { Disclosure, useControls, useValueStore } from '../controls';
 import { useFocusKey } from '../controls/useFocusKey';
 import { selectObserved } from '../observed/select';
 import { observeCapacity, sessionKey, type Observed, type ObservedSession } from '../observed';
@@ -182,7 +182,7 @@ function Board({
     () => (quotaOff ? observeCapacity(withoutHiddenQuota(asPayload(data), true)).risks : null),
     [quotaOff, data],
   );
-  const [receipts, setReceipts] = useState(new Map<string, Receipt>());
+  const receipts = useValueStore(controls.dismissalReceipts);
   // A rejected mark must not displace the last saved row’s Undo when a board arrives.
   const latest = [...receipts.values()].find((action) => !action.rowError);
   const actions = new Map(
@@ -190,7 +190,7 @@ function Board({
   );
 
   async function mark(
-    row: Pick<ObservedSession, 'harness' | 'sid' | 'titleText'>,
+    row: Pick<ObservedSession, 'harness' | 'sid' | 'titleText' | 'lastActivityAt'>,
     text: string,
     undo = false,
   ) {
@@ -210,11 +210,20 @@ function Board({
       ]);
       const saved =
         result.kind === 'ok' && result.body?.ok === true && result.body.persisted === true;
-      const message = saved ? `${text}.` : 'Compass could not save that change.';
+      const refused =
+        result.kind === 'ok'
+          ? result.body?.ok === false || result.body?.persisted === false
+          : result.kind === 'http-error';
+      const message = saved
+        ? `${text}.`
+        : refused
+          ? 'Compass could not save that change.'
+          : 'Compass could not confirm that change. Press Refresh before trying again.';
       const id = sessionKey(identity);
       const receipt: Receipt = {
         identity,
         titleText: row.titleText,
+        lastActivityAt: row.lastActivityAt,
         text: message,
         canUndo: saved ? !undo : undo,
         rowError: !saved && !undo,
@@ -222,8 +231,11 @@ function Board({
         warning: !saved && undo && actions.get(id)?.at === at && Boolean(actions.get(id)?.warning),
       };
       function record(value: Receipt) {
-        setReceipts((previous) => recordReceipt(previous, id, value));
+        const store = controls.dismissalReceipts;
+        store.set(recordReceipt(store.get(), id, value));
       }
+      // A newer board may have retired this dismissal while Undo was in flight.
+      if (undo && !saved && !controls.dismissalReceipts.get().has(id)) return;
       record(receipt);
       controls.announce(key, message);
       if (saved) {
@@ -346,7 +358,15 @@ function Board({
                   busy={pending === markKey(action.identity, true)}
                   disabled={pending !== undefined}
                   onUndo={() =>
-                    void mark({ ...action.identity, titleText: action.titleText }, 'Restored', true)
+                    void mark(
+                      {
+                        ...action.identity,
+                        titleText: action.titleText,
+                        lastActivityAt: action.lastActivityAt,
+                      },
+                      'Restored',
+                      true,
+                    )
                   }
                 />
               ) : null}

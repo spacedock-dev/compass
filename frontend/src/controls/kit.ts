@@ -1,5 +1,6 @@
 import { createContext, useContext, useSyncExternalStore } from 'react';
 import type { FocusOutcome, FocusRefusal, SessionIdentity } from '../api/types';
+import type { Receipt } from '../attention/model';
 import type { MemoState, MemoStore } from '../storage';
 import { initialWorkMapState, type WorkMapState } from '../workmap/model';
 import type { Clock } from '../transport/ports';
@@ -125,6 +126,7 @@ export function createControls(deps: ControlsDeps) {
     cues,
     briefing,
     disclosures: createDisclosureStore(),
+    dismissalReceipts: createValueStore<ReadonlyMap<string, Receipt>>(new Map()),
     // Expanded item lists belong to the tab, like the details panel and its opener.
     workMap: createValueStore<WorkMapState>(initialWorkMapState),
     technicalTabs: createKeyedState<string>({ clock: deps.clock, ttlMs: null, limit: null }),

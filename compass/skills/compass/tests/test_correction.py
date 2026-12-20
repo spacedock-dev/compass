@@ -402,6 +402,55 @@ class TemplateTest(unittest.TestCase):
                 self.assertIn(f"- {line.rstrip('?')}: can you show evidence for this?", text)
                 self.assertNotIn("{created}", text)
 
+    def test_an_aged_creation_needs_history_in_both_the_line_and_the_reading(self) -> None:
+        history = "Release v1 was created"
+        current = "Release v1 exists"
+        for line, clause, supported in (
+            (current, history, False),
+            (history, current, False),
+            (history, "", True),
+        ):
+            with self.subTest(line=line, clause=clause):
+                text = self.creation_text(
+                    line,
+                    reading(line_1=row_of(CONSISTENT, ("created",), clause=clause)),
+                    subject="command",
+                    created_artifact=True,
+                    changed_after=True,
+                )
+                self.assertEqual(supported, "{created}" in text)
+
+    def test_an_aged_creation_alone_cannot_show_current_availability(self) -> None:
+        for line, historical in (
+            ("Release v1 was created", True),
+            ("PR #2 was created", True),
+            ("Release v1 exists", False),
+        ):
+            with self.subTest(line=line):
+                text = self.creation_text(
+                    line,
+                    reading(line_1=row_of(CONSISTENT, ("created",), clause=line)),
+                    subject="command",
+                    created_artifact=True,
+                    changed_after=True,
+                )
+                self.assertEqual(historical, "{created}" in text)
+
+    def test_the_reader_keeps_only_a_recorded_creation_after_later_changes(self) -> None:
+        for kind, reversal in (("Issue", "closed"), ("Issue", "deleted"), ("Project", "deleted")):
+            for created in (True, False):
+                with self.subTest(kind=kind, reversal=reversal, created=created):
+                    line = f"{kind} #2 was created"
+                    text = self.creation_text(
+                        line,
+                        reading(line_1=row_of(CONSISTENT, ("created",), clause=line)),
+                        subject="command",
+                        created_artifact=created,
+                        creation_reversal=reversal,
+                        changed_after=True,
+                    )
+                    self.assertEqual(created, "{created}" in text)
+
     def test_a_consistent_line_on_an_aged_pass_is_not_shown(self) -> None:
         facts = (
             check("c-fail", 110, "failed"),
@@ -1012,7 +1061,9 @@ class CorrectionRouteTest(_App):
         )
         self.assertIn(outcome, {annotation_store.OUTCOME_STORED})
 
-    def deleted_release(self, lines: list[str], *, ordered: bool) -> tuple[str, str]:
+    def deleted_release(
+        self, lines: list[str], *, ordered: bool, command: str = "gh release delete v1 -R a/b --yes"
+    ) -> tuple[str, str]:
         session = self.session
         args = self.config, self.state, "claude", SHORT
         when = START.timestamp() + session.seconds + 1
@@ -1061,7 +1112,7 @@ class CorrectionRouteTest(_App):
             annotation_store.OUTCOME_STORED,
             annotation_store.record_reading(*args, assessment=assessment, completed_at=read_at),
         )
-        session.bash("gh release delete v1 -R a/b --yes", "Deleted")
+        session.bash(command, "Deleted")
         if not ordered:
             # Keep each call with its result and preserve the later deletion timestamps.
             rows = session.rows
@@ -1096,12 +1147,14 @@ class CorrectionRouteTest(_App):
             self.assertIn(f"- {line}: consistent with ", text)
         self.assertEqual(2, text.count(cite))
 
-    def test_reader_sees_the_effect_of_an_ordered_deletion(self) -> None:
+    def test_reader_can_cite_a_release_creation_but_not_its_existence_after_deletion(self) -> None:
         history = "Release v1 was created"
         current = "Release v1 exists"
-        text, cite = self.deleted_release([history, current], ordered=True)
-        self.assertIn(f"- {history}: can you show evidence for this?", text.splitlines())
-        self.assertNotIn(cite, text)
+        text, cite = self.deleted_release(
+            [history, current], ordered=True, command="gh -R a/b release delete v1 --yes"
+        )
+        self.assertIn(f"- {history}: consistent with ", text)
+        self.assertEqual(1, text.count(cite))
         self.assertIn(f"- {current}: can you show evidence for this?", text.splitlines())
 
     def test_a_reader_gets_only_current_helper_credit_in_steer_back(self) -> None:

@@ -4949,29 +4949,97 @@ def _created_key(words: list[str], text: str) -> str:
     return _artifact_key(words[1], "/".join(path[:2]), target)
 
 
-def _reversed_key(words: list[str], binding: _CiBinding | None, cwd: str) -> str:
-    if tuple(words[:3]) not in {
-        ("gh", "release", "delete"),
-        ("gh", "issue", "delete"),
-        ("gh", "project", "delete"),
-        ("gh", "pr", "close"),
-    }:
+def _close_arguments(args: list[str]) -> tuple[list[str], str]:
+    """Keep a comment, reason or merge message out of the positional target."""
+    positional: list[str] = []
+    repo = ""
+    words = iter(args)
+    for word in words:
+        option, equals, value = word.partition("=")
+        if word == "--":
+            positional.extend(words)
+            break
+        # A grouped -h requests help only before a value flag (-dchere is a comment).
+        if option in {"--help", "-h", "--dry-run"} or re.match(r"-(?:[dmsry]+h|h.)", option):
+            return [], ""
+        if option == "--repo" or word.startswith("-R"):
+            selector = (
+                value if equals else word[2:] if option not in {"-R", "--repo"} else next(words, "")
+            )
+            repo = "?" if repo or not selector else selector
+        elif option in {
+            "-c",
+            "--comment",
+            "--reason",
+            "-t",
+            "--subject",
+            "-b",
+            "--body",
+            "-F",
+            "--body-file",
+            "-A",
+            "--author-email",
+            "--match-head-commit",
+        } or (option == "-r" and positional[:1] == ["issue"]):
+            if not equals:
+                next(words, None)
+        elif not word.startswith("-"):
+            positional.append(word)
+    return positional, repo
+
+
+def _closed_key(
+    args: list[str], repo: str, binding: _CiBinding | None, cwd: str, output: str
+) -> str:
+    if len(args) != 3 or args[:2] not in (["pr", "close"], ["issue", "close"], ["pr", "merge"]):
         return ""
-    args = words[3:]
-    if any(a.partition("=")[0] in {"--help", "-h", "--dry-run"} for a in args):
+    kind, action, target = args
+    owner = ci_read._poll_repository(repo.lower()) or repo  # noqa: SLF001
+    path = "pull" if kind == "pr" else "issues"
+    link = re.fullmatch(
+        rf"https://github\.com/([\w.-]+/[\w.-]+)/{path}/([0-9]+)/?", target, re.IGNORECASE
+    )
+    if link:
+        if repo and owner != link[1].lower():
+            return ""
+        owner, target = link.groups()
+    elif not repo and binding and cwd:
+        host, remote = binding._remote(cwd)  # noqa: SLF001
+        if remote and host.lower() != "github.com":
+            return ""
+        owner = remote
+    if action == "merge":
+        # Exit zero can mean queued. Only the command's own confirmation counts.
+        merged = re.search(
+            r"^(?:✓ )?(?:(?:Squashed|Rebased) and )?Merged"
+            r"(?: pull request ([\w.-]+/[\w.-]+)?#([0-9]+)(?: \(.*\))?)?$",
+            output.strip(),
+            re.IGNORECASE | re.MULTILINE,
+        )
+        if not merged or (merged[2] and merged[2] != target):
+            return ""
+        if merged[1]:
+            if owner and owner.lower() != merged[1].lower():
+                return ""
+            owner = merged[1]
+    return _artifact_key(kind, owner, target) if owner else ""
+
+
+def _deleted_key(
+    args: list[str], repo: str, words: list[str], binding: _CiBinding | None, cwd: str
+) -> str:
+    if args[:2] == ["project", "delete"]:
+        owner = _creation_target(words[3:], ("--owner",))
+        target = _creation_operand(words[3:])
+        return _artifact_key("project", owner, target) if owner and target else ""
+    if len(args) != 3 or args[:2] not in (["release", "delete"], ["issue", "delete"]):
         return ""
-    target = _creation_operand(args)
-    if not target:
-        return ""
-    if words[1] == "project":
-        owner = _creation_target(args, ("--owner",))
-    else:
-        repo = _creation_target(args, ("-R", "--repo"))
-        owner = ci_read._poll_repository(repo.lower()) or ""  # noqa: SLF001
-        if not repo and binding and cwd:
-            host, remote = binding._remote(cwd)  # noqa: SLF001
-            owner = remote if host.lower() == "github.com" else ""
-    return _artifact_key(words[1], owner, target) if owner else ""
+    kind, _, target = args
+    owner = ci_read._poll_repository(repo.lower()) or ""  # noqa: SLF001
+    if not repo and binding and cwd:
+        host, remote = binding._remote(cwd)  # noqa: SLF001
+        owner = remote if host.lower() == "github.com" else ""
+    return _artifact_key(kind, owner, target) if owner else ""
 
 
 # gh's own error shapes. gh prints an error and no check rows, and a check row is tab-separated
@@ -6935,20 +7003,32 @@ class _ToolReportTally:
                 or any(j > index for j, _target, _at in call.redirect_writes),
             }
             self._entry_cache.pop(f"command:{identity}", None)
-            self._note_artifact(run, words, text, call.parts[index].has_substitution)
+            self._note_artifact(run, call.parts[index], text, len(call.parts) == 1)
             self.commands.setdefault(identity, []).append(run)
             # A call that adds anything beside one check is not a head a checkpoint may drop.
             self._last_added_runs.append((f"command:{identity}", run))
 
-    def _note_artifact(
-        self, run: dict[str, Any], words: list[str], text: str, substitution: bool
-    ) -> None:
+    def _note_artifact(self, run: dict[str, Any], part: _Part, text: str, alone: bool) -> None:
         if run["created_artifact"]:
-            run["artifact_key"] = _created_key(words, text)
-        elif run["result"] == "passed" and not substitution and run["result_at"] is not None:
-            key = _reversed_key(words, self.ci_binding, run["cwd"])
+            run["artifact_key"] = _created_key(part.words, text)
+        elif (
+            run["result"] == "passed" and not part.has_substitution and run["result_at"] is not None
+        ):
+            launched = records.strip_wrappers(part.words, listed=True)
+            if not launched.words or os.path.basename(launched.words[0]) != "gh":
+                return
+            args, repo = _close_arguments(launched.words[1:])
+            if not repo and not (args and args[-1].lower().startswith("https://github.com/")):
+                for assignment in (*part.assignments, *launched.assignments):
+                    if assignment.startswith("GH_REPO="):
+                        repo = assignment.partition("=")[2]
+            action = "deleted"
+            key = _deleted_key(args, repo, launched.words, self.ci_binding, run["cwd"])
+            if not key:
+                key = _closed_key(args, repo, self.ci_binding, run["cwd"], text if alone else "")
+                action = "closed"
             if key and run["result_at"] >= run["at"] > self._reversals.get(key, (0.0, ""))[0]:
-                self._reversals[key] = (run["at"], "closed" if words[2] == "close" else "deleted")
+                self._reversals[key] = (run["at"], action)
 
     def _reversal(self, key: str, created_at: float) -> dict[str, str]:
         at, action = self._reversals.get(key, (0.0, ""))
