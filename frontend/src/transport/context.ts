@@ -139,10 +139,11 @@ export function createContextLoader(deps: ContextLoaderDeps) {
           store.setObserverState(key, 'ready');
         } else if (
           result.kind === 'http-error' &&
-          result.status === 409 &&
           isRecord(result.body) &&
-          (result.body['reason'] === 'stopped-by-pause' ||
-            result.body['reason'] === 'unstopped-after-pause')
+          ((result.status === 503 && result.body['reason'] === 'store-unavailable') ||
+            (result.status === 409 &&
+              (result.body['reason'] === 'stopped-by-pause' ||
+                result.body['reason'] === 'unstopped-after-pause')))
         ) {
           store.setObserverNotice(key, null);
           store.setObserverState(key, result.body['reason']);

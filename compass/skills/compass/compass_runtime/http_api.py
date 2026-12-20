@@ -2779,6 +2779,8 @@ class _RequestHandler(BaseHTTPRequestHandler):
         if goal_call is not None:
             goal_call.kind = "summary"
             permission = reading_policy.status(application.config, now=application.clock())
+            if permission["reason"] == "store-unavailable":
+                raise reading_policy.GoalStoppedError("store-unavailable")
             seen = parse_qs(url.query, keep_blank_values=True).get("pause_id", ["0"])
             if permission["off"] or seen != [permission.get("pause_id", "0")]:
                 raise reading_policy.GoalStoppedError
@@ -5036,7 +5038,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
         self._send(
             json.dumps({"ok": False, "produced": False, "reason": reason}).encode(),
             "application/json",
-            409,
+            503 if reason == "store-unavailable" else 409,
         )
 
     def _goal_find_session(

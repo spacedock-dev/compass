@@ -195,11 +195,13 @@ export function ObserverControls({ projectKey, focus }: ObserverControlsProps) {
             ? SUMMARIES_DECLINED
             : pending
               ? 'The requested model summary is in progress.'
-              : state === 'error'
-                ? 'The summary request failed. Local analysis remains available.'
-                : state === 'ready'
-                  ? 'The refresh returned. Model failures fall back to local analysis.'
-                  : 'Use Summarize this session for each model request.';
+              : state === 'store-unavailable'
+                ? 'Compass could not read permission. Try Summarize this session again.'
+                : state === 'error'
+                  ? 'The summary request failed. Local analysis remains available.'
+                  : state === 'ready'
+                    ? 'The refresh returned. Model failures fall back to local analysis.'
+                    : 'Use Summarize this session for each model request.';
   const observed = (Array.isArray(entry?.data?.observers) ? entry.data.observers : []).find(
     (row) => row.harness === identity.harness && row.sid === identity.sid,
   );

@@ -151,6 +151,7 @@ const JOB_REASONS = [
   'cancelled',
   'deleted',
   'summaries-off',
+  'stopped-by-pause',
   'grant-changed',
   'destination-changed',
   'daily-cap',
@@ -203,6 +204,13 @@ describe('every published token has its sentence', () => {
   it.each(WITHHELD_REASONS)('withheld %s', (token) => {
     expect(WITHHELD_LINES[token]).toBeDefined();
   });
+});
+
+it('does not treat a previous refusal as the current switch after Resume', () => {
+  const grant = parseGrant({ consent: true, reason: '' });
+  expect(reasonSentence('model-calls-paused', { grant, harness: 'Claude', largest: null })).toBe(
+    'Pausing AI use stopped this summary.',
+  );
 });
 
 describe('a summary Claude Code settings stopped', () => {

@@ -222,9 +222,13 @@ describe('explicit observer summary', () => {
     at: 5,
   };
 
-  it.each(['stopped-by-pause', 'unstopped-after-pause'])(
+  it.each([
+    ['stopped-by-pause', 409],
+    ['unstopped-after-pause', 409],
+    ['store-unavailable', 503],
+  ] as const)(
     'the reader loses the previous notice and can request a fresh summary after %s',
-    async (reason) => {
+    async (reason, status) => {
       const s = await withOffer('granted');
       const first = s.loader.requestObserverSummary(FOCUSED);
       s.calls[1]?.answer.resolve(
@@ -233,7 +237,7 @@ describe('explicit observer summary', () => {
       await first;
       expect(s.board.getSnapshot().observer.notices.get(key)).toEqual(notice);
       const second = s.loader.requestObserverSummary(FOCUSED);
-      s.calls[2]?.answer.resolve({ kind: 'http-error', status: 409, body: { reason } });
+      s.calls[2]?.answer.resolve({ kind: 'http-error', status, body: { reason } });
       await second;
       expect(selectObserverRequest(s.board.getSnapshot(), key)).toEqual({
         pending: false,
@@ -256,6 +260,7 @@ describe('explicit observer summary', () => {
     { kind: 'malformed', status: 409, body: stopped },
     { kind: 'http-error', status: 503, body: stopped },
     { kind: 'http-error', status: 503, body: { reason: 'unstopped-after-pause' } },
+    { kind: 'http-error', status: 409, body: { reason: 'store-unavailable' } },
     { kind: 'http-error', status: 409, body: null },
     { kind: 'http-error', status: 409, body: [stopped] },
     { kind: 'http-error', status: 409, body: { reason: 'other' } },

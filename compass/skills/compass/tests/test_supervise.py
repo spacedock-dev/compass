@@ -374,6 +374,21 @@ class SupervisedRunTest(unittest.TestCase):
         self.assertNotEqual(os.getpgrp(), group)
 
     @unittest.skipIf(sys.platform == "win32", "POSIX process group")
+    def test_failed_registration_without_pause_cleans_up_the_child(self) -> None:
+        group = mock.Mock()
+        with (
+            mock.patch.object(supervise, "_spawn", return_value=group),
+            mock.patch.object(supervise, "_LIVE") as registry,
+        ):
+            registry.add.side_effect = OSError("registration failed")
+            with self.assertRaisesRegex(OSError, "registration failed"):
+                supervise.run(["fake"])
+        group.cancel.assert_called_once()
+        group._process.stdin.close.assert_called_once()
+        finish = group._finish_windows if sys.platform == "win32" else group._finish
+        finish.assert_called_once()
+        group.close.assert_called_once()
+
     def test_a_reader_who_pauses_before_a_failed_kill_withholds_the_prompt(self) -> None:
         out = self.home / "prompt.txt"
         with (

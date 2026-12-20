@@ -819,7 +819,7 @@ export function pendingPause(value: unknown): string {
           ? 'summary'
           : '';
   return subject
-    ? `AI use is paused. Compass cannot yet confirm that a ${subject} has stopped. Wait for the warning on the board to clear before you resume.`
+    ? `AI use is paused. Compass cannot yet confirm that a ${subject} has stopped. Wait for the warning on the board to clear before you resume. If the warning stays, leave AI use paused. On the computer running Compass, check whether the command is still running. If you can't tell, ask the person who runs Compass to check before you resume.`
     : '';
 }
 

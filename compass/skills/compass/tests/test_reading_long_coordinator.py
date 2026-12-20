@@ -364,6 +364,17 @@ class LongCoordinatorTest(unittest.TestCase):
         self.assertNotIn("jobs", self.entry())
         self.assertIsNone(reading.job(self.config, self.fixture.key))
 
+    def test_pause_skips_an_unassigned_ordinary_slot(self) -> None:
+        job = reading.start_job(
+            self.config, self.fixture.key, provider="claude", label="Claude", now=self.app.clock()
+        )
+        assert job is not None
+        self.assertIsNone(job.permission)
+        _, revoked, _ = policy.pause(self.config, now=self.app.clock())
+        self.assertIsNotNone(revoked)
+        self.assertEqual([], coordinator.stop_all(self.app, revoked))
+        self.assertFalse(reading.job_cancelled(job))
+
     def test_ordinary_job_is_not_stopped_by_long_pause_or_clear_hooks(self) -> None:
         job = reading.start_job(
             self.config, self.fixture.key, provider="claude", label="Claude", now=self.app.clock()

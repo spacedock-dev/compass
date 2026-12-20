@@ -70,7 +70,7 @@ function SettingsExample(props: Scenario) {
     let stalled = false;
     let permission = props.notifications === 'native' ? 'granted' : props.notifications;
     let ci = props.ci === 'refused' || props.ci === 'withheld' ? 'on' : props.ci;
-    let paused = props.pause === 'paused';
+    let paused = props.pause === 'paused' || (!props.annotations && props.pause === 'check');
     let summariesOff = props.summaries === 'off';
     let updateOff = ['off', 'holds-off', 'damaged'].includes(props.update);
     const values = Object.fromEntries(LIMITS.map((limit) => [limit.key, limit.default]));
@@ -86,6 +86,9 @@ function SettingsExample(props: Scenario) {
       props.summaries === 'partial'
         ? { consent: false }
         : {
+            ...(!props.annotations && paused && props.pause === 'check'
+              ? { pause_pending: 'check' }
+              : {}),
             off: summariesOff,
             consent: !summariesOff && !paused,
             reason: paused
@@ -519,7 +522,7 @@ function pendingStop(pause: 'search' | 'check' | 'summary', subject: string): St
       await userEvent.click(await canvas.findByRole('switch', { name: 'Pause all AI use' }));
       await expect(
         await canvas.findByText(
-          `AI use is paused. Compass cannot yet confirm that a ${subject} has stopped. Wait for the warning on the board to clear before you resume.`,
+          `AI use is paused. Compass cannot yet confirm that a ${subject} has stopped. Wait for the warning on the board to clear before you resume. If the warning stays, leave AI use paused. On the computer running Compass, check whether the command is still running. If you can't tell, ask the person who runs Compass to check before you resume.`,
         ),
       ).toBeVisible();
       await expect(canvas.getByRole('switch', { name: 'Resume AI use' })).toHaveAttribute(
@@ -532,6 +535,16 @@ function pendingStop(pause: 'search' | 'check' | 'summary', subject: string): St
 export const SearchStillStarting = pendingStop('search', 'goal search');
 export const CheckStillStarting = pendingStop('check', 'progress check');
 export const SummaryStillStarting = pendingStop('summary', 'summary');
+
+export const PendingCheckWithoutAnnotations: Story = {
+  args: { annotations: false, pause: 'check' },
+  play: async ({ canvas }) => {
+    await expect(await canvas.findByRole('switch', { name: 'Resume AI use' })).toBeVisible();
+    await expect(
+      await canvas.findByText(/cannot yet confirm that a progress check has stopped/),
+    ).toBeVisible();
+  },
+};
 
 export const AiUsePaused: Story = {
   args: { pause: 'paused' },

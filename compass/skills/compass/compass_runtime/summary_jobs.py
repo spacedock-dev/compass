@@ -400,7 +400,7 @@ def _eligible(application: reading_jobs.Application, job: Job) -> str:
     if answer["reason"] and answer["reason"] != "daily-cap":
         return answer["reason"]
     if answer.get("pause_id", "0") != job.pause_id:
-        return "model-calls-paused"
+        return "stopped-by-pause"
     if answer.get("generation", 0) != job.generation:
         return "grant-changed"
     if reading_route.destination("claude") != job.destination:

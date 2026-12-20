@@ -958,8 +958,36 @@ class SummaryJobTest(_SummaryCase):
             return replies(prompt, output_cap_bytes=output_cap_bytes)
 
         self.run_job(model)
-        self.assertEqual("model-calls-paused", self.state.summary_jobs["claude:s1"].reason)
+        grant = summary_jobs.board(self.config, now=101)
+        job = summary_jobs.published(self.application, "claude", "s1")
+        assert job is not None
+        self.assertTrue(grant["consent"])
+        self.assertFalse(grant["off"])
+        self.assertEqual(5, grant["used"])
+        self.assertEqual(1, len(replies.prompts))
+        self.assertEqual(
+            ("refused", "stopped-by-pause", 1), (job["state"], job["reason"], job["attempts"])
+        )
         self.assertEqual(old, summary_store.get(self.config, "claude", "s1"))
+
+    def test_a_second_pause_stops_the_summary_started_after_resume(self) -> None:
+        reading_policy.pause(self.config, now=90)
+        reading_policy.resume(self.config, now=91)
+        replies = Replies()
+        stopped = []
+
+        def model(prompt: str, *, output_cap_bytes: int) -> tuple[str, str]:
+            _, revoked, _ = reading_policy.pause(self.config, now=100)
+            stopped.extend(
+                summary_jobs.stop_running(self.application, "model-calls-paused", revoked)
+            )
+            return replies(prompt, output_cap_bytes=output_cap_bytes)
+
+        self.run_job(model)
+        job = self.state.summary_jobs["claude:s1"]
+        self.assertNotEqual("0", job.pause_id)
+        self.assertEqual([job.launch], stopped)
+        self.assertTrue(job.launch.stopped.is_set())
 
     def test_a_reader_starting_a_summary_after_resume_keeps_the_result(self) -> None:
         _, revoked, _ = reading_policy.pause(self.config, now=100)

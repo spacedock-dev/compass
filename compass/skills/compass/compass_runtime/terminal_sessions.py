@@ -336,7 +336,10 @@ def pending_pause(kind: object) -> str:
         return ""
     return (
         f"Compass cannot yet confirm that a {subject} has stopped. "
-        "Wait for the warning on the board to clear before you resume."
+        "Wait for the warning on the board to clear before you resume. "
+        "If the warning stays, leave AI use paused. On the computer running Compass, "
+        "check whether the command is still running. If you can't tell, ask the person "
+        "who runs Compass to check before you resume."
     )
 
 

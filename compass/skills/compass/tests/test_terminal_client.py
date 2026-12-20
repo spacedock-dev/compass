@@ -1054,6 +1054,8 @@ class PauseCommandTest(HomeCase):
         self.assertEqual((0, ""), (code, err))
         self.assertIn("AI use is paused", out)
         self.assertIn("cannot yet confirm that a goal search has stopped", out)
+        self.assertIn("If the warning stays, leave AI use paused.", out)
+        self.assertIn("check whether the command is still running", out)
 
     def test_a_person_in_any_shell_can_pause_without_a_session(self) -> None:
         bodies = []

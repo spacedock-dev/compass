@@ -11,6 +11,7 @@ import {
 import { Disclosure, disclosureKey, useControls } from '../controls';
 import { useDrift } from '../drift/context';
 import { ModelNotice, NoticeBody } from '../drift/ModelNotice';
+import { pendingPause } from '../drift/sentences';
 import { Why } from '../drift/Why';
 import { ActionButton } from '../intent/ActionButton';
 import { SampleMark } from '../sample/SampleMark';
@@ -282,6 +283,7 @@ export function SummaryControls({
         {SUMMARY_NOT_CLAUDE(state.harnessLabel, outline.entries !== null)}
       </Line>
     );
+  const warning = grant.reason === 'model-calls-paused' ? pendingPause(grant.pausePending) : '';
   if (jobActive(job) && job) {
     const control = `summary-cancel:${state.key}`;
     return (
@@ -290,6 +292,7 @@ export function SummaryControls({
         <p className="m-0 text-body text-foreground" data-next-summary-progress>
           {progressLine(job)}
         </p>
+        {warning ? <Line data-next-summary-reason={grant.reason}>{warning}</Line> : null}
         <Line>{SUMMARY_WORKING_KEEP}</Line>
         {job.state === 'running' ? (
           <div className="flex flex-wrap items-center gap-2">
@@ -315,9 +318,11 @@ export function SummaryControls({
     const also = grant.reason && grant.reason !== 'summaries-off' ? grant.reason : '';
     return (
       <div className="flex flex-col gap-2" data-next-summary-state="off">
-        <Line>{SUMMARY_OFF}</Line>
+        <Line>{warning ? 'Summaries are turned off for every session.' : SUMMARY_OFF}</Line>
         {also ? (
-          <Line data-next-summary-reason={also}>{reasonSentence(also, state.reasons)}</Line>
+          <Line data-next-summary-reason={also}>
+            {warning || reasonSentence(also, state.reasons)}
+          </Line>
         ) : null}
         <div className="flex flex-wrap items-center gap-2">
           <Turn state={state} on />
@@ -334,7 +339,7 @@ export function SummaryControls({
       <div className="flex flex-col gap-2" data-next-summary-state="blocked">
         {notice}
         <Line data-next-summary-reason={grant.reason}>
-          {reasonSentence(grant.reason, state.reasons)}
+          {warning || reasonSentence(grant.reason, state.reasons)}
         </Line>
         <OffSwitch state={state} />
         {failed}
@@ -350,7 +355,11 @@ export function SummaryControls({
   const why = refusal ? reasonSentence(refusal.reason, state.reasons) : stop;
   if (stored) {
     const outdated = outOfDateLine(stored, state.reasons);
-    const again = outdated?.action !== 'rerun' && incomplete(stored, job);
+    const unfinished = incomplete(stored, job);
+    const retryPause =
+      job?.state === 'refused' &&
+      (job.reason === 'stopped-by-pause' || job.reason === 'model-calls-paused');
+    const again = outdated?.action !== 'rerun' && (retryPause || unfinished);
     return (
       <div className="flex flex-col gap-2 empty:hidden" data-next-summary-state="ready">
         <Notice state={state} collapsed />
@@ -366,7 +375,9 @@ export function SummaryControls({
         ) : null}
         {again ? (
           <div className="flex flex-wrap items-center gap-x-3 gap-y-2" data-next-summary-incomplete>
-            <p className="m-0 text-body text-foreground">{SUMMARY_INCOMPLETE}</p>
+            {!unfinished ? null : (
+              <p className="m-0 text-body text-foreground">{SUMMARY_INCOMPLETE}</p>
+            )}
             <Press state={state} action="rerun" label="Summarize again" focus="incomplete" />
           </div>
         ) : null}

@@ -119,8 +119,10 @@ A call that has not started is refused until you press Resume AI use on the boar
 Pause stops calls already running, including Find goal and Codex goal summaries.
 If a program is starting or Compass has begun sending a prompt, Compass waits up to one second
 across all such calls. If any are still pending, the pause holds. Wait for the warning on the
-board to clear before you resume. Compass withholds prompts it has yet to send, even if the
-program fails to stop.
+board to clear before you resume. If the warning stays, leave AI use paused. On the computer
+running Compass, check whether the command is still running. If you can't tell, ask the person
+who runs Compass to check before you resume. Compass withholds prompts it has yet to send,
+even if the program fails to stop.
 If Compass cannot confirm that a goal call stopped, it warns you that the call may still be running.
 
 Pause also stops Find goal and goal summaries while Compass prepares the request or checks the
@@ -136,6 +138,8 @@ A Find goal or goal summary press still on its way when you pause expires even i
 before it arrives. The page sends the board's `reading.pause_id` (or `summaries.pause_id` when
 annotations are off) as `pause_id` in the Find goal body or the goal summary query on
 `GET /api/project-context`. The ID appears after Resume. Omission means `"0"`, the initial value.
+If Compass cannot read permission for a goal summary, it returns 503 `store-unavailable`
+before collecting the session or saving anything. Try Summarize this session again.
 An expired press after Resume returns 409 `stopped-by-pause` without a charge or save. While
 paused, `pause_pending` on the same policy names a pending `search`, `summary` or `check`.
 

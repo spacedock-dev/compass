@@ -126,6 +126,27 @@ describe('reader-started goal summaries', () => {
     expect(modelRequests(page)[0]?.url).toContain('pause_id=seen.9');
   });
 
+  it('offers another press when Compass cannot read permission', async () => {
+    const page = mount(offer(), {
+      routes: {
+        '/api/project-context': (req) =>
+          req.url.includes('observer_model=1')
+            ? json({ reason: 'store-unavailable' }, 503)
+            : json({ observer_model: offer() }),
+      },
+    });
+    await page.settle();
+    press('request');
+    await page.settle();
+    expect(text()).toContain(
+      'Compass could not read permission. Try Summarize this session again.',
+    );
+    expect(text()).not.toMatch(/after you resume|resume AI use/i);
+    press('request');
+    await page.settle();
+    expect(modelRequests(page)).toHaveLength(2);
+  });
+
   it('carries the pause the reader saw with a goal summary', async () => {
     const page = mount(offer());
     await page.settle();

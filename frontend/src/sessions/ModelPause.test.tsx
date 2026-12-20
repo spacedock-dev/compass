@@ -111,6 +111,116 @@ describe('the summaries switch is nested under Pause model calls', () => {
     ]);
   });
 
+  it.each(['model-calls-paused', 'stopped-by-pause'])(
+    'allows a fresh summary after a past pause (%s)',
+    async (reason) => {
+      render(
+        <SummaryPage
+          ended={false}
+          grant={grant()}
+          summary={storedSummary({ job: job({ state: 'refused', reason }) })}
+        />,
+      );
+      const region = await screen.findByRole('region', { name: "What's happened so far" });
+      await within(region).findByText(/Pausing AI use stopped this summary/);
+      expect(region.textContent).not.toMatch(/are paused|until you resume/);
+      expect(script.posts).toHaveLength(0);
+      expect(region.textContent).not.toContain('This summary does not cover every part');
+      const retry = within(region).getByRole('button', { name: 'Summarize again' });
+      await act(async () => {
+        fireEvent.click(retry);
+      });
+      await waitFor(() => expect(script.posts).toHaveLength(1));
+    },
+  );
+
+  it.each([true, false])(
+    'keeps a pending stop visible until a later poll confirms it (summaries off %s)',
+    async (off) => {
+      render(
+        <SummaryPage
+          ended={false}
+          grant={grant({
+            consent: false,
+            off,
+            reason: 'model-calls-paused',
+            pause_pending: 'summary',
+          })}
+          summary={storedSummary()}
+        />,
+      );
+      const region = await screen.findByRole('region', { name: "What's happened so far" });
+      await within(region).findByText(/cannot yet confirm that a summary has stopped/);
+      await act(async () => {
+        await poll();
+      });
+      expect(region.textContent).toContain('If the warning stays, leave AI use paused.');
+      expect(region.textContent).not.toContain('Nothing is sent');
+      script.grant = { ...script.grant, pause_pending: undefined };
+      await act(async () => {
+        await poll();
+      });
+      await waitFor(() => expect(region.textContent).not.toContain('cannot yet confirm'));
+      expect(region.textContent).toContain('Nothing is sent');
+    },
+  );
+
+  it.each([
+    ['complete', 'model-calls-paused'],
+    ['refused', 'store-unavailable'],
+  ])('does not offer a pause retry for %s / %s', async (state, reason) => {
+    render(
+      <SummaryPage
+        ended={false}
+        grant={grant()}
+        summary={storedSummary({ job: job({ state, reason }) })}
+      />,
+    );
+    const region = await screen.findByRole('region', { name: "What's happened so far" });
+    await within(region).findByRole('button', { name: 'Turn off summaries' });
+    expect(within(region).queryByRole('button', { name: 'Summarize again' })).toBeNull();
+  });
+
+  it('ignores an old pending signal when the current grant allows work', async () => {
+    render(
+      <SummaryPage
+        grant={grant({ pause_pending: 'summary' })}
+        summary={storedSummary({ job: job({ state: 'running' }) })}
+      />,
+    );
+    const region = await screen.findByRole('region', { name: "What's happened so far" });
+    await within(region).findByRole('button', { name: 'Cancel' });
+    expect(region.textContent).not.toContain('cannot yet confirm');
+  });
+
+  it('keeps the incomplete summary explanation if a retry was stopped before its first part', async () => {
+    render(
+      <SummaryPage
+        ended={false}
+        grant={grant()}
+        summary={storedSummary({
+          lede_reason: 'stopped',
+          lede: null,
+          job: job({ state: 'refused', reason: 'stopped-by-pause' }),
+        })}
+      />,
+    );
+    const region = await screen.findByRole('region', { name: "What's happened so far" });
+    await within(region).findByText(/Pausing AI use stopped this summary/);
+    expect(region.textContent).toContain('This summary does not cover every part');
+  });
+
+  it('warns while the paused job is still stopping', async () => {
+    render(
+      <SummaryPage
+        grant={grant({ consent: false, reason: 'model-calls-paused', pause_pending: 'summary' })}
+        summary={storedSummary({ job: job({ state: 'stopping' }) })}
+      />,
+    );
+    const region = await screen.findByRole('region', { name: "What's happened so far" });
+    await within(region).findByText(/cannot yet confirm that a summary has stopped/);
+  });
+
   it('disables the summary switch when a running summary stops for the master pause', async () => {
     render(<SummaryPage summary={storedSummary({ job: job({ part: 1 }) })} />);
     const drift = await screen.findByRole('region', { name: 'Is it on track?' });

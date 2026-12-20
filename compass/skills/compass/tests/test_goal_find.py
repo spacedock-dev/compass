@@ -13,6 +13,7 @@ import contextlib
 import http.client
 import json
 import shutil
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -29,9 +30,11 @@ from compass_runtime import (
     http_api,
     live_monitor,
     project_context,
+    reading_jobs,
     reading_long_coordinator,
     reading_policy,
     session_outline,
+    summary_jobs,
 )
 from compass_runtime import annotations as annotation_store
 from compass_runtime import observer as runtime_observer
@@ -466,6 +469,55 @@ class FindGoalRouteTest(unittest.TestCase):
             self.assertEqual((429, "daily-cap"), (status, body["reading"]["reason"]))
             prompts.assert_not_called()
             self.assertEqual([], calls)
+
+    def test_a_failed_permission_read_preserves_the_goal_before_and_after_resume(self) -> None:
+        config, state = self._runtime()
+        runner = mock.Mock(side_effect=self._answer_summary)
+        with self._summary(config, state, runner, lambda _: sys.executable) as port:
+            self.assertEqual(200, self._summarize(port)[0])
+            saved = runtime_observer.read_sidecar(config, "claude", "s1")
+            self.assertIn("Synthetic answer", str(saved))
+            self._change_direction(config)
+            for resumed in (False, True):
+                if resumed:
+                    self._switch(port, "off")
+                    self._switch(port, "on")
+                _, board = self._post(port, None, path="/api/data?all=1")
+                current = board["reading"].get("pause_id", "0")
+                used = self._used(config)
+                with self.subTest(resumed=resumed):
+                    with (
+                        contextlib.closing(
+                            sqlite3.connect(reading_policy.store_path(config))
+                        ) as db,
+                        mock.patch.object(reading_policy, "READ_WAIT_SEC", 0.01),
+                        mock.patch.object(
+                            aggregate.Application,
+                            "collect_json",
+                            autospec=True,
+                            side_effect=aggregate.Application.collect_json,
+                        ) as collect,
+                    ):
+                        db.execute("BEGIN IMMEDIATE")
+                        status, body = self._summarize(port, current)
+                        self.assertEqual((503, "store-unavailable"), (status, body.get("reason")))
+                        collect.assert_not_called()
+                    runner.assert_called_once()
+                    self.assertEqual(used, self._used(config))
+                    self.assertEqual(saved, runtime_observer.read_sidecar(config, "claude", "s1"))
+            self.assertEqual(200, self._summarize(port, current)[0])
+            local = "/api/project-context?project=proj&session=claude:s1&refresh=1&observer_model=0"
+            self.assertEqual(200, self._post(port, None, path=local)[0])
+            self.assertEqual(2, runner.call_count)
+
+    def test_conflicting_ids_cannot_authorize_a_summary(self) -> None:
+        config, state = self._runtime()
+        runner = mock.Mock(side_effect=self._answer_summary)
+        with self._summary(config, state, runner, lambda _: sys.executable) as port:
+            self._switch(port, "off")
+            self._switch(port, "on")
+            self._assert_stopped(self._summarize(port, self._seen(config) + "&pause_id=0"))
+            runner.assert_not_called()
 
     def test_a_reader_keeps_the_saved_goal_when_a_summary_arrives_while_paused(self) -> None:
         config, state = self._runtime()
@@ -1444,6 +1496,87 @@ class FindGoalRouteTest(unittest.TestCase):
                 launch.set()
             status, body = find.result(timeout=5)
             self.assertEqual((409, "stopped-by-pause"), (status, body["reason"]))
+
+    def test_resume_during_live_cancellation_keeps_the_new_tick(self) -> None:
+        config, state = self._runtime()
+        fresh = live_monitor._Running()
+        sweeping = threading.Event()
+        proceed = threading.Event()
+        cancel = live_monitor.cancel_all
+        setting = http_api._RequestHandler._reading_setting
+
+        def sweep(*args: Any) -> None:
+            sweeping.set()
+            self.assertTrue(proceed.wait(5))
+            cancel(*args)
+
+        @contextlib.contextmanager
+        def observe(lock: Any) -> Any:
+            # If Resume would block, let Pause finish. Otherwise let the new tick
+            # enter the registry before the sweep, exposing either missing lock.
+            if lock.locked():
+                proceed.set()
+            with lock:
+                yield
+
+        def entering(handler: Any, payload: Any) -> bool:
+            if payload.get("consent") == "on":
+                handler.server.model_switch = observe(handler.server.model_switch)
+            return setting(handler, payload)
+
+        def resume() -> None:
+            self.assertFalse(self._switch(port, "on"))
+            live_monitor._RUNNING[live_monitor._key(config, "claude:new")] = fresh
+            proceed.set()
+
+        with (
+            self._serving(self._app(config, state)) as port,
+            mock.patch.dict(live_monitor._RUNNING, {}),
+            mock.patch.object(live_monitor, "cancel_all", sweep),
+            mock.patch.object(http_api._RequestHandler, "_reading_setting", entering),
+            ThreadPoolExecutor(2) as pool,
+        ):
+            pause = pool.submit(self._switch, port, "off")
+            self.assertTrue(sweeping.wait(5))
+            pool.submit(resume).result(timeout=5)
+            pause.result(timeout=5)
+            self.assertFalse(fresh.cancelled)
+
+    def test_pause_reports_each_blocked_launch_until_it_settles(self) -> None:
+        for lane in ("live", "summary", "ordinary", "unasked"):
+            config, state = self._runtime()
+            app = self._app(config, state)
+            launch = runtime_supervise.Launch("summary" if lane == "summary" else "check")
+            with self.subTest(lane=lane), contextlib.ExitStack() as stack:
+                if lane == "live":
+                    tick = live_monitor._Running()
+                    tick.launch = launch
+                    key = live_monitor._key(config, "claude:s1")
+                    stack.enter_context(mock.patch.dict(live_monitor._RUNNING, {key: tick}))
+                elif lane == "summary":
+                    stack.enter_context(
+                        mock.patch.object(summary_jobs, "stop_running", return_value=[launch])
+                    )
+                elif lane == "ordinary":
+                    stack.enter_context(
+                        mock.patch.object(reading_jobs, "pause_all", return_value=[launch])
+                    )
+                else:
+                    app.unasked_lane = mock.Mock()
+                    app.unasked_lane.stop.return_value = launch
+                with (
+                    self._serving(app) as port,
+                    launch.launch(),
+                    mock.patch.object(launch.launch_done, "wait", return_value=False),
+                ):
+                    status, body = self._post(
+                        port,
+                        {"press": True, "observer_model": 1, "consent": "off"},
+                        path="/api/reading",
+                    )
+                    self.assertEqual(200, status)
+                    self.assertEqual(launch.kind, body["reading"].get("pause_pending"))
+                self.assertNotIn("pause_pending", reading_policy.status(config, now=NOW))
 
     def test_a_reader_who_resumes_before_the_job_sweep_keeps_the_new_live_check(self) -> None:
         config, state = self._runtime()
