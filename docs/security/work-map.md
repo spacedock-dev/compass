@@ -80,9 +80,11 @@ source's position in `trackers`. The record holds up to 20 distinct screened wor
 list was capped, the read time and the settings file's SHA-256 digest. A label may have up to
 64 characters and must contain a letter. It may use combining marks, spaces, commas, apostrophes,
 hyphens and up to three consecutive digits. The screen refuses credentials, token-shaped strings,
-URLs, controls and invisible formatting. A recognised credential shape still rules out the
-whole label when a hyphen joins it to another word, and so does a credential flag such as
-`--password` in any spelling, even glued to a word or followed by an unclosed quote or a comma.
+URLs, controls and invisible formatting. It checks for a credential shape after each hyphen.
+Compass withholds labels with a value after any of the redactor's credential flags, including
+command-specific ones. A space, comma, quote (even unclosed) or hyphen can separate them.
+Values can also be glued to `-p`, `-a`, `-N`, `-w` or `-b`. Long flags can touch a preceding
+word. Short flags need a boundary.
 
 Compass also checks for credential cues in any letter case, even when the usual redaction
 finds nothing to mask. A `login` or `machine` entry with a name and a password rules out the

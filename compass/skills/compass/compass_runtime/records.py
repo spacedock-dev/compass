@@ -2556,7 +2556,7 @@ def _clip_marked(marked: str, limit: int) -> str:
 # SECURITY.md says so. Over-masking is the accepted direction: `-p` is also
 # `mkdir -p`, and losing that word costs a reader nothing. The one shown form
 # is pytest's `-p no:<plugin>` (see `_PYTEST_PLUGIN_OFF`).
-_MASK_FLAGS: Final = frozenset(
+MASK_FLAGS: Final = frozenset(
     {
         "--password",
         "--token",
@@ -2713,6 +2713,20 @@ _MASK_AWS_VALUE_FORM: Final = re.compile(r"^(--value=).+$", re.DOTALL)
 _MASK_PASS_FLAGS: Final = frozenset({"-pass", "-passin", "-passout"})
 # The flags that take a pair, `--from-literal key=value`: the key stays and the value goes.
 _MASK_PAIR_FLAGS: Final = frozenset({"--from-literal"})
+# Status labels have no program context. Only the short options in these groups
+# also take a bare value in the same word, without an equals sign or colon.
+_MASK_VALUE_FLAGS: Final = MASK_FLAGS.union(*_MASK_COMMAND_FLAGS.values(), _MASK_GH_SECRET_FLAGS)
+JOINED_CREDENTIAL_FLAGS: Final = frozenset(
+    flag for flag in _MASK_VALUE_FLAGS if len(flag) == 2 and flag.startswith("-")
+)
+CREDENTIAL_FLAGS: Final = (
+    _MASK_VALUE_FLAGS
+    | _MASK_COOKIE_FLAGS
+    | _MASK_USER_FLAGS
+    | _MASK_AWS_VALUE_FLAGS
+    | _MASK_PASS_FLAGS
+    | _MASK_PAIR_FLAGS
+)
 _MASK_AUTH_WORDS: Final = frozenset({"bearer", "basic", "token", "digest", "negotiate"})
 # The words a command may open with before the program itself, each with the
 # flags that take a value of their own (`sudo -u bob`, `env -u NAME`).
@@ -3530,7 +3544,7 @@ def _mask_words(  # noqa: PLR0915 - one branch per masked form, read in one pass
     program = os.path.basename(words[start]) if start < len(words) else ""
     if program.lower() == "curl" and "://" not in words[start]:
         program = "curl"
-    flags = _MASK_FLAGS | _MASK_COMMAND_FLAGS.get(program, frozenset())
+    flags = MASK_FLAGS | _MASK_COMMAND_FLAGS.get(program, frozenset())
     http = program in _MASK_HTTP_PROGRAMS
     curl_prose = prose and program == "curl"
     curl_examples = (
@@ -3823,7 +3837,7 @@ def mask_prose(text: str, *, preserve_layout_if_unmasked: bool = False) -> str:
     after that when it is an auth scheme; a quoted `user:password@host` is masked across its
     spaces; and a credential shape wrapped by a line break is masked on both
     sides of the break, because joining the lines is what would publish its
-    tail. Over-masking is the accepted direction, as for `_MASK_FLAGS`.
+    tail. Over-masking is the accepted direction, as for `MASK_FLAGS`.
 
     A caller that shares a separate field renderer can preserve the original
     spelling if the prose scan found no mask to apply and the text stays nonempty.

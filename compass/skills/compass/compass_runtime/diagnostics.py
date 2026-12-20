@@ -165,8 +165,9 @@ def _plan_report(state: RuntimeState) -> dict[str, Any]:
         if (statuses := tracker.get("statuses"))
     ):
         report["status_help"] = (
+            "Compass hides some status labels for privacy or because of their characters. "
             "Check the status in the listed tracker or plan file. "
-            "Rename it to remove any private information."
+            "Try a short name using letters, digits and spaces. Leave out private information."
         )
     return report
 

@@ -1687,7 +1687,16 @@ class TrackerStatusDiagnosisTest(TrackerTestCase):
         self.assertEqual([], (trackers[0].get("statuses") or {}).get("unmapped"))
 
     def test_a_reader_sees_ordinary_status_names_and_screened_private_values(self) -> None:
-        ordinary = ("Built, not shown", "QA 2", "Won't fix", "E\u0301valuation", "In Review - QA")
+        ordinary = (
+            "Built, not shown",
+            "QA 2",
+            "Won't fix",
+            "E\u0301valuation",
+            "In Review - QA",
+            "Café-P review",
+            "Cafe\u0301-P review",
+            "हिंदी-P review",
+        )
         longest = "Stage " + "x" * 58
         refused = (
             "sk-" + "s" * 36,
