@@ -26,12 +26,15 @@ the same file.
    directory.
 4. **The full dashboard suite once** before hand-back, through `suite_lock.py --lock
    <run-dir>/suite.lock` (profile, Checks).
-   The scripts suite too when the layer touches `scripts/` or the fingerprint.
+   On macOS keep `TMPDIR` outside `/private/tmp`. The reading workdir check rejects that
+   shared ancestor. Use the system default.
+   Run all scripts tests for `scripts/` edits. For other fingerprint edits run only the
+   profile's `fingerprint_run`.
 5. **Docs.** `sync-docs` in the layer that ships the behaviour, never once for the stack. Never
    advance `docs-synced-through` in a layer. A docs-only branch on a base with a new page layer reruns
    the Vitest files `scripts/ci_scope.py` lists in `frontend_docs_tests`.
 6. **Generated files last.** A web-surface layer ends with `pnpm build`, the built files committed,
-   then `pnpm build:check`. Fingerprint stamps are their own last commit (profile, Surfaces).
+   then `pnpm build:check`. Report Codex callers. Leave stamps to the coordinator after final rebase.
 7. **Commits** with `git commit -s`, through the hook. No push, no PR, no rebase.
 8. **A criterion that depends on a later layer**: build the reachable part and report the rest under
    `Deferred to <issue>`. Ship working links and controls.

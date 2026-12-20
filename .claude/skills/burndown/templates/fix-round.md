@@ -27,16 +27,35 @@ names the test that must fail first and the probe that reproduces it under `{{RU
 
 ## Before hand-back
 
-Run the modules you edited and every module
-`python3 .claude/skills/burndown/scripts/affected_tests.py {{WORKTREE}} --base <your starting head>`
-prints: a change reaches tests in modules you never opened. For each frontend directory you
+Run the modules you edited while you work. For each frontend directory you
 touched, run every Vitest file in it (`pnpm exec vitest run <dir>`), `*.differential.test.ts`
 included: they hold the retired page's recorded answers, and running only your own files misses
-them. Then once the full dashboard suite
-through the lock (and the scripts suite when you touched `scripts/` or the parser fingerprint),
-plus the static checks in the agent rules. When the findings say no full suite is needed, do not
-start one: waiting on the shared lock for a suite nobody asked for has cost a fix round its cap. Regenerate generated files last, as the original task
-says.
+them. Run static checks. Unless the findings waive full suites, run the dashboard suite
+through the lock and the scripts suite only if you touched `scripts/`.
+Otherwise, for a file `python3 scripts/codex_parser_stamp.py --files` lists, run only
+`python3 -m unittest scripts.tests.test_codex_case_sources scripts.tests.test_codex_parser_stamp`.
+Report any expected raw-stamp failure separately.
+Regenerate page files last as the original task says.
+Do not commit Codex parser stamps. The coordinator refreshes them once after the final
+rebase. For fingerprinted edits, report whether any Codex derivation path calls the changed
+code (trace callers per `docs/abstention/README.md`).
+
+## Check against the base
+
+Report what you checked for each class in the hand-back.
+
+1. **The reverse regression.** For each thing you now hide, refuse or withhold, find what ordinary
+   input you now also hide, refuse or lose (ordinary text, a real write's evidence, a legitimate save).
+   For each thing you now show or accept, find a credential, stale value or wrong record that now
+   gets through. Compare against the base on the same inputs.
+2. **Every guard has a test that fails without it.** Remove each new condition in turn; if every test
+   stays green, add the test. Restore by file copy.
+3. **Every surface agrees.** The terminal, the board (including its TypeScript twin of a Python rule),
+   older saved data, JSON output and model text must give the same answer for the same input.
+4. **Every spelling and entry point.** Launchers, wrappers, `--` terminators, absolute paths, short
+   and long options, encoded and quoted forms, other harnesses: apply the rule to all, not the first.
+5. **Ordering and late replies.** Where two requests, a pause, a save or a page can overlap, decide
+   what wins under one lock and test the late arrival, including when nothing else is happening.
 
 ## Hand-back
 

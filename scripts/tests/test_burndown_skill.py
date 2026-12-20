@@ -46,6 +46,82 @@ def section(file: str, heading: str) -> str:
 
 
 class CoordinatorInstructionsTest(unittest.TestCase):
+    def test_i_check_the_five_recurring_defects_before_either_hand_back(self) -> None:
+        for role in ("builder", "fix-round"):
+            checks = section(f"templates/{role}.md", "Check against the base")
+            for phrase in (
+                "reverse regression",
+                "Remove each new condition",
+                "terminal, the board",
+                "Every spelling and entry point",
+                "Ordering and late replies",
+                "hand-back",
+            ):
+                with self.subTest(role=role, phrase=phrase):
+                    self.assertIn(phrase, checks)
+
+    def test_i_run_only_the_needed_scripts_checks_and_leave_stamps_to_the_coordinator(self) -> None:
+        for role in ("builder", "fix-round"):
+            prompt = " ".join((SKILL_DIR / f"templates/{role}.md").read_text().split())
+            for phrase in (
+                "scripts suite only if you touched `scripts/`",
+                "python3 scripts/codex_parser_stamp.py --files",
+                "python3 -m unittest scripts.tests.test_codex_case_sources scripts.tests.test_codex_parser_stamp",
+                "raw-stamp",
+                "Do not commit Codex parser stamps",
+                "Codex derivation path",
+            ):
+                with self.subTest(role=role, phrase=phrase):
+                    self.assertIn(phrase, prompt)
+            self.assertNotIn("affected_tests.py", prompt)
+        self.assertNotIn("affected_tests.py", section("cards/review.md", "Fix rounds"))
+
+    def test_i_refresh_final_heads_and_queue_only_one_fingerprint_or_stack(self) -> None:
+        final = section("cards/land.md", "Final heads")
+        self.assertIn("coordinator refreshes stamps once after the final rebase", final)
+        self.assertIn("bottom-up per affected head", final)
+        self.assertIn("wait for any other armed or queued fingerprint stack or PR to land", final)
+        self.assertIn(
+            "If the fingerprint read fails, the old claim stands. Retry with `--repo <checkout>`.",
+            section("cards/land.md", "Before opening"),
+        )
+        watch = section("cards/land.md", "Watch and land")
+        self.assertIn("at most one fingerprinted PR per merge group", watch)
+        self.assertIn("one stack", watch)
+        self.assertIn("before arming", watch)
+
+    def test_i_reset_the_fixture_and_check_each_head_before_landing(self) -> None:
+        restack = section("profile/compass.md", "Restack values")
+        self.assertIn(
+            "start from the parent's stamp table and qualification fixture. Recheck callers.",
+            restack,
+        )
+        self.assertIn(
+            "If derivation reaches the change, refresh only the fixture and require re-freeze.",
+            restack,
+        )
+        self.assertIn("Otherwise follow the compatibility proof above.", restack)
+        self.assertIn("Test each head on 3.12 to 3.15.", restack)
+        self.assertIn(
+            "Leave parser stamps and qualification fixture refreshes to the coordinator after final rebase.",
+            section("templates/agent-rules.md", "Git"),
+        )
+        self.assertIn(
+            "Will fingerprinted PRs land apart or in one stack?",
+            (SKILL_DIR / "templates/checkpoint.md").read_text(),
+        )
+
+    def test_the_history_explains_which_check_compares_the_frozen_packet(self) -> None:
+        self.assertIn(
+            "The case-source module checks the frozen packet against the current stamp.",
+            " ".join(HISTORY.read_text().split()),
+        )
+
+    def test_i_keep_the_dashboard_workdir_out_of_shared_mac_temporary_storage(self) -> None:
+        build = section("cards/build.md", "What the builder does")
+        self.assertIn("macOS", build)
+        self.assertIn("`TMPDIR` outside `/private/tmp`", build)
+
     def test_my_active_upper_draft_stays_off_trunk_after_partial_landing(self) -> None:
         stacks = section("cards/land.md", "Stacks")
         self.assertIn("Open parallel drafts separately", stacks)

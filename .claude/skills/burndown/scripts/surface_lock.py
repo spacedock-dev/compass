@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """Compute each group's conflict surfaces and decide which group may enter the queue.
 
-A serial surface (the built page, the shipped SKILL.md, config.py, the Codex parser fingerprint,
-the flaky ledger) admits one landing unit at a time, in plan order. A unit is one independent PR,
+A serial surface (the built page, the shipped SKILL.md, config.py, the flaky ledger)
+admits one landing unit at a time, in plan order. A unit is one independent PR,
 or one native stack (groups that share `stack` in state), which lands in one queue run with each
-layer carrying its own generated files. `claim` records a group's surfaces from its diff,
+layer carrying its own generated files. Fingerprinted sources wait in plan order when they
+overlap. The shared stamp alone matters only for merge groups (cards/land.md).
+`claim` records a group's surfaces from its diff,
 `can-queue` says whether its unit is first in line for every surface it holds, `can-stack` refuses
 a parent still in review, and `next` names the unit that rebases and regenerates after a landing.
 """
@@ -28,6 +30,10 @@ def stamp_files(repo: Path, profile: dict[str, Any]) -> list[str]:
     if not command:
         # A repository with no fingerprint; an empty argv would start an interactive Python.
         return []
+    failure = (
+        "could not check the fingerprint claim. Check the profile command and retry "
+        "with --repo pointing to a checkout containing the fingerprint script."
+    )
     try:
         done = subprocess.run(
             [sys.executable, *command],
@@ -35,11 +41,14 @@ def stamp_files(repo: Path, profile: dict[str, Any]) -> list[str]:
             capture_output=True,
             text=True,
             timeout=60,
-            check=False,
+            check=True,
         )
-    except (OSError, subprocess.SubprocessError):
-        return []
-    return [line.strip() for line in done.stdout.splitlines() if line.strip()]
+    except (OSError, ValueError, subprocess.SubprocessError) as error:
+        raise BurndownError(failure) from error
+    files = [line.strip() for line in done.stdout.splitlines() if line.strip()]
+    if not files:
+        raise BurndownError(failure)
+    return files
 
 
 def classify(paths: list[str], profile: dict[str, Any], fingerprint: list[str]) -> list[str]:
@@ -77,18 +86,46 @@ def holders(state: dict[str, Any], surface: str) -> list[tuple[int, str]]:
     return sorted((order, unit) for unit, order in first.items())
 
 
-def can_queue(state: dict[str, Any], group: str, serial: list[str]) -> tuple[bool, list[str]]:
+def fingerprint_line(state: dict[str, Any], unit: str) -> list[str]:
+    """Order units that might share a fingerprinted source with this unit."""
+    sources: dict[str, set[str | None]] = {}
+    for name, group in state["groups"].items():
+        if "fingerprint" in group.get("surfaces", []) and group.get("stage") not in bdlib.DONE:
+            # Older claims lack paths. Only an explicit empty list proves a stamp-only edit.
+            sources.setdefault(unit_of(state, name), set()).update(
+                group.get("fingerprint_sources", [None])
+            )
+    mine = sources.get(unit)
+    if not mine:
+        return []
+    return [
+        other
+        for _, other in holders(state, "fingerprint")
+        if sources[other] and (None in mine or None in sources[other] or mine & sources[other])
+    ]
+
+
+def queue_lines(state: dict[str, Any], group: str, serial: list[str]) -> dict[str, list[str]]:
     record = state["groups"].get(group)
     if record is None:
         raise BurndownError(f"no group {group}")
-    waits = []
+    lines = {
+        surface: [unit for _, unit in holders(state, surface)]
+        for surface in record.get("surfaces", [])
+        if surface in serial
+    }
+    if "fingerprint" not in serial:
+        lines["fingerprint"] = fingerprint_line(state, unit_of(state, group))
+    return lines
+
+
+def can_queue(state: dict[str, Any], group: str, serial: list[str]) -> tuple[bool, list[str]]:
     unit = unit_of(state, group)
-    for surface in record.get("surfaces", []):
-        if surface not in serial:
-            continue
-        line = holders(state, surface)
-        if line and line[0][1] != unit:
-            waits.append(f"{surface}: {line[0][1]} lands first")
+    waits = [
+        f"{surface}: {line[0]} lands first"
+        for surface, line in queue_lines(state, group, serial).items()
+        if line and line[0] != unit
+    ]
     return not waits, waits
 
 
@@ -145,21 +182,25 @@ def main(argv: list[str] | None = None) -> int:
         if args.command in ("surfaces", "claim"):
             repo = Path(args.repo).resolve()
             paths = changed_paths(repo, args.base, args.head)
-            found = classify(paths, profile, stamp_files(repo, profile))
+            fingerprint = stamp_files(repo, profile)
+            found = classify(paths, profile, fingerprint)
             print(" ".join(found) or "none")
             if args.command == "claim":
                 run_dir = bdlib.run_path(args.run_dir)
                 with bdlib.update_state(run_dir) as state:
-                    state["groups"].setdefault(args.group, {"stage": "PLAN"})["surfaces"] = found
-                    bdlib.append_event_unlocked(
-                        run_dir, "surfaces", group=args.group, surfaces=found
-                    )
-                    for surface in found:
-                        if surface in serial:
-                            mine = unit_of(state, args.group)
-                            line = [n for _, n in holders(state, surface) if n != mine]
-                            if line:
-                                print(f"shares {surface} with {', '.join(line)}: one PR at a time")
+                    record = state["groups"].setdefault(args.group, {"stage": "PLAN"})
+                    claim = {"surfaces": found}
+                    if "fingerprint" in found:
+                        claim["fingerprint_sources"] = sorted(set(paths).intersection(fingerprint))
+                    else:
+                        record.pop("fingerprint_sources", None)
+                    record.update(claim)
+                    bdlib.append_event_unlocked(run_dir, "surfaces", group=args.group, **claim)
+                    mine = unit_of(state, args.group)
+                    for surface, units in queue_lines(state, args.group, serial).items():
+                        line = [n for n in units if n != mine]
+                        if line:
+                            print(f"shares {surface} with {', '.join(line)}: one PR at a time")
             return 0
         state = bdlib.read_state(bdlib.run_path(args.run_dir))
         if args.command == "can-queue":

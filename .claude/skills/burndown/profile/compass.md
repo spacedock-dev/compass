@@ -7,19 +7,20 @@ Repository facts; scripts read the JSON block. AGENTS.md stays the authority.
 - **Web surface**: `frontend/`, the built `compass_runtime/web/` files, and everything
   `pnpm build` reads. One line of history may touch it (AGENTS.md, Parallel Work).
 - **Serial surfaces**, one pull request at a time in plan order: web, the shipped
-  `compass/skills/compass/SKILL.md`, `config.py`, the Codex parser fingerprint (`surfaces` below), and
+  `compass/skills/compass/SKILL.md`, `config.py`, and
   `docs/flaky-tests.md`.
 - **Fingerprint**: follow `docs/abstention/README.md`, "Changing a runtime file in the Codex parser
-  fingerprint". Stamps are each layer's last commit. A stack lands in one queue run, so its
-  layers carry their own; between independent groups the next to land regenerates them.
+  fingerprint". The coordinator stamps each affected head after final rebase only.
+  Shared sources wait in plan order. The stamp alone affects only merge groups.
 - **macOS-sensitive**: `python3 scripts/ci_scope.py --paths <files>` prints `platform=true`.
 
 ## Checks
 
 - Focused: `python3 -m unittest <module> -v`, `ruff check <files>`, `ruff format --check <files>`,
   `mypy`, `python3 scripts/validate_plugins.py`.
-- Full suites: `suite_lock.py --lock <run-dir>/suite.lock -- <command>`, a `suites` command
-  below: `dashboard` before hand-back, `scripts` too for the fingerprint or `scripts/`.
+- `suite_lock.py --lock <run-dir>/suite.lock -- <command>` (commands below).
+  Run dashboard before hand-back, scripts for `scripts/` edits and `fingerprint_run`
+  for other fingerprint edits.
 - One story file while iterating:
   `node node_modules/vitest/vitest.mjs run --config frontend/.storybook/vitest.config.mts <StoryFile>`.
   Read positions after layout settles
@@ -37,8 +38,10 @@ RESTACK_PAGE_TEST=frontend/build/page-size.test.mjs
 RESTACK_COMMIT_GIT=/usr/bin/git
 ```
 
-For a fingerprint stack add `scripts/codex_case_source_compat.py` to the generated paths and the
-stamp command to `RESTACK_REGEN`. A page conflict or re-measure stop:
+At final rebase start from the parent's stamp table and qualification fixture. Recheck callers.
+If derivation reaches the change, refresh only the fixture and require re-freeze. Otherwise
+follow the compatibility proof above. Test each head on 3.12 to 3.15.
+A page conflict or re-measure stop:
 `$S/resolve_page.py --base <parent>`.
 
 ## Delegate sandbox
@@ -95,14 +98,15 @@ full-adversarial lens. CI takes about 25 minutes and a queue batch about 15.
     "commands": [
       {"name": "dashboard", "lanes": ["python_suites"], "typical_s": 616,
        "run": "python3 scripts/run_tests.py -s compass/skills/compass/tests -t . -j {j}"},
-      {"name": "scripts", "lanes": ["python_suites"], "typical_s": 702, "reach": "scripts/tests/*",
-       "paths": ["scripts/*", ".github/*", ".claude/*"],
+      {"name": "scripts", "lanes": ["python_suites"], "typical_s": 702,
+       "paths": ["scripts/*"],
+       "fingerprint_run": "python3 -m unittest scripts.tests.test_codex_case_sources scripts.tests.test_codex_parser_stamp",
        "run": "python3 scripts/run_tests.py -s scripts/tests -t scripts/tests -j {j}"},
       {"name": "vitest", "lanes": ["frontend", "contract", "frontend_docs"], "run": "pnpm -s test"}
     ]
   },
   "surfaces": {
-    "serial": ["web", "shipped_skill", "config", "fingerprint", "flaky_ledger"],
+    "serial": ["web", "shipped_skill", "config", "flaky_ledger"],
     "globs": {
       "web": ["frontend/*", "compass/skills/compass/compass_runtime/web/*", "package.json",
               "pnpm-lock.yaml", "pnpm-workspace.yaml", ".node-version", ".gitattributes"],
@@ -113,8 +117,7 @@ full-adversarial lens. CI takes about 25 minutes and a queue batch about 15.
     },
     "fingerprint_command": ["scripts/codex_parser_stamp.py", "--files"],
     "regen": {
-      "web": "pnpm -s build && pnpm -s build:check",
-      "fingerprint": "the stamp command in docs/abstention/README.md, then the case-source tests on 3.12 to 3.15"
+      "web": "pnpm -s build && pnpm -s build:check"
     }
   }
 }

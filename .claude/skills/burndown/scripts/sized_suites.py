@@ -6,7 +6,8 @@
 base turns on, uncommitted and untracked files included, then runs each profile suite whose lane
 is on through the suite lock and names every suite it skips with the reason. A suite that also
 lists `paths` or `reach` runs only when a changed path matches one of `paths`, or
-`affected_tests.py` finds a test matching `reach`. A suite with no `lanes` is chosen by those
+`affected_tests.py` finds a test matching `reach`. With neither match, `fingerprint_run` can
+substitute a focused command for fingerprint edits. A suite with no `lanes` is chosen by those
 alone, and `{dir}` in its command runs it once per changed top-level folder holding a
 package.json, or once per such folder when a changed path matches its `every_dir`. It FAILS OPEN:
 no changed paths, a scope command that fails, does not print a lane a suite names, or turns on a
@@ -33,6 +34,7 @@ from typing import Any
 import affected_tests
 import bdlib
 import suite_lock
+import surface_lock
 from bdlib import BurndownError
 
 RUN_EVENT = "suite_run"
@@ -98,12 +100,12 @@ def top_dirs(worktree: Path, paths: list[str], every_when: list[str] | None = No
 def decide(
     worktree: Path,
     paths: list[str],
-    suites: list[dict[str, Any]],
+    profile: dict[str, Any],
     lanes: dict[str, bool],
     fail_open: str,
 ) -> list[Decision]:
     decisions = []
-    for suite in suites:
+    for suite in (profile.get("suites") or {}).get("commands") or []:
         name, command = suite["name"], suite["run"]
         wanted = list(suite.get("lanes", []))
         decision = Decision(
@@ -116,9 +118,18 @@ def decide(
             decision.reason = f"lane {' or '.join(wanted)} is off"
         else:
             decision.run, decision.reason = narrowed(worktree, paths, suite)
+            if not decision.run and suite.get("fingerprint_run"):
+                try:
+                    files = surface_lock.stamp_files(worktree, profile)
+                except BurndownError as error:
+                    decision.run, decision.reason = True, f"fail open: {error}"
+                else:
+                    if set(paths).intersection(files):
+                        decision.run, decision.reason = True, "fingerprint changed"
+                        decision.command = suite["fingerprint_run"]
         if decision.run:
             decision.commands = expand(
-                worktree, command, [] if fail_open else paths, suite.get("every_dir")
+                worktree, decision.command, [] if fail_open else paths, suite.get("every_dir")
             )
             if not decision.commands:
                 decision.run = False
@@ -136,6 +147,8 @@ def narrowed(worktree: Path, paths: list[str], suite: dict[str, Any]) -> tuple[b
         hit = next((p for p in paths for g in globs if fnmatch.fnmatch(p, g)), None)
         if hit:
             return True, f"{on}; {hit} matches"
+        if not reach:
+            return False, f"no changed path matched {', '.join(globs)}"
     try:
         if reach:
             found = affected_tests.affected(worktree, paths, [reach])
@@ -178,7 +191,7 @@ def plan(
         unknown = sorted(lane for lane, on in lanes.items() if on and lane not in known)
         if unknown and not fail_open:
             fail_open = f"the scope command turns on unknown lane {', '.join(unknown)}"
-    decisions = decide(worktree, paths, suites, lanes, fail_open)
+    decisions = decide(worktree, paths, profile, lanes, fail_open)
     context = {
         "base": base,
         "changed": len(paths),

@@ -28,13 +28,7 @@ These bind you whatever the task file says. The run directory is `{{RUN_DIR}}`.
   with the co-author line the task file gives. Never bypass the commit hook; if it fails because
   `node_modules` is missing, run `pnpm install --frozen-lockfile --ignore-scripts`, then commit again.
 - Restore a mutated file by copying it back, never with `git checkout --`.
-- After a rebase onto a `main` that changed fingerprinted files, the branch's parser stamps are
-  stale. Take `main`'s copies of `scripts/codex_case_source_compat.py` and the qualification fixture
-  under `scripts/tests/fixtures/`, then redo the branch's own decision. If it recorded compatible
-  entries, recompute them with `python3 scripts/codex_parser_stamp.py --add "<reason>"`. If it
-  refreshed only the fixture, because a Codex derivation path reaches the change, refresh the
-  fixture again and never add a compatible entry. Then run
-  `python3 -m unittest scripts.tests.test_codex_case_sources` under every Python it lists.
+- Leave parser stamps and qualification fixture refreshes to the coordinator after final rebase.
 - Leave the worktree clean: no modified and no untracked files. Your analysis and notes go in the
   run directory.
 
