@@ -4950,7 +4950,8 @@ def _created_key(words: list[str], text: str) -> str:
 
 
 def _close_arguments(args: list[str]) -> tuple[list[str], str]:
-    """Keep a comment, reason or merge message out of the positional target."""
+    """Keep flag values out of the positional target."""
+    help_requested = False
     positional: list[str] = []
     repo = ""
     words = iter(args)
@@ -4963,32 +4964,41 @@ def _close_arguments(args: list[str]) -> tuple[list[str], str]:
         if word == "--":
             positional.extend(words)
             break
-        if option in {"--help", "--dry-run"} or word.startswith("-h"):
+        if option == "--help":
+            # gh 2.107.0 honors the last --help value but shows help even for -h=false.
+            help_requested = value not in ci_read._FALSE  # noqa: SLF001
+            continue
+        if option == "--dry-run" or word.startswith("-h"):
             return [], ""
         if option == "--repo" or word.startswith("-R"):
             selector = (
                 value if equals else word[2:] if option not in {"-R", "--repo"} else next(words, "")
             )
             repo = "?" if repo or not selector else selector
-        elif option in {
-            "-c",
-            "--comment",
-            "--reason",
-            "-t",
-            "--subject",
-            "-b",
-            "--body",
-            "-F",
-            "--body-file",
-            "-A",
-            "--author-email",
-            "--match-head-commit",
-        } or (option == "-r" and positional[:1] == ["issue"]):
+        elif (
+            option
+            in {
+                "-c",
+                "--comment",
+                "--reason",
+                "-t",
+                "--subject",
+                "-b",
+                "--body",
+                "-F",
+                "--body-file",
+                "-A",
+                "--author-email",
+                "--match-head-commit",
+            }
+            or (option == "-r" and positional[:1] == ["issue"])
+            or (option == "--duplicate-of" and positional[:2] == ["issue", "close"])
+        ):
             if not equals:
                 next(words, None)
         elif not word.startswith("-"):
             positional.append(word)
-    return positional, repo
+    return ([], "") if help_requested else (positional, repo)
 
 
 def _closed_key(
