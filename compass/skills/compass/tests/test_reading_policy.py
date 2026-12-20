@@ -64,7 +64,7 @@ class ReadingPolicyTest(unittest.TestCase):
                     self.assertLogs("compass_runtime.reading_policy", level="WARNING") as logs,
                 ):
                     if operation == "pause":
-                        answer, permission = reading_policy.pause(self.config, now=101.0)
+                        answer, permission, _ = reading_policy.pause(self.config, now=101.0)
                         self.assertIsNone(permission)
                     else:
                         answer = reading_policy.set_consent(

@@ -4473,7 +4473,9 @@ class _RequestHandler(BaseHTTPRequestHandler):
 
     def _pause_model_calls(self) -> None:
         application = self.server.application
-        answer, permission = reading_policy.pause(application.config, now=application.clock())
+        answer, permission, calls = reading_policy.pause(
+            application.config, now=application.clock()
+        )
         reading_long_coordinator.stop_all(application)
         runtime_reading_jobs.pause_all(application, permission)
         # And an unasked check already running (owner, 2026-10-20).
@@ -4490,6 +4492,10 @@ class _RequestHandler(BaseHTTPRequestHandler):
         # the next part's recheck to refuse.
         with contextlib.suppress(OSError, ValueError):
             summary_jobs.stop_running(application, "model-calls-paused")
+        reading_policy.await_goal_launches(calls)
+        # Resume can land during a slow launch. A later read cannot repair a failed write.
+        if answer["reason"] != "store-unavailable":
+            answer = reading_policy.status(application.config, now=application.clock())
         self._reading_permission_reply(answer, off=True)
 
     def _unasked_grant(self, harness: str, payload: dict[str, Any]) -> None:
@@ -5035,9 +5041,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
                     config,
                     adapter(
                         config,
-                        runner=runtime_observer.CheckedRunner(
-                            supervise.run, call.before_spawn, call.before_spawn
-                        ),
+                        runner=runtime_observer.CheckedRunner.for_goal(supervise.run, call),
                         on_spawn=call.on_spawn,
                     ),
                     application.clock,

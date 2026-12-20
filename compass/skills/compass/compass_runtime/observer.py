@@ -197,12 +197,19 @@ class CheckedRunner:
     runner: Any
     before_call: Callable[[], None]
     before_spawn: Callable[[], None] | None = None
+    goal: reading_policy.GoalCall | None = None
+
+    @classmethod
+    def for_goal(cls, runner: Any, call: reading_policy.GoalCall) -> CheckedRunner:
+        return cls(runner, call.before_spawn, call.before_spawn, call)
 
     def __call__(self, *args: Any, **kwargs: Any) -> Any:
-        self.before_call()
-        if self.runner is supervise.run and self.before_spawn is not None:
-            kwargs["before_spawn"] = self.before_spawn
-        return self.runner(*args, **kwargs)
+        supervised = self.runner is supervise.run
+        with self.goal.launch() if supervised and self.goal else contextlib.nullcontext():
+            self.before_call()
+            if supervised and self.before_spawn is not None:
+                kwargs["before_spawn"] = self.before_spawn
+            return self.runner(*args, **kwargs)
 
 
 def _supervised_runner(runner: Any) -> bool:
@@ -1418,7 +1425,7 @@ class CodexGoalModel:
                     self.config,
                     prompt,
                     output_cap_bytes=self.config.observer_goal_cap_chars * 4,
-                    runner=CheckedRunner(self.runner, call.before_spawn, call.before_spawn),
+                    runner=CheckedRunner.for_goal(self.runner, call),
                     on_spawn=call.on_spawn,
                     binary_resolver=self.binary_resolver,
                     timeout=OBSERVER_MODEL_TIMEOUT_SEC,
