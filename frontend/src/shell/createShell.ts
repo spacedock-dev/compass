@@ -82,6 +82,18 @@ export function createShell(options: ShellOptions = {}): Shell {
   // A dismissal can lapse while Needs you is unmounted. Only a later accepted
   // board can retire Undo, even if a pre-save poll finished during the spinner.
   const receipts = controls.dismissalReceipts;
+  // A background poll can be accepted while its paint is held. Retry only once
+  // the reader has seen a board newer than the lost reply, even across views.
+  display.subscribe(() => {
+    const shown = display.getSnapshot().acceptedCount;
+    for (const [id, action] of receipts.get()) {
+      if (!action.retryKey || action.at >= shown) continue;
+      announcer.retractCue(action.retryKey);
+      const remaining = new Map(receipts.get());
+      remaining.delete(id);
+      receipts.set(remaining);
+    }
+  });
   let accepted = runtime.store.getSnapshot().acceptedCount;
   runtime.store.subscribe(() => {
     const snapshot = runtime.store.getSnapshot();

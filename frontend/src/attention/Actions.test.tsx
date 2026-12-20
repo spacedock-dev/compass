@@ -304,6 +304,82 @@ it('drops stored receipts from older boards when the reader saves again', () => 
 
 const uncertain = 'Compass could not confirm that change. Press Refresh before trying again.';
 
+it('lets the reader retry Dismiss only after a board accepted after the lost reply', async () => {
+  const page = mountShell({ hash: '#n=attention', data: board });
+  await page.settle();
+  let release: () => void = () => undefined;
+  const post = vi
+    .spyOn(page.shell.runtime.client, 'postDismiss')
+    .mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          release = () => resolve({ kind: 'network-error' });
+        }),
+    )
+    .mockResolvedValue(reply(true));
+  const dismiss = () => screen.getByRole<HTMLButtonElement>('button', { name: 'Dismiss' });
+  const refresh = () => act(async () => void (await page.shell.runtime.refresh()));
+  fireEvent.click(dismiss());
+  await refresh();
+  release();
+  await waitFor(() => expect(page.shell.runtime.store.getSnapshot().pending).toHaveLength(0));
+  await page.go('#n=sessions');
+  await page.go('#n=attention');
+  expect(dismiss().disabled).toBe(true);
+  fireEvent.click(dismiss());
+  expect(post).toHaveBeenCalledTimes(1);
+  expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Mark as read' }).disabled).toBe(
+    false,
+  );
+  page.backend.failing = true;
+  await refresh();
+  expect(dismiss().disabled).toBe(true);
+  expect(dismiss().closest('article')?.textContent).toContain(uncertain);
+  page.backend.failing = false;
+  await refresh();
+  expect(screen.queryByText(uncertain)).toBeNull();
+  expect(dismiss().disabled).toBe(false);
+  fireEvent.click(dismiss());
+  expect(post).toHaveBeenCalledTimes(2);
+  await screen.findByRole('button', { name: 'Undo' });
+});
+
+it('keeps a newer announcement when the reader refreshes after losing a Mark as read reply', async () => {
+  const page = mountShell({ hash: '#n=attention', data: board });
+  await page.settle();
+  vi.spyOn(page.shell.runtime.client, 'postDismiss').mockResolvedValue({ kind: 'network-error' });
+  const read = screen.getByRole<HTMLButtonElement>('button', { name: 'Mark as read' });
+  fireEvent.click(read);
+  await waitFor(() => expect(page.shell.runtime.store.getSnapshot().pending).toHaveLength(0));
+  expect(read.disabled).toBe(true);
+  act(() => page.shell.runtime.store.acceptData(board, 'later'));
+  fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
+  await waitFor(() => expect(page.shell.runtime.store.getSnapshot().pending).toHaveLength(0));
+  expect(read.disabled).toBe(true);
+  page.shell.announcer.announce('save:goal', 'Goal saved.');
+  await act(async () => void (await page.shell.runtime.refresh()));
+  expect(screen.queryByText(uncertain)).toBeNull();
+  expect(screen.queryByText('Goal saved.')).not.toBeNull();
+  expect(read.disabled).toBe(false);
+  fireEvent.click(read);
+  await waitFor(() => expect(page.shell.runtime.store.getSnapshot().pending).toHaveLength(0));
+  expect(document.getElementById('next-cockpit-cue-status')?.textContent).toBe(uncertain);
+});
+
+it('spares the reader a retry warning when the board refreshed during the spinner', async () => {
+  const page = mountShell({ hash: '#n=attention', data: board });
+  await page.settle();
+  vi.spyOn(page.shell.runtime.client, 'postDismiss').mockResolvedValue({ kind: 'network-error' });
+  const dismiss = screen.getByRole<HTMLButtonElement>('button', { name: 'Dismiss' });
+  fireEvent.click(dismiss);
+  await act(async () => void (await page.shell.runtime.refresh()));
+  page.shell.announcer.announce('save:goal', 'Goal saved.');
+  await waitFor(() => expect(page.shell.runtime.store.getSnapshot().pending).toHaveLength(0));
+  expect(screen.queryByText(uncertain)).toBeNull();
+  expect(screen.queryByText('Goal saved.')).not.toBeNull();
+  expect(dismiss.disabled).toBe(false);
+});
+
 it.each([
   { kind: 'network-error' },
   { kind: 'malformed', status: 200 },
@@ -323,6 +399,19 @@ it.each([
   await act(async () => void (await page.shell.runtime.refresh()));
   expect(document.querySelector('[data-next-dismiss-receipt]')).toBeNull();
   expect(screen.queryByText('Compass could not save that change.')).toBeNull();
+});
+
+it('keeps the reader’s saved Undo across a refresh when its reply was lost', async () => {
+  const page = mountShell({ hash: '#n=attention', data: board });
+  await page.settle();
+  vi.spyOn(page.shell.runtime.client, 'postDismiss')
+    .mockResolvedValueOnce(reply(true))
+    .mockResolvedValueOnce({ kind: 'network-error' });
+  fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Undo' }));
+  await waitFor(() => expect(page.shell.runtime.store.getSnapshot().pending).toHaveLength(0));
+  await act(async () => void (await page.shell.runtime.refresh()));
+  expect(screen.getByRole('button', { name: 'Undo' })).toBeVisible();
 });
 
 it('keeps the reader’s Undo after a successful refresh and a different rejected mark', async () => {

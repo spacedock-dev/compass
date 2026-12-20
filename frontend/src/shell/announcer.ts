@@ -43,6 +43,7 @@ export function createAnnouncer(options: { readonly limit?: number } = {}) {
      "Discarded ... is gone", because the render had taken the paragraph away and the region was the
      only place the sentence survived. */
   let armedKey: string | null = null;
+  let cueKey: string | null = null;
 
   function retractArmed(key?: string): void {
     if (armedKey === null) return;
@@ -82,6 +83,7 @@ export function createAnnouncer(options: { readonly limit?: number } = {}) {
       said.delete(key);
       said.set(key, sentence);
       if (assertive) armedKey = key;
+      else cueKey = key;
       while (said.size > limit) {
         const oldest = said.keys().next();
         if (oldest.done) break;
@@ -94,6 +96,13 @@ export function createAnnouncer(options: { readonly limit?: number } = {}) {
     forget(key: string): void {
       said.delete(key);
       retractArmed(key);
+    },
+
+    retractCue(key: string): void {
+      said.delete(key);
+      if (cueKey !== key) return;
+      nodes.get('cue')?.replaceChildren();
+      cueKey = null;
     },
 
     retractArmed,
