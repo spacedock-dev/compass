@@ -44,6 +44,7 @@ from compass_runtime.plan import (
     tracker_linear,
     tracker_refresh,
     tracker_source,
+    tracker_statuses,
 )
 
 from . import test_plan_linear as linear
@@ -4340,10 +4341,33 @@ class PlanPublicationTest(PlanRepoTestCase):
         self.assertNotIn("status_help", plan)
 
     def test_a_reader_can_share_diagnostics_for_every_redactor_flag(self) -> None:
+        flags = records.MASK_FLAGS.union(
+            records._MASK_COOKIE_FLAGS,
+            *records._MASK_COMMAND_FLAGS.values(),
+            records._MASK_USER_FLAGS,
+            records._MASK_GH_SECRET_FLAGS,
+            records._MASK_AWS_VALUE_FLAGS,
+            records._MASK_PASS_FLAGS,
+            records._MASK_PAIR_FLAGS,
+        )
         self.assert_private_plan_statuses(
-            tuple(
-                (f"Ops {flag} ", f"synthetic{i}")
-                for i, flag in enumerate(sorted(records.MASK_FLAGS))
+            tuple((f"Ops {flag} ", f"synthetic{i}") for i, flag in enumerate(sorted(flags)))
+        )
+        # The label grammar alone rejects underscores, even if their flags go missing.
+        self.assertEqual(
+            flags | {"--passwd", "--client-secret", "--access-token", "--bearer"},
+            tracker_statuses._STATUS_FLAGS,
+        )
+
+    def test_a_reader_can_share_diagnostics_for_values_joined_to_short_flags(self) -> None:
+        self.assert_private_plan_statuses(
+            (
+                ("Ops -p", "synthetic0"),
+                ("-P", "synthetic1"),
+                ("Ops,-a", "synthetic2"),
+                ("Ops'-N", "synthetic3"),
+                ("Ops -w", "synthetic4"),
+                ("Ops -b", "synthetic5"),
             )
         )
 
@@ -4359,17 +4383,32 @@ class PlanPublicationTest(PlanRepoTestCase):
         )
 
     def test_a_reader_still_sees_flags_without_values_and_ordinary_status_words(self) -> None:
-        names = ("Ops --passphrase", "--passenger review", "Phase-P review", "Ops -p")
+        names = (
+            "Ops --passphrase",
+            "--passenger review",
+            "Phase-P review",
+            "Re-plan",
+            "Ops -p",
+            "Café-P review",
+            "Cafe\u0301-P review",
+            "हिंदी-P review",
+        )
         text, words = self.diagnose_plan_file_statuses(names)
         self.assertEqual(list(names), words)
         for name in names:
             self.assertIn(name, text)
 
     def test_a_reader_knows_why_a_status_may_be_hidden(self) -> None:
-        text, output = self.plan_file_reports(("Ops --password synthetic",))
-        explanation = "Compass hides status labels that may contain private information."
-        self.assertIn(explanation, text)
-        self.assertIn(explanation, json.loads(output)["plan"]["status_help"])
+        help_text = (
+            "Compass hides some status labels for privacy or because of their characters. "
+            "Check the status in the listed tracker or plan file. "
+            "Try a short name using letters, digits and spaces. Leave out private information."
+        )
+        for label in ("Ready/QA", "Ops --password synthetic"):
+            with self.subTest(label=label):
+                text, output = self.plan_file_reports((label,))
+                self.assertIn(help_text, text)
+                self.assertEqual(help_text, json.loads(output)["plan"]["status_help"])
 
     def test_a_reader_can_locate_a_withheld_plan_file_status_without_seeing_its_value(self) -> None:
         self.assert_private_plan_statuses(private_cue_statuses())

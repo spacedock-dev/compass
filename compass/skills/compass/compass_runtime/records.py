@@ -2713,6 +2713,20 @@ _MASK_AWS_VALUE_FORM: Final = re.compile(r"^(--value=).+$", re.DOTALL)
 _MASK_PASS_FLAGS: Final = frozenset({"-pass", "-passin", "-passout"})
 # The flags that take a pair, `--from-literal key=value`: the key stays and the value goes.
 _MASK_PAIR_FLAGS: Final = frozenset({"--from-literal"})
+# Status labels have no program context. Only the short options in these groups
+# also take a bare value in the same word, without an equals sign or colon.
+_MASK_VALUE_FLAGS: Final = MASK_FLAGS.union(*_MASK_COMMAND_FLAGS.values(), _MASK_GH_SECRET_FLAGS)
+JOINED_CREDENTIAL_FLAGS: Final = frozenset(
+    flag for flag in _MASK_VALUE_FLAGS if len(flag) == 2 and flag.startswith("-")
+)
+CREDENTIAL_FLAGS: Final = (
+    _MASK_VALUE_FLAGS
+    | _MASK_COOKIE_FLAGS
+    | _MASK_USER_FLAGS
+    | _MASK_AWS_VALUE_FLAGS
+    | _MASK_PASS_FLAGS
+    | _MASK_PAIR_FLAGS
+)
 _MASK_AUTH_WORDS: Final = frozenset({"bearer", "basic", "token", "digest", "negotiate"})
 # The words a command may open with before the program itself, each with the
 # flags that take a value of their own (`sudo -u bob`, `env -u NAME`).

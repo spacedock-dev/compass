@@ -73,21 +73,35 @@ _NETRC_ENTRY = re.compile(r"\b(?:machine|login|account)\b", re.IGNORECASE)
 # Unlike page text, a status has no use for a flag's value. Refuse the whole
 # label even when the flag touches the preceding word. Case folding comes
 # from IGNORECASE, which reads a long s, both I forms and the Kelvin sign as ASCII letters.
-_STATUS_FLAGS = records.MASK_FLAGS | {"--passwd", "--client-secret", "--access-token", "--bearer"}
-# Long flags can be glued to a word. A short flag can also end a name like Phase-P.
+_STATUS_FLAGS = records.CREDENTIAL_FLAGS | {
+    "--passwd",
+    "--client-secret",
+    "--access-token",
+    "--bearer",
+}
+# Unlike \w, the label grammar keeps a combining mark with the preceding word.
+_SHORT_BOUNDARY = rf"(?<![^{re.escape(_SEPARATORS)}])"
 _FLAG_BEFORE_VALUE = re.compile(
     "(?:"
     + "|".join(
-        ("" if flag.startswith("--") else r"(?<!\w)") + re.escape(flag)
+        ("" if flag.startswith("--") else _SHORT_BOUNDARY) + re.escape(flag)
         for flag in sorted(_STATUS_FLAGS)
     )
     + r")(?=[ ,'\u2019-]+[^\W_])",
     re.IGNORECASE,
 )
+# Don't read the second hyphen of --passenger as the start of -pVALUE.
+_FLAG_WITH_JOINED_VALUE = re.compile(
+    _SHORT_BOUNDARY
+    + r"(?<!-)(?:"
+    + "|".join(map(re.escape, sorted(records.JOINED_CREDENTIAL_FLAGS)))
+    + r")[^\W_]",
+    re.IGNORECASE,
+)
 
 
 def _credential_in_label(text: str) -> bool:
-    if _FLAG_BEFORE_VALUE.search(text):
+    if _FLAG_BEFORE_VALUE.search(text) or _FLAG_WITH_JOINED_VALUE.search(text):
         return True
     allowed = None
     match = _STATUS_CUE.search(text)
