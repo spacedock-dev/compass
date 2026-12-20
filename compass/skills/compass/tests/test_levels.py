@@ -1353,6 +1353,9 @@ class RecordedCreationTest(unittest.TestCase):
             ('gh issue --duplicate-of 3 close "#2" -h', True),
             ("gh issue --duplicate-of 3 close 02 -Rc/d", True),
             ("gh issue close #2 --duplicate-of 3", True),
+            ("gh issue close 20 --duplicate-of 3", True),
+            ('gh issue --duplicate-of 3 close "#20"', True),
+            ("gh issue close 020 --duplicate-of 3", True),
         ):
             for codex in (False, True):
                 with self.subTest(command=command, codex=codex):
