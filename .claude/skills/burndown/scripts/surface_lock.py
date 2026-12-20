@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import argparse
 import fnmatch
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -43,9 +44,18 @@ def stamp_files(repo: Path, profile: dict[str, Any]) -> list[str]:
             timeout=60,
             check=True,
         )
-    except (OSError, ValueError, subprocess.SubprocessError) as error:
+        # Match the stamp script's resolved paths exactly. A diagnostic or an alias
+        # that cannot match the git diff would silently release a source claim.
+        root = repo.resolve()
+        files = []
+        for line in done.stdout.splitlines():
+            name = line.replace(os.sep, "/")
+            path = (root / name).resolve()
+            if path.relative_to(root).as_posix() != name or not path.is_file():
+                raise BurndownError(failure)
+            files.append(name)
+    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
         raise BurndownError(failure) from error
-    files = [line.strip() for line in done.stdout.splitlines() if line.strip()]
     if not files:
         raise BurndownError(failure)
     return files

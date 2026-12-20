@@ -29,8 +29,6 @@ if TYPE_CHECKING:
 else:
     from burndown_support import REPO_ROOT, TempDirTest, add_worktree, commit, make_repo, make_run
 
-SERIAL = ["web", "shipped_skill", "config", "fingerprint", "flaky_ledger"]
-
 
 def state_with(**groups: dict[str, Any]) -> dict[str, Any]:
     return {"groups": groups}
@@ -100,17 +98,42 @@ class ClassifyTest(TempDirTest):
 
 
 class QueueOrderTest(TempDirTest):
+    def setUp(self) -> None:
+        super().setUp()
+        self.profile = bdlib.load_profile()
+        self.serial = self.profile["surfaces"]["serial"]
+
+    def test_i_wait_for_the_earlier_group_on_each_serial_surface(self) -> None:
+        run_dir = make_run(self.root)
+        for surface, path in (
+            ("web", "frontend/page.ts"),
+            ("shipped_skill", "compass/skills/compass/SKILL.md"),
+            ("config", "compass/skills/compass/compass_runtime/config.py"),
+            ("flaky_ledger", "docs/flaky-tests.md"),
+        ):
+            with self.subTest(surface=surface):
+                # A shared fingerprint would make config wait even without its serial rule.
+                found = surface_lock.classify([path], self.profile, [])
+                with bdlib.update_state(run_dir) as state:
+                    state["groups"] = {
+                        "first": {"order": 1, "stage": "REVIEW", "surfaces": found},
+                        "ready": {"order": 2, "stage": "SUBMIT", "surfaces": found},
+                    }
+                with contextlib.redirect_stdout(io.StringIO()) as out:
+                    self.assertEqual(surface_lock.main(["can-queue", str(run_dir), "ready"]), 1)
+                self.assertEqual(out.getvalue().strip(), f"WAIT: {surface}: first lands first")
+
     def test_the_first_group_in_plan_order_on_a_surface_queues_and_the_next_waits(self) -> None:
         state = state_with(
             g1={"order": 1, "stage": "SUBMIT", "surfaces": ["web"]},
             g2={"order": 2, "stage": "SUBMIT", "surfaces": ["web", "config"]},
             g3={"order": 3, "stage": "SUBMIT", "surfaces": ["config"]},
         )
-        self.assertEqual(surface_lock.can_queue(state, "g1", SERIAL), (True, []))
-        ok, waits = surface_lock.can_queue(state, "g2", SERIAL)
+        self.assertEqual(surface_lock.can_queue(state, "g1", self.serial), (True, []))
+        ok, waits = surface_lock.can_queue(state, "g2", self.serial)
         self.assertFalse(ok)
         self.assertEqual(waits, ["web: g1 lands first"])
-        self.assertFalse(surface_lock.can_queue(state, "g3", SERIAL)[0])
+        self.assertFalse(surface_lock.can_queue(state, "g3", self.serial)[0])
 
     def test_a_stack_is_one_landing_unit(self) -> None:
         state = state_with(
@@ -118,11 +141,11 @@ class QueueOrderTest(TempDirTest):
             g2={"order": 2, "stage": "SUBMIT", "surfaces": ["web"], "stack": "s1"},
             g3={"order": 3, "stage": "SUBMIT", "surfaces": ["web"]},
         )
-        self.assertEqual(surface_lock.can_queue(state, "g2", SERIAL), (True, []))
+        self.assertEqual(surface_lock.can_queue(state, "g2", self.serial), (True, []))
         self.assertEqual(
-            surface_lock.can_queue(state, "g3", SERIAL)[1], ["web: stack:s1 lands first"]
+            surface_lock.can_queue(state, "g3", self.serial)[1], ["web: stack:s1 lands first"]
         )
-        lines = surface_lock.next_after_landing(state, bdlib.load_profile(), SERIAL)
+        lines = surface_lock.next_after_landing(state, self.profile, self.serial)
         self.assertEqual(len(lines), 1)
         self.assertIn("stack:s1 is next", lines[0])
 
@@ -156,14 +179,14 @@ class QueueOrderTest(TempDirTest):
             g1={"order": 1, "stage": "LANDED", "surfaces": ["web"]},
             g2={"order": 2, "stage": "SUBMIT", "surfaces": ["web"]},
         )
-        self.assertTrue(surface_lock.can_queue(state, "g2", SERIAL)[0])
+        self.assertTrue(surface_lock.can_queue(state, "g2", self.serial)[0])
 
     def test_a_surface_that_is_not_serial_never_waits(self) -> None:
         state = state_with(
             g1={"order": 1, "stage": "SUBMIT", "surfaces": ["docs"]},
             g2={"order": 2, "stage": "SUBMIT", "surfaces": ["docs"]},
         )
-        self.assertTrue(surface_lock.can_queue(state, "g2", SERIAL)[0])
+        self.assertTrue(surface_lock.can_queue(state, "g2", self.serial)[0])
 
     def test_stacking_on_a_parent_in_review_or_fix_is_refused(self) -> None:
         for stage, allowed in (("REVIEW", False), ("FIX", False), ("SUBMIT", True)):
@@ -175,7 +198,7 @@ class QueueOrderTest(TempDirTest):
             g1={"order": 1, "stage": "LANDED", "surfaces": ["web"]},
             g2={"order": 2, "stage": "SUBMIT", "surfaces": ["web"]},
         )
-        lines = surface_lock.next_after_landing(state, bdlib.load_profile(), SERIAL)
+        lines = surface_lock.next_after_landing(state, self.profile, self.serial)
         self.assertEqual(len(lines), 1)
         self.assertIn("web: g2 is next", lines[0])
         self.assertIn("pnpm -s build", lines[0])
@@ -259,8 +282,18 @@ class ClaimTest(TempDirTest):
 
         script = self.root / "scripts/codex_parser_stamp.py"
         script.parent.mkdir()
+        (self.root / "io.py").touch()
         for program in (
             None,
+            "pass",
+            "print('../outside.py')",
+            "print('could not read file inventory')",
+            "print('io.py'); print('missing.py')",
+            "print('scripts')",
+            "print('./io.py')",
+            "print(' io.py ')",
+            "print('scripts/../io.py')",
+            f"print({str(self.root / 'io.py')!r})",
             "print('partial'); raise SystemExit(1)",
             "print(' ')",
             "import sys; sys.stdout.buffer.write(bytes([255]))",
@@ -275,7 +308,8 @@ class ClaimTest(TempDirTest):
     def test_claim_records_the_surfaces_from_the_diff_and_flags_a_shared_one(self) -> None:
         _, clone = make_repo(self.root)
         worktree = add_worktree(clone, "b1", "p4/g2")
-        commit(worktree, "scripts/codex_parser_stamp.py", "print('other.py')", "test: stamp")
+        (worktree / "other file.py").touch()
+        commit(worktree, "scripts/codex_parser_stamp.py", "print('other file.py')", "test: stamp")
         commit(worktree, "compass/skills/compass/SKILL.md", "# skill\n", "docs: skill")
         run_dir = make_run(self.root)
         with bdlib.update_state(run_dir) as state:
