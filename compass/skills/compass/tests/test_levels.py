@@ -1076,6 +1076,29 @@ class RecordedCreationTest(unittest.TestCase):
         )
         self.assert_creation(issue, "Issue a/b#2 exists", False)
 
+        self.assert_creation(issue, "İssue #2 was created", True)
+        self.assert_creation(issue, "Issue #2 was created and remains available", False)
+
+    def test_the_reader_recognizes_a_release_deletion_through_launchers(self) -> None:
+        release = ("gh release create v1 -R a/b", "https://github.com/a/b/releases/tag/v1")
+        for command, available in (
+            ("env rtk /bin/gh --repo=a/b release delete --yes -- 'v1'", False),
+            ("command -- gh release -Ra/b delete v1 --yes", False),
+            ("env GH_REPO=a/b gh release delete v1 --yes", False),
+            ("nice env GH_REPO=a/b /bin/gh release delete v1 --yes", False),
+            ("xargs gh -R a/b release delete v1", True),
+            ("nice", True),
+            ("gh -R a/b release delete v1 v2", True),
+            ("gh -R a/b release edit v1", True),
+            ("gh -R c/d release delete v1 --yes", True),
+            ("gh -R a/b release delete v1 -h", True),
+            ("other -R a/b release delete v1", True),
+        ):
+            with self.subTest(command=command):
+                facts = self.commands(release, (command, "Deleted"))
+                self.assert_creation(facts, "Release v1 exists", available)
+                self.assert_creation(facts, "Release v1 was created", True)
+
     def assert_creation(self, facts: list[dict[str, Any]], clause: str, expected: bool) -> None:
         fid = next(f["fact_id"] for f in facts if f.get("created_artifact") or f["subject"] == "pr")
         for cite in (fid, "m1"):
@@ -1110,6 +1133,19 @@ class RecordedCreationTest(unittest.TestCase):
         merged = "✓ Squashed and merged pull request a/b#2 (Fix)"
         for command, output, still_open in (
             (f"gh pr close {url}", "Closed", False),
+            ("gh pr close https://GITHUB.COM/a/b/pull/2", "Closed", False),
+            (f"gh pr close -h {url}", "Usage", True),
+            (f"gh pr close -dh {url}", "Usage", True),
+            (f"gh pr close -hd {url}", "Usage", True),
+            (f"gh pr close -dchere {url}", "Closed", False),
+            (f"gh pr close -c -h {url}", "Closed", False),
+            ("gh pr merge 2 -R a/b -t Title", merged, False),
+            ("gh pr merge 2 -R a/b -b Body", merged, False),
+            ("gh pr merge 2 -R a/b -F note", merged, False),
+            ("gh pr merge 2 -R a/b --body-file note", merged, False),
+            ("gh pr merge 2 -R a/b -A me@example.invalid", merged, False),
+            ("gh pr merge 2 -R a/b --author-email me@example.invalid", merged, False),
+            ("gh pr merge 2 -R a/b --match-head-commit abcdef1", merged, False),
             (
                 "env rtk /bin/gh pr close -c done -- 'https://github.com/A/B/pull/2/'",
                 "Closed",
@@ -1157,6 +1193,20 @@ class RecordedCreationTest(unittest.TestCase):
         url = "https://github.com/a/b/pull/2"
         for remote, command, still_open in (
             (("github.com", "a/b"), "gh pr close 2", False),
+            (("github.com", "a/b"), "gh pr close 2 --repo=", True),
+            (("github.com", "a/b"), 'gh pr close 2 -R ""', True),
+            (("github.com", "a/b"), "gh pr close 2 --repo= --repo=a/b", True),
+            (("github.com", "c/d"), "gh pr close 2 -Ra/b", False),
+            (("github.com", "c/d"), "gh pr close 2 -R github.com/a/b", False),
+            (("other.example", "a/b"), "gh pr merge 2 --squash", True),
+            (("other.example", "a/b"), "gh pr merge 2 -R a/b", False),
+            (("other.example", "a/b"), f"gh pr merge {url}", False),
+            (("github.com", "a/b"), "GH_REPO=c/d gh pr close 2", True),
+            (("github.com", "c/d"), "env GH_REPO=a/b gh pr close 2", False),
+            (("github.com", "a/b"), "env OTHER=c/d gh pr close 2", False),
+            (("github.com", "c/d"), f"env GH_REPO=c/d gh pr close {url}", False),
+            (("", ""), "gh pr merge 2", False),
+            (("github.com", "c/d"), "env GH_REPO=c/d gh pr close 2 -R a/b", False),
             (("github.com", "c/d"), "gh pr close 2", True),
             (("other.example", "a/b"), "gh pr close 2", True),
             (("github.com", "a/b"), "gh pr close 2 -R c/d", True),
@@ -1165,9 +1215,20 @@ class RecordedCreationTest(unittest.TestCase):
         ):
             with self.subTest(remote=remote, command=command):
                 facts = self.commands(
-                    ("gh pr create -R a/b", url), (command, "Closed"), remote=remote
+                    ("gh pr create -R a/b", url),
+                    (command, "Merged pull request a/b#2" if "merge" in command else "Closed"),
+                    remote=remote,
                 )
                 self.assert_creation(facts, "PR #2 is open", still_open)
+
+    def test_the_reader_keeps_an_open_issue_when_gh_repo_names_another_checkout(self) -> None:
+        facts = self.commands(
+            ("gh issue create -R a/b", "https://github.com/a/b/issues/2"),
+            ("env GH_REPO=c/d gh issue close 2", "✓ Closed issue c/d#2 (Other)"),
+            remote=("github.com", "a/b"),
+            codex=True,
+        )
+        self.assert_creation(facts, "Issue #2 is open", True)
 
     def test_the_reader_can_cite_creation_but_not_an_open_issue_after_close(self) -> None:
         for command, still_open in (

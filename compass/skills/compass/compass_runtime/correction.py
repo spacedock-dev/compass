@@ -363,13 +363,23 @@ def _own(row: Mapping[str, Any], facts: Iterable[Any]) -> list[dict[str, Any]]:
     )
 
 
+def _historical_creation(line: str) -> bool:
+    # Pull requests can be closed but are outside GitHub's deletion grammar.
+    return not reading.creation_undone("deleted", line) or bool(
+        re.fullmatch(
+            r"(?:(?:the|a) )?(?:PR|pull request)(?: [\w./#-]+)? (?:was|has been) created[.!]?",
+            line,
+            re.IGNORECASE,
+        )
+    )
+
+
 def _as_evidence(fact: Mapping[str, Any], harness: str) -> dict[str, Any]:
     """A published fact in the names `reading.check_supports` and `demonstrates_work` read."""
     work = reading.WORK_EVIDENCE_BY_HARNESS.get(harness, frozenset())
     return {
         **fact,
         "stale": fact.get("before_last_change") is True,
-        "changed_after": fact.get("changed_after") is True and not reading.recorded_creation(fact),
         "work": str(fact.get("type") or "") in work
         or str(fact.get("type") or "") == reading.CI_CHECK_TYPE,
     }
@@ -538,11 +548,19 @@ class _Rows:
         # outcome line it is the only one the page lets stand (item 6).
         carried = row.get("clause")
         clause = carried.strip() if isinstance(carried, str) else ""
+        # An aged creation still proves the event. A missing reversal on an old
+        # fact cannot establish that the artifact remains available.
+        historical = _historical_creation(saved) and (not clause or _historical_creation(clause))
         reported = [
             f
             for f in timed
             if f.get("type") == reading.TOOL_REPORT_TYPE
-            and reading.check_supports(f, result, self.window, clause=clause or saved)
+            and reading.check_supports(
+                {**f, "changed_after": False} if historical and reading.recorded_creation(f) else f,
+                result,
+                self.window,
+                clause=clause or saved,
+            )
             and reading.demonstrates_work(f)
         ]
         said = [
