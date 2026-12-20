@@ -1120,9 +1120,39 @@ export const ReaderChecksTheBoardAfterALostReply: Story = {
       ),
     ).toBeVisible();
     await expect(canvas.queryByRole('button', { name: 'Undo' })).toBeNull();
+    await expect(row.getByRole('button', { name: 'Dismiss' })).toBeDisabled();
     await refresh?.();
     await waitFor(() => expect(title).not.toBeInTheDocument());
     await expect(canvasElement.querySelector('[data-next-dismiss-receipt]')).toBeNull();
+    await expect(canvas.queryAllByText(/Press Refresh before trying again/)).toHaveLength(0);
+  },
+};
+
+export const ReaderCanRetryWhenRefreshStillShowsTheRow: Story = {
+  play: async ({ mount, canvasElement }) => {
+    let refresh: (() => Promise<void>) | undefined;
+    await mount(
+      <Example
+        beforeWrite={async () => {
+          throw new Error('Lost reply');
+        }}
+        onRefresh={(run) => {
+          refresh = run;
+        }}
+      />,
+    );
+    const canvas = within(canvasElement);
+    const title = await canvas.findByRole('heading', { name: 'Review pull request #482' });
+    const row = within(title.closest('article') as HTMLElement);
+    const dismiss = row.getByRole('button', { name: 'Dismiss' });
+    await userEvent.click(dismiss);
+    await row.findByText(/Press Refresh before trying again/);
+    await expect(dismiss).toBeDisabled();
+    await refresh?.();
+    await waitFor(() =>
+      expect(canvas.queryAllByText(/Press Refresh before trying again/)).toHaveLength(0),
+    );
+    await expect(dismiss).toBeEnabled();
   },
 };
 

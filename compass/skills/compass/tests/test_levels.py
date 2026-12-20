@@ -1079,6 +1079,17 @@ class RecordedCreationTest(unittest.TestCase):
         self.assert_creation(issue, "İssue #2 was created", True)
         self.assert_creation(issue, "Issue #2 was created and remains available", False)
 
+    def test_grouped_release_delete_flags_override_the_checkout(self) -> None:
+        release = ("gh release create v1 -R a/b", "https://github.com/a/b/releases/tag/v1")
+        for remote, command, available in (
+            ("c/d", "gh release delete -yRa/b v1", False),
+            ("a/b", "gh release delete -yRc/d v1", True),
+        ):
+            with self.subTest(command=command):
+                facts = self.commands(release, (command, "Deleted"), remote=("github.com", remote))
+                self.assert_creation(facts, "Release v1 is available in a/b", available)
+                self.assert_creation(facts, "Release v1 was created", True)
+
     def test_the_reader_recognizes_a_release_deletion_through_launchers(self) -> None:
         release = ("gh release create v1 -R a/b", "https://github.com/a/b/releases/tag/v1")
         for command, available in (
@@ -1221,6 +1232,39 @@ class RecordedCreationTest(unittest.TestCase):
                 )
                 self.assert_creation(facts, "PR #2 is open", still_open)
 
+    def test_the_reader_sees_only_the_pr_named_by_grouped_flags_as_closed(self) -> None:
+        url = "https://github.com/a/b/pull/2"
+        for remote, command, still_open in (
+            ("c/d", "gh pr close -dRa/b 2", False),
+            ("a/b", "gh pr close -dRc/d 2", True),
+            ("c/d", "env GH_REPO=c/d rtk /bin/gh pr close -dR 'github.com/A/B' -- 2", False),
+            ("c/d", "gh pr close 2 -dR=a/b", False),
+            ("c/d", "gh pr merge -mRa/b 2", False),
+            ("c/d", "gh pr merge -st Summary --repo=a/b 2", False),
+            ("c/d", "gh pr merge -sb 'My body' -Ra/b 2", False),
+            ("c/d", "gh pr merge -sF note.md -Ra/b 2", False),
+            ("c/d", "gh pr merge -sA me@example.invalid -Ra/b 2", False),
+            ("c/d", "gh pr merge -sdRa/b 2", False),
+            ("a/b", "gh pr merge 2 -drRc/d", True),
+            ("a/b", "gh pr close -dcRa/b 2", False),
+            ("a/b", "gh pr close -dc Rc/d 2", False),
+            ("a/b", "gh pr merge -stRc/d 2", False),
+            ("a/b", "gh pr close -dhRa/b 2", True),
+            ("a/b", "gh pr close -dR= 2", True),
+            ("a/b", "gh pr close -dRa/b 2 -R a/b", True),
+            ("a/b", f"gh pr close -dRc/d {url}", True),
+            ("a/b", "gh pr close -- 2 -dRa/b", True),
+        ):
+            with self.subTest(command=command):
+                facts = self.commands(
+                    ("gh pr create -R a/b", url),
+                    (command, "Merged" if "merge" in command else "Closed"),
+                    remote=("github.com", remote),
+                    codex="merge" in command,
+                )
+                self.assert_creation(facts, "PR #2 is open", still_open)
+                self.assert_creation(facts, "PR #2 was created", True)
+
     def test_the_reader_keeps_an_open_issue_when_gh_repo_names_another_checkout(self) -> None:
         facts = self.commands(
             ("gh issue create -R a/b", "https://github.com/a/b/issues/2"),
@@ -1239,6 +1283,7 @@ class RecordedCreationTest(unittest.TestCase):
             ),
             ("gh issue close -r completed -c done --repo a/b -- 2", False),
             ("gh issue close 2 -R c/d", True),
+            ("gh issue close -rRa/b 2", True),
             ("gh issue close https://github.com/a/b/pull/2", True),
             ("gh pr close 2 -R a/b", True),
         ):

@@ -922,6 +922,7 @@ export interface Receipt {
   readonly text: string;
   readonly canUndo: boolean;
   readonly rowError: boolean;
+  readonly retryKey?: string;
   readonly warning: boolean;
   readonly at: number;
 }
@@ -931,7 +932,7 @@ export function recordReceipt(previous: ReadonlyMap<string, Receipt>, id: string
   return new Map<string, Receipt>([
     [id, value],
     ...[...previous].filter(
-      ([key, other]) => key !== id && (other.at === value.at || other === saved),
+      ([key, other]) => key !== id && (other.retryKey || other.at === value.at || other === saved),
     ),
   ]);
 }

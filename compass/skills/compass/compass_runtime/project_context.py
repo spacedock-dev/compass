@@ -4954,13 +4954,16 @@ def _close_arguments(args: list[str]) -> tuple[list[str], str]:
     positional: list[str] = []
     repo = ""
     words = iter(args)
-    for word in words:
+    for arg in words:
+        # Only switches can precede another short flag. In -dcRc/d the R is comment
+        # text, and for issues -r takes a reason instead of selecting a rebase.
+        switches = "y" if positional[:1] == ["issue"] else "dmsry"
+        word = re.sub(rf"^-[{switches}]+(?=[hRctbFA])", "-", arg)
         option, equals, value = word.partition("=")
         if word == "--":
             positional.extend(words)
             break
-        # A grouped -h requests help only before a value flag (-dchere is a comment).
-        if option in {"--help", "-h", "--dry-run"} or re.match(r"-(?:[dmsry]+h|h.)", option):
+        if option in {"--help", "--dry-run"} or word.startswith("-h"):
             return [], ""
         if option == "--repo" or word.startswith("-R"):
             selector = (

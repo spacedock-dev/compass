@@ -173,7 +173,7 @@ function Board({
   const data = useDisplayed((snapshot) => snapshot.data);
   const accepted = useDisplayed((snapshot) => snapshot.acceptedCount);
   const pending = useDisplayed((snapshot) => snapshot.pending.find(isDismissalWrite));
-  const { runtime, controls } = useShell();
+  const { runtime, controls, display } = useShell();
   const reports = useMemo(() => boardReports(data), [data]);
   const quotaOff = useConsent('usage') === 'declined';
   /* Turn off quota reading hides Claude's and Cursor's quota pressure here as on the strip. The board's
@@ -227,6 +227,7 @@ function Board({
         text: message,
         canUndo: saved ? !undo : undo,
         rowError: !saved && !undo,
+        ...(!saved && !refused && !undo ? { retryKey: key } : {}),
         at,
         warning: !saved && undo && actions.get(id)?.at === at && Boolean(actions.get(id)?.warning),
       };
@@ -236,6 +237,7 @@ function Board({
       }
       // A newer board may have retired this dismissal while Undo was in flight.
       if (undo && !saved && !controls.dismissalReceipts.get().has(id)) return;
+      if (receipt.retryKey && display.getSnapshot().acceptedCount > at) return;
       record(receipt);
       controls.announce(key, message);
       if (saved) {
@@ -269,7 +271,8 @@ function Board({
             : unresolved && action.warning
               ? REFRESH_WARNING
               : undefined,
-      markDisabled: pending !== undefined || (unresolved && action.canUndo),
+      markDisabled:
+        pending !== undefined || Boolean(action?.retryKey) || (unresolved && action.canUndo),
       markFallback: actions.get(id)?.canUndo ? undoKey(id) : 'attention:title',
     };
   }

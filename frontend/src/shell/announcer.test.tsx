@@ -34,6 +34,19 @@ describe('a sentence is spoken once per standing key', () => {
     expect(nodes.cue.textContent).toBe('something else');
   });
 
+  it('leaves a later cue alone when the same warning is retracted twice', () => {
+    const announcer = createAnnouncer();
+    const { cue } = attached(announcer);
+    announcer.announce('retry', 'Press Refresh.');
+    announcer.retractCue('retry');
+    expect(cue.textContent).toBe('');
+    announcer.say('cue', 'Goal saved.');
+    announcer.retractCue('retry');
+    expect(cue.textContent).toBe('Goal saved.');
+    announcer.announce('retry', 'Press Refresh.');
+    expect(cue.textContent).toBe('Press Refresh.');
+  });
+
   it('keys the guard by mark, because the cue sentences are the same for every field', () => {
     const announcer = createAnnouncer();
     const nodes = attached(announcer);
