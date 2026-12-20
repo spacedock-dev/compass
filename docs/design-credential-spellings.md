@@ -51,6 +51,13 @@ Greek Beta, Cyrillic dze and fullwidth B without a list of look-alikes. It also 
 `Authentication` in `Authorization: Baſic Authentication`. The owner accepted that cost on
 2026-12-19. Standalone prose still uses the fold and the usual value rules.
 
+A line break after such a scheme can start a new sentence. Keep a short word in lowercase
+or with one initial capital, including "Don't", when a space or tab and another letter
+follow on that line. Existing credential evidence still wins. A row can mask the unfinished
+scheme before folding the break. Command arguments have lost that break and can hide both
+words. A wrapped Basic login that decodes to a username and password separated by a colon
+stays hidden even before more words.
+
 Single or double quotes can enclose just the scheme, even as `%22` or `%27` in an encoded header.
 The value follows the same rules as after an unquoted scheme. A second scan keeps both
 readings when the scheme itself could be a bare credential. A split command can likewise

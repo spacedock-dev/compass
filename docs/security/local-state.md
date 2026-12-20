@@ -958,17 +958,17 @@ controls inside name fragments while recognizing credentials, including when for
 so credentials there keep their protection. Sanitizing name controls does not create a new
 credential cue. The value rules below still apply.
 
-All four text redactors use this rule. The page masks flag values after a leading comma.
+All four text redactors use this rule. The page masks flag values after a comma,
+control character or word joiner, even beside `=`.
 A quoted flag value stays hidden up to the closing quote or line end.
 `mask_prose` masks every `NAME=value` assignment,
 including ordinary identifiers, code references and short values.
 Authorization schemes include Basic, Digest, Token, AWS4-HMAC-SHA256, Negotiate and Bearer.
 Header names ignore case. Plain or encoded quotes can enclose just the scheme.
-Any non-ASCII letter in it, even percent-encoded, hides the next value.
+A non-ASCII letter in it, even percent-encoded, hides the next value.
 Other unknown schemes hide credential-shaped values.
-Header lines, quoted JSON and YAML values, curl `-H` and `--header` values,
-and assignments use the same rule. Header values can follow shell-escaped spaces, repeated or not, after the colon
-and scheme. The word-level mask in model-bound prose also covers
+This covers headers, quoted JSON and YAML values, curl `-H` and `--header`, and assignments.
+One or more shell-escaped spaces can follow the colon and scheme. The word-level mask in model-bound prose also covers
 an escape after the colon or closing punctuation on a value. Joined curl header flags
 and escaped spaces between Digest or AWS parameters are covered. Header-setting call arguments
 and tuples cover every scheme and whole parameter lists.
@@ -987,9 +987,9 @@ own when the value decodes to bytes containing the colon between a username and 
 "Basic Authentication" and "Basic JavaScript tutorial" stay readable. Standalone schemes read only the
 [four non-ASCII equivalents](../design-credential-spellings.md) as ASCII. The standalone example
 `Token PowerShell` stays readable when written literally at the end of a line.
-The page and model prose mask credential-shaped values across line breaks and keep the
-first word of a new sentence. The scheme usually stays visible, but model prose can
-hide a whole wrapped, encoded header. A row may hide an unfinished scheme.
+The page and model prose mask wrapped credentials. After a non-ASCII scheme, a short
+plain word starting a sentence on the next line stays visible, as in "Skip this step".
+Model prose can hide a whole wrapped, encoded header. A row may hide an unfinished scheme.
 The marker replaces a value or a whole Digest or AWS list. Quotes enclose a value.
 Unquoted tokens end at whitespace or punctuation. A bare header name stays readable, as do
 "use basic auth", "Bearer tokens expire" and `grep -n 'Authorization:' server.log`.
@@ -1006,9 +1006,9 @@ and backslash-continued commands. For `-u` and `--user`, a username alone and th
 in full. The word-level mask in model-bound prose can consume a quote or semicolon attached to
 a credential.
 `git push -u` and `docker run -u 1000:1000` stay readable.
-Other cues mask the value up to whitespace or punctuation, and a quoted value whole, spaces and
-all. Compass masks these values in messages sent to a reading model because an agent can
-repeat what it read. Code references and ordinary words stay visible, including `None`, `null`,
+Other cues mask up to whitespace or punctuation, or a whole quoted value including spaces.
+Compass also masks values sent to a reading model because it can repeat them.
+On the page, visible examples include `None`, `null`,
 `true`, `$VAR`, `${VAR}`, `self.…`, `os.environ…`, `next_token()`, `PWD=/a/path` and `sort_key=name`.
 After a bare `Bearer`, a value stays visible if shorter than 16 characters or free of digits
 and symbols ("bearer auth"). After `secret`, `token` or a `:`, a value stays visible if shorter
