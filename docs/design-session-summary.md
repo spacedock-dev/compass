@@ -2189,11 +2189,16 @@ Summary off refuses starts with 403 `summaries-off`; the rolling cap refuses the
 A stored master pause refuses starts with 403 `model-calls-paused` and stops each later part.
 The summary `off` field still reports only the summary answer. Summary-switch presses while
 paused answer 403 `model-calls-paused` and leave that answer and its generation untouched.
-Turning summaries off stops every active summary. Pause stops jobs admitted through its
-permission epoch. A later Resume can admit a replacement before that sweep finishes. Compass
-checks the job ID before rewriting its marker and signals the original launch even if the
-marker lock fails. A part already charged rechecks the grant after the board publish that follows its charge and before
-the model seam, so an off that lands in between sends nothing (the charge stays).
+Turning summaries off stops every active summary. Pause stops jobs from the same permission
+store through the epoch it revoked. Each job remembers its store even before the first Pause.
+A later Resume can admit a replacement before that sweep finishes. Compass checks the job ID
+before rewriting its marker and signals the original launch even if the marker lock fails.
+
+Before inserting a new receipt, Compass compares the job's store and epoch with the current
+ones in the same write transaction. A Pause followed by Resume before that comparison costs
+no slot. Replaying a receipt still counts once, even at the cap. After publishing the charge to the board,
+Compass checks the grant again before calling the model. Turning it off in between stops
+the call and leaves the charge in place.
 The master pause outranks the cap and summary off in board status; neither turning on nor off resets spend. `--forget`
 stores summaries off and model calls paused, summaries first, so the summary off is written even
 when model calls were already paused and survives a later Resume model calls. It forgets the answer
@@ -2253,7 +2258,8 @@ store-unavailable. `off` means an explicit stored off (false when that answer ca
 null. `reason` is exactly `""`, `daily-cap`, `summaries-off`, `model-calls-paused`, `run-disabled` or
 `store-unavailable`; `consent` is also false under `model-calls-paused`. Under `--no-observer-model`, `off`
 still reads the stored summary answer, read-only, while `reason` stays `run-disabled`.
-While paused, `pause_pending` names a `search`, `summary` or `check` whose stop is unconfirmed.
+While paused, `pause_pending` can be `sweep` while Compass checks for launches and writes,
+or `search`, `summary` or `check` while a specific stop remains unconfirmed.
 After Resume, `pause_id` identifies the current permission. The initial grant omits it.
 The summary content tier is 1 and has its own epoch, independent of the reading's epoch.
 

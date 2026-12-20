@@ -329,9 +329,12 @@ def _duration_parts(seconds: object) -> tuple[tuple[int, str], ...]:
 
 
 def pending_pause(kind: object) -> str:
-    subject = {"search": "goal search", "check": "progress check", "summary": "summary"}.get(
-        str(kind)
-    )
+    subject = {
+        "search": "goal search",
+        "check": "progress check",
+        "summary": "summary",
+        "sweep": "model call",
+    }.get(str(kind))
     if not subject:
         return ""
     return (

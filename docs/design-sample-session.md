@@ -676,7 +676,11 @@ On 2026-12-20 the page grew by 1,284 bytes to 2,686,643 bytes compared with main
 
 On 2026-12-20 the page grew by 1,048 bytes to 2,687,691 bytes compared with main to distinguish an unreadable permission from a pause, explain interrupted summaries and show how to check a pending stop.
 
-The packaged page may be at most **2,687,691 bytes**.
+On 2026-12-20 the page grew by 2,368 bytes to 2,687,727 bytes compared with main, including 36 bytes to warn while Pause checks for model calls still sending text.
+
+On 2026-12-20 the page grew by 280 bytes to 2,687,971 bytes compared with main, including 244 bytes to explain when Compass cannot confirm permission to summarize and offer Summarize again.
+
+The packaged page may be at most **2,687,971 bytes**.
 
 Codex Steer back, delivery hints, hold receipts and source-backed goal saves package at 2,539,575
 bytes on Node 26.10.0 and pnpm 12.19.0.

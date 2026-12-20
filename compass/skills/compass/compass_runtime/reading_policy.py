@@ -86,9 +86,7 @@ class LongPermission:
     epoch: int
 
     def covers(self, pause_id: str) -> bool:
-        if pause_id == "0":
-            return True
-        lineage, epoch = pause_id.split(".")
+        lineage, _, epoch = pause_id.partition(".")
         return lineage == reading_long_jobs.digest(self.lineage) and int(epoch) <= self.epoch
 
 
@@ -100,6 +98,17 @@ def _valid_long_permission(value: Any) -> bool:
         and all(char in "0123456789abcdef" for char in value.lineage)
         and type(value.epoch) is int
         and 0 <= value.epoch < 2**63
+    )
+
+
+def _permission_schema(db: Any) -> None:
+    db.execute(
+        "CREATE TABLE IF NOT EXISTS permission (id INTEGER PRIMARY KEY CHECK(id=1), "
+        "allowed INTEGER NOT NULL CHECK(allowed IN (0,1)))"
+    )
+    db.execute(
+        "CREATE TABLE IF NOT EXISTS provider_permission (provider TEXT PRIMARY KEY, "
+        "allowed INTEGER NOT NULL CHECK(allowed IN (0,1)))"
     )
 
 
@@ -820,7 +829,7 @@ def _change_permissions(
         # the legacy row's write above fires, as for an older build's off.
 
 
-def _pause_id(db: Any) -> str:
+def _pause_id(db: Any, *, private: bool = False) -> str:
     # A new board has no database yet. Keep that first press valid when
     # another action creates the store without pausing.
     if not db.execute(
@@ -830,7 +839,11 @@ def _pause_id(db: Any) -> str:
     row = db.execute("SELECT lineage, epoch FROM long_permission WHERE id=1").fetchone()
     if not row or not _valid_long_permission(token := LongPermission(*row)):
         raise ValueError("Invalid pause identity")
-    return f"{reading_long_jobs.digest(token.lineage)}.{token.epoch}" if token.epoch else "0"
+    return (
+        f"{reading_long_jobs.digest(token.lineage)}.{token.epoch}"
+        if private or token.epoch
+        else "0"
+    )
 
 
 def _transaction(  # noqa: PLR0913 - the optional long-job token joins the same reservation transaction
@@ -853,14 +866,7 @@ def _transaction(  # noqa: PLR0913 - the optional long-job token joins the same 
     wait = READ_WAIT_SEC if operation == "read" else WRITE_WAIT_SEC
     with contextlib.closing(_connect(config, wait)) as db:
         db.execute("BEGIN IMMEDIATE")
-        db.execute(
-            "CREATE TABLE IF NOT EXISTS permission (id INTEGER PRIMARY KEY CHECK(id=1), "
-            "allowed INTEGER NOT NULL CHECK(allowed IN (0,1)))"
-        )
-        db.execute(
-            "CREATE TABLE IF NOT EXISTS provider_permission (provider TEXT PRIMARY KEY, "
-            "allowed INTEGER NOT NULL CHECK(allowed IN (0,1)))"
-        )
+        _permission_schema(db)
         db.execute(
             "CREATE TABLE IF NOT EXISTS tool_output_permission (provider TEXT NOT NULL, "
             "destination TEXT NOT NULL, PRIMARY KEY (provider, destination))"
@@ -1206,6 +1212,20 @@ _PENDING_LOCK = threading.Lock()
 # A poll can outlive a goal request. Keep only the outstanding signals,
 # never the request, its staged sidecars or its publication callbacks.
 _PENDING: dict[str, dict[threading.Event, str]] = {}
+
+
+@contextlib.contextmanager
+def pause_sweep(config: RuntimeConfig) -> Iterator[None]:
+    # Polls can see the committed pause before we have found every launch.
+    # Give overlapping sweeps separate signals, just like individual writes.
+    directory = os.path.realpath(config.state_dir)
+    done = threading.Event()
+    with _PENDING_LOCK:
+        _PENDING.setdefault(directory, {})[done] = "sweep"
+    try:
+        yield
+    finally:
+        done.set()
 
 
 def _attach_pending(config: RuntimeConfig, answer: Status) -> None:
@@ -2056,7 +2076,11 @@ def _summary_answer(
 
 
 def _summary_transaction(
-    config: RuntimeConfig, now: float, operation: str | Notice, receipt: str = ""
+    config: RuntimeConfig,
+    now: float,
+    operation: str | Notice,
+    receipt: str = "",
+    pause_id: str | None = None,
 ) -> tuple[Status, Notice | None]:
     if not math.isfinite(now) or now <= 0:
         raise ValueError("Invalid summary timestamp")
@@ -2110,32 +2134,53 @@ def _summary_transaction(
             notices=_notices(db),
         )
         recorded = _store_notice(db, answer, operation)
-        if operation == "reserve" and not answer["reason"]:
-            with supervise.admitting() as open_:
-                if not open_:
-                    answer["reason"] = "stopping"
-                else:
-                    db.execute("INSERT OR IGNORE INTO summary_spends VALUES (?, ?)", (receipt, now))
-                    dates = tuple(
-                        float(at)
-                        for (at,) in db.execute(
-                            "SELECT at FROM summary_spends WHERE at > ? ORDER BY at",
-                            (now - DAY_SEC,),
-                        )
-                    )
-                    answer["used"] = len(dates)
-        elif (
-            operation == "reserve"
-            and answer["reason"] == "daily-cap"
-            and db.execute("SELECT 1 FROM summary_spends WHERE receipt=?", (receipt,)).fetchone()
-        ):
-            # A retried receipt is already charged, including at the cap; no second spend.
-            answer["reason"] = "summaries-off" if answer["off"] else ""
+        if operation == "admit":
+            # A summary can be the first action in a new store. Its private identity
+            # must distinguish that store even before the board exposes a pause ID.
+            _permission_schema(db)
+            _long_permission_schema(db)
+            answer["pause_id"] = _pause_id(db, private=True)
+        if operation == "reserve":
+            _charge_summary(db, answer, now, receipt, pause_id)
         db.execute("COMMIT")
         return answer, recorded
 
 
-def _summary_read(config: RuntimeConfig, now: float) -> Status:
+def summary_permission_change(admitted: str, current: str) -> str:
+    """Only an epoch change in the admitting store establishes a Pause."""
+    if admitted == current:
+        return ""
+    if admitted.partition(".")[0] != current.partition(".")[0]:
+        return "permission-unconfirmed"
+    return "stopped-by-pause"
+
+
+def _charge_summary(
+    db: Any, answer: Status, now: float, receipt: str, pause_id: str | None
+) -> None:
+    """Decide a new charge under the same writer lock as Pause."""
+    if not answer["reason"]:
+        with supervise.admitting() as open_:
+            if not open_:
+                answer["reason"] = "stopping"
+            elif db.execute("SELECT 1 FROM summary_spends WHERE receipt=?", (receipt,)).fetchone():
+                # A replay acknowledges the original charge even after Resume.
+                return
+            elif pause_id is not None and (
+                reason := summary_permission_change(pause_id, _pause_id(db, private=True))
+            ):
+                answer["reason"] = reason
+            else:
+                db.execute("INSERT INTO summary_spends VALUES (?, ?)", (receipt, now))
+                answer["used"] += 1
+    elif (
+        answer["reason"] == "daily-cap"
+        and db.execute("SELECT 1 FROM summary_spends WHERE receipt=?", (receipt,)).fetchone()
+    ):
+        answer["reason"] = "summaries-off" if answer["off"] else ""
+
+
+def _summary_read(config: RuntimeConfig, now: float, *, private: bool) -> Status:
     """The summary answer without a write lock, for board collection and preflight.
 
     Every collection asks this, and dashboards on other ports share the store, so the read
@@ -2178,7 +2223,10 @@ def _summary_read(config: RuntimeConfig, now: float) -> Status:
             generation=row[1] if row else 0,
             notices=_notices(db) if "notice" in tables else {},
         )
-        if answer["reason"] != "model-calls-paused" and (seen := _pause_id(db)) != "0":
+        if (
+            answer["reason"] != "model-calls-paused"
+            and (seen := _pause_id(db, private=private)) != "0"
+        ):
             answer["pause_id"] = seen
         db.execute("COMMIT")
         return answer
@@ -2214,15 +2262,26 @@ def _summary_off(config: RuntimeConfig) -> bool:
     return row is not None and row[0] == 0
 
 
-def _summary_run(config: RuntimeConfig, now: float, operation: str, receipt: str = "") -> Status:
+def _summary_run(
+    config: RuntimeConfig,
+    now: float,
+    operation: str,
+    receipt: str = "",
+    pause_id: str | None = None,
+) -> Status:
     if config.model_calls_disabled and operation not in {"off", "on", "forget"}:
         return _summary_answer(config, off=_summary_off(config), reason="run-disabled")
     try:
-        if operation == "read":
-            return _summary_read(config, now)
-        return _summary_transaction(config, now, operation, receipt)[0]
+        if operation in ("read", "job"):
+            return _summary_read(config, now, private=operation == "job")
+        return _summary_transaction(config, now, operation, receipt, pause_id)[0]
     except (OSError, ValueError, RuntimeError, _SQL_ERROR):
         return _summary_answer(config, reason="store-unavailable")
+
+
+def summary_job_status(config: RuntimeConfig, *, now: float, admit: bool = False) -> Status:
+    """Private job identity and grant from the same snapshot, independent of Analyze spend."""
+    return _summary_run(config, now, "admit" if admit else "job")
 
 
 def summary_status(config: RuntimeConfig, *, now: float, include_pause: bool = False) -> Status:
@@ -2241,11 +2300,13 @@ def set_summary_consent(config: RuntimeConfig, allowed: bool, *, now: float) -> 
     return _summary_run(config, now, "on" if allowed else "off")
 
 
-def reserve_summary(config: RuntimeConfig, *, now: float, receipt: str) -> Status:
+def reserve_summary(
+    config: RuntimeConfig, *, now: float, receipt: str, pause_id: str | None = None
+) -> Status:
     """Charge an attempted part exactly once, before the model seam."""
     if not receipt:
         raise ValueError("Summary attempts require an idempotent receipt")
-    return _summary_run(config, now, "reserve", receipt)
+    return _summary_run(config, now, "reserve", receipt, pause_id)
 
 
 def summary_receipts(config: RuntimeConfig, job_id: str) -> int | None:

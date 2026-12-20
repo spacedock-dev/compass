@@ -35,6 +35,7 @@ from compass_runtime import (
     reading_policy,
     session_outline,
     summary_jobs,
+    terminal_drift,
 )
 from compass_runtime import annotations as annotation_store
 from compass_runtime import observer as runtime_observer
@@ -1313,6 +1314,166 @@ class FindGoalRouteTest(unittest.TestCase):
                 self.assertEqual("search", board["reading"]["pause_pending"])
             finally:
                 release.set()
+        self.assertNotIn("pause_pending", reading_policy.status(config, now=NOW))
+
+    def test_pause_keeps_warning_during_the_wait_after_a_failed_kill(self) -> None:
+        config, state = self._runtime(collect_memo_sec=0)
+        group = runtime_supervise.Group(mock.Mock())
+        entered, finish = threading.Event(), threading.Event()
+        stream = mock.Mock()
+        polls = []
+        wait = reading_policy.await_launches
+
+        def write(_data: str) -> None:
+            entered.set()
+            finish.wait(10)
+
+        def poll(launches: list[runtime_supervise.Launch]) -> list[runtime_supervise.Launch]:
+            polls.append(self._post(port, None, path="/api/data?all=1")[1])
+            return wait(launches, timeout=0)
+
+        stream.write.side_effect = write
+        with (
+            mock.patch.object(group, "_kill", return_value=False),
+            mock.patch.object(reading_policy, "await_launches", side_effect=poll),
+            self._serving(self._app(config, state)) as port,
+            ThreadPoolExecutor(1) as pool,
+            self.assertRaises(reading_policy.GoalStoppedError),
+            reading_policy.goal_call(config) as call,
+        ):
+            call.on_spawn(group)
+            writer = pool.submit(runtime_supervise._feed, stream, "synthetic", group)
+            try:
+                self.assertTrue(entered.wait(5))
+                self.assertTrue(self._switch(port, "off"))
+                _, pending = self._post(port, None, path="/api/data?all=1")
+                self.assertFalse(writer.done())
+            finally:
+                finish.set()
+            writer.result(timeout=5)
+            _, settled = self._post(port, None, path="/api/data?all=1")
+        for lane in ("reading", "summaries"):
+            self.assertEqual("sweep", polls[0][lane].get("pause_pending"))
+            self.assertEqual("search", pending[lane].get("pause_pending"))
+            self.assertNotIn("pause_pending", settled[lane])
+        self.assertIn(
+            "cannot yet confirm that a model call has stopped",
+            terminal_drift.policy_reason(polls[0]["reading"], NOW),
+        )
+
+    def test_late_pause_stops_only_the_original_summary_after_a_store_change(self) -> None:
+        for contents in ("{", '{"id":"new","state":"running"}'):
+            with self.subTest(contents=contents):
+                self._check_late_pause(contents)
+
+    def _check_late_pause(self, contents: str) -> None:
+        config, state = self._runtime()
+        app = self._app(config, state)
+        old = summary_jobs.Job("old", "claude", "s1", NOW, "", 0, 1)
+        state.summary_jobs["claude:s1"] = old
+        marker = summary_jobs._marker(config, "claude", "s1")
+        marker.parent.mkdir(parents=True, exist_ok=True)
+        pause = reading_policy.pause
+
+        def replace(*args: Any, **kwargs: Any) -> Any:
+            answer = pause(*args, **kwargs)
+            reading_policy.store_path(config).unlink()
+            grant = reading_policy.summary_job_status(config, now=NOW, admit=True)
+            state.summary_jobs["claude:s1"] = summary_jobs.Job(
+                "new", "claude", "s1", NOW, "", 0, 1, pause_id=grant["pause_id"]
+            )
+            marker.write_text(contents)
+            return answer
+
+        with (
+            self._serving(app) as port,
+            mock.patch.object(reading_policy, "pause", side_effect=replace),
+        ):
+            self._switch(port, "off")
+        self.assertTrue(old.launch.stopped.is_set())
+        self.assertFalse(state.summary_jobs["claude:s1"].launch.stopped.is_set())
+        self.assertEqual(contents, marker.read_text())
+
+    def test_pause_finds_a_summary_writing_from_a_replaced_store(self) -> None:
+        config, state = self._runtime(collect_memo_sec=0)
+        app = self._app(config, state)
+        grant = reading_policy.summary_job_status(config, now=NOW, admit=True)
+        job = summary_jobs.Job("old", "claude", "s1", NOW, "", 0, 1, pause_id=grant["pause_id"])
+        state.summary_jobs["claude:s1"] = job
+        group = runtime_supervise.Group(mock.Mock())
+        job.launch.on_spawn(group)
+        group.prompt_done.clear()
+        reading_policy.store_path(config).unlink()
+        with (
+            self._serving(app) as port,
+            mock.patch.object(group, "_kill", return_value=False) as kill,
+        ):
+            try:
+                _, reply = self._post(
+                    port,
+                    {"consent": "off", "press": True, "observer_model": 1},
+                    path="/api/reading",
+                )
+                _, pending = self._post(port, None, path="/api/data?all=1")
+                kill.assert_called()
+                for policy in (reply["reading"], pending["reading"], pending["summaries"]):
+                    self.assertEqual("summary", policy.get("pause_pending"))
+                self.assertIn(
+                    "cannot yet confirm that a summary has stopped",
+                    terminal_drift.policy_reason(pending["reading"], NOW),
+                )
+            finally:
+                group.prompt_done.set()
+            _, settled = self._post(port, None, path="/api/data?all=1")
+            for lane in ("reading", "summaries"):
+                self.assertNotIn("pause_pending", settled[lane])
+
+    def test_a_reader_sees_the_first_poll_warn_while_pause_checks_a_failed_kill(self) -> None:
+        config, state = self._runtime(collect_memo_sec=60)
+        group = runtime_supervise.Group(mock.Mock())
+        entered, finish = threading.Event(), threading.Event()
+        stream = mock.Mock()
+        polls: list[Any] = []
+        launches = live_monitor.launches
+
+        def write(_data: str) -> None:
+            entered.set()
+            finish.wait(10)
+
+        def poll(runtime: Any) -> Any:
+            polls.append(self._post(port, None, path="/api/data?all=1")[1])
+            return launches(runtime)
+
+        stream.write.side_effect = write
+        with (
+            mock.patch.object(group, "_kill", return_value=False),
+            mock.patch.object(live_monitor, "launches", side_effect=poll),
+            self._serving(self._app(config, state)) as port,
+            ThreadPoolExecutor(1) as pool,
+            self.assertRaises(reading_policy.GoalStoppedError),
+            reading_policy.goal_call(config) as call,
+        ):
+            _, before = self._post(port, None, path="/api/data?all=1")
+            call.on_spawn(group)
+            writer = pool.submit(runtime_supervise._feed, stream, "synthetic", group)
+            try:
+                self.assertTrue(entered.wait(5))
+                _, response = self._post(
+                    port,
+                    {"consent": "off", "press": True, "observer_model": 1},
+                    path="/api/reading",
+                )
+                self.assertFalse(writer.done())
+                polls.append(self._post(port, None, path="/api/data?all=1")[1])
+            finally:
+                finish.set()
+            writer.result(timeout=5)
+        self.assertFalse(before["reading"]["off"])
+        self.assertTrue(polls[0]["reading"]["off"])
+        for lane in ("reading", "summaries"):
+            self.assertEqual("sweep", polls[0][lane].get("pause_pending"))
+            self.assertEqual("search", polls[1][lane].get("pause_pending"))
+        self.assertEqual("search", response["reading"].get("pause_pending"))
         self.assertNotIn("pause_pending", reading_policy.status(config, now=NOW))
 
     def test_a_reader_waits_for_an_in_progress_prompt_even_if_the_kill_fails(self) -> None:

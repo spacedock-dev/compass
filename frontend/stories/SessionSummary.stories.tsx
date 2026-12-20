@@ -1230,6 +1230,25 @@ export const RefusedTooLarge: Story = {
   },
 };
 
+export const ReaderWaitsWhilePauseChecksForWrites: Story = {
+  render: () => (
+    <SummaryPage
+      ended={false}
+      grant={grant({ consent: false, reason: 'model-calls-paused', pause_pending: 'sweep' })}
+      summary={storedSummary()}
+    />
+  ),
+  play: async ({ canvasElement }) => {
+    const region = await card(canvasElement);
+    await stateOf(region, 'blocked');
+    await expect(region).toHaveTextContent(
+      'Compass cannot yet confirm that a model call has stopped.',
+    );
+    await expect(region).toHaveTextContent('If the warning stays, leave AI use paused.');
+    await expect(region).not.toHaveTextContent('Nothing is sent');
+  },
+};
+
 export const SummaryStillStopping: Story = {
   render: () => (
     <SummaryPage
@@ -1262,6 +1281,26 @@ export const ResumedAfterInterruption: Story = {
     await stateOf(region, 'ready');
     await expect(region).toHaveTextContent('Pausing AI use stopped this summary.');
     await expect(region).not.toHaveTextContent('Model calls are paused');
+    await expect(within(region).getByRole('button', { name: 'Summarize again' })).toBeVisible();
+    await expect(script.posts).toHaveLength(0);
+  },
+};
+
+export const PermissionUnconfirmed: Story = {
+  render: () => (
+    <SummaryPage
+      ended={false}
+      grant={grant()}
+      summary={storedSummary({ job: job({ state: 'refused', reason: 'permission-unconfirmed' }) })}
+    />
+  ),
+  play: async ({ canvasElement }) => {
+    const region = await card(canvasElement);
+    await stateOf(region, 'ready');
+    await expect(region).toHaveTextContent(
+      'Compass could no longer confirm permission for this summary. Check AI use in Settings, then choose Summarize again.',
+    );
+    await expect(region).not.toHaveTextContent('Pausing AI use');
     await expect(within(region).getByRole('button', { name: 'Summarize again' })).toBeVisible();
     await expect(script.posts).toHaveLength(0);
   },

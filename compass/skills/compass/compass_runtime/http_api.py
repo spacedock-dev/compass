@@ -4509,28 +4509,36 @@ class _RequestHandler(BaseHTTPRequestHandler):
 
     def _pause_model_calls(self) -> None:
         application = self.server.application
-        # Live and unasked checks have no permission epoch. Finish their
-        # sweep before Resume can admit replacements on this dashboard.
-        with self.server.model_switch:
-            answer, permission, calls = reading_policy.pause(
-                application.config, now=application.clock()
+        with reading_policy.pause_sweep(application.config):
+            # Live and unasked checks have no permission epoch. Finish their
+            # sweep before Resume can admit replacements on this dashboard.
+            with self.server.model_switch:
+                active_summaries = summary_jobs.active_jobs(application)
+                answer, permission, calls = reading_policy.pause(
+                    application.config, now=application.clock()
+                )
+                # A poll during enumeration must not reuse a pre-pause snapshot.
+                application.state.snapshot.clear()
+                launches: list[supervise.Launch] = list(calls)
+                # And an unasked check already running (owner, 2026-10-20).
+                if application.unasked_lane is not None:
+                    launches.append(application.unasked_lane.stop())
+                launches.extend(live_monitor.launches(application.config))
+                # And a Live monitor check in flight; its reply cannot publish.
+                # [DEC-26](docs/design-reading-a-session.md#amended-2026-10-23-owner-the-live-level-comes-from-a-haiku-check)  # noqa: E501
+                if isinstance(application.live_leases, live_lease.Leases):
+                    application.live_leases.stop_all("paused")
+                else:
+                    live_monitor.cancel_all(application.config, "model-calls-paused")
+            launches.extend(reading_long_coordinator.stop_all(application, permission))
+            launches.extend(runtime_reading_jobs.pause_all(application, permission))
+            launches.extend(
+                summary_jobs.stop_running(
+                    application, "model-calls-paused", permission, active=active_summaries
+                )
             )
-            launches: list[supervise.Launch] = list(calls)
-            # And an unasked check already running (owner, 2026-10-20).
-            if application.unasked_lane is not None:
-                launches.append(application.unasked_lane.stop())
-            launches.extend(live_monitor.launches(application.config))
-            # And a Live monitor check in flight; its reply cannot publish.
-            # [DEC-26](docs/design-reading-a-session.md#amended-2026-10-23-owner-the-live-level-comes-from-a-haiku-check)  # noqa: E501
-            if isinstance(application.live_leases, live_lease.Leases):
-                application.live_leases.stop_all("paused")
-            else:
-                live_monitor.cancel_all(application.config, "model-calls-paused")
-        launches.extend(reading_long_coordinator.stop_all(application, permission))
-        launches.extend(runtime_reading_jobs.pause_all(application, permission))
-        launches.extend(summary_jobs.stop_running(application, "model-calls-paused", permission))
-        if pending := reading_policy.await_launches(launches):
-            reading_policy.remember_pending(application.config, pending)
+            if pending := reading_policy.await_launches(launches):
+                reading_policy.remember_pending(application.config, pending)
         reading_policy.await_goal_publications(calls)
         # Resume can land during a slow launch or save. A later read cannot repair a failed write.
         if answer["reason"] != "store-unavailable":

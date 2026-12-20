@@ -80,6 +80,8 @@ const STOPPED_BY_PAUSE = 'Pausing AI use stopped this summary.';
    does not hold is said as an unknown stop rather than dropped. */
 export const SUMMARY_REASONS: Readonly<Record<string, (context: ReasonContext) => string>> = {
   'summaries-off': () => SUMMARY_OFF,
+  'permission-unconfirmed': () =>
+    'Compass could no longer confirm permission for this summary. Check AI use in Settings, then choose Summarize again.',
   'stopped-by-pause': () => STOPPED_BY_PAUSE,
   // Older jobs and refusals can outlive the pause that stopped them.
   'model-calls-paused': ({ grant }) =>

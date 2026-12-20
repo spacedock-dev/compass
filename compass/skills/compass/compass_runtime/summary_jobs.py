@@ -327,7 +327,7 @@ def _admit(
                 "reason": "in-flight",
                 "job": published(application, page.harness, page.sid),
             }
-        answer = reading_policy.summary_status(config, now=application.clock(), include_pause=True)
+        answer = reading_policy.summary_job_status(config, now=application.clock(), admit=True)
         if answer["reason"]:
             return _refusal(answer["reason"])
         job = Job(
@@ -338,7 +338,7 @@ def _admit(
             where,
             answer.get("generation", 0),
             int(plan["parts"]),
-            pause_id=answer.get("pause_id", "0"),
+            pause_id=answer["pause_id"],
         )
         try:
             job.notice = reading_policy.note(
@@ -394,13 +394,13 @@ def _eligible(application: reading_jobs.Application, job: Job) -> str:
         marker = json.load(handle)
     if marker.get("reason"):
         return str(marker["reason"])
-    answer = reading_policy.summary_status(
-        application.config, now=application.clock(), include_pause=True
-    )
+    answer = reading_policy.summary_job_status(application.config, now=application.clock())
     if answer["reason"] and answer["reason"] != "daily-cap":
         return answer["reason"]
-    if answer.get("pause_id", "0") != job.pause_id:
-        return "stopped-by-pause"
+    if reason := reading_policy.summary_permission_change(
+        job.pause_id, answer.get("pause_id", "0")
+    ):
+        return reason
     if answer.get("generation", 0) != job.generation:
         return "grant-changed"
     if reading_route.destination("claude") != job.destination:
@@ -448,7 +448,10 @@ class GuardedSummaryModel:
             job.part = min(job.parts, len(job.finished_parts) + 1)
             _write(app, job)
             answer = reading_policy.reserve_summary(
-                app.config, now=app.clock(), receipt=f"{job.id}:{job.attempts + 1}"
+                app.config,
+                now=app.clock(),
+                receipt=f"{job.id}:{job.attempts + 1}",
+                pause_id=job.pause_id,
             )
             if answer["reason"]:
                 job.reason = answer["reason"]
@@ -727,6 +730,21 @@ def _publish(application: reading_jobs.Application) -> None:
     reading_jobs._publish(application)  # noqa: SLF001 (same snapshot/revision ordering as Analyze)
 
 
+def _stop_torn_marker(
+    application: reading_jobs.Application, path: Path, job: Any, reason: str
+) -> bool:
+    # A torn marker must not keep Delete summary from deleting or leave the session in
+    # flight forever. A live job here rewrites it whole; otherwise nothing can read it.
+    if not isinstance(job, Job) or job.state not in ACTIVE:
+        path.unlink(missing_ok=True)
+        return False
+    job.reason, job.state = reason, "stopping"
+    if job.group is not None:
+        job.group.cancel()
+    _write(application, job)
+    return True
+
+
 def _stop(
     application: reading_jobs.Application,
     harness: str,
@@ -749,16 +767,9 @@ def _stop(
         if not isinstance(marker, dict):
             raise TypeError("Summary job marker is not an object")  # noqa: TRY301
     except (ValueError, TypeError):
-        # A torn marker must not keep Delete summary from deleting or leave the session in
-        # flight forever. A live job here rewrites it whole; otherwise nothing can read it.
-        if not isinstance(job, Job) or job.state not in ACTIVE:
-            path.unlink(missing_ok=True)
+        if expected:
             return False
-        job.reason, job.state = reason, "stopping"
-        if job.group is not None:
-            job.group.cancel()
-        _write(application, job)
-        return True
+        return _stop_torn_marker(application, path, job, reason)
     if expected and marker.get("id") != expected:
         return False
     if isinstance(job, Job) and marker.get("id") == job.id:
@@ -825,21 +836,29 @@ def _running(
     return jobs
 
 
+def active_jobs(application: reading_jobs.Application) -> tuple[Job, ...]:
+    """Keep the exact local launches even if the permission store has been replaced."""
+    with _LOCK:
+        return tuple(_running(application))
+
+
 def stop_running(
     application: reading_jobs.Application,
     reason: str,
     revoked: reading_policy.LongPermission | None = None,
+    *,
+    active: tuple[Job, ...] = (),
 ) -> list[supervise.Launch]:
     """A busy marker lock cannot let a local CLI start after Pause confirms."""
     with _LOCK:
-        jobs = _running(application, revoked)
-        for job in jobs:
-            job.launch.stop()
+        jobs = {job.launch: job for job in (*active, *_running(application, revoked))}
+        for launch in jobs:
+            launch.stop()
         with contextlib.suppress(OSError, ValueError), _locked(application):
-            for job in jobs:
+            for job in jobs.values():
                 _stop(application, job.harness, job.sid, reason, expected=job.id)
     _publish(application)
-    return [job.launch for job in jobs]
+    return list(jobs)
 
 
 def set_consent(application: reading_jobs.Application, allowed: bool) -> reading_policy.Status:
