@@ -460,7 +460,7 @@ it.each([
   { kind: 'malformed', status: 200 },
   { kind: 'ok', status: 200, revision: '', body: { persisted: true } },
   { kind: 'ok', status: 200, revision: '', body: { ok: true } },
-] as const)('asks the reader to refresh after an unconfirmed save ($kind)', async (result) => {
+] as const)('clears the warning when the reader refreshes ($kind)', async (result) => {
   const page = mountShell({ hash: '#n=attention', data: board });
   await page.settle();
   vi.spyOn(page.shell.runtime.client, 'postDismiss').mockResolvedValue(result);
@@ -473,7 +473,7 @@ it.each([
   page.backend.data = { ...board, sessions: [clean] };
   await act(async () => void (await page.shell.runtime.refresh()));
   expect(document.querySelector('[data-next-dismiss-receipt]')).toBeNull();
-  expect(screen.queryByText(declined)).toBeNull();
+  expect(screen.queryByText(uncertain)).toBeNull();
 });
 
 it('keeps the reader’s saved Undo across a refresh when its reply was lost', async () => {

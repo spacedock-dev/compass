@@ -993,7 +993,7 @@ class RecordedCreationTest(unittest.TestCase):
     @staticmethod
     def commands(
         *calls: tuple[str, str],
-        failed: bool = False,
+        failed_call: int | None = None,
         write: bool = False,
         codex: bool = False,
         listed: tuple[str, ...] = (),
@@ -1030,7 +1030,7 @@ class RecordedCreationTest(unittest.TestCase):
         for i, (command, output) in enumerate(calls):
             at = SAVE + 2 * i + 1
             tally.results[str(i)] = context._Result(
-                {"is_error": failed, "content": output},
+                {"is_error": i + 1 == failed_call, "content": output},
                 at + 1,
                 {"gitOperation": operation} if operation and i == 0 else None,
             )
@@ -1282,6 +1282,8 @@ class RecordedCreationTest(unittest.TestCase):
             ("gh pr close -Ra/b -h=false 2", "", True),
             ("gh pr close -Ra/b -- 2 --help=false", "", True),
             ("gh pr close -Ra/b 2 --duplicate-of 3", "Closed", True),
+            ("gh pr close -Ra/b 2 --duplicate-of 3 -c done", "Closed", True),
+            ('gh pr close -Ra/b "#02"', "Closed", True),
         ):
             with self.subTest(command=command, output=output):
                 facts = self.commands(
@@ -1323,6 +1325,7 @@ class RecordedCreationTest(unittest.TestCase):
             ("gh issue close 2 --repo=a/b --duplicate-of=3", False),
             ("gh issue close --duplicate-of=3 -Ra/b 2", False),
             ("gh issue delete 2 -Ra/b --duplicate-of 3", True),
+            ("gh issue --duplicate-of 3 delete 2 -Ra/b", True),
             ("gh issue close --duplicate-of '3' -Ra/b -- 2", False),
             ("gh issue close 3 --repo=a/b --duplicate-of 2", True),
             ("gh issue close 2 --repo=c/d --duplicate-of 3", True),
@@ -1336,6 +1339,43 @@ class RecordedCreationTest(unittest.TestCase):
                 )
                 self.assert_creation(facts, "Issue #2 is open", still_open)
                 self.assert_creation(facts, "Issue #2 was created", True)
+
+    def test_the_reader_loses_the_open_claim_only_for_the_issue_gh_closed(self) -> None:
+        for command, still_open in (
+            ('gh issue close "#2" --duplicate-of 3', False),
+            ("gh issue close 02 --duplicate-of 3", False),
+            ("gh issue --duplicate-of 3 close 2", False),
+            ("gh issue --duplicate-of=3 close 2", False),
+            (r"gh issue --duplicate-of 3 close --help=false \#2", False),
+            ("env GH_REPO=a/b rtk /bin/gh issue --duplicate-of 3 close -- '#002'", False),
+            ("gh issue --duplicate-of 2 close 03", True),
+            ("gh issue --duplicate-of 3 close 02 --help", True),
+            ('gh issue --duplicate-of 3 close "#2" -h', True),
+            ("gh issue --duplicate-of 3 close 02 -Rc/d", True),
+            ("gh issue close #2 --duplicate-of 3", True),
+            ("gh issue close 20 --duplicate-of 3", True),
+            ('gh issue --duplicate-of 3 close "#20"', True),
+            ("gh issue close 020 --duplicate-of 3", True),
+        ):
+            for codex in (False, True):
+                with self.subTest(command=command, codex=codex):
+                    facts = self.commands(
+                        ("gh issue create", "https://github.com/a/b/issues/2"),
+                        (command, "Closed"),
+                        remote=("github.com", "a/b"),
+                        codex=codex,
+                    )
+                    self.assert_creation(facts, "Issue #2 is open", still_open)
+                    self.assert_creation(facts, "Issue #2 was created", True)
+
+    def test_the_reader_can_still_cite_an_open_issue_after_a_failed_close(self) -> None:
+        facts = self.commands(
+            ("gh issue create", "https://github.com/a/b/issues/2"),
+            ("gh issue close 2 -Ra/b --duplicate-of 3", "Exit code 1\nCould not close issue"),
+            failed_call=2,
+        )
+        self.assert_creation(facts, "Issue #2 is open", True)
+        self.assert_creation(facts, "Issue #2 was created", True)
 
     def test_the_reader_keeps_an_open_issue_when_gh_repo_names_another_checkout(self) -> None:
         facts = self.commands(
@@ -2194,7 +2234,7 @@ class RecordedCreationTest(unittest.TestCase):
             self.commands(("gh project edit 1", url)),
             self.commands(("gh issue edit 2", url)),
             self.commands((create, "")),
-            self.commands((create, url), failed=True),
+            self.commands((create, url), failed_call=1),
             self.commands((create, "https://github.com/a/b/pull/2")),
             self.commands((create, "https://example.com/a/b/issues/2")),
             self.commands((create + " && echo " + url, url)),
@@ -2348,7 +2388,7 @@ class RecordedCreationTest(unittest.TestCase):
     def test_the_reader_sees_no_creation_fact_for_a_failed_or_masked_command(self) -> None:
         issue = "https://github.com/acme/tools/issues/2"
         for facts in (
-            self.commands(("gh issue create", "Exit code 1\n" + issue), failed=True),
+            self.commands(("gh issue create", "Exit code 1\n" + issue), failed_call=1),
             self.commands(("gh issue create || true", issue)),
         ):
             self.assertTrue(facts)
