@@ -2243,6 +2243,23 @@ class TrackerStatusDiagnosisTest(TrackerTestCase):
             "truncated": False,
         }
 
+    def test_a_reader_can_refresh_a_tracker_when_its_saved_read_is_unusable(self) -> None:
+        target, valid = self.planted_record()
+        target.write_text(
+            json.dumps({**valid, "unmapped": ["Alpha", "Ops --password \u0301synthetic"]})
+        )
+        advice = "No usable saved read is available. Refresh the tracker on the board."
+        tracker = json.loads(self.diagnose(as_json=True))["plan"]["trackers"][0]
+        self.assertIsNone(tracker["statuses"])
+        self.assertEqual(advice, tracker.get("status_help"))
+        self.assertIn(advice, self.diagnose())
+        self.assertNotIn(advice, self.diagnose("--no-plan-trackers"))
+        self.assertNotIn(advice, self.diagnose("--no-plan-trackers", as_json=True))
+        target.write_text(json.dumps(valid))
+        tracker = json.loads(self.diagnose(as_json=True))["plan"]["trackers"][0]
+        self.assertNotIn("status_help", tracker)
+        self.assertEqual(["Alpha"], tracker["statuses"]["unmapped"])
+
     def assert_statuses_unavailable(self, *extra_flags: str) -> None:
         tracker = json.loads(self.diagnose(*extra_flags, as_json=True))["plan"]["trackers"][0]
         self.assertIsNone(tracker["statuses"])
