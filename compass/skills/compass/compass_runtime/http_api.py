@@ -2757,15 +2757,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
                 ) as call,
                 session_outline.watch(application.state, focus) as ticket,
             ):
-                consent = (
-                    call is not None
-                    and reading_policy.status(application.config, now=application.clock())[
-                        "consent"
-                    ]
-                )
-                body = self._project_response(
-                    url, project, focus, refresh, ticket, call if consent else None
-                )
+                body = self._project_response(url, project, focus, refresh, ticket, call)
         except reading_policy.GoalStoppedError as exc:
             self._goal_stopped(exc.reason)
             return
@@ -2781,6 +2773,12 @@ class _RequestHandler(BaseHTTPRequestHandler):
         goal_call: reading_policy.GoalCall | None,
     ) -> bytes:
         application = self.server.application
+        # Pause may have just cleared consent. Keep the press registered
+        # even for a local fallback so that it cannot overwrite the old goal.
+        consent = (
+            goal_call is not None
+            and reading_policy.status(application.config, now=application.clock())["consent"]
+        )
         _revision, body = application.collect_json(show_all=False)
         collected = board_explanations.expand(json.loads(body))
         result = assemble_project_drift(
@@ -2790,7 +2788,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
             focus,
             self.server.record_cursor_key,
             refresh=refresh,
-            model_consent=goal_call is not None,
+            model_consent=consent,
             goal_call=goal_call,
         )
         if focus is not None:

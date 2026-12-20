@@ -30,6 +30,7 @@ from compass_runtime import (
     live_monitor,
     project_context,
     reading_policy,
+    session_outline,
 )
 from compass_runtime import annotations as annotation_store
 from compass_runtime import observer as runtime_observer
@@ -629,6 +630,16 @@ class FindGoalRouteTest(unittest.TestCase):
                         pending = pool.submit(self._post, port, self._press())
                     self.assertEqual((0, 0), (len(calls), self._used(config)))
                     self._assert_stopped(pending.result())
+
+    def test_a_reader_who_pauses_before_the_summary_permission_read_saves_nothing(self) -> None:
+        config, state = self._runtime()
+        runner = mock.Mock(side_effect=self._answer_summary)
+        with self._summary(config, state, runner, lambda _: sys.executable) as port:
+            with self._pause_at(port, session_outline, "watch", resume=False) as pool:
+                pending = pool.submit(self._summarize, port)
+            self._assert_stopped(pending.result())
+            runner.assert_not_called()
+            self.assertIsNone(runtime_observer.read_sidecar(config, "claude", "s1"))
 
     def test_a_reader_can_stop_a_summary_during_collection_or_page_preparation(self) -> None:
         for owner, name in (
