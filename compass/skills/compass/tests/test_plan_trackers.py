@@ -1838,6 +1838,86 @@ class TrackerStatusDiagnosisTest(TrackerTestCase):
         self.linear_rows = [linear.issue(n, name=word) for n, word in enumerate(words, 1)]
         self.read_board(None, None)
 
+    def test_a_reader_sees_complete_flag_names_without_values_and_dashes_between_words(
+        self,
+    ) -> None:
+        names = (
+            "Ops --secret-string",
+            "Ops --SECRET-STRING",
+            "Ops --password",
+            "Ops --passphrase",
+            "Waiting--auth review",
+            "Review--pass rate",
+            "Cafe\u0301--auth review",
+        )
+        self.read_statuses_from_both_trackers(names)
+        text = self.diagnose()
+        plan = json.loads(self.diagnose(as_json=True))["plan"]
+        for index in (1, 2):
+            for name in names:
+                with self.subTest(index=index, name=name):
+                    self.assertIn(f"Status not in your words map (tracker {index}): {name}\n", text)
+            self.assertEqual(list(names), plan["trackers"][index - 1]["statuses"]["unmapped"])
+        self.assertNotIn("status_help", plan)
+
+    def test_a_reader_can_share_both_reports_when_a_flag_has_a_value_after_a_dash_label(
+        self,
+    ) -> None:
+        self.assert_private_tracker_statuses(
+            (
+                ("Ops --secret-string ", "syntheticone"),
+                ("Ops --secret-", "synthetictwo"),
+                ("Ops --secret-", "stringsynthetic"),
+                ("Ops --auth ", "syntheticthree"),
+                ("Ops --pass ", "syntheticfour"),
+                ("Review--pass rate --auth ", "syntheticfive"),
+                ("Waiting--auth review -P ", "syntheticsix"),
+                ("Ops,-pass ", "syntheticseven"),
+            )
+        )
+
+    def test_a_reader_keeps_other_cached_statuses_when_a_flag_value_is_newly_hidden(self) -> None:
+        target, valid = self.planted_record()
+        labels = [
+            "Alpha",
+            "Phase -P review",
+            "Beta",
+            "Ops --auth synthetic",
+            "Status not recognised",
+        ]
+        original = json.dumps({**valid, "unmapped": labels})
+        target.write_text(original)
+        text = self.diagnose()
+        output = self.diagnose(as_json=True)
+        for value in ("review", "synthetic"):
+            self.assertFalse(value in text or value in output, "diagnosis displayed a value")
+        self.assertIn("(tracker 1): Alpha\n", text)
+        self.assertIn("(tracker 1): Beta\n", text)
+        self.assertEqual(1, text.count("Status not recognised (tracker 1)"))
+        plan = json.loads(output)["plan"]
+        self.assertEqual(
+            ["Alpha", "Status not recognised", "Beta"],
+            plan["trackers"][0]["statuses"]["unmapped"],
+        )
+        self.assertIn("status_help", plan)
+        self.assertTrue(target.read_text() == original)
+
+    def test_a_reader_keeps_the_age_and_cap_when_cached_flag_values_collapse_to_one_status(
+        self,
+    ) -> None:
+        target, valid = self.planted_record()
+        labels = [f"Phase -P synthetic{n}" for n in range(20)]
+        target.write_text(json.dumps({**valid, "unmapped": labels, "truncated": True}))
+        self.wall += 47
+        text = self.diagnose()
+        output = self.diagnose(as_json=True)
+        self.assertFalse("synthetic" in text or "synthetic" in output)
+        self.assertIn("Tracker statuses are stale (47 seconds old)", text)
+        self.assertIn("Unmapped tracker status list was capped", text)
+        statuses = json.loads(output)["plan"]["trackers"][0]["statuses"]
+        self.assertEqual(["Status not recognised"], statuses["unmapped"])
+        self.assertTrue(statuses["truncated"])
+
     def test_a_reader_sees_tracker_names_with_a_lone_cue_after_a_space_or_hyphen(self) -> None:
         names = ordinary_cue_statuses()
         self.read_statuses_from_both_trackers(names)

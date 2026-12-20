@@ -40,8 +40,8 @@ _TOKEN_OR_LONG_NUMBER = re.compile(
 )
 
 
-def status_word(text: str) -> str:
-    if (
+def _valid_stored_word(text: str) -> bool:
+    return (
         len(text) <= MAX_WORD_CHARS
         and any(char.isalpha() for char in text)
         and all(
@@ -54,9 +54,11 @@ def status_word(text: str) -> str:
         and _HIDDEN_LABEL_CHARS.search(text) is None
         and _TOKEN_OR_LONG_NUMBER.search(text) is None
         and not _credential_in_label(text)
-    ):
-        return text
-    return markdown.STATUS_UNKNOWN
+    )
+
+
+def status_word(text: str) -> str:
+    return _screen_flags(text) if _valid_stored_word(text) else markdown.STATUS_UNKNOWN
 
 
 # The record redactor needs evidence in the value before it masks some schemes. A short
@@ -70,29 +72,51 @@ _STATUS_CUE = re.compile(
 _NETRC_ENTRY = re.compile(r"\b(?:machine|login|account)\b", re.IGNORECASE)
 
 
-# Unlike page text, a status has no use for a flag's value. Refuse the whole
-# label even when the flag touches the preceding word. Case folding comes
-# from IGNORECASE, which reads a long s, both I forms and the Kelvin sign as ASCII letters.
-_STATUS_FLAGS = records.CREDENTIAL_FLAGS | {
+# These flags already invalidated a stored record before the command flag screen
+# widened. Keep checking them even against a preceding word.
+_STORED_FLAGS = {
+    "--password",
     "--passwd",
-    "--client-secret",
-    "--access-token",
-    "--bearer",
+    "--token",
+    "--secret",
+    "--secret-string",
+    "--api-key",
+    "--apikey",
 }
+# Retain explicit credential cues even inside a word. For other flags the
+# double hyphen can be a dash, as in Waiting--auth review or Review--pass rate.
+_EXPLICIT_FLAGS = {"--client-secret", "--access-token", "--bearer", "--passphrase"}
+_STATUS_FLAGS = records.CREDENTIAL_FLAGS | _STORED_FLAGS | _EXPLICIT_FLAGS
 # Unlike \w, the label grammar keeps a combining mark with the preceding word.
-_SHORT_BOUNDARY = rf"(?<![^{re.escape(_SEPARATORS)}])"
+_FLAG_BOUNDARY = rf"(?<![^{re.escape(_SEPARATORS)}])"
+_SEPARATOR = rf"[{re.escape(_SEPARATORS)}]"
+_VALUE_FOLLOWS = rf"(?={_SEPARATOR}+[^\W_])"
+
+
+def _flag_names(flags: set[str] | frozenset[str]) -> str:
+    # Commit to the longest name before looking for a value. Otherwise --secret
+    # can take the last part of --secret-string as its value.
+    # In --secret-stringmore only --secret is a complete name.
+    names = "|".join(map(re.escape, sorted(flags, key=len, reverse=True)))
+    return rf"(?>(?:{names})(?={_SEPARATOR}|$))"
+
+
+_STORED_FLAG = re.compile(_flag_names(_STORED_FLAGS) + _VALUE_FOLLOWS, re.IGNORECASE)
+# A single-dash flag like -pass cannot start at the second dash of --pass.
 _FLAG_BEFORE_VALUE = re.compile(
     "(?:"
-    + "|".join(
-        ("" if flag.startswith("--") else _SHORT_BOUNDARY) + re.escape(flag)
-        for flag in sorted(_STATUS_FLAGS)
-    )
-    + r")(?=[ ,'\u2019-]+[^\W_])",
+    + _flag_names(_EXPLICIT_FLAGS)
+    + "|"
+    + _FLAG_BOUNDARY
+    + r"(?:(?=--)|(?<!-))"
+    + _flag_names(_STATUS_FLAGS - _STORED_FLAGS - _EXPLICIT_FLAGS)
+    + ")"
+    + _VALUE_FOLLOWS,
     re.IGNORECASE,
 )
 # Don't read the second hyphen of --passenger as the start of -pVALUE.
 _FLAG_WITH_JOINED_VALUE = re.compile(
-    _SHORT_BOUNDARY
+    _FLAG_BOUNDARY
     + r"(?<!-)(?:"
     + "|".join(map(re.escape, sorted(records.JOINED_CREDENTIAL_FLAGS)))
     + r")[^\W_]",
@@ -100,8 +124,14 @@ _FLAG_WITH_JOINED_VALUE = re.compile(
 )
 
 
-def _credential_in_label(text: str) -> bool:
+def _screen_flags(text: str) -> str:
     if _FLAG_BEFORE_VALUE.search(text) or _FLAG_WITH_JOINED_VALUE.search(text):
+        return markdown.STATUS_UNKNOWN
+    return text
+
+
+def _credential_in_label(text: str) -> bool:
+    if _STORED_FLAG.search(text):
         return True
     allowed = None
     match = _STATUS_CUE.search(text)
@@ -302,8 +332,11 @@ def _parse(entry: object, settings: str, now: float) -> Snapshot | None:
         or (truncated and len(words) != MAX_WORDS)
     ):
         return None
-    if not all(isinstance(word, str) and word == status_word(word) for word in words):
+    if not all(isinstance(word, str) and _valid_stored_word(word) for word in words):
         return None
     if len(set(words)) != len(words):
         return None
-    return Snapshot(read_at, model.StatusWords(tuple(words), truncated))
+    # An older board could save labels now withheld by the expanded flag screen.
+    # Validate counts and uniqueness before different names collapse to one placeholder.
+    screened = dict.fromkeys(_screen_flags(word) for word in words)
+    return Snapshot(read_at, model.StatusWords(tuple(screened), truncated))

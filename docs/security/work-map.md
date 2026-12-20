@@ -83,8 +83,8 @@ hyphens and up to three consecutive digits. The screen refuses credentials, toke
 URLs, controls and invisible formatting. It checks for a credential shape after each hyphen.
 Compass withholds labels with a value after any of the redactor's credential flags, including
 command-specific ones. A space, comma, quote (even unclosed) or hyphen can separate them.
-Values can also be glued to `-p`, `-a`, `-N`, `-w` or `-b`. Long flags can touch a preceding
-word. Short flags need a boundary.
+Values can touch `-p`, `-a`, `-N`, `-w` or `-b`. Some long flags can touch a preceding word.
+Others need a boundary, so `Waiting--auth review` stays visible.
 
 Compass also checks for credential cues in any letter case, even when the usual redaction
 finds nothing to mask. A `login` or `machine` entry with a name and a password rules out the
@@ -102,14 +102,13 @@ an eight-letter word such as `Docs Basic Tutorial`, and `default password reset`
 nothing before it. Keep private information out of status names. Compass stores a refused
 name as `Status not recognised`.
 
-The file contains no other tracker fields. After a complete read, the board takes the state
-home's `compass-plan-tracker-status.lock` and checks the current settings digest before atomically
-replacing the owner-only file (`0600`, at most 64 KiB). Failed or incomplete reads leave it in
-place. Diagnosis reads the file locally when its digest matches the current settings, and
-skips a record holding a name the current screen refuses and reports `Tracker statuses were
-not checked`. At 30 seconds the report shows the read as stale with its age. The file stays on disk until replaced
-or removed. `--forget` clears all 32 numbered slots, including files from removed sources. The
-lock file holds no tracker data and stays in place.
+The file holds no other tracker fields. After a complete read, the board takes the state home's
+`compass-plan-tracker-status.lock`, checks the settings digest and atomically replaces the
+owner-only file (`0600`, at most 64 KiB). Failed or incomplete reads leave it in place.
+Diagnosis reads a matching file locally. It hides names caught by new flag checks and keeps the
+rest. Invalid records give `Tracker statuses were not checked`. At 30 seconds it shows the read
+as stale with its age. Files remain until replaced or removed. `--forget` clears all 32 slots,
+even for removed sources. The lock file stays and holds no tracker data.
 
 A refused tracker entry is named by its position. An unknown settings key in it is named only when
 it is plain lower-case letters and underscores, up to 24 characters (at most three keys, then a
