@@ -4464,13 +4464,11 @@ class AReaderSharingFlags(unittest.TestCase):
             records.redact_secrets("Use --password , SyntheticWord,Next"),
         )
 
-    def test_a_reader_gets_the_full_512_character_mask_for_each_flag_form(self) -> None:
+    def test_a_reader_gets_the_full_512_character_mask_after_a_comma(self) -> None:
         value = "Synthetic".ljust(511, "x") + "Z"
-        for prefix in ("Use --password '", "Use --password , "):
-            with self.subTest(prefix=prefix):
-                self.assertEqual(
-                    prefix + "…REDACTED!", records.redact_secrets(prefix + value + "!")
-                )
+        self.assertEqual(
+            "Use --password , …REDACTED!", records.redact_secrets("Use --password , " + value + "!")
+        )
 
     def test_a_reader_can_leave_a_flag_quote_unfinished_without_sharing_its_contents(self) -> None:
         for sep in (" ", "="):

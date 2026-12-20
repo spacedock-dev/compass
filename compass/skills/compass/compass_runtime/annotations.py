@@ -4078,7 +4078,7 @@ def direction_review(raw: str, cap: int, *, cut: bool = False) -> tuple[str, boo
     the one line it would become. Nothing is summarised. `fits` is the store's
     own test (`_typed_lines`), so the page cannot promise a save it refuses.
     """
-    masked = records.mask_prose(raw)
+    masked = records.mask_prose(records.protect_header_sentence(raw))
     whole = " ".join(records.safe_text(masked, 2 * len(masked) + 64).split())
     text = records.redact_clip(whole, DIRECTION_TEXT_CAP_CHARS)
     # Raw text at the cap counts as clipped: the record reader already cut the

@@ -8,9 +8,11 @@ from __future__ import annotations
 import base64
 import time
 import unittest
+from unittest import mock
 from urllib.parse import quote as percent_escape
 
 from compass_runtime import project_context, records
+from compass_runtime.annotations import direction_review
 
 
 class APersonSharingRepeatedHeaders(unittest.TestCase):
@@ -1532,3 +1534,222 @@ class AReaderSharingWrappedHeaders(unittest.TestCase):
             raw = f"Authorization: {scheme}\nNext sentence"
             self.assertEqual(raw, records.redact_secrets(raw))
             self.assertEqual(raw.replace("\n", " "), records.mask_prose(raw))
+
+
+class AReaderSharingCopiedCommands(unittest.TestCase):
+    def check_private(self, raw: str, value: str, *, echo: str | None = None) -> None:
+        words = (["curl", "-H"] if raw.startswith("Authorization") else ["cmd"]) + raw.split()
+        for surface, shown in (
+            ("page", records.redact_secrets(raw)),
+            ("clip", records.redact_clip(raw, 4096)),
+            ("row", records.safe_text(raw, 4096)),
+            ("model", records.mask_prose(raw)),
+            ("direction", direction_review(raw, 4096)[0]),
+            ("output", project_context._scrubbed_tail(raw, [])),
+            ("words", " ".join(records.mask_words(words))),
+            ("echo", records.scrub_values("echo " + (echo or value), records.masked_values(words))),
+        ):
+            with self.subTest(form=raw[:40], surface=surface):
+                self.assertNotIn(value.rstrip("=")[-12:], shown)
+                self.assertIn(records.SECRET_MARKER, shown)
+
+    def test_a_reader_can_wrap_before_an_escaped_bearer(self) -> None:
+        self.check_private("Authorization:\n%42earer winter", "winter")
+        for mask in (records.redact_secrets, records.mask_prose):
+            self.assertIn("<token>", mask("Authorization:\n%42earer <token>"))
+            self.assertNotIn("<token>", mask("Authorization:\n%42earer <to\u200bken>"))
+            self.assertNotIn("tail", mask('Authorization:\n%42earer "Synthetic tail" next'))
+
+    def test_a_reader_can_quote_the_scheme_in_an_encoded_header(self) -> None:
+        for scheme in ("Basic", "Bearer", "%42asic"):
+            for mark in ("%22", "%27"):
+                for sep in ("%20", "+"):
+                    self.check_private(
+                        f"Authorization%3A{sep}{mark}{scheme}{mark}{sep}aBcd", "aBcd"
+                    )
+
+    def test_a_reader_can_wrap_before_a_quoted_or_non_ascii_scheme(self) -> None:
+        for scheme in ('"Basic"', "'Basic'", "\u0392asic", "\u017fail", "%CE%92asic"):
+            self.check_private(f"Authorization:\r\n {scheme} QWJjREVGZw==", "QWJjREVGZw==")
+        self.check_private("Authorization:\n\u017fail winter", "winter")
+
+    def test_a_reader_can_leave_blank_lines_or_use_a_number_in_the_scheme(self) -> None:
+        for suffix in ("Custom\n\n", "Custom2\n", "Custom2\r\n  \r\n "):
+            self.check_private(
+                "Authorization: " + suffix + "SyntheticQ1w2e3r4", "SyntheticQ1w2e3r4"
+            )
+
+    def test_a_reader_can_wrap_on_both_sides_of_digest(self) -> None:
+        status = "Authorization:\nDigest\nstatus=200"
+        self.assertEqual(status, records.redact_secrets(status))
+        for params in (
+            'realm="sample", response="SyntheticWord"',
+            'realm="sample",response="SyntheticWord"',
+            "response=SyntheticWord",
+        ):
+            self.check_private("Authorization:\nDigest\n" + params, "SyntheticWord")
+
+    def test_a_reader_keeps_the_sentence_when_a_row_flattens_an_unfinished_header(self) -> None:
+        for scheme in ("\u017fail", "\u0392eta"):
+            raw = f"Authorization: {scheme}\nNext sentence follows."
+            for shown in (records.safe_text(raw, 400), direction_review(raw, 400)[0]):
+                self.assertTrue(shown.endswith("Next sentence follows."), shown)
+                self.assertEqual(shown, records.redact_secrets(shown))
+
+    def test_a_reader_can_name_signature_with_an_escaped_letter(self) -> None:
+        raw = "Authorization: %53ignature auth"
+        for shown in (
+            records.redact_secrets(raw),
+            records.safe_text(raw, 400),
+            records.mask_prose(raw),
+        ):
+            self.assertEqual(raw, shown)
+
+    def test_a_reader_can_open_an_encoded_path_without_a_full_scan(self) -> None:
+        raw = "https://example.test/" + "a%20b" * 3195
+        with mock.patch.object(records, "_secret_matches", wraps=records._secret_matches) as scan:
+            self.assertEqual(raw, records.safe_text(raw, len(raw)))
+            scan.assert_not_called()
+        self.assertEqual("%42asic …REDACTED", records.redact_secrets("%42asic SyntheticQ1w2e3r4"))
+
+    def test_a_reader_can_start_a_closed_flag_value_with_the_other_quote(self) -> None:
+        for prefix, end in (("--password '\"", "'"), ("--token \"'", '"'), ("--secret='\"", "'")):
+            self.check_private(prefix + "SyntheticQ1w2e3r4" + end + " next", "SyntheticQ1w2e3r4")
+
+    def test_a_reader_keeps_the_tail_of_a_long_flag_value_private(self) -> None:
+        value = "x" * 512 + "SyntheticQ1w2e3r4"
+        for end in ("", "' next"):
+            self.check_private("--password '" + value + end, value)
+
+    def test_a_reader_can_paste_a_flag_with_a_control_before_its_quote_or_comma(self) -> None:
+        for control in ("\x00", "\u200b"):
+            for sep in ("'", ","):
+                self.check_private(
+                    "--password" + control + sep + "SyntheticQ1w2e3r4", "SyntheticQ1w2e3r4"
+                )
+
+    def test_a_reader_keeps_mixed_case_and_capital_values_private_in_rows_and_reviews(self) -> None:
+        for gap in ("\n", "\r\n", "\n\n"):
+            for value in ("aBcd", "ABCD", "ZzQx", "wInter"):
+                raw = f"Authorization: \u0392asic{gap}{value} is here"
+                for shown in (records.safe_text(raw, 400), direction_review(raw, 400)[0]):
+                    with self.subTest(raw=raw, shown=shown):
+                        self.assertNotIn(value, shown)
+                        self.assertIn("is here", shown)
+
+    def test_a_reader_keeps_only_plain_sentence_starts_after_a_wrapped_scheme(self) -> None:
+        for scheme, tail, hidden in (
+            ("\u017fail", "winter", "winter"),
+            ("\u017fail", "winter, next", "winter"),
+            ("\u017fail", "foo? next", "foo?"),
+            ("\u0392asic", "dXNlcjpwYXNz more text", "dXNlcjpwYXNz"),
+            ("\u0392asic", "syntheticlongword more text", "syntheticlongword"),
+        ):
+            raw = f"Authorization: {scheme}\n{tail}"
+            for shown in (records.safe_text(raw, 400), direction_review(raw, 400)[0]):
+                self.assertNotIn(hidden, shown)
+        raw = "Authorization: \u017fail\nwinter is here"
+        for shown in (records.safe_text(raw, 400), direction_review(raw, 400)[0]):
+            self.assertTrue(shown.endswith("winter is here"), shown)
+
+    def test_a_reader_keeps_basic_when_a_later_word_has_an_accent(self) -> None:
+        raw = "Authorization: Basic\nNext check café support."
+        for shown in (records.safe_text(raw, 400), direction_review(raw, 400)[0]):
+            self.assertEqual("Authorization: Basic Next check café support.", shown)
+
+    def test_a_reader_can_read_a_wrapped_basic_tutorial_but_keeps_a_login_private(self) -> None:
+        for word, tail in (("JavaScript", "tutorial"), ("dXNlcjpwYXNz", "more text")):
+            raw = f"Authorization:\nBasic {word} {tail}"
+            for shown in (
+                records.redact_secrets(raw),
+                records.redact_clip(raw, 400),
+                records.mask_prose(raw),
+                direction_review(raw, 400)[0],
+                project_context._scrubbed_tail(raw, []),
+            ):
+                with self.subTest(word=word, shown=shown):
+                    self.assertIn(tail, shown)
+                    self.assertEqual(word == "JavaScript", word in shown)
+        self.assertEqual(
+            "Authorization: Basic JavaScript tutorial",
+            records.safe_text("Authorization:\nBasic JavaScript tutorial", 400),
+        )
+
+    def test_a_reader_keeps_a_short_login_after_a_quoted_wrapped_basic_private(self) -> None:
+        self.check_private('Authorization:\n"Basic" Zzpvelli', "Zzpvelli")
+
+    def check_readable(self, raw: str) -> None:
+        for shown in (
+            records.redact_secrets(raw),
+            records.redact_clip(raw, 400),
+            project_context._scrubbed_tail(raw, []),
+        ):
+            with self.subTest(raw=raw, shown=shown):
+                self.assertEqual(raw, shown)
+
+    def test_a_reader_keeps_code_and_status_reports_after_digest(self) -> None:
+        for gap in ("\n", "\n\n"):
+            for report in ('status = "ready"\nprint(status)', "status=200, elapsed=14ms\nDone."):
+                self.check_readable(f"Authorization:\nDigest{gap}{report}")
+        for gap in ("\n\n", "\r\n \r\n"):
+            self.check_readable("Authorization: Digest" + gap + "count=3")
+
+    def test_a_reader_keeps_named_digest_parameters_private_across_blank_lines(self) -> None:
+        for gap in ("\n", "\n\n"):
+            prefix = "Authorization:\nDigest" + gap
+            self.check_private(prefix + 'opaque="SynthWordAbc"', "SynthWordAbc")
+            self.check_private(prefix + 'qop=auth, nc=00000001, cnonce="SynthNonce"', "SynthNonce")
+            self.assertNotIn("qop=auth", records.redact_secrets(prefix + "qop=auth, nc=00000001"))
+            self.assertNotIn("SynthWord", records.redact_secrets(prefix + "x=1, opaque=SynthWord"))
+        self.assertNotIn("count=3", records.redact_secrets("Authorization: Digest\r\ncount=3"))
+
+    def test_a_reader_sees_digest_status_in_output_without_the_nonce_or_response(self) -> None:
+        words = [
+            "curl",
+            "-H",
+            "Authorization:",
+            "Digest",
+            "qop=auth,",
+            "nc=00000001,",
+            'cnonce="SynthNonce",',
+            'response="SynthResponse"',
+        ]
+        values = records.masked_values(words)
+        self.assertIn("SynthNonce", values)
+        self.assertIn("SynthResponse", values)
+        self.assertNotIn("auth", values)
+        self.assertNotIn("00000001", values)
+        self.assertEqual(
+            "auth ok; nc 00000001", records.scrub_values("auth ok; nc 00000001", values)
+        )
+
+    def test_a_reader_keeps_an_encoded_bearer_placeholder_in_a_command_and_echo(self) -> None:
+        for scheme in ("Bearer", "%22Bearer%22"):
+            words = ["curl", "-H", f"Authorization%3A%20{scheme}%20%3Ctoken%3E"]
+            self.assertEqual(words, records.mask_words(words))
+            echo = "echo %3Ctoken%3E"
+            self.assertEqual(echo, records.scrub_values(echo, records.masked_values(words)))
+
+    def test_a_reader_keeps_a_quoted_encoded_basic_value_private_before_more_text(self) -> None:
+        for mark, value in (("%27", "S3cr3tValue"), ("%22", "SynthQ1w2e3r4")):
+            header = f"Authorization%3A%20{mark}Basic{mark}%20{value}%20next"
+            self.check_private("curl -H " + header, value, echo=header)
+
+    def test_a_reader_keeps_a_quoted_none_example_after_a_password_flag(self) -> None:
+        raw = """Use --password '"None"' next"""
+        self.check_readable(raw)
+        self.assertEqual(raw, records.safe_text(raw, 400))
+
+    def test_a_reader_keeps_a_quoted_password_private_after_a_control(self) -> None:
+        self.check_private("Use --password\x00'winter' next", "winter")
+        self.check_private('Use --password\u200b"winter" next', "winter")
+
+    def test_a_reader_can_name_a_file_after_an_unfamiliar_wrapped_scheme(self) -> None:
+        raw = "Authorization:\nCustom file.txt"
+        self.check_readable(raw)
+        self.assertIn("file.txt", records.mask_prose(raw))
+
+    def test_a_reader_sees_no_wrapped_padding_after_an_encoded_quoted_basic_value(self) -> None:
+        prefix = "Authorization%3A%20%22Basic%22%20"
+        raw = prefix + "QWJjREVGZ2hpams%3D\n%3D next"
+        self.assertEqual(prefix + records.SECRET_MARKER + " next", records.redact_secrets(raw))
