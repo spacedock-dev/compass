@@ -511,6 +511,15 @@ class FindGoalRouteTest(unittest.TestCase):
     def _pause_at(
         self, port: int, owner: Any, name: str, *, resume: bool, after: bool = False
     ) -> Any:
+        with self._hold_first(owner, name, after=after) as (pool, reached):
+            yield pool
+            self.assertTrue(reached.wait(5))
+            self.assertTrue(self._switch(port, "off"))
+            if resume:
+                self.assertFalse(self._switch(port, "on"))
+
+    @contextlib.contextmanager
+    def _hold_first(self, owner: Any, name: str, *, after: bool = False) -> Any:
         reached, release = threading.Event(), threading.Event()
         original = getattr(owner, name)
 
@@ -525,11 +534,7 @@ class FindGoalRouteTest(unittest.TestCase):
 
         with mock.patch.object(owner, name, hold), ThreadPoolExecutor(1) as pool:
             try:
-                yield pool
-                self.assertTrue(reached.wait(5))
-                self.assertTrue(self._switch(port, "off"))
-                if resume:
-                    self.assertFalse(self._switch(port, "on"))
+                yield pool, reached
             finally:
                 release.set()
 
@@ -692,6 +697,312 @@ class FindGoalRouteTest(unittest.TestCase):
             for sid in ("child", "s1"):
                 self.assertIsNone(runtime_observer.read_sidecar(config, "codex", sid))
 
+    @staticmethod
+    def _change_direction(config: Any) -> None:
+        message = {
+            "role": "user",
+            "content": "Change of plan. Remove the retry from the upload client.",
+        }
+        with (Path(config.state_dir) / "session.jsonl").open("a") as stream:
+            print(
+                json.dumps(
+                    {"type": "user", "message": message, "timestamp": "2023-11-14T22:15:01Z"}
+                ),
+                file=stream,
+            )
+
+    @staticmethod
+    def _retry_answers() -> Any:
+        answers = iter(("Add upload retry", "Remove upload retry"))
+
+        def answer(argv: list[str], **_kwargs: Any) -> Any:
+            Path(argv[argv.index("--output-last-message") + 1]).write_text(next(answers))
+            return subprocess.CompletedProcess(argv, 0)
+
+        return answer
+
+    def test_a_reader_keeps_both_goals_in_history_after_two_summaries(self) -> None:
+        config, state = self._runtime()
+        with self._summary(config, state, self._retry_answers(), lambda _: sys.executable) as port:
+            first = self._summarize(port)
+            self._change_direction(config)
+            with mock.patch(f"{__name__}.NOW", NOW + 2):
+                second = self._summarize(port)
+                passive = self._post(
+                    port, None, path="/api/project-context?project=proj&session=claude:s1"
+                )
+        for name, (status, body) in zip(
+            ("first", "second", "passive"), (first, second, passive), strict=True
+        ):
+            with self.subTest(name=name):
+                self.assertEqual(200, status)
+                events = [
+                    (e["event_type"], e["summary"]) for e in body["semantic"]["history"]["events"]
+                ]
+                self.assertIn(("observed_goal", "Add upload retry"), events)
+                if name != "first":
+                    kind = "goal_shift" if name == "second" else "observed_goal"
+                    self.assertIn((kind, "Remove upload retry"), events)
+
+    def test_a_reader_who_changes_direction_keeps_the_newer_summary_when_an_older_page_finishes_late(
+        self,
+    ) -> None:
+        for owner, name in (
+            (project_context, "for_page"),
+            (runtime_observer.CodexGoalModel, "_invoke"),
+        ):
+            with self.subTest(name=name):
+                config, state = self._runtime()
+                path = Path(config.state_dir) / "observer" / "claude_s1.json"
+                with self._summary(
+                    config, state, self._retry_answers(), lambda _: sys.executable
+                ) as port:
+                    with self._hold_first(owner, name) as (pool, reached):
+                        pending = pool.submit(self._summarize, port)
+                        self.assertTrue(reached.wait(5))
+                        self._change_direction(config)
+                        with mock.patch(f"{__name__}.NOW", NOW + 2):
+                            status, body = self._summarize(port)
+                        self.assertEqual(200, status)
+                        expected = body["observers"][0]["goal"]
+                        if name == "for_page":
+                            self.assertEqual("Remove upload retry", expected)
+                        else:
+                            self.assertEqual("in-flight", body["observers"][0]["model"]["status"])
+                            self.assertIn("Remove the retry", expected)
+                        saved = path.read_bytes()
+                    self.assertEqual(200, pending.result()[0])
+                    status, body = self._post(
+                        port, None, path="/api/project-context?project=proj&session=claude:s1"
+                    )
+                    self.assertEqual(200, status)
+                    row = body["observers"][0]
+                    self.assertEqual(
+                        (expected, NOW + 2, "cached"),
+                        (row["goal"], row["observed_at"], row["snapshot_status"]),
+                    )
+                    self.assertEqual(saved, path.read_bytes())
+                    self.assertNotIn("Add upload retry", str(body["semantic"]["history"]))
+
+    def test_a_reader_who_replaces_the_parent_keeps_the_old_family_out_of_history(self) -> None:
+        config, state = self._runtime()
+        children = project_context._active_child_assignments
+
+        def include_child(config: Any, state: Any, row: Any, **kwargs: Any) -> Any:
+            parent = {**row, "subagent_hierarchy": [{"name": "Worker", "observer_sid": "child"}]}
+            return children(config, state, parent, **kwargs)
+
+        route = "/api/project-context?project=proj&session=codex:s1"
+        with (
+            self._summary(
+                config, state, self._answer_summary, lambda _: sys.executable, harness="codex"
+            ) as port,
+            mock.patch.object(project_context, "_active_child_assignments", include_child),
+        ):
+            with self._hold_first(project_context, "for_page") as (pool, reached):
+                first = pool.submit(
+                    self._post, port, None, path=route + "&refresh=1&observer_model=1"
+                )
+                self.assertTrue(reached.wait(5))
+                self._change_direction(config)
+                with mock.patch(f"{__name__}.NOW", NOW + 2):
+                    status, _ = self._post(
+                        port,
+                        None,
+                        path="/api/observe?harness=codex&sid=s1",
+                        headers={"Origin": f"http://127.0.0.1:{port}"},
+                    )
+                self.assertEqual(200, status)
+            self.assertEqual(200, first.result()[0])
+            self.assertIsNone(runtime_observer.read_sidecar(config, "codex", "child"))
+            status, body = self._post(port, None, path=route)
+            self.assertEqual(200, status)
+            self.assertEqual(NOW + 2, body["observers"][0]["observed_at"])
+            self.assertNotIn("Synthetic answer", str(body["semantic"]["history"]))
+
+    def test_a_reader_who_pauses_during_a_save_stops_the_live_monitor_before_the_save_finishes(
+        self,
+    ) -> None:
+        config, state = self._runtime()
+        live = live_monitor._Running()
+        call = reading_policy.GoalCall()
+        published = _Launch(mock.Mock())
+        call.published = published
+        with (
+            self._summary(config, state, self._answer_summary, lambda _: sys.executable) as port,
+            mock.patch.dict(
+                live_monitor._RUNNING, {live_monitor._key(config, "claude:live"): live}
+            ),
+            mock.patch.object(reading_policy, "GoalCall", return_value=call),
+            ThreadPoolExecutor(1) as pausing,
+        ):
+            with self._hold_first(runtime_observer, "write_sidecar") as (pool, saving):
+                pending = pool.submit(self._summarize, port)
+                self.assertTrue(saving.wait(5))
+                pause = pausing.submit(self._switch, port, "off")
+                pause.add_done_callback(lambda _: published.observed.set())
+                self.assertTrue(published.observed.wait(5))
+                self.assertTrue(live.cancelled)
+                status, board = self._post(port, None, path="/api/data?all=1")
+                self.assertEqual(200, status)
+                self.assertTrue(board["reading"]["off"])
+                self.assertTrue(published.waiting)
+                self.assertFalse(pause.done())
+            self.assertTrue(pause.result(timeout=5))
+            self.assertEqual(200, pending.result()[0])
+            self.assertIn(
+                "Synthetic answer", str(runtime_observer.read_sidecar(config, "claude", "s1"))
+            )
+
+    def test_a_reader_keeps_the_previous_summary_when_page_preparation_fails(self) -> None:
+        config, state = self._runtime()
+        previous = {"goal": "Previous summary", "observed_at": NOW - 1}
+        runtime_observer.write_sidecar(config, "claude", "s1", previous)
+        runner = mock.Mock(side_effect=self._answer_summary)
+        with self._summary(config, state, runner, lambda _: sys.executable) as port:
+            with (
+                mock.patch.object(
+                    project_context, "for_page", side_effect=ValueError("page failed")
+                ),
+                mock.patch.object(http_api.CompassHTTPServer, "handle_error"),
+                self.assertRaises(http.client.RemoteDisconnected),
+            ):
+                self._summarize(port)
+            runner.assert_called_once()
+            self.assertEqual(previous, runtime_observer.read_sidecar(config, "claude", "s1"))
+            status, body = self._post(
+                port, None, path="/api/project-context?project=proj&session=claude:s1"
+            )
+            self.assertEqual(200, status)
+            self.assertNotIn("Synthetic answer", str(body))
+
+    def test_a_reader_can_finish_a_local_only_summary_during_pause(self) -> None:
+        for settings in ({"observer_model_enabled": False}, {"model_calls_disabled": True}):
+            with self.subTest(settings=settings):
+                config, state = self._runtime(**settings)
+                runner = mock.Mock(side_effect=self._answer_summary)
+                with self._summary(config, state, runner, lambda _: sys.executable) as port:
+                    with self._hold_first(aggregate.Application, "collect_json") as (pool, reached):
+                        pending = pool.submit(self._summarize, port)
+                        self.assertTrue(reached.wait(5))
+                        reading_policy.pause(config, now=NOW)
+                    status, body = pending.result()
+                self.assertEqual(200, status)
+                self.assertEqual("deterministic", body["observers"][0]["goal_source"])
+                runner.assert_not_called()
+
+    def test_a_reader_who_pauses_just_after_the_charge_stops_find_before_the_adapter(self) -> None:
+        config, state = self._runtime()
+        with self._model() as calls, self._serving(self._app(config, state)) as port:
+            with self._pause_at(port, reading_policy, "reserve", resume=True, after=True) as pool:
+                pending = pool.submit(self._post, port, self._press())
+            self._assert_stopped(pending.result())
+        self.assertEqual([], calls)
+        self.assertEqual(1, self._used(config))
+
+    def test_a_reader_sees_the_charge_and_pause_even_when_the_adapter_raises(self) -> None:
+        config, state = self._runtime()
+
+        def fail(*_args: Any) -> None:
+            reading_policy.pause(config, now=NOW)
+            raise OSError("adapter failed during pause")
+
+        with self._model(block=fail), self._serving(self._app(config, state)) as port:
+            self.assertEqual(0, self._post(port, None, path="/api/data")[1]["reading"]["used"])
+            self._assert_stopped(self._post(port, self._press()))
+            board = self._post(port, None, path="/api/data")[1]["reading"]
+            self.assertEqual(1, board["used"])
+            self.assertTrue(board["off"])
+        self.assertEqual(1, self._used(config))
+
+    def test_a_reader_cannot_pay_twice_while_find_is_publishing(self) -> None:
+        config, state = self._runtime()
+        publishing, release = threading.Event(), threading.Event()
+
+        def hold() -> None:
+            publishing.set()
+            self.assertTrue(release.wait(8))
+
+        first_call = reading_policy.GoalCall()
+        first_call.on_publish.append(hold)
+        with (
+            self._model() as calls,
+            self._serving(self._app(config, state)) as port,
+            mock.patch.object(
+                reading_policy, "GoalCall", side_effect=[first_call, reading_policy.GoalCall()]
+            ),
+            ThreadPoolExecutor(1) as pool,
+        ):
+            first = pool.submit(self._post, port, self._press())
+            try:
+                self.assertTrue(publishing.wait(5))
+                status, body = self._post(port, self._press())
+                self.assertEqual((409, "in-flight"), (status, body.get("reason")))
+            finally:
+                release.set()
+            self.assertEqual(200, first.result()[0])
+        self.assertEqual(1, len(calls))
+        self.assertEqual(1, self._used(config))
+
+    def test_a_reader_keeps_the_new_find_notice_when_a_stopped_press_finishes_after_resume(
+        self,
+    ) -> None:
+        for refused in (True, False):
+            with (
+                self.subTest(refused=refused),
+                self._model() as calls,
+                mock.patch.object(
+                    http_api._RequestHandler,
+                    "_published_row",
+                    return_value=self._harness().collect()[0],
+                ),
+            ):
+                config, state = self._runtime()
+                owner, name = (
+                    (reading_policy, "reserve")
+                    if refused
+                    else (runtime_reading.ClaudeReadingModel, "available")
+                )
+                with self._serving(self._app(config, state)) as port:
+                    with self._hold_first(owner, name) as (pool, reached):
+                        first = pool.submit(self._post, port, self._press())
+                        self.assertTrue(reached.wait(5))
+                        self.assertTrue(self._switch(port, "off"))
+                        self.assertFalse(self._switch(port, "on"))
+                        status, body = self._post(port, self._press(sid="s2"))
+                        self.assertEqual(200, status)
+                        self.assertIn("notice", body)
+                    self._assert_stopped(first.result())
+                    self.assertIn("goal", reading_policy.status(config, now=NOW)["notices"])
+                    self.assertEqual(1, len(calls))
+                    self.assertEqual(1, self._used(config))
+
+    def test_a_reader_gets_the_notice_on_retry_when_find_sent_nothing(self) -> None:
+        for refused in (True, False):
+            with self.subTest(refused=refused), self._model() as calls:
+                config, state = self._runtime()
+                refusal = (
+                    mock.patch.object(
+                        reading_policy,
+                        "reserve",
+                        return_value=reading_policy._answer(reason="daily-cap"),
+                    )
+                    if refused
+                    else mock.patch.object(
+                        runtime_reading.ClaudeReadingModel, "available", return_value=False
+                    )
+                )
+                with self._serving(self._app(config, state)) as port:
+                    with refusal:
+                        self.assertEqual(
+                            429 if refused else 503, self._post(port, self._press())[0]
+                        )
+                    status, body = self._post(port, self._press())
+                    self.assertEqual(200, status)
+                    self.assertIn("notice", body)
+                    self.assertEqual(1, len(calls))
+                    self.assertEqual(1, self._used(config))
+
     def test_a_reader_still_gets_a_local_goal_when_settings_alone_refuse_codex(self) -> None:
         config, state = self._runtime()
         runner = mock.Mock(side_effect=AssertionError)
@@ -708,28 +1019,8 @@ class FindGoalRouteTest(unittest.TestCase):
 
     def test_a_reader_sees_a_committed_summary_even_if_pause_beats_the_socket(self) -> None:
         config, state = self._runtime()
-        saving, release = threading.Event(), threading.Event()
         writing, send = threading.Event(), threading.Event()
-        checked = threading.Event()
-        write = runtime_observer.write_sidecar
         respond = http_api._RequestHandler._send
-        lock = reading_policy._GOAL_LOCK
-        blocked = []
-
-        class Admission:
-            def __enter__(self) -> None:
-                if saving.is_set() and not release.is_set():
-                    blocked.append(lock.locked())
-                    checked.set()
-                lock.acquire()
-
-            def __exit__(self, *_args: object) -> None:
-                lock.release()
-
-        def save(*args: Any) -> Any:
-            saving.set()
-            self.assertTrue(release.wait(8))
-            return write(*args)
 
         def reply(handler: Any, *args: Any, **kwargs: Any) -> None:
             if handler.path.startswith("/api/project-context"):
@@ -739,25 +1030,17 @@ class FindGoalRouteTest(unittest.TestCase):
 
         with (
             self._summary(config, state, self._answer_summary, lambda _: sys.executable) as port,
-            mock.patch.object(reading_policy, "_GOAL_LOCK", Admission()),
-            mock.patch.object(runtime_observer, "write_sidecar", save),
             mock.patch.object(http_api._RequestHandler, "_send", reply),
-            ThreadPoolExecutor(2) as pool,
+            ThreadPoolExecutor(1) as pool,
         ):
             pending = pool.submit(self._summarize, port)
             try:
-                self.assertTrue(saving.wait(5))
-                pause = pool.submit(self._switch, port, "off")
-                self.assertTrue(checked.wait(5))
-                self.assertEqual([True], blocked)
-                release.set()
                 self.assertTrue(writing.wait(5))
-                self.assertTrue(pause.result(timeout=5))
+                self.assertTrue(self._switch(port, "off"))
                 self.assertIn(
                     "Synthetic answer", str(runtime_observer.read_sidecar(config, "claude", "s1"))
                 )
             finally:
-                release.set()
                 send.set()
             status, body = pending.result()
             self.assertEqual(200, status)

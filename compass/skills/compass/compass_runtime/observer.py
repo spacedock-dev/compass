@@ -29,6 +29,7 @@ import subprocess
 import tempfile
 import threading
 import time
+import weakref
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final, NamedTuple, Protocol
@@ -2296,6 +2297,38 @@ def sidecar_path(config: RuntimeConfig, harness: str, sid: str) -> str | None:
     if os.path.dirname(os.path.normpath(path)) != os.path.normpath(root):
         return None
     return path
+
+
+_SIDECAR_LOCK = threading.Lock()
+_SIDECAR_LOCKS: weakref.WeakValueDictionary[str, threading.Lock] = weakref.WeakValueDictionary()
+
+
+def publish_sidecar(config: RuntimeConfig, harness: str, sid: str, sidecar: dict[str, Any]) -> bool:
+    return publish_family(config, {(harness, sid): sidecar})
+
+
+def publish_family(
+    config: RuntimeConfig,
+    sidecars: dict[tuple[str, str], dict[str, Any]],
+    on_accept: Callable[[], object] | None = None,
+) -> bool:
+    # A slower page may finish after a later press. Check every sibling before
+    # writing any, and order history with the same decision on this board.
+    directory = os.path.realpath(config.state_dir)
+    with _SIDECAR_LOCK:
+        lock = _SIDECAR_LOCKS.setdefault(directory, threading.Lock())
+    with lock:
+        for identity, sidecar in sidecars.items():
+            stored = (read_sidecar(config, *identity) or {}).get("observed_at")
+            if isinstance(stored, (int, float)) and stored > sidecar["observed_at"]:
+                return False
+        saved = True
+        for identity, sidecar in sidecars.items():
+            if write_sidecar(config, *identity, sidecar) is None:
+                saved = False
+        if on_accept is not None:
+            on_accept()
+        return saved
 
 
 def write_sidecar(

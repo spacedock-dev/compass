@@ -1386,8 +1386,7 @@ def assemble_project_drift(  # noqa: PLR0913 - the background pass batches progr
         focus=focus,
         model_consent=model_consent,
         goal_call=goal_call,
-        # History also stores observer goals and child assignments. A pending
-        # refresh reads history; the next collection records the accepted sidecars.
+        # A pending summary previews history and saves it only with the accepted family.
         update_history=with_lease and panel_page is None and goal_call is None,
     )
     result = copied_corrections.mark(result, rows)
@@ -3229,7 +3228,9 @@ class _RequestHandler(BaseHTTPRequestHandler):
             now=now,
             window_sec=config.window_hours * 3600,
         )
-        if runtime_observer.write_sidecar(config, harness, sid, result) is None:
+        if not runtime_observer.publish_sidecar(
+            config, harness, sid, {**result, "observed_at": now}
+        ):
             # Refused, not fallen back: the names reached the transcript resolver
             # so they are shaped ids, and there is no second place a sidecar goes.
             # A failed write reads the same here, so the message names the
@@ -4509,7 +4510,8 @@ class _RequestHandler(BaseHTTPRequestHandler):
         with contextlib.suppress(OSError, ValueError):
             summary_jobs.stop_running(application, "model-calls-paused")
         reading_policy.await_goal_launches(calls)
-        # Resume can land during a slow launch. A later read cannot repair a failed write.
+        reading_policy.await_goal_publications(calls)
+        # Resume can land during a slow launch or save. A later read cannot repair a failed write.
         if answer["reason"] != "store-unavailable":
             answer = reading_policy.status(application.config, now=application.clock())
         self._reading_permission_reply(answer, off=True)
@@ -5060,6 +5062,8 @@ class _RequestHandler(BaseHTTPRequestHandler):
                     on_spawn=call.on_spawn,
                 ),
                 application.clock,
+                provider=route["provider"],
+                content=reading_policy.WORDS_CONTENT_VERSION,
                 cancelled=call.stopped.is_set,
                 # Only this event is safe under the spend transaction. Other
                 # GuardedModel cancellation hooks read the permission store.

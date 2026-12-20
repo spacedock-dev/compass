@@ -1108,6 +1108,9 @@ class GoalStoppedError(Exception):
 class GoalCall:
     def __init__(self) -> None:
         self.stopped = threading.Event()
+        self.published = threading.Event()
+        self.published.set()
+        self.sidecars: dict[tuple[str, str], dict[str, Any]] = {}
         self.on_publish: list[Callable[[], object]] = []
         self.group: supervise.Group | None = None
         self.launch_done = threading.Event()
@@ -1149,6 +1152,7 @@ class GoalCall:
 
 _GOAL_LOCK = threading.Lock()
 _GOALS: dict[GoalCall, str] = {}
+_PUBLISHING: dict[GoalCall, str] = {}
 
 
 @contextlib.contextmanager
@@ -1170,9 +1174,18 @@ def goal_call(config: RuntimeConfig) -> Iterator[GoalCall]:
             del _GOALS[call]
             # One decision for the reply and every sidecar. Pause either discards
             # the whole refresh or sees its writes finished before it confirms.
-            if complete and not call.stopped.is_set():
+            accepted = complete and not call.stopped.is_set() and bool(call.on_publish)
+            if accepted:
+                call.published.clear()
+                _PUBLISHING[call] = directory
+        if accepted:
+            try:
                 for publish in call.on_publish:
                     publish()
+            finally:
+                with _GOAL_LOCK:
+                    del _PUBLISHING[call]
+                    call.published.set()
     # Resume can already have cleared the stored pause by the time a CLI returns.
     if call.stopped.is_set():
         raise call.stop_error()
@@ -1187,6 +1200,7 @@ def pause(
         calls = [call for call, owner in _GOALS.items() if owner == directory]
         for call in calls:
             call.stop()
+        calls.extend(call for call, owner in _PUBLISHING.items() if owner == directory)
         answer, permission = _store_pause(config, now=now)
         return answer, permission, calls
 
@@ -1195,6 +1209,11 @@ def await_goal_launches(calls: list[GoalCall]) -> None:
     # A slow spawn must not hold up registration or completion on other boards.
     for call in calls:
         call.launch_done.wait()
+
+
+def await_goal_publications(calls: list[GoalCall]) -> None:
+    for call in calls:
+        call.published.wait()
 
 
 def _store_pause(config: RuntimeConfig, *, now: float) -> tuple[Status, LongPermission | None]:
