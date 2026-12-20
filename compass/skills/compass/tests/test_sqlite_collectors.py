@@ -2364,28 +2364,103 @@ class CollectorFailureBoundaryTest(RuntimeTestCase):
                 self.assertEqual([], rows["ses_work"]["subagents"])
                 self._check_opencode_notice(harness)
 
-    def test_a_reader_is_warned_about_unusable_opencode_ids_and_binary_links(self) -> None:
+    def test_a_reader_never_sees_a_partial_opencode_prompt(self) -> None:
+        deep = '{"type":"text","text":"Do not","meta":' + "[" * 100 + "]" * 100 + "}"
+        decode = opencode_collector._json
+
+        def decode_part(raw: Any) -> dict[str, Any]:
+            if raw == deep:
+                raise RecursionError
+            return decode(raw)
+
+        for part in (deep, "{"):
+            with self.subTest(part=part), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                db = self._opencode_family(root, "session")
+                with contextlib.closing(sqlite3.connect(db)) as con, con:
+                    con.execute("UPDATE part SET data=?", (part,))
+                    con.execute(
+                        "INSERT INTO part VALUES ('p2', 'u', 'ses_work', 2, 2, ?)",
+                        ('{"type":"text","text":"Deploy now"}',),
+                    )
+                with mock.patch.object(opencode_collector, "_json", decode_part):
+                    rows, harness = self._opencode_board(root, plan=False)
+                self.assertIsNone(harness["error"])
+                self.assertEqual("", rows["ses_work"]["last_prompt"])
+                self.assertIn("message history", rows["ses_work"]["source_gaps"])
+
+    def test_a_reader_sees_no_stale_opencode_prompt_after_an_unreadable_message(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            db = self._opencode_family(root, "session")
+            with contextlib.closing(sqlite3.connect(db)) as con, con:
+                con.execute("UPDATE message SET time_created=1")
+                con.execute("UPDATE part SET data=?", ('{"type":"text","text":"Deploy now"}',))
+                con.execute("INSERT INTO message VALUES ('u2', 'ses_work', 2, 2, '{')")
+                con.execute(
+                    "INSERT INTO part VALUES ('p2', 'u2', 'ses_work', 2, 2, ?)",
+                    ('{"type":"text","text":"Cancel deployment"}',),
+                )
+            rows, _ = self._opencode_board(root, plan=False)
+            self.assertEqual("", rows["ses_work"]["last_prompt"])
+            self.assertIn("message history", rows["ses_work"]["source_gaps"])
+
+            with contextlib.closing(sqlite3.connect(db)) as con, con:
+                con.execute(
+                    "INSERT INTO message VALUES ('u3', 'ses_work', 3, 3, ?)", ('{"role":"user"}',)
+                )
+                con.execute(
+                    "INSERT INTO part VALUES ('p3', 'u3', 'ses_work', 3, 3, ?)",
+                    ('{"type":"text","text":"Wait"}',),
+                )
+            rows, _ = self._opencode_board(root, plan=False)
+            self.assertEqual("Wait", rows["ses_work"]["last_prompt"])
+            self.assertIn("message history", rows["ses_work"]["source_gaps"])
+
+    def test_a_reader_is_warned_when_opencode_archive_status_cannot_be_read(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            db = self._opencode_family(root, "session")
+            with contextlib.closing(sqlite3.connect(db)) as con, con:
+                # SQLite overflows on abs(INT64_MIN) only when the projection reads the marker.
+                con.executescript(
+                    "UPDATE session SET time_archived=123 WHERE id='ses_idle';"
+                    "ALTER TABLE session RENAME TO backing;"
+                    "CREATE VIEW session AS SELECT id, parent_id, directory, title, time_updated, "
+                    "CASE WHEN time_archived IS NOT NULL THEN abs(-9223372036854775808) END "
+                    "AS time_archived, model FROM backing;"
+                )
+            rows, harness = self._opencode_board(root, plan=False)
+            self.assertEqual({}, rows)
+            self._check_opencode_notice(harness)
+
+    def test_a_reader_is_warned_about_unusable_opencode_ids_links_and_archive_markers(self) -> None:
         for table in ("session", "session_v2"):
-            for column, value in (
-                ("id", b"\x80"),
-                ("id", "  "),
-                ("parent_id", b"ses_work"),
-                ("parent_id", b""),
+            for target, column, value in (
+                ("ses_idle", "id", b"\x80"),
+                ("ses_idle", "id", "  "),
+                ("ses_child", "parent_id", b"ses_work"),
+                ("ses_child", "parent_id", b""),
+                ("ses_child", "id", b"x"),
+                ("ses_child", "id", "  "),
+                ("ses_child", "parent_id", "  "),
+                ("ses_idle", "time_archived", b""),
+                ("ses_idle", "time_archived", b"x"),
             ):
                 with (
-                    self.subTest(table=table, column=column, value=value),
+                    self.subTest(table=table, target=target, column=column, value=value),
                     tempfile.TemporaryDirectory() as tmp,
                 ):
                     root = Path(tmp)
                     db = self._opencode_family(root, table)
-                    target = "ses_idle" if column == "id" else "ses_child"
                     with contextlib.closing(sqlite3.connect(db)) as con, con:
                         con.execute(f"UPDATE {table} SET {column}=? WHERE id=?", (value, target))  # noqa: S608
                     rows, harness = self._opencode_board(root, plan=False)
                     self.assertEqual(
-                        {"ses_work"} if column == "id" else {"ses_work", "ses_idle"}, rows.keys()
+                        {"ses_work"} if target == "ses_idle" else {"ses_work", "ses_idle"},
+                        rows.keys(),
                     )
-                    self.assertEqual(int(column == "id"), len(rows["ses_work"]["subagents"]))
+                    self.assertEqual(int(target == "ses_idle"), len(rows["ses_work"]["subagents"]))
                     self._check_opencode_notice(harness)
 
     def test_a_reader_keeps_the_opencode_family_without_a_binary_directory_label(self) -> None:
@@ -2453,7 +2528,14 @@ class CollectorFailureBoundaryTest(RuntimeTestCase):
     def test_a_reader_sees_opencode_helper_names_without_controls_or_bidi_formatting(self) -> None:
         for table in ("session", "session_v2"):
             with self.subTest(table=table):
-                row = self._opencode_labels(table, title="Check\x01retries\u202eagain")
+                row = self._opencode_labels(
+                    table,
+                    parent="m\x01x\u202ey",
+                    child="a\x01b\u202ec",
+                    title="Check\x01retries\u202eagain",
+                )
+                self.assertEqual("m x y", row["model"])
+                self.assertEqual("a b c", row["subagents"][0]["model"])
                 self.assertEqual("Check retries again", row["subagents"][0]["name"])
 
     def _opencode_labels(
@@ -2539,15 +2621,16 @@ class CollectorFailureBoundaryTest(RuntimeTestCase):
 
     def test_a_reader_sees_only_nonblank_text_as_an_opencode_assistant_model(self) -> None:
         deep = "[" * 100 + "0" + "]" * 100
+        deep_object = '{"id":' + deep + "}"
         decode = opencode_collector._json
 
         def decode_model(raw: Any) -> dict[str, Any]:
-            if raw == deep:
+            if raw in (deep, deep_object):
                 raise RecursionError
             return decode(raw)
 
         for table in ("session", "session_v2"):
-            for parent in (b'{"id":"binary-model"}', deep, None):
+            for parent in (b'{"id":"binary-model"}', deep, deep_object, None):
                 for identifier in ({"other": "unusable"}, [42], 42, "  ", "valid-assistant"):
                     with (
                         self.subTest(

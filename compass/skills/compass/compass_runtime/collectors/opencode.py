@@ -16,11 +16,15 @@ if TYPE_CHECKING:
 _DB_GLOB = ("opencode*.db",)
 
 # The `session` selects, widest first. Each one down is a column the widest read
-# wants and an older store may not have, substituted with NULL so every caller
+# wants and an older store may not have, filled in so every caller
 # indexes the same row shape. Keep the 1.x reads first for stores with those tables.
 _SESSION_COLUMNS = (
     "SELECT id, ifnull(parent_id, '') AS parent_id, directory, title, time_updated, "
     "time_updated IS NULL AS updated_is_null, "
+)
+_SESSION_WITHOUT_ARCHIVE = (
+    f"{_SESSION_COLUMNS}0 AS time_archived, NULL AS model, "
+    "0 AS v2, NULL AS time_busy, NULL AS time_idle FROM session"
 )
 _SESSION_SELECTS: tuple[str, ...] = (
     (
@@ -31,10 +35,7 @@ _SESSION_SELECTS: tuple[str, ...] = (
         f"{_SESSION_COLUMNS}ifnull(time_archived, 0) AS time_archived, "
         "NULL AS model, 0 AS v2, NULL AS time_busy, NULL AS time_idle FROM session"
     ),
-    (
-        f"{_SESSION_COLUMNS}0 AS time_archived, NULL AS model, "
-        "0 AS v2, NULL AS time_busy, NULL AS time_idle FROM session"
-    ),
+    _SESSION_WITHOUT_ARCHIVE,
     (
         f"{_SESSION_COLUMNS}ifnull(time_archived, 0) AS time_archived, "
         "model, 1 AS v2, time_busy, time_idle FROM session_v2"
@@ -128,6 +129,9 @@ def _session_rows(
     last: Exception | None = None
     empty_layouts: set[str] = set()
     for select in _SESSION_SELECTS:
+        # Only a missing column justifies assuming every session is unarchived.
+        if select == _SESSION_WITHOUT_ARCHIVE and str(last) != "no such column: time_archived":
+            continue
         try:
             rows = list(
                 con.execute(
@@ -233,6 +237,10 @@ def _prompt_from_parts(con: Any, config: RuntimeConfig, message_id: Any, gaps: s
     texts = []
     for row in rows:
         data = _history_data(row["data"], gaps)
+        if not data:
+            # Losing even one word can reverse the meaning of the remaining text.
+            gaps.add(sessions.UNREAD_HISTORY)
+            return ""
         if data.get("type") != "text":
             continue
         text = records.extract_text(data)
@@ -399,12 +407,16 @@ def collect(
             ] = {}  # parent session id -> [(title, epoch, model)]
             tops: list[tuple[Any, float]] = []
             for r in rows:
+                if isinstance(r["time_archived"], bytes):
+                    _incomplete_listing()
+                    continue
                 if r["time_archived"]:
                     continue  # archival bumps time_updated; don't ghost as working
                 if (
                     not isinstance(r["id"], str)
                     or not r["id"].strip()
                     or not isinstance(r["parent_id"], str)
+                    or (r["parent_id"] and not r["parent_id"].strip())
                     or r["time_archived"] is None
                 ):
                     _incomplete_listing()
@@ -533,6 +545,8 @@ def collect(
                                 role = data.get("role")
                                 if role not in ("user", "assistant"):
                                     gaps.add(sessions.UNREAD_HISTORY)
+                                    # This could be a newer user prompt.
+                                    newest_user = None
                                     # An unknown role cannot extend a measured turn
                                     # as though it were a recognised reply.
                                     continue
