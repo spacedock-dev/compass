@@ -339,6 +339,22 @@ def _check_google_model(purpose: object, model: object, effort: object) -> None:
         )
 
 
+def _check_google_purpose(purpose: object) -> None:
+    problem = "field purpose is missing or invalid."
+    if isinstance(purpose, str):
+        if purpose in _GOOGLE_SEND_PURPOSES:
+            return
+        # Only repeat a batch identifier. A malformed field may contain private text.
+        if batch := re.fullmatch(r"review-batch-[0-9]+", purpose):
+            problem = (
+                f"purpose {batch.group()} is unsupported. Only review batches 1 to 3 are accepted."
+            )
+    raise abstention_ledger.LedgerError(
+        f"The Google send inventory {problem} "
+        "Regenerate it with prepare_google_send and review it before approval."
+    )
+
+
 def _google_send_inventory(
     payloads: Sequence[bytes],
     *,
@@ -353,13 +369,13 @@ def _google_send_inventory(
     if (
         not snapshot
         or any(not isinstance(p, bytes) or bytes.__len__(p) == 0 for p in snapshot)
-        or purpose not in _GOOGLE_SEND_PURPOSES
         or not recipients
         or any(not isinstance(r, str) or not r.strip() for r in recipients)
         or type(call_ceiling) is not int
         or call_ceiling < 1
     ):
         raise abstention_ledger.LedgerError("the Google send inventory is incomplete")
+    _check_google_purpose(purpose)
     _check_google_model(purpose, model, effort)
     # A bytes subclass can override decode or equality but its buffer is the data hashed.
     snapshot = tuple(p if type(p) is bytes else memoryview(p).tobytes() for p in snapshot)
@@ -389,11 +405,15 @@ def _google_send_receipt(
     path = path.absolute()
     try:
         abstention_ledger.write_receipt(str(path), body, staging_folder=str(path.parent))
-    except abstention_ledger.ReceiptSyncError as error:
+    except (abstention_ledger.ReceiptSyncError, abstention_ledger.ReceiptCleanupError) as error:
         status = "was consumed" if consumed else "stands"
+        reason = (
+            "The receipt directory failed to sync, so the receipt may be lost after a crash."
+            if isinstance(error, abstention_ledger.ReceiptSyncError)
+            else "The receipt was saved, but staging cleanup failed."
+        )
         raise abstention_ledger.LedgerError(
-            f"The Google send approval {status}. The receipt directory failed to sync, "
-            "so the receipt may be lost after a crash. Do not retry this step."
+            f"The Google send approval {status}. {reason} Do not retry this step."
         ) from error
     except OSError as error:
         raise abstention_ledger.LedgerError(
@@ -404,19 +424,14 @@ def _google_send_receipt(
 def approve_google_send(path: pathlib.Path, inventory: dict[str, Any]) -> None:
     """After owner review, seal exactly one send's inventory. Never send data here."""
     _check_google_model(inventory.get("purpose"), inventory.get("model"), inventory.get("effort"))
-    purpose = inventory.get("purpose")
+    _check_google_purpose(inventory.get("purpose"))
     supplied = inventory.get("payload_digests")
     digests = list(supplied) if isinstance(supplied, list) else []
-    field = None
-    if not isinstance(purpose, str) or purpose not in _GOOGLE_SEND_PURPOSES:
-        field = "purpose"
-    elif not digests or any(
+    if not digests or any(
         not isinstance(d, str) or not re.fullmatch(r"[0-9a-f]{64}", d) for d in digests
     ):
-        field = "payload_digests"
-    if field:
         raise abstention_ledger.LedgerError(
-            f"The Google send inventory field {field} is missing or invalid. "
+            "The Google send inventory field payload_digests is missing or invalid. "
             "Regenerate it with prepare_google_send and review it before approval."
         )
     _google_send_receipt(
