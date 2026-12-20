@@ -5,9 +5,10 @@ from __future__ import annotations
 
 import contextlib
 import io
+import os
 import sys
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, ClassVar
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / ".claude/skills/burndown/scripts"))
@@ -34,7 +35,13 @@ def state_with(**groups: dict[str, Any]) -> dict[str, Any]:
     return {"groups": groups}
 
 
-class ClassifyTest(TempDirTest):
+class CompassProfileTest(TempDirTest):
+    def setUp(self) -> None:
+        super().setUp()
+        self.enterContext(mock.patch.dict(os.environ, {"BURNDOWN_PROFILE": "compass"}))
+
+
+class ClassifyTest(CompassProfileTest):
     def test_i_can_queue_a_ready_stamp_refresh_while_another_stack_is_in_review(self) -> None:
         profile = bdlib.load_profile()
         serial = profile["surfaces"]["serial"]
@@ -97,20 +104,24 @@ class ClassifyTest(TempDirTest):
         self.assertEqual(surface_lock.classify(["compass/index.server.ts"], profile, []), [])
 
 
-class QueueOrderTest(TempDirTest):
+class QueueOrderTest(CompassProfileTest):
+    # One path on each serial surface; a surface the profile adds without a path here fails below.
+    PATHS: ClassVar[dict[str, str]] = {
+        "web": "frontend/page.ts",
+        "shipped_skill": "compass/skills/compass/SKILL.md",
+        "config": "compass/skills/compass/compass_runtime/config.py",
+        "flaky_ledger": "docs/flaky-tests.md",
+    }
+
     def setUp(self) -> None:
         super().setUp()
         self.profile = bdlib.load_profile()
         self.serial = self.profile["surfaces"]["serial"]
 
     def test_i_wait_for_the_earlier_group_on_each_serial_surface(self) -> None:
+        self.assertCountEqual(self.PATHS, self.serial)
         run_dir = make_run(self.root)
-        for surface, path in (
-            ("web", "frontend/page.ts"),
-            ("shipped_skill", "compass/skills/compass/SKILL.md"),
-            ("config", "compass/skills/compass/compass_runtime/config.py"),
-            ("flaky_ledger", "docs/flaky-tests.md"),
-        ):
+        for surface, path in self.PATHS.items():
             with self.subTest(surface=surface):
                 # A shared fingerprint would make config wait even without its serial rule.
                 found = surface_lock.classify([path], self.profile, [])
@@ -122,6 +133,18 @@ class QueueOrderTest(TempDirTest):
                 with contextlib.redirect_stdout(io.StringIO()) as out:
                     self.assertEqual(surface_lock.main(["can-queue", str(run_dir), "ready"]), 1)
                 self.assertEqual(out.getvalue().strip(), f"WAIT: {surface}: first lands first")
+
+    def test_every_serial_surface_waits_whatever_profile_the_environment_names(self) -> None:
+        with mock.patch.dict(os.environ, {"BURNDOWN_PROFILE": "paseo-plugins"}):
+            compass = bdlib.load_profile(bdlib.profile_path("compass"))
+        serial = compass["surfaces"]["serial"]
+        state = state_with(
+            first={"order": 1, "stage": "SUBMIT", "surfaces": serial},
+            next_group={"order": 2, "stage": "SUBMIT", "surfaces": serial},
+        )
+        allowed, waits = surface_lock.can_queue(state, "next_group", serial)
+        self.assertFalse(allowed)
+        self.assertCountEqual(waits, [f"{surface}: first lands first" for surface in serial])
 
     def test_the_first_group_in_plan_order_on_a_surface_queues_and_the_next_waits(self) -> None:
         state = state_with(
@@ -204,7 +227,7 @@ class QueueOrderTest(TempDirTest):
         self.assertIn("pnpm -s build", lines[0])
 
 
-class ClaimTest(TempDirTest):
+class ClaimTest(CompassProfileTest):
     def test_i_wait_for_shared_parser_sources_but_can_pass_a_shared_stamp(self) -> None:
         run_dir = make_run(self.root)
         with bdlib.update_state(run_dir) as state:
