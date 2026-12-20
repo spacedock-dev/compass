@@ -217,7 +217,7 @@ function Board({
       const message = saved
         ? `${text}.`
         : refused
-          ? 'Compass could not save that change.'
+          ? 'The board declined the save. You can try again.'
           : 'Compass could not confirm that change. Press Refresh before trying again.';
       const id = sessionKey(identity);
       const receipt: Receipt = {

@@ -18,6 +18,7 @@ import { atPageWidth } from './PageFit';
 import { fakeBackend } from '../test/storage_backends';
 import { settledRect } from './settled-layout';
 
+const declined = 'The board declined the save. You can try again.';
 const generated = new Date(2026, 10, 23, 12).getTime() / 1000;
 const claude = { project: 'acme/api', harness: 'claude' };
 const board = {
@@ -738,18 +739,18 @@ export const DismissFails: Story = {
     const title = await canvas.findByRole('heading', { name: 'Review pull request #482' });
     const row = within(title.closest('article') as HTMLElement);
     await userEvent.click(row.getByRole('button', { name: 'Dismiss' }));
-    await expect(await row.findByText('Compass could not save that change.')).toBeVisible();
+    await expect(await row.findByText(declined)).toBeVisible();
     await expect(row.getByRole('button', { name: 'Dismiss' })).toBeEnabled();
     await expect(title).toBeVisible();
     await expect(canvas.queryByRole('button', { name: 'Undo' })).toBeNull();
     const other = canvas
       .getByRole('heading', { name: 'Move billing to the new API' })
       .closest('article');
-    await expect(other).not.toHaveTextContent('Compass could not save that change.');
+    await expect(other).not.toHaveTextContent(declined);
     await userEvent.click(row.getByRole('button', { name: 'Dismiss' }));
     await expect(row.getByText('Saving…')).toBeVisible();
-    await expect(row.queryByText('Compass could not save that change.')).toBeNull();
-    await expect(await row.findByText('Compass could not save that change.')).toBeVisible();
+    await expect(row.queryByText(declined)).toBeNull();
+    await expect(await row.findByText(declined)).toBeVisible();
   },
 };
 
@@ -767,7 +768,7 @@ export const ReaderCanRetryARejectedUndo: Story = {
     const undo = () => canvas.getByRole('button', { name: 'Undo' });
     await userEvent.click(undo());
     const receipt = canvasElement.querySelector('[data-next-dismiss-receipt]');
-    await waitFor(() => expect(receipt).toHaveTextContent('Compass could not save that change.'));
+    await waitFor(() => expect(receipt).toHaveTextContent(declined));
     await expect(undo()).not.toHaveAttribute('aria-disabled', 'true');
     reject = false;
     await userEvent.click(undo());
@@ -784,13 +785,11 @@ export const MarkReadWasNotSaved: Story = {
     const row = within(title.closest('article') as HTMLElement);
     row.getByRole('button', { name: 'Mark as read' }).scrollIntoView({ block: 'center' });
     await userEvent.click(row.getByRole('button', { name: 'Mark as read' }));
-    const receipt = row;
-    await receipt.findByText('Compass could not save that change.');
+    await expect(await row.findByText(declined)).toBeVisible();
     await expect(row.getByRole('button', { name: 'Mark as read' })).toBeEnabled();
-    await expect(receipt.getByText('Compass could not save that change.')).toBeVisible();
     await expect(title).toBeVisible();
-    await expect(receipt.queryByText(/Marked as read/)).toBeNull();
-    await expect(receipt.queryByRole('button', { name: 'Undo' })).toBeNull();
+    await expect(row.queryByText(/Marked as read/)).toBeNull();
+    await expect(row.queryByRole('button', { name: 'Undo' })).toBeNull();
   },
 };
 
@@ -1019,7 +1018,7 @@ export const ReaderCanRetryUndoAfterAnotherSave: Story = {
     undo.focus();
     await userEvent.keyboard('{Enter}');
     await waitFor(() =>
-      expect(undo.closest('[data-next-dismiss-receipt]')).toHaveTextContent('could not save'),
+      expect(undo.closest('[data-next-dismiss-receipt]')).toHaveTextContent(declined),
     );
     await expect(undo).toHaveFocus();
     await userEvent.click(second.getByRole('button', { name: 'Mark as read' }));
@@ -1059,7 +1058,7 @@ export const ReaderKeepsUndoWhenMarkAsReadFails: Story = {
     await userEvent.click(first.getByRole('button', { name: 'Dismiss' }));
     await first.findByText(/press Refresh/);
     await userEvent.click(second.getByRole('button', { name: 'Mark as read' }));
-    await second.findByText('Compass could not save that change.');
+    await second.findByText(declined);
     await expect(first.getByRole('button', { name: 'Dismiss' })).toBeDisabled();
     await expect(canvas.getByRole('button', { name: 'Undo' })).toHaveAccessibleDescription(
       'Review pull request #482 · acme/api',
@@ -1070,7 +1069,7 @@ export const ReaderKeepsUndoWhenMarkAsReadFails: Story = {
     await refresh?.();
     await waitFor(() => expect(first.queryByText(/press Refresh/)).toBeNull());
     await expect(first.getByRole('button', { name: 'Dismiss' })).toBeEnabled();
-    await expect(second.getByText('Compass could not save that change.')).toBeVisible();
+    await expect(second.getByText(declined)).toBeVisible();
     await expect(second.getByRole('button', { name: 'Mark as read' })).toBeEnabled();
     await expect(canvas.getByRole('button', { name: 'Undo' })).toHaveAccessibleDescription(
       'Review pull request #482 · acme/api',
@@ -1197,7 +1196,7 @@ export const ReaderKeepsUndoAfterOnlineRejection: Story = {
         .closest('article') as HTMLElement,
     );
     await userEvent.click(second.getByRole('button', { name: 'Mark as read' }));
-    await second.findByText('Compass could not save that change.');
+    await second.findByText(declined);
     await expect(canvas.getByRole('button', { name: 'Undo' })).toHaveAccessibleDescription(
       'Review pull request #482 · acme/api',
     );
