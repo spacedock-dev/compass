@@ -1175,6 +1175,20 @@ class OneShotCommandsAndTheStoreTest(unittest.TestCase):
                     self.assertNotIn("cleared discard records", said)
                     self.assertEqual(attempt == 0, "removed the other discard records" in said)
 
+    def test_a_reader_can_forget_a_safe_discard_beside_an_oversized_time(self) -> None:
+        path = self._record_discard()
+        data = json.loads(path.read_bytes())
+        bad = {"harness": "pi", "sid": "bad", "revisions": [], "discarded": 10**400}
+        data["entries"].append(bad)
+        path.write_text(json.dumps(data))
+        for attempt in range(2):
+            status, said = self._run_forget()
+            self.assertEqual(0, status)
+            self.assertEqual([bad], json.loads(path.read_bytes())["entries"])
+            self.assertIn("kept discard markers", said)
+            self.assertIn("Repair the affected annotations, then run --forget again.", said)
+            self.assertEqual(attempt == 0, "removed the other discard records" in said)
+
     def test_a_reader_keeps_an_invalid_discard_time_and_foreign_claude_fields(self) -> None:
         path = self._record_discard()
         original = json.loads(path.read_bytes())

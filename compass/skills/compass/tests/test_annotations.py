@@ -1683,6 +1683,15 @@ class ADiscardLeavesARecordThatSaysWhenTest(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.home, True)
         self.config, self.state = make_runtime(state_home=self.home, state_dir=Path(self.home))
 
+    def test_a_reader_sees_only_the_valid_discard_beside_an_oversized_time(self) -> None:
+        rows = [
+            {"harness": "pi", "sid": sid, "revisions": [], "discarded": at}
+            for sid, at in (("bad", 10**400), ("good", 20))
+        ]
+        self.assertTrue(annotation_store.save(self.config, (), raw=rows))
+        (entry,) = annotation_store.load(self.config)
+        self.assertEqual(("good", 20), (entry["sid"], entry["discarded"]))
+
     def _discard(self, sid: str = "s") -> None:
         annotation_store.annotate(
             self.config, self.state, "pi", sid, goal="Ship the cockpit", now=self.NOW

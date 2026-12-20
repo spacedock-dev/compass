@@ -1576,10 +1576,10 @@ def _discard_record(value: dict[str, Any], harness: str, sid: str) -> Annotation
     process to hang a reading off a discard record reads back as a discard
     record with no reading.
     """
-    at = value.get("discarded")
-    if isinstance(at, bool) or not isinstance(at, (int, float)) or at <= 0:
+    at = reading.valid_prompt_time(value.get("discarded"))
+    if at is None:
         return None
-    entry: Annotation = {"harness": harness, "sid": sid, "revisions": (), "discarded": float(at)}
+    entry: Annotation = {"harness": harness, "sid": sid, "revisions": (), "discarded": at}
     revision = value.get("discarded_revision")
     if not isinstance(revision, bool) and isinstance(revision, int) and revision > 0:
         entry["discarded_revision"] = revision
