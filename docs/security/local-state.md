@@ -958,11 +958,10 @@ controls inside name fragments while recognizing credentials, including when for
 so credentials there keep their protection. Sanitizing name controls does not create a new
 credential cue. The value rules below still apply.
 
-All four text redactors use this rule. The page masks flag values after a comma,
-control character or word joiner, even beside `=`.
-A quoted flag value stays hidden up to the closing quote or line end.
-`mask_prose` masks every `NAME=value` assignment,
-including ordinary identifiers, code references and short values.
+All four redactors mask long flag values after a comma. They also mask values joined
+to these flags or `-p` by controls or invisible characters, even beside `=`.
+Quotes hide the value to the closing quote or line end.
+`mask_prose` masks every `NAME=value`, including ordinary names, code references and short values.
 Authorization schemes include Basic, Digest, Token, AWS4-HMAC-SHA256, Negotiate and Bearer.
 Header names ignore case. Plain or encoded quotes can enclose just the scheme.
 A non-ASCII letter in it, even percent-encoded, hides the next value.

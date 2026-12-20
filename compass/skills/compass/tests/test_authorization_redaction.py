@@ -1553,6 +1553,182 @@ class AReaderSharingCopiedCommands(unittest.TestCase):
                 self.assertNotIn(value.rstrip("=")[-12:], shown)
                 self.assertIn(records.SECRET_MARKER, shown)
 
+    def test_a_reader_can_split_a_short_password_flag_on_a_control_that_counts_as_space(
+        self,
+    ) -> None:
+        for gap in ("\x1f", "\x85", "\v", "\f", "\u2028", "\u2029", "\t", "\r", "\n"):
+            for sep in (gap, "=" + gap, gap + "="):
+                for quote in ("", "'", ","):
+                    self.check_private(f"Use -p{sep}{quote}SynthQ1w2e3r4 next", "SynthQ1w2e3r4")
+
+    def test_a_reader_keeps_the_word_after_an_ordinary_short_option_in_page_text(self) -> None:
+        for text in (
+            "pytest -p no:cacheprovider",
+            "Use -p for the port",
+            "Use -p=example here",
+            "For -p , see the port list",
+        ):
+            self.check_readable(text)
+
+    def test_a_reader_can_use_a_page_break_after_padding_or_before_a_digest_extension(self) -> None:
+        for gap in ("\u2028", "\u2029", "\v", "\f"):
+            raw = f"Authorization: Digest{gap}ext=sample, other=next"
+            self.assertEqual(f"Authorization: Digest{gap}…REDACTED", records.redact_secrets(raw))
+            raw = f"Authorization: Basic TestAbCdTestAbCdAA%3D{gap}%3d then retry"
+            self.assertEqual(
+                "Authorization: Basic …REDACTED then retry", records.redact_secrets(raw)
+            )
+            self.assertEqual(
+                "Authorization: Basic …REDACTED then retry", records.safe_text(raw, 400)
+            )
+            raw = f"Authorization: Basic{gap}aBcdEfGh{gap}Next"
+            self.check_private(raw, "aBcdEfGh")
+            raw = f"Authorization: Bearer{gap}winter. Next"
+            self.assertEqual("Authorization: Bearer …REDACTED. Next", records.safe_text(raw, 400))
+
+    def test_a_reader_keeps_a_long_header_argument_private_when_its_period_counts_toward_length(
+        self,
+    ) -> None:
+        self.check_private("Authorization: Custom\ntoken.12345.", "token.12345")
+
+    def test_a_reader_can_leave_an_incomplete_flag_in_an_unmasked_message(self) -> None:
+        text = "Use --token\u200b"
+        self.assertEqual("Use --token ", records.mask_prose(text, preserve_layout_if_unmasked=True))
+
+    def test_a_reader_can_wrap_a_value_within_one_quoted_command_argument(self) -> None:
+        for raw in (
+            "see Authorization: Basic\ndTpw",
+            "Use --token\u200cSynthQ1w2e3r4",
+            "Use -p\x00SynthQ1w2e3r4",
+        ):
+            words = ["env", "/bin/echo", "--", raw]
+            value = "dTpw" if "Basic" in raw else "SynthQ1w2e3r4"
+            self.assertNotIn(value, " ".join(records.mask_words(words)))
+            self.assertNotIn(value, records.scrub_values(value, records.masked_values(words)))
+
+    def test_a_reader_can_stop_after_a_header_name_or_short_password_flag(self) -> None:
+        for words in (
+            ["see", "Authorization:"],
+            ["see", "Authorization:", "Basic"],
+            ["cmd", "-p"],
+            ["see", "Authorization:", "why?", "Read", "this."],
+        ):
+            self.assertEqual(words, records.mask_words(words))
+            self.assertEqual([], records.masked_values(words))
+
+    def test_a_reader_can_still_name_a_pytest_plugin_or_pass_an_empty_option(self) -> None:
+        words = ["pytest", "-p", "no:cacheprovider"]
+        self.assertEqual(words, records.mask_words(words, pytest=True))
+        words = ["cmd", "--token=", ",", "next"]
+        self.assertEqual(words, records.mask_words(words))
+        self.assertEqual(
+            ["cmd", "…REDACTED", "next"], records.mask_words(["cmd", "--token\x01winter", "next"])
+        )
+        self.assertEqual("Use -p…REDACTED next", records.mask_prose("Use -p= next"))
+        self.assertEqual(["winter"], records.masked_values(["cmd", "-p", "winter"]))
+        self.assertEqual(
+            ["--token\x01", "winter"], records.masked_values(["cmd", "--token\x01", "winter"])
+        )
+
+    def test_a_reader_can_keep_a_quoted_value_private_in_the_model_and_echo(self) -> None:
+        for raw in ('Use -p\u200b"first second" next', 'Use -p=\u200b"first second" next'):
+            self.assertNotIn("second", records.mask_prose(raw))
+        words = ["echo", "see Authorization: Custom\n'SynthQ1w2e3r4.'"]
+        self.assertIn("SynthQ1w2e3r4", records.masked_values(words))
+
+    def test_a_reader_keeps_a_value_private_before_a_single_unfinished_word_after_a_page_break(
+        self,
+    ) -> None:
+        for gap in ("\v", "\f", "\u2028", "\u2029"):
+            for value in ("winter", "Winter"):
+                self.check_private(f"Authorization: \u0392asic{gap}{value} next", value)
+                self.check_private(f"see Authorization: \u0392asic{gap}{value} next", value)
+            raw = f"Authorization: \u0392asic{gap}winter next{gap}Other text"
+            self.assertNotIn("winter", records.redact_secrets(raw))
+            for sentence in ("Winter arrives.", "winter is here"):
+                raw = f"see Authorization: \u0392asic{gap}{sentence}"
+                self.check_readable(raw)
+                self.assertTrue(records.safe_text(raw, 400).endswith(sentence))
+                self.assertTrue(direction_review(raw, 400)[0].endswith(sentence))
+                self.assertEqual(raw.split(), records.mask_words(raw.split()))
+        for gap in ("\r", "\n"):
+            self.check_readable(f"Authorization: \u0392asic{gap}Next sentence")
+
+    def test_a_reader_can_paste_long_flags_joined_by_invisible_characters(self) -> None:
+        for code in (
+            0x034F,
+            0x061C,
+            *range(0x200C, 0x2010),
+            *range(0x202A, 0x202F),
+            *range(0x2066, 0x206A),
+        ):
+            for flag in ("--token", "--password", "--api-key"):
+                self.check_private(f"Use {flag}{chr(code)}SynthQ1w2e3r4 next", "SynthQ1w2e3r4")
+
+    def test_a_reader_can_paste_a_short_password_flag_with_a_hidden_separator(self) -> None:
+        for control in (
+            "\x00",
+            "\x01",
+            "\x7f",
+            "\u200b",
+            "\u200c",
+            "\u200d",
+            "\u034f",
+            "\u202e",
+            "\u2069",
+        ):
+            for sep in (control, control + "=", "=" + control):
+                for quote in ("", "'", ","):
+                    self.check_private(f"Use -p{sep}{quote}SynthQ1w2e3r4 next", "SynthQ1w2e3r4")
+
+    def test_a_reader_can_wrap_headers_at_unicode_and_page_breaks(self) -> None:
+        for gap in ("\u2028", "\u2029", "\v", "\f", "\x85"):
+            for middle in (f"{gap}Custom ", f" Custom{gap}", f"{gap}Custom{gap}"):
+                self.check_private(f"Authorization:{middle}ab12 next", "ab12")
+            self.check_private(f"Authorization: Basic{gap}dXNlcjpwYXNz next", "dXNlcjpwYXNz")
+            raw = f"Authorization: \u0392asic{gap}Read 2 files."
+            for shown in (records.safe_text(raw, 400), direction_review(raw, 400)[0]):
+                self.assertTrue(shown.endswith("Read 2 files."), shown)
+
+    def test_a_reader_can_quote_a_wrapped_header_in_a_sentence_without_an_echo(self) -> None:
+        for prefix in ("see Authorization:", "> Proxy-Authorization:", "see 'Authorization:"):
+            for scheme in ("Basic", "%42asic", "Custom", "\u0392asic"):
+                self.check_private(f"{prefix} {scheme}\nSynthQ1w2e3r4", "SynthQ1w2e3r4")
+
+    def test_a_reader_keeps_the_end_of_a_second_password_private_inside_a_long_argument(
+        self,
+    ) -> None:
+        for control in ("\x00", "\u200b", "\x01"):
+            for length in (497, 500, 505, 520):
+                for prefix in ("--password ,", "--password=,", "--password\x00,"):
+                    raw = prefix + "a" * length + "/--token" + control + "SynthSecret123456789"
+                    self.check_private(raw, "Secret123456789", echo="SynthSecret123456789")
+
+    def test_a_reader_can_finish_a_quoted_header_value_with_a_period(self) -> None:
+        for quote in ("'", '"'):
+            for end in (quote + ".", "." + quote):
+                self.check_private(
+                    f"Authorization: Custom\n{quote}SynthQ1w2e3r4{end}", "SynthQ1w2e3r4"
+                )
+
+    def test_a_reader_can_put_the_value_after_an_empty_control_joined_flag(self) -> None:
+        for flag in ("--password", "-p"):
+            for sep in ("\x00", "\u2060=", "=\u200c"):
+                for value in ("SynthQ1w2e3r4", "'SynthQ1w2e3r4'"):
+                    self.check_private(f"cmd {flag}{sep} {value} next", "SynthQ1w2e3r4")
+
+    def test_a_reader_keeps_ordinary_joined_words_and_header_instructions(self) -> None:
+        for raw in (
+            "Use 👩‍💻 and می‌خواهم here",
+            "see Authorization: Basic\nJavaScript tutorial",
+            "see Authorization: Custom\nRead the manual",
+            "see Authorization: Basic\nRead 2 files.",
+        ):
+            words = ["cmd", *raw.split()]
+            self.assertEqual(words, records.mask_words(words))
+            self.assertEqual([], records.masked_values(words))
+            self.check_readable(raw)
+
     def test_a_reader_keeps_values_after_a_non_ascii_scheme_private_across_breaks(self) -> None:
         for scheme in ("\u0392asic", "%CE%92asic", "'Töken'", "%22T%C3%B6ken%22"):
             for tail in ("winter", "Winter, next", "aBcd next", "ABCD next", "ab12 next", "aBcd;"):
