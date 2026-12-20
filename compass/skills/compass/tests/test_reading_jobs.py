@@ -965,7 +965,7 @@ class CancelAnAnalysisTest(unittest.TestCase):
     def test_a_person_who_pauses_stops_a_running_reading_and_keeps_its_charge(self) -> None:
         _job, thread = self._start()
         self._spawned()
-        _answer, permission = reading_policy.pause(self.config, now=NOW)
+        _answer, permission, _ = reading_policy.pause(self.config, now=NOW)
         reading_jobs.pause_all(self.application, permission)
         reading_policy.set_consent(self.config, True, now=NOW)
         self._finish(thread)
@@ -989,7 +989,7 @@ class CancelAnAnalysisTest(unittest.TestCase):
             if key == "claude:older":
                 reading_policy.set_consent(self.config, False, now=NOW)
                 reading_policy.resume(self.config, now=NOW)
-        _answer, permission = reading_policy.pause(self.config, now=NOW)
+        _answer, permission, _ = reading_policy.pause(self.config, now=NOW)
         reading_policy.resume(self.config, now=NOW)
         _job, thread = self._start(lambda hooks: self._compose(hooks, model))
         try:
@@ -1024,7 +1024,7 @@ class CancelAnAnalysisTest(unittest.TestCase):
             _job, thread = self._start()
             self.addCleanup(release.set)
             self.assertTrue(entered.wait(30))
-            _answer, permission = reading_policy.pause(self.config, now=NOW)
+            _answer, permission, _ = reading_policy.pause(self.config, now=NOW)
             reading_jobs.pause_all(self.application, permission)
             reading_policy.set_consent(self.config, True, now=NOW)
             release.set()
@@ -1040,7 +1040,7 @@ class CancelAnAnalysisTest(unittest.TestCase):
 
         def crossing(*args: Any, **kwargs: Any) -> Any:
             permission = original(*args, **kwargs)
-            _answer, pause_permission = reading_policy.pause(self.config, now=NOW)
+            _answer, pause_permission, _ = reading_policy.pause(self.config, now=NOW)
             reading_jobs.pause_all(self.application, pause_permission)
             reading_policy.set_consent(self.config, True, now=NOW)
             return permission
@@ -1064,7 +1064,7 @@ class CancelAnAnalysisTest(unittest.TestCase):
 
             def crossed() -> None:
                 reserved()
-                _answer, permission = reading_policy.pause(self.config, now=NOW)
+                _answer, permission, _ = reading_policy.pause(self.config, now=NOW)
                 reading_jobs.pause_all(self.application, permission)
                 reading_policy.set_consent(self.config, True, now=NOW)
 
@@ -1113,7 +1113,7 @@ class CancelAnAnalysisTest(unittest.TestCase):
         with mock.patch.object(reading_jobs, "_record", held):
             _job, thread = self._start()
             self.assertTrue(entered.wait(30))
-            _answer, permission = reading_policy.pause(self.config, now=NOW)
+            _answer, permission, _ = reading_policy.pause(self.config, now=NOW)
             reading_jobs.pause_all(self.application, permission)
             reading_policy.set_consent(self.config, True, now=NOW)
             release.set()
@@ -1142,7 +1142,7 @@ class CancelAnAnalysisTest(unittest.TestCase):
         ):
             job, thread = self._start()
             self.assertTrue(entered.wait(30))
-            _answer, permission = reading_policy.pause(self.config, now=NOW)
+            _answer, permission, _ = reading_policy.pause(self.config, now=NOW)
             reading_jobs.pause_all(self.application, permission)
             release.set()
             self._finish(thread)
@@ -1166,7 +1166,7 @@ class CancelAnAnalysisTest(unittest.TestCase):
             _job, thread = self._start()
             self.addCleanup(release.set)
             self.assertTrue(entered.wait(30))
-            _answer, permission = reading_policy.pause(self.config, now=NOW)
+            _answer, permission, _ = reading_policy.pause(self.config, now=NOW)
             reading_jobs.pause_all(self.application, permission)
             reading_policy.set_consent(self.config, True, now=NOW)
             release.set()

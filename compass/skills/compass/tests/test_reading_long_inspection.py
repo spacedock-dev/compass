@@ -183,7 +183,7 @@ class LongInspectionTest(unittest.TestCase):
                     # B is already open when A closes; its BEGIN waits
                     # until C holds a read, then lets C finish before COMMIT.
                     with mock.patch.object(policy, "_connect", return_value=writer):
-                        answer, permission = policy.pause(self.config, now=101)
+                        answer, permission, _ = policy.pause(self.config, now=101)
                     self.assertEqual("model-calls-paused", answer["reason"])
                     self.assertTrue(answer["off"])
                     self.assertIsNotNone(permission)

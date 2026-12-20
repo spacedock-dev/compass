@@ -1160,18 +1160,23 @@ def goal_call(config: RuntimeConfig) -> Iterator[GoalCall]:
         raise call.stop_error()
 
 
-def pause(config: RuntimeConfig, *, now: float) -> tuple[Status, LongPermission | None]:
+def pause(
+    config: RuntimeConfig, *, now: float
+) -> tuple[Status, LongPermission | None, list[GoalCall]]:
     """Order goal admission and completion against the stored pause, never the model wait."""
     directory = os.path.realpath(config.state_dir)
     with _GOAL_LOCK:
         calls = [call for call, owner in _GOALS.items() if owner == directory]
         for call in calls:
             call.stop()
-        result = _store_pause(config, now=now)
+        answer, permission = _store_pause(config, now=now)
+        return answer, permission, calls
+
+
+def await_goal_launches(calls: list[GoalCall]) -> None:
     # A slow spawn must not hold up registration or completion on other boards.
     for call in calls:
         call.launch_done.wait()
-    return result
 
 
 def _store_pause(config: RuntimeConfig, *, now: float) -> tuple[Status, LongPermission | None]:
