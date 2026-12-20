@@ -735,7 +735,8 @@ _BASIC_PROSE: Final = frozenset(
     }
 )
 # Match at the value's end without slicing the remaining text on each candidate.
-_BREAK_CHARS: Final = r"\n\r\v\f\x1c-\x1e\x85\u2028\u2029"
+_ODD_BREAK: Final = r"\v\f\x1c-\x1e\x85\u2028\u2029"
+_BREAK_CHARS: Final = rf"\n\r{_ODD_BREAK}"
 _MASK_PROSE_LINE_BREAK: Final = re.compile(rf"[{_BREAK_CHARS}]")
 _AUTH_VALUE_END: Final = re.compile(rf"[ \t]*(?=$|[{_BREAK_CHARS}`),;}}<\]&]|\\?[\"'])")
 _BASIC_WRAPPED_PAD: Final = re.compile(
@@ -1267,7 +1268,12 @@ _FLAG_SEPARATOR = rf"(?:(?P<control>{_FLAG_CONTROL_JOIN})|=)"
 # Only admit short flags here with a hidden join. Ordinary -p arguments
 # depend on the program (including pytest's plugin options).
 _JOINED_FLAG = rf"(?:{_FLAG_NAME}|-p(?==?{_FLAG_CONTROL}))"
-_SHORT_BREAK = rf"-p(?:=[\t{_BREAK_CHARS}]++|[\t{_BREAK_CHARS}]++=?)"
+# Tabs and ordinary newlines alone carry no more evidence than a space.
+_SHORT_GAP = rf"(?:[\t{_BREAK_CHARS}]|{_FLAG_CONTROL})"
+_SHORT_BREAK = (
+    rf"-p(?:=[\t{_BREAK_CHARS}]++|[\t{_BREAK_CHARS}]++="
+    rf"|[\t\r\n]*+(?:[{_ODD_BREAK}]|{_FLAG_CONTROL}){_SHORT_GAP}*+=?)"
+)
 _FLAG_START = re.compile(
     rf"(?<![\w-])(?:(?P<short>{_SHORT_BREAK})|{_JOINED_FLAG}(?:{_FLAG_SEPARATOR}|\s+))"
 )
@@ -1300,8 +1306,16 @@ def _flag_fallbacks(text: str, source_slice: Callable[[int, int], str] | None) -
         ):
             continue
         tags = _FLAG_TAGS.match(text, first) if control else None
-        if tags and tags.end() < len(text):
-            first = tags.end()
+        # The tag itself can be the value. Probe just one character so
+        # repeated flags cannot rescan a shared run of bare text.
+        if (
+            tags
+            and (end := tags.end()) < len(text)
+            and (text[end] in "'\"" or _FLAG_BARE.match(text, end, end + 1))
+        ):
+            first = end
+        else:
+            tags = None
         quote = text[first]
         if quote in "'\"":
             first += 1
@@ -3888,6 +3902,14 @@ def mask_words(
     return _mask_words(words, prose=prose, pytest=pytest, source_unchanged=source_unchanged)[0]
 
 
+def _header_echo_forms(word: str, first: int, last: int) -> Iterable[str]:
+    # A command can echo the final period on either side of the closing quote.
+    bare = word[first:last].strip("'\"")
+    if word.startswith(".", last):
+        bare += "."
+    return dict.fromkeys((bare, bare.rstrip(".")))
+
+
 def _mask_words(  # noqa: PLR0915 - one branch per masked form, read in one pass
     words: list[str],
     *,
@@ -4049,11 +4071,11 @@ def _mask_words(  # noqa: PLR0915 - one branch per masked form, read in one pass
             masked.append(_mask_one_word(word, word_forms, header_here=header_here, prose=prose))
     # Output may echo just the password inside a URL or flag, even when
     # the split header requires us to hide the entire argument.
-    inner = []
+    inner: list[tuple[str, str]] = []
     for at in header_values:
-        bare = words[at].rstrip(",;).").strip("'\"").rstrip(".")
-        if bare != words[at]:
-            inner.append((bare, _SECRET_MARKER))
+        word = words[at]
+        forms = _header_echo_forms(word, 0, len(word.rstrip(",;).")))
+        inner.extend((form, _SECRET_MARKER) for form in forms if form != word)
     # A comma may occupy the entire argument. Keep the original mask
     # and process the following word normally in case it too is a flag.
     for index, word in enumerate(words):
@@ -4067,7 +4089,8 @@ def _mask_words(  # noqa: PLR0915 - one branch per masked form, read in one pass
             if _MASK_PROSE_LINE_BREAK.search(word):
                 for first, last in _wrapped_values(word):
                     extra_values.append(index)
-                    inner.append((word[first:last].strip("'\"").rstrip("."), _SECRET_MARKER))
+                    forms = _header_echo_forms(word, first, last)
+                    inner.extend((form, _SECRET_MARKER) for form in forms)
             # split() loses the distinction between a space and a control.
             # A separate quote, comma or equals can still be absent in the echo.
             if word in ("-p", "-p=") and index + 1 < len(words):
@@ -4089,6 +4112,8 @@ def _mask_words(  # noqa: PLR0915 - one branch per masked form, read in one pass
         if flag["control"]:
             extra_values.append(index)
         empty_join = flag["control"] and (not flag["value"] or _FLAG_TAGS.fullmatch(flag["value"]))
+        if empty_join and flag["value"]:
+            inner.append((flag["value"], _SECRET_MARKER))
         separate = flag["value"] is None or bool(empty_join)
         at = index + separate
         if at >= len(words):

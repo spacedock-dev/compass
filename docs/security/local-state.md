@@ -938,9 +938,8 @@ value; a loginless `default password Reset` is masked, and an all-lowercase sign
 A `"SecretString"` value is masked to its closing quote however long it is, and one with no closing
 quote is masked to the end of its line.
 
-Since 2026-10-03 one shape is cued rather than shaped, beside the AWS secret. The cue is
-an `Authorization` or `Proxy-Authorization` value after any scheme, a `--password`, `--token`,
-`--secret` or `--api-key` flag, or a name ending
+Since 2026-10-03 the cues include an `Authorization` or `Proxy-Authorization` value after any scheme,
+a `--password`, `--token`, `--secret` or `--api-key` flag, or a name ending
 in `password`, `passwd`, `pwd`, `token`, `secret`, `api_key` or `apikey` in any case (`DB_PASSWORD`,
 `PGPASSWORD`, `GITHUB_API_TOKEN`, `db_password`) or a name ending in `_key` in any case
 (`STRIPE_KEY`, `Stripe_Key`, `stripe_key`), before `=` or `:` with any spacing and an optional
@@ -958,9 +957,9 @@ controls inside name fragments while recognizing credentials, including when for
 so credentials there keep their protection. Sanitizing name controls does not create a new
 credential cue. The value rules below still apply.
 
-All four redactors mask long flag values after a comma. They also mask values joined
-to these flags or `-p` by controls or invisible characters, even beside `=`.
-Quotes hide the value to the closing quote or line end.
+All four redactors mask long flag values after a comma and values joined to these flags
+or `-p` by certain controls or invisible characters, even beside `=`. On the page, tabs, CR and LF
+alone after `-p` count as spaces. Quotes hide values to the closing quote or line end.
 `mask_prose` masks every `NAME=value`, including ordinary names, code references and short values.
 Authorization schemes include Basic, Digest, Token, AWS4-HMAC-SHA256, Negotiate and Bearer.
 Header names ignore case. Plain or encoded quotes can enclose just the scheme.

@@ -1558,8 +1558,19 @@ class AReaderSharingCopiedCommands(unittest.TestCase):
     ) -> None:
         for gap in ("\x1f", "\x85", "\v", "\f", "\u2028", "\u2029", "\t", "\r", "\n"):
             for sep in (gap, "=" + gap, gap + "="):
+                if sep in ("\t", "\r", "\n"):
+                    continue
                 for quote in ("", "'", ","):
                     self.check_private(f"Use -p{sep}{quote}SynthQ1w2e3r4 next", "SynthQ1w2e3r4")
+        for sep in ("\t\u200b", "\u200b\n", "\x00\n"):
+            raw = f"Use -p{sep}SynthQ1w2e3r4 next"
+            for shown in (
+                records.redact_secrets(raw),
+                records.redact_clip(raw, 400),
+                project_context._scrubbed_tail(raw, []),
+            ):
+                with self.subTest(sep=sep):
+                    self.assertNotIn("SynthQ1w2e3r4", shown)
 
     def test_a_reader_keeps_the_word_after_an_ordinary_short_option_in_page_text(self) -> None:
         for text in (
@@ -1567,6 +1578,11 @@ class AReaderSharingCopiedCommands(unittest.TestCase):
             "Use -p for the port",
             "Use -p=example here",
             "For -p , see the port list",
+            "git add -p\nWhich hunks?",
+            "pytest -p\tno:cacheprovider",
+            "Use -p\nfor the port",
+            "Use -p\r\nfor the port",
+            "docker run -p\t8080:80 nginx",
         ):
             self.check_readable(text)
 
@@ -1592,8 +1608,13 @@ class AReaderSharingCopiedCommands(unittest.TestCase):
         self.check_private("Authorization: Custom\ntoken.12345.", "token.12345")
 
     def test_a_reader_can_leave_an_incomplete_flag_in_an_unmasked_message(self) -> None:
-        text = "Use --token\u200b"
-        self.assertEqual("Use --token ", records.mask_prose(text, preserve_layout_if_unmasked=True))
+        for flag in ("--token", "-p"):
+            text = records.mask_prose(f"Use {flag}\u200b", preserve_layout_if_unmasked=True)
+            self.assertEqual(f"Use {flag} ", text)
+        tagged = records.mask_prose(
+            "Use --token\u200b<header> None", preserve_layout_if_unmasked=True
+        )
+        self.assertEqual("Use --token …REDACTED None", tagged)
 
     def test_a_reader_can_wrap_a_value_within_one_quoted_command_argument(self) -> None:
         for raw in (
@@ -1626,6 +1647,9 @@ class AReaderSharingCopiedCommands(unittest.TestCase):
         )
         self.assertEqual("Use -p…REDACTED next", records.mask_prose("Use -p= next"))
         self.assertEqual(["winter"], records.masked_values(["cmd", "-p", "winter"]))
+        self.assertEqual(["winter"], records.masked_values(["cmd", "--token=winter"]))
+        # Check before masked_values discards empty aliases.
+        self.assertEqual([], records._mask_words(["cmd", "--token\x01", "winter"])[1])
         self.assertEqual(
             ["--token\x01", "winter"], records.masked_values(["cmd", "--token\x01", "winter"])
         )
@@ -1654,12 +1678,22 @@ class AReaderSharingCopiedCommands(unittest.TestCase):
         for gap in ("\r", "\n"):
             self.check_readable(f"Authorization: \u0392asic{gap}Next sentence")
 
+    def test_a_reader_keeps_a_tag_shaped_value_private_before_a_delimiter(self) -> None:
+        for flag, tail in (
+            ("--token\u200b", ";"),
+            ("--password\x00", "\nNext"),
+            ("--token\u200b", "`"),
+        ):
+            value = "<SynthQ1w2e3r4>"
+            self.check_private(f"Use {flag}{value}{tail}", value, echo=(value + tail).split()[0])
+
     def test_a_reader_sees_the_flag_name_and_no_value_after_an_intervening_tag(self) -> None:
         for join in ("\u202e", "\u200c", "\u200b"):
             self.assertEqual(
                 "Use --token …REDACTED next", records.mask_prose(f"Use --token{join}winter next")
             )
             self.check_private(f"Use --token{join}<header> SynthQ1w2e3r4 next", "SynthQ1w2e3r4")
+            self.check_private(f"Use --token{join}<header> 'SynthQ1w2e3r4' next", "SynthQ1w2e3r4")
             for tail in ("", " next"):
                 raw = f"Use --token{join}<SynthQ1w2e3r4>{tail}"
                 self.assertNotIn("SynthQ1w2e3r4", records.redact_secrets(raw))
@@ -1717,6 +1751,26 @@ class AReaderSharingCopiedCommands(unittest.TestCase):
                 for prefix in ("--password ,", "--password=,", "--password\x00,"):
                     raw = prefix + "a" * length + "/--token" + control + "SynthSecret123456789"
                     self.check_private(raw, "Secret123456789", echo="SynthSecret123456789")
+
+    def test_a_reader_keeps_tag_shaped_and_dotted_values_out_of_command_echoes(self) -> None:
+        value = "SynthQ1w2e3r4"
+        for join in ("\u200b", "\x00", "\u2060"):
+            for tail in ([], ["next"]):
+                words = ["cmd", f"--token{join}<{value}>", *tail]
+                with self.subTest(words=words):
+                    echo = records.scrub_values(f"echo <{value}>", records.masked_values(words))
+                    self.assertEqual("echo …REDACTED", echo)
+        for raw in (value, f"'{value}'"):
+            words = ["curl", "-H", "Authorization:", "Custom", raw]
+            self.assertEqual(1, records.masked_values(words).count(value))
+        for ending in ("'.", ".'"):
+            header = f"Authorization: Custom\n'{value}{ending}"
+            for args in ([header], header.split()):
+                values = records.masked_values(["curl", "-H", *args])
+                for suffix in ("", "."):
+                    with self.subTest(args=args, suffix=suffix):
+                        echo = records.scrub_values(f"echo {value}{suffix}", values)
+                        self.assertEqual("echo …REDACTED", echo)
 
     def test_a_reader_can_finish_a_quoted_header_value_with_a_period(self) -> None:
         for quote in ("'", '"'):
