@@ -66,6 +66,16 @@ capital as evidence. This keeps "Read GitHub documentation" and "pending" follow
 also trigger the same-line mask on a number. A period after a wrapped value stays outside
 the mask, including when a second pass reads the flattened text.
 
+Header breaks include vertical tab, form feed, U+001C through U+001E, next line (NEL)
+and the Unicode line and paragraph separators.
+On those breaks a non-ASCII scheme still hides the first word of a two-word
+fragment without punctuation. Rows previously folded these breaks into spaces
+and hid that word. A sentence ending or another word gives more context.
+Split arguments lose the break in a sentence such as "see Authorization: Basic".
+Outside a header option, check the following value as if it started a line. Keep
+the following words for context so a tutorial can still name JavaScript. A period
+on either side of the closing quote can be absent from the echoed value.
+
 In split Digest commands the field name can stay visible while its value is masked.
 Compass applies its ordinary assignment rules to echoes of `realm`, `uri`, other public
 fields and `username`. A nonce, response or unknown extension also loses its bare value
