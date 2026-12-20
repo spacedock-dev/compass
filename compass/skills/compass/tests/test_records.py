@@ -33,6 +33,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, Final
 from unittest import mock
 
 from compass_runtime import quota, records
+from compass_runtime.annotations import direction_review
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
@@ -4385,6 +4386,91 @@ class AReaderSharingFlags(unittest.TestCase):
                 self.assertNotIn("Synthetic", shown)
                 self.assertIn(records.SECRET_MARKER, shown)
                 self.assertIn("Next", shown)
+
+    def test_a_reader_keeps_the_whole_direction_after_a_line_end_comma(self) -> None:
+        sentence = "Never deploy to production."
+        for sep in (" ", "="):
+            for gap, row_gap in (("\n", " "), ("\r\n  ", "   ")):
+                with self.subTest(sep=sep, gap=gap):
+                    prefix = "Remove --password" + sep
+                    raw = prefix + "," + gap + sentence
+                    expected = prefix + "…REDACTED " + sentence
+                    self.assertEqual(raw, records.redact_secrets(raw))
+                    self.assertEqual(prefix + "," + row_gap + sentence, records.safe_text(raw, 400))
+                    self.assertEqual(expected, records.mask_prose(raw))
+                    self.assertEqual((expected, False, True), direction_review(raw, 400))
+
+    def test_a_reader_keeps_code_after_a_comma_only_in_prose_and_page_text(self) -> None:
+        for ref in ("$SYNTHETIC", 'os.getenv("NAME")'):
+            with self.subTest(ref=ref):
+                raw = "Remove --password , " + ref
+                expected = "Remove --password …REDACTED " + ref
+                self.assertEqual(raw, records.redact_secrets(raw))
+                self.assertEqual(raw, records.safe_text(raw, 400))
+                self.assertEqual(expected, records.mask_prose(raw))
+                self.assertEqual((expected, False, True), direction_review(raw, 400))
+                self.assertEqual(
+                    ["Remove", "--password", "…REDACTED", "…REDACTED"],
+                    records.mask_words(raw.split()),
+                )
+
+    def test_a_reader_keeps_the_next_line_after_an_unfinished_quote(self) -> None:
+        for gap in "\n\r\v\f\x1c\x1d\x1e\x85\u2028\u2029":
+            with self.subTest(gap=gap):
+                raw = "--password 'SyntheticFirst" + gap + "Next"
+                self.assertEqual(
+                    "--password '…REDACTED" + gap + "Next", records.redact_secrets(raw)
+                )
+                self.assertEqual("--password '…REDACTED Next", records.safe_text(raw, 400))
+                self.assertEqual("--password …REDACTED Next", records.mask_prose(raw))
+
+    def test_a_reader_can_share_an_echo_after_a_comma_and_an_unfinished_quote(self) -> None:
+        words = ["cmd", "--password", ",", "'SyntheticWord"]
+        values = records.masked_values(words)
+        self.assertEqual([",", "'SyntheticWord", "SyntheticWord"], values)
+        self.assertEqual(
+            "echoed …REDACTED done", records.scrub_values("echoed SyntheticWord done", values)
+        )
+
+    def test_a_reader_can_end_a_command_at_the_flag_or_comma(self) -> None:
+        for raw in ("Use --password ", "Use --password ,", "Use --password=,", "Use --password , "):
+            self.assertEqual(raw, records.redact_secrets(raw))
+        self.assertEqual(["Use", "--password"], records.mask_words(["Use", "--password"]))
+        self.assertEqual(
+            ["Use", "--password", "…REDACTED"], records.mask_words(["Use", "--password", ","])
+        )
+
+    def test_a_reader_gets_no_extra_mask_for_empty_or_closed_quotes(self) -> None:
+        for raw in (
+            "Use --password '\nNext",
+            "Use --password , ''",
+            """Use --password '  os.getenv("X") \nNext""",
+        ):
+            self.assertEqual(raw, records.redact_secrets(raw))
+        self.assertEqual(
+            [("--password '", "SyntheticWord", True)],
+            records.secret_values("--password 'SyntheticWord'"),
+        )
+        # masked_values filters empty strings, so check the aliases before that filter.
+        self.assertEqual(
+            (["--password", "…REDACTED"], []), records._mask_words(["--password", "'"])
+        )
+
+    def test_a_reader_keeps_words_outside_a_flag_and_its_value(self) -> None:
+        raw = "Ops--password , Monday"
+        self.assertEqual(raw, records.redact_secrets(raw))
+        self.assertEqual(
+            "Use --password , …REDACTED,Next",
+            records.redact_secrets("Use --password , SyntheticWord,Next"),
+        )
+
+    def test_a_reader_gets_the_full_512_character_mask_for_each_flag_form(self) -> None:
+        value = "Synthetic".ljust(511, "x") + "Z"
+        for prefix in ("Use --password '", "Use --password , "):
+            with self.subTest(prefix=prefix):
+                self.assertEqual(
+                    prefix + "…REDACTED!", records.redact_secrets(prefix + value + "!")
+                )
 
     def test_a_reader_can_leave_a_flag_quote_unfinished_without_sharing_its_contents(self) -> None:
         for sep in (" ", "="):

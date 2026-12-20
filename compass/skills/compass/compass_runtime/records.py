@@ -1079,9 +1079,9 @@ _WRAPPED_PARAMS = re.compile(
     rf"(?P<authparams>{_AUTH_PARAMS})(?(before)[ \t]+|{_HEADER_BREAK})"
     rf"(?P<params>{_AUTH_PARAMETER}(?:{_AUTH_SPACE}*,{_AUTH_SPACE}*{_AUTH_PARAMETER})*)"
 )
-_SCHEME_WORD = r"(?i:[a-z][a-z-]*)"
+_SCHEME_WORD = r"[^\W\d_](?:[^\W\d_]|-)*"
 _WRAPPED_SCHEME = re.compile(
-    rf"{_AUTH_NAME}[ \t]*[:=][ \t]*{_SCHEME_WORD}{_HEADER_BREAK}(?P<value>\S+)"
+    rf"{_AUTH_NAME}[ \t]*[:=][ \t]*{_SCHEME_WORD}{_HEADER_BREAK}(?P<value>[^\s,;)]+)"
 )
 
 # An unfinished quote can enclose another cue. Scan from each flag, leaving
@@ -1099,16 +1099,25 @@ def _flag_fallbacks(text: str, source_slice: Callable[[int, int], str] | None) -
         first = comma.end() if comma else flag.end()
         if first == len(text):
             continue
+        # A row may have flattened the break into the space after the comma.
+        if (
+            comma
+            and source_slice
+            and _MASK_PROSE_LINE_BREAK.search(source_slice(flag.end() + 1, first))
+        ):
+            continue
         quote = text[first]
         if quote in "'\"":
             first += 1
             last = first
-            while last < min(len(text), first + 512) and text[last] not in (quote, "\r", "\n"):
+            while last < min(len(text), first + 512) and text[last] != quote:
+                if _MASK_PROSE_LINE_BREAK.match(text, last):
+                    break
                 # safe_text has already flattened line breaks to spaces.
                 if (
                     source_slice
                     and text[last] == " "
-                    and re.search(r"[\r\n]", source_slice(last, last + 1))
+                    and _MASK_PROSE_LINE_BREAK.search(source_slice(last, last + 1))
                 ):
                     break
                 last += 1
@@ -3515,6 +3524,7 @@ def _mask_words(  # noqa: PLR0915 - one branch per masked form, read in one pass
     prose: bool = False,
     pytest: bool = False,
     source_unchanged: Callable[[int], bool] | None = None,
+    line_starts: set[int] | None = None,
 ) -> tuple[list[str], list[tuple[str, str]]]:
     start = _program(words)
     program = os.path.basename(words[start]) if start < len(words) else ""
@@ -3647,8 +3657,11 @@ def _mask_words(  # noqa: PLR0915 - one branch per masked form, read in one pass
             continue
         value = words[at] if flag[1] is None else flag[1]
         if value == "," and at + 1 < len(words):
+            value = words[at + 1]
+            if prose and ((line_starts and at + 1 in line_starts) or _CODE_VALUE_RE.match(value)):
+                continue
             extra_values.append(at + 1)
-        elif value.startswith((",", "'", '"')):
+        if value.startswith((",", "'", '"')):
             bare = value.lstrip(",").strip("'\"")
             if bare:
                 inner.append((bare, _SECRET_MARKER))
@@ -3925,9 +3938,11 @@ def _prose_secret_matches(
                 found.append(_secret_span(*assignment.span("value"), _SECRET_MARKER))
     tokens = [(m.start(), m.end(), m.group()) for m in _MASK_PROSE_TOKEN.finditer(context)]
     token_lines: list[list[tuple[int, int, str]]] = []
+    line_starts = set()
     previous_end = 0
-    for token in tokens:
+    for index, token in enumerate(tokens):
         if not token_lines or _MASK_PROSE_LINE_BREAK.search(context, previous_end, token[0]):
+            line_starts.add(index)
             token_lines.append([])
         token_lines[-1].append(token)
         previous_end = token[1]
@@ -3965,7 +3980,7 @@ def _prose_secret_matches(
                 header
                 and index == 0
                 and not (
-                    _AUTH_CREDENTIAL_WORD.fullmatch(word.strip("'\""))
+                    _AUTH_CREDENTIAL_WORD.fullmatch(word.rstrip(",;)").strip("'\""))
                     or (
                         _credential_name_lower(word) in _MASK_AUTH_SCHEMES
                         and index + 1 < len(line)
@@ -4033,7 +4048,9 @@ def _prose_secret_matches(
 
     for masked in (
         words,
-        mask_words(original_words, prose=True, source_unchanged=source_unchanged),
+        _mask_words(
+            original_words, prose=True, source_unchanged=source_unchanged, line_starts=line_starts
+        )[0],
     ):
         for (first, last, word), shown in zip(tokens, masked, strict=True):
             if word != shown:

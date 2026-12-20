@@ -958,9 +958,9 @@ controls inside name fragments while recognizing credentials, including when for
 so credentials there keep their protection. Sanitizing name controls does not create a new
 credential cue. The value rules below still apply.
 
-All four public text redactors share this credential admission rule. `mask_prose` also masks every
-`NAME=value` assignment independently of credential admission, including ordinary identifiers,
-code references and short values, whatever the spelling of the name. That broader prose protection remains in place.
+All four public text redactors use this rule. The page also masks flag values after a leading
+comma or an unfinished quote. `mask_prose` masks every `NAME=value` assignment regardless of
+the name, including ordinary identifiers, code references and short values.
 Authorization schemes include Basic, Digest, Token, AWS4-HMAC-SHA256, Negotiate and Bearer.
 Header names ignore case. In plain headers, quotes can enclose just the scheme.
 Any non-ASCII letter in it, even percent-encoded, hides the next value.
@@ -986,8 +986,9 @@ own when the value decodes to bytes containing the colon between a username and 
 "Basic Authentication" and "Basic JavaScript tutorial" stay readable. Standalone schemes read only the
 [four non-ASCII equivalents](../design-credential-spellings.md) as ASCII. The standalone example
 `Token PowerShell` stays readable when written literally at the end of a line.
-In prose, a header's value can continue on the next line when it meets that
-shape; a following ordinary word stays readable. The scheme may itself be masked. The marker replaces the value or a whole
+The page and model prose mask credential-shaped header values on the next line.
+In prose, a new sentence keeps its first word. The scheme may itself be masked.
+The marker replaces the value or a whole
 comma-separated Digest or AWS list. A quote encloses a whole value; an unquoted token
 ends at whitespace or punctuation. A header name or scheme with no value is left alone, as are
 "use basic auth", "Bearer tokens expire" and `grep -n 'Authorization:' server.log`.
