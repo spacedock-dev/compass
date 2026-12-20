@@ -1536,8 +1536,11 @@ study needs a new prospective decision, with the failed record retained.
    and inventories the digests from the same in-memory payload snapshot. Preparing or
    consuming a blind-marking approval requires visible text after removing redaction markers
    and whitespace from each screen.
-   `approve_google_send` seals the owner-approved inventory in a private one-use artifact. No
-   Google sender exists here. Any future sender must call `consume_google_send` immediately
+   `approve_google_send` seals the owner-approved inventory in a private one-use artifact.
+   If a directory sync fails after publication, the approval stands. If it fails while
+   recording consumption, the approval is spent and the caller receives no payloads.
+   A crash could lose the receipt. Do not repeat either step after a sync warning.
+   No Google sender exists here. Any future sender must call `consume_google_send` immediately
    before sending and transmit only the immutable bytes it returns. Changed payloads or send
    bindings, a copied artifact, or a consumed send refuse. A consumed send is never retried automatically. Google
    receives only the approved intent, bounded evidence/screens and marking questions; later reviews may include approved answers and grades. Two independent

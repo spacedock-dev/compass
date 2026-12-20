@@ -85,33 +85,10 @@ def _reply(**tokens: tuple[str, tuple[int, ...]]) -> str:
     )
 
 
-_REAL_PARSER_DIGEST = mark_abstention.parser_digest
-_PARSER_STAMPS: dict[tuple[str, ...], str] = {}
-
-
 def _parser_stamp() -> str:
-    """`mark_abstention.parser_digest()`, computed once per set of parser-file contents.
-
-    Each computation parses four runtime modules, about 0.3 s, and every Claude Code case these
-    fixtures build carries the stamp: RepeatedQualification paid it ten times per setUp, 3.8 s
-    of each test (measured 2026-12-17). The key is the files' bytes and the globals that name
-    them, so a test that edits a parser file or points the marker elsewhere still gets a fresh
-    stamp, and a test that patches `parser_digest` itself gets its patch.
-    """
-    if mark_abstention.parser_digest is not _REAL_PARSER_DIGEST:
+    # RepeatedQualification borrows this fixture without running our setUpModule.
+    with mock.patch.object(mark_abstention, "parser_ast", parser_digest_memo.cached_ast):
         return mark_abstention.parser_digest()
-    root = Path(mark_abstention._SKILL, "compass_runtime")
-    try:
-        contents = [
-            hashlib.sha256((root / name).read_bytes()).hexdigest()
-            for name in mark_abstention._PARSER_FILES
-        ]
-    except OSError:
-        return mark_abstention.parser_digest()
-    key = (str(root), *mark_abstention._PARSER_FILES, *contents)
-    if key not in _PARSER_STAMPS:
-        _PARSER_STAMPS[key] = mark_abstention.parser_digest()
-    return _PARSER_STAMPS[key]
 
 
 def _fact(fid: str, *, sid: str, harness: str, at: float, **fields: Any) -> dict[str, Any]:

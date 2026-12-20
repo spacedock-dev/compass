@@ -381,10 +381,20 @@ def _google_send_inventory(
     }
 
 
-def _google_send_receipt(path: pathlib.Path, body: dict[str, Any]) -> None:
+def _google_send_receipt(
+    path: pathlib.Path, body: dict[str, Any], *, consumed: bool = False
+) -> None:
+    if consumed:
+        path = path.with_name(path.name + ".consumed")
     path = path.absolute()
     try:
         abstention_ledger.write_receipt(str(path), body, staging_folder=str(path.parent))
+    except abstention_ledger.ReceiptSyncError as error:
+        status = "was consumed" if consumed else "stands"
+        raise abstention_ledger.LedgerError(
+            f"The Google send approval {status}. The receipt directory failed to sync, "
+            "so the receipt may be lost after a crash. Do not retry this step."
+        ) from error
     except OSError as error:
         raise abstention_ledger.LedgerError(
             "the Google send receipt exists or cannot be written"
@@ -451,8 +461,9 @@ def consume_google_send(
             "the Google payload digests or send binding differ from approval"
         )
     _google_send_receipt(
-        path.with_name(path.name + ".consumed"),
+        path,
         {"approval_digest": abstention_ledger.digest(approved)},
+        consumed=True,
     )
     return snapshot
 
@@ -2238,6 +2249,11 @@ def capture_prefix(transcript: str, captured: float) -> int:
 _PARSER_FILES = ("io.py", "project_context.py", "reading.py", "compass_turns.py")
 
 
+def parser_ast(source: bytes, filename: str = "<unknown>") -> bytes:
+    tree = ast.parse(source, filename=filename)
+    return ast.dump(tree, include_attributes=False).encode()
+
+
 def parser_digest() -> str:
     """Versioned AST digest: comments/layout do not change the derivation contract.
 
@@ -2247,10 +2263,9 @@ def parser_digest() -> str:
     """
     digest = hashlib.sha256(b"compass-parser-ast-v1\0")
     for name in _PARSER_FILES:
-        with open(os.path.join(_SKILL, "compass_runtime", name), "rb") as handle:
-            tree = ast.parse(handle.read(), filename=name)
+        source = pathlib.Path(_SKILL, "compass_runtime", name).read_bytes()
         digest.update(name.encode() + b"\0")
-        digest.update(ast.dump(tree, include_attributes=False).encode() + b"\0")
+        digest.update(parser_ast(source, name) + b"\0")
     return digest.hexdigest()
 
 
