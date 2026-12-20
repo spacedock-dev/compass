@@ -123,7 +123,13 @@ function Title() {
   );
 }
 
-const REFRESH_WARNING = 'Compass could not update the board. To try again, press Refresh.';
+const REFRESH_WARNING = 'The board may be out of date. To update it, press Refresh.';
+
+function receiptText(action: Receipt, dismiss: boolean, pending: boolean) {
+  if (!action.undoRefused) return action.text;
+  if (!dismiss) return action.text + ' Dismissals are unavailable.';
+  return pending ? action.text : action.text + ' You can try Undo again now.';
+}
 
 function undoKey(id: string) {
   return `attention:undo:${id}`;
@@ -217,7 +223,9 @@ function Board({
       const message = saved
         ? `${text}.`
         : refused
-          ? 'Compass could not save that change.'
+          ? undo
+            ? 'The board declined Undo.'
+            : 'The board declined the save. You can try again.'
           : 'Compass could not confirm that change. Press Refresh before trying again.';
       const id = sessionKey(identity);
       const receipt: Receipt = {
@@ -226,6 +234,7 @@ function Board({
         lastActivityAt: row.lastActivityAt,
         text: message,
         canUndo: saved ? !undo : undo,
+        undoRefused: undo && refused,
         rowError: !saved && !undo,
         ...(!saved && !refused && !undo ? { retryKey: key } : {}),
         at,
@@ -239,6 +248,7 @@ function Board({
       if (undo && !saved && !controls.dismissalReceipts.get().has(id)) return;
       if (receipt.retryKey && display.getSnapshot().acceptedCount > at) return;
       record(receipt);
+      // The live region outlasts this board. Keep availability advice on the receipt.
       controls.announce(key, message);
       if (saved) {
         await runtime.refresh();
@@ -351,7 +361,7 @@ function Board({
             <div className="next-attention-actions" data-next-dismiss-receipt key={id}>
               <span id={`attention-receipt-${index}`}>{action.titleText}</span>
               <p>
-                {action.text}
+                {receiptText(action, dismiss, pending !== undefined)}
                 {action.at === accepted && action.warning ? ' ' + REFRESH_WARNING : null}
               </p>
               {action.canUndo && dismiss ? (

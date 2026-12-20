@@ -360,7 +360,10 @@ behind each warning. The Needs you badge counts these sessions and those waiting
 Mark as read records that you have seen a row. Show more expands beyond the first three rows.
 Saved marks and dismissals stay until the session records new activity and survive `--forget`.
 Undo puts a marked or dismissed row back. You can leave Needs you and return to Undo in
-the same tab. If Compass cannot confirm a change, press Refresh before trying again.
+the same tab. If the board declines a save, you can try again while the button is available.
+If the board turns dismissals off, Undo disappears. The receipt stays so you can use Undo
+when dismissals return. If the board is out of date, press Refresh to update it.
+If Compass cannot confirm a change, press Refresh before trying again.
 If the reply to Dismiss or Mark as read was lost, that row waits for the board to update.
 If the row is still there, the warning clears and you can try again.
 A stop alone leaves a session available for another

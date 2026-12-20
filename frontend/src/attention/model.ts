@@ -921,6 +921,7 @@ export interface Receipt {
   readonly titleText: string;
   readonly text: string;
   readonly canUndo: boolean;
+  readonly undoRefused?: boolean;
   readonly rowError: boolean;
   readonly retryKey?: string;
   readonly warning: boolean;

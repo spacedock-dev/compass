@@ -3,6 +3,9 @@ import { expect, it, vi } from 'vitest';
 import { mountShell } from '../shell/testing';
 import { recordReceipt } from './model';
 
+const retryUndo = 'The board declined Undo. You can try Undo again now.';
+const refreshBoard = 'The board may be out of date. To update it, press Refresh.';
+const declined = 'The board declined the save. You can try again.';
 const waiting = {
   harness: 'claude',
   project: 'api',
@@ -139,7 +142,7 @@ it('lets the reader undo a dismissal after another row rejects Mark as read', as
   const read = screen.getByRole('button', { name: 'Mark as read' });
   await waitFor(() => expect((read as HTMLButtonElement).disabled).toBe(false));
   fireEvent.click(read);
-  await screen.findAllByText('Compass could not save that change.');
+  await screen.findAllByText(declined);
   expect((dismiss as HTMLButtonElement).disabled).toBe(true);
   const undo = screen.getByRole('button', { name: 'Undo' });
   expect(undo.closest('[data-next-dismiss-receipt]')?.textContent).toContain(
@@ -205,7 +208,7 @@ it('keeps the saved Undo and lets the reader retry the rejected row after recove
   );
   const retry = screen.getByRole('button', { name: 'Mark as read' });
   expect((retry as HTMLButtonElement).disabled).toBe(false);
-  expect(retry.closest('article')?.textContent).toContain('Compass could not save that change.');
+  expect(retry.closest('article')?.textContent).toContain(declined);
 });
 
 it('warns the reader when a pre-save snapshot arrives during Saving and the next refresh fails', async () => {
@@ -250,6 +253,54 @@ it('warns the reader when a pre-save snapshot arrives during Saving and the next
   expect((dismiss as HTMLButtonElement).disabled).toBe(true);
 });
 
+it.each([true, false])(
+  'offers retry only while Undo is available (board disables before reply=%s)',
+  async (beforeReply) => {
+    const page = mountShell({ hash: '#n=attention', data: board });
+    await page.settle();
+    let refuse: () => void = () => undefined;
+    vi.spyOn(page.shell.runtime.client, 'postDismiss')
+      .mockResolvedValueOnce(reply(true))
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            refuse = () => resolve({ kind: 'http-error', status: 503, body: null });
+          }),
+      );
+    const settled = () =>
+      waitFor(() => expect(page.shell.runtime.store.getSnapshot().pending).toHaveLength(0));
+    const refresh = async (dismiss: boolean) => {
+      page.backend.data = { ...board, dismiss };
+      await act(async () => void (await page.shell.runtime.refresh()));
+    };
+    const receipt = () => document.querySelector('[data-next-dismiss-receipt]');
+    page.backend.data = { ...board, sessions: [] };
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
+    await settled();
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    if (beforeReply) await refresh(false);
+    refuse();
+    await settled();
+    if (!beforeReply) {
+      expect(receipt()?.textContent).toContain(retryUndo);
+      await refresh(false);
+    }
+    await page.go('#n=sessions');
+    await page.go('#n=attention');
+    expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
+    expect(receipt()?.textContent).toContain('Dismissals are unavailable.');
+    expect(receipt()?.textContent).not.toMatch(/try .*again/i);
+    expect(document.getElementById('next-cockpit-cue-status')?.textContent).toBe(
+      'The board declined Undo.',
+    );
+    await refresh(true);
+    expect(receipt()?.textContent).toContain(retryUndo);
+    expect(screen.getByRole('button', { name: 'Undo' }).getAttribute('aria-disabled')).not.toBe(
+      'true',
+    );
+  },
+);
+
 it('lets the reader retry the right Undo when two projects have the same title', async () => {
   const page = mountShell({
     hash: '#n=attention',
@@ -266,19 +317,23 @@ it('lets the reader retry the right Undo when two projects have the same title',
   await click(screen.getAllByRole('button', { name: 'Dismiss' })[0]);
   post.mockResolvedValueOnce(reply(false));
   await click(screen.getByRole('button', { name: 'Undo' }));
-  expect(document.querySelector('[data-next-dismiss-receipt]')?.textContent).toContain(
-    'Compass could not save that change.',
+  const undoReceipt = screen
+    .getByRole('button', { name: 'Undo' })
+    .closest('[data-next-dismiss-receipt]');
+  expect(undoReceipt?.textContent).toContain(retryUndo + ' ' + refreshBoard);
+  expect(screen.getByRole('button', { name: 'Undo' }).getAttribute('aria-disabled')).not.toBe(
+    'true',
   );
-  expect(
-    screen.getByRole('button', { name: 'Undo' }).closest('[data-next-dismiss-receipt]')
-      ?.textContent,
-  ).toContain('press Refresh');
-  await click(screen.getAllByRole('button', { name: 'Dismiss' })[1]);
+  const saving = click(screen.getAllByRole('button', { name: 'Dismiss' })[1]);
+  expect(undoReceipt?.textContent).not.toContain('try Undo again now');
+  await saving;
+  expect(undoReceipt?.textContent).toContain(retryUndo);
   expect(screen.getAllByRole('button', { name: 'Undo' })).toHaveLength(2);
   const undo = (project: string) =>
     screen.getByRole('button', { name: 'Undo', description: 'Finish the migration · ' + project });
   expect(undo('web')).toBeVisible();
   await click(undo('api'));
+  expect(undoReceipt?.textContent).not.toContain('try Undo again now');
   expect(post).toHaveBeenNthCalledWith(4, { harness: 'claude', sid: 'dirty', clear: false });
 });
 
@@ -418,7 +473,7 @@ it.each([
   page.backend.data = { ...board, sessions: [clean] };
   await act(async () => void (await page.shell.runtime.refresh()));
   expect(document.querySelector('[data-next-dismiss-receipt]')).toBeNull();
-  expect(screen.queryByText('Compass could not save that change.')).toBeNull();
+  expect(screen.queryByText(declined)).toBeNull();
 });
 
 it('keeps the reader’s saved Undo across a refresh when its reply was lost', async () => {
@@ -448,7 +503,7 @@ it('keeps the reader’s Undo after a successful refresh and a different rejecte
   await waitFor(() => expect(page.shell.runtime.store.getSnapshot().pending).toHaveLength(0));
   expect(screen.queryByRole('button', { name: 'Dismiss' })).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Mark as read' }));
-  await screen.findAllByText('Compass could not save that change.');
+  await screen.findAllByText(declined);
   fireEvent.click(screen.getByRole('button', { name: 'Mark as read' }));
   await waitFor(() => expect(page.shell.runtime.store.getSnapshot().pending).toHaveLength(0));
   expect(post).toHaveBeenCalledTimes(3);
@@ -487,16 +542,23 @@ it('shows the reader a late dismissal and its warning on returning to Needs you'
 });
 
 it.each([
-  { kind: 'http-error', status: 503, body: null },
-  { kind: 'ok', status: 200, revision: '', body: { ok: false } },
-] as const)('tells the reader when the server refuses a save ($kind)', async (result) => {
-  const page = mountShell({ hash: '#n=attention', data: board });
-  await page.settle();
-  vi.spyOn(page.shell.runtime.client, 'postDismiss').mockResolvedValue(result);
-  fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
-  await screen.findAllByText('Compass could not save that change.');
-  expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
-});
+  { name: 'Dismiss', result: { kind: 'http-error', status: 503, body: null } },
+  { name: 'Dismiss', result: { kind: 'ok', status: 200, revision: '', body: { ok: false } } },
+  { name: 'Mark as read', result: reply(false) },
+] as const)(
+  'tells the reader they can retry $name when the board declines the save ($result.kind)',
+  async ({ name, result }) => {
+    const page = mountShell({ hash: '#n=attention', data: board });
+    await page.settle();
+    vi.spyOn(page.shell.runtime.client, 'postDismiss').mockResolvedValue(result);
+    const button = screen.getByRole<HTMLButtonElement>('button', { name });
+    fireEvent.click(button);
+    await waitFor(() => expect(button.closest('article')?.textContent).toContain(declined));
+    expect(button.disabled).toBe(false);
+    expect(document.querySelector('[data-next-dismiss-receipt] p')?.textContent).toBe(declined);
+    expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
+  },
+);
 
 it('retires Undo when the dismissed session resumes while the reader is away', async () => {
   const row = { ...flagged, last_activity: 901 };

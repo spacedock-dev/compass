@@ -682,7 +682,9 @@ On 2026-12-20 the page grew by 280 bytes to 2,687,971 bytes compared with main, 
 
 On 2026-12-20 the page grew by 508 bytes to 2,688,479 bytes compared with main so Needs you waits for a refreshed board after a lost reply and clears the retry warning when the update appears.
 
-The packaged page may be at most **2,688,479 bytes**.
+On 2026-12-20 the page grew by 268 bytes to 2,688,747 bytes compared with main at c6cf9f746 to explain when a reader can retry Undo and when Refresh updates the board.
+
+The packaged page may be at most **2,688,747 bytes**.
 
 Codex Steer back, delivery hints, hold receipts and source-backed goal saves package at 2,539,575
 bytes on Node 26.10.0 and pnpm 12.19.0.

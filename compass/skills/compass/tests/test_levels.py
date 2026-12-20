@@ -1265,6 +1265,78 @@ class RecordedCreationTest(unittest.TestCase):
                 self.assert_creation(facts, "PR #2 is open", still_open)
                 self.assert_creation(facts, "PR #2 was created", True)
 
+    def test_the_reader_sees_a_closed_or_merged_pr_when_help_is_off(self) -> None:
+        for command, output, still_open in (
+            ("gh pr close -dRa/b --help=false 2", "Closed", False),
+            ("gh pr close -dRa/b --help=F 2", "Closed", False),
+            ('gh pr close -Ra/b 2 --delete-branch="$delete" --help=false', "Closed", False),
+            ('gh pr close -Ra/b 2 -dc"$note" --help=false', "Closed", False),
+            ('gh pr close -Ra/b 2 --comment="$note" --help=false', "Closed", False),
+            ("gh pr merge -sdRa/b 2 --help=false", "Merged pull request a/b#2", False),
+            ("gh pr merge -sdRa/b 2 --help=false", "Queued", True),
+            ("gh pr close -dRc/d --help=false 2", "Closed", True),
+            ("env X=1 rtk /bin/gh pr close -R a/b --help='0' -- 2", "Closed", False),
+            ("gh pr close -Ra/b --help --help=false 2", "Closed", False),
+            ("gh pr close -Ra/b --help=false --help 2", "", True),
+            ("gh pr close -Ra/b --help=true 2", "", True),
+            ("gh pr close -Ra/b -h=false 2", "", True),
+            ("gh pr close -Ra/b -- 2 --help=false", "", True),
+            ("gh pr close -Ra/b 2 --duplicate-of 3", "Closed", True),
+        ):
+            with self.subTest(command=command, output=output):
+                facts = self.commands(
+                    ("gh pr create -R a/b", "https://github.com/a/b/pull/2"),
+                    (command, output),
+                    remote=("github.com", "c/d"),
+                    codex="merge" in command,
+                )
+                self.assert_creation(facts, "PR #2 is open", still_open)
+                self.assert_creation(facts, "PR #2 was created", True)
+
+    def test_the_reader_keeps_open_claims_when_a_flag_can_select_help_or_another_repo(self) -> None:
+        pr_usage = (
+            "Close a pull request\n\nUSAGE\n  gh pr close {<number> | <url> | <branch>} [flags]"
+        )
+        issue_usage = "Close issue\n\nUSAGE\n  gh issue close {<number> | <url>} [flags]"
+        for command, output, kind in (
+            ('flag=help; gh pr close 2 -Ra/b --help=false --"$flag"', pr_usage, "pr"),
+            ('flag=help; gh issue close 2 -Ra/b --duplicate-of 3 --"$flag"', issue_usage, "issue"),
+            ('env X=1 rtk /bin/gh pr close -d"${flag}" --help=false -- 2', pr_usage, "pr"),
+            ('gh pr close 2 --"$selector"=c/d --help=false', "Closed", "pr"),
+        ):
+            for codex in (True, False):
+                with self.subTest(command=command, codex=codex):
+                    path, label = ("pull", "PR") if kind == "pr" else ("issues", "Issue")
+                    facts = self.commands(
+                        (f"gh {kind} create -R a/b", f"https://github.com/a/b/{path}/2"),
+                        (command, output),
+                        remote=("github.com", "a/b"),
+                        codex=codex,
+                    )
+                    self.assert_creation(facts, f"{label} #2 is open", True)
+                    self.assert_creation(facts, f"{label} #2 was created", True)
+
+    def test_the_reader_sees_only_the_duplicate_issue_as_closed(self) -> None:
+        for command, still_open in (
+            ("gh issue close 2 --repo=a/b --duplicate-of 3", False),
+            ('gh issue close 2 -Ra/b -r"$reason"', False),
+            ("gh issue close 2 --repo=a/b --duplicate-of=3", False),
+            ("gh issue close --duplicate-of=3 -Ra/b 2", False),
+            ("gh issue delete 2 -Ra/b --duplicate-of 3", True),
+            ("gh issue close --duplicate-of '3' -Ra/b -- 2", False),
+            ("gh issue close 3 --repo=a/b --duplicate-of 2", True),
+            ("gh issue close 2 --repo=c/d --duplicate-of 3", True),
+            ("gh issue close -Ra/b -- 2 --duplicate-of 3", True),
+        ):
+            with self.subTest(command=command):
+                facts = self.commands(
+                    ("gh issue create", "https://github.com/a/b/issues/2"),
+                    (command, "Closed"),
+                    codex=True,
+                )
+                self.assert_creation(facts, "Issue #2 is open", still_open)
+                self.assert_creation(facts, "Issue #2 was created", True)
+
     def test_the_reader_keeps_an_open_issue_when_gh_repo_names_another_checkout(self) -> None:
         facts = self.commands(
             ("gh issue create -R a/b", "https://github.com/a/b/issues/2"),
