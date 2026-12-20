@@ -286,7 +286,10 @@ def redact_google_screen(payload: bytes) -> bytes:
     try:
         text = payload.decode("utf-8")
     except UnicodeDecodeError as error:
-        raise abstention_ledger.LedgerError("the Google screen must be UTF-8 text") from error
+        raise abstention_ledger.LedgerError(
+            "The Google screen must be UTF-8 text. Save the screen as UTF-8 "
+            "and run redact_google_screen."
+        ) from error
     return _screen_text(text).encode("utf-8")
 
 
@@ -386,11 +389,17 @@ def _google_send_inventory(
     # A bytes subclass can override decode or equality but its buffer is the data hashed.
     snapshot = tuple(p if type(p) is bytes else memoryview(p).tobytes() for p in snapshot)
     if any(redact_google_screen(payload) != payload for payload in snapshot):
-        raise abstention_ledger.LedgerError("redact the Google screens before approval")
+        raise abstention_ledger.LedgerError(
+            "You must redact the Google screens. "
+            "Run redact_google_screen on each screen before prepare_google_send."
+        )
     if purpose == "blind-marking" and any(
         not _screen_eligible(payload.decode("utf-8")) for payload in snapshot
     ):
-        raise abstention_ledger.LedgerError("screening withheld a blind-marking screen")
+        raise abstention_ledger.LedgerError(
+            "Screening withheld a blind-marking screen. "
+            "Check that the screen contains reviewable text after redaction."
+        )
     return snapshot, {
         "v": 1,
         "provider": "Google",
@@ -486,7 +495,9 @@ def consume_google_send(
     }
     if abstention_ledger.digest(approved) != abstention_ledger.digest(expected_receipt):
         raise abstention_ledger.LedgerError(
-            "the Google payload digests or send binding differ from approval"
+            "The Google payload digests or send binding differ from approval. "
+            "Compare the screens and send settings with the approved inventory. "
+            "Do not replay a consumed send."
         )
     _google_send_receipt(
         path,

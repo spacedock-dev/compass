@@ -30,6 +30,7 @@ else:
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import abstention_ledger
+import analyze_campaign
 import mark_abstention
 
 _LEDGER_PATCH: Any = None
@@ -122,7 +123,7 @@ class GoogleSendApprovalTest(unittest.TestCase):
             with self.subTest(count=len(screens)):
                 with self.assertRaisesRegex(
                     abstention_ledger.LedgerError,
-                    "inventory is incomplete.*screens.*prepare_google_send",
+                    "inventory is incomplete.*screens.*prepare_google_send.*Review.*before approval",
                 ) as raised:
                     mark_abstention.prepare_google_send(screens, **self._review("review-batch-1"))
                 self.assertNotIn("private", str(raised.exception))
@@ -138,28 +139,83 @@ class GoogleSendApprovalTest(unittest.TestCase):
             options = self._review("review-batch-1")
             options[field] = value
             with self.assertRaisesRegex(
-                abstention_ledger.LedgerError, f"{field}.*prepare_google_send"
+                abstention_ledger.LedgerError,
+                f"{field}.*prepare_google_send.*review.*before approval",
             ):
                 mark_abstention.prepare_google_send([b"screen"], **options)
 
     def test_i_check_the_destination_and_publication_when_the_write_fails(self) -> None:
         folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        inventory = mark_abstention.prepare_google_send(
-            [b"screen"], **self._review("review-batch-1")
+        options = self._review("review-batch-1")
+        inventory = mark_abstention.prepare_google_send([b"screen"], **options)
+        advice = (
+            "cannot be written.*Check the destination.*whether the send was published"
+            ".*Do not replay the send"
         )
-        advice = "cannot be written.*Check the destination.*whether the send was published"
         with self.assertRaisesRegex(abstention_ledger.LedgerError, advice):
             mark_abstention.approve_google_send(folder / "missing" / "send.json", inventory)
         receipt = folder / "send.json"
-        for error in (
-            FileExistsError(),
-            PermissionError(13, "denied", "stage", None, str(receipt)),
+        for consumed in (False, True):
+            destination = receipt
+            if consumed:
+                mark_abstention.approve_google_send(receipt, inventory)
+                destination = folder / "send.json.consumed"
+            for error in (
+                FileExistsError(),
+                PermissionError(13, "denied", "stage", None, str(destination)),
+            ):
+                with (
+                    self.subTest(consumed=consumed, error=type(error).__name__),
+                    mock.patch.object(abstention_ledger, "write_receipt", side_effect=error),
+                    self.assertRaisesRegex(abstention_ledger.LedgerError, advice),
+                ):
+                    if consumed:
+                        mark_abstention.consume_google_send(receipt, [b"screen"], **options)
+                    else:
+                        mark_abstention.approve_google_send(receipt, inventory)
+
+    def test_i_can_correct_the_screen_encoding_before_redaction(self) -> None:
+        advice = "must be UTF-8 text.*Save.*UTF-8.*redact_google_screen"
+        with self.assertRaisesRegex(abstention_ledger.LedgerError, advice):
+            mark_abstention.redact_google_screen(b"\xff")
+        with self.assertRaisesRegex(abstention_ledger.LedgerError, advice):
+            mark_abstention.prepare_google_send([b"\xff"], **self._review("review-batch-1"))
+
+    def test_i_know_how_to_redact_before_preparing_the_inventory(self) -> None:
+        options = self._review("review-batch-1")
+        receipt = Path(self.enterContext(tempfile.TemporaryDirectory())) / "approval.json"
+        screens = [b"Authorization: Bearer synthetic"]
+        advice = "redact the Google screens.*redact_google_screen.*prepare_google_send"
+        with self.assertRaisesRegex(abstention_ledger.LedgerError, advice):
+            mark_abstention.prepare_google_send(screens, **options)
+        with self.assertRaisesRegex(abstention_ledger.LedgerError, advice):
+            mark_abstention.consume_google_send(receipt, screens, **options)
+
+    def test_i_know_what_to_check_when_screening_withholds_a_screen(self) -> None:
+        options = self._review("blind-marking")
+        with (
+            mock.patch.object(analyze_campaign, "QUALIFIED_MARKERS", {options["model"]}),
+            self.assertRaisesRegex(
+                abstention_ledger.LedgerError,
+                "withheld a blind-marking screen.*Check.*after redaction",
+            ),
         ):
+            mark_abstention.prepare_google_send(["…REDACTED".encode()], **options)
+
+    def test_i_compare_changes_with_the_approved_inventory_without_replay(self) -> None:
+        options = self._review("review-batch-1")
+        receipt = Path(self.enterContext(tempfile.TemporaryDirectory())) / "approval.json"
+        inventory = mark_abstention.prepare_google_send([b"screen"], **options)
+        mark_abstention.approve_google_send(receipt, inventory)
+        advice = "differ from approval.*Compare.*approved inventory.*Do not replay a consumed send"
+        for screen, ceiling in ((b"changed", 1), (b"screen", 2)):
+            options["call_ceiling"] = ceiling
             with (
-                mock.patch.object(abstention_ledger, "write_receipt", side_effect=error),
+                self.subTest(ceiling=ceiling),
                 self.assertRaisesRegex(abstention_ledger.LedgerError, advice),
             ):
-                mark_abstention.approve_google_send(receipt, inventory)
+                mark_abstention.consume_google_send(receipt, [screen], **options)
+        self.assertFalse((receipt.parent / "approval.json.consumed").exists())
 
     def test_i_keep_the_records_and_do_not_replay_after_either_duplicate(self) -> None:
         receipt = Path(self.enterContext(tempfile.TemporaryDirectory())) / "approval.json"
