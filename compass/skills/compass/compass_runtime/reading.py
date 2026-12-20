@@ -1693,6 +1693,7 @@ class Job:
     sealed: bool = False
     notice: reading_policy.Notice | None = None
     permission: reading_policy.LongPermission | None = None
+    launch: supervise.Launch = field(default_factory=supervise.Launch, repr=False)
     # Encoded private snapshots cannot share mutable dictionaries with a caller.
     _long_plan: str | None = field(default=None, repr=False)
     _long_progress: str | None = field(default=None, repr=False)

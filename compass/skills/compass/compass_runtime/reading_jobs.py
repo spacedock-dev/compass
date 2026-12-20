@@ -120,6 +120,7 @@ class Hooks:
 
     def __init__(self, application: Application, job: reading.Job) -> None:
         self._application = application
+        self.launch = job.launch
         self._job = job
         self._key = f"{job.harness}:{job.sid}"
         # Whether the reader's capacity went: set at the reservation, so an
@@ -213,6 +214,7 @@ class Hooks:
         A Cancel that came before the handover found no group to kill, so it
         is killed here, at once.
         """
+        self.launch.on_spawn(group)
         if reading.hand_over(self._job, group):
             group.cancel()
         self.phase(reading.PHASE_WAITING)
@@ -357,10 +359,13 @@ def cancel(application: Application, session_key: str, job_id: str) -> bool:
     return True
 
 
-def pause_all(application: Application, permission: reading_policy.LongPermission | None) -> None:
+def pause_all(
+    application: Application, permission: reading_policy.LongPermission | None
+) -> list[supervise.Launch]:
     """Cancel ordinary jobs admitted no later than this pause's revoked epoch."""
+    launches: list[supervise.Launch] = []
     if permission is None:
-        return
+        return launches
     for key, snapshot in reading.published_jobs(application.config).items():
         if snapshot.get("mode") == "long":
             continue
@@ -373,7 +378,10 @@ def pause_all(application: Application, permission: reading_policy.LongPermissio
             job.permission.lineage == permission.lineage
             and job.permission.epoch <= permission.epoch
         ):
+            job.launch.stop()
+            launches.append(job.launch)
             cancel(application, key, job.id)
+    return launches
 
 
 def _run(application: Application, job: reading.Job, compose: Callable[[Hooks], Outcome]) -> None:

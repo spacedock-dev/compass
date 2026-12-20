@@ -16,7 +16,14 @@ import { PROMPT_SOURCES } from '../sessions/intent';
 import { askForReading, cancelReading, readingOff, readingOn } from './actions';
 import { useDrift } from './context';
 import type { Board } from './flip';
-import { readingsOff, disclosureParts, readingJob, checkRouteRefusal, withheldAge } from './route';
+import {
+  readingsOff,
+  policyReason,
+  disclosureParts,
+  readingJob,
+  checkRouteRefusal,
+  withheldAge,
+} from './route';
 import {
   absenceAttr,
   CANCEL_FAILED,
@@ -24,7 +31,6 @@ import {
   JOB_NOTE_SO_FAR,
   JOB_TITLE,
   JOB_TITLE_AGAIN,
-  READINGS_OFF,
   MODEL_PAUSE_EXPLANATION,
   WHY_OFF,
   SEND_SETTINGS_CHANGED,
@@ -243,6 +249,7 @@ export function ReadingControl({
   const route = model.route;
   const provider = route?.['provider'] ? String(route['provider']) : '';
   const off = readingsOff(payload);
+  const pausedReason = policyReason(payload['reading']);
   /* What an analysis will read, under the control, and only where a press could read it: a provider, no
      refusal beside it, saved words, and words given before any observed end, which the server withholds by
      the same time the later-direction floor does. */
@@ -288,7 +295,7 @@ export function ReadingControl({
       <>
         <JobBox job={job} running={running} again={kept} />
         {said(answered)}
-        {off ? said(READINGS_OFF) : null}
+        {off ? said(pausedReason) : null}
         <ReadingNotice />
       </>
     );
@@ -304,7 +311,7 @@ export function ReadingControl({
       <>
         <div className="next-cockpit-reading-ask next-cockpit-reading-ask--none">
           <NoReader reason={noReader} />
-          {off ? <p className="next-cockpit-reading-why">{READINGS_OFF}</p> : null}
+          {off ? <p className="next-cockpit-reading-why">{pausedReason}</p> : null}
         </div>
         {said(answered === noReader ? '' : answered)}
         {model.latestCheckWithheld ? <ReadingOutcome unless={noReader} /> : null}
@@ -316,7 +323,7 @@ export function ReadingControl({
      it renders exactly once. The press is still announced, because this node carries `role="status"` when it
      is the refusal. */
   /* Pausing is the reader's durable answer even when another refusal also applies. */
-  const refusalText = off ? READINGS_OFF : reason;
+  const refusalText = off ? pausedReason : reason;
   const refused = refusalText ? (
     <>
       <p

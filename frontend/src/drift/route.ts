@@ -22,6 +22,7 @@ import { openedWithControl, promptCandidate } from '../sessions/intent';
 import {
   ANNOTATIONS_OFF,
   MODEL_OFF,
+  pendingPause,
   READINGS_OFF,
   MODEL_UNREAD,
   NO_WORDS,
@@ -141,7 +142,8 @@ export function policyReason(policy: unknown, nowMs: number = Date.now()): strin
   if (policy['reason'] === 'store-unavailable') {
     return 'Reading permission or its daily budget could not be read or saved. Restore access to the Compass store before checking progress.';
   }
-  if (policy['off'] === true || policy['reason'] === 'model-calls-paused') return READINGS_OFF;
+  if (policy['off'] === true || policy['reason'] === 'model-calls-paused')
+    return pendingPause(policy['pause_pending']) || READINGS_OFF;
   if (policy['reason'] === 'daily-cap') {
     const at = nextNumber(policy['retry_at']);
     return at === null

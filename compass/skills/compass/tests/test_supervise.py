@@ -373,6 +373,23 @@ class SupervisedRunTest(unittest.TestCase):
         self.assertEqual(pid, group)
         self.assertNotEqual(os.getpgrp(), group)
 
+    @unittest.skipIf(sys.platform == "win32", "POSIX process group")
+    def test_a_reader_who_pauses_before_a_failed_kill_withholds_the_prompt(self) -> None:
+        out = self.home / "prompt.txt"
+        with (
+            out.open("w") as handle,
+            mock.patch.object(supervise, "kill_group", return_value=False),
+        ):
+            supervise.run(
+                [sys.executable, "-c", "import sys; print(len(sys.stdin.read()))"],
+                input="private prompt",
+                stdout=handle,
+                text=True,
+                timeout=5,
+                on_spawn=lambda group: group.cancel(),
+            )
+        self.assertEqual("0", out.read_text().strip())
+
     def test_a_long_prompt_arrives_whole_on_stdin(self) -> None:
         out = self.home / "length.txt"
         prompt = "x" * 16_384

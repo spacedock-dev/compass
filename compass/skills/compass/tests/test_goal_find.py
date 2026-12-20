@@ -29,6 +29,7 @@ from compass_runtime import (
     http_api,
     live_monitor,
     project_context,
+    reading_long_coordinator,
     reading_policy,
     session_outline,
 )
@@ -445,8 +446,72 @@ class FindGoalRouteTest(unittest.TestCase):
         finally:
             conn.close()
 
+    @staticmethod
+    def _seen(config: Any) -> str:
+        return reading_policy.status(config, now=NOW).get("pause_id", "0")
+
     def _used(self, config: Any) -> int:
         return reading_policy.status(config, now=NOW)["used"]
+
+    def test_a_reader_on_a_spent_day_is_refused_before_compass_reads_prompts(self) -> None:
+        config, state = self._runtime()
+        with (
+            self._model() as calls,
+            self._serving(self._app(config, state)) as port,
+            mock.patch.object(reading_policy, "DAILY_CAP", 1),
+            mock.patch.object(http_api._RequestHandler, "_goal_find_prompts") as prompts,
+        ):
+            reading_policy.reserve(config, now=NOW)
+            status, body = self._post(port, self._press())
+            self.assertEqual((429, "daily-cap"), (status, body["reading"]["reason"]))
+            prompts.assert_not_called()
+            self.assertEqual([], calls)
+
+    def test_a_reader_keeps_the_saved_goal_when_a_summary_arrives_while_paused(self) -> None:
+        config, state = self._runtime()
+        runner = mock.Mock(side_effect=self._answer_summary)
+        with self._summary(config, state, runner, lambda _: sys.executable) as port:
+            self.assertEqual(200, self._summarize(port)[0])
+            saved = runtime_observer.read_sidecar(config, "claude", "s1")
+            self.assertIn("Synthetic answer", str(saved))
+            self._change_direction(config)
+            self._switch(port, "off")
+            self._assert_stopped(self._summarize(port, self._seen(config)))
+            self.assertEqual(saved, runtime_observer.read_sidecar(config, "claude", "s1"))
+            runner.assert_called_once()
+
+    def test_a_reader_with_annotations_off_can_request_a_fresh_summary_after_resume(self) -> None:
+        config, state = self._runtime(annotations_enabled=False)
+        runner = mock.Mock(side_effect=self._answer_summary)
+        with self._summary(config, state, runner, lambda _: sys.executable) as port:
+            self._switch(port, "off")
+            self._switch(port, "on")
+            _, board = self._post(port, None, path="/api/data?all=1")
+            self._assert_stopped(self._summarize(port))
+            status, body = self._summarize(port, board["summaries"]["pause_id"])
+            self.assertEqual(200, status)
+            self.assertIn("Synthetic answer", str(body))
+            runner.assert_called_once()
+
+    def test_a_reader_must_press_again_after_resume_for_either_goal_action(self) -> None:
+        config, state = self._runtime()
+        runner = mock.Mock(side_effect=self._answer_summary)
+        with self._summary(config, state, runner, lambda _: sys.executable) as port:
+            for _ in range(2):
+                old = self._seen(config)
+                self._switch(port, "off")
+                self._switch(port, "on")
+                _, board = self._post(port, None, path="/api/data?all=1")
+                self._assert_stopped(self._post(port, self._press(pause_id=old)))
+                self._assert_stopped(self._summarize(port, old))
+                runner.assert_not_called()
+                self.assertEqual(0, self._used(config))
+                self.assertIsNone(runtime_observer.read_sidecar(config, "claude", "s1"))
+            fresh = board["reading"]["pause_id"]
+            self.assertEqual(200, self._post(port, self._press(pause_id=fresh))[0])
+            self.assertEqual(200, self._summarize(port, fresh)[0])
+            runner.assert_called_once()
+            self.assertEqual(1, self._used(config))
 
     def test_a_press_runs_one_call_charges_one_and_answers_the_goal(self) -> None:
         config, state = self._runtime()
@@ -497,9 +562,9 @@ class FindGoalRouteTest(unittest.TestCase):
         ):
             yield port
 
-    def _summarize(self, port: int) -> tuple[int, Any]:
+    def _summarize(self, port: int, pause_id: str = "0") -> tuple[int, Any]:
         route = "/api/project-context?project=proj&session=claude:s1&refresh=1&observer_model=1"
-        return self._post(port, None, path=route)
+        return self._post(port, None, path=f"{route}&pause_id={pause_id}")
 
     def _switch(self, port: int, consent: str) -> bool:
         setting = {"press": True, "observer_model": 1, "consent": consent}
@@ -550,7 +615,7 @@ class FindGoalRouteTest(unittest.TestCase):
                 pending = pool.submit(self._post, port, self._press())
             self._assert_stopped(pending.result())
             self.assertEqual((0, 0), (len(calls), self._used(config)))
-            status, body = self._post(port, self._press())
+            status, body = self._post(port, self._press(pause_id=self._seen(config)))
             self.assertEqual((200, CLEAR["goal"]), (status, body["found"]["goal"]))
             self.assertIn("notice", body)
             self.assertEqual((1, 1), (len(calls), self._used(config)))
@@ -579,7 +644,7 @@ class FindGoalRouteTest(unittest.TestCase):
             self._assert_stopped(pending.result())
             runner.assert_not_called()
             self.assertIsNone(runtime_observer.read_sidecar(config, "claude", "s1"))
-            status, body = self._summarize(port)
+            status, body = self._summarize(port, self._seen(config))
             self.assertEqual(200, status)
             self.assertIn("Synthetic answer", str(body))
             self.assertIn("notice", body["observer_model"])
@@ -632,7 +697,9 @@ class FindGoalRouteTest(unittest.TestCase):
             for owner, name in ((runtime_reading_route, "resolve"), (reading_policy, "reserve")):
                 with self.subTest(name=name):
                     with self._pause_at(port, owner, name, resume=True) as pool:
-                        pending = pool.submit(self._post, port, self._press())
+                        pending = pool.submit(
+                            self._post, port, self._press(pause_id=self._seen(config))
+                        )
                     self.assertEqual((0, 0), (len(calls), self._used(config)))
                     self._assert_stopped(pending.result())
 
@@ -969,7 +1036,9 @@ class FindGoalRouteTest(unittest.TestCase):
                         self.assertTrue(reached.wait(5))
                         self.assertTrue(self._switch(port, "off"))
                         self.assertFalse(self._switch(port, "on"))
-                        status, body = self._post(port, self._press(sid="s2"))
+                        status, body = self._post(
+                            port, self._press(sid="s2", pause_id=self._seen(config))
+                        )
                         self.assertEqual(200, status)
                         self.assertIn("notice", body)
                     self._assert_stopped(first.result())
@@ -1074,7 +1143,7 @@ class FindGoalRouteTest(unittest.TestCase):
             )
             self.assertEqual([], runs)
             notices = reading_policy.status(config, now=NOW)["notices"]
-            status, body = self._summarize(port)
+            status, body = self._summarize(port, self._seen(config))
             self.assertEqual(200, status)
             self.assertEqual(1, len(runs))
             self.assertIn("notice", body["observer_model"])
@@ -1168,6 +1237,77 @@ class FindGoalRouteTest(unittest.TestCase):
             self.assertEqual((409, "stopped-by-pause"), (status, body["reason"]))
             self.assertEqual(1, self._post(port, None, path="/api/data")[1]["reading"]["used"])
         self.assertEqual(1, self._used(config))
+
+    def test_a_reader_sees_pause_hold_when_a_search_is_still_starting(self) -> None:
+        config, state = self._runtime()
+        with self._held_find(config, state) as (port, _, release, _launch):
+            try:
+                status, body = self._post(
+                    port,
+                    {"consent": "off", "press": True, "observer_model": 1},
+                    path="/api/reading",
+                )
+                self.assertEqual(200, status)
+                self.assertTrue(body["reading"]["off"])
+                self.assertEqual("search", body["reading"]["pause_pending"])
+                _, board = self._post(port, None, path="/api/data?all=1")
+                self.assertEqual("search", board["summaries"]["pause_pending"])
+                self.assertEqual("search", board["reading"]["pause_pending"])
+            finally:
+                release.set()
+        self.assertNotIn("pause_pending", reading_policy.status(config, now=NOW))
+
+    def test_a_reader_waits_for_an_in_progress_prompt_even_if_the_kill_fails(self) -> None:
+        config, state = self._runtime()
+        group = runtime_supervise.Group(mock.Mock())
+        entered, finish = threading.Event(), threading.Event()
+        stream = mock.Mock()
+
+        def write(_data: str) -> None:
+            entered.set()
+            finish.wait(8)
+
+        stream.write.side_effect = write
+        with (
+            mock.patch.object(group, "_kill", return_value=False),
+            self._serving(self._app(config, state)) as port,
+            ThreadPoolExecutor(1) as pool,
+            self.assertRaises(reading_policy.GoalStoppedError),
+            reading_policy.goal_call(config) as call,
+        ):
+            call.on_spawn(group)
+            pool.submit(runtime_supervise._feed, stream, "synthetic", group)
+            try:
+                self.assertTrue(entered.wait(5))
+                status, body = self._post(
+                    port,
+                    {"consent": "off", "press": True, "observer_model": 1},
+                    path="/api/reading",
+                )
+            finally:
+                finish.set()
+        self.assertEqual((200, "search"), (status, body["reading"].get("pause_pending")))
+        self.assertNotIn("pause_pending", reading_policy.status(config, now=NOW))
+
+    def test_a_reader_is_warned_when_registration_fails_after_find_starts(self) -> None:
+        config, state = self._runtime()
+        group = mock.Mock()
+        group.cleanup_complete.return_value = False
+
+        def fail(_group: Any) -> None:
+            reading_policy.pause(config, now=NOW)
+            raise OSError("registration failed")
+
+        with (
+            self._model(block=lambda attach, runner: runner(["fake"], on_spawn=attach)),
+            mock.patch.object(runtime_supervise, "_spawn", return_value=group),
+            mock.patch.object(runtime_supervise, "_LIVE") as live,
+            self._serving(self._app(config, state)) as port,
+        ):
+            live.add.side_effect = fail
+            status, body = self._post(port, self._press())
+            self.assertEqual((409, "unstopped-after-pause"), (status, body["reason"]))
+            self.assertTrue(group.cancel.called)
 
     def test_a_reader_cannot_see_pause_confirmed_while_a_goal_cli_is_starting(self) -> None:
         self._pause_launch("starting")
@@ -1299,6 +1439,25 @@ class FindGoalRouteTest(unittest.TestCase):
             status, body = find.result(timeout=5)
             self.assertEqual((409, "stopped-by-pause"), (status, body["reason"]))
 
+    def test_a_reader_who_resumes_before_the_job_sweep_keeps_the_new_live_check(self) -> None:
+        config, state = self._runtime()
+        fresh = live_monitor._Running()
+        key = live_monitor._key(config, "claude:new")
+        sweep = reading_long_coordinator.stop_all
+
+        def resume(*args: Any, **kwargs: Any) -> Any:
+            self.assertFalse(self._switch(port, "on"))
+            live_monitor._RUNNING[key] = fresh
+            return sweep(*args, **kwargs)
+
+        with (
+            self._serving(self._app(config, state)) as port,
+            mock.patch.dict(live_monitor._RUNNING, {}),
+            mock.patch.object(reading_long_coordinator, "stop_all", resume),
+        ):
+            self.assertFalse(self._switch(port, "off"))
+            self.assertFalse(fresh.cancelled)
+
     def test_a_reader_stops_the_live_monitor_while_find_is_still_starting(self) -> None:
         config, state = self._runtime()
         tick = live_monitor._Running()
@@ -1353,7 +1512,9 @@ class FindGoalRouteTest(unittest.TestCase):
                     one = pause()
                     pool.submit(register).result(timeout=5)
                     two = pause()
-                    self.assertEqual([None, None], launch.timeouts)
+                    self.assertEqual(2, len(launch.timeouts))
+                    for limit in launch.timeouts:
+                        self.assertIsNotNone(limit)
                     self.assertFalse(one.done())
                     release.set()
                     self.assertTrue(one.result(timeout=2))
@@ -1604,7 +1765,7 @@ class FindGoalRouteTest(unittest.TestCase):
             self.assertEqual(1, execute.call_count)
             self.assertEqual(1, self._used(config))
             with self._model():
-                self.assertEqual(200, self._post(port, self._press())[0])
+                self.assertEqual(200, self._post(port, self._press(pause_id=self._seen(config)))[0])
             self.assertEqual(2, self._used(config))
 
     def test_nothing_runs_without_a_press(self) -> None:

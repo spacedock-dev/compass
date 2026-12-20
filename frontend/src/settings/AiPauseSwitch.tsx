@@ -11,7 +11,7 @@ export function AiPauseSwitch({
 }: {
   readonly children?: (paused: boolean | null) => ReactNode;
 }) {
-  const { ctx, paused, fresh, pending } = useAiPause();
+  const { ctx, paused, fresh, pending, warning } = useAiPause();
   const [failure, setFailure] = useState('');
   const id = useId();
   const label = paused ? GLOSSARY.resumeAi.plain : GLOSSARY.pauseAi.plain;
@@ -62,6 +62,7 @@ export function AiPauseSwitch({
       {pending || failure ? (
         <p role="status">{pending ? 'Saving the AI pause preference…' : failure}</p>
       ) : null}
+      {warning ? <p role="status">{warning}</p> : null}
       {children?.(paused)}
     </div>
   );

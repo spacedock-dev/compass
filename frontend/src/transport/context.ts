@@ -115,10 +115,14 @@ export function createContextLoader(deps: ContextLoaderDeps) {
       const owned = controller();
       const data = store.getSnapshot().data;
       try {
+        const pauseId =
+          data?.reading?.pause_id ??
+          (isRecord(data?.summaries) ? data.summaries['pause_id'] : null);
         const result = await client.getProjectContext({
           project: scope.projectKey,
           session: compatSessKey(focus),
           refresh: true,
+          ...(typeof pauseId === 'string' ? { pauseId } : {}),
           observerModel: true,
           signal: owned.signal,
         });

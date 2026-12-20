@@ -447,6 +447,7 @@ class CompassHTTPServer(ThreadingHTTPServer):
         self.stopping = threading.Event()
         self.paseo_slots = threading.BoundedSemaphore(runtime_config.PASEO_CONNECTION_LIMIT)
         self.interaction_stream_slots = threading.BoundedSemaphore(self.INTERACTION_STREAM_LIMIT)
+        self.model_switch = threading.Lock()
         self._row_progress_start = threading.Lock()
         self._row_progress_closed = threading.Event()
         self._row_progress_worker: threading.Thread | None = None
@@ -2774,12 +2775,14 @@ class _RequestHandler(BaseHTTPRequestHandler):
         goal_call: reading_policy.GoalCall | None,
     ) -> bytes:
         application = self.server.application
-        # Pause may have just cleared consent. Keep the press registered
-        # even for a local fallback so that it cannot overwrite the old goal.
-        consent = (
-            goal_call is not None
-            and reading_policy.status(application.config, now=application.clock())["consent"]
-        )
+        consent = False
+        if goal_call is not None:
+            goal_call.kind = "summary"
+            permission = reading_policy.status(application.config, now=application.clock())
+            seen = parse_qs(url.query, keep_blank_values=True).get("pause_id", ["0"])
+            if permission["off"] or seen != [permission.get("pause_id", "0")]:
+                raise reading_policy.GoalStoppedError
+            consent = permission["consent"]
         _revision, body = application.collect_json(show_all=False)
         collected = board_explanations.expand(json.loads(body))
         result = assemble_project_drift(
@@ -4471,7 +4474,8 @@ class _RequestHandler(BaseHTTPRequestHandler):
         elif payload.get("consent") == "off":
             self._pause_model_calls()
         elif payload.get("consent") == "on":
-            answer = reading_policy.resume(application.config, now=application.clock())
+            with self.server.model_switch:
+                answer = reading_policy.resume(application.config, now=application.clock())
             self._reading_permission_reply(answer, off=True)
         else:
             return False
@@ -4499,26 +4503,28 @@ class _RequestHandler(BaseHTTPRequestHandler):
 
     def _pause_model_calls(self) -> None:
         application = self.server.application
-        answer, permission, calls = reading_policy.pause(
-            application.config, now=application.clock()
-        )
-        reading_long_coordinator.stop_all(application)
-        runtime_reading_jobs.pause_all(application, permission)
-        # And an unasked check already running (owner, 2026-10-20).
-        if application.unasked_lane is not None:
-            application.unasked_lane.stop()
-        # And a Live monitor check in flight; its reply cannot publish.
-        # [DEC-26](docs/design-reading-a-session.md#amended-2026-10-23-owner-the-live-level-comes-from-a-haiku-check)  # noqa: E501
-        if isinstance(application.live_leases, live_lease.Leases):
-            application.live_leases.stop_all("paused")
-        else:
-            live_monitor.cancel_all(application.config, "model-calls-paused")
-        # Pause model calls also stops session summaries, including a call already running
-        # (docs/design-session-summary.md#job-and-grant-contract); a lock failure leaves
-        # the next part's recheck to refuse.
-        with contextlib.suppress(OSError, ValueError):
-            summary_jobs.stop_running(application, "model-calls-paused")
-        reading_policy.await_goal_launches(calls)
+        # Live and unasked checks have no permission epoch. Finish their
+        # sweep before Resume can admit replacements on this dashboard.
+        with self.server.model_switch:
+            answer, permission, calls = reading_policy.pause(
+                application.config, now=application.clock()
+            )
+            launches: list[supervise.Launch] = list(calls)
+            # And an unasked check already running (owner, 2026-10-20).
+            if application.unasked_lane is not None:
+                launches.append(application.unasked_lane.stop())
+            launches.extend(live_monitor.launches(application.config))
+            # And a Live monitor check in flight; its reply cannot publish.
+            # [DEC-26](docs/design-reading-a-session.md#amended-2026-10-23-owner-the-live-level-comes-from-a-haiku-check)  # noqa: E501
+            if isinstance(application.live_leases, live_lease.Leases):
+                application.live_leases.stop_all("paused")
+            else:
+                live_monitor.cancel_all(application.config, "model-calls-paused")
+        launches.extend(reading_long_coordinator.stop_all(application, permission))
+        launches.extend(runtime_reading_jobs.pause_all(application, permission))
+        launches.extend(summary_jobs.stop_running(application, "model-calls-paused", permission))
+        if pending := reading_policy.await_launches(launches):
+            reading_policy.remember_pending(application.config, pending)
         reading_policy.await_goal_publications(calls)
         # Resume can land during a slow launch or save. A later read cannot repair a failed write.
         if answer["reason"] != "store-unavailable":
@@ -5009,6 +5015,8 @@ class _RequestHandler(BaseHTTPRequestHandler):
         permission = self._reading_permission(payload, route)
         if permission["reason"]:
             return self._permission_response(permission, route=route)
+        if payload.get("pause_id", "0") != permission.get("pause_id", "0"):
+            raise reading_policy.GoalStoppedError
         key = (os.path.realpath(self.server.application.config.state_dir), harness, sid)
         with _GOAL_FINDING_LOCK:
             if key in _GOAL_FINDING:
@@ -5067,7 +5075,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
                 config,
                 adapter(
                     config,
-                    runner=runtime_observer.CheckedRunner.for_goal(supervise.run, call),
+                    runner=runtime_observer.CheckedRunner.for_launch(supervise.run, call),
                     on_spawn=call.on_spawn,
                 ),
                 application.clock,
@@ -6668,10 +6676,17 @@ class _RequestHandler(BaseHTTPRequestHandler):
             "model": reading_policy.GuardedModel(
                 application.config,
                 runtime_reading.ClaudeReadingModel(
-                    application.config, on_spawn=hooks.spawned, analyze=True
+                    application.config,
+                    runner=runtime_observer.CheckedRunner.for_launch(supervise.run, hooks.launch),
+                    on_spawn=hooks.spawned,
+                    analyze=True,
                 )
                 if route["provider"] == runtime_reading_route.CLAUDE
-                else runtime_reading.CodexReadingModel(application.config, on_spawn=hooks.spawned),
+                else runtime_reading.CodexReadingModel(
+                    application.config,
+                    runner=runtime_observer.CheckedRunner.for_launch(supervise.run, hooks.launch),
+                    on_spawn=hooks.spawned,
+                ),
                 application.clock,
                 provider=route["provider"],
                 destination=route["words_destination"],

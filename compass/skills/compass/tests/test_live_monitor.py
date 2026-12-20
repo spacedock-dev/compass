@@ -779,6 +779,22 @@ class RefusalsPrecedeEverything(Case):
         self.assertEqual(("refused", "store-unavailable"), (refused.status, refused.reason))
         self.assertEqual([], self.runner.calls)
 
+    def test_a_reader_pausing_as_a_live_check_starts_sees_the_unconfirmed_stop(self) -> None:
+        self.begin()
+        pending: list[str] = []
+
+        def spawn(*_args: Any, **_kwargs: Any) -> Any:
+            launches = live_monitor.launches(self.config)
+            live_monitor.cancel_all(self.config, "model-calls-paused")
+            pending.extend(call.kind for call in reading_policy.await_launches(launches, timeout=0))
+            raise OSError("stand-in failed to start")
+
+        with mock.patch.object(supervise, "_spawn", spawn):
+            result = self.tick(NOW, runner=supervise.run)
+        self.assertEqual(["check"], pending)
+        self.assertEqual("cancelled", result.status)
+        self.assertIsNone(live_monitor.published(self.config, KEY))
+
     def test_pause_kills_a_check_in_flight_and_its_reply_cannot_publish(self) -> None:
         self.begin()
         runner = FakeRunner(hold=True)

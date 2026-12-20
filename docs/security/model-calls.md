@@ -80,7 +80,7 @@ The bounds, all of which hold together:
     rather than reading a number.
   - [Pause all AI use](../../compass/skills/compass/reference/options.md#what-pause-all-ai-use-stops)
     blocks new calls until Resume AI use, cancels running calls and discards late replies.
-    Compass warns if it cannot confirm Find goal or a Codex goal summary stopped.
+    Compass warns if a launch or send is pending or it cannot confirm a goal call stopped.
     It cannot recall sent text or undo charges. The pause survives upgrades.
     Compass skips the rest of a session summary.
     Turn off summaries affects session summaries alone. While paused, that control stays visible

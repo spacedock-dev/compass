@@ -75,6 +75,8 @@ export interface PayloadData {
   readonly native_notify?: string;
   readonly ci_read?: 'on' | 'off' | 'flag-off';
   readonly reading?: {
+    readonly pause_id?: string;
+    readonly pause_pending?: string;
     readonly consent?: boolean;
     readonly off?: boolean;
     readonly reason?: string;
@@ -319,6 +321,7 @@ export type ReadingRequest = ReadingPress &
   );
 
 export interface GoalFindRequest extends SessionIdentity {
+  readonly pause_id?: string;
   readonly provider: string;
   readonly model?: string;
   readonly press: true;

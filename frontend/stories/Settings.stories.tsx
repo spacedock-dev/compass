@@ -21,7 +21,7 @@ const LIMITS = [
 ];
 
 interface Scenario {
-  readonly pause: 'on' | 'paused' | 'unknown' | 'refused';
+  readonly pause: 'on' | 'paused' | 'search' | 'check' | 'summary' | 'unknown' | 'refused';
   readonly summaries: 'on' | 'off' | 'unreadable' | 'partial' | 'daily-cap' | 'refused';
   readonly ci: 'on' | 'off' | 'flag-off' | 'unknown' | 'refused' | 'withheld';
   readonly notifications: 'granted' | 'denied' | 'default' | 'unsupported' | 'native';
@@ -75,6 +75,9 @@ function SettingsExample(props: Scenario) {
     let updateOff = ['off', 'holds-off', 'damaged'].includes(props.update);
     const values = Object.fromEntries(LIMITS.map((limit) => [limit.key, limit.default]));
     const reading = () => ({
+      ...(paused && ['search', 'check', 'summary'].includes(props.pause)
+        ? { pause_pending: props.pause }
+        : {}),
       off: paused,
       consent: !paused,
       reason: paused ? 'model-calls-paused' : '',
@@ -501,12 +504,34 @@ export const AiUseOn: Story = {
       'true',
     );
     await expect(summaries).toHaveAttribute('aria-disabled', 'true');
+    await expect(canvas.queryByText(/cannot yet confirm/)).toBeNull();
     await expect(canvas.getByText(SUMMARY_PAUSED)).toBeVisible();
     await expect(posted).toEqual([
       { url: '/api/reading', body: { consent: 'off', press: true, observer_model: 1 } },
     ]);
   },
 };
+
+function pendingStop(pause: 'search' | 'check' | 'summary', subject: string): Story {
+  return {
+    args: { pause },
+    play: async ({ canvas }) => {
+      await userEvent.click(await canvas.findByRole('switch', { name: 'Pause all AI use' }));
+      await expect(
+        await canvas.findByText(
+          `AI use is paused. Compass cannot yet confirm that a ${subject} has stopped. Wait for the warning on the board to clear before you resume.`,
+        ),
+      ).toBeVisible();
+      await expect(canvas.getByRole('switch', { name: 'Resume AI use' })).toHaveAttribute(
+        'aria-checked',
+        'true',
+      );
+    },
+  };
+}
+export const SearchStillStarting = pendingStop('search', 'goal search');
+export const CheckStillStarting = pendingStop('check', 'progress check');
+export const SummaryStillStarting = pendingStop('summary', 'summary');
 
 export const AiUsePaused: Story = {
   args: { pause: 'paused' },

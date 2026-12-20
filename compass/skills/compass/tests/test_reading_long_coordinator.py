@@ -120,10 +120,41 @@ class LongCoordinatorTest(unittest.TestCase):
     def test_clear_between_real_spawn_and_handover_stops_child_without_reader_cancel(self) -> None:
         self.parked_stop("clear")
 
+    def test_a_reader_starting_a_long_check_after_resume_keeps_it(self) -> None:
+        _, revoked, _ = policy.pause(self.config, now=self.app.clock())
+        policy.resume(self.config, now=self.app.clock())
+        job = self.admitted().context.active.job
+        coordinator.stop_all(self.app, revoked)
+        self.assertTrue(reading.commit_job(job))
+        self.assertEqual("", reading.long_stop_reason(job))
+
+    def test_a_reader_keeps_a_long_check_from_a_new_store_after_an_old_pause(self) -> None:
+        job = self.admitted().context.active.job
+        coordinator.stop_all(self.app, policy.LongPermission("a" * 32, 100))
+        self.assertTrue(reading.commit_job(job))
+        self.assertEqual("", reading.long_stop_reason(job))
+
+    def test_a_reader_pausing_before_a_long_check_gets_the_spawn_lock_sends_nothing(self) -> None:
+        job = self.admitted().context.active.job
+        _, revoked, _ = policy.pause(self.config, now=self.app.clock())
+        policy.resume(self.config, now=self.app.clock())
+        coordinator.stop_all(self.app, revoked)
+        with (
+            mock.patch.object(supervise, "_spawn", side_effect=OSError) as spawn,
+            self.assertRaises(OSError),
+        ):
+            supervise.run(["stand-in"], launch=job.launch)
+        spawn.assert_not_called()
+        self.assertFalse(reading.commit_job(job))
+        self.assertEqual("permission-changed", reading.long_stop_reason(job))
+
     def test_pause_then_resume_between_spawn_and_handover_does_not_reopen_job(self) -> None:
         self.parked_stop("pause")
 
-    def parked_stop(self, action: str) -> None:  # noqa: PLR0915 - actual HTTP/process race and durable cleanup proof
+    def test_a_reader_is_warned_while_a_long_check_is_starting(self) -> None:
+        self.parked_stop("starting")
+
+    def parked_stop(self, action: str) -> None:  # noqa: C901, PLR0915 - actual HTTP/process race and durable cleanup proof
         started = self.admitted()
         job = started.context.active.job
         entered, release = threading.Event(), threading.Event()
@@ -134,6 +165,8 @@ class LongCoordinatorTest(unittest.TestCase):
 
         def parked(current: reading.Job, group: supervise.Group) -> bool:
             seen.append(group)
+            if action == "starting":
+                return handover(current, group)
             entered.set()
             self.assertTrue(release.wait(30))
             return handover(current, group)
@@ -146,6 +179,9 @@ class LongCoordinatorTest(unittest.TestCase):
                 if _command[0] == "/fixture/cli"
                 else _command
             )
+            if action == "starting" and _command[0] == "/fixture/cli":
+                entered.set()
+                self.assertTrue(release.wait(30))
             return popen(command, **kwargs)
 
         def call() -> None:
@@ -206,6 +242,10 @@ class LongCoordinatorTest(unittest.TestCase):
                             },
                         )
                         self.assertEqual(200, status, body)
+                        if action == "starting" and consent == "off":
+                            self.assertEqual(
+                                "check", json.loads(body)["reading"].get("pause_pending")
+                            )
             finally:
                 release.set()
                 thread.join(30)
@@ -237,8 +277,8 @@ class LongCoordinatorTest(unittest.TestCase):
         self.assertEqual("active", marker["state"])
         result = self.module.finish_withheld(self.app, started, reading.long_stop_reason(job))
         self.assertIsNone(reading.job(self.config, self.fixture.key))
-        self.assertEqual(action == "pause", result.acknowledged)
-        if action == "pause":
+        self.assertEqual(action != "clear", result.acknowledged)
+        if action != "clear":
             self.assertIsNone(markers.load(self.config, job.id))
             self.assertEqual(1, annotation_store.published(self.entry())["reading_count"])
         else:

@@ -719,6 +719,21 @@ export const FirstPressRunsAndNoticesRepeatOnlyWhenChanged: Story = {
   },
 };
 
+export const ReaderPausesAsACheckStarts: Story = {
+  ...scenario({
+    payload: {
+      reading: { consent: false, off: true, reason: 'model-calls-paused', pause_pending: 'check' },
+    },
+  }),
+  play: async ({ canvasElement }) => {
+    const card = await drawn(canvasElement);
+    await expect(
+      await within(card).findByText(/cannot yet confirm that a progress check has stopped/),
+    ).toBeVisible();
+    await expect(within(card).queryByText(/Nothing is sent until/)).toBeNull();
+  },
+};
+
 const offReading = readingScenario([firstNotice]);
 export const ModelCallsPausedUntilResume: Story = {
   ...scenario({

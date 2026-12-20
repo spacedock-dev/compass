@@ -614,6 +614,10 @@ def run_pause_model_calls(
         print("Compass could not confirm that AI use is paused. Try again.", file=sys.stderr)
         return 1
     print(f"AI use is paused on the dashboard at 127.0.0.1:{dashboard.port}.")
+    if isinstance(reading, dict) and (
+        warning := terminal_sessions.pending_pause(reading.get("pause_pending"))
+    ):
+        print(warning)
     return 0
 
 

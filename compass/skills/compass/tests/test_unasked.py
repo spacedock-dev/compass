@@ -1434,6 +1434,34 @@ class TheUnaskedLaneUsesTheSessionProviderTest(unittest.TestCase):
             self.assertIsInstance(models[0], reading_policy.GuardedModel)
             self.assertIsInstance(models[0].model, reading.ClaudeReadingModel)
 
+    def test_a_reader_pausing_as_an_unasked_check_starts_sees_the_unconfirmed_stop(self) -> None:
+        with tempfile.TemporaryDirectory() as home:
+            harness = _Harness(_config(Path(home)), _assessment(reading.RESULT_DEPARTURE))
+            pending: list[str] = []
+
+            def spawn(*_args: Any, **_kwargs: Any) -> Any:
+                launch = harness.lane.stop()
+                assert launch is not None
+                pending.extend(
+                    call.kind for call in reading_policy.await_launches([launch], timeout=0)
+                )
+                raise OSError("stand-in failed to start")
+
+            def produce(_config: Any, _row: Any, *_args: Any, **kwargs: Any) -> Any:
+                with self.assertRaises(OSError):
+                    kwargs["model"].model.runner(["fake"])
+                return harness.assessment, "", True
+
+            harness.lane.produce = produce
+            with (
+                mock.patch.object(supervise, "_spawn", spawn),
+                mock.patch.object(supervise, "_SHUTDOWN", threading.Event()),
+            ):
+                harness.consider([_row(state="working")])
+                harness.consider([_row(state="idle")])
+            self.assertEqual(["check"], pending)
+            self.assertEqual([], harness.popups)
+
     def test_revoking_cancels_the_running_child_and_keeps_its_result_from_raising(self) -> None:
         with tempfile.TemporaryDirectory() as home:
             harness = _Harness(_config(Path(home)), _assessment(reading.RESULT_DEPARTURE))

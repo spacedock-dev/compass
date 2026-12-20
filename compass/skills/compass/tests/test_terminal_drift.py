@@ -2415,6 +2415,13 @@ class RefusalTest(unittest.TestCase):
         payload = a_payload(reading={"reason": "store-unavailable"})
         self.refuse(FakeBoard(payload), terminal_drift.POLICY_UNREADABLE)
 
+    def test_a_reader_sees_the_same_pending_pause_at_the_terminal(self) -> None:
+        payload = a_payload(reading={"off": True, "pause_pending": "check"})
+        self.refuse(
+            FakeBoard(payload),
+            "AI use is paused. Compass cannot yet confirm that a progress check has stopped. Wait for the warning on the board to clear before you resume.",
+        )
+
     def test_model_calls_paused(self) -> None:
         payload = a_payload(reading={"reason": "model-calls-paused", "off": True})
         self.refuse(FakeBoard(payload), "AI use is paused. Nothing is sent until you resume.")

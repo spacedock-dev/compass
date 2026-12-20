@@ -127,25 +127,19 @@ class _Running:
     def __init__(self) -> None:
         self.cancelled = False
         self.reason = ""
-        self.group: supervise.Group | None = None
+        self.launch = supervise.Launch()
         self.done = threading.Event()
         self._lock = threading.Lock()
 
     def attach(self, group: supervise.Group) -> None:
-        with self._lock:
-            self.group = group
-            cancelled = self.cancelled
-        if cancelled:
-            group.cancel()
+        self.launch.on_spawn(group)
 
     def cancel(self, reason: str) -> None:
         with self._lock:
             if not self.cancelled:
                 self.cancelled = True
                 self.reason = reason
-            group = self.group
-        if group is not None:
-            group.cancel()
+        self.launch.stop()
 
 
 _LOCK = threading.Lock()
@@ -396,6 +390,14 @@ def published(config: RuntimeConfig, session_key: str) -> dict[str, Any] | None:
     with _LOCK:
         session = _SESSIONS.get(_key(config, session_key))
         return dict(session.published) if session is not None and session.published else None
+
+
+def launches(config: RuntimeConfig) -> list[supervise.Launch]:
+    """Capture these handles before ending leases can remove the ticks."""
+    with _LOCK:
+        return [
+            tick.launch for (state, _), tick in _RUNNING.items() if state == str(config.state_dir)
+        ]
 
 
 def cancel_all(config: RuntimeConfig, reason: str) -> int:
@@ -916,7 +918,10 @@ def _call(  # noqa: PLR0913 - the tick's own state, handed on rather than rebuil
 
     try:
         with prepare(
-            config, runner=runner, binary_resolver=binary_resolver, on_spawn=running.attach
+            config,
+            runner=observer.CheckedRunner.for_launch(runner, running.launch),
+            binary_resolver=binary_resolver,
+            on_spawn=running.attach,
         ) as prepared:
             guarded = reading_policy.GuardedModel(
                 config,

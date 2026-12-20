@@ -147,7 +147,11 @@ export async function findGoal(ctx: Ctx, identity: SessionIdentity): Promise<voi
   ctx.held.notify();
   let applied = false;
   try {
+    const pauseId = isRecord(input.payload['reading'])
+      ? input.payload['reading']['pause_id']
+      : null;
     const body: GoalFindRequest = {
+      ...(typeof pauseId === 'string' ? { pause_id: pauseId } : {}),
       ...identity,
       provider,
       ...(provider === 'claude' ? { model: textOf(route['model']) } : {}),

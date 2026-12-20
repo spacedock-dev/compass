@@ -62,6 +62,8 @@ class Job:
     destination: str
     generation: int
     parts: int
+    pause_id: str = "0"
+    launch: supervise.Launch = field(default_factory=lambda: supervise.Launch("summary"))
     state: str = "running"
     part: int = 0
     reason: str = ""
@@ -166,11 +168,13 @@ def disclosure(destination: str) -> str:
 
 
 def board(config: RuntimeConfig, *, now: float) -> dict[str, Any]:
-    answer = reading_policy.summary_status(config, now=now)
+    answer = reading_policy.summary_status(config, now=now, include_pause=True)
     destination = reading_route.destination("claude")
     return {
         name: answer[name] for name in ("consent", "off", "used", "limit", "retry_at", "reason")
     } | {
+        **({"pause_pending": answer["pause_pending"]} if "pause_pending" in answer else {}),
+        "pause_id": answer.get("pause_id", "0"),
         "notice_due": reading_policy.notice_due(
             answer,
             kind="summary",
@@ -323,7 +327,7 @@ def _admit(
                 "reason": "in-flight",
                 "job": published(application, page.harness, page.sid),
             }
-        answer = reading_policy.summary_status(config, now=application.clock())
+        answer = reading_policy.summary_status(config, now=application.clock(), include_pause=True)
         if answer["reason"]:
             return _refusal(answer["reason"])
         job = Job(
@@ -334,6 +338,7 @@ def _admit(
             where,
             answer.get("generation", 0),
             int(plan["parts"]),
+            pause_id=answer.get("pause_id", "0"),
         )
         try:
             job.notice = reading_policy.note(
@@ -389,9 +394,13 @@ def _eligible(application: reading_jobs.Application, job: Job) -> str:
         marker = json.load(handle)
     if marker.get("reason"):
         return str(marker["reason"])
-    answer = reading_policy.summary_status(application.config, now=application.clock())
+    answer = reading_policy.summary_status(
+        application.config, now=application.clock(), include_pause=True
+    )
     if answer["reason"] and answer["reason"] != "daily-cap":
         return answer["reason"]
+    if answer.get("pause_id", "0") != job.pause_id:
+        return "model-calls-paused"
     if answer.get("generation", 0) != job.generation:
         return "grant-changed"
     if reading_route.destination("claude") != job.destination:
@@ -489,6 +498,7 @@ class ClaudeSummaryModel:
             output_cap_bytes=output_cap_bytes,
             system_prompt=session_summary.SYSTEM_PROMPT,
             timeout=timeout,
+            runner=observer.CheckedRunner.for_launch(supervise.run, self.job.launch),
             on_spawn=self.spawned,
         )
 
@@ -504,6 +514,7 @@ class ClaudeSummaryModel:
 
     def spawned(self, group: supervise.Group) -> None:
         with _LOCK:
+            self.job.launch.on_spawn(group)
             self.job.group = group
             if self.job.reason:
                 group.cancel()
@@ -716,7 +727,14 @@ def _publish(application: reading_jobs.Application) -> None:
     reading_jobs._publish(application)  # noqa: SLF001 (same snapshot/revision ordering as Analyze)
 
 
-def _stop(application: reading_jobs.Application, harness: str, sid: str, reason: str) -> bool:
+def _stop(
+    application: reading_jobs.Application,
+    harness: str,
+    sid: str,
+    reason: str,
+    *,
+    expected: str = "",
+) -> bool:
     job = application.state.summary_jobs.get(_key(harness, sid))
     path = _marker(application.config, harness, sid)
     if not path.exists():
@@ -741,6 +759,8 @@ def _stop(application: reading_jobs.Application, harness: str, sid: str, reason:
             job.group.cancel()
         _write(application, job)
         return True
+    if expected and marker.get("id") != expected:
+        return False
     if isinstance(job, Job) and marker.get("id") == job.id:
         if job.state not in ACTIVE:
             # `_run` has written this job's terminal state and is about to unlink its marker.
@@ -792,18 +812,34 @@ def cancel(
     return accepted
 
 
-def _stop_running(application: reading_jobs.Application, reason: str) -> None:
-    # Held under the publication lock by the caller; the file lock is not re-entrant.
-    for job in list(application.state.summary_jobs.values()):
-        if isinstance(job, Job) and job.state in ACTIVE:
-            _stop(application, job.harness, job.sid, reason)
+def _running(
+    application: reading_jobs.Application, revoked: reading_policy.LongPermission | None = None
+) -> list[Job]:
+    jobs = []
+    for job in application.state.summary_jobs.values():
+        if not isinstance(job, Job) or job.state not in ACTIVE:
+            continue
+        if revoked is not None and not revoked.covers(job.pause_id):
+            continue
+        jobs.append(job)
+    return jobs
 
 
-def stop_running(application: reading_jobs.Application, reason: str) -> None:
-    """Stop every job this process runs, cancelling a call already spawned."""
-    with _locked(application):
-        _stop_running(application, reason)
+def stop_running(
+    application: reading_jobs.Application,
+    reason: str,
+    revoked: reading_policy.LongPermission | None = None,
+) -> list[supervise.Launch]:
+    """A busy marker lock cannot let a local CLI start after Pause confirms."""
+    with _LOCK:
+        jobs = _running(application, revoked)
+        for job in jobs:
+            job.launch.stop()
+        with contextlib.suppress(OSError, ValueError), _locked(application):
+            for job in jobs:
+                _stop(application, job.harness, job.sid, reason, expected=job.id)
     _publish(application)
+    return [job.launch for job in jobs]
 
 
 def set_consent(application: reading_jobs.Application, allowed: bool) -> reading_policy.Status:
@@ -812,7 +848,8 @@ def set_consent(application: reading_jobs.Application, allowed: bool) -> reading
             application.config, allowed, now=application.clock()
         )
         if not allowed and answer["reason"] != "model-calls-paused":
-            _stop_running(application, "summaries-off")
+            for job in _running(application):
+                _stop(application, job.harness, job.sid, "summaries-off")
     _publish(application)
     return answer
 

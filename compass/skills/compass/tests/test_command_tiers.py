@@ -33,6 +33,7 @@ from compass_runtime import (
     reading,
     reading_route,
     records,
+    supervise,
 )
 
 from . import test_levels as lv
@@ -1482,6 +1483,7 @@ class TheVendorRuleDecidesWhatOutputLeaves(ClaudeChecksTestCase):
             "model": "synthetic-model",
         }
         hooks = SimpleNamespace(
+            launch=supervise.Launch(),
             spawned=None,
             reserved=None,
             before_reserve=None,

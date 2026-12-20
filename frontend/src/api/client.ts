@@ -140,6 +140,7 @@ export interface ProjectContextQuery {
   readonly session?: string;
   readonly prompts?: boolean;
   readonly refresh?: boolean;
+  readonly pauseId?: string;
   readonly observerModel?: boolean;
   readonly signal?: AbortSignal;
 }
@@ -201,6 +202,7 @@ export function createApiClient(deps: {
       let path = `/api/project-context?project=${encodeURIComponent(query.project)}`;
       if (query.session) path += `&session=${encodeURIComponent(query.session)}`;
       if (query.refresh) path += '&refresh=1';
+      if (query.pauseId) path += '&pause_id=' + encodeURIComponent(query.pauseId);
       if (query.observerModel) path += '&observer_model=1';
       if (query.prompts) path += '&prompts=1';
       return get<ProjectContext>(path, query.signal);

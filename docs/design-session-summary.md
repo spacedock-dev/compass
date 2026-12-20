@@ -2185,9 +2185,10 @@ Summary off refuses starts with 403 `summaries-off`; the rolling cap refuses the
 A stored master pause refuses starts with 403 `model-calls-paused` and stops each later part.
 The summary `off` field still reports only the summary answer. Summary-switch presses while
 paused answer 403 `model-calls-paused` and leave that answer and its generation untouched.
-Turning summaries off, and Pause model calls, stop every job this process runs: the job is marked
-`stopping` with that reason, its marker is rewritten, and a call already spawned is cancelled. A
-part already charged rechecks the grant after the board publish that follows its charge and before
+Turning summaries off stops every active summary. Pause stops jobs admitted through its
+permission epoch. A later Resume can admit a replacement before that sweep finishes. Compass
+checks the job ID before rewriting its marker and signals the original launch even if the
+marker lock fails. A part already charged rechecks the grant after the board publish that follows its charge and before
 the model seam, so an off that lands in between sends nothing (the charge stays).
 The master pause outranks the cap and summary off in board status; neither turning on nor off resets spend. `--forget`
 stores summaries off and model calls paused, summaries first, so the summary off is written even

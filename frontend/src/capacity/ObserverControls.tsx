@@ -12,7 +12,7 @@ import { resumeModelCalls, turnOffReadings } from '../api/readings';
 import { isRecord } from '../observed';
 import { ModelNotice } from '../drift/ModelNotice';
 import { noticeAnnouncement, noticeLabel } from '../drift/notice';
-import { MODEL_PAUSE_EXPLANATION, READINGS_OFF } from '../drift/sentences';
+import { MODEL_PAUSE_EXPLANATION, pendingPause, READINGS_OFF } from '../drift/sentences';
 import { heldFor, useConsent } from './held';
 import './capacity.css';
 
@@ -55,6 +55,12 @@ export function ObserverControls({ projectKey, focus }: ObserverControlsProps) {
   const pending = useDisplayed((snapshot) => selectObserverRequest(snapshot, key).pending);
   const state = useDisplayed((snapshot) => selectObserverRequest(snapshot, key).state);
   const off = useDisplayed((snapshot) => selectObserverOff(snapshot, key, identity));
+  const warning = useDisplayed((snapshot) =>
+    pendingPause(
+      snapshot.data?.reading?.pause_pending ??
+        (isRecord(snapshot.data?.summaries) ? snapshot.data.summaries['pause_pending'] : null),
+    ),
+  );
   const offPending = useDisplayed((snapshot) => snapshot.pending.includes('observer:off'));
   /* The notice the last Summarize reply carried, held by the store past the passive reads that replace the
      context entry, so the notice and its off switch stay until a turn-off or the next reply. */
@@ -184,7 +190,7 @@ export function ObserverControls({ projectKey, focus }: ObserverControlsProps) {
       : state === 'stopped-by-pause' && !pending
         ? 'Pausing AI use stopped the goal summary. After you resume AI use, press Summarize this session again.'
         : off
-          ? READINGS_OFF
+          ? warning || READINGS_OFF
           : declined
             ? SUMMARIES_DECLINED
             : pending
