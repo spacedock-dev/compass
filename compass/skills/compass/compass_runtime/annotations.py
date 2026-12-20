@@ -2676,6 +2676,7 @@ def _check_codex(
         remember_codex_paths(state, scan.witnesses(), state.codex_collisions)
         # The collector falls back to the filename UUID for an unreadable head.
         missing = {sid.strip() for sid, _, _, meta in rollouts if not meta}
+        missing.update(scan.unverified_roots())
         # History includes departed sessions. A path now occupied by a
         # different session is stronger evidence than an absent file.
         occupied = {path for _, _, path, _ in rollouts}

@@ -716,9 +716,9 @@ def _attach_annotations(  # noqa: PLR0913 - collection inputs and independent st
         unreadable = entry is None and annotation_store.held_key(held, harness, sid)
         binding = annotation_store.BINDING_EXACT
         if harness == "codex" and isinstance(sid, str) and sid.strip() in codex_collisions:
-            binding, unreadable = annotation_store.CODEX_ID_COLLISION, True
+            entry, binding, unreadable = None, annotation_store.CODEX_ID_COLLISION, True
         elif harness == "codex" and sid in codex_unverified:
-            binding, unreadable = annotation_store.CODEX_SCAN_INCOMPLETE, True
+            entry, binding, unreadable = None, annotation_store.CODEX_SCAN_INCOMPLETE, True
         elif refusal := annotation_store.session_id_refusal(harness, sid):
             binding, unreadable = refusal, True
         elif annotation_store.claude_prefix(harness, sid) and (
@@ -1086,8 +1086,11 @@ class Application:
             generation=codex_scan.generation,
             scan=codex_scan,
         )
+        # A busy store can leave refresh using cached notes. This board's
+        # own rollout still needs a declaration before it can carry one.
+        unverified = state.codex_unverified | codex_scan.unverified_roots()
         annotation_entries = annotation_store.without_codex_collisions(
-            annotation_entries, collisions | state.codex_unverified
+            annotation_entries, collisions | unverified
         )
         _hide_unmeasured_rates(out_sessions, self.harnesses)
         self._mark_unreachable_by_events(out_sessions)
@@ -1127,7 +1130,8 @@ class Application:
             settle_sec=config.reading_settle_sec,
             held=state.annotations_held if config.annotations_enabled else frozenset(),
             codex_collisions=collisions,
-            codex_unverified=state.codex_unverified,
+            # Another locked check may have displaced a note since the filter.
+            codex_unverified=unverified | state.codex_unverified,
             damaged=state.annotations_damaged,
             unproven=state.annotations_unproven if config.annotations_enabled else frozenset(),
             claude_owners=state.claude_transcript_owners if config.annotations_enabled else None,

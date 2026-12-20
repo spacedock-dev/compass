@@ -2458,7 +2458,7 @@ def _resolve_codex_transcript(
             if meta.get("parent_session_id") and meta.get("thread_id") == sid:
                 children.append(path)
             continue
-        if meta.get("session_id") == sid:
+        if meta.get("owner") and meta.get("session_id") == sid:
             roots.append(path)
     if roots:
         return max(roots, key=_mtime)

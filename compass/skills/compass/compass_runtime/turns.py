@@ -302,7 +302,7 @@ def _codex_key(
     config: RuntimeConfig, state: RuntimeState, path: str, info: os.stat_result
 ) -> CodexKey:
     key = state.codex_key(path, info)
-    if key[4] is None:
+    if key.owner is None:
         # Direct scans can precede collection. A cold restart here would
         # lose a model declared before a long gap outside the tail budget.
         transcripts.codex_meta(config, state, path)
@@ -337,7 +337,11 @@ def scan_turns(
             previous = st.get("codex_key")
             if not previous or (
                 previous != key
-                and not (key[4] is not None and previous[4] == key[4] and previous[2] < size)
+                and not (
+                    key.owner is not None
+                    and previous.owner == key.owner
+                    and previous.stamp[2] < size
+                )
             ):
                 st = None
         if st is None or st["pos"] > size:  # new, truncated, or rotated file

@@ -5,7 +5,7 @@ from __future__ import annotations
 import threading
 from collections import deque
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, TypedDict
+from typing import TYPE_CHECKING, Any, NamedTuple, TypedDict
 
 from compass_runtime import asks as runtime_asks
 from compass_runtime import git_status as runtime_git_status
@@ -28,9 +28,20 @@ class UsageFetchEntry(TypedDict):
 
 
 CodexOwner = tuple[int, int, str, str, bool]
-CodexKey = tuple[int, int, int, int, CodexOwner | None]
-CodexHeads = dict[str, tuple[tuple[int, int, int, int], dict[str, Any]]]
+CodexStamp = tuple[int, int, int, int, int]
+CodexHeads = dict[str, tuple[CodexStamp, dict[str, Any]]]
 SubagentTreeStamp = dict[str, tuple[int, int, int, int] | None]
+
+
+class CodexKey(NamedTuple):
+    stamp: CodexStamp
+    owner: CodexOwner | None
+
+
+def codex_stamp(info: os.stat_result) -> CodexStamp:
+    # An in-place rewrite can restore size and mtime. Change time belongs
+    # to this read, not the owner, which survives ordinary appends.
+    return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
 
 
 def _plan_trackers(state_home: str) -> TrackerRefresh:
@@ -300,10 +311,10 @@ class RuntimeState:
     )
 
     def codex_key(self, path: str, info: os.stat_result) -> CodexKey:
-        stamp = info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns
+        stamp = codex_stamp(info)
         with self.cache_lock:
             head = self.codex_heads.get(path)
-        return (*stamp, head[1].get("owner") if head and head[0] == stamp else None)
+        return CodexKey(stamp, head[1].get("owner") if head and head[0] == stamp else None)
 
     def __post_init__(self) -> None:
         # Built here rather than by a default_factory because they need fields of

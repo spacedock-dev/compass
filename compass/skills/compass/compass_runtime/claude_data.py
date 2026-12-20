@@ -780,7 +780,7 @@ def _goal_file(
     state: RuntimeState, path: str, harness: str, sid: str
 ) -> tuple[os.stat_result, tuple[Any, ...] | None]:
     info = os.stat(path)
-    owner = (info.st_dev, sid, state.codex_key(path, info)[4]) if harness == "codex" else None
+    owner = (info.st_dev, sid, state.codex_key(path, info).owner) if harness == "codex" else None
     return info, owner
 
 

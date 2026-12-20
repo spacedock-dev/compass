@@ -59,12 +59,8 @@ def codex_parent(meta: dict[str, Any]) -> str | None:
     return None
 
 
-def _codex_stamp(path: str) -> tuple[int, int, int, int]:
-    return file_stamp(os.stat(path))
-
-
-def file_stamp(info: os.stat_result) -> tuple[int, int, int, int]:
-    return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns
+def _codex_stamp(path: str) -> runtime_state.CodexStamp:
+    return runtime_state.codex_stamp(os.stat(path))
 
 
 def codex_meta(
@@ -122,7 +118,7 @@ def codex_meta(
                 meta = cached[1]
                 break
             head = runtime_io.read_first_json(config, path)
-            if file_stamp(head.descriptor()) != stamp:
+            if runtime_state.codex_stamp(head.descriptor()) != stamp:
                 continue
             child = codex_child_head(path) if not head and inventory is not None else {}
             if _codex_stamp(path) != stamp:

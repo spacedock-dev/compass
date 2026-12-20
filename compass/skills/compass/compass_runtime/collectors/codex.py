@@ -431,6 +431,12 @@ class RolloutScan:
                 raise
         return self.result
 
+    def unverified_roots(self) -> set[str]:
+        # A reply can parse cleanly without declaring a session.
+        if self.result is None:
+            return set()
+        return {sid for sid, (_, _, meta) in self.result[0].items() if not meta.get("owner")}
+
     def witnesses(self) -> dict[str, str | None]:
         """A listed path with no verified owner cannot disprove an earlier spelling."""
         if self.result is None:
@@ -477,7 +483,15 @@ def _rollouts(
         sid = (meta.get("thread_id") or session_sid) if meta.get("subagent") else session_sid
         rollouts.append((sid, mtime, fp, meta))
         meta_by_sid[sid] = meta
-        if not meta.get("subagent") and (session_sid not in found or mtime > found[session_sid][0]):
+        if meta.get("subagent"):
+            continue
+        # A filename or a reply's id cannot displace a declaration. Among
+        # resumes with the same evidence the newest file still wins.
+        prior = found.get(session_sid)
+        if prior is None or (bool(meta.get("owner")), mtime) > (
+            bool(prior[2].get("owner")),
+            prior[0],
+        ):
             found[session_sid] = (mtime, fp, meta)
     with state.cache_lock:
         state.codex_heads = inventory
