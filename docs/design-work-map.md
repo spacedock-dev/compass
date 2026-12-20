@@ -120,7 +120,13 @@ mapped state takes precedence over a label and an assigned ask takes precedence 
 session wait. The issue link stays in the item's `link` field. Diagnosis names unmapped status
 words from plan files and the last complete GitHub project or Linear read. The board saves a
 screened list per tracker source under the digest of the settings it read. Diagnosis reads that
-record locally and reports the age of stale reads.
+record locally and reports the age of stale reads. It checks the saved list for duplicates and
+the 20-name cap before applying the expanded flag screen. An older board could save `Phase -P review`.
+Diagnosis now shows one `Status not recognised` for all withheld names, in the position of the first.
+It keeps the other names, the original cap notice and read time, and leaves the file alone.
+Malformed records still invalidate the read, and so do names that fail the original flag or cue
+checks, except a complete flag name such as `--secret-string` with no value, which the earlier
+screen misread.
 
 A session joined by folder publishes the matched folder's final name. A tracker folder
 also names the matching `lane_folders` entry. A folder match wins over a branch because the
@@ -317,10 +323,14 @@ what a reader can rely on. This section holds the exact rules.
   `--client-secret`, `--access-token` and `--bearer`. A flag rules out a label when spaces,
   commas, apostrophes or hyphens and then a letter or digit follow it. The page masks values after
   a leading comma or an unfinished quote, and the screen refuses any flag followed by a word.
-  A long flag can touch the preceding word. A short flag starts the label or follows a separator.
-  A combining mark belongs to the preceding word, so `Café-P review` keeps either spelling of
-  the accent. Values can be glued to `-p`, `-a`, `-N`, `-w` or `-b` unless the flag starts at
-  the second hyphen of a long option. `--passenger review` and `Ops --password` stay readable.
+  The longest complete flag name wins, so `Ops --secret-string` names a flag without a value.
+  The original cues (`--password`, `--passwd`, `--token`, `--secret`, `--secret-string`, `--api-key`
+  and `--apikey`) still count against a preceding word, as do `--client-secret`, `--access-token`,
+  `--bearer` and `--passphrase`. Other flags start the label or follow a separator, so
+  `Waiting--auth review` and `Review--pass rate` keep their dashes. A combining mark belongs
+  to the preceding word, so `Café-P review` keeps either spelling of the accent. Values can
+  touch `-p`, `-a`, `-N`, `-w` or `-b`. A single-dash flag cannot start on the second hyphen of a
+  long option. `--passenger review` and `Ops --password` stay readable.
   The label grammar already excludes underscores. Mixed case, a long s, a dotted or dotless I
   and the Kelvin sign read as their ASCII letters.
 - **Cues.** `Basic`, `default password`, `Token`, `Bearer`, `NTLM`, `Negotiate`, `Authorization`
