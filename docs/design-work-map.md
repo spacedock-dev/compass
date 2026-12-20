@@ -312,15 +312,17 @@ what a reader can rely on. This section holds the exact rules.
 - **Shape.** At most 64 characters, one letter at least, and only letters, combining marks, decimal
   digits, spaces, commas, apostrophes and hyphens. No hidden filler characters, token-shaped runs or
   four-digit runs.
-- **Credential flags.** The screen uses the redactor's shared `records.MASK_FLAGS` plus
-  `--passwd`, `--client-secret`, `--access-token` and `--bearer`. A flag rules out a label when
-  spaces, commas, apostrophes or hyphens and then a letter or digit follow it. A long flag can
-  touch the preceding word. A short flag needs a boundary so `Phase-P review` stays readable.
-  The label grammar already excludes underscores. Mixed case, a long s, a
-  dotted or dotless I and the Kelvin sign read as their ASCII letters. The page masks values after a
-  leading comma or an unfinished quote; the screen refuses any flag followed by a word, and a flag
-  with nothing after
-  it (`Ops --password`) or a longer word (`--secretary`) stays readable.
+- **Credential flags.** The screen uses the redactor's `records.CREDENTIAL_FLAGS`, including
+  `--cookie` and every command-specific flag regardless of program, plus `--passwd`,
+  `--client-secret`, `--access-token` and `--bearer`. A flag rules out a label when spaces,
+  commas, apostrophes or hyphens and then a letter or digit follow it. The page masks values after
+  a leading comma or an unfinished quote, and the screen refuses any flag followed by a word.
+  A long flag can touch the preceding word. A short flag starts the label or follows a separator.
+  A combining mark belongs to the preceding word, so `Café-P review` keeps either spelling of
+  the accent. Values can be glued to `-p`, `-a`, `-N`, `-w` or `-b` unless the flag starts at
+  the second hyphen of a long option. `--passenger review` and `Ops --password` stay readable.
+  The label grammar already excludes underscores. Mixed case, a long s, a dotted or dotless I
+  and the Kelvin sign read as their ASCII letters.
 - **Cues.** `Basic`, `default password`, `Token`, `Bearer`, `NTLM`, `Negotiate`, `Authorization`
   and `login` or `machine` followed by a name and `password`. Spaces or hyphens can separate the
   words of `default password` and of the login and machine forms. The scan also retries after
