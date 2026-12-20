@@ -83,9 +83,35 @@ class GoogleSendApprovalTest(unittest.TestCase):
             "call_ceiling": 1,
         }
 
-    def test_a_reviewer_cannot_prepare_a_fourth_batch(self) -> None:
+    def test_a_reviewer_learns_which_batch_is_unsupported_and_which_are_allowed(self) -> None:
+        receipt = Path(self.enterContext(tempfile.TemporaryDirectory())) / "approval.json"
+        inventory = mark_abstention.prepare_google_send(
+            [b"screen"], **self._review("review-batch-1")
+        )
+        for purpose in ("review-batch-4", "review-batch-10"):
+            options = self._review(purpose)
+            message = f"purpose {purpose} is unsupported. Only review batches 1 to 3"
+            with self.subTest(purpose=purpose):
+                with self.assertRaisesRegex(abstention_ledger.LedgerError, message):
+                    mark_abstention.prepare_google_send([b"screen"], **options)
+                with self.assertRaisesRegex(abstention_ledger.LedgerError, message):
+                    mark_abstention.approve_google_send(receipt, dict(inventory, purpose=purpose))
+                with self.assertRaisesRegex(abstention_ledger.LedgerError, message):
+                    mark_abstention.consume_google_send(receipt, [b"screen"], **options)
+                self.assertFalse(receipt.exists())
+
+    def test_a_reviewer_does_not_see_private_text_from_a_malformed_purpose(self) -> None:
+        for purpose in ("review-batch-4 private", "private", ["review-batch-4"]):
+            options = {**self._review("review-batch-1"), "purpose": purpose}
+            with self.subTest(purpose=purpose):
+                with self.assertRaises(abstention_ledger.LedgerError) as error:
+                    mark_abstention.prepare_google_send([b"screen"], **options)
+                self.assertIn("purpose", str(error.exception))
+                self.assertNotIn("private", str(error.exception))
+
+    def test_a_reviewer_still_hears_when_the_inventory_is_incomplete(self) -> None:
         with self.assertRaisesRegex(abstention_ledger.LedgerError, "inventory is incomplete"):
-            mark_abstention.prepare_google_send([b"screen"], **self._review("review-batch-4"))
+            mark_abstention.prepare_google_send([], **self._review("review-batch-1"))
 
     def test_a_reviewer_can_prepare_the_third_batch(self) -> None:
         inventory = mark_abstention.prepare_google_send(
@@ -161,6 +187,76 @@ class GoogleSendApprovalTest(unittest.TestCase):
             "The Google send approval was consumed. The receipt directory failed to sync, "
             "so the receipt may be lost after a crash. Do not retry this step.",
             str(warning.exception),
+        )
+        with self.assertRaisesRegex(abstention_ledger.LedgerError, "exists"):
+            mark_abstention.consume_google_send(receipt, [b"screen"], **options)
+
+    def test_an_owner_knows_which_step_stands_when_staging_cleanup_fails(self) -> None:
+        options = self._review("review-batch-1")
+        inventory = mark_abstention.prepare_google_send([b"screen"], **options)
+
+        def publish(receipt: Path, *, consumed: bool) -> None:
+            if consumed:
+                mark_abstention.consume_google_send(receipt, [b"screen"], **options)
+            else:
+                mark_abstention.approve_google_send(receipt, inventory)
+
+        for consumed, status in ((False, "stands"), (True, "was consumed")):
+            for sync_fails in (False, True):
+                with (
+                    self.subTest(consumed=consumed, sync_fails=sync_fails),
+                    tempfile.TemporaryDirectory() as folder,
+                ):
+                    receipt = Path(folder, "approval.json")
+                    if consumed:
+                        mark_abstention.approve_google_send(receipt, inventory)
+
+                    with (
+                        mock.patch.object(os, "unlink", side_effect=OSError("cleanup")) as unlink,
+                        mock.patch.object(
+                            abstention_ledger,
+                            "_codex_sync_dir",
+                            side_effect=OSError("sync") if sync_fails else None,
+                        ),
+                        self.assertRaises(abstention_ledger.LedgerError) as warning,
+                    ):
+                        publish(receipt, consumed=consumed)
+                    unlink.assert_called()
+                    reason = (
+                        "The receipt directory failed to sync, so the receipt may be lost after a crash."
+                        if sync_fails
+                        else "The receipt was saved, but staging cleanup failed."
+                    )
+                    self.assertEqual(
+                        f"The Google send approval {status}. {reason} Do not retry this step.",
+                        str(warning.exception),
+                    )
+                    with self.assertRaisesRegex(abstention_ledger.LedgerError, "exists"):
+                        publish(receipt, consumed=consumed)
+
+    def test_an_owner_can_tell_which_approval_was_spent(self) -> None:
+        receipt = Path(self.enterContext(tempfile.TemporaryDirectory())) / "approval.json"
+        options = self._review("review-batch-1")
+        inventory = mark_abstention.prepare_google_send([b"screen"], **options)
+        mark_abstention.approve_google_send(receipt, inventory)
+        approval = json.loads(receipt.read_bytes())
+        self.assertEqual(
+            (b"screen",), mark_abstention.consume_google_send(receipt, [b"screen"], **options)
+        )
+        marker = receipt.with_name("approval.json.consumed")
+        self.assertTrue(marker.is_file())
+        self.assertEqual(
+            {"approval_digest": abstention_ledger.digest(approval)}, json.loads(marker.read_bytes())
+        )
+
+    def test_a_reviewer_cannot_reuse_an_approval_spent_by_an_earlier_version(self) -> None:
+        receipt = Path(self.enterContext(tempfile.TemporaryDirectory())) / "approval.json"
+        options = self._review("review-batch-1")
+        inventory = mark_abstention.prepare_google_send([b"screen"], **options)
+        mark_abstention.approve_google_send(receipt, inventory)
+        digest = abstention_ledger.digest(json.loads(receipt.read_bytes()))
+        receipt.with_name("approval.json.consumed").write_text(
+            json.dumps({"approval_digest": digest}), encoding="utf-8"
         )
         with self.assertRaisesRegex(abstention_ledger.LedgerError, "exists"):
             mark_abstention.consume_google_send(receipt, [b"screen"], **options)

@@ -1494,14 +1494,19 @@ class ReceiptSyncError(OSError):
     """The receipt is visible, but its directory sync failed."""
 
 
+class ReceiptCleanupError(OSError):
+    """The receipt was published and synced, but its staging directory remains."""
+
+
 def write_receipt(path: str, body: Mapping[str, Any], *, staging_folder: str | None = None) -> None:
     """Publish a complete durable receipt exclusively."""
     folder = os.path.dirname(path) or "."
     flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
     # Stage outside the receipt inventory so a process killed mid-write leaves no entry in it.
     staging_folder = staging_folder or os.path.join(folder, os.pardir)
-    with tempfile.TemporaryDirectory(prefix=".receipt-", dir=staging_folder) as staging:
-        staged = os.path.join(staging, "receipt")
+    staging = tempfile.TemporaryDirectory(prefix=".receipt-", dir=staging_folder)
+    try:
+        staged = os.path.join(staging.name, "receipt")
         descriptor = os.open(staged, flags, 0o600)
         with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
             json.dump(body, handle, sort_keys=True)
@@ -1513,6 +1518,15 @@ def write_receipt(path: str, body: Mapping[str, Any], *, staging_folder: str | N
         except OSError as error:
             # A reader may already have acted on the link. Removing it could allow a replay.
             raise ReceiptSyncError(*error.args) from error
+    except BaseException:
+        # TemporaryDirectory.__exit__ would let a cleanup error hide the publication status.
+        with contextlib.suppress(OSError):
+            staging.cleanup()
+        raise
+    try:
+        staging.cleanup()
+    except OSError as error:
+        raise ReceiptCleanupError(*error.args) from error
 
 
 def checkpoint_root() -> str:

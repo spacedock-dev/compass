@@ -1531,15 +1531,19 @@ study needs a new prospective decision, with the failed record retained.
    [marking pause](#agy-models-for-review-and-blind-marking) first. Present the exact redacted screens
    locally. Before each send, the owner gives one approval covering exactly the listed payload digests,
    recipients, model/effort, purpose and call ceiling: the blind-marking set, then each review
-   batch. Run `mark_abstention.redact_google_screen` on the UTF-8 review text before showing the
+   batch (`review-batch-1`, `review-batch-2` or `review-batch-3`).
+   Run `mark_abstention.redact_google_screen` on the UTF-8 review text before showing the
    resulting bytes to the owner. `mark_abstention.prepare_google_send` verifies those bytes
    and inventories the digests from the same in-memory payload snapshot. Preparing or
    consuming a blind-marking approval requires visible text after removing redaction markers
    and whitespace from each screen.
    `approve_google_send` seals the owner-approved inventory in a private one-use artifact.
-   If a directory sync fails after publication, the approval stands. If it fails while
-   recording consumption, the approval is spent and the caller receives no payloads.
-   A crash could lose the receipt. Do not repeat either step after a sync warning.
+   If directory sync or staging cleanup fails after publication, the approval stands.
+   If either fails while recording consumption, the approval is spent and the caller
+   receives no payloads. Do not repeat the step after either warning. A failed sync
+   means a crash could lose the receipt, even if cleanup also failed.
+   Keep the `.consumed` file beside the approval. It records the approval's digest
+   and prevents a second use.
    No Google sender exists here. Any future sender must call `consume_google_send` immediately
    before sending and transmit only the immutable bytes it returns. Changed payloads or send
    bindings, a copied artifact, or a consumed send refuse. A consumed send is never retried automatically. Google
