@@ -24,15 +24,15 @@ _SESSION_COLUMNS = (
 )
 _SESSION_SELECTS: tuple[str, ...] = (
     (
-        f"{_SESSION_COLUMNS}time_archived, model, "
+        f"{_SESSION_COLUMNS}ifnull(time_archived, 0) AS time_archived, model, "
         "0 AS v2, NULL AS time_busy, NULL AS time_idle FROM session"
     ),
     (
-        f"{_SESSION_COLUMNS}time_archived, "
+        f"{_SESSION_COLUMNS}ifnull(time_archived, 0) AS time_archived, "
         "NULL AS model, 0 AS v2, NULL AS time_busy, NULL AS time_idle FROM session"
     ),
     (
-        f"{_SESSION_COLUMNS}NULL AS time_archived, NULL AS model, "
+        f"{_SESSION_COLUMNS}0 AS time_archived, NULL AS model, "
         "0 AS v2, NULL AS time_busy, NULL AS time_idle FROM session"
     ),
     (
@@ -45,7 +45,7 @@ _SESSION_SELECTS: tuple[str, ...] = (
 def _session_text(raw: bytes) -> str | None:
     # Replacement characters could merge unrelated session IDs. The selects
     # distinguish real NULLs from decoding failures for parent links,
-    # 2.x archive markers and 1.x activity times.
+    # archive markers and 1.x activity times.
     try:
         return raw.decode("utf-8")
     except UnicodeDecodeError:
@@ -59,7 +59,15 @@ def _json(raw: Any) -> dict[str, Any]:
         return {}
 
 
-def _assistant_model(identifier: Any) -> str | None:
+def _history_data(raw: Any, gaps: set[str]) -> dict[str, Any]:
+    try:
+        return _json(raw)
+    except RecursionError:
+        gaps.add(sessions.UNREAD_HISTORY)
+        return {}
+
+
+def _model_name(identifier: Any) -> str | None:
     if not isinstance(identifier, str) or not identifier.strip():
         return None
     return records.safe_text(identifier, sessions.MODEL_CAP_CHARS).strip() or None
@@ -77,13 +85,12 @@ def _session_model(raw: Any) -> str | None:
     """
     if not isinstance(raw, str) or not raw:
         return None
+    if not raw.lstrip().startswith(("{", "[")):
+        return _model_name(raw)
     try:
-        data = _json(raw)
+        return _model_name(_json(raw).get("id"))
     except RecursionError:
-        # The bare-name fallback would publish the opening brackets.
         return None
-    ident = data.get("id") if data else raw
-    return records.safe_text(ident, sessions.MODEL_CAP_CHARS).strip() or None
 
 
 def discover(config: RuntimeConfig, _state: RuntimeState) -> bool:
@@ -225,7 +232,7 @@ def _prompt_from_parts(con: Any, config: RuntimeConfig, message_id: Any, gaps: s
         return ""
     texts = []
     for row in rows:
-        data = _json(row["data"])
+        data = _history_data(row["data"], gaps)
         if data.get("type") != "text":
             continue
         text = records.extract_text(data)
@@ -323,8 +330,8 @@ def _v2_history(
             (sid, sid),
         ).fetchone()
         if prompts is not None:
-            first_text = _json(prompts["data"]).get("text")
-            last_text = _json(prompts["latest_data"]).get("text")
+            first_text = _history_data(prompts["data"], gaps).get("text")
+            last_text = _history_data(prompts["latest_data"], gaps).get("text")
             if isinstance(first_text, str):
                 first_prompt = records.safe_text(first_text, records.LAST_PROMPT_CAP_CHARS)
                 if first_prompt.strip():
@@ -348,12 +355,8 @@ def _v2_history(
         elif role == "assistant":
             events.append((activity[message["id"]], False))
             if message["assistant_data"] is not None:
-                try:
-                    data = records.as_dict(_json(message["assistant_data"]).get("model"))
-                except RecursionError:
-                    gaps.add(sessions.UNREAD_HISTORY)
-                    continue
-                from_message = _assistant_model(data.get("id")) or from_message
+                data = records.as_dict(_history_data(message["assistant_data"], gaps).get("model"))
+                from_message = _model_name(data.get("id")) or from_message
         elif role != "synthetic":
             gaps.add(sessions.UNREAD_HISTORY)
     return first_prompt, first_at, last_prompt, model or from_message, events
@@ -399,9 +402,10 @@ def collect(
                 if r["time_archived"]:
                     continue  # archival bumps time_updated; don't ghost as working
                 if (
-                    r["id"] is None
-                    or r["parent_id"] is None
-                    or (r["v2"] and r["time_archived"] is None)
+                    not isinstance(r["id"], str)
+                    or not r["id"].strip()
+                    or not isinstance(r["parent_id"], str)
+                    or r["time_archived"] is None
                 ):
                     _incomplete_listing()
                     continue
@@ -417,7 +421,7 @@ def collect(
                         running = sessions.is_fresh(config, now, upd, config.working_threshold_sec)
                     if running:
                         title = r["title"]
-                        label = records.redact_clip(title, 70) if isinstance(title, str) else ""
+                        label = records.safe_text(title, 70) if isinstance(title, str) else ""
                         if not label.strip():
                             label = "subagent"
                         children.setdefault(r["parent_id"], []).append(
@@ -459,7 +463,7 @@ def collect(
                     active = sessions.is_fresh(config, now, last_activity, window_hours * 3600)
                     if not store_coverage.keep_row(
                         "opencode",
-                        str(r["id"]),
+                        r["id"],
                         now,
                         last_activity,
                         active=active,
@@ -525,7 +529,7 @@ def collect(
                                 (r["id"], config.sql_message_limit),
                             ).fetchall()
                             for m in reversed(msgs):
-                                data = _json(m["data"])
+                                data = _history_data(m["data"], gaps)
                                 role = data.get("role")
                                 if role not in ("user", "assistant"):
                                     gaps.add(sessions.UNREAD_HISTORY)
@@ -545,9 +549,7 @@ def collect(
                                     # optional in OpenCode's own session schema, so
                                     # a row can carry none while its transcript
                                     # still names what ran.
-                                    from_message = (
-                                        _assistant_model(data.get("modelID")) or from_message
-                                    )
+                                    from_message = _model_name(data.get("modelID")) or from_message
                         except sqlite3.Error:
                             # The turn, the prompt and the model fallback all ride
                             # this one read, so the row that survives it is thinner
@@ -563,12 +565,13 @@ def collect(
                             turns.turns_from_events(events), session_state or "", now, config
                         )
 
+                    directory = r["directory"] if isinstance(r["directory"], str) else ""
                     s = sessions.base_session(
                         "opencode",
                         r["id"],
-                        sessions.project_from_cwd(config, r["directory"] or "") or "opencode",
+                        sessions.project_from_cwd(config, directory) or "opencode",
                     )
-                    sessions.apply_project_identity(config, s, str(r["directory"] or ""))
+                    sessions.apply_project_identity(config, s, directory)
                     title = r["title"]
                     s.update(
                         {
