@@ -135,9 +135,9 @@ instead of until you resume. Turn off summaries is separate and covers session s
 A Find goal or goal summary press still on its way when you pause expires even if you resume
 before it arrives. The page sends the board's `reading.pause_id` (or `summaries.pause_id` when
 annotations are off) as `pause_id` in the Find goal body or the goal summary query on
-`GET /api/project-context`. Omission means `"0"`, the initial value. An expired press after
-Resume returns 409 `stopped-by-pause` without a charge or save. While paused, `pause_pending`
-beside that ID names a pending `search`, `summary` or `check`.
+`GET /api/project-context`. The ID appears after Resume. Omission means `"0"`, the initial value.
+An expired press after Resume returns 409 `stopped-by-pause` without a charge or save. While
+paused, `pause_pending` on the same policy names a pending `search`, `summary` or `check`.
 
 ## Daily release lookup
 

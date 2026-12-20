@@ -497,9 +497,15 @@ class FindGoalRouteTest(unittest.TestCase):
         config, state = self._runtime()
         runner = mock.Mock(side_effect=self._answer_summary)
         with self._summary(config, state, runner, lambda _: sys.executable) as port:
+            _, initial = self._post(port, None, path="/api/data?all=1")
+            for lane in ("reading", "summaries"):
+                self.assertNotIn("pause_id", initial[lane])
             for _ in range(2):
                 old = self._seen(config)
                 self._switch(port, "off")
+                _, paused = self._post(port, None, path="/api/data?all=1")
+                for lane in ("reading", "summaries"):
+                    self.assertNotIn("pause_id", paused[lane])
                 self._switch(port, "on")
                 _, board = self._post(port, None, path="/api/data?all=1")
                 self._assert_stopped(self._post(port, self._press(pause_id=old)))

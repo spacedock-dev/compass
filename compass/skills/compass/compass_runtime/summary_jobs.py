@@ -174,7 +174,7 @@ def board(config: RuntimeConfig, *, now: float) -> dict[str, Any]:
         name: answer[name] for name in ("consent", "off", "used", "limit", "retry_at", "reason")
     } | {
         **({"pause_pending": answer["pause_pending"]} if "pause_pending" in answer else {}),
-        "pause_id": answer.get("pause_id", "0"),
+        **({"pause_id": answer["pause_id"]} if "pause_id" in answer else {}),
         "notice_due": reading_policy.notice_due(
             answer,
             kind="summary",

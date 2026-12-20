@@ -75,6 +75,8 @@ def reply(
 
 class FakeGroup:
     def __init__(self) -> None:
+        self.prompt_done = threading.Event()
+        self.prompt_done.set()
         self.cancelled = threading.Event()
 
     def cancel(self) -> None:

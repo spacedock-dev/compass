@@ -17,7 +17,7 @@ import unittest
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from pathlib import Path
-from threading import Event
+from threading import Event, Lock
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, NamedTuple
 from unittest import mock
@@ -219,7 +219,7 @@ class _Scenario:
 
 def _stop(app: aggregate.Application, action: str) -> str:
     handler: Any = object.__new__(http_api._RequestHandler)
-    handler.server = SimpleNamespace(application=app)
+    handler.server = SimpleNamespace(application=app, model_switch=Lock())
     handler._send = mock.Mock()
     handler._reject = mock.Mock()
     if action == "clear":

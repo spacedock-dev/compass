@@ -962,8 +962,9 @@ def _transaction(  # noqa: PLR0913 - the optional long-job token joins the same 
             off=_off(db),
             notices=_notices(db),
         )
-        if operation == "read":
-            answer["pause_id"] = _pause_id(db)
+        # Only a board that can offer a press needs a noninitial identity.
+        if operation == "read" and not answer["off"] and (seen := _pause_id(db)) != "0":
+            answer["pause_id"] = seen
         # Under the same writer lock as Pause's notice reset. A stopped lookup
         # cannot insert a notice after Resume or delete a newer press's notice.
         if isinstance(operation, dict) and cancelled is not None and cancelled():
@@ -1090,7 +1091,7 @@ def status(
     if runtime_io.sqlite_module is None:
         return _answer(reason="store-unavailable")
     if not os.path.lexists(store_path(config)):
-        return {**_answer(), "pause_id": "0"}
+        return _answer()
     answer = _run(config, now, "read", provider, today=destinations, content=content)
     if answer["off"]:
         _attach_pending(config, answer)
@@ -2177,7 +2178,8 @@ def _summary_read(config: RuntimeConfig, now: float) -> Status:
             generation=row[1] if row else 0,
             notices=_notices(db) if "notice" in tables else {},
         )
-        answer["pause_id"] = _pause_id(db)
+        if answer["reason"] != "model-calls-paused" and (seen := _pause_id(db)) != "0":
+            answer["pause_id"] = seen
         db.execute("COMMIT")
         return answer
 
