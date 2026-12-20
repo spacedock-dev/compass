@@ -327,7 +327,7 @@ def _admit(
                 "reason": "in-flight",
                 "job": published(application, page.harness, page.sid),
             }
-        answer = reading_policy.summary_status(config, now=application.clock(), include_pause=True)
+        answer = reading_policy.summary_job_status(config, now=application.clock(), admit=True)
         if answer["reason"]:
             return _refusal(answer["reason"])
         job = Job(
@@ -338,7 +338,7 @@ def _admit(
             where,
             answer.get("generation", 0),
             int(plan["parts"]),
-            pause_id=answer.get("pause_id", "0"),
+            pause_id=answer["pause_id"],
         )
         try:
             job.notice = reading_policy.note(
@@ -394,9 +394,7 @@ def _eligible(application: reading_jobs.Application, job: Job) -> str:
         marker = json.load(handle)
     if marker.get("reason"):
         return str(marker["reason"])
-    answer = reading_policy.summary_status(
-        application.config, now=application.clock(), include_pause=True
-    )
+    answer = reading_policy.summary_job_status(application.config, now=application.clock())
     if answer["reason"] and answer["reason"] != "daily-cap":
         return answer["reason"]
     if answer.get("pause_id", "0") != job.pause_id:
@@ -448,7 +446,10 @@ class GuardedSummaryModel:
             job.part = min(job.parts, len(job.finished_parts) + 1)
             _write(app, job)
             answer = reading_policy.reserve_summary(
-                app.config, now=app.clock(), receipt=f"{job.id}:{job.attempts + 1}"
+                app.config,
+                now=app.clock(),
+                receipt=f"{job.id}:{job.attempts + 1}",
+                pause_id=job.pause_id,
             )
             if answer["reason"]:
                 job.reason = answer["reason"]
