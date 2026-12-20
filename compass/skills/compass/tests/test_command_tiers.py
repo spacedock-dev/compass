@@ -349,21 +349,22 @@ class TheProducerListsEachTier(ClaudeChecksTestCase):
         for number in errors:
             self.assertEqual("not-recorded", by_title[f"gh pr checks {number}"], number)
 
-    def test_the_stages_before_the_last_of_a_pipe_record_no_result(self) -> None:
+    def test_the_reader_sees_a_pipeline_pass_for_a_redirect_but_not_a_display(self) -> None:
         for command in (
             "pytest -q | tee out.log",
             "make test | sed 's/a/b/'",
+            "make test | sed 's/a/c/' > result",
             "make test | jq .",
             "pnpm test | tee log",
         ):
             self.session.bash(command, "1 failed, 2 passed", is_error=False)
-        # The upstream program is never read as passing. A listed last stage speaks for itself,
-        # as a check at the end of a pipe does: the call's status is that stage's own.
-        self.assertNotIn(
-            "passed", [c["result"] for c in self.commands() if c["title"] == "make test"]
-        )
+        # The status belongs to the last stage. Only the redirected substitution writes.
+        commands = self.commands()
+        self.assertNotIn("passed", [c["result"] for c in commands if c["title"] == "make test"])
         self.assertEqual([], self.passed_checks())
-        self.assertEqual("passed", {c["title"]: c["result"] for c in self.commands()}["sed s/a/b/"])
+        by_title = {c["title"]: c["result"] for c in commands}
+        self.assertEqual("not-recorded", by_title["sed s/a/b/"])
+        self.assertEqual("passed", by_title["sed s/a/c/"])
 
     def test_a_lone_command_and_one_before_a_read_only_filter_read_as_they_did(self) -> None:
         self.session.bash("make deploy", "x", is_error=False)
