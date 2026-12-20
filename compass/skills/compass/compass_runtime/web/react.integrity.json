@@ -1,8 +1,8 @@
 {
   "document": {
-    "bytes": 2684471,
+    "bytes": 2685359,
     "file": "react.html",
-    "sha256": "c9b70a83d340e9b39a5b83ca403123701be39526899adf6bbd3f441d76e8e3ec"
+    "sha256": "3ba85aa4f8fba0791a4b651a5eac11db50fe528fb50f525829d888ac29ecf5b9"
   },
   "format": 1,
   "frontend": "react",
@@ -279,7 +279,7 @@
       },
       {
         "file": "frontend/src/attention/AttentionView.tsx",
-        "sha256": "51d92175d25e9ddda2c65e0ce7badc41fb4aade0f1efb55fa5fc94ea3c8bb133"
+        "sha256": "3cedfa2bf2a76b15e2a1e3f4471c41aa0786589983c32a30668196692069466b"
       },
       {
         "file": "frontend/src/attention/Coverage.tsx",
@@ -307,7 +307,7 @@
       },
       {
         "file": "frontend/src/attention/model.ts",
-        "sha256": "5c02fb42190a296365844c15f4a3338662449d6853a66d32747761e78ee417d8"
+        "sha256": "46ec5409dedad54e43362fad0855c6a25040a06d95e67842f8052fffb1ef1c50"
       },
       {
         "file": "frontend/src/attention/reports.ts",
@@ -755,7 +755,7 @@
       },
       {
         "file": "frontend/src/drift/shape.ts",
-        "sha256": "248485e987a1ab7205032fced45183872d6e9d62ae55f068f122b1624f364882"
+        "sha256": "43891518b0725c4c1c5a112bc19672bc7a6a68883d13118e0a08aec5227553db"
       },
       {
         "file": "frontend/src/drift/state.ts",
@@ -1479,7 +1479,7 @@
       },
       {
         "file": "frontend/src/shell/createShell.ts",
-        "sha256": "6bdc6085eb389c9285a929afdfcab5078aaba05c0590476034be65bd9cdeaf8a"
+        "sha256": "d24f391743de5b51c2b6abf5b319a933094d062d8b30cb9b0b7344e838a1b208"
       },
       {
         "file": "frontend/src/shell/derive.ts",
