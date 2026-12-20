@@ -11,7 +11,7 @@ Answer the questions for this kind, using numbers from the files:
 
 - **plan-critic**: Which surfaces are unbounded, and does each have a safe answer and a discovery
   budget? Which groups share a serial surface (the built page, the shipped SKILL.md, config.py, the
-  parser fingerprint, the flaky ledger), and is the landing order one line per surface? Is any group
+  flaky ledger)? Is each in plan order? Will fingerprinted PRs land apart or in one stack? Is any group
   stacked on one that will still be in review? Are the tiers and the estimate believable?
 - **midpoint**: Is scope closing faster than it is filed? What share of lens verdicts were NO-GO,
   and how many of those reproduced, per model? Which jobs overran their typical time, and by how

@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """Compute each group's conflict surfaces and decide which group may enter the queue.
 
-A serial surface (the built page, the shipped SKILL.md, config.py, the Codex parser fingerprint,
-the flaky ledger) admits one landing unit at a time, in plan order. A unit is one independent PR,
+A serial surface (the built page, the shipped SKILL.md, config.py, the flaky ledger)
+admits one landing unit at a time, in plan order. A unit is one independent PR,
 or one native stack (groups that share `stack` in state), which lands in one queue run with each
-layer carrying its own generated files. `claim` records a group's surfaces from its diff,
+layer carrying its own generated files. Compass tracks the fingerprint for merge groups
+(cards/land.md), outside plan order. `claim` records a group's surfaces from its diff,
 `can-queue` says whether its unit is first in line for every surface it holds, `can-stack` refuses
 a parent still in review, and `next` names the unit that rebases and regenerates after a landing.
 """

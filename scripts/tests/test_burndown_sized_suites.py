@@ -164,6 +164,21 @@ class SizedSuitesTest(TempDirTest):
         self.assertTrue(all(d.run for d in found.values()))
         self.assertEqual(context["fail_open"], "the scope command turns on unknown lane new_lane")
 
+    def test_i_only_pay_for_the_full_scripts_suite_when_scripts_change(self) -> None:
+        with mock.patch.dict(os.environ, {"BURNDOWN_PROFILE": "compass"}):
+            suites = bdlib.load_profile()["suites"]["commands"]
+        for path, expected in (
+            (".claude/tool.py", False),
+            (".github/check.yml", False),
+            ("runtime.py", False),
+            ("scripts/tests/test_x.py", True),
+        ):
+            with self.subTest(path=path), mock.patch("affected_tests.affected", return_value=["x"]):
+                decisions = sized_suites.decide(
+                    self.repo, [path], suites, {"python_suites": True}, ""
+                )
+                self.assertEqual(next(d.run for d in decisions if d.name == "scripts"), expected)
+
     def test_compass_knows_every_lane_pre_pr_knows(self) -> None:
         # Read without importing: pre_pr imports ci_scope from its own folder.
         tree = ast.parse((REPO_ROOT / "scripts" / "pre_pr.py").read_text(encoding="utf-8"))

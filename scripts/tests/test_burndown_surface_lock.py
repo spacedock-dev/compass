@@ -37,6 +37,28 @@ def state_with(**groups: dict[str, Any]) -> dict[str, Any]:
 
 
 class ClassifyTest(TempDirTest):
+    def test_i_can_queue_a_ready_stamp_refresh_while_another_stack_is_in_review(self) -> None:
+        profile = bdlib.load_profile()
+        serial = profile["surfaces"]["serial"]
+        for paths, expected in (
+            (["scripts/codex_case_source_compat.py"], True),
+            (["parser.py"], True),
+            (["parser.py", "frontend/page.ts"], False),
+        ):
+            with self.subTest(paths=paths):
+                found = surface_lock.classify(paths, profile, ["parser.py"])
+                self.assertIn("fingerprint", found)
+                state = state_with(
+                    earlier={
+                        "stage": "REVIEW",
+                        "stack": "a",
+                        "order": 1,
+                        "surfaces": ["web", "fingerprint"],
+                    },
+                    ready={"stage": "SUBMIT", "order": 2, "surfaces": found},
+                )
+                self.assertEqual(surface_lock.can_queue(state, "ready", serial)[0], expected)
+
     def test_paths_map_to_their_surfaces(self) -> None:
         profile = bdlib.load_profile()
         paths = [

@@ -46,6 +46,49 @@ def section(file: str, heading: str) -> str:
 
 
 class CoordinatorInstructionsTest(unittest.TestCase):
+    def test_i_check_the_five_recurring_defects_before_either_hand_back(self) -> None:
+        for role in ("builder", "fix-round"):
+            checks = section(f"templates/{role}.md", "Check against the base")
+            for phrase in (
+                "reverse regression",
+                "Remove each new condition",
+                "terminal, the board",
+                "Every spelling and entry point",
+                "Ordering and late replies",
+                "hand-back",
+            ):
+                with self.subTest(role=role, phrase=phrase):
+                    self.assertIn(phrase, checks)
+
+    def test_i_run_only_the_needed_scripts_checks_and_leave_stamps_to_the_coordinator(self) -> None:
+        for role in ("builder", "fix-round"):
+            prompt = " ".join((SKILL_DIR / f"templates/{role}.md").read_text().split())
+            for phrase in (
+                "scripts suite only if you touched `scripts/`",
+                "python3 scripts/codex_parser_stamp.py --files",
+                "python3 -m unittest scripts.tests.test_codex_case_sources",
+                "raw-stamp",
+                "Do not commit Codex parser stamps",
+                "Codex derivation path",
+            ):
+                with self.subTest(role=role, phrase=phrase):
+                    self.assertIn(phrase, prompt)
+            self.assertNotIn("affected_tests.py", prompt)
+        self.assertNotIn("affected_tests.py", section("cards/review.md", "Fix rounds"))
+
+    def test_i_refresh_final_heads_and_queue_only_one_fingerprint_or_stack(self) -> None:
+        final = section("cards/land.md", "Final heads")
+        self.assertIn("coordinator refreshes stamps once after the final rebase", final)
+        watch = section("cards/land.md", "Watch and land")
+        self.assertIn("at most one fingerprinted PR per merge group", watch)
+        self.assertIn("one stack", watch)
+        self.assertIn("before arming", watch)
+
+    def test_i_keep_the_dashboard_workdir_out_of_shared_mac_temporary_storage(self) -> None:
+        build = section("cards/build.md", "What the builder does")
+        self.assertIn("macOS", build)
+        self.assertIn("`TMPDIR` outside `/private/tmp`", build)
+
     def test_my_active_upper_draft_stays_off_trunk_after_partial_landing(self) -> None:
         stacks = section("cards/land.md", "Stacks")
         self.assertIn("Open parallel drafts separately", stacks)

@@ -596,3 +596,23 @@ skill's:
   decision instead of always adding entries.
 - The builder rule for page growth now gives the sentence's wording, which `resolve_page.py`
   needs to find the branch's sentence.
+
+## [Build](cards/build.md) and [land](cards/land.md) open issues, 2026-12-20
+
+- All 28 reviewed groups needed fixes. The median fix round took 50 minutes against 30 for
+  the build. The [builder](templates/builder.md#check-against-the-base) and
+  [fixer](templates/fix-round.md#check-against-the-base) now check the five things lenses kept
+  finding before handing back, including guards a reviewer could remove with every test green.
+- [Fix rounds](cards/review.md#fix-rounds) ran about 320 of 330 modules from the affected list,
+  then ran them again in the dashboard suite. They now run edited modules while working.
+  The [scripts suite](profile/compass.md#checks) cost another ten minutes on fingerprint edits.
+  Only the case-source tests read the stamp, so the full suite waits for a change under `scripts/`.
+- Each fingerprinted branch collided with the last one's fixture and lost its stamp commit on
+  rebase. The [coordinator](cards/land.md#final-heads) now stamps after the final rebase, using
+  the builder's caller trace. Two independent edits in one [merge group](cards/land.md#watch-and-land)
+  would match neither stamp, so they queue separately unless they land as one stack.
+- Twice the coordinator overrode the [surface lock](scripts/surface_lock.py) because the fixture
+  alone put a ready PR behind a stack still in review. The [profile](profile/compass.md#surfaces)
+  keeps the claim for landing but gives it no place in plan order.
+- The shared `/private/tmp` ancestor cost this branch 243 false failures on macOS. The
+  [build card](cards/build.md#what-the-builder-does) now repeats the suite workdir warning.
