@@ -1469,3 +1469,66 @@ class APersonSharingAnAuthorizationWithUnicodeLetters(unittest.TestCase):
         ):
             with self.subTest(raw=raw):
                 self.assertEqual(raw, records.redact_secrets(raw))
+
+
+class AReaderSharingWrappedHeaders(unittest.TestCase):
+    def test_a_reader_can_quote_a_wrapped_value(self) -> None:
+        self.assertEqual(
+            "Authorization: Custom\n…REDACTED",
+            records.redact_secrets('Authorization: Custom\n"Synthetic12345"'),
+        )
+
+    def test_a_reader_keeps_punctuation_after_a_wrapped_value_on_the_page(self) -> None:
+        for punctuation in ",;)":
+            with self.subTest(punctuation=punctuation):
+                prefix = "Authorization: \u017fail\n"
+                raw = prefix + "Synthetic12345" + punctuation + " then retry"
+                self.assertEqual(
+                    prefix + "…REDACTED" + punctuation + " then retry", records.redact_secrets(raw)
+                )
+                self.assertEqual(
+                    "Authorization: \u017fail …REDACTED then retry", records.mask_prose(raw)
+                )
+
+    def test_a_reader_sees_where_a_wrapped_parameter_list_starts_and_stops(self) -> None:
+        raw = "Authorization: AWS4-HMAC-SHA256\nCredential=SyntheticWord, Signature=SyntheticWord"
+        self.assertEqual("Authorization: …REDACTED\n…REDACTED", records.redact_secrets(raw))
+        separate = "Authorization:\nDigest\nstatus=ready"
+        self.assertEqual(separate, records.redact_secrets(separate))
+
+    def test_a_reader_can_wrap_a_value_after_an_unfamiliar_scheme(self) -> None:
+        for scheme in ("Sail", "\u017fail", "\u0392eta"):
+            for gap in ("\n", "\r", " \r\n  "):
+                prefix = f"Authorization: {scheme}{gap}"
+                raw = prefix + "Synthetic12345"
+                self.assertEqual(prefix + records.SECRET_MARKER, records.redact_secrets(raw))
+                for shown in (records.safe_text(raw, 400), records.mask_prose(raw)):
+                    self.assertIn(scheme, shown)
+                    self.assertNotIn("Synthetic12345", shown)
+
+    def test_a_reader_can_leave_a_blank_line_before_a_value_in_model_prose(self) -> None:
+        for scheme in ("\u017fail", "\u0392eta"):
+            for suffix in ("", ",", ";", ")"):
+                self.assertEqual(
+                    f"Authorization: {scheme} …REDACTED",
+                    records.mask_prose(f"Authorization: {scheme}\n\nSynthetic12345{suffix}"),
+                )
+
+    def test_a_reader_can_wrap_digest_before_the_scheme_or_its_parameters(self) -> None:
+        for scheme in ("Digest", "D\u0131gest"):
+            for before, after in (("\n", " "), (" ", "\n")):
+                prefix = f"Authorization:{before}{scheme}{after}"
+                raw = prefix + 'realm="sample, area", response="SyntheticWord"\nNext sentence'
+                with self.subTest(prefix=prefix):
+                    self.assertEqual(
+                        prefix + "…REDACTED\nNext sentence", records.redact_secrets(raw)
+                    )
+                    for shown in (records.safe_text(raw, 400), records.mask_prose(raw)):
+                        self.assertNotIn("SyntheticWord", shown)
+                        self.assertIn("Next sentence", shown)
+
+    def test_a_reader_keeps_the_sentence_after_an_unfinished_header(self) -> None:
+        for scheme in ("Sail", "\u017fail", "\u0392eta"):
+            raw = f"Authorization: {scheme}\nNext sentence"
+            self.assertEqual(raw, records.redact_secrets(raw))
+            self.assertEqual(raw.replace("\n", " "), records.mask_prose(raw))

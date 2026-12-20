@@ -217,6 +217,9 @@ def _authorization_pattern(*, extended: bool) -> str:
     )
 
 
+_FLAG_NAME = r"--(?i:password|passwd|token|secret|api-key|apikey)"
+
+
 _SECRET_SHAPES: Final = (
     # `sk-ant-api03-`, `sk-ant-oat01-`, `sk-ant-ort01-` are the three variants in
     # the store; the shared prefix is matched rather than the three, so the
@@ -465,7 +468,7 @@ _SECRET_SHAPES: Final = (
         (
             r"(?:(?P<cueauth>(?i:\bauthorization)[\"']?\s*[:=]\s*[\"']?(?i:bearer)\s+)"
             r"|(?P<cuebearer>(?i:\bbearer)\s+)"
-            r"|(?P<cueflag>(?<![\w-])--(?i:password|passwd|token|secret|api-key|apikey)(?:=|\s+))"
+            rf"|(?P<cueflag>(?<![\w-]){_FLAG_NAME}(?:=|\s+))"
             r"|(?P<cuename>(?<![A-Za-z0-9_])[A-Za-z0-9_]*"
             r"(?i:password|passwd|passphrase|pwd|token|secret|api_key|apikey|key))"
             r"[\"']?\s*(?P<cuesep>[=:])\s*)"
@@ -1068,11 +1071,96 @@ def _secret_span(first: int, last: int, marked: str, *, contextual: bool = False
     return _SecretSpan(first, last, head, tail, first + len(head), last - len(tail), contextual)
 
 
+# Keep wrapped headers separate so a new match cannot consume an existing
+# same-line cue. A Digest parameter list supplies its own evidence.
+_HEADER_BREAK = r"[ \t]*(?:\r\n?|\n)[ \t]*"
+_WRAPPED_PARAMS = re.compile(
+    rf"{_AUTH_NAME}[ \t]*[:=](?:(?P<before>{_HEADER_BREAK})|[ \t]*)"
+    rf"(?P<authparams>{_AUTH_PARAMS})(?(before)[ \t]+|{_HEADER_BREAK})"
+    rf"(?P<params>{_AUTH_PARAMETER}(?:{_AUTH_SPACE}*,{_AUTH_SPACE}*{_AUTH_PARAMETER})*)"
+)
+_SCHEME_WORD = r"[^\W\d_](?:[^\W\d_]|-)*"
+_WRAPPED_SCHEME = re.compile(
+    rf"{_AUTH_NAME}[ \t]*[:=][ \t]*{_SCHEME_WORD}{_HEADER_BREAK}(?P<value>[^\s,;)]+)"
+)
+
+# An unfinished quote can enclose another cue. Scan from each flag, leaving
+# the original complete-value recognizer free to find those inner matches.
+_FLAG_START = re.compile(rf"(?<![\w-]){_FLAG_NAME}(?:=|\s+)")
+_FLAG_ARGUMENT = re.compile(rf"{_FLAG_NAME}(?:=(.*))?")
+_FLAG_COMMA = re.compile(r",[ \t]*")
+_FLAG_BARE = re.compile(r"""[^\s"'\x60,;&)]{1,512}""")
+
+
+def _flag_fallbacks(text: str, source_slice: Callable[[int, int], str] | None) -> list[_SecretSpan]:
+    found = []
+    for flag in _FLAG_START.finditer(text):
+        comma = _FLAG_COMMA.match(text, flag.end())
+        first = comma.end() if comma else flag.end()
+        if first == len(text):
+            continue
+        # A row may have flattened the break into the space after the comma.
+        if (
+            comma
+            and source_slice
+            and _MASK_PROSE_LINE_BREAK.search(source_slice(flag.end() + 1, first))
+        ):
+            continue
+        quote = text[first]
+        if quote in "'\"":
+            first += 1
+            last = first
+            while last < min(len(text), first + 512) and text[last] != quote:
+                if _MASK_PROSE_LINE_BREAK.match(text, last):
+                    break
+                # safe_text has already flattened line breaks to spaces.
+                if (
+                    source_slice
+                    and text[last] == " "
+                    and _MASK_PROSE_LINE_BREAK.search(source_slice(last, last + 1))
+                ):
+                    break
+                last += 1
+            if not comma and text.startswith(quote, last):
+                continue
+        elif comma and (bare := _FLAG_BARE.match(text, first)):
+            last = bare.end()
+        else:
+            continue
+        if last > first and not _CODE_VALUE_RE.match(text[first:last].strip()):
+            found.append(
+                _secret_span(
+                    flag.start(), last, text[flag.start() : first] + _SECRET_MARKER, contextual=True
+                )
+            )
+    return found
+
+
 def _secret_matches(
     text: str, *, source_slice: Callable[[int, int], str] | None = None, prose: bool = False
 ) -> list[_SecretSpan]:
     """Accepted full and masked-body spans, merged by `_write_marked`."""
     found: list[_SecretSpan] = []
+    if "\n" in text or "\r" in text:
+        found.extend(
+            _secret_span(
+                header.start(),
+                header.end(),
+                text[header.start() : header.start("params")] + _SECRET_MARKER,
+                contextual=True,
+            )
+            for header in _WRAPPED_PARAMS.finditer(text)
+        )
+        found.extend(
+            _secret_span(
+                header.start(),
+                header.end(),
+                text[header.start() : header.start("value")] + _SECRET_MARKER,
+                contextual=True,
+            )
+            for header in _WRAPPED_SCHEME.finditer(text)
+            if _AUTH_CREDENTIAL_WORD.fullmatch(header["value"].strip("'\""))
+        )
     for opener in _SECRET_OPENER_RE.finditer(text):
         nested = _OVERLAP_PREFIX_RE.match(text, opener.start())
         if nested is not None and (replacement := _mark_secret(nested)) is not None:
@@ -1608,7 +1696,11 @@ def secret_values(text: str) -> list[tuple[str, str, bool]]:
 
 
 def _redaction_spans(
-    text: str, *, source_slice: Callable[[int, int], str] | None = None, prose: bool = False
+    text: str,
+    *,
+    source_slice: Callable[[int, int], str] | None = None,
+    prose: bool = False,
+    joined_words: bool = False,
 ) -> list[_SecretSpan]:
     # Primary recognizers read the same input. Publishing a marker between them
     # can destroy a later cue, command opener, or overlapping credential prefix.
@@ -1631,6 +1723,10 @@ def _redaction_spans(
         )
         derived.extend(_curl_secret_matches(view, source_slice=derived_source))
         found.extend(project(derived))
+    # A speculative join across lines must not extend an unfinished
+    # flag quote into the first word of the next sentence.
+    if not joined_words and "--" in text:
+        found.extend(_flag_fallbacks(text, source_slice))
     return found
 
 
@@ -3428,6 +3524,7 @@ def _mask_words(  # noqa: PLR0915 - one branch per masked form, read in one pass
     prose: bool = False,
     pytest: bool = False,
     source_unchanged: Callable[[int], bool] | None = None,
+    line_starts: set[int] | None = None,
 ) -> tuple[list[str], list[tuple[str, str]]]:
     start = _program(words)
     program = os.path.basename(words[start]) if start < len(words) else ""
@@ -3550,6 +3647,24 @@ def _mask_words(  # noqa: PLR0915 - one branch per masked form, read in one pass
     # Output may echo just the password inside a URL or flag, even when
     # the split header requires us to hide the entire argument.
     inner = []
+    # A comma may occupy the entire argument. Keep the original mask
+    # and process the following word normally in case it too is a flag.
+    for index, word in enumerate(words):
+        if not (flag := _FLAG_ARGUMENT.fullmatch(word)):
+            continue
+        at = index + (flag[1] is None)
+        if at >= len(words):
+            continue
+        value = words[at] if flag[1] is None else flag[1]
+        if value == "," and at + 1 < len(words):
+            value = words[at + 1]
+            if prose and ((line_starts and at + 1 in line_starts) or _CODE_VALUE_RE.match(value)):
+                continue
+            extra_values.append(at + 1)
+        if value.startswith((",", "'", '"')):
+            bare = value.lstrip(",").strip("'\"")
+            if bare:
+                inner.append((bare, _SECRET_MARKER))
     for index in extra_values:
         if masked[index] != words[index] and masked[index] != _SECRET_MARKER:
             inner.append((words[index], masked[index]))
@@ -3823,9 +3938,11 @@ def _prose_secret_matches(
                 found.append(_secret_span(*assignment.span("value"), _SECRET_MARKER))
     tokens = [(m.start(), m.end(), m.group()) for m in _MASK_PROSE_TOKEN.finditer(context)]
     token_lines: list[list[tuple[int, int, str]]] = []
+    line_starts = set()
     previous_end = 0
-    for token in tokens:
+    for index, token in enumerate(tokens):
         if not token_lines or _MASK_PROSE_LINE_BREAK.search(context, previous_end, token[0]):
+            line_starts.add(index)
             token_lines.append([])
         token_lines[-1].append(token)
         previous_end = token[1]
@@ -3845,7 +3962,7 @@ def _prose_secret_matches(
             above
             and below
             and not _MASK_HEADER_ALONE.fullmatch(above[-1][2])
-            and redact_secrets(above[-1][2] + below[0][2]) != above[-1][2] + below[0][2]
+            and _redaction_spans(above[-1][2] + below[0][2], joined_words=True)
         ):
             for first, last, _ in (above[-1], below[0]):
                 found.append(_secret_span(first, last, _SECRET_MARKER))
@@ -3863,7 +3980,7 @@ def _prose_secret_matches(
                 header
                 and index == 0
                 and not (
-                    _AUTH_CREDENTIAL_WORD.fullmatch(word.strip("'\""))
+                    _AUTH_CREDENTIAL_WORD.fullmatch(word.rstrip(",;)").strip("'\""))
                     or (
                         _credential_name_lower(word) in _MASK_AUTH_SCHEMES
                         and index + 1 < len(line)
@@ -3890,7 +4007,7 @@ def _prose_secret_matches(
                             or _CODE_VALUE_RE.match(line[index + 1])
                         )
                     )
-                    or (index + 1 == len(line) and re.fullmatch(r"[A-Za-z][A-Za-z-]*", word))
+                    or (index + 1 == len(line) and re.fullmatch(_SCHEME_WORD, word))
                 )
             ):
                 words.append(word)
@@ -3931,7 +4048,9 @@ def _prose_secret_matches(
 
     for masked in (
         words,
-        mask_words(original_words, prose=True, source_unchanged=source_unchanged),
+        _mask_words(
+            original_words, prose=True, source_unchanged=source_unchanged, line_starts=line_starts
+        )[0],
     ):
         for (first, last, word), shown in zip(tokens, masked, strict=True):
             if word != shown:

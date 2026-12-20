@@ -315,9 +315,9 @@ what a reader can rely on. This section holds the exact rules.
 - **Credential flags.** `--password`, `--passwd`, `--token`, `--secret`, `--api-key` and `--apikey`
   rule out a label when punctuation (spaces, commas, apostrophes, hyphens) and then a letter or
   digit follow, whether or not the flag is glued to the word before it. Mixed case, a long s, a
-  dotted or dotless I and the Kelvin sign read as their ASCII letters. The shared scanner needs a
-  whole quoted value or a bare word after a flag, so an unclosed quote or a leading comma slipped
-  past it. The screen therefore refuses any flag followed by a word, and a flag with nothing after
+  dotted or dotless I and the Kelvin sign read as their ASCII letters. The page masks values after
+  a leading comma or an unfinished quote. The status screen refuses the whole label even
+  when the flag touches the preceding word, and a flag with nothing after
   it (`Ops --password`) or a longer word (`--secretary`) stays readable.
 - **Cues.** `Basic`, `default password`, `Token`, `Bearer`, `NTLM`, `Negotiate`, `Authorization`
   and `login` or `machine` followed by a name and `password`. Spaces or hyphens can separate the

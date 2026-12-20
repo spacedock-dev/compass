@@ -70,9 +70,8 @@ _STATUS_CUE = re.compile(
 _NETRC_ENTRY = re.compile(r"\b(?:machine|login|account)\b", re.IGNORECASE)
 
 
-# A credential flag followed by punctuation and a word. The shared scanner needs a whole
-# quoted value or a bare word after a flag, so an unclosed quote or a leading comma slips
-# past it. Refuse the label: a status has no use for a flag's value. Case folding comes
+# Unlike page text, a status has no use for a flag's value. Refuse the whole
+# label even when the flag touches the preceding word. Case folding comes
 # from IGNORECASE, which reads a long s, both I forms and the Kelvin sign as ASCII letters.
 _FLAG_BEFORE_VALUE = re.compile(
     r"--(?:password|passwd|token|secret|api-?key)(?=[ ,'\u2019-]+[^\W_])", re.IGNORECASE
