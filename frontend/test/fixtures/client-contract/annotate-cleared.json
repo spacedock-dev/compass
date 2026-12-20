@@ -5,6 +5,7 @@
   "request": {
     "body": {
       "clear": true,
+      "expected_revision": 2,
       "harness": "claude",
       "sid": "a1b2c3d4"
     },
