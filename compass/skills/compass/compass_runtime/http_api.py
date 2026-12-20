@@ -3972,8 +3972,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
             reason.update(code="unmatchable_session", message=refusal)
             return annotation_store.OUTCOME_REFUSED, withdrew, summary
         if payload.get("clear") is not True and changes_words and not dismissals.is_matchable(*key):
-            reason["code"] = "unmatchable_session"
-            return annotation_store.OUTCOME_REFUSED, withdrew, summary
+            return annotation_store.unmatchable_key(key, reason), withdrew, summary
         if payload.get("clear") is True:
             # What went is what the store counted under its lock. The cached copy this route
             # used to read first can trail a save from another tab, and a discard decided on it

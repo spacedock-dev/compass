@@ -427,7 +427,15 @@ class RolloutScan:
         if self.result is None:
             try:
                 check = (
-                    transcripts.CodexNoteCheck(verify, frozenset(state.codex_note_paths.values()))
+                    transcripts.CodexNoteCheck(
+                        verify,
+                        frozenset(
+                            path
+                            for sid, path in state.codex_note_paths.items()
+                            | state.codex_note_witnesses
+                            if sid in verify
+                        ),
+                    )
                     if verify
                     else None
                 )

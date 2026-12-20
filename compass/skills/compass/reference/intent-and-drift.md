@@ -55,8 +55,10 @@ of the old session's notes. While the dashboard remembers the original file,
 it withholds those notes if another session occupies that path and it can't
 find the original session elsewhere. To bring the notes back, a file must
 declare the original session ID in its first record. A matching filename
-or an ID in a reply can't do that. An empty or unreadable file with the
-same ID in its name doesn't hide a goal that another file verifies.
+or an ID in a reply can't do that. An empty file with the same ID in its
+name doesn't hide a verified goal. If Compass can't open a file, it can
+still show the verified goal for that ID when all the unreadable files
+name that one ID and the rest of the check is complete.
 If Compass can't verify the session from the first record, restore the
 original Codex session file and refresh Compass. If the check was incomplete,
 try again. A missing file alone leaves the notes in Goal history.
