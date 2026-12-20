@@ -53,12 +53,18 @@ Older versions of Compass trimmed spaces from both ends of a Codex session id
 when saving a goal or group. The saved id cannot tell you which spelling you
 used. Compass checks for both spellings even outside the usual time window.
 If it finds both, it keeps the note on disk and won't show, send, change or
-discard it. Open Show all again when only one spelling remains. A failed scan
-or a scan that finds neither spelling cannot resolve the conflict. If only the
-plain id was ever visible to Compass, the note may belong to another session.
+discard it. Open Show all again when only one spelling remains. If Compass
+detects an incomplete scan or finds neither spelling, the conflict stays open.
+If Compass can't finish checking session IDs, try again. If only the plain id
+was ever visible to Compass, the note may belong to another session.
 
-Saving preserves extra fields on notes and discard records. If the file contains
-`Infinity`, `-Infinity` or `NaN`, Compass leaves it untouched. Back up and repair
+Saving preserves extra fields on notes and existing discard records. Discard
+leaves none of the note's extra fields on the new record. If two records share
+a session id in the same harness or two different revisions share a number,
+Compass keeps those records intact and refuses edits to them.
+
+If the file contains `Infinity`, `-Infinity`, `NaN` or a number such as `1e400`
+that overflows to infinity, Compass leaves it untouched. Back up and repair
 `compass-annotations.json` before saving again.
 
 `expected_revision` refuses a goal or a list

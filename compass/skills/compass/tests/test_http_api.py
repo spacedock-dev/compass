@@ -46,6 +46,7 @@ from compass_runtime import (
     summary_store,
     terminal_client,
     terminal_drift,
+    terminal_goal,
     terminal_sessions,
 )
 from compass_runtime import annotations as annotation_store
@@ -64,6 +65,7 @@ from compass_runtime import sessions as runtime_sessions
 from compass_runtime import settings as runtime_settings
 from compass_runtime import supervise as runtime_supervise
 from compass_runtime.board_explanations import expand
+from compass_runtime.collectors import codex
 from compass_runtime.config import COMPASS_HOME_ENV
 from compass_runtime.state import build_runtime_state
 from compass_runtime.web import page as frontend_page
@@ -8657,6 +8659,306 @@ class AnnotateRouteTest(unittest.TestCase):
             self.assertEqual(before, path.read_bytes())
             self.assertEqual(1, terminal_client.post(port, "/api/annotate", body).data["removed"])
 
+    def test_a_reader_can_repair_an_overflowing_number_before_a_save(self) -> None:
+        config, state = self._runtime()
+        path = Path(annotation_store.store_path(config))
+        path.write_text(
+            '{"entries":[{"harness":"pi","sid":"mine","future":1e400,"group":"Work","revisions":[]}]}'
+        )
+        before = path.read_bytes()
+        with self._serving(cli.build_application(config, state)) as port:
+            body = {"harness": "pi", "sid": "other", "goal": "Team"}
+            result = terminal_client.post(port, "/api/annotate", body).data
+            self.assertFalse(result["persisted"])
+            self.assertEqual("untrusted", result["outcome"])
+            self.assertIn(
+                "repair", terminal_client.get(port, "/api/data").data["annotate_unreadable"]
+            )
+            self.assertEqual([], terminal_client.get(port, "/api/annotations").data["annotations"])
+            self.assertEqual(before, path.read_bytes())
+
+    def test_a_reader_leaves_no_goal_fields_after_discard_and_forget(self) -> None:
+        config, state = self._runtime()
+        path = Path(annotation_store.store_path(config))
+        live = {
+            "harness": "pi",
+            "sid": "mine",
+            "future_summary": "My goal",
+            "revisions": [{"n": 1, "at": 12, "goal": "My goal", "lines": []}],
+        }
+        annotation_store.save(config, (), raw=[live])
+        with self._serving(cli.build_application(config, state)) as port:
+            body = {"harness": "pi", "sid": "mine", "clear": True, "expected_revision": 1}
+            self.assertEqual(1, terminal_client.post(port, "/api/annotate", body).data["removed"])
+        (marker,) = json.loads(path.read_bytes())["entries"]
+        self.assertEqual(
+            {"harness", "sid", "revisions", "discarded", "discarded_revision"}, set(marker)
+        )
+        self.assertEqual([], marker["revisions"])
+        self.assertEqual("swept", annotation_store.forget(config))
+        self.assertEqual([], json.loads(path.read_bytes())["entries"])
+
+    def test_a_reader_keeps_each_ambiguous_record_intact_on_an_unrelated_save(self) -> None:
+        config, state = self._runtime()
+        path = Path(annotation_store.store_path(config))
+        first = {"n": 1, "at": 12, "goal": "Ship", "lines": [], "extra": "first"}
+        second = dict(first, extra="second")
+        mine = {"harness": "pi", "sid": "mine", "revisions": [first], "future": "one"}
+        records = [
+            mine,
+            dict(mine, future="two"),
+            dict(mine, sid="twice", revisions=[first, second]),
+        ]
+        raw = [json.dumps(row, separators=(",", ":")) for row in records]
+        path.write_text('{"entries":[' + ",".join(raw) + "]}")
+        with self._serving(cli.build_application(config, state)) as port:
+            body = {"harness": "pi", "sid": "other", "group": "Team"}
+            self.assertTrue(terminal_client.post(port, "/api/annotate", body).data["persisted"])
+            saved = path.read_text()
+            for original in raw:
+                with self.subTest(original=original):
+                    self.assertIn(original, saved)
+            for sid in ("mine", "twice"):
+                with self.subTest(sid=sid):
+                    edit = dict(body, sid=sid)
+                    self.assertFalse(
+                        terminal_client.post(port, "/api/annotate", edit).data["persisted"]
+                    )
+                    self.assertEqual(saved, path.read_text())
+
+    def test_a_reader_can_edit_beside_unrelated_empty_and_oversized_rollouts(self) -> None:
+        app, root = self._legacy_codex_note(("abc", "xyz"))
+        folder = next(root.rglob("rollout-0.jsonl")).parent
+        (folder / "rollout-empty.jsonl").write_bytes(b"")
+        huge = {
+            "type": "session_meta",
+            "payload": {"id": "other", "base_instructions": "x" * 200005},
+        }
+        (folder / "rollout-large.jsonl").write_text(json.dumps(huge))
+        with self._serving(app) as port:
+            rows = terminal_client.get(port, "/api/data").data["sessions"]
+            self.assertEqual(
+                "Legacy", next(row for row in rows if row["sid"] == "abc")["annotation_goal"]
+            )
+            for sid in ("abc", "xyz"):
+                body = {"harness": "codex", "sid": sid, "goal": "New goal"}
+                self.assertTrue(terminal_client.post(port, "/api/annotate", body).data["persisted"])
+                rows = terminal_client.get(port, "/api/data").data["sessions"]
+                self.assertEqual(
+                    "New goal", next(row for row in rows if row["sid"] == sid)["annotation_goal"]
+                )
+
+    def test_a_reader_waits_only_for_the_note_matching_a_headless_rollout(self) -> None:
+        sid = "12345678-1234-1234-1234-123456789012"
+        app, root = self._legacy_codex_note(("abc", sid))
+        self.assertEqual(
+            "stored", annotation_store.annotate(app.config, app.state, "codex", sid, goal="Mine")
+        )
+        folder = next(root.rglob("rollout-0.jsonl")).parent
+        (folder / f"rollout-{sid}.jsonl").write_bytes(b"")
+        with self._serving(app) as port:
+            rows = {r["sid"]: r for r in terminal_client.get(port, "/api/data").data["sessions"]}
+            self.assertEqual("", rows[sid]["annotation_goal"])
+            self.assertIn("try again", rows[sid]["annotation_binding_why"].lower())
+            self.assertEqual("Legacy", rows["abc"]["annotation_goal"])
+
+    def test_a_reader_cannot_save_a_first_note_until_codex_can_identify_it(self) -> None:
+        for collision in (True, False):
+            with self.subTest(collision=collision):
+                self._check_first_codex_save(collision)
+
+    def _check_first_codex_save(self, collision: bool) -> None:
+        app, spaced = self._older_spelling()
+        annotation_store.save(app.config, ())
+        path = Path(annotation_store.store_path(app.config))
+        before = path.read_bytes()
+        original = store_coverage.mtime
+
+        def missed(fp: str) -> float | None:
+            if not collision and Path(fp) == spaced:
+                store_coverage.mark_unread()
+                return None
+            return original(fp)
+
+        with self._serving(app) as port, mock.patch.object(store_coverage, "mtime", missed):
+            for edit in ({"group": "Team"}, {"goal": "Ship"}):
+                body = {"harness": "codex", "sid": "abc", **edit}
+                reply = terminal_client.post(port, "/api/annotate", body).data
+                self.assertFalse(reply["persisted"])
+                if collision:
+                    self.assertEqual(self.COLLISION_ADVICE, reply["reason"]["message"])
+                else:
+                    self.assertIn("try again", reply["reason"]["message"].lower())
+                self.assertEqual(before, path.read_bytes())
+
+    def test_a_reader_gets_collision_advice_on_the_board_and_in_the_terminal(self) -> None:
+        app, _ = self._older_spelling()
+        with self._serving(app) as port:
+            data = terminal_client.get(port, "/api/session?harness=codex&sid=abc").data
+            self.assertEqual("", data["session"]["annotation_goal_why"])
+            self.assertIn(self.COLLISION_ADVICE, terminal_goal.render(data, port=port))
+
+    def test_a_reader_loses_the_cached_goal_when_incomplete_show_all_finds_a_conflict(self) -> None:
+        app, root = self._legacy_codex_note(("abc",))
+        spec = next(s for s in app.harnesses if s.key == "codex")
+
+        def race(config: Any, state: Any, now: float, hours: float, show_all: bool) -> Any:
+            if show_all:
+                codex_fixture.CodexUsageTest()._rollout(
+                    root,
+                    "rollout-new.jsonl",
+                    now - (hours + 1) * 3600,
+                    [{"type": "session_meta", "payload": {"id": "abc "}}],
+                )
+                store_coverage.mark_unread()
+            return spec.collect(config, state, now, hours, show_all)
+
+        app.harnesses = tuple(
+            dataclasses.replace(s, collect=race) if s is spec else s for s in app.harnesses
+        )
+        with self._serving(app) as port:
+            self.assertEqual(
+                "Legacy",
+                terminal_client.get(port, "/api/data").data["sessions"][0]["annotation_goal"],
+            )
+            for url in ("/api/data?all=1", "/api/data"):
+                rows = terminal_client.get(port, url).data["sessions"]
+                self.assertEqual("", next(r for r in rows if r["sid"] == "abc")["annotation_goal"])
+
+    def test_a_reader_needs_one_rollout_walk_per_board_or_session_read(self) -> None:
+        app, _ = self._legacy_codex_note(("abc",))
+        with (
+            self._serving(app) as port,
+            mock.patch.object(codex, "_rollouts", wraps=codex._rollouts) as scan,
+        ):
+            for url in ("/api/data", "/api/session?harness=codex&sid=abc"):
+                with self.subTest(url=url):
+                    app.snapshot.clear()
+                    scan.reset_mock()
+                    data = terminal_client.get(port, url).data
+                    row = data["session"] if "session" in data else data["sessions"][0]
+                    self.assertEqual("Legacy", row["annotation_goal"])
+                    self.assertEqual(1, scan.call_count)
+
+    def test_a_reader_gets_retry_advice_for_a_partial_first_scan_without_a_conflict(self) -> None:
+        app, root = self._legacy_codex_note(("abc", "other"))
+        other = next(root.rglob("rollout-1.jsonl"))
+        original = store_coverage.mtime
+
+        def miss(path: str) -> float | None:
+            if Path(path) == other:
+                store_coverage.mark_unread()
+                return None
+            return original(path)
+
+        with self._serving(app) as port, mock.patch.object(store_coverage, "mtime", miss):
+            board = terminal_client.get(port, "/api/data").data["sessions"][0]
+            session = terminal_client.get(port, "/api/session?harness=codex&sid=abc").data[
+                "session"
+            ]
+            for row in (board, session):
+                self.assertEqual("", row["annotation_goal"])
+                self.assertIsNone(row["group"])
+                self.assertTrue(row["annotation_goal_unreadable"])
+                self.assertIn("Try again", row["annotation_binding_why"])
+            self.assertEqual([], terminal_client.get(port, "/api/annotations").data["annotations"])
+
+    def test_a_reader_keeps_a_conflict_when_show_all_reports_an_error_or_an_unverified_id(
+        self,
+    ) -> None:
+        for error in (True, False):
+            with self.subTest(error=error):
+                self._check_incomplete_show_all(error)
+
+    def _check_incomplete_show_all(self, error: bool) -> None:
+        app, spaced = self._older_spelling()
+        with self._serving(app) as port:
+            terminal_client.get(port, "/api/data?all=1")
+            spaced.unlink()
+            app.snapshot.clear()
+            collecting = store_coverage.collecting
+            walk = codex._rollouts
+
+            @contextlib.contextmanager
+            def report_for(harness: str) -> Any:
+                with collecting(harness) as report:
+                    if error and harness == "codex":
+                        report.error = "Could not finish"
+                    yield report
+
+            def scan(config: Any, state: Any) -> Any:
+                found, rollouts, metadata = walk(config, state)
+                if not error:
+                    rollouts.append(("abc", app.clock(), str(spaced), {}))
+                return found, rollouts, metadata
+
+            with (
+                mock.patch.object(store_coverage, "collecting", report_for),
+                mock.patch.object(codex, "_rollouts", scan),
+            ):
+                row = terminal_client.get(port, "/api/data?all=1").data["sessions"][0]
+                self.assertEqual(self.COLLISION_ADVICE, row["annotation_binding_why"])
+            app.snapshot.clear()
+            row = terminal_client.get(port, "/api/data").data["sessions"][0]
+            self.assertEqual("", row["annotation_goal"])
+            self.assertEqual(self.COLLISION_ADVICE, row["annotation_binding_why"])
+
+    def test_a_reader_keeps_a_readable_file_when_extensions_leave_no_room_for_a_group(self) -> None:
+        config, state = self._runtime()
+        path = Path(annotation_store.store_path(config))
+        live = {
+            "harness": "pi",
+            "sid": "mine",
+            "future": "x" * 500,
+            "revisions": [{"n": 1, "at": 12, "goal": "Ship", "lines": []}],
+        }
+        annotation_store.save(config, (), raw=[live])
+        before = path.read_bytes()
+        config = dataclasses.replace(config, annotation_read_cap_bytes=len(before) + 10)
+        with self._serving(cli.build_application(config, state)) as port:
+            for sid in ("mine", "other"):
+                with self.subTest(sid=sid):
+                    body = {"harness": "pi", "sid": sid, "group": "Team"}
+                    reply = terminal_client.post(port, "/api/annotate", body).data
+                    self.assertFalse(reply["persisted"])
+                    self.assertEqual("unwritable", reply["outcome"])
+                    self.assertEqual(before, path.read_bytes())
+                    self.assertEqual(
+                        "Ship",
+                        terminal_client.get(port, "/api/annotations").data["annotations"][0][
+                            "goal"
+                        ],
+                    )
+
+    def test_a_reader_cannot_use_true_as_revision_one_for_a_group_or_discard(self) -> None:
+        config, state = self._runtime(claude_ids=("abcd1234-new",))
+        annotation_store.annotate(config, state, "claude", "abcd1234", goal="Ship")
+        path = Path(annotation_store.store_path(config))
+        before = path.read_bytes()
+        with self._serving(cli.build_application(config, state)) as port:
+            for edit in ({"group": "Work"}, {"clear": True}):
+                body = dict(harness="claude", sid="abcd1234", expected_revision=True, **edit)
+                self.assertEqual(400, self._post(port, json.dumps(body).encode())[0])
+        self.assertEqual(
+            "refused",
+            annotation_store.set_group(
+                config,
+                state,
+                "claude",
+                "abcd1234",
+                group="Work",
+                expected_resume_id="",
+                expected_revision=True,
+            ),
+        )
+        self.assertEqual(
+            "refused",
+            annotation_store.clear(
+                config, state, "claude", "abcd1234", expected_resume_id="", expected_revision=True
+            ),
+        )
+        self.assertEqual(before, path.read_bytes())
+
     def test_a_reader_keeps_extra_fields_on_saved_words_and_discard_markers(self) -> None:
         config, state = self._runtime()
         path = Path(annotation_store.store_path(config))
@@ -8673,7 +8975,10 @@ class AnnotateRouteTest(unittest.TestCase):
                     "n": 1,
                     "at": 12,
                     "goal": "Ship",
-                    "lines": [{"source": "typed", "text": "Test", "extension": 42}],
+                    "lines": [
+                        {"source": "typed", "text": " ", "extension": 7},
+                        {"source": "typed", "text": "Test", "extension": 42},
+                    ],
                     "future": "old",
                 }
             ],

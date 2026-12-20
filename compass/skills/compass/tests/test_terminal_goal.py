@@ -395,6 +395,17 @@ class APersonUsesTheirGoal(LeaseRoute):
         self.assertIn(annotation_store.CODEX_ID_UNPROVEN, err)
         post.assert_not_called()
 
+    def test_a_reader_can_group_a_short_id_without_a_resume_id_using_the_shown_revision(
+        self,
+    ) -> None:
+        annotation_store.annotate(self.config, self.state, "claude", SHORT, goal="Ship it")
+        with self.serving(self.app(resume_id=None)) as port:
+            code, out, err = self.command(
+                port, "--set-group", "Work", "--session", "claude:" + SHORT
+            )
+        self.assertEqual((0, "Group saved.", ""), (code, out.strip(), err))
+        self.assertEqual("Work", self.entry()["group"])
+
     def test_a_reader_cannot_group_a_stale_full_id_when_the_row_lacks_a_resume_id(self) -> None:
         stale = SID[:-1] + "2"
         path = Path(annotation_store.store_path(self.config))

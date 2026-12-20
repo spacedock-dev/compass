@@ -1538,12 +1538,12 @@ class DiscardingIsNotTheClearBesideTheBoxTest(unittest.TestCase):
         receipt: dict[str, int] = {}
 
         @contextlib.contextmanager
-        def gated(*args: Any) -> Iterator[Any]:
+        def gated(*args: Any, **kwargs: Any) -> Iterator[Any]:
             held = threading.current_thread().name == "discarder"
             if held and pause == "before":
                 reached.set()
                 self.assertTrue(released.wait(5))
-            with real(*args) as store:
+            with real(*args, **kwargs) as store:
                 if held and pause == "inside":
                     reached.set()
                     self.assertTrue(released.wait(5))
