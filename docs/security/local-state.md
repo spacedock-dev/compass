@@ -966,7 +966,8 @@ including ordinary identifiers, code references and short values.
 Authorization schemes include Basic, Digest, Token, AWS4-HMAC-SHA256, Negotiate and Bearer.
 Header names ignore case. Plain or encoded quotes can enclose just the scheme.
 A non-ASCII letter in it, even percent-encoded, hides the next value.
-Other unknown schemes hide credential-shaped values.
+After an unfamiliar scheme, a line break can hide a word with digits or an internal
+capital. Compass keeps some dates, counts and product names in prose.
 This covers headers, quoted JSON and YAML values, curl `-H` and `--header`, and assignments.
 One or more shell-escaped spaces can follow the colon and scheme. The word-level mask in model-bound prose also covers
 an escape after the colon or closing punctuation on a value. Joined curl header flags

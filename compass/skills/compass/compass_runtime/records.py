@@ -1110,6 +1110,10 @@ _WRAPPED_SCHEME = re.compile(
     rf"{_WRAPPED_KIND}{_HEADER_BREAK}{_WRAPPED_VALUE}"
 )
 _SENTENCE_REST = re.compile(r"[ \t]+[^\W\d_]")
+_COUNTED_NOUN = re.compile(r"[ \t]+[0-9]+[ \t]+[^\W\d_]")
+_NEXT_WORD = re.compile(r"[ \t]+(\S+)")
+_INSTRUCTIONS = frozenset({"read", "check", "open", "use"})
+_STATUS_WORDS = frozenset({"complete", "pending", "done", "ok", "fixed", "failed", "none"})
 
 
 def _opens_sentence(header: re.Match[str]) -> bool:
@@ -1118,22 +1122,57 @@ def _opens_sentence(header: re.Match[str]) -> bool:
     # floor even for a long lowercase word followed by prose.
     return (
         (word.isalpha() or word in ("Don't", "don't", "Don\u2019t", "don\u2019t"))
-        and (word.islower() or (word[1:].islower() and word[0].isupper()))
+        and (word.islower() or (word[0].isupper() and (len(word) == 1 or word[1:].islower())))
         and not _auth_value_is_secret(word, basic=True)
-        and bool(_SENTENCE_REST.match(header.string, header.end("value")))
+        and (
+            _SENTENCE_REST.match(header.string, header.end("value")) is not None
+            or (
+                word.lower() in _INSTRUCTIONS
+                and _COUNTED_NOUN.match(header.string, header.end("value")) is not None
+            )
+        )
     )
 
 
-def _unknown_scheme_value(value: str) -> bool:
+def _prose_subject(scheme: str, value: str, following: str) -> bool:
+    # A product name can have an internal capital, and a status update can
+    # start with a date or a numbered item. Require words on both sides.
+    if following.lower() == "encoding" and scheme.lower() in {"utf-8", "utf-16", "utf-32"}:
+        return value.lower() in {"base16", "base32", "base64"}
+    if not scheme.isalpha() or not following[:1].isalnum():
+        return False
+    report = scheme.lower() in _INSTRUCTIONS or scheme.lower() in _STATUS_WORDS
+    if re.fullmatch(r"[0-9]+(?:-[0-9]+)*|(?:[A-Za-z]{3,}|[A-Z]{2})[0-9]+", value):
+        return report
+    return bool(
+        re.fullmatch(r"[A-Z]?[a-z]+(?:[A-Z][a-z]{2,}|[A-Z]{2,})", value)
+        and len(value) >= 5
+        and (
+            report
+            or following.rstrip(":.,").lower()
+            in {"tutorial", "users", "stores", "documentation", "released"}
+        )
+    )
+
+
+def _unknown_scheme_value(value: str, scheme: str, following: str) -> bool:
     # Keep the long-token rule independent. A shorter token needs more
     # than a path separator or an ordinary count ("Check 2 files").
     if _AUTH_CREDENTIAL_WORD.fullmatch(value):
         return True
+    if _prose_subject(scheme, value, following):
+        return False
     bare = unquote(value.rstrip("."))
     return bool(
         re.fullmatch(r"[A-Za-z0-9+/_~-]{4,}={0,2}", bare)
         and (re.search(r"[0-9=]", bare) or re.search(r"[a-z][A-Z]", bare))
     )
+
+
+def _unknown_scheme_argument(words: list[str], index: int) -> bool:
+    value = words[index + 1].rstrip(",;)").strip("'\"")
+    following = words[index + 2] if index + 2 < len(words) and value == words[index + 1] else ""
+    return _unknown_scheme_value(value, words[index], following)
 
 
 def _wrapped_value_is_secret(
@@ -1152,7 +1191,11 @@ def _wrapped_value_is_secret(
         # three-line header can look like a long token with padding.
         if kind in ("digest", "aws4-hmac-sha256") and "=" in bare.rstrip("="):
             return False
-        return _unknown_scheme_value(bare) or bool(header["quote"] and _auth_value_is_secret(value))
+        next_word = _NEXT_WORD.match(header.string, header.end("value"))
+        following = next_word[1] if next_word and not header["quote"] and bare == value else ""
+        return _unknown_scheme_value(bare, header["kind"], following) or bool(
+            header["quote"] and _auth_value_is_secret(value)
+        )
     at_end = bool(_AUTH_VALUE_END.match(header.string, header.end("value")))
     if kind == "basic":
         # A decoded login supplies the evidence even before more prose.
@@ -1178,7 +1221,8 @@ def _wrapped_values(
     for pattern in (_WRAPPED_START, _WRAPPED_SCHEME):
         for header in pattern.finditer(text):
             if _wrapped_value_is_secret(header, source_slice):
-                yield header.span("value")
+                first, last = header.span("value")
+                yield first, last - int(header["value"].endswith(".") and last > first + 1)
 
 
 def protect_header_sentence(text: str) -> str:
@@ -1312,6 +1356,23 @@ def _secret_matches(
             marked = _mark_secret(match, source_slice=source_slice, prose=prose)
             end = match.end()
             if marked is not None:
+                # The same wrapped header can match again as a Bearer cue,
+                # a flattened row, or an already masked direction.
+                if (
+                    text[end - 1] == "."
+                    and marked.endswith(_SECRET_MARKER)
+                    and (
+                        (match.lastgroup == "authorization" and len(match["authval"]) > 1)
+                        or (
+                            match.lastgroup == "cued"
+                            and match["cueauth"]
+                            and len(match["cuedvalue"] or "") > 1
+                        )
+                    )
+                ):
+                    source = match[0] if source_slice is None else source_slice(match.start(), end)
+                    if "\n" in source or "\r" in source or source.endswith(_SECRET_MARKER + "."):
+                        marked += "."
                 if (
                     match.lastgroup in {"authorization", "authencoded"}
                     and (pad := _BASIC_WRAPPED_PAD.match(text, end))
@@ -2871,6 +2932,22 @@ CREDENTIAL_FLAGS: Final = (
     | _MASK_PASS_FLAGS
     | _MASK_PAIR_FLAGS
 )
+_DIGEST_PUBLIC_FIELDS: Final = frozenset(
+    {
+        "realm",
+        "uri",
+        "domain",
+        "stale",
+        "charset",
+        "userhash",
+        "qop",
+        "nc",
+        "algorithm",
+    }
+)
+# A username still takes the normal assignment mask, without also
+# scrubbing the unquoted name from every line of output.
+_DIGEST_ASSIGNMENT_ONLY: Final = _DIGEST_PUBLIC_FIELDS | {"username"}
 _MASK_AUTH_WORDS: Final = frozenset({"bearer", "basic", "token", "digest", "negotiate"})
 # The words a command may open with before the program itself, each with the
 # flags that take a value of their own (`sudo -u bob`, `env -u NAME`).
@@ -3833,7 +3910,7 @@ def _mask_words(  # noqa: PLR0915 - one branch per masked form, read in one pass
                     _has_non_ascii_letter(word)
                     or (
                         _HEADER_SCHEME_WORD.fullmatch(word.strip("'\""))
-                        and _unknown_scheme_value(words[index + 1].rstrip(",;)").strip("'\""))
+                        and _unknown_scheme_argument(words, index)
                     )
                     or _auth_scheme(word).strip("'\"") in _MASK_AUTH_WORDS
                 )
@@ -3842,9 +3919,12 @@ def _mask_words(  # noqa: PLR0915 - one branch per masked form, read in one pass
                 # can itself be a flag whose argument still needs masking.
                 if _auth_scheme(word).strip("'\"") == "digest":
                     digest_starts.append(index + 1)
+                    key, equals, _ = words[index + 1].partition("=")
+                    if not equals or key.lower() not in _DIGEST_PUBLIC_FIELDS:
+                        extra_values.append(index + 1)
                 else:
                     header_values.append(index + 1)
-                extra_values.append(index + 1)
+                    extra_values.append(index + 1)
             masked.append(_SECRET_MARKER)
             header_owed = scheme_next = False
             continue
@@ -3949,11 +4029,14 @@ def _mask_words(  # noqa: PLR0915 - one branch per masked form, read in one pass
         for at in range(first, len(words)):
             if "=" not in words[at]:
                 break
+            key = words[at].partition("=")[0]
+            if key.lower() in _DIGEST_PUBLIC_FIELDS:
+                masked[at] = key + "=" + _SECRET_MARKER
             for field in words[at].split(","):
                 name, _, parameter = field.partition("=")
                 # Keep the public negotiation fields out of echo scrubbing.
                 # Extensions can hold a nonce under a name we have never seen.
-                if parameter and name.strip().lower() not in {"qop", "nc", "algorithm"}:
+                if parameter and name.strip().lower() not in _DIGEST_ASSIGNMENT_ONLY:
                     extra_values.append(at)
                     inner.append((parameter.strip("'\""), _SECRET_MARKER))
             if not words[at].endswith(","):
@@ -4246,6 +4329,7 @@ def _prose_secret_matches(
     lines = [[word for _, _, word in line] for line in token_lines]
     original_words = [word for _, _, word in tokens]
     bodies = sorted((span.body_first, span.body_last) for span in evidence)
+    periods = {end + 1 for _, end in bodies if context.startswith(".", end)}
     covered: list[bool] = []
     cursor = body_last = 0
     for first, last, word in tokens:
@@ -4352,7 +4436,8 @@ def _prose_secret_matches(
     ):
         for (first, last, word), shown in zip(tokens, masked, strict=True):
             if word != shown:
-                found.append(_secret_span(first, last, shown, contextual=True))
+                period = shown == _SECRET_MARKER and (last in periods or word == marker + ".")
+                found.append(_secret_span(first, last - int(period), shown, contextual=True))
     return found
 
 
