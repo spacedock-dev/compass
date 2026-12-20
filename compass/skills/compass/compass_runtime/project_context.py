@@ -4958,7 +4958,7 @@ def _close_arguments(args: list[str]) -> tuple[list[str], str]:
     for arg in words:
         # Only switches can precede another short flag. In -dcRc/d the R is comment
         # text, and for issues -r takes a reason instead of selecting a rebase.
-        switches = "y" if positional[:1] == ["issue"] else "dmsry"
+        switches, attached = ("y", "ctbFAr") if positional[:1] == ["issue"] else ("dmsry", "ctbFA")
         word = re.sub(rf"^-[{switches}]+(?=[hRctbFA])", "-", arg)
         option, equals, value = word.partition("=")
         if word == "--":
@@ -4998,6 +4998,10 @@ def _close_arguments(args: list[str]) -> tuple[list[str], str]:
                 next(words, None)
         elif not word.startswith("-"):
             positional.append(word)
+        elif not re.fullmatch(r"--?[a-z-]+", option) and not re.match(rf"^-[{attached}]", option):
+            # An expanded flag name can request help or select another repo.
+            # Expansion in an attached value leaves the flag itself known.
+            return [], ""
     return ([], "") if help_requested else (positional, repo)
 
 
