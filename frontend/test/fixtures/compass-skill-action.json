@@ -57,7 +57,8 @@
         "sid": "4a1c9e7d",
         "record_id": "toolu_002"
       },
-      "compass_turn": true
+      "compass_turn": true,
+      "read_only": false
     },
     {
       "fact_id": "fact:ae6febb03061f5bf",
