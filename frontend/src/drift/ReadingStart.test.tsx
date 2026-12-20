@@ -531,6 +531,8 @@ describe('notices and the durable off switch', () => {
     ['no recipient for a numeric job ID', 123, '123', false, null],
     ['no recipient for another tab', 'j1', 'j2', false, null],
     ['no recipient from an unbound receipt', null, 'j2', false, null],
+    ['no recipient when both IDs are blank', '  ', '  ', false, null],
+    ['no recipient for a near match', ' j1', 'j1', false, null],
     ['no recipient when both IDs are empty', '', '', false, null],
     ['the matching recipient after refusal', 'j1', 'j1', false, 'first.example'],
     ['the running job’s own recipient', 'j1', 'j1', true, 'second.example'],

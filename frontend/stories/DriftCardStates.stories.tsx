@@ -913,3 +913,41 @@ export const ACheckAfterTheLastChangeKeepsTheGenericSentence: Story = {
     await expect(answer).not.toHaveTextContent('The agent changed');
   },
 };
+
+function receiptNotice(id: string, shown: boolean): Story {
+  return {
+    ...scenario({
+      reading: { ...readingScenario([NOTICE]), receiptOnlyId: id },
+      session: STORED_READING,
+      facts: READ_FACTS,
+    }),
+    play: async ({ canvasElement }) => {
+      const card = await drawn(canvasElement);
+      await readingDrawn(card);
+      await expect(rerun(canvasElement)).toHaveLength(2);
+      await userEvent.click(rerun(canvasElement)[0] as HTMLElement);
+      await waitFor(() => expect(card.querySelector('[data-next-analyzing]')).toBeVisible());
+      const notice = card.querySelector('[data-next-reading-notice]');
+      if (shown) await expect(notice).toHaveTextContent('Words go to: first.example');
+      else await expect(notice).toBeNull();
+      await expect(card.querySelector('[data-next-cockpit-action="reading-off"]')).toBeVisible();
+    },
+  };
+}
+
+export const ReaderSeesTheMatchingCheckRecipient = receiptNotice('j1', true);
+export const ReaderSeesNoRecipientForBlankIds = receiptNotice('   ', false);
+
+export const ReaderCannotRetryWithoutAProvider: Story = {
+  ...scenario({
+    session: STORED_READING,
+    facts: READ_FACTS,
+    route: { provider: '', note: 'No reader is available.' },
+  }),
+  play: async ({ canvasElement }) => {
+    const card = await drawn(canvasElement);
+    await readingDrawn(card);
+    await expect(card).toHaveTextContent('No reader is available.');
+    await expect(rerun(canvasElement)).toHaveLength(0);
+  },
+};

@@ -293,3 +293,86 @@ it('drops stored receipts from older boards when the reader saves again', () => 
   });
   expect([...next.keys()]).toEqual(['second']);
 });
+
+const uncertain = 'Compass could not confirm that change. Press Refresh before trying again.';
+
+it.each([
+  { kind: 'network-error' },
+  { kind: 'malformed', status: 200 },
+  { kind: 'ok', status: 200, revision: '', body: { ok: true } },
+] as const)('asks the reader to refresh after an unconfirmed save ($kind)', async (result) => {
+  const page = mountShell({ hash: '#n=attention', data: board });
+  await page.settle();
+  vi.spyOn(page.shell.runtime.client, 'postDismiss').mockResolvedValue(result);
+  fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
+  await waitFor(() => expect(page.shell.runtime.store.getSnapshot().pending).toHaveLength(0));
+  expect(screen.getByRole('button', { name: 'Dismiss' }).closest('article')?.textContent).toContain(
+    uncertain,
+  );
+  expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
+  page.backend.data = { ...board, sessions: [clean] };
+  await act(async () => void (await page.shell.runtime.refresh()));
+  expect(document.querySelector('[data-next-dismiss-receipt]')).toBeNull();
+  expect(screen.queryByText('Compass could not save that change.')).toBeNull();
+});
+
+it('keeps the reader’s Undo after a successful refresh and a different rejected mark', async () => {
+  const page = mountShell({ hash: '#n=attention', data: board });
+  await page.settle();
+  const post = vi
+    .spyOn(page.shell.runtime.client, 'postDismiss')
+    .mockResolvedValueOnce(reply(true))
+    .mockResolvedValueOnce(reply(false))
+    .mockResolvedValueOnce(reply(false))
+    .mockResolvedValue(reply(true));
+  page.backend.data = { ...board, sessions: [clean] };
+  fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
+  await waitFor(() => expect(page.shell.runtime.store.getSnapshot().pending).toHaveLength(0));
+  expect(screen.queryByRole('button', { name: 'Dismiss' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Mark as read' }));
+  await screen.findAllByText('Compass could not save that change.');
+  fireEvent.click(screen.getByRole('button', { name: 'Mark as read' }));
+  await waitFor(() => expect(page.shell.runtime.store.getSnapshot().pending).toHaveLength(0));
+  expect(post).toHaveBeenCalledTimes(3);
+  fireEvent.click(
+    screen.getByRole('button', { name: 'Undo', description: /Finish the migration/ }),
+  );
+  expect(post).toHaveBeenLastCalledWith({ harness: 'claude', sid: 'dirty', clear: false });
+  await screen.findAllByText('Restored.');
+});
+
+it('shows the reader a late dismissal and its warning on returning to Needs you', async () => {
+  const page = mountShell({ hash: '#n=attention', data: board });
+  await page.settle();
+  let release: () => void = () => undefined;
+  vi.spyOn(page.shell.runtime.client, 'postDismiss').mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        release = () => resolve(reply(true));
+      }),
+  );
+  page.backend.failing = true;
+  fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
+  await page.go('#n=sessions');
+  expect(screen.queryByRole('button', { name: 'Dismiss' })).toBeNull();
+  release();
+  await waitFor(() => expect(page.shell.runtime.store.getSnapshot().pending).toHaveLength(0));
+  await page.go('#n=attention');
+  const undo = screen.getByRole('button', { name: 'Undo' });
+  expect(undo.closest('[data-next-dismiss-receipt]')?.textContent).toContain('press Refresh');
+  page.backend.failing = false;
+  await act(async () => void (await page.shell.runtime.refresh()));
+  expect(undo.closest('[data-next-dismiss-receipt]')?.textContent).not.toContain('press Refresh');
+});
+
+it.each([
+  { kind: 'http-error', status: 503, body: null },
+  { kind: 'ok', status: 200, revision: '', body: { ok: false } },
+] as const)('tells the reader when the server refuses a save ($kind)', async (result) => {
+  const page = mountShell({ hash: '#n=attention', data: board });
+  await page.settle();
+  vi.spyOn(page.shell.runtime.client, 'postDismiss').mockResolvedValue(result);
+  fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
+  await screen.findAllByText('Compass could not save that change.');
+  expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
+});

@@ -926,9 +926,11 @@ export interface Receipt {
 }
 
 export function recordReceipt(previous: ReadonlyMap<string, Receipt>, id: string, value: Receipt) {
-  const at = value.at;
+  const saved = value.rowError && [...previous.values()].find((receipt) => !receipt.rowError);
   return new Map<string, Receipt>([
     [id, value],
-    ...[...previous].filter(([key, other]) => key !== id && other.at === at),
+    ...[...previous].filter(
+      ([key, other]) => key !== id && (other.at === value.at || other === saved),
+    ),
   ]);
 }

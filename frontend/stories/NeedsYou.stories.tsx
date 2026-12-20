@@ -1082,3 +1082,81 @@ export const ReaderCanTellSameTitledUndosApart: Story = {
     }
   },
 };
+
+export const ReaderChecksTheBoardAfterALostReply: Story = {
+  play: async ({ mount, canvasElement }) => {
+    let refresh: (() => Promise<void>) | undefined;
+    await mount(
+      <Example
+        removeOnWrite
+        beforeWrite={async () => {
+          throw new Error('Lost reply');
+        }}
+        onRefresh={(run) => {
+          refresh = run;
+        }}
+      />,
+    );
+    const canvas = within(canvasElement);
+    const title = await canvas.findByRole('heading', { name: 'Review pull request #482' });
+    const row = within(title.closest('article') as HTMLElement);
+    await userEvent.click(row.getByRole('button', { name: 'Dismiss' }));
+    await expect(
+      await row.findByText(
+        'Compass could not confirm that change. Press Refresh before trying again.',
+      ),
+    ).toBeVisible();
+    await expect(canvas.queryByRole('button', { name: 'Undo' })).toBeNull();
+    await refresh?.();
+    await waitFor(() => expect(title).not.toBeInTheDocument());
+    await expect(canvasElement.querySelector('[data-next-dismiss-receipt]')).toBeNull();
+  },
+};
+
+export const ReaderReturnsToUndoAfterRefreshFails: Story = {
+  play: async ({ mount, canvasElement }) => {
+    await mount(<Example beforeRefresh={async () => false} />);
+    const canvas = within(canvasElement);
+    const title = await canvas.findByRole('heading', { name: 'Review pull request #482' });
+    const row = within(title.closest('article') as HTMLElement);
+    await userEvent.click(row.getByRole('button', { name: 'Dismiss' }));
+    await row.findByText(/press Refresh/);
+    const nav = () => within(canvas.getByRole('navigation', { name: 'Primary' }));
+    await userEvent.click(nav().getByRole('link', { name: 'Sessions' }));
+    await waitFor(() =>
+      expect(canvasElement.querySelector('[data-next-view-body="sessions"]')).toBeVisible(),
+    );
+    await userEvent.click(nav().getByRole('link', { name: /^Needs you/ }));
+    const undo = await canvas.findByRole('button', { name: 'Undo' });
+    await expect(undo.closest('[data-next-dismiss-receipt]')).toHaveTextContent('press Refresh');
+    await userEvent.click(undo);
+    await waitFor(() =>
+      expect(canvasElement.querySelector('[data-next-dismiss-receipt]')).toHaveTextContent(
+        'Restored.',
+      ),
+    );
+  },
+};
+
+export const ReaderKeepsUndoAfterOnlineRejection: Story = {
+  play: async ({ mount, canvasElement }) => {
+    let writes = 0;
+    await mount(<Example removeOnWrite persisted={() => ++writes !== 2} />);
+    const canvas = within(canvasElement);
+    const title = await canvas.findByRole('heading', { name: 'Review pull request #482' });
+    await userEvent.click(
+      within(title.closest('article') as HTMLElement).getByRole('button', { name: 'Dismiss' }),
+    );
+    await waitFor(() => expect(title).not.toBeInTheDocument());
+    const second = within(
+      canvas
+        .getByRole('heading', { name: 'Move billing to the new API' })
+        .closest('article') as HTMLElement,
+    );
+    await userEvent.click(second.getByRole('button', { name: 'Mark as read' }));
+    await second.findByText('Compass could not save that change.');
+    await expect(canvas.getByRole('button', { name: 'Undo' })).toHaveAccessibleDescription(
+      'Review pull request #482 · acme/api',
+    );
+  },
+};

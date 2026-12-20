@@ -359,7 +359,9 @@ behind each warning. The Needs you badge counts these sessions and those waiting
 **Ready to wrap up** lists observed ends with clean git state after exact requests have cleared.
 Mark as read records that you have seen a row. Show more expands beyond the first three rows.
 Saved marks and dismissals stay until the session records new activity and survive `--forget`.
-Undo puts a marked or dismissed row back. A stop alone leaves a session available for another
+Undo puts a marked or dismissed row back. You can leave Needs you and return to Undo in
+the same tab. If Compass cannot confirm a change, press Refresh before trying again.
+A stop alone leaves a session available for another
 turn, and a later lifecycle event can clear an end. Upcoming work appears in Right now on the
 session page.
 
