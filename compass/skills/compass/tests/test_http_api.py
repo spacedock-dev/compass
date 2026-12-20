@@ -8932,7 +8932,17 @@ class AnnotateRouteTest(unittest.TestCase):
     ) -> None:
         app, root = self._legacy_codex_note((sid,))
         notes = Path(annotation_store.store_path(app.config))
-        if not unrelated:
+        if unrelated:
+            # Neither a readable nor a held note from another harness owns this UUID.
+            other = {"n": 1, "at": app.clock(), "goal": "Other", "lines": []}
+            raw = [
+                {"harness": "pi", "sid": sid, "revisions": [other]},
+                {"harness": "gemini", "sid": sid, "revisions": [{**other, "n": -1}]},
+            ]
+            self.assertTrue(
+                annotation_store.save(app.config, annotation_store.load(app.config), raw=raw)
+            )
+        else:
             notes.unlink()
         before = notes.read_bytes() if unrelated else None
         path = next(root.rglob("rollout-0.jsonl"))
