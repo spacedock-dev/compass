@@ -752,17 +752,6 @@ export const CheckStillStoppingWithRunningJob: Story = {
   },
 };
 
-export const CheckStillStoppingWithoutReader: Story = {
-  ...scenario({ route: routeFor('not-installed'), payload: { reading: pendingCheck } }),
-  play: async ({ canvasElement }) => {
-    const card = await drawn(canvasElement);
-    await expect(
-      await within(card).findByText(/cannot yet confirm that a progress check has stopped/),
-    ).toBeVisible();
-    await expect(card).not.toHaveTextContent('Nothing is sent until');
-  },
-};
-
 const offReading = readingScenario([firstNotice]);
 export const ModelCallsPausedUntilResume: Story = {
   ...scenario({

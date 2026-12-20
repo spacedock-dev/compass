@@ -25,6 +25,7 @@ import {
   written,
   type Scenario,
 } from './drift.scenario';
+import { routeFor } from './drift.reasons';
 
 /* The Drift card in the seven states a reader meets it in: empty, running, re-running, result, new work,
    intent changed and paused. Each story is one state and asserts what the card holds in it: the heading and
@@ -949,5 +950,24 @@ export const ReaderCannotRetryWithoutAProvider: Story = {
     await readingDrawn(card);
     await expect(card).toHaveTextContent('No reader is available.');
     await expect(rerun(canvasElement)).toHaveLength(0);
+  },
+};
+
+/* A stop still pending when the session has no reader: the warning replaces the promise that nothing is sent.
+   It lives here, not with the one-story-per-reason route stories in Drift.stories.tsx, because it is a card
+   state that happens to use a route. */
+export const CheckStillStoppingWithoutReader: Story = {
+  ...scenario({
+    route: routeFor('not-installed'),
+    payload: {
+      reading: { consent: false, off: true, reason: 'model-calls-paused', pause_pending: 'check' },
+    },
+  }),
+  play: async ({ canvasElement }) => {
+    const card = await drawn(canvasElement);
+    await expect(
+      await within(card).findByText(/cannot yet confirm that a progress check has stopped/),
+    ).toBeVisible();
+    await expect(card).not.toHaveTextContent('Nothing is sent until');
   },
 };
