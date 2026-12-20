@@ -998,13 +998,15 @@ class RecordedCreationTest(unittest.TestCase):
         codex: bool = False,
         listed: tuple[str, ...] = (),
         bound_poll: bool = False,
+        remote: tuple[str, str] | None = None,
         operation: dict[str, Any] | None = None,
     ) -> list[dict[str, Any]]:
         from compass_runtime import project_context as context  # noqa: PLC0415
 
-        binding = mock.Mock(spec=context._CiBinding) if bound_poll else None
+        binding = mock.Mock(spec=context._CiBinding) if bound_poll or remote else None
         if binding is not None:
             binding.bound.return_value = True
+            binding._remote.return_value = remote or ("", "")
         tally = context._ToolReportTally(
             {},
             "/repo",
@@ -1102,6 +1104,91 @@ class RecordedCreationTest(unittest.TestCase):
             )
             self.assert_creation(facts, "PR #2 was created", True)
             self.assert_creation(facts, "PR #2 is open", number != 2)
+
+    def test_the_reader_cannot_cite_an_open_pr_after_a_close_or_confirmed_merge(self) -> None:
+        url = "https://github.com/a/b/pull/2"
+        merged = "✓ Squashed and merged pull request a/b#2 (Fix)"
+        for command, output, still_open in (
+            (f"gh pr close {url}", "Closed", False),
+            (
+                "env rtk /bin/gh pr close -c done -- 'https://github.com/A/B/pull/2/'",
+                "Closed",
+                False,
+            ),
+            ("gh pr merge 2 --squash -Ra/b", merged, False),
+            ("gh pr merge 2 --squash", merged, False),
+            ("gh pr merge 2 --squash -R c/d", merged, True),
+            ("gh pr merge 2 --squash -R a/b", "Squashed and merged pull request #2", False),
+            ("other pr close 2 -R a/b", "Closed", True),
+            ("gh pr close 2 --repo=a/b --repo=a/b", "Closed", True),
+            ("gh pr close --comment=3 2 --repo=a/b", "Closed", False),
+            ("gh pr close -- 2 -R a/b", "Closed", True),
+            ("gh pr close 2 -R a/b --dry-run", "Closed", True),
+            ("gh -R a/b pr merge -r 2", "Rebased and merged", False),
+            ("gh pr merge 2 -R a/b", "Merged", False),
+            ("gh pr close 2 -R a/b --repo c/d", "Closed", True),
+            ("gh pr close 2 3 -R a/b", "Closed", True),
+            ("gh pr close --comment 2 -R a/b", "Closed", True),
+            ("gh pr edit 2 -R a/b", "Edited", True),
+            ("gh pr merge 2 --squash -R a/b", "Merged pull request c/d#2", True),
+            ("gh pr merge -s --subject 3 --body note 2 --repo=a/b", merged, False),
+            (f"gh pr merge {url} --rebase", "Rebased and merged pull request a/b#2", False),
+            (f"gh pr merge {url}", "Added to the merge queue", True),
+            (f"gh pr merge {url} --auto", "Auto-merge enabled", True),
+            (f"gh pr merge {url}", "Merged pull request a/b#20", True),
+            (f"gh pr close {url} --help", "", True),
+            (f"gh pr close {url} -R c/d", "Closed", True),
+            ("gh pr close https://github.com/c/d/pull/2", "Closed", True),
+            ("gh pr close https://github.com/a/b/pull/20", "Closed", True),
+            ("gh pr close https://other.example/a/b/pull/2 -R a/b", "Closed", True),
+            ("gh pr close -R a/b --comment 2 3", "Closed", True),
+            ("gh pr merge 2 -R a/b && echo Merged", "Merged", True),
+        ):
+            with self.subTest(command=command, output=output):
+                facts = self.commands(
+                    ("gh pr create", url),
+                    (command, output),
+                    operation={"pr": {"action": "created", "number": 2, "url": url}},
+                )
+                self.assert_creation(facts, "PR #2 is open", still_open)
+                self.assert_creation(facts, "PR #2 was created", True)
+
+    def test_the_reader_loses_only_the_open_pr_in_the_selected_repository(self) -> None:
+        url = "https://github.com/a/b/pull/2"
+        for remote, command, still_open in (
+            (("github.com", "a/b"), "gh pr close 2", False),
+            (("github.com", "c/d"), "gh pr close 2", True),
+            (("other.example", "a/b"), "gh pr close 2", True),
+            (("github.com", "a/b"), "gh pr close 2 -R c/d", True),
+            (("github.com", "c/d"), f"gh pr close {url}", False),
+            (("github.com", "a/b"), "gh pr close 2 || true", True),
+        ):
+            with self.subTest(remote=remote, command=command):
+                facts = self.commands(
+                    ("gh pr create -R a/b", url), (command, "Closed"), remote=remote
+                )
+                self.assert_creation(facts, "PR #2 is open", still_open)
+
+    def test_the_reader_can_cite_creation_but_not_an_open_issue_after_close(self) -> None:
+        for command, still_open in (
+            ("gh issue close 2 -R a/b", False),
+            (
+                "gh issue close --reason completed --comment 3 https://github.com/a/b/issues/2",
+                False,
+            ),
+            ("gh issue close -r completed -c done --repo a/b -- 2", False),
+            ("gh issue close 2 -R c/d", True),
+            ("gh issue close https://github.com/a/b/pull/2", True),
+            ("gh pr close 2 -R a/b", True),
+        ):
+            with self.subTest(command=command):
+                facts = self.commands(
+                    ("gh issue create", "https://github.com/a/b/issues/2"),
+                    (command, "Closed"),
+                    codex=True,
+                )
+                self.assert_creation(facts, "Issue #2 is open", still_open)
+                self.assert_creation(facts, "Issue #2 was created", True)
 
     def assert_change(self, cmd: str) -> None:
         facts = self.commands(("pytest", ""), (cmd, ""))

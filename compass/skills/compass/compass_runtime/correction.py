@@ -369,6 +369,7 @@ def _as_evidence(fact: Mapping[str, Any], harness: str) -> dict[str, Any]:
     return {
         **fact,
         "stale": fact.get("before_last_change") is True,
+        "changed_after": fact.get("changed_after") is True and not reading.recorded_creation(fact),
         "work": str(fact.get("type") or "") in work
         or str(fact.get("type") or "") == reading.CI_CHECK_TYPE,
     }

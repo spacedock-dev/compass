@@ -8837,8 +8837,10 @@ That record counts within the same window, even if the agent only mentions the p
 request in passing. A push or a mention alone proves nothing. Later file writes can
 age a test result, but they cannot undo a recorded creation. If a later successful
 GitHub command deletes that same release, issue or project, its creation no longer
-shows it exists. Closing the same pull request rules out "is open" and leaves
-"was created" intact.
+shows it exists. It can still show that the artifact was created. Closing the same
+issue or pull request rules out "is open" and leaves "was created" intact. Compass
+matches a GitHub URL or a number in the same repository. A merge counts as a close
+when the command confirms it merged the pull request. Joining a queue does not count.
 
 The list is closed. GitHub's commands are `gh issue create`, `gh pr create`, `gh project create`,
 `gh release create` and `gh project item-add`. Linear's are `linear issue create` and

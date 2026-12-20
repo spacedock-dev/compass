@@ -402,6 +402,21 @@ class TemplateTest(unittest.TestCase):
                 self.assertIn(f"- {line.rstrip('?')}: can you show evidence for this?", text)
                 self.assertNotIn("{created}", text)
 
+    def test_the_reader_keeps_only_a_recorded_creation_after_later_changes(self) -> None:
+        for kind, reversal in (("Issue", "closed"), ("Issue", "deleted"), ("Project", "deleted")):
+            for created in (True, False):
+                with self.subTest(kind=kind, reversal=reversal, created=created):
+                    line = f"{kind} #2 was created"
+                    text = self.creation_text(
+                        line,
+                        reading(line_1=row_of(CONSISTENT, ("created",), clause=line)),
+                        subject="command",
+                        created_artifact=created,
+                        creation_reversal=reversal,
+                        changed_after=True,
+                    )
+                    self.assertEqual(created, "{created}" in text)
+
     def test_a_consistent_line_on_an_aged_pass_is_not_shown(self) -> None:
         facts = (
             check("c-fail", 110, "failed"),
@@ -1096,12 +1111,12 @@ class CorrectionRouteTest(_App):
             self.assertIn(f"- {line}: consistent with ", text)
         self.assertEqual(2, text.count(cite))
 
-    def test_reader_sees_the_effect_of_an_ordered_deletion(self) -> None:
+    def test_reader_can_cite_a_release_creation_but_not_its_existence_after_deletion(self) -> None:
         history = "Release v1 was created"
         current = "Release v1 exists"
         text, cite = self.deleted_release([history, current], ordered=True)
-        self.assertIn(f"- {history}: can you show evidence for this?", text.splitlines())
-        self.assertNotIn(cite, text)
+        self.assertIn(f"- {history}: consistent with ", text)
+        self.assertEqual(1, text.count(cite))
         self.assertIn(f"- {current}: can you show evidence for this?", text.splitlines())
 
     def test_a_reader_gets_only_current_helper_credit_in_steer_back(self) -> None:

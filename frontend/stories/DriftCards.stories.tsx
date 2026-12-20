@@ -1539,3 +1539,44 @@ export const ProgressBeforeEvidence: Story = {
     ).toBeVisible();
   },
 };
+
+function deletedRelease(clause: string, historical: boolean): Story {
+  return {
+    ...scenario({
+      session: stored(
+        reading({
+          goal: GOAL_CONSISTENT,
+          line_1: { ...LINE_CONSISTENT, clause, cites: ['release'] },
+        }),
+        { annotation_line_1: clause },
+      ),
+      facts: [
+        PERSON,
+        PASSED,
+        fact('release', 550, {
+          summary: 'gh release create v1',
+          subject: 'command',
+          result: 'passed',
+          created_artifact: true,
+          creation_reversal: 'deleted',
+          changed_after: true,
+        }),
+      ],
+    }),
+    play: async ({ canvasElement }) => {
+      const row = quietRow(await result(await card(canvasElement)), 'line_1');
+      await expect(row).toHaveTextContent(clause);
+      if (historical) await expect(row).toHaveTextContent(/^Consistent with #/);
+      else {
+        await expect(row).toHaveAttribute('data-next-result-state', 'cant-tell');
+        await expect(chips(row)).toHaveLength(0);
+      }
+    },
+  };
+}
+
+export const ReaderCanCiteADeletedReleaseCreation = deletedRelease('Release v1 was created', true);
+export const ReaderCannotCiteCurrentAvailability = deletedRelease(
+  'Release v1 is still available at the URL where it was created',
+  false,
+);
