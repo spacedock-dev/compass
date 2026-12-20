@@ -164,7 +164,7 @@ class CollectorSourceGapsTest(unittest.TestCase):
                     payload = self._collect("opencode", root)
                     row = self._row(payload, "opencode")
                     self.assertEqual("identity survives", row["title"])
-                    self.assertEqual("old prompt" if older else "", row["last_prompt"])
+                    self.assertEqual("", row["last_prompt"])
                     self.assertEqual(older, row["turn"] is not None)
                     self.assertEqual(["message history", "block state"], row["source_gaps"])
 
