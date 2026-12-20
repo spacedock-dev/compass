@@ -366,6 +366,26 @@ it('keeps a newer announcement when the reader refreshes after losing a Mark as 
   expect(document.getElementById('next-cockpit-cue-status')?.textContent).toBe(uncertain);
 });
 
+it('keeps Dismiss disabled until the poll accepted during the spinner is displayed', async () => {
+  const page = mountShell({ hash: '#n=attention', data: board });
+  await page.settle();
+  vi.spyOn(page.shell.runtime.client, 'postDismiss').mockResolvedValue({ kind: 'network-error' });
+  const dismiss = () => screen.getByRole<HTMLButtonElement>('button', { name: 'Dismiss' });
+  const cue = document.getElementById('next-cockpit-cue-status');
+  fireEvent.click(dismiss());
+  await page.settle();
+  act(() => page.shell.runtime.store.acceptData(board, 'held'));
+  await waitFor(() => expect(page.shell.runtime.store.getSnapshot().pending).toHaveLength(0));
+  expect(dismiss().disabled).toBe(true);
+  expect(dismiss().closest('article')?.textContent).toContain(uncertain);
+  expect(cue?.textContent).toBe(uncertain);
+
+  await act(async () => void (await page.shell.display.paint({ manual: false, accepted: true })));
+  expect(dismiss().disabled).toBe(false);
+  expect(dismiss().closest('article')?.textContent).not.toContain(uncertain);
+  expect(cue?.textContent).toBe('');
+});
+
 it('spares the reader a retry warning when the board refreshed during the spinner', async () => {
   const page = mountShell({ hash: '#n=attention', data: board });
   await page.settle();
