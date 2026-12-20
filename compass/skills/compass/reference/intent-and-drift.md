@@ -46,6 +46,12 @@ reaches 64 characters, contains a redaction marker or changes when masked or tri
 Even a trailing space can make two ids look alike. Compass leaves existing notes
 intact. Keep a copy outside Compass.
 
+Older versions of Compass trimmed spaces from both ends of a Codex session id
+when saving a goal or group. The saved id cannot tell you which spelling you
+used. When both spellings appear on the board, Compass keeps the note on disk
+and refuses to show, change or discard it. If only the plain id appears, you
+may see or discard a different session's note.
+
 `expected_revision` refuses a goal or a list
 saved from a view of an older revision (the page sends it with both and keeps what you typed), and
 a seventh non-blank line or a non-blank line over 800 characters is refused rather than clipped.

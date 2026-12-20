@@ -685,6 +685,7 @@ def _attach_annotations(  # noqa: PLR0913 - collection inputs and independent st
     settle_sec: float = 0.0,
     held: frozenset[tuple[str, str]] = frozenset(),
     damaged: frozenset[tuple[str, str]] = frozenset(),
+    codex_collisions: frozenset[str] = frozenset(),
     unproven: frozenset[str] = frozenset(),
     claude_owners: Mapping[str, str | None] | None = None,
     configured_prompt_bytes: int | None = None,
@@ -713,7 +714,9 @@ def _attach_annotations(  # noqa: PLR0913 - collection inputs and independent st
         entry = annotation_store.find(entries, harness, sid)
         unreadable = entry is None and annotation_store.held_key(held, harness, sid)
         binding = annotation_store.BINDING_EXACT
-        if refusal := annotation_store.session_id_refusal(harness, sid):
+        if harness == "codex" and isinstance(sid, str) and sid.strip() in codex_collisions:
+            binding, unreadable = annotation_store.CODEX_ID_COLLISION, True
+        elif refusal := annotation_store.session_id_refusal(harness, sid):
             binding, unreadable = refusal, True
         elif annotation_store.claude_prefix(harness, sid) and (
             claude_owners is not None or entry or unreadable
@@ -973,6 +976,22 @@ class Application:
             usage.extend(self._usage_for(spec, now, window_hours))
         return out_sessions, harnesses, usage, usage_supported, usage_fetch_active
 
+    def _codex_collisions(self, rows: list[Session], *, show_all: bool) -> frozenset[str]:
+        # Older writers trimmed the key without recording which spelling supplied the note.
+        ids = {r["sid"] for r in rows if r["harness"] == "codex" and isinstance(r["sid"], str)}
+        collisions = frozenset(s.strip() for s in ids if s != s.strip() and s.strip() in ids)
+        state = self.state
+        other = (self.config.window_hours, not show_all)
+        # The normal window can omit the older spelling while Show all still displays it.
+        wider = not show_all and state.codex_collisions and self._fresh_snapshot(other)
+        with state.annotation_lock:
+            if wider:
+                collisions |= state.codex_collisions
+            if collisions != state.codex_collisions:
+                state.codex_collisions = collisions
+                self.snapshot.drop_variant(other)
+        return collisions
+
     def collect(self, *, show_all: bool, notify: bool = True, passive: bool = False) -> Collection:
         config, state, window_hours, now = (
             self.config,
@@ -1015,6 +1034,10 @@ class Application:
         quota.observe_windows(config, state, usage)
 
         out_sessions = _redact_published_text(sessions.dedupe_sessions(out_sessions))
+        collisions = self._codex_collisions(out_sessions, show_all=show_all)
+        annotation_entries = annotation_store.without_codex_collisions(
+            annotation_entries, collisions
+        )
         _hide_unmeasured_rates(out_sessions, self.harnesses)
         self._mark_unreachable_by_events(out_sessions)
         # Between dedupe and the sort, deliberately. Dedupe keys on
@@ -1052,6 +1075,7 @@ class Application:
             now=now if config.annotations_enabled else None,
             settle_sec=config.reading_settle_sec,
             held=state.annotations_held if config.annotations_enabled else frozenset(),
+            codex_collisions=collisions,
             damaged=state.annotations_damaged,
             unproven=state.annotations_unproven if config.annotations_enabled else frozenset(),
             claude_owners=state.claude_transcript_owners if config.annotations_enabled else None,

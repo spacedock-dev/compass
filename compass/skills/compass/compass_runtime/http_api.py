@@ -3388,6 +3388,10 @@ class _RequestHandler(BaseHTTPRequestHandler):
         if not application.config.annotations_enabled:
             self.send_error(503, "annotations are disabled on this server")
             return
+        # The visible list omits exactly the notes that can return after a collision.
+        stored = annotation_store.refresh(application.config, application.state)
+        if any(e["harness"] == "codex" for e in stored):
+            application.collect_json(show_all=True, passive=True)
         entries = annotation_store.active(application.config, application.state)
         # Read once for the whole response, and served here rather than on the
         # polled payload for the reason this route exists at all: the payload
@@ -3899,6 +3903,18 @@ class _RequestHandler(BaseHTTPRequestHandler):
             )
         self._send(json.dumps(answer, separators=(",", ":")).encode(), "application/json")
 
+    def _annotation_refusal(self, harness: str, sid: str) -> str:
+        refusal = annotation_store.session_id_refusal(harness, sid)
+        if harness == "codex":
+            application = self.server.application
+            if not refusal:
+                stored = annotation_store.refresh(application.config, application.state)
+                if annotation_store.find(stored, harness, sid) is not None:
+                    application.collect_json(show_all=True, passive=True)
+            if sid.strip() in application.state.codex_collisions:
+                return annotation_store.CODEX_ID_COLLISION
+        return refusal
+
     def _annotation_outcome(
         self,
         harness: str,
@@ -3918,7 +3934,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
             "not_accurate" not in payload and ("adopt" in payload or settle_through is None)
         )
         key = annotation_store._key(harness, sid)  # noqa: SLF001 - store identity
-        if refusal := annotation_store.session_id_refusal(harness, sid):
+        if refusal := self._annotation_refusal(key[0] or harness, sid):
             reason.update(code="unmatchable_session", message=refusal)
             return annotation_store.OUTCOME_REFUSED, withdrew, summary
         if payload.get("clear") is not True and changes_words and not dismissals.is_matchable(*key):

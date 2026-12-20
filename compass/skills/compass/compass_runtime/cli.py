@@ -1030,18 +1030,22 @@ def _forget_stores(config: RuntimeConfig) -> int:
         kept.append("annotations with repeated fields")
     if receipt.retained_markers:
         kept.append("discard markers on annotations that need repair")
+    removed = []
+    if receipt.removed_markers:
+        removed.append("the other discard records" if kept else "discard records")
+    if receipt.removed_checks:
+        removed.append("progress check history")
+    cleared = " and ".join(removed)
     retained = f"Compass: kept {' and '.join(kept)} in {location}"
     runtime_io.diag(
         {
-            annotation_store.FORGET_SWEPT: (
-                f"Compass: cleared discard records and progress check history in {location}"
-            ),
+            annotation_store.FORGET_SWEPT: f"Compass: cleared {cleared} in {location}",
             annotation_store.FORGET_NOTHING: (
                 f"Compass: no discard records or progress check history in {location}"
             ),
             annotation_store.FORGET_KEPT_UNBOUND: f"{retained}. There was nothing else to remove.",
             annotation_store.FORGET_SWEPT_EXCEPT_UNBOUND: (
-                f"{retained}. Compass removed the other discard records and progress check history."
+                f"{retained}. Compass removed {cleared}."
             ),
             annotation_store.FORGET_UNWRITABLE: (
                 f"Compass: could not write {location}, so any discard "
