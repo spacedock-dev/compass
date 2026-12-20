@@ -10695,6 +10695,11 @@ add no layers. The limit includes launchers in the listing itself. If you list
 pass and cannot earn a new one, even around `pytest`. The title and output
 masker keeps looking for the program past that limit.
 
+`xargs` counts toward that limit. Its input can add arguments that the title
+does not show. For example, `xargs git log < options` can write a file if the
+input supplies `--output`. Compass ages the earlier pass and withholds success
+even if you listed the command.
+
 Compass recognizes the same reads by absolute path and after Git options.
 For example, `/usr/bin/git -C sub status` and `git --no-pager log -1` leave a
 pass current. A file named by `git log --output` still counts as a write.

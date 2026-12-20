@@ -1169,6 +1169,13 @@ class RecordedCreationTest(unittest.TestCase):
     def test_the_reader_keeps_a_pass_after_listing_branches_or_printing_lines(self) -> None:
         for cmd in (
             "env nice -n 3 git status",
+            "git branch --points-at HEAD main",
+            "git -C . branch --points-at HEAD main",
+            "git branch --points-at=HEAD main",
+            "git --exec-path=/tmp status",
+            "git --git-dir=.git status",
+            "git -Csub status",
+            "git -ccolor.ui=false status",
             "git -C sub status",
             "git --no-pager log -1",
             "env /usr/bin/git -C sub -c color.ui=false --no-pager branch -vv",
@@ -1200,6 +1207,7 @@ class RecordedCreationTest(unittest.TestCase):
 
     def test_the_reader_cannot_list_a_literal_sed_print_as_a_test(self) -> None:
         reason = project_context.listed_entry_refusal("sed 1p f")[0]
+        self.assertEqual(reason, project_context.listed_entry_refusal("/bin/sed 1p f")[0])
         self.assertNotIn("only reads", reason)
         self.assertIn("list the test command", reason)
         for codex in (False, True):
@@ -1232,6 +1240,13 @@ class RecordedCreationTest(unittest.TestCase):
     def test_the_reader_needs_more_than_a_saved_lookup_to_prove_a_goal_or_line(self) -> None:
         for cmd in (
             "env nice -n 3 git status",
+            "git branch --points-at HEAD main",
+            "git -C . branch --points-at HEAD main",
+            "git branch --points-at=HEAD main",
+            "git --exec-path=/tmp status",
+            "git --git-dir=.git status",
+            "git -Csub status",
+            "git -ccolor.ui=false status",
             "git -C sub status",
             "git --no-pager log -1",
             "git -C sub branch --unknown",
@@ -1242,6 +1257,7 @@ class RecordedCreationTest(unittest.TestCase):
             "/usr/bin/git status",
             "env rtk git branch --abbrev=8",
             "git branch --unknown old",
+            "nice sleep 5",
             "ls -la",
             "gh api --paginate repos/a/b/issues",
             "gh api --hostname github.com -q . repos/a/b/issues",
@@ -1280,6 +1296,14 @@ class RecordedCreationTest(unittest.TestCase):
             "sed 1p f > out",
             "/bin/sed -i 1d f",
             "/usr/bin/jq . f >/dev/null",
+            "nice jq . input >/dev/null",
+            "nice jq . input 2>&1",
+            "sudo -u joe /bin/jq . input 2>&-",
+            "git -C . branch -u origin/main",
+            "git -C . branch -qD old",
+            "git branch --points-at HEAD -d old",
+            "git branch --points-at=HEAD -qD old",
+            "nice -- -tool cat f",
         ):
             with self.subTest(cmd=cmd):
                 self.assert_change(cmd)
@@ -1389,6 +1413,93 @@ class RecordedCreationTest(unittest.TestCase):
                         )
                     self.assertEqual([], self.commands((cmd, ""), codex=codex))
 
+    def test_the_reader_still_sees_the_program_after_command_path_search(self) -> None:
+        (run,) = self.commands(("command -p pytest", ""))
+        self.assertEqual("pytest", run["summary"])
+
+    def test_the_reader_sees_the_same_login_mask_in_the_title_and_echo(self) -> None:
+        marker = uuid4().hex
+        for prefix in (
+            "time -f elapsed",
+            "command -- pnpm exec --",
+            "/opt/homebrew/bin/pnpm exec --",
+            "poetry run --",
+            "pipenv run --",
+            "npx --yes",
+            "/usr/local/bin/npx --yes",
+            "npx --package tools --",
+            "timeout .5s",
+            "timeout -k 1 .5s",
+            "xargs -n 1",
+        ):
+            for codex in (False, True):
+                with self.subTest(prefix=prefix, codex=codex):
+                    line = f"{prefix} vault login {marker}"
+                    (fact,) = self.commands((line, marker), codex=codex)
+                    page = project_context.for_page(fact)
+                    self.assertNotIn(marker, str(page))
+                    self.assertIn("login …REDACTED", page["summary"])
+                    self.assertIn(marker, records.masked_values(line.split()))
+
+    def test_the_reader_needs_a_new_pass_when_xargs_can_append_options(self) -> None:
+        for cmd in (
+            "xargs git log < options",
+            "nice xargs git branch < names",
+            "xargs pytest",
+            "xargs git log > out",
+        ):
+            for codex in (False, True):
+                with self.subTest(cmd=cmd, codex=codex):
+                    prior, run = self.commands(
+                        ("pytest -q", ""), (cmd, ""), codex=codex, listed=(cmd,)
+                    )
+                    self.assertTrue(prior["changed_after"])
+                    self.assertEqual(("command", "not-recorded"), (run["subject"], run["result"]))
+                    saved = dict(run, result="passed")
+                    (entry,) = drift_view.work_entries(run["source_session"], {"facts": [saved]})
+                    self.assertTrue(entry.work)
+                    self.assertFalse(
+                        drift_view.check_supports(entry, reading.RESULT_CONSISTENT, SAVE)
+                    )
+                    self.assertFalse(reading.check_supports(saved, reading.RESULT_CONSISTENT, SAVE))
+
+    def test_the_reader_can_cite_a_sed_write_after_the_title_flattens_a_comment(self) -> None:
+        for prefix in ("nice sed", "/bin/sed", "sudo -u joe /bin/sed"):
+            with self.subTest(prefix=prefix):
+                cmd = f"{prefix} -n '# note\n1w out' input"
+                (fact,) = self.commands((cmd, ""))
+                self.assertTrue(fact.get("multiline_sed_write"))
+                self.assertIs(project_context.for_page(fact)["read_only"], False)
+                self.assert_change(cmd)
+
+    def test_the_reader_keeps_the_collectors_decision_on_ordinary_sed_writes(self) -> None:
+        for cmd in ("sed -n '1p;w out' input", "sed -n -e'w out' input"):
+            with self.subTest(cmd=cmd):
+                (fact,) = self.commands((cmd, ""))
+                self.assertIs(project_context.for_page(fact)["read_only"], False)
+                self.assert_change(cmd)
+
+    def test_the_reader_counts_only_the_exact_launcher_they_listed(self) -> None:
+        for listed, actual in (
+            ("nice make verify", "make verify"),
+            ("make verify", "nice make verify"),
+        ):
+            with self.subTest(listed=listed):
+                (run,) = self.commands((actual, ""), listed=(listed,))
+                self.assertEqual(("command", actual), (run["subject"], run["summary"]))
+
+    def test_the_reader_cannot_list_a_forced_zero_or_a_fourth_launcher(self) -> None:
+        reason = project_context.listed_entry_refusal
+        self.assertEqual(reason("true")[0], reason("env nice true")[0])
+        self.assertIn("cannot fail", reason("env nice true")[0])
+        self.assertEqual("", reason("env env nice pytest")[0])
+        self.assertIn("wrapper", reason("env env nice env pytest")[0])
+        self.assertIn("wrapper", reason("env env xargs nice pytest")[0])
+        self.assertTrue(reason("xargs pytest")[0])
+
+    def test_the_reader_cannot_count_a_forced_zero_after_a_launcher_terminator(self) -> None:
+        self.assertTrue(records.always_zero(["command", "--", "true"]))
+
     def test_the_reader_never_sees_a_login_value_after_overflow(self) -> None:
         marker = uuid4().hex
         for codex in (False, True):
@@ -1408,7 +1519,20 @@ class RecordedCreationTest(unittest.TestCase):
 
     def test_the_reader_keeps_a_pass_when_a_launcher_ends_its_options(self) -> None:
         for codex in (False, True):
-            for prefix in ("command -- env rtk", "command -p -- env", "nohup --", "exec --"):
+            for prefix in (
+                "command -- env rtk",
+                "command -p -- env",
+                "nohup --",
+                "exec --",
+                "env --unset NAME",
+                "/usr/bin/rtk",
+                "/usr/bin/timeout .5s",
+                "/usr/local/bin/uv run",
+                "/opt/homebrew/bin/pnpm exec --",
+                "/usr/local/bin/npx",
+                "npx --yes",
+                "command -- pnpm exec --",
+            ):
                 with self.subTest(prefix=prefix, codex=codex):
                     (test,) = self.commands(
                         ("pytest", ""), (f"{prefix} git branch -vv", ""), codex=codex

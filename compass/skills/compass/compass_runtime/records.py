@@ -2896,8 +2896,8 @@ _DIGITS: Final = re.compile(r"[0-9]+")
 
 
 ASSIGNMENT_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
-_DURATION_RE = re.compile(r"^\d+(?:\.\d+)?[smhd]?$")
-_WRAPPER_PAIRS = (["poetry", "run"], ["pipenv", "run"], ["pnpm", "exec"])
+_DURATION_RE = re.compile(r"^(?:\d+(?:\.\d*)?|\.\d+)[smhd]?$")
+_WRAPPER_PAIRS = (["uv", "run"], ["poetry", "run"], ["pipenv", "run"], ["pnpm", "exec"])
 _UV_VALUE_OPTIONS = frozenset(
     {"--with", "--with-requirements", "--python", "-p", "--project", "--directory", "--extra",
      "--group", "--package", "--env-file", "--index"}
@@ -2914,6 +2914,11 @@ _LISTED_WRAPPERS: dict[str, frozenset[str]] = {
 }
 
 
+_RUNNER_VALUE_OPTIONS = {
+    "uv": _UV_VALUE_OPTIONS,
+    "npx": frozenset({"-p", "--package"}),
+    "bunx": frozenset({"-p", "--package"}),
+}
 _TIMEOUT_VALUE_OPTIONS = frozenset({"-s", "-k", "--signal", "--kill-after"})
 
 
@@ -2945,6 +2950,12 @@ class StrippedCommand(NamedTuple):
     depth: int
     overflow_start: int = 0
     assignments: tuple[str, ...] = ()
+    appends_args: bool = False
+
+    @property
+    def incomplete(self) -> bool:
+        # xargs can append options from stdin, including git log --output.
+        return self.over_limit or self.appends_args
 
     @property
     def over_limit(self) -> bool:
@@ -2956,13 +2967,14 @@ def strip_wrappers(
     *,
     shorthand: Callable[[list[str]], bool] | None = None,
     listed: bool = False,
-    depth: int = 0,
 ) -> StrippedCommand:
     """On overflow retain only the masking boundary. No suffix can prove a read."""
     original = words
+    depth = 0
     match_suffix: StrippedCommand | None = None
     assignments: list[str] = []
     rtk = False
+    appends_args = False
     while words:
         at = 0
         while at < len(words) and ASSIGNMENT_RE.match(words[at]):
@@ -2979,15 +2991,18 @@ def strip_wrappers(
         elif program in LAUNCH_WRAPPERS:
             words = words[_after_launcher(words, 1) :]
         elif program in _LISTED_WRAPPERS:
+            appends_args |= program == "xargs"
             # Count every launcher, but keep the exact listed suffix for matching.
             if not listed and match_suffix is None:
                 match_suffix = StrippedCommand(words, rtk, depth, assignments=tuple(assignments))
             words = words[_after_options(words, 1, _LISTED_WRAPPERS[program]) :]
-        elif program == "uv" and words[1:2] == ["run"]:
-            words = words[_after_options(words, 2, _UV_VALUE_OPTIONS) :]
         elif [program, *words[1:2]] in _WRAPPER_PAIRS:
-            words = words[2:]
-        elif program in ("npx", "bunx") or (shorthand and shorthand(words)):
+            words = words[
+                _after_options(words, 2, _RUNNER_VALUE_OPTIONS.get(program, frozenset())) :
+            ]
+        elif program in ("npx", "bunx"):
+            words = words[_after_options(words, 1, _RUNNER_VALUE_OPTIONS[program]) :]
+        elif shorthand and shorthand(words):
             words = words[1:]
         elif program == "env":
             command = _env_command(words[1:], assignments)
@@ -3001,7 +3016,11 @@ def strip_wrappers(
         depth += 1
         if depth > MAX_COMMAND_WRAPPERS:
             return StrippedCommand([], rtk, depth, len(original) - len(words))
-    return match_suffix or StrippedCommand(words, rtk, depth, assignments=tuple(assignments))
+    if match_suffix:
+        return match_suffix._replace(appends_args=appends_args)
+    return StrippedCommand(
+        words, rtk, depth, assignments=tuple(assignments), appends_args=appends_args
+    )
 
 
 def _env_command(words: list[str], assignments: list[str]) -> list[str] | None:
@@ -3307,12 +3326,15 @@ def _branch_listing(args: list[str]) -> bool | None:
         elif word in {"--sort", "--format", "--points-at"}:
             if not next(rest, None):
                 return False
+            patterns |= word == "--points-at"
         elif word in filters:
             patterns = True
         elif "=" in word and word.partition("=")[0] in valued:
             patterns |= word.partition("=")[0] in filters
         elif word.startswith("-"):
-            if re.fullmatch(r"-(?:[dDmMcCf]+|[dD]r|r[dD])", word) or word.partition("=")[0] in {
+            if re.fullmatch(
+                r"-(?:[dDmMcCf]+|[iarvql]*[dD][iarvqldDf]*|u.*)", word
+            ) or word.partition("=")[0] in {
                 "--delete",
                 "--move",
                 "--copy",
@@ -3349,10 +3371,13 @@ _GIT_FLAGS = frozenset(
 )
 
 
-def _lookup_words(words: list[str]) -> list[str]:
+def lookup_words(words: list[str]) -> list[str]:
     """Normalize only for read decisions. Exact paths still identify listed checks."""
     if os.path.basename(words[0]) in _LISTED_WRAPPERS:
-        words = strip_wrappers(words, listed=True).words or words
+        command = strip_wrappers(words, listed=True)
+        if command.incomplete:
+            return words
+        words = command.words or words
     program = os.path.basename(words[0]) or words[0]
     at = 1
     if program == "git":
@@ -3362,7 +3387,7 @@ def _lookup_words(words: list[str]) -> list[str]:
                 at += 2
             elif (
                 option in _GIT_FLAGS
-                or option.startswith(("-C", "-c"))
+                or option.startswith(("-C", "-c", "--exec-path="))
                 or option.partition("=")[0] in _GIT_VALUE_OPTIONS
             ):
                 at += 1
@@ -3373,7 +3398,7 @@ def _lookup_words(words: list[str]) -> list[str]:
 
 def uncertain_listing(words: list[str]) -> bool:
     """An unrecognized listing option can age a pass without proving a change."""
-    words = _lookup_words(words)
+    words = lookup_words(words)
     if words[:2] == ["git", "branch"]:
         return _branch_listing(words[2:]) is None
     return words[:1] == ["sed"] and _sed_view(words[1:], require_n=True) is None
@@ -3381,7 +3406,7 @@ def uncertain_listing(words: list[str]) -> bool:
 
 def read_only_command(words: list[str], *, check: bool = False) -> bool:
     """Shared by parsed segments and stored command summaries, before shell redirects."""
-    words = _lookup_words(words)
+    words = lookup_words(words)
     if words[0] == "sed":
         # A literal print without -n cannot prove a check either. Only quiet
         # views belong to the narrower list that keeps an earlier pass fresh.
@@ -3422,7 +3447,7 @@ def summary_command(line: str) -> StrippedCommand:
 
 def summary_words(line: str) -> list[str]:
     command = summary_command(line)
-    if command.over_limit or not command.words:
+    if command.incomplete or not command.words:
         return []
     head, *args = command.words
     return [os.path.basename(head) or head, *args]
@@ -3496,7 +3521,7 @@ def _program(words: list[str]) -> int:
             subword = _MASK_RUNNERS[base]
             if subword and index < count and words[index] == subword:
                 index += 1
-            index = _after_options(words, index, _UV_VALUE_OPTIONS if base == "uv" else frozenset())
+            index = _after_options(words, index, _RUNNER_VALUE_OPTIONS.get(base, frozenset()))
         elif base in _MASK_CONTAINER_RUNNERS:
             for inner in range(index + 1, count):
                 if os.path.basename(words[inner]) in _MASK_KNOWN_PROGRAMS:

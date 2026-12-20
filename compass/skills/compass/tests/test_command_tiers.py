@@ -853,6 +853,12 @@ class ACiPollReadsTheSessionFoldersRepository(ClaudeChecksTestCase):
         for poll in found.values():
             self.assert_unbound(poll)
 
+    def test_the_reader_cannot_bind_a_poll_after_a_wrapped_eval(self) -> None:
+        self.session.bash(
+            'command -- eval "cd /elsewhere"; gh pr checks 6', "all pass", is_error=False
+        )
+        self.assert_unbound(self.polls()["gh pr checks 6"])
+
     def test_an_eval_after_the_poll_does_not_unplace_it(self) -> None:
         self.session.bash("gh pr checks 3 && eval true", "all pass", is_error=False)
         found = {t: p for t, p in self.polls().items() if t.startswith("gh pr checks")}

@@ -51,7 +51,79 @@ describe('a command or CI read in the shape contract', () => {
   }
 
   it.each([
+    'env env env env cat f',
+    'command env env env cat f',
+    'env env env nice git status',
+    'command env env env pytest',
+    'xargs -n 1 git log',
+    'nice xargs pytest',
+  ])('shows the reader %s as work without letting its saved pass prove an outcome', (summary) => {
+    const session = { harness: 'claude', sid: 's' };
+    for (const subject of ['command', 'check']) {
+      const fact = {
+        subject,
+        summary,
+        type: 'tool_report',
+        source_session: session,
+        result: 'passed',
+        at: 150,
+      };
+      expect(workEntries(session, { facts: [fact] })[0]).toMatchObject({ work: true });
+      for (const marker of [{}, { read_only: false }]) {
+        expect(outcome('Tests pass', { ...fact, ...marker })).toMatchObject({
+          result: UNVERIFIABLE,
+          citedIds: [],
+        });
+      }
+    }
+  });
+
+  it.each([
+    "sed -n '1p;w out' input",
+    "sed -n '1p;2w out' f",
+    "sed -n -e'w out' input",
+    "sed -n '-ew out' input",
+    "sed -n '/foo bar/w out' f",
+    "sed -n 's/a b/c/w out' f",
+  ])('lets the reader cite a saved write by %s', (summary) => {
+    for (const subject of ['command', 'check']) {
+      expect(outcome('Done', { subject, summary })).toMatchObject({
+        result: CONSISTENT,
+        citedIds: ['a'],
+      });
+    }
+  });
+
+  it.each([
     'env nice -n 3 git status',
+    'X=1 cat f',
+    'env --unset NAME -- cat f',
+    'rtk proxy cat f',
+    'rtk read f',
+    'ionice -c 2 cat f',
+    'sudo -u joe cat f',
+    'timeout -k 1 .5s cat f',
+    'poetry run -- cat f',
+    'pipenv run -- cat f',
+    'pnpm exec -- cat f',
+    'npx --yes cat f',
+    'bunx cat f',
+    'git branch --points-at HEAD main',
+    'git -C . branch --points-at HEAD main',
+    'git branch --points-at=HEAD main',
+    'git --exec-path=/tmp status',
+    'git --git-dir=.git status',
+    'git -Csub status',
+    'git -c color.ui=false status',
+    'git -ccolor.ui=false status',
+    'nice sleep 5',
+    'seq 1 5',
+    'test -f foo',
+    'find . -name f',
+    'tree .',
+    'less f',
+    'date -u',
+    "gh api --jq='.[] | .id' repos/a/b/issues",
     "git -C 'my folder' --no-pager status",
     'gh api --hostname github.com -q . repos/a/b/issues',
     'git -C sub status',
@@ -128,6 +200,17 @@ describe('a command or CI read in the shape contract', () => {
   });
 
   it.each([
+    { summary: 'gh api -X POST repos/a/b/issues' },
+    { summary: 'gh api repos/a/b/issues extra' },
+    { summary: 'nice -- -tool cat f' },
+    { summary: 'find . -delete' },
+    { summary: 'tree -o out' },
+    { summary: 'less -o out f' },
+    { summary: 'date -s tomorrow' },
+    { summary: 'git branch --points-at HEAD -d old' },
+    { summary: 'git branch --points-at=HEAD -qD old' },
+    { summary: 'git -C . branch -qD old' },
+    { summary: 'git -C . branch -u origin/main' },
     { summary: 'gh api graphql' },
     { summary: 'git branch --unset-upstream' },
     { summary: 'git branch --list -d old' },

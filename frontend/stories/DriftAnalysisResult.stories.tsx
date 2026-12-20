@@ -191,6 +191,10 @@ export const ASavedBranchDisplayCannotProveTestsPassed = savedLookup(
   'check',
   'env rtk git branch --abbrev=8',
 );
+export const ASavedBranchFilterCannotProveTestsPassed = savedLookup(
+  'check',
+  'git -C . branch --points-at HEAD main',
+);
 export const ASavedCommandCannotProveTestsPassedByPrinting = savedLookup('command', 'sed 1p f');
 
 export const UnderTheLimitSaysNothingAboutIt: Story = {

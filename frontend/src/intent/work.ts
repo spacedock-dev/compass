@@ -108,24 +108,26 @@ function entryWords(fact: Row): string {
   );
 }
 
-// Only old payloads lack the collector's read_only decision. Recover the
-// program from the saved title using the same three-launcher limit as records.py.
-function savedProgram(summary: string): string[] {
+// A null result means the title cannot establish a complete command. Keep
+// the row as work, but do not rely on a saved pass (see records.py).
+function savedProgram(summary: string): string[] | null {
+  // Quotes can cover just the expression in -e'w out' or --jq='...'.
   const words =
-    summary.match(/'[^']*'|"[^"]*"|\S+/g)?.map((word) => word.replace(/^(['"])(.*)\1$/, '$2')) ??
-    [];
+    summary
+      .match(/(?:[^\s'"]+|'[^']*'|"[^"]*")+/g)
+      ?.map((word) => word.replace(/'([^']*)'|"([^"]*)"/g, '$1$2')) ?? [];
   let i = 0;
-  function options(value: RegExp) {
+  function options(value?: RegExp) {
     while (words[i]?.startsWith('-')) {
       const option = words[i++] ?? '';
       if (option === '--') break;
-      if (value.test(option)) i++;
+      if (value?.test(option)) i++;
     }
   }
   for (let depth = 0; depth <= 3; depth++) {
     while (/^[A-Za-z_]\w*=/.test(words[i] ?? '')) i++;
     const name = words[i++]?.split('/').pop();
-    if (!name) break;
+    if (!name) return [];
     if (name === 'env') {
       while (i < words.length) {
         const arg = words[i] ?? '';
@@ -149,10 +151,10 @@ function savedProgram(summary: string): string[] {
     } else if (name === 'sudo') {
       options(/^-[ughpCDRTU]$/);
     } else if (name === 'xargs') {
-      options(/^-[nIPdLsEa]$/);
+      return null;
     } else if (name === 'timeout') {
       options(/^(-s|-k|--signal|--kill-after)$/);
-      if (/^\d+(?:\.\d+)?[smhd]?$/.test(words[i] ?? '')) i++;
+      if (/^(?:\d+(?:\.\d*)?|\.\d+)[smhd]?$/.test(words[i] ?? '')) i++;
     } else if (name === 'uv' && words[i] === 'run') {
       i++;
       options(
@@ -160,14 +162,17 @@ function savedProgram(summary: string): string[] {
       );
     } else if (/^(poetry run|pipenv run|pnpm exec)$/.test(name + ' ' + words[i])) {
       i++;
-    } else if (name !== 'npx' && name !== 'bunx') {
+      options();
+    } else if (name === 'npx' || name === 'bunx') {
+      options(/^(-p|--package)$/);
+    } else {
       if (name === 'git') {
         while (i < words.length) {
           const arg = words[i] ?? '';
           if (/^(-C|-c|--(?:git-dir|work-tree|namespace|config-env|super-prefix))$/.test(arg))
             i += 2;
           else if (
-            /^(-[Cc].+|-[pP]|--(?:no-pager|paginate|bare|no-replace-objects|no-optional-locks|literal-pathspecs|glob-pathspecs|noglob-pathspecs|icase-pathspecs|no-lazy-fetch)|--(?:git-dir|work-tree|namespace|config-env|super-prefix)=.*)$/.test(
+            /^(-[Cc].+|-[pP]|--(?:no-pager|paginate|bare|no-replace-objects|no-optional-locks|literal-pathspecs|glob-pathspecs|noglob-pathspecs|icase-pathspecs|no-lazy-fetch)|--(?:git-dir|work-tree|namespace|config-env|super-prefix|exec-path)=.*)$/.test(
               arg,
             )
           )
@@ -178,7 +183,11 @@ function savedProgram(summary: string): string[] {
       return [name, ...words.slice(i)];
     }
   }
-  return [];
+  return null;
+}
+
+export function incompleteCommand(summary: string): boolean {
+  return savedProgram(summary) === null;
 }
 
 function savedBranchDisplay(args: string[]): boolean {
@@ -187,13 +196,14 @@ function savedBranchDisplay(args: string[]): boolean {
     const arg = args[i] ?? '';
     if (arg === '--') return patterns || i + 1 === args.length;
     if (
-      /^(-[dDmMcCf]+|-[dD]r|-r[dD]|--(?:delete|move|copy|force|edit-description|(?:un)?set-upstream(?:-to)?)(?:=.*)?)$/.test(
+      /^(-[dDmMcCf]+|-[iarvql]*[dD][iarvqldDf]*|-u.*|--(?:delete|move|copy|force|edit-description|(?:un)?set-upstream(?:-to)?)(?:=.*)?)$/.test(
         arg,
       )
     )
       return false;
     if (/^--(?:sort|format|points-at)$/.test(arg)) {
       if (!args[++i]) return false;
+      if (arg === '--points-at') patterns = true;
     } else if (
       /^(?:--(?:list|(?:no-)?(?:merged|contains)(?:=.*)?|points-at=.*)|-[iarvq]*l[iarvql]*)$/.test(
         arg,
@@ -235,6 +245,7 @@ function savedLookup(fact: Row): boolean {
   if (fact['subject'] !== 'command' && fact['subject'] !== 'check') return false;
   if (fact['output_redirected'] === true && fact['cannot_fail'] === false) return false;
   const words = savedProgram(String(fact['summary'] || ''));
+  if (!words) return false;
   const summary = words.join(' ');
   if (
     /^(ls|cat|head|tail|grep|rg|wc|pwd|echo|which|file|stat|jq|sleep|seq|test|\[\[?)( |$)/.test(
@@ -255,9 +266,13 @@ function savedLookup(fact: Row): boolean {
   }
   if (/^git branch(?: |$)/.test(summary)) return savedBranchDisplay(words.slice(2));
   if (summary.startsWith('sed ') && fact['multiline_sed_write'] !== true) {
-    return !/(?:^| )(?:--in-place(?:=| |$)|-[nErsuzb]*i|(?:--expression=)?['"]?(?:[\d$,]+|\/\S*\/)?[wWe] |['"]?s\S+[we] )/.test(
-      summary,
-    );
+    return !words.slice(1).some((word) => {
+      if (/^(?:--in-place(?:=|$)|-[nErsuzb]*i)/.test(word)) return true;
+      const program = word.replace(/^(?:--expression=|-[nErsuzb]*e)/, '');
+      return /(?:^|;)\s*(?:[\d$,]+|\/[^/]*\/)?\s*(?:[wWe]|s([/#|:@%]).*\1.*\1[gpIi]*[we])(?:\s|$)/.test(
+        program,
+      );
+    });
   }
   return /^(?:gh (?:issue (?:view|list)|label list|project (?:view|item-list|field-list)|auth status|pr (?:diff|checks|view)|run (?:view|list|watch))|glab (?:ci (?:status|list|get|trace)|mr view))(?:\s|$)/.test(
     summary,

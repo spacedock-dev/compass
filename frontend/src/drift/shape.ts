@@ -1,7 +1,7 @@
 import { nextNumber } from '../api/bootstrap';
 import { claimMessage } from './claimWords';
 import { annotationLines, OUTCOME_LINES_MAX, type Annotation } from '../intent/annotation';
-import { conflictCandidates, type WorkEntry } from '../intent/work';
+import { conflictCandidates, incompleteCommand, type WorkEntry } from '../intent/work';
 import { isRecord, type Row } from '../observed';
 import { PROMPT_SENT, PROMPT_SOURCES, SESSION_GOAL } from '../sessions/intent';
 import { ciEntries } from './ciRead';
@@ -281,6 +281,12 @@ export function checkSupports(
   }
   const at = evidenceAt(entry);
   if (at === null || at <= 0 || (windowStart !== null && at < windowStart)) return false;
+  if (
+    (entry.subject === 'command' || entry.subject === 'check') &&
+    entry.result === 'passed' &&
+    incompleteCommand(entry.summary)
+  )
+    return false;
   if (result === DEPARTURE) {
     return (
       entry.result === 'failed' ||
