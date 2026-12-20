@@ -1357,6 +1357,7 @@ def assemble_project_drift(  # noqa: PLR0913 - the background pass batches progr
     *,
     refresh: bool = False,
     model_consent: bool = False,
+    goal_call: reading_policy.GoalCall | None = None,
     with_lease: bool = True,
     panel_page: dict[str, Any] | None = None,
     on_progress_change: Callable[[], None] | None = None,
@@ -1384,7 +1385,10 @@ def assemble_project_drift(  # noqa: PLR0913 - the background pass batches progr
         refresh=refresh,
         focus=focus,
         model_consent=model_consent,
-        update_history=with_lease and panel_page is None,
+        goal_call=goal_call,
+        # History also stores observer goals and child assignments. A pending
+        # refresh reads history; the next collection records the accepted sidecars.
+        update_history=with_lease and panel_page is None and goal_call is None,
     )
     result = copied_corrections.mark(result, rows)
     result = codex_holds.mark(application.config, result, publish_versions=True)
@@ -1737,10 +1741,6 @@ _helper_counts_of = runtime_project_context.helper_counts_of
 
 class _RequestHandler(BaseHTTPRequestHandler):
     server: CompassHTTPServer
-    # Set while a Find goal press holds its in-flight mark; a reply clears the mark before it is
-    # written, so a press sent the moment the answer arrives is never refused as in-flight.
-    _release_goal_finding: Callable[[], None] | None = None
-
     # Loopback-origin requests only: the Host check defeats DNS rebinding,
     # the Origin check defeats cross-site fetch()es from web pages (both
     # reach 127.0.0.1-bound servers through the victim's browser).
@@ -2740,11 +2740,36 @@ class _RequestHandler(BaseHTTPRequestHandler):
         if refresh and focus is None:
             self.send_error(400, "observer refresh requires an exact focused session")
             return
-        with session_outline.watch(application.state, focus) as ticket:
-            try:
-                self._project_response(url, project, focus, refresh, ticket)
-            except reading_policy.GoalStoppedError as exc:
-                self._goal_stopped(exc.reason)
+        requested = (
+            refresh
+            and parse_qs(url.query).get("observer_model") == ["1"]
+            and not self._is_document_navigation()
+            and self._reader_resource_ok()
+            and application.config.observer_model_enabled
+            and not application.config.model_calls_disabled
+        )
+        try:
+            with (
+                (
+                    reading_policy.goal_call(application.config)
+                    if requested
+                    else contextlib.nullcontext()
+                ) as call,
+                session_outline.watch(application.state, focus) as ticket,
+            ):
+                consent = (
+                    call is not None
+                    and reading_policy.status(application.config, now=application.clock())[
+                        "consent"
+                    ]
+                )
+                body = self._project_response(
+                    url, project, focus, refresh, ticket, call if consent else None
+                )
+        except reading_policy.GoalStoppedError as exc:
+            self._goal_stopped(exc.reason)
+            return
+        self._send(body, "application/json")
 
     def _project_response(
         self,
@@ -2753,7 +2778,8 @@ class _RequestHandler(BaseHTTPRequestHandler):
         focus: tuple[str, str] | None,
         refresh: bool,
         ticket: session_outline.Ticket | None,
-    ) -> None:
+        goal_call: reading_policy.GoalCall | None,
+    ) -> bytes:
         application = self.server.application
         _revision, body = application.collect_json(show_all=False)
         collected = board_explanations.expand(json.loads(body))
@@ -2764,13 +2790,8 @@ class _RequestHandler(BaseHTTPRequestHandler):
             focus,
             self.server.record_cursor_key,
             refresh=refresh,
-            model_consent=(
-                refresh
-                and parse_qs(url.query).get("observer_model") == ["1"]
-                and not self._is_document_navigation()
-                and self._reader_resource_ok()
-                and reading_policy.status(application.config, now=application.clock())["consent"]
-            ),
+            model_consent=goal_call is not None,
+            goal_call=goal_call,
         )
         if focus is not None:
             matching = [
@@ -2823,10 +2844,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
                 )
         # The page shows titles; a reader message whole is for a reading only.
         result = runtime_project_context.for_page(result)
-        self._send(
-            json.dumps(result, ensure_ascii=False, separators=(",", ":")).encode(),
-            "application/json",
-        )
+        return json.dumps(result, ensure_ascii=False, separators=(",", ":")).encode()
 
     def _session_record(self, url: ParseResult) -> None:
         """A reader-requested backward page, under the project context's guards."""
@@ -4955,50 +4973,47 @@ class _RequestHandler(BaseHTTPRequestHandler):
         ):
             self._reject(refusal or 400)
             return
-        if harness not in annotation_store.ADOPTION_HARNESSES:
-            self._goal_found(None, goal_find.WHY_NO_PROMPTS)
+        try:
+            # Keep the duplicate-press mark until the reply wins against Pause,
+            # and release both before a slow socket can hold up another press.
+            with contextlib.ExitStack() as marks, reading_policy.goal_call(config) as call:
+                body, code = self._goal_find_reply(harness, sid, payload, call, marks)
+        except reading_policy.GoalStoppedError as exc:
+            self.server.application.state.snapshot.clear()
+            self._goal_stopped(exc.reason)
             return
-        route = self._reading_route(harness, payload)
-        permission = self._reading_permission(payload, route) if route is not None else None
-        if route is None or permission is None:
-            return
-        if permission["reason"]:
-            self._reading_permission_reply(permission, route=route)
-            return
-        self._goal_find_marked((os.path.realpath(config.state_dir), harness, sid), route)
+        self._send(body, "application/json", code)
 
-    def _goal_find_marked(
-        self, key: tuple[str, str, str], route: runtime_reading_route.Route
-    ) -> None:
-        """Run one press while it holds the session's in-flight mark, or refuse a second."""
-        _state_dir, harness, sid = key
+    def _goal_find_reply(
+        self,
+        harness: str,
+        sid: str,
+        payload: dict[str, Any],
+        call: reading_policy.GoalCall,
+        marks: contextlib.ExitStack,
+    ) -> tuple[bytes, int]:
+        if harness not in annotation_store.ADOPTION_HARNESSES:
+            return self._goal_found(None, goal_find.WHY_NO_PROMPTS)
+        route, refusal = self._resolve_reading_route(harness, payload)
+        if refusal is not None:
+            return self._route_refusal_body(route, refusal[1]), refusal[0]
+        permission = self._reading_permission(payload, route)
+        if permission["reason"]:
+            return self._permission_response(permission, route=route)
+        key = (os.path.realpath(self.server.application.config.state_dir), harness, sid)
         with _GOAL_FINDING_LOCK:
-            running = key in _GOAL_FINDING
+            if key in _GOAL_FINDING:
+                return json.dumps(
+                    {"ok": False, "produced": False, "reason": "in-flight"}
+                ).encode(), 409
             _GOAL_FINDING.add(key)
-        if running:
-            self._send(
-                json.dumps({"ok": False, "produced": False, "reason": "in-flight"}).encode(),
-                "application/json",
-                409,
-            )
-            return
 
         def release() -> None:
             with _GOAL_FINDING_LOCK:
                 _GOAL_FINDING.discard(key)
 
-        self._release_goal_finding = release
-        try:
-            self._goal_find_session(harness, sid, route)
-        except reading_policy.GoalStoppedError as exc:
-            reason = exc.reason
-            self.server.application.state.snapshot.clear()
-        else:
-            return
-        finally:
-            release()
-            self._release_goal_finding = None
-        self._goal_stopped(reason)
+        marks.callback(release)
+        return self._goal_find_session(harness, sid, route, call)
 
     def _goal_stopped(self, reason: str) -> None:
         self._send(
@@ -5008,15 +5023,18 @@ class _RequestHandler(BaseHTTPRequestHandler):
         )
 
     def _goal_find_session(
-        self, harness: str, sid: str, route: runtime_reading_route.Route
-    ) -> None:
+        self,
+        harness: str,
+        sid: str,
+        route: runtime_reading_route.Route,
+        call: reading_policy.GoalCall,
+    ) -> tuple[bytes, int]:
         application = self.server.application
         config = application.config
         row = self._published_row(harness, sid)
         prompts = self._goal_find_prompts(row, harness, sid) if row is not None else []
         if not prompts:
-            self._goal_found(None, goal_find.WHY_NO_PROMPTS, route=route)
-            return
+            return self._goal_found(None, goal_find.WHY_NO_PROMPTS, route=route)
         try:
             notice = reading_policy.note(
                 config,
@@ -5026,54 +5044,56 @@ class _RequestHandler(BaseHTTPRequestHandler):
                 content=reading_policy.WORDS_CONTENT_VERSION,
                 tool_output="",
                 now=application.clock(),
+                cancelled=call.stopped.is_set,
             )
         except reading_policy.RefusedError as exc:
-            self._reading_permission_reply(exc.answer, route=route)
-            return
+            return self._permission_response(exc.answer, route=route)
         try:
-            with reading_policy.goal_call(config) as call:
-                adapter = (
-                    runtime_reading.ClaudeReadingModel
-                    if route["provider"] == runtime_reading_route.CLAUDE
-                    else runtime_reading.CodexReadingModel
-                )
-                model = reading_policy.GuardedModel(
+            adapter = (
+                runtime_reading.ClaudeReadingModel
+                if route["provider"] == runtime_reading_route.CLAUDE
+                else runtime_reading.CodexReadingModel
+            )
+            model = reading_policy.GuardedModel(
+                config,
+                adapter(
                     config,
-                    adapter(
-                        config,
-                        runner=runtime_observer.CheckedRunner.for_goal(supervise.run, call),
-                        on_spawn=call.on_spawn,
-                    ),
-                    application.clock,
-                    cancelled=call.stopped.is_set,
+                    runner=runtime_observer.CheckedRunner.for_goal(supervise.run, call),
+                    on_spawn=call.on_spawn,
+                ),
+                application.clock,
+                cancelled=call.stopped.is_set,
+                # Only this event is safe under the spend transaction. Other
+                # GuardedModel cancellation hooks read the permission store.
+                reserve_with=functools.partial(
+                    reading_policy.reserve,
                     provider=route["provider"],
                     destination=route["words_destination"],
-                    resolve_destination=lambda: runtime_reading_route.destination(
-                        route["provider"]
-                    ),
                     content=reading_policy.WORDS_CONTENT_VERSION,
-                )
-                result = goal_find.find(prompts, model, goal_cap=config.annotation_goal_cap_chars)
+                    cancelled=call.stopped.is_set,
+                ),
+                destination=route["words_destination"],
+                resolve_destination=lambda: runtime_reading_route.destination(route["provider"]),
+            )
+            result = goal_find.find(prompts, model, goal_cap=config.annotation_goal_cap_chars)
         except reading_policy.RefusedError as exc:
             # Another tab filled the day, or the pause landed, after this press was admitted.
             if notice is not None:
-                reading_policy.retract(config, notice)
-            self._reading_permission_reply(exc.answer, route=route)
-            return
+                call.on_publish.append(functools.partial(reading_policy.retract, config, notice))
+            return self._permission_response(exc.answer, route=route)
         # The charge changes what the board publishes, so the memoised board is not served.
         application.state.snapshot.clear()
         if not result.called:
             # Nothing was sent, so the notice is withdrawn and the next press shows it.
             if notice is not None:
-                reading_policy.retract(config, notice)
-            self._goal_found(None, result.why, route=route, ok=False, status=503)
-            return
+                call.on_publish.append(functools.partial(reading_policy.retract, config, notice))
+            return self._goal_found(None, result.why, route=route, ok=False, status=503)
         found = (
             {**result.found, "found_at": application.clock()} if result.found is not None else None
         )
         if found is not None and harness == "codex":
             found = self._guard_found_goal(sid, found)
-        self._goal_found(
+        return self._goal_found(
             found,
             result.why,
             route=route,
@@ -5203,7 +5223,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
         notice: reading_policy.Notice | None = None,
         ok: bool = True,
         status: int = 200,
-    ) -> None:
+    ) -> tuple[bytes, int]:
         reply: dict[str, Any] = {
             "ok": ok,
             "produced": found is not None,
@@ -5216,9 +5236,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
             }
         if notice is not None:
             reply["notice"] = notice
-        if self._release_goal_finding is not None:
-            self._release_goal_finding()
-        self._send(json.dumps(reply, separators=(",", ":")).encode(), "application/json", status)
+        return json.dumps(reply, separators=(",", ":")).encode(), status
 
     def _reading_permission(
         self, payload: dict[str, Any], route: runtime_reading_route.Route
@@ -5251,6 +5269,15 @@ class _RequestHandler(BaseHTTPRequestHandler):
     def _reading_route(
         self, harness: str, payload: dict[str, Any]
     ) -> runtime_reading_route.Route | None:
+        route, refusal = self._resolve_reading_route(harness, payload)
+        if refusal is None:
+            return route
+        self._reading_route_refusal(route, *refusal)
+        return None
+
+    def _resolve_reading_route(
+        self, harness: str, payload: dict[str, Any]
+    ) -> tuple[runtime_reading_route.Route, tuple[int, str] | None]:
         """The one provider this press may reach, or None once refused.
 
         From the payload's harness alone, so the answer says nothing about
@@ -5286,20 +5313,18 @@ class _RequestHandler(BaseHTTPRequestHandler):
             and payload.get("model") != route["model"]
             else None
         )
-        if refusal is None:
-            return route
-        self._reading_route_refusal(route, *refusal)
-        return None
+        return route, refusal
 
     def _reading_route_refusal(
         self, route: runtime_reading_route.Route, code: int, reason: str
     ) -> None:
+        self._send(self._route_refusal_body(route, reason), "application/json", code)
+
+    def _route_refusal_body(self, route: runtime_reading_route.Route, reason: str) -> bytes:
         if reason == PAGE_OUTDATED_REASON:
             route = _outdated_route(route)
-        self._send(
-            self._reading_json({"ok": False, "produced": False, "reason": reason, "route": route}),
-            "application/json",
-            code,
+        return self._reading_json(
+            {"ok": False, "produced": False, "reason": reason, "route": route}
         )
 
     def _keep(self, harness: str, sid: str, payload: dict[str, Any]) -> bool:
@@ -6038,6 +6063,16 @@ class _RequestHandler(BaseHTTPRequestHandler):
         off: bool = False,
         route: runtime_reading_route.Route | None = None,
     ) -> None:
+        body, code = self._permission_response(answer, off=off, route=route)
+        self._send(body, "application/json", code)
+
+    def _permission_response(
+        self,
+        answer: reading_policy.Status,
+        *,
+        off: bool = False,
+        route: runtime_reading_route.Route | None = None,
+    ) -> tuple[bytes, int]:
         self.server.application.state.snapshot.clear()
         reason = answer["reason"]
         code = (
@@ -6055,9 +6090,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
             # destination moved shows the changed line over today's `To:`
             # rather than over the one it drew (regressions minor 2, ui5).
             reply["route"] = route
-        if self._release_goal_finding is not None:
-            self._release_goal_finding()
-        self._send(self._reading_json(reply), "application/json", code)
+        return self._reading_json(reply), code
 
     def _send_reading(
         self,

@@ -448,7 +448,7 @@ def _cached_text(value: Any, cap: int) -> str | None:
 _GOAL_SOURCES = frozenset({"deterministic", "model"})
 
 
-def _observe_session(
+def _observe_session(  # noqa: PLR0913 - a focused refresh may stage multiple snapshots
     config: RuntimeConfig,
     state: RuntimeState,
     transcript_path: str,
@@ -458,6 +458,7 @@ def _observe_session(
     refresh: bool,
     child_activity_fallback: bool = False,
     model_consent: bool = False,
+    goal_call: reading_policy.GoalCall | None = None,
 ) -> dict[str, Any] | None:
     harness, sid = identity
     signature = _transcript_signature(transcript_path)
@@ -502,10 +503,13 @@ def _observe_session(
             "snapshot_status": model_metadata["status"],
         }
 
+    if goal_call is not None and goal_call.stopped.is_set():
+        raise goal_call.stop_error()
     caller = observer.CodexGoalModel(
         config,
         child_assignment=child_activity_fallback,
         consent=model_consent,
+        goal_call=goal_call,
         session_key=f"{harness}:{sid}",
         resolve_destination=lambda: reading_route.destination(reading_route.CODEX),
         clock=lambda: now,
@@ -519,6 +523,10 @@ def _observe_session(
         window_sec=config.window_hours * 3600,
         model=model,
     )
+    # analyze treats provider failures as a local fallback. A stopped press
+    # must not try another child prompt or replace a previous answer.
+    if goal_call is not None and goal_call.stopped.is_set():
+        raise goal_call.stop_error()
     if child_activity_fallback and model is not None and result.get("goal") == observer.NO_GOAL:
         result["goal"] = observer.derive_child_assignment(config, transcript_path, model)
         if result["goal"] != observer.NO_GOAL:
@@ -537,7 +545,12 @@ def _observe_session(
         "transcript": signature,
         "observed_at": now,
     }
-    observer.write_sidecar(config, harness, sid, sidecar)
+    if goal_call is None:
+        observer.write_sidecar(config, harness, sid, sidecar)
+    else:
+        goal_call.on_publish.append(
+            functools.partial(observer.write_sidecar, config, harness, sid, sidecar)
+        )
     return {
         **result,
         "model": model_metadata,
@@ -14498,6 +14511,7 @@ def _active_child_assignments(
     now: float,
     refresh: bool,
     model_consent: bool = False,
+    goal_call: reading_policy.GoalCall | None = None,
     notices: list[Any] | None = None,
 ) -> list[dict[str, Any]]:
     """The focused session's active children and what each is doing.
@@ -14556,6 +14570,7 @@ def _active_child_assignments(
             refresh=refresh,
             child_activity_fallback=True,
             model_consent=model_consent,
+            goal_call=goal_call,
         )
         if observed is None:
             assignments.append({**row, "assignment": None, "confidence": "unavailable"})
@@ -14734,6 +14749,7 @@ def collect(  # noqa: PLR0913, PLR0915 - the press's window rides beside the foc
     refresh: bool = False,
     focus: tuple[str, str] | None = None,
     model_consent: bool = False,
+    goal_call: reading_policy.GoalCall | None = None,
     message_reach: PressWindow | None = None,
     update_history: bool = True,
 ) -> dict[str, Any]:
@@ -14800,6 +14816,7 @@ def collect(  # noqa: PLR0913, PLR0915 - the press's window rides beside the foc
                 now=now,
                 refresh=refresh,
                 model_consent=model_consent,
+                goal_call=goal_call,
                 notices=child_notices,
             )
         if (
@@ -14830,6 +14847,7 @@ def collect(  # noqa: PLR0913, PLR0915 - the press's window rides beside the foc
             now=now,
             refresh=refresh and is_focused,
             model_consent=model_consent,
+            goal_call=goal_call,
         )
         if result is not None:
             observers.append(

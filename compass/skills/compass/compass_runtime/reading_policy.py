@@ -966,7 +966,7 @@ def _transaction(  # noqa: PLR0913 - the optional long-job token joins the same 
         ):
             answer["reason"] = "permission-changed"
         if operation in ("reserve", "reserve-long") and not answer["reason"]:
-            return _commit_charge(db, answer, now, job_id), None, None
+            return _commit_charge(db, answer, now, job_id, cancelled=cancelled), None, None
         db.execute("COMMIT")
         captured = (
             permission
@@ -1019,7 +1019,7 @@ def _log_store_error(exc: BaseException) -> None:
         )
 
 
-def _run(
+def _run(  # noqa: PLR0913 - cancellation follows the reservation into the writer lock
     config: RuntimeConfig,
     now: float,
     operation: str,
@@ -1028,10 +1028,20 @@ def _run(
     job_id: str = "",
     today: Mapping[str, str] | None = None,
     content: int = CONTENT_VERSION,
+    *,
+    cancelled: Callable[[], bool] | None = None,
 ) -> Status:
     try:
         return _transaction(
-            config, now, operation, provider, tool_output, job_id, today, content=content
+            config,
+            now,
+            operation,
+            provider,
+            tool_output,
+            job_id,
+            today,
+            content=content,
+            cancelled=cancelled,
         )[0]
     except (OSError, ValueError, RuntimeError, _SQL_ERROR) as exc:
         _log_store_error(exc)
@@ -1098,6 +1108,7 @@ class GoalStoppedError(Exception):
 class GoalCall:
     def __init__(self) -> None:
         self.stopped = threading.Event()
+        self.on_publish: list[Callable[[], object]] = []
         self.group: supervise.Group | None = None
         self.launch_done = threading.Event()
         self.launch_done.set()
@@ -1146,8 +1157,10 @@ def goal_call(config: RuntimeConfig) -> Iterator[GoalCall]:
     directory = os.path.realpath(config.state_dir)
     with _GOAL_LOCK:
         _GOALS[call] = directory
+    complete = False
     try:
         yield call
+        complete = True
     except Exception as exc:
         if call.stopped.is_set():
             raise call.stop_error() from exc
@@ -1155,6 +1168,11 @@ def goal_call(config: RuntimeConfig) -> Iterator[GoalCall]:
     finally:
         with _GOAL_LOCK:
             del _GOALS[call]
+            # One decision for the reply and every sidecar. Pause either discards
+            # the whole refresh or sees its writes finished before it confirms.
+            if complete and not call.stopped.is_set():
+                for publish in call.on_publish:
+                    publish()
     # Resume can already have cleared the stored pause by the time a CLI returns.
     if call.stopped.is_set():
         raise call.stop_error()
@@ -1279,6 +1297,7 @@ def reserve(
     job_id: str = "",
     destination: str = "",
     content: int = CONTENT_VERSION,
+    cancelled: Callable[[], bool] | None = None,
 ) -> Status:
     """Commit a charge before launch; uncertainty about spend never refunds it.
 
@@ -1291,7 +1310,16 @@ def reserve(
     today = {provider: destination}
     if config.model_calls_disabled:
         return status(config, now=now, provider=provider, destinations=today, content=content)
-    return _run(config, now, "reserve", provider, job_id=job_id, today=today, content=content)
+    return _run(
+        config,
+        now,
+        "reserve",
+        provider,
+        job_id=job_id,
+        today=today,
+        content=content,
+        cancelled=cancelled,
+    )
 
 
 def capture_long_permission(config: RuntimeConfig, *, now: float) -> LongPermission | None:
