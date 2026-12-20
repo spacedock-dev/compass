@@ -1089,86 +1089,170 @@ def _secret_span(first: int, last: int, marked: str, *, contextual: bool = False
 _HEADER_BREAK = r"[ \t]*+[\r\n][ \t\r\n]*+"
 _WRAPPED_PARAMS = re.compile(
     rf"{_AUTH_NAME}[ \t]*[:=](?:(?P<before>{_HEADER_BREAK})|[ \t]*)"
-    rf"(?P<authparams>{_AUTH_PARAMS})"
+    rf"""(?P<quote>["']?)(?P<authparams>{_AUTH_PARAMS})(?P=quote)"""
     rf"(?(before)(?:[ \t]++|(?P<both>{_HEADER_BREAK}))|(?P<after>{_HEADER_BREAK}))"
     rf"(?P<params>{_AUTH_PARAMETER}(?:{_AUTH_SPACE}*,{_AUTH_SPACE}*{_AUTH_PARAMETER})*)"
 )
 _NAMED_AUTH_PARAMETER = re.compile(
-    r"(?:^|,)[ \t]*(?i:username|realm|nonce|cnonce|uri|response|opaque|qop|nc|algorithm"
+    r"(?:^|,)[ \t]*(?i:username|realm|nonce|cnonce|nextnonce|uri|response|opaque|qop|nc|algorithm"
     r"|credential|signature)[ \t]*="
 )
 _SCHEME_WORD = r"[^\W\d_](?:[^\W\d_]|-)*"
-_HEADER_SCHEME_WORD = re.compile(r"[^\W\d_][\w-]*")
+_HEADER_SCHEME_WORD = re.compile(r"[\w!#$%&*+.^\x60|~-]+")
+_WRAPPED_KIND = rf"""(?P<quote>["']?)(?P<kind>{_HEADER_SCHEME_WORD.pattern})(?P=quote)"""
+# The word after the break may itself start another header.
+_WRAPPED_VALUE = rf"(?=(?P<value>{_AUTH_QUOTED_VALUE}|[^\s,;)]+))"
 _WRAPPED_START = re.compile(
-    rf"{_AUTH_NAME}[ \t]*[:=]{_HEADER_BREAK}"
-    r"(?P<quote>[\"']?)(?P<kind>[\w!#$%&*+.^`|~-]+)(?P=quote)[ \t]++"
-    rf"(?P<value>{_AUTH_QUOTED_VALUE}|[^\s,;)]+)"
+    rf"{_AUTH_NAME}[ \t]*[:=]{_HEADER_BREAK}{_WRAPPED_KIND}[ \t]++{_WRAPPED_VALUE}"
 )
 _WRAPPED_SCHEME = re.compile(
-    rf"{_AUTH_NAME}[ \t]*[:=][ \t]*(?P<kind>{_HEADER_SCHEME_WORD.pattern})"
-    rf"{_HEADER_BREAK}(?P<value>[^\s,;)]+)"
+    rf"{_AUTH_NAME}[ \t]*[:=][ \t]*+(?P<before>[\r\n][ \t\r\n]*+)?"
+    rf"{_WRAPPED_KIND}{_HEADER_BREAK}{_WRAPPED_VALUE}"
 )
+_SENTENCE_REST = re.compile(r"[ \t]+[^\W\d_]")
+_COUNTED_NOUN = re.compile(r"[ \t]+[0-9]+[ \t]+[^\W\d_]")
+_NEXT_WORD = re.compile(r"[ \t]+(\S+)")
+_INSTRUCTIONS = frozenset({"read", "check", "open", "use"})
+_STATUS_WORDS = frozenset({"complete", "pending", "done", "ok", "fixed", "failed", "none"})
 
 
-def _wrapped_start_is_secret(
+def _opens_sentence(header: re.Match[str]) -> bool:
+    word = header["value"]
+    # A contraction such as "Don't" is one word. Keep the existing credential
+    # floor even for a long lowercase word followed by prose.
+    return (
+        (word.isalpha() or word in ("Don't", "don't", "Don\u2019t", "don\u2019t"))
+        and (word.islower() or (word[0].isupper() and (len(word) == 1 or word[1:].islower())))
+        and not _auth_value_is_secret(word, basic=True)
+        and (
+            _SENTENCE_REST.match(header.string, header.end("value")) is not None
+            or (
+                word.lower() in _INSTRUCTIONS
+                and _COUNTED_NOUN.match(header.string, header.end("value")) is not None
+            )
+        )
+    )
+
+
+def _prose_subject(scheme: str, value: str, following: str) -> bool:
+    # A product name can have an internal capital, and a status update can
+    # start with a date or a numbered item. Require words on both sides.
+    if following.lower() == "encoding" and scheme.lower() in {"utf-8", "utf-16", "utf-32"}:
+        return value.lower() in {"base16", "base32", "base64"}
+    if not scheme.isalpha() or not following[:1].isalnum():
+        return False
+    report = scheme.lower() in _INSTRUCTIONS or scheme.lower() in _STATUS_WORDS
+    if re.fullmatch(r"[0-9]+(?:-[0-9]+)*|(?:[A-Za-z]{3,}|[A-Z]{2})[0-9]+", value):
+        return report
+    return bool(
+        re.fullmatch(r"[A-Z]?[a-z]+(?:[A-Z][a-z]{2,}|[A-Z]{2,})", value)
+        and len(value) >= 5
+        and (
+            report
+            or following.rstrip(":.,").lower()
+            in {"tutorial", "users", "stores", "documentation", "released"}
+        )
+    )
+
+
+def _unknown_scheme_value(value: str, scheme: str, following: str) -> bool:
+    # Keep the long-token rule independent. A shorter token needs more
+    # than a path separator or an ordinary count ("Check 2 files").
+    if _AUTH_CREDENTIAL_WORD.fullmatch(value):
+        return True
+    if _prose_subject(scheme, value, following):
+        return False
+    bare = unquote(value.rstrip("."))
+    return bool(
+        re.fullmatch(r"[A-Za-z0-9+/_~-]{4,}={0,2}", bare)
+        and (re.search(r"[0-9=]", bare) or re.search(r"[a-z][A-Z]", bare))
+    )
+
+
+def _unknown_scheme_argument(words: list[str], index: int) -> bool:
+    value = words[index + 1].rstrip(",;)").strip("'\"")
+    following = words[index + 2] if index + 2 < len(words) and value == words[index + 1] else ""
+    return _unknown_scheme_value(value, words[index], following)
+
+
+def _wrapped_value_is_secret(
     header: re.Match[str], source_slice: Callable[[int, int], str] | None
 ) -> bool:
-    kind = _auth_scheme(header["kind"])
+    kind = _auth_scheme(header["kind"]).strip("'\"")
     value = header["value"]
+    bare = value.strip("'\"")
+    after = header.re is _WRAPPED_SCHEME
     if _has_non_ascii_letter(header["kind"]):
+        return not after or not _opens_sentence(header)
+    if after and not header["before"] and _AUTH_CREDENTIAL_WORD.fullmatch(bare):
         return True
-    if not header["quote"] and kind not in _AUTH_TOKEN_SCHEMES and kind != "bearer":
-        return False
-    at_end = bool(_AUTH_VALUE_END.match(header.string, header.end()))
-    if _auth_value_is_secret(
+    if kind not in _AUTH_TOKEN_SCHEMES and kind != "bearer":
+        # _WRAPPED_PARAMS owns parameter lists. A status report after a
+        # three-line header can look like a long token with padding.
+        if kind in ("digest", "aws4-hmac-sha256") and "=" in bare.rstrip("="):
+            return False
+        next_word = _NEXT_WORD.match(header.string, header.end("value"))
+        following = next_word[1] if next_word and not header["quote"] and bare == value else ""
+        return _unknown_scheme_value(bare, header["kind"], following) or bool(
+            header["quote"] and _auth_value_is_secret(value)
+        )
+    at_end = bool(_AUTH_VALUE_END.match(header.string, header.end("value")))
+    if kind == "basic":
+        # A decoded login supplies the evidence even before more prose.
+        # Mixed case alone would hide "Basic JavaScript tutorial".
+        decoded = unquote(bare.rstrip("."))
+        if re.fullmatch(r"[A-Za-z0-9+/]{4,}={0,2}", decoded) and _decodes_to_login(decoded):
+            return True
+        if after and not header["quote"] and "%" not in header["kind"]:
+            return bool(_BASIC_BASE64.fullmatch(decoded)) and (at_end or not decoded.isalpha())
+        if _explicit_basic_value_is_secret(value, at_end=at_end):
+            return True
+    return _auth_value_is_secret(
         value,
         bearer=kind == "bearer",
         basic=kind in _AUTH_TOKEN_SCHEMES and (kind != "basic" or at_end),
         literal=_literal_bearer_value(value, header.start("value"), source_slice),
-    ):
-        return True
-    if kind != "basic":
-        return False
-    if _explicit_basic_value_is_secret(value, at_end=at_end):
-        return True
-    # Mixed case alone would hide the subject of a Basic JavaScript tutorial.
-    bare = value.strip("'\"")
-    return bool(_BASIC_BASE64.fullmatch(bare)) and _decodes_to_login(bare)
+    )
+
+
+def _wrapped_values(
+    text: str, source_slice: Callable[[int, int], str] | None = None
+) -> Iterator[tuple[int, int]]:
+    for pattern in (_WRAPPED_START, _WRAPPED_SCHEME):
+        for header in pattern.finditer(text):
+            if _wrapped_value_is_secret(header, source_slice):
+                first, last = header.span("value")
+                yield first, last - int(header["value"].endswith(".") and last > first + 1)
 
 
 def protect_header_sentence(text: str) -> str:
     """Keep a new sentence distinct from a value when the row loses the line break."""
-    if text.isascii() or ("\n" not in text and "\r" not in text):
+    if "\n" not in text and "\r" not in text:
         return text
     # On a second pass the flattened row looks like a same-line credential.
     # Mask the unfinished scheme so the next sentence keeps its first word.
     spans = [
         _secret_span(*header.span("kind"), _SECRET_MARKER)
         for header in _WRAPPED_SCHEME.finditer(text)
-        if _has_non_ascii_letter(header["kind"])
-        and header["value"].isalpha()
-        and (header["value"].islower() or header["value"].istitle())
-        and not _auth_value_is_secret(header["value"], basic=True)
-        and _SENTENCE_REST.match(text, header.end())
+        if _has_non_ascii_letter(header["kind"]) and _opens_sentence(header)
     ]
     return _write_marked(text, spans) if spans else text
 
 
-_SENTENCE_REST = re.compile(r"[ \t]+[^\W\d_]")
-
-
 # An unfinished quote can enclose another cue. Scan from each flag, leaving
 # the original complete-value recognizer free to find those inner matches.
-_FLAG_CONTROL = r"""[\x00\u200b]++(?=["',])"""
-_FLAG_START = re.compile(rf"(?<![\w-]){_FLAG_NAME}(?:=|\s+|(?P<control>{_FLAG_CONTROL}))")
-_FLAG_ARGUMENT = re.compile(rf"{_FLAG_NAME}(?:(?:=|(?P<control>{_FLAG_CONTROL}))(?P<value>.*))?")
-_FLAG_INVISIBLE = re.compile(rf"""(?<![\w-])({_FLAG_NAME})\u200b++(?=["',])""")
+_FLAG_CONTROL = r"[\x00-\x08\x0e-\x1f\x7f-\x9f\u00ad\u180e\u200b\u2060-\u2064\ufeff]"
+_FLAG_SEPARATOR = rf"(?:(?P<control>={_FLAG_CONTROL}++|{_FLAG_CONTROL}++(?:={_FLAG_CONTROL}*+)?)|=)"
+_FLAG_START = re.compile(rf"(?<![\w-]){_FLAG_NAME}(?:{_FLAG_SEPARATOR}|\s+)")
+_FLAG_ARGUMENT = re.compile(rf"{_FLAG_NAME}(?:{_FLAG_SEPARATOR}(?P<value>.*))?")
+_FLAG_INVISIBLE = re.compile(rf"(?<![\w-])({_FLAG_NAME}){_FLAG_CONTROL}++(?!=)")
 _FLAG_COMMA = re.compile(r",[ \t]*")
-_FLAG_BARE = re.compile(r"""[^\s"'\x60,;&)]{1,512}""")
+_FLAG_BARE = re.compile(r"""[^\s"'\x60,;&)]++""")
 
 
 def _flag_fallbacks(text: str, source_slice: Callable[[int, int], str] | None) -> list[_SecretSpan]:
     found = []
+    bare_end = 0
     for flag in _FLAG_START.finditer(text):
         comma = _FLAG_COMMA.match(text, flag.end())
         first = comma.end() if comma else flag.end()
@@ -1206,11 +1290,25 @@ def _flag_fallbacks(text: str, source_slice: Callable[[int, int], str] | None) -
                 and not flag["control"]
             ):
                 continue
-        elif comma and (bare := _FLAG_BARE.match(text, first)):
+        elif (
+            (comma or flag["control"])
+            and first >= bare_end
+            and (bare := _FLAG_BARE.match(text, first, first + 512))
+        ):
+            # Keep rejected references bounded. Repeated flags joined by
+            # controls can all point into the same run.
             last = bare.end()
         else:
             continue
         if last > first and not _CODE_VALUE_RE.match(text[first:last].strip().strip("'\"")):
+            if quote not in "'\"":
+                if (
+                    flag["control"]
+                    and last == first + 512
+                    and (tail := _FLAG_BARE.match(text, last))
+                ):
+                    last = tail.end()
+                bare_end = last
             found.append(
                 _secret_span(
                     flag.start(), last, text[flag.start() : first] + _SECRET_MARKER, contextual=True
@@ -1242,19 +1340,8 @@ def _secret_matches(
             or _NAMED_AUTH_PARAMETER.search(header["params"])
         )
         found.extend(
-            _secret_span(*header.span("value"), _SECRET_MARKER, contextual=True)
-            for header in _WRAPPED_START.finditer(text)
-            if _wrapped_start_is_secret(header, source_slice)
-        )
-        found.extend(
-            _secret_span(
-                header.start(),
-                header.end(),
-                text[header.start() : header.start("value")] + _SECRET_MARKER,
-                contextual=True,
-            )
-            for header in _WRAPPED_SCHEME.finditer(text)
-            if _AUTH_CREDENTIAL_WORD.fullmatch(header["value"].strip("'\""))
+            _secret_span(first, last, _SECRET_MARKER, contextual=True)
+            for first, last in _wrapped_values(text, source_slice)
         )
     for opener in _SECRET_OPENER_RE.finditer(text):
         nested = _OVERLAP_PREFIX_RE.match(text, opener.start())
@@ -1269,6 +1356,23 @@ def _secret_matches(
             marked = _mark_secret(match, source_slice=source_slice, prose=prose)
             end = match.end()
             if marked is not None:
+                # The same wrapped header can match again as a Bearer cue,
+                # a flattened row, or an already masked direction.
+                if (
+                    text[end - 1] == "."
+                    and marked.endswith(_SECRET_MARKER)
+                    and (
+                        (match.lastgroup == "authorization" and len(match["authval"]) > 1)
+                        or (
+                            match.lastgroup == "cued"
+                            and match["cueauth"]
+                            and len(match["cuedvalue"] or "") > 1
+                        )
+                    )
+                ):
+                    source = match[0] if source_slice is None else source_slice(match.start(), end)
+                    if "\n" in source or "\r" in source or source.endswith(_SECRET_MARKER + "."):
+                        marked += "."
                 if (
                     match.lastgroup in {"authorization", "authencoded"}
                     and (pad := _BASIC_WRAPPED_PAD.match(text, end))
@@ -2828,6 +2932,22 @@ CREDENTIAL_FLAGS: Final = (
     | _MASK_PASS_FLAGS
     | _MASK_PAIR_FLAGS
 )
+_DIGEST_PUBLIC_FIELDS: Final = frozenset(
+    {
+        "realm",
+        "uri",
+        "domain",
+        "stale",
+        "charset",
+        "userhash",
+        "qop",
+        "nc",
+        "algorithm",
+    }
+)
+# A username still takes the normal assignment mask, without also
+# scrubbing the unquoted name from every line of output.
+_DIGEST_ASSIGNMENT_ONLY: Final = _DIGEST_PUBLIC_FIELDS | {"username"}
 _MASK_AUTH_WORDS: Final = frozenset({"bearer", "basic", "token", "digest", "negotiate"})
 # The words a command may open with before the program itself, each with the
 # flags that take a value of their own (`sudo -u bob`, `env -u NAME`).
@@ -3763,6 +3883,7 @@ def _mask_words(  # noqa: PLR0915 - one branch per masked form, read in one pass
             word_forms += (_MASK_AWS_VALUE_FORM,)
     positional = _positional_credential(words, start, program)
     digest_starts: list[int] = []
+    header_values: list[int] = []
     extra_values: list[int] = []
     masked: list[str] = []
     mask_next = header_owed = scheme_next = plugin_flag = pair_next = False
@@ -3773,8 +3894,11 @@ def _mask_words(  # noqa: PLR0915 - one branch per masked form, read in one pass
             # A cookie or API key may itself spell an escaped scheme.
             authorization = bool(re.search(r"(?i:authorization)\s*:$", words[index - 1]))
             if scheme_next and _auth_scheme(word, decode=authorization) in _MASK_AUTH_WORDS:
-                if authorization and _auth_scheme(word) == "digest":
-                    digest_starts.append(index + 1)
+                if authorization and index + 1 < len(words):
+                    if _auth_scheme(word) == "digest":
+                        digest_starts.append(index + 1)
+                    else:
+                        header_values.append(index + 1)
                 masked.append(word)
                 scheme_next = False
                 continue
@@ -3785,15 +3909,22 @@ def _mask_words(  # noqa: PLR0915 - one branch per masked form, read in one pass
                 and (
                     _has_non_ascii_letter(word)
                     or (
-                        _HEADER_SCHEME_WORD.fullmatch(word)
-                        and _AUTH_CREDENTIAL_WORD.fullmatch(words[index + 1])
+                        _HEADER_SCHEME_WORD.fullmatch(word.strip("'\""))
+                        and _unknown_scheme_argument(words, index)
                     )
-                    or _auth_scheme(word.strip("'\"")) in _MASK_AUTH_WORDS
+                    or _auth_scheme(word).strip("'\"") in _MASK_AUTH_WORDS
                 )
             ):
                 # Keep the old mask on the scheme too. The following word
                 # can itself be a flag whose argument still needs masking.
-                extra_values.append(index + 1)
+                if _auth_scheme(word).strip("'\"") == "digest":
+                    digest_starts.append(index + 1)
+                    key, equals, _ = words[index + 1].partition("=")
+                    if not equals or key.lower() not in _DIGEST_PUBLIC_FIELDS:
+                        extra_values.append(index + 1)
+                else:
+                    header_values.append(index + 1)
+                    extra_values.append(index + 1)
             masked.append(_SECRET_MARKER)
             header_owed = scheme_next = False
             continue
@@ -3864,6 +3995,10 @@ def _mask_words(  # noqa: PLR0915 - one branch per masked form, read in one pass
     # Output may echo just the password inside a URL or flag, even when
     # the split header requires us to hide the entire argument.
     inner = []
+    for at in header_values:
+        bare = words[at].rstrip(",;).").strip("'\"")
+        if bare != words[at]:
+            inner.append((bare, _SECRET_MARKER))
     # A comma may occupy the entire argument. Keep the original mask
     # and process the following word normally in case it too is a flag.
     for index, word in enumerate(words):
@@ -3885,7 +4020,7 @@ def _mask_words(  # noqa: PLR0915 - one branch per masked form, read in one pass
             if prose and ((line_starts and at + 1 in line_starts) or _CODE_VALUE_RE.match(value)):
                 continue
             extra_values.append(at + 1)
-        if value.startswith((",", "'", '"')):
+        if flag["control"] or value.startswith((",", "'", '"')):
             bare = value.lstrip(",").strip("'\"")
             if bare:
                 inner.append((bare, _SECRET_MARKER))
@@ -3894,16 +4029,15 @@ def _mask_words(  # noqa: PLR0915 - one branch per masked form, read in one pass
         for at in range(first, len(words)):
             if "=" not in words[at]:
                 break
+            key = words[at].partition("=")[0]
+            if key.lower() in _DIGEST_PUBLIC_FIELDS:
+                masked[at] = key + "=" + _SECRET_MARKER
             for field in words[at].split(","):
                 name, _, parameter = field.partition("=")
-                if parameter and name.strip().lower() in {
-                    "response",
-                    "cnonce",
-                    "nonce",
-                    "opaque",
-                    "signature",
-                    "credential",
-                }:
+                # Keep the public negotiation fields out of echo scrubbing.
+                # Extensions can hold a nonce under a name we have never seen.
+                if parameter and name.strip().lower() not in _DIGEST_ASSIGNMENT_ONLY:
+                    extra_values.append(at)
                     inner.append((parameter.strip("'\""), _SECRET_MARKER))
             if not words[at].endswith(","):
                 break
@@ -4081,7 +4215,9 @@ def mask_prose(text: str, *, preserve_layout_if_unmasked: bool = False) -> str:
 
     # A hidden separator before a quote or comma must survive the view
     # that removes invisible characters inside words.
-    original = _FLAG_INVISIBLE.sub(r"\1 ", text) if "\u200b" in text else text
+    original = (
+        _FLAG_INVISIBLE.sub(r"\1 ", text) if "--" in text and _MASK_INVISIBLE.search(text) else text
+    )
     invisible = [match.span() for match in _MASK_INVISIBLE.finditer(original)]
     text, cuts, removed = _view(original, invisible) if invisible else (original, [], [])
 
@@ -4193,6 +4329,7 @@ def _prose_secret_matches(
     lines = [[word for _, _, word in line] for line in token_lines]
     original_words = [word for _, _, word in tokens]
     bodies = sorted((span.body_first, span.body_last) for span in evidence)
+    periods = {end + 1 for _, end in bodies if context.startswith(".", end)}
     covered: list[bool] = []
     cursor = body_last = 0
     for first, last, word in tokens:
@@ -4299,7 +4436,8 @@ def _prose_secret_matches(
     ):
         for (first, last, word), shown in zip(tokens, masked, strict=True):
             if word != shown:
-                found.append(_secret_span(first, last, shown, contextual=True))
+                period = shown == _SECRET_MARKER and (last in periods or word == marker + ".")
+                found.append(_secret_span(first, last - int(period), shown, contextual=True))
     return found
 
 
@@ -4420,6 +4558,19 @@ def safe_text(value: Any, limit: int) -> str:
         ]
 
     found = _redaction_spans(text, source_slice=source_slice)
+    # Flattening loses the distinction between a wrapped login and a
+    # tutorial. Merge raw evidence without replacing any overlapping cues.
+    if "\n" in original or "\r" in original:
+        ends = [end for _, end in breaks]
+
+        def flattened(at: int) -> int:
+            cut = bisect_right(ends, at)
+            return at - (removed[cut - 1] if cut else 0)
+
+        found.extend(
+            _secret_span(flattened(first), flattened(last), _SECRET_MARKER)
+            for first, last in _wrapped_values(original)
+        )
     if _UNSAFE_CHARS.search(text) is None:
         return _clip_marked(_write_marked(text, found), limit)
     marked, _, source_interval = _marked_view(text, found)

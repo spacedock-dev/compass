@@ -321,14 +321,14 @@ what a reader can rely on. This section holds the exact rules.
 - **Credential flags.** The screen uses the redactor's `records.CREDENTIAL_FLAGS`, including
   `--cookie` and every command-specific flag regardless of program, plus `--passwd`,
   `--client-secret`, `--access-token` and `--bearer`. A flag rules out a label when spaces,
-  commas, apostrophes or hyphens and then a letter or digit follow it. The page masks values after
+  commas, apostrophes or hyphens and then a letter, digit or combining mark follow it. The page masks values after
   a leading comma or an unfinished quote, and the screen refuses any flag followed by a word.
   The longest complete flag name wins, so `Ops --secret-string` names a flag without a value.
   The original cues (`--password`, `--passwd`, `--token`, `--secret`, `--secret-string`, `--api-key`
   and `--apikey`) still count against a preceding word, as do `--client-secret`, `--access-token`,
   `--bearer` and `--passphrase`. Other flags start the label or follow a separator, so
   `Waiting--auth review` and `Review--pass rate` keep their dashes. A combining mark belongs
-  to the preceding word, so `Café-P review` keeps either spelling of the accent. Values can
+  to the preceding word, so `Café-P review` keeps either spelling of the accent, and a value can start with a combining mark. Values can
   touch `-p`, `-a`, `-N`, `-w` or `-b`. A single-dash flag cannot start on the second hyphen of a
   long option. `--passenger review` and `Ops --password` stay readable.
   The label grammar already excludes underscores. Mixed case, a long s, a dotted or dotless I

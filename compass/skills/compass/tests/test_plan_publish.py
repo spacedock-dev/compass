@@ -4371,6 +4371,15 @@ class PlanPublicationTest(PlanRepoTestCase):
             )
         )
 
+    def test_a_reader_can_share_diagnostics_when_a_flag_value_starts_with_a_mark(self) -> None:
+        self.assert_private_plan_statuses(
+            (
+                ("Ops --pass ", "\u0301syntheticone"),
+                ("Ops -p", "\u0301synthetictwo"),
+                ("Ops --pass -", "\u0301syntheticthree"),
+            )
+        )
+
     def test_a_reader_can_share_diagnostics_for_additional_credential_flags(self) -> None:
         self.assert_private_plan_statuses(
             (

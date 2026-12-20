@@ -90,7 +90,9 @@ _STATUS_FLAGS = records.CREDENTIAL_FLAGS | _STORED_FLAGS | _EXPLICIT_FLAGS
 # Unlike \w, the label grammar keeps a combining mark with the preceding word.
 _FLAG_BOUNDARY = rf"(?<![^{re.escape(_SEPARATORS)}])"
 _SEPARATOR = rf"[{re.escape(_SEPARATORS)}]"
-_VALUE_FOLLOWS = rf"(?={_SEPARATOR}+[^\W_])"
+_LABEL_CHAR = rf"[^{re.escape(_SEPARATORS)}]"
+# A value may open with a combining mark, which \w does not match.
+_VALUE_FOLLOWS = rf"(?={_SEPARATOR}+{_LABEL_CHAR})"
 
 
 def _flag_names(flags: set[str] | frozenset[str]) -> str:
@@ -119,7 +121,7 @@ _FLAG_WITH_JOINED_VALUE = re.compile(
     _FLAG_BOUNDARY
     + r"(?<!-)(?:"
     + "|".join(map(re.escape, sorted(records.JOINED_CREDENTIAL_FLAGS)))
-    + r")[^\W_]",
+    + rf"){_LABEL_CHAR}",
     re.IGNORECASE,
 )
 

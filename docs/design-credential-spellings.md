@@ -51,6 +51,26 @@ Greek Beta, Cyrillic dze and fullwidth B without a list of look-alikes. It also 
 `Authentication` in `Authorization: Baſic Authentication`. The owner accepted that cost on
 2026-12-19. Standalone prose still uses the fold and the usual value rules.
 
+A line break after such a scheme can start a new sentence. Keep a short word in lowercase
+or with one initial capital, including "Don't", when a space or tab and another letter
+follow on that line. This includes "A" and "I". An instruction such as "Read 2 files"
+can also start with a verb followed by a count and a noun. Existing credential evidence
+still wins. A row can mask the unfinished scheme before folding the break. Command
+arguments have lost that break and can hide both words. A wrapped Basic login that
+decodes to a username and password separated by a colon stays hidden even before more words.
+
+An unfamiliar ASCII scheme can also be an instruction or a status word. In a wrapped
+header or a split command, check the surrounding words before treating a digit or internal
+capital as evidence. This keeps "Read GitHub documentation" and "pending" followed by
+"2026-12-20 review". A long token still takes the existing mask. Flattening a row can
+also trigger the same-line mask on a number. A period after a wrapped value stays outside
+the mask, including when a second pass reads the flattened text.
+
+In split Digest commands the field name can stay visible while its value is masked.
+Compass applies its ordinary assignment rules to echoes of `realm`, `uri`, other public
+fields and `username`. A nonce, response or unknown extension also loses its bare value
+in output, even when the command enclosed it in quotes.
+
 Single or double quotes can enclose just the scheme, even as `%22` or `%27` in an encoded header.
 The value follows the same rules as after an unquoted scheme. A second scan keeps both
 readings when the scheme itself could be a bare credential. A split command can likewise

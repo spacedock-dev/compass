@@ -2010,6 +2010,25 @@ class TrackerStatusDiagnosisTest(TrackerTestCase):
                 target.write_text(json.dumps({**valid, "unmapped": ["Alpha", label + value]}))
                 self.assert_statuses_unavailable()
 
+    def test_a_reader_cannot_recover_a_flag_value_starting_with_a_mark_from_old_statuses(
+        self,
+    ) -> None:
+        target, valid = self.planted_record()
+        for prefix in ("Ops --pass ", "Ops -p", "Ops --pass -"):
+            with self.subTest(prefix=prefix):
+                label = prefix + "\u0301synthetic"
+                target.write_text(json.dumps({**valid, "unmapped": ["Alpha", label]}))
+                text = self.diagnose()
+                output = self.diagnose(as_json=True)
+                self.assertFalse(
+                    "synthetic" in text or "synthetic" in output, "diagnosis displayed a value"
+                )
+                self.assertIn("(tracker 1): Alpha\n", text)
+                self.assertEqual(
+                    ["Alpha", "Status not recognised"],
+                    json.loads(output)["plan"]["trackers"][0]["statuses"]["unmapped"],
+                )
+
     def test_a_reader_does_not_see_a_saved_hyphen_joined_credential(self) -> None:
         target, valid = self.planted_record()
         # Built at runtime so no credential-shaped literal sits in the file.
