@@ -1580,10 +1580,8 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.records",
             "compass_runtime.state",
         },
-        # `annotations` is `dismissals`' shape over the reader's own words rather
-        # than over a mark, so it is a leaf on the same four and nothing else.
-        # The one behavioural difference is the absent watermark, which costs no
-        # edge: see that module's docstring for why an annotation does not lapse.
+        # Only the locked note read knows a discard found nothing. It uses
+        # the same pure ID check in dismissals as the first-save route.
         # `reading` for the shape of a stored assessment and the closed
         # vocabularies that validate one. The arrow runs this way because the
         # shape belongs with the producer, and it stays a DAG: `reading`
@@ -1593,6 +1591,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
         # incomplete-scan signal before there is a dashboard snapshot to consult.
         "compass_runtime.annotations": {
             "compass_runtime.collectors",
+            "compass_runtime.dismissals",
             "compass_runtime.levels",
             "compass_runtime.codex_holds",
             "compass_runtime.reading_evidence",

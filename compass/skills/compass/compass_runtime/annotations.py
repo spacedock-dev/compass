@@ -25,8 +25,7 @@ under `docs/captures/`, which desk research cannot produce. And the
 later-conflicting-instruction rule needs a detector that does not exist. The
 resolution shape is buildable; nothing in this module carries it yet.
 
-A leaf: `config` for paths and caps, `records` for the untrusted-input
-discipline, `io` for the diagnostic sink. It reads nothing else in the runtime.
+The module map and dependency rules are in docs/design-runtime-architecture.md.
 """
 
 from __future__ import annotations
@@ -48,6 +47,7 @@ from compass_runtime import (
     analyze_diagnostics,
     ci_read,
     codex_holds,
+    dismissals,
     levels,
     reading,
     reading_evidence,
@@ -2680,14 +2680,14 @@ def _check_codex(
             scan.error = None
         state.codex_scan_generation += 1
         scan.generation = state.codex_scan_generation
-        found, rollouts, _ = scan.read(config, state)
+        found, rollouts, _ = scan.read(config, state, verify=keys)
         ids = {sid for sid in found if isinstance(sid, str)}
         state.codex_collisions |= codex_conflicts(ids)
         remember_codex_paths(state, scan.witnesses(), state.codex_collisions)
-        # The collector falls back to the filename UUID for an unreadable head.
-        missing = {sid.strip() for sid, _, _, meta in rollouts if not meta}
+        # The collector already prefers a declaration to a filename. Only
+        # the winning root can say whether the note has an owner.
         undeclared = scan.unverified_roots()
-        missing.update(undeclared)
+        missing = {sid.strip() for sid in undeclared if isinstance(sid, str)}
         # History includes departed sessions. A path now occupied by a
         # different session is stronger evidence than an absent file.
         occupied = {path for _, _, path, _ in rollouts}
@@ -2697,11 +2697,12 @@ def _check_codex(
                 paths[sid] = found[sid][1]
             elif paths.get(sid) in occupied:
                 missing.add(sid)
-        # An empty sibling can block a match even when another file declares
-        # the session. Only advise restoring the file when no declaration won.
         undeclared.update(missing - ids)
         state.codex_note_paths = paths
         failed = scan.incomplete
+        if scan.verified_sibling:
+            missing.update(keys - {scan.verified_sibling})
+            failed = False
     except Exception:  # noqa: BLE001 - match the collector's failure boundary
         failed = True
     state.codex_unverified = keys if failed else keys & missing
@@ -4758,6 +4759,22 @@ def mark_not_accurate(
         )
 
 
+def _discard_absent(
+    key: tuple[str, str],
+    reason: MutableMapping[str, str | int] | None,
+    receipt: dict[str, int] | None,
+) -> str:
+    # An older, overlong Claude key can still have words to withdraw.
+    # Without an entry the same matchability rule as a first save applies.
+    if not dismissals.is_matchable(*key):
+        if reason is not None:
+            reason["code"] = "unmatchable_session"
+        return OUTCOME_REFUSED
+    if receipt is not None:
+        receipt["removed_revisions"] = 0
+    return OUTCOME_STORED
+
+
 def clear(  # noqa: PLR0913 - independent write guards and receipts
     config: RuntimeConfig,
     state: RuntimeState,
@@ -4817,7 +4834,7 @@ def clear(  # noqa: PLR0913 - independent write guards and receipts
     ):
         return OUTCOME_REFUSED
     stamp = time.time() if now is None else now
-    with _locked_store(config, state, diagnostic_sink) as store:
+    with _locked_store(config, state, diagnostic_sink, target=key) as store:
         refused = _unwritten(
             config,
             state,
@@ -4833,9 +4850,12 @@ def clear(  # noqa: PLR0913 - independent write guards and receipts
             return refused
         current = store.entries
         existing = find(current, *key)
+        if existing is None:
+            _cache(state, current)
+            return _discard_absent(key, reason, receipt)
         others = tuple(e for e in current if (e["harness"], e["sid"]) != key)
         removed = 0
-        if existing is None or (not existing["revisions"] and not is_discarded(existing)):
+        if not existing["revisions"] and not is_discarded(existing):
             kept: list[Annotation] = list(others)
         elif is_discarded(existing):
             # Already recorded, and the stamp does not move: the record says

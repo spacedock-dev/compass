@@ -479,6 +479,11 @@ allowlist. Two rules matter more than the table:
 - `TYPE_CHECKING` imports count. A dependency that exists only for annotations is still a dependency
   a reader has to follow, and exempting it would make the allowlist describe less than the truth.
 
+`annotations` uses `dismissals.is_matchable` for the same session ID check
+that `http_api` applies to a first save. Only the locked read can tell an
+absent note from an older note the reader can still discard. The check
+reads no dismissal records.
+
 The whole-final reply identity repair adds an inward edge from `project_context` to
 `events`, whose pure identity normalizer already maps native Claude UUIDs to collector
 keys. Sharing it keeps lifecycle and transcript identity checks aligned; duplicating

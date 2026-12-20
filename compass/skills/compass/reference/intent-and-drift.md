@@ -55,10 +55,22 @@ of the old session's notes. While the dashboard remembers the original file,
 it withholds those notes if another session occupies that path and it can't
 find the original session elsewhere. To bring the notes back, a file must
 declare the original session ID in its first record. A matching filename
-or an ID in a reply can't do that. If Compass can't verify the session
-from the first record, restore the original Codex session file and refresh
-Compass. This check also applies to your first save. If the check was
-incomplete, try again. A missing file alone leaves the notes in Goal history.
+or an ID in a reply can't do that. An empty or unreadable file with the
+same ID in its name doesn't hide a goal that another file verifies.
+If Compass can't verify the session from the first record, restore the
+original Codex session file and refresh Compass. If the check was incomplete,
+try again. A missing file alone leaves the notes in Goal history.
+
+Compass checks the session on your first save and even when you discard
+with no saved note. If there is no note to remove, Compass leaves the notes
+file alone.
+
+For a saved note or a pending edit, Compass rereads the first record of
+the Codex session files it remembers for that ID. It reads up to 200,000
+bytes per file. This catches a changed session ID even on Windows or when
+the file size and timestamps stay the same. For other files Compass relies
+on file identity, size and timestamps. If a rewrite leaves all of those
+unchanged, Compass can miss it until you restart the dashboard.
 
 Older versions of Compass trimmed spaces from both ends of a Codex session id
 when saving a goal or group. The saved id cannot tell you which spelling you
