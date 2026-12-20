@@ -2983,8 +2983,14 @@ class _RequestHandler(BaseHTTPRequestHandler):
             path = runtime_observer.resolve_transcript(app.config, app.state, *owner)
             return row_progress.current_transcript(app.state, owner, path) if path else None
 
+        generation = app.snapshot.generation()
         seen = current()
-        if owner[0] == "codex" and seen and not paseo.codex_owner(app, seen, owner[1]):
+        # A replacement can invalidate the board during resolution. An
+        # absent transcript alone still permits a panel without file totals.
+        if owner[0] == "codex" and (
+            (not seen and generation != app.snapshot.generation())
+            or (seen and not paseo.codex_owner(app, seen, owner[1]))
+        ):
             return 409, {"reason": "changed"}
         if owner[0] == "claude":
             paths = app.state.claude_transcript_owners

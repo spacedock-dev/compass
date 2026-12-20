@@ -1755,7 +1755,9 @@ class CodexHoldTest(unittest.TestCase):
         assert found is not None
         opening = self.records.copy()
         terminal = terminal_goal._body(
-            GoalRequest(adopt=True), {"session": self.row(), "annotate": True}
+            GoalRequest(adopt=True),
+            terminal_client.Session("codex", SID, "explicit"),
+            {"session": self.row(), "annotate": True},
         )
         assert isinstance(terminal, dict)
         chunk = self.config.record_page_chunk_bytes

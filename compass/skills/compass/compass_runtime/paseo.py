@@ -234,7 +234,7 @@ _UUID = re.compile(r"[a-fA-F0-9]{8}(?:-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}")
 
 
 def codex_owner(app: Application, transcript: row_progress.Transcript, sid: str) -> bool:
-    # The collector caches metadata by path. A replacement can keep the thread
+    # Check the open transcript independently. A replacement can keep the thread
     # id while changing the root session id, even when there is no saved goal.
     try:
         with os.fdopen(runtime_io.open_harness(transcript.path), "rb") as source:
@@ -251,7 +251,7 @@ def codex_owner(app: Application, transcript: row_progress.Transcript, sid: str)
     except (OSError, ValueError, RecursionError):
         pass
     with app.state.cache_lock:
-        app.state.metadata_cache.pop(transcript.path, None)
+        app.state.codex_heads.pop(transcript.path, None)
     # A second poll could otherwise reuse the first poll's draft without a matching path.
     app.snapshot.clear()
     return False

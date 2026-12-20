@@ -84,21 +84,25 @@ def _adopt_refusal(row: Mapping[str, Any]) -> str:
     return terminal_drift.unavailable_goal_reason(row)
 
 
-def _identity(row: Mapping[str, Any]) -> dict[str, Any]:
+def _identity(row: Mapping[str, Any], named: Session) -> dict[str, Any]:
     body = {"harness": row["harness"], "sid": row["sid"]}
-    if row["harness"] == "claude" and row.get("resume_id"):
-        body["expected_resume_id"] = row["resume_id"]
+    if named.harness == "claude":
+        if row.get("resume_id"):
+            body["expected_resume_id"] = row["resume_id"]
+        elif named.sid.lower() != row["sid"].lower():
+            # Without a resume id the lookup may have matched only the prefix.
+            body["expected_resume_id"] = named.sid.lower()
     return body
 
 
-def _body(request: GoalRequest, payload: Mapping[str, Any]) -> dict[str, Any] | str:
+def _body(request: GoalRequest, named: Session, payload: Mapping[str, Any]) -> dict[str, Any] | str:
     row = payload["session"]
     if payload.get("annotate") is not True or payload.get("annotate_unreadable"):
         return "Goal not saved: saving a goal is unavailable or its store is unreadable."
     revision = row.get("annotation_revision")
     if revision is not None and (type(revision) is not int or revision < 0):
         return "Goal not saved: the saved revision could not be read."
-    body = {**_identity(row), "expected_revision": revision or 0}
+    body = {**_identity(row, named), "expected_revision": revision or 0}
     if request.adopt:
         candidate = terminal_drift.session_goal_candidate(row) or terminal_drift.draft(row, payload)
         if candidate is None or row.get("annotation_goal_unreadable"):
@@ -145,7 +149,7 @@ def run(request: GoalRequest, *, named: Session, board: Board, out: TextIO, err:
             return 1
         notices: list[str] = []
         if request.writes:
-            body = _body(request, payload)
+            body = _body(request, named, payload)
             if isinstance(body, str):
                 print(body, file=err)
                 return 1
@@ -209,12 +213,9 @@ def set_group(label: str, *, named: Session, board: Board, out: TextIO, err: Tex
             print("Group not saved: the session or annotation store is unavailable.", file=err)
             return 1
         row = payload["session"]
-        identity = _identity(row)
+        identity = _identity(row, named)
         if row.get("annotation_revision") is not None:
             identity["expected_revision"] = row["annotation_revision"]
-        # A full selector may have matched only by prefix when the row lacks a resume id.
-        if named.harness == "claude" and named.sid.lower() != row["sid"].lower():
-            identity.setdefault("expected_resume_id", named.sid.lower())
         status, answer = board.post("/api/annotate", {**identity, "group": label})
         if (
             status != 200

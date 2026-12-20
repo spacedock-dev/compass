@@ -2635,11 +2635,28 @@ def _check_codex(
     previous = state.codex_collisions | state.codex_unverified
     try:
         scan = scan or codex.RolloutScan()
+        # A session request can reuse its scan across two views. Another
+        # note check in between takes precedence over that earlier evidence.
+        if scan.generation != state.codex_scan_generation:
+            scan.result = None
+            scan.error = None
+        state.codex_scan_generation += 1
+        scan.generation = state.codex_scan_generation
         found, rollouts, _ = scan.read(config, state)
         ids = {sid for sid in found if isinstance(sid, str)}
         state.codex_collisions |= codex_conflicts(ids)
         # The collector falls back to the filename UUID for an unreadable head.
         missing = {sid.strip() for sid, _, _, meta in rollouts if not meta}
+        # History includes departed sessions. A path now occupied by a
+        # different session is stronger evidence than an absent file.
+        occupied = {path for _, _, path, _ in rollouts}
+        paths = {sid: path for sid, path in state.codex_note_paths.items() if sid in keys}
+        for sid in keys:
+            if sid in found and sid not in missing:
+                paths[sid] = found[sid][1]
+            elif paths.get(sid) in occupied:
+                missing.add(sid)
+        state.codex_note_paths = paths
         failed = scan.incomplete
     except Exception:  # noqa: BLE001 - match the collector's failure boundary
         failed = True

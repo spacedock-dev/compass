@@ -2690,6 +2690,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.io",
             "compass_runtime.records",
             "compass_runtime.sessions",
+            "compass_runtime.store_coverage",
             "compass_runtime.state",
             "compass_runtime.codex_holds",
             "compass_runtime.project_context",

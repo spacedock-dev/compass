@@ -3194,8 +3194,10 @@ class PaseoTranscriptTest(LeaseRoute):
                 path.read_text().replace(FULL, SID).replace("Original", "Foreign")
             )
             os.utime(replacement, (self.now, self.now))
+            # Keep the board memo warm so the panel has to check its cached row.
+            app.config = dataclasses.replace(app.config, collect_memo_sec=60)
+            app.collect_json(show_all=False)
             replacement.replace(path)
-            app.snapshot.clear()
             self.assertEqual(409, self.call(port, "GET", url)[0])
             self.assertEqual(404, self.call(port, "GET", url)[0])
 

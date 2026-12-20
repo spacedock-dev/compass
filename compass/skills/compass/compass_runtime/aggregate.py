@@ -989,7 +989,7 @@ class Application:
         return out_sessions, harnesses, usage, usage_supported, usage_fetch_active, codex_complete
 
     def _codex_collisions(
-        self, rows: list[Session], *, show_all: bool, complete: bool
+        self, rows: list[Session], *, show_all: bool, complete: bool, generation: int
     ) -> frozenset[str]:
         # A narrow window, failed scan or empty board cannot disprove an older spelling.
         ids = {r["sid"] for r in rows if r["harness"] == "codex" and isinstance(r["sid"], str)}
@@ -997,7 +997,7 @@ class Application:
         state = self.state
         with state.annotation_lock:
             prior = state.codex_collisions
-            if complete:
+            if complete and generation == state.codex_scan_generation:
                 singles = {sid.strip() for sid in ids} - state.codex_unverified
                 prior = prior - singles
             conflicts |= prior
@@ -1032,7 +1032,7 @@ class Application:
         # other is picked up here rather than at the next restart.
         # No history lane is `--diagnose` (`cli.build_application`'s one signal for
         # it), which reads the store and must not make a lock file beside it.
-        codex_scan = codex_scan or codex.RolloutScan()
+        codex_scan = codex_scan or codex.RolloutScan(generation=state.codex_scan_generation)
         annotation_entries = annotation_store.refresh(
             config, state, create_lock=self.history_lane is not None, codex_scan=codex_scan
         )
@@ -1058,7 +1058,10 @@ class Application:
 
         out_sessions = _redact_published_text(sessions.dedupe_sessions(out_sessions))
         collisions = self._codex_collisions(
-            out_sessions, show_all=show_all, complete=codex_complete
+            out_sessions,
+            show_all=show_all,
+            complete=codex_complete,
+            generation=codex_scan.generation,
         )
         annotation_entries = annotation_store.without_codex_collisions(
             annotation_entries, collisions | state.codex_unverified

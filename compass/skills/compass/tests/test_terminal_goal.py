@@ -406,6 +406,28 @@ class APersonUsesTheirGoal(LeaseRoute):
         self.assertEqual((0, "Group saved.", ""), (code, out.strip(), err))
         self.assertEqual("Work", self.entry()["group"])
 
+    def test_a_reader_cannot_change_the_goal_with_a_stale_full_id_and_no_resume_id(self) -> None:
+        self.session.rows.extend(set_goal(START.timestamp() + 100))
+        self.session.save(self.path)
+        stale = SID[:-1] + "2"
+        path = Path(annotation_store.store_path(self.config))
+        before = path.read_bytes()
+        with self.serving(self.app(resume_id=None)) as port:
+            for edit in ("Late", "--clear", "--adopt"):
+                with self.subTest(edit=edit):
+                    code, out, err = self.command(
+                        port, "--goal", edit, "--session", "claude:" + stale
+                    )
+                    self.assertEqual((1, ""), (code, out))
+                    self.assertIn(annotation_store.CLAUDE_ID_UNPROVEN, err)
+                    self.assertEqual(before, path.read_bytes())
+            for sid in (SHORT, SID.upper()):
+                code, out, err = self.command(
+                    port, "--goal", "Current", "--session", "claude:" + sid
+                )
+                self.assertEqual((0, ""), (code, err))
+                self.assertIn("Goal: Current", out)
+
     def test_a_reader_cannot_group_a_stale_full_id_when_the_row_lacks_a_resume_id(self) -> None:
         stale = SID[:-1] + "2"
         path = Path(annotation_store.store_path(self.config))

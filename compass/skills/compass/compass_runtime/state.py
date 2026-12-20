@@ -26,6 +26,7 @@ class UsageFetchEntry(TypedDict):
     entries: list[dict[str, Any]]
 
 
+CodexHeads = dict[str, tuple[tuple[int, int, int, int], dict[str, Any]]]
 SubagentTreeStamp = dict[str, tuple[int, int, int, int] | None]
 
 
@@ -81,6 +82,9 @@ class RuntimeState:
     # Plan file dates use the same lock and a smaller cap because they hold a time per line.
     plan_blame_cache: dict[tuple[str, str, str, str], array[int]] = field(default_factory=dict)
     metadata_cache: dict[str, dict[str, Any]] = field(default_factory=dict)
+    # One listing, replaced as a unit. A rotating cache evicts the next
+    # rollout in scan order on every miss once a store outgrows it.
+    codex_heads: CodexHeads = field(default_factory=dict)
     claude_transcript_owners: dict[str, str | None] | None = None
     claude_transcript_collisions: frozenset[str] = frozenset()
     # Claude short ids with a Live monitor lease, replaced whole by the lease table on each change,
@@ -246,6 +250,8 @@ class RuntimeState:
     annotations_damaged: frozenset[tuple[str, str]] = frozenset()
     # Board evidence, independent of which notes a store refresh can parse.
     codex_collisions: frozenset[str] = frozenset()
+    codex_note_paths: dict[str, str] = field(default_factory=dict)
+    codex_scan_generation: int = 0
     codex_unverified: frozenset[str] = frozenset()
     # Only the Claude keys held for lack of ownership proof get an identity warning.
     annotations_unproven: frozenset[str] = frozenset()

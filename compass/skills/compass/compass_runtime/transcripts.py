@@ -10,14 +10,14 @@ import unicodedata
 from typing import TYPE_CHECKING, Any, Final, NamedTuple
 
 from . import io as runtime_io
-from . import records, sessions
+from . import records, sessions, store_coverage
 from . import state as runtime_state
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
     from .config import RuntimeConfig
-    from .state import RuntimeState
+    from .state import CodexHeads, RuntimeState
 
 # ---------------------------------------------------------------------------
 # First-line metadata cache (JSONL harnesses write immutable line-1 metadata)
@@ -59,7 +59,14 @@ def codex_parent(meta: dict[str, Any]) -> str | None:
     return None
 
 
-def codex_meta(config: RuntimeConfig, state: RuntimeState, path: str) -> dict[str, Any]:
+def _codex_stamp(path: str) -> tuple[int, int, int, int]:
+    info = os.stat(path)
+    return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns
+
+
+def codex_meta(
+    config: RuntimeConfig, state: RuntimeState, path: str, *, inventory: CodexHeads | None = None
+) -> dict[str, Any]:
     """Codex session_meta: identity, cwd, entrypoint and subagent thread lineage."""
 
     def parse(d: dict[str, Any]) -> dict[str, Any]:
@@ -103,7 +110,33 @@ def codex_meta(config: RuntimeConfig, state: RuntimeState, path: str) -> dict[st
             "agent_path": agent_path if isinstance(agent_path, str) and agent_path else None,
         }
 
-    return first_line_meta(config, state, path, parse)
+    try:
+        stamp = _codex_stamp(path)
+        with state.cache_lock:
+            cached = state.codex_heads.get(path)
+        if cached is not None and cached[0] == stamp:
+            meta = cached[1]
+        else:
+            head = runtime_io.read_first_json(config, path)
+            if _codex_stamp(path) != stamp:
+                store_coverage.mark_unread()
+                return {}
+            if not head:
+                return {}
+            meta = parse(head)
+            if cached and cached[1]["session_id"] != meta["session_id"]:
+                state.snapshot.clear()
+    except OSError:
+        store_coverage.mark_unread()
+        return {}
+    if inventory is not None:
+        inventory[path] = (stamp, meta)
+    else:
+        with state.cache_lock:
+            runtime_state.bounded_put(
+                state.codex_heads, path, (stamp, meta), limit=config.max_cache_entries
+            )
+    return meta
 
 
 # A child rollout's head opens with fixed-format fields before any free text: the root's id, its
