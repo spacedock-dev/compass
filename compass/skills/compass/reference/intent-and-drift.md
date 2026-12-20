@@ -53,7 +53,9 @@ intact. Keep a copy outside Compass.
 If a Codex file starts naming a different session, the new session gets none
 of the old session's notes. While the dashboard remembers the original file,
 it withholds those notes if another session occupies that path and it can't
-find the original session elsewhere. A missing file alone leaves the notes
+find the original session elsewhere. To bring the notes back, a file must
+declare the original session ID in its first record. A matching filename
+or an ID in a reply can't do that. A missing file alone leaves the notes
 in Goal history.
 
 Older versions of Compass trimmed spaces from both ends of a Codex session id
