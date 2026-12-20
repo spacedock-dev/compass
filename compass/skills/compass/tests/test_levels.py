@@ -1168,6 +1168,13 @@ class RecordedCreationTest(unittest.TestCase):
 
     def test_the_reader_keeps_a_pass_after_listing_branches_or_printing_lines(self) -> None:
         for cmd in (
+            "env nice -n 3 git status",
+            "git -C sub status",
+            "git --no-pager log -1",
+            "env /usr/bin/git -C sub -c color.ui=false --no-pager branch -vv",
+            "/usr/bin/git branch --abbrev=8",
+            "/usr/bin/git status",
+            "/bin/cat f",
             "git branch --abbrev=8",
             "git branch --abbrev=8 --",
             "env rtk git branch --abbrev=8 --contains=HEAD main",
@@ -1196,11 +1203,19 @@ class RecordedCreationTest(unittest.TestCase):
         self.assertNotIn("only reads", reason)
         self.assertIn("list the test command", reason)
         for codex in (False, True):
-            test, _ = self.commands(("pytest", ""), ("sed 1p f", ""), codex=codex)
+            test, other = self.commands(("pytest", ""), ("sed 1p f", ""), codex=codex)
+            self.assertEqual("not-recorded", other["result"])
             self.assertTrue(test["changed_after"])
 
     def test_the_reader_needs_a_new_pass_after_an_unknown_listed_option(self) -> None:
-        for cmd in ("git branch --unknown", "git branch --abbrev=notNumeric", "sed --unknown 1p f"):
+        for cmd in (
+            "git branch --unknown",
+            "git branch --abbrev=notNumeric",
+            "sed --unknown 1p f",
+            "git -C sub branch --unknown",
+            "git --no-pager branch --unknown",
+            "/usr/bin/git branch --unknown",
+        ):
             for codex in (True, False):
                 with self.subTest(cmd=cmd, codex=codex):
                     test, other = self.commands(
@@ -1213,6 +1228,61 @@ class RecordedCreationTest(unittest.TestCase):
                     reason = project_context.listed_entry_refusal(cmd)[0]
                     self.assertIn("unrecognized option", reason)
                     self.assertIn("list the test command", reason)
+
+    def test_the_reader_needs_more_than_a_saved_lookup_to_prove_a_goal_or_line(self) -> None:
+        for cmd in (
+            "env nice -n 3 git status",
+            "git -C sub status",
+            "git --no-pager log -1",
+            "git -C sub branch --unknown",
+            "git --no-pager branch --unknown",
+            "/usr/bin/git branch --abbrev=8",
+            "/usr/bin/git branch --unknown",
+            "/bin/cat f",
+            "/usr/bin/git status",
+            "env rtk git branch --abbrev=8",
+            "git branch --unknown old",
+            "ls -la",
+            "gh api --paginate repos/a/b/issues",
+            "gh api --hostname github.com -q . repos/a/b/issues",
+            "git -C 'my folder' --no-pager status",
+            "git branch --unknown",
+            "sed --unknown 1p f",
+            "sed 1p f",
+            "command -- env rtk git branch -vv",
+            "timeout 5 uv run --python 3.12 /usr/bin/git -C sub status",
+        ):
+            for subject in ("command", "check"):
+                with self.subTest(cmd=cmd, subject=subject):
+                    fact = dict(
+                        check("a", SAVE + 1, "passed"),
+                        subject=subject,
+                        summary=cmd,
+                        cannot_fail=False,
+                    )
+                    for key in ("goal", "line_1"):
+                        row = a_reading(**{key: criterion(reading.RESULT_CONSISTENT, "a")})
+                        self.assertEqual(
+                            levels.NOT_ENOUGH, analyze(row, evidence([fact], scan())).level
+                        )
+                    self.assertTrue(project_context.for_page(fact)["read_only"])
+                    (entry,) = drift_view.work_entries(fact["source_session"], {"facts": [fact]})
+                    self.assertFalse(entry.work)
+                    self.assertFalse(
+                        drift_view.check_supports(entry, reading.RESULT_CONSISTENT, SAVE)
+                    )
+
+    def test_the_reader_keeps_evidence_of_writes_behind_options_and_paths(self) -> None:
+        for cmd in (
+            "git -C sub log --output=file",
+            "/usr/bin/git --no-pager branch -d old",
+            "command -- env rtk git status > out",
+            "sed 1p f > out",
+            "/bin/sed -i 1d f",
+            "/usr/bin/jq . f >/dev/null",
+        ):
+            with self.subTest(cmd=cmd):
+                self.assert_change(cmd)
 
     def test_the_reader_cannot_back_a_saved_goal_or_line_with_a_read(self) -> None:
         for harness in ("claude", "codex"):
@@ -1335,9 +1405,49 @@ class RecordedCreationTest(unittest.TestCase):
                     self.assertNotIn(marker, title)
                     if prefix == "timeout 5 env env":
                         self.assertEqual("vault login …REDACTED", title)
-            line = "command -- env rtk git branch -vv"
-            (fact,) = self.commands((line, ""), codex=codex)
-            self.assertEqual(line, fact["summary"])
+
+    def test_the_reader_keeps_a_pass_when_a_launcher_ends_its_options(self) -> None:
+        for codex in (False, True):
+            for prefix in ("command -- env rtk", "command -p -- env", "nohup --", "exec --"):
+                with self.subTest(prefix=prefix, codex=codex):
+                    (test,) = self.commands(
+                        ("pytest", ""), (f"{prefix} git branch -vv", ""), codex=codex
+                    )
+                    self.assertFalse(test["changed_after"])
+                    (run,) = self.commands((f"{prefix} pytest", ""), codex=codex)
+                    self.assertEqual(("check", "passed"), (run["subject"], run["result"]))
+
+    def test_the_reader_cannot_extend_a_listed_check_past_three_launchers(self) -> None:
+        for codex in (False, True):
+            for listed in ("nice make verify", "nice -n 5 env make verify"):
+                with self.subTest(listed=listed, codex=codex):
+                    prefix = "env " if " -n " in listed else "env env "
+                    (run,) = self.commands((prefix + listed, ""), codex=codex, listed=(listed,))
+                    self.assertTrue(run["listed_by_reader"])
+                    self.assertEqual("passed", run["result"])
+                    (overflow,) = self.commands(
+                        ("env " + prefix + listed, ""), codex=codex, listed=(listed,)
+                    )
+                    self.assertEqual(
+                        ("command", "not-recorded"), (overflow["subject"], overflow["result"])
+                    )
+
+    def test_the_reader_never_sees_a_login_value_after_a_wrapped_overflow(self) -> None:
+        marker = uuid4().hex
+        for prefix in (
+            "timeout 5",
+            "timeout -k 1 5",
+            "uv run --python 3.12",
+            "pipenv run",
+            "builtin command --",
+            "env --unset NAME",
+            "nice -n 1",
+        ):
+            with self.subTest(prefix=prefix):
+                line = f"{prefix} vault login {marker}"
+                (fact,) = self.commands(("env " * 4 + line, ""))
+                self.assertNotIn(marker, project_context.for_page(fact)["summary"])
+                self.assertIn(marker, records.masked_values(line.split()))
 
     def test_the_reader_cannot_count_an_assignment_as_an_overflow_check(self) -> None:
         for codex in (False, True):
@@ -1399,9 +1509,18 @@ class RecordedCreationTest(unittest.TestCase):
                     return CountedWords(value)
                 return value
 
-        words = CountedWords(["command", *(["-p"] * 4096), "cat", "f"])
-        self.assertEqual(["cat", "f"], records.strip_wrappers(words).words)
-        self.assertLessEqual(CountedWords.slices, 10)
+        for prefix in (
+            ["command"] + ["-p"] * 4096,
+            ["A=1"] * 512,
+            ["env"] + ["-i"] * 512,
+            ["uv", "run"] + ["--quiet"] * 512,
+        ):
+            with self.subTest(first=prefix[0]):
+                CountedWords.slices = 0
+                words = CountedWords([*prefix, "cat", "f"])
+                self.assertEqual(["cat", "f"], records.strip_wrappers(words).words)
+                self.assertLessEqual(CountedWords.slices, 10)
+                self.assertEqual([], self.commands((" ".join(words), "")))
 
     def test_the_reader_sees_overflow_even_for_directory_changes_and_echo(self) -> None:
         for codex in (False, True):

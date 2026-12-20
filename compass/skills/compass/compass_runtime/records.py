@@ -2832,8 +2832,8 @@ _MASK_AUTH_WORDS: Final = frozenset({"bearer", "basic", "token", "digest", "nego
 # The words a command may open with before the program itself, each with the
 # flags that take a value of their own (`sudo -u bob`, `env -u NAME`).
 _MASK_WRAPPERS: Final = {
-    "sudo": {"-u": 1, "-g": 1, "-h": 1, "-p": 1, "-C": 1, "-D": 1, "-R": 1, "-T": 1, "-U": 1},
-    "env": {"-u": 1, "-S": 1, "-C": 1, "-P": 1},
+    "builtin": {},
+    "env": {"--unset": 1, "-u": 1, "-S": 1, "-C": 1, "-P": 1},
     "command": {},
     "time": {"-f": 1, "-o": 1},
     "exec": {},
@@ -2850,6 +2850,7 @@ _MASK_RUNNERS: Final = {
     "pnpm": "exec",
     "npm": "exec",
     "poetry": "run",
+    "pipenv": "run",
 }
 # A container runner takes a target before the program, with flags of its own.
 # The program is the first word that is one this module knows.
@@ -2903,10 +2904,36 @@ _UV_VALUE_OPTIONS = frozenset(
 )  # fmt: skip
 
 
-def skip_options(words: list[str], takes_value: frozenset[str]) -> list[str]:
-    while words and words[0].startswith("-"):
-        words = words[2:] if words[0] in takes_value else words[1:]
-    return words
+# Programs that run another command: a listed `nice true` is judged as `true`. Each with the
+# options that take a value of their own.
+_LISTED_WRAPPERS: dict[str, frozenset[str]] = {
+    "nice": frozenset({"-n", "--adjustment"}),
+    "ionice": frozenset({"-c", "-n", "-p", "-P", "-u"}),
+    "sudo": frozenset({"-u", "-g", "-h", "-p", "-C", "-D", "-R", "-T", "-U"}),
+    "xargs": frozenset({"-n", "-I", "-P", "-d", "-L", "-s", "-E", "-a"}),
+}
+
+
+_TIMEOUT_VALUE_OPTIONS = frozenset({"-s", "-k", "--signal", "--kill-after"})
+
+
+def _after_options(words: list[str], at: int, takes_value: frozenset[str]) -> int:
+    while at < len(words) and words[at].startswith("-"):
+        if words[at] == "--":
+            return at + 1
+        at += 2 if words[at] in takes_value else 1
+    return at
+
+
+def _after_timeout(words: list[str], at: int) -> int:
+    at = _after_options(words, at, _TIMEOUT_VALUE_OPTIONS)
+    return at + 1 if at < len(words) and _DURATION_RE.match(words[at]) else at
+
+
+def _after_launcher(words: list[str], at: int) -> int:
+    while at < len(words) and words[at] == "-p":
+        at += 1
+    return at + 1 if at < len(words) and words[at] == "--" else at
 
 
 MAX_COMMAND_WRAPPERS: Final = 3
@@ -2928,78 +2955,75 @@ def strip_wrappers(
     words: list[str],
     *,
     shorthand: Callable[[list[str]], bool] | None = None,
-    listed: Mapping[str, frozenset[str]] | None = None,
+    listed: bool = False,
     depth: int = 0,
 ) -> StrippedCommand:
     """On overflow retain only the masking boundary. No suffix can prove a read."""
     original = words
+    match_suffix: StrippedCommand | None = None
     assignments: list[str] = []
     rtk = False
     while words:
-        if ASSIGNMENT_RE.match(words[0]):
-            assignments.append(words[0])
-            words = words[1:]
+        at = 0
+        while at < len(words) and ASSIGNMENT_RE.match(words[at]):
+            assignments.append(words[at])
+            at += 1
+        if at:
+            words = words[at:]
             continue
         program = os.path.basename(words[0])
-        if words[0] == "rtk":
-            # `rtk proxy` and its 1.1.0 name `rtk bypass` are unfiltered: the runner's
-            # own output and status pass through, so only another `rtk` form reads the
-            # flag alone.
+        if program == "rtk":
+            # Proxy and its newer name bypass preserve the runner's output and status.
             proxied = words[1:2] in (["proxy"], ["bypass"])
             words, rtk = unwrap_rtk(words), rtk or not proxied
         elif program in LAUNCH_WRAPPERS:
-            if program == "command" and words[1:2] == ["--"]:
-                break
-            at = 1
-            while at < len(words) and words[at] == "-p":
-                at += 1
-            words = words[at:]
-        elif listed and program in listed:
-            words = skip_options(words[1:], listed[program])
-        elif words[:2] == ["uv", "run"]:
-            words = skip_options(words[2:], _UV_VALUE_OPTIONS)
-        elif words[:2] in _WRAPPER_PAIRS:
+            words = words[_after_launcher(words, 1) :]
+        elif program in _LISTED_WRAPPERS:
+            # Count every launcher, but keep the exact listed suffix for matching.
+            if not listed and match_suffix is None:
+                match_suffix = StrippedCommand(words, rtk, depth, assignments=tuple(assignments))
+            words = words[_after_options(words, 1, _LISTED_WRAPPERS[program]) :]
+        elif program == "uv" and words[1:2] == ["run"]:
+            words = words[_after_options(words, 2, _UV_VALUE_OPTIONS) :]
+        elif [program, *words[1:2]] in _WRAPPER_PAIRS:
             words = words[2:]
-        elif words[0] in ("npx", "bunx") or (shorthand and shorthand(words)):
+        elif program in ("npx", "bunx") or (shorthand and shorthand(words)):
             words = words[1:]
         elif program == "env":
             command = _env_command(words[1:], assignments)
             if command is None:
                 break
             words = command
-        elif words[0] == "timeout":
-            # `-s KILL` and `-k 5` carry a value; `--signal=KILL` does not.
-            words = skip_options(words[1:], frozenset({"-s", "-k", "--signal", "--kill-after"}))
-            words = words[1:] if words and _DURATION_RE.match(words[0]) else words
+        elif program == "timeout":
+            words = words[_after_timeout(words, 1) :]
         else:
             break
         depth += 1
         if depth > MAX_COMMAND_WRAPPERS:
             return StrippedCommand([], rtk, depth, len(original) - len(words))
-    return StrippedCommand(words, rtk, depth, assignments=tuple(assignments))
+    return match_suffix or StrippedCommand(words, rtk, depth, assignments=tuple(assignments))
 
 
 def _env_command(words: list[str], assignments: list[str]) -> list[str] | None:
     """The command `env` runs, past assignments, `-i`, `-u NAME` and `--`; None
     for any other option. `-S` re-splits a string and `-C` changes directory,
     so neither is a wrapper (owner, 2026-09-25)."""
-    while words:
-        word = words[0]
+    at = 0
+    while at < len(words):
+        word = words[at]
+        at += 1
         if ASSIGNMENT_RE.match(word):
             assignments.append(word)
-            words = words[1:]
-        elif word in ("-i", "--ignore-environment", "-"):
-            words = words[1:]
         elif word in ("-u", "--unset"):
-            words = words[2:]
-        elif word.startswith("--unset=") or (word.startswith("-u") and len(word) > 2):
-            words = words[1:]
+            at += 1
+        elif word in ("-i", "--ignore-environment", "-") or word.startswith(("--unset=", "-u")):
+            continue
         elif word == "--":
-            return words[1:] or None
+            return words[at:] or None
         elif word.startswith("-"):
             return None
         else:
-            return words
+            return words[at - 1 :]
     return None
 
 
@@ -3304,8 +3328,52 @@ def _branch_listing(args: list[str]) -> bool | None:
     return True
 
 
+_GIT_VALUE_OPTIONS = frozenset(
+    {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env", "--super-prefix"}
+)
+_GIT_FLAGS = frozenset(
+    {
+        "--no-pager",
+        "-P",
+        "--paginate",
+        "-p",
+        "--bare",
+        "--no-replace-objects",
+        "--no-optional-locks",
+        "--literal-pathspecs",
+        "--glob-pathspecs",
+        "--noglob-pathspecs",
+        "--icase-pathspecs",
+        "--no-lazy-fetch",
+    }
+)
+
+
+def _lookup_words(words: list[str]) -> list[str]:
+    """Normalize only for read decisions. Exact paths still identify listed checks."""
+    if os.path.basename(words[0]) in _LISTED_WRAPPERS:
+        words = strip_wrappers(words, listed=True).words or words
+    program = os.path.basename(words[0]) or words[0]
+    at = 1
+    if program == "git":
+        while at < len(words):
+            option = words[at]
+            if option in _GIT_VALUE_OPTIONS:
+                at += 2
+            elif (
+                option in _GIT_FLAGS
+                or option.startswith(("-C", "-c"))
+                or option.partition("=")[0] in _GIT_VALUE_OPTIONS
+            ):
+                at += 1
+            else:
+                break
+    return words if at == 1 and program == words[0] else [program, *words[at:]]
+
+
 def uncertain_listing(words: list[str]) -> bool:
     """An unrecognized listing option can age a pass without proving a change."""
+    words = _lookup_words(words)
     if words[:2] == ["git", "branch"]:
         return _branch_listing(words[2:]) is None
     return words[:1] == ["sed"] and _sed_view(words[1:], require_n=True) is None
@@ -3313,6 +3381,7 @@ def uncertain_listing(words: list[str]) -> bool:
 
 def read_only_command(words: list[str], *, check: bool = False) -> bool:
     """Shared by parsed segments and stored command summaries, before shell redirects."""
+    words = _lookup_words(words)
     if words[0] == "sed":
         # A literal print without -n cannot prove a check either. Only quiet
         # views belong to the narrower list that keeps an earlier pass fresh.
@@ -3348,7 +3417,7 @@ def summary_command(line: str) -> StrippedCommand:
         words = shlex.split(line)
     except ValueError:
         words = line.split()
-    return strip_wrappers(words)
+    return strip_wrappers(words, listed=True)
 
 
 def summary_words(line: str) -> list[str]:
@@ -3357,6 +3426,11 @@ def summary_words(line: str) -> list[str]:
         return []
     head, *args = command.words
     return [os.path.basename(head) or head, *args]
+
+
+def excluded_lookup(words: list[str]) -> bool:
+    """Nonquiet prints and uncertain options can age a pass but never earn one."""
+    return read_only_command(words, check=True) or uncertain_listing(words)
 
 
 def read_only_report(entry: Mapping[str, Any], line: str | None = None) -> bool:
@@ -3368,12 +3442,7 @@ def read_only_report(entry: Mapping[str, Any], line: str | None = None) -> bool:
     words = summary_words(str(entry.get("summary") or "") if line is None else line)
     if words[:1] == ["sed"] and entry.get("multiline_sed_write") is True:
         return False
-    check = entry.get("subject") == "check"
-    return bool(words) and (
-        read_only_command(words, check=check)
-        or (check and uncertain_listing(words))
-        or words[0] in _NEVER_FAILS_WORDS
-    )
+    return bool(words) and (excluded_lookup(words) or words[0] in _NEVER_FAILS_WORDS)
 
 
 def launched_words(words: list[str]) -> list[str]:
@@ -3381,9 +3450,7 @@ def launched_words(words: list[str]) -> list[str]:
     `-p`, with a path (`/bin/true`) reduced to its program name."""
     at = 0
     while at < len(words) and os.path.basename(words[at]) in LAUNCH_WRAPPERS:
-        at += 1
-        while at < len(words) and words[at] == "-p":
-            at += 1
+        at = _after_launcher(words, at + 1)
     rest = words[at:]
     return [os.path.basename(rest[0]) or rest[0], *rest[1:]] if rest else rest
 
@@ -3413,6 +3480,10 @@ def _program(words: list[str]) -> int:
         base = os.path.basename(word)
         if re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", word):
             index += 1
+        elif base == "timeout":
+            index = _after_timeout(words, index + 1)
+        elif base in _LISTED_WRAPPERS:
+            index = _after_options(words, index + 1, _LISTED_WRAPPERS[base])
         elif base in _MASK_WRAPPERS:
             arity = _MASK_WRAPPERS[base]
             index += 1
@@ -3425,8 +3496,7 @@ def _program(words: list[str]) -> int:
             subword = _MASK_RUNNERS[base]
             if subword and index < count and words[index] == subword:
                 index += 1
-            while index < count and words[index].startswith("-"):
-                index += 1
+            index = _after_options(words, index, _UV_VALUE_OPTIONS if base == "uv" else frozenset())
         elif base in _MASK_CONTAINER_RUNNERS:
             for inner in range(index + 1, count):
                 if os.path.basename(words[inner]) in _MASK_KNOWN_PROGRAMS:

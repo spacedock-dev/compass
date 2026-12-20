@@ -51,6 +51,37 @@ describe('a command or CI read in the shape contract', () => {
   }
 
   it.each([
+    'env nice -n 3 git status',
+    "git -C 'my folder' --no-pager status",
+    'gh api --hostname github.com -q . repos/a/b/issues',
+    'git -C sub status',
+    'git --no-pager log -1',
+    'git -C sub branch --unknown',
+    'git --no-pager branch --unknown',
+    '/usr/bin/git branch --abbrev=8',
+    '/usr/bin/git branch --unknown',
+    '/bin/cat f',
+    '/usr/bin/git status',
+    'env rtk git branch --abbrev=8',
+    'git branch --unknown old',
+    'ls -la',
+    'gh api --paginate repos/a/b/issues',
+    'git branch --unknown',
+    'sed --unknown 1p f',
+    'sed 1p f',
+    'command -- env rtk git branch -vv',
+    'timeout 5 uv run --python 3.12 /usr/bin/git -C sub status',
+  ])('tells the reader a saved %s cannot prove an outcome without a server marker', (summary) => {
+    for (const subject of ['check', 'command']) {
+      expect(outcome('Done', { subject, summary, cannot_fail: false })).toMatchObject({
+        result: UNVERIFIABLE,
+        citedIds: [],
+        unloaded: 0,
+      });
+    }
+  });
+
+  it.each([
     'gh api repos/a/b/issues/1',
     'cat results.txt',
     'git status',
@@ -109,7 +140,12 @@ describe('a command or CI read in the shape contract', () => {
     { summary: 'sed --in-place 1d f' },
     { summary: "sed -n 's/a/b/w out' f" },
     { summary: 'sed -n 1p f', multiline_sed_write: true },
-    { summary: 'sed 1p f', subject: 'command' },
+    { summary: 'git -C sub log --output=file' },
+    { summary: '/usr/bin/git --no-pager branch -d old' },
+    { summary: 'command -- env rtk git status', output_redirected: true, cannot_fail: false },
+    { summary: 'sed 1p f', output_redirected: true, cannot_fail: false },
+    { summary: '/bin/sed -i 1d f', subject: 'command' },
+    { summary: 'timeout 5 env pytest' },
     { summary: 'gh api repos/a/b/issues -f title=example' },
     { summary: 'git branch --abbrev=8 -d old' },
     { summary: 'git branch new' },

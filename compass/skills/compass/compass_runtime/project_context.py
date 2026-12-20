@@ -3997,15 +3997,6 @@ _LISTED_BUILTINS = frozenset(
      "true", "type", "typeset", "ulimit", "umask", "unalias", "unset", "wait", "[", "[[", ".", ":"}
 )  # fmt: skip
 
-# Programs that run another command: a listed `nice true` is judged as `true`. Each with the
-# options that take a value of their own.
-_LISTED_WRAPPERS: dict[str, frozenset[str]] = {
-    "nice": frozenset({"-n", "--adjustment"}),
-    "ionice": frozenset({"-c", "-n", "-p", "-P", "-u"}),
-    "sudo": frozenset({"-u", "-g", "-h", "-p", "-C", "-D", "-R", "-T", "-U"}),
-    "xargs": frozenset({"-n", "-I", "-P", "-d", "-L", "-s", "-E", "-a"}),
-}
-
 
 def _listed_part(entry: str) -> _Part | None:
     """The words of one command a reader listed, as a session's segment would carry them, or none
@@ -4052,7 +4043,10 @@ def listed_entry_refusal(entry: str) -> tuple[str, str]:
         return reader_checks.WRAPPER_LIMIT_REASON, reader_checks.program_of(entry.split(None, 16))
     program = reader_checks.program_of(part.words)
     command = records.strip_wrappers(
-        part.words, shorthand=_is_pnpm_shorthand, listed=_LISTED_WRAPPERS, depth=part.wrapper_depth
+        part.words,
+        shorthand=_is_pnpm_shorthand,
+        listed=True,
+        depth=part.wrapper_depth,
     )
     if command.over_limit:
         return reader_checks.WRAPPER_LIMIT_REASON, program
@@ -4076,7 +4070,7 @@ def _listed_program_refusal(listed: list[str], raw: tuple[str, ...]) -> str:
     elif _reads_only([], listed, check=True):
         reason = (
             reader_checks.SED_PRINT_REASON
-            if listed[0] == "sed" and not _reads_only([], listed)
+            if os.path.basename(listed[0]) == "sed" and not _reads_only([], listed)
             else reader_checks.READ_ONLY_REASON
         )
     elif _is_fixer(listed) or any(w.split("=", 1)[0] in _BODY_WRITING_ARGS for w in listed):
@@ -4190,7 +4184,7 @@ def _withheld_reason(
 
 def _output_redirected(redirects: list[_Redirect], words: list[str]) -> bool:
     return _writes_a_file(redirects) or (
-        words[0] == "jq" and any(r.kind in _WRITE_OPERATORS for r in redirects)
+        os.path.basename(words[0]) == "jq" and any(r.kind in _WRITE_OPERATORS for r in redirects)
     )
 
 
@@ -6832,6 +6826,7 @@ class _ToolReportTally:
             if index in call.checks or call.background(index):
                 continue
             words, _rtk = call.words[index]
+            redirected = _output_redirected(call.parts[index].redirects, words)
             reads_only = call._reads_only(index)  # noqa: SLF001
             ci, poll = call.poll(index) if reads_only else ("", None)
             over_limit = call.parts[index].over_limit
@@ -6856,7 +6851,7 @@ class _ToolReportTally:
                 if (
                     outcome == "passed"
                     and not reads_only
-                    and (over_limit or records.uncertain_listing(words))
+                    and (over_limit or (not redirected and records.excluded_lookup(words)))
                 ):
                     outcome, source = "not-recorded", ""
                 outcome, source = _ci_outcome(
@@ -6901,9 +6896,9 @@ class _ToolReportTally:
                 # An unplaced directory binds nothing: a `cd` the shell decides could be anywhere.
                 "cwd": call.poll_directory(index),
                 # Titles omit redirects. Keep the distinction without publishing a target.
-                "output_redirected": _output_redirected(call.parts[index].redirects, words),
+                "output_redirected": redirected,
                 # The displayed title flattens newlines. A comment could then hide a write.
-                "multiline_sed_write": words[0] == "sed"
+                "multiline_sed_write": os.path.basename(words[0]) == "sed"
                 and any(
                     re.search(r"\n[ \t]*(?:(?:[0-9]+|\$)[ \t]*)?[wW][ \t]+\S", word)
                     for word in words[1:]
