@@ -207,6 +207,11 @@ jobs:
           cd "${RUNNER_TEMP}"
           python "${GITHUB_WORKSPACE}/compass/skills/compass/server.py" --help
           python "${GITHUB_WORKSPACE}/compass/skills/compass/server.py" --diagnose --json
+      - name: Check every redaction spelling
+        if: github.event_name == 'schedule' && matrix.suite == 'dashboard' && matrix.shard == 1
+        env:
+          SEED: ${{ github.run_id }}
+        run: python3 -m compass.skills.compass.tests.test_redaction_corpus --seed "$SEED"
       # Plain unittest, not `coverage run`. The threshold is owned by the `test`
       # job below and is enforced there once; a second `coverage report` on a
       # second interpreter measured nothing new, because nothing in the product

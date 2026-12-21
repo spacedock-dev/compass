@@ -69,6 +69,14 @@ jobs:
           BASE_REF: ${{ github.event.merge_group.base_ref }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}
         run: python3 scripts/ci_scope.py
+      - name: Compare redaction verdicts with the merge base
+        if: github.event_name != 'push'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          BASE_REF: ${{ github.event.merge_group.base_ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}
+        run: |
+          python3 -m compass.skills.compass.tests.test_redaction_corpus --compare-base
       # Both modules are in the script suite, which the gate runs whenever it runs the Python
       # suites, so these copies run only when it does not. A failed or missing answer is not
       # `true`, so they fail open, as the dashboard suite below does.

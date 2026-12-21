@@ -585,3 +585,25 @@ class MergeQueueReadyTest(unittest.TestCase):
                         timeout=30,
                     )
                     self.assertEqual(f"has_exception={expected}\n", output.read_text())
+
+
+class RedactionRunsTest(unittest.TestCase):
+    def test_readers_get_a_fixed_check_on_changes_and_a_replayable_full_check_each_night(
+        self,
+    ) -> None:
+        command = "python3 -m compass.skills.compass.tests.test_redaction_corpus"
+        validate = _workflow("validate.yml")["jobs"]["validate"]["steps"]
+        sample = next(step for step in validate if command in step.get("run", ""))
+        self.assertEqual("github.event_name != 'push'", sample["if"])
+        self.assertEqual(PR_BASE, sample["env"]["BASE_SHA"])
+        self.assertEqual(QUEUE_BASE_REF, sample["env"]["BASE_REF"])
+        self.assertEqual(GROUP_HEAD, sample["env"]["HEAD_SHA"])
+        self.assertIn(command + " --compare-base", sample["run"])
+        floor = _workflow("quality-gate.yml")["jobs"]["runtime-floor"]["steps"]
+        nightly = next(step for step in floor if command in step.get("run", ""))
+        self.assertEqual(
+            "github.event_name == 'schedule' && matrix.suite == 'dashboard' && matrix.shard == 1",
+            nightly["if"],
+        )
+        self.assertEqual("${{ github.run_id }}", nightly["env"]["SEED"])
+        self.assertEqual(command + ' --seed "$SEED"', nightly["run"])
