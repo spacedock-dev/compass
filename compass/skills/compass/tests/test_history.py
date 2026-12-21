@@ -2302,8 +2302,9 @@ class RedactedHistoryTest(HistoryStoreTestCase):
         config = self.config()
         label = runtime_sessions.project_from_cwd(config, "/team/" + self.marker)
         row = runtime_sessions.base_session("claude", "sid-1", label)
-        row.update(state="working", last_activity=1000, own_activity=1000)
-        server = make_server(application=stub_application(config, [row], []))
+        row.update(active=True, state="working", last_activity=1000, own_activity=1000)
+        other = {**row, "sid": "other", "project": "another", "project_key": "another"}
+        server = make_server(application=stub_application(config, [row, other], []))
         thread = serve_until_closed(server)
         self.addCleanup(thread.join)
         self.addCleanup(server.shutdown)
@@ -2319,6 +2320,11 @@ class RedactedHistoryTest(HistoryStoreTestCase):
             with self.subTest(route=route):
                 reply = terminal_client.get(port, "/api/" + route + query)
                 self.assertEqual(200, reply.status)
+                if route == "project-context":
+                    missing = (
+                        reply.data.get("sources", {}).get("observer", {}).get("unavailable", [])
+                    )
+                    self.assertTrue([item["sid"] for item in missing] == ["sid-1"])
                 text = json.dumps(reply.data, ensure_ascii=False)
                 self.assertTrue(label in text and "REDACTED" in label and self.body not in text)
         output = std_io.StringIO()
@@ -2326,7 +2332,9 @@ class RedactedHistoryTest(HistoryStoreTestCase):
             self.assertEqual(0, terminal_client.run_sessions(port=port, environ={}))
         self.assertTrue(label in output.getvalue() and self.body not in output.getvalue())
         saved = json.loads(self.store_bytes(config))["entries"]
-        self.assertTrue(saved[0]["project"] == label and self.body not in json.dumps(saved))
+        self.assertTrue(
+            any(e["project"] == label for e in saved) and self.body not in json.dumps(saved)
+        )
 
     def test_reader_reopening_a_quiet_board_gets_all_fields_repaired_on_disk(self) -> None:
         config = self.config()
@@ -2405,7 +2413,7 @@ class RedactedHistoryTest(HistoryStoreTestCase):
         path.write_bytes(raw)
         decode = history._decode
 
-        def interleave(data):
+        def interleave(data: bytes) -> Any:
             result = decode(data)
             writer.record([loaded_row("idle", last_activity=2000)], now=5000)
             self.assertEqual(2, len(json.loads(path.read_bytes())["entries"]))

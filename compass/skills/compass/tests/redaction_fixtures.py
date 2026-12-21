@@ -9,6 +9,7 @@ import sqlite3
 from typing import TYPE_CHECKING, Any
 from unittest import mock
 
+from compass_runtime import sessions
 from compass_runtime.collectors import antigravity, cursor, opencode
 
 from . import fixtures, test_copilot, test_gemini_antigravity
@@ -32,6 +33,21 @@ TRANSCRIPTS = ("claude", "codex", "pi", "gemini", "copilot", "droid")
 CHILD_ID = "12345678-1234-4567-abcd-123456789abc"
 
 
+def _witnesses(text: str, data: Any, decoded_tools: set[tuple[str, str]]) -> None:
+    # Most tool arguments never reach a card. Check their presence at
+    # the read boundary so dropping a fixture cannot make this pass.
+    if SLOT in text:
+        for key in TRANSCRIPTS:
+            for field in ("input", "output"):
+                if f"{key} {field} {SLOT}" in text:
+                    decoded_tools.add((key, field))
+    if isinstance(data, dict):
+        if data.get("type") == "custom-title" and data.get("customTitle") == "title " + MARKER:
+            decoded_tools.add(("claude", "title"))
+        if data.get("type") == "tool" and data.get("tool") == "tool " + MARKER:
+            decoded_tools.add(("opencode", "tool"))
+
+
 @contextlib.contextmanager
 def planted() -> Iterator[set[tuple[str, str]]]:
     """Substitute before extraction, including the binary model and lineage reads."""
@@ -44,15 +60,18 @@ def planted() -> Iterator[set[tuple[str, str]]]:
     tail = antigravity._model_tail
     field = antigravity.protobuf_first
 
+    fallback = sessions.bounded_project_label
+
+    def encoded(config: Any, dirname: str) -> str:
+        label = fallback(config, dirname.replace(SLOT, MARKER))
+        if dirname == SLOT and "REDACTED" in label and BODY not in label:
+            decoded_tools.add(("droid", "encoded"))
+        return label
+
     def decoded(decoder: json.JSONDecoder, text: str) -> Any:
-        # Most tool arguments never reach a card. Check their presence at
-        # the read boundary so dropping a fixture cannot make this pass.
-        if SLOT in text:
-            for key in TRANSCRIPTS:
-                for field in ("input", "output"):
-                    if f"{key} {field} {SLOT}" in text:
-                        decoded_tools.add((key, field))
-        return decode(decoder, text.replace(SLOT, MARKER))
+        data = decode(decoder, text.replace(SLOT, MARKER))
+        _witnesses(text, data, decoded_tools)
+        return data
 
     def opened(*args: Any, **kwargs: Any) -> sqlite3.Connection:
         db: sqlite3.Connection = connect(*args, **kwargs)
@@ -77,6 +96,7 @@ def planted() -> Iterator[set[tuple[str, str]]]:
             "isdir",
             lambda path: isdir(path.replace(MARKER, SLOT) if isinstance(path, str) else path),
         ),
+        mock.patch.object(sessions, "bounded_project_label", encoded),
         mock.patch.object(json.JSONDecoder, "decode", decoded),
         mock.patch.object(sqlite3, "connect", opened),
         mock.patch.object(opencode, "_session_text", lambda raw: session_text(binary(raw))),
@@ -158,7 +178,7 @@ def _database(key: str, root: Path, sid: str, cwd: str, when: float) -> None:
                 (sid, millis + 1, millis + 1, json.dumps({"role": "assistant", "modelID": MODEL})),
             )
             db.execute(
-                "INSERT INTO part VALUES ('tool','reply',?,?,?,?)",
+                "INSERT INTO part VALUES ('tool','msg_user',?,?,?,?)",
                 (
                     sid,
                     millis + 1,
@@ -214,6 +234,7 @@ def _transcript(key: str, path: Path, sid: str, cwd: str, when: float) -> None:
                 json.dumps({"name": CHILD}), encoding="utf-8"
             )
         else:
+            rows[0].pop("cwd", None)
             rows[0]["sessionTitle"] = TITLE
         rows.extend(
             [
@@ -338,6 +359,11 @@ def stores(home: Path, when: float) -> dict[str, str]:
         cwd = str(home / key / SLOT)
         with mock.patch.multiple(fixtures, CURSOR_MODEL=MODEL, OPENCODE_MODEL=MODEL):
             paths.update(builder(root, when, sid, PROMPT))
+        if key == "claude":
+            (root / SLOT / ".git").mkdir(parents=True)
+            cwd = str(root / SLOT / ".claude" / "worktrees" / SLOT)
+        if key == "droid":
+            (root / "proj").rename(root / SLOT)
         for path in list(root.rglob("*.jsonl")):
             _transcript(key, path, sid, cwd, when)
         if key == "claude":

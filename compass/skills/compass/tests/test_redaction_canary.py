@@ -28,7 +28,9 @@ from compass_runtime import (
     http_api,
     interaction_prototype,
     lifecycle,
+    notifications,
     observation,
+    project_context,
     reading,
     reading_policy,
     reading_route,
@@ -39,6 +41,7 @@ from compass_runtime import (
     terminal_drift,
     terminal_monitor,
 )
+from compass_runtime import io as runtime_io
 from compass_runtime import terminal_client as client
 
 from . import redaction_fixtures as fixture
@@ -48,12 +51,13 @@ from . import test_interaction_prototype as interaction
 
 # Exact surface, field path and count. A stale exception must fail too.
 EXPECTED: dict[str, int] = {}
-NEEDLE = fixture.BODY[:8]
+NEEDLE = fixture.BODY[:8].lower()
 
 
 class RedactionCanaryTest(unittest.TestCase):
-    ask_id: str
+    ask_id = ""
     direction = ""
+    status: dict[tuple[str, str], int]
 
     def scan(self, where: str, value: Any) -> None:
         if isinstance(value, dict):
@@ -66,24 +70,49 @@ class RedactionCanaryTest(unittest.TestCase):
         elif isinstance(value, str):
             text = unquote(value)
             self.assertTrue(fixture.SLOT not in text, where)
-            if NEEDLE in text:
-                self.found[where] += text.count(NEEDLE)
+            if NEEDLE in text.casefold():
+                self.found[where] += text.casefold().count(NEEDLE)
 
     @staticmethod
     def safe(name: str) -> str:
-        return "<masked>" if NEEDLE in unquote(name) or fixture.SLOT in name else name
+        return "<masked>" if NEEDLE in unquote(name).casefold() or fixture.SLOT in name else name
 
     def inspect_bytes(self, where: str, raw: bytes) -> Any:
         # Decoding finds escaped JSON. Scan the bytes as well, including
         # duplicate keys a JSON decoder would silently discard.
-        if NEEDLE.encode() in raw:
-            self.found[where + " raw"] += raw.count(NEEDLE.encode())
+        if NEEDLE.encode() in raw.lower():
+            self.found[where + " raw"] += raw.lower().count(NEEDLE.encode())
         try:
             value = json.loads(raw)
         except (ValueError, UnicodeError):
             value = raw.decode("utf-8", "replace")
         self.scan(where, value)
         return value
+
+    def watch_writes(self, stack: contextlib.ExitStack) -> None:
+        # A handler can remove or replace its output before a directory walk.
+        write = runtime_io.atomic_write_owner_only
+        unlink = os.unlink
+
+        def writing(target: str, content: bytes | str, **kwargs: Any) -> None:
+            name = self.safe(Path(target).name)
+            self.inspect_bytes(
+                "write " + name, content.encode() if isinstance(content, str) else content
+            )
+            write(target, content, **kwargs)
+
+        def deleting(target: Any, **kwargs: Any) -> None:
+            path = Path(os.fsdecode(target))
+            if kwargs.get("dir_fd") is None and path.is_relative_to(self.home) and path.is_file():
+                self.assertFalse(path.is_symlink())
+                relative = str(path.relative_to(self.home))
+                self.scan("removed file name", relative)
+                self.inspect_bytes("removed " + self.safe(relative), path.read_bytes())
+            unlink(target, **kwargs)
+
+        stack.enter_context(mock.patch.object(runtime_io, "atomic_write_owner_only", writing))
+        stack.enter_context(mock.patch.object(os, "unlink", deleting))
+        stack.enter_context(mock.patch.object(os, "remove", deleting))
 
     def files(self) -> None:
         def unreadable(_: OSError) -> None:
@@ -116,6 +145,7 @@ class RedactionCanaryTest(unittest.TestCase):
             if key in {"claude", "codex"}:
                 self.assertTrue("REDACTED" in row["tasks"][0]["subject"], key + ".tasks.subject")
             if key == "claude":
+                self.assertTrue("REDACTED" in str(row.get("worktree")), "claude.worktree")
                 self.assertTrue(
                     any("REDACTED" in str(agent["parent"]) for agent in row["subagents"])
                 )
@@ -151,7 +181,10 @@ class RedactionCanaryTest(unittest.TestCase):
                 self.scan(label + " headers", str(response.getheaders()))
                 if path == "/api/stream":
                     raw = b"".join(response.readline(4096) for _ in range(4))
-                    self.assertTrue(b"event: revision" in raw)
+                    self.server.application.state.streams.publish((time.time(), 2))
+                    raw += b"".join(response.readline(4096) for _ in range(4))
+                    self.inspect_bytes(label + " stream", raw)
+                    self.assertEqual(2, raw.count(b"event: revision"))
                 else:
                     raw = response.read()
                 answer = self.inspect_bytes(label, raw)
@@ -209,7 +242,19 @@ class RedactionCanaryTest(unittest.TestCase):
         if path in {"/api/session", "/api/summary"}:
             self.assertTrue(answer["session"]["sid"] == row["sid"], label)
         if path == "/api/project-context":
-            self.assertTrue(row["project"] in json.dumps(answer, ensure_ascii=False), label)
+            self.assertTrue(answer.get("project") == row["project"] and answer.get("focus"), label)
+            self.assertTrue(
+                answer["focus"]["sid"] == row["sid"] and answer["focus"]["harness"] == key, label
+            )
+            self.assertTrue(
+                answer["sources"]["summary"].get("reason") != "session_not_matched", label
+            )
+            # Active neighbours are also analyzed, so a lost focus can still
+            # produce a populated response. Check the focused selection itself.
+            selected, *_ = project_context._context_sessions(
+                list(self.rows.values()), row["project"], (key, row["sid"])
+            )
+            self.assertTrue(len(selected) == 1 and selected[0] is row, label)
             if key == "claude":
                 self.direction = answer["prompt_choices"][0]["fact_id"]
         if path in {"/api/data", "/api/sessions"}:
@@ -254,7 +299,7 @@ class RedactionCanaryTest(unittest.TestCase):
                 "session_id": row["sid"],
                 "question": value,
                 "options": ["yes", "no"],
-                "project": row["project"],
+                "project": "team/" + fixture.MARKER,
             },
             "/api/answer": {"id": self.ask_id, "index": 0},
             "/api/ask/withdraw": {"id": self.ask_id},
@@ -286,6 +331,15 @@ class RedactionCanaryTest(unittest.TestCase):
             },
             "/api/interaction/renew": {"origin_id": "synthetic", "lease_token": ""},
         }
+        if path.startswith("/api/events/"):
+            harness = path.rsplit("/", 1)[-1]
+            sid = "ses_" + "x" * 26 if harness == "opencode" else self.rows[harness]["sid"]
+            params[path] = {
+                "v": 1,
+                "event": "turn_started",
+                "session_id": sid,
+                "cwd": "/team/" + fixture.MARKER,
+            }
         # The direction must come after the saved goal.
         with contextlib.ExitStack() as stack:
             if path == "/api/annotate":
@@ -295,6 +349,10 @@ class RedactionCanaryTest(unittest.TestCase):
                     )
                 )
             answer = self.request("POST", path, params.get(path, {}), "POST " + path)
+        if path.startswith("/api/events/"):
+            self.assertTrue(
+                fixture.MARKER in params[path]["cwd"] and answer.get("outcome") == "accepted", path
+            )
         if path == "/api/direction":
             self.assertTrue(answer["ok"] and "REDACTED" in answer["text"])
         if path == "/api/annotate":
@@ -306,6 +364,18 @@ class RedactionCanaryTest(unittest.TestCase):
         if path == "/api/ask":
             self.ask_id = answer["id"]
             self.assertTrue("REDACTED" in answer["question"])
+            pending = self.request("GET", "/api/data", {}, "GET /api/data pending ask")
+            cards = [card for card in pending["asks"] if card["id"] == self.ask_id]
+            self.assertTrue(len(cards) == 1 and "REDACTED" in cards[0]["project"])
+
+    def waiting_popup(self, app: aggregate.Application) -> None:
+        waiting = {**self.rows["claude"], "active": True, "state": "needs_input"}
+        with (
+            mock.patch.object(notifications, "is_quiet_hours", return_value=False),
+            mock.patch.object(notifications, "record_outcome"),
+        ):
+            app._notify_waits([waiting], {})
+        self.assertTrue(any("REDACTED" in detail for _, detail in self.popups))
 
     def terminal(self) -> None:
         session = "claude:" + self.rows["claude"]["sid"]
@@ -465,13 +535,44 @@ class RedactionCanaryTest(unittest.TestCase):
             settings, state.build_runtime_state(settings, started=time.time())
         )
 
+    def exercise_collections(
+        self, app: aggregate.Application, decoded_tools: set[tuple[str, str]]
+    ) -> None:
+        # Recollect the default view and collect the all-sessions variant.
+        # Subsequent handler refreshes can reuse the raw rows for that view.
+        collect = app._collect_harnesses
+        cache: dict[bool, Any] = {}
+        passes: list[bool] = []
+
+        def sample(*args: Any) -> Any:
+            show_all = args[2]
+            if len(passes) < 3:
+                cache[show_all] = collect(*args)
+                passes.append(show_all)
+            return copy.deepcopy(cache[show_all])
+
+        with mock.patch.object(app, "_collect_harnesses", sample):
+            self.check_collection(json.loads(app.collect_json(show_all=False)[1]))
+            app.state.snapshot.clear()
+            self.check_collection(self.request("GET", "/api/data", {}, "GET /api/data fresh"))
+            self.check_collection(self.request("GET", "/api/data", {"all": 1}, "GET /api/data all"))
+            self.assertEqual([False, False, True], passes)
+            self.waiting_popup(app)
+            self.exercise()
+            self.assertEqual(
+                decoded_tools,
+                {("claude", "title"), ("opencode", "tool"), ("droid", "encoded")}
+                | {(key, field) for key in fixture.TRANSCRIPTS for field in ("input", "output")},
+            )
+
     def test_reader_sees_no_planted_text_on_any_route_in_terminal_output_or_in_local_files(
         self,
     ) -> None:
+        self.status = {}
         self.found: Counter[str] = Counter()
         # A failed coverage witness must not hide an already detected leak.
         self.addCleanup(self.assertEqual, EXPECTED, self.found)
-        self.assertTrue(NEEDLE not in records.redact_secrets(fixture.MARKER))
+        self.assertTrue(NEEDLE not in records.redact_secrets(fixture.MARKER).casefold())
         with tempfile.TemporaryDirectory() as temp, contextlib.ExitStack() as stack:
             self.home = Path(temp) / "state"
             self.home.mkdir(mode=0o700)
@@ -481,12 +582,20 @@ class RedactionCanaryTest(unittest.TestCase):
                     os.environ, test_history.isolated_environment(str(self.home), temp), clear=True
                 )
             )
+            self.watch_writes(stack)
             app = self.application(stack, Path(temp))
             reading_policy.set_consent(app.config, True, now=time.time(), provider="claude")
             app.long_recovery_probes = (lambda _pid: False, lambda _pid: False)
             self.route = reading_route.resolve("claude", config=app.config)
             app.native_notifier = lambda _: ""
-            app.popup_notifier = lambda *_: None
+            self.popups: list[tuple[str, str]] = []
+
+            def deliver(title: str, detail: str) -> None:
+                self.popups.append((title, detail))
+                self.scan("popup title", title)
+                self.scan("popup detail", detail)
+
+            app.popup_notifier = deliver
             self.coordinator = observation.Observation(app)
             self.server = support.make_server(application=app, observation=self.coordinator)
             self.port = self.server.server_port
@@ -506,28 +615,7 @@ class RedactionCanaryTest(unittest.TestCase):
                 )
                 thread = support.serve_until_closed(self.server)
                 try:
-                    # Keep every downstream assembly live. The sweep mutates its
-                    # rows, so each refresh needs a fresh copy of the raw collection.
-                    collect = app._collect_harnesses
-                    collected = None
-
-                    def once(*args: Any) -> Any:
-                        nonlocal collected
-                        if collected is None:
-                            collected = collect(*args)
-                        return copy.deepcopy(collected)
-
-                    with mock.patch.object(app, "_collect_harnesses", once):
-                        self.check_collection(json.loads(app.collect_json(show_all=False)[1]))
-                        self.exercise()
-                        self.assertEqual(
-                            decoded_tools,
-                            {
-                                (key, field)
-                                for key in fixture.TRANSCRIPTS
-                                for field in ("input", "output")
-                            },
-                        )
+                    self.exercise_collections(app, decoded_tools)
                 finally:
                     app.state.streams.close_all()
                     self.coordinator.stop()
