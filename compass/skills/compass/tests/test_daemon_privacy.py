@@ -212,3 +212,31 @@ print("started")
                 fcntl.flock(handle, fcntl.LOCK_EX)
                 refused("busy")
         refused("unsupported")
+
+    def test_a_reader_keeps_the_cause_when_the_traceback_just_fits_the_log(self) -> None:
+        crash = 'raise RuntimeError("reading failed " + message)'
+        size = len(self.child(crash).rstrip("\n").encode()) + 1
+        for delta in (0, -1, 1):
+            with self.subTest(delta=delta):
+                self.log.write_bytes(b"." * (1048576 - size + delta - 1) + b"\n")
+                text = self.child(crash)
+                self.assertTrue("RuntimeError: reading failed " in text and "REDACTED" in text)
+                self.assertFalse("violet" + str(73291) in text)
+                self.assertLessEqual(len(text.encode()), 1048576)
+
+    def test_a_reader_gets_the_masked_cause_after_a_deep_stack_or_wide_message(self) -> None:
+        for deep in (True, False):
+            with self.subTest(deep=deep):
+                self.log.write_bytes(b"")
+                text = self.child(f"""
+if {deep}:
+    import traceback
+    stack = ["Traceback\\n"] + [" frame " + "x"*200 + "\\n"]*350
+    with mock.patch.object(traceback,"format_exception",return_value=stack+["ValueError: stopped " + message + "\\n"]):
+        sys.excepthook(ValueError,ValueError("stopped "+message),None)
+else:
+    raise ValueError("stopped " + message + " " + "界"*40000)
+""")
+                self.assertTrue("ValueError: stopped " in text and "REDACTED" in text)
+                self.assertFalse("violet" + str(73291) in text or "oversized" in text)
+                self.assertLessEqual(len(text.encode()), 65536)

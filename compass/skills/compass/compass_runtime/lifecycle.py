@@ -1021,7 +1021,7 @@ def _confirm_log(path: str) -> None:
 
 
 _LOG_LIMIT = 1 << 20
-_LINE_LIMIT = 65536
+_LINE_LIMIT = runtime_io.DAEMON_LINE_BYTES
 
 
 @contextlib.contextmanager
@@ -1138,7 +1138,7 @@ def daemon_redirect_stdio(log_file: str) -> None:
         reconfigure = getattr(stream, "reconfigure", None)
         if callable(reconfigure):
             with contextlib.suppress(Exception):
-                reconfigure(line_buffering=True)
+                reconfigure(encoding="utf-8", newline="\n", line_buffering=True)
 
 
 def daemon_announce(write_fd: int) -> None:

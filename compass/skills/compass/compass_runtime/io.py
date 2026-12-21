@@ -550,12 +550,30 @@ def value(value: object) -> str:
     return printable(value)
 
 
+DAEMON_LINE_BYTES = 65536
+
+
 def daemon_exception(kind: type[BaseException], error: BaseException, trace: Any) -> None:
     # A chain may span many writes. Mask it before splitting or bounding it,
     # and never let a broken formatter trigger Python's raw hook fallback.
     try:
         details = "".join(traceback.format_exception(kind, error, trace))
-        message = printable_text(records.redact_secrets(details))[:65536]
+        clean = (
+            printable_text(records.redact_secrets(details)).rstrip("\n").encode("utf-8", "replace")
+        )
+        budget = DAEMON_LINE_BYTES - 1  # print supplies the only terminator.
+        if len(clean) > budget:
+            # A deep stack must leave room for the final exception. Take
+            # both pieces from the masked chain, never from the raw error.
+            cause = clean.rfind(kind.__qualname__.encode() + b":")
+            if cause > budget // 2:
+                summary = clean[cause:][: budget // 2]
+                clean = (
+                    clean[: budget - len(summary) - 5].decode("utf-8", "ignore").encode()
+                    + b"\n...\n"
+                    + summary
+                )
+        message = clean[:budget].decode("utf-8", "ignore")
     except Exception:  # noqa: BLE001 - a failing hook exposes the original exception
         message = "Compass: exception details unavailable"
     with contextlib.suppress(Exception):
