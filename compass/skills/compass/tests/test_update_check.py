@@ -463,14 +463,24 @@ class StartupEntryPointTest(unittest.TestCase):
                 self.assertEqual(result, code)
                 self.assertEqual(out.count(self.hint), int(bool(expected)))
 
+    def test_a_reader_keeps_one_shot_stdout_with_an_inherited_child_flag(self) -> None:
+        windows = replace(self.config, os_name="nt")
+        with (
+            mock.patch.dict(os.environ, {"_COMPASS_DAEMON_CHILD": "1"}),
+            mock.patch.object(cli, "build_runtime", return_value=(windows, self.state)),
+            mock.patch.object(lifecycle, "daemon_redirect_stdio") as redirect,
+        ):
+            code, out, _ = run_main("--internal", "off")
+        self.assertTrue(code == 0 and out.strip() == "off" and not redirect.called)
+
     def test_windows_respawn_never_logs_a_hint_and_only_success_announces_one(self) -> None:
         windows = replace(self.config, os_name="nt")
 
         def spawn(_argv: list[str], **kwargs: Any) -> mock.Mock:
             # The child now owns redirection. Keep its output separate from
             # the parent without replacing this test process's descriptors.
-            self.assertEqual(subprocess.DEVNULL, kwargs["stdout"])
-            self.assertEqual(subprocess.DEVNULL, kwargs["stderr"])
+            self.assertEqual(subprocess.PIPE, kwargs["stdout"])
+            self.assertEqual(subprocess.STDOUT, kwargs["stderr"])
             with (
                 mock.patch.dict(os.environ, kwargs["env"], clear=True),
                 mock.patch.object(lifecycle, "daemon_redirect_stdio") as redirect,
@@ -479,8 +489,11 @@ class StartupEntryPointTest(unittest.TestCase):
                 contextlib.redirect_stderr(log),
             ):
                 child_code = cli.main(_argv[2:])
-                redirect.assert_called_once_with(str(log_path))
-            proc = mock.Mock(pid=99, returncode=child_code)
+                if child_code:
+                    redirect.assert_not_called()
+                else:
+                    redirect.assert_called_once_with(str(log_path))
+            proc = mock.Mock(pid=99, returncode=child_code, stdout=None)
             proc.poll.return_value = child_code or None
             return proc
 

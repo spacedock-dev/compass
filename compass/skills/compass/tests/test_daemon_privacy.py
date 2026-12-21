@@ -37,8 +37,16 @@ message = "password" + "=" + marker
             setup += """
 from dataclasses import replace
 config,state = cli.build_runtime(cli.build_parser().parse_args(["--port","4837"]),started=1)
-with mock.patch.object(cli,"build_runtime",return_value=(replace(config,os_name="nt"),state)), mock.patch.object(cli,"run_one_shot",return_value=1):
-    cli.main(["--port","4837"])
+with (
+    mock.patch.object(cli,"build_runtime",return_value=(replace(config,os_name="nt"),state)),
+    mock.patch.object(cli,"build_server"),
+    mock.patch.object(lifecycle,"start_refusal",return_value=None),
+    mock.patch.object(lifecycle,"serve",side_effect=lambda *a, **kw: kw["before_ready"]()),
+    mock.patch.object(cli.project_context,"sweep_codex_cuts"),
+    mock.patch.object(cli.observer,"sweep_claude_scratch"),
+    mock.patch.object(cli.observer,"sweep_reading_workdirs"),
+):
+    cli.main(["--port","4837","--no-events","--no-focus"])
 """
         else:
             setup += "lifecycle.daemon_redirect_stdio(sys.argv[1])\n"

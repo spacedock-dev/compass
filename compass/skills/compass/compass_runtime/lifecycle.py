@@ -1316,6 +1316,42 @@ def spawn_argv(config: RuntimeConfig, args: argparse.Namespace) -> list[str]:
     return argv
 
 
+def _capture_startup(stream: BinaryIO, log_file: str, result: queue.Queue[str]) -> None:
+    # A cue can cross a read boundary. Omit an oversized report as a
+    # whole and drain the rest so the starting child can still exit.
+    text = ""
+    try:
+        with stream:
+            data = stream.read(_LINE_LIMIT + 1)
+            if len(data) > _LINE_LIMIT:
+                text = "Compass: oversized diagnostic omitted"
+                while stream.read(_LINE_LIMIT):
+                    pass
+            elif data:
+                clean = records.redact_secrets(data.decode("utf-8", "replace"))
+                text = terminal_sessions.printable_text(clean).strip()
+        if text:
+            line = (text + "\n").encode("utf-8")
+            if len(line) > _LINE_LIMIT:
+                line = b"Compass: oversized diagnostic omitted\n"
+            with runtime_io.open_owner_append(log_file) as handle, _log_lock(handle):
+                _append_log(handle, line)
+    except OSError:
+        # A log refusal must still reach the launching terminal.
+        pass
+    finally:
+        result.put(text[-2000:])
+
+
+def _startup_output(proc: subprocess.Popen[bytes]) -> str:
+    result = getattr(proc, "startup_output", None)
+    if isinstance(result, queue.Queue):
+        with contextlib.suppress(queue.Empty):
+            if text := result.get(timeout=2):
+                return str(text)
+    return "(no output from this child)"
+
+
 def spawn_detached(
     config: RuntimeConfig, args: argparse.Namespace, log_file: str
 ) -> subprocess.Popen[bytes]:
@@ -1323,18 +1359,25 @@ def spawn_detached(
     creationflags = getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(
         subprocess, "CREATE_NEW_PROCESS_GROUP", 0
     )
-    # Only the child may own a log descriptor. Inheriting it here would
-    # bypass both the writer cap and the exception hooks during bootstrap.
-    del log_file
-    return subprocess.Popen(  # noqa: S603 — fixed argv from parsed flags, no shell
+    proc = subprocess.Popen(  # noqa: S603 — fixed argv from parsed flags, no shell
         spawn_argv(config, args),
         stdin=subprocess.DEVNULL,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
         env={**os.environ, "_COMPASS_DAEMON_CHILD": "1"},
         creationflags=creationflags,
         close_fds=True,
     )
+    # Transfer the pipe to its reader so Popen.__exit__ cannot close it
+    # underneath the last read. Each launch owns its own failure report.
+    if proc.stdout is not None:
+        stream, proc.stdout = proc.stdout, None
+        result: queue.Queue[str] = queue.Queue()
+        proc.startup_output = result  # type: ignore[attr-defined]
+        threading.Thread(
+            target=_capture_startup, args=(stream, log_file, result), daemon=True
+        ).start()
+    return proc
 
 
 def log_tail(log_file: str, limit: int = 2000) -> str:
@@ -1387,7 +1430,7 @@ def await_spawned(
             return (
                 (
                     f"Compass: the background server exited immediately "
-                    f"(code {proc.returncode}). Its output was:\n{log_tail(log_file)}"
+                    f"(code {proc.returncode}). Its output was:\n{_startup_output(proc)}"
                 ),
                 1,
             )

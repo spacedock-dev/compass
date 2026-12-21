@@ -9,6 +9,7 @@ import http.server
 import io
 import json
 import os
+import queue
 import select
 import shutil
 import signal
@@ -1485,6 +1486,37 @@ class CompassServerTest(support.RuntimeTestCase):
         ):
             self.assertIn(flag, argv)
 
+    def test_a_reader_sees_only_the_current_childs_masked_bootstrap_failure(self) -> None:
+        for previous, noisy in ((False, True), (True, True), (True, False)):
+            with self.subTest(previous=previous, noisy=noisy), tempfile.TemporaryDirectory() as tmp:
+                log = Path(tmp) / "compass-4837.log"
+                if previous:
+                    log.write_text("previous run\n")
+                script = "import sys; sys.exit(1)"
+                if noisy:
+                    script = """import sys
+print("current failure", "password"+"="+"violet"+str(73291),file=sys.stderr)
+sys.exit(1)
+"""
+                with (
+                    mock.patch.object(
+                        lifecycle, "spawn_argv", return_value=[sys.executable, "-c", script]
+                    ),
+                    mock.patch.object(lifecycle, "probe_port", return_value=("closed", None)),
+                    lifecycle.spawn_detached(cfg(), argparse.Namespace(), str(log)) as proc,
+                ):
+                    proc.wait(timeout=10)
+                    message, code = lifecycle.await_spawned(cfg(), proc, 4837, str(log), timeout=2)
+                self.assertEqual(code, 1)
+                self.assertFalse("previous run" in message)
+                if noisy:
+                    self.assertTrue("current failure" in message and "REDACTED" in message)
+                    text = log.read_text()
+                    self.assertTrue("current failure" in text and "REDACTED" in text)
+                    self.assertFalse("violet" + str(73291) in text + message)
+                else:
+                    self.assertTrue("no output" in message)
+
     def test_spawn_detached_uses_a_fixed_argv_and_detaching_flags(self) -> None:
         args = argparse.Namespace(
             port=4553,
@@ -1505,7 +1537,7 @@ class CompassServerTest(support.RuntimeTestCase):
         with tempfile.TemporaryDirectory() as tmp:
             log_file = os.path.join(tmp, "c.log")
             with mock.patch.object(subprocess, "Popen") as popen:
-                popen.return_value = mock.Mock(pid=321)
+                popen.return_value = mock.Mock(pid=321, stdout=None)
                 lifecycle.spawn_detached(cfg(), args, log_file)
         argv = popen.call_args.args[0]
         self.assertEqual(sys.executable, argv[0])
@@ -1536,8 +1568,10 @@ class CompassServerTest(support.RuntimeTestCase):
         health = {"ok": True, "pid": 999, "port": 4553, "started": 1.0}
         with tempfile.TemporaryDirectory() as tmp:
             log_file = os.path.join(tmp, "c.log")
-            Path(log_file).write_text("Compass: port 4553 is already in use.", encoding="utf-8")
+            result: queue.Queue[str] = queue.Queue()
+            result.put("Compass: port 4553 is already in use.")
             proc = mock.Mock(returncode=1, pid=777)
+            proc.startup_output = result
             proc.poll.return_value = 1
             with mock.patch.object(lifecycle, "probe_port", return_value=("compass", health)):
                 message, code = lifecycle.await_spawned(cfg(), proc, 4553, log_file, timeout=2)
@@ -1562,8 +1596,10 @@ class CompassServerTest(support.RuntimeTestCase):
         # cannot see the child's failed bind, so it shows the child's log.
         with tempfile.TemporaryDirectory() as tmp:
             log_file = os.path.join(tmp, "c.log")
-            Path(log_file).write_text("Compass: port 4553 is already in use.", encoding="utf-8")
+            result: queue.Queue[str] = queue.Queue()
+            result.put("Compass: port 4553 is already in use.")
             proc = mock.Mock(returncode=1)
+            proc.startup_output = result
             proc.poll.return_value = 1
             with mock.patch.object(lifecycle, "probe_port", return_value=("closed", None)):
                 message, code = lifecycle.await_spawned(cfg(), proc, 4553, log_file, timeout=2)

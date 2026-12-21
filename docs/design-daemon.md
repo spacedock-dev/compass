@@ -68,10 +68,12 @@ store path from `HOME`, and it would silently change how any relative path in th
 ## D-2: Windows re-spawns instead of forking, and waits to be sure
 
 There is no `fork`, so the parent starts a fresh copy of itself with
-`DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP` and all three streams on `DEVNULL` until
-the child sets up the same pipe after parsing its configuration. The parent waits for the child to become reachable, bounded by a named constant,
-`DAEMON_READY_TIMEOUT_SEC = 10`, polled against `/api/health`. If the child exits first, or the wait
-runs out, the parent prints the tail of its log and exits 1.
+`DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP` and null input. The parent captures this
+child's output through binding, masks it before logging and omits oversized reports. After
+binding the child connects to its own log writer. The parent waits for the child to become
+reachable, bounded by a named constant,
+`DAEMON_READY_TIMEOUT_SEC = 10`, polled against `/api/health`. If the child exits first, the parent
+reports its startup output or says there was none. Early exit and timeout both return 1.
 
 That wait is how Windows keeps D-1's promise. The parent cannot observe the child's `bind()`
 directly, so it observes the consequence, and a port conflict remains a message on the terminal
