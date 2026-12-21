@@ -265,8 +265,8 @@ def observation(row: Mapping[str, Any]) -> Observation | None:
         return None
     project = row.get("project")
     observed = {
-        "harness": str(harness),
-        "sid": str(sid),
+        "harness": _text(harness),
+        "sid": _text(sid),
         # Kept by the
         # [history contract](docs/security/local-state.md#local-history-the-session-history-store):
         # both panels group by this label and cannot be seeded without a grouping key. It is
@@ -275,8 +275,8 @@ def observation(row: Mapping[str, Any]) -> Observation | None:
         # authorized rather than trusted to be that already — a row whose
         # collector fell back to the encoded directory name carries a whole
         # home-relative path, which the never-list bans outright.
-        "project": _bounded_project(project) if isinstance(project, str) else "",
-        "state": str(state),
+        "project": _text(_bounded_project(project)) if isinstance(project, str) else "",
+        "state": _text(state),
         "last_activity": stamp,
         # The baseline an assessment is read against
         # ([DEC-15b](docs/design-reading-a-session.md#dec-15b-an-assessment-may-be-stored)).
@@ -377,11 +377,16 @@ def _finite(value: Any) -> float | None:
 
 def _text(value: Any) -> str:
     """One stored string, stripped of reordering characters and bounded."""
-    text = records.safe_text(value, FIELD_CAP_CHARS)
-    # safe_text can finish a marker past its limit. History promises a hard cap.
-    if len(text) > FIELD_CAP_CHARS:
-        return records.cut_text(text, FIELD_CAP_CHARS, len(text))[0]
-    return text
+    # Clipping can expose a new match at the end of the stored string.
+    # Compare and save only a form that a quiet reload will leave unchanged.
+    for _ in range(3):
+        text = records.safe_text(value, FIELD_CAP_CHARS)
+        if len(text) > FIELD_CAP_CHARS:
+            text = records.cut_text(text, FIELD_CAP_CHARS, len(text))[0]
+        if text == value:
+            return text
+        value = text
+    return "…REDACTED"
 
 
 def _entry(value: Any) -> Observation | None:
@@ -522,7 +527,7 @@ def load(
             retention_sec=config.history_retention_sec,
             max_bytes=cap,
         )
-        save(config, entries, diagnostic_sink=diagnostic_sink)
+        save(config, entries, diagnostic_sink=diagnostic_sink, expected=raw)
     return entries, reset
 
 
@@ -598,11 +603,17 @@ def _decode(raw: bytes) -> tuple[tuple[Observation, ...], str | None, bool]:
     return tuple(parsed), None, changed
 
 
+# On filesystems that emulate flock with process locks, sibling threads
+# also need to serialize their opens of the lock file.
+_WRITER = threading.Lock()
+
+
 def save(
     config: RuntimeConfig,
     entries: Iterable[Observation],
     *,
     diagnostic_sink: Callable[[str], object] = print,
+    expected: bytes | None = None,
 ) -> bool:
     """Write the store, reporting whether it reached disk.
 
@@ -621,15 +632,25 @@ def save(
     target = store_path(config)
     held = tuple(entries)
     try:
-        runtime_io.atomic_write_owner_only(target, _payload(held), root=str(config.state_home))
+        root = str(config.state_home)
+        with _WRITER, runtime_io.held_file_lock(target + ".lock", wait=0.5, root=root) as status:
+            if status == runtime_io.LOCK_HELD:
+                # A quiet repair only owns the bytes it decoded. A newer transition
+                # or a deletion supersedes that snapshot even across dashboards.
+                if expected is not None:
+                    with os.fdopen(runtime_io.open_regular(target, root=root), "rb") as current:
+                        if current.read(len(expected) + 1) != expected:
+                            return False
+                runtime_io.atomic_write_owner_only(target, _payload(held), root=root)
+                return True
     except (OSError, ValueError):
-        runtime_io.diag(
-            f"Compass: could not write the history store {runtime_io.value(target)}; "
-            "the board will open with no memory of this run",
-            diagnostic_sink,
-        )
-        return False
-    return True
+        pass
+    runtime_io.diag(
+        f"Compass: could not write the history store {runtime_io.value(target)}; "
+        "the board will open with no memory of this run",
+        diagnostic_sink,
+    )
+    return False
 
 
 # What makes one collection's row a new record rather than the same one again.

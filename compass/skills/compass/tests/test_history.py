@@ -592,6 +592,8 @@ class OwnerOnlyWriteTest(HistoryStoreTestCase):
             mock.patch.object(os, "replace", spy_replace),
         ):
             self.assertTrue(history.save(config, [], diagnostic_sink=self.diagnostics.append))
+        self.assertIn((target + ".lock", 0o600), opened)
+        opened.remove((target + ".lock", 0o600))
         self.assertEqual(1, len(opened))
         path, mode = opened[0]
         self.assertTrue(path.endswith(".tmp"), path)
@@ -2386,3 +2388,192 @@ class RedactedHistoryTest(HistoryStoreTestCase):
             with mock.patch.object(time, "time", return_value=5000):
                 self.assertIsNone(lane.notice())
         self.assertTrue(json.loads(path.read_bytes()).get("entries") == list(rows))
+
+    def test_reader_opening_old_history_keeps_a_transition_saved_during_repair(self) -> None:
+        config = self.config()
+        path = Path(history.store_path(config))
+        writer = history.Lane(config)
+        writer.record([loaded_row()], now=5000)
+        legacy = {
+            "harness": "claude",
+            "sid": "sid-1",
+            "project": "p" * 130 + "/" + "q" * 130,
+            "state": "working",
+            "last_activity": 1000,
+        }
+        raw = json.dumps({"v": 3, "entries": [legacy]}).encode()
+        path.write_bytes(raw)
+        decode = history._decode
+
+        def interleave(data):
+            result = decode(data)
+            writer.record([loaded_row("idle", last_activity=2000)], now=5000)
+            self.assertEqual(2, len(json.loads(path.read_bytes())["entries"]))
+            return result
+
+        with mock.patch.object(history, "_decode", interleave):
+            history.Lane(config).record([], now=5000)
+        reopened = history.Lane(config).record([], now=5000)
+        self.assertEqual(["working", "idle"], [entry["state"] for entry in reopened])
+        path.write_bytes(raw)
+        history.Lane(config).record([], now=5000)
+        self.assertEqual(256, len(json.loads(path.read_bytes())["entries"][0]["project"]))
+
+    def test_reader_reopening_an_unchanged_bounded_goal_gets_one_entry_and_one_write(self) -> None:
+        config = self.config()
+        parts = [
+            "AK" + "IA" + "Q" * 16,
+            "password=",
+            "Bearer ",
+            "token ",
+            " ",
+            "x",
+            "word",
+            "-",
+            ":",
+            "a" * 50,
+            "--password ",
+            "https://u:",
+            "@host",
+        ]
+        order = (
+            11,
+            6,
+            12,
+            1,
+            9,
+            2,
+            0,
+            5,
+            7,
+            9,
+            10,
+            12,
+            8,
+            6,
+            10,
+            12,
+            0,
+            9,
+            6,
+            0,
+            5,
+            10,
+            7,
+            12,
+            11,
+            5,
+            6,
+            11,
+            6,
+            7,
+            0,
+            3,
+        )
+        goal = records.safe_text("".join(parts[i] for i in order), 1000)
+        row = dict(
+            loaded_row(), project="team/my\trepo", annotation_goal=goal, annotation_line_1=goal
+        )
+        with mock.patch.object(history, "save", wraps=history.save) as save:
+            for _ in range(4):
+                entries = history.Lane(config).record([row], now=5000)
+                self.assertEqual(1, len(entries))
+                for field in ("annotation_goal", "annotation_line_1", "project"):
+                    value = entries[0][field]
+                    self.assertTrue(value and len(value) <= 256 and "Q" * 8 not in value, field)
+            self.assertEqual(1, save.call_count)
+            self.assertTrue(entries[0]["project"] == "team/my repo")
+
+    def test_reader_opens_clean_old_history_without_rewriting_missing_fields(self) -> None:
+        config = self.config()
+        path = Path(history.store_path(config))
+        row = {
+            "harness": "claude",
+            "sid": "s",
+            "project": "team/repo",
+            "state": "idle",
+            "last_activity": 1000,
+        }
+        for version in (1, 2, 3):
+            if version > 1:
+                row["annotation_output"] = "notes"
+            raw = json.dumps({"v": version, "entries": [row]}).encode()
+            path.write_bytes(raw)
+            with mock.patch.object(history, "save", wraps=history.save) as save:
+                self.assertEqual(1, len(history.Lane(config).record([], now=5000)))
+                save.assert_not_called()
+                self.assertTrue(path.read_bytes() == raw)
+        row["annotation_output"] = "before\u202eafter"
+        path.write_text(json.dumps({"v": 3, "entries": [row]}))
+        history.Lane(config).record([], now=5000)
+        saved = json.loads(path.read_bytes())["entries"][0]
+        self.assertTrue(
+            saved.get("annotation_line_1") == "before after" and "annotation_output" not in saved
+        )
+
+    def test_reader_gets_the_retention_boundary_on_the_first_repair_write(self) -> None:
+        config = self.config()
+        path = Path(history.store_path(config))
+        now = 2_000_000
+        first = now - config.history_retention_sec
+        for operation in ("notice", "record", "lane"):
+            with self.subTest(operation=operation):
+                rows = [
+                    {
+                        "harness": "claude",
+                        "sid": "s",
+                        "project": "x\ty",
+                        "state": "idle",
+                        "last_activity": t,
+                    }
+                    for t in (first - 1, first, now)
+                ]
+                path.write_text(json.dumps({"v": 3, "entries": rows}))
+                with mock.patch.object(history, "save", wraps=history.save) as save:
+                    if operation == "notice":
+                        with mock.patch.object(time, "time", return_value=now):
+                            history.Lane(config).notice()
+                    elif operation == "lane":
+                        history.Lane(config).record([], now=now)
+                    else:
+                        history.record(config, [], now=now)
+                    self.assertEqual(1, save.call_count)
+                self.assertEqual(
+                    [first, now],
+                    [e["last_activity"] for e in json.loads(path.read_bytes())["entries"]],
+                )
+
+    def test_reader_reopening_repaired_history_keeps_the_newest_entry_within_budget(self) -> None:
+        config = self.config(history_max_bytes=1000)
+        path = Path(history.store_path(config))
+        rows = [
+            {
+                "harness": "claude",
+                "sid": "s",
+                "project": "x\ty",
+                "state": "idle",
+                "last_activity": t,
+            }
+            for t in (1000, 1001, 1002)
+        ]
+        path.write_text(json.dumps({"v": 3, "entries": rows}))
+        with mock.patch.object(time, "time", return_value=5000):
+            history.Lane(config).notice()
+        self.assertLessEqual(path.stat().st_size, 1000)
+        self.assertEqual(
+            [1002], [e["last_activity"] for e in history.Lane(config).record([], now=5000)]
+        )
+
+    def test_reader_gets_a_diagnostic_when_notice_cannot_repair_the_store(self) -> None:
+        config = self.config()
+        row = {
+            "harness": "claude",
+            "sid": "s",
+            "project": "x\ty",
+            "state": "idle",
+            "last_activity": time.time(),
+        }
+        Path(history.store_path(config)).write_text(json.dumps({"v": 3, "entries": [row]}))
+        with mock.patch.object(runtime_io, "atomic_write_owner_only", side_effect=OSError):
+            history.Lane(config, diagnostic_sink=self.diagnostics.append).notice()
+        self.assertEqual(1, len(self.diagnostics))
