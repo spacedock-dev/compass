@@ -2625,7 +2625,11 @@ def open_owner_append(path: str, *, root: str | None = None) -> BinaryIO:
         )
         try:
             info = os.fstat(fd)
-            if not stat.S_ISREG(info.st_mode) or (os.name != "nt" and info.st_uid != os.getuid()):
+            if (
+                info.st_nlink != 1
+                or not stat.S_ISREG(info.st_mode)
+                or (os.name != "nt" and info.st_uid != os.getuid())
+            ):
                 raise OSError(errno.EPERM, "Log is not a privately owned regular file", path)  # noqa: TRY301 - close the admitted descriptor on refusal
             if os.name != "nt":
                 os.fchmod(fd, 0o600)

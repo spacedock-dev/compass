@@ -1,13 +1,19 @@
 from __future__ import annotations
 
+import contextlib
+import io
 import os
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
+
+from compass_runtime import cli, lifecycle
 
 from . import SKILL_DIR
+from .support import make_config
 
 
 class DaemonPrivacyTest(unittest.TestCase):
@@ -86,3 +92,56 @@ with mock.patch.object(runtime_io.records,"redact_secrets",side_effect=ValueErro
 """)
         self.assertFalse("violet" + str(73291) in text)
         self.assertTrue("details unavailable" in text)
+
+    def test_a_reader_gets_recent_output_within_the_cap_even_from_descriptor_two(self) -> None:
+        for windows in (False, True):
+            with self.subTest(windows=windows):
+                self.log.write_bytes(b"x" * 1050000)
+                text = self.child(
+                    """
+for _ in range(300):
+    os.write(2, b"z" * 4096 + b"\\n")
+os.write(1, b"end of diagnostics\\n")
+""",
+                    windows=windows,
+                )
+                self.assertLessEqual(self.log.stat().st_size, 1048576)
+                self.assertTrue(text.endswith("end of diagnostics\n"))
+
+    def test_a_reader_sees_legacy_errors_masked_before_the_startup_tail_cut(self) -> None:
+        marker = "violet" + str(73291)
+        self.log.write_text("password" + "=" + marker * 5)
+        self.assertFalse(marker in lifecycle.log_tail(str(self.log), 20))
+
+    def test_a_reader_forgets_all_stopped_ports_and_keeps_other_files(self) -> None:
+        config = make_config(state_home=str(self.home), state_dir=self.home)
+        names = [
+            "compass-4837.log",
+            "compass-4898.log",
+            "compass-04837.log",
+            "compass-0.log",
+            "compass-4837.log.lock",
+        ]
+        for name in names:
+            (self.home / name).touch()
+        with (
+            mock.patch.object(lifecycle, "instance_status", return_value={"state": "stopped"}),
+            contextlib.redirect_stdout(io.StringIO()),
+        ):
+            self.assertEqual(0, cli._forget(config, 4837))
+        self.assertEqual(
+            [False, False, True, True, True], [(self.home / n).exists() for n in names]
+        )
+
+    def test_a_reader_sees_cleanup_fail_on_a_log_link_without_losing_the_target(self) -> None:
+        config = make_config(state_home=str(self.home), state_dir=self.home)
+        other = self.home / "notes"
+        other.touch()
+        self.log.symlink_to(other)
+        with (
+            mock.patch.object(lifecycle, "instance_status", return_value={"state": "stopped"}),
+            contextlib.redirect_stdout(io.StringIO()) as output,
+        ):
+            self.assertEqual(1, cli._forget(config, 4837))
+        self.assertTrue(other.exists() and self.log.is_symlink())
+        self.assertTrue("could not forget daemon logs" in output.getvalue())

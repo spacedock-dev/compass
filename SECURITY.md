@@ -307,7 +307,7 @@ The posture rests on two invariants:
    session page and Goal history. Compass refuses edits and preserves the entire
    record through other saves and `--forget`.
 
-   `--forget` deletes session history, ends and summaries. It keeps all typed words,
+   `--forget` deletes daemon logs, session history, ends and summaries. It keeps all typed words,
    even revisions with invalid or missing numbers, and all readings and earlier
    departures. Clear the annotation to delete those together. Forget clears progress
    check history and discard records except on unmatched records, changed harness

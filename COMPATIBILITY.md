@@ -223,8 +223,7 @@ told about.
 
 The per-port state file and log live under `~/.compass`, one layout on every platform;
 `COMPASS_HOME` is authoritative when nonblank, the same rule the harness store relocation variables
-follow. Nothing ever removes or rotates the log, so `~/.compass` accumulates one log file per port
-indefinitely. See [`SECURITY.md`](SECURITY.md) for the written-paths contract.
+follow. Each log resets at 1 MiB. `--forget` removes stopped ports' logs. See [`SECURITY.md`](SECURITY.md) for the written-paths contract.
 
 Other notes:
 

@@ -39,7 +39,9 @@ per conversation, in the same directory and named in invariant 2 of [Scope](../.
 `statusline_hook.py` keeps `statusline-<harness>-<session>.json` per conversation, holding a
 state name and timestamp to post once per turn. The directory is `0o700`. Logs can hold local
 paths and tracebacks. Shutdown removes state and origin but keeps both locks and the log.
-A crash can leave all five files. Logs accumulate indefinitely.
+A crash can leave all five files. Compass masks recognized credentials in uncaught exceptions.
+Each log resets before a write would exceed 1 MiB. Lines over 64 KiB give way to a notice.
+`--forget` removes stopped ports' logs.
 
 A failed loopback probe cannot establish that a recorded dashboard is dead: a container can
 share this directory while having its own network and process namespace. The origin record
@@ -591,10 +593,8 @@ the branch that forwards flags to a respawned daemon, so a restart cannot re-ena
 disabled. With the store off nothing is written and nothing is read back: the board opens with no
 memory, exactly as it does today.
 
-`--forget` deletes the store and exits. It is a one-shot command, in the family of `--stop` and
-`--status` rather than the family of per-run switches, because what it does is not reversible by
-running the next command without it. It removes the file whether or not the store is enabled, and it
-adds no endpoint: nothing over the loopback port can delete history. It is refused while a dashboard
+`--forget` irreversibly deletes history even when disabled, then exits. No loopback route can
+delete history. Cleanup refuses while a dashboard
 answers on the port it names or any dashboard state file in the folder may still have a live writer.
 Every recorded writer must have matching machine, boot, network and process namespace evidence and
 a definitely absent process; a locally absent PID cannot establish death in another environment.

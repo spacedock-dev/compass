@@ -645,7 +645,8 @@ def build_parser() -> argparse.ArgumentParser:
         "--forget",
         action="store_true",
         help=(
-            "delete local observation stores and session summaries, and exit. Refused while a "
+            "delete daemon logs, local observation stores and session summaries, and exit. "
+            "Refused while a "
             "dashboard is running on --port, which would write it back"
         ),
     )
@@ -1115,6 +1116,13 @@ def _forget_stores(config: RuntimeConfig) -> int:
         else "Compass: could not forget reading permission; the store is unavailable",
         print,
     )
+    logs_forgotten = lifecycle.forget_logs(config)
+    runtime_io.diag(
+        "Compass: forgot daemon logs"
+        if logs_forgotten
+        else "Compass: could not forget daemon logs",
+        print,
+    )
     context_forgotten = context_windows.forget(config)
     runtime_io.diag(
         "Compass: forgot learned context limits"
@@ -1124,7 +1132,11 @@ def _forget_stores(config: RuntimeConfig) -> int:
     )
     return int(
         not (
-            permission_forgotten and parents_forgotten and context_forgotten and statuses_forgotten
+            logs_forgotten
+            and permission_forgotten
+            and parents_forgotten
+            and context_forgotten
+            and statuses_forgotten
         )
         or summary_outcome == "unwritable"
         or swept == annotation_store.FORGET_UNWRITABLE

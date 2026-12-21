@@ -234,7 +234,7 @@ discard markers with invalid times or accompanying revisions before retrying.
 | `--no-history` | Do not read or write observation history for this run. Existing history is left on disk. Does not disable the separate annotations or session-end store. |
 | `--no-annotations` | Do not read or write saved goals, expected outcome lines, readings or group labels for this run. The page offers no editable goal fields. Check progress remains visible but disabled with a reason. Existing annotations are left on disk. Does not govern the separate session-summary store. |
 | `--no-dismiss` | Do not read or write the handled-session store. Previously handled sessions return to the board and its dismiss control is unavailable for this run. |
-| `--forget` | A one-shot cleanup: delete observation history, recorded session ends, launcher parent declarations, stored session summaries, copied-correction digests, learned context limits, Work map item states and saved tracker status records; clear discard records and progress check history; store model calls as paused until Resume AI use and session summaries as off until you turn them on. Preserve the words and group labels you typed, unexpired model-spend timestamps and `compass-typed-presses.json`, which like those timestamps guards what a press may spend. Refused while a dashboard answers on the selected port or a state file lacks proof its writer is gone. The deletions are irreversible. [Everything it does](compass/skills/compass/reference/options.md#--forget-in-full). |
+| `--forget` | Delete daemon logs, observation history, recorded session ends, launcher parent declarations, stored session summaries, copied-correction digests, learned context limits, Work map item states and saved tracker status records; clear discard records and progress check history; store model calls as paused until Resume AI use and session summaries as off until you turn them on. Preserve the words and group labels you typed, unexpired model-spend timestamps and `compass-typed-presses.json`, which like those timestamps guards what a press may spend. Refused while a dashboard answers on the selected port or a state file lacks proof its writer is gone. The deletions are irreversible. [Everything it does](compass/skills/compass/reference/options.md#--forget-in-full). |
 
 A dashboard answering on the selected port or any state file without proof its writer is
 gone blocks all cleanup. Proof requires matching machine, boot, network and process
@@ -335,7 +335,7 @@ covers instance control and the stores addressed above; it is not a complete inv
 | File | Purpose |
 |---|---|
 | `compass-PORT.json` | Per-port instance state, including process identity and capabilities. |
-| `compass-PORT.log` | Detached instance output and diagnostics. |
+| `compass-PORT.log` | Daemon output, capped at 1 MiB per port. |
 | `footer/HARNESS-HASH.json` | One small file per Claude Code session for `--footer`: a count, harness names, monitor state, the published stored departure token, the last end reason and time, and a freshness time. Written by a running dashboard, removed when it stops. [What it holds](SECURITY.md#the-status-line-files). |
 | `compass-settings.json` | Reading limits and the saved daily update-check preference, shared by dashboards using this Compass home. In Settings, open Customize under How much a progress check reads. The stepped sliders show sizes in KB and save on release. Reset restores one default, and Reset all to recommended restores every limit to its default. |
 | `compass-internal.json` | Saved internal-use flag; changed by `--internal on` or `--internal off`. |
@@ -406,9 +406,8 @@ reported but permits serving, since the published state file still blocks `--for
 
 Diagnosis can exit `0` while reporting missing or unreadable stores; inspect its report.
 `--forget` reports each store separately. Exit `0` can include records Compass kept because it
-could not match them safely. If Compass cannot write the annotation file, it exits `1` and
-leaves that file unchanged. Other stores may already have changed. Check write access to the
-file and its folder, then run `--forget` again.
+could not match them safely. A failed log deletion or annotation write exits `1`. A failed write leaves
+annotations intact. Other stores may have changed. Check write access and retry.
 
 ## Examples
 
