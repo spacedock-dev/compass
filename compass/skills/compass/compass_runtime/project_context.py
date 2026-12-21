@@ -12797,6 +12797,23 @@ def _context_sessions(
     return analysis, [], "focused session", len(selected) - len(analysis)
 
 
+def _masked_selection(
+    sessions: Sequence[Mapping[str, Any]], project: str, focus: tuple[str, str] | None
+) -> str | None:
+    """Disambiguate a shared masked label only from the requested session."""
+    if records.SECRET_MARKER not in project:
+        return project
+    matching = [row for row in sessions if row.get("project") == project]
+    if len({row.get("project_key") or project for row in matching}) < 2:
+        return project
+    keys = {
+        str(row.get("project_key") or project)
+        for row in matching
+        if (row.get("harness"), row.get("sid")) == focus
+    }
+    return keys.pop() if len(keys) == 1 and project not in keys else None
+
+
 def _history_identity(
     sessions: Sequence[Mapping[str, Any]], project: str
 ) -> tuple[str, tuple[str, ...]]:
@@ -14894,6 +14911,10 @@ def collect(  # noqa: PLR0913, PLR0915 - the press's window rides beside the foc
     `sources.message_reach` says how far that got once the project cap has been applied.
     """
     sessions = [declared_sessions.model_row(row) for row in sessions]
+    requested = project
+    selected = _masked_selection(sessions, project, focus)
+    sessions = sessions if selected is not None else []
+    project = selected or requested
     analysis_sessions, omitted, scope, surrounding_active = _analysis_context_sessions(
         sessions, project, focus
     )
@@ -14901,7 +14922,9 @@ def collect(  # noqa: PLR0913, PLR0915 - the press's window rides beside the foc
     history_project, aliases = _history_identity(sessions, project)
     # An older board can submit a label that no longer matches any row.
     # Leave that request read-only, including a deferred goal publication.
-    safe_identity = records.redact_secrets(history_project) == history_project
+    safe_identity = (
+        selected is not None and records.redact_secrets(history_project) == history_project
+    )
     sources = {
         (str(row["harness"]), str(row["sid"]))
         for row in sessions
@@ -15055,7 +15078,7 @@ def collect(  # noqa: PLR0913, PLR0915 - the press's window rides beside the foc
     project_gate_rows, prepared = _project_peer_gate_context(config, state, sessions, project, None)
     gate_events.extend(project_gate_rows)
     briefings += prepared
-    history = semantic_history.read(config, state, history_project)
+    history = semantic_history.read(config, state, history_project) if safe_identity else {}
     replacements = _history_directions(
         config, transcript_paths, records.as_dict(history), [*events, *history_events]
     )
@@ -15115,7 +15138,7 @@ def collect(  # noqa: PLR0913, PLR0915 - the press's window rides beside the foc
             "max_prompt_bytes": observer.OBSERVER_MODEL_MAX_PROMPT_BYTES,
             "disclosure": observer_disclosure(),
         },
-        "project": project,
+        "project": requested,
         "focus": {
             "harness": focus[0],
             "sid": focus[1],

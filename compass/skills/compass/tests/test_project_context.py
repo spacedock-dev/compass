@@ -212,6 +212,15 @@ class ProjectContextTest(unittest.TestCase):
                 self.assertEqual(
                     expected, any(f["fact_id"] == "old" for f in result["semantic"]["facts"])
                 )
+            for sid, expected in (("root", True), ("different", False)):
+                result = project_context.collect(
+                    self.config, state, [one, two], label, now=self.NOW, focus=("codex", sid)
+                )
+                self.assertEqual(
+                    expected, any(f["fact_id"] == "old" for f in result["semantic"]["facts"])
+                )
+            project_context.collect(self.config, state, [one, two], label, now=self.NOW)
+            self.assertTrue(label not in json.loads(path.read_bytes())["projects"])
         self.assertTrue(old not in path.read_text())
         self.assertEqual(1, len(semantic_history.read(self.config, state, "git:first")["events"]))
 

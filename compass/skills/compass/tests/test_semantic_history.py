@@ -59,9 +59,7 @@ class SemanticHistoryTest(unittest.TestCase):
         path.write_text("{}")
         labels = ["team/" + "gh" + "p_" + letter * 36 for letter in "QR"]
         buckets = {label: {"events": [{"event_id": str(i)}]} for i, label in enumerate(labels)}
-        with patch.object(
-            json, "loads", return_value={"v": 1, "projects": buckets}
-        ):
+        with patch.object(json, "loads", return_value={"v": 1, "projects": buckets}):
             semantic_history.read(self.config, state, "git:one")
         saved = json.loads(path.read_bytes()).get("projects", {})
         self.assertEqual(2, len(saved))
