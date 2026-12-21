@@ -467,18 +467,19 @@ class StartupEntryPointTest(unittest.TestCase):
         windows = replace(self.config, os_name="nt")
 
         def spawn(_argv: list[str], **kwargs: Any) -> mock.Mock:
-            # Run the child entry point with the exact environment and log handle
-            # supplied to Popen; only the OS process creation and bind are faked.
-            log = io.TextIOWrapper(kwargs["stdout"], encoding="utf-8", write_through=True)
-            try:
-                with (
-                    mock.patch.dict(os.environ, kwargs.get("env", os.environ), clear=True),
-                    contextlib.redirect_stdout(log),
-                    contextlib.redirect_stderr(log),
-                ):
-                    child_code = cli.main(_argv[2:])
-            finally:
-                log.detach()
+            # The child now owns redirection. Keep its output separate from
+            # the parent without replacing this test process's descriptors.
+            self.assertEqual(subprocess.DEVNULL, kwargs["stdout"])
+            self.assertEqual(subprocess.DEVNULL, kwargs["stderr"])
+            with (
+                mock.patch.dict(os.environ, kwargs["env"], clear=True),
+                mock.patch.object(lifecycle, "daemon_redirect_stdio") as redirect,
+                log_path.open("a", encoding="utf-8") as log,
+                contextlib.redirect_stdout(log),
+                contextlib.redirect_stderr(log),
+            ):
+                child_code = cli.main(_argv[2:])
+                redirect.assert_called_once_with(str(log_path))
             proc = mock.Mock(pid=99, returncode=child_code)
             proc.poll.return_value = child_code or None
             return proc

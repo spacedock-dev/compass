@@ -12,6 +12,7 @@ from compass_runtime import (
     reading,
     records,
     session_summary,
+    summary_jobs,
 )
 
 from . import test_reading_final_call as final_tests
@@ -75,10 +76,26 @@ class ModelPrivacyTest(unittest.TestCase):
         phase.title.text = self.raw
         earlier = session_summary._earlier([mock.Mock(phases=[phase])], self.config)
         self.check_prompt(earlier)
-        self.check_prompt(goal_find.build_prompt([prompt], goal_cap=256))
-        self.check_prompt(live_monitor.build_prompt(self.raw, [turn]))
-        self.check_prompt(session_summary._prompt([line], 2, 2, earlier, self.config))
-        self.check_prompt(session_summary._lede_prompt([line], self.config))
+        summary = summary_jobs.ClaudeSummaryModel(mock.Mock(config=self.config), mock.Mock())
+        with mock.patch.object(observer, "claude_exec", return_value=("", "failed")) as send:
+            goal_find.find([prompt], reading.ClaudeReadingModel(self.config), goal_cap=256)
+            summary(
+                session_summary._prompt([line], 2, 2, earlier, self.config), output_cap_bytes=64
+            )
+            summary(session_summary._lede_prompt([line], self.config), output_cap_bytes=64)
+            self.assertEqual(3, send.call_count)
+            for call in send.call_args_list:
+                self.check_prompt(call.args[1])
+        prepared = mock.Mock(return_value=("", "failed"))
+        with (
+            mock.patch.object(live_monitor, "settings_refusal", return_value=""),
+            mock.patch.object(
+                observer, "prepare_claude_exec", return_value=contextlib.nullcontext(prepared)
+            ),
+            live_monitor.prepare(self.config) as monitor,
+        ):
+            monitor(live_monitor.build_prompt(self.raw, [turn]), output_cap_bytes=64)
+        self.check_prompt(prepared.call_args.args[0])
 
     def test_a_readers_pressed_and_unasked_checks_hide_the_words_at_both_clis(self) -> None:
         ledger = reading.build_ledger([_person("rule", 100, self.raw)], "claude", "s1")
