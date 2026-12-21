@@ -1130,15 +1130,17 @@ def daemon_redirect_stdio(log_file: str) -> None:
     atexit.register(_finish_log, worker)
     if worker.stdin is None:  # pragma: no cover - PIPE contract
         raise StateOwnershipError("Compass: missing daemon writer pipe.")
-    with worker.stdin as pipe:
-        writer = pipe.fileno()
-        os.dup2(writer, 1)
-        os.dup2(writer, 2)
+    # Changing the encoding can seek a stream originally backed by a
+    # regular file. Do that before replacing its descriptor with a pipe.
     for stream in (sys.stdout, sys.stderr):
         reconfigure = getattr(stream, "reconfigure", None)
         if callable(reconfigure):
             with contextlib.suppress(Exception):
                 reconfigure(encoding="utf-8", newline="\n", line_buffering=True)
+    with worker.stdin as pipe:
+        writer = pipe.fileno()
+        os.dup2(writer, 1)
+        os.dup2(writer, 2)
 
 
 def daemon_announce(write_fd: int) -> None:
