@@ -127,6 +127,8 @@ os.write(1, b"end of diagnostics\\n")
         names = [
             "compass-4837.log",
             "compass-4898.log",
+            "compass-65535.log",
+            "compass-65536.log",
             "compass-04837.log",
             "compass-0.log",
             "compass-4837.log.lock",
@@ -139,7 +141,7 @@ os.write(1, b"end of diagnostics\\n")
         ):
             self.assertEqual(0, cli._forget(config, 4837))
         self.assertEqual(
-            [False, False, True, True, True], [(self.home / n).exists() for n in names]
+            [False, False, False, True, True, True, True], [(self.home / n).exists() for n in names]
         )
 
     def test_a_reader_sees_cleanup_fail_on_a_log_link_without_losing_the_target(self) -> None:
@@ -248,3 +250,54 @@ else:
                 self.assertTrue("ValueError: stopped " in text and "REDACTED" in text)
                 self.assertFalse("violet" + str(73291) in text or "oversized" in text)
                 self.assertLessEqual(len(text.encode()), 65536)
+
+    def test_a_reader_keeps_exact_log_and_line_limits_and_sees_oversized_notices(self) -> None:
+        for size in (1048576, 1048577):
+            self.log.write_bytes(b"a" * size)
+            self.child("pass")
+            self.assertEqual(self.log.stat().st_size, size if size == 1048576 else 0)
+        text = self.child("""
+os.write(2,b"x"*65535+b"\\n")
+os.write(2,b"\\n")
+os.write(2,b"y"*65536+b"\\n")
+""")
+        self.assertTrue(text.startswith("x" * 65535 + "\n\n"))
+        self.assertTrue(text.endswith("oversized diagnostic omitted\n"))
+        self.assertFalse("y" in text)
+
+    def test_a_reader_sees_a_large_legacy_tail_only_within_the_log_cap(self) -> None:
+        self.log.write_bytes(b"." * (1048576 - 4) + b"done")
+        self.assertTrue(lifecycle.log_tail(str(self.log)).endswith("done"))
+        self.log.write_bytes(b"." * (1048576 - 3) + b"done")
+        self.assertTrue("oversized legacy log omitted" in lifecycle.log_tail(str(self.log)))
+
+    def test_a_reader_keeps_both_names_of_a_hard_link_when_forgetting(self) -> None:
+        config = make_config(state_home=str(self.home), state_dir=self.home)
+        self.log.touch()
+        alias = self.home / "notes"
+        alias.hardlink_to(self.log)
+        self.assertFalse(lifecycle.forget_logs(config))
+        self.assertTrue(self.log.exists() and alias.exists())
+
+    @unittest.skipUnless(os.name == "posix", "POSIX advisory lock")
+    def test_a_reader_can_start_after_brief_log_contention(self) -> None:
+        setup = """
+import sys
+from compass_runtime import lifecycle
+from compass_runtime import io as runtime_io
+real = runtime_io._try_lock
+def once(fd):
+    runtime_io._try_lock = real
+    raise BlockingIOError
+runtime_io._try_lock = once
+lifecycle.daemon_redirect_stdio(sys.argv[1])
+print("brief wait")
+"""
+        result = subprocess.run(
+            [sys.executable, "-c", setup, str(self.log)],
+            env={**os.environ, "PYTHONPATH": str(SKILL_DIR)},
+            capture_output=True,
+            timeout=15,
+            check=False,
+        )
+        self.assertTrue(result.returncode == 0 and "brief wait" in self.log.read_text())

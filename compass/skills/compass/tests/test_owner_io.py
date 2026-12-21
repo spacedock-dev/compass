@@ -437,6 +437,15 @@ class OwnerIoTest(unittest.TestCase):
         self.assertEqual(b"old new", path.read_bytes())
         self.assertEqual(0o644, stat.S_IMODE(path.stat().st_mode))
 
+    def test_a_reader_cannot_append_a_log_through_a_second_name(self) -> None:
+        path = self.root / "daemon.log"
+        original = self.root / "notes"
+        original.touch()
+        path.hardlink_to(original)
+        with self.assertRaises(OSError), runtime_io.open_owner_append(str(path)):
+            pass
+        self.assertEqual(original.stat().st_size, 0)
+
     @unittest.skipIf(os.name == "nt", "POSIX ownership")
     def test_atomic_write_refuses_foreign_target(self) -> None:
         target = self.root / "state.json"

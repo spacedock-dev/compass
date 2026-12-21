@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+import contextlib
 import os
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 from compass_runtime import cli, observer, project_context
@@ -71,3 +73,71 @@ class CodexCutCleanupTest(unittest.TestCase):
         self.start()
         for folder in (recent, extra, linked, public):
             self.assertTrue((folder / "0" / "rollout-synthetic.jsonl").exists())
+
+    def test_a_reader_keeps_foreign_linked_misnamed_and_misnumbered_copies(self) -> None:
+        foreign = self.cut()
+        with mock.patch.object(os, "geteuid", return_value=os.geteuid() + 1):
+            self.start()
+        self.assertTrue((foreign / "0" / "rollout-synthetic.jsonl").exists())
+        linked, misnamed, gap, other = (self.cut() for _ in range(4))
+        (self.root / "another").hardlink_to(linked / "0" / "rollout-synthetic.jsonl")
+        (misnamed / "1" / "rollout-synthetic.jsonl").rename(misnamed / "1" / "notes.jsonl")
+        (gap / "1").rename(gap / "2")
+        other = other.rename(self.root / "compass-codex-cut-other")
+        for folder in (linked, misnamed, gap, other):
+            self.old(folder)
+        self.start()
+        for folder in (linked, misnamed, gap, other):
+            self.assertTrue((folder / "0" / "rollout-synthetic.jsonl").exists())
+
+    def test_a_reader_keeps_replacements_at_every_step_of_cleanup(self) -> None:
+        for changed in range(4):
+            with self.subTest(changed=changed):
+                folder = self.cut()
+                leaf = folder / "0" / "rollout-synthetic.jsonl"
+                (folder / "1" / leaf.name).unlink()
+                (folder / "1").rmdir()
+                self.old(folder)
+                answers = [True] * 4
+                answers[changed] = False
+                with mock.patch.object(os.path, "samestat", side_effect=answers):
+                    self.start()
+                self.assertTrue(folder.exists())
+                self.assertEqual(leaf.exists(), changed < 3)
+                folder.rename(self.root / str(changed))
+
+    def test_a_reader_clears_three_copies_but_a_crowded_temp_folder_bounds_cleanup(self) -> None:
+        folder = self.cut()
+        (folder / "2").mkdir(mode=0o700)
+        self.old(folder)
+        self.start()
+        self.assertFalse(folder.exists())
+        candidate = SimpleNamespace(name="compass-codex-cut-abcdefgh")
+        other = SimpleNamespace(name="other")
+        for entries, expected in (([other] * 16383 + [candidate] * 2, 1), ([candidate] * 129, 128)):
+            with (
+                mock.patch.object(
+                    os, "scandir", return_value=contextlib.nullcontext(iter(entries))
+                ),
+                mock.patch.object(project_context, "_remove_old_cut") as remove,
+            ):
+                self.start()
+            self.assertEqual(remove.call_count, expected)
+
+    def test_a_reader_keeps_a_cut_with_more_than_256_children(self) -> None:
+        folder = self.cut()
+        entries = [SimpleNamespace(name=str(i)) for i in range(257)]
+        with (
+            mock.patch.object(
+                os,
+                "scandir",
+                side_effect=[
+                    contextlib.nullcontext(iter([SimpleNamespace(name=folder.name)])),
+                    contextlib.nullcontext(iter(entries)),
+                ],
+            ),
+            mock.patch.object(project_context, "_cut_leaf") as inspect_leaf,
+        ):
+            self.start()
+        self.assertEqual(inspect_leaf.call_count, 0)
+        self.assertTrue((folder / "0" / "rollout-synthetic.jsonl").exists())
