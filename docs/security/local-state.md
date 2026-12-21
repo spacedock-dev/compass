@@ -355,8 +355,8 @@ of decisions rather than a category.
 
 The reason the ban became an allowlist is that it was stricter than the product around it and the
 asymmetry was doing no work. The dashboard already publishes prompt text. Published text below owns
-the enumeration, and the carriers that reach the page raw are these ten: `title`, `last_prompt`, `state_detail`,
-`project_key`, `project_name`, `worktree`, `tasks[].subject`, `tasks[].activeForm`, `subagents[].name` and
+the enumeration, and the carriers that reach the page raw are these eleven: `title`, `last_prompt`, `state_detail`,
+`project`, `project_key`, `project_name`, `worktree`, `tasks[].subject`, `tasks[].activeForm`, `subagents[].name` and
 `subagents[].parent`. More reaches the page through `records.safe_text`, including the observer's
 derived goal and Codex's `title`, which is a prompt because Codex writes no generated title. And
 `GET /api/observe` already writes prompt-derived text to disk as a sidecar under
@@ -569,16 +569,16 @@ allowlist the exception is gone and the condition runs both ways for an allowlis
 derived two-segment project label is kept by the kept-list above while the never-list still bans
 the paths it is derived from.
 
-The store lives under Compass's own directory, next to the dismissals file, and is written the way
-that file and the state file are. It is opened owner-only with the mode in the `open` call, so it is
-never briefly world-readable, and it is written through a temp file and a rename, so a reader
-mid-write sees the old file or the new one. The mode is advisory, exactly as it is for the state
-file and the dismissal store: Windows ignores it, and root reads it either way.
+Compass keeps the store next to the dismissals file. It opens the temporary file owner-only
+and renames it into place. Readers see either complete copy and neither is briefly world-readable.
+Windows ignores the mode and root can read either copy.
 
-Retention is 14 days by default, with a size cap, and both are configurable. Eviction is by age
-first, oldest observation dropped first, so a session that fell out of the window cannot be brought
-back by raising the cap. The age window and the size cap bound the store together, and raising
-either does not stop the other applying.
+Compass masks every text field again on load. If a stored value changes, Compass rewrites the
+file even without a new transition. If the write fails, the board still shows the masked text.
+
+Retention is 14 days by default, with a size cap, and both are configurable. Compass drops
+expired observations first, then the oldest remaining ones until the file fits. Raising either
+limit leaves the other in force and cannot bring observations back.
 
 The store is on by default. A digest of what happened while the user was away exists only if the
 history was being kept before they left, and Compass already writes local state on the user's
@@ -853,8 +853,8 @@ rule in [Tool output in a Claude Code reading](readings.md#tool-output-in-a-clau
 
 A harness transcript records what the operator typed, verbatim, so if a key was ever pasted into a
 prompt the store holds it. The dashboard reads those stores and publishes prompt text. Named as
-fields rather than glossed, because a prose alias is a name no test can check, the carriers that reach the page raw are these ten: `title`, `last_prompt`, `state_detail`,
-`project_key`, `project_name`, `worktree`, `tasks[].subject`, `tasks[].activeForm`, `subagents[].name` and
+fields rather than glossed, because a prose alias is a name no test can check, the carriers that reach the page raw are these eleven: `title`, `last_prompt`, `state_detail`,
+`project`, `project_key`, `project_name`, `worktree`, `tasks[].subject`, `tasks[].activeForm`, `subagents[].name` and
 `subagents[].parent`. Those are the two tables in
 `aggregate`, and the instruction line's own `text` passes the same sweep beside them. It is a list
 of carriers rather than a list of every published string that could hold what the operator typed:
@@ -1078,7 +1078,8 @@ identities under the existing redaction identity rule; no history migration or s
 performed.
 
 The card, the browser notification body and the native popup are pixels, and a screenshot is what
-each of them risks. Two of the things carrying this text are files. The first is the observer
+each of them risks. Local history (`compass-history.json`) carries this text too and applies the
+current filter on reload. Another copy lives in the observer
 sidecar under `~/.compass/observer/`, one JSON file per session holding the derived goal, which is
 the operator's own words. Since goal provenance landed it holds two such lines rather than one: the published
 `goal` and the pre-model `deterministic_goal` the model arm would otherwise have overwritten. They
@@ -1088,7 +1089,7 @@ written owner-only through a temp file and a rename, so a reader mid-write sees 
 new one and neither is ever briefly world-readable. The mode is advisory and Windows ignores it, the
 same caveat the state file and the dismissal store carry.
 
-The second is the prototype's semantic-history store, `~/.compass/semantic-work-history.json`. It
+The prototype's semantic-history store, `~/.compass/semantic-work-history.json`,
 holds the operator's own directive as well as the assistant's answer, it is redacted on the way in
 and again on every read, and it is written owner-only through a temp file and a rename like the
 sidecar above. The Operator-cockpit prototype section has its fields and its deletion behaviour,

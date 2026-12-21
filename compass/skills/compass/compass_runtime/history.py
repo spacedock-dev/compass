@@ -31,8 +31,8 @@ from __future__ import annotations
 import json
 import math
 import os
-import re
 import threading
+import time
 from typing import TYPE_CHECKING, Any, Final, NotRequired, TypedDict, cast
 
 from compass_runtime import io as runtime_io
@@ -85,20 +85,6 @@ STORE_FILENAME: Final = "compass-history.json"
 # project label is capped at two segments by the collector that derives it, so
 # this is a ceiling on a tampered file rather than a bound any real value meets.
 FIELD_CAP_CHARS: Final = 256
-
-# C0, DEL and C1, the Arabic letter mark, the zero-width space, the two directional
-# marks, the line and paragraph separators, and the bidi embedding and isolate
-# ranges, mirroring `records._UNSAFE_CHARS`. Inlined
-# rather than imported because this module imports `config` and nothing else,
-# and the reason it is here at all is that these four strings reach the DOM
-# through `/api/data`: this file is one any local process could have replaced,
-# and a bidi mark in a project label reorders how the row renders around it. The
-# credential redaction `records.safe_text` also does is not repeated, and does
-# not need to be — every value written here came off a row that had already been
-# through it, so the only strings this guards are an attacker's own.
-_UNSAFE_CHARS = re.compile(
-    "[\x00-\x1f\x7f-\x9f\u061c\u200b\u200e\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069]+"
-)
 
 # Why the store reports which reset it was: a corruption reset may be the user's
 # disk, a version reset is ours, and one message for both hides the difference.
@@ -294,14 +280,8 @@ def observation(row: Mapping[str, Any]) -> Observation | None:
         "last_activity": stamp,
         # The baseline an assessment is read against
         # ([DEC-15b](docs/design-reading-a-session.md#dec-15b-an-assessment-may-be-stored)).
-        # Already redacted: `annotations.annotate` runs `records.safe_text`
-        # before it bounds, so what reaches this row has been through the
-        # redaction the contract's third condition requires, in the order it
-        # requires. `_text` here only strips reordering characters and applies
-        # this store's own cap: narrower than an outcome line's 800 and
-        # the goal's 1,000, so a long goal or line is kept here as its opening.
-        # The annotation store holds it whole; a change past this cut still
-        # records a transition through `annotation_revision`.
+        # A change past this store's shorter cut still records a transition
+        # through annotation_revision.
         "annotation_goal": _annotation_text(row.get("annotation_goal")),
         **_line_fields(row),
         "annotation_revision": _finite(row.get("annotation_revision")),
@@ -397,7 +377,11 @@ def _finite(value: Any) -> float | None:
 
 def _text(value: Any) -> str:
     """One stored string, stripped of reordering characters and bounded."""
-    return _UNSAFE_CHARS.sub(" ", str(value))[:FIELD_CAP_CHARS]
+    text = records.safe_text(value, FIELD_CAP_CHARS)
+    # safe_text can finish a marker past its limit. History promises a hard cap.
+    if len(text) > FIELD_CAP_CHARS:
+        return records.cut_text(text, FIELD_CAP_CHARS, len(text))[0]
+    return text
 
 
 def _entry(value: Any) -> Observation | None:
@@ -499,7 +483,12 @@ def evict(
     return tuple(kept[dropped:])
 
 
-def load(config: RuntimeConfig) -> tuple[tuple[Observation, ...], str | None]:
+def load(
+    config: RuntimeConfig,
+    *,
+    now: float | None = None,
+    diagnostic_sink: Callable[[str], object] = print,
+) -> tuple[tuple[Observation, ...], str | None]:
     """Every observation on disk, and which reset was needed to get there.
 
     A store that cannot be read is discarded rather than repaired, and the reason
@@ -523,7 +512,18 @@ def load(config: RuntimeConfig) -> tuple[tuple[Observation, ...], str | None]:
         return (), RESET_UNREADABLE
     if len(raw) > cap:
         return (), RESET_UNREADABLE
-    return _decode(raw)
+    entries, reset, changed = _decode(raw)
+    if changed:
+        entries = evict(
+            entries,
+            # A standalone read has no collection clock. Enforce the byte
+            # budget even there, leaving expiry to the recording lane.
+            now=now if now is not None else -math.inf,
+            retention_sec=config.history_retention_sec,
+            max_bytes=cap,
+        )
+        save(config, entries, diagnostic_sink=diagnostic_sink)
+    return entries, reset
 
 
 def _numeric(text: str) -> float:
@@ -544,8 +544,8 @@ def _numeric(text: str) -> float:
     return value
 
 
-def _decode(raw: bytes) -> tuple[tuple[Observation, ...], str | None]:
-    """The store's bytes as observations, or which reset they earned.
+def _decode(raw: bytes) -> tuple[tuple[Observation, ...], str | None, bool]:
+    """The store's bytes as observations, their reset reason and whether a stored value changed.
 
     Split from `load` so neither half sits on ruff's return-statement cap; the
     reasons are the contract's three, and each is returned rather than collapsed
@@ -567,9 +567,9 @@ def _decode(raw: bytes) -> tuple[tuple[Observation, ...], str | None]:
     # a live server down permanently once. The reachable copy is at
     # `Lane._open`, where removing it goes red.
     except (ValueError, RecursionError, OverflowError):
-        return (), RESET_UNREADABLE
+        return (), RESET_UNREADABLE, False
     if not isinstance(data, dict):
-        return (), RESET_UNREADABLE
+        return (), RESET_UNREADABLE, False
     version = data.get("v")
     # Enforced, unlike the dismissal store's: see SCHEMA_VERSION above. A
     # version this build knows is read rather than reset, and every other one
@@ -579,12 +579,23 @@ def _decode(raw: bytes) -> tuple[tuple[Observation, ...], str | None]:
     # tampered `{"v": true}` read as version 1 under the equality check this
     # replaced as readily as under the membership check.
     if isinstance(version, bool) or version not in READABLE_VERSIONS:
-        return (), RESET_VERSION
+        return (), RESET_VERSION, False
     entries = data.get("entries")
     if not isinstance(entries, list):
-        return (), RESET_UNREADABLE
-    parsed = [e for e in (_entry(value) for value in entries) if e is not None]
-    return tuple(parsed), None
+        return (), RESET_UNREADABLE, False
+    parsed = []
+    changed = False
+    for value in entries:
+        entry = _entry(value)
+        if entry is None:
+            continue
+        parsed.append(entry)
+        # Compare supplied fields only. Missing optional fields in older stores
+        # are defaults, while the old single outcome now lives in line one.
+        changed |= any(key in value and value[key] != text for key, text in entry.items())
+        if "annotation_output" in value:
+            changed |= value["annotation_output"] != entry["annotation_line_1"]
+    return tuple(parsed), None, changed
 
 
 def save(
@@ -722,7 +733,7 @@ def record(
     """
     if not config.history_enabled:
         return ()
-    held, _ = load(config)
+    held, _ = load(config, now=now, diagnostic_sink=diagnostic_sink)
     kept, changed = appended(
         held,
         rows,
@@ -775,7 +786,7 @@ class Lane:
         self._reset: str | None = None
         self._opened = False
 
-    def _open(self) -> None:
+    def _open(self, now: float | None = None) -> None:
         if self._opened:
             return
         # Latched before the read, not after it. `load` is bounded but it was
@@ -787,7 +798,7 @@ class Lane:
         # returns a reason.
         self._opened = True
         try:
-            self._entries, self._reset = load(self._config)
+            self._entries, self._reset = load(self._config, now=now, diagnostic_sink=self._sink)
         except (OSError, ValueError, RecursionError, OverflowError):
             self._entries, self._reset = (), RESET_UNREADABLE
 
@@ -821,7 +832,7 @@ class Lane:
         the file.
         """
         with self._lock:
-            self._open()
+            self._open(now)
             if not self._config.history_enabled:
                 return []
             self._forget_a_deleted_baseline()
@@ -840,7 +851,7 @@ class Lane:
     def notice(self) -> str | None:
         """Which reset this run opened with, or None if it opened cleanly."""
         with self._lock:
-            self._open()
+            self._open(time.time())
             return self._reset
 
 
