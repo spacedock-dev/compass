@@ -477,6 +477,7 @@ def write_state(
                 )
             if refusal := _start_refusal(config, port):
                 raise StateOwnershipError(refusal)  # noqa: TRY301 - refusal must escape the recoverable write error path
+            _confirm_log(log_path(config, port))
             runtime_io.atomic_write_owner_only(target, json.dumps(payload), root=config.state_home)
             published = True
             origin = {key: payload[key] for key in ("pid", "started", "port")}
@@ -1006,38 +1007,102 @@ def _worker_exception(args: threading.ExceptHookArgs) -> None:
         runtime_io.daemon_exception(args.exc_type, args.exc_value, args.exc_traceback)
 
 
+_daemon_log: os.stat_result | None = None
+
+
+def _confirm_log(path: str) -> None:
+    # Forget can finish between redirection and publication. While holding
+    # the folder lock, reconnect before announcing a now-unlinked writer.
+    if _daemon_log is not None:
+        with contextlib.suppress(FileNotFoundError):
+            if os.path.samestat(_daemon_log, os.lstat(path)):
+                return
+        daemon_redirect_stdio(path)
+
+
 _LOG_LIMIT = 1 << 20
 _LINE_LIMIT = 65536
 
 
-def _append_log(handle: BinaryIO, line: bytes) -> None:
-    # Competing starts can both open the same file before either publishes.
+@contextlib.contextmanager
+def _log_lock(handle: BinaryIO) -> Iterator[None]:
     fd = handle.fileno()
     if runtime_io._lock_fd(fd, 1.0) != runtime_io.LOCK_HELD:  # noqa: SLF001
-        return
+        raise StateOwnershipError("Compass: could not acquire the daemon log lock.")
     try:
-        if os.fstat(fd).st_size + len(line) > _LOG_LIMIT:
-            os.ftruncate(fd, 0)
-        if line:
-            handle.write(line)
+        yield
     finally:
         runtime_io._unlock_fd(fd)  # noqa: SLF001
 
 
-def _drain_log(reader: int, handle: BinaryIO) -> None:
-    # Never echo a logging failure to the same pipe. Keep consuming if the
-    # disk fills so the board cannot block on its own diagnostics.
-    with os.fdopen(reader, "rb") as stream, handle:
+def _append_log(handle: BinaryIO, line: bytes) -> None:
+    fd = handle.fileno()
+    if os.fstat(fd).st_size + len(line) > _LOG_LIMIT:
+        os.ftruncate(fd, 0)
+    if line:
+        os.lseek(fd, 0, os.SEEK_END)  # Windows byte-range locks seek to byte zero.
+        handle.write(line)
+
+
+def drain_log() -> int:
+    """Only the validated descriptor crosses into the detached writer."""
+    if not stat.S_ISFIFO(os.fstat(0).st_mode) or not stat.S_ISFIFO(os.fstat(2).st_mode):
+        return 1
+    info = os.fstat(1)
+    if (
+        not stat.S_ISREG(info.st_mode)
+        or info.st_nlink != 1
+        or (os.name != "nt" and (info.st_uid != os.getuid() or info.st_mode & 0o077))
+    ):
+        return 1
+    stream = sys.stdin.buffer
+    with os.fdopen(1, "ab", buffering=0, closefd=False) as handle, _log_lock(handle):
+        os.write(2, b"1")
         while line := stream.readline(_LINE_LIMIT + 1):
             if len(line) > _LINE_LIMIT:
                 while line and not line.endswith(b"\n"):
                     line = stream.readline(_LINE_LIMIT)
                 line = b"Compass: oversized diagnostic omitted\n"
+            # Keep draining on disk failure so the board cannot block.
             with contextlib.suppress(OSError):
                 _append_log(handle, line)
+    return 0
 
 
-def _finish_log(worker: threading.Thread) -> None:
+def _start_log_writer(handle: BinaryIO) -> subprocess.Popen[bytes]:
+    # Refuse unsupported locks in the launcher too. Only the writer holds
+    # the lock from its readiness byte through the last buffered write.
+    with _log_lock(handle):
+        _append_log(handle, b"")
+    worker = subprocess.Popen(  # noqa: S603 - this installation's launcher
+        terminal_client.launch_argv(),
+        stdin=subprocess.PIPE,
+        stdout=handle,
+        stderr=subprocess.PIPE,
+        env={**os.environ, "_COMPASS_DAEMON_CHILD": "writer"},
+        close_fds=True,
+        start_new_session=True,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+    )
+    if worker.stderr is None or worker.stdin is None:  # pragma: no cover - PIPE contract
+        raise StateOwnershipError("Compass: missing daemon writer pipe.")
+    ready: queue.Queue[bytes] = queue.Queue()
+
+    def wait_ready(response: BinaryIO) -> None:
+        with response:
+            ready.put(response.read(1))
+
+    threading.Thread(target=wait_ready, args=(worker.stderr,), daemon=True).start()
+    with contextlib.suppress(queue.Empty):
+        if ready.get(timeout=5) == b"1":
+            return worker
+    worker.stdin.close()
+    worker.kill()
+    worker.wait(timeout=2)
+    raise StateOwnershipError("Compass: could not start the daemon writer or acquire the log lock.")
+
+
+def _finish_log(worker: subprocess.Popen[bytes]) -> None:
     for stream in (sys.stdout, sys.stderr):
         with contextlib.suppress(Exception):
             stream.flush()
@@ -1046,7 +1111,8 @@ def _finish_log(worker: threading.Thread) -> None:
     for fd in (1, 2):
         with contextlib.suppress(OSError):
             os.dup2(0, fd)
-    worker.join(timeout=2)
+    with contextlib.suppress(subprocess.TimeoutExpired):
+        worker.wait(timeout=2)
 
 
 def daemon_redirect_stdio(log_file: str) -> None:
@@ -1057,17 +1123,17 @@ def daemon_redirect_stdio(log_file: str) -> None:
     sys.stderr.flush()
     with open(os.devnull, "rb") as devnull:
         os.dup2(devnull.fileno(), 0)
-    handle = runtime_io.open_owner_append(log_file)
-    _append_log(handle, b"")
-    reader, writer = os.pipe()
-    worker = threading.Thread(target=_drain_log, args=(reader, handle), daemon=True)
-    worker.start()
+    global _daemon_log  # noqa: PLW0603 - stdio belongs to this process
+    with runtime_io.open_owner_append(log_file) as handle:
+        worker = _start_log_writer(handle)
+        _daemon_log = os.fstat(handle.fileno())
     atexit.register(_finish_log, worker)
-    try:
+    if worker.stdin is None:  # pragma: no cover - PIPE contract
+        raise StateOwnershipError("Compass: missing daemon writer pipe.")
+    with worker.stdin as pipe:
+        writer = pipe.fileno()
         os.dup2(writer, 1)
         os.dup2(writer, 2)
-    finally:
-        os.close(writer)
     for stream in (sys.stdout, sys.stderr):
         reconfigure = getattr(stream, "reconfigure", None)
         if callable(reconfigure):

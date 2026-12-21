@@ -49,6 +49,10 @@ PROCESSES = {
         ("[self._executable, '-f', '/dev/null', '-S', self._socket, *arguments]",),
         "Same constructor-resolved tmux; child PATH is scrubbed.",
     ),
+    ("compass_runtime/lifecycle.py", "_start_log_writer"): (
+        ("terminal_client.launch_argv()",),
+        "This installation's absolute launcher drains a pipe to the validated log descriptor.",
+    ),
     ("compass_runtime/lifecycle.py", "spawn_detached"): (
         ("spawn_argv(config, args)",),
         "spawn_argv binds sys.executable, never a PATH binary.",

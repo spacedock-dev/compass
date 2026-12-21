@@ -1405,6 +1405,8 @@ def main(argv: Sequence[str] | None = None) -> int:  # noqa: PLR0912, PLR0915 â€
     exit is a returned code, so the CLI is callable from a test without
     catching SystemExit.
     """
+    if os.environ.get("_COMPASS_DAEMON_CHILD") == "writer" and not argv:
+        return lifecycle.drain_log()
     lifecycle.unignore_sigterm()
     parser = build_parser()
     args = parser.parse_args(argv)

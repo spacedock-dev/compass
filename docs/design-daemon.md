@@ -53,8 +53,10 @@ state write to leave a serving process hidden from `--forget` on another port. P
 parent's PID first would instead leave cleanup reasoning about the wrong process. The readiness
 pipe preserves the visible failure report while allowing publication in the child before binding.
 
-The child reads `stdin` from `os.devnull`. Both output descriptors feed a pipe so one writer
-can enforce the log cap even for native writes. Request, worker and main exception handlers
+The child reads `stdin` from `os.devnull`. Both output descriptors feed a separate
+writer process that drains accepted writes even if the daemon dies. Startup fails if the writer
+cannot lock the private log. Before publishing, the daemon checks under the folder lock that
+cleanup has left the same file in place and reconnects if needed. Request, worker and main exception handlers
 mask complete tracebacks before writing them. On exit the child closes both pipe writers
 and allows two seconds to drain pending output.
 

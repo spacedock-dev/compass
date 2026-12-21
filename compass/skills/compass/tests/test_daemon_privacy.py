@@ -6,6 +6,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -145,3 +146,69 @@ os.write(1, b"end of diagnostics\\n")
             self.assertEqual(1, cli._forget(config, 4837))
         self.assertTrue(other.exists() and self.log.is_symlink())
         self.assertTrue("could not forget daemon logs" in output.getvalue())
+
+    @unittest.skipUnless(os.name == "posix", "POSIX can unlink an open log")
+    def test_a_reader_can_reach_the_announced_log_after_cleanup_during_launch(self) -> None:
+        for windows in (False, True):
+            with self.subTest(windows=windows):
+                self.log.write_bytes(b"")
+                text = self.child(
+                    """
+import contextlib, io
+cfg,_=cli.build_runtime(cli.build_parser().parse_args(["--port","4837"]),started=1)
+with mock.patch.object(lifecycle,"instance_status",return_value={"state":"stopped"}),contextlib.redirect_stdout(io.StringIO()):
+    forgotten=cli._forget(cfg,4837)
+reader,writer=os.pipe()
+server=mock.Mock(application=None,observation=None,interaction_prototype=None)
+with mock.patch.object(lifecycle,"run_producer"),mock.patch.object(lifecycle.update_check,"start"):
+    lifecycle.serve(cfg,server,4837,started=1,announce_fd=writer)
+report,code=lifecycle.await_daemon(cfg,reader,4837,sys.argv[1],timeout=1)
+if not forgotten and not code and sys.argv[1] in report:
+    print("published after cleanup")
+""",
+                    windows=windows,
+                )
+                self.assertTrue("published after cleanup" in text)
+
+    def test_a_reader_keeps_the_last_diagnostic_after_an_abrupt_exit(self) -> None:
+        for ending in ("os._exit(3)", "os.kill(os.getpid(),9)"):
+            self.log.write_bytes(b"")
+            self.child('os.write(2,b"last diagnostic\\n")\n' + ending)
+            for _ in range(100):
+                if b"last diagnostic" in self.log.read_bytes():
+                    break
+                time.sleep(0.01)
+            self.assertTrue(b"last diagnostic" in self.log.read_bytes())
+
+    def test_a_reader_sees_a_clear_refusal_when_the_log_cannot_be_locked(self) -> None:
+        def refused(mode: str) -> None:
+            child = subprocess.run(
+                [
+                    sys.executable,
+                    "-c",
+                    """
+import sys
+from compass_runtime import lifecycle
+from compass_runtime import io as runtime_io
+if sys.argv[2]=="unsupported":
+    runtime_io._lock_fd=lambda *args: runtime_io.LOCK_UNSUPPORTED
+lifecycle.daemon_redirect_stdio(sys.argv[1])
+print("started")
+""",
+                    str(self.log),
+                    mode,
+                ],
+                env={**os.environ, "PYTHONPATH": str(SKILL_DIR)},
+                capture_output=True,
+                timeout=10,
+                check=False,
+            )
+            self.assertTrue(child.returncode != 0 and b"log lock" in child.stderr)
+
+        if os.name == "posix":
+            import fcntl  # noqa: PLC0415 - POSIX only
+
+            with self.log.open("ab") as handle:
+                fcntl.flock(handle, fcntl.LOCK_EX)
+                refused("busy")
+        refused("unsupported")
