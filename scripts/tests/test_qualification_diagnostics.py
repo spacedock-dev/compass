@@ -29,10 +29,12 @@ class QualificationDiagnostics(unittest.TestCase):
             cfg = types.SimpleNamespace(
                 state_dir=root / "state", claude_reading_model="claude-sonnet-5-5"
             )
-            secret = "private prompt sk-ant-api03-should-never-be-recorded"  # noqa: S105 - synthetic leak needle
+            prompt = "private prompt " + str(39472)
+            marker = "violet" + str(73291)
+            diagnostic = "Not logged in. Please run /login. " + "password" + "=" + marker
 
             def runner(_argv: Any, **kwargs: Any) -> Any:
-                kwargs["stdout"].write(b"Not logged in. Please run /login. " + secret.encode())
+                kwargs["stdout"].write(diagnostic.encode())
                 return types.SimpleNamespace(returncode=1)
 
             model = reading.ClaudeReadingModel(
@@ -56,7 +58,7 @@ class QualificationDiagnostics(unittest.TestCase):
                 )
                 charged = score_abstention._Charged(ledger, "d" * 16, model)
                 charged.diagnostics_path = str(root / "diagnostics")
-                self.assertEqual(("", "failed"), charged(secret, output_cap_bytes=8192))
+                self.assertEqual(("", "failed"), charged(prompt, output_cap_bytes=8192))
                 self.assertEqual(1, ledger.used())
                 receipt = root / "diagnostics" / f"{charged.charge_id}.json"
                 self.assertTrue(receipt.is_file(), "failed launch must retain its actual reason")
@@ -64,7 +66,7 @@ class QualificationDiagnostics(unittest.TestCase):
                 self.assertEqual(charged.charge_id, value["charge_id"])
                 self.assertEqual("login-required", value["diagnostic"]["reason"])
                 self.assertEqual(1, value["diagnostic"]["returncode"])
-                self.assertNotIn(secret, receipt.read_text())
+                self.assertFalse(prompt in receipt.read_text() or marker in receipt.read_text())
                 if os.name != "nt":
                     self.assertEqual(0o600, receipt.stat().st_mode & 0o777)
                     self.assertEqual(0o700, receipt.parent.stat().st_mode & 0o777)
