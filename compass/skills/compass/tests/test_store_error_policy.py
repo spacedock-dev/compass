@@ -127,7 +127,6 @@ class StoreErrorFormatterTest(RuntimeTestCase):
             self.assertTrue("REDACTED" in stored and stored.endswith(" trailing"))
             self.assertFalse(marker in diagnostics.render_diagnosis(report))
 
-
     def test_message_limit_applies_to_sqlite_and_other_exception_classes(self) -> None:
         _, state = make_runtime()
         for error_type in (sqlite3.OperationalError, ValueError, AttributeError):

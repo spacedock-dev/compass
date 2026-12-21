@@ -132,6 +132,10 @@ connections; SQLite still reopens by pathname. Quiet-hours files also use strict
 and the configured window comes from the server's runtime environment. OpenCode and Pi capability
 reads add `O_NOFOLLOW` where supported, retaining nonblocking opens and regular-file checks.
 
+On a locked read Compass masks recognized credentials in annotation prose, even in held rows.
+It leaves IDs and unknown fields alone. It skips repairs that would change which rows it can
+read or exceed the file limit. Diagnosis never repairs notes.
+
 Daemon logs tighten existing owned files to `0o600`. Annotation, observer sidecar,
 semantic history, delivery, departure and session-end saves and status-line memos use unique,
 exclusively created `0o600` temporary files, then replace the target atomically. POSIX creation and
@@ -593,7 +597,7 @@ the branch that forwards flags to a respawned daemon, so a restart cannot re-ena
 disabled. With the store off nothing is written and nothing is read back: the board opens with no
 memory, exactly as it does today.
 
-`--forget` irreversibly deletes history even when disabled, then exits. No loopback route can
+`--forget` deletes the store and exits. This is irreversible even with history off. No loopback route can
 delete history. Cleanup refuses while a dashboard
 answers on the port it names or any dashboard state file in the folder may still have a live writer.
 Every recorded writer must have matching machine, boot, network and process namespace evidence and

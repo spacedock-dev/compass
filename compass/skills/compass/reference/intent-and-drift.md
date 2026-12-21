@@ -42,13 +42,19 @@ shows only the short id. Select the session again before retrying. Compass check
 the id again before saving. If the transcript is missing, has changed ids or
 shares its prefix with another file, Compass cannot
 match the notes safely. The same applies to older notes without a full id. Compass
-keeps the notes on disk and refuses to show or change them. Keep a copy of your
+keeps the notes on disk and refuses to show them or accept edits. Keep a copy of your
 goal outside Compass.
 
 For every harness, Compass refuses to show, save or discard notes if the session id
 reaches 64 characters, contains a redaction marker or changes when masked or trimmed.
-Even a trailing space can make two ids look alike. Compass leaves existing notes
-intact. Keep a copy outside Compass.
+Even a trailing space can make two ids look alike. Compass keeps existing notes.
+Keep a copy outside Compass.
+
+One exception applies throughout, including to held notes and unreadable readings.
+On a locked read Compass replaces recognized credentials in known text fields with
+a mask on disk. This adds no revision. It leaves identifiers and unknown fields
+alone. A repair that would change which records are held or exceed the store
+limit is skipped. `--diagnose` never rewrites notes.
 
 If a Codex file starts naming a different session, the new session gets none
 of the old session's notes. While the dashboard remembers the original file,
@@ -89,7 +95,7 @@ was ever visible to Compass, the note may belong to another session.
 Saving preserves extra fields on notes and existing discard records. Discard
 leaves none of the note's extra fields on the new record. If two records share
 a session id in the same harness or two different revisions share a number,
-Compass keeps those records intact and refuses edits to them.
+Compass keeps those records and refuses edits to them.
 
 If the file contains `Infinity`, `-Infinity`, `NaN` or a number such as `1e400`
 that overflows to infinity, Compass leaves it untouched. Back up and repair
@@ -117,7 +123,7 @@ words, or a list saved without the revision it was drafted against, and nothing 
 fit the store even alone, so nothing was written and nothing is held), `untrusted` (the store
 file exists and could not be read whole, so nothing was written over it, and the page says so
 in place of "nothing typed" until the file is moved or repaired) or `unreadable` (this session's
-own entry cannot be read, so Compass keeps it as it was). A save may send `origins`, the saved
+own entry cannot be read, so Compass keeps it subject to the masking rule above). A save may send `origins`, the saved
 position each line came from, so two lines that share text each keep their own source.
 The page draws a different sentence for each, and re-saving the same words never mints a revision.
 

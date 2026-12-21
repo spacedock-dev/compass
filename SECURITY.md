@@ -224,7 +224,9 @@ The posture rests on two invariants:
    whole is never written over: every save answers `untrusted` until it can be, because a write would keep
    only what this build could read, and the board says the file could not be read rather than
    showing every session as one nobody typed against. A session whose own entry this build cannot
-   read is kept as it was, and a save, adoption or discard of it answers `unreadable`. Every write
+   read stays held. A save, adoption or discard of it answers `unreadable`. The one exception
+   to preserving held text is [credential masking on read](docs/security/local-state.md).
+   Every write
    holds an OS lock on the selected annotation filename plus `.lock` beside the file across its read, its check
    and its rename (`flock` on POSIX, `msvcrt.locking` on Windows), so two dashboards sharing one
    Compass home cannot write an older copy over a newer save or reuse a revision number: a write
@@ -304,7 +306,7 @@ The posture rests on two invariants:
    refuses saves and clears if the session id has 64 characters or more, contains
    a redaction marker or changes under masking, control removal or trimming.
    These ids cannot prove ownership. Unmatched records stay off the board,
-   session page and Goal history. Compass refuses edits and preserves the entire
+   session page and Goal history. Compass refuses edits and preserves the
    record through other saves and `--forget`.
 
    `--forget` deletes daemon logs, session history, ends and summaries. It keeps all typed words,

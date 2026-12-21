@@ -961,6 +961,9 @@ def _locked_store(
             if held == runtime_io.LOCK_UNSUPPORTED:
                 _name_unlockable(config, diagnostic_sink)
             store = _read_store(config)
+            # Forget (state=None) has its own exact-source deletion contract.
+            if state is not None and held == runtime_io.LOCK_HELD and config.annotations_enabled:
+                store = _repair_locked(config, store, diagnostic_sink)
             if state is not None:
                 withheld = _check_codex(config, state, store, target)
                 if withheld and store.source:
@@ -2047,19 +2050,107 @@ class _Store(NamedTuple):
     originals: dict[tuple[str, str], dict[str, Any]] | None = None
 
 
-def load(config: RuntimeConfig) -> tuple[Annotation, ...]:
-    """Every annotation this run may read, or none if there is none to trust.
+# Descend only into known prose. IDs, source references and extensions may
+# look like credentials but changing them could reassign a note or citation.
+_PROSE = {
+    "root": {"entries": "rows"},
+    "rows": {"": "row"},
+    "row": {
+        "group": "text",
+        "revisions": "revisions",
+        "assessment": "assessment",
+        "prior_departures": "priors",
+    },
+    "revisions": {"": "revision"},
+    "revision": {"goal": "text", "output": "text", "lines": "lines"},
+    "lines": {"": "line"},
+    "line": {"text": "text"},
+    "assessment": {
+        "stamp": "text",
+        "cutoff": "text",
+        "criteria": "criteria",
+        "goal_verdict": "verdict",
+    },
+    "verdict": {"path": "text"},
+    "priors": {"": "prior"},
+    "prior": {"criterion": "criterion"},
+    "criterion": {"clause": "text", "detail": "text"},
+}
 
-    The flag gate and nothing else. `_read` is the file, and `forget` needs the
-    file whether or not this run reads annotations (DRC-4565).
-    """
+
+def _prose_spans(source: str, start: int, kind: str) -> Iterator[tuple[int, int, str]]:
+    fields = _PROSE.get(kind, {})
+    if source[start] != ("[" if "" in fields else "{"):
+        return
+    for key, _, pos, end, value in _json_members(source, start):
+        child = "criterion" if kind == "criteria" else fields.get(key)
+        if child == "text":
+            if isinstance(value, str):
+                masked = records.redact_secrets(value)
+                if masked != value:
+                    yield pos, end, json.dumps(masked)
+        elif child is not None:
+            yield from _prose_spans(source, pos, child)
+
+
+def _masked_source(store: _Store) -> str | None:
+    if not store.trusted or not store.source:
+        return None
+    # Preserve spelling, duplicate fields and even records beyond the display cap.
+    parts: list[str] = []
+    cursor = 0
+    try:
+        source = store.source.decode("utf-8")
+        for start, end, replacement in _prose_spans(source, source.index("{"), "root"):
+            parts.extend((source[cursor:start], replacement))
+            cursor = end
+    except (ValueError, RecursionError):
+        return None
+    if not parts:
+        return None
+    parts.append(source[cursor:])
+    return "".join(parts)
+
+
+def _repair_locked(config: RuntimeConfig, store: _Store, sink: Callable[[str], None]) -> _Store:
+    """Only under the OS lock. Never apply an unlocked snapshot or run eviction."""
+    source = _masked_source(store)
+    if source is None:
+        return store
+    raw = source.encode()
+    rows = _envelope(raw, config.annotation_read_cap_bytes)
+    if rows is not None:
+        repaired = _parse_entries(config, rows, raw=raw)
+        # Two conflicting revision numbers could become identical after masking.
+        # A repair must never make a refused record readable.
+        if (
+            len(repaired.kept_raw) == len(store.kept_raw)
+            and _repair_shape(store) == _repair_shape(repaired)
+            and _write(config, (), swept=source, diagnostic_sink=lambda _: None)
+        ):
+            return repaired
+    sink("Compass: could not mask stored annotation text. Compass will retry on the next read.")
+    return store
+
+
+def _repair_shape(store: _Store) -> list[tuple[str, str, bool]]:
+    return [(row["harness"], row["sid"], bool(row.get("refused"))) for row in store.entries]
+
+
+def load(config: RuntimeConfig) -> tuple[Annotation, ...]:
+    """Only an actual repair warrants making a lock file on this read path."""
     if not config.annotations_enabled:
         return ()
-    return _read(config)
+    store = _read_store(config)
+    if _masked_source(store) is not None and store_path(config) not in _writing():
+        with _store_locks(config, None, wait=_REFRESH_LOCK_WAIT_SECONDS, make_home=False) as held:
+            if held == runtime_io.LOCK_HELD:
+                store = _repair_locked(config, _read_store(config), print)
+    return store.entries
 
 
 def _read(config: RuntimeConfig) -> tuple[Annotation, ...]:
-    """Every annotation on disk, or none if there is none to trust."""
+    """Every annotation on disk, without attempting repair."""
     return _read_store(config).entries
 
 
@@ -2818,6 +2909,8 @@ def refresh(
         # read is the one it always was: this process's own saves cannot run
         # beside it either.
         store = _read_store(config)
+        if create_lock and held == runtime_io.LOCK_HELD:
+            store = _repair_locked(config, store, print)
         _check_codex(config, state, store, scan=codex_scan)
         state.annotations = _stored(store.entries)
         state.annotations_trusted = store.trusted

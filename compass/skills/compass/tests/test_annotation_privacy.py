@@ -1,0 +1,123 @@
+from __future__ import annotations
+
+import contextlib
+import json
+import tempfile
+import unittest
+from dataclasses import replace
+from pathlib import Path
+from unittest import mock
+
+from compass_runtime import annotations as notes
+from compass_runtime import io as runtime_io
+from compass_runtime import records
+
+from .support import make_runtime
+
+
+class AnnotationPrivacyTest(unittest.TestCase):
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        self.config, self.state = make_runtime(state_home=str(root), state_dir=root)
+        self.path = Path(notes.store_path(self.config))
+        self.marker = "violet" + str(73291)
+        self.words = "keep " + "password" + "=" + self.marker
+        self.raw = json.dumps(self.words)
+        self.mask = json.dumps(records.redact_secrets(self.words))
+        self.source = (
+            '{"entries":[{"harness":"pi","sid":"moon","revisions":[{"n":1,"goal":'
+            + self.raw
+            + "}]}]}"
+        )
+        self.path.write_text(self.source)
+
+    def test_a_reader_opening_an_old_goal_masks_disk_once_without_a_revision(self) -> None:
+        with mock.patch.object(
+            runtime_io, "atomic_write_owner_only", wraps=runtime_io.atomic_write_owner_only
+        ) as write:
+            entries = notes.load(self.config)
+            self.assertTrue(self.path.read_text() == self.source.replace(self.raw, self.mask))
+            self.assertEqual(1, len(entries[0]["revisions"]))
+            self.assertEqual(1, write.call_count)
+            notes.refresh(self.config, self.state)
+            self.assertEqual(1, write.call_count)
+
+    def test_a_readers_held_rows_and_refused_reading_keep_everything_except_marked_words(
+        self,
+    ) -> None:
+        source = r"""{"entries":[
+          {"harness":"pi","sid":"moon","group":X,"revisions":[{"n":1,"output":X,"goal":"ordinary"}],
+           "assessment":{"criteria":{"goal":{"detail":X,"clause":X}}}},
+          {"harness":"pi","sid":"held","discarded":0,"extra":{"text":"\u0061","x":1e1},
+           "revisions":[{"n":1,"n":2,"goal":X,"lines":[{"text":X,"source":"unknown"}]}]},
+          {"harness":"pi","sid":"repeat","revisions":[{"n":1,"goal":X},{"n":1,"goal":"different"}]}
+        ]}""".replace("X", self.raw)
+        self.path.write_text(source)
+        entries = notes.refresh(self.config, self.state)
+        self.assertTrue(self.path.read_text() == source.replace(self.raw, self.mask))
+        self.assertTrue(entries[0].get("refused"))
+        self.assertEqual(1, len(entries))
+        notes.annotate(self.config, self.state, "pi", "other", goal="keep")
+        after = self.path.read_text()
+        self.assertFalse(self.marker in after)
+        self.assertTrue(r'"text":"\u0061","x":1e1' in after)
+        self.assertTrue('"n":1,"n":2' in after)
+
+    def test_a_reader_can_diagnose_without_rewriting_then_retry_a_failed_repair(self) -> None:
+        Path(notes.lock_path(self.config)).touch()
+        notes.refresh(self.config, self.state, create_lock=False)
+        self.assertTrue(self.path.read_text() == self.source)
+        with mock.patch.object(
+            runtime_io,
+            "held_file_lock",
+            return_value=contextlib.nullcontext(runtime_io.LOCK_DENIED),
+        ):
+            notes.refresh(self.config, self.state)
+        self.assertTrue(self.path.read_text() == self.source)
+        with (
+            mock.patch.object(runtime_io, "atomic_write_owner_only", side_effect=OSError),
+            mock.patch("builtins.print"),
+        ):
+            entries = notes.refresh(self.config, self.state)
+            self.assertFalse(self.marker in entries[0]["revisions"][0]["goal"])
+        self.assertTrue(self.path.read_text() == self.source)
+        notes.refresh(self.config, self.state)
+        self.assertFalse(self.marker in self.path.read_text())
+
+    def test_a_readers_competing_save_survives_a_load_time_repair(self) -> None:
+        original = notes._read_store
+
+        def raced(_config: object) -> notes._Store:
+            store = original(self.config)
+            if "moon" in self.path.read_text():
+                self.path.write_text(self.source.replace("moon", "star"))
+            return store
+
+        with mock.patch.object(notes, "_read_store", side_effect=raced):
+            notes.load(self.config)
+        self.assertTrue("star" in self.path.read_text())
+        self.assertFalse(self.marker in self.path.read_text())
+
+    def test_a_reader_never_loses_a_hold_or_exceeds_the_limit_to_repair_a_note(self) -> None:
+        limited = replace(self.config, annotation_read_cap_bytes=len(self.source.encode()))
+        with mock.patch("builtins.print"):
+            notes.load(limited)
+        self.assertTrue(self.path.read_text() == self.source)
+        conflict = self.source.replace(
+            "}]}]}", '},{"n":1,"goal":' + self.raw.replace("violet", "orange") + "}]}]}"
+        )
+        self.path.write_text(conflict)
+        with mock.patch("builtins.print"):
+            notes.load(self.config)
+        self.assertTrue(self.path.read_text() == conflict)
+
+    def test_a_reader_saving_another_session_cannot_restore_marked_held_text(self) -> None:
+        source = self.source.replace(
+            '"goal":', '"lines":[{"source":"unknown","text":"keep"}],"goal":'
+        )
+        self.path.write_text(source)
+        notes.annotate(self.config, self.state, "pi", "other", goal="save this")
+        self.assertFalse(self.marker in self.path.read_text())
+        self.assertTrue("REDACTED" in self.path.read_text())
