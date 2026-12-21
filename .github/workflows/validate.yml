@@ -77,6 +77,7 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}
         run: |
           python3 -m compass.skills.compass.tests.test_redaction_corpus --compare-base
+          python3 -m compass.skills.compass.tests.test_redaction_prose --compare-base
       # Both modules are in the script suite, which the gate runs whenever it runs the Python
       # suites, so these copies run only when it does not. A failed or missing answer is not
       # `true`, so they fail open, as the dashboard suite below does.

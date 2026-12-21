@@ -599,6 +599,10 @@ class RedactionRunsTest(unittest.TestCase):
         self.assertEqual(QUEUE_BASE_REF, sample["env"]["BASE_REF"])
         self.assertEqual(GROUP_HEAD, sample["env"]["HEAD_SHA"])
         self.assertIn(command + " --compare-base", sample["run"])
+        self.assertIn(
+            "python3 -m compass.skills.compass.tests.test_redaction_prose --compare-base",
+            sample["run"],
+        )
         floor = _workflow("quality-gate.yml")["jobs"]["runtime-floor"]["steps"]
         nightly = next(step for step in floor if command in step.get("run", ""))
         self.assertEqual(
