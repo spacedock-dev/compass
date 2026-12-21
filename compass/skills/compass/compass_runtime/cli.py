@@ -1420,6 +1420,8 @@ def main(argv: Sequence[str] | None = None) -> int:  # noqa: PLR0912, PLR0915 â€
     validate_frontend_args(parser, args)
     config, state = build_runtime(args, started=started)
 
+    if config.os_name == "nt" and runtime_environ().get("_COMPASS_DAEMON_CHILD") == "1":
+        lifecycle.daemon_redirect_stdio(lifecycle.log_path(config, args.port))
     one_shot = run_one_shot(args, config, state)
     if one_shot is not None:
         return one_shot

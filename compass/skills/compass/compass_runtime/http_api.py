@@ -394,6 +394,14 @@ class CompassHTTPServer(ThreadingHTTPServer):
     # Hooks do not retry, so leave room for a full burst before an accept runs.
     request_queue_size = 256
 
+    def handle_error(self, request: Any, client_address: Any) -> None:
+        # socketserver consumes these exceptions before the worker hook sees them.
+        error = sys.exception()
+        if error is not None and sys.excepthook is runtime_io.daemon_exception:
+            runtime_io.daemon_exception(type(error), error, error.__traceback__)
+        else:
+            super().handle_error(request, client_address)
+
     # Every connection costs a thread and a descriptor for as long as it lives. Most of the
     # long-lived ones are bounded already: 8 SSE streams (`stream_max_clients`),
     # 8 terminal sockets (INTERACTION_STREAM_LIMIT), 8 kept Paseo connections

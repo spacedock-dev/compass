@@ -15,6 +15,7 @@ import shlex
 import stat
 import sys
 import time
+import traceback
 import unicodedata
 from dataclasses import dataclass, field
 from enum import StrEnum
@@ -547,6 +548,18 @@ def open_sqlite_read_only(path: str, state: RuntimeState) -> sqlite3_types.Conne
 def value(value: object) -> str:
     """Untrusted diagnostic text as one terminal-safe line."""
     return printable(value)
+
+
+def daemon_exception(kind: type[BaseException], error: BaseException, trace: Any) -> None:
+    # A chain may span many writes. Mask it before splitting or bounding it,
+    # and never let a broken formatter trigger Python's raw hook fallback.
+    try:
+        details = "".join(traceback.format_exception(kind, error, trace))
+        message = printable_text(records.redact_secrets(details))[:65536]
+    except Exception:  # noqa: BLE001 - a failing hook exposes the original exception
+        message = "Compass: exception details unavailable"
+    with contextlib.suppress(Exception):
+        print(message, file=sys.stderr, flush=True)
 
 
 def diag(message: str, sink: Callable[[str], object]) -> None:

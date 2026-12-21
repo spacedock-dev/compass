@@ -965,6 +965,11 @@ def fork_daemon(
     return ("daemon", write_fd)
 
 
+def _worker_exception(args: threading.ExceptHookArgs) -> None:
+    if args.exc_type is not SystemExit and args.exc_value is not None:
+        runtime_io.daemon_exception(args.exc_type, args.exc_value, args.exc_traceback)
+
+
 def daemon_redirect_stdio(log_file: str) -> None:
     """Point stdio at the log, once there is nothing left to say on the terminal.
 
@@ -972,6 +977,8 @@ def daemon_redirect_stdio(log_file: str) -> None:
     traceback go to fd 1 and 2 directly, and those are exactly the output a
     detached failure leaves behind.
     """
+    sys.excepthook = runtime_io.daemon_exception
+    threading.excepthook = _worker_exception
     sys.stdout.flush()
     sys.stderr.flush()
     with open(os.devnull, "rb") as devnull:

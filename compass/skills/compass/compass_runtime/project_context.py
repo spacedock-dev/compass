@@ -10907,7 +10907,7 @@ def _old_private(info: os.stat_result, before: float) -> bool:
 
 
 def _cut_entries(parent: int, limit: int) -> list[str]:
-    names = []
+    names: list[str] = []
     with os.scandir(parent) as entries:
         for entry in entries:
             if len(names) >= limit:
