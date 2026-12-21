@@ -126,10 +126,65 @@ class InlineCredentialsStayMasked(unittest.TestCase):
                 assert title is not None
                 self.assert_masked(title)
 
-    def test_complete_overbound_markup_withholds_arguments_without_reusing_raw_words(self) -> None:
-        raw = command("note <em>" + "harmless " * 2000 + "</em>")
-        self.assertEqual("/review …REDACTED", transcripts.prompt_title(self.config, raw))
-        self.assertEqual("/review …REDACTED", transcripts.command_direction(self.config, raw))
+    def test_a_reader_sees_a_long_reply_even_with_one_late_tag(self) -> None:
+        opening = "The tests passed."
+        for tag in ("<b>", "<a ", "<code>", "<i>"):
+            for size in (16384, 16385):
+                text = (opening + " ordinary words" * 1200)[: size - len(tag) - 6] + tag + " Done."
+                for shown in (
+                    records.redact_secrets(text),
+                    records.redact_clip(text, 256),
+                    records.safe_text(text, 256),
+                    records.mask_prose(text),
+                ):
+                    self.assertTrue(shown.startswith(opening))
+                self.assertTrue(records.redact_secrets(text).endswith(" Done."))
+        event = project_context._agent_message_event(
+            self.config,
+            {
+                "type": "assistant",
+                "timestamp": "2026-10-01T12:00:00Z",
+                "message": {
+                    "role": "assistant",
+                    "content": [
+                        {"type": "text", "text": opening + " ordinary words" * 1500 + " <b> Done."}
+                    ],
+                },
+            },
+            "claude",
+            "owned-session",
+        )
+        assert event is not None
+        self.assertTrue(event[project_context.AGENT_WORDS_FIELD].startswith(opening))
+        page = project_context.for_page({"events": [event]})["events"][0]
+        self.assertNotIn(project_context.AGENT_WORDS_FIELD, page)
+        self.assertEqual(opening, page["title"])
+
+    def test_a_reader_keeps_the_words_around_a_long_split_value_and_attribute(self) -> None:
+        body = "Orchid" + "River" + str(123456)
+        prefix = "Release notes. "
+        for insert in ("<b>", '<a title="a > b">', "<!-- <code> -->", "<i>\u200b"):
+            split = "pass" + insert + "word=" + body
+            attribute = '<code title="password=' + body + '">'
+            value = prefix + split + " ordinary words " * 1400 + attribute + " Done."
+            for shown in (
+                records.redact_secrets(value),
+                records.safe_text(value, len(value)),
+                records.mask_prose(value),
+                records.redact_clip(value, len(value)),
+            ):
+                self.assertTrue(shown.startswith(prefix) and shown.endswith(" Done."))
+                self.assertTrue(body not in shown)
+                self.assertGreaterEqual(shown.count(records.SECRET_MARKER), 2)
+            self.assertTrue(body[:6] not in records.redact_clip(value, len(prefix + split) - 2))
+
+    def test_a_reader_keeps_complete_long_command_arguments(self) -> None:
+        words = "note <em>" + "harmless " * 2000 + "</em>"
+        raw = command(words)
+        self.assertTrue(
+            (transcripts.prompt_title(self.config, raw) or "").startswith("/review note <em>")
+        )
+        self.assertTrue(transcripts.command_direction(self.config, raw) == "/review " + words)
 
     def test_a_complete_direction_keeps_every_value_when_masking_expands_the_words(self) -> None:
         words = " ".join(["pwd=abc"] * 40)
@@ -263,17 +318,19 @@ class InlineCredentialsStayMasked(unittest.TestCase):
             with self.subTest(value=value):
                 self.assertEqual(value, records.redact_secrets(value))
 
-    def test_markup_above_the_scan_bound_is_withheld_without_a_raw_tail(self) -> None:
+    def test_readers_see_a_long_message_without_a_raw_tail(self) -> None:
         value = "ordinary words " * 2000 + f"rotate {SPLITS[0]} today"
-        self.assertEqual(records.SECRET_MARKER, records.redact_secrets(value))
+        shown = records.redact_secrets(value)
+        self.assertTrue(shown.startswith("ordinary words ") and shown.endswith(" today"))
+        self.assertTrue("EXAMPLE" not in shown and records.SECRET_MARKER in shown)
         plain = "ordinary words " * 2000
         self.assertEqual(plain, records.redact_secrets(plain))
 
-    def test_an_oversized_unfinished_attribute_is_refused_in_an_owned_process(self) -> None:
+    def test_a_reader_keeps_the_opening_before_an_oversized_unfinished_attribute(self) -> None:
         script = (
             "from compass_runtime import records; "
-            "value=\"<em title='\"+'x'*1000000; "
-            "assert records.redact_secrets(value)==records.SECRET_MARKER"
+            "value=\"Opening. <em title='\"+'x'*1000000; "
+            "shown=records.redact_secrets(value); assert shown.startswith('Opening. ') and shown.endswith(records.SECRET_MARKER)"
         )
         result = subprocess.run(
             [sys.executable, "-c", script],

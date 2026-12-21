@@ -137,6 +137,31 @@ def read_snapshot(data: str) -> dict[str, str]:
     return rows
 
 
+def check_long_messages(cases: list[str]) -> None:
+    # Main withheld these messages outright. Even spellings visible on every
+    # short surface must stay private here. Batch them to keep the PR run small.
+    for offset in range(0, len(cases), 512):
+        batch = cases[offset : offset + 512]
+        lines = [spelling(case)[0] for case in batch]
+        raw = (
+            "Opening. <b> "
+            + "ordinary words " * 1100
+            + "\n"
+            + "\n".join(lines)
+            + "\nEnd of the examples. Closing."
+        )
+        for shown in (
+            records.redact_secrets(raw),
+            records.redact_clip(raw, len(raw) * 2),
+            records.safe_text(raw, len(raw) * 2),
+            records.mask_prose(raw),
+        ):
+            if not (shown.startswith("Opening.") and shown.endswith("Closing.")):
+                raise AssertionError(f"Lost surrounding text in batch {offset}")
+            if not hidden(shown, ("Orchid", "River", "Birch")):
+                raise AssertionError(f"Newly visible long message value in batch {offset}")
+
+
 def check_corpus(
     *, seed: int | None = None, update: bool = False, compare_base: bool = False
 ) -> None:
@@ -164,6 +189,7 @@ def check_corpus(
     for case, bits in results.items():
         compare(case, expected[case], bits)
         agree(case, bits if update else expected[case], bits)
+    check_long_messages(cases)
     if update:
         SNAPSHOT.write_text(json.dumps(results, indent=2) + "\n", encoding="utf-8")
 

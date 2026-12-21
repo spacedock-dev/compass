@@ -955,6 +955,23 @@ class CodexQualificationSourceTest(unittest.TestCase):
                 )
                 self.assertEqual([], sources.content_refusal(self.config, case, str(path)))
 
+    def withhold_long_screen(
+        self, body: dict[str, Any], case: dict[str, Any], position: str
+    ) -> None:
+        # A single tag used to force withholding. Prove this screen is now
+        # readable, then simulate a refusal only at the assembled-screen boundary.
+        rendered = marker._render_intent_case(body, case, position)
+        self.assertGreater(len(rendered), 16384)
+        self.assertTrue("Document the HTML <em> element." in rendered)
+        screen = marker._screen_text
+
+        def withheld(text: str) -> str:
+            if len(text) > 16384 and "Document the HTML <em> element." in text:
+                return "…REDACTED"
+            return screen(text)
+
+        self.enterContext(mock.patch.object(marker, "_screen_text", withheld))
+
     def test_a_wholly_withheld_screen_collects_no_judgments(self) -> None:
         root = self.home / "codex/sessions"
         path = rollout(root / "2026/11/07")
@@ -974,6 +991,7 @@ class CodexQualificationSourceTest(unittest.TestCase):
         self.freeze_at_cli(spec, cases_path)
         body = marker._load(str(cases_path))
         (case,) = body["cases"]
+        self.withhold_long_screen(body, case, "1/1")
         with contextlib.redirect_stdout(io.StringIO()) as withheld:
             self.assertFalse(marker._show_mark_case(body, case, "1/1"))
         self.assertEqual("…REDACTED\n", withheld.getvalue())
@@ -1006,6 +1024,7 @@ class CodexQualificationSourceTest(unittest.TestCase):
             {**fact, "fact_id": f"fact-{i}", "summary": "x" * 180} for i in range(100)
         ]
         body: dict[str, Any] = {"v": marker.FORMAT_CODEX, "cases": [ordinary, withheld]}
+        self.withhold_long_screen(body, withheld, "2/2")
         with contextlib.redirect_stdout(io.StringIO()) as rendered:
             self.assertFalse(marker._show_mark_case(body, withheld, "2/2"))
         self.assertEqual("…REDACTED\n", rendered.getvalue())

@@ -1606,10 +1606,10 @@ class KeyAssignmentAdmissionTest(unittest.TestCase):
                     self.assertNotIn(value, records.safe_text(text, 1000))
                     self.assertNotIn(value, records.mask_prose(text))
 
-    def test_oversized_markup_with_controls_stays_fully_masked(self) -> None:
-        text = "\x00" + "<a " * 5462 + "sort_key: column123"
-        self.assertEqual([], records._ordinary_key_name_spans(text))
-        self.assertEqual("…REDACTED", records.mask_prose(text))
+    def test_readers_keep_a_structural_name_across_long_markup_and_controls(self) -> None:
+        text = "<a " * 5462 + "so\x00rt_key: column123"
+        self.assertTrue(records.mask_prose(text).endswith("column123"))
+        self.assertTrue(records.safe_text(text, len(text)).endswith("column123"))
 
     def test_a_long_invisible_run_keeps_an_ordinary_key_readable(self) -> None:
         for hidden in ("\u200b", "\u200c"):
@@ -1824,9 +1824,6 @@ class HiddenCharactersInsideACredentialTest(unittest.TestCase):
         self.assertEqual(expected, records.safe_text(text, 4_000))
 
     def test_long_text_with_a_joiner_is_read_rather_than_withheld(self) -> None:
-        # The 16,384-character bound withholds long text holding an element tag, because that
-        # grammar is quadratic over unclosed starts. Joiners and comments are linear, so a long
-        # transcript with an emoji in it is read, not replaced by a marker.
         lead = "x " * 9_000
         emoji = "\U0001f468\u200d\U0001f4bb"
         text = f"{lead}{emoji} rotate {_key(chr(0x200D))} <!-- done -->"
@@ -4219,6 +4216,20 @@ class CutTextTest(unittest.TestCase):
 class HiddenCredentialTimeTest(unittest.TestCase):
     # Measures process CPU bounds for hostile hidden-character redaction.
     REAL_TIME_TESTS = True
+
+    def test_readers_can_open_dense_or_unfinished_markup_in_linear_time(self) -> None:
+        if sys.gettrace() is not None or "coverage" in sys.modules:
+            self.skipTest("timed without a tracer only")
+        for unit in ("<a title='", '<b title=">"><!-- <b> -->\u200b', "<a "):
+            elapsed = []
+            for count in (16000, 32000):
+                raw = unit * count + "<code> Done."
+                started = time.process_time()
+                spans = records._markup_spans(raw)
+                elapsed.append(time.process_time() - started)
+                self.assertEqual((len(raw) - 12, len(raw) - 6), spans[-1])
+            self.assertLess(elapsed[1], 4.0)
+            self.assertLess(elapsed[1], 3 * elapsed[0] + 0.1)
 
     def test_a_million_hidden_prefix_characters_are_redacted_within_four_cpu_seconds(self) -> None:
         if sys.gettrace() is not None or "coverage" in sys.modules:
