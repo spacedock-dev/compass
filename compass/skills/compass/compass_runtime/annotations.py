@@ -31,6 +31,7 @@ The module map and dependency rules are in docs/design-runtime-architecture.md.
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import json
 import math
 import os
@@ -2088,7 +2089,10 @@ def _prose_spans(source: str, start: int, kind: str) -> Iterator[tuple[int, int,
             if isinstance(value, str):
                 masked = records.redact_secrets(value)
                 if masked != value:
-                    yield pos, end, json.dumps(masked)
+                    # Escaping ordinary UTF-8 can force eviction on the next
+                    # save. Only lone surrogates need JSON escapes here.
+                    replacement = json.dumps(masked, ensure_ascii=False)
+                    yield pos, end, replacement.encode("utf-8", "backslashreplace").decode()
         elif child is not None:
             yield from _prose_spans(source, pos, child)
 
@@ -2112,10 +2116,17 @@ def _masked_source(store: _Store) -> str | None:
     return "".join(parts)
 
 
-def _repair_locked(config: RuntimeConfig, store: _Store, sink: Callable[[str], None]) -> _Store:
+def _repair_locked(
+    config: RuntimeConfig,
+    store: _Store,
+    sink: Callable[[str], None],
+    state: RuntimeState | None = None,
+) -> _Store:
     """Only under the OS lock. Never apply an unlocked snapshot or run eviction."""
     source = _masked_source(store)
     if source is None:
+        if state is not None:
+            state.annotation_repair_warning = None
         return store
     raw = source.encode()
     rows = _envelope(raw, config.annotation_read_cap_bytes)
@@ -2128,7 +2139,16 @@ def _repair_locked(config: RuntimeConfig, store: _Store, sink: Callable[[str], N
             and _repair_shape(store) == _repair_shape(repaired)
             and _write(config, (), swept=source, diagnostic_sink=lambda _: None)
         ):
+            if state is not None:
+                state.annotation_repair_warning = None
             return repaired
+    # Suppress repeated collection notices, never the repair itself. Keep
+    # only a digest of the last failure, not another copy of the source.
+    if state is not None:
+        digest = hashlib.sha256(store.source).digest()
+        if state.annotation_repair_warning == digest:
+            return store
+        state.annotation_repair_warning = digest
     sink("Compass: could not mask stored annotation text. Compass will retry on the next read.")
     return store
 
@@ -2910,7 +2930,7 @@ def refresh(
         # beside it either.
         store = _read_store(config)
         if create_lock and held == runtime_io.LOCK_HELD:
-            store = _repair_locked(config, store, print)
+            store = _repair_locked(config, store, print, state)
         _check_codex(config, state, store, scan=codex_scan)
         state.annotations = _stored(store.entries)
         state.annotations_trusted = store.trusted
