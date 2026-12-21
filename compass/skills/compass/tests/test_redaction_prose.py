@@ -8,8 +8,10 @@ from __future__ import annotations
 import json
 import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from compass_runtime.records import SECRET_MARKER
 
@@ -24,6 +26,44 @@ COLLECTIONS = {
 
 
 class ProseTest(unittest.TestCase):
+    def test_readers_keep_the_prose_budget_against_both_history_and_measured_lines(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "line").write_text("Ordinary words.", encoding="utf-8")
+            fixture = root / "limits"
+            row = dict.fromkeys(SURFACES, 0)
+            old = json.dumps({"sample": row})
+            with (
+                patch(f"{__name__}.ROOT", root),
+                patch(f"{__name__}.CEILINGS", fixture),
+                patch(f"{__name__}.COLLECTIONS", {"sample": ("line", 1, 1)}),
+                patch(f"{__name__}.predecessor", return_value=old),
+                patch(f"{__name__}.summary"),
+                patch.object(subprocess, "check_output", return_value="line\0"),
+                patch(f"{__name__}.render", return_value=dict.fromkeys(SURFACES, "")) as show,
+            ):
+                fixture.write_text(json.dumps({"sample": {**row, "page": 1}}), encoding="utf-8")
+                with self.assertRaisesRegex(AssertionError, "sample page"):
+                    self.check_prose(compare_base=True)
+                fixture.write_text(old, encoding="utf-8")
+                show.return_value["output"] = SECRET_MARKER
+                with self.assertRaisesRegex(AssertionError, "sample output"):
+                    self.check_prose(compare_base=True)
+                show.return_value["output"] = ""
+                self.check_prose(compare_base=True)
+                (root / "line").write_text("", encoding="utf-8")
+                with self.assertRaises(AssertionError):
+                    self.check_prose(compare_base=True)
+                (root / "line").write_text("Ordinary words.", encoding="utf-8")
+                with (
+                    patch(f"{__name__}.COLLECTIONS", {"sample": ("line", 2, 1)}),
+                    self.assertRaises(AssertionError),
+                ):
+                    self.check_prose(compare_base=True)
+                for invalid in ({}, {"sample": {**row, "page": -1}}):
+                    with self.assertRaises(AssertionError):
+                        read_limits(json.dumps(invalid))
+
     def test_readers_lose_only_lines_with_an_additional_marker(self) -> None:
         self.assertFalse(masked(SECRET_MARKER, SECRET_MARKER))
         self.assertTrue(masked(SECRET_MARKER, SECRET_MARKER * 2))
@@ -39,8 +79,11 @@ class ProseTest(unittest.TestCase):
 
     @unittest.skipUnless(__name__ == "__main__", "Once in Validate")
     def test_readers_keep_at_least_as_many_lines_of_each_collection_on_every_surface(self) -> None:
+        self.check_prose(compare_base=COMPARE)
+
+    def check_prose(self, *, compare_base: bool) -> None:
         limits = read_limits(CEILINGS.read_text(encoding="utf-8"))
-        if COMPARE and (data := predecessor(CEILINGS)) is not None:
+        if compare_base and (data := predecessor(CEILINGS)) is not None:
             base = read_limits(data)
             for group in COLLECTIONS:
                 check(group, limits[group], base[group])

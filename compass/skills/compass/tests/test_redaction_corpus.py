@@ -17,12 +17,96 @@ from unittest.mock import patch
 
 from compass_runtime import records
 
-from .redaction_surfaces import SURFACES, predecessor, render, summary
+from .redaction_surfaces import SURFACES, predecessor, render, render_text, summary
 
 SNAPSHOT = Path(__file__).with_name("fixtures") / "redaction-verdicts.json"
 
 
 class CorpusTest(unittest.TestCase):
+    def test_readers_keep_protection_when_a_change_edits_an_unsampled_case(self) -> None:
+        selected, outside = "000000", "000001"
+        old = {selected: "11111111", outside: "00000000"}
+        improved = dict.fromkeys(old, "11111111")
+        with (
+            patch(f"{__name__}.IDS", list(old)),
+            patch(f"{__name__}.sample", return_value={selected}),
+            patch(f"{__name__}.SNAPSHOT") as snapshot,
+            patch(f"{__name__}.predecessor") as prior,
+            patch(f"{__name__}.verdict", side_effect=old.__getitem__),
+            patch(f"{__name__}.summary"),
+            patch(f"{__name__}.check_long_messages"),
+        ):
+            prior.return_value = json.dumps(improved)
+            snapshot.read_text.return_value = json.dumps(old)
+            with self.assertRaisesRegex(AssertionError, outside):
+                check_corpus(compare_base=True)
+            prior.return_value = json.dumps(old)
+            snapshot.read_text.return_value = json.dumps(improved)
+            with self.assertRaisesRegex(AssertionError, outside):
+                check_corpus(compare_base=True)
+
+    def test_readers_get_the_seeded_full_product_in_both_lengths(self) -> None:
+        ids = ["000000", "000001", "000002"]
+        with (
+            patch(f"{__name__}.IDS", ids),
+            patch(f"{__name__}.sample", return_value={ids[0]}),
+            patch(f"{__name__}.SNAPSHOT") as snapshot,
+            patch(f"{__name__}.verdict", return_value="11111111") as observe,
+            patch(f"{__name__}.summary"),
+            patch(f"{__name__}.check_long_messages") as long_run,
+        ):
+            snapshot.read_text.return_value = json.dumps(dict.fromkeys(ids, "11111111"))
+            check_corpus(seed=1)
+            expected = ids.copy()
+            random.Random(1).shuffle(expected)
+            self.assertEqual([call.args[0] for call in observe.call_args_list], expected)
+            long_run.assert_called_once_with(expected)
+
+    def test_readers_cannot_gain_an_undeclared_difference_or_a_malformed_snapshot(self) -> None:
+        with patch(f"{__name__}.IDS", ["000000"]):
+            with self.assertRaisesRegex(AssertionError, "000000 invalid verdicts"):
+                read_snapshot(json.dumps({"000000": "x1111111"}))
+            with self.assertRaisesRegex(AssertionError, "000000 undeclared"):
+                read_snapshot(json.dumps({"000000": "10101010"}))
+            with self.assertRaisesRegex(AssertionError, "000000"):
+                read_snapshot("{}")
+            with (
+                patch(f"{__name__}.sample", return_value={"000000"}),
+                patch(f"{__name__}.SNAPSHOT") as snapshot,
+                patch(f"{__name__}.verdict", return_value="11111100"),
+                patch(f"{__name__}.summary"),
+                patch(f"{__name__}.check_long_messages"),
+            ):
+                snapshot.read_text.return_value = json.dumps({"000000": "00000000"})
+                with self.assertRaisesRegex(AssertionError, "000000"):
+                    check_corpus()
+
+    def test_readers_are_protected_in_every_long_text_window(self) -> None:
+        _, _, parts = spelling("b00000")
+        for name in ("page", "clip", "row", "model", "direction", "output"):
+            answers = dict.fromkeys(SURFACES[:6], "Opening. " + records.SECRET_MARKER + " Closing.")
+            answers[name] = "Opening. " + records.SECRET_MARKER + parts[1][:5] + " Closing."
+            with (
+                patch(f"{__name__}.render_text", return_value=answers),
+                self.assertRaisesRegex(AssertionError, name),
+            ):
+                check_long_messages(["b00000"])
+
+    def test_a_reader_never_sees_a_five_letter_stem_beside_a_marker(self) -> None:
+        snapshot = read_snapshot(SNAPSHOT.read_text(encoding="utf-8"))
+        case = next(c for c in sorted(sample()) if snapshot[c] == "11111111")
+        raw, plant, parts = spelling(case)
+        shown = render(raw, plant)
+        shown["page"] += parts[1][:5]
+        with (
+            patch(f"{__name__}.render", return_value=shown),
+            patch(f"{__name__}.sample", return_value={case}),
+            patch(f"{__name__}.summary"),
+        ):
+            self.assertTrue(verdict(case)[0] == "0")
+            with self.assertRaisesRegex(AssertionError, f"{case} newly visible on page"):
+                check_corpus()
+
     def test_readers_keep_every_protection_in_the_sample(self) -> None:
         with patch(f"{__name__}.summary") as report:
             check_corpus()
@@ -31,6 +115,7 @@ class CorpusTest(unittest.TestCase):
 
     def test_readers_get_every_spelling_axis_on_each_run(self) -> None:
         self.assertEqual(20736, len(set(IDS)))
+        self.assertTrue(sample() == set(random.Random(1869).sample(IDS, 512)))
         for i, axis in enumerate(AXES):
             self.assertEqual(set(range(len(axis))), {int(c[i], 16) for c in sample()})
         _, plant, parts = spelling("000000")
@@ -93,7 +178,9 @@ def spelling(case: str) -> tuple[str, str, tuple[str, ...]]:
 
 
 def hidden(shown: str, parts: tuple[str, ...]) -> bool:
-    return records.SECRET_MARKER in shown and not any(part in shown for part in parts)
+    return records.SECRET_MARKER in shown and not any(
+        part[i : i + 5] in shown for part in parts for i in range(len(part) - 4)
+    )
 
 
 def verdict(case: str) -> str:
@@ -143,23 +230,27 @@ def check_long_messages(cases: list[str]) -> None:
     for offset in range(0, len(cases), 512):
         batch = cases[offset : offset + 512]
         lines = [spelling(case)[0] for case in batch]
+        # Put a plant inside both the direction prefix and the output tail.
         raw = (
             "Opening. <b> "
+            + lines[0]
+            + "\n"
             + "ordinary words " * 1100
             + "\n"
             + "\n".join(lines)
             + "\nEnd of the examples. Closing."
         )
-        for shown in (
-            records.redact_secrets(raw),
-            records.redact_clip(raw, len(raw) * 2),
-            records.safe_text(raw, len(raw) * 2),
-            records.mask_prose(raw),
-        ):
-            if not (shown.startswith("Opening.") and shown.endswith("Closing.")):
-                raise AssertionError(f"Lost surrounding text in batch {offset}")
+        answers = render_text(raw, len(raw) * 2)
+        for name in SURFACES[:6]:
+            shown = answers[name]
             if not hidden(shown, ("Orchid", "River", "Birch")):
-                raise AssertionError(f"Newly visible long message value in batch {offset}")
+                raise AssertionError(
+                    f"Newly visible long message value on {name} in batch {offset}"
+                )
+            if name in SURFACES[:4] and not (
+                shown.startswith("Opening.") and shown.endswith("Closing.")
+            ):
+                raise AssertionError(f"Lost surrounding text on {name} in batch {offset}")
 
 
 def check_corpus(

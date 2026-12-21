@@ -13,15 +13,21 @@ ROOT = Path(__file__).resolve().parents[4]
 SURFACES = ("page", "clip", "row", "model", "direction", "output", "words", "echo")
 
 
-def render(raw: str, echo: str) -> dict[str, str]:
-    words = (["curl", "-H"] if raw.startswith("Authorization") else ["cmd"]) + raw.split()
+def render_text(raw: str, limit: int) -> dict[str, str]:
     return {
         "page": records.redact_secrets(raw),
-        "clip": records.redact_clip(raw, 4096),
-        "row": records.safe_text(raw, 4096),
+        "clip": records.redact_clip(raw, limit),
+        "row": records.safe_text(raw, limit),
         "model": records.mask_prose(raw),
         "direction": direction_review(raw, 4096)[0],
         "output": project_context._scrubbed_tail(raw, []),
+    }
+
+
+def render(raw: str, echo: str) -> dict[str, str]:
+    words = (["curl", "-H"] if raw.startswith("Authorization") else ["cmd"]) + raw.split()
+    return {
+        **render_text(raw, 4096),
         "words": " ".join(records.mask_words(words)),
         "echo": records.scrub_values("echo " + echo, records.masked_values(words)),
     }

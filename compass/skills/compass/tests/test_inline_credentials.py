@@ -46,6 +46,23 @@ def command(words: str) -> str:
 
 
 class InlineCredentialsStayMasked(unittest.TestCase):
+    def test_readers_never_see_a_value_inside_a_completed_long_message_attribute(self) -> None:
+        body = "Orchid" + "River" + str(987654)
+        for separator in (" ", "%3D"):
+            tag = '<a title="' + "password" + separator + body + '">'
+            text = "Before. " + tag + " ordinary words" * 1200 + " After."
+            shown = records.redact_secrets(text)
+            self.assertTrue(records.SECRET_MARKER in shown and body not in shown)
+
+    def test_readers_keep_a_split_cue_private_across_single_quoted_angles(self) -> None:
+        body = "Orchid" + "River" + str(987654)
+        for angle in ("<", ">"):
+            tag = f"<a title='a {angle} b'>"
+            text = "Before. pass" + tag + "word=" + body + " After."
+            shown = records.redact_secrets(text)
+            self.assertTrue(shown.startswith("Before.") and shown.endswith(" After."))
+            self.assertTrue(records.SECRET_MARKER in shown and body not in shown)
+
     def setUp(self) -> None:
         home = tempfile.TemporaryDirectory()
         self.addCleanup(home.cleanup)
