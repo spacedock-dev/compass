@@ -165,6 +165,56 @@ class ProjectContextTest(unittest.TestCase):
         stored = json.loads(Path(semantic_history.store_path(self.config)).read_text())
         self.assertEqual({"git:example"}, set(stored["projects"]))
 
+    def test_reader_with_a_stale_project_selector_leaves_no_raw_history_key(self) -> None:
+        old = "team/" + "gh" + "p_" + "Q" * 36
+        label = sessions.project_from_cwd(self.config, "/" + old)
+        row = {"project": label, "project_key": "git:example", "harness": "claude", "sid": "s"}
+        state = build_runtime_state(self.config, started=1)
+        with mock.patch.object(semantic_history, "_write", return_value=True) as write:
+            for project in (old, label):
+                project_context.collect(
+                    self.config, state, [row], project, focus=("claude", "s"), now=self.NOW
+                )
+            self.assertTrue(
+                all(old not in call.args[1]["projects"] for call in write.call_args_list)
+            )
+            self.assertTrue(
+                any("git:example" in call.args[1]["projects"] for call in write.call_args_list)
+            )
+
+    def test_reader_recovers_the_old_fact_only_for_its_verified_project(self) -> None:
+        state = build_runtime_state(self.config, started=1)
+        old = "team/" + "gh" + "p_" + "Q" * 36
+        label = sessions.project_from_cwd(self.config, "/" + old)
+        source = {"harness": "codex", "sid": "root"}
+        fact = {
+            "fact_id": "old",
+            "type": "user_message",
+            "summary": "Keep the tests",
+            "at": self.NOW,
+            "source_session": source,
+        }
+        semantic_history.update(self.config, state, "before", {"facts": [fact]}, [])
+        path = Path(semantic_history.store_path(self.config))
+        prior = json.loads(path.read_bytes())
+        prior["projects"][old] = prior["projects"].pop("before")
+        one = {**source, "project": label, "project_key": "git:first"}
+        two = {**one, "sid": "different", "project_key": "git:second"}
+        with mock.patch.object(json, "loads", return_value=prior):
+            semantic_history.read(self.config, state, "git:first")
+        with mock.patch.object(observer, "resolve_transcript", return_value=None):
+            for rows, key, expected in (
+                ([one, two], "git:second", False),
+                ([two], "git:second", False),
+                ([one], "git:first", True),
+            ):
+                result = project_context.collect(self.config, state, rows, key, now=self.NOW)
+                self.assertEqual(
+                    expected, any(f["fact_id"] == "old" for f in result["semantic"]["facts"])
+                )
+        self.assertTrue(old not in path.read_text())
+        self.assertEqual(1, len(semantic_history.read(self.config, state, "git:first")["events"]))
+
     def test_a_reader_keeps_legacy_label_history_when_the_key_is_unambiguous(self) -> None:
         state = build_runtime_state(self.config, started=1)
         fact = {

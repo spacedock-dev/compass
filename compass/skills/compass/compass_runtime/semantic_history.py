@@ -155,6 +155,29 @@ def _redact_history(value: Any) -> Any:
     return value
 
 
+def _digest(label: str) -> str:
+    return hashlib.blake2b(label.encode("utf-8", "surrogatepass"), digest_size=16).hexdigest()
+
+
+def _storage_key(label: str) -> str:
+    """Keep legacy buckets distinct even when their published labels coincide."""
+    masked = records.redact_secrets(label)
+    return label if masked == label else f"legacy:{_digest(masked)}:{_digest(label)}"
+
+
+def _verified_bucket(bucket: Any, sources: set[tuple[str, str]]) -> bool:
+    """A masked label alone cannot identify a repository after a restart."""
+    events = bucket.get("events") if isinstance(bucket, dict) else None
+    if not isinstance(events, list) or not events:
+        return False
+    for event in events:
+        fact = records.as_dict(records.as_dict(event).get("fact"))
+        source = records.as_dict(fact.get("source_session") or fact.get("branch"))
+        if (str(source.get("harness") or ""), str(source.get("sid") or "")) not in sources:
+            return False
+    return True
+
+
 def _read(config: RuntimeConfig) -> dict[str, Any]:
     try:
         with os.fdopen(
@@ -169,6 +192,13 @@ def _read(config: RuntimeConfig) -> dict[str, Any]:
     if not isinstance(value, dict) or not isinstance(value.get("projects"), dict):
         return {"v": SCHEMA_VERSION, "projects": {}}
     redacted = dict(_redact_history(value))
+    projects = redacted["projects"]
+    for label in list(projects):
+        key = _storage_key(label)
+        if key != label:
+            while key in projects:
+                key += "."
+            projects[key] = projects.pop(label)
     # A read may be the only event after an upgrade; do not leave recognized
     # credentials at rest until an unrelated history update happens to arrive.
     if redacted != value and not _write(config, redacted):
@@ -202,7 +232,12 @@ def read(config: RuntimeConfig, state: RuntimeState, project: str) -> dict[str, 
 
 
 def reconcile_project(
-    config: RuntimeConfig, state: RuntimeState, project: str, aliases: Iterable[str]
+    config: RuntimeConfig,
+    state: RuntimeState,
+    project: str,
+    aliases: Iterable[str],
+    *,
+    sources: Iterable[tuple[str, str]] = (),
 ) -> None:
     """Join verified display-label buckets into their one canonical project key."""
     aliases = tuple(aliases)
@@ -214,7 +249,19 @@ def reconcile_project(
         prior = projects.get(project, {})
         existing = prior.get("events", []) if isinstance(prior, dict) else []
         changed = False
-        for alias in aliases:
+        verified = set(sources)
+        candidates = set(aliases)
+        for label in aliases:
+            if records.SECRET_MARKER in label:
+                prefix = f"legacy:{_digest(label)}:"
+                candidates.discard(label)
+                candidates.update(
+                    key
+                    for key, bucket in projects.items()
+                    if (key == label or key.startswith(prefix))
+                    and _verified_bucket(bucket, verified)
+                )
+        for alias in sorted(candidates):
             legacy = projects.pop(alias, None) if alias != project else None
             if isinstance(legacy, dict):
                 existing = _merge(existing, legacy.get("events", []))
@@ -859,6 +906,7 @@ def update(  # noqa: PLR0913 - a pending refresh previews the same bounded merge
     persist: bool = True,
 ) -> dict[str, Any]:
     """Merge into bounded history, optionally previewing a pending refresh in memory."""
+    project = _storage_key(project)
     facts = semantic.get("facts")
     work_rows = semantic.get("work_items")
     work_items = (
