@@ -1,10 +1,12 @@
 # Security: local state and published text
 
-This page is part of Compass's [security policy](../../SECURITY.md). It holds the sections on local
-state and published text: written paths and `/api/shutdown`, the status line files, session ends,
-delivery records, dismissals, local history, irreversible actions and credential redaction. They
-moved here whole from SECURITY.md, which keeps the invariants, the accepted exposures, the summary
-of what launches and what sends, and how to report a vulnerability.
+See the [security policy](../../SECURITY.md) for Compass's invariants, outbound traffic and reporting.
+
+Codex checks copy raw rollout prefixes to private `compass-codex-cut-*` folders in system temp.
+Compass removes them after use. A hard kill can leave copies. At startup on POSIX a bounded
+scan removes owned private cuts over a day old with the expected layout and no lock. Older
+versions took no lock. Busy or uncertain copies can remain. Windows skips this scan because
+Compass cannot verify ownership there.
 
 ## Process lifecycle: written paths, and `/api/shutdown`
 
@@ -35,11 +37,9 @@ and described in the drift action's row of [What can reach into a session](../..
 keeps because it guards the spend as the spend timestamps do. One forwarder also writes a file
 per conversation, in the same directory and named in invariant 2 of [Scope](../../SECURITY.md#scope):
 `statusline_hook.py` keeps `statusline-<harness>-<session>.json` per conversation, holding a
-normalized state name and a timestamp, so a status line that fires many times a turn posts once. The directory is created `0o700` because the log can carry local paths: uncaught
-tracebacks land there, not just Python-level prints. Nothing ever removes or rotates the log. A
-clean shutdown removes that instance's state and origin record but leaves its log and both lock
-files behind. A crash can leave the state and origin too. The log records a detached run, so
-`~/.compass` accumulates one log file per port indefinitely.
+state name and timestamp to post once per turn. The directory is `0o700`. Logs can hold local
+paths and tracebacks. Shutdown removes state and origin but keeps both locks and the log.
+A crash can leave all five files. Logs accumulate indefinitely.
 
 A failed loopback probe cannot establish that a recorded dashboard is dead: a container can
 share this directory while having its own network and process namespace. The origin record

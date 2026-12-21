@@ -10888,12 +10888,124 @@ def codex_source_prefix(config: RuntimeConfig, path: str, until: float) -> bytes
     return b"".join(chunks)
 
 
+_CUT_PREFIX = "compass-codex-cut-"
+
+
+@contextlib.contextmanager
+def _cut_directory(name: str, parent: int | None = None, *, lease: bool = False) -> Iterator[int]:
+    fd = os.open(name, os.O_DIRECTORY | os.O_NOFOLLOW | os.O_RDONLY, dir_fd=parent)
+    try:
+        if lease:
+            runtime_io._try_lock(fd)  # noqa: SLF001 - nonblocking flock without creating a lock file
+        yield fd
+    finally:
+        os.close(fd)
+
+
+def _old_private(info: os.stat_result, before: float) -> bool:
+    return info.st_uid == os.geteuid() and not info.st_mode & 0o077 and info.st_mtime < before
+
+
+def _cut_entries(parent: int, limit: int) -> list[str]:
+    names = []
+    with os.scandir(parent) as entries:
+        for entry in entries:
+            if len(names) >= limit:
+                raise ValueError
+            names.append(entry.name)
+    return names
+
+
+def _cut_leaf(child: int, before: float) -> tuple[str, os.stat_result] | None:
+    entries = _cut_entries(child, 1)
+    if not entries:
+        return None
+    leaf = entries[0]
+    info = os.stat(leaf, dir_fd=child, follow_symlinks=False)
+    if (
+        not re.fullmatch(r"rollout-[\w.-]+\.jsonl", leaf)
+        or not stat.S_ISREG(info.st_mode)
+        or info.st_nlink != 1
+        or not _old_private(info, before)
+    ):
+        raise ValueError
+    return leaf, info
+
+
+def _remove_old_cut(root: int, name: str, before: float) -> None:
+    # Pre-lease versions left no marker. Require the entire private native
+    # layout, including the numbering, before removing even the first leaf.
+    with _cut_directory(name, root, lease=True) as folder, contextlib.ExitStack() as stack:
+        if not _old_private(os.fstat(folder), before):
+            return
+        names = _cut_entries(folder, 256)
+        if set(names) != {str(i) for i in range(len(names))}:
+            return
+        children = {}
+        leaves = {}
+        for index in names:
+            child = stack.enter_context(_cut_directory(index, folder))
+            if not _old_private(os.fstat(child), before):
+                return
+            children[index] = child
+            if leaf_info := _cut_leaf(child, before):
+                leaves[child] = leaf_info
+        _unlink_cut(root, name, folder, children, leaves)
+
+
+def _unlink_cut(
+    root: int,
+    name: str,
+    folder: int,
+    children: dict[str, int],
+    leaves: dict[int, tuple[str, os.stat_result]],
+) -> None:
+    if not os.path.samestat(os.fstat(folder), os.stat(name, dir_fd=root, follow_symlinks=False)):
+        return
+    for index, child in children.items():
+        if not os.path.samestat(
+            os.fstat(child), os.stat(index, dir_fd=folder, follow_symlinks=False)
+        ):
+            return
+        if child in leaves:
+            leaf, info = leaves[child]
+            if not os.path.samestat(info, os.stat(leaf, dir_fd=child, follow_symlinks=False)):
+                return
+            os.unlink(leaf, dir_fd=child)
+        os.rmdir(index, dir_fd=folder)
+    if os.path.samestat(os.fstat(folder), os.stat(name, dir_fd=root, follow_symlinks=False)):
+        os.rmdir(name, dir_fd=root)
+
+
+def sweep_codex_cuts(config: RuntimeConfig) -> None:
+    """Skip platforms without verifiable ownership and directory leases."""
+    if os.name != "posix":
+        return
+    before = time.time() - config.reading_scratch_stale_sec
+    with (
+        contextlib.suppress(OSError),
+        _cut_directory(os.path.realpath(tempfile.gettempdir())) as root,
+        os.scandir(root) as entries,
+    ):
+        candidates = 0
+        for index, entry in enumerate(entries):
+            if index >= 16384 or candidates >= 128:
+                break
+            if re.fullmatch(_CUT_PREFIX + r"[a-z0-9_]{8}", entry.name):
+                candidates += 1
+                with contextlib.suppress(OSError, ValueError):
+                    _remove_old_cut(root, entry.name, before)
+
+
 @contextlib.contextmanager
 def frozen_codex_sources(
     config: RuntimeConfig, transcript_path: str, *, until: float, child_paths: Sequence[str] = ()
 ) -> Iterator[tuple[str, tuple[str, ...]]]:
     """Private transient native cuts; every derivation sees only these bytes."""
-    with tempfile.TemporaryDirectory(prefix="compass-codex-cut-") as folder:
+    with (
+        tempfile.TemporaryDirectory(prefix=_CUT_PREFIX) as folder,
+        _cut_directory(folder, lease=True) if os.name == "posix" else contextlib.nullcontext(),
+    ):
         paths: list[str] = []
         remaining = config.turn_scan_max_bytes
         for index, source in enumerate((transcript_path, *child_paths)):
