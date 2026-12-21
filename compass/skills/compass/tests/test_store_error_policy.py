@@ -115,6 +115,19 @@ class CopilotUsageDiagnosticTest(RuntimeTestCase):
 
 
 class StoreErrorFormatterTest(RuntimeTestCase):
+    def test_a_reader_can_diagnose_a_store_without_exposing_words_across_the_cut(self) -> None:
+        marker = "violet" + str(73291)
+        message = "x" * 990 + " " + "password" + "=" + marker * 20 + " trailing"
+        for kind in (ValueError, sqlite3.DatabaseError):
+            report = diagnose()
+            runtime_io.record_store_error(state_of(), "/fixture.db", kind(message))
+            report["store_errors"] = dict(state_of().store_errors)
+            stored = report["store_errors"]["/fixture.db"]
+            self.assertTrue(stored.startswith(kind.__name__))
+            self.assertTrue("REDACTED" in stored and stored.endswith(" trailing"))
+            self.assertFalse(marker in diagnostics.render_diagnosis(report))
+
+
     def test_message_limit_applies_to_sqlite_and_other_exception_classes(self) -> None:
         _, state = make_runtime()
         for error_type in (sqlite3.OperationalError, ValueError, AttributeError):

@@ -1366,9 +1366,9 @@ for a Claude Code session's project. It still writes nothing and transmits nothi
 `--diagnose` output is sensitive. It prints the home directory, the interpreter path, the *values* of
 the store relocation variables, every candidate store path, and per-path read errors. A recorded
 store error may include a store or prompt excerpt, even when SQLite raised it. The shared formatter
-keeps the exception type plus at most 1,024 Unicode characters of its message, including
-`... [truncated]` when clipped; clipping does not redact sensitive content. Nothing is transmitted,
-but redact it before pasting it into a public issue.
+masks recognized credentials before clipping the message to 1,024 Unicode characters including
+`... [truncated]`. It keeps the exception type. Nothing is transmitted. Check paths and excerpts
+and redact private details before pasting into a public issue.
 
 ## Dependency checks
 
