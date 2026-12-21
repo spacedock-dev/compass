@@ -1,0 +1,540 @@
+"""Publication canary independent of the runtime's field and writer inventories."""
+
+from __future__ import annotations
+
+import contextlib
+import copy
+import http.client
+import io
+import json
+import os
+import shutil
+import sys
+import tempfile
+import threading
+import time
+import unittest
+from collections import Counter
+from pathlib import Path
+from typing import Any
+from unittest import mock
+from urllib.parse import unquote, urlencode
+
+from compass_runtime import (
+    aggregate,
+    claude_settings,
+    cli,
+    config,
+    http_api,
+    interaction_prototype,
+    lifecycle,
+    observation,
+    reading,
+    reading_policy,
+    reading_route,
+    records,
+    state,
+    summary_jobs,
+    supervise,
+    terminal_drift,
+    terminal_monitor,
+)
+from compass_runtime import terminal_client as client
+
+from . import redaction_fixtures as fixture
+from . import support, test_history, test_http_api, test_session_summary, test_summary_jobs
+from . import test_http_admission_matrix as matrix
+from . import test_interaction_prototype as interaction
+
+# Exact surface, field path and count. A stale exception must fail too.
+EXPECTED: dict[str, int] = {}
+NEEDLE = fixture.BODY[:8]
+
+
+class RedactionCanaryTest(unittest.TestCase):
+    ask_id: str
+    direction = ""
+
+    def scan(self, where: str, value: Any) -> None:
+        if isinstance(value, dict):
+            for key, part in value.items():
+                self.scan(where + ".<key>", key)
+                self.scan(where + "." + self.safe(key), part)
+        elif isinstance(value, list):
+            for index, item in enumerate(value):
+                self.scan(f"{where}[{index}]", item)
+        elif isinstance(value, str):
+            text = unquote(value)
+            self.assertTrue(fixture.SLOT not in text, where)
+            if NEEDLE in text:
+                self.found[where] += text.count(NEEDLE)
+
+    @staticmethod
+    def safe(name: str) -> str:
+        return "<masked>" if NEEDLE in unquote(name) or fixture.SLOT in name else name
+
+    def inspect_bytes(self, where: str, raw: bytes) -> Any:
+        # Decoding finds escaped JSON. Scan the bytes as well, including
+        # duplicate keys a JSON decoder would silently discard.
+        if NEEDLE.encode() in raw:
+            self.found[where + " raw"] += raw.count(NEEDLE.encode())
+        try:
+            value = json.loads(raw)
+        except (ValueError, UnicodeError):
+            value = raw.decode("utf-8", "replace")
+        self.scan(where, value)
+        return value
+
+    def files(self) -> None:
+        def unreadable(_: OSError) -> None:
+            self.fail("Unreadable Compass state directory")
+
+        for folder, dirs, names in os.walk(self.home, onerror=unreadable):
+            for name in dirs + names:
+                path = Path(folder) / name
+                relative = str(path.relative_to(self.home))
+                self.scan("file name", relative)
+                self.assertFalse(path.is_symlink())
+                if name in names:
+                    self.assertTrue(path.is_file(), self.safe(relative))
+                    self.inspect_bytes("file " + self.safe(relative), path.read_bytes())
+
+    def check_collection(self, data: dict[str, Any]) -> None:
+        self.scan("collection", data)
+        expected = {spec.key for spec in aggregate.default_harnesses()}
+        self.assertTrue(all(not h["error"] for h in data["harnesses"]))
+        self.assertEqual(len(expected), len(data["sessions"]))
+        self.assertEqual(len(expected), len(data["history"]))
+        self.rows = {row["harness"]: row for row in data["sessions"]}
+        self.assertTrue(expected == set(self.rows))
+        for key, row in self.rows.items():
+            fields = ["project", "title"]
+            if key != "cursor":
+                fields.append("first_prompt" if key == "claude" else "last_prompt")
+            if key not in {"droid", "goose", "gemini"}:
+                fields.append("model")
+            if key in {"claude", "codex"}:
+                self.assertTrue("REDACTED" in row["tasks"][0]["subject"], key + ".tasks.subject")
+            if key == "claude":
+                self.assertTrue(
+                    any("REDACTED" in str(agent["parent"]) for agent in row["subagents"])
+                )
+                self.assertTrue("REDACTED" in row["tasks"][0]["activeForm"])
+            if key not in {"pi", "gemini", "droid"}:
+                child = row["subagents"][0]
+                self.assertTrue("REDACTED" in child["name"], key)
+                if key != "goose":
+                    self.assertTrue("REDACTED" in str(child["model"]), key)
+            for name in fields:
+                self.assertTrue("REDACTED" in str(row[name]), key + "." + name)
+
+    def request(self, method: str, path: str, params: dict[str, Any], label: str) -> Any:
+        headers = {
+            "Origin": f"http://127.0.0.1:{self.port}",
+            "Sec-Fetch-Site": "same-origin",
+            "Content-Type": "application/json",
+        }
+        if path.startswith("/api/events/"):
+            headers["X-Compass-Capability"] = self.coordinator.capability(
+                path.rsplit("/", maxsplit=1)[-1]
+            )
+        if path == "/api/focus":
+            headers["X-Compass-Capability"] = self.coordinator.focus_capability()
+        url = path.replace("MATRIX", self.ask_id)
+        if method == "GET" and params:
+            url += "?" + urlencode(params)
+        body = json.dumps(params).encode() if method == "POST" else None
+        connection = http.client.HTTPConnection("127.0.0.1", self.port, timeout=6)
+        try:
+            connection.request(method, url, body, headers)
+            with connection.getresponse() as response:
+                self.scan(label + " headers", str(response.getheaders()))
+                if path == "/api/stream":
+                    raw = b"".join(response.readline(4096) for _ in range(4))
+                    self.assertTrue(b"event: revision" in raw)
+                else:
+                    raw = response.read()
+                answer = self.inspect_bytes(label, raw)
+                self.assertEqual(self.status.get((method, path), 200), response.status, label)
+                self.assertTrue(bool(raw), label)
+                if response.status == 409:
+                    self.assertTrue(
+                        answer.get("reason")
+                        == ("marker-unavailable" if path.endswith("discard") else "not-running"),
+                        label,
+                    )
+                return answer
+        finally:
+            connection.close()
+
+    def reads(self, path: str) -> None:
+        if path == "/api/interaction/stream":
+            reader = interaction.InteractionPrototypeHTTPTest()
+            reader.httpd = self.server
+            with contextlib.closing(reader._open_stream()) as sock:
+                opcode, frame = reader._read_stream_frame(sock)
+                self.assertEqual(1, opcode)
+                answer = self.inspect_bytes("GET " + path, frame)
+                self.assertTrue(answer["state"] == "streamed")
+            return
+        for key in self.targets(path):
+            row = self.rows[key]
+            identity = {"harness": key, "sid": row["sid"]}
+            session = key + ":" + row["sid"]
+            if path in {"/api/project-context", "/api/session-record"}:
+                params = {"project": row["project"], "session": session}
+                if path == "/api/project-context":
+                    params["prompts"] = "1"
+            elif path == "/api/paseo/checks":
+                params = {"session": session}
+            elif path in {
+                "/api/session",
+                "/api/summary",
+                "/api/observe",
+                "/api/live-monitor",
+                "/api/paseo/session",
+                "/api/reading-long-plan",
+                "/api/reading-long-history",
+                "/api/interaction/origin",
+            }:
+                params = identity
+            else:
+                params = {}
+            label = "GET " + path + " " + key
+            answer = self.request("GET", path, params, label)
+            self.check_read(path, key, answer, label)
+
+    def check_read(self, path: str, key: str, answer: Any, label: str) -> None:
+        row = self.rows[key]
+        if path in {"/api/session", "/api/summary"}:
+            self.assertTrue(answer["session"]["sid"] == row["sid"], label)
+        if path == "/api/project-context":
+            self.assertTrue(row["project"] in json.dumps(answer, ensure_ascii=False), label)
+            if key == "claude":
+                self.direction = answer["prompt_choices"][0]["fact_id"]
+        if path in {"/api/data", "/api/sessions"}:
+            self.assertEqual(len(self.rows), len(answer["sessions"]), label)
+
+    def targets(self, path: str) -> list[str]:
+        if path in {
+            "/api/project-context",
+            "/api/session-record",
+            "/api/session",
+            "/api/summary",
+            "/api/reading-long-plan",
+            "/api/reading-long-history",
+        }:
+            return list(self.rows)
+        if path.startswith("/api/paseo/") or path == "/api/observe":
+            return ["claude", "codex"]
+        return ["claude"]
+
+    def posts(self, path: str) -> None:
+        row = self.rows["claude"]
+        identity = {"harness": "claude", "sid": row["sid"]}
+        press = {
+            **identity,
+            "press": True,
+            "observer_model": 1,
+            "provider": "claude",
+            "model": self.route["model"],
+            "consent_token": self.route["consent_token"],
+        }
+        value = "check " + fixture.MARKER
+        params: dict[str, dict[str, Any]] = {
+            "/api/annotate": {
+                **identity,
+                "expected_resume_id": row["resume_id"],
+                "expected_revision": 0,
+                "goal": value,
+                "output": value,
+            },
+            "/api/ask": {
+                "harness": "claude",
+                "session_id": row["sid"],
+                "question": value,
+                "options": ["yes", "no"],
+                "project": row["project"],
+            },
+            "/api/answer": {"id": self.ask_id, "index": 0},
+            "/api/ask/withdraw": {"id": self.ask_id},
+            "/api/notify": {"session_id": row["sid"], "message": value},
+            "/api/reading": press,
+            "/api/reading/cancel": {**press, "job": "a" * 32},
+            "/api/reading-long-discard": matrix.VALID_DISCARD,
+            "/api/goal/find": press,
+            "/api/direction": {**identity, "fact_id": self.direction},
+            "/api/correction": identity,
+            "/api/correction/copied": {**identity, "text": value},
+            "/api/live-monitor": {**identity, "tab_id": "canary", "action": "stop"},
+            "/api/summary": {**identity, "action": "start", "origin": "press"},
+            "/api/summary/delete": identity,
+            "/api/summary/cancel": identity,
+            "/api/settings": {"values": {}},
+            "/api/tripwire": {
+                "action": "remove",
+                "id": "b" * 64,
+                "stage": "started",
+                "expected_revision": "",
+            },
+            "/api/focus": identity,
+            "/api/dismiss": identity,
+            "/api/interaction/register": {
+                "registration_token": "",
+                "compass_session_id": "session",
+                "origin": {},
+            },
+            "/api/interaction/renew": {"origin_id": "synthetic", "lease_token": ""},
+        }
+        # The direction must come after the saved goal.
+        with contextlib.ExitStack() as stack:
+            if path == "/api/annotate":
+                stack.enter_context(
+                    mock.patch.object(
+                        self.server.application, "clock", return_value=time.time() - 30
+                    )
+                )
+            answer = self.request("POST", path, params.get(path, {}), "POST " + path)
+        if path == "/api/direction":
+            self.assertTrue(answer["ok"] and "REDACTED" in answer["text"])
+        if path == "/api/annotate":
+            self.assertTrue(answer["persisted"])
+        if path == "/api/reading":
+            test_http_api.ReadingRouteTest()._settle()
+        if path == "/api/summary":
+            test_summary_jobs.wait_job(self.server.application, "claude", row["sid"], timeout=6)
+        if path == "/api/ask":
+            self.ask_id = answer["id"]
+            self.assertTrue("REDACTED" in answer["question"])
+
+    def terminal(self) -> None:
+        session = "claude:" + self.rows["claude"]["sid"]
+        cases = [
+            ["--version"],
+            ["--sessions"],
+            ["--sessions", "waiting"],
+            ["--project"],
+            ["--goal"],
+            ["--goal", "review"],
+            ["--goal", "--clear"],
+            ["--goal", "--adopt"],
+            ["--monitor"],
+            ["--monitor", "--off"],
+            ["--footer"],
+            ["--forward-usage"],
+            ["--summary"],
+            ["--summary", "--again"],
+            ["--summary", "--update"],
+            ["--drift"],
+            ["--drift", "again"],
+            ["--set-group", "team"],
+            ["--summaries", "off"],
+            ["--pause-model-calls"],
+        ]
+        self.assertEqual({op.flag for op in client.OPERATIONS}, {args[0] for args in cases})
+        self.assertEqual(
+            {op.flag for op in client.SWITCHES},
+            {args[1] for args in cases if len(args) > 1 and args[1].startswith("--")},
+        )
+        for op in client.OPERATIONS:
+            for choice in op.choices:
+                self.assertIn([op.flag, choice], cases)
+        status = json.dumps(
+            {
+                "session_id": self.rows["claude"]["sid"],
+                "rate_limits": {
+                    "five_hour": {"used_percentage": 10, "resets_at": int(time.time()) + 3600}
+                },
+                "model": {"display_name": fixture.MARKER},
+            }
+        )
+        board = client.Dashboard(self.port, os.getpid(), time.time(), client.release_version())
+        with (
+            mock.patch.object(terminal_drift, "POLL_SEC", 0.02),
+            mock.patch.object(client, "_is_terminal", return_value=True),
+            mock.patch.object(client, "candidate_ports", return_value=(self.port,)),
+            mock.patch.object(client, "find_dashboard", return_value=board),
+            mock.patch.object(client, "start_daemon", side_effect=AssertionError),
+            mock.patch.object(terminal_monitor, "_await_start", return_value=0),
+        ):
+            for args in cases:
+                label = " ".join(args)
+                with self.subTest(operation=label):
+                    if args[0] in {
+                        "--summary",
+                        "--monitor",
+                        "--goal",
+                        "--project",
+                        "--drift",
+                        "--set-group",
+                        "--footer",
+                    }:
+                        args.extend(["--session", session])
+                    self.assertTrue(client.handles(args))
+                    out, err = io.StringIO(), io.StringIO()
+                    with (
+                        contextlib.redirect_stdout(out),
+                        contextlib.redirect_stderr(err),
+                        mock.patch.object(sys, "stdin", io.StringIO(status)),
+                    ):
+                        code = client.run(args)
+                    self.scan(label + " stdout", out.getvalue())
+                    self.scan(label + " stderr", err.getvalue())
+                    self.assertEqual(0, code, label)
+                    if label == "--sessions":
+                        self.assertTrue("REDACTED" in out.getvalue())
+
+    def exercise(self) -> None:
+        routes = matrix.dispatched_routes(Path(http_api.__file__).read_text(encoding="utf-8"))
+        self.assertEqual(set(matrix.ROWS), routes)
+        completed = set()
+        self.status = {
+            ("POST", "/api/summary/cancel"): 409,
+            ("POST", "/api/reading/cancel"): 409,
+            ("POST", "/api/reading-long-discard"): 409,
+            ("POST", "/api/reading"): 202,
+            ("POST", "/api/summary"): 202,
+        }
+        self.ask_id = ""
+        order = {
+            ("POST", "/api/ask"): -4,
+            ("POST", "/api/answer"): -3,
+            ("POST", "/api/annotate"): -2,
+            ("GET", "/api/data"): -1,
+            ("POST", "/api/summary/delete"): 1,
+            ("POST", "/api/dismiss"): 2,
+            ("POST", "/api/shutdown"): 3,
+        }
+        # Scan before any destructive actions, then once more after shutdown.
+        ran_terminal = False
+        for method, path in sorted(routes, key=lambda pair: (order.get(pair, 0), pair)):
+            if order.get((method, path), 0) > 0 and not ran_terminal:
+                self.terminal()
+                self.files()
+                ran_terminal = True
+            with self.subTest(route=path, method=method):
+                if method == "GET":
+                    self.reads(path)
+                else:
+                    self.posts(path)
+                completed.add((method, path))
+        self.assertTrue(ran_terminal)
+        self.assertEqual(routes, completed)
+
+    def application(self, stack: contextlib.ExitStack, root: Path) -> aggregate.Application:
+        paths = fixture.stores(root, time.time())
+        settings = config.build_runtime_config(
+            environ=os.environ,
+            platform_name=sys.platform,
+            os_name=os.name,
+            launcher_path=support.SERVER_PATH,
+            usage_fetch_enabled=False,
+            spacedock_enabled=False,
+            update_check_disabled=True,
+            store_root_overrides={support.STORE_KEYS[key]: path for key, path in paths.items()},
+        )
+        stack.enter_context(mock.patch.object(supervise, "_SHUTDOWN", threading.Event()))
+        stack.enter_context(
+            mock.patch.object(
+                shutil,
+                "which",
+                lambda name, **_: "/synthetic/claude" if name == "claude" else None,
+            )
+        )
+        stack.enter_context(mock.patch.object(reading_route, "destination", return_value=""))
+        stack.enter_context(
+            mock.patch.object(
+                claude_settings,
+                "resolve",
+                return_value=claude_settings.Controls(deployment="direct"),
+            )
+        )
+        model = mock.Mock(
+            return_value=(json.dumps({"goal": {"result": "unverifiable", "cites": []}}), "ok")
+        )
+        model.available.return_value = True
+        model.unavailable_reason = reading.WITHHELD_CLAUDE_UNAVAILABLE
+        stack.enter_context(mock.patch.object(reading, "ClaudeReadingModel", return_value=model))
+        stack.enter_context(mock.patch.object(reading, "CodexReadingModel", return_value=model))
+        stack.enter_context(
+            mock.patch.object(
+                summary_jobs, "ClaudeSummaryModel", return_value=test_session_summary.Replies()
+            )
+        )
+        return cli.build_application(
+            settings, state.build_runtime_state(settings, started=time.time())
+        )
+
+    def test_reader_sees_no_planted_text_on_any_route_in_terminal_output_or_in_local_files(
+        self,
+    ) -> None:
+        self.found: Counter[str] = Counter()
+        # A failed coverage witness must not hide an already detected leak.
+        self.addCleanup(self.assertEqual, EXPECTED, self.found)
+        self.assertTrue(NEEDLE not in records.redact_secrets(fixture.MARKER))
+        with tempfile.TemporaryDirectory() as temp, contextlib.ExitStack() as stack:
+            self.home = Path(temp) / "state"
+            self.home.mkdir(mode=0o700)
+            stack.enter_context(mock.patch.object(interaction, "socket_root", return_value=temp))
+            stack.enter_context(
+                mock.patch.dict(
+                    os.environ, test_history.isolated_environment(str(self.home), temp), clear=True
+                )
+            )
+            app = self.application(stack, Path(temp))
+            reading_policy.set_consent(app.config, True, now=time.time(), provider="claude")
+            app.long_recovery_probes = (lambda _pid: False, lambda _pid: False)
+            self.route = reading_route.resolve("claude", config=app.config)
+            app.native_notifier = lambda _: ""
+            app.popup_notifier = lambda *_: None
+            self.coordinator = observation.Observation(app)
+            self.server = support.make_server(application=app, observation=self.coordinator)
+            self.port = self.server.server_port
+            log = Path(lifecycle.log_path(app.config, self.port))
+            with (
+                log.open("w", encoding="utf-8") as stream,
+                contextlib.redirect_stdout(stream),
+                contextlib.redirect_stderr(stream),
+                fixture.planted() as decoded_tools,
+            ):
+                # Server diagnostics and handler errors share the configured daemon log.
+                # Keep the suite's descriptors intact while the loopback server runs.
+                app.diagnostic_sink = print
+                app.diagnostic_sink("canary dashboard")
+                self.server.interaction_prototype = interaction_prototype.InteractionPrototype(
+                    interaction.FakeTmuxAdapter()
+                )
+                thread = support.serve_until_closed(self.server)
+                try:
+                    # Keep every downstream assembly live. The sweep mutates its
+                    # rows, so each refresh needs a fresh copy of the raw collection.
+                    collect = app._collect_harnesses
+                    collected = None
+
+                    def once(*args: Any) -> Any:
+                        nonlocal collected
+                        if collected is None:
+                            collected = collect(*args)
+                        return copy.deepcopy(collected)
+
+                    with mock.patch.object(app, "_collect_harnesses", once):
+                        self.check_collection(json.loads(app.collect_json(show_all=False)[1]))
+                        self.exercise()
+                        self.assertEqual(
+                            decoded_tools,
+                            {
+                                (key, field)
+                                for key in fixture.TRANSCRIPTS
+                                for field in ("input", "output")
+                            },
+                        )
+                finally:
+                    app.state.streams.close_all()
+                    self.coordinator.stop()
+                    self.server.interaction_prototype.stop()
+                    self.server.shutdown()
+                    thread.join(3)
+                    self.assertFalse(thread.is_alive())
+            self.assertTrue(b"canary dashboard" in log.read_bytes())
+            self.assertTrue((self.home / "compass-history.json").is_file())
+            self.files()
