@@ -23,6 +23,42 @@ SNAPSHOT = Path(__file__).with_name("fixtures") / "redaction-verdicts.json"
 
 
 class CorpusTest(unittest.TestCase):
+    def test_readers_keep_long_values_private_across_unlisted_headers_and_separators(self) -> None:
+        _, plant, parts = spelling("b00000")
+        for cue, gap in (
+            ("auth", " "),
+            ("Cookie:", " "),
+            ("PGPASS", "="),
+            ("credentials", "="),
+            ("X-Api-Key:", "\n"),
+            ("password", "\n"),
+            ("password", "\u00a0"),
+            ("token", " => "),
+            ("client_secret", "->"),
+            ("passcode", ": "),
+        ):
+            line = cue + gap + plant
+            short = "Start. <b> " + line + " Done."
+            edge = (short + " ordinary words " * 1100)[:16384]
+            self.assertTrue(records.redact_secrets(edge).startswith(records.redact_secrets(short)))
+            self.assertTrue(records.redact_secrets(edge + " ") == records.SECRET_MARKER)
+            self.check_long_windows(line, parts)
+
+    def test_readers_never_see_a_long_value_after_another_cue_or_linking_word(self) -> None:
+        raw, plant, parts = spelling("b00000")
+        for line in (CUES[4] + " " + raw, CUES[6] + " " + raw, CUES[11] + " is " + plant):
+            self.check_long_windows(line, parts)
+
+    def check_long_windows(self, line: str, parts: tuple[str, ...]) -> None:
+        for at_start in (True, False):
+            padding = " ordinary words " * 1100
+            body = (line + padding) if at_start else (padding + line)
+            text = "Start. <b> " + body + " Done."
+            for name, shown in render_text(text, len(text) * 2).items():
+                with self.subTest(surface=name, at_start=at_start):
+                    self.assertTrue(hidden(shown, parts))
+                    self.assertTrue(shown == records.SECRET_MARKER)
+
     def test_readers_keep_protection_when_a_change_edits_an_unsampled_case(self) -> None:
         selected, outside = "000000", "000001"
         old = {selected: "11111111", outside: "00000000"}
@@ -84,7 +120,7 @@ class CorpusTest(unittest.TestCase):
     def test_readers_are_protected_in_every_long_text_window(self) -> None:
         _, _, parts = spelling("b00000")
         for name in ("page", "clip", "row", "model", "direction", "output"):
-            answers = dict.fromkeys(SURFACES[:6], "Opening. " + records.SECRET_MARKER + " Closing.")
+            answers = dict.fromkeys(SURFACES[:6], records.SECRET_MARKER)
             answers[name] = "Opening. " + records.SECRET_MARKER + parts[1][:5] + " Closing."
             with (
                 patch(f"{__name__}.render_text", return_value=answers),
@@ -247,10 +283,6 @@ def check_long_messages(cases: list[str]) -> None:
                 raise AssertionError(
                     f"Newly visible long message value on {name} in batch {offset}"
                 )
-            if name in SURFACES[:4] and not (
-                shown.startswith("Opening.") and shown.endswith("Closing.")
-            ):
-                raise AssertionError(f"Lost surrounding text on {name} in batch {offset}")
 
 
 def check_corpus(

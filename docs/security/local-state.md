@@ -1029,11 +1029,10 @@ spaces, newlines and harmless formatting remain, and the raw scan still masks cr
 attributes. The supported elements are `a`, `abbr`, `b`, `code`, `del`, `em`, `i`, `ins`, `kbd`, `mark`,
 `s`, `samp`, `small`, `span`, `strong`, `sub`, `sup`, `time`, `u`, `var` and `wbr`, including closing and
 self-closing tags and quoted attributes. Slash-command arguments are masked before their tags turn
-into spaces. One tag no longer hides a whole long message. Above 16,384 characters, a supported
-tag start also triggers a stricter check in both views. Compass hides possible values after
-credential cues, including some encoded separators. It also masks unfinished quoted attributes.
-This can hide ordinary words. The filter makes no such promise for arbitrary envelope tags,
-encoded markup or text beyond the source extraction limit.
+into spaces. This extra view is limited to 16,384 characters: longer text containing one of those
+element starts is withheld as a redaction marker, including an unfinished attribute. Plain text
+does not acquire that bound. Arbitrary envelope tags, encoded markup and unseen text beyond an
+existing source extraction bound are outside this correction's claim.
 
 Since 2026-11-14 the second view also leaves out what renders as nothing: closed HTML comments
 of any length, including `<!-->` and `<!--->`, comments closed by `-->` or `--!>`, and bogus
@@ -1047,7 +1046,7 @@ forms and additional default ignorables were added on 2026-11-17. NEL (U+0085) a
 U+001E are read through like the other controls, even though Python splits lines on them.
 Before that, one of these inside a key's prefix, its cue word or its body published the whole key.
 Comments and tags are read in document order, so a comment opener inside an attribute is not a
-comment. Comments and invisible characters alone do not trigger the stricter check.
+comment. Comments and invisible characters alone do not trigger the length limit.
 Only a matched value changes. Joiners in Persian, Indic scripts and emoji sequences stay in
 every other word. The same view reads curl credential flags through a hidden character inside
 the command or flag. On a published row the C1 controls and the Arabic letter mark become spaces,

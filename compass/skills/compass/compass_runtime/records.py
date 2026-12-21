@@ -1677,22 +1677,17 @@ def _ordered_secret_spans(found: list[_SecretSpan]) -> list[_SecretSpan]:
     return ordered
 
 
-# Messages above the former cutoff used to publish nothing. In that range,
-# don't rely on the normal cue grammar alone: a copied value may follow a
-# space, punctuation or an encoded separator that grammar doesn't admit.
+# The scanner finds element boundaries, but cannot establish the extent of
+# every value across nested attributes, comments and unknown cues.
 _LONG_MARKUP_THRESHOLD: Final = 16_384
-_LONG_MARKUP_VALUE: Final = re.compile(
-    r"(?:(?i:password|passwd|passphrase|pwd|token|secret|api[_-]?key|bearer|basic|session[_-]?(?:id|key|token)?)|(?<!\w)-p)"
-    r"(?:[ \t:=]|%(?:20|09|3[dDaA]))++"
-    r"""(?:"([^"\r\n]++)|'([^'\r\n]++)|([^\s"'<>;,&)]++))"""
-)
-_UNFINISHED_ATTRIBUTE: Final = re.compile(r"""=[ \t]*+(?:"([^"<]++)|'([^'<]++))(?=<|\Z)""")
 
 
-def _uncertain_markup_values(text: str) -> Iterator[_SecretSpan]:
-    for pattern in (_LONG_MARKUP_VALUE, _UNFINISHED_ATTRIBUTE):
-        for match in pattern.finditer(text):
-            yield _secret_span(*match.span(match.lastindex or 0), _SECRET_MARKER)
+def _withhold_markup(text: str) -> bool:
+    return (
+        len(text) > _LONG_MARKUP_THRESHOLD
+        and "<" in text
+        and _INLINE_MARKUP_START_RE.search(text) is not None
+    )
 
 
 def _inline_secret_matches(
@@ -1710,16 +1705,13 @@ def _inline_secret_matches(
     hidden = None if _printable_ascii(text) else _HIDDEN_CHARS_RE.search(text)
     if not tags and hidden is None:
         return []
-    cautious = (
-        tags
-        and len(text) > _LONG_MARKUP_THRESHOLD
-        and _INLINE_MARKUP_START_RE.search(text) is not None
-    )
+    if tags and _withhold_markup(text):
+        return [_secret_span(0, len(text), _SECRET_MARKER)]
     spans = _markup_spans(text) if tags else []
     if hidden is not None:
         spans.extend(run.span() for run in _HIDDEN_CHARS_RE.finditer(text, hidden.start()))
     if not spans:
-        return list(_uncertain_markup_values(text)) if cautious else []
+        return []
     plain, cuts, removed = _view(text, spans)
     scan = _needs_secret_scan(plain)
 
@@ -1764,9 +1756,6 @@ def _inline_secret_matches(
         original(match, curl=True)
         for match in _curl_secret_matches(plain, source_slice=from_source)
     )
-    if cautious:
-        found.extend(_uncertain_markup_values(text))
-        found.extend(original(match) for match in _uncertain_markup_values(plain))
     # Also from just after each removed span. There the view joins a key to the word or key in
     # front of it, and a key's capped body can run on into the next key's prefix.
     # Matched on a slice, because the lookbehinds read the characters in
@@ -1983,6 +1972,10 @@ def redact_secrets(text: str) -> str:
     `aggregate._redact_published_text`, which calls this directly over the
     assembled rows and owns the list of them.
     """
+    # Stop before the per-role lookbacks. Keep the full scan in secret_values:
+    # other fields may echo a value from inside the withheld message.
+    if _withhold_markup(text):
+        return _SECRET_MARKER
     return _write_marked(text, _redaction_spans(text))
 
 
@@ -4286,6 +4279,8 @@ def _ordinary_key_name_spans(text: str) -> list[tuple[int, int]]:
     # Keep source intervals: raw and inline matches can start at different
     # fragments of the same name after controls become spaces.
     tags = "<" in text
+    if tags and _withhold_markup(text):
+        return []
     markup = _markup_spans(text) if tags else []
     hidden = list(markup)
     hidden.extend(match.span() for match in _HIDDEN_CHARS_RE.finditer(text))
@@ -4357,6 +4352,9 @@ def mask_prose(text: str, *, preserve_layout_if_unmasked: bool = False) -> str:
     A caller that shares a separate field renderer can preserve the original
     spelling if the prose scan found no mask to apply and the text stays nonempty.
     """
+
+    if _withhold_markup(text):
+        return _SECRET_MARKER
 
     # Invisible characters first: a zero-width space after a flag hid it from
     # the match while the page, which strips it, showed the flag bare. Only
@@ -4700,6 +4698,8 @@ def safe_text(value: Any, limit: int) -> str:
     text = str(value or "").encode("utf-8", "replace").decode("utf-8")
     if _printable_ascii(text) or _UNSAFE_CHARS.search(text) is None:
         return redact_clip(text, limit)
+    if _withhold_markup(text):
+        return _clip_marked(_SECRET_MARKER, limit)
     original = protect_header_sentence(text)
     breaks = [
         (match.start() + 1, match.end())

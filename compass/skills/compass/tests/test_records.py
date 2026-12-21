@@ -1606,10 +1606,10 @@ class KeyAssignmentAdmissionTest(unittest.TestCase):
                     self.assertNotIn(value, records.safe_text(text, 1000))
                     self.assertNotIn(value, records.mask_prose(text))
 
-    def test_readers_keep_a_structural_name_across_long_markup_and_controls(self) -> None:
-        text = "<a " * 5462 + "so\x00rt_key: column123"
-        self.assertTrue(records.mask_prose(text).endswith("column123"))
-        self.assertTrue(records.safe_text(text, len(text)).endswith("column123"))
+    def test_oversized_markup_with_controls_stays_fully_masked(self) -> None:
+        text = "\x00" + "<a " * 5462 + "sort_key: column123"
+        self.assertEqual([], records._ordinary_key_name_spans(text))
+        self.assertEqual("…REDACTED", records.mask_prose(text))
 
     def test_a_long_invisible_run_keeps_an_ordinary_key_readable(self) -> None:
         for hidden in ("\u200b", "\u200c"):
@@ -4214,6 +4214,24 @@ class CutTextTest(unittest.TestCase):
 
 
 class HiddenCredentialTimeTest(unittest.TestCase):
+    def test_readers_can_open_long_tagged_text_with_repeated_roles_promptly(self) -> None:
+        if sys.gettrace() is not None or "coverage" in sys.modules:
+            self.skipTest("timed without a tracer only")
+        # At 2,000 repeats the predecessor used 0.77 CPU seconds per surface.
+        # Repeating a reverse tag scan per role took 2.9 seconds on the same Mac.
+        unit = "<b>x" + "<" + ">sort_key=" + "Ab" + str(1) + "cdEf" + str(2) + " "
+        for clean in (records.redact_secrets, records.mask_prose):
+            with self.subTest(surface=clean.__name__):
+                elapsed = []
+                for count in (1000, 2000):
+                    text = "Opening. " + unit * count
+                    start = time.process_time()
+                    shown = clean(text)
+                    elapsed.append(time.process_time() - start)
+                    self.assertTrue(shown == records.SECRET_MARKER)
+                self.assertLess(elapsed[1], 2.0)
+                self.assertLess(elapsed[1], 3 * elapsed[0] + 0.1)
+
     # Measures process CPU bounds for hostile hidden-character redaction.
     REAL_TIME_TESTS = True
 
