@@ -1,0 +1,110 @@
+from __future__ import annotations
+
+import contextlib
+import unittest
+from unittest import mock
+
+from compass_runtime import (
+    goal_find,
+    live_monitor,
+    observer,
+    project_context,
+    reading,
+    records,
+    session_summary,
+)
+
+from . import test_reading_final_call as final_tests
+from .support import make_config
+from .test_agent_words import _person
+
+
+class ModelPrivacyTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.config = make_config()
+        self.marker = "violet" + str(73291)
+        self.raw = "periwinkle " + "password" + "=" + self.marker
+        self.masked = records.redact_secrets(self.raw)
+        self.assertFalse(self.marker in self.masked)
+
+    def check_prompt(self, prompt: str) -> None:
+        self.assertTrue("periwinkle" in prompt and "REDACTED" in prompt)
+        self.assertFalse(self.marker in prompt)
+        self.assertTrue(records.redact_secrets(prompt) == prompt)
+
+    def test_a_reader_can_never_launch_a_marked_prompt_in_tests(self) -> None:
+        runner = mock.Mock()
+        prepared = observer.PreparedClaude("/unused", "", "", None, runner, None, "unused")
+        with (
+            mock.patch.object(
+                observer,
+                "prepare_claude_exec",
+                side_effect=lambda *_a, **_kw: contextlib.nullcontext(prepared),
+            ),
+            mock.patch.object(observer, "claude_lane_refusal", return_value="refused"),
+        ):
+            with self.assertRaisesRegex(AssertionError, "unredacted"):
+                observer.codex_exec(
+                    self.config, self.raw, output_cap_bytes=64, binary_resolver=lambda _: None
+                )
+            with self.assertRaisesRegex(AssertionError, "unredacted"):
+                observer.claude_exec(self.config, self.raw, output_cap_bytes=64)
+            with self.assertRaisesRegex(AssertionError, "unredacted"):
+                prepared(self.raw, output_cap_bytes=64)
+            prepared.system_prompt = self.raw
+            with self.assertRaisesRegex(AssertionError, "unredacted"):
+                prepared("safe", output_cap_bytes=64)
+        self.assertEqual(0, runner.call_count)
+
+    def test_a_reader_can_summarize_parent_and_child_goals_privately(self) -> None:
+        with (
+            mock.patch.object(observer, "codex_refusal", return_value=("", "")),
+            mock.patch.object(observer, "codex_exec", return_value=("goal", "ok")) as send,
+        ):
+            for child in (False, True):
+                model = observer.CodexGoalModel(self.config, child_assignment=child)
+                model._summarize(self.raw, self.raw, mock.Mock())
+                self.check_prompt(send.call_args.args[1])
+            self.assertEqual(2, send.call_count)
+
+    def test_a_reader_can_find_and_monitor_a_goal_and_summarize_marked_turns(self) -> None:
+        prompt = goal_find.Prompt(1, "user", 100, None, self.raw)
+        turn = live_monitor.Turn(1, "user", "asked", self.raw)
+        line = session_summary._Line(1, mock.Mock(), "asked", self.raw)
+        phase = mock.Mock()
+        phase.title.text = self.raw
+        earlier = session_summary._earlier([mock.Mock(phases=[phase])], self.config)
+        self.check_prompt(earlier)
+        self.check_prompt(goal_find.build_prompt([prompt], goal_cap=256))
+        self.check_prompt(live_monitor.build_prompt(self.raw, [turn]))
+        self.check_prompt(session_summary._prompt([line], 2, 2, earlier, self.config))
+        self.check_prompt(session_summary._lede_prompt([line], self.config))
+
+    def test_a_readers_pressed_and_unasked_checks_hide_the_words_at_both_clis(self) -> None:
+        ledger = reading.build_ledger([_person("rule", 100, self.raw)], "claude", "s1")
+        for lean in (True, False):
+            prompt, selection = reading.build_prompt(
+                ledger, goal="Ship", max_bytes=20000, lean=lean
+            )
+            self.assertEqual(1, len(selection.entries))
+            for name, model in (
+                ("claude_exec", reading.ClaudeReadingModel),
+                ("codex_exec", reading.CodexReadingModel),
+            ):
+                with mock.patch.object(observer, name, return_value=("", "ok")) as send:
+                    model(self.config)(prompt, output_cap_bytes=64)
+                    self.check_prompt(send.call_args.args[1])
+
+    def test_a_readers_long_check_masks_the_source_before_maps_and_final_citations(self) -> None:
+        case = final_tests.FinalCallTest()
+        case.setUp()
+        self.addCleanup(case.doCleanups)
+        record = {"type": "user", "message": {"role": "user", "content": self.raw}}
+        words = project_context.whole_message_words(self.config, record, "claude", 4096)
+        self.check_prompt(words)
+        case.facts[0] = _person("rule", 100, words)
+        case.prepare()
+        case.invoke()
+        for calls in (case.fixture.calls, case.calls):
+            self.assertEqual(1, len(calls))
+            self.check_prompt(calls[0][1])
