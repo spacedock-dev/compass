@@ -39,7 +39,8 @@ per conversation, in the same directory and named in invariant 2 of [Scope](../.
 `statusline_hook.py` keeps `statusline-<harness>-<session>.json` per conversation, holding a
 state name and timestamp to post once per turn. The directory is `0o700`. Logs can hold local
 paths and tracebacks. Shutdown removes state and origin but keeps both locks and the log.
-A crash can leave all five files. Compass masks recognized credentials in uncaught exceptions.
+A crash can leave all five files. Compass masks recognized credentials in
+uncaught request, worker and main-thread errors.
 Each log resets before a write would exceed 1 MiB. Lines over 64 KiB give way to a notice.
 `--forget` removes stopped ports' logs.
 
