@@ -26,6 +26,7 @@ from .patterns import (
     _CREDENTIAL_LIKE_RE,
     _CUE_STRICT,
     _CURL_HEADER_FLAG,
+    _CUT_MATCH_CHARS,
     _EXTRA_AUTH_RE,
     _HIDDEN_CHARS_RE,
     _INLINE_MARKUP_RE,
@@ -202,7 +203,6 @@ def _cued_value_is_secret(
         and source_slice.compound_operand(match.start("cuedvalue"), match.end())
     ):
         value += source_slice(match.end(), match.end() + 1)
-    credential_like = bool(_CREDENTIAL_LIKE_RE.match(value)) and len(value) >= 3
     if match.group("cueauth") is not None:
         group = "cuedquoted" if quoted is not None else "cuedvalue"
         return _auth_value_is_secret(
@@ -213,25 +213,43 @@ def _cued_value_is_secret(
     if match.group("cueflag") is not None:
         return True
     if match.group("cuebearer") is not None:
-        return len(value) >= 16 and credential_like
+        return len(value) >= 16 and bool(_CREDENTIAL_LIKE_RE.match(value))
+    return _assignment_is_secret(match, value, quoted=quoted is not None, prose=prose)
+
+
+def _assignment_is_secret(
+    match: re.Match[str],
+    value: str,
+    *,
+    quoted: bool,
+    prose: bool = False,
+    supplemental: bool = False,
+) -> bool:
     raw_name = match.group("cuename") or ""
     name = _credential_name_lower(raw_name)
     bare_key = name.endswith("key") and not re.search(r"(?i:api_?key)$", raw_name)
     if bare_key and (
-        not name.endswith("_key")
+        # Short lookup fields already have a source-aware scalar pass.
+        # Decoding a serialized document can turn one into a new assignment.
+        (supplemental and quoted and match["cuesep"] == ":" and len(value) <= _CUT_MATCH_CHARS)
+        or not name.endswith("_key")
         or (not raw_name.isupper() and _structural_key_role_start(match) is not None)
     ):
         return False
     if name.endswith("pwd") and value.startswith(("/", "~", ".")):
         # The shell's working directory, `PWD=/home/…`, not a password.
         return False
-    if quoted is not None:
+    if quoted:
         return True
     # Preserve the model's earlier mask even where spacing or markup keeps
     # the assignment out of the word scan. Only the page gains the exemption.
     strict_name = raw_name.lower() if prose else name
     if match.group("cuesep") == ":" or strict_name.endswith(_CUE_STRICT):
-        return credential_like
+        # The scalar grammar already guarantees a non-space run. Avoid
+        # rescanning 512 characters at every overlapping assignment.
+        if not supplemental and match.end("cuedvalue") - match.start("cuedvalue") >= 16:
+            return True
+        return len(value) >= 3 and bool(_CREDENTIAL_LIKE_RE.match(value))
     return len(value) >= 3
 
 

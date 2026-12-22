@@ -22,12 +22,184 @@ from urllib.parse import quote
 
 from compass_runtime import project_context, records
 from compass_runtime.annotations import direction_review
-from compass_runtime.redaction import recognition
+from compass_runtime.redaction import lexer, recognition
 from compass_runtime.redaction import words as word_masks
+from compass_runtime.redaction.view import _OPERAND_END
 
 from .redaction_surfaces import SURFACES, predecessor, render, render_text, summary
 
 SNAPSHOT = Path(__file__).with_name("fixtures") / "redaction-verdicts.json"
+
+
+class ReaderOperands(unittest.TestCase):
+    def check_private(self, raw: str, echo: str, *fragments: str) -> None:
+        for surface, shown in render(raw, echo).items():
+            with self.subTest(surface=surface):
+                self.assertTrue(records.SECRET_MARKER in shown)
+                self.assertFalse(any(fragment in shown for fragment in fragments))
+                if surface != "echo":
+                    for sentence in ("Before.", "Then run it."):
+                        # The output tail never pulls a previously clipped
+                        # prefix into view when a longer mask shrinks.
+                        if sentence == "Before." and surface == "output" and len(raw) > 180:
+                            continue
+                        if sentence in raw:
+                            self.assertTrue(sentence in shown)
+
+    def test_a_reader_sees_no_last_character_past_an_assignment_scan(self) -> None:
+        _, plant, parts = spelling("b00000")
+        for cue, mark, size in itertools.product(
+            (
+                "password=",
+                "DB_PASSWORD = ",
+                "APP_KEY=",
+                "password%3D",
+                "pa&#115;sword=",
+                "pass\u200bword=",
+            ),
+            QUOTES,
+            (511, 512, 513, 1025),
+        ):
+            with self.subTest(cue=cue, mark=mark, size=size):
+                body = plant.ljust(size - 1, "x") + chr(90)
+                raw = cue + mark + body + mark
+                self.check_private("Before. " + raw + " Then run it.", body, *parts, body[-1])
+                self.check_private(raw, body, *parts, body[-1])
+
+    def test_a_reader_can_echo_a_long_value_across_an_encoded_separator(self) -> None:
+        _, plant, parts = spelling("b00000")
+        for size, gap in itertools.product((511, 512, 513), ("%2C", "&#44;", "%252C")):
+            prefix = "x" * size
+            body = prefix + gap + plant
+            for echo in (body, prefix + "," + plant):
+                with self.subTest(size=size, gap=gap, decoded=echo != body):
+                    self.check_private("password%3D" + body + "; Then run it.", echo, *parts, "xxx")
+
+    def test_a_reader_can_quote_a_short_value_and_keep_the_next_sentence(self) -> None:
+        short = "Riv" + str(7)
+        for cue, mark in itertools.product(
+            ("password=", "password = ", "password%3D", "pass&#119;ord=", "pass\u200bword="),
+            ("'", '"'),
+        ):
+            other = "'" if mark == '"' else '"'
+            for body in (short, "a" + other + short):
+                with self.subTest(cue=cue, mark=mark, size=len(body)):
+                    self.check_private(cue + mark + body + mark + " Then run it.", body, short)
+                    self.check_private("Before. " + cue + mark + body + mark, body, short)
+        for gap in (r"\"", r"\u0022", "%22", "&#34;"):
+            body = "a" + gap + short
+            for echo in (body, 'a"' + short):
+                with self.subTest(gap=gap, decoded=echo != body):
+                    self.check_private("password=" + body + " Then run it.", echo, short)
+
+    def test_a_reader_keeps_the_word_after_an_embedded_quote_private(self) -> None:
+        _, plant, parts = spelling("b00000")
+        for gap in (r"\"", "%22", "&#34;"):
+            body = "a" + gap + plant
+            for echo in (body, 'a"' + plant):
+                with self.subTest(gap=gap, decoded=echo != body):
+                    self.check_private('password="' + body + '" Then run it.', echo, *parts)
+        for gap in ("'", '"'):
+            body = "a" + gap + plant
+            self.check_private("password=" + body + " Then run it.", body, *parts)
+
+    def test_a_reader_keeps_a_strict_assignment_private_in_a_short_message(self) -> None:
+        _, plant, parts = spelling("b00000")
+        self.check_private("token=" + plant + " Then run it.", plant, *parts)
+
+    def test_a_reader_can_paste_many_nested_assignments_with_one_shared_end(self) -> None:
+        _, plant, parts = spelling("b00000")
+        raw = "password=" * 32 + "x" * 513 + plant
+        with patch.object(lexer, "_OPERAND_END", wraps=_OPERAND_END) as stop:
+            self.assertTrue(hidden(records.redact_secrets(raw), parts))
+            self.assertLessEqual(stop.search.call_count, 2)
+
+    def test_a_reader_keeps_a_login_private_when_a_previous_assignment_hides_the_header(
+        self,
+    ) -> None:
+        first = "riv" + "er" + str(7)
+        for cue, line, mark in itertools.product(
+            ("token=", "password=", "token%3D", "pa&#115;sword=", "pass\u200bword="),
+            ("\n", "\r\n"),
+            QUOTES,
+        ):
+            isolated = "token" not in cue
+            login = first + "st" if isolated else "win" + "ter" + str(9)
+            header = "Authorization:" + ("" if isolated else " Basic")
+            body = mark + login + mark
+            raw = line.join((cue + ("" if isolated else first), header, body))
+            with self.subTest(cue=cue, line=line, mark=mark):
+                self.check_private(raw, login, login)
+                tail = " 8 times. " if isolated else line
+                self.check_private("Before. " + raw + tail + "Then run it.", login, login)
+
+    def test_a_reader_keeps_lookup_fields_and_prose_beside_a_quoted_assignment(self) -> None:
+        for raw in (
+            r"{\"project_key\":\"ExampleProject\"}",
+            'sort_key="ExampleProject"',
+            'password="$EXAMPLE"',
+            "token=staging\nAuthorization: Basic\nJavaScript tutorial",
+            "password=\nAuthorization:\nRead 8 files.",
+        ):
+            keep = raw.split()[-1] if "\n" in raw else "ExampleProject"
+            if "$EXAMPLE" in raw:
+                keep = "$EXAMPLE"
+            for name, shown in render(raw, keep).items():
+                if (
+                    name in ("model", "direction", "words", "echo")
+                    and "=" in raw
+                    and "\n" not in raw
+                ):
+                    continue
+                with self.subTest(index=len(raw), surface=name):
+                    self.assertTrue(keep in shown)
+
+        for name, shown in render("project_key: 'ExampleProject'", "ExampleProject").items():
+            if name in ("words", "echo"):
+                self.assertTrue("ExampleProject" in shown)
+
+    def test_a_reader_keeps_encoded_quotes_and_the_last_piece_of_a_split_value_private(
+        self,
+    ) -> None:
+        _, plant, parts = spelling("b00000")
+        for cue, mark, gap in itertools.product(
+            ("password=", "token%3D"), ("%22", "&quot;", "'"), ("\u200b", "&#44;", "%2C")
+        ):
+            for prefix in ("", "x" * 513):
+                body = prefix + plant + gap + plant
+                decoded = prefix + plant + ("" if gap == "\u200b" else ",") + plant
+                raw = cue + mark + body + mark + " Then run it."
+                for echo in (body, decoded):
+                    with self.subTest(cue=cue, mark=mark, gap=gap, size=len(prefix)):
+                        self.check_private(raw, echo, *parts)
+
+
+class ReaderOperandTime(unittest.TestCase):
+    # Process CPU for long assignments and repeated header candidates.
+    REAL_TIME_TESTS = True
+
+    def test_a_reader_can_double_a_long_assignment_without_rescanning_each_suffix(self) -> None:
+        if sys.gettrace() is not None or "coverage" in sys.modules:
+            self.skipTest("timed without a tracer only")
+        _, plant, parts = spelling("b00000")
+        for unit in (
+            "password=",
+            "password%3D",
+            "password=$x/",
+            "token=word\nAuthorization: Basic\n",
+            "x",
+        ):
+            elapsed = []
+            for size in (100_000, 200_000):
+                mark = '"' if unit == "x" else ""
+                tail = "password=" + plant if "$" in unit else plant
+                raw = "password=" + mark + unit * (size // len(unit)) + tail + mark
+                start = time.process_time()
+                shown = records.redact_secrets(raw)
+                elapsed.append(time.process_time() - start)
+                self.assertTrue(hidden(shown, parts))
+            self.assertLess(elapsed[1], 4.0)
+            self.assertLess(elapsed[1], 3 * elapsed[0] + 0.1)
 
 
 class ReaderJoins(unittest.TestCase):

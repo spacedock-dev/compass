@@ -354,6 +354,12 @@ _ASSIGN_SUFFIXES = _names("assignment", "scalar", "strict")
 _ASSIGN_NAMES = _alternatives((*_ASSIGN_SUFFIXES, *_names("assignment", "structural")))
 
 
+_CUE_ASSIGNMENT: Final = (
+    r"(?P<cuename>(?<![A-Za-z0-9_])[A-Za-z0-9_]*"
+    rf"(?i:{_ASSIGN_NAMES}))"
+    r"[\"']?\s*(?P<cuesep>[=:])\s*"
+)
+
 _ENCODED_AUTH: Final = (
     rf"(?<![\w-])(?i:{_AUTH_HEADERS}%3a)(?i:%20|\+)*"
     # Leave %20 for the separator and stop at the next encoded colon.
@@ -601,9 +607,7 @@ _SECRET_SHAPES: Final = (
             r"(?:(?P<cueauth>(?i:\bauthorization)[\"']?\s*[:=]\s*[\"']?(?i:bearer)\s+)"
             r"|(?P<cuebearer>(?i:\bbearer)\s+)"
             rf"|(?P<cueflag>(?<![\w-]){_FLAG_NAME}(?:=|\s+))"
-            r"|(?P<cuename>(?<![A-Za-z0-9_])[A-Za-z0-9_]*"
-            rf"(?i:{_ASSIGN_NAMES}))"
-            r"[\"']?\s*(?P<cuesep>[=:])\s*)"
+            rf"|{_CUE_ASSIGNMENT})"
             r"(?:(?P<cueq>[\"'])(?P<cuedquoted>[^\"'\n]{1,512})(?P=cueq)"
             r"|(?P<cuedvalue>[^\s\"'`,;&)]{1,512}))"
         ),

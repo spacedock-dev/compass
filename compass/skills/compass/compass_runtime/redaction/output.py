@@ -27,7 +27,12 @@ def redact_output(
     if shown == _SECRET_MARKER or (text == scrubbed == old and tail_limit is None):
         return shown
     prior = _output(text, old, results.earlier, expanded)
-    if prior == shown:
+    # With no echo rewrite the new scan already includes the earlier
+    # spans. Reconstructing them from a marker loses inline formatting
+    # in the cue and can withhold the entire following sentence.
+    if prior == shown or (
+        text == scrubbed == old and tail_limit is not None and len(prior) <= tail_limit
+    ):
         return shown
     # Shortening a later value can pull previously clipped text into
     # the output. Treat the old cut as another withheld source interval.

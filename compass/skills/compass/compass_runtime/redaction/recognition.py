@@ -20,6 +20,7 @@ from .headers import (
 )
 from .lexer import (
     _FORM_SEPARATOR,
+    _assignment_runs,
     _lex,
 )
 from .patterns import (
@@ -76,15 +77,29 @@ def _cue_matches(
 ) -> list[_SecretSpan]:
     encoded = ("%" in text or "\\" in text or "&" in text) and _CUE_ENCODED.search(text)
     transformed = encoded or (not text.isascii() and _CUE_TRIGGER.search(text))
-    if not transformed and "--" not in text and "-p" not in text:
+    assignments = not legacy_only and (
+        transformed
+        or (
+            ("=" in text or ":" in text)
+            and (
+                len(text) >= _CUT_MATCH_CHARS
+                or '"' in text
+                or "'" in text
+                or _may_wrap_header(text)
+            )
+        )
+    )
+    lex = transformed or "--" in text or "-p" in text
+    if not lex and not assignments:
         return []
     view = _cue_view(text)
     found: list[_SecretSpan] = []
     if not legacy_only:
         if joined is None:
-            found.extend(_lex(view, inner))
-            aliases = inner
-        else:
+            joined, aliases = found, inner
+        if assignments:
+            _assignment_runs(view, joined, aliases)
+        if lex:
             joined.extend(_lex(view, aliases))
     if not transformed or view.text == text:
         return found
