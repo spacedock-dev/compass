@@ -954,6 +954,10 @@ and `--private-key` count. Switches starting with `no-`, `ask-` or `prompt-` and
 `docker login -p`, attached `mysql -p` passwords and `-a` on `redis-cli` or HTTPie.
 The page shows `docker run -p` ports. Shell syntax can hide pasted commands from these checks.
 
+Compass also looks for cues in wide letters and through up to two layers of percent escapes,
+HTML references and JSON escapes. It masks the original span. An escaped separator can
+extend the mask. Keep deeper encodings out of shared text.
+
 Since 2026-10-03 Compass checks `Authorization` and `Proxy-Authorization` with any scheme.
 It checks names ending in `password`, `passwd`, `pwd`, `token`, `secret`, `api_key`, `apikey`
 or `_key` in any case before `=` or `:`, with any spacing and an optional closing quote
@@ -998,8 +1002,8 @@ a digit, `+`, `/` or `=`, or at least eight base64 characters with both uppercas
 letters. The mixed-case rule applies at a value's end. Token, Negotiate and NTLM
 require a capital after the first character. Basic also counts an initial capital on its
 own when the value decodes to bytes containing the colon between a username and password.
-"Basic Authentication" and "Basic JavaScript tutorial" stay readable. Standalone schemes read only the
-[four non-ASCII equivalents](../design-credential-spellings.md) as ASCII. The standalone example
+"Basic Authentication" and "Basic JavaScript tutorial" stay readable. Standalone schemes also accept the
+[four letter variants](../design-credential-spellings.md). The standalone example
 `Token PowerShell` stays readable when written literally at the end of a line.
 The page and model prose mask wrapped credentials. After a non-ASCII scheme, a short
 plain word starting a sentence on the next line stays visible, as in "Skip this step".
@@ -1035,15 +1039,14 @@ and remove the end that identifies the shape. Clipping first once exposed a URL 
 cut before its `@`. A strict text cap that would split a redaction marker or its retained prefix steps back
 before that prefix, including the dot in `ya29.`.
 
-Since 2026-10-05 the shared filter also checks a second view with transparent HTML inline formatting
-removed, before the credential hint check. A match masks the corresponding original span; ordinary
-spaces, newlines and harmless formatting remain, and the raw scan still masks credentials in tag
-attributes. The supported elements are `a`, `abbr`, `b`, `code`, `del`, `em`, `i`, `ins`, `kbd`, `mark`,
+Since 2026-10-05 a second view skips inline HTML before checking for cues. Spaces,
+newlines and harmless formatting stay visible. The raw scan covers attributes.
+The supported elements are `a`, `abbr`, `b`, `code`, `del`, `em`, `i`, `ins`, `kbd`, `mark`,
 `s`, `samp`, `small`, `span`, `strong`, `sub`, `sup`, `time`, `u`, `var` and `wbr`, including closing and
 self-closing tags and quoted attributes. Slash-command arguments are masked before their tags turn
-into spaces. This extra view is limited to 16,384 characters: longer text containing one of those
-element starts is withheld as a redaction marker, including an unfinished attribute. Plain text
-does not acquire that bound. Arbitrary envelope tags, encoded markup and unseen text beyond an
+into spaces. Above 16,384 characters a supported element start, even with an unfinished
+attribute, replaces the whole text with a marker. Plain text has no such limit.
+Arbitrary envelope tags, encoded markup and unseen text beyond an
 existing source extraction bound are outside this correction's claim.
 
 Since 2026-11-14 the second view also leaves out what renders as nothing: closed HTML comments

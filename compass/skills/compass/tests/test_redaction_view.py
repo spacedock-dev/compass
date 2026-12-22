@@ -6,8 +6,12 @@ import sys
 import time
 import tracemalloc
 import unittest
+from unittest.mock import patch
 
-from compass_runtime import records
+from compass_runtime import project_context, records
+
+from .redaction_surfaces import render
+from .test_redaction_corpus import compare, hidden, sample, spelling, verdict
 
 
 class ReaderOffsets(unittest.TestCase):
@@ -97,3 +101,136 @@ class ReaderWork(unittest.TestCase):
                     tracemalloc.stop()
             self.assertLess(elapsed[1], 3 * elapsed[0] + 0.1)
             self.assertLess(peaks[1], 3 * peaks[0] + 32768)
+
+    def test_a_reader_can_share_overlapping_encoded_values_without_copying_every_tail(self) -> None:
+        _, plant, parts = spelling("b00000")
+        for count in (64, 128):
+            raw = ("password%3D" + plant + "%2C") * count + " Done."
+            echoes: list[tuple[str, str]] = []
+            spans = records._cue_matches(raw, inner=echoes)
+            self.assertTrue(hidden(records._write_marked(raw, spans), parts))
+            self.assertTrue(records.redact_secrets(raw).endswith(" Done."))
+            self.assertTrue(
+                hidden(records.scrub_values(plant, records.masked_values(["cmd", raw])), parts)
+            )
+            self.assertLess(sum(len(word) for word, _ in echoes), 4 * len(raw))
+            self.assertLess(sum(s.body_last - s.body_first for s in spans), 4 * len(raw))
+
+
+def wide(word: str) -> str:
+    return "".join(chr(ord(letter) + 0xFEE0) for letter in word)
+
+
+class ReaderPublication(unittest.TestCase):
+    def test_a_reader_can_share_nested_and_wide_cues_on_every_surface(self) -> None:
+        _, plant, parts = spelling("b00000")
+        for prefix in (
+            "Authorization%253A%2520Custom%2520",
+            "Authorization%253A+Custom+",
+            "Authorization&amp;#58; Custom ",
+            r"Authoriz\u005cu0061tion: Custom ",
+            r"Authoriz%5Cu0061tion: Custom ",
+            "Authoriz&#97;tion: Custom ",
+            wide("Authorization") + ": Custom ",
+            wide("--token") + " ",
+            "Authorization" + wide(":") + " Custom ",
+            "tok%65n=",
+            "to\u3164ken=",
+            r"Authoriz\u0061tion:\r\nCustom ",
+            r"\u002d\u002dtoken ",
+            "%2D%2Dtoken ",
+            "--paßword ",
+            "AuthorI\u0307zation: Custom ",
+        ):
+            raw = "Before. " + prefix + plant + " Done."
+            # The output cache key does not include the recognizer.
+            with (
+                patch.object(project_context, "_scrubbed_tails", project_context._TailCache(1)),
+                patch.object(records, "_cue_matches", return_value=[]),
+            ):
+                previous = render(raw, plant)
+            self.check_surfaces(raw, plant, parts)
+            for name, shown in render(raw, plant).items():
+                self.assertFalse(hidden(previous[name], parts) and not hidden(shown, parts))
+
+    def check_surfaces(self, raw: str, plant: str, parts: tuple[str, ...]) -> None:
+        for name, shown in render(raw, plant).items():
+            with self.subTest(surface=name):
+                self.assertTrue(hidden(shown, parts))
+                if name != "echo":
+                    self.assertTrue("Before." in shown and "Done." in shown)
+        words = ["cmd", raw]
+        self.assertTrue(hidden(" ".join(records.mask_words(words)), parts))
+        self.assertTrue(hidden(records.scrub_values(plant, records.masked_values(words)), parts))
+
+    def test_a_reader_keeps_punctuation_and_joined_words_up_to_a_cut(self) -> None:
+        _, _, parts = spelling("b00000")
+        prefix = "👩\u200d💻 a\u200cb e\u0301 \ufb03 "
+        prefix += "paß\u200bword&#61;<b>"
+        tail = "</b>, Done."
+        for sep in ("%252C", "&#59;", r"\u0026", "%20"):
+            body = sep.join(parts)
+            raw = prefix + body + tail
+            expected = prefix + records.SECRET_MARKER + tail
+            self.assertTrue(records.redact_secrets(raw) == expected)
+            self.assertTrue(records.redact_secrets(expected) == expected)
+            self.assertTrue(
+                records.redact_clip(raw, len(prefix) + 3) == prefix + records.SECRET_MARKER
+            )
+            self.assertTrue(
+                records.redact_clip(raw, len(prefix) + len(body) - 1)
+                == expected[: len(prefix) + len(body) - 1]
+            )
+            self.check_surfaces("Before. " + raw, body, parts)
+
+    def test_a_reader_keeps_a_wrapped_scheme_and_a_split_attribute_private_together(self) -> None:
+        _, plant, parts = spelling("a00000")
+        for gap in ("\r\n", "\x85", "\u2029", r"\u000a"):
+            prefix = r"Authoriz\u0061tion: Custom" + gap
+            self.assertTrue(
+                records.redact_secrets(prefix + plant) == prefix + records.SECRET_MARKER
+            )
+        short = "winter" + chr(115)
+        tag = '<a title="pa&#115;sword=' + plant + '">'
+        raw = "Before. Auth" + tag + r"oriz\u0061tion:" + "\x85" + "\uff23ustom " + short + " Done."
+        for name, shown in render(raw, plant + " " + short).items():
+            with self.subTest(surface=name):
+                self.assertTrue(hidden(shown, parts) and short not in shown)
+        self.assertTrue(records.redact_secrets(raw).endswith(" Done."))
+
+    def test_a_reader_keeps_both_sides_of_encoded_punctuation_in_one_mask(self) -> None:
+        _, _, parts = spelling("b00000")
+        parts = (parts[0][:6], *parts[1:])
+        for cue in ("Authorization&#58; Custom ", "pa&#115;sword=", "password="):
+            for sep in ("%252C", "&#59;", r"\u0026", "%20"):
+                body = sep.join(parts)
+                raw = "Before. " + cue + body + ", Done."
+                self.check_surfaces(raw, body, parts)
+
+    def test_a_reader_can_use_a_nested_scheme_and_keep_a_short_value_private(self) -> None:
+        value = "winter" + chr(115)
+        for scheme in (r"\u005cuff23ustom", "%25EF%25BC%25A3ustom", "&amp;#65315;ustom"):
+            raw = "Before. Authorization: " + scheme + " " + value + " Done."
+            for shown in render(raw, value).values():
+                self.assertTrue(value not in shown and records.SECRET_MARKER in shown)
+
+    def test_a_reader_gets_the_same_protection_for_an_encoded_join_after_a_wide_flag(self) -> None:
+        _, plant, parts = spelling("b00000")
+        for gap in (r"\u0020", "&Tab;", "%2520"):
+            raw = "Before. " + wide("--token") + gap + plant + " Done."
+            self.check_surfaces(raw, plant, parts)
+
+    def test_a_reader_keeps_a_second_value_private_after_a_control_join(self) -> None:
+        _, plant, parts = spelling("b00000")
+        raw = "--token" + "\u200b" * 12 + "first" + str(71) + " " + wide("--token") + " " + plant
+        self.assertTrue(hidden(records.mask_prose(raw), parts))
+
+    def test_a_reader_retains_every_mask_in_the_previous_spelling_sample(self) -> None:
+        for case in sorted(sample()):
+            # The output cache key does not include the recognizer.
+            with (
+                patch.object(project_context, "_scrubbed_tails", project_context._TailCache(1)),
+                patch.object(records, "_cue_matches", return_value=[]),
+            ):
+                previous = verdict(case)
+            compare(case, previous, verdict(case))
