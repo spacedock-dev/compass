@@ -8,6 +8,7 @@ import unicodedata
 from .flags import (
     _ADDITIONAL_FLAG,
     _PRIMARY_FLAGS,
+    _pasted_logins,
 )
 from .headers import _mark_secret
 from .patterns import (
@@ -48,6 +49,12 @@ _ODD_JOIN = re.compile(rf"[{_ODD_BREAK}]")
 _LEX_QUOTE_END = {q: re.compile("[" + q + "\n]") for q in "'\""}
 
 
+_EXTRA_EQUALS = re.compile(r"""[\w.-]{1,128}+(?:[ \t]++=[ \t]*+|=[ \t]++)""")
+_EXAMPLE_TAG = re.compile(r"(?:</code>)?, <(b|i|em|strong|code)>")
+_SIMPLE_QUOTED = re.compile(r"""(?:'[^'"\s]++'|"[^'"\s]++")(?=\s|$)""")
+_PLAIN_SETTING = re.compile(r"[a-z]{1,15}(?=\s|$)")
+_TAG_JOIN = re.compile(r"""(?:\\<[/\w-]++\\>|['"]{2})[ \t=]*+""")
+_SHORT_AFTER_COMMA = re.compile(r"-[pP][ \t=]*+")
 _ANGLE_WORD = re.compile(r"</?[a-zA-Z][a-zA-Z0-9_-]*+/?+>")
 
 
@@ -80,12 +87,28 @@ def _compound_range(view: _CueView, at: int) -> tuple[int, int] | None:
     return first, last
 
 
+def _after_extra_equals(
+    view: _CueView,
+    first: int,
+    found: list[_SecretSpan],
+    inner: list[tuple[str, str]] | None,
+) -> int:
+    if extra := _EXTRA_EQUALS.match(view.text, first):
+        # The intervening word might itself have been the operand.
+        word_end = first + len(extra[0].rstrip(" \t\n="))
+        found.append(_secret_span(*view.interval(first, word_end), _SECRET_MARKER, contextual=True))
+        if inner is not None:
+            inner.append((view.before_fold(first, word_end), _SECRET_MARKER))
+        return extra.end()
+    return first
+
+
 def _joined_start(
     view: _CueView,
     candidate: re.Match[str],
     found: list[_SecretSpan],
     inner: list[tuple[str, str]] | None,
-) -> int | None:
+) -> tuple[int, int] | None:
     text, raw = view.text, view.raw
     at = candidate.end("flag")
     join = _LEX_JOIN.match(text, at)
@@ -97,7 +120,10 @@ def _joined_start(
     # argument. A split equals with an owed value still counts as a join.
     if gap == "= " and candidate["flag"].lower() not in _PRIMARY_FLAGS:
         return None
-    if not gap or re.match(r"= +,", gap):
+    tag = _TAG_JOIN.match(text, first)
+    if tag and "<" not in view(*tag.span()):
+        tag = None
+    if (not gap and not tag) or re.match(r"= +,", gap):
         return None
     syntax = text[at:first]
     hidden = gap != syntax and bool(
@@ -114,6 +140,25 @@ def _joined_start(
             return None
     elif not (
         hidden
+        or tag
+        or "<" in gap
+        or (
+            first < len(text)
+            and text[first] in "'\""
+            # A primary flag already masks a plain quoted word and
+            # registers its bare echo. Punctuation needs the lexer too.
+            and not (
+                gap == " "
+                and not view.layers
+                and candidate["flag"].lower() in _PRIMARY_FLAGS
+                and _SIMPLE_QUOTED.match(text, first)
+            )
+        )
+        or (
+            "\n" not in syntax
+            and (extra := _EXTRA_EQUALS.match(text, first))
+            and not _PLAIN_SETTING.match(text, extra.end())
+        )
         or "," in syntax
         or ("=" in syntax and len(syntax) > 1)
         or view(*candidate.span("flag")) != candidate["flag"]
@@ -131,7 +176,10 @@ def _joined_start(
         text[first : first + 128],
     ):
         return None
-    if gap == ", <b>" and re.match(r"[^<>\s]+</b>(?:\s|$)", raw[right : right + 256]):
+    if (example := _EXAMPLE_TAG.fullmatch(gap)) and re.match(
+        rf"(?:[A-Z]?[a-z]{{1,15}}|--[a-z-]{{1,32}})</{example[1]}>[.,!?]?(?:\s|$)",
+        raw[right : right + 64],
+    ):
         return None
     if "<" in gap:
         # An angle word may itself be the operand, including when
@@ -140,8 +188,19 @@ def _joined_start(
             found.append(_secret_span(left + start, left + end, _SECRET_MARKER, contextual=True))
             if inner is not None:
                 inner.append((gap[start + 1 : end - 1], _SECRET_MARKER))
-        if not hidden:
+        if not hidden and not ("," in syntax or "=" in syntax or gap.rstrip().endswith(">")):
             return None
+    if tag:
+        first = tag.end()
+    original = first
+    if hidden and text.startswith("[0m", first) and gap.endswith("\x1b"):
+        first += 3
+        if reset_join := _LEX_JOIN.match(text, first):
+            first = reset_join.end()
+    if "," in syntax and (short := _SHORT_AFTER_COMMA.match(text, first)):
+        first = short.end()
+    skipped = first != original
+    first = _after_extra_equals(view, first, found, inner)
     if inner is not None and (bracket := re.compile(r"<([^<>\s]++)>").match(text, first)):
         inner.append((view(*bracket.span(1)), _SECRET_MARKER))
     while hidden and (tag := _ANGLE_WORD.match(text, first)):
@@ -149,15 +208,19 @@ def _joined_start(
         found.append(_secret_span(start, end, _SECRET_MARKER, contextual=True))
         if inner is not None:
             inner.append((raw[start + 1 : end - 1], _SECRET_MARKER))
-        if tag[0].lower().startswith("<your-") or tag[0].lower() in ("<your_token>", "<token>"):
+        if not skipped and (
+            tag[0].lower().startswith("<your-") or tag[0].lower() in ("<your_token>", "<token>")
+        ):
             return None
         first = tag.end()
         after = _LEX_JOIN.match(text, first)
         if after:
             first = after.end()
-    if first >= len(text) or ("\n" in syntax and "," in syntax and not hidden):
+    if first >= len(text) or (
+        "\n" in syntax and "," in syntax and "=" not in syntax.rpartition("\n")[2] and not hidden
+    ):
         return None
-    return first
+    return (original if skipped else first), first
 
 
 def _join_echoes(
@@ -171,10 +234,14 @@ def _join_echoes(
         found.append(_secret_span(first, last, _SECRET_MARKER, contextual=True))
         if inner is None:
             continue
-        for i, (_, start) in enumerate(starts):
+        for i, (cue, start) in enumerate(starts):
             stop = end
-            if i + 1 < len(starts):
-                stop = starts[i + 1][0]
+            # Two readings of one cue share the same next boundary.
+            following = i + 1
+            if following < len(starts) and starts[following][0] == cue:
+                following += 1
+            if following < len(starts):
+                stop = starts[following][0]
                 if stop > start and view.text[stop - 1] in ",/":
                     stop -= 1
             if start >= stop:
@@ -184,6 +251,8 @@ def _join_echoes(
             inner.append((source, _SECRET_MARKER))
             if decoded != source:
                 inner.append((decoded, _SECRET_MARKER))
+            if "," in decoded and source != decoded:
+                inner.extend((piece, _SECRET_MARKER) for piece in decoded.split(",") if piece)
             if " " in source:
                 inner.extend((word, _SECRET_MARKER) for word in source.split())
 
@@ -191,6 +260,12 @@ def _join_echoes(
 def _lex(view: _CueView, inner: list[tuple[str, str]] | None) -> list[_SecretSpan]:
     text = view.text
     found: list[_SecretSpan] = []
+    if view.layers:
+        for span in _pasted_logins(text):
+            first, last = view.interval(span.body_first, span.body_last)
+            found.append(_secret_span(first, last, _SECRET_MARKER, contextual=True))
+            if inner is not None:
+                inner.append((view.before_fold(span.body_first, span.body_last), _SECRET_MARKER))
     # First and adjacent starts suffice for a run of nested flags. Never
     # materialize each remaining suffix just to register a bare echo.
     runs: dict[int, list[tuple[int, int]]] = {}
@@ -212,13 +287,19 @@ def _lex(view: _CueView, inner: list[tuple[str, str]] | None) -> list[_SecretSpa
         start = _joined_start(view, candidate, found, inner)
         if start is None:
             continue
-        first = start
+        original, first = start
+        skipped = original != first
+        if skipped:
+            # The prefix can belong to the value. Preserve its whole
+            # spelling and the shorter echo even for a reference-like tail.
+            if original >= bare_end:
+                stop = _LEX_STOP.search(text, original)
+                bare_end = stop.start() if stop else len(text)
+            runs.setdefault(bare_end, []).append((candidate.start(), original))
         if text[first] in "'\"":
             stop = _LEX_QUOTE_END[text[first]].search(text, first + 1)
-            if stop is None or text[stop.start()] == "\n":
-                continue
             first += 1
-            last = stop.start()
+            last = stop.start() if stop else len(text)
         else:
             if first >= bare_end:
                 stop = _LEX_STOP.search(text, first)
@@ -232,8 +313,9 @@ def _lex(view: _CueView, inner: list[tuple[str, str]] | None) -> list[_SecretSpa
             and "," in text[candidate.end("flag") : first]
         ):
             last -= 1
-        if last <= first or _CODE_VALUE_RE.match(
-            text[first : min(first + 512, last)].strip().strip("'\"")
+        if last <= first or (
+            not skipped
+            and _CODE_VALUE_RE.match(text[first : min(first + 512, last)].strip().strip("'\""))
         ):
             continue
         runs.setdefault(last, []).append((candidate.start(), first))

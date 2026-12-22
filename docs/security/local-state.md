@@ -952,7 +952,7 @@ Compounds like `--client-secret`
 and `--private-key` count. Switches starting with `no-`, `ask-` or `prompt-` and options ending in
 `-file` or `-stdin` alone leave the next word visible. Compass checks `sshpass -p`,
 `docker login -p`, attached `mysql -p` passwords and `-a` on `redis-cli` or HTTPie.
-The page shows `docker run -p` ports. Shell syntax can hide pasted commands from these checks.
+The page shows `docker run -p` ports. Complex shell syntax can hide commands.
 
 Compass also looks for cues in wide letters and through up to two layers of percent escapes,
 HTML references and JSON escapes. It masks the original span. An escaped separator can
@@ -975,12 +975,11 @@ controls inside name fragments while recognizing credentials, including when for
 so credentials there keep their protection. Sanitizing name controls does not create a new
 credential cue. The value rules below still apply.
 
-Spaces, breaks, `=`, commas and hidden characters can mix before a flag value.
-Compass masks long values after a comma, but can miss them across a line break.
-Controls, zero-width spaces, variation selectors,
-tag characters and Hangul fillers can join a value even to `-p`, across tags or comments.
-On the page, tabs, CR and LF alone after `-p` count as spaces. Quotes hide values
-to the closing quote or line end.
+Spaces, breaks, `=`, commas and hidden characters can mix before flag values.
+Compass can miss values after a line-final comma unless `=` follows the break.
+Controls, zero-width spaces, variation selectors, tag characters and Hangul fillers
+can join values to `-p` across tags or comments. Tabs, CR and LF alone act as spaces.
+Quotes mask to line end or closing quote. API key masks can hide paths, options and prose.
 `mask_prose` masks `NAME=value`, even ordinary names, code references and short values.
 Command and model masks can hide response Path, Domain, Expires and SameSite too.
 Authorization schemes include Basic, Digest, Token, AWS4-HMAC-SHA256, Negotiate and Bearer.

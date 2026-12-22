@@ -245,6 +245,8 @@ def _file_matches(
             ):
                 continue
             yield _secret_span(*field.span("scalar"), _SECRET_MARKER, contextual=True)
+            if continuation := _KEY_CONTINUATION.match(text, field.end()):
+                yield _secret_span(*continuation.span(), _SECRET_MARKER, contextual=True)
     if '"' in text:
         for cue in _JSON_FIELD.finditer(text):
             pattern = _NESTED_BODY if cue["outer"] else _JSON_BODY
@@ -366,6 +368,12 @@ _COOKIE_DATE = re.compile(
 )
 
 
+# A pasted key can wrap at spaces as well as physical breaks. A new
+# field separator stops the scan, so successive keys never share a tail.
+_KEY_CONTINUATION = re.compile(
+    r"(?:\s++[a-zA-Z0-9_+/~-]++(?=\s))++(?=\s++(?i:(?:proxy-)?authorization):)"
+)
+_OPAQUE_ARGUMENT = re.compile(r"""\s++["']?([^\s"',;:]{16,}+)""")
 _SCHEME_PREFIX = re.compile(r"[\w!#$%&*+.^\x60|~-]++[ \t]++(?=\S)")
 _SCHEME_VALUE = re.compile(r"""[ \t]+["']?([^\s"',;]+)""")
 
@@ -546,6 +554,12 @@ def _request_matches(
                 first = scheme.end()
             if first < last:
                 yield from _header_value(text, first, last)
+            if header["scheme"]:
+                continue
+            if continuation := _KEY_CONTINUATION.match(text, header.end()):
+                yield _secret_span(*continuation.span(), _SECRET_MARKER, contextual=True)
+            if argument := _OPAQUE_ARGUMENT.match(text, header.end()):
+                yield _secret_span(*argument.span(1), _SECRET_MARKER, contextual=True)
     if "://" in text:
         yield from _webhooks(text)
     if "<password" in lower:

@@ -77,7 +77,7 @@ def _cue_matches(
 ) -> list[_SecretSpan]:
     encoded = ("%" in text or "\\" in text or "&" in text) and _CUE_ENCODED.search(text)
     transformed = encoded or (not text.isascii() and _CUE_TRIGGER.search(text))
-    if not transformed and "--" not in text and "-p" not in text:
+    if not transformed and "--" not in text and "-p" not in text and "-a" not in text:
         return []
     view = _cue_view(text)
     found: list[_SecretSpan] = []
@@ -211,7 +211,7 @@ def _discover_cues(
                         if view(at, at + 1) == "+":
                             chars[at] = " "
         plain = "".join(chars)
-    if mixed_form or _new_cue(view):
+    if mixed_form or _new_cue(view) or "aws_secret_access_key" in plain.lower():
         matches = _secret_matches(plain, source_slice=view) if _needs_secret_scan(plain) else []
         matches.extend(_additional_matches(plain))
         matches.extend(_curl_secret_matches(plain, source_slice=view))
@@ -452,6 +452,7 @@ def _long_markup_matches(text: str) -> list[_SecretSpan]:
 class _Recognition:
     def __init__(self, text: str, *, earlier: bool = False) -> None:
         self.text = text
+        self.is_earlier = earlier
         self.inner: list[tuple[str, str]] = []
         self.mapped: list[_SecretSpan] = []
         self.earlier: _Recognition | None = None
