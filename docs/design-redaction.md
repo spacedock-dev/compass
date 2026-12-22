@@ -107,8 +107,15 @@ Retire repeated mapped recognition for identical inputs in a request.
 `Redactions` shares the mapped ranges and inner echoes. It retains row
 results by policy and command masks by original word boundaries, pytest
 policy and armour handling. The test counts one recognition for the same
-input across eight uses and the joined title. A different title, scrubbed
+input across eight uses and the joined title, and once from a parsed
+pytest call through title publication. A different title, scrubbed
 output or collapsed direction is a new input.
+
+The spelling product uses an empty known-value set for output. Separate
+tests cover joined titles, seven command-derived output cases and both
+direction cleanups. Keep the earlier word masks and echo set separate.
+A new alias can erase a header during scrubbing. Project both renderings
+before cutting the tail, and withhold it if the projection fails.
 
 Keep the independent raw, formatting-free, escaped, wrapped, flattened,
 prefix, marker, command and prose checks. The comparison measures their

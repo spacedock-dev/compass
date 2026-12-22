@@ -28,6 +28,81 @@ SNAPSHOT = Path(__file__).with_name("fixtures") / "redaction-verdicts.json"
 
 
 class ReaderJoins(unittest.TestCase):
+    def test_request_cache_respects_boundaries_policies_and_returned_copies(self) -> None:
+        _, plant, parts = spelling("b00000")
+        split = ["pytest", "-p", "no:demo"]
+        joined = ["pytest -p", "no:demo"]
+        expanded = ["cmd", "--client-secret", plant]
+        edge = "-" * 5
+        label = "PGP " + "PRIVATE KEY BLOCK"
+        armour = [
+            "cmd",
+            edge + "BEGIN",
+            *(label + edge).split(),
+            "Version:",
+            "Demo",
+            plant,
+            parts[1],
+            edge + "END",
+            *(label + edge).split(),
+        ]
+        for reverse in (False, True):
+            for words, other in (
+                (split, joined),
+                (split, split),
+                (expanded, expanded),
+                (armour, armour),
+            ):
+                results = records.Redactions()
+                for alternate in (reverse, not reverse, reverse):
+                    argv = other if alternate else words
+                    if words == armour and alternate:
+                        self.assertTrue(
+                            records.masked_values(argv, results=results)
+                            == records.masked_values(argv)
+                        )
+                        continue
+                    pytest = words == other == split and alternate
+                    full = words != expanded or alternate
+                    shown = records.mask_words(argv, results=results, pytest=pytest, expanded=full)
+                    self.assertTrue(shown == records.mask_words(argv, pytest=pytest, expanded=full))
+                    if words == expanded:
+                        raw = " ".join(argv)
+                        row = records.safe_text(raw, 4096, results=results, expanded=full)
+                        self.assertEqual(plant in row, not full)
+                        shown.clear()
+                        self.assertEqual(
+                            len(records.mask_words(argv, results=results, expanded=full)), len(argv)
+                        )
+
+    def test_parsed_call_shares_the_recognition_with_its_title(self) -> None:
+        _, plant, parts = spelling("b00000")
+        raw = "pytest --token\ufe0f" + plant
+        with patch.object(records, "_recognize", wraps=records._recognize) as scan:
+            call = project_context._ShellCall(1.0, "/w", {"command": raw})
+            part = call.parts[0]
+            title = project_context._check_line(part.words, part.raw, results=call.redactions)
+            self.assertTrue(hidden(title, parts))
+            self.assertEqual(sum(c.args[0] == raw for c in scan.call_args_list), 1)
+
+    def test_collapsed_joins_leave_no_partial_stem(self) -> None:
+        _, plant, parts = spelling("b00000")
+        for gap, tag in itertools.product(
+            ("\u200b" * 5, "\u200b" * 20, "\0" * 5),
+            (" <header> ", " <b> ", " <i> <b> ", ' <span class="a"> '),
+        ):
+            raw = "Use --token" + gap + tag + plant + " end."
+            self.assertTrue(hidden(records.mask_prose(raw), parts))
+
+    def test_both_joined_operands_survive_cursor_advancement_privately(self) -> None:
+        _, _, (a, b, _) = spelling("b00000")
+        for gap, sep in itertools.product(
+            ("\ufe0f", " , ", "\u3164"), (" ", "\r\n", " && sudo env X=1 cmd ")
+        ):
+            raw = "cmd --token" + gap + a + sep + "--secret" + gap + b
+            for shown in render(raw, a + " " + b).values():
+                self.assertTrue(hidden(shown, (a, b)))
+
     def test_each_nested_operand_can_be_echoed_alone(self) -> None:
         _, _, (a, b, c) = spelling("b00000")
         for first, comma in itertools.product(("", "null", a), ("%2C", "%252C")):
@@ -612,7 +687,7 @@ class CorpusTest(unittest.TestCase):
             left, right = "!".join(sequence[:2]), "!".join(sequence[1:])
             for old, new in ((left, right), (right, left)):
                 words = ["cmd", "--token", old, "password%3D" + new]
-                values = records.masked_values(words)
+                values: list[str] = records.masked_values(words)
                 self.assertTrue(old in values and new in values)
                 self.assertTrue(
                     hidden(records.redact_title(words, records.mask_words(words), 4096), parts)

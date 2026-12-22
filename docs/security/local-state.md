@@ -976,7 +976,8 @@ so credentials there keep their protection. Sanitizing name controls does not cr
 credential cue. The value rules below still apply.
 
 Spaces, breaks, `=`, commas and hidden characters can mix before a flag value.
-Compass masks long values after a comma. Controls, zero-width spaces, variation selectors,
+Compass masks long values after a comma, but can miss them across a line break.
+Controls, zero-width spaces, variation selectors,
 tag characters and Hangul fillers can join a value even to `-p`, across tags or comments.
 On the page, tabs, CR and LF alone after `-p` count as spaces. Quotes hide values
 to the closing quote or line end.

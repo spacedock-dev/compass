@@ -2670,7 +2670,8 @@ def _joined_start(
     ):
         return None
     if gap in (", ", " , = ") and re.match(
-        rf"(?:then\b|or neither\b|--[\w-]+(?:, | and | or | {re.escape(unicodedata.normalize('NFKC', _SECRET_MARKER))}))",
+        r"(?:then\b|or neither\b|--[\w-]+(?:, | and | or | "
+        rf"{re.escape(unicodedata.normalize('NFKC', _SECRET_MARKER))}))",
         text[first : first + 128],
     ):
         return None
@@ -3466,18 +3467,18 @@ class Redactions:
     """One request only. Raw words, offsets and echo forms never enter a shared cache."""
 
     def __init__(self, parent: Redactions | None = None) -> None:
-        self._inputs: dict[str, _Recognition] = {} if parent is None else parent._inputs
-        self._prior = parent is not None
+        self.inputs: dict[str, _Recognition] = {} if parent is None else parent.inputs
+        self.prior = parent is not None
 
     @cached_property
     def earlier(self) -> Redactions:
         return Redactions(self)
 
     def read(self, text: str) -> _Recognition:
-        if text not in self._inputs:
-            self._inputs[text] = _recognize(text)
-        result = self._inputs[text]
-        return result.earlier if self._prior and result.earlier else result
+        if text not in self.inputs:
+            self.inputs[text] = _recognize(text)
+        result = self.inputs[text]
+        return result.earlier if self.prior and result.earlier else result
 
 
 def redact_secrets(text: str, *, results: Redactions | None = None) -> str:
@@ -3545,7 +3546,7 @@ def redact_output(
     if shown == _SECRET_MARKER or text == scrubbed == old:
         return shown
     prior = _output(text, old, results.earlier, expanded)
-    if prior == shown or prior == text:
+    if prior in (shown, text):
         return shown
     if prior == _SECRET_MARKER or shown == text:
         return prior
@@ -6316,10 +6317,10 @@ def mask_prose(
     found.extend(wraps)
     earlier = found.copy() if prior else []
     _prose_joins(
-        results, original if results._prior else source, original, invisible, removed, found
+        results, original if results.prior else source, original, invisible, removed, found
     )
     rendered = " ".join(_write_marked(context, found).split())
-    if prior and results._prior:
+    if prior and results.prior:
         return _direction_masks(prior, rendered, results) if prior != rendered else prior
     if prior:
         _prose_joins(results.earlier, original, original, invisible, removed, earlier)
@@ -6345,7 +6346,7 @@ def _direction_paths(prior: str, old: str, rendered: str, results: Redactions) -
                 previous, 2 * len(previous) + 64, expanded=False, results=results.earlier
             ).split()
         )
-    if previous == prior or previous == shown:
+    if previous in (prior, shown):
         return shown
     if shown == prior:
         return previous
