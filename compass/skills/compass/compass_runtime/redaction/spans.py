@@ -103,6 +103,9 @@ def _marked_parts(
     # Track the outermost masked body coordinates, not copies of the preserved
     # text. A cue name or authorization tail can be unbounded; comparing its
     # unchanged words at every nested key made aggregate merge work quadratic.
+    # Only long tagged messages add display bodies to these rewrites.
+    # Short inputs retain their existing choice of cue and tail.
+    tagged = _long_markup(text)
     merged: list[tuple[int, int, _SecretSpan, _SecretSpan]] = []
     for span in found:
         if merged and span.first < merged[-1][1]:
@@ -115,7 +118,8 @@ def _marked_parts(
             else:
                 displaced = span
             if (
-                displaced.first < left.body_first
+                tagged
+                and displaced.first < left.body_first
                 and (
                     displaced.body_first - displaced.first != len(displaced.head)
                     or (displaced.contextual and displaced.first < displaced.body_first)
@@ -130,7 +134,8 @@ def _marked_parts(
             else:
                 displaced = span
             if (
-                displaced.last > right.body_last
+                tagged
+                and displaced.last > right.body_last
                 and (
                     displaced.last - displaced.body_last != len(displaced.tail)
                     or (displaced.contextual and displaced.last > displaced.body_last)
@@ -145,7 +150,7 @@ def _marked_parts(
             merged.append((span.first, span.last, span, span))
     # Prose can consume the end of an attribute and leave an unfinished
     # assignment for the next reader. Include its opener in that mask.
-    tags = iter(_markup_spans(text) if merged and "=" in text and _long_markup(text) else ())
+    tags = iter(_markup_spans(text) if tagged and merged and "=" in text else ())
     tag = next(tags, None)
     cursor = 0
     for _, last, edge, right in merged:
@@ -256,7 +261,7 @@ _SCALAR_LABEL = re.compile(
     r"(?i)password|passwd|passphrase|pass|pwd|pswd|pw\b|pin|access code|token|secret"
 )
 _INDIRECT = re.compile(r"(?i)(?:now|currently|should|set|changed|to|of|for|value|admin)\b")
-_MULTIPLE = re.compile(r"(?i)[ \t]+(?:(?:and|or)\b|[/|,]|[^\s]*[0-9])")
+_MULTIPLE = re.compile(r"(?i)[ \t]+(?:(?:and|or)\b|[/|,]|[^\s=:]*[0-9])")
 _SCALAR_JOIN = re.compile(r"(?i)(?:=>|->|[\s=:,\u2192])*+(?:(?:is|was|equals)\b[\s=:,]*+)?")
 _PIECE = re.compile(r"""[^\s<>"'\x60]++""")
 
