@@ -34,7 +34,7 @@ from unittest import mock
 
 from compass_runtime import project_context, quota, records
 from compass_runtime.annotations import direction_review
-from compass_runtime.redaction import rows
+from compass_runtime.redaction import headers, rows
 
 from .redaction_surfaces import render_text
 
@@ -4258,6 +4258,38 @@ class CutTextTest(unittest.TestCase):
 
 
 class HiddenCredentialTimeTest(unittest.TestCase):
+    def test_repeated_markup_role_lookups_have_bounded_work(self) -> None:
+        if sys.gettrace() is not None or "coverage" in sys.modules:
+            self.skipTest("timed without a tracer only")
+        visits = 0
+        original = records._markup_spans
+
+        def count(source: str) -> list[tuple[int, int]]:
+            nonlocal visits
+            visits += len(source)
+            return original(source)
+
+        for unit in (
+            "<!---->rt_key=abc ",
+            "<div>_key=abc ",
+            "a->_key=abc ",
+            "<td>sort_key</td><td>sort_key: <b>id</b></td> ",
+            "<!>sort_key=name ",
+        ):
+            for clean in (records.redact_secrets, records.mask_prose):
+                elapsed = []
+                for size in (100_000, 200_000):
+                    text = "<b>Start</b> " + unit * (size // len(unit))
+                    visits = 0
+                    with mock.patch.object(headers, "_markup_spans", count):
+                        start = time.process_time()
+                        shown = clean(text)
+                        elapsed.append(time.process_time() - start)
+                    self.assertLess(elapsed[-1], 4.0)
+                    self.assertLessEqual(visits, 4 * len(text))
+                    self.assertTrue(shown == records.SECRET_MARKER)
+                self.assertLess(elapsed[1], 3 * elapsed[0] + 0.1)
+
     def test_readers_can_open_long_tagged_text_with_repeated_roles_promptly(self) -> None:
         if sys.gettrace() is not None or "coverage" in sys.modules:
             self.skipTest("timed without a tracer only")

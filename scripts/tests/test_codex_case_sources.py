@@ -962,13 +962,13 @@ class CodexQualificationSourceTest(unittest.TestCase):
         # trigger withholding, not the same screen with its ledger removed.
         with mock.patch.object(marker, "case_ledger", return_value=[]):
             rendered = marker._render_intent_case(body, case, position)
-        self.assertTrue("Document the HTML <em> element." in rendered)
+        self.assertTrue("Explain an unclosed <em title 'example." in rendered)
 
     def test_a_wholly_withheld_screen_collects_no_judgments(self) -> None:
         root = self.home / "codex/sessions"
         path = rollout(root / "2026/11/07")
         spec = entry(root, path)
-        spec["intent"]["goal"] = "Document the HTML <em> element."
+        spec["intent"]["goal"] = "Explain an unclosed <em title 'example."
         rows = [json.loads(line) for line in path.read_text().splitlines()]
         checks = [
             command(
@@ -1010,7 +1010,7 @@ class CodexQualificationSourceTest(unittest.TestCase):
         second = rollout(root / "2026/11/07", sid="00000000-0000-4000-8000-000000000004")
         second_spec = {**entry(root, second), "sid": "00000000-0000-4000-8000-000000000004"}
         withheld = sources.freeze_case(self.config, second_spec)
-        withheld["intent"]["goal"] = "Document the HTML <em> element."
+        withheld["intent"]["goal"] = "Explain an unclosed <em title 'example."
         fact = withheld["producer_facts"][0]
         withheld["producer_facts"] = [
             {**fact, "fact_id": f"fact-{i}", "summary": "x" * 180} for i in range(100)

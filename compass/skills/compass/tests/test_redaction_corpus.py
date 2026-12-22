@@ -12,6 +12,7 @@ import itertools
 import json
 import random
 import shlex
+import sys
 import time
 import unittest
 from collections import Counter
@@ -518,6 +519,193 @@ class ReaderJoins(unittest.TestCase):
             self.assertEqual(max(counts.values()), 1)
 
 
+class LongTaggedMessages(unittest.TestCase):
+    def test_an_initial_mask_can_push_a_wrapped_value_over_the_threshold(self) -> None:
+        _, _, parts = spelling("b00000")
+        for tag in ("<b>", "<i>"):
+            line = "Opening. " + tag + " password=" + "\r\n\t".join(parts) + " Next sentence."
+            text = line.ljust(16384)
+            for shown in (records.mask_prose(text), direction_review(text, 4096)[0]):
+                self.assertTrue(shown == records.SECRET_MARKER)
+            for shown in render_text(text + " ", len(text) * 2).values():
+                self.assertTrue(not any(p[:5] in shown for p in parts))
+
+    def test_repeated_role_candidates_and_unresolved_labels(self) -> None:
+        _, value, _ = spelling("b00000")
+        for boundary, role in itertools.product(
+            ("<!>", "<td>", "<!--x-->", "<div>", "->"), ("sort", "rt", "")
+        ):
+            self.refused(boundary + role + "_key=" + value)
+        for cue, sep in itertools.product(
+            ("cred", "login", "recovery code", "hash", "nonce", "webhook"), ("=", " is ")
+        ):
+            self.refused(cue + sep + value)
+
+    def test_long_messages_with_single_and_unresolved_operands(self) -> None:
+        _, value, parts = spelling("b00000")
+        for cue in ("DBPASS=", "dbpass ", "pw: ", "access code: ", "password=", "<b>password</b> "):
+            self.readable("<b>Ready</b> " + cue + value, parts)
+        a, b = parts[0], "".join(parts[1:])
+        uncertain = [
+            "| password | " + value + " |",
+            "<td>password</td><td>" + value + "</td>",
+            "passwords: " + a + ", " + b,
+            'password="' + a + "\n" + b + '"',
+            "password: \u201c" + a + " " + b + "\u201d",
+            "**password** - " + value,
+            '"password": {"value": "' + value + '"}',
+            "Cookie: <a href='/reset/" + value + "'>sid</a>=ok",
+            "password=" + a + "\n" + "violet" + "harbor",
+            "password=" + a + " and " + b,
+        ]
+        for cue, link in itertools.product(
+            ("password", "pass<b>word"),
+            (" is now ", " set to ", " was changed to ", " (prod): ", "\n- ", " \u2014 "),
+        ):
+            uncertain.append(cue + link + value)
+        for line in uncertain:
+            self.refused(line)
+            self.refused("password=" + value + " Done. " + line)
+
+    def test_indented_digits_belong_to_the_value(self) -> None:
+        _, _, parts = spelling("b00000")
+        for br, indent in itertools.product(("\r\n", "\\\n"), ("", " ", "  ", "\t")):
+            self.readable("<b>Ready</b> password=" + (br + indent).join(parts), parts)
+        self.readable("<b>Ready</b> password=" + "\r\n ".join(parts) + "\n", parts)
+
+    def test_formatted_labels_and_encoded_operands(self) -> None:
+        _, value, parts = spelling("b00000")
+        for emphasis, gap in itertools.product(("**", "__", "`"), (": ", " = ")):
+            self.readable(
+                "<b>Ready</b> " + emphasis + "password" + emphasis + gap + "`" + value + "`", parts
+            )
+        for line in (
+            "**password**: " + value,
+            "password &rarr; " + value,
+            "session_id=" + value,
+            "PGPASSWORD " + value,
+            "PGPASSWORD is " + value,
+            "PGPASSWORD=" + value,
+        ):
+            self.readable("<b>Ready</b> " + line, parts)
+            self.readable('<a title="' + line + '">Ready</a>', parts)
+        for escape in ("&gt;", "&#62;", "%3E", "&lt;", "&quot;"):
+            line = "password=" + escape.join(parts)
+            self.readable("<b>Ready</b> " + line, parts)
+            self.readable('<a title="' + line + '">Ready</a>', parts)
+
+    def test_competing_header_masks_keep_both_values_private(self) -> None:
+        _, value, parts = spelling("b00000")
+        second = ("Map" + "leStone", "Oak" + str(98127))
+        operand = "".join(second)
+        title = "<b title='" + value + "'>"
+        for line in (
+            "Authorization<!-- " + value + " -->: Bearer " + operand,
+            "Authorization" + title + ":</b> Bearer " + operand,
+            "Authorization: " + title + "Bearer</b> " + operand,
+        ):
+            self.readable(line, parts + second)
+        for scheme in ("Bearer", "Basic", "Digest"):
+            body = 'username="bob", response="' + operand + '"' if scheme == "Digest" else operand
+            self.readable(
+                "Authorization: <a href='/reset/" + value + "'>" + scheme + "</a> " + body,
+                parts + second,
+            )
+
+    def refused(self, line: str) -> None:
+        sentence = "Opening. <b>Ready</b> " + line + " Next sentence."
+        text = sentence + " " * (16385 - 2 * len(sentence)) + sentence
+        for name, shown in render_text(text, len(text) * 2).items():
+            with self.subTest(surface=name):
+                self.assertTrue(shown == records.SECRET_MARKER)
+
+    def test_unfinished_attributes_and_plain_mentions(self) -> None:
+        _, value, parts = spelling("b00000")
+        for tag, gap in itertools.product(("<a ", "<code "), (" ", " disabled ")):
+            for attr in ("title=", "data-value = ", 'title="'):
+                self.refused(tag + attr + value + gap + "<i>ready</i>")
+            self.refused(tag + "<i>ready</i>")
+            self.readable(tag + "mentioned here. password " + value, parts)
+        table = "<b>Ready</b>" + "<tr><td>name</td></tr>" * 900
+        self.assertTrue(records.redact_secrets(table) == table)
+
+    def readable(self, line: str, parts: tuple[str, ...]) -> None:
+        text = "Opening. " + line + " Next sentence. " + "ordinary words " * 1100
+        text += "Opening. " + line + " Next sentence."
+        for name, shown in render_text(text, len(text) * 2).items():
+            with self.subTest(surface=name):
+                self.assertTrue(hidden(shown, parts))
+                self.assertTrue("Opening." in shown and "Next sentence." in shown)
+
+    def test_a_reader_keeps_the_sentence_beside_a_value_on_either_side_or_inside_a_tag(
+        self,
+    ) -> None:
+        _, value, parts = spelling("b00000")
+        for line in (
+            "password=" + value + " <i>ready</i>",
+            "<b>password=" + value + "</b>",
+            "<code>ready</code> password=" + value,
+            '<a title="password ' + value + '">ready</a>',
+            "<a href='/guide'>ready</a> password is " + value,
+            "<code password=" + value + ">",
+        ):
+            self.readable(line, parts)
+
+    def test_a_reader_can_split_a_cue_and_its_value_across_nested_or_encoded_tags(self) -> None:
+        _, _, parts = spelling("b00000")
+        for tag in (r"\<b>", "<b><i></i></b>", r"\u003cb\u003e", "&lt;b&gt;", "<b>\u200b"):
+            self.readable("pass" + tag + "word=" + tag.join(parts), parts)
+
+    def test_a_reader_keeps_the_tail_after_a_tag_at_each_old_window_edge(self) -> None:
+        _, value, parts = spelling("b00000")
+        for edge in (16383, 16384, 16385):
+            prefix = "Opening. ".ljust(edge - 2) + "pa<b>ssword="
+            text = prefix + value + " Next sentence."
+            for shown in (
+                records.redact_secrets(text),
+                records.safe_text(text, len(text)),
+                records.mask_prose(text),
+            ):
+                self.assertTrue(hidden(shown, parts))
+                self.assertTrue(shown.startswith("Opening.") and shown.endswith(" Next sentence."))
+            self.assertTrue(hidden(records.redact_clip(text, len(prefix) + 5), parts))
+
+    def test_a_reader_can_mention_an_unclosed_tag_and_break_before_a_value(self) -> None:
+        _, value, parts = spelling("b00000")
+        for gap in ("\r\n", "\u200b", "\u2060"):
+            self.readable("<a mentioned here. password" + gap + value, parts)
+
+    def test_a_reader_can_read_ordinary_sentences_beside_a_linked_or_wrapped_value(self) -> None:
+        _, value, parts = spelling("b00000")
+        for line in (
+            "password is: " + value,
+            "login_key_id " + value,
+            "password=" + "\r\n".join(parts),
+        ):
+            self.readable("<b>Ready.</b> " + line, parts)
+        text = "<i>Compass is ready.</i> The session is working. " + "ordinary words " * 1100
+        self.assertTrue(records.redact_secrets(text) == text)
+
+    def test_a_reader_can_open_many_tagged_sentences_promptly(self) -> None:
+        if sys.gettrace() is not None or "coverage" in sys.modules:
+            self.skipTest("timed without a tracer only")
+        _, value, parts = spelling("b00000")
+        unit = "<b>Ready</b> <i>now</i>. "
+        tail = " pass<code>word=" + value + " Done."
+        for clean in (records.redact_secrets, records.mask_prose):
+            elapsed = []
+            for size in (100_000, 200_000):
+                n = size - len(tail)
+                text = (unit * (n // len(unit))).ljust(n) + tail
+                start = time.process_time()
+                shown = clean(text)
+                elapsed.append(time.process_time() - start)
+                self.assertTrue(hidden(shown, parts))
+                self.assertTrue(shown.startswith(unit) and shown.endswith(" Done."))
+            self.assertLess(elapsed[1], 4.0)
+            self.assertLess(elapsed[1], elapsed[0] * 3 + 0.1)
+
+
 class CorpusTest(unittest.TestCase):
     def test_escaped_stops_inside_header_and_assignment_operands(self) -> None:
         _, value, parts = spelling("b00000")
@@ -736,6 +924,9 @@ class CorpusTest(unittest.TestCase):
         for cue, gap in (
             ("auth", " "),
             ("Cookie:", " "),
+            ("Cookie:", " => "),
+            ("Authorization:", ": "),
+            ("X-Api-Key:", "=\n"),
             ("PGPASS", "="),
             ("credentials", "="),
             ("X-Api-Key:", "\n"),
@@ -749,8 +940,10 @@ class CorpusTest(unittest.TestCase):
             short = "Start. <b> " + line + " Done."
             edge = (short + " ordinary words " * 1100)[:16384]
             self.assertTrue(records.redact_secrets(edge).startswith(records.redact_secrets(short)))
-            self.assertTrue(records.redact_secrets(edge + " ") == records.SECRET_MARKER)
+            self.assertTrue(records.redact_secrets(edge + " ").startswith("Start."))
             self.check_long_windows(line, parts)
+            if cue.endswith(":"):
+                self.check_long_windows(cue + gap + "'" + plant + "'", parts)
 
     def test_readers_never_see_a_long_value_after_another_cue_or_linking_word(self) -> None:
         raw, plant, parts = spelling("b00000")
@@ -764,8 +957,12 @@ class CorpusTest(unittest.TestCase):
             text = "Start. <b> " + body + " Done."
             for name, shown in render_text(text, len(text) * 2).items():
                 with self.subTest(surface=name, at_start=at_start):
-                    self.assertTrue(hidden(shown, parts))
-                    self.assertTrue(shown == records.SECRET_MARKER)
+                    # Direction keeps the beginning and output keeps the end.
+                    if (name == "direction" and not at_start) or (name == "output" and at_start):
+                        self.assertIn("ordinary words", shown)
+                    else:
+                        self.assertTrue(hidden(shown, parts))
+                        self.assertIn("Start." if at_start else "Done.", shown)
 
     def test_readers_keep_protection_when_a_change_edits_an_unsampled_case(self) -> None:
         selected, outside = "000000", "000001"

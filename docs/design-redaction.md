@@ -67,7 +67,41 @@ removal test below.
 | Prefix retries and marker rescans | Retain overlapping, capped and rejected candidates and boundaries exposed by an earlier mask. |
 | Flag, command, control and prose passes | One join consumes mixed separators while retaining quotes, line ends, short-option distinctions, original word indices and inner echo values. |
 | Repeated caller scans | One result per input supplies all renderers. New inputs and known-value echo scrubbing still get independent checks. |
-| Whole long tagged message | Prove the value extent even after a linking word, across independent cues and separators, and inside broken quoted attributes. A linear tag boundary alone proves none of these. |
+
+## Long tagged messages
+
+Above 16,384 characters, a supported tag used to hide the entire message.
+Keep the raw and joined scans over the complete input. Cutting it into
+windows loses the beginning of a cue or the end of its value. Check the
+decoded text both with and without the tags, so an attribute and a value
+split across that same tag can each supply a mask. In the joined scan a
+backslash before an opening bracket can belong to the formatting.
+
+Check both readings before clipping or flattening lines. Paired emphasis
+and backticks can frame a label. Prefer the full name in `PGPASSWORD`
+and `session_id`. Follow a decoded arrow and keep encoded punctuation
+inside a value. Carry a bare operand across indentation and an optional
+backslash at a line break when the next piece contains digits. A cue can
+itself be another cue's operand. Check it independently, but skip bare
+runs already covered. Keep command arguments and their echo registrations
+independent of this display rule.
+
+When another mask overlaps a rewritten prefix or suffix, include the
+disputed source interval in the mask. Copying up to the new body can put
+an omitted attribute back on the page. If a mask takes the end of an
+attribute, include its opener so a later cleanup sees no dangling assignment.
+
+Keep the whole marker for empty angles, adjacent unfinished openers,
+quotes or assignments in unfinished tags and markup inside attributes.
+A bare mention can stay visible. Repeated key roles after a closing
+angle can each reparse 16 KiB, even after a comment or an arrow. Withhold
+those messages before the lookbacks.
+
+Also withhold unresolved labels and joins, including table cells, lists,
+multiple values, nested fields, qualifiers, indirect phrases, unmatched
+formatting, ambiguous continuations, multiline quotes and links or comments
+that obscure the value. A separate, well-formed assignment cannot clear
+that decision. Loose labels such as `hash` can hide ordinary prose too.
 
 ## Flag joins
 
@@ -122,4 +156,3 @@ prefix, marker, command and prose checks. The comparison measures their
 union. It does not establish parity after removing them. In particular,
 a prose separator can shrink before a later cue, and an earlier word mask
 can remove the only header label. Keep the source projections for both.
-The whole-message rule above 16,384 characters remains unchanged.

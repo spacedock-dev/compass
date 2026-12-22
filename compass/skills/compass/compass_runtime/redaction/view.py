@@ -140,6 +140,7 @@ class _CueView:
         self.layers: list[_CueOffsets] = []
         self.removed = array("I")
         self.tails: dict[int, int] = {}
+        self.stops = _OPERAND_END
 
     def interval(self, first: int, last: int) -> tuple[int, int]:
         """Enclosing source interval for a nonempty match."""
@@ -161,7 +162,7 @@ class _CueView:
         return self.letters[layer.source(first, end=False) : layer.source(last - 1, end=True)]
 
     def escaped_delimiter(self, at: int) -> bool:
-        if not _OPERAND_END.match(self.text, at):
+        if not self.stops.match(self.text, at):
             return False
         raw = self(at, at + 1)
         return raw == r"\"" or _CUE_ENCODED.match(raw) is not None
@@ -186,7 +187,7 @@ class _CueView:
                 end = self.tails[end]
                 break
             pending.append(end)
-            stop = _OPERAND_END.search(self.text, end + 1)
+            stop = self.stops.search(self.text, end + 1)
             end = stop.start() if stop else len(self.text)
         for at in pending:
             self.tails[at] = end
@@ -357,8 +358,11 @@ def _cue_folds(text: str) -> Iterator[tuple[int, int, str]]:
             yield first, cursor, folded
 
 
-def _cue_view(raw: str, *, tags: bool = True) -> _CueView:
+def _cue_view(raw: str, *, tags: bool = True, angles: bool = False) -> _CueView:
     view = _CueView(raw)
+    if angles:
+        # Bare operands in long messages stop at either angle of a real tag.
+        view.stops = _ANGLE_END
     if _printable_ascii(raw) and not any(c in raw for c in "%&\\<"):
         return view
     for _ in range(2):
@@ -381,3 +385,4 @@ _CUE_TRIGGER = re.compile(r"[^\x00-\x9f\u200b-\u200f\u2028-\u202e\u2060-\u206f\u
 # quoted-field admission reads that framing directly from the source.
 _CUE_ENCODED = re.compile(r"%[0-9a-fA-F]{2}|\\(?:u[0-9a-fA-F]{4}|[btnrf])|&(?:#|[a-zA-Z])")
 _OPERAND_END = re.compile(r"""[\s"'\x60,;&)}<]""")
+_ANGLE_END = re.compile(_OPERAND_END.pattern + "|>")
