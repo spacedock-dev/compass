@@ -231,7 +231,9 @@ def _assignment_end(view: _CueView, cue: re.Match[str], first: int, quote: str) 
         # Reject code references before following a long bare suffix.
         # Many rejected cues can point into the same word.
         if not admitted:
-            value = text[first:last]
+            # Folding a cut ellipsis to three dots supplies false
+            # credential evidence for an ordinary word after a colon.
+            value = view.before_fold(first, last)
             if _CODE_VALUE_RE.match(value.strip()):
                 return first
             if not quote and boundary and view.escaped_delimiter(last):

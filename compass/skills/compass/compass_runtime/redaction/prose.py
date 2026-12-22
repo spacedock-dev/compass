@@ -304,12 +304,21 @@ def _prose_wraps(
     token_lines: list[list[tuple[int, int, str]]],
     found: list[_SecretSpan],
     wraps: list[_SecretSpan],
+    marker: str,
 ) -> None:
     # Over the lines with words, so a blank line between the halves is no gap.
     for above, below in itertools.pairwise([line for line in token_lines if line]):
         if above and below and not _MASK_HEADER_ALONE.fullmatch(above[-1][2]):
             joined = above[-1][2] + below[0][2]
-            if _redaction_spans(joined, joined_words=True):
+            if matches := _redaction_spans(joined, joined_words=True):
+                # A complete quoted assignment may already have been masked
+                # during extraction. Its marker alone cannot justify taking
+                # the first word of the next line on the second pass.
+                word = above[-1][2]
+                if word.endswith((f'="{marker}"', f"='{marker}'")) and all(
+                    span.last <= len(word) for span in matches
+                ):
+                    continue
                 target = found
             elif _cue_matches(joined, legacy_only=True):
                 target = wraps
@@ -353,7 +362,7 @@ def _prose_secret_matches(
             body_last = max(body_last, bodies[cursor][1])
             cursor += 1
         covered.append(body_last > first or _SECRET_MARKER in word or marker in word)
-    _prose_wraps(token_lines, found, wraps)
+    _prose_wraps(token_lines, found, wraps, marker)
     words: list[str] = []
     word_index = 0
     header = scheme_next = unshaped_header = False

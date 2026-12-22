@@ -114,6 +114,19 @@ class ReaderOperands(unittest.TestCase):
             self.assertTrue(hidden(records.redact_secrets(raw), parts))
             self.assertLessEqual(stop.search.call_count, 2)
 
+    def test_a_reader_keeps_a_cut_label_and_the_sentence_after_a_masked_assignment(self) -> None:
+        label = "/review token: ordinary…"
+        for shown in render_text(label, 4096).values():
+            self.assertEqual(shown, label)
+        for mark in ("'", '"'):
+            body = "x" * 513
+            raw = "Before password=" + mark + body + mark + "\r\nThen run it."
+            once = records.redact_secrets(raw)
+            self.assertEqual(
+                records.mask_prose(once),
+                "Before password=" + records.SECRET_MARKER + " Then run it.",
+            )
+
     def test_a_reader_keeps_a_login_private_when_a_previous_assignment_hides_the_header(
         self,
     ) -> None:
