@@ -54,6 +54,8 @@ class InlineCredentialsStayMasked(unittest.TestCase):
         cue = "password" + " " + parts[0]
         rest = "".join(parts[1:])
         for value in (
+            "<a title=" + plant + " <i>ready</i>",
+            "<a <i>ready</i>",
             start + cue + "<i>" + rest + '">',
             start + cue + "<i" + rest,
             start + cue + "<!-- example -->" + rest + '">',

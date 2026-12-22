@@ -1042,13 +1042,13 @@ and remove the end that identifies the shape. Clipping first once exposed a URL 
 cut before its `@`. A strict text cap that would split a redaction marker or its retained prefix steps back
 before that prefix, including the dot in `ya29.`.
 
-Since 2026-10-05 a second view skips inline HTML. Spaces, newlines and harmless
-formatting stay visible. The raw scan covers attributes.
-The supported elements are `a`, `abbr`, `b`, `code`, `del`, `em`, `i`, `ins`, `kbd`, `mark`,
-`s`, `samp`, `small`, `span`, `strong`, `sub`, `sup`, `time`, `u`, `var` and `wbr`, including closing and
-self-closing tags and quoted attributes. Slash-command arguments are masked before their tags turn
-into spaces. Above 16,384 characters, tagged text gets extra value checks. Broken quotes, repeated
-openers, markup in attributes or `<>` can still hide it all. Plain text has no such limit.
+Since 2026-10-05 Compass checks across inline tags and inside attributes.
+Spaces, newlines and harmless formatting stay. It reads opening, closing and self-closing `a`, `abbr`, `b`, `code`, `del`, `em`, `i`, `ins`, `kbd`, `mark`, `s`,
+`samp`, `small`, `span`, `strong`, `sub`, `sup`, `time`, `u`, `var` and `wbr`, with quoted attributes.
+Slash-command arguments get masks before tags become spaces.
+Above 16,384 characters, broken tags or attributes, `<>`, repeated key roles after `>` or
+unclear values in tables, lists, objects, links, quotes, indirect phrases or line wraps
+can hide the whole message. Plain text has no such limit.
 Arbitrary envelope tags, encoded markup and unseen text beyond an
 existing source extraction bound are outside this correction's claim.
 

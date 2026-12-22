@@ -520,6 +520,105 @@ class ReaderJoins(unittest.TestCase):
 
 
 class LongTaggedMessages(unittest.TestCase):
+    def test_repeated_role_candidates_and_unresolved_labels(self) -> None:
+        _, value, _ = spelling("b00000")
+        for boundary, role in itertools.product(
+            ("<!>", "<td>", "<!--x-->", "<div>", "->"), ("sort", "rt", "")
+        ):
+            self.refused(boundary + role + "_key=" + value)
+        for cue, sep in itertools.product(
+            ("cred", "login", "recovery code", "hash", "nonce", "webhook"), ("=", " is ")
+        ):
+            self.refused(cue + sep + value)
+
+    def test_long_messages_with_single_and_unresolved_operands(self) -> None:
+        _, value, parts = spelling("b00000")
+        for cue in ("DBPASS=", "dbpass ", "pw: ", "access code: ", "password=", "<b>password</b> "):
+            self.readable("<b>Ready</b> " + cue + value, parts)
+        a, b = parts[0], "".join(parts[1:])
+        uncertain = [
+            "| password | " + value + " |",
+            "<td>password</td><td>" + value + "</td>",
+            "passwords: " + a + ", " + b,
+            'password="' + a + "\n" + b + '"',
+            "password: \u201c" + a + " " + b + "\u201d",
+            "**password** - " + value,
+            '"password": {"value": "' + value + '"}',
+            "Cookie: <a href='/reset/" + value + "'>sid</a>=ok",
+            "password=" + a + "\n" + "violet" + "harbor",
+            "password=" + a + " and " + b,
+        ]
+        for cue, link in itertools.product(
+            ("password", "pass<b>word"),
+            (" is now ", " set to ", " was changed to ", " (prod): ", "\n- ", " \u2014 "),
+        ):
+            uncertain.append(cue + link + value)
+        for line in uncertain:
+            self.refused(line)
+            self.refused("password=" + value + " Done. " + line)
+
+    def test_indented_digits_belong_to_the_value(self) -> None:
+        _, _, parts = spelling("b00000")
+        for br, indent in itertools.product(("\r\n", "\\\n"), ("", " ", "  ", "\t")):
+            self.readable("<b>Ready</b> password=" + (br + indent).join(parts), parts)
+        self.readable("<b>Ready</b> password=" + "\r\n ".join(parts) + "\n", parts)
+
+    def test_formatted_labels_and_encoded_operands(self) -> None:
+        _, value, parts = spelling("b00000")
+        for emphasis, gap in itertools.product(("**", "__", "`"), (": ", " = ")):
+            self.readable(
+                "<b>Ready</b> " + emphasis + "password" + emphasis + gap + "`" + value + "`", parts
+            )
+        for line in (
+            "**password**: " + value,
+            "password &rarr; " + value,
+            "session_id=" + value,
+            "PGPASSWORD " + value,
+            "PGPASSWORD is " + value,
+            "PGPASSWORD=" + value,
+        ):
+            self.readable("<b>Ready</b> " + line, parts)
+            self.readable('<a title="' + line + '">Ready</a>', parts)
+        for escape in ("&gt;", "&#62;", "%3E", "&lt;", "&quot;"):
+            line = "password=" + escape.join(parts)
+            self.readable("<b>Ready</b> " + line, parts)
+            self.readable('<a title="' + line + '">Ready</a>', parts)
+
+    def test_competing_header_masks_keep_both_values_private(self) -> None:
+        _, value, parts = spelling("b00000")
+        second = ("Map" + "leStone", "Oak" + str(98127))
+        operand = "".join(second)
+        title = "<b title='" + value + "'>"
+        for line in (
+            "Authorization<!-- " + value + " -->: Bearer " + operand,
+            "Authorization" + title + ":</b> Bearer " + operand,
+            "Authorization: " + title + "Bearer</b> " + operand,
+        ):
+            self.readable(line, parts + second)
+        for scheme in ("Bearer", "Basic", "Digest"):
+            body = 'username="bob", response="' + operand + '"' if scheme == "Digest" else operand
+            self.readable(
+                "Authorization: <a href='/reset/" + value + "'>" + scheme + "</a> " + body,
+                parts + second,
+            )
+
+    def refused(self, line: str) -> None:
+        sentence = "Opening. <b>Ready</b> " + line + " Next sentence."
+        text = sentence + " " * (16385 - 2 * len(sentence)) + sentence
+        for name, shown in render_text(text, len(text) * 2).items():
+            with self.subTest(surface=name):
+                self.assertTrue(shown == records.SECRET_MARKER)
+
+    def test_unfinished_attributes_and_plain_mentions(self) -> None:
+        _, value, parts = spelling("b00000")
+        for tag, gap in itertools.product(("<a ", "<code "), (" ", " disabled ")):
+            for attr in ("title=", "data-value = ", 'title="'):
+                self.refused(tag + attr + value + gap + "<i>ready</i>")
+            self.refused(tag + "<i>ready</i>")
+            self.readable(tag + "mentioned here. password " + value, parts)
+        table = "<b>Ready</b>" + "<tr><td>name</td></tr>" * 900
+        self.assertTrue(records.redact_secrets(table) == table)
+
     def readable(self, line: str, parts: tuple[str, ...]) -> None:
         text = "Opening. " + line + " Next sentence. " + "ordinary words " * 1100
         text += "Opening. " + line + " Next sentence."

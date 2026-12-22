@@ -45,6 +45,7 @@ from .recognizers import (
 from .spans import (
     _after_view_cut,
     _before_view_cut,
+    _label_end,
     _long_markup,
     _marked_view,
     _secret_span,
@@ -276,7 +277,7 @@ def _inline_secret_matches(
     hidden = None if _printable_ascii(text) else _HIDDEN_CHARS_RE.search(text)
     if not tags and hidden is None:
         return []
-    if tags and _withhold_markup(text):
+    if tags and _withhold_markup(text, structural_only=True):
         return [_secret_span(0, len(text), _SECRET_MARKER)]
     spans = _markup_spans(text) if tags else []
     if hidden is not None:
@@ -373,15 +374,17 @@ def _inline_secret_matches(
 # In formerly withheld messages admit even bare and linked operands, and
 # check the next cue independently when it was itself the previous operand.
 _LONG_CUE = re.compile(
-    r"(?i)session|pgpass|passcode|key_id|otp|pin|jwt|dsn|-u[ \t]+user|"
+    r"(?i)username|access\s+code|pw\b|pswd|session[_-]?id|session|pgpassword|pgpass|"
+    r"passcode|key_id|otp|pin|jwt|dsn|-u[ \t]+user|"
     rf"{_alternatives(dict.fromkeys(name for row in _CUES for name in row.names))}"
 )
 # A header may already have a colon when the author adds an arrow
 # or another separator. Consume the run once before looking for a quote.
-_LONG_SEPARATOR = r"(?:\s|=>|->|[=:,])"
+_LONG_SEPARATOR = r"(?:\s|=>|->|[=:,\u2192])"
 _LONG_JOIN = re.compile(
     rf"""(?i)["']?{_LONG_SEPARATOR}*+(?:(?:is|was|equals){_LONG_SEPARATOR}++)?"""
 )
+_LONG_BREAK = re.compile(r"\n[ \t]*+")
 _LONG_BODY = re.compile(r"""[^\s<>"'\x60]++""")
 _LONG_QUOTES = {q: re.compile(f"[^{q}\r\n]++") for q in "'\"\x60"}
 
@@ -391,10 +394,7 @@ def _long_operands(view: _CueView) -> list[_SecretSpan]:
     found = []
     end = 0
     for cue in _LONG_CUE.finditer(text):
-        # A suffix of an ordinary word such as Compass is not a standalone cue.
-        if cue[0].lower() in ("pass", "pin") and cue.start() and text[cue.start() - 1].isalnum():
-            continue
-        join = _LONG_JOIN.match(text, cue.end())
+        join = _LONG_JOIN.match(text, _label_end(cue))
         if join is None:
             continue
         first = join.end()
@@ -416,18 +416,21 @@ def _long_operands(view: _CueView) -> list[_SecretSpan]:
         if body:
             last = view.operand_end(body.end())
             if (
-                cue[0].lower() == "session"
+                (
+                    cue[0].lower() == "session"
+                    or text[max(0, cue.end() - 7) : cue.end()].lower() == "compass"
+                )
                 and join[0].strip() in ("", "is")
                 and not quote
-                and re.fullmatch(r"[a-z]{1,15}\.?", text[first:last])
+                and text[first:last].rstrip(".") in {"working", "ready", "running", "idle"}
             ):
                 continue
             # Keep wrapped pieces with digits without taking a following sentence.
-            while not quote and text.startswith("\n", last):
-                continuation = _LONG_BODY.match(text, last + 1)
+            while not quote and (gap := _LONG_BREAK.match(text, last)):
+                continuation = _LONG_BODY.match(text, gap.end())
                 if not continuation or not any(c.isdigit() for c in continuation[0]):
                     break
-                last = continuation.end()
+                last = view.operand_end(continuation.end())
             end = max(end, last)
             found.append(_secret_span(*view.interval(first, last), _SECRET_MARKER, contextual=True))
     return found
@@ -436,11 +439,11 @@ def _long_operands(view: _CueView) -> list[_SecretSpan]:
 def _long_markup_matches(text: str) -> list[_SecretSpan]:
     # Markdown can escape the opening bracket. A zero-width replacement
     # removes that slash in the joined reading without shifting the source.
-    visible = _cue_view(text.replace(r"\<", "\u200b<"))
+    visible = _cue_view(text.replace(r"\<", "\u200b<"), angles=True)
     found = _long_operands(visible)
     # The joined view omits attribute and comment contents. Keep a second
     # reading with the tags present, including escapes in those contents.
-    found.extend(_long_operands(_cue_view(text, tags=False)))
+    found.extend(_long_operands(_cue_view(text, tags=False, angles=True)))
     return found
 
 

@@ -77,19 +77,31 @@ decoded text both with and without the tags, so an attribute and a value
 split across that same tag can each supply a mask. In the joined scan a
 backslash before an opening bracket can belong to the formatting.
 
-A tag boundary alone cannot settle where a value ends. Check bare operands,
-linking words and runs of separators, including an arrow after a header colon. A cue
-can be the previous cue's operand. Keep looking for cues inside the match
-but skip bare runs already covered. Quoted runs stop at their matching
-quote or a break. Carry a bare value over a break into a piece with digits.
-Map the extra bodies before row and prose cleanup. Keep command arguments
-and their echo registrations independent of this display rule.
+Check both readings before clipping or flattening lines. Paired emphasis
+and backticks can frame a label. Prefer the full name in `PGPASSWORD`
+and `session_id`. Follow a decoded arrow and keep encoded punctuation
+inside a value. Carry a bare operand across indentation and an optional
+backslash at a line break when the next piece contains digits. A cue can
+itself be another cue's operand. Check it independently, but skip bare
+runs already covered. Keep command arguments and their echo registrations
+independent of this display rule.
 
-Keep the whole marker for consecutive unfinished openers, an unfinished
-opener with a quote before the next opening bracket or another bracket inside an element's
-quoted attribute. The inner text can be either data or formatting. Empty
-angle brackets also keep the marker because repeated key roles after
-them can each revisit 16 KiB of tags.
+When another mask overlaps a rewritten prefix or suffix, include the
+disputed source interval in the mask. Copying up to the new body can put
+an omitted attribute back on the page. If a mask takes the end of an
+attribute, include its opener so a later cleanup sees no dangling assignment.
+
+Keep the whole marker for empty angles, adjacent unfinished openers,
+quotes or assignments in unfinished tags and markup inside attributes.
+A bare mention can stay visible. Repeated key roles after a closing
+angle can each reparse 16 KiB, even after a comment or an arrow. Withhold
+those messages before the lookbacks.
+
+Also withhold unresolved labels and joins, including table cells, lists,
+multiple values, nested fields, qualifiers, indirect phrases, unmatched
+formatting, ambiguous continuations, multiline quotes and links or comments
+that obscure the value. A separate, well-formed assignment cannot clear
+that decision. Loose labels such as `hash` can hide ordinary prose too.
 
 ## Flag joins
 

@@ -13,12 +13,26 @@ from unittest.mock import patch
 from compass_runtime import project_context, records
 from compass_runtime.redaction import prose, recognition
 from compass_runtime.redaction import view as cue_view
+from compass_runtime.redaction.spans import _marked_view, _secret_span, _SecretSpan
 
 from .redaction_surfaces import render, render_text
 from .test_redaction_corpus import compare, hidden, sample, spelling, verdict
 
 
 class ReaderOffsets(unittest.TestCase):
+    def test_overlaps_cannot_restore_either_end_of_a_rewrite(self) -> None:
+        _, value, parts = spelling("b00000")
+        raw = "Before " + value + " scheme body suffix " + value + " After"
+        first, last = raw.index(value), raw.rindex(value) + len(value)
+        start = raw.index("body")
+        rewrite = _SecretSpan(first, last, "label ", " end", start, start + 4, True)
+        for word in ("scheme", "suffix"):
+            at = raw.index(word)
+            body = _secret_span(at, at + len(word), records.SECRET_MARKER)
+            view, _, project = _marked_view(raw, [rewrite, body])
+            self.assertTrue(hidden(view, parts))
+            self.assertEqual(project(7, len(view) - 6), (first, last))
+
     def test_malformed_neighbours_do_not_consume_a_valid_escape(self) -> None:
         for raw, expected in ((r"\ud800\u0041", r"\ud800" + "A"), ("%ED%A0%80%41", "%ED%A0%80A")):
             self.assertTrue(records._cue_view(raw).text == expected)

@@ -31,6 +31,28 @@ CONFIG, STATE = make_runtime()
 
 
 class CompassServerTest(RuntimeTestCase):
+    def test_long_final_answer_with_repeated_role_lookups_is_withheld(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "answer.jsonl"
+            for text in (
+                "<table>"
+                + "<tr><td>sort_key</td><td>sort_key: <b>id</b></td></tr>" * 2400
+                + "</table>",
+                "<b></b><!--x-->sort_key=name " * 4000,
+            ):
+                message = {
+                    "type": "message",
+                    "role": "assistant",
+                    "phase": "final_answer",
+                    "content": [{"type": "output_text", "text": text}],
+                }
+                path.write_text(json.dumps({"type": "response_item", "payload": message}) + "\n")
+                start = time.process_time()
+                result = runtime_transcripts.analyze_codex_transcript(make_config(), str(path))
+                if sys.gettrace() is None and "coverage" not in sys.modules:
+                    self.assertLess(time.process_time() - start, 4.0)
+                self.assertTrue(result["last_output"] == records.SECRET_MARKER)
+
     def test_metadata_cache_is_safe_under_concurrent_reads(self) -> None:
         config, state = make_runtime()
         with tempfile.TemporaryDirectory() as tmp:
