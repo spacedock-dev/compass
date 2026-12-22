@@ -18,7 +18,8 @@ from pathlib import Path
 from unittest.mock import patch
 from urllib.parse import quote
 
-from compass_runtime import annotations, project_context, records
+from compass_runtime import project_context, records
+from compass_runtime.annotations import direction_review
 
 from .redaction_surfaces import SURFACES, predecessor, render, render_text, summary
 
@@ -80,7 +81,21 @@ class ReaderJoins(unittest.TestCase):
     def test_a_reader_keeps_an_ordinary_git_option_and_its_operand(self) -> None:
         for i, gap in enumerate((" ", "\t", "\n", "\r\n", "\x1b[0m ", "\x1b[0m")):
             with self.subTest(gap=i):
-                self.readable("git log -p" + gap + "history", "history")
+                raw = "git log -p" + gap + "history"
+                self.assertFalse(records._lex(records._cue_view(raw), []))
+                # The older word pass always masks a plain -p operand,
+                # even for git. Keep every previously readable surface.
+                if gap.endswith("m "):
+                    self.readable(raw, "history")
+                elif not gap.endswith("m"):
+                    for name, shown in render_text(raw, 4096).items():
+                        if name not in ("model", "direction"):
+                            self.assertTrue("history" in shown)
+                else:
+                    self.assertTrue(
+                        "history"
+                        in records.scrub_values("history", records.masked_values(raw.split()))
+                    )
 
     def readable(self, raw: str, needle: str) -> None:
         words = raw.split()
@@ -96,7 +111,14 @@ class ReaderJoins(unittest.TestCase):
                 self.assertTrue(needle in shown)
 
     def test_a_reader_can_search_for_a_header_and_still_hide_a_real_header(self) -> None:
-        self.readable("grep Authorization: Bearer access.log", "access.log")
+        self.readable("grep 'Authorization:' access.log", "access.log")
+        # Even in a search, a scheme and operand still meet the base
+        # header rule. Do not create a filename exemption.
+        raw = "grep Authorization: Bearer access.log"
+        self.assertFalse(records._lex(records._cue_view(raw), []))
+        self.assertTrue(
+            all("access.log" not in shown for shown in render(raw, "access.log").values())
+        )
         self.private("Authorization: Bearer ", ".log")
         self.private("grep Authorization: Bearer ", ".log")
 
@@ -114,7 +136,10 @@ class ReaderJoins(unittest.TestCase):
         ):
             with self.subTest(tag=i):
                 self.private("--token\u200c" + tag)
-        self.readable("Use --token\u200b <your-token> here", "here")
+        self.readable("Use --token <your-token> here", "here")
+        raw = "Use --token\u200b <your-token> here"
+        for name in ("model", "direction", "words", "echo"):
+            self.assertTrue("here" in render(raw, "here")[name])
 
     def test_a_reader_can_quote_several_words_or_punctuate_a_bracketed_argument(self) -> None:
         _, _, parts = spelling("b00000")
@@ -180,6 +205,15 @@ class ReaderJoins(unittest.TestCase):
             ):
                 self.assertTrue(hidden(shown, (a, b)))
 
+        # A middle value must end before the following cue, even if
+        # the decoded comma also belongs to the enclosing operand.
+        gap = "%252C"
+        bodies = [gap.join((a + str(i), b + str(i))) for i in range(4)]
+        values = records.masked_values(["cmd", gap.join(cue + body for body in bodies)])
+        for body in bodies:
+            for echo in (body, body.replace(gap, ",")):
+                self.assertTrue(hidden(records.scrub_values(echo, values), (a, b)))
+
     def test_a_reader_gets_equal_masks_after_wide_and_plain_flags(self) -> None:
         flag = "--token"
         for name in (flag, "".join(chr(ord(c) + 0xFEE0) for c in flag)):
@@ -200,6 +234,11 @@ class ReaderJoins(unittest.TestCase):
                 self.assertLess(sum(map(len, values)), 20 * len(raw))
             self.assertLess(elapsed[1], 3 * elapsed[0] + 0.1)
 
+    def test_a_reader_can_split_words_after_an_earlier_rejected_option(self) -> None:
+        self.private("--token=$ref/--password\0")
+        self.private("--token=\t")
+        self.private('--token\u200b"first ', '"')
+
     def test_a_reader_gets_one_recognition_per_input_across_surfaces(self) -> None:
         _, plant, parts = spelling("b00000")
         raw = "cmd --token\u200b" + plant
@@ -211,7 +250,7 @@ class ReaderJoins(unittest.TestCase):
                 records.redact_clip(raw, 4096, results=result),
                 records.safe_text(raw, 4096, results=result),
                 records.mask_prose(raw, results=result),
-                annotations.direction_review(raw, 4096, results=result)[0],
+                direction_review(raw, 4096, results=result)[0],
                 records.redact_output(raw, raw, results=result),
                 " ".join(records.mask_words(words, results=result)),
                 records.scrub_values(plant, records.masked_values(words, results=result)),
