@@ -139,6 +139,23 @@ offsets for the separate echoes. Otherwise a line of nested flags would
 copy a suffix per flag. The reader tests double commas, tags, quotes and
 nested flags and check elapsed CPU, total echo length and the final echo.
 
+## Project labels
+
+A saved folder path joins its parts with dashes, so a label can put a header, a Bearer value or
+a flag straight after a dash. Read a dash there as a boundary in an equal-length copy, and map
+the masks back to the label. Quotes, spaces, line breaks and underscores can sit between the two.
+
+A dash also joins ordinary words, and two project names must never become one label. The project
+page looks a project up by the label the board shows. A header, Bearer value or flag found only
+through these extra spellings therefore needs a value that is not made of words, versions or
+years. A short password such as a word and a year stays visible there, as it did before.
+
+A value can hold an escaped delimiter, or a dash followed by a header name. Take the rest of the
+value too, unless the rest is only words.
+
+Older versions cut a label at its last two dashes before reading markup. The saved label can open
+with the end of a comment and have no cue left. Keep only words, versions and years on that line.
+
 ## Which scans remain
 
 On 2026-12-22 the full spelling product against 3cc92b197 had 1,440

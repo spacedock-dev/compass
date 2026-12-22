@@ -96,6 +96,36 @@ _PROJECT_JOIN = re.compile(
 _PROJECT_VERSION = re.compile(r"(?:version|release) [0-9]+", re.IGNORECASE)
 
 
+# A dash also joins ordinary words, so the added readings need a value that
+# is not made of words, versions or years. Two such names must stay distinct.
+_PROJECT_WORD = re.compile(
+    r"(?:[a-z]{1,24}|[A-Z]{1,4}[a-z]{2,24}|[A-Z]{1,5})"
+    r"(?:[A-Z]{1,4}[a-z]{2,24}|[A-Z]{1,5}){0,2}[0-9]{0,4}|v?[0-9]{1,4}"
+)
+_PROJECT_GAP = re.compile(r"""[\s"'\x60.,;&(){}<>=:+/_!?-]+""")
+# Quotes, padding, breaks and underscores can stand between a dash and its cue.
+_PROJECT_CUE = re.compile(
+    rf"""-(?P<lead>[\s_"']*+)(?P<cue>"""
+    rf"""{_AUTH_HEADERS}["']?[ \t]*(?P<join>[:=,])\s*+"""
+    rf"""|{_pattern("header", "pairs", "api")}["']?[ \t]*:\s*+"""
+    rf"""|bearer\s++|{_pattern("flag", "primary", "scalar", "extended")})""",
+    re.IGNORECASE,
+)
+_PROJECT_CONTEXT = re.compile(rf"{_PROJECT_SCHEME.pattern}|--", re.IGNORECASE)
+_PROJECT_COOKIE_LINE = re.compile(
+    r"""(?P<cookie>cookie["']?[ \t]*:)|=[ \t]*+\n\s*+(?P<value>[^\s"'\x60,;&]++)|\n""",
+    re.IGNORECASE,
+)
+
+
+def _project_words(text: str) -> bool:
+    return (
+        len(text) <= 256
+        and sum(map(str.isdigit, text)) <= 8
+        and all(not word or _PROJECT_WORD.fullmatch(word) for word in _PROJECT_GAP.split(text))
+    )
+
+
 def _header_boundary(m: re.Match[str]) -> str:
     # Only authorization accepts equals or comma. A trailing version
     # number in a project name is not a custom authorization scheme.
@@ -107,11 +137,69 @@ def _header_boundary(m: re.Match[str]) -> str:
     return " " + m[1].replace("\n", " ")
 
 
+def _cue_boundary(m: re.Match[str]) -> str:
+    # A comma can stand for the header's colon. Every edit keeps its length,
+    # so offsets in the edited text remain offsets in the decoded view.
+    cue = m["cue"]
+    if m["join"] == ",":
+        at = m.start("join") - m.start("cue")
+        cue = cue[:at] + ":" + cue[at + 1 :]
+    return " " + re.sub(r"[\s_]", " ", m["lead"]) + re.sub(r"\s", " ", cue)
+
+
+def _project_joins(view: _CueView, separated: str) -> dict[int, int]:
+    """Where a value cut at an added boundary ends when the dash belongs to it."""
+    joins: dict[int, int] = {}
+    after = len(view.text)
+    end = -1
+    cuts = [m for m in _PROJECT_HEADER.finditer(view.text) if separated[m.start()] != "-"]
+    # Later cuts resolve first, so each stretch is searched only once.
+    for cut in reversed(cuts):
+        stop = view.stops.search(view.text, cut.start(), after)
+        end = stop.start() if stop else end if end >= 0 else len(view.text)
+        after = cut.start()
+        joins[after] = end
+    return joins
+
+
+def _project_value_end(view: _CueView, end: int, joins: dict[int, int]) -> int:
+    # An escaped delimiter or a dash inside a value looks like its end.
+    # Take the rest too, unless it only holds ordinary words.
+    last = view.operand_end(joins.get(end, end))
+    return end if last == end or _project_words(view.text[end:last]) else last
+
+
+def _wrapped_pairs(text: str) -> Iterator[tuple[int, int]]:
+    cookie = False
+    for part in _PROJECT_COOKIE_LINE.finditer(text):
+        if part["value"]:
+            if cookie:
+                yield part.span("value")
+        else:
+            cookie = part["cookie"] is not None
+
+
 def _project_headers(view: _CueView) -> Iterator[_SecretSpan]:
     # Give the shared reader a boundary without splitting dashed names or values.
-    separated = _PROJECT_HEADER.sub(_header_boundary, view.text)
-    if separated == view.text:
-        return
+    narrow = _PROJECT_HEADER.sub(_header_boundary, view.text)
+    wide = _PROJECT_CUE.sub(_cue_boundary, view.text)
+    for separated in dict.fromkeys((narrow, wide)):
+        if separated == view.text:
+            continue
+        joins = _project_joins(view, separated)
+        for first, end in _separated_values(view, separated):
+            last = _project_value_end(view, end, joins)
+            # The narrow reading masks what a header after a slash masks.
+            if separated is narrow or not _project_words(view.text[first:last]):
+                yield _secret_span(*view.interval(first, last), _SECRET_MARKER)
+        if separated is wide or wide == narrow:
+            for first, end in _wrapped_pairs(separated):
+                last = _project_value_end(view, end, joins)
+                if not _project_words(view.text[first:last]):
+                    yield _secret_span(*view.interval(first, last), _SECRET_MARKER)
+
+
+def _separated_values(view: _CueView, separated: str) -> Iterator[tuple[int, int]]:
     # A form join can be a literal plus in a credential. Keep both readings.
     candidates = [separated]
     if "+" in separated and re.search(r"%[0-9A-Fa-f]{2}", view.raw):
@@ -133,12 +221,31 @@ def _project_headers(view: _CueView) -> Iterator[_SecretSpan]:
         # headers only need the request grammar at the new boundary.
         spans = (
             Redactions().read(candidate).bodies()
-            if _PROJECT_SCHEME.search(candidate)
+            if _PROJECT_CONTEXT.search(candidate)
             else _request_matches(candidate)
         )
         for span in spans:
             if span.body_first < span.body_last:
-                yield _secret_span(*view.interval(span.body_first, span.body_last), _SECRET_MARKER)
+                yield span.body_first, span.body_last
+
+
+# Labels saved before markup was filtered kept their last two dash-separated
+# parts, so one can open with the end of a comment that split a value or its cue.
+# No cue is left to read. Only words, versions and years stay on that line.
+_CLIPPED_COMMENT = re.compile(r"-?!?>")
+_CLIPPED_RUN = re.compile(r"""[^\s"'\x60,;&=:<>]{7,}[^\s"'\x60,;&=:<>.]""")
+
+
+def _clipped_label(view: _CueView) -> Iterator[_SecretSpan]:
+    comment = _CLIPPED_COMMENT.match(view.text)
+    if comment is None:
+        return
+    stop = view.text.find("\n")
+    for run in _CLIPPED_RUN.finditer(
+        view.text, comment.end(), len(view.text) if stop < 0 else stop
+    ):
+        if not _project_words(run[0]):
+            yield _secret_span(*view.interval(*run.span()), _SECRET_MARKER)
 
 
 def redact_project_label(text: str) -> str:
@@ -163,6 +270,7 @@ def _project_label_pass(text: str) -> str:
     if "<" in decoded.text:
         views.append(_cue_view(text))
     extra = [span for view in views for span in _project_headers(view)]
+    extra.extend(_clipped_label(decoded))
     if decoded.text != text:
         views.append(_CueView(text))
     for view in views:

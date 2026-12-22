@@ -148,7 +148,9 @@ def bounded_project_label(config: RuntimeConfig, dirname: str) -> str:
             return records.redact_project_label("/".join(walked[-PROJECT_SEGMENT_CAP:]))
     # Splitting first can discard the prefix that identifies a dashed credential.
     label = records.redact_project_label(label)
-    return "-".join(label.split("-")[-PROJECT_SEGMENT_CAP:])
+    # The cut can land inside a comment. The project page accepts a label only
+    # when the filter leaves it unchanged, so the cut form settles here.
+    return records.redact_project_label("-".join(label.split("-")[-PROJECT_SEGMENT_CAP:]))
 
 
 # A directory name may itself contain the separator the encoding uses, so the
@@ -402,13 +404,16 @@ def apply_project_identity(config: RuntimeConfig, session: Session, cwd: str) ->
             if label:
                 session["project"] = label
                 session["project_key"] = _project_identity_key("git:", root)
-                session["project_name"] = os.path.basename(root) or label
+                session["project_name"] = (
+                    records.redact_project_label(os.path.basename(root)) or label
+                )
                 session["project_identity_source"] = "inferred Claude worktree layout"
                 session["worktree"] = name
         return
     session["checkout_key"] = _project_identity_key("checkout:", checkout or cwd)
     session["project_key"] = identity["key"]
-    session["project_name"] = identity["name"]
+    # The folder's own name has not been through the label filter yet.
+    session["project_name"] = records.redact_project_label(identity["name"])
     session["project_identity_source"] = identity["source"]
     if checkout and main and checkout != main:
         # The label is what the board groups on, so a linked worktree files under

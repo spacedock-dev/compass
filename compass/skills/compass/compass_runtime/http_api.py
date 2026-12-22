@@ -2910,6 +2910,8 @@ class _RequestHandler(BaseHTTPRequestHandler):
                 str(row.get("project") or ""),
             }
         ]
+        if len(matching) != 1:
+            harness, sid = runtime_project_context.masked_focus((harness, sid))
         result = _record_page(
             application,
             matching,

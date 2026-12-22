@@ -17,7 +17,14 @@ from unittest import mock
 from urllib.parse import urlencode
 
 from compass_runtime import annotations as annotation_store
-from compass_runtime import events, http_api, interaction_prototype, observation
+from compass_runtime import (
+    events,
+    http_api,
+    interaction_prototype,
+    observation,
+    observer,
+    records,
+)
 from compass_runtime.plan.tracker_refresh import TrackerRefresh
 
 from .support import RuntimeTestCase, build_app, make_server, poll_fast, saturated_server
@@ -477,6 +484,71 @@ class HttpAdmissionMatrixTest(RuntimeTestCase):
         path = "/api/project-context?project=team-repo"
         self.assertEqual(200, self.request("GET", path, "direct"))
         self.assertEqual("team-repo", json.loads(self.last_body)["project"])
+
+    def test_a_reader_gets_an_unavailable_record_without_echoing_a_private_selector(self) -> None:
+        body = "Q" * 20
+        for kind, expected in (
+            ("direct", 200),
+            ("cross-port", 200),
+            ("lan", 200),
+            ("navigation", 403),
+        ):
+            for i, selector in enumerate(
+                (
+                    "Cookie: id=" + body,
+                    "team-X-API-Key: " + body,
+                    "Authorization: Bearer " + body,
+                    "claude:password=" + body,
+                    "claude:team-Cookie: id=" + body,
+                    "claude:team%2DAuthorization%3A+Bearer+" + body,
+                    "claude:team-sk<b>_test_" + body,
+                    "claude:team-sk\u200b_test_" + body,
+                    "claude:--token " + body,
+                    "claude:https://u:" + body + "@h/x",
+                    "gh" + "p_" + "Q" * 36 + ":sid",
+                    'claude:prefix "Bearer ' + body + '"\r\nNext sentence.',
+                )
+            ):
+                with self.subTest(kind=kind, shape=i):
+                    path = "/api/session-record?" + urlencode(
+                        {"project": "team", "session": selector}
+                    )
+                    self.assertEqual(expected, self.request("GET", path, kind))
+                    self.assertFalse(body.encode() in self.last_body)
+                    if expected == 200:
+                        page = json.loads(self.last_body)
+                        self.assertEqual("unavailable", page["state"])
+                        self.assertTrue("REDACTED" in str(page["session"]))
+                        if selector.endswith("Next sentence."):
+                            self.assertTrue(page["session"]["sid"].endswith("Next sentence."))
+        path = "/api/session-record?project=team&session=codex:a:b"
+        self.assertEqual(200, self.request("GET", path, "direct"))
+        self.assertEqual("a:b", json.loads(self.last_body)["session"]["sid"])
+
+    def test_a_reader_opens_a_matched_record_under_its_own_id(self) -> None:
+        raw = "sk_" + "test_" + "Q" * 20
+        masked = records.redact_project_label(raw)
+        for published, asked, opened in (
+            (raw, raw, True),
+            (masked, masked, True),
+            (masked, raw, False),
+        ):
+            row = {"harness": "claude", "sid": published, "project": "team"}
+            board = json.dumps({"sessions": [row]}).encode()
+            path = "/api/session-record?" + urlencode(
+                {"project": "team", "session": "claude:" + asked}
+            )
+            with (
+                self.subTest(opened=opened, masked=published == masked),
+                mock.patch.object(
+                    type(self.httpd.application), "collect_json", return_value=(1, board)
+                ),
+                mock.patch.object(observer, "resolve_transcript", return_value=None) as resolve,
+            ):
+                self.assertEqual(200, self.request("GET", path, "direct"))
+                self.assertEqual(opened, resolve.called)
+                sid = json.loads(self.last_body)["session"]["sid"]
+                self.assertTrue(sid == published)
 
     def test_a_reader_gets_only_masked_copies_of_an_unmatched_focus(self) -> None:
         body = "Q" * 20
