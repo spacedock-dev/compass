@@ -557,18 +557,20 @@ an output tail so does one followed by `.`, `/`, `@`, `+` or `-`, since a filena
 its own fact type, kept out of the semantic history store and out of every session row field, and
 it is named in `history.PROMPT_DERIVED_CARRIERS`.
 
-Masking is by named form, word by word, and covers these forms and no others: a `NAME=value`
-assignment; the value after `--password`, `--token`, `--api-key`, `--secret`, `--auth`, `-p` or
+Check lines use the [published text filter](local-state.md#published-text-credential-redaction),
+with the same limits on pasted keys, headers, webhooks and cookies. A quoted script
+can disappear in full from a command title if any part needs a mask.
+Check lines also mask `NAME=value` assignments, including response cookie attributes,
+the value after `--password`, `--token`, `--api-key`, `--secret`, `--auth`, `-p` or
 `-P`, joined by `=` or in the next word, except that a pytest check shows `-p no:<plugin>` (or
 `-pno:<plugin>`) for an identifier and masks any other word after `-p` (a word spelled
 `no:<identifier>` is shown whatever it is, and credential shapes are still redacted by shape; the
 output-tail scrub keeps the plain `-p` mask); an `Authorization:` or `X-Api-Key:` header value
 anywhere; and, only where a header is expected (the word after `-H`, `--header` or
 `--proxy-header`, a header joined to its flag, or an `extraheader=` key), a `Proxy-Authorization:`,
-`Cookie:` or `Set-Cookie:` value or one whose name holds `token`, `key`, `secret`, `password`,
-`passwd` or `credential` (`X-Vault-Token:`, `Private-Token:`, `DD-API-KEY:`,
-`Ocp-Apim-Subscription-Key:`), including a header name standing alone with its value in the words
-after it, so `grep -n 'Authorization:' log` masks nothing; for `curl`, `wget`, `http`, `https` and
+a cookie header as a fallback or one whose name holds `token`, `key`, `secret`, `password`,
+`passwd` or `credential` (`X-Vault-Token:`, `Private-Token:`), including a header name standing
+alone with its value in the words after it, so `grep -n 'Authorization:' log` masks nothing; for `curl`, `wget`, `http`, `https` and
 `xh` only, the password of `-u`, `--user` or `--proxy-user` (also inside a cluster of short flags
 such as `curl -sSu`, and `-a` for the `http` clients; the user name stays, and only a word with a
 colon is masked, so `git push -u`, `docker run -u 1000:1000` and `tar -su` read as typed); the
@@ -840,16 +842,16 @@ Check progress is a separate press.
 fact id and returns that message's whole text, which the page already holds from drawing the
 question, where the published record holds only
 its first sentence, clipped. That is wider than any published field, so it is stated exactly. It
-returns the text of one message, masked by named form as a check line is (a `NAME=value`, the
-word after `--password`, `--token` or `-p`, an `Authorization:` or `X-Api-Key:` value (the wider
-header names, `Cookie:` and `password:` among them, are read only on a command line, where a header
-flag says one is expected, so "the Set-Cookie: header" and "Fix the password: handling" keep their words), a
-`user:password@host` quoted or not, and a credential shape wrapped by a line break on both sides
-of the break, with a zero-width space, soft hyphen and the other invisible characters that can
-hide a flag removed first, while the joiners that spell words and emoji are kept), then redacted by
-shape like every published string, with line breaks and control characters as spaces, bounded at 2,000 characters with a flag saying whether
-it was clipped (a message the record reader already cut at that bound counts as clipped), and a flag saying whether the store would take it as a line (at most 800
-characters). It returns nothing for a message that is not a person's message in that session's
+masks assignments (including cookie attributes), the word after `--password`, `--token` or `-p`,
+recognized Authorization and API key values, simple cookie pairs including curl `-b` and
+`--cookie`, and `user:password@host`, quoted or not. The broader command header rule needs
+a flag, so "the Set-Cookie: header" and "Fix the password: handling" keep their words.
+It also checks for credential shapes across line breaks. It removes invisible characters
+that can hide a flag, including zero-width spaces and soft hyphens, but keeps the joiners
+that spell words and emoji. The usual published text filter then checks the message by shape.
+The result replaces line breaks and controls with spaces and stops at 2,000 characters.
+One flag says whether it was clipped (including by the record reader at that bound).
+Another says whether the store would take it as a line (at most 800 characters). It returns nothing for a message that is not a person's message in that session's
 own record, one not later than the words it would join, or one beyond the bounded source search.
 Every refusal is an HTTP 200 body. `not_found` covers an unverified source or a
 request not later than the intent, including unknown sessions; `out_of_reach` says

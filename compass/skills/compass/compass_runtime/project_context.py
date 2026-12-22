@@ -5380,7 +5380,12 @@ def _check_line(words: list[str], raw: tuple[str, ...] = ()) -> str:
     Its own segment only, never the rest of the shell line (owner, 2026-09-24).
     Each word is masked before the words are joined and re-quoted.
     """
-    masked = _title_words(words, raw)
+    return _render_line(_title_words(words, raw))
+
+
+def _render_line(masked: list[str]) -> str:
+    # The final scan needs the reassembled line. A cue and its value
+    # can occupy separate shell words in either kind of title.
     line = " ".join(shlex.quote(word) if re.search(r"\s", word) else word for word in masked)
     bounded = records.redact_clip(line, TOOL_REPORT_LINE_CHARS)
     return records.safe_text(bounded, len(bounded))
@@ -5430,13 +5435,12 @@ def _command_line(words: list[str], raw: tuple[str, ...] = ()) -> str:
         scripts[at] + _OPAQUE_WORD
         if at in scripts
         else _OPAQUE_WORD
-        if re.search(r"\s", word) and not _readable_word(word)
+        if (re.search(r"\s", word) and not _readable_word(word))
+        or (word != words[at] and re.search(r"\s", words[at]) and not _readable_word(words[at]))
         else word
         for at, word in enumerate(masked)
     ]
-    line = " ".join(shlex.quote(word) if re.search(r"\s", word) else word for word in shown)
-    bounded = records.redact_clip(line, TOOL_REPORT_LINE_CHARS)
-    return records.safe_text(bounded, len(bounded))
+    return _render_line(shown)
 
 
 # Scrubbed tails held across collections. A refresh re-reads every transcript and rebuilds its

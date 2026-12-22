@@ -38,6 +38,7 @@ from compass_runtime import (
 
 from . import test_levels as lv
 from . import test_reading as base
+from .test_check_line_edges import scheme_cases
 from .test_claude_checks import BOUND_GOAL, REMOTE, SHORT, ClaudeChecksTestCase, Transcript
 
 if TYPE_CHECKING:
@@ -1534,6 +1535,27 @@ class TheVendorRuleDecidesWhatOutputLeaves(ClaudeChecksTestCase):
 
 
 class TheEdgesOfTheCommandTiers(ClaudeChecksTestCase):
+    def test_original_script_stays_opaque_after_partial_masking(self) -> None:
+        suffix = "Harbor" + str(29)
+        first = "Lake" + str(71)
+        for prefix in (["ssh", "prod"], ["docker", "exec", "app"], ["tmux", "send-keys"]):
+            for cue, tail in (
+                ("env DB_PASS=", " deploy --session "),
+                ("env REDIS_AUTH=", " deploy "),
+                ("env DB_PASS=", "\\ "),
+                ("env DB_PASS=", " "),
+                ("send Cookie: sid=", " "),
+            ):
+                shown = project_context._command_line([*prefix, cue + first + tail + suffix])
+                self.assertFalse(suffix in shown)
+                self.assertTrue("…" in shown)
+            script = "echo hello " + suffix
+            self.assertTrue(script in project_context._command_line([*prefix, script]))
+
+    def test_command_preserves_scheme_values(self) -> None:
+        for words, fragment in scheme_cases():
+            self.assertFalse(fragment in project_context._command_line(words))
+
     def test_a_pass_of_a_command_or_a_ci_read_is_counted_by_the_unread_pass_guard(self) -> None:
         self.session.bash("make deploy", "done", is_error=False)
         self.session.bash("gh pr checks 12", "all pass", is_error=False)
