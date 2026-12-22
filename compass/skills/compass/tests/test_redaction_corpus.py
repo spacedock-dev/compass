@@ -27,6 +27,32 @@ SNAPSHOT = Path(__file__).with_name("fixtures") / "redaction-verdicts.json"
 
 
 class ReaderJoins(unittest.TestCase):
+    def test_published_titles_keep_the_joined_cue(self) -> None:
+        _, plant, parts = spelling("b00000")
+        wide = "".join(chr(ord(c) + 0xFEE0) for c in "--token")
+        cues = (
+            "-p = Authorization:",
+            "--token\ufe0fAuthorization:",
+            "--token,--password",
+            "--token,--secret,--password",
+            "--token,password=",
+            "--token\U000e0020--secret",
+            "'--to\u200bken<b>'",
+            "--to\u200bken\\<b\\>",
+            wide + "\u200c--password",
+            "'--to%6Ben<b>'",
+        )
+        for launch, cue, size in itertools.product(
+            ("pytest", "env pytest", "sudo pytest"), cues, (0, 511, 512, 513, 520)
+        ):
+            raw = " ".join((launch, cue, "x" * size + plant))
+            call = project_context._ShellCall(1.0, "/w", {"command": raw})
+            part = call.parts[0]
+            for publish in (project_context._check_line, project_context._command_line):
+                title = publish(part.words, part.raw, results=call.redactions)
+                for shown in (title, records.redact_secrets(title)):
+                    self.assertTrue(hidden(shown, parts), (launch, cues.index(cue), size))
+
     def private(self, prefix: str, suffix: str = "", *, value: str = "") -> None:
         _, plant, parts = spelling("b00000")
         raw = "cmd " + prefix + (value or plant) + suffix

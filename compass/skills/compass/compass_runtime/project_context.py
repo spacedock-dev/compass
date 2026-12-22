@@ -5398,15 +5398,20 @@ def _render_line(
 ) -> str:
     results = results or records.Redactions()
 
-    def joined(expanded: bool) -> list[str]:
+    def joined(expanded: bool, results: records.Redactions) -> list[str]:
         masked = _title_words(words, raw, expanded=expanded, results=results)
         if opaque:
             masked = _hide_scripts(words, masked, expanded=expanded, results=results)
         return [shlex.quote(word) if re.search(r"\s", word) else word for word in masked]
 
-    after = joined(True)
-    before = joined(False) if any("-" in word for word in words) or raw else after
-    bounded = records.redact_title(before, after, TOOL_REPORT_LINE_CHARS, results=results)
+    distinct = any("-" in word for word in words) or raw
+    after = joined(True, results)
+    before = joined(False, results) if distinct else after
+    old_after = joined(True, results.earlier)
+    old_before = joined(False, results.earlier) if distinct else old_after
+    bounded = records.redact_title(
+        before, after, TOOL_REPORT_LINE_CHARS, results=results, earlier=(old_before, old_after)
+    )
     return records.safe_text(bounded, len(bounded), results=results)
 
 

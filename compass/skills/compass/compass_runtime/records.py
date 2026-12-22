@@ -2766,17 +2766,28 @@ def _lex(view: _CueView, inner: list[tuple[str, str]] | None) -> list[_SecretSpa
 
 
 def _cue_matches(
-    text: str, *, legacy_only: bool = False, inner: list[tuple[str, str]] | None = None
+    text: str,
+    *,
+    legacy_only: bool = False,
+    inner: list[tuple[str, str]] | None = None,
+    joined: list[_SecretSpan] | None = None,
+    aliases: list[tuple[str, str]] | None = None,
 ) -> list[_SecretSpan]:
     encoded = ("%" in text or "\\" in text or "&" in text) and _CUE_ENCODED.search(text)
     transformed = encoded or (not text.isascii() and _CUE_TRIGGER.search(text))
     if not transformed and "--" not in text and "-p" not in text:
         return []
     view = _cue_view(text)
-    found = [] if legacy_only else _lex(view, inner)
+    found: list[_SecretSpan] = []
+    if not legacy_only:
+        if joined is None:
+            found.extend(_lex(view, inner))
+            aliases = inner
+        else:
+            joined.extend(_lex(view, aliases))
     if not transformed or view.text == text:
         return found
-    found.extend(_discover_cues(view, inner))
+    found.extend(_discover_cues(view, inner, aliases))
     # A tag can hold a second cue which the visible stream never sees.
     # Their interiors are disjoint, so each is inspected at most once.
     for first, last in view.events():
@@ -2786,7 +2797,7 @@ def _cue_matches(
                 _secret_span(
                     first + s.body_first, first + s.body_last, _SECRET_MARKER, contextual=True
                 )
-                for s in _discover_cues(attribute, inner)
+                for s in _discover_cues(attribute, inner, aliases)
             )
     return found
 
@@ -2875,7 +2886,11 @@ def _new_cue(view: _CueView) -> bool:
     return False
 
 
-def _discover_cues(view: _CueView, inner: list[tuple[str, str]] | None) -> list[_SecretSpan]:
+def _discover_cues(
+    view: _CueView,
+    inner: list[tuple[str, str]] | None,
+    aliases: list[tuple[str, str]] | None = None,
+) -> list[_SecretSpan]:
     plain = view.text
     mixed_form = False
     if "+" in plain and _may_wrap_header(plain):
@@ -2918,19 +2933,19 @@ def _discover_cues(view: _CueView, inner: list[tuple[str, str]] | None) -> list[
             # Keep the individual echo and one enclosing operand per
             # literal boundary. Copying every suffix squares argv storage.
             tails[extended] = min(start, tails.get(extended, start))
-            if inner is not None:
+            if aliases is not None:
                 adjacent.setdefault(extended, []).append((start, span.first))
         intervals.append((start, end))
     found = []
-    if inner is not None:
+    if aliases is not None:
         for end, starts in adjacent.items():
             if len(starts) < 2:
                 continue
             stop = end
             for start, cue_at in sorted(starts, reverse=True):
                 if start < stop:
-                    inner.append((view(start, stop), _SECRET_MARKER))
-                    inner.append((view.before_fold(start, stop), _SECRET_MARKER))
+                    aliases.append((view(start, stop), _SECRET_MARKER))
+                    aliases.append((view.before_fold(start, stop), _SECRET_MARKER))
                 stop = cue_at - int(cue_at > 0 and view.escaped_delimiter(cue_at - 1))
     for start, end in itertools.chain(intervals, ((a, b) for b, a in tails.items())):
         first, last = view.interval(start, end)
@@ -3390,10 +3405,23 @@ def _curl_secret_matches(
 
 
 class _Recognition:
-    def __init__(self, text: str) -> None:
+    def __init__(self, text: str, *, earlier: bool = False) -> None:
         self.text = text
         self.inner: list[tuple[str, str]] = []
-        self.mapped = _cue_matches(text, inner=self.inner)
+        self.mapped: list[_SecretSpan] = []
+        self.earlier: _Recognition | None = None
+        if not earlier:
+            joined: list[_SecretSpan] = []
+            aliases: list[tuple[str, str]] = []
+            mapped = _cue_matches(text, inner=self.inner, joined=joined, aliases=aliases)
+            # A new mask can erase the next cue. Keep independent word and
+            # row caches only where the two paths can actually diverge.
+            if joined or aliases:
+                self.earlier = _Recognition(text, earlier=True)
+                self.earlier.mapped = mapped
+                self.earlier.inner = self.inner
+            self.mapped = joined + mapped
+            self.inner = aliases + self.inner
         self.words: dict[
             tuple[tuple[str, ...], bool, bool], tuple[list[str], list[tuple[str, str]]]
         ] = {}
@@ -3418,13 +3446,19 @@ def _recognize(text: str) -> _Recognition:
 class Redactions:
     """One request only. Raw words, offsets and echo forms never enter a shared cache."""
 
-    def __init__(self) -> None:
-        self._inputs: dict[str, _Recognition] = {}
+    def __init__(self, parent: Redactions | None = None) -> None:
+        self._inputs: dict[str, _Recognition] = {} if parent is None else parent._inputs
+        self._prior = parent is not None
+
+    @cached_property
+    def earlier(self) -> Redactions:
+        return Redactions(self)
 
     def read(self, text: str) -> _Recognition:
         if text not in self._inputs:
             self._inputs[text] = _recognize(text)
-        return self._inputs[text]
+        result = self._inputs[text]
+        return result.earlier if self._prior and result.earlier else result
 
 
 def redact_secrets(text: str, *, results: Redactions | None = None) -> str:
@@ -3494,32 +3528,63 @@ def redact_output(
 
 
 def redact_title(
-    before: list[str], after: list[str], limit: int, *, results: Redactions | None = None
+    before: list[str],
+    after: list[str],
+    limit: int,
+    *,
+    results: Redactions | None = None,
+    earlier: tuple[list[str], list[str]] | None = None,
 ) -> str:
     """Merge both joined scans before clipping. Quoting can change an entire word."""
     results = results or Redactions()
     line = " ".join(after)
-    if before == after:
+    if before == after and (not earlier or earlier == (before, after)):
         return redact_clip(line, limit, results=results)
     source = " ".join(before)
     if _withhold_markup(source) or _withhold_markup(line):
         return _clip_marked(_SECRET_MARKER, limit)
     found = results.read(line).bodies()
-    starts = list(itertools.accumulate((len(w) + 1 for w in before), initial=0))
     targets = list(itertools.accumulate((len(w) + 1 for w in after), initial=0))
-    for span in results.read(source).bodies(expanded=False):
+    if before != after:
+        _project_title(before, after, targets, results.read(source).bodies(expanded=False), found)
+    if earlier and earlier != (before, after):
+        for expanded, words in enumerate(earlier):
+            prior = " ".join(words)
+            if _withhold_markup(prior):
+                return _clip_marked(_SECRET_MARKER, limit)
+            spans = results.earlier.read(prior).bodies(expanded=bool(expanded))
+            # The final row cleanup may extend a capped body when
+            # its original cue survives. Withhold the touched words.
+            _project_title(words, after, targets, spans, found, whole=True)
+        # Quoting and partial replacement can move both ends inside a word.
+        for i, word in enumerate(earlier[1]):
+            if word != after[i] and _SECRET_MARKER in word:
+                found.append(_secret_span(targets[i], targets[i] + len(after[i]), _SECRET_MARKER))
+    return _clip_marked(_write_marked(line, found), limit)
+
+
+def _project_title(
+    before: list[str],
+    after: list[str],
+    targets: list[int],
+    spans: list[_SecretSpan],
+    found: list[_SecretSpan],
+    *,
+    whole: bool = False,
+) -> None:
+    starts = list(itertools.accumulate((len(w) + 1 for w in before), initial=0))
+    for span in spans:
         left = bisect_right(starts, span.body_first) - 1
         right = bisect_left(starts, span.body_last) - 1
         if right < left:
             continue
         first = targets[left]
         last = targets[right] + len(after[right])
-        if before[left] == after[left]:
+        if not whole and before[left] == after[left]:
             first += span.body_first - starts[left]
-        if before[right] == after[right]:
+        if not whole and before[right] == after[right]:
             last = targets[right] + span.body_last - starts[right]
         found.append(_secret_span(first, last, _SECRET_MARKER))
-    return _clip_marked(_write_marked(line, found), limit)
 
 
 def secret_values(text: str, *, stored_label: bool = False) -> list[tuple[str, str, bool]]:
