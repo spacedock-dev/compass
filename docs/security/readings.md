@@ -558,7 +558,7 @@ its own fact type, kept out of the semantic history store and out of every sessi
 it is named in `history.PROMPT_DERIVED_CARRIERS`.
 
 Check lines use the [published text filter](local-state.md#published-text-credential-redaction),
-with the same limits on pasted keys, headers, webhooks and cookies. A quoted script
+including escaped cues, pasted keys, headers, webhooks and cookies. A quoted script
 can disappear in full from a command title if any part needs a mask.
 Check lines also mask `NAME=value` assignments, including response cookie attributes,
 values after the same long flags (including `--passwd`, `--api_key` and compounds such as `--access-token`)
@@ -845,9 +845,9 @@ Check progress is a separate press.
 
 "Add as a line" reads, then writes. The read, `POST /api/direction`, names a session and one
 fact id and returns that message's whole text, which the page already holds from drawing the
-question, where the published record holds only
-its first sentence, clipped. That is wider than any published field, so it is stated exactly. It
-masks assignments (including cookie attributes), values after the same long flags as
+question. The published record holds only the clipped first sentence. The review also checks
+[escaped cues](local-state.md#published-text-credential-redaction). It masks assignments
+(including cookie attributes), values after the same long flags as
 the page and after `-p` or `-P`, recognized Authorization and API key values, simple cookie
 pairs including curl `-b` and `--cookie`, and `user:password@host`, quoted or not.
 Pasted commands in prose can escape these checks inside code spans, shell strings or

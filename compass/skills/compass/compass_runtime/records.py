@@ -17,9 +17,11 @@ import shlex
 import string
 import sys
 import unicodedata
+from array import array
 from bisect import bisect_left, bisect_right
 from datetime import UTC, datetime
 from functools import lru_cache
+from html.entities import html5
 from typing import TYPE_CHECKING, Any, Final, NamedTuple, Protocol
 from urllib.parse import unquote, urlsplit
 
@@ -1115,6 +1117,15 @@ def _literal_bearer_value(
     value: str, first: int, source_slice: Callable[[int, int], str] | None
 ) -> bool:
     # Formatting removal can join fragments into an apparent example.
+    if isinstance(source_slice, _CueView) and _BEARER_TOKEN_PLACEHOLDER.fullmatch(
+        value.strip("'\"")
+    ):
+        raw = source_slice(first, first + len(value))
+        if value[0] in "'\"" and value[-1] == value[0]:
+            if not (raw.startswith(value[0]) and raw.endswith(value[0])):
+                return False
+            raw = raw[1:-1]
+        return _BEARER_TOKEN_PLACEHOLDER.fullmatch(raw) is not None
     return source_slice is None or (
         _BEARER_TOKEN_PLACEHOLDER.fullmatch(value.strip("'\"")) is not None
         and source_slice(first, first + len(value)).strip("'\"") == value.strip("'\"")
@@ -1129,6 +1140,13 @@ def _cued_value_is_secret(
     value = quoted if quoted is not None else match.group("cuedvalue") or ""
     if _CODE_VALUE_RE.match(value.strip()):
         return False
+    if (
+        not quoted
+        and isinstance(source_slice, _CueView)
+        and source_slice.escaped_delimiter(match.end())
+        and source_slice.compound_operand(match.start("cuedvalue"), match.end())
+    ):
+        value += source_slice(match.end(), match.end() + 1)
     credential_like = bool(_CREDENTIAL_LIKE_RE.match(value)) and len(value) >= 3
     if match.group("cueauth") is not None:
         group = "cuedquoted" if quoted is not None else "cuedvalue"
@@ -1167,7 +1185,12 @@ def _mark_authorization(
 ) -> str | None:
     first, last = match.span("authval")
     value = match["authval"]
-    non_ascii = match.re is _EXTRA_AUTH_RE and _has_non_ascii_letter(match["authkind"])
+    scheme = (
+        source_slice.before_fold(*match.span("authkind")).replace("I\u0307", "\u0130")
+        if isinstance(source_slice, _CueView)
+        else match["authkind"]
+    )
+    non_ascii = match.re is _EXTRA_AUTH_RE and _has_non_ascii_letter(scheme)
     if match.re is _EXTRA_AUTH_RE and not (match["kindquote"] or non_ascii):
         return None
     prefix = match.string[match.start() : match.start("authkind")]
@@ -1200,6 +1223,11 @@ def _mark_authorization(
     )
     secret = (
         non_ascii
+        or (
+            isinstance(source_slice, _CueView)
+            and source_slice.escaped_delimiter(last)
+            and not _CODE_VALUE_RE.match(value)
+        )
         or _auth_value_is_secret(
             value,
             cued=bool(match.group("authparams")),
@@ -1280,6 +1308,10 @@ def _mark_secret(
                     if source_slice is None
                     else source_slice(start, last + 1)
                 )
+                if isinstance(source_slice, _CueView) and re.fullmatch(
+                    r"(?i:token)%20PowerShell", source_slice(start, last)
+                ):
+                    return None
                 if source == "Token PowerShell" or source.startswith(
                     ("Token PowerShell\r", "Token PowerShell\n")
                 ):
@@ -1451,9 +1483,20 @@ def _wrapped_value_is_secret(
 ) -> bool:
     kind = _auth_scheme(header["kind"]).strip("'\"")
     value = header["value"]
+    if (
+        isinstance(source_slice, _CueView)
+        and source_slice.escaped_delimiter(header.end("value"))
+        and source_slice.compound_operand(*header.span("value"))
+    ):
+        value += source_slice(header.end("value"), header.end("value") + 1)
     bare = value.strip("'\"")
     after = header.re is _WRAPPED_SCHEME
-    if _has_non_ascii_letter(header["kind"]):
+    scheme = (
+        source_slice.before_fold(*header.span("kind")).replace("I\u0307", "\u0130")
+        if isinstance(source_slice, _CueView)
+        else header["kind"]
+    )
+    if _has_non_ascii_letter(scheme):
         return not after or not _opens_sentence(header, split=split)
     if after and not header["before"] and _AUTH_CREDENTIAL_WORD.fullmatch(bare):
         return True
@@ -1938,6 +1981,11 @@ _IDENTIFIER_BODY = re.compile(r"[a-z]+(?:[._-][a-z]+)+(?:[0-9]+)?$")
 
 
 def _vendor_evidence(prefix: str, body: str) -> bool:
+    # An ambiguous prefix always needs character evidence, so test it first:
+    # a run of rejected openers then skips the backtracking shape checks below
+    # (a million-character pasted run took 3.9 s locally against a 4 s bound).
+    if prefix in _AMBIGUOUS_VENDOR and not _SECRET_CHARACTER_EVIDENCE.search(body):
+        return False
     # Version suffixes and date-stamped identifiers provide digits even
     # when every component is a word. A path segment can also be a hash.
     if prefix == "key-" and (
@@ -2246,6 +2294,449 @@ def _markup_spans(text: str) -> list[tuple[int, int]]:
             pos = tag[1]
         else:
             return spans
+
+
+# See docs/design-redaction.md#matching-and-offsets. Only edits need entries.
+# Unchanged characters between two entries share a single displacement.
+class _CueOffsets:
+    def __init__(self) -> None:
+        self.starts = array("I")
+        self.ends = array("I")
+        self.left = array("I")
+        self.right = array("I")
+        self.cursor = 0
+
+    def index(self, at: int) -> int:
+        # Most projections move forward. Independent recognizers can restart
+        # anywhere, so bound a seek even after a very long overlapping match.
+        i = self.cursor
+        if i and self.starts[i - 1] > at:
+            i = bisect_right(self.starts, at, 0, i)
+        elif i < len(self.starts) and self.starts[i] <= at:
+            i += 1
+            if i < len(self.starts) and self.starts[i] <= at:
+                i = bisect_right(self.starts, at, i)
+        self.cursor = i
+        return i - 1
+
+    def source(self, at: int, *, end: bool) -> int:
+        i = self.index(at)
+        if i < 0:
+            return at + end
+        if at < self.ends[i]:
+            return self.right[i] if end else self.left[i]
+        return at - self.ends[i] + self.right[i] + end
+
+
+class _CueView:
+    def __init__(self, text: str) -> None:
+        self.text = self.raw = text
+        self.letters: str | None = None
+        self.layers: list[_CueOffsets] = []
+        self.removed = array("I")
+        self.tails: dict[int, int] = {}
+
+    def interval(self, first: int, last: int) -> tuple[int, int]:
+        """Enclosing source interval for a nonempty match."""
+        for layer in reversed(self.layers):
+            first = layer.source(first, end=False)
+            last = layer.source(last - 1, end=True)
+        return first, last
+
+    def __call__(self, first: int, last: int) -> str:
+        if last <= first or first >= len(self.text):
+            return ""
+        start, end = self.interval(first, min(len(self.text), last))
+        return self.raw[start:end]
+
+    def before_fold(self, first: int, last: int) -> str:
+        if self.letters is None:
+            return self.text[first:last]
+        layer = self.layers[-1]
+        return self.letters[layer.source(first, end=False) : layer.source(last - 1, end=True)]
+
+    def escaped_delimiter(self, at: int) -> bool:
+        if not _OPERAND_END.match(self.text, at):
+            return False
+        raw = self(at, at + 1)
+        return raw == r"\"" or _CUE_ENCODED.match(raw) is not None
+
+    def compound_operand(self, start: int, end: int) -> bool:
+        # The digits in an entity or percent escape do not distinguish
+        # ordinary lower-case words from a credential. Inspect only a
+        # bounded candidate, retaining the mask on longer or mixed data.
+        last = self.operand_end(end)
+        if last - start > 512:
+            return True
+        return not re.fullmatch(
+            r"[a-z]{1,15}(?:[,]|(?:[ \u00a0][a-z]{1,15})+\.?)", self.text[start:last]
+        )
+
+    def operand_end(self, end: int) -> int:
+        # Multiple overlapping cues may end at different escapes in one
+        # operand. Resolve each suffix once, including rejected candidates.
+        pending = []
+        while self.escaped_delimiter(end):
+            if end in self.tails:
+                end = self.tails[end]
+                break
+            pending.append(end)
+            stop = _OPERAND_END.search(self.text, end + 1)
+            end = stop.start() if stop else len(self.text)
+        for at in pending:
+            self.tails[at] = end
+        return end
+
+    def events(self) -> Iterator[tuple[int, int]]:
+        for i in range(0, len(self.removed), 2):
+            yield self.removed[i], self.removed[i + 1]
+
+    def replace(self, edits: Iterable[tuple[int, int, str]], *, events: bool = False) -> None:
+        offsets = _CueOffsets()
+        parts = []
+        cursor = length = 0
+        for first, last, replacement in edits:
+            if events:
+                self.removed.extend(self.interval(first, last))
+            parts.append(self.text[cursor:first])
+            parts.append(replacement)
+            length += first - cursor
+            offsets.starts.append(length)
+            length += len(replacement)
+            offsets.ends.append(length)
+            offsets.left.append(first)
+            offsets.right.append(last)
+            cursor = last
+        if parts:
+            parts.append(self.text[cursor:])
+            self.text = "".join(parts)
+            self.layers.append(offsets)
+
+
+_CUE_ESCAPE = re.compile(
+    r"(?P<percent>%[0-9a-fA-F]{2})"
+    r"|&(?P<entity>#[0-9]{1,10}|#[xX][a-fA-F0-9]{1,8}|[a-zA-Z][a-zA-Z0-9]{0,31});"
+    r'|\\(?P<escape>["\\/bfnrt]|u[0-9a-fA-F]{4})'
+)
+_JSON_SHORT = dict(zip('"\\/bfnrt', '"\\/\b\f\n\r\t', strict=True))
+
+
+def _percent_scalar(text: str, at: int) -> tuple[int, str] | None:
+    byte = int(text[at + 1 : at + 3], 16)
+    if byte < 128:
+        return at + 3, chr(byte)
+    if not 194 <= byte <= 244:
+        return None
+    size = 2 if byte < 224 else 3 if byte < 240 else 4
+    end = at + size * 3
+    if not re.fullmatch(r"(?:%[a-fA-F0-9]{2})+", text[at:end]) or end > len(text):
+        return None
+    try:
+        value = bytes.fromhex(text[at:end].replace("%", "")).decode("utf-8")
+    except ValueError:
+        return None
+    return end, value
+
+
+def _reference(name: str) -> str | None:
+    if not name.startswith("#"):
+        return html5.get(name + ";")
+    digits = name[1:]
+    point = int(digits[1:], 16) if digits[0] in "xX" else int(digits)
+    if not point or point > 0x10FFFF or 0xD800 <= point <= 0xDFFF:
+        return None
+    return chr(point)
+
+
+def _cue_escapes(text: str) -> Iterator[tuple[int, int, str]]:
+    consumed = 0
+    for match in _CUE_ESCAPE.finditer(text):
+        first, last = match.span()
+        if first < consumed:
+            continue
+        if match["percent"]:
+            scalar = _percent_scalar(text, first)
+            if scalar is None:
+                continue
+            last, value = scalar
+        elif match["entity"]:
+            reference = _reference(match["entity"])
+            if reference is None:
+                continue
+            value = reference
+        elif match["escape"] in _JSON_SHORT:
+            value = _JSON_SHORT[match["escape"]]
+        else:
+            point = int(match["escape"][1:], 16)
+            if 0xD800 <= point <= 0xDFFF:
+                low = _CUE_ESCAPE.match(text, last)
+                if point >= 0xDC00 or not low or not low[0].startswith("\\u"):
+                    continue
+                tail = int(low["escape"][1:], 16)
+                if not 0xDC00 <= tail <= 0xDFFF:
+                    continue
+                point = 0x10000 + ((point - 0xD800) << 10) + tail - 0xDC00
+                last = low.end()
+            value = chr(point)
+        consumed = last
+        yield first, last, value
+
+
+_CUE_GAP = re.compile(
+    rf"\r\n|[{_BREAK_CHARS}]|[\u115f\u1160\u3164\uffa0]|{_HIDDEN_CHARS_RE.pattern[:-1]}"
+)
+_CUE_UNICODE = re.compile(r"[^\x00-\x7f]")
+
+
+def _cue_gaps(text: str, tags: bool) -> Iterator[tuple[int, int, str]]:
+    cursor = 0
+    spans = _markup_spans(text) if tags and "<" in text else []
+    for first, last in itertools.chain(spans, [(len(text), len(text))]):
+        for gap in _CUE_GAP.finditer(text, cursor, first):
+            yield *gap.span(), "\n" if _SINGLE_BREAK.fullmatch(gap[0]) else ""
+        if first < last:
+            yield first, last, ""
+        cursor = last
+
+
+def _compose_cue(cluster: str) -> str:
+    # Python canonically orders by insertion. Bucket a long sequence first
+    # so alternating high and low combining classes cannot square the work.
+    if len(cluster) > 64:
+        ordered: list[str] = []
+        marks: dict[int, list[str]] = {}
+        for letter in cluster:
+            for part in unicodedata.normalize("NFKD", letter):
+                rank = unicodedata.combining(part)
+                if rank:
+                    marks.setdefault(rank, []).append(part)
+                else:
+                    for key in sorted(marks):
+                        ordered.extend(marks[key])
+                    marks.clear()
+                    ordered.append(part)
+        for key in sorted(marks):
+            ordered.extend(marks[key])
+        cluster = "".join(ordered)
+    return (
+        unicodedata.normalize("NFKC", cluster)
+        .replace("\u0130", "i")
+        .replace("\u0131", "i")
+        .casefold()
+    )
+
+
+def _cue_folds(text: str) -> Iterator[tuple[int, int, str]]:
+    # ASCII case stays available to value admission. Cue patterns already
+    # compare ASCII without case. A following mark can compose with ASCII.
+    cursor = 0
+    while match := _CUE_UNICODE.search(text, cursor):
+        first = match.start()
+        if first > cursor and unicodedata.combining(unicodedata.normalize("NFKD", match[0])[0]):
+            first -= 1
+        cursor = match.end()
+        while cursor < len(text) and not text[cursor].isascii():
+            ch = text[cursor]
+            if not unicodedata.combining(unicodedata.normalize("NFKD", ch)[0]):
+                # Hangul and some vowel signs compose across class-zero
+                # boundaries. Only compare a bounded pair at such a cut.
+                pair = text[max(first, cursor - 2) : cursor]
+                if unicodedata.normalize("NFKC", pair + ch) == unicodedata.normalize(
+                    "NFKC", pair
+                ) + unicodedata.normalize("NFKC", ch):
+                    break
+            cursor += 1
+        cluster = text[first:cursor]
+        folded = _compose_cue(cluster)
+        if cluster != folded or len(cluster) > 1:
+            yield first, cursor, folded
+
+
+def _cue_view(raw: str, *, tags: bool = True) -> _CueView:
+    view = _CueView(raw)
+    if _printable_ascii(raw) and not any(c in raw for c in "%&\\<"):
+        return view
+    for _ in range(2):
+        if not any(c in view.text for c in "%&\\"):
+            break
+        view.replace(_cue_escapes(view.text))
+    view.replace(_cue_gaps(view.text, tags), events=True)
+    if not view.text.isascii():
+        letters = view.text
+        view.replace(_cue_folds(view.text))
+        if letters is not view.text:
+            view.letters = letters
+    return view
+
+
+# The existing inline pass already sees the common control-only inputs.
+# Avoid building a map for every C1 in a large log with no new spelling.
+_CUE_TRIGGER = re.compile(r"[^\x00-\x9f\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]")
+# Short JSON quotes by themselves only change string framing. Existing
+# quoted-field admission reads that framing directly from the source.
+_CUE_ENCODED = re.compile(r"%[0-9a-fA-F]{2}|\\(?:u[0-9a-fA-F]{4}|[btnrf])|&(?:#|[a-zA-Z])")
+_FORM_SEPARATOR = re.compile(rf"{_AUTH_NAME}:([ +]*+)[\w.-]++([ +]++)")
+_OPERAND_END = re.compile(r"""[\s"'\x60,;&)}<]""")
+
+
+def _cue_matches(text: str, *, inner: list[tuple[str, str]] | None = None) -> list[_SecretSpan]:
+    encoded = ("%" in text or "\\" in text or "&" in text) and _CUE_ENCODED.search(text)
+    if not encoded and not (not text.isascii() and _CUE_TRIGGER.search(text)):
+        return []
+    view = _cue_view(text)
+    if view.text == text:
+        return []
+    found = _discover_cues(view, inner)
+    # A tag can hold a second cue which the visible stream never sees.
+    # Their interiors are disjoint, so each is inspected at most once.
+    for first, last in view.events():
+        if text[first] == "<":
+            attribute = _cue_view(text[first:last], tags=False)
+            found.extend(
+                _secret_span(
+                    first + s.body_first, first + s.body_last, _SECRET_MARKER, contextual=True
+                )
+                for s in _discover_cues(attribute, inner)
+            )
+    return found
+
+
+# Reuse the inventory for the prefilter. Decoding a quoted document can
+# change values and examples even when every cue was already legible.
+_CUE_WORD = re.compile(
+    rf"(?i)(?=({_alternatives(dict.fromkeys(name for row in _CUES for name in row.names))}))"
+)
+_CUE_JOIN = re.compile(r"""["']?[ \t\n]*+[=:,]?[ \t\n]*+""")
+_LEGACY_SCHEME = re.compile(_AUTH_SCHEME)
+_MAPPED_SCHEME = re.compile(rf"{_WRAPPED_KIND}(?P<gap>[ \t\n]++)")
+
+
+def _new_cue(view: _CueView) -> bool:
+    next_stop = header_kind = -1
+    for candidate in _CUE_WORD.finditer(view.text):
+        first, last = candidate.span(1)
+        source = view(first, last)
+        join = _CUE_JOIN.match(view.text, last)
+        # Token is both a scheme and an assignment suffix. Only the
+        # scheme recognizer already reads percent escapes in its name.
+        if source != candidate[1] and (
+            (candidate[1].lower() == "bearer" and first != header_kind)
+            or not _LEGACY_SCHEME.fullmatch(source)
+            or (join and (":" in join[0] or "=" in join[0]))
+        ):
+            return True
+        if not join or not join[0]:
+            continue
+        operand = join.end()
+        if _AUTH_LITERAL.search(source):
+            operand = -1
+            scheme = _MAPPED_SCHEME.match(view.text, join.end())
+            if scheme:
+                # Legacy header recognition can end at the scheme, even
+                # when the second join is the only changed spelling.
+                header_kind = scheme.start("kind")
+                spelling = view(*scheme.span("kind"))
+                gap = view(*scheme.span("gap"))
+                if (
+                    spelling != scheme["kind"]
+                    and not _has_non_ascii_letter(spelling)
+                    and (
+                        _has_non_ascii_letter(view.before_fold(*scheme.span("kind")))
+                        or (not _LEGACY_SCHEME.fullmatch(spelling) and scheme["kind"].isalpha())
+                    )
+                ):
+                    return True
+                if (
+                    gap != scheme["gap"]
+                    and _CUE_ENCODED.search(gap)
+                    and (gap.lower() != "%20" or not view(*join.span()).lower().startswith("%3a"))
+                ):
+                    return True
+                operand = scheme.end()
+        # An escaped opening quote in a serialized document frames
+        # the field. Only a stop inside an unquoted operand is data.
+        if (
+            operand >= 0
+            and view.text.startswith('"', operand)
+            and view(operand, operand + 1) == r"\""
+        ):
+            operand = -1
+        if next_stop < operand:
+            stop = _OPERAND_END.search(view.text, operand)
+            next_stop = stop.start() if stop else len(view.text)
+        if operand >= 0 and view.escaped_delimiter(next_stop):
+            return True
+        separator = view(*join.span())
+        if separator == join[0] or (
+            not _CUE_ENCODED.search(separator) and view.before_fold(*join.span()) == join[0]
+        ):
+            continue
+        if (
+            _AUTH_LITERAL.search(source)
+            and _ENCODED_HEADER.match(
+                view.raw,
+                view.interval(first, last)[0],
+                view.interval(first, last)[1] + _CUT_MATCH_CHARS,
+            )
+            and "%25" not in separator
+        ):
+            continue
+        return True
+    return False
+
+
+def _discover_cues(view: _CueView, inner: list[tuple[str, str]] | None) -> list[_SecretSpan]:
+    plain = view.text
+    mixed_form = False
+    if "+" in plain and _may_wrap_header(plain):
+        # Form encoding applies to the join only. Plus in a body is data.
+        chars = list(plain)
+        # A percent-encoded plus can occur inside the scheme. Let it
+        # match a scheme letter without treating it as a form join.
+        syntax = "".join(
+            "_" if ch == "+" and view(at, at + 1) != "+" else ch for at, ch in enumerate(plain)
+        )
+        for match in _FORM_SEPARATOR.finditer(syntax):
+            if view(match.start(1) - 1, match.start(1)).startswith("%"):
+                mixed_form |= "%25" in view(*match.span())
+                for group in (1, 2):
+                    for at in range(*match.span(group)):
+                        if view(at, at + 1) == "+":
+                            chars[at] = " "
+        plain = "".join(chars)
+    if not mixed_form and not _new_cue(view):
+        return []
+    matches = _secret_matches(plain, source_slice=view) if _needs_secret_scan(plain) else []
+    matches.extend(_additional_matches(plain))
+    matches.extend(_curl_secret_matches(plain, source_slice=view))
+    intervals = []
+    tails: dict[int, int] = {}
+    for span in matches:
+        start, end = span.body_first, span.body_last
+        if end <= start:
+            continue
+        # Discover new cues only. Re-admitting an untouched cue against
+        # different value syntax loses quote and example evidence.
+        cue = view(span.first, start)
+        extended = view.operand_end(end)
+        if extended > end and start and plain[start - 1] == '"' and view(end, end + 1) == r"\"":
+            extended = end
+        if cue == plain[span.first : start] and span.first < start and extended == end:
+            continue
+        if extended != end:
+            # Keep the individual echo and one enclosing operand per
+            # literal boundary. Copying every suffix squares argv storage.
+            tails[extended] = min(start, tails.get(extended, start))
+        intervals.append((start, end))
+    found = []
+    for start, end in itertools.chain(intervals, ((a, b) for b, a in tails.items())):
+        first, last = view.interval(start, end)
+        found.append(_secret_span(first, last, _SECRET_MARKER, contextual=True))
+        if inner is not None:
+            decoded = view.before_fold(start, end)
+            if decoded != view.raw[first:last]:
+                inner.append((decoded, _SECRET_MARKER))
+    return found
 
 
 def _view(text: str, spans: list[tuple[int, int]]) -> tuple[str, list[int], list[int]]:
@@ -2817,6 +3308,7 @@ def _redaction_spans(
     source_slice: Callable[[int, int], str] | None = None,
     prose: bool = False,
     joined_words: bool = False,
+    mapped: bool = True,
 ) -> list[_SecretSpan]:
     # Primary recognizers read the same input. Publishing a marker between them
     # can destroy a later cue, command opener, or overlapping credential prefix.
@@ -2848,6 +3340,8 @@ def _redaction_spans(
     # flag quote into the first word of the next sentence.
     if not joined_words and ("--" in text or "-p" in text):
         found.extend(_flag_fallbacks(text, source_slice))
+    if mapped and source_slice is None and not prose:
+        found.extend(_cue_matches(text))
     return found
 
 
@@ -5081,13 +5575,15 @@ def _pasted_words(
                 last = _before_view_cut(cuts, removed, item.body_last)
                 found.append(_secret_span(first, last, _SECRET_MARKER))
                 inner.append((plain[item.body_first : item.body_last], _SECRET_MARKER))
-    if not found:
+    added = _cue_matches(text, inner=inner)
+    if not found and not added:
         return
     starts = list(itertools.accumulate((len(w) + 1 for w in words), initial=0))
     # A pasted value may swallow the scheme that the joined line needs
     # to recognize the rest of an authorization field.
-    if "authorization" in text.lower():
+    if found and "authorization" in text.lower():
         found.extend(span for span in _redaction_spans(text, joined_words=True) if span.contextual)
+    found.extend(added)
     changes: dict[int, list[_SecretSpan]] = {}
     for span in found:
         first, last = span.body_first, span.body_last
@@ -5326,29 +5822,31 @@ def mask_prose(
         found.extend(_control_secret_matches(text, context, source_slice=source_slice))
     found.extend(_prose_userinfo_matches(context))
     view, project, interval = _marked_view(context, found, marker="RedactedValue123")
-    found.extend(_prose_secret_matches(context, found, source_slice=source_slice if cuts else None))
+    wraps: list[_SecretSpan] = []
+
+    def add_prose(
+        line: str,
+        evidence: list[_SecretSpan],
+        source: Callable[[int, int], str] | None,
+        project: Callable[[list[_SecretSpan]], list[_SecretSpan]],
+        marker: str = _SECRET_MARKER,
+    ) -> None:
+        extra: list[_SecretSpan] = []
+        matches = _prose_secret_matches(line, evidence, extra, marker=marker, source_slice=source)
+        found.extend(project(matches))
+        wraps.extend(project(extra))
+
+    add_prose(context, found, source_slice if cuts else None, lambda spans: spans)
     if view != context:
-        found.extend(
-            project(
-                _prose_secret_matches(
-                    view,
-                    [],
-                    marker="RedactedValue123",
-                    source_slice=lambda a, b: source_slice(*interval(a, b)),
-                )
-            )
-        )
+        add_prose(view, [], lambda a, b: source_slice(*interval(a, b)), project, "RedactedValue123")
     raw_context = "".join(" " if control(ch) else ch for ch in raw_view)
     if raw_context not in (view, context):
-        found.extend(
-            raw_project(
-                _prose_secret_matches(
-                    raw_context,
-                    [],
-                    marker="RedactedValue123",
-                    source_slice=lambda a, b: source_slice(*raw_interval(a, b)),
-                )
-            )
+        add_prose(
+            raw_context,
+            [],
+            lambda a, b: source_slice(*raw_interval(a, b)),
+            raw_project,
+            "RedactedValue123",
         )
     if context != text and raw_evidence:
         # Control normalization historically followed an initial shape pass.
@@ -5365,16 +5863,11 @@ def mask_prose(
         )
         control_rendered, body_project, body_interval = _marked_view(control_context, control_found)
         found.extend(control_project(control_found))
-        found.extend(
-            control_project(
-                body_project(
-                    _prose_secret_matches(
-                        control_rendered,
-                        [],
-                        source_slice=lambda a, b: control_source(*body_interval(a, b)),
-                    )
-                )
-            )
+        add_prose(
+            control_rendered,
+            [],
+            lambda a, b: control_source(*body_interval(a, b)),
+            lambda spans: control_project(body_project(spans)),
         )
     # Retain the old prose evidence before adding spans from the original
     # joins. An invisible join can disappear entirely in the model view.
@@ -5385,18 +5878,29 @@ def mask_prose(
         return at - (removed[cut - 1] if cut else 0)
 
     prior = " ".join(_write_marked(context, found).split()) if direction else ""
-    for span in _additional_matches(original):
+    found.extend(wraps)
+    for span in itertools.chain(_additional_matches(original), _cue_matches(original)):
         first, last = position(span.body_first), position(span.body_last)
         if first < last:
             found.append(_secret_span(first, last, _SECRET_MARKER, contextual=True))
     rendered = " ".join(_write_marked(context, found).split())
     if prior and prior != rendered:
-        # A newly hidden operand may be a header that becomes visible only
-        # after prose whitespace is collapsed for direction review.
-        rendered = redact_output(prior, rendered, expanded=False)
+        rendered = _direction_masks(prior, rendered)
     if preserve_layout_if_unmasked and rendered and rendered == " ".join(context.split()):
         return _FLAG_INVISIBLE.sub(r"\1 ", source) if original != source else original
     return rendered
+
+
+def _direction_masks(prior: str, rendered: str) -> str:
+    # A mapped operand may swallow a header before direction_review
+    # collapses the lines. Its first cleanup can itself reveal another
+    # value, so project both cleanups onto the earlier collapsed text.
+    initial = _redaction_spans(prior, mapped=False)
+    once, project, _ = _marked_view(prior, initial)
+    if once != prior:
+        initial.extend(project(_redaction_spans(once, mapped=False)))
+    shown = redact_output(prior, rendered, expanded=False)
+    return _write_marked(prior, initial + _mask_intervals(prior, shown)) if initial else shown
 
 
 def _prose_userinfo_matches(context: str) -> list[_SecretSpan]:
@@ -5407,9 +5911,29 @@ def _prose_userinfo_matches(context: str) -> list[_SecretSpan]:
     return found
 
 
+def _prose_wraps(
+    token_lines: list[list[tuple[int, int, str]]],
+    found: list[_SecretSpan],
+    wraps: list[_SecretSpan],
+) -> None:
+    # Over the lines with words, so a blank line between the halves is no gap.
+    for above, below in itertools.pairwise([line for line in token_lines if line]):
+        if above and below and not _MASK_HEADER_ALONE.fullmatch(above[-1][2]):
+            joined = above[-1][2] + below[0][2]
+            if _redaction_spans(joined, joined_words=True, mapped=False):
+                target = found
+            elif _cue_matches(joined):
+                target = wraps
+            else:
+                continue
+            for first, last, _ in (above[-1], below[0]):
+                target.append(_secret_span(first, last, _SECRET_MARKER))
+
+
 def _prose_secret_matches(
     context: str,
     evidence: list[_SecretSpan],
+    wraps: list[_SecretSpan],
     *,
     marker: str = _SECRET_MARKER,
     source_slice: Callable[[int, int], str] | None = None,
@@ -5440,16 +5964,7 @@ def _prose_secret_matches(
             body_last = max(body_last, bodies[cursor][1])
             cursor += 1
         covered.append(body_last > first or _SECRET_MARKER in word or marker in word)
-    # Over the lines with words, so a blank line between the halves is no gap.
-    for above, below in itertools.pairwise([line for line in token_lines if line]):
-        if (
-            above
-            and below
-            and not _MASK_HEADER_ALONE.fullmatch(above[-1][2])
-            and _redaction_spans(above[-1][2] + below[0][2], joined_words=True)
-        ):
-            for first, last, _ in (above[-1], below[0]):
-                found.append(_secret_span(first, last, _SECRET_MARKER))
+    _prose_wraps(token_lines, found, wraps)
     words: list[str] = []
     word_index = 0
     header = scheme_next = unshaped_header = False
@@ -5682,6 +6197,10 @@ def safe_text(value: Any, limit: int, *, expanded: bool = True) -> str:
             _secret_span(flattened(first), flattened(last), _SECRET_MARKER)
             for first, last in _wrapped_values(original)
         )
+        additional.extend(
+            _secret_span(flattened(span.body_first), flattened(span.body_last), _SECRET_MARKER)
+            for span in _cue_matches(original)
+        )
         if expanded:
             additional.extend(
                 _secret_span(flattened(span.body_first), flattened(span.body_last), _SECRET_MARKER)
@@ -5694,6 +6213,8 @@ def safe_text(value: Any, limit: int, *, expanded: bool = True) -> str:
             )
     if _UNSAFE_CHARS.search(text) is None:
         return _clip_marked(_write_marked(text, found + additional), limit)
+    if not has_breaks:
+        additional.extend(_cue_matches(original))
     if expanded and not has_breaks:
         additional.extend(_additional_matches(original))
     initial = found
@@ -7213,12 +7734,18 @@ def _mask_singles(text: str, starts: re.Pattern[str], single: _Matcher, hold: st
     """
     out: list[str] = []
     last = 0
-    for start in starts.finditer(text):
-        at = start.start()
-        if at < last:
-            continue
+    offsets: Iterable[int] = (start.start() for start in starts.finditer(text))
+    if "\x1b" in text or "\x9b" in text:
+        # A crossing spelling or an escape in another value can prevent
+        # insertion of a separator. Keep both starts on the same source.
+        offsets = heapq.merge(offsets, (m.end() for m in _TERMINAL_ESCAPE.finditer(text)))
+    for offset in offsets:
+        at = offset
         while (found := single.match(text, at)) is not None and found.end() > at:
-            out.extend((text[last:at], hold))
+            if at >= last:
+                out.extend((text[last:at], hold))
+            if found.end() <= last:
+                break
             last = at = found.end()
     out.append(text[last:])
     return "".join(out)

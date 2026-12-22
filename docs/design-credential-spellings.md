@@ -6,6 +6,9 @@ leaves alone. [The security page](security/local-state.md#published-text-credent
 what a reader can rely on, and the [runtime architecture](design-runtime-architecture.md) owns the
 module map.
 
+[Matching and offsets](design-redaction.md#matching-and-offsets) extends cue discovery to nested
+escapes and compatibility forms. The original admission rules below remain independent.
+
 ## The fold
 
 | Letter | Reads as |
@@ -36,7 +39,7 @@ comparison, and a pattern that names letters must use `(?i:[a-z]...)` and never 
   inside it. `%42asic` and `Ba%73ic` take the same value rules as `Basic`, including
   before prose or a curl URL. The four letters above use UTF-8 escapes (`%C5%BF`, `%C4%B0`,
   `%C4%B1`, `%E2%84%AA`). The pattern needs the spelling before it picks a grammar for Basic,
-  Digest or AWS parameters. Decoding the whole header would move the boundaries of the value.
+  Digest or AWS parameters. The additional decoded view maps those boundaries back to the original.
   Quotes written as `%22` or `%27` around a short Basic value are stripped after decoding the value.
 - A line break between the two `%3D` padding marks of a Basic value stays inside the mask.
   `safe_text` checks the original break because it has already turned it into a space.
