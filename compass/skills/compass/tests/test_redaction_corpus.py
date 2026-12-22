@@ -520,6 +520,16 @@ class ReaderJoins(unittest.TestCase):
 
 
 class LongTaggedMessages(unittest.TestCase):
+    def test_an_initial_mask_can_push_a_wrapped_value_over_the_threshold(self) -> None:
+        _, _, parts = spelling("b00000")
+        for tag in ("<b>", "<i>"):
+            line = "Opening. " + tag + " password=" + "\r\n\t".join(parts) + " Next sentence."
+            text = line.ljust(16384)
+            for shown in (records.mask_prose(text), direction_review(text, 4096)[0]):
+                self.assertTrue(shown == records.SECRET_MARKER)
+            for shown in render_text(text + " ", len(text) * 2).values():
+                self.assertTrue(not any(p[:5] in shown for p in parts))
+
     def test_repeated_role_candidates_and_unresolved_labels(self) -> None:
         _, value, _ = spelling("b00000")
         for boundary, role in itertools.product(

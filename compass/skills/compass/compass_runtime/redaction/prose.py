@@ -45,6 +45,7 @@ from .rows import _ordinary_key_name_spans
 from .spans import (
     _after_view_cut,
     _before_view_cut,
+    _long_markup,
     _marked_view,
     _ordered_secret_spans,
     _secret_span,
@@ -238,8 +239,7 @@ def mask_prose(
     add_prose(context, found, source_slice if cuts else None, lambda spans: spans)
     if view != context:
         add_prose(view, [], lambda a, b: source_slice(*interval(a, b)), project, "RedactedValue123")
-    raw_context = context if raw_view == text else _prose_controls(raw_view)
-    if raw_context not in (view, context):
+    if raw_view != text and (raw_context := _prose_controls(raw_view)) not in (view, context):
         add_prose(
             raw_context,
             [],
@@ -252,6 +252,10 @@ def mask_prose(
         # Its real marker can expose another header before userinfo is read;
         # the ASCII command stand-in alone cannot preserve that admission.
         control_view, control_project, source_interval = _marked_view(text, raw_evidence)
+        # A marker can push a short input past the tagged-text threshold.
+        # Its original spelling then has no long operand spans to project.
+        if _long_markup(control_view) and not _long_markup(source):
+            return _SECRET_MARKER
         control_context = _prose_controls(control_view)
 
         def control_source(first: int, last: int) -> str:
