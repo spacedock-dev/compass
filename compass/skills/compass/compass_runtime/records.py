@@ -1271,9 +1271,20 @@ def _wrapped_value_is_secret(
     )
 
 
+_AUTH_LITERAL = re.compile("authorization", re.IGNORECASE)
+
+
+def _may_wrap_header(text: str) -> bool:
+    # C1-heavy logs have breaks everywhere. Both forms of I fold in the
+    # grammar, but a z must survive in this particular view.
+    return ("z" in text or "Z" in text) and _AUTH_LITERAL.search(text) is not None
+
+
 def _wrapped_values(
     text: str, source_slice: Callable[[int, int], str] | None = None
 ) -> Iterator[tuple[int, int]]:
+    if not _may_wrap_header(text):
+        return
     for pattern in (_WRAPPED_START, _WRAPPED_SCHEME):
         for header in pattern.finditer(text):
             if _wrapped_value_is_secret(header, source_slice):
@@ -1283,7 +1294,7 @@ def _wrapped_values(
 
 def protect_header_sentence(text: str) -> str:
     """Keep a new sentence distinct from a value when the row loses the line break."""
-    if not _MASK_PROSE_LINE_BREAK.search(text):
+    if not _may_wrap_header(text) or not _MASK_PROSE_LINE_BREAK.search(text):
         return text
     # On a second pass the flattened row looks like a same-line credential.
     # Mask the unfinished scheme so the next sentence keeps its first word.
@@ -1656,7 +1667,7 @@ def _secret_matches(
     extra.extend(_file_matches(text))
     extra.extend(_request_matches(text))
     extra.extend(_vendor_matches(text))
-    if _MASK_PROSE_LINE_BREAK.search(text):
+    if _may_wrap_header(text) and _MASK_PROSE_LINE_BREAK.search(text):
         found.extend(
             _secret_span(
                 header.start(),

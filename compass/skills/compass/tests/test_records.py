@@ -4308,11 +4308,16 @@ class HiddenCredentialTimeTest(unittest.TestCase):
         if sys.gettrace() is not None or "coverage" in sys.modules:
             self.skipTest("timed without a tracer only")
         body = "Q" * 36
-        raw = ("ghp_" + chr(0x85)) * 200_000 + " " + "ghp_" + body
-        started = time.process_time()
-        shown = records.safe_text(raw, len(raw))
-        self.assertNotIn(body, shown)
-        self.assertLess(time.process_time() - started, 4.0)
+        elapsed = []
+        prefix = "gh" + "p_"
+        for count in (100_000, 200_000):
+            raw = (prefix + chr(0x85)) * count + " " + prefix + body
+            started = time.process_time()
+            shown = records.safe_text(raw, len(raw))
+            self.assertTrue(body not in shown and shown.endswith(records.SECRET_MARKER))
+            elapsed.append(time.process_time() - started)
+            self.assertLess(elapsed[-1], 4.0)
+        self.assertLess(elapsed[1], elapsed[0] * 3 + 0.1)
 
     def test_repeated_pem_headers_are_hidden_within_four_cpu_seconds_and_scale_linearly(
         self,

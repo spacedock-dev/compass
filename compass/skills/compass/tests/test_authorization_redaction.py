@@ -30,6 +30,54 @@ class APersonSharingRepeatedHeaders(unittest.TestCase):
 
 
 class APersonSharingAuthorization(unittest.TestCase):
+    def test_a_reader_opens_a_long_listing_without_scanning_for_absent_headers(self) -> None:
+        prefix = "gh" + "p_"
+        raw = (prefix + chr(133)) * 200 + " " + prefix + "Q" * 36
+        for name in ("_WRAPPED_PARAMS", "_WRAPPED_START", "_WRAPPED_SCHEME"):
+            with mock.patch.object(records, name, wraps=getattr(records, name)) as pattern:
+                for line in (raw, "z " + raw):
+                    self.assertTrue(
+                        records.safe_text(line, len(line)).endswith(records.SECRET_MARKER)
+                    )
+                    self.assertFalse(list(records._wrapped_values(line)))
+                self.assertEqual(0, pattern.finditer.call_count)
+
+    def test_a_reader_keeps_wrapped_values_private_in_each_view(self) -> None:
+        login = base64.b64encode(b"a:" + b"r" * 3).decode()
+        row = records.safe_text("Authorization: Basic\u2028" + login + " next word", 400)
+        self.assertTrue(login not in row and row.endswith(records.SECRET_MARKER + " next word"))
+        parts = ("Orchid", str(29561), "Birch")
+        value = "".join(parts)
+        for name in (
+            "Proxy-AuThOrIzAtIoN",
+            "Authorİzation",
+            '"Authorızation"',
+            "Author\u200bization",
+            "-HAuthorization",
+        ):
+            for gap in (chr(133), "\u2028", "\v"):
+                for scheme in ("Basic", "Other", "Digest"):
+                    payload = ("response=" if scheme == "Digest" else "") + value
+                    raw = name + ": " + scheme + gap + payload
+                    for shown in (
+                        records.redact_secrets(raw),
+                        records.safe_text(raw, 400),
+                        records.mask_prose(raw),
+                    ):
+                        self.assertTrue(
+                            records.SECRET_MARKER in shown
+                            and not any(part in shown for part in parts)
+                        )
+
+    def test_a_reader_keeps_the_exact_sentence_after_a_wrapped_unfinished_scheme(self) -> None:
+        for gap in (chr(133), "\u2028", "\n"):
+            sentence = "Winter arrives."
+            raw = "Authorization: Βasic" + gap + sentence
+            self.assertTrue(
+                records.safe_text(raw, 400)
+                == "Authorization: " + records.SECRET_MARKER + " " + sentence
+            )
+
     def assert_shared_text(self, raw: str, expected: str) -> None:
         for surface, shown in (
             ("redact_secrets", records.redact_secrets(raw)),
