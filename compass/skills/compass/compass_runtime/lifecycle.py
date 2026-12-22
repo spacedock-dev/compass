@@ -41,6 +41,9 @@ from compass_runtime import (
 from compass_runtime import interaction_prototype as runtime_interaction
 from compass_runtime import io as runtime_io
 
+if sys.platform == "win32":
+    import msvcrt
+
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
 
@@ -1044,9 +1047,15 @@ def _append_log(handle: BinaryIO, line: bytes) -> None:
         handle.write(line)
 
 
-def drain_log() -> int:
-    """Only the validated descriptor crosses into the detached writer."""
-    if not stat.S_ISFIFO(os.fstat(0).st_mode) or not stat.S_ISFIFO(os.fstat(2).st_mode):
+def drain_log(ready: int) -> int:
+    """Announce the lock over the control pipe, then drain into the validated log."""
+    if sys.platform == "win32":
+        ready = msvcrt.open_osfhandle(ready, os.O_WRONLY | os.O_BINARY)
+    if (
+        ready <= 2
+        or not stat.S_ISFIFO(os.fstat(ready).st_mode)
+        or not stat.S_ISFIFO(os.fstat(0).st_mode)
+    ):
         return 1
     info = os.fstat(1)
     if (
@@ -1057,7 +1066,8 @@ def drain_log() -> int:
         return 1
     stream = sys.stdin.buffer
     with os.fdopen(1, "ab", buffering=0, closefd=False) as handle, _log_lock(handle):
-        os.write(2, b"1")
+        os.write(ready, b"1")
+        os.close(ready)
         while line := stream.readline(_LINE_LIMIT + 1):
             if len(line) > _LINE_LIMIT:
                 while line and not line.endswith(b"\n"):
@@ -1074,25 +1084,46 @@ def _start_log_writer(handle: BinaryIO) -> subprocess.Popen[bytes]:
     # the lock from its readiness byte through the last buffered write.
     with _log_lock(handle):
         _append_log(handle, b"")
-    worker = subprocess.Popen(  # noqa: S603 - this installation's launcher
-        terminal_client.launch_argv(),
-        stdin=subprocess.PIPE,
-        stdout=handle,
-        stderr=subprocess.PIPE,
-        env={**os.environ, "_COMPASS_DAEMON_CHILD": "writer"},
-        close_fds=True,
-        start_new_session=True,
-        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-    )
-    if worker.stderr is None or worker.stdin is None:  # pragma: no cover - PIPE contract
+    # Imports and sitecustomize can write arbitrary stderr before the
+    # writer takes the lock. Only the control pipe can announce readiness.
+    reader, writer = os.pipe()
+    try:
+        control = writer
+        startupinfo = None
+        if sys.platform == "win32":
+            # Windows inherits an OS handle, not the CRT descriptor.
+            control = msvcrt.get_osfhandle(writer)
+            os.set_handle_inheritable(control, True)
+            startupinfo = subprocess.STARTUPINFO(lpAttributeList={"handle_list": [control]})
+        worker = subprocess.Popen(  # noqa: S603 - this installation's launcher
+            terminal_client.launch_argv(),
+            stdin=subprocess.PIPE,
+            stdout=handle,
+            stderr=subprocess.DEVNULL,
+            env={**os.environ, "_COMPASS_DAEMON_CHILD": f"writer:{control}"},
+            close_fds=True,
+            pass_fds=() if sys.platform == "win32" else (writer,),
+            startupinfo=startupinfo,
+            start_new_session=True,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+    except BaseException:
+        os.close(reader)
+        raise
+    finally:
+        os.close(writer)
+    if worker.stdin is None:  # pragma: no cover - PIPE contract
+        os.close(reader)
         raise StateOwnershipError("Compass: missing daemon writer pipe.")
     ready: queue.Queue[bytes] = queue.Queue()
 
-    def wait_ready(response: BinaryIO) -> None:
-        with response:
-            ready.put(response.read(1))
+    def wait_ready() -> None:
+        try:
+            ready.put(os.read(reader, 1))
+        finally:
+            os.close(reader)
 
-    threading.Thread(target=wait_ready, args=(worker.stderr,), daemon=True).start()
+    threading.Thread(target=wait_ready, daemon=True).start()
     with contextlib.suppress(queue.Empty):
         if ready.get(timeout=5) == b"1":
             return worker

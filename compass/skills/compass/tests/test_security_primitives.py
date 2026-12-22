@@ -51,7 +51,7 @@ PROCESSES = {
     ),
     ("compass_runtime/lifecycle.py", "_start_log_writer"): (
         ("terminal_client.launch_argv()",),
-        "This installation's absolute launcher drains a pipe to the validated log descriptor.",
+        "The absolute launcher inherits the validated log and a separate readiness pipe.",
     ),
     ("compass_runtime/lifecycle.py", "spawn_detached"): (
         ("spawn_argv(config, args)",),

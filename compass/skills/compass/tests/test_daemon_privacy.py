@@ -54,7 +54,7 @@ with (
             [sys.executable, "-c", setup + body, str(self.log)],
             env={
                 **os.environ,
-                "PYTHONPATH": str(SKILL_DIR),
+                "PYTHONPATH": os.pathsep.join((str(self.home), str(SKILL_DIR))),
                 "COMPASS_HOME": str(self.home),
                 "_COMPASS_DAEMON_CHILD": "1",
             },
@@ -64,6 +64,15 @@ with (
         )
         self.assertFalse(("violet" + str(73291)).encode() in result.stderr)
         return self.log.read_text() if self.log.exists() else ""
+
+    def test_a_reader_gets_a_masked_cause_even_when_the_writer_starts_with_a_warning(self) -> None:
+        (self.home / "sitecustomize.py").write_text(
+            'import sys\nprint("interpreter warning", file=sys.stderr)\n',
+            encoding="utf-8",
+        )
+        text = self.child('raise RuntimeError("collection stopped " + message)')
+        self.assertTrue("RuntimeError: collection stopped " in text and "REDACTED" in text)
+        self.assertFalse("violet" + str(73291) in text)
 
     def test_a_reader_can_identify_request_worker_and_main_failures_on_either_launch(self) -> None:
         for windows in (False, True):

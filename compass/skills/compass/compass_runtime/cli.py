@@ -1411,8 +1411,8 @@ def main(argv: Sequence[str] | None = None) -> int:  # noqa: PLR0912, PLR0915 â€
     catching SystemExit.
     """
     child_role = os.environ.pop("_COMPASS_DAEMON_CHILD", "")
-    if child_role == "writer" and not argv:
-        return lifecycle.drain_log()
+    if child_role.startswith("writer:") and not argv:
+        return lifecycle.drain_log(int(child_role.removeprefix("writer:")))
     lifecycle.unignore_sigterm()
     parser = build_parser()
     args = parser.parse_args(argv)

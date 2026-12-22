@@ -1653,6 +1653,28 @@ class DaemonLifecycleTest(unittest.TestCase):
             check=False,
         )
 
+    def test_a_reader_can_start_a_daemon_when_the_writer_warns_at_startup(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            Path(tmp, "sitecustomize.py").write_text(
+                'import sys\nprint("interpreter warning", file=sys.stderr)\n',
+                encoding="utf-8",
+            )
+            env = {**os.environ, "HOME": tmp, "COMPASS_HOME": tmp, "PYTHONPATH": tmp}
+            for port in range(4800, 4900):
+                with socket.socket() as probe, contextlib.suppress(OSError):
+                    probe.bind(("127.0.0.1", port))
+                    break
+            else:
+                self.skipTest("No spare loopback port")
+            flags = ("--port", str(port))
+            try:
+                start = self._run(*flags, "--daemon", env=env)
+                self.assertTrue(start.returncode == 0 and "interpreter warning" in start.stderr)
+                kind, health = lifecycle.probe_port(port, timeout=10)
+                self.assertTrue(kind == "compass" and health is not None)
+            finally:
+                self._run(*flags, "--stop", env=env)
+
     def test_daemon_outlives_its_caller_and_stops_on_request(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             env = {**os.environ, "COMPASS_HOME": tmp}
