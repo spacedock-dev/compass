@@ -20,11 +20,16 @@ from .patterns import (
     _KEY_ASSIGNMENT_NAME_RE,
     _LEGACY_MAX_KEEP,
     _MASK_PROSE_LINE_BREAK,
+    _OPENAI_GLUED_IDENTIFIER,
+    _OPENROUTER_BODY,
     _OVERLAP_PREFIX_RE,
+    _SECRET_CHARACTER_EVIDENCE,
+    _SECRET_DISTINCTIVE,
     _SECRET_KEEP,
     _SECRET_MARKER,
     _SECRET_MAX_KEEP,
     _SECRET_OPENER_RE,
+    _SECRET_UNAMBIGUOUS,
     _UNSAFE_BREAKS,
     _UNSAFE_CHARS,
     _VENDOR_END,
@@ -58,6 +63,22 @@ if TYPE_CHECKING:
     from collections.abc import Iterator
 
 
+def _project_prefix_evidence(name: str, candidate: str) -> bool:
+    # A dash may also join ordinary words (for example a locale and a
+    # documentation slug). Keep the glued-prefix evidence rules of _mark_secret.
+    if name in _SECRET_DISTINCTIVE or (
+        name in _SECRET_UNAMBIGUOUS and len(candidate) >= _SECRET_UNAMBIGUOUS[name]
+    ):
+        return True
+    payload = candidate[_SECRET_KEEP[name] :]
+    if name == "openai":
+        if _OPENROUTER_BODY.fullmatch(payload):
+            return True
+        if _OPENAI_GLUED_IDENTIFIER.fullmatch(payload):
+            return False
+    return bool(_SECRET_CHARACTER_EVIDENCE.search(payload))
+
+
 def redact_project_label(text: str) -> str:
     """Treat each dash in a possibly encoded path as a potential word boundary."""
     # Splitting loses dashes inside a key. Rechecking every suffix would cost
@@ -71,7 +92,11 @@ def redact_project_label(text: str) -> str:
             if not at or view.text[at - 1] != "-":
                 continue
             match = _OVERLAP_PREFIX_RE.match(view.text, at)
-            if match and match.lastgroup:
+            if (
+                match
+                and match.lastgroup
+                and _project_prefix_evidence(match.lastgroup, match.group())
+            ):
                 body = at + _SECRET_KEEP[match.lastgroup]
                 extra.append(_secret_span(*view.interval(body, match.end()), _SECRET_MARKER))
     if not extra:

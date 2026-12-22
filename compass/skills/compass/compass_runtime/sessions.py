@@ -145,7 +145,7 @@ def bounded_project_label(config: RuntimeConfig, dirname: str) -> str:
     if label != "(home)":
         walked = _walk_encoded(config.home, label, config.os_name == "nt")
         if walked:
-            return records.redact_secrets("/".join(walked[-PROJECT_SEGMENT_CAP:]))
+            return records.redact_project_label("/".join(walked[-PROJECT_SEGMENT_CAP:]))
     # Splitting first can discard the prefix that identifies a dashed credential.
     label = records.redact_project_label(label)
     return "-".join(label.split("-")[-PROJECT_SEGMENT_CAP:])
@@ -252,7 +252,7 @@ def project_from_cwd(config: RuntimeConfig, cwd: str) -> str:
     parts = [p for p in rest.split(path.sep) if p and p != "."]
     if any(p == ".." for p in parts):
         return ""  # an unresolved cwd would render as an absurd label
-    return records.redact_secrets("/".join(parts[-PROJECT_SEGMENT_CAP:]))
+    return records.redact_project_label("/".join(parts[-PROJECT_SEGMENT_CAP:]))
 
 
 def _project_identity_key(prefix: str, path: str) -> str:
