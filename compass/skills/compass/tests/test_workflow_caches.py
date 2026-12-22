@@ -559,8 +559,6 @@ class WriteCredentialRestoresNoCacheTest(unittest.TestCase):
                 ("requeue-after-ejection.yml", "enqueue"),
                 # pull_request_target again: corrects the comment when the enqueue fails.
                 ("requeue-after-ejection.yml", "report"),
-                # workflow_run: re-runs a gate run's failed jobs, so it writes to Actions.
-                ("rerun-unassigned-jobs.yml", "rerun"),
             },
             seen,
         )

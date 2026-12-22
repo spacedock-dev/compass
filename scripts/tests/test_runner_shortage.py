@@ -1,4 +1,4 @@
-"""A job GitHub never gave a runner is re-run once, then warned about; a job that ran stays strict.
+"""The gate warns when macOS legs never got a runner, even on the first attempt.
 
 The fixtures under fixtures/runner_shortage/ are Quality Gate runs on this repository, read through
 the jobs and check-run annotations APIs on 2026-12-17 and trimmed to the fields the script reads:
@@ -38,7 +38,6 @@ import runner_shortage as shortage
 FIXTURES = Path(__file__).resolve().parent / "fixtures" / "runner_shortage"
 REPO = "spacedock-dev/compass"
 RETRIED_AT = "2026-12-17T06:00:00Z"
-NOT_ACQUIRED = "The job was not acquired by Runner of type hosted even after multiple attempts"
 
 
 def recorded(name: str) -> dict[str, Any]:
@@ -187,107 +186,12 @@ class SignalTest(unittest.TestCase):
                     self.assertEqual(job_id == other, bool(pattern.fullmatch(leg)))
 
 
-class RerunTest(unittest.TestCase):
-    def decide(self, run: dict[str, Any], **overrides: Any) -> shortage.Decision:
-        facts: dict[str, Any] = {
-            "event": "push",
-            "conclusion": "failure",
-            "attempt": 1,
-            "current_attempt": 1,
-            "jobs": run["jobs"],
-            "annotations": reader(run),
-        } | overrides
-        return shortage.decide_rerun(**facts)
-
-    def test_a_run_whose_only_failures_got_no_runner_is_re_run_naming_them(self) -> None:
-        decision = self.decide(recorded("no-runner-five-legs"))
-        self.assertEqual("rerun", decision.action)
-        self.assertEqual(5, len(decision.jobs))
-        self.assertIn("Frontend (macos-latest)", decision.jobs)
-
-    def test_a_job_that_ran_and_failed_beside_them_stops_the_re_run(self) -> None:
-        run = recorded("no-runner-five-legs")
-        job_named(run, "Tests (macos-latest, dashboard 1)").update(
-            {"conclusion": "failure", "runner_id": 7, "runner_name": "GitHub Actions 7"}
-        )
-        decision = self.decide(run)
-        self.assertEqual("skip", decision.action)
-        self.assertIn("Tests (macos-latest, dashboard 1)", decision.why)
-
-    def test_a_leg_with_a_runner_is_not_re_run_whatever_its_annotation_says(self) -> None:
-        run = recorded("no-runner-one-leg")
-        ran_with_the_annotation(run, "Tests (macos-latest, dashboard 2)")
-        self.assertEqual("skip", self.decide(run).action)
-
-    def test_only_a_failed_run_is_re_run(self) -> None:
-        run = recorded("no-runner-five-legs")
-        for conclusion in ("cancelled", "success", ""):
-            with self.subTest(conclusion=conclusion):
-                self.assertEqual("skip", self.decide(run, conclusion=conclusion).action)
-
-    def test_cancelled_runs_are_never_re_run(self) -> None:
-        for name in ("cancelled-while-queued", "cancelled-after-start"):
-            run = recorded(name)
-            with self.subTest(run=name):
-                self.assertEqual("skip", self.decide(run, conclusion="cancelled").action)
-                # Even read as a failure, these jobs did not fail for want of a runner.
-                self.assertEqual("skip", self.decide(run).action)
-
-    def test_a_second_attempt_is_never_re_run_even_when_its_legs_got_no_runner(self) -> None:
-        run = second_attempt(recorded("no-runner-five-legs"))
-        self.assertEqual("skip", self.decide(run, attempt=2, current_attempt=2).action)
-
-    def test_a_run_someone_re_ran_since_the_webhook_is_left_alone(self) -> None:
-        # Run 49876690182: attempt 1 failed for want of runners, and a person re-ran it to a green
-        # attempt 2 before this read it. The webhook still says attempt 1.
-        run = recorded("re-run-by-hand-and-passed")
-        decision = self.decide(run, current_attempt=run["run_attempt"])
-        self.assertEqual("skip", decision.action)
-        self.assertIn("attempt 2", decision.why)
-
-    def test_only_the_attempt_that_failed_is_judged(self) -> None:
-        # Jobs of another attempt, here one that got a runner and failed, are not this attempt's.
-        run = second_attempt(recorded("no-runner-one-leg"), ran="Tests (macos-latest, dashboard 2)")
-        self.assertEqual("rerun", self.decide(run).action)
-
-    def test_a_merge_queue_run_is_left_to_the_queue(self) -> None:
-        run = recorded("no-runner-five-legs")
-        self.assertEqual("skip", self.decide(run, event="merge_group").action)
-
-    def test_a_run_where_only_the_aggregator_failed_is_not_re_run(self) -> None:
-        run = recorded("no-runner-five-legs")
-        for job in run["jobs"]:
-            if job["name"] != shortage.AGGREGATOR:
-                job["conclusion"] = "success"
-        self.assertEqual("skip", self.decide(run).action)
-
-    def test_a_job_name_cannot_break_out_of_its_line(self) -> None:
-        jobs = [
-            {"id": 1, "name": "x\r\n::error::forged", "conclusion": "failure", "run_attempt": 1}
-        ]
-        decision = shortage.decide_rerun(
-            event="push",
-            conclusion="failure",
-            attempt=1,
-            current_attempt=1,
-            jobs=jobs,
-            annotations=lambda _: [],
-        )
-        self.assertEqual("skip", decision.action)
-        self.assertNotIn("\n", decision.why)
-        self.assertNotIn("\r", decision.why)
-        self.assertIn("x::error::forged", decision.why)
-
-
 class TolerateTest(unittest.TestCase):
-    def tolerate(
-        self, run: dict[str, Any], candidates: Any = None, current: int = 2
-    ) -> dict[str, tuple[str, ...]]:
+    def tolerate(self, run: dict[str, Any], candidates: Any = None) -> dict[str, tuple[str, ...]]:
         return shortage.tolerated(
             shortage.MACOS_JOBS if candidates is None else candidates,
             run["jobs"],
             reader(run),
-            current,
         )
 
     def test_legs_without_a_runner_on_both_attempts_are_a_warning(self) -> None:
@@ -306,24 +210,6 @@ class TolerateTest(unittest.TestCase):
             },
             self.tolerate(run),
         )
-
-    def test_a_leg_never_re_run_is_not_a_warning(self) -> None:
-        # The gate at attempt 2 over a run whose legs have only their attempt-1 record.
-        self.assertEqual({}, self.tolerate(recorded("no-runner-one-leg")))
-
-    def test_re_running_only_the_aggregator_retries_no_leg(self) -> None:
-        # Its attempt 2 lists a copy of the no-runner leg, with the same started_at.
-        run = second_attempt(recorded("no-runner-one-leg"), rerun=False)
-        self.assertEqual({}, self.tolerate(run))
-
-    def test_a_leg_with_no_earlier_record_was_not_re_run(self) -> None:
-        run = second_attempt(recorded("no-runner-one-leg"))
-        run["jobs"] = [job for job in run["jobs"] if job["run_attempt"] == 2]
-        self.assertEqual({}, self.tolerate(run))
-
-    def test_nothing_is_a_warning_on_the_first_attempt(self) -> None:
-        run = second_attempt(recorded("no-runner-one-leg"))
-        self.assertEqual({}, self.tolerate(run, current=1))
 
     def test_a_leg_that_got_a_runner_on_the_re_run_and_failed_stays_a_failure(self) -> None:
         run = second_attempt(recorded("no-runner-five-legs"), ran="Tests (macos-latest, scripts 1)")
@@ -359,7 +245,7 @@ class TolerateTest(unittest.TestCase):
         self.assertEqual({}, self.tolerate(recorded("re-run-by-hand-and-passed")))
 
     def test_a_job_with_no_legs_to_read_is_not_a_warning(self) -> None:
-        self.assertEqual({}, shortage.tolerated(["frontend-macos"], [], lambda _: [], 2))
+        self.assertEqual({}, shortage.tolerated(["frontend-macos"], [], lambda _: []))
 
 
 class GhStub:
@@ -369,12 +255,11 @@ class GhStub:
         self,
         run: dict[str, Any],
         *,
-        newest: object = None,
         broken: bool = False,
         jobs_answer: str | None = None,
         annotations_answer: str | None = None,
     ) -> None:
-        self.run, self.newest, self.broken = run, newest, broken
+        self.run, self.broken = run, broken
         self.jobs_answer, self.annotations_answer = jobs_answer, annotations_answer
         self.calls: list[list[str]] = []
 
@@ -389,12 +274,6 @@ class GhStub:
                 return self.annotations_answer
             job_id = path.split("/check-runs/")[1].split("/")[0]
             return json.dumps(self.run["annotations"].get(job_id, []))
-        if "/workflows/" in path:
-            return json.dumps({"workflow_runs": [{"id": self.newest or self.run["run_id"]}]})
-        if "/jobs" not in path:
-            return json.dumps(
-                {"id": self.run["run_id"], "run_attempt": self.run.get("run_attempt", 1)}
-            )
         if self.jobs_answer is not None:
             return self.jobs_answer
         query = parse_qs(urlsplit(path).query)
@@ -415,21 +294,6 @@ class MainTest(unittest.TestCase):
         )
         patcher.start()
         self.addCleanup(patcher.stop)
-
-    def rerun(self, gh: Any, run_id: object, **overrides: str) -> tuple[int, str]:
-        args = {
-            "--repo": REPO,
-            "--run-id": str(run_id),
-            "--run-attempt": "1",
-            "--event": "push",
-            "--conclusion": "failure",
-            "--head-branch": "main",
-            "--workflow-id": "123",
-        } | overrides
-        printed = io.StringIO()
-        with redirect_stdout(printed):
-            status = shortage.main(["rerun", *[part for item in args.items() for part in item]], gh)
-        return status, printed.getvalue()
 
     def gate(
         self,
@@ -464,52 +328,21 @@ class MainTest(unittest.TestCase):
     def outputs(self) -> str:
         return self.output.read_text(encoding="utf-8")
 
-    def test_a_no_runner_failure_is_re_run_and_the_summary_names_the_jobs(self) -> None:
-        run = recorded("no-runner-one-leg")
-        status, _ = self.rerun(GhStub(run), run["run_id"])
-        self.assertEqual(0, status)
-        self.assertEqual("action=rerun\n", self.outputs())
-        summary = self.summary.read_text(encoding="utf-8")
-        self.assertIn("never assigned a runner", summary)
-        self.assertIn("`Tests (macos-latest, dashboard 2)`", summary)
-
-    def test_a_run_re_run_by_hand_is_read_again_and_left_alone(self) -> None:
-        run = recorded("re-run-by-hand-and-passed")
-        gh = GhStub(run)
-        status, printed = self.rerun(gh, run["run_id"], **{"--event": "pull_request"})
-        self.assertEqual((0, "action=skip\n"), (status, self.outputs()))
-        self.assertIn("attempt 2", printed)
-        self.assertIn([f"repos/{REPO}/actions/runs/{run['run_id']}"], gh.calls)
-
-    def test_a_newer_run_of_the_same_branch_stops_the_re_run(self) -> None:
-        run = recorded("no-runner-one-leg")
-        gh = GhStub(run, newest=1)
-        status, printed = self.rerun(gh, run["run_id"])
-        self.assertEqual((0, "action=skip\n"), (status, self.outputs()))
-        self.assertIn("newer run", printed)
-        branch_query = next(call for call in gh.calls if any("/workflows/" in a for a in call))
-        self.assertIn("branch=main", branch_query)
-        self.assertIn("event=push", branch_query)
-
-    def test_an_unreadable_answer_re_runs_nothing(self) -> None:
-        run = recorded("no-runner-one-leg")
-        status, printed = self.rerun(GhStub(run, broken=True), run["run_id"])
-        self.assertEqual((0, "action=skip\n"), (status, self.outputs()))
-        self.assertIn("could not be read", printed)
-
-    def test_a_short_job_list_re_runs_nothing(self) -> None:
+    def test_a_short_job_list_keeps_the_gate_strict(self) -> None:
         run = recorded("no-runner-one-leg")
         run["total_count"] = 500
-        self.rerun(GhStub(run), run["run_id"])
-        self.assertEqual("action=skip\n", self.outputs())
+        self.gate(GhStub(run), run["run_id"], {"platform-tests": "abandoned"})
+        self.assertEqual("tolerated=[]\n", self.outputs())
 
-    def test_a_malformed_job_list_re_runs_nothing(self) -> None:
+    def test_a_malformed_job_list_keeps_the_gate_strict(self) -> None:
         run = recorded("no-runner-one-leg")
         for answer in ('{"total_count": 28, "jobs": "x"}', '{"jobs": []}', "[]", "{"):
             with self.subTest(answer=answer):
                 self.output.unlink(missing_ok=True)
-                self.rerun(GhStub(run, jobs_answer=answer), run["run_id"])
-                self.assertEqual("action=skip\n", self.outputs())
+                self.gate(
+                    GhStub(run, jobs_answer=answer), run["run_id"], {"platform-tests": "abandoned"}
+                )
+                self.assertEqual("tolerated=[]\n", self.outputs())
 
     def test_a_list_longer_than_a_page_is_read_page_by_page(self) -> None:
         run = recorded("re-run-by-hand-and-passed")
@@ -521,9 +354,11 @@ class MainTest(unittest.TestCase):
 
     def test_annotations_that_are_not_a_list_are_unreadable(self) -> None:
         run = recorded("no-runner-one-leg")
-        _, printed = self.rerun(GhStub(run, annotations_answer="{}"), run["run_id"])
-        self.assertEqual("action=skip\n", self.outputs())
-        self.assertIn("could not be read", printed)
+        _, printed = self.gate(
+            GhStub(run, annotations_answer="{}"), run["run_id"], {"platform-tests": "abandoned"}
+        )
+        self.assertEqual("tolerated=[]\n", self.outputs())
+        self.assertIn("every job stays strict", printed)
 
     def test_a_job_id_that_is_not_a_number_is_never_asked_about(self) -> None:
         gh = GhStub(recorded("no-runner-one-leg"))
@@ -533,29 +368,11 @@ class MainTest(unittest.TestCase):
                 self.assertEqual([], read(job_id))
         self.assertEqual([], gh.calls)
 
-    def test_a_run_that_did_not_fail_reads_nothing(self) -> None:
-        run = recorded("no-runner-one-leg")
-        gh = GhStub(run)
-        self.rerun(gh, run["run_id"], **{"--conclusion": "success"})
-        self.assertEqual(("action=skip\n", []), (self.outputs(), gh.calls))
-
-    def test_malformed_input_fails_the_step(self) -> None:
-        gh = GhStub(recorded("no-runner-one-leg"))
-        for key, value in (("--run-id", "1; rm"), ("--repo", "nope"), ("--workflow-id", "")):
-            with self.subTest(key=key):
-                status, _ = self.rerun(gh, 49972239262, **{key: value})
-                self.assertEqual(1, status)
-        self.assertEqual([], gh.calls)
-
-    def test_a_gh_that_hangs_fails_closed_in_both_modes(self) -> None:
+    def test_a_gh_that_hangs_keeps_the_gate_strict(self) -> None:
         hung = subprocess.TimeoutExpired(["gh", "api"], shortage.GH_TIMEOUT)
         with unittest.mock.patch.object(subprocess, "run", side_effect=hung):
             with self.assertRaisesRegex(shortage.ShortageError, "no answer"):
                 shortage._run_gh([f"repos/{REPO}/actions/runs/1"])
-            status, printed = self.rerun(shortage._run_gh, 1)
-            self.assertEqual((0, "action=skip\n"), (status, self.outputs()))
-            self.assertIn("no answer", printed)
-            self.output.unlink()
             status, printed = self.gate(shortage._run_gh, 1, {"platform-tests": "abandoned"})
             self.assertEqual((0, "tolerated=[]\n"), (status, self.outputs()))
             self.assertIn("every job stays strict", printed)
@@ -570,16 +387,83 @@ class MainTest(unittest.TestCase):
         self.assertIn("::warning::platform-tests got no runner", printed)
         self.assertIn("infrastructure warning", self.summary.read_text(encoding="utf-8"))
 
-    def test_the_gate_excuses_no_leg_that_was_never_re_run(self) -> None:
-        run = recorded("no-runner-one-leg")
-        self.gate(GhStub(run), run["run_id"], {"platform-tests": "abandoned"})
-        self.assertEqual("tolerated=[]\n", self.outputs())
+    def test_the_reader_sees_each_job_and_missing_leg_on_the_first_attempt(self) -> None:
+        run = recorded("no-runner-five-legs")
+        missing = {
+            "frontend-macos": ["Frontend (macos-latest)"],
+            "platform-tests": [
+                "Tests (macos-latest, scripts 1)",
+                "Tests (macos-latest, scripts 3)",
+            ],
+            "platform-tests-current": [
+                "Tests (macos-latest, Python 3.15, dashboard 1)",
+                "Tests (macos-latest, Python 3.15, dashboard 2)",
+            ],
+        }
+        status, printed = self.gate(
+            GhStub(run), run["run_id"], dict.fromkeys(missing, "abandoned"), attempt="1"
+        )
+        self.assertEqual(0, status)
+        self.assertEqual(f"tolerated={json.dumps(sorted(missing))}\n", self.outputs())
+        summary = self.summary.read_text(encoding="utf-8")
+        for job, legs in missing.items():
+            self.assertIn(f"::warning::{job} got no runner", printed)
+            self.assertIn(f"`{job}`", summary)
+            for leg in legs:
+                self.assertIn(leg, printed)
+                self.assertIn(leg, summary)
+        self.assertNotIn("re-run", printed + summary)
 
-    def test_the_first_attempt_tolerates_nothing_and_reads_nothing(self) -> None:
-        run = recorded("no-runner-one-leg")
-        gh = GhStub(run)
-        status, _ = self.gate(gh, run["run_id"], {"platform-tests": "abandoned"}, attempt="1")
-        self.assertEqual((0, "tolerated=[]\n", []), (status, self.outputs(), gh.calls))
+    def assert_only_frontend_warns(self, run: dict[str, Any], result: str) -> None:
+        # The stranded frontend job proves the gate considered shortages on this same attempt.
+        status, printed = self.gate(
+            GhStub(run),
+            run["run_id"],
+            {"platform-tests": result, "frontend-macos": "abandoned"},
+            attempt="1",
+        )
+        self.assertEqual((0, 'tolerated=["frontend-macos"]\n'), (status, self.outputs()))
+        self.assertNotIn("::warning::platform-tests", printed)
+
+    def test_the_reader_still_sees_a_linux_shortage_fail_on_the_first_attempt(self) -> None:
+        run = recorded("no-runner-five-legs")
+        for job in run["jobs"]:
+            if job["name"].startswith("Tests (macos-latest, scripts"):
+                job["labels"] = ["ubuntu-latest"]
+                job["name"] = job["name"].replace("macos-latest", "ubuntu-latest")
+        self.assert_only_frontend_warns(run, "abandoned")
+
+    def test_the_reader_still_sees_a_macos_failure_or_timeout_on_the_first_attempt(self) -> None:
+        for result in ("failure", "timed_out"):
+            with self.subTest(result=result):
+                self.output.unlink(missing_ok=True)
+                run = recorded("no-runner-five-legs")
+                for shard in (1, 3):
+                    name = f"Tests (macos-latest, scripts {shard})"
+                    ran_with_the_annotation(run, name)
+                    job_named(run, name)["conclusion"] = result
+                self.assert_only_frontend_warns(run, "failure")
+
+    def test_the_reader_sees_a_newer_push_cancel_the_job_even_with_no_runner(self) -> None:
+        run = recorded("no-runner-five-legs")
+        cancelled = recorded("cancelled-while-queued")
+        detector = job_named(cancelled, "Detect what the gate can measure")
+        leg = job_named(run, "Tests (macos-latest, scripts 1)")
+        run["annotations"][str(leg["id"])] = reader(cancelled)(detector["id"])
+        self.assert_only_frontend_warns(run, "cancelled")
+
+    def test_the_reader_sees_the_failed_shard_even_when_another_got_no_runner(self) -> None:
+        run = recorded("no-runner-five-legs")
+        name = "Tests (macos-latest, scripts 1)"
+        ran_with_the_annotation(run, name)
+        job_named(run, name)["conclusion"] = "failure"
+        self.assert_only_frontend_warns(run, "failure")
+
+    def test_the_reader_still_gets_a_warning_when_only_the_aggregator_runs_again(self) -> None:
+        run = second_attempt(recorded("no-runner-one-leg"), rerun=False)
+        _, printed = self.gate(GhStub(run), run["run_id"], {"platform-tests": "abandoned"})
+        self.assertEqual('tolerated=["platform-tests"]\n', self.outputs())
+        self.assertIn("::warning::platform-tests got no runner", printed)
 
     def test_a_gate_with_nothing_failed_reads_nothing(self) -> None:
         run = recorded("no-runner-one-leg")
@@ -599,6 +483,13 @@ class MainTest(unittest.TestCase):
         gh = GhStub(run)
         self.gate(gh, run["run_id"], {"platform-tests": "abandoned"}, repo="nope")
         self.assertEqual(("tolerated=[]\n", []), (self.outputs(), gh.calls))
+
+    def test_the_reader_gets_no_exemption_without_a_valid_attempt_number(self) -> None:
+        run = recorded("no-runner-one-leg")
+        gh = GhStub(run)
+        _, printed = self.gate(gh, run["run_id"], {"platform-tests": "abandoned"}, attempt="")
+        self.assertEqual(("tolerated=[]\n", []), (self.outputs(), gh.calls))
+        self.assertIn("attempt", printed)
 
     def test_a_gate_that_cannot_read_the_jobs_tolerates_nothing(self) -> None:
         run = second_attempt(recorded("no-runner-one-leg"))

@@ -15,7 +15,7 @@ name: Quality Gate
 
 # Each event has its own mode; scripts/ci_scope.py owns them and why. A pull request runs its lanes
 # everywhere they apply. A merge queue entry checks integration only: its lanes once on Linux, with
-# no 3.12 floor, 3.15 or macOS leg, which the pull request already ran. A push to main runs just
+# no 3.12 floor, 3.15 or macOS leg, which run on pull requests when needed. A push to main runs just
 # those portability legs, since the queue ran everything else on the exact commit that lands. The
 # nightly schedule and a manual dispatch run every job, so a fail-open gap surfaces within a day.
 on:
@@ -1040,10 +1040,8 @@ jobs:
   # The single required status check. Branch protection requires this job, so a gate job may skip
   # only when the detector said it should not run. The detector's job list and this job's `needs`
   # must name the same jobs, so a job added to one and not the other fails here, not silently.
-  # One exception, from attempt 2 on: a macOS job whose legs GitHub never gave a runner, on any
-  # attempt, is a warning. The first attempt stays red so Re-run Jobs That Got No Runner
-  # (rerun-unassigned-jobs.yml) sees the failure and re-runs it once; scripts/runner_shortage.py
-  # owns the signal and the rule.
+  # scripts/runner_shortage.py checks every attempt. Warn even on the first if every missing
+  # leg of a macOS job went without a runner.
   quality-gate:
     name: quality-gate
     needs:
@@ -1078,7 +1076,7 @@ jobs:
           persist-credentials: false
           sparse-checkout: scripts/runner_shortage.py
           sparse-checkout-cone-mode: false
-      - name: Find macOS jobs that still got no runner
+      - name: Find macOS jobs that got no runner
         id: shortage
         env:
           GH_TOKEN: ${{ github.token }}
@@ -1142,7 +1140,7 @@ jobs:
                   fail(f"The detector's answer for {job} is {run!r}, not true or false.")
               print(f"{job}: {result} (should run: {str(run).lower()})")
               if run and result not in ("success", "skipped") and job in tolerated:
-                  print(f"::warning::{job} got no runner after a re-run; not counted as a failure.")
+                  print(f"::warning::{job} got no runner for one or more legs. The gate allows those missing checks.")
                   continue
               if result != "success" and not (result == "skipped" and not run):
                   fail(f"{job} did not succeed (result={result}, should run: {str(run).lower()}).")

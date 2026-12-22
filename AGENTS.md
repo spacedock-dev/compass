@@ -745,8 +745,8 @@ event's mode, in `scripts/ci_scope.py`, says which of those jobs run:
 | Push to main | the portability legs for every lane, macOS included | the jobs the queue just ran on the same commit, which is the commit that lands |
 | Nightly schedule, manual dispatch | every job | nothing |
 
-The queue checks integration. Each pull request has already run the portability legs on its own
-head, and the push to main runs them again on what landed. Measured on 2026-11-25 over the last six
+The queue checks integration. Each pull request queues the portability legs its changes need.
+The push to main requests all of them on what landed. Measured on 2026-11-25 over the last six
 green runs of each kind: a queue run took 26.9 minutes from start to finish against 12.6 for a pull
 request run, because it waited on macOS. On 2026-11-24 GitHub's arm64 macOS runners were short for
 hours, and that removed one stack from the queue six times, though no test had failed. The push to
@@ -795,16 +795,18 @@ suite or the frontend. When `platform` is on, `platform-tests` keeps the macOS d
 `platform-tests-current` runs its two 3.15 dashboard shards on macOS (macOS takes the kqueue exit watch on 3.12 and `os.waitid` on 3.13 or newer, so each branch runs on its own OS);
 otherwise that leg runs on Linux, and the Linux coverage and runtime-floor jobs run both Python suites on every Python change.
 
-**A macOS job that never gets a runner is re-run once, then reported as a warning.** GitHub
-sometimes cancels a queued macOS job without ever assigning it a runner, which turned 7 of 30 pushes
-to main red in December 2026 with no test having run. `rerun-unassigned-jobs.yml` re-runs a gate
-run's failed jobs once when its first attempt failed only that way, and names those jobs in its run
-summary. From attempt 2 on, the aggregator reports a macOS job as a `::warning::`, not a failure,
-when each leg that failed was queued again on that attempt and got no runner on any attempt. The first attempt, a Linux job, and any job that got a
-runner stay as strict as before. `scripts/runner_shortage.py` owns the signal: the job's fields and
-GitHub's "not acquired by Runner" annotation together, because the fields alone also match a job a
-newer push cancelled. [The security page](docs/security/repository-ci.md#no-runner-re-runs)
-covers its write token.
+**A macOS job that never gets a runner is a warning even on the first attempt.** In December
+2026 GitHub cancelled queued macOS jobs on 7 of 30 pushes to main without assigning a runner.
+The aggregator now names each affected job and leg in a warning and the run summary. There is
+no automatic retry. A pull request can merge without those checks. The push to main and the
+nightly run still queue every macOS leg.
+
+For a job to qualify, every leg that did not pass must be on macOS and must have gone without
+a runner on every attempt. `scripts/runner_shortage.py` checks both the job fields and GitHub's
+"not acquired by Runner" annotation. A newer push can cancel a job with the same fields but a
+different annotation. That cancellation, a Linux shortage, a failure on a runner and a timeout
+all fail the gate. [The security page](docs/security/repository-ci.md#no-runner-re-runs)
+covers the aggregator's permissions.
 
 `Frontend (ubuntu-latest)` runs on every frontend change. It uses pinned Node and pnpm for lint,
 strict types, the Node build tests and a clean preview build, checks the hand-written CSS record

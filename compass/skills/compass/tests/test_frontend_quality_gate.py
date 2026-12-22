@@ -199,6 +199,7 @@ class FrontendAggregateControlsTest(unittest.TestCase):
         result = self.aggregate(runs=runs, results=stranded, tolerated='["frontend-macos"]')
         self.assertEqual(0, result.returncode, result.stdout)
         self.assertIn("::warning::frontend-macos got no runner", result.stdout)
+        self.assertNotIn("re-run", result.stdout)
         for tolerated in ("", "[]", '["platform-tests"]'):
             with self.subTest(tolerated=tolerated):
                 result = self.aggregate(runs=runs, results=stranded, tolerated=tolerated)
