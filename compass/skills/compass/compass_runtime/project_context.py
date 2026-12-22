@@ -5528,6 +5528,12 @@ class _TailCache:
 _scrubbed_tails: Final = _TailCache(SCRUBBED_TAILS_MAX)
 
 
+class _CallValues(set[str]):
+    def __init__(self) -> None:
+        super().__init__()
+        self.earlier: set[str] = set()
+
+
 def _scrubbed_tail(text: str, values: Iterable[str]) -> str:
     """The output tail with every value the call masked removed first:
     an echoed command repeats it, and the tail reaches the prompt row
@@ -5536,18 +5542,24 @@ def _scrubbed_tail(text: str, values: Iterable[str]) -> str:
 
     Held across collections by digest of the output and of the value set, so a changed set is
     scrubbed again and an unchanged one costs a hash, not a compile (`_scrubbed_tails`)."""
-    values = sorted(set(values))
+    aliases = sorted(set(values))
+    earlier = (
+        sorted(set(values.earlier))
+        if isinstance(values, (records.EchoValues, _CallValues))
+        else aliases
+    )
     key = (
         hashlib.sha256(text.encode("utf-8", "surrogatepass")).digest(),
-        hashlib.sha256("\0".join(values).encode("utf-8", "surrogatepass")).digest(),
+        hashlib.sha256(repr((aliases, earlier)).encode("utf-8", "surrogatepass")).digest(),
     )
     held = _scrubbed_tails.get(key)
     if held is not None:
         return held
-    scrubbed = records.scrub(text, values)
+    scrubbed = records.scrub(text, aliases)
+    prior = scrubbed if earlier == aliases else records.scrub(text, earlier)
     tail = (
-        records.redact_output(text, scrubbed.text)[-TOOL_REPORT_TAIL_CHARS:]
-        if scrubbed.complete
+        records.redact_output(text, scrubbed.text, earlier=prior.text)[-TOOL_REPORT_TAIL_CHARS:]
+        if scrubbed.complete and prior.complete
         else TAIL_WITHHELD
     )
     _scrubbed_tails.put(key, tail)
@@ -5779,14 +5791,11 @@ class _ShellCall:
         # the unconditional `-p` mask, so a shown `-p no:<plugin>` can still be
         # erased from an echoed output tail (it fails closed).
         self.redactions = records.Redactions()
-        self.masked_values = {
-            value
-            for part in self.parts
-            for value in (
-                *records.masked_values(list(part.raw), results=self.redactions),
-                *part.hidden_values,
-            )
-        }
+        self.masked_values = _CallValues()
+        for part in self.parts:
+            aliases = records.masked_values(list(part.raw), results=self.redactions)
+            self.masked_values.update(aliases, part.hidden_values)
+            self.masked_values.earlier.update(aliases.earlier, part.hidden_values)
         self.masked = {
             piece
             for value in self.masked_values

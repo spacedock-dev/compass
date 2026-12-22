@@ -11,6 +11,7 @@ import argparse
 import itertools
 import json
 import random
+import shlex
 import time
 import unittest
 from collections import Counter
@@ -27,6 +28,47 @@ SNAPSHOT = Path(__file__).with_name("fixtures") / "redaction-verdicts.json"
 
 
 class ReaderJoins(unittest.TestCase):
+    def test_output_retains_the_independent_command_scrub(self) -> None:
+        _, plant, parts = spelling("b00000")
+        label = "Authorization:"
+        call = project_context._ShellCall(1.0, "/w", {"command": "pytest --password " + label})
+        for tag, padding in itertools.product(("<b>", "<!-- x -->"), (0, 179, 180, 181)):
+            raw = (
+                "x" * padding + " Use --token\ufe0f" + tag + " " + label + "\r\n" + plant + " times"
+            )
+            for values in ([label], call.masked_values, [label, label[:-1], plant[:6]]):
+                self.assertTrue(hidden(project_context._scrubbed_tail(raw, values), parts))
+
+    def test_output_keeps_fragments_private_when_command_aliases_change(self) -> None:
+        # Each template varies the command-derived aliases as well as the scrubbed line.
+        templates = (
+            '\n--to\u200bken<span class="a">\v{0}&#59;{1}\u200b https://user: {2}\r\nnext line',
+            "Use --secret%22{0}%252C{1}<b>{2},sshpass --TOKEN<a href='q'>\r\n\u2060%2C{3}<b>{4}&b=csudo cmd Authorization: Bearer \0=/<br/>{5}&#59;{6})",
+            '; Authorization:Bearer\n\\"\r\n{0} | catx\u200cy --t<b>ok</b>en\x1b--to\u200bken=\r{1}\x1b[0m{2} && ls -la',
+            "curl https://user:{0}'{1}<b>{2})curl --to\u200bken\x85<b> {3},{4}\u200bcmd pass%77ord=\ufeff--api-key={5}%27{6}</b>",
+            ", --cookie\r{0}'{1}!grep X-Api-Key: <a href='q'>{2} done, password%3D\u200b--token\x07<!-- x --><span class=\"a\"></b>{3}\\u0022{4},{5} done",
+            ", --TOKEN</b>\ufeff\ufeff\r\n"
+            + "a" * 513
+            + "{0}%2C{1} {2}!cmd --TOKEN --api-key{3}'{4}%252C{5};",
+            'sudo cmd Set-Cookie: sid=<b> <span class="a">{0} done --t<b>ok</b>en=\t{1} {2}"{3} done',
+        )
+        for i, template in enumerate(templates):
+            rng = random.Random(i)
+            fragments = ["".join(rng.choices("bcdfghjkmnpqrstvwxz", k=10)) for _ in range(7)]
+            if i == 6:
+                fragments[0] = fragments[0][:6].title() + str(42)
+                fragments[1] = fragments[1][:9] + str(8)
+                fragments[2] = "".join(rng.choices("0123456789abcdef", k=32))
+                fragments[3] = fragments[3][:6] + str(5)
+            raw = template.format(*fragments)
+            try:
+                words = shlex.split(raw)
+            except ValueError:
+                words = raw.split()
+            values = records.masked_values(words)
+            tail = project_context._scrubbed_tail(raw, values)
+            self.assertTrue(hidden(tail, tuple(fragments)), i)
+
     def test_published_titles_keep_the_joined_cue(self) -> None:
         _, plant, parts = spelling("b00000")
         wide = "".join(chr(ord(c) + 0xFEE0) for c in "--token")

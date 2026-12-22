@@ -3512,12 +3512,30 @@ def _mask_intervals(source: str, shown: str) -> list[_SecretSpan]:
 
 
 def redact_output(
-    text: str, scrubbed: str, *, expanded: bool = True, results: Redactions | None = None
+    text: str,
+    scrubbed: str,
+    *,
+    expanded: bool = True,
+    results: Redactions | None = None,
+    earlier: str | None = None,
 ) -> str:
     """An echo can itself be the only label for another value."""
+    results = results or Redactions()
+    shown = _output(text, scrubbed, results, expanded)
+    old = scrubbed if earlier is None else earlier
+    if shown == _SECRET_MARKER or text == scrubbed == old:
+        return shown
+    prior = _output(text, old, results.earlier, expanded)
+    if prior == shown or prior == text:
+        return shown
+    if prior == _SECRET_MARKER or shown == text:
+        return prior
+    return _write_marked(text, _mask_intervals(text, prior) + _mask_intervals(text, shown))
+
+
+def _output(text: str, scrubbed: str, results: Redactions, expanded: bool) -> str:
     if _withhold_markup(text) or _withhold_markup(scrubbed):
         return _SECRET_MARKER
-    results = results or Redactions()
     shown = _write_marked(scrubbed, results.read(scrubbed).bodies(expanded=expanded))
     if text == scrubbed:
         return shown
@@ -6454,7 +6472,22 @@ def _prose_secret_matches(
     return found
 
 
-def masked_values(words: list[str], *, results: Redactions | None = None) -> list[str]:
+class EchoValues(list[str]):
+    def __init__(self, values: list[str], earlier: list[str]) -> None:
+        super().__init__(values)
+        self.earlier = earlier
+        self.extend(set(earlier).difference(values))
+
+
+def masked_values(words: list[str], *, results: Redactions | None = None) -> EchoValues:
+    results = results or Redactions()
+    values = _echo_values(words, results)
+    if results.read(" ".join(words)).earlier:
+        return EchoValues(values, _echo_values(words, results.earlier))
+    return EchoValues(values, values)
+
+
+def _echo_values(words: list[str], results: Redactions) -> list[str]:
     """The raw text `mask_words` replaced in each word, so a caller can remove
     the same values from output that echoes the command.
 
