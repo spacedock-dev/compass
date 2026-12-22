@@ -561,24 +561,29 @@ Check lines use the [published text filter](local-state.md#published-text-creden
 with the same limits on pasted keys, headers, webhooks and cookies. A quoted script
 can disappear in full from a command title if any part needs a mask.
 Check lines also mask `NAME=value` assignments, including response cookie attributes,
-the value after `--password`, `--token`, `--api-key`, `--secret`, `--auth`, `-p` or
-`-P`, joined by `=` or in the next word, except that a pytest check shows `-p no:<plugin>` (or
+values after the same long flags (including `--passwd`, `--api_key` and compounds such as `--access-token`)
+and the value after `-p` or `-P` even outside login commands. These short flags can hide
+a port or path. The exception is that a pytest check shows `-p no:<plugin>` (or
 `-pno:<plugin>`) for an identifier and masks any other word after `-p` (a word spelled
 `no:<identifier>` is shown whatever it is, and credential shapes are still redacted by shape; the
-output-tail scrub keeps the plain `-p` mask); an `Authorization:` or `X-Api-Key:` header value
-anywhere; and, only where a header is expected (the word after `-H`, `--header` or
-`--proxy-header`, a header joined to its flag, or an `extraheader=` key), a `Proxy-Authorization:`,
-a cookie header as a fallback or one whose name holds `token`, `key`, `secret`, `password`,
+output-tail scrub keeps the plain `-p` mask).
+
+Check lines also mask an `Authorization:` or `X-Api-Key:` header value anywhere.
+Where a header is expected (the word after `-H`, `--header` or
+`--proxy-header`, a header joined to its flag, or an `extraheader=` key), Compass masks
+a `Proxy-Authorization:` value, a cookie header as a fallback or a header whose name holds
+`token`, `key`, `secret`, `password`,
 `passwd` or `credential` (`X-Vault-Token:`, `Private-Token:`), including a header name standing
-alone with its value in the words after it, so `grep -n 'Authorization:' log` masks nothing; for `curl`, `wget`, `http`, `https` and
-`xh` only, the password of `-u`, `--user` or `--proxy-user` (also inside a cluster of short flags
+alone with its value in the words after it. So `grep -n 'Authorization:' log` masks nothing.
+Other masks cover, for `curl`, `wget`, `http`, `https` and `xh` only,
+the password of `-u`, `--user` or `--proxy-user` (also inside a cluster of short flags
 such as `curl -sSu`, and `-a` for the `http` clients; the user name stays, and only a word with a
 colon is masked, so `git push -u`, `docker run -u 1000:1000` and `tar -su` read as typed); the
 value of `--cookie`; the value of a dotted config key whose last part is `extraheader`, `password`,
 `passwd`, `token`, `secret`, `apikey` or `api-key` (`http.extraheader=`, and the key GitHub Actions
 writes, `http.https://github.com/.extraheader=`), while a flag such as `--max-tokens=4096` or
-`--password-file=/x` is not a key; the word after `-a`, `-a<value>`, `--pass` or `--pass=` for
-`redis-cli` only; the token word of `vault login`; the value of `aws configure set` for a name
+`--password-file=/x` is not a key; the word after `-a` or attached to it for `redis-cli`;
+the token word of `vault login`; the value of `aws configure set` for a name
 holding `secret`, `token`, `password`, `passwd` or `key`, read past `--profile` and the other flags
 that take a value; the value after `--secret-string`, `--passphrase`, `--pass`, `--pwd` or
 `--credentials`, joined by `=` or in the next word; the value of `--from-literal` in kubectl's
@@ -842,9 +847,11 @@ Check progress is a separate press.
 fact id and returns that message's whole text, which the page already holds from drawing the
 question, where the published record holds only
 its first sentence, clipped. That is wider than any published field, so it is stated exactly. It
-masks assignments (including cookie attributes), the word after `--password`, `--token` or `-p`,
-recognized Authorization and API key values, simple cookie pairs including curl `-b` and
-`--cookie`, and `user:password@host`, quoted or not. The broader command header rule needs
+masks assignments (including cookie attributes), values after the same long flags as
+the page and after `-p` or `-P`, recognized Authorization and API key values, simple cookie
+pairs including curl `-b` and `--cookie`, and `user:password@host`, quoted or not.
+Pasted commands in prose can escape these checks inside code spans, shell strings or
+substitutions, after a bullet or across a line continuation. The broader command header rule needs
 a flag, so "the Set-Cookie: header" and "Fix the password: handling" keep their words.
 It also checks for credential shapes across line breaks. It removes invisible characters
 that can hide a flag, including zero-width spaces and soft hyphens, but keeps the joiners

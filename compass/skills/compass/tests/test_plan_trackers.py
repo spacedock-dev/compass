@@ -1878,6 +1878,42 @@ class TrackerStatusDiagnosisTest(TrackerTestCase):
             )
         )
 
+    def test_a_reader_keeps_neighbouring_statuses_when_a_compound_flag_is_screened(self) -> None:
+        for flag in (
+            "service-auth-key",
+            "service-key-password",
+            "remote-pass-key",
+            "service-key-secret",
+        ):
+            with self.subTest(flag=flag):
+                label = "Ops --" + flag
+                value = "Orchid" + str(29)
+                target, valid = self.planted_record()
+                labels = ["Ready", label, label + " " + value, "Done"]
+                target.write_text(json.dumps({**valid, "unmapped": labels}))
+                text = self.diagnose()
+                statuses = json.loads(self.diagnose(as_json=True))["plan"]["trackers"][0][
+                    "statuses"
+                ]
+                self.assertTrue(label in text and value not in text)
+                self.assertTrue(
+                    statuses["unmapped"] == ["Ready", label, "Status not recognised", "Done"]
+                )
+
+        target, valid = self.planted_record()
+        marker = "Orchid" + str(29)
+        public = "Cafe\u0301--auth review"
+        labels = [public, "Ops --private-key " + marker, "Ops --service-key," + marker, "Done"]
+        target.write_text(json.dumps({**valid, "unmapped": labels}))
+        text = self.diagnose()
+        output = self.diagnose(as_json=True)
+        self.assertTrue(marker not in text and marker not in output)
+        self.assertTrue(public in text)
+        self.assertTrue(
+            json.loads(output)["plan"]["trackers"][0]["statuses"]["unmapped"]
+            == [public, "Status not recognised", "Done"]
+        )
+
     def test_a_reader_keeps_other_cached_statuses_when_a_flag_value_is_newly_hidden(self) -> None:
         target, valid = self.planted_record()
         labels = [

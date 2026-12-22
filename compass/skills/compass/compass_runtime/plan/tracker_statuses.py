@@ -106,12 +106,15 @@ def _flag_names(flags: set[str] | frozenset[str]) -> str:
 _STORED_FLAG = re.compile(_flag_names(_STORED_FLAGS) + _VALUE_FOLLOWS, re.IGNORECASE)
 # A single-dash flag like -pass cannot start at the second dash of --pass.
 _FLAG_BEFORE_VALUE = re.compile(
-    "(?:"
-    + _flag_names(_EXPLICIT_FLAGS)
-    + "|"
+    "(?>"
     + _FLAG_BOUNDARY
     + r"(?:(?=--)|(?<!-))"
-    + _flag_names(_STATUS_FLAGS - _STORED_FLAGS - _EXPLICIT_FLAGS)
+    + "(?:"
+    + records.COMPOUND_CREDENTIAL_FLAG
+    + rf"(?={_SEPARATOR}|$)|"
+    + _flag_names(_STATUS_FLAGS - _STORED_FLAGS)
+    + ")|"
+    + _flag_names(_EXPLICIT_FLAGS)
     + ")"
     + _VALUE_FOLLOWS,
     re.IGNORECASE,
@@ -162,7 +165,7 @@ def _credential_in_label(text: str) -> bool:
     return any(
         not cued or (head, body) != allowed
         for boundary in re.finditer(r"^|(?<=-)", text)
-        for head, body, cued in records.secret_values(text[boundary.start() :])
+        for head, body, cued in records.secret_values(text[boundary.start() :], stored_label=True)
     )
 
 

@@ -1484,3 +1484,19 @@ class DeepCallTimeTest(CheckLineTestCase):
         self.assertEqual(1, scan["not_run"])
         self.assertIs(True, checks[0]["changed_after"])
         self.assertNotIn(HALF_A, text)
+
+
+class JoinedTitleCredentials(CheckLineTestCase):
+    def test_a_reader_keeps_both_joined_titles_private(self) -> None:
+        parts = ("Orchid" + str(29671), "Pending" + str(531))
+        value = "".join(parts)
+        for render in (project_context._command_line, project_context._check_line):
+            for args in (
+                ["--pass\u200bword", value],
+                ["--passwd", '"ab', value + '"'],
+                ["--client-secret", "Bearer", value],
+            ):
+                with self.subTest(renderer=render.__name__, case=args[0]):
+                    shown = render(["cmd", "before", *args, "after"])
+                    self.assertTrue("before" in shown and "after" in shown)
+                    self.assertFalse(any(part in shown for part in parts))

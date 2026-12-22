@@ -5360,13 +5360,13 @@ def _ordered_summaries(  # noqa: C901 - each early return is one way the lines c
             run.update(result=result, result_source=source, result_reason="")
 
 
-def _title_words(words: list[str], raw: tuple[str, ...]) -> list[str]:
+def _title_words(words: list[str], raw: tuple[str, ...], *, expanded: bool) -> list[str]:
     pytest = _is_pytest(words)
-    masked = records.mask_words(words, pytest=pytest)
+    masked = records.mask_words(words, pytest=pytest, expanded=expanded)
     # A launcher option can look like a program once the prefix is gone.
     # Keep the raw mask on the unchanged suffix without undoing the inner mask.
     if words and len(raw) > len(words) and raw[-len(words) :] == tuple(words):
-        outer = records.mask_words(list(raw), pytest=pytest)[-len(words) :]
+        outer = records.mask_words(list(raw), pytest=pytest, expanded=expanded)[-len(words) :]
         # A launcher flag like command -p can mask the program itself as a password.
         for i in range(1, len(words)):
             if masked[i] == words[i]:
@@ -5380,14 +5380,19 @@ def _check_line(words: list[str], raw: tuple[str, ...] = ()) -> str:
     Its own segment only, never the rest of the shell line (owner, 2026-09-24).
     Each word is masked before the words are joined and re-quoted.
     """
-    return _render_line(_title_words(words, raw))
+    return _render_line(words, raw)
 
 
-def _render_line(masked: list[str]) -> str:
-    # The final scan needs the reassembled line. A cue and its value
-    # can occupy separate shell words in either kind of title.
-    line = " ".join(shlex.quote(word) if re.search(r"\s", word) else word for word in masked)
-    bounded = records.redact_clip(line, TOOL_REPORT_LINE_CHARS)
+def _render_line(words: list[str], raw: tuple[str, ...] = (), *, opaque: bool = False) -> str:
+    def joined(expanded: bool) -> list[str]:
+        masked = _title_words(words, raw, expanded=expanded)
+        if opaque:
+            masked = _hide_scripts(words, masked, expanded=expanded)
+        return [shlex.quote(word) if re.search(r"\s", word) else word for word in masked]
+
+    after = joined(True)
+    before = joined(False) if any("-" in word for word in words) or raw else after
+    bounded = records.redact_title(before, after, TOOL_REPORT_LINE_CHARS)
     return records.safe_text(bounded, len(bounded))
 
 
@@ -5408,7 +5413,7 @@ _SHELL_BLANKS = re.compile(r"[ \t\r\n]+")
 _READABLE_QUOTED_MAX = 4096
 
 
-def _readable_word(word: str) -> bool:
+def _readable_word(word: str, *, expanded: bool = True) -> bool:
     """Whether a word holding whitespace splits cleanly and masks to itself.
 
     A shell's `-c` script that the parser could not unwrap, or a quoted argument list with a
@@ -5424,23 +5429,29 @@ def _readable_word(word: str) -> bool:
             pieces = shlex.split(word)
         except ValueError:
             return False
-    return records.mask_words(pieces) == pieces
+    return records.mask_words(pieces, expanded=expanded) == pieces
 
 
 def _command_line(words: list[str], raw: tuple[str, ...] = ()) -> str:
     """A tier 3 command's line: masked as a check's is, an unreadable quoted word hidden whole."""
-    masked = _title_words(words, raw)
+    return _render_line(words, raw, opaque=True)
+
+
+def _hide_scripts(words: list[str], masked: list[str], *, expanded: bool) -> list[str]:
     scripts = records.inline_script_words(words)
-    shown = [
+    return [
         scripts[at] + _OPAQUE_WORD
         if at in scripts
         else _OPAQUE_WORD
-        if (re.search(r"\s", word) and not _readable_word(word))
-        or (word != words[at] and re.search(r"\s", words[at]) and not _readable_word(words[at]))
+        if (re.search(r"\s", word) and not _readable_word(word, expanded=expanded))
+        or (
+            word != words[at]
+            and re.search(r"\s", words[at])
+            and not _readable_word(words[at], expanded=expanded)
+        )
         else word
         for at, word in enumerate(masked)
     ]
-    return _render_line(shown)
 
 
 # Scrubbed tails held across collections. A refresh re-reads every transcript and rebuilds its
@@ -5510,7 +5521,7 @@ def _scrubbed_tail(text: str, values: Iterable[str]) -> str:
         return held
     scrubbed = records.scrub(text, values)
     tail = (
-        records.redact_secrets(scrubbed.text)[-TOOL_REPORT_TAIL_CHARS:]
+        records.redact_output(text, scrubbed.text)[-TOOL_REPORT_TAIL_CHARS:]
         if scrubbed.complete
         else TAIL_WITHHELD
     )

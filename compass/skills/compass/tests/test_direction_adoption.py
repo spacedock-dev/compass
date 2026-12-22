@@ -938,6 +938,13 @@ class KeepStoreTest(unittest.TestCase):
 
 
 class DirectionReviewTest(unittest.TestCase):
+    def test_a_reader_keeps_a_header_private_after_a_flag_masks_its_name(self) -> None:
+        value = "Orchid" + str(29671) + "Pending" + str(531)
+        raw = "Before --_authToken\u00a0--passphrase\u00a0Authorization: "
+        shown = annotation_store.direction_review(raw + value + " - after", 240)[0]
+        self.assertTrue(shown.startswith("Before") and shown.endswith("after"))
+        self.assertTrue(records.SECRET_MARKER in shown and value not in shown)
+
     def test_the_review_text_is_whole_one_line_redacted_and_says_whether_it_fits(self) -> None:
         text, clipped, fits = annotation_store.direction_review(LONG, 240)
         self.assertEqual(" ".join(LONG.split()), text)

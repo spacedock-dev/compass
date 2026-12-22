@@ -165,6 +165,223 @@ _AUTH_CLOSED_QUOTED_VALUE: Final = r"(?:\"(?:[^\"\\\r\n]|\\[^\r\n])*\"|'(?:[^'\\
 _AUTH_SPACE: Final = r"(?:[ \t]|\\[ \t])"
 
 
+class _Cue(NamedTuple):
+    kind: str
+    names: tuple[str, ...]
+    value: str
+    joins: str
+    surfaces: str = "all"
+    case: str = "fold"
+    programs: tuple[str, ...] = ()
+    subcommand: tuple[str, ...] = ()
+
+
+# "words" includes the command pass in model text and directions. "argv"
+# requires a command, and "header" requires an explicit header argument.
+# The original six flags participate in the primary shape alternation. Add
+# the others independently so they cannot consume the start of another cue.
+_HTTP_CLIENTS = ("curl", "wget", "http", "https", "xh")
+_HTTP_CLI = ("http", "https", "xh")
+_LDAP = (
+    "ldapsearch",
+    "ldapmodify",
+    "ldapadd",
+    "ldapdelete",
+    "ldapwhoami",
+    "ldapcompare",
+    "ldapmodrdn",
+    "ldappasswd",
+)
+_LONG_JOINS = "space equals control"
+_CUES: Final = (
+    _Cue(
+        "flag",
+        ("--password", "--passwd", "--token", "--secret", "--api-key", "--apikey"),
+        "primary",
+        _LONG_JOINS,
+    ),
+    _Cue(
+        "flag",
+        (
+            "--api_key",
+            "--auth",
+            "--secret-string",
+            "--passphrase",
+            "--pass",
+            "--pwd",
+            "--credentials",
+        ),
+        "scalar",
+        _LONG_JOINS,
+    ),
+    _Cue(
+        "flag",
+        (
+            "--bearer",
+            "--client-secret",
+            "--access-token",
+            "--auth-token",
+            "--api-token",
+            "--private-key",
+        ),
+        "extended",
+        _LONG_JOINS,
+    ),
+    _Cue("flag", ("--cookie",), "cookie", _LONG_JOINS),
+    _Cue("flag", ("--_authToken", "--_auth", "--_password"), "npm", _LONG_JOINS, case="exact"),
+    _Cue(
+        "terminal",
+        (
+            "password",
+            "passwd",
+            "passphrase",
+            "pass",
+            "pwd",
+            "key",
+            "apikey",
+            "token",
+            "secret",
+            "credentials",
+            "auth",
+        ),
+        "scalar",
+        _LONG_JOINS,
+    ),
+    _Cue(
+        "npm", ("_authToken", "_auth", "_password"), "assignment", "space equals", "words", "exact"
+    ),
+    _Cue("flag", ("-p", "-P"), "broad", "space glued", "words", "exact"),
+    _Cue("flag", ("-p",), "password", "glued", "all", "exact", ("mysql",)),
+    _Cue("flag", ("-p",), "password", "space glued", "all", "exact", ("sshpass",)),
+    _Cue("flag", ("-p",), "password", "space glued", "all", "exact", ("docker",), ("login",)),
+    _Cue("flag", ("-a",), "password", "space glued", "all", "exact", ("redis-cli",)),
+    _Cue("flag", ("-a",), "login", "space glued", "all", "exact", _HTTP_CLI),
+    _Cue(
+        "flag",
+        ("-u", "--user", "--proxy-user"),
+        "login",
+        "space equals glued",
+        "words",
+        "exact",
+        _HTTP_CLIENTS,
+    ),
+    _Cue("flag", ("-N",), "password", "space glued", "words", "exact", ("ssh-keygen",)),
+    _Cue("flag", ("-w",), "password", "space glued", "words", "exact", _LDAP),
+    _Cue(
+        "flag",
+        ("--body", "-b"),
+        "body",
+        "space equals glued",
+        "words",
+        "exact",
+        ("gh",),
+        ("secret",),
+    ),
+    _Cue(
+        "flag",
+        ("--value",),
+        "parameter",
+        "space equals",
+        "words",
+        "exact",
+        ("aws",),
+        ("ssm", "put-parameter"),
+    ),
+    _Cue("flag", ("-pass", "-passin", "-passout"), "source", "space", "argv", "exact"),
+    _Cue("flag", ("--from-literal",), "pair", "space equals", "words", "exact"),
+    _Cue(
+        "flag",
+        ("-H", "--header", "--proxy-header"),
+        "header",
+        "space equals glued",
+        "argv",
+        "exact",
+    ),
+    _Cue("scheme", ("digest",), "parameters", "space"),
+    _Cue("scheme", ("aws4-hmac-sha256",), "parameters", "space", "authorization"),
+    _Cue("scheme", ("basic",), "basic", "space"),
+    _Cue("scheme", ("token", "negotiate"), "token", "space"),
+    _Cue("scheme", ("ntlm",), "token", "space", "authorization"),
+    _Cue("scheme", ("bearer",), "other", "space"),
+    _Cue("scheme", ("signature",), "other", "space", "authorization"),
+    _Cue("header", ("authorization",), "scheme", "colon equals comma"),
+    _Cue("header", ("proxy-authorization",), "scheme", "colon equals comma", "request"),
+    _Cue("header", ("x-api-key",), "api", "colon"),
+    _Cue(
+        "header",
+        (
+            "api-key",
+            "x-goog-api-key",
+            "ocp-apim-subscription-key",
+            "dd-api-key",
+            "anthropic-api-key",
+        ),
+        "api",
+        "colon",
+        "request",
+    ),
+    _Cue("header", ("cookie", "set-cookie"), "pairs", "colon"),
+    _Cue(
+        "header",
+        ("token", "key", "secret", "password", "passwd", "credential"),
+        "suffix",
+        "colon",
+        "header",
+    ),
+    _Cue(
+        "assignment",
+        ("password", "passwd", "passphrase", "pwd", "api_key", "apikey"),
+        "scalar",
+        "equals colon",
+    ),
+    _Cue("assignment", ("token", "secret"), "strict", "equals colon"),
+    _Cue("assignment", ("key",), "structural", "equals colon"),
+    _Cue("assignment", ("PASS",), "environment", "equals"),
+    _Cue("assignment", ("AUTH", "CREDENTIALS", "SALT"), "environment-suffix", "equals"),
+    _Cue(
+        "assignment",
+        (
+            "client-key-data",
+            "AccountKey",
+            "SharedAccessKey",
+            "SecretKey",
+            "AccessKey",
+            "privateKey",
+        ),
+        "cloud",
+        "equals colon",
+        case="exact",
+    ),
+    _Cue("assignment", ("private_key",), "file", "equals colon", case="exact"),
+    _Cue("assignment", ("auth", "_auth"), "login", "equals colon", case="exact"),
+    _Cue("assignment", ("secretAccessKey", "SecretAccessKey"), "aws", "json", case="exact"),
+    _Cue(
+        "assignment",
+        ("extraheader", "password", "passwd", "token", "secret", "apikey", "api-key"),
+        "dotted",
+        "equals",
+        "words",
+    ),
+)
+
+
+def _names(kind: str, *values: str) -> tuple[str, ...]:
+    return tuple(
+        name
+        for row in _CUES
+        if row.kind == kind and (not values or row.value in values)
+        for name in row.names
+    )
+
+
+def _alternatives(names: Iterable[str]) -> str:
+    return "(?:" + "|".join(map(re.escape, sorted(names, key=len, reverse=True))) + ")"
+
+
+def _pattern(kind: str, *values: str) -> str:
+    return _alternatives(_names(kind, *values))
+
+
 def _scheme_pattern(*names: str) -> str:
     # Digest and Basic select different value grammars before the replacer runs.
     # Match only the scheme's spellings here so delimiters and source offsets survive.
@@ -177,12 +394,13 @@ def _scheme_pattern(*names: str) -> str:
     return "(?i:" + "|".join("".join(map(letter, name)) for name in names) + ")"
 
 
-_AUTH_PARAMS: Final = _scheme_pattern("digest", "aws4-hmac-sha256")
-_AUTH_BASIC: Final = _scheme_pattern("basic")
-_AUTH_OTHER_TOKENS: Final = _scheme_pattern("token", "negotiate", "ntlm")
-_AUTH_OTHER: Final = _scheme_pattern("bearer", "signature")
+_AUTH_PARAMS: Final = _scheme_pattern(*_names("scheme", "parameters"))
+_AUTH_BASIC: Final = _scheme_pattern(*_names("scheme", "basic"))
+_AUTH_OTHER_TOKENS: Final = _scheme_pattern(*_names("scheme", "token"))
+_AUTH_OTHER: Final = _scheme_pattern(*_names("scheme", "other"))
 _AUTH_SCHEME: Final = rf"(?:{_AUTH_BASIC}|{_AUTH_OTHER_TOKENS}|{_AUTH_OTHER}|{_AUTH_PARAMS})"
-_AUTH_NAME: Final = r"(?:(?<![\w-])|(?<=-H))(?i:(?:proxy-)?authorization)[\"']?"
+_AUTH_HEADERS = _pattern("header", "scheme")
+_AUTH_NAME: Final = rf"(?:(?<![\w-])|(?<=-H))(?i:{_AUTH_HEADERS})[\"']?"
 _AUTH_PARAMETER: Final = (
     r"[A-Za-z][\w-]*[ \t]*=[ \t]*"
     rf"(?:(?(authparams){_AUTH_QUOTED_VALUE}|{_AUTH_CLOSED_QUOTED_VALUE})|[^\s,\"'`)}}]+)"
@@ -217,11 +435,13 @@ def _authorization_pattern(*, extended: bool) -> str:
     )
 
 
-_FLAG_NAME = r"--(?i:password|passwd|token|secret|api-key|apikey)"
+_FLAG_NAME = rf"(?i:{_pattern('flag', 'primary')})"
+_ASSIGN_SUFFIXES = _names("assignment", "scalar", "strict")
+_ASSIGN_NAMES = _alternatives((*_ASSIGN_SUFFIXES, *_names("assignment", "structural")))
 
 
 _ENCODED_AUTH: Final = (
-    r"(?<![\w-])(?i:(?:proxy-)?authorization%3a)(?i:%20|\+)*"
+    rf"(?<![\w-])(?i:{_AUTH_HEADERS}%3a)(?i:%20|\+)*"
     # Leave %20 for the separator and stop at the next encoded colon.
     # Otherwise every header can rescan all later headers as one scheme.
     rf"(?P<encodedkind>{_AUTH_SCHEME}|"
@@ -468,7 +688,7 @@ _SECRET_SHAPES: Final = (
             r"|(?P<cuebearer>(?i:\bbearer)\s+)"
             rf"|(?P<cueflag>(?<![\w-]){_FLAG_NAME}(?:=|\s+))"
             r"|(?P<cuename>(?<![A-Za-z0-9_])[A-Za-z0-9_]*"
-            r"(?i:password|passwd|passphrase|pwd|token|secret|api_key|apikey|key))"
+            rf"(?i:{_ASSIGN_NAMES}))"
             r"[\"']?\s*(?P<cuesep>[=:])\s*)"
             r"(?:(?P<cueq>[\"'])(?P<cuedquoted>[^\"'\n]{1,512})(?P=cueq)"
             r"|(?P<cuedvalue>[^\s\"'`,;&)]{1,512}))"
@@ -655,24 +875,19 @@ _SECRET_HINTS: Final = (
 _SECRET_CUE_HINTS: Final = (
     "sig=",
     "signature=",
-    "authorization",
+    *_names("header", "scheme", "pairs"),
+    *_names("scheme"),
+    *(name[2:].lower() for name in _names("flag", "scalar", "extended", "npm")),
     "auth",
-    "basic",
-    "token",
-    "negotiate",
-    "ntlm",
-    "bearer",
     "pass",
-    "cookie",
     "-b",
     "_salt",
     "_credentials",
     "hooks.slack.com/",
     "discord.com/",
     "discordapp.com/",
-    "pwd",
-    "secret",
-    "key",
+    *_ASSIGN_SUFFIXES,
+    *_names("assignment", "structural"),
 )
 
 # A whole PASS assignment can have a one-character value.
@@ -741,7 +956,7 @@ _CREDENTIAL_LIKE_RE: Final = re.compile(r"^(?:\S{16,}|\S*[0-9._~+/!@#%^*&=-]\S*)
 # The name suffixes that mask any value after `=`; `secret` and `token` need a
 # credential-like value, and a bare `key` needs a name before it (`STRIPE_KEY`),
 # because "the key: value" and "sort_key=name" are prose and config.
-_CUE_STRICT: Final = ("secret", "token")
+_CUE_STRICT: Final = _names("assignment", "strict")
 # These roles describe lookup and schema identifiers, including namespaced ones.
 # Uppercase assignments keep their prior protection even for these roles.
 _STRUCTURAL_KEY_ROLES: Final = frozenset({"sort", "primary", "foreign", "cache", "partition"})
@@ -754,7 +969,7 @@ _AUTH_CREDENTIAL_WORD: Final = re.compile(r"(?=[A-Za-z0-9._~+/=-]*[0-9+/=])[A-Za
 _AUTH_PLACEHOLDER: Final = re.compile(r"(?:<[^<>]*>|\{[^{}]*\}|\.{3,})$")
 _BEARER_TOKEN_PLACEHOLDER: Final = re.compile(r"<token>|%3[Cc]token%3[Ee]")
 _BASIC_BASE64: Final = re.compile(r"(?=[^a-z]*[a-z])(?=.[^A-Z]*[A-Z])[A-Za-z0-9+/]{8,}={0,2}")
-_AUTH_TOKEN_SCHEMES: Final = frozenset({"basic", "token", "negotiate", "ntlm"})
+_AUTH_TOKEN_SCHEMES: Final = frozenset(_names("scheme", "basic", "token"))
 # These are instructions about Basic rather than literal header values. With an
 # explicit Basic header, even a tiny, otherwise shapeless value is a credential.
 _BASIC_PROSE: Final = frozenset(
@@ -1271,7 +1486,7 @@ def _wrapped_value_is_secret(
     )
 
 
-_AUTH_LITERAL = re.compile("authorization", re.IGNORECASE)
+_AUTH_LITERAL = re.compile(_names("header", "scheme")[0], re.IGNORECASE)
 
 
 def _may_wrap_header(text: str) -> bool:
@@ -1333,6 +1548,221 @@ _FLAG_INVISIBLE = re.compile(rf"(?<![\w-])({_JOINED_FLAG})(?:{_FLAG_CONTROL_JOIN
 _FLAG_TAGS = re.compile(r"(?:</?[a-z][a-z0-9_-]*/?>[ \t]*+)++", re.IGNORECASE)
 _FLAG_COMMA = re.compile(r",[ \t]*")
 _FLAG_BARE = re.compile(r"""[^\s"'\x60,;&)]++""")
+
+
+# Keep the original alternation and command cursor independent. In particular,
+# consuming --password as the value of --passwd must not expose the next word.
+_PRIMARY_FLAGS = frozenset(_names("flag", "primary"))
+_LONG_FLAGS = tuple(row for row in _CUES if row.kind == "flag" and row.joins == _LONG_JOINS)
+_NEW_NAMES = "|".join(
+    ("(?i:" + _alternatives(row.names) + ")" if row.case == "fold" else _alternatives(row.names))
+    for row in _LONG_FLAGS
+    if row.value != "primary"
+)
+COMPOUND_CREDENTIAL_FLAG: Final = (
+    r"(?i:--(?!(?:no|ask|prompt)[-_])"
+    r"(?!(?:(?:sort|partition|primary|cache|public|foreign|group-by)-key|two-pass)(?![\w-]))"
+    rf"(?:[a-z0-9]+[-_])+{_pattern('terminal')})"
+)
+_ADDITIONAL_FLAG = rf"(?:{_NEW_NAMES}|{COMPOUND_CREDENTIAL_FLAG})"
+_FLAG_JOIN = rf"(?:(?:{_FLAG_CONTROL_JOIN})[ \t]*+|=|[^\S{_BREAK_CHARS}]++)"
+_FLAG_HINT = re.compile(
+    _alternatives((*_names("terminal"), *(name[2:] for row in _LONG_FLAGS for name in row.names))),
+    re.IGNORECASE,
+)
+_ADDITIONAL_START = re.compile(rf"(?<![\w-]){_ADDITIONAL_FLAG}{_FLAG_JOIN}")
+_WORD_FLAG = re.compile(rf"(?:{_FLAG_NAME}|{_ADDITIONAL_FLAG})(?:{_FLAG_JOIN}|$)")
+_NEW_VALUE = re.compile(rf"""(?:"[^"{_BREAK_CHARS}]*+|'[^'{_BREAK_CHARS}]*+|[^\s"'\x60,;&)]+)""")
+_CONTROL_SUFFIX = re.compile(rf"{_FLAG_CONTROL}++")
+_LOGIN_RULES = {
+    program: row
+    for row in _CUES
+    if row.kind == "flag" and row.programs and row.surfaces == "all"
+    for program in row.programs
+}
+_LOGIN_FLAGS = tuple(sorted({name for row in _LOGIN_RULES.values() for name in row.names}))
+_COMMAND_TOKEN = re.compile(
+    rf"""[;|&{_BREAK_CHARS}]|(?:[^\s;|&'"]++|"[^"{_BREAK_CHARS}]*+"?|'[^'{_BREAK_CHARS}]*+'?)++"""
+)
+_COMMAND_ENDS = frozenset(";|&\r\n\v\f\x1c\x1d\x1e\x85\u2028\u2029")
+
+
+_DOCKER_GLOBAL_VALUES = frozenset({"--config", "--context", "-c", "--host", "-H"})
+_DOCKER_RUN_VALUES = frozenset({"--name", "--env", "-e", "--user", "-u", "-p", "--publish", "-w"})
+
+
+def _login_program(words: list[str]) -> tuple[str, int]:
+    start = _program(words, login=True)
+    # An operand named after a client is not itself a command. Accept
+    # explicit introductions, stopping at the first option.
+    if start < len(words) and os.path.basename(words[start]) not in _LOGIN_RULES:
+        while start < len(words) and not words[start].startswith("-"):
+            if words[start].lower() in ("run", "use"):
+                start += 1
+                break
+            start += 1
+    if start >= len(words):
+        return "", len(words)
+    program = os.path.basename(words[start])
+    at = start + 1
+    if program == "docker":
+        at = _after_options(words, at, _DOCKER_GLOBAL_VALUES)
+        if at < len(words) and words[at] in ("exec", "run"):
+            # Skip the container or image before considering its child.
+            start = _after_options(words, at + 1, _DOCKER_RUN_VALUES) + 1
+            if start >= len(words):
+                return "", len(words)
+            program = os.path.basename(words[start])
+            at = start + 1
+    return program, at
+
+
+def _login_values(words: list[str]) -> Iterator[tuple[int, int]]:
+    program, at = _login_program(words)
+    row = _LOGIN_RULES.get(program)
+    if row is None:
+        return
+    if row.subcommand:
+        if tuple(words[at : at + len(row.subcommand)]) != row.subcommand:
+            return
+        at += len(row.subcommand)
+    skip = False
+    for index in range(at, len(words)):
+        word = words[index]
+        if skip:
+            skip = False
+            continue
+        if program == "sshpass":
+            if not word.startswith("-"):
+                break
+            if word in ("-f", "-d", "-P"):
+                skip = True
+                continue
+        if word == "--":
+            break
+        if word[:2] not in row.names:
+            continue
+        target = index
+        offset = 2
+        if len(word) == 2 or _CONTROL_SUFFIX.fullmatch(word, 2):
+            if "space" not in row.joins or index + 1 == len(words):
+                continue
+            target += 1
+            skip = program == "sshpass"
+            offset = 0
+        elif "glued" not in row.joins:
+            continue
+        value = words[target]
+        if row.value == "login":
+            colon = value.find(":", offset)
+            if colon < 0:
+                continue
+            offset = colon + 1
+        if offset < len(value):
+            yield target, offset
+
+
+def _command_spans(text: str) -> Iterator[_SecretSpan]:
+    if (
+        "-" not in text
+        or not any(flag in text for flag in _LOGIN_FLAGS)
+        or not any(name in text for name in _LOGIN_RULES)
+    ):
+        return
+    words: list[str] = []
+    offsets: list[int] = []
+
+    def segment() -> Iterator[_SecretSpan]:
+        for index, offset in _login_values(words):
+            first = offsets[index] + offset
+            last = offsets[index] + len(words[index])
+            if text[first] in "'\"":
+                first += 1
+            if first < last:
+                yield _secret_span(first, last, _SECRET_MARKER, contextual=True)
+
+    for token in _COMMAND_TOKEN.finditer(text):
+        if token[0] in _COMMAND_ENDS:
+            yield from segment()
+            words.clear()
+            offsets.clear()
+        else:
+            word = token[0].strip("'\"")
+            words.append(word)
+            offsets.append(token.start() + len(token[0]) - len(token[0].lstrip("'\"")))
+    yield from segment()
+
+
+def _additional_matches(text: str) -> Iterator[_SecretSpan]:
+    yield from _command_spans(text)
+    if "--" not in text or not _FLAG_HINT.search(text):
+        return
+    through = 0
+    for flag in _ADDITIONAL_START.finditer(text):
+        if flag.end() < through:
+            continue
+        value = _NEW_VALUE.match(text, flag.end())
+        if not value:
+            continue
+        first, last = value.span()
+        first += int(text[first] in "'\"")
+        # Keep runs of control-joined flags linear even for a rejected value.
+        through = last
+        if first < last and not _CODE_VALUE_RE.match(text[first:last]):
+            yield _secret_span(
+                flag.start(), last, text[flag.start() : first] + _SECRET_MARKER, contextual=True
+            )
+
+
+def _add_word_masks(words: list[str], masked: list[str], inner: list[tuple[str, str]]) -> None:
+    def hide(index: int, offset: int) -> None:
+        word = words[index]
+        value = word[offset:]
+        if not value:
+            return
+        bare = value.strip("'\"")
+        if (
+            bare
+            and bare != value
+            and (offset or not (index and words[index - 1] in _PRIMARY_FLAGS))
+        ):
+            inner.append((bare, _SECRET_MARKER))
+        if bare.startswith("="):
+            inner.append((bare[1:], _SECRET_MARKER))
+        if ":" in bare:
+            inner.append((bare.partition(":")[2], _SECRET_MARKER))
+        # A pasted word keeps its shell quotes. Keep the original echo
+        # candidates as well as the inner operand a shell would pass.
+        operand = value.removeprefix("=")
+        if control := _CONTROL_SUFFIX.match(operand):
+            operand = operand[control.end() :]
+        operand = operand.strip("'\"")
+        if operand and operand not in (value, bare, bare.removeprefix("=")):
+            inner.append((operand, _SECRET_MARKER))
+        if masked[index] == word[:offset] + _SECRET_MARKER:
+            return
+        if masked[index] != word:
+            inner.append((value, _SECRET_MARKER))
+            inner.append((word, masked[index]))
+            offset = min(offset, len(os.path.commonprefix([word, masked[index]])))
+        masked[index] = word[:offset] + _SECRET_MARKER
+
+    for index, word in enumerate(words):
+        start = int(word.startswith(("'--", '"--')))
+        if not word.startswith("--", start) or not (flag := _WORD_FLAG.match(word, start)):
+            continue
+        if flag.end() < len(word):
+            hide(index, flag.end())
+        elif index + 1 < len(words) and not word.endswith("="):
+            hide(index + 1, 0)
+    if not any(word.startswith(_LOGIN_FLAGS) for word in words):
+        return
+    start = 0
+    for end in range(len(words) + 1):
+        if end == len(words) or words[end] in _COMMAND_ENDS or words[end] in ("&&", "||"):
+            for index, offset in _login_values(words[start:end]):
+                hide(start + index, offset)
+            start = end + 1
 
 
 def _flag_fallbacks(text: str, source_slice: Callable[[int, int], str] | None) -> list[_SecretSpan]:
@@ -1434,16 +1864,18 @@ _ARMOUR = re.compile(
     + rf"(?:{_ARMOUR_GAP}{_ARMOUR_END})?)",
     re.DOTALL,
 )
+_AWS_FIELDS = _names("assignment", "aws")
+_LOGIN_FIELDS = _names("assignment", "login")
 _CLOUD_FIELD = re.compile(
-    r"(?<![\w-])(?P<field>client-key-data|AccountKey|SharedAccessKey|SecretKey|"
-    r"""AccessKey|privateKey|private_key|auth|_auth)["']?\s*[:=]\s*"""
+    rf"""(?<![\w-])(?P<field>{_pattern("assignment", "cloud", "file", "login")})["']?\s*[:=]\s*"""
     r"""["']?(?P<scalar>[^\s"'\x60,;&)}\]]++)"""
 )
 # Parse delimiters at the original offsets. In a JSON string containing JSON,
 # one slash quotes the delimiter and three quote a literal quote in the body.
+_JSON_SUFFIX = _alternatives((*_ASSIGN_SUFFIXES, "_key"))
 _JSON_FIELD = re.compile(
-    r'(?P<outer>\\?)"(?P<name>[\w-]*?(?i:password|passwd|passphrase|pwd|token|secret|api_?key|_key)|'
-    r"AccountKey|SharedAccessKey|SecretKey|AccessKey|privateKey|[sS]ecretAccessKey|client-key-data|auth|_auth)"
+    rf'(?P<outer>\\?)"(?P<name>[\w-]*?(?i:{_JSON_SUFFIX})|'
+    rf"{_pattern('assignment', 'cloud', 'aws', 'login')})"
     r'(?P=outer)"\s*:\s*(?P=outer)"'
 )
 _JSON_BODY = re.compile(r'(?:[^"\\\r\n]++|\\.)*+')
@@ -1470,7 +1902,7 @@ def _file_matches(text: str) -> Iterator[_SecretSpan]:
         return
     if "key" in text.lower() or "auth" in text:
         for field in _CLOUD_FIELD.finditer(text):
-            if field["field"] in {"auth", "_auth"} and not _login_scalar(field["scalar"]):
+            if field["field"] in _LOGIN_FIELDS and not _login_scalar(field["scalar"]):
                 continue
             if _code_scalar(field["scalar"]) or (
                 field["scalar"] == "see" and text.startswith(" docs", field.end())
@@ -1486,7 +1918,7 @@ def _file_matches(text: str) -> Iterator[_SecretSpan]:
             if _code_scalar(body[0]):
                 continue
             name = cue["name"]
-            if name in {"auth", "_auth"} and not _login_scalar(body[0]):
+            if name in _LOGIN_FIELDS and not _login_scalar(body[0]):
                 continue
             if (
                 name.lower().endswith("_key")
@@ -1497,9 +1929,7 @@ def _file_matches(text: str) -> Iterator[_SecretSpan]:
                 )
             ):
                 continue
-            if name in {"secretAccessKey", "SecretAccessKey"} and not re.fullmatch(
-                r"[A-Za-z0-9/+=]{40}", body[0]
-            ):
+            if name in _AWS_FIELDS and not re.fullmatch(r"[A-Za-z0-9/+=]{40}", body[0]):
                 continue
             yield _secret_span(*body.span(), _SECRET_MARKER, contextual=True)
 
@@ -1537,8 +1967,7 @@ def _vendor_matches(text: str) -> Iterator[_SecretSpan]:
 
 
 _API_HEADER = re.compile(
-    r"(?i)(?<![\w-])(?:-H)?(?:X-Api-Key|api-key|X-Goog-Api-Key|"
-    r"""Ocp-Apim-Subscription-Key|DD-API-KEY|anthropic-api-key)[ \t]*:[ \t]*["']?([^\s"',;]+)"""
+    rf"""(?i)(?<![\w-])(?:-H)?{_pattern("header", "api")}[ \t]*:[ \t]*["']?([^\s"',;]+)"""
 )
 _WEBHOOK = re.compile(
     r"""(?i)\bhttps?://(?:hooks\.slack\.com/(?=services/[^/\s]+/[^/\s]+/)|"""
@@ -1546,13 +1975,16 @@ _WEBHOOK = re.compile(
     r"""([^\s"'<>]+)"""
 )
 _ENV_VALUE = re.compile(
-    r"""(?i)(?<![\w-])(?P<name>(?:[a-z_]\w*_)?PASS|[a-z_]\w*_(?:AUTH|CREDENTIALS|SALT))"""
+    rf"""(?i)(?<![\w-])(?P<name>(?:[a-z_]\w*_)?{_pattern("assignment", "environment")}"""
+    rf"""|[a-z_]\w*_{_pattern("assignment", "environment-suffix")})"""
     r"""[ \t]*=[ \t]*(?:"([^"\r\n]+)|'([^'\r\n]+)|([^\s"',;&)]+))"""
 )
 _PASSWORD_ELEMENT = re.compile(r"(?i)<password\s*>([^<]++)</password\s*>")
+_COOKIE, _SET_COOKIE = _names("header", "pairs")
 _COOKIE_START = re.compile(
-    r"(?<![\w-])(?:(?:-H)?(?P<header>(?i:(?P<set>Set-)?Cookie))[ \t]*:|(?P<curl>(?i:curl))(?=\s)"
-    r"|(?P<flag>-b|--cookie(?:=|(?=\s))))|(?P<end>[;\r\n|&])"
+    rf"(?<![\w-])(?:(?:-H)?(?P<header>(?i:(?P<set>{_SET_COOKIE})|{_COOKIE}))[ \t]*:"
+    rf"|(?P<curl>(?i:curl))(?=\s)|(?P<flag>-b|{_pattern('flag', 'cookie')}(?:=|(?=\s))))"
+    r"|(?P<end>[;\r\n|&])"
 )
 _COOKIE_PAIR = re.compile(
     r"""[ \t]*(?P<name>[\w.-]+)[ \t]*=[ \t]*(?:"([^"\r\n]*)"|'([^'\r\n]*)'|([^\s;,'"]+))"""
@@ -2283,23 +2715,99 @@ def redact_secrets(text: str) -> str:
     # other fields may echo a value from inside the withheld message.
     if _withhold_markup(text):
         return _SECRET_MARKER
-    return _write_marked(text, _redaction_spans(text))
+    return _write_marked(text, _published_spans(text))
 
 
-def secret_values(text: str) -> list[tuple[str, str, bool]]:
+def _mask_intervals(source: str, shown: str) -> list[_SecretSpan]:
+    # A scrub replaces source intervals with markers. Repeated text can make
+    # their locations ambiguous. Take the earliest start and latest end of
+    # each gap, with one forward scan in each direction.
+    def ends(text: str, parts: list[str]) -> list[int]:
+        cursor = 0
+        result = []
+        for part in parts[:-1]:
+            at = text.find(part, cursor)
+            if at < 0:
+                return []
+            cursor = at + len(part)
+            result.append(cursor)
+        return result
+
+    pieces = shown.split(_SECRET_MARKER)
+    starts = ends(source, pieces)
+    stops = ends(source[::-1], [piece[::-1] for piece in reversed(pieces)])
+    if not starts or len(starts) != len(stops):
+        return [_secret_span(0, len(source), _SECRET_MARKER)]
+    return [
+        _secret_span(first, len(source) - back, _SECRET_MARKER)
+        for first, back in zip(starts, reversed(stops), strict=True)
+        if first < len(source) - back
+    ]
+
+
+def redact_output(text: str, scrubbed: str, *, expanded: bool = True) -> str:
+    """An echo can itself be the only label for another value."""
+    if _withhold_markup(text) or _withhold_markup(scrubbed):
+        return _SECRET_MARKER
+    scan = _published_spans if expanded else _redaction_spans
+    shown = _write_marked(scrubbed, scan(scrubbed))
+    if text == scrubbed:
+        return shown
+    found = scan(text)
+    if not found or shown == _SECRET_MARKER:
+        return shown
+    return _write_marked(text, [*found, *_mask_intervals(text, shown)])
+
+
+def redact_title(before: list[str], after: list[str], limit: int) -> str:
+    """Merge both joined scans before clipping. Quoting can change an entire word."""
+    line = " ".join(after)
+    if before == after:
+        return redact_clip(line, limit)
+    source = " ".join(before)
+    if _withhold_markup(source) or _withhold_markup(line):
+        return _clip_marked(_SECRET_MARKER, limit)
+    found = _published_spans(line)
+    starts = list(itertools.accumulate((len(w) + 1 for w in before), initial=0))
+    targets = list(itertools.accumulate((len(w) + 1 for w in after), initial=0))
+    for span in _redaction_spans(source):
+        left = bisect_right(starts, span.body_first) - 1
+        right = bisect_left(starts, span.body_last) - 1
+        if right < left:
+            continue
+        first = targets[left]
+        last = targets[right] + len(after[right])
+        if before[left] == after[left]:
+            first += span.body_first - starts[left]
+        if before[right] == after[right]:
+            last = targets[right] + span.body_last - starts[right]
+        found.append(_secret_span(first, last, _SECRET_MARKER))
+    return _clip_marked(_write_marked(line, found), limit)
+
+
+def _published_spans(text: str) -> list[_SecretSpan]:
+    found = _redaction_spans(text)
+    found.extend(_additional_matches(text))
+    return found
+
+
+def secret_values(text: str, *, stored_label: bool = False) -> list[tuple[str, str, bool]]:
     """Each value `redact_secrets` masks: the text kept in front of it in its match, the value,
     and whether only a cue in front of it made it a credential.
 
     A recognised shape such as `glpat-…` is a credential on its own. A cued value, such as
     the word after `Basic` or `default password`, is one because of the cue in front of it.
     """
+    # Old tracker records reject the entire list on a historical shape.
+    # The expanded flag screen instead withholds just the affected label.
+    spans = _redaction_spans(text) if stored_label else _published_spans(text)
     return [
         (
             text[span.first : span.body_first],
             text[span.body_first : span.body_last],
             span.contextual,
         )
-        for span in _redaction_spans(text)
+        for span in spans
     ]
 
 
@@ -3184,64 +3692,48 @@ def _clip_marked(marked: str, limit: int) -> str:
 # `mkdir -p`, and losing that word costs a reader nothing. The one shown form
 # is pytest's `-p no:<plugin>` (see `_PYTEST_PLUGIN_OFF`).
 MASK_FLAGS: Final = frozenset(
-    {
-        "--password",
-        "--token",
-        "--api-key",
-        "--apikey",
-        "--api_key",
-        "--secret",
-        "--auth",
-        "--secret-string",
-        "--passphrase",
-        "--pass",
-        "--pwd",
-        "--credentials",
-        "_authToken",
-        "_auth",
-        "_password",
-        "--_authToken",
-        "--_auth",
-        "--_password",
-        "-p",
-        "-P",
-    }
+    (*_names("flag", "primary", "scalar", "extended", "npm", "broad"), *_names("npm"))
 )
-# openssl's `-passin pass:value`, read on a command line only: `pass:` opens a sentence word
-# more often than a credential in prose. `env:` and `file:` sources name no value.
-_NPM_SECRET_KEY_ENDS: Final = (":_authToken", ":_auth", ":_password")
+# Keep the previous word cursor and equals forms intact. A new flag can
+# hide another flag or a URL that supplies a shorter value for the echo.
+_CURSOR_FLAGS = MASK_FLAGS.difference(_names("flag", "extended"), {"--passwd"})
+_CURSOR_LONG = _alternatives(
+    name for name in _CURSOR_FLAGS if name.startswith("--") and not name.startswith("--_")
+)
+_NPM_SECRET_KEY_ENDS: Final = tuple(":" + name for name in _names("npm"))
 _MASK_PASS_PREFIX: Final = (re.compile(r"^(['\"]?pass:).+$", re.DOTALL),)
 # The two header names the ruling named. They mask as a bare word anywhere, which
 # is what the check line has always done, and they are the only ones the prose
 # path reads: a sentence that says "the Set-Cookie: header" or "password:" is not
 # carrying a credential.
-_MASK_HEADER_NARROW: Final = r"(?:authorization|x-api-key)"
+_MASK_HEADER_NARROW: Final = _alternatives(
+    name
+    for row in _CUES
+    if row.kind == "header" and row.value in ("scheme", "api") and row.surfaces == "all"
+    for name in row.names
+)
 # The wider set: the cookie and the vendor spellings a request carries
 # (`DD-API-KEY`, `X-Vault-Token`, `Private-Token`, `Ocp-Apim-Subscription-Key`).
 # Read only where a header is expected, after `-H`, `--header` or `extraheader=`,
 # because `Cookie:` and `password:` are also ordinary words in a command or a
 # sentence (`grep -n 'Authorization:' server.log` names no value).
 _MASK_HEADER_WIDE: Final = (
-    r"(?:authorization|proxy-authorization|cookie|set-cookie"
-    r"|[\w-]*(?:token|key|secret|password|passwd|credential))"
+    rf"(?:{_pattern('header', 'scheme', 'pairs')}|[\w-]*{_pattern('header', 'suffix')})"
 )
-_MASK_HEADER_OPENERS: Final = r"(?:--header=|--proxy-header=|-H)"
-_MASK_HEADER_FLAGS: Final = frozenset({"-H", "--header", "--proxy-header"})
+_MASK_HEADER_FLAGS: Final = frozenset(_names("flag", "header"))
+_MASK_HEADER_OPENERS: Final = _alternatives(
+    name + ("=" if name.startswith("--") else "") for name in _MASK_HEADER_FLAGS
+)
 _MASK_ASSIGNMENT_NAME: Final = r"['\"]?[A-Za-z_][A-Za-z0-9_]*="
 _MASK_WORD_FORMS: Final = (
-    # `--password=value` and the other named flags, `=` joined.
-    re.compile(
-        r"^(['\"]?--(?:password|token|api[-_]?key|apikey|secret|auth|secret-string|passphrase"
-        r"|pass|pwd|credentials)=).+$",
-        re.DOTALL,
-    ),
+    re.compile(rf"^(['\"]?{_CURSOR_LONG}=).+$", re.DOTALL),
     # `--from-literal=key=value`: kubectl's pair, the key stays.
-    re.compile(r"^(['\"]?--from-literal=[^=]*=).+$", re.DOTALL),
+    re.compile(rf"^(['\"]?{_pattern('flag', 'pair')}=[^=]*=).+$", re.DOTALL),
     # npm's `//registry/:_authToken=value`, `:_auth=` and `:_password=`, the bare `_auth=value`
     # and the flag spelling `--_auth=value`.
-    re.compile(r"^(['\"]?[^\s=]*_(?:authToken|auth|password)=).+$", re.DOTALL),
+    re.compile(rf"^(['\"]?[^\s=]*{_pattern('npm')}=).+$", re.DOTALL),
     # `-pvalue` and `-Pvalue`.
-    re.compile(r"^(['\"]?-[pP]).+$", re.DOTALL),
+    re.compile(rf"^(['\"]?{_pattern('flag', 'broad')}).+$", re.DOTALL),
     # `NAME=value`: `PGPASSWORD=...`, `--env TOKEN=...`.
     re.compile(rf"^({_MASK_ASSIGNMENT_NAME}).+$", re.DOTALL),
     # `Authorization: ...` and `X-Api-Key: ...` header values.
@@ -3250,7 +3742,7 @@ _MASK_WORD_FORMS: Final = (
         re.IGNORECASE | re.DOTALL,
     ),
     # `--cookie=value`, joined.
-    re.compile(r"^(['\"]?--cookie=).+$", re.DOTALL),
+    re.compile(rf"^(['\"]?{_pattern('flag', 'cookie')}=).+$", re.DOTALL),
 )
 # The forms read only where a header is expected: the word after a header flag,
 # a header flag with its value joined (`--header='Cookie: a=b'`, `-H'X-Token: v'`),
@@ -3283,9 +3775,7 @@ _MASK_HEADER_ALONE: Final = re.compile(
 _MASK_DOTTED_KEY: Final = re.compile(
     r"^(['\"]?(?:-D|--)?[A-Za-z][\w-]*(?:\.[^\s=.]+)+=).+$", re.DOTALL
 )
-_MASK_DOTTED_CREDENTIAL: Final = re.compile(
-    r"(?:extraheader|password|passwd|token|secret|apikey|api-key)$", re.IGNORECASE
-)
+_MASK_DOTTED_CREDENTIAL: Final = re.compile(_pattern("assignment", "dotted") + "$", re.IGNORECASE)
 # `user:password@host`, scheme optional, the password running to the LAST `@`
 # in the word so one holding `/`, `@` or whitespace is masked whole: a quoted
 # password with a space in it stopped `\S*` short of the `@` (DRC-4703).
@@ -3299,48 +3789,57 @@ _MASK_USERINFO: Final = re.compile(
 # `user:password` flags, owned by the HTTP clients that take them. `-u` is also
 # `git push -u origin` and `docker run -u 1000:1000`, which name no credential,
 # so the flag is a password only for the program that owns it.
-_MASK_HTTP_PROGRAMS: Final = frozenset({"curl", "wget", "http", "https", "xh"})
-_MASK_USER_FLAGS: Final = frozenset({"-u", "--user", "--proxy-user"})
-_MASK_HTTPIE_PROGRAMS: Final = frozenset({"http", "https", "xh"})
+_MASK_HTTP_PROGRAMS: Final = frozenset(_HTTP_CLIENTS)
+_MASK_USER_FLAGS: Final = frozenset(name for name in _names("flag", "login") if name != "-a")
+_MASK_HTTPIE_PROGRAMS: Final = frozenset(_HTTP_CLI)
 # curl takes `-u` inside a cluster of short flags (`-sSu`, `-fsSLu`).
 _MASK_CURL_USER_CLUSTER: Final = re.compile(r"^-[A-Za-z]*u$")
 _CURL_JOINED_USER_FLAG: Final = re.compile(r"^(?:--user=|-u)")
-_MASK_COOKIE_FLAGS: Final = frozenset({"--cookie"})
+_MASK_COOKIE_FLAGS: Final = frozenset(_names("flag", "cookie"))
 # Joined spellings of the same flags, for the HTTP clients only.
+_USER_LONG = _alternatives(name for name in _MASK_USER_FLAGS if name.startswith("--"))
 _MASK_HTTP_WORD_FORMS: Final = (
     # `--user=name:value`; the user name stays.
-    re.compile(r"^(['\"]?--(?:user|proxy-user)=[^:]*:).+$", re.DOTALL),
+    re.compile(
+        rf"^(['\"]?{_USER_LONG}=[^:]*:).+$",
+        re.DOTALL,
+    ),
     # `-ualice:value`, curl's joined form.
     re.compile(r"^(-u[^\s:]+:).+$", re.DOTALL),
 )
 # Flags that are a password only for the command that owns them: `redis-cli -a`
 # is a password and `ls -a` is not.
-_MASK_LDAP_PROGRAMS: Final = (
-    "ldapsearch", "ldapmodify", "ldapadd", "ldapdelete", "ldapwhoami", "ldapcompare",
-    "ldapmodrdn", "ldappasswd",
-)  # fmt: skip
 _MASK_COMMAND_FLAGS: Final = {
-    "redis-cli": frozenset({"-a", "--pass"}),
-    "ssh-keygen": frozenset({"-N"}),
-    **{name: frozenset({"-w"}) for name in _MASK_LDAP_PROGRAMS},
+    program: frozenset(row.names)
+    for row in _CUES
+    if row.kind == "flag" and row.value == "password" and "-p" not in row.names
+    for program in row.programs
 }
 _MASK_COMMAND_WORD_FORMS: Final = {
-    "redis-cli": (re.compile(r"^(-a).+$", re.DOTALL), re.compile(r"^(--pass=).+$", re.DOTALL)),
-    "ssh-keygen": (re.compile(r"^(-N).+$", re.DOTALL),),
-    **{name: (re.compile(r"^(-w).+$", re.DOTALL),) for name in _MASK_LDAP_PROGRAMS},
+    program: (re.compile(rf"^({_alternatives(sorted(flags))}).+$", re.DOTALL),)
+    for program, flags in _MASK_COMMAND_FLAGS.items()
 }
 # `gh secret set NAME --body VALUE`: the body is a secret only under `gh secret`, since
 # `gh pr create --body` is a sentence a reader wants to see.
-_MASK_GH_SECRET_FLAGS: Final = frozenset({"--body", "-b"})
-_MASK_GH_SECRET_FORM: Final = re.compile(r"^(--body=|-b=?).+$", re.DOTALL)
+_GH_BODY = next(row for row in _CUES if row.value == "body")
+_MASK_GH_SECRET_FLAGS: Final = frozenset(_GH_BODY.names)
+_BODY_LONG = _alternatives(name + "=" for name in _GH_BODY.names if name.startswith("--"))
+_BODY_SHORT = _alternatives(name for name in _GH_BODY.names if len(name) == 2)
+_MASK_GH_SECRET_FORM: Final = re.compile(
+    rf"^({_BODY_LONG}|{_BODY_SHORT}=?).+$",
+    re.DOTALL,
+)
 # `aws ssm put-parameter --value V`: `--value` is a secret only under that subcommand, since
 # `aws cloudwatch put-metric-data --value 1` is a number a reader wants to see.
-_MASK_AWS_VALUE_FLAGS: Final = frozenset({"--value"})
-_MASK_AWS_VALUE_FORM: Final = re.compile(r"^(--value=).+$", re.DOTALL)
+_AWS_PARAMETER = next(row for row in _CUES if row.value == "parameter")
+_MASK_AWS_VALUE_FLAGS: Final = frozenset(_AWS_PARAMETER.names)
+_MASK_AWS_VALUE_FORM: Final = re.compile(
+    rf"^({_alternatives(_AWS_PARAMETER.names)}=).+$", re.DOTALL
+)
 # The openssl flags that take a `pass:value` source.
-_MASK_PASS_FLAGS: Final = frozenset({"-pass", "-passin", "-passout"})
+_MASK_PASS_FLAGS: Final = frozenset(_names("flag", "source"))
 # The flags that take a pair, `--from-literal key=value`: the key stays and the value goes.
-_MASK_PAIR_FLAGS: Final = frozenset({"--from-literal"})
+_MASK_PAIR_FLAGS: Final = frozenset(_names("flag", "pair"))
 # Status labels have no program context. Only the short options in these groups
 # also take a bare value in the same word, without an equals sign or colon.
 _MASK_VALUE_FLAGS: Final = MASK_FLAGS.union(*_MASK_COMMAND_FLAGS.values(), _MASK_GH_SECRET_FLAGS)
@@ -3371,7 +3870,9 @@ _DIGEST_PUBLIC_FIELDS: Final = frozenset(
 # A username still takes the normal assignment mask, without also
 # scrubbing the unquoted name from every line of output.
 _DIGEST_ASSIGNMENT_ONLY: Final = _DIGEST_PUBLIC_FIELDS | {"username"}
-_MASK_AUTH_WORDS: Final = frozenset({"bearer", "basic", "token", "digest", "negotiate"})
+_MASK_AUTH_WORDS: Final = frozenset(
+    name for row in _CUES if row.kind == "scheme" and row.surfaces == "all" for name in row.names
+)
 # The words a command may open with before the program itself, each with the
 # flags that take a value of their own (`sudo -u bob`, `env -u NAME`).
 _MASK_WRAPPERS: Final = {
@@ -3425,7 +3926,14 @@ _MASK_ARG_FLAGS: Final = {
         {"--registry", "--color", "--config", "--manifest-path", "--message-format"}
     ),
 }
-_MASK_CONFIG_SECRET: Final = re.compile(r"secret|token|password|passwd|key", re.IGNORECASE)
+_MASK_CONFIG_SECRET: Final = re.compile(
+    _alternatives(
+        name
+        for name in _names("assignment", "dotted", "structural")
+        if name not in ("extraheader", "apikey", "api-key")
+    ),
+    re.IGNORECASE,
+)
 
 
 # Commands whose own exit status is always 0, or whose result is not the command's own: a pass of
@@ -4035,7 +4543,7 @@ def always_zero(words: list[str]) -> bool:
     )
 
 
-def _program(words: list[str]) -> int:
+def _program(words: list[str], *, login: bool = False) -> int:
     """The index of the program a segment runs, past assignments and wrappers.
 
     The hook this owner runs rewrites ordinary commands to `rtk <cmd>`, so the
@@ -4065,6 +4573,9 @@ def _program(words: list[str]) -> int:
             if subword and index < count and words[index] == subword:
                 index += 1
             index = _after_options(words, index, _RUNNER_VALUE_OPTIONS.get(base, frozenset()))
+        elif login and base in _LOGIN_RULES:
+            # A docker login username can itself name a known inner program.
+            return index
         elif base in _MASK_CONTAINER_RUNNERS:
             for inner in range(index + 1, count):
                 if os.path.basename(words[inner]) in _MASK_KNOWN_PROGRAMS:
@@ -4258,6 +4769,7 @@ def mask_words(
     prose: bool = False,
     pytest: bool = False,
     source_unchanged: Callable[[int], bool] | None = None,
+    expanded: bool = True,
 ) -> list[str]:
     """Each word of a command with every value a named form carries replaced.
 
@@ -4268,7 +4780,9 @@ def mask_words(
     name flags. An identified HTTP client still supplies a cue for `-u`.
     [DEC-23](docs/design-reading-a-session.md#dec-23-a-claude-code-sessions-record-of-its-checks-may-show-the-work)
     """
-    return _mask_words(words, prose=prose, pytest=pytest, source_unchanged=source_unchanged)[0]
+    return _mask_words(
+        words, prose=prose, pytest=pytest, source_unchanged=source_unchanged, expanded=expanded
+    )[0]
 
 
 def _header_echo_forms(word: str, first: int, last: int) -> Iterable[str]:
@@ -4287,12 +4801,13 @@ def _mask_words(  # noqa: PLR0915 - one branch per masked form, read in one pass
     source_unchanged: Callable[[int], bool] | None = None,
     line_starts: set[int] | None = None,
     echo: bool = False,
+    expanded: bool = True,
 ) -> tuple[list[str], list[tuple[str, str]]]:
     start = _program(words)
     program = os.path.basename(words[start]) if start < len(words) else ""
     if program.lower() == "curl" and "://" not in words[start]:
         program = "curl"
-    flags = MASK_FLAGS | _MASK_COMMAND_FLAGS.get(program, frozenset())
+    flags = _CURSOR_FLAGS | _MASK_COMMAND_FLAGS.get(program, frozenset())
     http = program in _MASK_HTTP_PROGRAMS
     curl_prose = prose and program == "curl"
     curl_examples = (
@@ -4305,12 +4820,12 @@ def _mask_words(  # noqa: PLR0915 - one branch per masked form, read in one pass
     word_forms += _MASK_COMMAND_WORD_FORMS.get(program, ())
     if not prose and (program == "openssl" or _MASK_PASS_FLAGS.intersection(words)):
         word_forms += _MASK_PASS_PREFIX
-    if program == "gh" and "secret" in words[start + 1 :]:
+    if program in _GH_BODY.programs and _GH_BODY.subcommand[0] in words[start + 1 :]:
         flags |= _MASK_GH_SECRET_FLAGS
         word_forms += (_MASK_GH_SECRET_FORM,)
-    if program == "aws":
+    if program in _AWS_PARAMETER.programs:
         subcommand = [words[i] for i in _plain_words(words, start, program, skip_assignments=False)]
-        if subcommand[:2] == ["ssm", "put-parameter"]:
+        if tuple(subcommand[:2]) == _AWS_PARAMETER.subcommand:
             flags |= _MASK_AWS_VALUE_FLAGS
             word_forms += (_MASK_AWS_VALUE_FORM,)
     positional = _positional_credential(words, start, program)
@@ -4523,6 +5038,8 @@ def _mask_words(  # noqa: PLR0915 - one branch per masked form, read in one pass
         masked[index] = _SECRET_MARKER
     if not prose:
         _pasted_words(words, masked, inner, echo=echo)
+        if expanded:
+            _add_word_masks(words, masked, inner)
     return masked, inner
 
 
@@ -4654,9 +5171,9 @@ def _mask_userinfo(word: str) -> str:
 # A header name standing as its own word in prose, with the value in the words
 # after it, and the schemes whose next word is the credential itself.
 _MASK_HEADER_WORD: Final = re.compile(
-    r"^['\"]?(?:(?:proxy-)?authorization|x-api-key)\s*:(.*)$", re.IGNORECASE | re.DOTALL
+    rf"^['\"]?(?:{_AUTH_HEADERS}|{_MASK_HEADER_NARROW})\s*:(.*)$", re.IGNORECASE | re.DOTALL
 )
-_MASK_AUTH_SCHEMES: Final = frozenset({"bearer", "basic", "token", "digest", "negotiate"})
+_MASK_AUTH_SCHEMES: Final = _MASK_AUTH_WORDS
 # `'user:password with spaces@host'`, quoted in prose, where whitespace splits
 # the word `_MASK_USERINFO` would otherwise see whole.
 _MASK_QUOTED_USERINFO: Final = re.compile(r"(['\"])([^\s:/@'\"]+:)[^'\"]*@")
@@ -4749,7 +5266,9 @@ def _control_secret_matches(
     return _redaction_spans("".join(parts), source_slice=source_slice, prose=True)
 
 
-def mask_prose(text: str, *, preserve_layout_if_unmasked: bool = False) -> str:
+def mask_prose(
+    text: str, *, preserve_layout_if_unmasked: bool = False, direction: bool = False
+) -> str:
     """A person's message with every value `mask_words` names masked, as one line.
 
     For a later direction's whole text (DRC-4682), which reaches further than
@@ -4857,7 +5376,24 @@ def mask_prose(text: str, *, preserve_layout_if_unmasked: bool = False) -> str:
                 )
             )
         )
+    # Retain the old prose evidence before adding spans from the original
+    # joins. An invisible join can disappear entirely in the model view.
+    ends = [end for _, end in invisible]
+
+    def position(at: int) -> int:
+        cut = bisect_right(ends, at)
+        return at - (removed[cut - 1] if cut else 0)
+
+    prior = " ".join(_write_marked(context, found).split()) if direction else ""
+    for span in _additional_matches(original):
+        first, last = position(span.body_first), position(span.body_last)
+        if first < last:
+            found.append(_secret_span(first, last, _SECRET_MARKER, contextual=True))
     rendered = " ".join(_write_marked(context, found).split())
+    if prior and prior != rendered:
+        # A newly hidden operand may be a header that becomes visible only
+        # after prose whitespace is collapsed for direction review.
+        rendered = redact_output(prior, rendered, expanded=False)
     if preserve_layout_if_unmasked and rendered and rendered == " ".join(context.split()):
         return _FLAG_INVISIBLE.sub(r"\1 ", source) if original != source else original
     return rendered
@@ -5074,7 +5610,7 @@ def _safe_controls(text: str) -> tuple[str, list[int], list[int]]:
     return _UNSAFE_CHARS.sub(" ", text), cuts, removed
 
 
-def safe_text(value: Any, limit: int) -> str:
+def safe_text(value: Any, limit: int, *, expanded: bool = True) -> str:
     """Untrusted text, safe to put on a row: no control characters, no
     credentials, bounded.
 
@@ -5109,7 +5645,11 @@ def safe_text(value: Any, limit: int) -> str:
     """
     text = str(value or "").encode("utf-8", "replace").decode("utf-8")
     if _printable_ascii(text) or _UNSAFE_CHARS.search(text) is None:
-        return redact_clip(text, limit)
+        if expanded:
+            return redact_clip(text, limit)
+        if _withhold_markup(text):
+            return _clip_marked(_SECRET_MARKER, limit)
+        return _clip_marked(_write_marked(text, _redaction_spans(text)), limit)
     if _withhold_markup(text):
         return _clip_marked(_SECRET_MARKER, limit)
     original = protect_header_sentence(text)
@@ -5129,7 +5669,9 @@ def safe_text(value: Any, limit: int) -> str:
     found = _redaction_spans(text, source_slice=source_slice)
     # Flattening loses the distinction between a wrapped login and a
     # tutorial. Merge raw evidence without replacing any overlapping cues.
-    if _UNSAFE_BREAKS.search(original) or _MASK_PROSE_LINE_BREAK.search(original):
+    additional: list[_SecretSpan] = []
+    has_breaks = _UNSAFE_BREAKS.search(original) or _MASK_PROSE_LINE_BREAK.search(original)
+    if has_breaks:
         ends = [end for _, end in breaks]
 
         def flattened(at: int) -> int:
@@ -5140,14 +5682,22 @@ def safe_text(value: Any, limit: int) -> str:
             _secret_span(flattened(first), flattened(last), _SECRET_MARKER)
             for first, last in _wrapped_values(original)
         )
+        if expanded:
+            additional.extend(
+                _secret_span(flattened(span.body_first), flattened(span.body_last), _SECRET_MARKER)
+                for span in _additional_matches(original)
+            )
         if "-p" in original:
             found.extend(
                 _secret_span(flattened(span.body_first), flattened(span.body_last), _SECRET_MARKER)
                 for span in _flag_fallbacks(original, None)
             )
     if _UNSAFE_CHARS.search(text) is None:
-        return _clip_marked(_write_marked(text, found), limit)
-    marked, _, source_interval = _marked_view(text, found)
+        return _clip_marked(_write_marked(text, found + additional), limit)
+    if expanded and not has_breaks:
+        additional.extend(_additional_matches(original))
+    initial = found
+    marked, project_initial, source_interval = _marked_view(text, initial)
     normalized, control_cuts, control_removed = _safe_controls(marked)
 
     def normalized_source(first: int, last: int) -> str:
@@ -5175,6 +5725,21 @@ def safe_text(value: Any, limit: int) -> str:
             derived = _secret_matches(view) if _needs_secret_scan(view) else []
             derived.extend(_curl_secret_matches(view))
             found.extend(project(derived))
+    if expanded and not _MASK_PROSE_LINE_BREAK.search(original):
+        found.extend(_additional_matches(normalized))
+    if additional:
+        # Keep the normalized scan independent. In particular, an earlier
+        # mask must never remove the cue for a later command.
+        derived = [
+            _secret_span(
+                _after_view_cut(control_cuts, control_removed, span.body_first),
+                _before_view_cut(control_cuts, control_removed, span.body_last),
+                _SECRET_MARKER,
+            )
+            for span in found
+        ]
+        merged = _write_marked(text, initial + additional + project_initial(derived))
+        return _clip_marked(_safe_controls(merged)[0], limit)
     return _clip_marked(_write_marked(normalized, found), limit)
 
 

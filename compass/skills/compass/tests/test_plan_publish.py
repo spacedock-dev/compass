@@ -4340,6 +4340,29 @@ class PlanPublicationTest(PlanRepoTestCase):
                 self.assertEqual(name, plan["unknown_statuses"][line - 3]["word"])
         self.assertNotIn("status_help", plan)
 
+    def test_a_reader_cannot_publish_a_private_key_flag_as_a_status(self) -> None:
+        for flag in (
+            "service-auth-key",
+            "service-key-password",
+            "remote-pass-key",
+            "service-key-secret",
+        ):
+            with self.subTest(flag=flag):
+                label = "Ops --" + flag
+                value = "Orchid" + str(29)
+                self.assertTrue(tracker_statuses.status_word(label) == label)
+                self.assertTrue(
+                    tracker_statuses.status_word(label + " " + value) == markdown.STATUS_UNKNOWN
+                )
+
+        marker = "Orchid" + str(29)
+        self.assertTrue(
+            tracker_statuses.status_word("Ops --private-key," + marker) == markdown.STATUS_UNKNOWN
+        )
+        self.assertTrue(
+            tracker_statuses.status_word("Waiting--auth review") == "Waiting--auth review"
+        )
+
     def test_a_reader_can_share_diagnostics_for_every_redactor_flag(self) -> None:
         flags = records.MASK_FLAGS.union(
             records._MASK_COOKIE_FLAGS,

@@ -35,6 +35,8 @@ from unittest import mock
 from compass_runtime import project_context, quota, records
 from compass_runtime.annotations import direction_review
 
+from .redaction_surfaces import render_text
+
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
 
@@ -4490,6 +4492,16 @@ class AReaderSharingFlags(unittest.TestCase):
                 )
 
     def test_a_reader_keeps_the_next_line_after_an_unfinished_quote(self) -> None:
+        instruction = "Never deploy build " + str(7) + " to production."
+        value = "Orchid" + str(29671)
+        for gap in ("\n", "\r\n", "\v", "\f", "\x1c", "\x1d", "\x1e", "\x85", "\u2028", "\u2029"):
+            for flag in ("--auth", "--client-secret"):
+                for body in ("'", "'" + value, '"', '"' + value):
+                    raw = "Remove " + flag + " " + body + gap + instruction
+                    for surface, shown in render_text(raw, 4096).items():
+                        with self.subTest(gap=gap, flag=flag, size=len(body), surface=surface):
+                            self.assertTrue(instruction in shown and value not in shown)
+
         for gap in "\n\r\v\f\x1c\x1d\x1e\x85\u2028\u2029":
             with self.subTest(gap=gap):
                 raw = "--password 'SyntheticFirst" + gap + "Next"
