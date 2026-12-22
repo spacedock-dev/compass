@@ -5407,10 +5407,15 @@ def _render_line(
     distinct = any("-" in word for word in words) or raw
     after = joined(True, results)
     before = joined(False, results) if distinct else after
-    old_after = joined(True, results.earlier)
-    old_before = joined(False, results.earlier) if distinct else old_after
+    # The inner command, launcher and quoted scripts have all been read.
+    # Without a new join their earlier renderings are identical.
+    earlier = None
+    if results.has_joins:
+        old_after = joined(True, results.earlier)
+        old_before = joined(False, results.earlier) if distinct else old_after
+        earlier = (old_before, old_after)
     bounded = records.redact_title(
-        before, after, TOOL_REPORT_LINE_CHARS, results=results, earlier=(old_before, old_after)
+        before, after, TOOL_REPORT_LINE_CHARS, results=results, earlier=earlier
     )
     return records.safe_text(bounded, len(bounded), results=results)
 

@@ -818,8 +818,9 @@ _SECRET_CHARACTER_EVIDENCE: Final = re.compile(r"[A-Z0-9]")
 _OPENAI_GLUED_IDENTIFIER: Final = re.compile(r"[a-z][a-z0-9]*(?:[-_][a-z][a-z0-9]*)+[-_]?")
 _OPENROUTER_BODY: Final = re.compile(r"or-v1-[0-9a-f]{64}")
 
-# The literal every shape opens with, scanned with `in` before the alternation
-# runs. `str.__contains__` is a C substring search and the alternation is not,
+# The literal every shape opens with, checked before the alternation
+# runs. Short rows use the same hints grouped by first character.
+# `str.__contains__` is a C substring search and the alternation is not,
 # and nearly all published text carries none of these: on a 140-character line
 # the gated path adds 1.8 us to `safe_text` where the bare substitution adds
 # 21.5 us, and on a 2,000-character observer blob 28 us against 302 us
@@ -3270,6 +3271,21 @@ def _inline_secret_matches(
     return found
 
 
+def _short_hints(names: tuple[str, ...]) -> re.Pattern[str]:
+    # Grouping literal hints by initial saves a Python call per spelling
+    # on short rows. Longer logs still benefit from C substring searches.
+    return re.compile(
+        "|".join(
+            re.escape(first) + _alternatives(name[1:] for name in group)
+            for first, group in itertools.groupby(sorted(set(names)), key=lambda name: name[0])
+        )
+    )
+
+
+_SHORT_OPENERS = _short_hints(_SECRET_HINTS)
+_SHORT_CUES = _short_hints(_SECRET_CUE_HINTS)
+
+
 def _needs_secret_scan(text: str) -> bool:
     scheme = text.find("://")
     if scheme != -1 and ("@" in text or ":" in text[scheme + 3 :]):
@@ -3278,10 +3294,12 @@ def _needs_secret_scan(text: str) -> bool:
         return True
     if len(text) < _SECRET_MIN_CHARS:
         return False
-    if any(map(text.__contains__, _SECRET_HINTS)):
-        return True
-    lowered = _credential_name_lower(text)
-    if any(map(lowered.__contains__, _SECRET_CUE_HINTS)):
+    if len(text) <= 128:
+        if _SHORT_OPENERS.search(text) or _SHORT_CUES.search(_credential_name_lower(text)):
+            return True
+    elif any(map(text.__contains__, _SECRET_HINTS)) or any(
+        map(_credential_name_lower(text).__contains__, _SECRET_CUE_HINTS)
+    ):
         return True
     if "%" not in text:
         return False
@@ -3480,6 +3498,7 @@ class Redactions:
     def __init__(self, parent: Redactions | None = None) -> None:
         self.inputs: dict[str, _Recognition] = {} if parent is None else parent.inputs
         self.prior = parent is not None
+        self.has_joins = False
 
     @cached_property
     def earlier(self) -> Redactions:
@@ -3489,7 +3508,11 @@ class Redactions:
         if text not in self.inputs:
             self.inputs[text] = _recognize(text)
         result = self.inputs[text]
-        return result.earlier if self.prior and result.earlier else result
+        if result.earlier is not None:
+            self.has_joins = True
+            if self.prior:
+                return result.earlier
+        return result
 
 
 # An ASCII line without command, markup or escape syntax has only
