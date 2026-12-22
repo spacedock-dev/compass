@@ -17,9 +17,11 @@ import shlex
 import string
 import sys
 import unicodedata
+from array import array
 from bisect import bisect_left, bisect_right
 from datetime import UTC, datetime
 from functools import lru_cache
+from html.entities import html5
 from typing import TYPE_CHECKING, Any, Final, NamedTuple, Protocol
 from urllib.parse import unquote, urlsplit
 
@@ -2246,6 +2248,230 @@ def _markup_spans(text: str) -> list[tuple[int, int]]:
             pos = tag[1]
         else:
             return spans
+
+
+# See docs/design-redaction.md#matching-and-offsets. Only edits need entries.
+# Unchanged characters between two entries share a single displacement.
+class _CueOffsets:
+    def __init__(self) -> None:
+        self.starts = array("I")
+        self.ends = array("I")
+        self.left = array("I")
+        self.right = array("I")
+        self.cursor = 0
+
+    def index(self, at: int) -> int:
+        # Most projections move forward. Independent recognizers can restart
+        # anywhere, so bound a seek even after a very long overlapping match.
+        i = self.cursor
+        if i and self.starts[i - 1] > at:
+            i = bisect_right(self.starts, at, 0, i)
+        elif i < len(self.starts) and self.starts[i] <= at:
+            i += 1
+            if i < len(self.starts) and self.starts[i] <= at:
+                i = bisect_right(self.starts, at, i)
+        self.cursor = i
+        return i - 1
+
+    def source(self, at: int, *, end: bool) -> int:
+        i = self.index(at)
+        if i < 0:
+            return at + end
+        if at < self.ends[i]:
+            return self.right[i] if end else self.left[i]
+        return at - self.ends[i] + self.right[i] + end
+
+
+class _CueView:
+    def __init__(self, text: str) -> None:
+        self.text = text
+        self.layers: list[_CueOffsets] = []
+        self.removed = array("I")
+
+    def interval(self, first: int, last: int) -> tuple[int, int]:
+        """Enclosing source interval for a nonempty match."""
+        for layer in reversed(self.layers):
+            first = layer.source(first, end=False)
+            last = layer.source(last - 1, end=True)
+        return first, last
+
+    def events(self) -> Iterator[tuple[int, int]]:
+        for i in range(0, len(self.removed), 2):
+            yield self.removed[i], self.removed[i + 1]
+
+    def replace(self, edits: Iterable[tuple[int, int, str]], *, events: bool = False) -> None:
+        offsets = _CueOffsets()
+        parts = []
+        cursor = length = 0
+        for first, last, replacement in edits:
+            if events:
+                self.removed.extend(self.interval(first, last))
+            parts.append(self.text[cursor:first])
+            parts.append(replacement)
+            length += first - cursor
+            offsets.starts.append(length)
+            length += len(replacement)
+            offsets.ends.append(length)
+            offsets.left.append(first)
+            offsets.right.append(last)
+            cursor = last
+        if parts:
+            parts.append(self.text[cursor:])
+            self.text = "".join(parts)
+            self.layers.append(offsets)
+
+
+_CUE_ESCAPE = re.compile(
+    r"(?P<percent>%[0-9a-fA-F]{2})"
+    r"|&(?P<entity>#[0-9]{1,10}|#[xX][a-fA-F0-9]{1,8}|[a-zA-Z][a-zA-Z0-9]{0,31});"
+    r'|\\(?P<escape>["\\/bfnrt]|u[0-9a-fA-F]{4})'
+)
+_JSON_SHORT = dict(zip('"\\/bfnrt', '"\\/\b\f\n\r\t', strict=True))
+
+
+def _percent_scalar(text: str, at: int) -> tuple[int, str] | None:
+    byte = int(text[at + 1 : at + 3], 16)
+    if byte < 128:
+        return at + 3, chr(byte)
+    if not 194 <= byte <= 244:
+        return None
+    size = 2 if byte < 224 else 3 if byte < 240 else 4
+    end = at + size * 3
+    if not re.fullmatch(r"(?:%[a-fA-F0-9]{2})+", text[at:end]) or end > len(text):
+        return None
+    try:
+        value = bytes.fromhex(text[at:end].replace("%", "")).decode("utf-8")
+    except ValueError:
+        return None
+    return end, value
+
+
+def _reference(name: str) -> str | None:
+    if not name.startswith("#"):
+        return html5.get(name + ";")
+    digits = name[1:]
+    point = int(digits[1:], 16) if digits[0] in "xX" else int(digits)
+    if not point or point > 0x10FFFF or 0xD800 <= point <= 0xDFFF:
+        return None
+    return chr(point)
+
+
+def _cue_escapes(text: str) -> Iterator[tuple[int, int, str]]:
+    consumed = 0
+    for match in _CUE_ESCAPE.finditer(text):
+        first, last = match.span()
+        if first < consumed:
+            continue
+        if match["percent"]:
+            scalar = _percent_scalar(text, first)
+            if scalar is None:
+                continue
+            last, value = scalar
+        elif match["entity"]:
+            reference = _reference(match["entity"])
+            if reference is None:
+                continue
+            value = reference
+        elif match["escape"] in _JSON_SHORT:
+            value = _JSON_SHORT[match["escape"]]
+        else:
+            point = int(match["escape"][1:], 16)
+            if 0xD800 <= point <= 0xDFFF:
+                low = _CUE_ESCAPE.match(text, last)
+                if point >= 0xDC00 or not low or not low[0].startswith("\\u"):
+                    continue
+                tail = int(low["escape"][1:], 16)
+                if not 0xDC00 <= tail <= 0xDFFF:
+                    continue
+                point = 0x10000 + ((point - 0xD800) << 10) + tail - 0xDC00
+                last = low.end()
+            value = chr(point)
+        consumed = last
+        yield first, last, value
+
+
+_CUE_GAP = re.compile(
+    rf"\r\n|[{_BREAK_CHARS}]|[\u115f\u1160\u3164\uffa0]|{_HIDDEN_CHARS_RE.pattern[:-1]}"
+)
+_CUE_UNICODE = re.compile(r"[^\x00-\x7f]")
+
+
+def _cue_gaps(text: str, tags: bool) -> Iterator[tuple[int, int, str]]:
+    cursor = 0
+    for first, last in _markup_spans(text) if tags and "<" in text else ():
+        for gap in _CUE_GAP.finditer(text, cursor, first):
+            yield *gap.span(), "\n" if _SINGLE_BREAK.fullmatch(gap[0]) else ""
+        yield first, last, ""
+        cursor = last
+    for gap in _CUE_GAP.finditer(text, cursor):
+        yield *gap.span(), "\n" if _SINGLE_BREAK.fullmatch(gap[0]) else ""
+
+
+def _compose_cue(cluster: str) -> str:
+    # Python canonically orders by insertion. Bucket a long sequence first
+    # so alternating high and low combining classes cannot square the work.
+    if len(cluster) > 64:
+        ordered: list[str] = []
+        marks: dict[int, list[str]] = {}
+        for letter in cluster:
+            for part in unicodedata.normalize("NFKD", letter):
+                rank = unicodedata.combining(part)
+                if rank:
+                    marks.setdefault(rank, []).append(part)
+                else:
+                    for key in sorted(marks):
+                        ordered.extend(marks[key])
+                    marks.clear()
+                    ordered.append(part)
+        for key in sorted(marks):
+            ordered.extend(marks[key])
+        cluster = "".join(ordered)
+    return (
+        unicodedata.normalize("NFKC", cluster)
+        .replace("\u0130", "i")
+        .replace("\u0131", "i")
+        .casefold()
+    )
+
+
+def _cue_folds(text: str) -> Iterator[tuple[int, int, str]]:
+    # ASCII case stays available to value admission. Cue patterns already
+    # compare ASCII without case. A following mark can compose with ASCII.
+    cursor = 0
+    while match := _CUE_UNICODE.search(text, cursor):
+        first = match.start()
+        if first > cursor and unicodedata.combining(unicodedata.normalize("NFKD", match[0])[0]):
+            first -= 1
+        cursor = match.end()
+        while cursor < len(text) and not text[cursor].isascii():
+            ch = text[cursor]
+            if not unicodedata.combining(unicodedata.normalize("NFKD", ch)[0]):
+                # Hangul and some vowel signs compose across class-zero
+                # boundaries. Only compare a bounded pair at such a cut.
+                pair = text[max(first, cursor - 2) : cursor]
+                if unicodedata.normalize("NFKC", pair + ch) == unicodedata.normalize(
+                    "NFKC", pair
+                ) + unicodedata.normalize("NFKC", ch):
+                    break
+            cursor += 1
+        cluster = text[first:cursor]
+        folded = _compose_cue(cluster)
+        if cluster != folded or len(cluster) > 1:
+            yield first, cursor, folded
+
+
+def _cue_view(raw: str, *, tags: bool = True) -> _CueView:
+    view = _CueView(raw)
+    if _printable_ascii(raw) and not any(c in raw for c in "%&\\<"):
+        return view
+    for _ in range(2):
+        if not any(c in view.text for c in "%&\\"):
+            break
+        view.replace(_cue_escapes(view.text))
+    view.replace(_cue_gaps(view.text, tags), events=True)
+    if not view.text.isascii():
+        view.replace(_cue_folds(view.text))
+    return view
 
 
 def _view(text: str, spans: list[tuple[int, int]]) -> tuple[str, list[int], list[int]]:

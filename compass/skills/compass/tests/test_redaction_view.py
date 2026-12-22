@@ -1,0 +1,99 @@
+"""Source intervals and publication through the shared credential filter."""
+
+from __future__ import annotations
+
+import sys
+import time
+import tracemalloc
+import unittest
+
+from compass_runtime import records
+
+
+class ReaderOffsets(unittest.TestCase):
+    def test_a_reader_keeps_the_exact_source_around_each_changed_unit(self) -> None:
+        for source, logical in (
+            ("%25E2%2582%25AC", "€"),
+            ("&amp;#58;", ":"),
+            (r"\u005cu0041", "A"),
+            (r"%5Cu0041", "A"),
+            (r"\u0026colon;", ":"),
+            (r"\ud83d\ude00", "😀"),
+            ("&fjlig;", "fj"),
+            ("&#x1f600;", "😀"),
+            ("\ufb03", "ffi"),
+            ("e\u0301", "é"),
+            ("\u1100\u1161\u11a8", "각"),
+            ("a\u0315\u0300", "à\u0315"),
+            ("I\u0307", "i"),
+            ("\u0131", "i"),
+        ):
+            prefix = "👩\u200d💻 " + "\u200b"
+            raw = prefix + source + "<b>!"
+            view = records._cue_view(raw)
+            self.assertTrue(view.text == "👩💻 " + logical + "!")
+            for i in range(3, 3 + len(logical)):
+                start, end = view.interval(i, i + 1)
+                self.assertTrue(raw[start:end] == source)
+            self.assertTrue(view.interval(0, len(view.text)) == (0, len(raw)))
+
+    def test_a_reader_keeps_malformed_and_deeper_escapes_literal(self) -> None:
+        for raw in (
+            "%E2%82",
+            "%FF",
+            "%XY",
+            r"\ud800",
+            r"\udfff",
+            r"\uzzzz",
+            "&bogus;",
+            "&#0;",
+            "&#xD800;",
+            "&#999999999999;",
+            "C++",
+        ):
+            self.assertTrue(records._cue_view(raw).text is raw)
+        self.assertTrue(records._cue_view("%25253A").text == "%3A")
+
+    def test_a_reader_can_cross_hidden_runs_without_losing_line_evidence(self) -> None:
+        for gap in ("\r\n", *"\n\r\v\f\x1c\x1d\x1e\x85\u2028\u2029", "%0D%0A"):
+            raw = "p\x01a\u3164s<!--x-->s" + gap + "word"
+            view = records._cue_view(raw)
+            self.assertTrue(view.text == "pass\nword")
+            self.assertTrue(
+                [raw[a:b] for a, b in view.events()] == ["\x01", "\u3164", "<!--x-->", gap]
+            )
+            self.assertTrue(view.interval(4, 5) == (raw.index(gap), len(raw) - 4))
+        raw = "ordinary words " * 4096
+        self.assertTrue(records._cue_view(raw).text is raw)
+
+
+class ReaderWork(unittest.TestCase):
+    REAL_TIME_TESTS = True
+
+    def test_a_reader_can_open_dense_edits_and_broken_references_promptly(self) -> None:
+        if sys.gettrace() or "coverage" in sys.modules:
+            self.skipTest("timed without a tracer only")
+        for unit in (
+            "a\u200b",
+            "\u0315\u0300",
+            "&#" + "9" * 40,
+            "<a '",
+            "<i><!--x-->\x85",
+            "token%3Dtoken ",
+        ):
+            elapsed = []
+            peaks = []
+            for n in (1024, 2048):
+                raw = unit * n + " Done."
+                start = time.process_time()
+                view = records._cue_view(raw)
+                self.assertTrue(view.text.endswith(" Done."))
+                elapsed.append(time.process_time() - start)
+                tracemalloc.start()
+                try:
+                    records._cue_view(raw)
+                    peaks.append(tracemalloc.get_traced_memory()[1])
+                finally:
+                    tracemalloc.stop()
+            self.assertLess(elapsed[1], 3 * elapsed[0] + 0.1)
+            self.assertLess(peaks[1], 3 * peaks[0] + 32768)
