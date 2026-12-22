@@ -10,7 +10,7 @@ from unittest.mock import patch
 
 from compass_runtime import project_context, records
 
-from .redaction_surfaces import render
+from .redaction_surfaces import render, render_text
 from .test_redaction_corpus import compare, hidden, sample, spelling, verdict
 
 
@@ -234,3 +234,42 @@ class ReaderPublication(unittest.TestCase):
             ):
                 previous = verdict(case)
             compare(case, previous, verdict(case))
+
+
+class ReaderFormatting(unittest.TestCase):
+    def test_a_reader_can_find_the_next_sentence_after_broken_formatting(self) -> None:
+        _, plant, parts = spelling("b00000")
+        for start in ("<a ", "<a title='", '<a title="', "<!--", "<i><!--x-->\u200b"):
+            for count in (64, 128):
+                raw = "Start. " + start * count + " Read this. pa<b>ssword=" + plant + " Done."
+                shown = records.redact_secrets(raw)
+                self.assertTrue(hidden(shown, parts))
+                self.assertTrue(" Read this." in shown and shown.endswith(" Done."))
+
+    def test_a_reader_keeps_separate_values_private_before_across_and_after_a_tag(self) -> None:
+        plants = [spelling(case)[1:] for case in ("a00000", "b11111", "422222")]
+        lead = "Opening. " + wide("--token") + " " + plants[0][0]
+        split = " pa&#115;<b>sword=" + plants[1][0]
+        end = " " + wide("--token") + " " + plants[2][0] + " Closing."
+        for size in (16384, 16385):
+            raw = lead + split + (" ordinary words " * 1100)[: size - len(lead + split + end)] + end
+            self.assertEqual(len(raw), size)
+            shown = render_text(raw, size * 2)
+            words = raw.split()
+            echo = " ".join(value for value, _ in plants)
+            for value in (
+                *shown.values(),
+                " ".join(records.mask_words(words)),
+                records.scrub_values(echo, records.masked_values(words)),
+            ):
+                self.assertTrue(all(hidden(value, parts) for _, parts in plants))
+            clipped = records.redact_clip(raw, len(lead) - 3)
+            self.assertTrue(hidden(clipped, plants[0][1]))
+            if size == 16384:
+                for name in ("page", "row", "clip", "model"):
+                    self.assertTrue(
+                        shown[name].startswith("Opening.") and shown[name].endswith(" Closing.")
+                    )
+                    self.assertGreaterEqual(shown[name].count(records.SECRET_MARKER), 3)
+            else:
+                self.assertTrue(all(value == records.SECRET_MARKER for value in shown.values()))
