@@ -44,7 +44,7 @@ def redact_output(
         tail_limit is not None
         and len(text) > tail_limit
         and len(shown) < len(text)
-        and (text != scrubbed or _wrapped_key(text))
+        and (old != scrubbed or _wrapped_key(text) or (text != scrubbed and _wrapped_key(scrubbed)))
     ):
         # Both scans can shorten a wrapped header. Keep the source
         # boundary even when the two renderings agree.

@@ -1469,8 +1469,9 @@ def check_output_windows() -> None:
     _, value, parts = spelling("b00000")
     for size in (31, 42):
         operand = parts[1] * size
-        for key in ("AccountKey", "SharedAccessKey"):
-            shown = project_context._scrubbed_tail(key + "=" + operand + "==", [])
+        for key, echoes in itertools.product(("AccountKey", "SharedAccessKey"), ([], [parts[0]])):
+            raw = key + "=" + operand + "==; " + " ".join(echoes)
+            shown = project_context._scrubbed_tail(raw, echoes)
             if key not in shown or not hidden(shown, parts[1:2]):
                 raise AssertionError("A single scalar lost its label")
         for prefix, tail in (

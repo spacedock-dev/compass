@@ -2694,8 +2694,12 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.redaction.view",
         },
         "compass_runtime.redaction.output": {
+            # The earlier tail excludes pasted logins and preserves the
+            # source cut for wrapped keys. Both rules use the same matchers.
+            "compass_runtime.redaction.flags",
             "compass_runtime.redaction.patterns",
             "compass_runtime.redaction.recognition",
+            "compass_runtime.redaction.recognizers",
             "compass_runtime.redaction.spans",
         },
         "compass_runtime.redaction.patterns": set(),
