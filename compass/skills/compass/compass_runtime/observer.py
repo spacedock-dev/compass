@@ -287,9 +287,13 @@ def _codex_preflight(binary: str | None, state_dir: Path) -> tuple[str, str]:
 _CHECK_PROMPTS = False
 
 
+class UnredactedPromptError(AssertionError):
+    """A test detected a prompt that must never reach the provider."""
+
+
 def _check_prompt(prompt: str) -> None:
     if records.redact_secrets(prompt) != prompt:
-        raise AssertionError("unredacted model prompt")
+        raise UnredactedPromptError("unredacted model prompt")
 
 
 def codex_exec(

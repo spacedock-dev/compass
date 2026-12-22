@@ -35,6 +35,7 @@ from typing import TYPE_CHECKING, Any, Protocol
 from . import analyze_diagnostics, levels, reading, reading_evidence, reading_policy, supervise
 from . import annotations as annotation_store
 from . import io as runtime_io
+from .observer import UnredactedPromptError
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
@@ -443,6 +444,8 @@ def _outcome(
         return None, reading.WITHHELD_JOB_UNRECORDED, False
     except CancelledBeforeReserveError:
         return None, reading.WITHHELD_CANCELLED_UNSENT, False
+    except UnredactedPromptError:
+        raise
     except Exception as exc:  # noqa: BLE001 (a failed job must still free its slot)
         runtime_io.diag(
             f"Compass: a reading job failed ({exc.__class__.__name__}).",
