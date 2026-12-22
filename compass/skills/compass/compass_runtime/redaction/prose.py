@@ -124,7 +124,7 @@ def _prose_joins(
         return at - (removed[cut - 1] if cut else 0)
 
     result = results.read(original)
-    for span in itertools.chain(result.additional, result.mapped):
+    for span in itertools.chain(result.additional, result.display):
         first, last = position(span.body_first), position(span.body_last)
         if first < last:
             found.append(_secret_span(first, last, _SECRET_MARKER, contextual=True))
@@ -142,7 +142,7 @@ def _prose_joins(
         def compact(at: int) -> int:
             return position(at - shifts[bisect_right(ends_before, at)])
 
-        for span in results.read(source).mapped:
+        for span in results.read(source).display:
             first, last = compact(span.body_first), compact(span.body_last)
             if first < last:
                 found.append(_secret_span(first, last, _SECRET_MARKER, contextual=True))

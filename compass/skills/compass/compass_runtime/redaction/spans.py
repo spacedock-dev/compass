@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from bisect import bisect_left, bisect_right
 from typing import TYPE_CHECKING, Final, NamedTuple
 
@@ -9,6 +10,7 @@ from .patterns import (
     _INLINE_MARKUP_START_RE,
     _SECRET_MARKER,
 )
+from .view import _markup_spans
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
@@ -189,17 +191,41 @@ def _ordered_secret_spans(found: list[_SecretSpan]) -> list[_SecretSpan]:
     return ordered
 
 
-# The scanner finds element boundaries, but cannot establish the extent of
-# every value across nested attributes, comments and unknown cues.
+# A quoted attribute can contain markup that looks like the end of a value.
+# Keep the old refusal for ambiguous boundaries, before the per-role lookbacks.
 _LONG_MARKUP_THRESHOLD: Final = 16_384
+_ATTRIBUTE_SYNTAX = re.compile(r"""['"\x60]""")
 
 
-def _withhold_markup(text: str) -> bool:
+def _long_markup(text: str) -> bool:
     return (
         len(text) > _LONG_MARKUP_THRESHOLD
         and "<" in text
         and _INLINE_MARKUP_START_RE.search(text) is not None
     )
+
+
+def _withhold_markup(text: str) -> bool:
+    if not _long_markup(text):
+        return False
+    # Empty brackets can force a repeated role lookup over the preceding
+    # 16 KiB. Keep malformed markup off that path.
+    if "<>" in text:
+        return True
+    spans = iter(_markup_spans(text))
+    span = next(spans, None)
+    for opener in _INLINE_MARKUP_START_RE.finditer(text):
+        while span and span[1] <= opener.start():
+            span = next(spans, None)
+        if span and span[0] <= opener.start():
+            if span[0] == opener.start() and text.find("<", opener.end(), span[1]) >= 0:
+                return True
+            continue
+        # A bare mention such as "use <a here" has no attribute to lose.
+        stop = text.find("<", opener.end())
+        if _ATTRIBUTE_SYNTAX.search(text, opener.end(), len(text) if stop < 0 else stop):
+            return True
+    return False
 
 
 def _mask_intervals(source: str, shown: str) -> list[_SecretSpan]:

@@ -67,7 +67,29 @@ removal test below.
 | Prefix retries and marker rescans | Retain overlapping, capped and rejected candidates and boundaries exposed by an earlier mask. |
 | Flag, command, control and prose passes | One join consumes mixed separators while retaining quotes, line ends, short-option distinctions, original word indices and inner echo values. |
 | Repeated caller scans | One result per input supplies all renderers. New inputs and known-value echo scrubbing still get independent checks. |
-| Whole long tagged message | Prove the value extent even after a linking word, across independent cues and separators, and inside broken quoted attributes. A linear tag boundary alone proves none of these. |
+
+## Long tagged messages
+
+Above 16,384 characters, a supported tag used to hide the entire message.
+Keep the raw and joined scans over the complete input. Cutting it into
+windows loses the beginning of a cue or the end of its value. Check the
+decoded text both with and without the tags, so an attribute and a value
+split across that same tag can each supply a mask. In the joined scan a
+backslash before an opening bracket can belong to the formatting.
+
+A tag boundary alone cannot settle where a value ends. Check bare operands,
+linking words and arrows even where a short example would be public. A cue
+can be the previous cue's operand. Keep looking for cues inside the match
+but skip bare runs already covered. Quoted runs stop at their matching
+quote or a break. Carry a bare value over a break into a piece with digits.
+Map the extra bodies before row and prose cleanup. Keep command arguments
+and their echo registrations independent of this display rule.
+
+Keep the whole marker for an unfinished opener with a quote before the
+next opening bracket and for another opening bracket inside an element's
+quoted attribute. The inner text can be either data or formatting. Empty
+angle brackets also keep the marker because repeated key roles after
+them can each revisit 16 KiB of tags.
 
 ## Flag joins
 
@@ -122,4 +144,3 @@ prefix, marker, command and prose checks. The comparison measures their
 union. It does not establish parity after removing them. In particular,
 a prose separator can shrink before a later cue, and an earlier word mask
 can remove the only header label. Keep the source projections for both.
-The whole-message rule above 16,384 characters remains unchanged.

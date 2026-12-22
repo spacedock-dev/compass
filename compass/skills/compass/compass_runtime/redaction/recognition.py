@@ -45,6 +45,7 @@ from .recognizers import (
 from .spans import (
     _after_view_cut,
     _before_view_cut,
+    _long_markup,
     _marked_view,
     _secret_span,
     _SecretSpan,
@@ -368,6 +369,78 @@ def _inline_secret_matches(
     return found
 
 
+# A short example can be public on one surface and private on another.
+# In formerly withheld messages admit even bare and linked operands, and
+# check the next cue independently when it was itself the previous operand.
+_LONG_CUE = re.compile(
+    r"(?i)session|pgpass|passcode|key_id|otp|pin|jwt|dsn|-u[ \t]+user|"
+    rf"{_alternatives(dict.fromkeys(name for row in _CUES for name in row.names))}"
+)
+_LONG_JOIN = re.compile(
+    r"""(?i)["']?\s*+(?:=>|->|[=:,])?\s*+(?:(?:is|was|equals)\b\s*+[=:]?\s*+)?"""
+)
+_LONG_BODY = re.compile(r"""[^\s<>"'\x60]++""")
+_LONG_QUOTES = {q: re.compile(f"[^{q}\r\n]++") for q in "'\"\x60"}
+
+
+def _long_operands(view: _CueView) -> list[_SecretSpan]:
+    text = view.text
+    found = []
+    end = 0
+    for cue in _LONG_CUE.finditer(text):
+        # A suffix of an ordinary word such as Compass is not a standalone cue.
+        if cue[0].lower() in ("pass", "pin") and cue.start() and text[cue.start() - 1].isalnum():
+            continue
+        join = _LONG_JOIN.match(text, cue.end())
+        if join is None:
+            continue
+        first = join.end()
+        if first >= len(text):
+            continue
+        if (
+            first == cue.end()
+            and view.interval(first - 1, first)[1] == view.interval(first, first + 1)[0]
+        ):
+            continue
+        quote = _LONG_QUOTES.get(text[first])
+        if quote:
+            first += 1
+        # Nested cues in a bare run share its end. A quoted operand
+        # can extend beyond it, but only as far as the next matching quote.
+        if first < end and not quote:
+            continue
+        body = (quote or _LONG_BODY).match(text, first)
+        if body:
+            last = view.operand_end(body.end())
+            if (
+                cue[0].lower() == "session"
+                and join[0].strip() in ("", "is")
+                and not quote
+                and re.fullmatch(r"[a-z]{1,15}\.?", text[first:last])
+            ):
+                continue
+            # Keep wrapped pieces with digits without taking a following sentence.
+            while not quote and text.startswith("\n", last):
+                continuation = _LONG_BODY.match(text, last + 1)
+                if not continuation or not any(c.isdigit() for c in continuation[0]):
+                    break
+                last = continuation.end()
+            end = max(end, last)
+            found.append(_secret_span(*view.interval(first, last), _SECRET_MARKER, contextual=True))
+    return found
+
+
+def _long_markup_matches(text: str) -> list[_SecretSpan]:
+    # Markdown can escape the opening bracket. A zero-width replacement
+    # removes that slash in the joined reading without shifting the source.
+    visible = _cue_view(text.replace(r"\<", "\u200b<"))
+    found = _long_operands(visible)
+    # The joined view omits attribute and comment contents. Keep a second
+    # reading with the tags present, including escapes in those contents.
+    found.extend(_long_operands(_cue_view(text, tags=False)))
+    return found
+
+
 class _Recognition:
     def __init__(self, text: str, *, earlier: bool = False) -> None:
         self.text = text
@@ -392,6 +465,14 @@ class _Recognition:
         self.rows: dict[bool, str] = {}
 
     @cached_property
+    def display(self) -> list[_SecretSpan]:
+        return (
+            self.mapped + _long_markup_matches(self.text)
+            if _long_markup(self.text)
+            else self.mapped
+        )
+
+    @cached_property
     def core(self) -> list[_SecretSpan]:
         return _redaction_spans(self.text)
 
@@ -400,7 +481,7 @@ class _Recognition:
         return list(_additional_matches(self.text))
 
     def bodies(self, *, expanded: bool = True) -> list[_SecretSpan]:
-        return [*self.core, *self.mapped, *(self.additional if expanded else ())]
+        return [*self.core, *self.display, *(self.additional if expanded else ())]
 
 
 def _recognize(text: str) -> _Recognition:

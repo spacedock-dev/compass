@@ -331,11 +331,8 @@ class ReaderFormatting(unittest.TestCase):
                 self.assertTrue(all(hidden(value, parts) for _, parts in plants))
             clipped = records.redact_clip(raw, len(lead) - 3)
             self.assertTrue(hidden(clipped, plants[0][1]))
-            if size == 16384:
-                for name in ("page", "row", "clip", "model"):
-                    self.assertTrue(
-                        shown[name].startswith("Opening.") and shown[name].endswith(" Closing.")
-                    )
-                    self.assertGreaterEqual(shown[name].count(records.SECRET_MARKER), 3)
-            else:
-                self.assertTrue(all(value == records.SECRET_MARKER for value in shown.values()))
+            for name in ("page", "row", "clip", "model"):
+                self.assertTrue(
+                    shown[name].startswith("Opening.") and shown[name].endswith(" Closing.")
+                )
+                self.assertGreaterEqual(shown[name].count(records.SECRET_MARKER), 3)

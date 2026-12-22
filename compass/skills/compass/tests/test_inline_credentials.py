@@ -166,14 +166,14 @@ class InlineCredentialsStayMasked(unittest.TestCase):
                 assert title is not None
                 self.assert_masked(title)
 
-    def test_readers_keep_the_limit_before_controls_or_line_breaks_are_removed(self) -> None:
+    def test_readers_keep_the_opening_after_controls_or_line_breaks_are_removed(self) -> None:
         for gap in ("\r\n", "\u200b" * 2):
             text = ("Opening. <b> " + "ordinary words " * 1100)[:16383] + gap
             for shown in (records.mask_prose(text), records.safe_text(text, len(text))):
                 with self.subTest():
-                    self.assertTrue(shown == records.SECRET_MARKER)
+                    self.assertTrue(shown.startswith("Opening. <b>"))
 
-    def test_a_reader_sees_a_tagged_reply_only_through_the_scan_limit(self) -> None:
+    def test_a_reader_sees_a_tagged_reply_across_the_old_scan_limit(self) -> None:
         opening = "The tests passed."
         for tag in ("<b>", "<a ", "<code>", "<i>"):
             for size in (16384, 16385):
@@ -184,12 +184,8 @@ class InlineCredentialsStayMasked(unittest.TestCase):
                     records.safe_text(text, 256),
                     records.mask_prose(text),
                 ):
-                    if size == 16384:
-                        self.assertTrue(shown.startswith(opening))
-                    else:
-                        self.assertTrue(shown == records.SECRET_MARKER)
-                if size == 16384:
-                    self.assertTrue(records.redact_secrets(text).endswith(" Done."))
+                    self.assertTrue(shown.startswith(opening))
+                self.assertTrue(records.redact_secrets(text).endswith(" Done."))
         event = project_context._agent_message_event(
             self.config,
             {
@@ -206,10 +202,10 @@ class InlineCredentialsStayMasked(unittest.TestCase):
             "owned-session",
         )
         assert event is not None
-        self.assertTrue(event[project_context.AGENT_WORDS_FIELD] == records.SECRET_MARKER)
+        self.assertTrue(event[project_context.AGENT_WORDS_FIELD].startswith(opening))
         page = project_context.for_page({"events": [event]})["events"][0]
         self.assertNotIn(project_context.AGENT_WORDS_FIELD, page)
-        self.assertTrue(page["title"] == records.SECRET_MARKER)
+        self.assertTrue(page["title"].startswith(opening))
 
     def test_a_reader_keeps_the_words_around_a_long_split_value_and_attribute(self) -> None:
         body = "Orchid" + "River" + str(123456)
@@ -229,10 +225,13 @@ class InlineCredentialsStayMasked(unittest.TestCase):
                 self.assertGreaterEqual(shown.count(records.SECRET_MARKER), 2)
             self.assertTrue(body[:6] not in records.redact_clip(value, len(prefix + split) - 2))
 
-    def test_complete_overbound_markup_withholds_arguments_without_reusing_raw_words(self) -> None:
+    def test_a_reader_keeps_complete_tagged_command_arguments(self) -> None:
         raw = command("note <em>" + "harmless " * 2000 + "</em>")
-        self.assertEqual("/review …REDACTED", transcripts.prompt_title(self.config, raw))
-        self.assertEqual("/review …REDACTED", transcripts.command_direction(self.config, raw))
+        self.assertTrue(str(transcripts.prompt_title(self.config, raw)).startswith("/review note"))
+        self.assertEqual(
+            transcripts.command_direction(self.config, raw),
+            "/review note <em>" + "harmless " * 2000 + "</em>",
+        )
 
     def test_a_complete_direction_keeps_every_value_when_masking_expands_the_words(self) -> None:
         words = " ".join(["pwd=abc"] * 40)
@@ -366,9 +365,9 @@ class InlineCredentialsStayMasked(unittest.TestCase):
             with self.subTest(value=value):
                 self.assertEqual(value, records.redact_secrets(value))
 
-    def test_markup_above_the_scan_bound_is_withheld_without_a_raw_tail(self) -> None:
+    def test_a_reader_sees_the_words_beside_a_split_key_in_a_long_message(self) -> None:
         value = "ordinary words " * 2000 + f"rotate {SPLITS[0]} today"
-        self.assertTrue(records.redact_secrets(value) == records.SECRET_MARKER)
+        self.assertTrue(records.redact_secrets(value).endswith("rotate AKIA…REDACTED today"))
         plain = "ordinary words " * 2000
         self.assertEqual(plain, records.redact_secrets(plain))
 

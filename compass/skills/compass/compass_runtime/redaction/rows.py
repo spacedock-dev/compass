@@ -348,7 +348,7 @@ def _row(result: _Recognition, *, expanded: bool) -> str:
         )
         additional.extend(
             _secret_span(flattened(span.body_first), flattened(span.body_last), _SECRET_MARKER)
-            for span in result.mapped
+            for span in result.display
         )
         if expanded:
             additional.extend(
@@ -363,7 +363,7 @@ def _row(result: _Recognition, *, expanded: bool) -> str:
     if _UNSAFE_CHARS.search(text) is None:
         return _write_marked(text, found + additional)
     if not has_breaks:
-        additional.extend(result.mapped)
+        additional.extend(result.display)
     if expanded and not has_breaks:
         additional.extend(result.additional)
     initial = found

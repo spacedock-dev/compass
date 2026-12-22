@@ -2735,6 +2735,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.redaction.view",
         },
         "compass_runtime.redaction.spans": {
+            "compass_runtime.redaction.view",
             "compass_runtime.redaction.patterns",
         },
         "compass_runtime.redaction.view": {
