@@ -129,13 +129,26 @@ _FLAG_WITH_JOINED_VALUE = re.compile(
 )
 
 
+def _label_cues(text: str) -> str:
+    # Hyphens normally introduce values. Only strip a terminal source
+    # suffix on a long flag, keeping all earlier cues and their operands.
+    stem, _, source = text.rpartition("-")
+    if source.lower() in ("file", "stdin") and (flag := re.search(r"(?:^|[ ,])(--[\w-]+)$", stem)):
+        name = flag[1].lower()
+        if name in _STATUS_FLAGS or re.fullmatch(records.COMPOUND_CREDENTIAL_FLAG, name):
+            return stem
+    return text
+
+
 def _screen_flags(text: str) -> str:
-    if _FLAG_BEFORE_VALUE.search(text) or _FLAG_WITH_JOINED_VALUE.search(text):
+    cues = _label_cues(text)
+    if _FLAG_BEFORE_VALUE.search(cues) or _FLAG_WITH_JOINED_VALUE.search(cues):
         return markdown.STATUS_UNKNOWN
     return text
 
 
-def _credential_in_label(text: str) -> bool:
+def _credential_in_label(label: str) -> bool:
+    text = _label_cues(label)
     if _STORED_FLAG.search(text):
         return True
     allowed = None
@@ -164,8 +177,8 @@ def _credential_in_label(text: str) -> bool:
     # Keep the original cue for comparison. A flag's own double hyphen is screened above.
     return any(
         not cued or (head, body) != allowed
-        for boundary in re.finditer(r"^|(?<=-)", text)
-        for head, body, cued in records.secret_values(text[boundary.start() :], stored_label=True)
+        for boundary in re.finditer(r"^|(?<=-)", label)
+        for head, body, cued in records.secret_values(label[boundary.start() :], stored_label=True)
     )
 
 

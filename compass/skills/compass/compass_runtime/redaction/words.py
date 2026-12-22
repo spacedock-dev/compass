@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import itertools
+import json
 import os
 import re
 from bisect import bisect_left, bisect_right
@@ -44,6 +45,7 @@ from .flags import (
     _add_word_masks,
     _curl_word_example,
     _flag_fallbacks,
+    _pasted_logins,
     _plain_words,
     _positional_credential,
     _program,
@@ -79,11 +81,13 @@ from .recognition import (
 from .recognizers import (
     _file_matches,
     _request_matches,
+    _secret_matches,
     _vendor_matches,
 )
 from .spans import (
     _after_view_cut,
     _before_view_cut,
+    _mask_intervals,
     _secret_span,
     _SecretSpan,
     _view,
@@ -139,6 +143,13 @@ def _command_masks(
     shown, aliases = result.words[key]
     masked, inner = shown.copy(), aliases.copy()
     if expanded:
+        if results and results.prior:
+            _add_word_masks(words, masked, inner, earlier=True)
+            return masked, inner
+        additional = list(result.additional)
+        additional.extend(_pasted_logins(result.text, split=True))
+        if additional:
+            _project_words(result.text, words, masked, inner, additional)
         _add_word_masks(words, masked, inner)
     return masked, inner
 
@@ -411,6 +422,15 @@ _AWS_PAIR = re.compile(
 )
 
 
+def _whole_masks(words: list[str], masked: list[str]) -> set[tuple[int, int]]:
+    offsets = itertools.accumulate((len(w) + 1 for w in words), initial=0)
+    return {
+        (start, start + len(word))
+        for start, word, shown in zip(offsets, words, masked, strict=False)
+        if shown == _SECRET_MARKER
+    }
+
+
 def _word_bodies(
     result: _Recognition, words: list[str], masked: list[str], inner: list[tuple[str, str]]
 ) -> list[_SecretSpan]:
@@ -423,14 +443,38 @@ def _word_bodies(
             word for word, shown in zip(words, masked, strict=True) if shown == _SECRET_MARKER
         }
         inner.extend(pair for pair in aliases if pair[0] not in covered)
-        offsets = itertools.accumulate((len(w) + 1 for w in words), initial=0)
-        complete = {
-            (start, start + len(word))
-            for start, word, shown in zip(offsets, words, masked, strict=False)
-            if shown == _SECRET_MARKER
-        }
+        complete = _whole_masks(words, masked)
         added = [s for s in added if (s.body_first, s.body_last) not in complete]
     return added
+
+
+def _pasted_echoes(value: str) -> Iterable[tuple[str, str]]:
+    if "\\" in value:
+        decoded = value
+        for _ in range(2):
+            try:
+                decoded = json.loads('"' + decoded + '"')
+            except ValueError:
+                break
+            yield (decoded, _SECRET_MARKER)
+    if r"\"" in value:
+        yield (value.replace(r"\"", '"'), _SECRET_MARKER)
+    if r"\/" in value:
+        yield (value.replace(r"\\/", "/").replace(r"\/", "/"), _SECRET_MARKER)
+    if not value.lower().startswith(("services/", "api/")):
+        return
+    trimmed = value.rstrip(".,")
+    if trimmed != value:
+        yield (trimmed, _SECRET_MARKER)
+    for alias in (value, trimmed) if trimmed != value else (value,):
+        path, _, query = alias.partition("?")
+        components = (
+            path.split("/")[1:]
+            if path.lower().startswith("services/")
+            else re.split("/webhooks/", path, maxsplit=1, flags=re.IGNORECASE)[-1].split("/")
+        )
+        components.extend(field.partition("=")[2] for field in query.split("&"))
+        yield from ((part, _SECRET_MARKER) for part in components if len(part) >= 6)
 
 
 def _pasted_words(
@@ -444,9 +488,38 @@ def _pasted_words(
     # Keep argv boundaries. A quoted document may be one argument, or a
     # pasted command may have been split at every space before we see it.
     text = result.text
-    found = list(_file_matches(text))
-    found.extend(_request_matches(text))
-    found.extend(_vendor_matches(text))
+    found = list(_pasted_matches(text))
+    if not _printable_ascii(text) or "<" in text:
+        removed_spans = _markup_spans(text) if "<" in text else []
+        removed_spans.extend(run.span() for run in _HIDDEN_CHARS_RE.finditer(text))
+        if removed_spans:
+            plain, cuts, removed = _view(text, removed_spans)
+            # Adding an alias can erase the cue for a neighbouring value
+            # in output. Keep the earlier scrub's vendor-only reading.
+            matches = _vendor_matches(plain) if result.is_earlier else _secret_matches(plain)
+            complete = _whole_masks(words, masked)
+            for item in matches:
+                first = _after_view_cut(cuts, removed, item.body_first)
+                last = _before_view_cut(cuts, removed, item.body_last)
+                if (first, last) in complete and text[first:last] == plain[
+                    item.body_first : item.body_last
+                ]:
+                    continue
+                found.append(_secret_span(first, last, _SECRET_MARKER))
+                inner.append((plain[item.body_first : item.body_last], _SECRET_MARKER))
+    added = _word_bodies(result, words, masked, inner)
+    if not found and not added:
+        return
+    if found and "authorization" in text.lower():
+        found.extend(span for span in _redaction_spans(text, joined_words=True) if span.contextual)
+    found.extend(added)
+    _project_words(text, words, masked, inner, found, echo=echo)
+
+
+def _pasted_matches(text: str) -> Iterable[_SecretSpan]:
+    yield from _file_matches(text)
+    yield from _request_matches(text)
+    yield from _vendor_matches(text)
     if (
         "AKIA" in text
         or "ASIA" in text
@@ -456,40 +529,25 @@ def _pasted_words(
     ):
         for match in _AWS_PAIR.finditer(text):
             keep = 4 if match.lastgroup == "aws" else len(match[0]) - 40
-            found.append(_secret_span(*match.span(), match[0][:keep] + _SECRET_MARKER))
-    if not _printable_ascii(text) or "<" in text:
-        removed_spans = _markup_spans(text) if "<" in text else []
-        removed_spans.extend(run.span() for run in _HIDDEN_CHARS_RE.finditer(text))
-        if removed_spans:
-            plain, cuts, removed = _view(text, removed_spans)
-            for item in _vendor_matches(plain):
-                first = _after_view_cut(cuts, removed, item.body_first)
-                last = _before_view_cut(cuts, removed, item.body_last)
-                found.append(_secret_span(first, last, _SECRET_MARKER))
-                inner.append((plain[item.body_first : item.body_last], _SECRET_MARKER))
-    added = _word_bodies(result, words, masked, inner)
-    if not found and not added:
-        return
+            yield _secret_span(*match.span(), match[0][:keep] + _SECRET_MARKER)
+
+
+def _project_words(
+    text: str,
+    words: list[str],
+    masked: list[str],
+    inner: list[tuple[str, str]],
+    found: list[_SecretSpan],
+    *,
+    echo: bool = False,
+) -> None:
     starts = list(itertools.accumulate((len(w) + 1 for w in words), initial=0))
-    # A pasted value may swallow the scheme that the joined line needs
-    # to recognize the rest of an authorization field.
-    if found and "authorization" in text.lower():
-        found.extend(span for span in _redaction_spans(text, joined_words=True) if span.contextual)
-    found.extend(added)
     changes: dict[int, list[_SecretSpan]] = {}
     for span in found:
         first, last = span.body_first, span.body_last
         value = text[first:last]
         inner.append((value, _SECRET_MARKER))
-        if value.startswith(("services/", "api/")):
-            path, _, query = value.partition("?")
-            components = (
-                path.split("/")[1:]
-                if path.startswith("services/")
-                else path.partition("/webhooks/")[2].split("/")
-            )
-            components.extend(field.partition("=")[2] for field in query.split("&"))
-            inner.extend((part, _SECRET_MARKER) for part in components if len(part) >= 6)
+        inner.extend(_pasted_echoes(value))
         if text.startswith("-----BEGIN ", span.first):
             body = re.sub(r"\\[rn]", " ", value.partition("-----")[2].partition("-----")[0])
             inner.extend(
@@ -504,11 +562,25 @@ def _pasted_words(
             left = max(0, first - starts[i])
             right = min(len(words[i]), last - starts[i])
             if left < right:
+                # A shell removes quotes before publishing argv. A space
+                # inside one argument cannot terminate a flag operand.
+                if (
+                    right < len(words[i])
+                    and words[i][right] in " \t"
+                    and (not left or words[i].startswith(("--", "-p", ",", "=")))
+                    and not words[i].startswith("-----BEGIN ")
+                ):
+                    right = len(words[i])
                 changes.setdefault(i, []).append(_secret_span(left, right, _SECRET_MARKER))
     for i, spans in changes.items():
         if words[i] != masked[i]:
             # An enclosing flag or assignment can already hide more.
             inner.append((words[i], masked[i]))
+            if _structured_word(words[i]) == masked[i]:
+                # Keep the per-word evidence even when an earlier cue
+                # consumed this field in the joined command.
+                masked[i] = _write_marked(words[i], spans + _mask_intervals(words[i], masked[i]))
+                continue
             start = len(os.path.commonprefix([words[i], masked[i]]))
             spans.append(_secret_span(start, len(words[i]), _SECRET_MARKER))
         masked[i] = _write_marked(words[i], spans)
@@ -524,10 +596,40 @@ def _is_header_word(word: str, header_here: bool) -> bool:
     )
 
 
+_MAPPING_HEAD = re.compile(r"""(?i)(?:cookies|headers)=\{["']?[\w.-]++["']?:$""")
+# Check the remainder after masking. A second, unrecognized value
+# in the same argument must still get the enclosing assignment mask.
+_MASKED_PAIRS = rf"(?:[\w.!-]++={_SECRET_MARKER};?\s*+)++"
+_MASKED_MAPPING = re.compile(
+    rf"""(?i)(?:cookies|headers)=\{{(?:\s*+["'][\w.-]++["']:\s*+["']"""
+    rf"""(?:{_SECRET_MARKER}|{_MASKED_PAIRS})["']\s*+,?)++"""
+    r"""(?:\s*+["']Accept["']:\s*+["'][\w./+-]++["'])?\}"""
+)
+_CONNECTION = re.compile(
+    rf"(?i)(?:[\w-]++={_SECRET_MARKER};?|(?:Endpoint|Region|AccountName)=[\w.:/-]++;?)++"
+)
+
+
+def _structured_word(word: str) -> str | None:
+    if _MAPPING_HEAD.fullmatch(word):
+        return word
+    if word.startswith(("headers={", "cookies={")):
+        masked = _write_marked(word, list(_request_matches(word)))
+        if _MASKED_MAPPING.fullmatch(masked):
+            return masked
+    if ";" in word and "key=" in word.lower():
+        masked = _write_marked(word, list(_file_matches(word)))
+        if _SECRET_MARKER in masked and _CONNECTION.fullmatch(masked):
+            return masked
+    return None
+
+
 def _mask_one_word(
     word: str, word_forms: tuple[re.Pattern[str], ...], *, header_here: bool, prose: bool
 ) -> str:
     """One word with the first named form it matches masked, and a userinfo password."""
+    if "=" in word and (structured := _structured_word(word)) is not None:
+        return structured
     formed = word
     if not prose and _is_header_word(word, header_here):
         match = next((m for p in _MASK_HEADER_VALUE_FORMS if (m := p.match(word))), None)
@@ -566,7 +668,7 @@ class EchoValues(list[str]):
 def masked_values(words: list[str], *, results: Redactions | None = None) -> EchoValues:
     results = results or Redactions()
     values = _echo_values(words, results)
-    if results.read(" ".join(words)).earlier:
+    if results.read(" ".join(words)).earlier or any(word.endswith("=") for word in words):
         return EchoValues(values, _echo_values(words, results.earlier))
     return EchoValues(values, values)
 
@@ -590,7 +692,7 @@ def _echo_values(words: list[str], results: Redactions) -> list[str]:
         else:
             end = len(os.path.commonprefix([rest[::-1], masked_rest[::-1]]))
         found.append(rest[: len(rest) - end])
-    values = [value for value in found if value]
+    values = list(dict.fromkeys(value for value in found if value))
     for value in list(values):
         for chunk in value.split(";"):
             name, equals, bare = chunk.strip().partition("=")

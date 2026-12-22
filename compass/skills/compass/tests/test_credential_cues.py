@@ -195,7 +195,8 @@ class CredentialReaders(unittest.TestCase):
             row("assignment", "AUTH CREDENTIALS SALT", "environment-suffix", "equals"),
             row(
                 "assignment",
-                "client-key-data AccountKey SharedAccessKey SecretKey AccessKey privateKey",
+                "client-key-data ACCOUNTKEY SHAREDACCESSKEY ACCESSKEY "
+                "AccountKey SharedAccessKey SecretKey AccessKey privateKey",
                 "cloud",
                 "equals colon",
                 case="exact",
@@ -326,7 +327,12 @@ class CredentialReaders(unittest.TestCase):
                 answers = render_text(prefix + port + " host", 4096)
                 for name in ("page", "clip", "row", "output"):
                     self.assertTrue(port in answers[name])
-        self.check_policy("ls redis-cli -a ", set())
+        # split() makes a listing indistinguishable from two commands.
+        self.check_policy("ls redis-cli -a ", {"words", "echo"})
+        self.check_policy(
+            "ls\r\nredis-cli -a ",
+            {"page", "clip", "row", "model", "direction", "output", "words", "echo"},
+        )
         for prefix in (
             "docker exec c redis-cli -a ",
             "docker run --rm alpine mysql -p",
@@ -556,7 +562,8 @@ class CredentialReaders(unittest.TestCase):
         self.assertTrue(VALUE in records.redact_secrets("mysql -p -P" + VALUE))
         for join in ("&&", "||", "|", ";"):
             self.private("git status " + join + " redis-cli -a " + VALUE)
-        self.assertTrue(VALUE in records.mask_words(["cmd", "--client-secret=", VALUE]))
+        # Whitespace splitting cannot distinguish an empty assignment from a tab join.
+        self.assertNotIn(VALUE, records.mask_words(["cmd", "--client-secret=", VALUE]))
         reference = "$" + "SETTING"
         self.assertTrue(reference in records.redact_secrets("cmd --client-secret " + reference))
         for flag in ("--client-secret", "--passwd"):

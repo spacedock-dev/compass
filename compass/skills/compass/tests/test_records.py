@@ -1445,6 +1445,12 @@ class RedactSecretsTest(unittest.TestCase):
             records.redact_secrets(line),
         )
 
+    def test_readers_can_follow_the_tutorial_between_two_key_delimiters(self) -> None:
+        begin = "-" * 5 + "BEGIN RSA PRIVATE KEY" + "-" * 5
+        instructions = "marks the start of the file. The last line is"
+        line = "Look for " + begin + " " + instructions + " " + begin.replace("BEGIN", "END")
+        self.assertTrue(instructions in records.redact_secrets(line))
+
     def test_a_bare_forty_character_run_is_not_an_aws_secret(self) -> None:
         # The cue is what makes the shape decidable. Without it a git SHA, a
         # base64 chunk of a diff and a path segment all read as a secret key,

@@ -56,8 +56,11 @@ pipe preserves the visible failure report while allowing publication in the chil
 The child reads `stdin` from `os.devnull`. Both output descriptors feed a separate
 writer process that drains accepted writes even if the daemon dies. Startup fails if the writer
 cannot lock the private log. Before publishing, the daemon checks under the folder lock that
-cleanup has left the same file in place and reconnects if needed. Request, worker and main exception handlers
-mask complete tracebacks before writing them. On exit the child closes both pipe writers
+cleanup has left the same file in place and reconnects if needed. Request, worker and main
+exception handlers mask complete tracebacks before writing them. Python also reports exceptions
+it cannot raise to a caller, for example when a finalizer fails. The daemon passes the masked
+report to the previous hook without the original traceback or object. Either could print the
+value again. On exit the child closes both pipe writers
 and allows two seconds to drain pending output.
 
 No `chdir("/")`. It is conventional, it buys nothing for a loopback dashboard that resolves every

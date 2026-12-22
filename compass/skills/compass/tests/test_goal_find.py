@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import contextlib
 import http.client
+import io
 import json
 import shutil
 import sqlite3
@@ -23,6 +24,7 @@ from concurrent.futures import Future, ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 from unittest import mock
+from urllib.parse import urlencode
 
 from compass_runtime import (
     aggregate,
@@ -33,8 +35,10 @@ from compass_runtime import (
     reading_jobs,
     reading_long_coordinator,
     reading_policy,
+    semantic_history,
     session_outline,
     summary_jobs,
+    terminal_client,
     terminal_drift,
 )
 from compass_runtime import annotations as annotation_store
@@ -327,9 +331,9 @@ class FindGoalRouteTest(unittest.TestCase):
         return config, state
 
     @staticmethod
-    def _harness(harness: str = "claude") -> Any:
+    def _harness(harness: str = "claude", project: str = "proj") -> Any:
         def collect(*_args: Any) -> list[dict[str, Any]]:
-            row = runtime_sessions.base_session(harness, "s1", "proj")
+            row = runtime_sessions.base_session(harness, "s1", project)
             row.update(
                 {
                     "resume_id": "session",
@@ -344,11 +348,11 @@ class FindGoalRouteTest(unittest.TestCase):
             key=harness, label=harness.title(), discover=lambda *_: True, collect=collect
         )
 
-    def _app(self, config: Any, state: Any, harness: str = "claude") -> Any:
+    def _app(self, config: Any, state: Any, harness: str = "claude", project: str = "proj") -> Any:
         return aggregate.Application(
             config,
             state,
-            (self._harness(harness),),
+            (self._harness(harness, project),),
             native_notifier=lambda _p: "",
             popup_notifier=lambda _t, _b: None,
             diagnostic_sink=lambda _m: None,
@@ -602,7 +606,14 @@ class FindGoalRouteTest(unittest.TestCase):
 
     @contextlib.contextmanager
     def _summary(
-        self, config: Any, state: Any, runner: Any, resolve: Any, *, harness: str = "claude"
+        self,
+        config: Any,
+        state: Any,
+        runner: Any,
+        resolve: Any,
+        *,
+        harness: str = "claude",
+        project: str = "proj",
     ) -> Any:
         path = self._transcript(config)
         original = runtime_observer.CodexGoalModel
@@ -617,9 +628,45 @@ class FindGoalRouteTest(unittest.TestCase):
             mock.patch.object(
                 runtime_observer, "codex_refusal", return_value=("", str(config.state_dir))
             ),
-            self._serving(self._app(config, state, harness)) as port,
+            self._serving(self._app(config, state, harness, project)) as port,
         ):
             yield port
+
+    def test_a_reader_can_reopen_the_published_project_after_its_folder_is_gone(self) -> None:
+        config, state = self._runtime()
+        label = runtime_sessions.project_from_cwd(
+            config, "/gone/repos/my-xapp-mobile-client-redesign"
+        )
+        fact = {
+            "fact_id": "prior",
+            "type": "user_message",
+            "at": NOW - 60,
+            "summary": "Keep the tests",
+            "source_session": {"harness": "claude", "sid": "s1"},
+        }
+        semantic_history.update(config, state, label, {"facts": [fact]}, [], now=NOW)
+        runner = mock.Mock(side_effect=self._answer_summary)
+        with self._summary(config, state, runner, lambda _: sys.executable, project=label) as port:
+            selector = terminal_client.get(port, "/api/data").data["sessions"][0]["project"]
+            route = "/api/project-context?" + urlencode({"project": selector})
+            data = terminal_client.get(port, route).data
+            self.assertTrue(data["project"] == selector == label)
+            history = data["semantic"]["history"]
+            self.assertTrue(history["persisted"] and history["mark"]["key"] == selector)
+            self.assertEqual(sum(f["fact_id"] == "prior" for f in data["semantic"]["facts"]), 1)
+            status, _ = self._post(
+                port, None, path=route + "&session=claude:s1&refresh=1&observer_model=1&pause_id=0"
+            )
+            self.assertEqual(status, 200)
+            self.assertEqual(runner.call_count, 1)
+            self.assertTrue(
+                "Synthetic answer" in str(runtime_observer.read_sidecar(config, "claude", "s1"))
+            )
+            with contextlib.redirect_stdout(io.StringIO()):
+                code = terminal_client.run_project(
+                    session="claude:s1", port=port, environ={"COMPASS_HOME": str(config.state_dir)}
+                )
+            self.assertEqual(code, 0)
 
     def _summarize(self, port: int, pause_id: str = "0") -> tuple[int, Any]:
         route = "/api/project-context?project=proj&session=claude:s1&refresh=1&observer_model=1"

@@ -43,6 +43,7 @@ from .patterns import (
 )
 from .recognizers import (
     _curl_secret_matches,
+    _decoded_requests,
     _needs_secret_scan,
     _secret_matches,
 )
@@ -128,7 +129,7 @@ def _cue_matches(
             )
         )
     )
-    lex = transformed or "--" in text or "-p" in text
+    lex = transformed or "--" in text or "-p" in text or "-a" in text
     if not lex and not assignments:
         return []
     view = _cue_view(text)
@@ -163,6 +164,10 @@ def _cue_matches(
                 )
                 for s in _discover_cues(attribute, inner, aliases)
             )
+    # Assignment runs and decoded commands can register the same echo.
+    # Keep its first position, as the command scrubber does.
+    if aliases:
+        aliases[:] = dict.fromkeys(aliases)
     return found
 
 
@@ -273,11 +278,12 @@ def _discover_cues(
                         if view(at, at + 1) == "+":
                             chars[at] = " "
         plain = "".join(chars)
-    if not mixed_form and not _new_cue(view):
-        return []
-    matches = _secret_matches(plain, source_slice=view) if _needs_secret_scan(plain) else []
-    matches.extend(_additional_matches(plain))
-    matches.extend(_curl_secret_matches(plain, source_slice=view))
+    if mixed_form or _new_cue(view) or "aws_secret_access_key" in plain.lower():
+        matches = _secret_matches(plain, source_slice=view) if _needs_secret_scan(plain) else []
+        matches.extend(_additional_matches(plain))
+        matches.extend(_curl_secret_matches(plain, source_slice=view))
+    else:
+        matches = list(_decoded_requests(plain))
     intervals = []
     tails: dict[int, int] = {}
     adjacent: dict[int, list[tuple[int, int]]] = {}
@@ -513,6 +519,7 @@ def _long_markup_matches(text: str) -> list[_SecretSpan]:
 class _Recognition:
     def __init__(self, text: str, *, earlier: bool = False) -> None:
         self.text = text
+        self.is_earlier = earlier
         self.inner: list[tuple[str, str]] = []
         self.mapped: list[_SecretSpan] = []
         self.commands: list[_SecretSpan] = []

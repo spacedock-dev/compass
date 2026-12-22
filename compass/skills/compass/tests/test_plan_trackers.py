@@ -1878,6 +1878,14 @@ class TrackerStatusDiagnosisTest(TrackerTestCase):
             )
         )
 
+    def test_a_reader_sees_neighbours_and_options_that_take_a_file_or_stdin(self) -> None:
+        target, valid = self.planted_record()
+        labels = ["Ready", "Ops --service-key-file", "Ops --password-stdin", "Done"]
+        target.write_text(json.dumps({**valid, "unmapped": labels}))
+        statuses = json.loads(self.diagnose(as_json=True))["plan"]["trackers"][0]["statuses"]
+        self.assertIsNotNone(statuses)
+        self.assertEqual(statuses["unmapped"], labels)
+
     def test_a_reader_keeps_neighbouring_statuses_when_a_compound_flag_is_screened(self) -> None:
         for flag in (
             "service-auth-key",

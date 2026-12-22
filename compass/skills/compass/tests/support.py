@@ -715,6 +715,29 @@ class _RefusedRunnerShutdown(threading.Event):
         )
 
 
+def fail_on_unsafe_worker_prompts() -> None:
+    """An exception on a job thread otherwise only writes to stderr."""
+    run = unittest.TestCase.run
+
+    @functools.wraps(run)
+    def guarded(
+        case: unittest.TestCase, result: unittest.TestResult | None = None
+    ) -> unittest.TestResult | None:
+        previous = threading.excepthook
+
+        def report(args: threading.ExceptHookArgs) -> None:
+            if isinstance(args.exc_value, observer.UnredactedPromptError):
+                # Keep neither the worker traceback nor its prompt alive.
+                case.addCleanup(case.fail, "unredacted model prompt in a worker")
+            else:
+                previous(args)
+
+        with mock.patch.object(threading, "excepthook", report):
+            return run(case, result)
+
+    mock.patch.object(unittest.TestCase, "run", guarded).start()
+
+
 def forbid_runner_shutdown() -> bool:
     """Make the real `supervise._SHUTDOWN` impossible to set for the life of this process.
 

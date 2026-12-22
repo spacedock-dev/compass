@@ -13,6 +13,7 @@ from .direction import (
     _direction_paths,
 )
 from .flags import (
+    _ADDITIONAL_START,
     _FLAG_INVISIBLE,
     _FLAG_TAGS,
     _MASK_ASSIGNMENT_NAME,
@@ -29,6 +30,7 @@ from .patterns import (
     _AUTH_CREDENTIAL_WORD,
     _AUTH_HEADERS,
     _AUTH_PLACEHOLDER,
+    _BREAK_CHARS,
     _CODE_VALUE_RE,
     _MASK_AUTH_SCHEMES,
     _MASK_PROSE_LINE_BREAK,
@@ -158,6 +160,23 @@ def _prose_controls(text: str) -> str:
     )
 
 
+_LINE_END_OPERAND = re.compile(
+    rf"""(?:,[ \t]*+|'[^'{_BREAK_CHARS}]*+|"[^"{_BREAK_CHARS}]*+)(?=[{_BREAK_CHARS}])"""
+)
+
+
+def _direction_prior(context: str, found: list[_SecretSpan]) -> str:
+    # A second scan after whitespace collapse would reopen an unfinished
+    # quote or take the next instruction as a comma operand.
+    if "--" in context and _MASK_PROSE_LINE_BREAK.search(context):
+        found.extend(
+            _secret_span(*operand.span(), _SECRET_MARKER, contextual=True)
+            for flag in _ADDITIONAL_START.finditer(context)
+            if (operand := _LINE_END_OPERAND.match(context, flag.end()))
+        )
+    return " ".join(_write_marked(context, found).split())
+
+
 def mask_prose(
     text: str,
     *,
@@ -275,7 +294,7 @@ def mask_prose(
         )
     # Retain the old prose evidence before adding spans from the original
     # joins. An invisible join can disappear entirely in the model view.
-    prior = " ".join(_write_marked(context, found).split()) if direction else ""
+    prior = _direction_prior(context, found) if direction else ""
     found.extend(wraps)
     earlier = found.copy() if prior else []
     _prose_joins(
@@ -301,7 +320,35 @@ def _prose_userinfo_matches(context: str) -> list[_SecretSpan]:
     return found
 
 
+def _complete_fields(
+    token_lines: list[list[tuple[int, int, str]]], bodies: list[tuple[int, int]], marker: str
+) -> set[int]:
+    # Require a recorded body and a visible terminator. A title-case
+    # word can still be the second half of an unquoted value.
+    body_ends = {end for _, end in bodies}
+    complete: set[int] = set()
+    for line in token_lines[:-1]:
+        first, last, word = line[-1]
+        for suffix in ("'/>", '"/>', "]]></password>", "'", '"'):
+            if word.endswith(suffix) and (
+                last - len(suffix) in body_ends or (marker != _SECRET_MARKER and marker in word)
+            ):
+                complete.add(last)
+                break
+        if (
+            ";" in word
+            and re.fullmatch(r"(?i)(?:region|accountname)=[a-z]{1,15}", word.rsplit(";", 1)[1])
+            and (
+                first + word.rfind(";") in body_ends
+                or (marker != _SECRET_MARKER and marker in word)
+            )
+        ):
+            complete.add(last)
+    return complete
+
+
 def _prose_wraps(
+    complete: set[int],
     token_lines: list[list[tuple[int, int, str]]],
     found: list[_SecretSpan],
     wraps: list[_SecretSpan],
@@ -310,15 +357,32 @@ def _prose_wraps(
     # Over the lines with words, so a blank line between the halves is no gap.
     for above, below in itertools.pairwise([line for line in token_lines if line]):
         if above and below and not _MASK_HEADER_ALONE.fullmatch(above[-1][2]):
-            joined = above[-1][2] + below[0][2]
+            # A complete pasted field can match on its own. Joining
+            # the next sentence to it would hide both the label and
+            # the first word of the sentence as a wrapped credential.
+            word = above[-1][2]
+            marked_assignment = word.endswith((f'="{marker}"', f"='{marker}'"))
+            if (
+                not marked_assignment
+                and len(below) > 1
+                and below[0][2].istitle()
+                and below[0][2].isalpha()
+                and below[1][2][:1].islower()
+                and above[-1][1] in complete
+                and (
+                    _redaction_spans(word, joined_words=True)
+                    or _cue_matches(word, legacy_only=True)
+                )
+            ):
+                continue
+            joined = word + below[0][2]
             if matches := _redaction_spans(joined, joined_words=True):
                 # A complete quoted assignment may already have been masked
                 # during extraction. Its marker alone cannot justify taking
                 # the first word of the next line on the second pass.
-                word = above[-1][2]
                 following = below[0][2].lower()
                 if (
-                    word.endswith((f'="{marker}"', f"='{marker}'"))
+                    marked_assignment
                     and all(span.last <= len(word) for span in matches)
                     and following[0].isalpha()
                     and all(ch.isalpha() or unicodedata.category(ch) == "So" for ch in following)
@@ -368,7 +432,8 @@ def _prose_secret_matches(
             body_last = max(body_last, bodies[cursor][1])
             cursor += 1
         covered.append(body_last > first or _SECRET_MARKER in word or marker in word)
-    _prose_wraps(token_lines, found, wraps, marker)
+    complete = _complete_fields(token_lines, bodies, marker)
+    _prose_wraps(complete, token_lines, found, wraps, marker)
     words: list[str] = []
     word_index = 0
     header = scheme_next = unshaped_header = False

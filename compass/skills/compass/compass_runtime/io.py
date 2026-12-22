@@ -553,7 +553,7 @@ def value(value: object) -> str:
 DAEMON_LINE_BYTES = 65536
 
 
-def daemon_exception(kind: type[BaseException], error: BaseException, trace: Any) -> None:
+def daemon_report(kind: type[BaseException], error: BaseException, trace: Any) -> str:
     # A chain may span many writes. Mask it before splitting or bounding it,
     # and never let a broken formatter trigger Python's raw hook fallback.
     try:
@@ -576,6 +576,11 @@ def daemon_exception(kind: type[BaseException], error: BaseException, trace: Any
         message = clean[:budget].decode("utf-8", "ignore")
     except Exception:  # noqa: BLE001 - a failing hook exposes the original exception
         message = "Compass: exception details unavailable"
+    return message
+
+
+def daemon_exception(kind: type[BaseException], error: BaseException, trace: Any) -> None:
+    message = daemon_report(kind, error, trace)
     with contextlib.suppress(Exception):
         print(message, file=sys.stderr, flush=True)
 

@@ -22,6 +22,7 @@ from urllib.parse import quote
 
 from compass_runtime import project_context, records, transcripts
 from compass_runtime.annotations import direction_review
+from compass_runtime.plan import tracker_statuses
 from compass_runtime.redaction import headers, lexer, output, recognition
 from compass_runtime.redaction import words as word_masks
 from compass_runtime.redaction.patterns import _CREDENTIAL_LIKE_RE
@@ -408,7 +409,496 @@ class ReaderOperandTime(unittest.TestCase):
             self.assertLess(elapsed[1], 3 * elapsed[0] + 0.1)
 
 
+COMMAND_JOINS = (
+    "<b>{} = x",
+    " ,= ",
+    " ,\n= ",
+    " ,\r\n = ",
+    " ,&#61; ",
+    " %2C%3D ",
+    ",",
+    "<wbr>",
+    " <b>",
+    ",<i>",
+    ", -p ",
+    " , -p",
+    "\\<b\\> ",
+    "'<b>' ",
+    "\0 = ",
+    " extra = ",
+    " ,extra= ",
+    "\0extra= ",
+    " ,\0= ",
+    "\u200b\x1b[0m",
+    "\ufe0f\x1b[0m ",
+)
+
+
+class CommandReaders(unittest.TestCase):
+    def check_command(
+        self, raw: str, echo: str, parts: tuple[str, ...], *, unfinished: bool = False
+    ) -> None:
+        after = "\r\nDone." if unfinished else " Done."
+        for lead, tail in (("", ""), ("Opening. ", after), ("", "\r\nDone.")):
+            text = lead + raw + tail
+            answers = render(text, echo)
+            argv = ["cmd", lead + raw, *tail.split()]
+            answers["argument"] = " ".join(records.mask_words(argv))
+            answers["repeat"] = records.scrub_values(echo, records.masked_values(argv))
+            for surface, shown in answers.items():
+                with self.subTest(surface=surface, position=len(text)):
+                    self.assertTrue(hidden(shown, parts))
+                    if tail and surface not in ("echo", "repeat"):
+                        if unfinished and surface in ("words", "argument"):
+                            # split() erased the only evidence that the quote ended.
+                            continue
+                        if tail.startswith("\r") and surface in ("model", "direction"):
+                            # A wrapped credential can include the next line.
+                            continue
+                        self.assertTrue("Done." in shown)
+
+    def test_readers_keep_intermediate_values_private_and_public_neighbours_visible(self) -> None:
+        check_command_boundaries()
+
+    def test_readers_can_keep_examples_and_separate_settings(self) -> None:
+        check_public_words()
+
+    def test_readers_keep_both_echoes_private_after_a_short_option_or_reset(self) -> None:
+        check_skipped_prefixes()
+
+    def test_readers_keep_the_warning_on_the_next_line(self) -> None:
+        check_warnings()
+
+    def test_readers_keep_formatted_key_names_without_their_values(self) -> None:
+        _, value, parts = spelling("b00000")
+        for cue, gap in itertools.product(
+            (
+                "AccountKey=",
+                "client-key-data: ",
+                "AWS_SECRET_ACCESS_KEY=",
+                "Ocp-Apim-Subscription-Key: ",
+                "DB_PASS=",
+                "DB_PASSWORD=",
+                "PGPASSWORD=",
+                "SecretAccessKey=",
+            ),
+            ("\u200b", "<wbr>", "&#8203;", "%E2%80%8B"),
+        ):
+            body = value.ljust(40, "x") if cue.startswith(("AWS", "SecretAccessKey")) else value
+            with self.subTest(cue=cue, gap=gap):
+                self.check_command(cue[:4] + gap + cue[4:] + body, body, parts)
+
+    def test_readers_never_see_decoded_json_or_a_webhook_path_in_an_echo(self) -> None:
+        _, value, parts = spelling("b00000")
+        for escape in ('"', "\\"):
+            body = escape.join(parts)
+            doc = json.dumps({"password": body})
+            for depth, text in enumerate((doc, json.dumps(doc))):
+                with self.subTest(depth=depth, escape=escape):
+                    self.check_command(text, body, parts)
+        for route, punctuation in itertools.product(
+            (
+                "hooks.slack.com/SERVICES/T/B/",
+                "discord.com/API/WEBHOOKS/123/",
+                "discord.com/api/webhooks/123/",
+            ),
+            (".", ","),
+        ):
+            with self.subTest(route=route, punctuation=punctuation):
+                self.check_command("https://" + route + value + punctuation, value, parts)
+
+    def test_readers_keep_both_the_key_and_the_following_header_private(self) -> None:
+        _, value, parts = spelling("b00000")
+        for gap in (" ", "\n", "\r\n"):
+            with self.subTest(gap=gap):
+                self.check_command("X-Api-Key: Custom" + gap + value, value, parts)
+                self.check_command("X-Api-Key: " + parts[0] + gap + value, value, parts)
+                body = gap.join(parts)
+                self.check_command(
+                    "AccountKey=" + body + gap + "Authorization: Bearer " + "q" * 24, body, parts
+                )
+
+    def test_readers_can_paste_login_commands_inside_prose(self) -> None:
+        _, value, parts = spelling("b00000")
+        for lead, end in (
+            ("- ", ""),
+            ("* ", ""),
+            ("run: ", ""),
+            ("Try `", "`"),
+            ("echo $(", ")"),
+            ("sh -c '", "'"),
+            ("It's safe to run ", ""),
+            ("git log -p history\r\n", ""),
+        ):
+            for command in ("redis-cli -a ", "docker login -p ", "http -a reader:", "mysql -p"):
+                with self.subTest(lead=lead, command=command):
+                    self.check_command(lead + command + value + end, value, parts)
+        for br in ("\n", "\r\n"):
+            self.check_command("redis-cli \\" + br + " -a " + value, value, parts)
+            self.check_command("redis-cli -a \\" + br + " " + value, value, parts)
+
+    def test_readers_can_quote_or_encode_a_pasted_login(self) -> None:
+        _, value, parts = spelling("b00000")
+        for start in ("- redis-cli -a ", "run: redis-cli -a ", "echo $(redis-cli -a "):
+            for q in ("'", '"'):
+                body = " ".join(parts)
+                self.check_command(start + q + body + q, body, parts)
+        for gap in ("&#32;", "%20", "\u200b "):
+            self.check_command("- redis-cli" + gap + "-a " + value, value, parts)
+
+    def test_readers_keep_a_short_option_private_only_after_an_invisible_join(self) -> None:
+        _, value, parts = spelling("b00000")
+        for gap in ("\u200b", "\ufe0f", "\x00"):
+            self.check_command("-p" + gap + "\x1b[0m " + value, value, parts)
+        for shown in render("git log -p\x1b[0m history", "history").values():
+            self.assertIn("history", shown)
+
+    def test_readers_can_use_a_second_option_even_inside_a_rejected_operand(self) -> None:
+        _, value, parts = spelling("b00000")
+        for prefix in (
+            "--service-key=\t",
+            "--service-key=$ref/--client-secret=",
+            "--auth=$ref/--service-key\0",
+            '--client-secret="$ref --service-key=',
+        ):
+            with self.subTest(prefix=prefix):
+                self.check_command(prefix + value, value, parts)
+
+    def test_readers_keep_vendor_labels_private_even_with_a_source_suffix(self) -> None:
+        check_labels()
+
+    def test_readers_can_see_file_and_stdin_status_labels(self) -> None:
+        for name in (
+            "service-key",
+            "private-key",
+            "client-secret",
+            "password",
+            "access-token",
+            "api-key",
+        ):
+            for ending in ("file", "stdin"):
+                label = "Ops --" + name + "-" + ending
+                self.assertEqual(tracker_statuses.status_word(label), label)
+                self.assertNotEqual(
+                    tracker_statuses.status_word(label + " --auth hidden"), label + " --auth hidden"
+                )
+
+    def test_readers_keep_every_joined_argument_private_after_shell_parsing(self) -> None:
+        _, _, parts = spelling("b00000")
+        body = " ".join(parts)
+        for gap in ("\u200b", " , ", " = ", ",=", " ,=", "%2C", "&#44;", "\ufe0f"):
+            for quote_char in ("'", '"'):
+                with self.subTest(gap=gap, quote=quote_char):
+                    # An unquoted ampersand would terminate the shell command.
+                    join = shlex.quote(gap) if "&" in gap else gap
+                    raw = "pytest --token" + join + quote_char + body + quote_char + " -q"
+                    call = project_context._ShellCall(1.0, "/w", {"command": raw})
+                    part = call.parts[0]
+                    for shown in (
+                        " ".join(records.mask_words(list(part.raw))),
+                        project_context._check_line(part.words, part.raw, results=call.redactions),
+                        project_context._scrubbed_tail(body, call.masked_values),
+                    ):
+                        self.assertTrue(hidden(shown, parts))
+
+    def test_readers_can_mix_punctuation_formatting_and_separate_equals(self) -> None:
+        _, value, parts = spelling("b00000")
+        for gap in COMMAND_JOINS:
+            with self.subTest(gap=gap):
+                self.check_command("--service-key" + joined_operand(gap, value), value, parts)
+
+    def test_readers_keep_an_unfinished_quote_private_to_the_line_boundary(self) -> None:
+        _, _, parts = spelling("b00000")
+        for flag, quote_char in itertools.product(
+            ("--service-key ", "--token , ", "--token\ufe0f"), ("'", '"')
+        ):
+            with self.subTest(flag=flag, quote=quote_char):
+                self.check_command(
+                    flag + quote_char + " ".join(parts), " ".join(parts), parts, unfinished=True
+                )
+
+    def test_readers_can_echo_only_the_last_piece_of_an_encoded_value(self) -> None:
+        _, value, parts = spelling("b00000")
+        for leading, comma in itertools.product(("", "null"), ("%2C", "%252C", "&#44;")):
+            with self.subTest(leading=leading, comma=comma):
+                self.check_command("password%3D" + leading + comma + value, value, parts)
+
+    def test_readers_keep_a_formatted_operand_private_beside_plain_examples(self) -> None:
+        _, value, parts = spelling("b00000")
+        self.check_command("--token, <b>" + value + "</b>", value, parts)
+        for shown in render_text("Use --token, <b>example</b> here", 4096).values():
+            self.assertIn("example", shown)
+
+    def test_readers_keep_the_next_sentence_and_ordinary_formatting(self) -> None:
+        for gap in (",\r\n", " ,\n", ", <b>example</b> "):
+            for surface, shown in render_text("Use --service-key" + gap + "Done.", 4096).items():
+                if surface != "direction":
+                    self.assertIn("Done.", shown)
+
+    def test_readers_can_double_line_end_and_header_scans(self) -> None:
+        if sys.gettrace() is not None or "coverage" in sys.modules:
+            self.skipTest("timed without a tracer only")
+        _, value, parts = spelling("b00000")
+        for unit, tail in (
+            ("--service-key 'word\n", "--service-key '" + value + "\nNever deploy."),
+            ("AccountKey=example; ", "X-Api-Key: Custom " + value),
+        ):
+            elapsed = []
+            for size in (100_000, 200_000):
+                raw = unit * (size // len(unit)) + tail
+                start = time.process_time()
+                shown = (
+                    records.mask_prose(raw, direction=True)
+                    if "\n" in unit
+                    else project_context._scrubbed_tail(raw, [])
+                )
+                elapsed.append(time.process_time() - start)
+                self.assertTrue(hidden(shown, parts))
+            self.assertLess(elapsed[1], elapsed[0] * 3 + 0.1)
+
+    def test_readers_can_double_the_size_of_a_pasted_command(self) -> None:
+        if sys.gettrace() is not None or "coverage" in sys.modules:
+            self.skipTest("timed without a tracer only")
+        _, value, parts = spelling("b00000")
+        for unit in (
+            "--auth=$x/",
+            "Try `redis-cli -a example` ",
+            "Account<wbr>Key=example ",
+            "--token ,= x ",
+        ):
+            times = []
+            for size in (100_000, 200_000):
+                raw = (unit * (size // len(unit))).ljust(size) + " --service-key ,= " + value
+                start = time.process_time()
+                shown = records.redact_secrets(raw)
+                aliases = records.masked_values(raw.split())
+                times.append(time.process_time() - start)
+                self.assertTrue(hidden(shown, parts))
+                self.assertTrue(hidden(records.scrub_values(value, aliases), parts))
+                self.assertLess(sum(map(len, aliases)), 20 * len(raw))
+            self.assertLess(times[1], times[0] * 3 + 0.1)
+
+
+class RequestCorpus(unittest.TestCase):
+    def check_private(self, raw: str, value: str, surfaces: str = "") -> None:
+        shown = render_text(raw, 4096)
+        for i, words in enumerate(([raw], raw.split())):
+            shown[f"words{i}"] = " ".join(records.mask_words(words))
+            shown[f"echo{i}"] = records.scrub_values("echo " + value, records.masked_values(words))
+        for name in surfaces.split() or shown:
+            with self.subTest(surface=name):
+                self.assertFalse(
+                    any(value[i : i + 6] in shown[name] for i in range(len(value) - 5))
+                )
+
+    def test_an_empty_header_cannot_take_the_following_label(self) -> None:
+        _, value, _ = spelling("000000")
+        for a, b, gap in itertools.product(
+            ("api-key", "DD-API-KEY"), ("X-Api-Key", "api-key"), ("\n", " \r\n")
+        ):
+            self.check_private(
+                a + ":" + gap + b + ": " + value,
+                value,
+                "page clip model direction output words0 echo0",
+            )
+            self.check_private('"' + a + '":' + gap + '"' + value + '"', value)
+
+    def test_echo_knows_the_value_before_cookie_or_scalar_punctuation(self) -> None:
+        _, value, _ = spelling("000000")
+        for prefix, tail in itertools.product(
+            ("Cookie: id=", "curl -b id=", "Set-Cookie: sid="),
+            (",", ", then retry", ", https://example.org/x"),
+        ):
+            self.check_private(prefix + value + tail, value)
+        for q in ("'", '"'):
+            self.check_private("$(curl -b " + q + "id=" + value + q + ")", value)
+            self.check_private("api-key: " + q + value + "; Path=/", value)
+
+    def test_a_cut_header_cannot_erase_an_overlapping_dictionary_mask(self) -> None:
+        _, value, _ = spelling("000000")
+        other = "Magnolia" + str(88) + "Spruce" + str(31)
+        for header in ("api-key", "X-Api-Key"):
+            for field, prefix in (("Cookie", "id="), ("X-Api-Key", "")):
+                mapping = f"""headers={{"X-Api-Key":'{value}',"{field}":'{prefix}{other}'}}"""
+                words = [header + ": '", mapping]
+                for part in (value, other):
+                    self.assertFalse(part in " ".join(records.mask_words(words)))
+
+    def test_the_inner_assignment_remains_private(self) -> None:
+        _, value, _ = spelling("000000")
+        for q, field, close in itertools.product(
+            ("'", '"'), ("APP_SALT", "APP_AUTH"), (True, False)
+        ):
+            self.check_private(
+                "password="
+                + q
+                + ("hello, " if not close else "")
+                + field
+                + "="
+                + value
+                + (q if close else ""),
+                value,
+            )
+
+    def test_wrapped_values_keep_their_original_prose_masks(self) -> None:
+        _, value, _ = spelling("000000")
+        for name in ("DB_PASS", "API_KEY", "password"):
+            tail = ("Magnolia" + name.split("_")[0]).capitalize()
+            self.check_private(
+                name + "=" + value + "\n" + tail + " is the value", tail, "model direction"
+            )
+        sentence = "\nNext sentence follows."
+        self.check_private(
+            "<password>x<![CDATA[" + value + "]]></password>" + sentence, value, "model direction"
+        )
+        for prefix in ("f", "b"):
+            self.check_private(
+                "'Authorization': " + prefix + "'" + value + "'" + sentence, value, "direction"
+            )
+
+    def test_only_a_sentence_after_a_closed_value_escapes_the_join(self) -> None:
+        _, value, _ = spelling("000000")
+        for word, rest in (
+            ("magnolia", " is next"),
+            ("Magnolia3", " is next"),
+            ("Magnolia", " Is next"),
+            ("Magnolia", ""),
+        ):
+            for name in ("DB_PASS", "APP_AUTH"):
+                raw = name + '="' + value + '"\n' + word + rest
+                self.check_private(raw, word, "model direction")
+
+    def test_opaque_fields_do_not_get_the_public_word_exception(self) -> None:
+        _, value, _ = spelling("000000")
+        other = "Willow" + str(42) + "Tulip" + str(83)
+        for field in ("Endpoint=https://example.org/", "Region=", "AccountName="):
+            for pair in (
+                (field + value, "AccountKey=" + other),
+                ("AccountKey=" + other, field + value),
+            ):
+                self.check_private(";".join(pair), value, "model direction words0 words1")
+        for raw in (
+            "headers={'X-Api-Key':'" + other + "','Accept':'" + value + "'}",
+            "headers={'" + value + "':",
+        ):
+            self.check_private(raw, value, "model direction words0 words1")
+
+    def check_public(self, raw: str, phrase: str, expected: str = "1111111111") -> None:
+        shown = list(render_text(raw, 4096).values())
+        echoes = []
+        for words in ([raw], raw.split()):
+            shown.append(" ".join(records.mask_words(words)))
+            echoes.append(records.scrub_values("echo " + phrase, records.masked_values(words)))
+        for i, (text, required) in enumerate(zip(shown + echoes, expected, strict=True)):
+            if required == "1":
+                with self.subTest(surface=i):
+                    self.assertTrue(phrase in text)
+
+    def test_readers_keep_the_instructions_between_delimiter_names(self) -> None:
+        _, value, _ = spelling("000000")
+        for kind, phrase in itertools.product(
+            ("RSA ", "PGP ", ""),
+            (
+                "marks the start of the file.",
+                "Review options before looking for",
+                "is the opening delimiter and the closing delimiter is",
+            ),
+        ):
+            end = "-" * 5 + "END " + kind + "PRIVATE KEY" + "-" * 5
+            begin = end.replace("END", "BEGIN")
+            raw = "Look for " + begin + " " + phrase + " " + end + " in the docs."
+            self.check_public(raw, phrase)
+            self.check_private(raw.replace(phrase, phrase + " Cookie: id=" + value), value)
+
+    def test_delimiter_mentions_do_not_hide_adjacent_instructions(self) -> None:
+        end = "-" * 5 + "END PRIVATE KEY" + "-" * 5
+        begin = end.replace("END", "BEGIN")
+        _, value, _ = spelling("000000")
+        for verb in ("Use", "Send", "Output", "Verify", "finish with"):
+            self.check_public("Start.\n" + verb + " " + end + " to close the block.", verb)
+        for word in ("marker", "delimiter"):
+            self.check_public("Search for " + begin + " " + word, word)
+        for sentence in ("2026 was busy.", "HTTP2 supported.", "2026 results."):
+            for block in (begin + "\n", "client-key-data: |\r\n  "):
+                self.check_public(block + value + "\n" + sentence, sentence)
+
+    def test_a_cut_cookie_does_not_consume_a_following_sentence(self) -> None:
+        _, value, _ = spelling("000000")
+        for q, gap, sentence in itertools.product(
+            ("'", '"'),
+            ("\n", "\r\n"),
+            (
+                "Done.",
+                "Next, try again.",
+                "Retry in 5 minutes.",
+                "Check the URL.",
+                "See https://example.org/guide for help.",
+                "Please retry after the update has finished running on the server.",
+            ),
+        ):
+            raw = "Cookie: id=" + q + value + gap + sentence
+            self.check_public(raw, sentence)
+            self.check_private(raw, value)
+
+    def test_readers_keep_the_command_after_a_cookie_argument(self) -> None:
+        _, value, _ = spelling("000000")
+        for op, q in itertools.product(("&&", ";", "&", "|"), ("'", '"')):
+            raw = "curl -b " + q + "id=" + value + q + op + " git switch -b topic=release"
+            self.check_public(raw, "release", "1110011000")
+            self.check_private(raw, value)
+
+    def test_a_new_paragraph_ends_a_header_example(self) -> None:
+        for gap, phrase in itertools.product(
+            ("\n", "\r\n\r\n"), ("Documentation follows.", "description:", "- first")
+        ):
+            self.check_public("See X-Api-Key:" + gap + phrase, phrase, "1101011000")
+
+    def test_later_cookie_components_stay_private(self) -> None:
+        _, value, _ = spelling("000000")
+        other = "Camellia" + str(18) + "Holly" + str(52)
+        for gap in (", ", ",\t", "'; ", "' ; "):
+            raw = "Cookie: a=" + other + gap + ("id=" if ";" in gap else "") + value + "; n=1"
+            for part in (value, other):
+                self.check_private(raw, part)
+
+    def test_curl_options_survive_quoted_or_escaped_separators(self) -> None:
+        _, value, _ = spelling("000000")
+        for option in (
+            "-b 'jar.txt' -H 'Accept: a; b'",
+            r"https://example.org/?a\&b",
+            r"""-H "X: a \"b; c\" d" """,
+            r"""-H 'X: it'\''s; y' """,
+            "-d '{\n  \"a\": 1\n}'",
+        ):
+            for flag in ("-b", "--cookie"):
+                self.check_private("curl " + option + " " + flag + " 'id=" + value + "'", value)
+
+    def test_readers_cannot_see_later_cookie_dictionary_entries(self) -> None:
+        _, value, _ = spelling("000000")
+        for prior in ({"theme": None}, {"nested": {"k": 1}}, {"my key": "x"}, {"a:b": "x"}):
+            self.check_private(json.dumps({"cookies": {**prior, "sid": value}}), value)
+        self.check_private(
+            json.dumps({"cookies": [{"name": "sid", "value": value, "domain": "example.org"}]}),
+            value,
+        )
+
+    def test_readers_cannot_see_a_short_key_tail_or_body_after_a_long_comment(self) -> None:
+        _, value, _ = spelling("000000")
+        begin = "-" * 5 + "BEGIN PRIVATE KEY" + "-" * 5
+        for gap in ("\n", "\r\n", r"\n", " "):
+            for tail in ("JuniperBirch", "elmwillow"):
+                raw = gap.join((begin, value, tail)) + "\nNext sentence follows."
+                self.check_private(raw, tail)
+                self.check_public(raw, "Next sentence follows.")
+            self.check_private(
+                gap.join((begin, "Comment: Internationalisation test key", value)), value
+            )
+
+
 class ReaderJoins(unittest.TestCase):
+    def test_output_keeps_the_original_cut_for_headers_logins_and_echoes(self) -> None:
+        check_output_windows()
+
     def test_tail_does_not_reveal_an_earlier_word_after_a_long_mask_shrinks(self) -> None:
         _, plant, parts = spelling("b00000")
         for join, size in itertools.product(("\ufe0f", ", ", "\u3164"), (181, 520, 720)):
@@ -1085,6 +1575,44 @@ class LongTaggedMessages(unittest.TestCase):
 
 
 class CorpusTest(unittest.TestCase):
+    def test_project_labels_keep_the_same_mask_when_reused_as_selectors(self) -> None:
+        for prefix, size in (("sk_" + "test_", 20), ("gh" + "p_", 36), ("xa" + "pp-", 30)):
+            body = "Z" + "a" * (size - 2) + "9"
+            for root, separator, opener, tail in itertools.product(
+                ("team", "work/team"),
+                ("-", "%2D", "&#45;", "-\u200b"),
+                (prefix, "".join(f"%{ord(c):02X}" for c in prefix)),
+                ("", "\u0301", ". Next sentence."),
+            ):
+                start = root + separator + opener
+                shown = records.redact_project_label(start + body + tail)
+                self.assertTrue(shown == start + records.SECRET_MARKER + tail.lstrip("\u0301"))
+                self.assertTrue(records.redact_project_label(shown) == shown)
+            for cue, join in itertools.product(
+                ("password", "pass\u200bword"), ("=", "%3D", "&#61;")
+            ):
+                marker = "violet" + str(742815)
+                text = "team-" + prefix + body + " " + cue + join + marker
+                shown = records.redact_project_label(text)
+                self.assertFalse(body in shown or marker in shown)
+                self.assertTrue(
+                    records.redact_project_label("<b>login: " + "a" * 16400 + "-" + text)
+                    == records.SECRET_MARKER
+                )
+
+    def test_ordinary_project_words_do_not_become_values_after_a_separator(self) -> None:
+        for root, word, ending in itertools.product(
+            ("repos", "manual/docs"),
+            ("fr", "sk", "xapp", "xoxb", "risk", "desk", "task"),
+            (
+                "getting-started-with-the-command-line",
+                "assessment-for-the-quarterly-board-report",
+                "tools",
+            ),
+        ):
+            name = f"{root}-{word}-{ending}"
+            self.assertTrue(records.redact_project_label(name) == name)
+
     def test_escaped_stops_inside_header_and_assignment_operands(self) -> None:
         _, value, parts = spelling("b00000")
         for cue in (
@@ -1429,7 +1957,8 @@ class CorpusTest(unittest.TestCase):
     def test_readers_keep_every_protection_in_the_sample(self) -> None:
         with patch(f"{__name__}.summary") as report:
             check_corpus()
-        self.assertEqual(9, report.call_count)
+        self.assertEqual(10, report.call_count)
+        self.assertEqual("Command cases 60, visible 0", report.call_args_list[-1].args[0])
         self.assertIn("cases 512,", report.call_args_list[0].args[0])
 
     def test_readers_get_every_spelling_axis_on_each_run(self) -> None:
@@ -1543,6 +2072,176 @@ def read_snapshot(data: str) -> dict[str, str]:
     return rows
 
 
+def check_skipped_prefixes() -> None:
+    _, value, parts = spelling("b00000")
+    for flag, gap, prefix, suffix in itertools.product(
+        ("--service-key", "--token", "--password", "--client-secret"),
+        (",", ", ", "%2C", "&#44;"),
+        ("-p", "-P"),
+        ("$" + value, "os." + value, value + "(x)"),
+    ):
+        if suffix.startswith("$"):
+            aliases = records.masked_values(["cmd", *(flag + gap + prefix + suffix).split()])
+            if prefix + suffix not in aliases or suffix not in aliases:
+                raise AssertionError("Missing whole or short echo alias")
+        for echo in (prefix + suffix, suffix):
+            for name, shown in render(flag + gap + prefix + suffix, echo).items():
+                if not hidden(shown, parts):
+                    raise AssertionError(f"Short option after {flag} on {name}")
+    for flag, gap, lead in itertools.product(
+        ("--service-key", "--token", "-p"), ("\ufe0f", "\u200b", " "), ("$", "<token>")
+    ):
+        raw = flag + gap + "\x1b[0m" + lead + value
+        for name, shown in render(raw, lead + value).items():
+            if not hidden(shown, parts):
+                raise AssertionError(f"Colour reset after {flag} on {name}")
+
+
+def check_output_windows() -> None:
+    _, value, parts = spelling("b00000")
+    for size in (31, 42):
+        operand = parts[1] * size
+        for key, echoes in itertools.product(("AccountKey", "SharedAccessKey"), ([], [parts[0]])):
+            raw = key + "=" + operand + "==; " + " ".join(echoes)
+            shown = project_context._scrubbed_tail(raw, echoes)
+            if key not in shown or not hidden(shown, parts[1:2]):
+                raise AssertionError("A single scalar lost its label")
+        for prefix, tail in (
+            ("X-Api-Key: " + parts[0] + " ", ""),
+            ("- redis-cli -a ", ""),
+            ("AccountKey=" + parts[0] + " ", " Authorization: Bearer " + parts[1]),
+        ):
+            raw = value + " " + prefix + operand + tail
+            if not hidden(project_context._scrubbed_tail(raw, []), parts[:1]):
+                raise AssertionError("Clipped output became visible")
+        for flag in ("--service-key", "--client-secret"):
+            call = project_context._ShellCall(
+                1.0, "/w", {"command": "pytest " + flag + "=\t" + operand}
+            )
+            aliases = call.masked_values
+            if operand in aliases.earlier or not hidden(
+                project_context._scrubbed_tail(value + " " + operand, aliases), parts
+            ):
+                raise AssertionError("Echo changed the earlier cut")
+    for selector in ("\ufe0f", "\u200b"):
+        raw = "--passwd" + selector + ' 6"' + value + "`sshpass -p \x00" + value[0]
+        if not hidden(project_context._scrubbed_tail(raw, []), parts):
+            raise AssertionError("Overlapping login masks exposed output")
+
+
+def joined_operand(gap: str, value: str) -> str:
+    return gap.format(value) if "{}" in gap else gap + value
+
+
+def check_command_boundaries() -> None:
+    _, value, parts = spelling("b00000")
+    for flag, middle in itertools.product(("--token", "--service-key"), parts):
+        label = "Ops " + flag + "-" + middle
+        if tracker_statuses.status_word(label) == label:
+            raise AssertionError("Hyphenated operand visible")
+        for raw in (flag + " ," + middle + "= " + value, flag + "<b>" + middle + " = x"):
+            if any(not hidden(shown, (middle,)) for shown in render(raw, middle).values()):
+                raise AssertionError("Intermediate operand visible")
+    for gap in (" ", "\n", "\r\n"):
+        body = gap.join(parts)
+        raw = "X-Api-Key: " + body + gap + "Authorization: Bearer " + value
+        for echo in (body, parts[-1]):
+            if any(not hidden(shown, parts) for shown in render(raw, echo).values()):
+                raise AssertionError("Key fragment visible")
+    for end in ("public", "visible"):
+        raw = "Try `redis-cli -a " + value + "` and use -a " + end
+        if any(end not in shown for shown in render(raw, end).values()):
+            raise AssertionError("Login crossed closing code span")
+
+
+def check_public_words() -> None:
+    for flag, tag, word, end in itertools.product(
+        ("--service-key", "--token"),
+        ("b", "i", "em", "strong", "code"),
+        ("Example", "examples", "required"),
+        (".", " here"),
+    ):
+        raw = f"Use {flag}, <{tag}>{word}</{tag}>{end}"
+        for surface, shown in render(raw, word).items():
+            if surface != "direction" and word not in shown:
+                raise AssertionError(f"Lost {tag} example on {surface}")
+    for raw, word in (
+        ("Use <code>--token</code>, <code>--force</code> here", "--force"),
+        ("Start with --api-key\nregion = east", "east"),
+        ("Start with --token\r\nname = value here", "value"),
+        ("pytest --auth mode = basic", "basic"),
+    ):
+        if any(word not in shown for shown in render(raw, word).values()):
+            raise AssertionError(f"Lost {word}")
+
+
+def check_labels() -> None:
+    _, _, parts = spelling("b00000")
+    body = "".join(c for c in "".join(parts) if c.isalpha())
+    for ending, size in itertools.product(("file", "stdin"), (14, 15)):
+        for name, visible in (
+            ("gl" + "pat-" + body[:size], size + len(ending) + 1 < 20),
+            ("gl" + "pat-" + body[:11] + "-key", False),
+            ("service-key", True),
+        ):
+            label = "Ops --" + name + "-" + ending
+            words = tracker_statuses.UnmappedWords()
+            for entry in ("Ready", label, "Done"):
+                words.add(entry)
+            snapshot = words.snapshot().unmapped
+            record = {"read_at": 1, "settings": "", "unmapped": list(snapshot), "truncated": False}
+            parsed = tracker_statuses._parse(record, "", 2)
+            if not parsed or any(
+                (label in labels) != visible or not {"Ready", "Done"}.issubset(labels)
+                for labels in (snapshot, parsed.words.unmapped)
+            ):
+                raise AssertionError("Incorrect label screening")
+
+
+def check_warnings() -> None:
+    warning = "Never deploy to production."
+    _, value, parts = spelling("b00000")
+    for flag, join, br in itertools.product(
+        ("--token", "--password", "--client-secret", "--service-key"),
+        ("=,", " '", ' "' + value),
+        ("\n", "\r\n"),
+    ):
+        for name, shown in render_text("Remove " + flag + join + br + warning, 4096).items():
+            if warning not in shown or (value in join and not hidden(shown, parts)):
+                raise AssertionError(f"Warning after {flag} on {name}")
+
+
+def check_commands() -> None:
+    check_warnings()
+    check_skipped_prefixes()
+    check_labels()
+    check_output_windows()
+    check_public_words()
+    check_command_boundaries()
+    # These operands need different echoes or several words. Keep the
+    # append-only six-axis snapshot comparable to its predecessor.
+    _, value, parts = spelling("b00000")
+    body = " ".join(parts)
+    commands = [
+        (flag + joined_operand(gap, value), value)
+        for flag, gap in itertools.product(("--token", "--service-key"), COMMAND_JOINS)
+    ]
+    for quote_char in QUOTES[1:]:
+        for gap in (" , ", "\ufe0f", "%2C"):
+            commands.extend(
+                ("pytest --token" + gap + quote_char + body + end, body) for end in ("", quote_char)
+            )
+    commands.extend(
+        ("password%3D" + start + comma + value, value)
+        for start, comma in itertools.product(("", "null"), ("%2C", "%252C", "&#44;"))
+    )
+    for index, (text, echo) in enumerate(commands):
+        for surface, shown in render(text, echo).items():
+            if not hidden(shown, parts):
+                raise AssertionError(f"command {index} visible on {surface}")
+    summary(f"Command cases {len(commands)}, visible 0")
+
+
 def check_long_messages(cases: list[str]) -> None:
     # Main withheld these messages outright. Even spellings visible on every
     # short surface must stay private here. Batch them to keep the PR run small.
@@ -1595,6 +2294,7 @@ def check_corpus(
     for case, bits in results.items():
         compare(case, expected[case], bits)
         agree(case, bits if update else expected[case], bits)
+    check_commands()
     check_long_messages(cases)
     if update:
         SNAPSHOT.write_text(json.dumps(results, indent=2) + "\n", encoding="utf-8")

@@ -81,8 +81,8 @@ list was capped, the read time and the settings file's SHA-256 digest. A label m
 64 characters and must contain a letter. It may use combining marks, spaces, commas, apostrophes,
 hyphens and up to three consecutive digits. The screen refuses credentials, token-shaped strings,
 URLs, controls and invisible formatting. It checks for a credential shape after each hyphen.
-Compass withholds labels with a value after any of the redactor's credential flags, including
-command-specific ones. A space, comma, quote (even unclosed) or hyphen can separate them.
+A value after a credential flag hides the label, even for command-specific flags.
+A space, comma, quote or hyphen can separate them. Final `-file` and `-stdin` name sources.
 Values can touch `-p`, `-a`, `-N`, `-w` or `-b`. Some long flags can touch a preceding word.
 Others need a boundary, so `Waiting--auth review` stays visible.
 

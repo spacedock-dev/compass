@@ -39,8 +39,8 @@ per conversation, in the same directory and named in invariant 2 of [Scope](../.
 `statusline_hook.py` keeps `statusline-<harness>-<session>.json` per conversation, holding a
 state name and timestamp to post once per turn. The directory is `0o700`. Logs can hold local
 paths and tracebacks. Shutdown removes state and origin but keeps both locks and the log.
-A crash can leave all five files. Compass masks recognized credentials in
-uncaught request, worker and main-thread errors.
+A crash can leave all five files. Compass masks recognized credentials in uncaught
+request, worker, main-thread and finalizer errors.
 Each log resets before a write would exceed 1 MiB. Lines over 64 KiB give way to a notice.
 `--forget` removes stopped ports' logs.
 
@@ -924,7 +924,7 @@ Prefix checks also cover Hugging Face, PyPI, Docker Hub, Google OAuth, Stripe si
 SendGrid, Slack rotation, GitLab, Supabase, Vault, Groq, xAI, Replicate, Perplexity, age,
 Telegram bots, DigitalOcean, Shopify, Atlassian, Sentry, Netlify, Fly and Tailscale.
 `hf_`, `key-`, `gsk_`, `r8_`, `xai-`, `pplx-` and `1//` need a capital or digit in the body.
-For recognized Slack and Discord webhooks, only the URL through the host and slash stays.
+Slack and Discord webhook URLs keep the host, optional standard port and slash.
 
 Since 2026-10-27 Compass also masks gcloud `ya29.` tokens, AWS `"SecretString"` values,
 netrc passwords after `login` or `machine`, pre-signed URL signatures and `passphrase` values.
@@ -934,16 +934,16 @@ in the password. Compass masks `default password Reset` but leaves "login page p
 and "machine learning password manager" alone. It skips `sig=` outside a query, `sig=overview`
 and lowercase signatures without a digit, `+`, `/` or `%`.
 
-Compass checks private key blocks with some escaped breaks and armour headers, long
-`private_key` and `client-key-data` values, `AccountKey`, `SharedAccessKey`, `SecretKey`,
-`AccessKey` and `privateKey`. It reads some fields inside one escaped JSON string,
-where exact `project_key` stays ordinary. Docker `auth` and npm `_auth` need base64
-that decodes with a colon. Other cues include plain `<password>` text, `PASS` and names
-ending in `_PASS`, `_AUTH`, `_CREDENTIALS` or `_SALT` except `first_pass`. Code, settings
-and counts can pass through. Compass checks simple Cookie, Set-Cookie and curl `-b`
-or `--cookie` pairs. Empty pairs, escaped quotes and split lines can defeat these checks.
-Bare header cues include `X-Api-Key`, `api-key`, `X-Goog-Api-Key`, `Ocp-Apim-Subscription-Key`,
-`DD-API-KEY` and `anthropic-api-key`. Quoted names can be missed.
+Compass checks private key blocks, including some partial blocks, escaped breaks and
+armour headers, long `private_key`, folded `client-key-data`, `AccountKey`, `SharedAccessKey`,
+`SecretKey`, `AccessKey` and `privateKey`. In escaped JSON, some fields work
+but exact `project_key` stays ordinary. Docker `auth` and npm `_auth` need base64 that
+decodes with a colon. Other cues include XML password text, CDATA and attributes,
+`PASS` and names ending in `_PASS`, `_AUTH`, `_CREDENTIALS` or `_SALT` except `first_pass`.
+Code, settings and counts pass through. Compass checks Cookie, Set-Cookie and curl
+`-b` or `--cookie` pairs, even after empty pairs, and cookie and header dictionaries.
+Split lines and nested quotes can defeat it. Header names include `X-Api-Key`,
+`api-key`, `X-Goog-Api-Key`, `Ocp-Apim-Subscription-Key`, `DD-API-KEY` and `anthropic-api-key`.
 
 Compass masks values after flags such as `--password`, `--passwd`, `--token`, `--secret`,
 `--api-key`, `--apikey`, `--api_key`, `--passphrase`, `--pwd`, `--credentials`, `--cookie`,
@@ -952,7 +952,7 @@ Compounds like `--client-secret`
 and `--private-key` count. Switches starting with `no-`, `ask-` or `prompt-` and options ending in
 `-file` or `-stdin` alone leave the next word visible. Compass checks `sshpass -p`,
 `docker login -p`, attached `mysql -p` passwords and `-a` on `redis-cli` or HTTPie.
-The page shows `docker run -p` ports. Shell syntax can hide pasted commands from these checks.
+The page shows `docker run -p` ports. Complex shell syntax can hide commands.
 
 Compass also looks for cues in wide letters and through up to two layers of percent escapes,
 HTML references and JSON escapes. It masks the original span. An escaped separator can
@@ -975,12 +975,11 @@ controls inside name fragments while recognizing credentials, including when for
 so credentials there keep their protection. Sanitizing name controls does not create a new
 credential cue. The value rules below still apply.
 
-Spaces, breaks, `=`, commas and hidden characters can mix before a flag value.
-Compass masks long values after a comma, but can miss them across a line break.
-Controls, zero-width spaces, variation selectors,
-tag characters and Hangul fillers can join a value even to `-p`, across tags or comments.
-On the page, tabs, CR and LF alone after `-p` count as spaces. Quotes hide values
-to the closing quote or line end.
+Spaces, breaks, `=`, commas and hidden characters can mix before flag values.
+Compass can miss values after a line-final comma unless `=` follows the break.
+Controls, zero-width spaces, variation selectors, tag characters and Hangul fillers
+can join values to `-p` across tags or comments. Tabs, CR and LF alone act as spaces.
+Quotes mask to line end or closing quote. API key masks can hide paths, options and prose.
 `mask_prose` masks `NAME=value`, even ordinary names, code references and short values.
 Command and model masks can hide response Path, Domain, Expires and SameSite too.
 Authorization schemes include Basic, Digest, Token, AWS4-HMAC-SHA256, Negotiate and Bearer.
