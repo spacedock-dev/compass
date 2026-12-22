@@ -28,6 +28,46 @@ SNAPSHOT = Path(__file__).with_name("fixtures") / "redaction-verdicts.json"
 
 
 class ReaderJoins(unittest.TestCase):
+    def test_examples_and_connectives_keep_their_surface_specific_visibility(self) -> None:
+        def visibility(raw: str, word: str) -> str:
+            shown = list(render(raw, word).values())
+            words = raw.split()
+            shown.extend(
+                (
+                    project_context._command_line(words),
+                    project_context._check_line(words),
+                    project_context._scrubbed_tail(word, records.masked_values(words)),
+                )
+            )
+            return "".join(str(int(word in text)) for text in shown)
+
+        for tag in ("<your-token>", "<your_token>", "<token>"):
+            self.assertEqual(
+                visibility("Use --token\u200b " + tag + " here", "here"), "00011011111"
+            )
+        for example in ("<your-token>", "<b>example</b>"):
+            raw = "Use --token, " + example + " here"
+            for shown in list(render(raw, "here").values())[:7]:
+                self.assertTrue(
+                    example in shown and "here" in shown and records.SECRET_MARKER not in shown
+                )
+        self.assertEqual(
+            visibility("Use --token = <your-token> here", "<your-token>"), "00000011111"
+        )
+        for join, bit in ((", ", "1"), (" , ", "0"), (" , = ", "1")):
+            self.assertEqual(visibility("Use --token" + join + "then say done", "then"), bit * 11)
+            self.private("--token" + join)
+
+    def test_flag_lists_leave_ordinary_words_readable(self) -> None:
+        for line, count in (
+            ("Use --auth, --cookie, or neither", 0),
+            ("pass --token, --verbose and --json to it", 0),
+            ("The flags --token, --password and --secret are masked", 2),
+            ("It reads --token, then --config, then the file", 0),
+        ):
+            for shown in (records.redact_secrets(line), direction_review(line, 4096)[0]):
+                self.assertEqual(shown.count(records.SECRET_MARKER), count)
+
     def test_shortening_a_direction_cannot_publish_its_clipped_suffix(self) -> None:
         _, plant, _ = spelling("b00000")
         for n in (511, 513):

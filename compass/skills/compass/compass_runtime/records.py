@@ -2663,6 +2663,19 @@ def _joined_start(
         or view(*candidate.span("flag")) != candidate["flag"]
     ):
         return None
+    # Only the new join is optional. The independent word and scalar
+    # passes still see the original punctuation and every later cue.
+    if gap in (", ", " , = ", " = ") and text.startswith(
+        ("<your-token>", "<your_token>", "<token>"), first
+    ):
+        return None
+    if gap in (", ", " , = ") and re.match(
+        rf"(?:then\b|or neither\b|--[\w-]+(?:, | and | or | {re.escape(unicodedata.normalize('NFKC', _SECRET_MARKER))}))",
+        text[first : first + 128],
+    ):
+        return None
+    if gap == ", <b>" and re.match(r"[^<>\s]+</b>(?:\s|$)", raw[right : right + 256]):
+        return None
     if "<" in gap:
         # An angle word may itself be the operand, including when
         # punctuation rather than whitespace follows it.
@@ -2677,7 +2690,7 @@ def _joined_start(
         found.append(_secret_span(start, end, _SECRET_MARKER, contextual=True))
         if inner is not None:
             inner.append((raw[start + 1 : end - 1], _SECRET_MARKER))
-        if tag[0].lower().startswith("<your-"):
+        if tag[0].lower().startswith("<your-") or tag[0].lower() in ("<your_token>", "<token>"):
             return None
         first = tag.end()
         after = _LEX_JOIN.match(text, first)
