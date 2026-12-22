@@ -539,7 +539,8 @@ leaf, so the edge points inward like the other two.
 `collectors.claude` and `collectors.droid` gained the same edge later, and for the ordering rather
 than the coverage: the sweep above cannot repair a shape the slice has already cut short, so the
 redaction has to run before the bound at each of those sites. `records.redact_clip` is the one place
-that order is written down.
+that order is written down. The [redaction design](design-redaction.md) records how
+`records` maps matching text back to source intervals and when each scan can retire.
 
 ## R-3: The runtime package is imported by its top-level name
 
