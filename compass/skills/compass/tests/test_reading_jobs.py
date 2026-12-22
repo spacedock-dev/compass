@@ -324,6 +324,27 @@ class ReadingJobTest(unittest.TestCase):
         self._run(compose)
         self.assertEqual([group], seen)
 
+    def test_a_reader_testing_a_background_job_gets_a_failed_test_for_an_unsafe_prompt(
+        self,
+    ) -> None:
+        resolver = mock.Mock(return_value=None)
+
+        def compose(_hooks: reading_jobs.Hooks) -> Any:
+            observer.codex_exec(
+                self.config,
+                "password=" + "violet" + str(73291),
+                output_cap_bytes=32,
+                binary_resolver=resolver,
+            )
+            return None, reading.WITHHELD_MODEL_FAILED, False
+
+        result = unittest.TestResult()
+        unittest.FunctionTestCase(lambda: self._run(compose)).run(result)
+        resolver.assert_not_called()
+        self.assertEqual(len(result.failures), 1)
+        self.assertTrue("unredacted model prompt" in result.failures[0][1])
+        self.assertIsNone(reading.job(self.config, KEY))
+
     def test_a_reader_testing_a_job_sees_the_prompt_assertion_and_can_retry(self) -> None:
         resolver = mock.Mock(return_value=None)
 
@@ -345,7 +366,10 @@ class ReadingJobTest(unittest.TestCase):
         resolver.assert_not_called()
         self.assertIsNone(reading.job(self.config, KEY))
         with mock.patch.object(observer, "_CHECK_PROMPTS", False):
-            self._run(mock.Mock(side_effect=AssertionError("provider failed")))
+            self._run(compose)
+            self.assertEqual(resolver.call_count, 1)
+        self.events.clear()
+        self._run(mock.Mock(side_effect=AssertionError("provider failed")))
         self.assertIn(("withheld", reading.WITHHELD_MODEL_FAILED, False), self.events)
 
     def test_an_exception_in_the_job_still_frees_the_slot(self) -> None:

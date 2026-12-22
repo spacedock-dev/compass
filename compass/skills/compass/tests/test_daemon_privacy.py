@@ -109,7 +109,8 @@ except KeyError as e:
 import sys
 previous = sys.unraisablehook
 def report(args):
-    print("previous hook", file=sys.stderr)
+    if args.exc_traceback is None and args.object is None and type(args.exc_value) is Exception:
+        print("previous hook", file=sys.stderr)
     previous(args)
 sys.unraisablehook = report
 """,
@@ -137,6 +138,21 @@ gc.collect()
             "Exception ignored",
         ):
             self.assertGreaterEqual(text.count(word), 7, word)
+
+    def test_a_reader_gets_one_masked_finalizer_stack_or_a_safe_formatter_failure(self) -> None:
+        text = self.child("""
+class Finalizer:
+    def __del__(self):
+        raise ValueError(message)
+Finalizer()
+with mock.patch.object(runtime_io.records, "redact_secrets", side_effect=KeyboardInterrupt):
+    Finalizer()
+""")
+        self.assertFalse("violet" + str(73291) in text)
+        self.assertEqual(text.count("Traceback"), 1)
+        self.assertEqual(text.count("ValueError:"), 1)
+        self.assertEqual(text.count("details unavailable"), 1)
+        self.assertTrue("REDACTED" in text)
 
     def test_a_reader_gets_no_raw_fallback_when_the_previous_hook_raises(self) -> None:
         (self.home / "sitecustomize.py").write_text(
