@@ -1416,7 +1416,8 @@ _ARMOUR_METADATA = r"(?:Version|Comment|Proc-Type|DEK-Info):"
 _ARMOUR = re.compile(
     _ARMOUR_HEADER
     + rf"(?:{_ARMOUR_GAP}{_ARMOUR_METADATA}(?:[^-]++|-(?!----(?:BEGIN|END) ))++{_ARMOUR_END}"
-    + rf"|(?:{_ARMOUR_GAP}{_ARMOUR_METADATA}[^\r\n\\]*+(?:\r?\n|\\n))*+"
+    + rf"|(?:{_ARMOUR_GAP}{_ARMOUR_METADATA}"
+    + r"(?:[^-\r\n\\]++|-(?!----(?:BEGIN|END) ))*+(?:\r?\n|\\n))*+"
     + rf"(?:{_ARMOUR_GAP}[A-Za-z0-9+/=]{{16,}}+)++"
     + rf"(?:{_ARMOUR_GAP}[A-Za-z0-9+/=]{{1,15}}(?={_ARMOUR_GAP}-----END))?"
     + rf"(?:{_ARMOUR_GAP}{_ARMOUR_END})?)",
@@ -1442,6 +1443,14 @@ def _login_scalar(value: str) -> bool:
     return bool(re.fullmatch(r"[A-Za-z0-9+/]+={0,2}", value)) and _decodes_to_login(value)
 
 
+def _code_scalar(value: str) -> bool:
+    return (
+        bool(_CODE_VALUE_RE.match(value))
+        or value.lower() in {"str", "string", "path"}
+        or bool(_AUTH_PLACEHOLDER.fullmatch(value))
+    )
+
+
 def _file_matches(text: str) -> Iterator[_SecretSpan]:
     if "-----BEGIN " in text:
         for block in _ARMOUR.finditer(text):
@@ -1452,12 +1461,18 @@ def _file_matches(text: str) -> Iterator[_SecretSpan]:
         for field in _CLOUD_FIELD.finditer(text):
             if field["field"] in {"auth", "_auth"} and not _login_scalar(field["scalar"]):
                 continue
+            if _code_scalar(field["scalar"]) or (
+                field["scalar"] == "see" and text.startswith(" docs", field.end())
+            ):
+                continue
             yield _secret_span(*field.span("scalar"), _SECRET_MARKER, contextual=True)
     if '"' in text:
         for cue in _JSON_FIELD.finditer(text):
             pattern = _NESTED_BODY if cue["outer"] else _JSON_BODY
             body = pattern.match(text, cue.end())
             if not body or not body[0]:
+                continue
+            if _code_scalar(body[0]):
                 continue
             name = cue["name"]
             if name in {"auth", "_auth"} and not _login_scalar(body[0]):
@@ -1478,6 +1493,25 @@ def _file_matches(text: str) -> Iterator[_SecretSpan]:
             yield _secret_span(*body.span(), _SECRET_MARKER, contextual=True)
 
 
+_IDENTIFIER_BODY = re.compile(r"[a-z]+(?:[._-][a-z]+)+(?:[0-9]+)?$")
+
+
+def _vendor_evidence(prefix: str, body: str) -> bool:
+    # Version suffixes and date-stamped identifiers provide digits even
+    # when every component is a word. A path segment can also be a hash.
+    if prefix == "key-" and (
+        re.fullmatch(r"[a-f0-9]+", body) or re.fullmatch(r"[a-z]+20\d\d[a-z]+", body)
+    ):
+        return False
+    if prefix in _AMBIGUOUS_VENDOR and re.fullmatch(r"[A-Za-z]+(?:[-_][A-Za-z]+)+[0-9]+", body):
+        return False
+    if (prefix in {"pypi-", "sbp_", "hvs.", "hvb.", "hvr."} or prefix.startswith("gl")) and (
+        _IDENTIFIER_BODY.fullmatch(body) or (body.islower() and body.isalpha())
+    ):
+        return False
+    return prefix not in _AMBIGUOUS_VENDOR or bool(_SECRET_CHARACTER_EVIDENCE.search(body))
+
+
 def _vendor_matches(text: str) -> Iterator[_SecretSpan]:
     if ":" in text:
         for bot in _BOT_TOKEN.finditer(text):
@@ -1485,7 +1519,9 @@ def _vendor_matches(text: str) -> Iterator[_SecretSpan]:
     for start in _VENDOR_OPENER.finditer(text):
         prefix = start[0]
         body = _VENDOR_BODIES[prefix].match(text, start.end())
-        if body and (prefix not in _AMBIGUOUS_VENDOR or _SECRET_CHARACTER_EVIDENCE.search(body[0])):
+        if prefix == "1//" and start.start() and text[start.start() - 1].isalnum():
+            continue
+        if body and _vendor_evidence(prefix, body[0]):
             yield _secret_span(start.start(), body.end(), prefix + _SECRET_MARKER)
 
 
@@ -1516,7 +1552,18 @@ _COOKIE_DATE = re.compile(
 )
 
 
-def _cookies(text: str, public: list[tuple[int, int]] | None = None) -> Iterator[_SecretSpan]:
+_SCHEME_VALUE = re.compile(r"""[ \t]+["']?([^\s"',;]+)""")
+
+
+def _header_value(text: str, first: int, last: int) -> Iterator[_SecretSpan]:
+    yield _secret_span(first, last, _SECRET_MARKER, contextual=True)
+    if text[first:last].lower() in _MASK_AUTH_SCHEMES and (
+        value := _SCHEME_VALUE.match(text, last)
+    ):
+        yield _secret_span(*value.span(1), _SECRET_MARKER, contextual=True)
+
+
+def _cookies(text: str) -> Iterator[_SecretSpan]:
     if "cookie" not in text.lower() and "-b" not in text:
         return
     curl = False
@@ -1542,10 +1589,8 @@ def _cookies(text: str, public: list[tuple[int, int]] | None = None) -> Iterator
             if attribute and name in {"path", "domain", "expires", "samesite"}:
                 if name == "expires" and (date := _COOKIE_DATE.match(text, first)):
                     last = date.end()
-                if public is not None:
-                    public.append((pair.start("name"), max(last, pair.end())))
             elif first < last:
-                yield _secret_span(first, last, _SECRET_MARKER, contextual=True)
+                yield from _header_value(text, first, last)
             through = max(last, pair.end())
             separator = _COOKIE_NEXT.match(text, through)
             if not separator:
@@ -1554,49 +1599,42 @@ def _cookies(text: str, public: list[tuple[int, int]] | None = None) -> Iterator
             at = separator.end()
 
 
-_COOKIE_FLAGS_END = re.compile(r"""(?i)(?:;[ \t]*(?:Secure|HttpOnly|Partitioned))*+;?['"]?""")
-
-
-def _cookie_public_words(words: list[str]) -> set[int]:
-    # Only displace a blanket NAME=value or header mask on words inside a
-    # parsed response. The value spans still apply, including in compact
-    # headers with several pairs in one argument.
-    if not any("set-cookie" in word.lower() for word in words):
-        return set()
-    text = " ".join(words)
-    attributes: list[tuple[int, int]] = []
-    pairs = list(_cookies(text, attributes))
-    if not attributes or not pairs:
-        return set()
-    starts = list(itertools.accumulate((len(w) + 1 for w in words), initial=0))
-    result = set()
-    for first, last in attributes:
-        i = bisect_right(starts, first) - 1
-        end = starts[i + 1] - 1
-        if last < end and not _COOKIE_FLAGS_END.fullmatch(text, last, end):
-            continue
-        if (
-            first == starts[i]
-            or re.match(r"""(?i)(?:-H|--header=)?['"]?Set-Cookie:""", words[i])
-            or (_COOKIE_PAIR.match(words[i]) and text[first - 1] == ";")
-        ):
-            result.add(i)
-    return result
-
-
 def _request_matches(text: str) -> Iterator[_SecretSpan]:
     lower = text.lower()
     if "-key" in lower:
         for header in _API_HEADER.finditer(text):
-            yield _secret_span(*header.span(1), _SECRET_MARKER, contextual=True)
+            if (
+                _code_scalar(header[1])
+                or header[1].lower() in {"header", "required"}
+                or (header[1] == "it" and text.startswith(" is", header.end()))
+            ):
+                continue
+            yield from _header_value(text, *header.span(1))
     if "://" in text:
         for link in _WEBHOOK.finditer(text):
             yield _secret_span(*link.span(1), _SECRET_MARKER, contextual=True)
     if "<password" in lower:
         for element in _PASSWORD_ELEMENT.finditer(text):
+            if _code_scalar(element[1]):
+                continue
             yield _secret_span(*element.span(1), _SECRET_MARKER, contextual=True)
     if "=" in text and any(hint in lower for hint in ("pass", "_auth", "_credentials", "_salt")):
         for assignment in _ENV_VALUE.finditer(text):
+            name = assignment["name"].lower()
+            value = assignment[assignment.lastindex or 0]
+            if _CODE_VALUE_RE.match(value) or value.lower() in {"yes", "no", "enabled", "disabled"}:
+                continue
+            if value.isdecimal() and (
+                name in {"second_pass", "render_pass", "tests_pass", "no_auth", "use_auth"}
+                or (
+                    name == "pass"
+                    and re.match(
+                        r"(?i)[ \t]+(?:fail=|tests?\b)",
+                        text[assignment.end() : assignment.end() + 16],
+                    )
+                )
+            ):
+                continue
             if assignment["name"].lower() != "first_pass":
                 yield _secret_span(
                     *assignment.span(assignment.lastindex or 0), _SECRET_MARKER, contextual=True
@@ -1606,12 +1644,18 @@ def _request_matches(text: str) -> Iterator[_SecretSpan]:
 
 
 def _secret_matches(
-    text: str, *, source_slice: Callable[[int, int], str] | None = None, prose: bool = False
+    text: str,
+    *,
+    source_slice: Callable[[int, int], str] | None = None,
+    prose: bool = False,
+    pasted: list[_SecretSpan] | None = None,
 ) -> list[_SecretSpan]:
     """Accepted full and masked-body spans, merged by `_write_marked`."""
-    found = list(_file_matches(text))
-    found.extend(_request_matches(text))
-    found.extend(_vendor_matches(text))
+    found: list[_SecretSpan] = []
+    extra = found if pasted is None else pasted
+    extra.extend(_file_matches(text))
+    extra.extend(_request_matches(text))
+    extra.extend(_vendor_matches(text))
     if _MASK_PROSE_LINE_BREAK.search(text):
         found.extend(
             _secret_span(
@@ -1932,7 +1976,11 @@ def _withhold_markup(text: str) -> bool:
 
 
 def _inline_secret_matches(
-    text: str, *, source_slice: Callable[[int, int], str] | None = None, prose: bool = False
+    text: str,
+    *,
+    source_slice: Callable[[int, int], str] | None = None,
+    prose: bool = False,
+    pasted: list[_SecretSpan] | None = None,
 ) -> list[_SecretSpan]:
     """Map credentials in a formatting-free view back to their original spans.
 
@@ -1988,11 +2036,16 @@ def _inline_secret_matches(
             span.contextual,
         )
 
+    extra: list[_SecretSpan] = []
     found = (
-        [original(match) for match in _secret_matches(plain, source_slice=from_source, prose=prose)]
+        [
+            original(match)
+            for match in _secret_matches(plain, source_slice=from_source, prose=prose, pasted=extra)
+        ]
         if scan
         else []
     )
+    (found if pasted is None else pasted).extend(map(original, extra))
     found.extend(
         original(match, curl=True)
         for match in _curl_secret_matches(plain, source_slice=from_source)
@@ -2248,12 +2301,16 @@ def _redaction_spans(
 ) -> list[_SecretSpan]:
     # Primary recognizers read the same input. Publishing a marker between them
     # can destroy a later cue, command opener, or overlapping credential prefix.
-    inline = _inline_secret_matches(text, source_slice=source_slice, prose=prose)
+    # A new file or request mask can erase a cue in the marked view.
+    # Project its old matches first, then union the new spans at source offsets.
+    pasted: list[_SecretSpan] = []
+    inline = _inline_secret_matches(text, source_slice=source_slice, prose=prose, pasted=pasted)
+    derive = bool(inline or pasted)
     found = list(inline)
     found.extend(_curl_secret_matches(text, source_slice=source_slice))
     if _needs_secret_scan(text):
-        found.extend(_secret_matches(text, source_slice=source_slice, prose=prose))
-    if inline:
+        found.extend(_secret_matches(text, source_slice=source_slice, prose=prose, pasted=pasted))
+    if derive:
         view, project, source_interval = _marked_view(text, found)
 
         def derived_source(first: int, last: int) -> str:
@@ -2267,6 +2324,7 @@ def _redaction_spans(
         )
         derived.extend(_curl_secret_matches(view, source_slice=derived_source))
         found.extend(project(derived))
+    found.extend(pasted)
     # A speculative join across lines must not extend an unfinished
     # flag quote into the first word of the next sentence.
     if not joined_words and ("--" in text or "-p" in text):
@@ -4217,6 +4275,7 @@ def _mask_words(  # noqa: PLR0915 - one branch per masked form, read in one pass
     pytest: bool = False,
     source_unchanged: Callable[[int], bool] | None = None,
     line_starts: set[int] | None = None,
+    echo: bool = False,
 ) -> tuple[list[str], list[tuple[str, str]]]:
     start = _program(words)
     program = os.path.basename(words[start]) if start < len(words) else ""
@@ -4243,7 +4302,6 @@ def _mask_words(  # noqa: PLR0915 - one branch per masked form, read in one pass
         if subcommand[:2] == ["ssm", "put-parameter"]:
             flags |= _MASK_AWS_VALUE_FLAGS
             word_forms += (_MASK_AWS_VALUE_FORM,)
-    public_words = _cookie_public_words(words)
     positional = _positional_credential(words, start, program)
     digest_starts: list[int] = []
     header_values: list[int] = []
@@ -4360,9 +4418,7 @@ def _mask_words(  # noqa: PLR0915 - one branch per masked form, read in one pass
             masked.append(word)
             header_owed = scheme_next = True
             continue
-        if index in public_words:
-            masked.append(_mask_userinfo(word))
-        elif (
+        if (
             curl_examples
             and _curl_word_example(word, joined=True)
             and (source_unchanged is None or source_unchanged(index))
@@ -4455,7 +4511,7 @@ def _mask_words(  # noqa: PLR0915 - one branch per masked form, read in one pass
             inner.append((words[index], masked[index]))
         masked[index] = _SECRET_MARKER
     if not prose:
-        _pasted_words(words, masked, inner)
+        _pasted_words(words, masked, inner, echo=echo)
     return masked, inner
 
 
@@ -4468,7 +4524,9 @@ _AWS_PAIR = re.compile(
 )
 
 
-def _pasted_words(words: list[str], masked: list[str], inner: list[tuple[str, str]]) -> None:
+def _pasted_words(
+    words: list[str], masked: list[str], inner: list[tuple[str, str]], *, echo: bool
+) -> None:
     # Keep argv boundaries. A quoted document may be one argument, or a
     # pasted command may have been split at every space before we see it.
     text = " ".join(words)
@@ -4498,23 +4556,34 @@ def _pasted_words(words: list[str], masked: list[str], inner: list[tuple[str, st
     if not found:
         return
     starts = list(itertools.accumulate((len(w) + 1 for w in words), initial=0))
+    # A pasted value may swallow the scheme that the joined line needs
+    # to recognize the rest of an authorization field.
+    if "authorization" in text.lower():
+        found.extend(span for span in _redaction_spans(text, joined_words=True) if span.contextual)
     changes: dict[int, list[_SecretSpan]] = {}
     for span in found:
         first, last = span.body_first, span.body_last
         value = text[first:last]
         inner.append((value, _SECRET_MARKER))
         if value.startswith(("services/", "api/")):
-            inner.extend(
-                (part, _SECRET_MARKER) for part in re.split(r"[/#?&=]", value) if len(part) >= 6
+            path, _, query = value.partition("?")
+            components = (
+                path.split("/")[1:]
+                if path.startswith("services/")
+                else path.partition("/webhooks/")[2].split("/")
             )
+            components.extend(field.partition("=")[2] for field in query.split("&"))
+            inner.extend((part, _SECRET_MARKER) for part in components if len(part) >= 6)
         if text.startswith("-----BEGIN ", span.first):
+            body = re.sub(r"\\[rn]", " ", value.partition("-----")[2].partition("-----")[0])
             inner.extend(
                 (line[0], _SECRET_MARKER)
-                for line in re.finditer(
-                    r"[A-Za-z0-9+/=]{6,}|[A-Za-z0-9+/=]{1,5}(?=\s*$)",
-                    re.sub(r"\\[rn]", " ", value.partition("-----")[2].partition("-----")[0]),
-                )
+                for line in re.finditer(r"[A-Za-z0-9+/=]{16,}|[A-Za-z0-9+/=]{1,15}(?=\s*$)", body)
             )
+            # The projected words also include public metadata. Register
+            # body runs above and keep only prior word masks for echoes.
+            if echo:
+                continue
         for i in range(bisect_right(starts, first) - 1, bisect_left(starts, last)):
             left = max(0, first - starts[i])
             right = min(len(words[i]), last - starts[i])
@@ -4936,7 +5005,7 @@ def masked_values(words: list[str]) -> list[str]:
     each `=`, because an agent quotes the bare secret and not the pair.
     """
     found = []
-    shown, inner = _mask_words(words)
+    shown, inner = _mask_words(words, echo=True)
     for word, masked in itertools.chain(zip(words, shown, strict=True), inner):
         if word == masked:
             continue
@@ -6424,10 +6493,8 @@ def _scrub_pass(text: str, patterns: _ScrubPatterns, hold: str) -> str:
     # Userinfo first: a single-value pass would let a short spelling match inside
     # `user:Fake99!@` in prose and leave the `!` of the longer one, where the one-at-a-time loop
     # took the longest.
-    if patterns.long:
-        text = _mask_userinfo_indexed(text, patterns.bind(text)[0], hold)
-    else:
-        text = patterns.userinfo.sub(lambda match: match[1] + hold + match[2], text)
+    if "@" in text:
+        text = _mask_echo_userinfo(text, patterns, hold)
     # A run after the flag is one password (`-pV1V2`), so the flag pass takes all of it.
     text = _mask_flags(text, patterns.flag_starts, patterns.bind(text)[0], patterns.after, hold)
     # Two masked values with nothing between them reject each other at the word boundary, so a
@@ -6445,15 +6512,46 @@ _USERINFO_SCHEME: Final = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*://")
 _USERINFO_HEAD: Final = re.compile(r"[^\s:/@'\"]+:")
 
 
-def _mask_userinfo_indexed(text: str, inner: _Substituter, hold: str) -> str:
-    """`text` with the value of each `user:value@` masked, as the userinfo pattern masked it.
+def _mask_echo_userinfo(text: str, patterns: _ScrubPatterns, hold: str) -> str:
+    inner, single = patterns.bind(text)
+    spans = (
+        list(_indexed_userinfo_spans(text, inner))
+        if patterns.long
+        else [(match.end(1), match.start(2)) for match in patterns.userinfo.finditer(text)]
+    )
+    if not spans:
+        return text
+    # Replacing an inner login would break a known URL before the single
+    # pass sees it. Extend only overlapping masks, leaving runs and flags
+    # intact for their own passes. Both streams advance in source order.
+    index = 0
+    for start in patterns.single_starts.finditer(text):
+        first = start.start()
+        while index < len(spans) and spans[index][1] <= first:
+            index += 1
+        if index == len(spans):
+            break
+        left, right = spans[index]
+        if (match := single.match(text, first)) and match.end() > left:
+            spans[index] = min(first, left), max(match.end(), right)
+    out: list[str] = []
+    last = 0
+    for left, right in spans:
+        if left >= last:
+            out.extend((text[last:left], hold))
+        last = max(last, right)
+    out.append(text[last:])
+    return "".join(out)
+
+
+def _indexed_userinfo_spans(text: str, inner: _Substituter) -> Iterator[tuple[int, int]]:
+    """The value spans in each `user:value@`, as the userinfo pattern masked it.
 
     It reads what that pattern's `re.sub` read, left to right and without overlap: a head with its
     `scheme://` first and then without it, and at the end of the head the longest spelling that an
     `@` follows, falling back to each shorter one. Only the value is read through `inner`, which is
     where the pattern compared a long spelling at every head.
     """
-    out: list[str] = []
     last = 0
     for start in _USERINFO_START.finditer(text):
         at = start.start()
@@ -6466,11 +6564,9 @@ def _mask_userinfo_indexed(text: str, inner: _Substituter, hold: str) -> str:
                 continue
             end = _value_end_before_at(text, head.end(), inner)
             if end is not None:
-                out.extend((text[last : head.end()], hold, "@"))
+                yield head.end(), end
                 last = end + 1
                 break
-    out.append(text[last:])
-    return "".join(out)
 
 
 def _value_end_before_at(text: str, at: int, inner: _Matcher) -> int | None:

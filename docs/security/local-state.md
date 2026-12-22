@@ -924,7 +924,7 @@ Prefix checks also cover Hugging Face, PyPI, Docker Hub, Google OAuth, Stripe si
 SendGrid, Slack rotation, GitLab, Supabase, Vault, Groq, xAI, Replicate, Perplexity, age,
 Telegram bots, DigitalOcean, Shopify, Atlassian, Sentry, Netlify, Fly and Tailscale.
 `hf_`, `key-`, `gsk_`, `r8_`, `xai-`, `pplx-` and `1//` need a capital or digit in the body.
-Slack and Discord webhook URLs keep the host and lose the posting path and suffix.
+For recognized Slack and Discord webhooks, only the URL through the host and slash stays.
 
 Since 2026-10-27 the list also holds the shapes a command's output prints with no vendor prefix: a
 gcloud `ya29.` token, an AWS `"SecretString"` value (escaped JSON inside it included), a netrc
@@ -938,16 +938,16 @@ value; a loginless `default password Reset` is masked, and an all-lowercase sign
 A `"SecretString"` value is masked to its closing quote however long it is, and one with no closing
 quote is masked to the end of its line.
 
-Private key blocks can have escaped line breaks or armour headers. Compass masks long
-`private_key` and `client-key-data` values, and the named fields `AccountKey`, `SharedAccessKey`,
-`SecretKey`, `AccessKey` and `privateKey`. It reads quoted credential fields through one layer
-of escaped JSON. Docker `auth` and npm `_auth` cue a base64 login if it decodes with a colon.
-Compass masks XML password bodies and assignments to `PASS` or names ending in `_PASS`,
-`_AUTH`, `_CREDENTIALS` or `_SALT`, except `first_pass`. Command and model text still mask
-assignments independently. It masks cookie values in requests, responses and curl
-`-b` or `--cookie` pairs. Response attributes Path, Domain, Expires and SameSite stay readable.
-Header values for `X-Api-Key`, `api-key`, `X-Goog-Api-Key`, `Ocp-Apim-Subscription-Key`,
-`DD-API-KEY` and `anthropic-api-key` are masked even without a header flag.
+Compass checks private key blocks with some escaped breaks and armour headers, long
+`private_key` and `client-key-data` values, `AccountKey`, `SharedAccessKey`, `SecretKey`,
+`AccessKey` and `privateKey`. It reads some fields inside one escaped JSON string,
+where exact `project_key` stays ordinary. Docker `auth` and npm `_auth` need base64
+that decodes with a colon. Other cues include plain `<password>` text, `PASS` and names
+ending in `_PASS`, `_AUTH`, `_CREDENTIALS` or `_SALT` except `first_pass`. Code, settings
+and counts can pass through. Compass checks simple Cookie, Set-Cookie and curl `-b`
+or `--cookie` pairs. Empty pairs, escaped quotes and split lines can defeat these checks.
+Bare header cues include `X-Api-Key`, `api-key`, `X-Goog-Api-Key`, `Ocp-Apim-Subscription-Key`,
+`DD-API-KEY` and `anthropic-api-key`. Quoted names can be missed.
 
 Since 2026-10-03 the cues include an `Authorization` or `Proxy-Authorization` value after any scheme,
 a `--password`, `--token`, `--secret` or `--api-key` flag, or a name ending
@@ -970,8 +970,8 @@ credential cue. The value rules below still apply.
 All four redactors mask long flag values after a comma and values joined to these flags
 or `-p` by certain controls or invisible characters, even beside `=`. On the page, tabs, CR and LF
 alone after `-p` count as spaces. Quotes hide values to the closing quote or line end.
-Outside those cookie attributes, `mask_prose` masks every `NAME=value`, even ordinary names,
-code references and short values.
+`mask_prose` masks `NAME=value`, even ordinary names, code references and short values.
+Command and model masks can hide response Path, Domain, Expires and SameSite too.
 Authorization schemes include Basic, Digest, Token, AWS4-HMAC-SHA256, Negotiate and Bearer.
 Header names ignore case. Plain or encoded quotes can enclose just the scheme.
 A non-ASCII letter in it, even percent-encoded, hides the next value.

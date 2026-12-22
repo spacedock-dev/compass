@@ -189,7 +189,55 @@ class RedirectOperatorIdentityTest(CheckLineTestCase):
                 self.assertIs(False, self.only_check()["changed_after"])
 
 
+def scheme_cases() -> list[tuple[list[str], str]]:
+    value = ("Clover" + str(79)) * 3
+    cases: list[tuple[list[str], str]] = []
+    for scheme in ("Bearer", "Basic", "Token"):
+        for name in (
+            "X-Api-Key",
+            "api-key",
+            "X-Goog-Api-Key",
+            "Ocp-Apim-Subscription-Key",
+            "DD-API-KEY",
+            "anthropic-api-key",
+        ):
+            header = name + ": " + scheme + " " + value
+            for program in (
+                ["pytest"],
+                ["http", "GET", "h.example"],
+                ["rg"],
+                ["echo"],
+                ["curl", "-H"],
+            ):
+                cases.extend((program + args, value) for args in ([header], header.split()))
+        cases.append((["cmd", "Cookie: sid=" + scheme + " " + value], value))
+    # A cookie value can run into the authorization cue in the same argument.
+    suffix = "".join("Bud" + str(i) for i in range(17, 21))
+    prefix = "shp" + "at_"
+    raw = (
+        '"aws_secret_access_key": "'
+        + prefix
+        + "A" * 48
+        + '"; Cookie: sid='
+        + str(17) * 5
+        + ":"
+        + "B" * 35
+        + "; Path=r"
+        + "8_"
+        + "C" * 48
+        + "|Authorization:Token gh"
+        + "p_"
+        + suffix
+    )
+    cases.extend((["curl", "-H", raw], suffix[i : i + 6]) for i in range(0, 15, 3))
+    return cases
+
+
 class CallWideNamedTailMaskingTest(CheckLineTestCase):
+    def test_check_preserves_scheme_values(self) -> None:
+        for words, fragment in scheme_cases():
+            self.assertFalse(fragment in project_context._check_line(words))
+
     def test_all_segments_assignments_and_wrappers_mask_their_named_values_in_prompt_tails(
         self,
     ) -> None:

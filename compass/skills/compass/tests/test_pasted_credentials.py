@@ -7,8 +7,9 @@ import json
 import sys
 import time
 import unittest
+from unittest import mock
 
-from compass_runtime import records
+from compass_runtime import project_context, records
 
 from .redaction_surfaces import render_text
 
@@ -135,6 +136,48 @@ class PastedTest(unittest.TestCase):
                 self.check(raw, [body], ("visible",))
                 self.assertFalse(plant(10) in records.redact_secrets(raw))
 
+    def test_armour_preserves_derived_authorization_masks(self) -> None:
+        first, last = plant(16), "Final" + str(8)
+        start = self.block("O PRIVATE KEY", "").split("\n")[0]
+        for gap in ("\u200b", "<b>"):
+            for prefix in (plant(6) + str(9), plant(20)):
+                for tail in ("\t-", " -p x"):
+                    raw = start + first + "\\nlYK" + gap + "Authorization:" + prefix + last + tail
+                    shown = records.redact_secrets(raw)
+                    self.assertFalse(first in shown)
+                    self.assertFalse(last in shown)
+
+    def test_flattened_armour_metadata_takes_linear_time(self) -> None:
+        if sys.gettrace() is not None or "coverage" in sys.modules:
+            self.skipTest("timed without a tracer only")
+        for sep, surface in (
+            (" ", "page"),
+            ("\n", "page"),
+            ("\n", "row"),
+            ("\n", "words"),
+            ("\n", "values"),
+        ):
+            unit = (
+                self.block("PRIVATE KEY", "Comment: x").split("-" * 5 + "END")[0].replace("\n", sep)
+            )
+            size = 30000 if surface in ("words", "values") else 25000
+            elapsed = []
+            for factor in (1, 2, 4):
+                raw = unit * (size * factor // len(unit))
+                words = ["cmd", *raw.split()]
+                start = time.process_time()
+                if surface == "page":
+                    records.redact_secrets(raw)
+                elif surface == "row":
+                    records.safe_text(raw, len(raw))
+                elif surface == "words":
+                    records.mask_words(words)
+                else:
+                    records.masked_values(words)
+                elapsed.append(time.process_time() - start)
+            with self.subTest(surface=surface, physical=sep == "\n"):
+                self.assertLess(elapsed[-1], elapsed[0] * 7 + 0.04)
+
     def test_readers_can_open_repeated_unfinished_armour_in_linear_time(self) -> None:
         if sys.gettrace() is not None or "coverage" in sys.modules:
             self.skipTest("timed without a tracer only")
@@ -182,6 +225,138 @@ class PastedTest(unittest.TestCase):
         raw = "q" * 30 + legacy
         self.assertTrue(records.redact_clip(raw, 21) == "q" * 21)
 
+    def test_guard_cookie_pair_order_and_curl_scope(self) -> None:
+        value = plant()
+        for prefix in (
+            "Cookie: sid=1; Path=",
+            "Set-Cookie: sid=1, Path=",
+            "Set-Cookie: sid=1; Secure; HttpOnly; tag=",
+        ):
+            self.assertFalse(value in records.redact_secrets(prefix + value))
+        for lead in ("grep", "curl x; git switch", 'Cookie: sid="curl test"'):
+            raw = lead + " -b branch=" + value
+            self.assertTrue(value in records.redact_secrets(raw))
+        for header in ('sid=""; Path=', "sid=1; Path=/\nX-Session: ", "sid=1;Path=/;!more="):
+            self.assertFalse(
+                value
+                in " ".join(records.mask_words(["curl", "-H", "Set-Cookie: " + header + value]))
+            )
+
+    def test_guard_nested_names_and_exact_scalar_length(self) -> None:
+        value = plant()
+        for name in ("sort_key", "project_key"):
+            raw = json.dumps(json.dumps({name: value}))
+            self.assertTrue(value in records.redact_secrets(raw))
+            self.assertTrue(value in " ".join(records.mask_words(raw.split())))
+            self.assertTrue(
+                value in records.scrub_values(value, records.masked_values(raw.split()))
+            )
+        for name in (
+            "SORT_KEY",
+            "PROJECT_KEY",
+            "x_project_key",
+            "SecretAccessKey",
+            "secretAccessKey",
+        ):
+            self.check(json.dumps(json.dumps({name: value})), [value])
+        self.check(json.dumps({"project_key": value}), [value])
+        for n in (8, 39, 41):
+            raw = json.dumps(json.dumps({"SecretAccessKey": plant(n)}))
+            self.assertTrue(plant(n) in records.redact_secrets(raw))
+        final = "Dahlia" + str(19)
+        raw = self.block("PRIVATE KEY", value + "\n" + final).replace("\n", "\\n")
+        self.assertFalse(final in records.redact_secrets(raw))
+
+    def test_guard_vendor_boundaries_and_markup(self) -> None:
+        for prefix in ("key-", "xai-", "pplx-", "1//"):
+            raw = prefix + "x" * 32
+            self.assertTrue(records.redact_secrets(raw) == raw)
+        long_number = str(12345) * 3 + ":" + plant(35)
+        self.assertTrue(records.redact_secrets(long_number) == long_number)
+        raw = "h<wbr>f_" + plant()
+        self.assertFalse(plant() in " ".join(records.mask_words([raw])))
+        self.assertFalse(plant() in records.scrub_values(plant(), records.masked_values([raw])))
+        # A cut before each vendor opener must not restart the legacy scan.
+        with mock.patch.object(
+            records, "_PREFIX_SECRET_RE", wraps=records._PREFIX_SECRET_RE
+        ) as legacy:
+            records.redact_secrets(("\u200bhf_" * 32) + plant())
+            self.assertEqual(legacy.match.call_count, 0)
+
+    def test_identifiers_dates_and_url_paths_stay_readable(self) -> None:
+        for raw in (
+            "cache-key-" + "0f" * 16,
+            "https://example.org/key-" + "a2" * 16,
+            "foreign-key-relationship" + str(2026) + "demo",
+            "hf_dataset_revision" + str(20241217),
+            "https://example.org/v1//" + plant(),
+            "git branch cache-key-" + "a42" * 10,
+            "hf_" + "hub_download_with_retries_and_backoff2",
+            "pypi-" + "publish-action-release-workflow-name-here",
+            "pypi-" + "attestations-verification-library-name",
+            "https://h.example/x1//assets.Main-Bundle.Production.min.js",
+            "xai-" + "org-grok-model-Release-notes-v2",
+            "r8_" + "optimizer_configuration_Release2",
+            "glrt-" + "ordinary" * 4,
+            "glft-" + "feature-toggle-names-here",
+            "sbp_" + "table_column_identifier_name",
+            "hvs." + "settings.module.path.name.here",
+            "hvb." + "module.submodule.function_name",
+        ):
+            for text in (
+                *render_text(raw, 8192).values(),
+                " ".join(records.mask_words(raw.split())),
+                *records.mask_words([raw]),
+            ):
+                self.assertTrue(raw in text)
+
+    def test_code_settings_counts_and_header_descriptions_stay_readable(self) -> None:
+        for raw in (
+            "SecretKey=None",
+            "AccessKey=os.environ['X']",
+            "private_key = load_key(path)",
+            "privateKey: string",
+            "SecretKey: str",
+            "private_key: Path",
+            'privateKey: "string"',
+            '"api_key": "$API_KEY"',
+            "AccessKey: see docs",
+            "Set the api-key: header in your request.",
+            "The X-Api-Key: header is optional.",
+            "api-key: required",
+            "api-key: string",
+            "the api-key: it is",
+            "RESULT: PASS=yes",
+            "PASS=12 FAIL=0",
+            "PASS = 12 tests",
+            "TESTS_PASS=120 TESTS_FAIL=0",
+            "use_auth=true",
+            "require_auth=true",
+            "NO_AUTH=1",
+            "user_auth=enabled",
+            "second_pass=1",
+            "second_pass=true",
+            "render_pass=2",
+            "<password>string</password>",
+        ):
+            self.assertTrue(raw == records.redact_secrets(raw))
+        for name in ("PASS", "DB_PASS"):
+            self.assertFalse(str(12) in records.redact_secrets(name + "=" + str(12)))
+
+    def test_echoes_keep_route_and_metadata_labels(self) -> None:
+        for route, label in (
+            ("hooks.slack.com/services/T/B/", "services"),
+            ("discord.com/api/webhooks/123/", "webhooks"),
+        ):
+            link = "https://" + route + plant() + "?format=verbose"
+            for word in (label, "format"):
+                self.assertTrue(word == records.scrub_values(word, records.masked_values([link])))
+        raw = self.block("PRIVATE KEY", "Comment: Demo\n" + plant())
+        for words in (raw.split(), [raw]):
+            self.assertTrue(
+                records.scrub_values("Comment", records.masked_values(words)) == "Comment"
+            )
+
     def test_readers_can_read_lowercase_identifiers_beside_mixed_keys(self) -> None:
         for prefix in ("hf_", "key-", "r8_", "gsk_"):
             for lead in ("", "word"):
@@ -222,6 +397,48 @@ class PastedTest(unittest.TestCase):
                     ["curl", flag, header, "-H", "Accept: text/plain"],
                 )
 
+    def test_cookie_attributes_never_cancel_enclosing_masks(self) -> None:
+        value = plant()
+        head = "Set-Cookie: sid=" + plant().lower() + ";"
+        for name in ("Path", "DOMAIN", "Expires", "SameSite"):
+            attr = name + "=" + value
+            for sep in (" ", "\n", "\r\n"):
+                for lead in ("", "curl -H "):
+                    shown = render_text(lead + head + sep + attr, 8192)
+                    for surface in ("model", "direction"):
+                        self.assertFalse(value in shown[surface])
+            for tail in ("", "; Secure"):
+                header = head + " " + attr + tail
+                for words in (["curl", "-H", header], ["curl", "-H", head, attr], header.split()):
+                    self.assertFalse(value in " ".join(records.mask_words(words)))
+                    if header in words or attr == words[-1]:
+                        self.assertFalse(
+                            value in records.scrub_values(value, records.masked_values(words))
+                        )
+
+    def test_cookie_attributes_never_cancel_assignment_or_header_masks(self) -> None:
+        value = plant()
+        head = "Set-Cookie: sid=" + plant().lower() + ";"
+        for prefix in ("FOO=", "--cookie=FOO=", "a.b.extraheader="):
+            raw = prefix + value + ";" + head.replace(" ", "") + "Path=/"
+            self.assertFalse(value in " ".join(records.mask_words([raw])))
+            self.assertFalse(value in records.mask_prose(raw))
+            self.assertFalse(value in render_text(raw, 8192)["direction"])
+            if prefix.startswith("--"):
+                self.assertFalse(value in records.scrub_values(value, records.masked_values([raw])))
+        for args in (
+            ["-H", head + " Path=/\nX-Session: " + value + "\n" + head + " Path=/"],
+            ["RESPONSE=X-Session: " + value + " " + head + "Path=/"],
+            ["RESPONSE=" + value + " " + head + "Path=/"],
+            *[
+                ["-H", head + " Path=/" + path + value]
+                for path in ("cb?access_token=", "&password=", "reset/")
+            ],
+        ):
+            words = ["pytest", *args]
+            self.assertFalse(value in " ".join(records.mask_words(words)))
+            self.assertFalse(value in project_context._check_line(words))
+
     def test_readers_keep_response_attributes_and_no_cookie_values(self) -> None:
         second = plant().lower()
         pairs = "sid=" + plant() + "; theme=" + second
@@ -229,19 +446,21 @@ class PastedTest(unittest.TestCase):
         for name in ("Cookie", "Set-Cookie"):
             public = (attrs,) if name.startswith("Set") else ()
             header = name + ": " + pairs + ("; " + attrs if public else "")
-            self.check(header, [plant(), second], public)
-            self.check("curl -H" + header, [plant(), second], public, ["curl", "-H" + header])
-            self.check(
-                "curl -H '" + header + "'", [plant(), second], public, ["curl", "-H", header]
-            )
+            self.check(header, [plant(), second])
+            if public:
+                for surface in ("page", "clip", "row", "output"):
+                    self.assertTrue(attrs in render_text(header, 8192)[surface])
+            self.check("curl -H" + header, [plant(), second], (), ["curl", "-H" + header])
+            self.check("curl -H '" + header + "'", [plant(), second], (), ["curl", "-H", header])
         for flag in ("-b", "--cookie"):
             self.check(
                 "curl " + flag + " '" + pairs + "'", [plant(), second], argv=["curl", flag, pairs]
             )
         compact = "Set-Cookie: sid=" + plant() + ";Path=/;Domain=example.org"
-        self.check(compact, [plant()], ("Path=/;Domain=example.org",))
+        self.check(compact, [plant()])
+        self.assertTrue("Path=/;Domain=example.org" in records.redact_secrets(compact))
         secure = "Set-Cookie: sid=" + plant() + "; " + attrs + "; Secure; HttpOnly"
-        self.check("curl -H '" + secure + "'", [plant()], (attrs,), ["curl", "-H", secure])
+        self.check("curl -H '" + secure + "'", [plant()], (), ["curl", "-H", secure])
         self.check("Cookie: Path=" + plant(), [plant()])
         self.check("curl --cookie=" + pairs, [plant(), second], argv=["curl", "--cookie=" + pairs])
         control = "curl -b cookies.txt"

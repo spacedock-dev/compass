@@ -32,7 +32,7 @@ from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any, ClassVar, Final
 from unittest import mock
 
-from compass_runtime import quota, records
+from compass_runtime import project_context, quota, records
 from compass_runtime.annotations import direction_review
 
 if TYPE_CHECKING:
@@ -3422,6 +3422,34 @@ class IndexedScrubMatchesRegexScrubTest(unittest.TestCase):
         records._scrub_patterns.cache_clear()
         return results[0], results[1], len(built)
 
+    def test_userinfo_cannot_split_a_longer_echo(self) -> None:
+        body = ("Aspen" + str(17)) * 5
+        token = str(123) * 3 + ":" + body
+        suffix = ("Briar" + str(26)) * 3
+        for prefix, middle in (
+            ("HOOK=https://u:", "@h.example/in/"),
+            ("HOOK=https://", "@h.example/in/"),
+            ("HOOK=https://h.example/", "/"),
+            ("HOOK=", "@"),
+            ("--token=https://u:", "@h.example/in/"),
+        ):
+            word = prefix + token + middle + suffix
+            values = records.masked_values(["deploy", word])
+            value = word.partition("=")[2]
+            for echo in (value, body):
+                text = "posting to " + echo + " ok"
+                self.assertTrue(
+                    project_context._scrubbed_tail(text, values)
+                    == "posting to " + records.SECRET_MARKER + " ok"
+                )
+                for prose in (True, False):
+                    short, indexed, _ = self.scrub_both_ways(text, values, prose=prose)
+                    for result in (short, indexed):
+                        self.assertTrue(result.complete)
+                        self.assertTrue(
+                            result.text == "posting to " + records.SECRET_MARKER + " ok"
+                        )
+
     def test_the_indexed_scrub_masks_exactly_what_the_regex_scrub_masked(self) -> None:
         rng = random.Random(5080)
         compared = indexed = 0
@@ -3558,6 +3586,19 @@ class LongValueScrubTest(unittest.TestCase):
 
 
 class MaskCommandTest(unittest.TestCase):
+    def test_guard_enclosing_assignment_and_adjacent_values(self) -> None:
+        first = "Clove" + str(61)
+        second = ("Thyme" + str(25)) * 5
+        vendor = "hf" + "_" + second
+        joined = first + "/" + vendor
+        for words in (["run", "FOO=" + joined], ["cmd", "--password", joined]):
+            self.assertFalse(first in " ".join(records.mask_words(words)))
+            values = records.masked_values(words)
+            for echoed in (joined, second, joined + second):
+                self.assertFalse(first in records.scrub_values(echoed, values))
+                self.assertFalse(second in records.scrub_values(echoed, values))
+        self.assertTrue(records.mask_words([vendor], prose=True) == [vendor])
+
     def test_the_string_masker_that_split_on_whitespace_is_gone(self) -> None:  # V9
         # It leaked a quoted value's tail; the check line masks shell words.
         self.assertFalse(hasattr(records, "mask_command"))
