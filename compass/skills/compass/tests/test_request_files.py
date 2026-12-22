@@ -167,6 +167,16 @@ class RequestFileTest(unittest.TestCase):
                 "east",
             )
 
+    def test_readers_keep_partial_aws_assignments_private_in_json_and_echoes(self) -> None:
+        # Only the camel-case AWS cue depends on the exact decoded length.
+        # The underscore names also match the general JSON key grammar.
+        for name in ("aws_secret_access_key", "AWS_SECRET_ACCESS_KEY"):
+            for size in (8, 39, 41):
+                value = plant(size)
+                raw = json.dumps({name: value})
+                self.check(raw, (value,), name)
+                self.check(json.dumps(raw), (value,), name)
+
     def test_readers_see_the_next_setting_after_quoted_values(self) -> None:
         for name in ("DB_PASS=", "APP_AUTH=", "DB_PASSWORD=", "X-Api-Key: ", "api-key: "):
             with self.subTest(name=name):

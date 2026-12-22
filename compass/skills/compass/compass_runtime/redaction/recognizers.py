@@ -109,7 +109,7 @@ def _armour(text: str) -> Iterator[_SecretSpan]:
         previous = edge.end() if edge else stop
 
 
-_AWS_FIELDS = (*_names("assignment", "aws"), "aws_secret_access_key", "AWS_SECRET_ACCESS_KEY")
+_AWS_FIELDS = _names("assignment", "aws")
 _FOLDED_KEY = re.compile(r"(?i)\bclient-key-data\s*+:\s*+[>|][0-9+-]*+")
 _KEY_LINE = re.compile(r"([ \t\r\n]++)([A-Za-z0-9+/]++={0,2})(?=\s|$)")
 _LOGIN_FIELDS = _names("assignment", "login")
