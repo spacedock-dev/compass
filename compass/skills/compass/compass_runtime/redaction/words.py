@@ -17,6 +17,7 @@ from .flags import (
     _FLAG_ARGUMENT,
     _FLAG_TAGS,
     _GH_BODY,
+    _LOGIN_START,
     _MASK_AWS_VALUE_FLAGS,
     _MASK_AWS_VALUE_FORM,
     _MASK_COMMAND_FLAGS,
@@ -79,6 +80,8 @@ from .recognition import (
     _redaction_spans,
 )
 from .recognizers import (
+    _KEY_CONTINUATION,
+    _PUBLIC_ENDPOINT,
     _file_matches,
     _request_matches,
     _secret_matches,
@@ -93,7 +96,7 @@ from .spans import (
     _view,
     _write_marked,
 )
-from .view import _markup_spans
+from .view import _cue_view, _markup_spans
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable
@@ -147,7 +150,14 @@ def _command_masks(
             _add_word_masks(words, masked, inner, earlier=True)
             return masked, inner
         additional = list(result.additional)
-        additional.extend(_pasted_logins(result.text, split=True))
+        # Only an actual grep invocation with a filename establishes
+        # a literal search. A flattened prefix may hide a second command.
+        if not (
+            len(words) == 4
+            and words[:3] == ["grep", "redis-cli", "-a"]
+            and re.fullmatch(r"[A-Z]{2,12}\.[a-z]{1,4}", words[3])
+        ):
+            additional.extend(_pasted_logins(result.text, split=True))
         if additional:
             _project_words(result.text, words, masked, inner, additional)
         _add_word_masks(words, masked, inner)
@@ -448,7 +458,7 @@ def _word_bodies(
     return added
 
 
-def _pasted_echoes(value: str) -> Iterable[tuple[str, str]]:
+def _pasted_echoes(value: str, *, earlier: bool) -> Iterable[tuple[str, str]]:
     if "\\" in value:
         decoded = value
         for _ in range(2):
@@ -463,10 +473,13 @@ def _pasted_echoes(value: str) -> Iterable[tuple[str, str]]:
         yield (value.replace(r"\\/", "/").replace(r"\/", "/"), _SECRET_MARKER)
     if not value.lower().startswith(("services/", "api/")):
         return
-    trimmed = value.rstrip(".,")
-    if trimmed != value:
-        yield (trimmed, _SECRET_MARKER)
-    for alias in (value, trimmed) if trimmed != value else (value,):
+    aliases = [value, value.rstrip(".,")]
+    if not earlier:
+        plain = _cue_view(value).text
+        aliases.extend((value.rstrip(".,)"), plain.rstrip(".,"), plain.rstrip(".,)")))
+    for alias in dict.fromkeys(aliases):
+        if alias != value:
+            yield (alias, _SECRET_MARKER)
         path, _, query = alias.partition("?")
         components = (
             path.split("/")[1:]
@@ -513,7 +526,7 @@ def _pasted_words(
     if found and "authorization" in text.lower():
         found.extend(span for span in _redaction_spans(text, joined_words=True) if span.contextual)
     found.extend(added)
-    _project_words(text, words, masked, inner, found, echo=echo)
+    _project_words(text, words, masked, inner, found, echo=echo, earlier=result.is_earlier)
 
 
 def _pasted_matches(text: str) -> Iterable[_SecretSpan]:
@@ -540,14 +553,21 @@ def _project_words(
     found: list[_SecretSpan],
     *,
     echo: bool = False,
+    earlier: bool = False,
 ) -> None:
     starts = list(itertools.accumulate((len(w) + 1 for w in words), initial=0))
     changes: dict[int, list[_SecretSpan]] = {}
     for span in found:
         first, last = span.body_first, span.body_last
         value = text[first:last]
+        if value.endswith("=") and value[0].isspace() and _KEY_CONTINUATION.match(text, first):
+            # Only the new reading knows padded wraps. Keep the old cut
+            # even if the output repeats just the unpadded final part.
+            if earlier:
+                continue
+            inner.append((value.rsplit(None, 1)[-1].rstrip("="), _SECRET_MARKER))
         inner.append((value, _SECRET_MARKER))
-        inner.extend(_pasted_echoes(value))
+        inner.extend(_pasted_echoes(value, earlier=earlier))
         if text.startswith("-----BEGIN ", span.first):
             body = re.sub(r"\\[rn]", " ", value.partition("-----")[2].partition("-----")[0])
             inner.extend(
@@ -562,11 +582,20 @@ def _project_words(
             left = max(0, first - starts[i])
             right = min(len(words[i]), last - starts[i])
             if left < right:
-                # A shell removes quotes before publishing argv. A space
-                # inside one argument cannot terminate a flag operand.
+                # The shell removed quotes. A newline inside a single
+                # operand after a split equals is part of that operand.
                 if (
                     right < len(words[i])
-                    and words[i][right] in " \t"
+                    and (
+                        words[i][right] in " \t"
+                        or (
+                            not earlier
+                            and not left
+                            and words[i][right] in "\r\n"
+                            and i
+                            and words[i - 1] in (",=", "=")
+                        )
+                    )
                     and (not left or words[i].startswith(("--", "-p", ",", "=")))
                     and not words[i].startswith("-----BEGIN ")
                 ):
@@ -606,7 +635,8 @@ _MASKED_MAPPING = re.compile(
     r"""(?:\s*+["']Accept["']:\s*+["'][\w./+-]++["'])?\}"""
 )
 _CONNECTION = re.compile(
-    rf"(?i)(?:[\w-]++={_SECRET_MARKER};?|(?:Endpoint|Region|AccountName)=[\w.:/-]++;?)++"
+    rf"(?i)(?:(?:[\w-]++={_SECRET_MARKER}|Endpoint=(?-i:{_PUBLIC_ENDPOINT.pattern})(?=;|$)"
+    rf"|(?:Endpoint|Region|AccountName)=[\w.:/-]++)(?:;|$))++"
 )
 
 
@@ -668,7 +698,12 @@ class EchoValues(list[str]):
 def masked_values(words: list[str], *, results: Redactions | None = None) -> EchoValues:
     results = results or Redactions()
     values = _echo_values(words, results)
-    if results.read(" ".join(words)).earlier or any(word.endswith("=") for word in words):
+    result = results.read(" ".join(words))
+    if (
+        result.earlier
+        or any(word.endswith("=") for word in words)
+        or ("-" in result.text and _LOGIN_START.search(result.text))
+    ):
         return EchoValues(values, _echo_values(words, results.earlier))
     return EchoValues(values, values)
 

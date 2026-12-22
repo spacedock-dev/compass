@@ -182,20 +182,30 @@ def _code_scalar(value: str) -> bool:
 
 _CONNECTION_FIELD = re.compile(r"(?i)(?:^|;)(Endpoint|Region|AccountName)=([^;\s]++)")
 _ORIGIN = re.compile(r"(?i)(?:[a-z][a-z0-9+.-]*://)?[a-z0-9.-]+(?::[0-9]{1,5})?/?")
+# Even an alphabetic path can be opaque. Admit a single route
+# letter and a two-letter language choice, not general query pairs.
+_PUBLIC_ENDPOINT = re.compile(
+    r"https?://(?:[a-z]{1,15}\.)++[a-z]{2,10}(?:/[a-z]?)?(?:\?lang=[a-z]{2})?"
+)
 _PUBLIC_WORD = re.compile(r"[a-zA-Z]{1,15}")
 _MAPPING_LABEL = re.compile(r"""(?i)\b(?:headers|cookies)=\{["']?([\w.-]++)["']?:""")
 _ACCEPT = re.compile(r"""(?i)["']Accept["']:\s*+["']([^"'\r\n]++)["']""")
 
 
 def _connection_matches(text: str) -> Iterator[_SecretSpan]:
-    # Only an origin and short names are public beside a key. An endpoint
-    # path can carry another value even when its host looks familiar.
+    # Judge whole fields. An endpoint path or second query parameter
+    # can carry another value even when its host looks familiar.
     for word in re.finditer(r"\S+", text):
         if ";" not in word[0] or "key=" not in word[0].lower():
             continue
         for field in _CONNECTION_FIELD.finditer(word[0]):
-            public = _ORIGIN if field[1].lower() == "endpoint" else _PUBLIC_WORD
-            if re.fullmatch(r"[\w.:/-]+", field[2]) and not public.fullmatch(field[2]):
+            endpoint = field[1].lower() == "endpoint"
+            if endpoint and _PUBLIC_ENDPOINT.fullmatch(field[2]):
+                continue
+            public = _ORIGIN if endpoint else _PUBLIC_WORD
+            if (
+                re.fullmatch(r"[\w.:/-]+", field[2]) or (endpoint and "?" in field[2])
+            ) and not public.fullmatch(field[2]):
                 yield _secret_span(
                     word.start() + field.start(2),
                     word.start() + field.end(2),
@@ -245,8 +255,7 @@ def _file_matches(
             ):
                 continue
             yield _secret_span(*field.span("scalar"), _SECRET_MARKER, contextual=True)
-            if continuation := _KEY_CONTINUATION.match(text, field.end()):
-                yield _secret_span(*continuation.span(), _SECRET_MARKER, contextual=True)
+            yield from _key_tail(text, field.end())
     if '"' in text:
         for cue in _JSON_FIELD.finditer(text):
             pattern = _NESTED_BODY if cue["outer"] else _JSON_BODY
@@ -371,11 +380,42 @@ _COOKIE_DATE = re.compile(
 # A pasted key can wrap at spaces as well as physical breaks. A new
 # field separator stops the scan, so successive keys never share a tail.
 _KEY_CONTINUATION = re.compile(
-    r"(?:\s++[a-zA-Z0-9_+/~-]++(?=\s))++(?=\s++(?i:(?:proxy-)?authorization):)"
+    r"""(?:\s++[a-zA-Z0-9_+/~-]++(?=\s|=))++={0,2}(?=["']?\s++(?i:(?:proxy-)?authorization):)"""
 )
 _OPAQUE_ARGUMENT = re.compile(r"""\s++["']?([^\s"',;:]{16,}+)""")
 _SCHEME_PREFIX = re.compile(r"[\w!#$%&*+.^\x60|~-]++[ \t]++(?=\S)")
 _SCHEME_VALUE = re.compile(r"""[ \t]+["']?([^\s"',;]+)""")
+
+
+def _key_tail(text: str, at: int) -> Iterator[_SecretSpan]:
+    continuation = _KEY_CONTINUATION.match(text, at)
+    if not continuation:
+        return
+    # Keep the entire wrap unless it reads as a short phrase
+    # introducing the header. Never peel words off a longer run.
+    if not re.fullmatch(
+        r"\s++(?:[A-Z][a-z]{1,3}[ \t]++[a-z]{2,6}[ \t]++for|"
+        r"[a-z]{2,5}[ \t]++with[ \t]++the[ \t]++[a-z]{2,5})",
+        continuation[0],
+    ):
+        yield _secret_span(*continuation.span(), _SECRET_MARKER, contextual=True)
+
+
+def _public_argument(argument: re.Match[str]) -> bool:
+    # Check the whole token, including any punctuation the scalar
+    # recognizer stopped before. A suffix alone cannot prove a path.
+    text = argument.string
+    end = argument.end()
+    if (end < len(text) and not text[end].isspace()) or text[argument.start(1) - 1] in "'\"":
+        return False
+    return bool(
+        re.fullmatch(
+            r"--[a-z]{2,12}(?:-[a-z]{2,12})++|"
+            r"(?:(?:[a-z]{2,12}\.)++[a-z]{2,8})?/v[0-9]{1,2}(?:/[a-z]{2,12})++|"
+            r"(?:[a-z]{2,12}/)++[A-Z]?[a-z]{2,12}(?:-[a-z]{2,12})*+\.[a-z]{2,5}",
+            argument[1],
+        )
+    )
 
 
 def _header_value(text: str, first: int, last: int) -> Iterator[_SecretSpan]:
@@ -556,9 +596,10 @@ def _request_matches(
                 yield from _header_value(text, first, last)
             if header["scheme"]:
                 continue
-            if continuation := _KEY_CONTINUATION.match(text, header.end()):
-                yield _secret_span(*continuation.span(), _SECRET_MARKER, contextual=True)
-            if argument := _OPAQUE_ARGUMENT.match(text, header.end()):
+            yield from _key_tail(text, header.end())
+            if (argument := _OPAQUE_ARGUMENT.match(text, header.end())) and not _public_argument(
+                argument
+            ):
                 yield _secret_span(*argument.span(1), _SECRET_MARKER, contextual=True)
     if "://" in text:
         yield from _webhooks(text)

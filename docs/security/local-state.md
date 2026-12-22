@@ -870,23 +870,21 @@ inputs under the bounds in Irreversible actions. A local Claude store contained 
 Anthropic credential shapes in ordinary prompts. Loopback still leaves them on screen and in
 screenshots when you show a colleague the board.
 
-A visible marker replaces the credential before publication. It keeps the kind
-(`sk-ant-…REDACTED`, `AKIA…REDACTED`, `ghp_…REDACTED`) and surrounding instructions
-so you can identify and rotate a pasted key.
+Before publication Compass replaces credentials with markers
+(`sk-ant-…REDACTED`, `AKIA…REDACTED`, `ghp_…REDACTED`). The type and nearby instructions
+help you identify and rotate the key.
 
-Each prefix shape keeps its body length and alphabet. Complete AWS access key IDs and Google
-API keys are masked even when a letter, digit, underscore or hyphen follows them, including a
-`_prod` suffix. The suffix remains readable. Other trailing-character requirements still apply.
-When a capped match consumes the start of an adjacent credential, independent scans retain
-prefixed credentials, URL passwords and cued values crossing that cap. Overlapping accepted
-spans are merged so both bodies stay hidden. An admitted cued assignment stays masked even
-when its name contains a complete key shape. Contextual recognizers read the original text,
-and bounded derived views also check contexts made visible by earlier masking. Additional
-masked bodies map back to the original spans before the results are merged and published.
+Each prefix keeps its body length and alphabet. Compass masks complete AWS access key IDs and
+Google API keys even before letters, digits, underscores or hyphens. Suffixes like `_prod` stay
+readable. Other trailing-character rules still apply.
+Independent scans catch prefixed credentials, URL passwords and cued values even when an
+adjacent match takes their first letters before reaching its cap. A complete key in an assignment
+name does not cancel the mask on its value. Compass checks the original text and bounded copies
+where earlier masks can reveal new cues. It maps matches back to the source and merges overlaps
+before publication.
 A key inside an assignment name or a quoted setup value, including one with line breaks,
 therefore cannot disable a later command's password flag.
-Unbounded shapes, including PEM closing lines,
-use non-overlapping scans of each shape rather than repeatedly parsing already covered tails.
+For unbounded shapes like PEM closing lines, each scan skips text it already covered.
 Existing matches stay masked, including lowercase generic `sk-` bodies after whitespace,
 assignment, quotes or brackets. AWS, fine-grained GitHub, `lin_api_`, `ya29.` and Anthropic
 matches at least 90 characters long keep their existing acceptance regardless of the lead.
@@ -915,10 +913,9 @@ of hexadecimal digits in either case and hyphens) are masked too, including in e
 assignments. Their kind stays visible as `sk-lf-…REDACTED` or
 `pk-lf-…REDACTED`.
 
-The three paths through `records.redact_secrets` are `records.safe_text` for nearly every
-published string, `records.redact_clip` for the other nine collectors' hand-built `title`
-and `last_prompt`, and the row sweep in `aggregate` above. An ask answer is an index into
-agent-written options.
+`records.redact_secrets` runs through `records.safe_text` for most published strings,
+`records.redact_clip` for the other nine collectors' hand-built `title` and `last_prompt`,
+and the `aggregate` row sweep. Ask answers index agent-written options.
 
 Prefix checks also cover Hugging Face, PyPI, Docker Hub, Google OAuth, Stripe signing,
 SendGrid, Slack rotation, GitLab, Supabase, Vault, Groq, xAI, Replicate, Perplexity, age,
@@ -936,7 +933,10 @@ and lowercase signatures without a digit, `+`, `/` or `%`.
 
 Compass checks private key blocks, including some partial blocks, escaped breaks and
 armour headers, long `private_key`, folded `client-key-data`, `AccountKey`, `SharedAccessKey`,
-`SecretKey`, `AccessKey` and `privateKey`. In escaped JSON, some fields work
+`SecretKey`, `AccessKey` and `privateKey`. Beside a key, an HTTP or HTTPS endpoint can show
+a root or one-letter path and a single `?lang=en` query (two lowercase letters).
+Compass hides other endpoint queries in those connection strings.
+In escaped JSON, some fields work
 but exact `project_key` stays ordinary. Docker `auth` and npm `_auth` need base64 that
 decodes with a colon. Other cues include XML password text, CDATA and attributes,
 `PASS` and names ending in `_PASS`, `_AUTH`, `_CREDENTIALS` or `_SALT` except `first_pass`.
@@ -979,7 +979,8 @@ Spaces, breaks, `=`, commas and hidden characters can mix before flag values.
 Compass can miss values after a line-final comma unless `=` follows the break.
 Controls, zero-width spaces, variation selectors, tag characters and Hangul fillers
 can join values to `-p` across tags or comments. Tabs, CR and LF alone act as spaces.
-Quotes mask to line end or closing quote. API key masks can hide paths, options and prose.
+Quotes mask to line end or closing quote. A quoted shell argument can span lines.
+After an API key, Compass keeps some paths, options and prose but hides uncertain key fragments.
 `mask_prose` masks `NAME=value`, even ordinary names, code references and short values.
 Command and model masks can hide response Path, Domain, Expires and SameSite too.
 Authorization schemes include Basic, Digest, Token, AWS4-HMAC-SHA256, Negotiate and Bearer.
