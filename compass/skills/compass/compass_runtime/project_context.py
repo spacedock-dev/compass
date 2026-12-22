@@ -5558,7 +5558,9 @@ def _scrubbed_tail(text: str, values: Iterable[str]) -> str:
     scrubbed = records.scrub(text, aliases)
     prior = scrubbed if earlier == aliases else records.scrub(text, earlier)
     tail = (
-        records.redact_output(text, scrubbed.text, earlier=prior.text)[-TOOL_REPORT_TAIL_CHARS:]
+        records.redact_output(
+            text, scrubbed.text, earlier=prior.text, tail_limit=TOOL_REPORT_TAIL_CHARS
+        )[-TOOL_REPORT_TAIL_CHARS:]
         if scrubbed.complete and prior.complete
         else TAIL_WITHHELD
     )

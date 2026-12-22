@@ -28,6 +28,14 @@ SNAPSHOT = Path(__file__).with_name("fixtures") / "redaction-verdicts.json"
 
 
 class ReaderJoins(unittest.TestCase):
+    def test_tail_does_not_reveal_an_earlier_word_after_a_long_mask_shrinks(self) -> None:
+        _, plant, parts = spelling("b00000")
+        for join, size in itertools.product(("\ufe0f", ", ", "\u3164"), (181, 520, 720)):
+            raw = plant + " --token" + join + "x" * size + " done"
+            for values in ([], ["unused"], ["done"]):
+                shown = project_context._scrubbed_tail(raw, values)
+                self.assertTrue(hidden(shown, parts))
+
     def test_request_cache_respects_boundaries_policies_and_returned_copies(self) -> None:
         _, plant, parts = spelling("b00000")
         split = ["pytest", "-p", "no:demo"]
