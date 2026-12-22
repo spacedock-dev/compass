@@ -323,7 +323,9 @@ what a reader can rely on. This section holds the exact rules.
   `--client-secret`, `--access-token` and `--bearer`. A flag rules out a label when spaces,
   commas, apostrophes or hyphens and then a letter, digit or combining mark follow it. The page masks values after
   a leading comma or an unfinished quote, and the screen refuses any flag followed by a word.
-  The longest complete flag name wins, so `Ops --secret-string` names a flag without a value.
+  The longest complete name wins across literal and compound flags. Neither `Ops --secret-string`
+  nor `Ops --service-key-password` supplies a value. Public options such as `--sort-key` do
+  not count as compound credential flags.
   The original cues (`--password`, `--passwd`, `--token`, `--secret`, `--secret-string`, `--api-key`
   and `--apikey`) still count against a preceding word, as do `--client-secret`, `--access-token`,
   `--bearer` and `--passphrase`. Other flags start the label or follow a separator, so

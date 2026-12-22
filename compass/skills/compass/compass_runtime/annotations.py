@@ -4482,9 +4482,9 @@ def direction_review(raw: str, cap: int, *, cut: bool = False) -> tuple[str, boo
     the one line it would become. Nothing is summarised. `fits` is the store's
     own test (`_typed_lines`), so the page cannot promise a save it refuses.
     """
-    masked = records.mask_prose(records.protect_header_sentence(raw))
-    whole = " ".join(records.safe_text(masked, 2 * len(masked) + 64).split())
-    text = records.redact_clip(whole, DIRECTION_TEXT_CAP_CHARS)
+    masked = records.mask_prose(records.protect_header_sentence(raw), direction=True)
+    whole = " ".join(records.safe_text(masked, 2 * len(masked) + 64, expanded=False).split())
+    text = records.safe_text(whole, DIRECTION_TEXT_CAP_CHARS, expanded=False)
     # Raw text at the cap counts as clipped: the record reader already cut the
     # message there (`records.EXTRACT_TEXT_CAP_CHARS`), so `whole` never shows
     # the overflow (wire review F2). A direction of exactly the cap is flagged

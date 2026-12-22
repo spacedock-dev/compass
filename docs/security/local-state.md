@@ -948,11 +948,11 @@ Bare header cues include `X-Api-Key`, `api-key`, `X-Goog-Api-Key`, `Ocp-Apim-Sub
 Compass masks values after flags such as `--password`, `--passwd`, `--token`, `--secret`,
 `--api-key`, `--apikey`, `--api_key`, `--passphrase`, `--pwd`, `--credentials`, `--cookie`,
 `--pass`, `--secret-string`, `--bearer`, `--auth`, `--_authToken`, `--_auth` and `--_password`.
-The separator can be a space, `=` or a zero-width space. Compound names such as `--client-secret` and `--private-key`
-count too. Switches starting with `no-`, `ask-` or `prompt-` and options ending in
-`-file` or `-stdin` do not by themselves hide the next word. Compass checks `-p` on
-`sshpass` and `docker login`, an attached `mysql -p` password and `-a` on `redis-cli`
-or HTTPie. A port after `docker run -p` stays readable.
+Spaces, `=` and zero-width spaces can separate values. Compounds like `--client-secret`
+and `--private-key` count. Switches starting with `no-`, `ask-` or `prompt-` and options ending in
+`-file` or `-stdin` alone leave the next word visible. Compass checks `sshpass -p`,
+`docker login -p`, attached `mysql -p` passwords and `-a` on `redis-cli` or HTTPie.
+The page shows `docker run -p` ports. Shell syntax can hide pasted commands from these checks.
 
 Since 2026-10-03 Compass checks `Authorization` and `Proxy-Authorization` with any scheme.
 It checks names ending in `password`, `passwd`, `pwd`, `token`, `secret`, `api_key`, `apikey`

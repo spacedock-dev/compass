@@ -3015,3 +3015,40 @@ class WhichWorkResultsAReaderCanTrust(ClaudeChecksTestCase):
                     self.session.result(call, "created report", is_error=False)
                     (work,) = [row for row in self.read()[0] if "publish" in row["title"]]
                     self.assertEqual(expected, work["result"])
+
+
+class PublishedCredentials(ClaudeChecksTestCase):
+    def test_a_reader_keeps_a_value_after_a_masked_scheme_private(self) -> None:
+        parts = ("Orchid" + str(29671), "Pending" + str(531))
+        for flag in ("--client-secret", "--access-token", "--passwd", "--auth-token"):
+            for join in ("Bearer", "Basic", "=", "default password"):
+                with self.subTest(flag=flag, join=join):
+                    self.session = Transcript(self.cwd)
+                    command = " ".join(("deployctl push", flag, join, "".join(parts)))
+                    self.session.bash(command, "done", is_error=False)
+                    events = self.read()[0]
+                    self.assertEqual(len(events), 1)
+                    shown = events[0]["title"]
+                    self.assertTrue("deployctl" in shown and records.SECRET_MARKER in shown)
+                    self.assertFalse(any(part in shown for part in parts))
+
+    def test_a_reader_keeps_both_a_labelled_value_and_an_echo_out_of_the_tail(self) -> None:
+        value = "Orchid" + str(29671)
+        echo = "Pending" + str(531)
+        for flag in ("--field-key", "--sort-key", "--show-token"):
+            for name, sep in (("password", ": "), ("token", ": "), ("api_key", "=")):
+                with self.subTest(flag=flag, name=name):
+                    self.session = Transcript(self.cwd)
+                    command = f"storectl get {flag} {name} --passwd {echo}"
+                    self.session.bash(
+                        command, name + sep + value + "\necho " + echo, is_error=False
+                    )
+                    self.session.save(self.path)
+                    press = project_context.claude_check_press(
+                        self.config, str(self.path), goal_texts=self.goal_texts
+                    )
+                    tails = list(dict(press.tails).values())
+                    self.assertEqual(len(tails), 1)
+                    tail = tails[0]
+                    self.assertTrue("echo " in tail and records.SECRET_MARKER in tail)
+                    self.assertFalse(value in tail or echo in tail)

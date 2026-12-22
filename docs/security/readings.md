@@ -849,7 +849,9 @@ question, where the published record holds only
 its first sentence, clipped. That is wider than any published field, so it is stated exactly. It
 masks assignments (including cookie attributes), values after the same long flags as
 the page and after `-p` or `-P`, recognized Authorization and API key values, simple cookie
-pairs including curl `-b` and `--cookie`, and `user:password@host`, quoted or not. The broader command header rule needs
+pairs including curl `-b` and `--cookie`, and `user:password@host`, quoted or not.
+Pasted commands in prose can escape these checks inside code spans, shell strings or
+substitutions, after a bullet or across a line continuation. The broader command header rule needs
 a flag, so "the Set-Cookie: header" and "Fix the password: handling" keep their words.
 It also checks for credential shapes across line breaks. It removes invisible characters
 that can hide a flag, including zero-width spaces and soft hyphens, but keeps the joiners

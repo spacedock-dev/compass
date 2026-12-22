@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import base64
+import shlex
 import sys
 import time
 import unittest
+from collections import Counter
 
 from compass_runtime import project_context, records
 
@@ -70,105 +72,178 @@ class CredentialReaders(unittest.TestCase):
         self.assertTrue(records.redact_secrets(answers["page"]) == answers["page"])
 
     def test_a_reader_has_an_example_for_every_declared_cue(self) -> None:
-        # Compare the inventory with the examples below in both directions.
-        # Program-specific -p and -a have their own cases beside the broad mask.
-        expected = {
-            ("flag", "all"): {*FLAGS, *COMPOUNDS[:5], "-p", "-a"},
-            ("flag", "words"): {
-                "-p",
-                "-P",
-                "-u",
-                "--user",
-                "--proxy-user",
-                "-N",
-                "-w",
-                "--body",
-                "-b",
+        def row(
+            kind: str,
+            names: str,
+            value: str,
+            joins: str,
+            surfaces: str = "all",
+            case: str = "fold",
+            programs: str = "",
+            subcommand: str = "",
+        ) -> records._Cue:
+            return records._Cue(
+                kind,
+                tuple(names.split()),
+                value,
+                joins,
+                surfaces,
+                case,
+                tuple(programs.split()),
+                tuple(subcommand.split()),
+            )
+
+        long = "space equals control"
+        ldap = (
+            "ldapsearch ldapmodify ldapadd ldapdelete ldapwhoami ldapcompare ldapmodrdn ldappasswd"
+        )
+        expected = [
+            row("flag", "--password --passwd --token --secret --api-key --apikey", "primary", long),
+            row(
+                "flag",
+                "--api_key --auth --secret-string --passphrase --pass --pwd --credentials",
+                "scalar",
+                long,
+            ),
+            row(
+                "flag",
+                "--bearer --client-secret --access-token --auth-token --api-token --private-key",
+                "extended",
+                long,
+            ),
+            row("flag", "--cookie", "cookie", long),
+            row("flag", "--_authToken --_auth --_password", "npm", long, case="exact"),
+            row(
+                "terminal",
+                "password passwd passphrase pass pwd key apikey token secret credentials auth",
+                "scalar",
+                long,
+            ),
+            row(
+                "npm", "_authToken _auth _password", "assignment", "space equals", "words", "exact"
+            ),
+            row("flag", "-p -P", "broad", "space glued", "words", "exact"),
+            row("flag", "-p", "password", "glued", "all", "exact", "mysql"),
+            row("flag", "-p", "password", "space glued", "all", "exact", "sshpass"),
+            row("flag", "-p", "password", "space glued", "all", "exact", "docker", "login"),
+            row("flag", "-a", "password", "space glued", "all", "exact", "redis-cli"),
+            row("flag", "-a", "login", "space glued", "all", "exact", "http https xh"),
+            row(
+                "flag",
+                "-u --user --proxy-user",
+                "login",
+                "space equals glued",
+                "words",
+                "exact",
+                "curl wget http https xh",
+            ),
+            row("flag", "-N", "password", "space glued", "words", "exact", "ssh-keygen"),
+            row("flag", "-w", "password", "space glued", "words", "exact", ldap),
+            row(
+                "flag", "--body -b", "body", "space equals glued", "words", "exact", "gh", "secret"
+            ),
+            row(
+                "flag",
                 "--value",
-                "--from-literal",
-            },
-            ("flag", "argv"): {"-pass", "-passin", "-passout", "-H", "--header", "--proxy-header"},
-            ("npm", "words"): {"_auth", "_authToken", "_password"},
-            ("terminal", "all"): {
-                "password",
-                "passwd",
-                "passphrase",
-                "pass",
-                "pwd",
-                "key",
-                "apikey",
-                "token",
-                "secret",
-                "credentials",
-                "auth",
-            },
-            ("scheme", "all"): {"bearer", "basic", "digest", "token", "negotiate"},
-            ("scheme", "authorization"): {"ntlm", "signature", "aws4-hmac-sha256"},
-            ("header", "all"): {"authorization", "x-api-key", "cookie", "set-cookie"},
-            ("header", "request"): {
-                "proxy-authorization",
-                "api-key",
-                "x-goog-api-key",
-                "ocp-apim-subscription-key",
-                "dd-api-key",
-                "anthropic-api-key",
-            },
-            ("header", "header"): {"token", "key", "secret", "password", "passwd", "credential"},
-            ("assignment", "all"): {
-                "password",
-                "passwd",
-                "passphrase",
-                "pwd",
-                "api_key",
-                "apikey",
-                "key",
-                "secret",
-                "token",
-                "PASS",
-                "AUTH",
-                "CREDENTIALS",
-                "SALT",
-                "client-key-data",
-                "AccountKey",
-                "SharedAccessKey",
-                "SecretKey",
-                "AccessKey",
-                "privateKey",
-                "private_key",
-                "auth",
-                "_auth",
-                "secretAccessKey",
-                "SecretAccessKey",
-            },
-            ("assignment", "words"): {
-                "extraheader",
-                "password",
-                "passwd",
-                "token",
-                "secret",
-                "apikey",
-                "api-key",
-            },
-        }
-        actual: dict[tuple[str, str], set[str]] = {}
-        for cue in records._CUES:
-            actual.setdefault((cue.kind, cue.surfaces), set()).update(cue.names)
-        self.assertTrue(expected == actual)
+                "parameter",
+                "space equals",
+                "words",
+                "exact",
+                "aws",
+                "ssm put-parameter",
+            ),
+            row("flag", "-pass -passin -passout", "source", "space", "argv", "exact"),
+            row("flag", "--from-literal", "pair", "space equals", "words", "exact"),
+            row(
+                "flag",
+                "-H --header --proxy-header",
+                "header",
+                "space equals glued",
+                "argv",
+                "exact",
+            ),
+            row("scheme", "digest", "parameters", "space"),
+            row("scheme", "aws4-hmac-sha256", "parameters", "space", "authorization"),
+            row("scheme", "basic", "basic", "space"),
+            row("scheme", "token negotiate", "token", "space"),
+            row("scheme", "ntlm", "token", "space", "authorization"),
+            row("scheme", "bearer", "other", "space"),
+            row("scheme", "signature", "other", "space", "authorization"),
+            row("header", "authorization", "scheme", "colon equals comma"),
+            row("header", "proxy-authorization", "scheme", "colon equals comma", "request"),
+            row("header", "x-api-key", "api", "colon"),
+            row(
+                "header",
+                "api-key x-goog-api-key ocp-apim-subscription-key dd-api-key anthropic-api-key",
+                "api",
+                "colon",
+                "request",
+            ),
+            row("header", "cookie set-cookie", "pairs", "colon"),
+            row(
+                "header", "token key secret password passwd credential", "suffix", "colon", "header"
+            ),
+            row(
+                "assignment",
+                "password passwd passphrase pwd api_key apikey",
+                "scalar",
+                "equals colon",
+            ),
+            row("assignment", "token secret", "strict", "equals colon"),
+            row("assignment", "key", "structural", "equals colon"),
+            row("assignment", "PASS", "environment", "equals"),
+            row("assignment", "AUTH CREDENTIALS SALT", "environment-suffix", "equals"),
+            row(
+                "assignment",
+                "client-key-data AccountKey SharedAccessKey SecretKey AccessKey privateKey",
+                "cloud",
+                "equals colon",
+                case="exact",
+            ),
+            row("assignment", "private_key", "file", "equals colon", case="exact"),
+            row("assignment", "auth _auth", "login", "equals colon", case="exact"),
+            row("assignment", "secretAccessKey SecretAccessKey", "aws", "json", case="exact"),
+            row(
+                "assignment",
+                "extraheader password passwd token secret apikey api-key",
+                "dotted",
+                "equals",
+                "words",
+            ),
+        ]
+        self.assertTrue(Counter(records._CUES) == Counter(expected))
         self.assertTrue(
             {
-                *FLAGS,
-                *COMPOUNDS[:5],
-                *expected["flag", "words"],
-                *expected["npm", "words"],
-                "-a",
-                "-pass",
-                "-passin",
-                "-passout",
+                name
+                for cue in expected
+                if cue.kind in ("flag", "npm") and cue.value != "header"
+                for name in cue.names
             }
             == records.CREDENTIAL_FLAGS
         )
         self.assertTrue({"-a", "-w", "-N", "-b", "-p", "-P"} == records.JOINED_CREDENTIAL_FLAGS)
         self.private("cmd --passwd " + VALUE)
+
+    def test_a_reader_keeps_control_joins_and_later_commands_private(self) -> None:
+        for flag in ("auth", "credentials", "private-key", "bearer", "service-key"):
+            for control in ("\u200b", "\x07"):
+                with self.subTest(flag=flag, control=control):
+                    self.private("cmd --" + flag + "=" + control + VALUE)
+        for control in ("\u200b", "\u00ad", "\u200e"):
+            with self.subTest(control=control):
+                self.private("cmd --client-secret" + control + " " + VALUE)
+        for prefix in ("redis-cli -a\u200b ", "http -a\u200b reader:"):
+            self.private(prefix + VALUE)
+        for prefix in (
+            "pytest -q\nmysql -p",
+            "git log -p 123\ndocker login -p ",
+            "ls -la\nredis-cli -a ",
+            "note\ncmd --client-secret ",
+            "a\tb --auth ",
+        ):
+            with self.subTest(prefix=prefix):
+                for shown in render_text(prefix + VALUE, 4096).values():
+                    self.assertTrue(MARK in shown and VALUE not in shown)
 
     def test_a_reader_keeps_every_named_flag_private_even_in_a_bare_echo(self) -> None:
         for flag in FLAGS:
@@ -186,6 +261,28 @@ class CredentialReaders(unittest.TestCase):
         self.private(
             "cmd --credentials '" + VALUE + " more'", argv=["cmd", "--credentials", VALUE + " more"]
         )
+
+    def test_a_reader_can_use_public_key_options_without_losing_their_output(self) -> None:
+        for name, operand in (
+            ("sort-key", "created"),
+            ("partition-key", "userid"),
+            ("primary-key", "orderid"),
+            ("cache-key", "main-linux"),
+            ("public-key", "keys/release.pub"),
+            ("foreign-key", "customer"),
+            ("group-by-key", "region"),
+            ("two-pass", "movie.mkv"),
+        ):
+            with self.subTest(name=name):
+                prefix = "cmd --" + name + " "
+                self.check_policy(prefix, set())
+                words = (prefix + operand).split()
+                output = "using " + operand
+                self.assertTrue(
+                    project_context._scrubbed_tail(output, records.masked_values(words)) == output
+                )
+                self.private(prefix + "--password " + VALUE)
+                self.private("cmd --" + name + "-secret " + VALUE)
 
     def test_a_reader_keeps_compound_values_private_and_switch_operands_readable(self) -> None:
         for name in COMPOUNDS:
@@ -211,6 +308,39 @@ class CredentialReaders(unittest.TestCase):
                 self.assertTrue(all(s == raw for s in render_text(raw, 4096).values()))
                 self.assertTrue(records.mask_words(raw.split()) == raw.split())
                 self.assertTrue(not records.masked_values(raw.split()))
+
+    def test_a_reader_can_distinguish_wrapper_options_from_the_child_command(self) -> None:
+        port = str(2000 + 222)
+        for prefix in (
+            "sshpass -e ssh -p ",
+            "sshpass -f fdfile ssh -p ",
+            "sshpass -p other ssh -p ",
+            "Use sshpass with ssh -p ",
+            "sshpass -e ssh example\ndocker run -p ",
+            "docker login ghcr.io\ndocker run -p ",
+            "After docker login use docker run -p ",
+            "docker run --name sshpass -p ",
+        ):
+            with self.subTest(prefix=prefix):
+                self.check_policy(prefix, {"model", "direction", "words", "echo"})
+                answers = render_text(prefix + port + " host", 4096)
+                for name in ("page", "clip", "row", "output"):
+                    self.assertTrue(port in answers[name])
+        self.check_policy("ls redis-cli -a ", set())
+        for prefix in (
+            "docker exec c redis-cli -a ",
+            "docker run --rm alpine mysql -p",
+            "docker run --rm alpine sshpass -p ",
+            "docker exec c http -a reader:",
+            "docker --context prod login -p ",
+            "Install docker and run docker login -p ",
+            "docker --config x login -u me -p ",
+            "docker exec -it db mysql -uroot -p",
+            "docker login -u redis-cli -p ",
+            "docker login -u http -p ",
+        ):
+            with self.subTest(prefix=prefix):
+                self.private(prefix + VALUE)
 
     def test_a_reader_keeps_login_passwords_private_but_can_read_an_unrelated_port(self) -> None:
         for prefix in (
@@ -387,6 +517,56 @@ class CredentialReaders(unittest.TestCase):
                 else:
                     self.assertTrue(VALUE in shown)
 
+    def test_a_reader_keeps_literal_and_decoded_operands_out_of_echoes(self) -> None:
+        for prefix, suffix in (
+            ("cmd '--client-secret=", "'"),
+            ("cmd '--passwd=", "'"),
+            ("cmd --password --client-secret='", "'"),
+            ("docker login -p='", "'"),
+            ("cmd --client-secret ='", "'"),
+            ("redis-cli -a\u200b", ""),
+        ):
+            raw = prefix + VALUE + suffix
+            for words in (raw.split(), shlex.split(raw)):
+                with self.subTest(prefix=prefix, literal=words == raw.split()):
+                    shown = " ".join(records.mask_words(words))
+                    values = records.masked_values(words)
+                    self.assertTrue(VALUE not in shown and MARK in shown)
+                    for echo in (VALUE, words[-1]):
+                        tail = records.scrub_values("before " + echo + " after", values)
+                        self.assertTrue(tail.startswith("before ") and tail.endswith(" after"))
+                        self.assertTrue(VALUE not in tail and MARK in tail)
+
+    def test_a_reader_can_tell_which_flags_take_a_value(self) -> None:
+        for prefix in ("cmd --CrEdEnTiAlS ", "cmd --v2-SECRET ", "cmd --BEarer "):
+            self.private(prefix + VALUE)
+        for prefix in (
+            "cmd --_AUTHTOKEN ",
+            "word--client-secret ",
+            "cmd -- mysql -p",
+            "mysql -p ",
+            "mysql -P",
+            "redis-cli -- -a ",
+            "docker login -- -p ",
+            "tool -o run redis-cli -a ",
+        ):
+            with self.subTest(prefix=prefix):
+                self.assertTrue(VALUE in records.redact_secrets(prefix + VALUE))
+        self.assertTrue(VALUE not in records.safe_text("redis-cli\x00-a " + VALUE, 4096))
+        self.assertTrue(VALUE in records.redact_secrets("mysql -p -P" + VALUE))
+        for join in ("&&", "||", "|", ";"):
+            self.private("git status " + join + " redis-cli -a " + VALUE)
+        self.assertTrue(VALUE in records.mask_words(["cmd", "--client-secret=", VALUE]))
+        reference = "$" + "SETTING"
+        self.assertTrue(reference in records.redact_secrets("cmd --client-secret " + reference))
+        for flag in ("--client-secret", "--passwd"):
+            self.assertTrue(VALUE in records.masked_values(["cmd", flag, "-p" + VALUE]))
+            self.assertTrue(VALUE in records.masked_values(["cmd", flag, "-p", VALUE]))
+            for nested in ("--password=", "--auth="):
+                word = nested + VALUE
+                aliases = records.masked_values(["cmd", flag, word])
+                self.assertTrue(VALUE in aliases and word in aliases)
+
     def test_a_reader_keeps_each_terminal_component_private(self) -> None:
         for tail in (
             "password",
@@ -414,6 +594,8 @@ class CueTiming(unittest.TestCase):
         for unit in (
             "--client-" + "x-" * 32 + "tokens ",
             "--client-secret ",
+            "--client-secret\u200b",
+            "--client-secret\u200b$x",
             "mysqlish -p port ; ",
         ):
             elapsed = []
