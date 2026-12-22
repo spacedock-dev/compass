@@ -2134,6 +2134,11 @@ def _request_matches(text: str) -> Iterator[_SecretSpan]:
         yield from _cookies(text)
 
 
+# Without a delimiter only a standalone scheme or netrc password
+# can start a contextual body. Prefix searches above this gate still run.
+_CONTEXT_WORDS = ("password", "bearer", *_names("scheme", "basic", "token"))
+
+
 def _secret_matches(
     text: str,
     *,
@@ -2175,6 +2180,10 @@ def _secret_matches(
     # Independent streams retain a cue enclosing a prefix and non-prefix
     # credentials crossing another shape's cap. Restart rejected candidates as
     # before, while accepted unbounded spans are traversed only once per shape.
+    if not any(map(text.__contains__, (":", "=", "%", "-", ","))) and not any(
+        map(_credential_name_lower(text).__contains__, _CONTEXT_WORDS)
+    ):
+        return found
     for pattern in _OVERLAP_CONTEXT_RES:
         pos = 0
         while (match := pattern.search(text, pos)) is not None:
@@ -3071,6 +3080,8 @@ def _marked_parts(
 
 def _write_marked(text: str, found: list[_SecretSpan]) -> str:
     """Replace overlapping matches without restoring a body from another match's head or tail."""
+    if not found:
+        return text
     return "".join(part for part, _, _ in _marked_parts(text, found))
 
 
@@ -3267,15 +3278,15 @@ def _needs_secret_scan(text: str) -> bool:
         return True
     if len(text) < _SECRET_MIN_CHARS:
         return False
-    if any(hint in text for hint in _SECRET_HINTS):
+    if any(map(text.__contains__, _SECRET_HINTS)):
         return True
     lowered = _credential_name_lower(text)
-    if any(hint in lowered for hint in _SECRET_CUE_HINTS):
+    if any(map(lowered.__contains__, _SECRET_CUE_HINTS)):
         return True
     if "%" not in text:
         return False
     decoded = _credential_name_lower(unquote(text))
-    return any(hint in decoded for hint in _SECRET_CUE_HINTS)
+    return any(map(decoded.__contains__, _SECRET_CUE_HINTS))
 
 
 # One forward pass tracks curl until a command boundary. Starting a new search
@@ -3481,6 +3492,15 @@ class Redactions:
         return result.earlier if self.prior and result.earlier else result
 
 
+# An ASCII line without command, markup or escape syntax has only
+# the ordinary shape scan left. Prose also admits positional arguments.
+_PLAIN_LINE = re.compile(r"[a-zA-Z0-9 .,_/!?]*+")
+
+
+def _plain_line(text: str) -> bool:
+    return len(text) <= 256 and bool(_PLAIN_LINE.fullmatch(text)) and not _needs_secret_scan(text)
+
+
 def redact_secrets(text: str, *, results: Redactions | None = None) -> str:
     """Credential-shaped runs replaced by a visible marker, everything else kept.
 
@@ -3501,6 +3521,8 @@ def redact_secrets(text: str, *, results: Redactions | None = None) -> str:
     # other fields may echo a value from inside the withheld message.
     if _withhold_markup(text):
         return _SECRET_MARKER
+    if results is None and _plain_line(text):
+        return text
     return _write_marked(text, (results or Redactions()).read(text).bodies())
 
 
@@ -6206,6 +6228,14 @@ def _prose_joins(
                 found.append(_secret_span(first, last, _SECRET_MARKER, contextual=True))
 
 
+def _prose_controls(text: str) -> str:
+    if _printable_ascii(text):
+        return text
+    return "".join(
+        " " if unicodedata.category(ch) == "Cc" and ch not in _LINE_BREAKS else ch for ch in text
+    )
+
+
 def mask_prose(
     text: str,
     *,
@@ -6231,14 +6261,14 @@ def mask_prose(
     if _withhold_markup(text):
         return _SECRET_MARKER
 
+    if results is None and _plain_line(text) and "login" not in text and "configure" not in text:
+        return text if preserve_layout_if_unmasked and text.strip() else " ".join(text.split())
+
     # Invisible characters first: a zero-width space after a flag hid it from
     # the match while the page, which strips it, showed the flag bare. Only
     # the ones that can hide a flag or split a key go; the joiners U+200C and
     # U+200D stay, because they spell Persian, Urdu and Kurdish words and join
     # emoji. Other controls become spaces, and every line break stays one.
-    def control(ch: str) -> bool:
-        return unicodedata.category(ch) == "Cc" and ch not in _LINE_BREAKS
-
     # A space retains a long flag's name in excerpts. The short form
     # still needs the control to distinguish it from ordinary -p options.
     def flag_separator(match: re.Match[str]) -> str:
@@ -6266,7 +6296,7 @@ def mask_prose(
     )
     # Controls become spaces only in the contextual view. Its offsets still map
     # directly to the shape view, which must read through controls inside keys.
-    context = "".join(" " if control(ch) else ch for ch in text)
+    context = _prose_controls(text)
     if context != text:
         found.extend(_control_secret_matches(text, context, source_slice=source_slice))
     found.extend(_prose_userinfo_matches(context))
@@ -6288,7 +6318,7 @@ def mask_prose(
     add_prose(context, found, source_slice if cuts else None, lambda spans: spans)
     if view != context:
         add_prose(view, [], lambda a, b: source_slice(*interval(a, b)), project, "RedactedValue123")
-    raw_context = "".join(" " if control(ch) else ch for ch in raw_view)
+    raw_context = context if raw_view == text else _prose_controls(raw_view)
     if raw_context not in (view, context):
         add_prose(
             raw_context,
@@ -6302,7 +6332,7 @@ def mask_prose(
         # Its real marker can expose another header before userinfo is read;
         # the ASCII command stand-in alone cannot preserve that admission.
         control_view, control_project, source_interval = _marked_view(text, raw_evidence)
-        control_context = "".join(" " if control(ch) else ch for ch in control_view)
+        control_context = _prose_controls(control_view)
 
         def control_source(first: int, last: int) -> str:
             return source_slice(*source_interval(first, last))
@@ -6647,6 +6677,8 @@ def safe_text(
     text = str(value or "").encode("utf-8", "replace").decode("utf-8")
     if _withhold_markup(text):
         return _clip_marked(_SECRET_MARKER, limit)
+    if results is None and _plain_line(text):
+        return _clip_marked(text, limit)
     original = protect_header_sentence(text)
     result = (results or Redactions()).read(original)
     if expanded not in result.rows:
