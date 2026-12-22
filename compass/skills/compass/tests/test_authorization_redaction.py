@@ -50,8 +50,8 @@ class APersonSharingAuthorization(unittest.TestCase):
         value = "".join(parts)
         for name in (
             "Proxy-AuThOrIzAtIoN",
-            "Authorİzation",
-            '"Authorızation"',
+            "Author\u0130zation",
+            '"Author\u0131zation"',
             "Author\u200bization",
             "-HAuthorization",
         ):
@@ -72,7 +72,7 @@ class APersonSharingAuthorization(unittest.TestCase):
     def test_a_reader_keeps_the_exact_sentence_after_a_wrapped_unfinished_scheme(self) -> None:
         for gap in (chr(133), "\u2028", "\n"):
             sentence = "Winter arrives."
-            raw = "Authorization: Βasic" + gap + sentence
+            raw = "Authorization: \u0392asic" + gap + sentence
             self.assertTrue(
                 records.safe_text(raw, 400)
                 == "Authorization: " + records.SECRET_MARKER + " " + sentence
