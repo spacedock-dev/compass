@@ -1981,6 +1981,11 @@ _IDENTIFIER_BODY = re.compile(r"[a-z]+(?:[._-][a-z]+)+(?:[0-9]+)?$")
 
 
 def _vendor_evidence(prefix: str, body: str) -> bool:
+    # An ambiguous prefix always needs character evidence, so test it first:
+    # a run of rejected openers then skips the backtracking shape checks below
+    # (a million-character pasted run took 3.9 s locally against a 4 s bound).
+    if prefix in _AMBIGUOUS_VENDOR and not _SECRET_CHARACTER_EVIDENCE.search(body):
+        return False
     # Version suffixes and date-stamped identifiers provide digits even
     # when every component is a word. A path segment can also be a hash.
     if prefix == "key-" and (
