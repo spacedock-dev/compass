@@ -195,7 +195,8 @@ class CredentialReaders(unittest.TestCase):
             row("assignment", "AUTH CREDENTIALS SALT", "environment-suffix", "equals"),
             row(
                 "assignment",
-                "client-key-data AccountKey SharedAccessKey SecretKey AccessKey privateKey",
+                "client-key-data ACCOUNTKEY SHAREDACCESSKEY ACCESSKEY "
+                "AccountKey SharedAccessKey SecretKey AccessKey privateKey",
                 "cloud",
                 "equals colon",
                 case="exact",

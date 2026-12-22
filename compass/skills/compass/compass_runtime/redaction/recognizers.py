@@ -51,27 +51,106 @@ from .spans import (
 from .view import _SINGLE_BREAK
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator
+    from collections.abc import Callable, Generator, Iterator
 
 
 # The command and row views can have spaces where the file had line breaks.
 # With metadata, even a long word in a Comment can look like body text.
 # Stop at the next armour boundary so unfinished blocks never rescan a suffix.
-_ARMOUR_GAP = r"(?:[ \t\r\n]|\\[rn]){0,40}+"
-_ARMOUR_HEADER = r"-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----"
-_ARMOUR_END = r"-----END (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----"
-_ARMOUR_METADATA = r"(?:Version|Comment|Proc-Type|DEK-Info):"
-_ARMOUR = re.compile(
-    _ARMOUR_HEADER
-    + rf"(?:{_ARMOUR_GAP}{_ARMOUR_METADATA}(?:[^-]++|-(?!----(?:BEGIN|END) ))++{_ARMOUR_END}"
-    + rf"|(?:{_ARMOUR_GAP}{_ARMOUR_METADATA}"
-    + r"(?:[^-\r\n\\]++|-(?!----(?:BEGIN|END) ))*+(?:\r?\n|\\n))*+"
-    + rf"(?:{_ARMOUR_GAP}[A-Za-z0-9+/=]{{16,}}+)++"
-    + rf"(?:{_ARMOUR_GAP}[A-Za-z0-9+/=]{{1,15}}(?={_ARMOUR_GAP}-----END))?"
-    + rf"(?:{_ARMOUR_GAP}{_ARMOUR_END})?)",
-    re.DOTALL,
-)
+_ARMOUR_EDGE = re.compile(r"-----(BEGIN|END) (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----")
+_ARMOUR_METADATA = re.compile(r"(?:\s|\\[rn])*+[\w-]++:")
+_ARMOUR_RUN = re.compile(r"(?:\s|\\[rn])*+([A-Za-z0-9+/=]++)")
+_ARMOUR_LONG = re.compile(r"(?<![A-Za-z0-9+/=])[A-Za-z0-9+/=]{16,}+")
+_ARMOUR_TAIL = re.compile(r"(?:\s|\\[rn])*+([A-Za-z0-9+/=]{1,15})(?![A-Za-z0-9+/=])")
+_AFTER_TAIL = re.compile(r"[ \t]++[A-Z][a-z]++[ \t]++[a-z]")
+_SENTENCE_REST = re.compile(r"[ \t]++[a-z][^\r\n]{0,160}[.!?](?=\s|$)")
+_ARMOUR_BACK = re.compile(r"(?:\s|[rn]\\)*+((?:(?![rn]\\)[A-Za-z0-9+/=])++)")
+
+
+def _armour(text: str) -> Iterator[_SecretSpan]:
+    opener = None
+    previous = 0
+    for edge in itertools.chain(_ARMOUR_EDGE.finditer(text), (None,)):
+        stop = edge.start() if edge else len(text)
+        closed = edge is not None and edge[1] == "END"
+        if opener:
+            start = opener.start()
+            at = opener.end()
+            metadata = _ARMOUR_METADATA.match(text, at, stop)
+            # A tutorial may name both delimiters around ordinary prose.
+            # A run on its own line can be short even in a closed copy.
+            run = _ARMOUR_RUN.match(text, at, stop)
+            if (
+                edge
+                and closed
+                and (
+                    metadata
+                    or (
+                        run
+                        and (len(run[1]) >= 16 or "\n" in run[0] or re.search(r"[0-9+/=]", run[1]))
+                    )
+                )
+            ):
+                yield _secret_span(start, edge.end(), text[start : start + 11] + _SECRET_MARKER)
+            else:
+                # In flattened metadata even a comment can look like data.
+                # Carry the mask from the opener through the first long run.
+                while metadata and (body := _ARMOUR_LONG.search(text, metadata.end(), stop)):
+                    at = body.end()
+                    # A long comment word is not necessarily the body.
+                    # Look past trailing words within the same comment.
+                    if body[0].isalpha() and (later := _ARMOUR_LONG.search(text, at, stop)):
+                        at = later.end()
+                    metadata = _ARMOUR_METADATA.match(text, at, stop)
+                while run := _ARMOUR_RUN.match(text, at, stop):
+                    if len(run[1]) < 16:
+                        break
+                    at = run.end()
+                if (
+                    (at > opener.end() or not metadata)
+                    and (tail := _ARMOUR_TAIL.match(text, at, stop))
+                    and (
+                        (
+                            at > opener.end()
+                            and tail[1].isalpha()
+                            and (
+                                text.startswith(("\r", "\n", r"\n", r"\r"), tail.end())
+                                or _AFTER_TAIL.match(text, tail.end(), stop)
+                            )
+                        )
+                        or re.search(r"[+/=]", tail[1])
+                        or (
+                            re.search(r"\d", tail[1])
+                            and not (
+                                re.fullmatch(r"[A-Z]*[0-9]{1,4}", tail[1])
+                                and _SENTENCE_REST.match(text, tail.end(), stop)
+                            )
+                        )
+                        or (tail.end() == len(text) and (at > opener.end() or "\n" in tail[0]))
+                    )
+                ):
+                    at = tail.end()
+                if at > opener.end():
+                    yield _secret_span(start, at, text[start : start + 11] + _SECRET_MARKER)
+        elif closed:
+            # A pasted tail may have lost BEGIN. Walk back once from END,
+            # allowing only the line nearest it to be short.
+            reverse = text[previous:stop][::-1]
+            offset = 0
+            while line := _ARMOUR_BACK.match(reverse, offset):
+                if len(line[1]) < 16:
+                    prior = _ARMOUR_BACK.match(reverse, line.end())
+                    if offset or not prior or len(prior[1]) < 16:
+                        break
+                yield _secret_span(stop - line.end(), stop - line.start(1), _SECRET_MARKER)
+                offset = line.end()
+        opener = edge if edge and not closed else None
+        previous = edge.end() if edge else stop
+
+
 _AWS_FIELDS = _names("assignment", "aws")
+_FOLDED_KEY = re.compile(r"(?i)\bclient-key-data\s*+:\s*+[>|][0-9+-]*+")
+_KEY_LINE = re.compile(r"([ \t\r\n]++)([A-Za-z0-9+/]++={0,2})(?=\s|$)")
 _LOGIN_FIELDS = _names("assignment", "login")
 _CLOUD_FIELD = re.compile(
     rf"""(?<![\w-])(?P<field>{_pattern("assignment", "cloud", "file", "login")})["']?\s*[:=]\s*"""
@@ -101,14 +180,64 @@ def _code_scalar(value: str) -> bool:
     )
 
 
-def _file_matches(text: str) -> Iterator[_SecretSpan]:
-    if "-----BEGIN " in text:
-        for block in _ARMOUR.finditer(text):
-            yield _secret_span(*block.span(), block[0][:11] + _SECRET_MARKER)
+_CONNECTION_FIELD = re.compile(r"(?i)(?:^|;)(Endpoint|Region|AccountName)=([^;\s]++)")
+_ORIGIN = re.compile(r"(?i)(?:[a-z][a-z0-9+.-]*://)?[a-z0-9.-]+(?::[0-9]{1,5})?/?")
+_PUBLIC_WORD = re.compile(r"[a-zA-Z]{1,15}")
+_MAPPING_LABEL = re.compile(r"""(?i)\b(?:headers|cookies)=\{["']?([\w.-]++)["']?:""")
+_ACCEPT = re.compile(r"""(?i)["']Accept["']:\s*+["']([^"'\r\n]++)["']""")
+
+
+def _connection_matches(text: str) -> Iterator[_SecretSpan]:
+    # Only an origin and short names are public beside a key. An endpoint
+    # path can carry another value even when its host looks familiar.
+    for word in re.finditer(r"\S+", text):
+        if ";" not in word[0] or "key=" not in word[0].lower():
+            continue
+        for field in _CONNECTION_FIELD.finditer(word[0]):
+            public = _ORIGIN if field[1].lower() == "endpoint" else _PUBLIC_WORD
+            if re.fullmatch(r"[\w.:/-]+", field[2]) and not public.fullmatch(field[2]):
+                yield _secret_span(
+                    word.start() + field.start(2),
+                    word.start() + field.end(2),
+                    _SECRET_MARKER,
+                    contextual=True,
+                )
+
+
+def _file_matches(
+    text: str, source_slice: Callable[[int, int], str] | None = None
+) -> Iterator[_SecretSpan]:
+    if "-----BEGIN " in text or "-----END " in text:
+        yield from _armour(text)
     if "=" not in text and ":" not in text:
         return
+    if ";" in text and "key=" in text.lower():
+        yield from _connection_matches(text)
     if "key" in text.lower() or "auth" in text:
+        if "client-key-data" in text:
+            for folded in _FOLDED_KEY.finditer(text):
+                at = folded.end()
+                while line := _KEY_LINE.match(text, at):
+                    if (
+                        "\n" not in line[1]
+                        and len(line[2]) < 16
+                        and not re.search(r"[0-9+/=]", line[2])
+                    ):
+                        break
+                    gap = source_slice(*line.span(1)) if source_slice else line[1]
+                    if "\n" in gap and not gap.endswith((" ", "\t")):
+                        break
+                    if (
+                        "\n" not in gap
+                        and re.fullmatch(r"[A-Z]*[0-9]{1,4}", line[2])
+                        and _SENTENCE_REST.match(text, line.end())
+                    ):
+                        break
+                    yield _secret_span(*line.span(2), _SECRET_MARKER, contextual=True)
+                    at = line.end()
         for field in _CLOUD_FIELD.finditer(text):
+            if field["field"] == "client-key-data" and field["scalar"].startswith((">", "|")):
+                continue
             if field["field"] in _LOGIN_FIELDS and not _login_scalar(field["scalar"]):
                 continue
             if _code_scalar(field["scalar"]) or (
@@ -138,8 +267,10 @@ def _file_matches(text: str) -> Iterator[_SecretSpan]:
                 )
             ):
                 continue
-            if name in _AWS_FIELDS and not re.fullmatch(r"[A-Za-z0-9/+=]{40}", body[0]):
-                continue
+            if name in _AWS_FIELDS:
+                decoded = body[0].replace(r"\\/" if cue["outer"] else r"\/", "/")
+                if not re.fullmatch(r"[A-Za-z0-9/+=]{40}", decoded):
+                    continue
             yield _secret_span(*body.span(), _SECRET_MARKER, contextual=True)
 
 
@@ -180,30 +311,58 @@ def _vendor_matches(text: str) -> Iterator[_SecretSpan]:
             yield _secret_span(start.start(), body.end(), prefix + _SECRET_MARKER)
 
 
+_QUOTED_SCALAR = r""""((?:[^"\\\r\n]++|\\.)*+)"?|'((?:[^'\\\r\n]++|\\.)*+)'?"""
 _API_HEADER = re.compile(
-    rf"""(?i)(?<![\w-])(?:-H)?{_pattern("header", "api")}[ \t]*:[ \t]*["']?([^\s"',;]+)"""
+    rf"""(?i)(?<![\w-])(?:-H)?(?:{_pattern("header", "api")}|"""
+    rf"""(?P<scheme>{_pattern("header", "scheme")})(?=["']))"""
+    rf"""(?:["']\s*+:\s*+(?=["'])|["']?[ \t]*+:[ \t]*+)"""
+    rf"""(?:(?(scheme)[fb]?)(?:{_QUOTED_SCALAR})|([^\s"',;]+))"""
 )
 _WEBHOOK = re.compile(
-    r"""(?i)\bhttps?://(?:hooks\.slack\.com/(?=services/[^/\s]+/[^/\s]+/)|"""
-    r"""(?:canary\.|ptb\.)?discord(?:app)?\.com/(?=api/(?:v[0-9]+/)?webhooks/[0-9]+/))"""
+    r"""(?i)\bhttps?://(?:hooks\.slack\.com(?::443|:80)?/(?=services/[^/\s]+/[^/\s]+/)|"""
+    r"""(?:canary\.|ptb\.)?discord(?:app)?\.com(?::443|:80)?/(?=api/(?:v[0-9]+/)?webhooks/[0-9]+/))"""
     r"""([^\s"'<>]+)"""
 )
+_ASSIGNED_VALUE = rf"""[ \t]*=[ \t]*(?:{_QUOTED_SCALAR}|([^\s"',;&)]+))"""
 _ENV_VALUE = re.compile(
     rf"""(?i)(?<![\w-])(?P<name>(?:[a-z_]\w*_)?{_pattern("assignment", "environment")}"""
-    rf"""|[a-z_]\w*_{_pattern("assignment", "environment-suffix")})"""
-    r"""[ \t]*=[ \t]*(?:"([^"\r\n]+)|'([^'\r\n]+)|([^\s"',;&)]+))"""
+    rf"""|[a-z_]\w*_{_pattern("assignment", "environment-suffix")})""" + _ASSIGNED_VALUE
 )
-_PASSWORD_ELEMENT = re.compile(r"(?i)<password\s*>([^<]++)</password\s*>")
+# A deferred ordinary password may itself contain a pasted assignment.
+_PASSWORD_VALUE = re.compile(r"(?i)(?<![\w-])(?P<name>(?:[a-z_]\w*_)?password)" + _ASSIGNED_VALUE)
+_PASSWORD_ELEMENT = re.compile(
+    r"(?i)<password(?:\s[^<>]*+)?>"
+    r"(?:<!\[CDATA\[((?:[^\]<]++|<(?!password\b)|\](?!\]>))*+)\]\]>|([^<]++))</password\s*>"
+)
 _COOKIE, _SET_COOKIE = _names("header", "pairs")
+_CURL_SHORT_SWITCHES: Final = "aBfgGiIjJklLMnNOpqRsSvVZ"
 _COOKIE_START = re.compile(
-    rf"(?<![\w-])(?:(?:-H)?(?P<header>(?i:(?P<set>{_SET_COOKIE})|{_COOKIE}))[ \t]*:"
-    rf"|(?P<curl>(?i:curl))(?=\s)|(?P<flag>-b|{_pattern('flag', 'cookie')}(?:=|(?=\s))))"
-    r"|(?P<end>[;\r\n|&])"
+    rf"""(?<![\w-])(?:(?:-H)?(?P<header>(?i:(?P<set>{_SET_COOKIE})|{_COOKIE}))"""
+    r"""(?P<dict>["'])?[ \t]*:"""
+    rf"|(?P<curl>(?i:curl))(?=\s)|(?P<flag>-[{_CURL_SHORT_SWITCHES}]*+b"
+    rf"|{_pattern('flag', 'cookie')}(?:=|(?=\s))))"
+    r"""|(?P<continue>\\(?:\r?\n|["'\\&;|]))"""
+    r"""|(?P<data>--data(?:-raw)?[ \t]+|-d[ \t]+)(?=["'])"""
+    r"""|(?P<quote>["'])|(?P<end>[;\r\n|&])"""
 )
+_COOKIE_NAME = r"[\w!#$%&'*+.^`|~-]++"
 _COOKIE_PAIR = re.compile(
-    r"""[ \t]*(?P<name>[\w.-]+)[ \t]*=[ \t]*(?:"([^"\r\n]*)"|'([^'\r\n]*)'|([^\s;,'"]+))"""
+    rf"""[ \t]*+(?P<name>{_COOKIE_NAME})[ \t]*+=[ \t]*+(?:{_QUOTED_SCALAR}|"""
+    r"""(\[[^\]\r\n;]*+\][^\s;,"']*+)|"""
+    rf"""((?:[^\s;,"']++|'(?=[^\s;,"}}])|,(?![ \t]*+{_COOKIE_NAME}[ \t]*+=(?!=)))*+))"""
 )
-_COOKIE_NEXT = re.compile(r"[\t ]*[;,][\t ]*(?:(?i:secure|httponly|partitioned)[\t ]*;[\t ]*)*+")
+_COOKIE_ARGUMENT = re.compile(r"""(?:[ \t]|\\(?:\r?\n|[ \t]))*+["']?""")
+_COOKIE_DICT = re.compile(r"""(?i)\bcookies?["']?\s*+[:=]\s*+[\[{]""")
+_COOKIE_FIELD = r"""(?:[^\s{}[\],:'"]++|"[^"\r\n]*+"|'[^'\r\n]*+')"""
+_COOKIE_ITEM = re.compile(
+    rf"""\s*+({_COOKIE_FIELD})\s*+:\s*+(?:{_QUOTED_SCALAR}|([^\s,{{}}\[\]'"]++))\s*+,?"""
+)
+_COOKIE_NEST = re.compile(rf"""\s*+(?:{_COOKIE_FIELD}\s*+:\s*+)?([\[{{}}\]])\s*+,?""")
+_NEXT_SENTENCE = re.compile(r"(?<![ \t])[ \t]++[A-Z][a-z]++[,]?(?:[ \t]++\S+){0,24}[.!?](?=\s|$)")
+_COOKIE_PART = re.compile(r"""(?!https?://)[^\s;,"']++(?=[ \t]*+;|$)""")
+_COOKIE_NEXT = re.compile(
+    r"[\t ]*[;,](?:\r?\n)?[\t ]*(?:(?i:secure|httponly|partitioned)[\t ]*;[\t ]*)*+"
+)
 _COOKIE_DATE = re.compile(
     r"(?i)(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun),[ \t]+\d{1,2}[ \t]+\w{3}[ \t]+\d{4}[ \t]+[\d:]+[ \t]+GMT"
 )
@@ -215,80 +374,210 @@ _KEY_CONTINUATION = re.compile(
     r"(?:\s++[a-zA-Z0-9_+/~-]++(?=\s))++(?=\s++(?i:(?:proxy-)?authorization):)"
 )
 _OPAQUE_ARGUMENT = re.compile(r"""\s++["']?([^\s"',;:]{16,}+)""")
+_SCHEME_PREFIX = re.compile(r"[\w!#$%&*+.^\x60|~-]++[ \t]++(?=\S)")
 _SCHEME_VALUE = re.compile(r"""[ \t]+["']?([^\s"',;]+)""")
 
 
 def _header_value(text: str, first: int, last: int) -> Iterator[_SecretSpan]:
     yield _secret_span(first, last, _SECRET_MARKER, contextual=True)
+    # Keep the shorter echo known before compound values were recognized.
+    if (prefix := re.match(r"""[^\s"',;]+""", text[first:last])) and prefix.end() < last - first:
+        yield _secret_span(first, first + prefix.end(), _SECRET_MARKER, contextual=True)
     if text[first:last].lower() in _MASK_AUTH_SCHEMES and (
         value := _SCHEME_VALUE.match(text, last)
     ):
         yield _secret_span(*value.span(1), _SECRET_MARKER, contextual=True)
 
 
-def _cookies(text: str) -> Iterator[_SecretSpan]:
-    if "cookie" not in text.lower() and "-b" not in text:
-        return
-    curl = False
+def _cookie_mappings(text: str) -> Iterator[_SecretSpan]:
+    # A mapping cue within a quoted item must not start another walk
+    # over the same suffix.
+    at = 0
+    for mapping in _COOKIE_DICT.finditer(text):
+        if mapping.start() < at:
+            continue
+        at = mapping.end()
+        jar = mapping[0].endswith("[")
+        depth = 1
+        while depth:
+            if item := _COOKIE_ITEM.match(text, at):
+                first, last = item.span(item.lastindex or 0)
+                if first < last and (not jar or item[1].strip("'\"").lower() == "value"):
+                    yield _secret_span(first, last, _SECRET_MARKER, contextual=True)
+                at = item.end()
+            elif nest := _COOKIE_NEST.match(text, at):
+                depth += 1 if nest[1] in "[{" else -1
+                at = nest.end()
+            else:
+                break
+
+
+def _cookie_pairs(
+    text: str,
+    at: int,
+    quote: str,
+    set_cookie: bool,
+    source_slice: Callable[[int, int], str] | None,
+) -> Generator[_SecretSpan, None, int]:
+    through = at
+    attribute = False
+    while pair := _COOKIE_PAIR.match(text, at):
+        first, last = pair.span(pair.lastindex or 0)
+        if pair.lastindex == 5:
+            if (
+                quote == "'"
+                and (end := text.find(quote, first, last)) >= 0
+                and text[end + 1 : end + 2] in ("&", "|", ")")
+            ):
+                last = end
+            if text.endswith(",", first, last):
+                last -= 1
+        # A split command and a row can both flatten the newline
+        # after a cut quote. Keep the following sentence outside it.
+        if pair.lastindex in (2, 3) and last == pair.end():
+            if source_slice:
+                for gap in re.finditer(r"[ \t]", text[first:last]):
+                    pos = first + gap.start()
+                    if "\n" in source_slice(pos, pos + 1):
+                        last = pos
+                        break
+            sentence = _NEXT_SENTENCE.search(text, first, last)
+            if sentence:
+                last = sentence.start()
+        name = pair["name"].lower()
+        if attribute and (
+            name in {"path", "domain", "expires", "samesite"}
+            or (name == "max-age" and text[first:last].removeprefix("-").isdecimal())
+        ):
+            if name == "expires" and (date := _COOKIE_DATE.match(text, first)):
+                last = date.end()
+        elif first < last:
+            yield from _header_value(text, first, last)
+        through = last if pair.lastindex == 5 else max(last, pair.end())
+        if not quote and text.startswith("'", through):
+            through += 1
+        separator = _COOKIE_NEXT.match(text, through)
+        # A comma may separate components of one value. Do not
+        # treat a URL operand after curl as a continuation.
+        if (
+            separator
+            and "," in separator[0]
+            and not _COOKIE_PAIR.match(text, separator.end())
+            and (part := _COOKIE_PART.match(text, separator.end()))
+        ):
+            yield _secret_span(*part.span(), _SECRET_MARKER, contextual=True)
+            through = part.end()
+            separator = _COOKIE_NEXT.match(text, through)
+        if not separator:
+            break
+        attribute = bool(set_cookie and ";" in separator[0])
+        at = separator.end()
+    return through
+
+
+def _cookies(
+    text: str, source_slice: Callable[[int, int], str] | None = None
+) -> Iterator[_SecretSpan]:
+    yield from _cookie_mappings(text)
+    curl = multiline = False
+    quote = ""
     through = 0
     for start in _COOKIE_START.finditer(text):
-        if start.start() < through:
+        if start.start() < through or start["continue"]:
+            continue
+        if start["data"]:
+            if curl and not quote:
+                multiline = True
+            continue
+        if start["quote"]:
+            if curl and (not quote or quote == start[0]):
+                quote = "" if quote else start[0]
+                if not quote:
+                    multiline = False
             continue
         if start["curl"] or start["end"]:
-            curl = bool(start["curl"])
+            if not quote or (not multiline and start[0] in "\r\n"):
+                curl = bool(start["curl"])
+                quote = ""
             continue
         if start["flag"] and not curl:
             continue
         at = start.end()
-        if start["flag"]:
-            while at < len(text) and text[at] in " \t":
-                at += 1
-            if text.startswith(("'", '"'), at):
-                at += 1
-        attribute = False
-        while pair := _COOKIE_PAIR.match(text, at):
-            first, last = pair.span(pair.lastindex or 0)
-            name = pair["name"].lower()
-            if attribute and name in {"path", "domain", "expires", "samesite"}:
-                if name == "expires" and (date := _COOKIE_DATE.match(text, first)):
-                    last = date.end()
-            elif first < last:
-                yield from _header_value(text, first, last)
-            through = max(last, pair.end())
-            separator = _COOKIE_NEXT.match(text, through)
-            if not separator:
-                break
-            attribute = bool(start["set"] and ";" in separator[0])
-            at = separator.end()
+        if (start["flag"] or start["dict"]) and (argument := _COOKIE_ARGUMENT.match(text, at)):
+            at = argument.end()
+            if curl and argument[0].endswith(("'", '"')):
+                quote = argument[0][-1]
+        through = yield from _cookie_pairs(text, at, quote, bool(start["set"]), source_slice)
 
 
-def _request_matches(text: str) -> Iterator[_SecretSpan]:
+def _webhooks(text: str) -> Iterator[_SecretSpan]:
+    for link in _WEBHOOK.finditer(text):
+        yield _secret_span(*link.span(1), _SECRET_MARKER, contextual=True)
+
+
+def _decoded_requests(text: str) -> Iterator[_SecretSpan]:
+    # Encoded punctuation can be far from a label. Recheck only that
+    # grammar. Reading unrelated schemes again can turn an escaped API
+    # key into a Basic cue that swallows the word after it.
     lower = text.lower()
-    if "-key" in lower:
+    if "cookie" in lower or "curl" in lower:
+        yield from _cookies(text)
+    if "-----BEGIN " in text or "-----END " in text:
+        yield from _armour(text)
+    if "://" in text:
+        yield from _webhooks(text)
+
+
+def _request_matches(
+    text: str, source_slice: Callable[[int, int], str] | None = None
+) -> Iterator[_SecretSpan]:
+    lower = text.lower()
+    if "headers={" in lower or "cookies={" in lower:
+        for label in _MAPPING_LABEL.finditer(text):
+            if len(label[1]) >= 16 and not _API_HEADER.match(text, label.start(1)):
+                yield _secret_span(*label.span(1), _SECRET_MARKER, contextual=True)
+        for accept in _ACCEPT.finditer(text):
+            if not re.fullmatch("[a-zA-Z]{1,15}(?:/[a-zA-Z]{1,15})?", accept[1]):
+                yield _secret_span(*accept.span(1), _SECRET_MARKER, contextual=True)
+    if "-key" in lower or "authorization" in lower:
         for header in _API_HEADER.finditer(text):
+            group = header.lastindex or 0
             if (
-                _code_scalar(header[1])
-                or header[1].lower() in {"header", "required"}
-                or (header[1] == "it" and text.startswith(" is", header.end()))
+                not header[group]
+                or _code_scalar(header[group])
+                or header[group].lower() in {"header", "required"}
+                or (header[group] == "it" and text.startswith(" is", header.end()))
             ):
                 continue
-            yield from _header_value(text, *header.span(1))
+            first, last = header.span(group)
+            if header["scheme"] and (scheme := _SCHEME_PREFIX.match(text, first, last)):
+                first = scheme.end()
+            if first < last:
+                yield from _header_value(text, first, last)
+            if header["scheme"]:
+                continue
             if continuation := _KEY_CONTINUATION.match(text, header.end()):
                 yield _secret_span(*continuation.span(), _SECRET_MARKER, contextual=True)
             if argument := _OPAQUE_ARGUMENT.match(text, header.end()):
                 yield _secret_span(*argument.span(1), _SECRET_MARKER, contextual=True)
     if "://" in text:
-        for link in _WEBHOOK.finditer(text):
-            yield _secret_span(*link.span(1), _SECRET_MARKER, contextual=True)
+        yield from _webhooks(text)
     if "<password" in lower:
         for element in _PASSWORD_ELEMENT.finditer(text):
-            if _code_scalar(element[1]):
+            group = element.lastindex or 0
+            if _code_scalar(element[group]):
                 continue
-            yield _secret_span(*element.span(1), _SECRET_MARKER, contextual=True)
+            yield _secret_span(*element.span(group), _SECRET_MARKER, contextual=True)
     if "=" in text and any(hint in lower for hint in ("pass", "_auth", "_credentials", "_salt")):
-        for assignment in _ENV_VALUE.finditer(text):
+        xml = "<" in text
+        passwords = _PASSWORD_VALUE.finditer(text) if xml or r"\"" in text else ()
+        for assignment in itertools.chain(_ENV_VALUE.finditer(text), passwords):
             name = assignment["name"].lower()
             value = assignment[assignment.lastindex or 0]
+            # Ordinary password assignments already have a separate
+            # admission policy. Cover XML attributes and escaped quotes here.
+            if name.endswith("password") and not xml and r"\"" not in value:
+                continue
             if _CODE_VALUE_RE.match(value) or value.lower() in {"yes", "no", "enabled", "disabled"}:
                 continue
             if value.isdecimal() and (
@@ -306,8 +595,8 @@ def _request_matches(text: str) -> Iterator[_SecretSpan]:
                 yield _secret_span(
                     *assignment.span(assignment.lastindex or 0), _SECRET_MARKER, contextual=True
                 )
-    if "=" in text:
-        yield from _cookies(text)
+    if "cookie" in lower or ("curl" in lower and "=" in text):
+        yield from _cookies(text, source_slice)
 
 
 # Without a delimiter only a standalone scheme or netrc password
@@ -325,8 +614,8 @@ def _secret_matches(
     """Accepted full and masked-body spans, merged by `_write_marked`."""
     found: list[_SecretSpan] = []
     extra = found if pasted is None else pasted
-    extra.extend(_file_matches(text))
-    extra.extend(_request_matches(text))
+    extra.extend(_file_matches(text, source_slice))
+    extra.extend(_request_matches(text, source_slice))
     extra.extend(_vendor_matches(text))
     if _may_wrap_header(text) and _MASK_PROSE_LINE_BREAK.search(text):
         found.extend(
@@ -422,6 +711,8 @@ _SHORT_CUES = _short_hints(_SECRET_CUE_HINTS)
 
 
 def _needs_secret_scan(text: str) -> bool:
+    if "headers={" in text.lower():
+        return True
     scheme = text.find("://")
     if scheme != -1 and ("@" in text or ":" in text[scheme + 3 :]):
         return True
@@ -444,7 +735,6 @@ def _needs_secret_scan(text: str) -> bool:
 
 # One forward pass tracks curl until a command boundary. Starting a new search
 # at every `curl` and scanning to a later `-u` would rescan long rejected lines.
-_CURL_SHORT_SWITCHES: Final = "aBfgGiIjJklLMnNOpqRsSvVZ"
 _CURL_DOUBLE_BODY: Final = r'(?:[^"\\\r\n]|\\(?:[^\r\n]|(?=[\r\n]|$)))++'
 _CURL_WORD_DELIMITERS: Final = r"\s\"';|&"
 _CURL_UNQUOTED_END_RE: Final = re.compile(rf"[{_CURL_WORD_DELIMITERS}]")

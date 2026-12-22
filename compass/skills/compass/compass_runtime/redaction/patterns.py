@@ -256,6 +256,9 @@ _CUES: Final = (
         "assignment",
         (
             "client-key-data",
+            "ACCOUNTKEY",
+            "SHAREDACCESSKEY",
+            "ACCESSKEY",
             "AccountKey",
             "SharedAccessKey",
             "SecretKey",
@@ -396,7 +399,7 @@ _SECRET_SHAPES: Final = (
         False,
         (
             r"(?:aws_secret_access_key|AWS_SECRET_ACCESS_KEY|[sS]ecretAccessKey)"
-            r"[\"']?\s{0,4}[:=]\s{0,4}[\"']?"
+            r"[\"']?\s*+[:=]\s*+[\"']?"
             r"[A-Za-z0-9/+=]{40}(?![A-Za-z0-9/+=])"
         ),
     ),
@@ -796,11 +799,12 @@ _SECRET_CUE_HINTS: Final = (
     "auth",
     "pass",
     "-b",
+    "curl",
     "_salt",
     "_credentials",
-    "hooks.slack.com/",
-    "discord.com/",
-    "discordapp.com/",
+    "hooks.slack.com",
+    "discord.com",
+    "discordapp.com",
     *_ASSIGN_SUFFIXES,
     *_names("assignment", "structural"),
 )

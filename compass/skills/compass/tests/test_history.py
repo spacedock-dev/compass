@@ -25,10 +25,11 @@ from typing import TYPE_CHECKING, Any, ClassVar
 from unittest import mock
 from urllib.parse import urlencode
 
-from compass_runtime import history, records, terminal_client
+from compass_runtime import history, notifications, records, terminal_client
 from compass_runtime import io as runtime_io
 from compass_runtime import sessions as runtime_sessions
 from compass_runtime.config import COMPASS_HOME_ENV, STORE_ENV_VARS
+from compass_runtime.redaction import rows as redaction_rows
 
 from .support import SERVER_PATH, make_config, make_server, serve_until_closed
 from .support import os_name as support_os_name
@@ -1262,6 +1263,18 @@ class AFallbackProjectLabelIsNotAPathTest(HistoryStoreTestCase):
         )
         return config, application.collect(show_all=True)
 
+    def test_a_reader_gets_a_masked_project_from_a_transcript_without_a_cwd(self) -> None:
+        prefix = "sk_" + "test_"
+        self.ENCODED = "-nonexistent-compass-test-team-" + prefix + "A" * 20
+        config, payload = self.collected()
+        expected = "team-" + prefix + records.SECRET_MARKER
+        row = payload["sessions"][0]
+        self.assertTrue(
+            all(row[field] == expected for field in ("project", "project_name", "project_key"))
+        )
+        self.assertTrue(payload["history"][0]["project"] == expected)
+        self.assertTrue(json.loads(self.store_bytes(config))["entries"][0]["project"] == expected)
+
     def test_the_row_and_the_store_agree_on_the_bounded_label(self) -> None:
         # Non-vacuity, and DR-8's fix in one assertion. The uncapped fallback
         # still returns the whole six-segment path, so there is a path to bound;
@@ -2271,9 +2284,197 @@ class ForegroundHistoryOutputTest(unittest.TestCase):
             self.assertEqual(1, len(text.splitlines()))
 
 
+class ProjectLabelTimingTest(unittest.TestCase):
+    REAL_TIME_TESTS = True  # CPU time to publish a dash-heavy fallback.
+
+    def test_a_reader_can_open_twice_as_many_encoded_segments_in_linear_time(self) -> None:
+        config = make_config()
+        times = []
+        for size in (100_000, 200_000):
+            raw = "repo-" * (size // 5) + "sk_" + "test_" + "Q" * 20
+            start = time.process_time()
+            shown = runtime_sessions.bounded_project_label(config, raw)
+            times.append(time.process_time() - start)
+            self.assertTrue("REDACTED" in shown)
+        if sys.gettrace() is None and "coverage" not in sys.modules:
+            self.assertLess(times[1], 3 * times[0] + 0.1)
+            self.assertLess(times[1], 2.0)
+
+
 class RedactedHistoryTest(HistoryStoreTestCase):
     body = "Q" * 36
     marker = "gh" + "p_" + body
+
+    def test_a_reader_gets_the_same_protection_for_a_folder_found_on_disk(self) -> None:
+        config = self.config(home=self.state_home)
+        folder = "team-" + self.marker
+        path = Path(self.state_home, "repos", folder)
+        path.mkdir(parents=True)
+        encoded = runtime_sessions.encoded_home_prefix(self.state_home) + "-repos-" + folder
+        for label in (
+            runtime_sessions.project_from_cwd(config, str(path)),
+            runtime_sessions.bounded_project_label(config, encoded),
+        ):
+            self.assertTrue(label == "repos/team-" + "gh" + "p_" + records.SECRET_MARKER)
+
+    def test_a_reader_can_tell_ordinary_hyphenated_projects_apart(self) -> None:
+        config = self.config()
+        names = (
+            "repos-sk-learn-customer-churn-prediction-pipeline",
+            "work-sk-banka-web-frontend-checkout-redesign",
+            "team-xapp-mobile-client-redesign",
+            "repos-xapp-android-release-notes",
+            "docs-sk-slovak-translations-for-the-marketing-website",
+            "repos-xoxb-rotation-helper-service",
+            "clients-xapp-mobile-client",
+            "my-sk-learn",
+            "my-repo",
+            "team-alpha-beta",
+        )
+        labels = [runtime_sessions.bounded_project_label(config, name) for name in names]
+        self.assertTrue(
+            all(
+                label == "-".join(name.split("-")[-2:])
+                for name, label in zip(names, labels, strict=True)
+            )
+        )
+        # The complete GitLab shape is distinctive even in lowercase.
+        prefix = "gl" + "pat-"
+        masked = runtime_sessions.bounded_project_label(
+            config, "team-" + prefix + "rotation-helper-scripts"
+        )
+        self.assertTrue(masked == prefix + records.SECRET_MARKER)
+        self.assertEqual(len({*labels, masked}), 11)
+        for locale in ("fr", "sk"):
+            name = f"docs-{locale}-getting-started-with-the-command-line"
+            self.assertTrue(runtime_sessions.bounded_project_label(config, name) == "command-line")
+            self.assertTrue(
+                runtime_sessions.project_from_cwd(config, "/manual/" + name) == "manual/" + name
+            )
+
+    def test_a_reader_keeps_the_label_edges_around_original_and_decoded_values(self) -> None:
+        config = self.config()
+        prefix = "sk_" + "test_"
+        body = "A" * 20
+        raw = "team-" + prefix + body
+        masked = "team-" + prefix + records.SECRET_MARKER
+        escaped = "team-" + "".join(f"%{ord(c):02X}" for c in prefix)
+        for index, (label, expected) in enumerate(
+            (
+                (raw + "\u0301", masked + "\u0301"),
+                (escaped + body, escaped + records.SECRET_MARKER),
+                ("<b>login: " + "a" * 16400 + "-" + prefix + body, records.SECRET_MARKER),
+                (
+                    raw + " password=" + "violet" + str(742815),
+                    masked + " password=" + records.SECRET_MARKER,
+                ),
+                ("docs-sk-tools", "sk-tools"),
+            )
+        ):
+            with self.subTest(case=index):
+                self.assertTrue(runtime_sessions.bounded_project_label(config, label) == expected)
+
+    def test_a_reader_keeps_words_ending_in_a_prefix_before_a_dash(self) -> None:
+        config = self.config()
+        with mock.patch.object(
+            redaction_rows,
+            "_project_prefix_evidence",
+            wraps=redaction_rows._project_prefix_evidence,
+        ) as evidence:
+            for name in (
+                "repos-risk-assessment-for-the-quarterly-board-report",
+                "work-desk-booking-service-for-the-berlin-office",
+                "work-task-list-for-the-quarterly-planning-board",
+            ):
+                self.assertTrue(
+                    runtime_sessions.bounded_project_label(config, name)
+                    == "-".join(name.split("-")[-2:])
+                )
+            # A second rejection by the evidence check would hide a lost boundary guard.
+            self.assertEqual(evidence.call_count, 0)
+
+    def test_a_reader_keeps_ordinary_dashes_and_no_value_after_an_encoded_separator(self) -> None:
+        config = self.config()
+        label = runtime_sessions.bounded_project_label
+        for ordinary in ("my-repo", "task-list", "release-2026", "team-alpha-beta"):
+            self.assertEqual("-".join(ordinary.split("-")[-2:]), label(config, ordinary))
+        for prefix, size in (
+            ("AK" + "IA", 16),
+            ("AS" + "IA", 16),
+            ("sk-" + "ant-", 16),
+            ("sk-", 32),
+            ("sk_" + "test_", 20),
+            ("gh" + "p_", 36),
+            ("gl" + "pat-", 20),
+            ("npm" + "_", 36),
+            ("lin_" + "api_", 40),
+            ("xox" + "b-", 15),
+            ("ph" + "c_", 32),
+            ("AI" + "za", 35),
+            ("ya" + "29.", 20),
+        ):
+            value = prefix + "Q" * size
+            for index, raw in enumerate(
+                (
+                    value,
+                    "team-" + value[0] + "&#" + str(ord(value[1])) + ";" + value[2:],
+                    "repos-team-" + value,
+                    "team-" + value + "-docs",
+                    "team--" + value,
+                    "team-\u200b" + value,
+                    "team-" + value[:2] + "\u200b" + value[2:],
+                    "team&#45;" + value,
+                    "team%2D" + value,
+                    "team-%" + format(ord(value[0]), "02x") + value[1:],
+                    'team-"' + value + '". Next sentence.',
+                    "team-\r\n" + value + ". Next sentence.",
+                )
+            ):
+                with self.subTest(prefix=prefix, variant=index):
+                    shown = label(config, raw)
+                    self.assertTrue("REDACTED" in shown and "Q" * 6 not in shown)
+                    if raw.endswith("Next sentence."):
+                        self.assertTrue(shown.endswith("Next sentence."))
+
+    def test_a_reader_sees_the_same_mask_in_notifications_sessions_and_saved_history(self) -> None:
+        config = self.config()
+        body = "Q" * 20
+        label = runtime_sessions.bounded_project_label(config, "work-team-sk_" + "test_" + body)
+        rows = []
+        for harness in ("claude", "gemini", "droid"):
+            row = runtime_sessions.base_session(harness, harness + "-id", label)
+            row.update(active=True, state="working", last_activity=1000, own_activity=1000)
+            rows.append(row)
+        app = stub_application(config, rows, [])
+        server = make_server(application=app)
+        thread = serve_until_closed(server)
+        self.addCleanup(thread.join)
+        self.addCleanup(server.shutdown)
+        port = server.server_port
+        reply = terminal_client.get(port, "/api/data")
+        self.assertEqual(200, reply.status)
+        self.assertEqual(len(reply.data["sessions"]), 3)
+        for row in reply.data["sessions"]:
+            for key in ("project", "project_name", "project_key"):
+                self.assertTrue("REDACTED" in row[key] and body not in row[key], key)
+        popup = mock.Mock(return_value=None)
+        app.popup_notifier = popup
+        with (
+            mock.patch.object(notifications, "is_quiet_hours", return_value=False),
+            mock.patch.object(notifications, "record_outcome"),
+        ):
+            app._notify_waits([{**rows[0], "state": "needs_input"}], {})
+        popup.assert_called_once()
+        output = std_io.StringIO()
+        with contextlib.redirect_stdout(output):
+            self.assertEqual(0, terminal_client.run_sessions(port=port, environ={}))
+        self.assertFalse(body.encode() in self.store_bytes(config))
+        for shown in (
+            popup.call_args.args[1],
+            output.getvalue(),
+            json.loads(self.store_bytes(config))["entries"][0]["project"],
+        ):
+            self.assertTrue(label in shown and body not in shown)
 
     def test_reader_gets_masked_labels_even_when_encoded_dashes_are_ambiguous(self) -> None:
         config = self.config()

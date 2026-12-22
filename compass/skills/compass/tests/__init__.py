@@ -14,12 +14,14 @@ sys.path.insert(0, skill_path)
 from compass_runtime import observer  # noqa: E402
 
 from .support import (  # noqa: E402
+    fail_on_unsafe_worker_prompts,
     forbid_live_update_checks,
     forbid_native_notifications,
     forbid_runner_shutdown,
 )
 
 observer._CHECK_PROMPTS = True
+fail_on_unsafe_worker_prompts()
 forbid_native_notifications()
 forbid_live_update_checks()
 forbid_runner_shutdown()

@@ -1005,6 +1005,23 @@ def fork_daemon(
     return ("daemon", write_fd)
 
 
+def _unraisable_exception(previous: Callable[[Any], None], args: Any) -> None:
+    # Python prints the original object and traceback if the hook raises.
+    # Neither can travel to the previous hook, even with a masked message.
+    message = "Compass: exception details unavailable"
+    try:
+        message = runtime_io.daemon_report(args.exc_type, args.exc_value, args.exc_traceback)
+        safe = type(args)((Exception, Exception(message), None, "Exception ignored", None))
+        if previous is not sys.__unraisablehook__:
+            # An installed hook can collect reports without printing them.
+            with contextlib.suppress(BaseException):
+                previous(safe)
+        sys.__unraisablehook__(safe)
+    except BaseException:  # noqa: BLE001 - Python's raw fallback must never run
+        with contextlib.suppress(BaseException):
+            print("Exception ignored:", message, file=sys.stderr, flush=True)
+
+
 def _worker_exception(args: threading.ExceptHookArgs) -> None:
     if args.exc_type is not SystemExit and args.exc_value is not None:
         runtime_io.daemon_exception(args.exc_type, args.exc_value, args.exc_traceback)
@@ -1147,9 +1164,10 @@ def _finish_log(worker: subprocess.Popen[bytes]) -> None:
 
 
 def daemon_redirect_stdio(log_file: str) -> None:
-    """One bounded writer for Python prints, native output and both error hooks."""
+    """One bounded writer for Python prints, native output and error hooks."""
     sys.excepthook = runtime_io.daemon_exception
     threading.excepthook = _worker_exception
+    sys.unraisablehook = functools.partial(_unraisable_exception, sys.unraisablehook)
     sys.stdout.flush()
     sys.stderr.flush()
     with open(os.devnull, "rb") as devnull:

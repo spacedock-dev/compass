@@ -87,6 +87,7 @@ from .recognizers import (
 from .spans import (
     _after_view_cut,
     _before_view_cut,
+    _mask_intervals,
     _secret_span,
     _SecretSpan,
     _view,
@@ -447,6 +448,35 @@ def _word_bodies(
     return added
 
 
+def _pasted_echoes(value: str) -> Iterable[tuple[str, str]]:
+    if "\\" in value:
+        decoded = value
+        for _ in range(2):
+            try:
+                decoded = json.loads('"' + decoded + '"')
+            except ValueError:
+                break
+            yield (decoded, _SECRET_MARKER)
+    if r"\"" in value:
+        yield (value.replace(r"\"", '"'), _SECRET_MARKER)
+    if r"\/" in value:
+        yield (value.replace(r"\\/", "/").replace(r"\/", "/"), _SECRET_MARKER)
+    if not value.lower().startswith(("services/", "api/")):
+        return
+    trimmed = value.rstrip(".,")
+    if trimmed != value:
+        yield (trimmed, _SECRET_MARKER)
+    for alias in (value, trimmed) if trimmed != value else (value,):
+        path, _, query = alias.partition("?")
+        components = (
+            path.split("/")[1:]
+            if path.lower().startswith("services/")
+            else re.split("/webhooks/", path, maxsplit=1, flags=re.IGNORECASE)[-1].split("/")
+        )
+        components.extend(field.partition("=")[2] for field in query.split("&"))
+        yield from ((part, _SECRET_MARKER) for part in components if len(part) >= 6)
+
+
 def _pasted_words(
     words: list[str],
     masked: list[str],
@@ -517,25 +547,7 @@ def _project_words(
         first, last = span.body_first, span.body_last
         value = text[first:last]
         inner.append((value, _SECRET_MARKER))
-        if "\\" in value:
-            decoded = value
-            for _ in range(2):
-                try:
-                    decoded = json.loads('"' + decoded + '"')
-                except ValueError:
-                    break
-                inner.append((decoded, _SECRET_MARKER))
-        if value.lower().startswith(("services/", "api/")):
-            value = value.rstrip(".,")
-            inner.append((value, _SECRET_MARKER))
-            path, _, query = value.partition("?")
-            components = (
-                path.split("/")[1:]
-                if path.lower().startswith("services/")
-                else re.split("/webhooks/", path, maxsplit=1, flags=re.IGNORECASE)[-1].split("/")
-            )
-            components.extend(field.partition("=")[2] for field in query.split("&"))
-            inner.extend((part, _SECRET_MARKER) for part in components if len(part) >= 6)
+        inner.extend(_pasted_echoes(value))
         if text.startswith("-----BEGIN ", span.first):
             body = re.sub(r"\\[rn]", " ", value.partition("-----")[2].partition("-----")[0])
             inner.extend(
@@ -564,6 +576,11 @@ def _project_words(
         if words[i] != masked[i]:
             # An enclosing flag or assignment can already hide more.
             inner.append((words[i], masked[i]))
+            if _structured_word(words[i]) == masked[i]:
+                # Keep the per-word evidence even when an earlier cue
+                # consumed this field in the joined command.
+                masked[i] = _write_marked(words[i], spans + _mask_intervals(words[i], masked[i]))
+                continue
             start = len(os.path.commonprefix([words[i], masked[i]]))
             spans.append(_secret_span(start, len(words[i]), _SECRET_MARKER))
         masked[i] = _write_marked(words[i], spans)
@@ -579,10 +596,40 @@ def _is_header_word(word: str, header_here: bool) -> bool:
     )
 
 
+_MAPPING_HEAD = re.compile(r"""(?i)(?:cookies|headers)=\{["']?[\w.-]++["']?:$""")
+# Check the remainder after masking. A second, unrecognized value
+# in the same argument must still get the enclosing assignment mask.
+_MASKED_PAIRS = rf"(?:[\w.!-]++={_SECRET_MARKER};?\s*+)++"
+_MASKED_MAPPING = re.compile(
+    rf"""(?i)(?:cookies|headers)=\{{(?:\s*+["'][\w.-]++["']:\s*+["']"""
+    rf"""(?:{_SECRET_MARKER}|{_MASKED_PAIRS})["']\s*+,?)++"""
+    r"""(?:\s*+["']Accept["']:\s*+["'][\w./+-]++["'])?\}"""
+)
+_CONNECTION = re.compile(
+    rf"(?i)(?:[\w-]++={_SECRET_MARKER};?|(?:Endpoint|Region|AccountName)=[\w.:/-]++;?)++"
+)
+
+
+def _structured_word(word: str) -> str | None:
+    if _MAPPING_HEAD.fullmatch(word):
+        return word
+    if word.startswith(("headers={", "cookies={")):
+        masked = _write_marked(word, list(_request_matches(word)))
+        if _MASKED_MAPPING.fullmatch(masked):
+            return masked
+    if ";" in word and "key=" in word.lower():
+        masked = _write_marked(word, list(_file_matches(word)))
+        if _SECRET_MARKER in masked and _CONNECTION.fullmatch(masked):
+            return masked
+    return None
+
+
 def _mask_one_word(
     word: str, word_forms: tuple[re.Pattern[str], ...], *, header_here: bool, prose: bool
 ) -> str:
     """One word with the first named form it matches masked, and a userinfo password."""
+    if "=" in word and (structured := _structured_word(word)) is not None:
+        return structured
     formed = word
     if not prose and _is_header_word(word, header_here):
         match = next((m for p in _MASK_HEADER_VALUE_FORMS if (m := p.match(word))), None)

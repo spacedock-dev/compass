@@ -14,6 +14,7 @@ import unittest
 from pathlib import Path
 from typing import Any
 from unittest import mock
+from urllib.parse import urlencode
 
 from compass_runtime import annotations as annotation_store
 from compass_runtime import events, http_api, interaction_prototype, observation
@@ -442,6 +443,40 @@ class HttpAdmissionMatrixTest(RuntimeTestCase):
             if status != expected:
                 differences.append(f"{kind} {method} {path}: expected {expected}, got {status}")
         self.assertEqual([], differences, "\n".join(differences))
+
+    def test_a_reader_gets_a_masked_project_selector_on_every_admitted_read(self) -> None:
+        body = "Q" * 20
+        value = "sk_" + "test_" + body
+        for kind, expected in (
+            ("direct", 200),
+            ("cross-port", 200),
+            ("lan", 200),
+            ("navigation", 403),
+        ):
+            for index, selector in enumerate(
+                (
+                    value,
+                    "team/" + value,
+                    "team-" + value,
+                    "team%2D" + value,
+                    "team&#45;" + value,
+                    "team-\u200b" + value,
+                    'team "' + value + '". Next sentence.',
+                    value + "\r\nNext sentence.",
+                )
+            ):
+                with self.subTest(kind=kind, variant=index):
+                    path = "/api/project-context?" + urlencode({"project": selector})
+                    self.assertEqual(expected, self.request("GET", path, kind))
+                    self.assertFalse(body.encode() in self.last_body)
+                    if expected == 200:
+                        shown = json.loads(self.last_body)["project"]
+                        self.assertTrue("REDACTED" in shown)
+                        if selector.endswith("Next sentence."):
+                            self.assertTrue(shown.endswith("Next sentence."))
+        path = "/api/project-context?project=team-repo"
+        self.assertEqual(200, self.request("GET", path, "direct"))
+        self.assertEqual("team-repo", json.loads(self.last_body)["project"])
 
     def test_a_reader_must_pass_admission_again_on_the_verified_connection(self) -> None:
         for method, path in (("GET", "/api/paseo/checks"), ("POST", "/api/reading")):

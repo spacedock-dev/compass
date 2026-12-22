@@ -319,7 +319,35 @@ def _prose_userinfo_matches(context: str) -> list[_SecretSpan]:
     return found
 
 
+def _complete_fields(
+    token_lines: list[list[tuple[int, int, str]]], bodies: list[tuple[int, int]], marker: str
+) -> set[int]:
+    # Require a recorded body and a visible terminator. A title-case
+    # word can still be the second half of an unquoted value.
+    body_ends = {end for _, end in bodies}
+    complete: set[int] = set()
+    for line in token_lines[:-1]:
+        first, last, word = line[-1]
+        for suffix in ("'/>", '"/>', "]]></password>", "'", '"'):
+            if word.endswith(suffix) and (
+                last - len(suffix) in body_ends or (marker != _SECRET_MARKER and marker in word)
+            ):
+                complete.add(last)
+                break
+        if (
+            ";" in word
+            and re.fullmatch(r"(?i)(?:region|accountname)=[a-z]{1,15}", word.rsplit(";", 1)[1])
+            and (
+                first + word.rfind(";") in body_ends
+                or (marker != _SECRET_MARKER and marker in word)
+            )
+        ):
+            complete.add(last)
+    return complete
+
+
 def _prose_wraps(
+    complete: set[int],
     token_lines: list[list[tuple[int, int, str]]],
     found: list[_SecretSpan],
     wraps: list[_SecretSpan],
@@ -327,7 +355,23 @@ def _prose_wraps(
     # Over the lines with words, so a blank line between the halves is no gap.
     for above, below in itertools.pairwise([line for line in token_lines if line]):
         if above and below and not _MASK_HEADER_ALONE.fullmatch(above[-1][2]):
-            joined = above[-1][2] + below[0][2]
+            # A complete pasted field can match on its own. Joining
+            # the next sentence to it would hide both the label and
+            # the first word of the sentence as a wrapped credential.
+            word = above[-1][2]
+            if (
+                len(below) > 1
+                and below[0][2].istitle()
+                and below[0][2].isalpha()
+                and below[1][2][:1].islower()
+                and above[-1][1] in complete
+                and (
+                    _redaction_spans(word, joined_words=True)
+                    or _cue_matches(word, legacy_only=True)
+                )
+            ):
+                continue
+            joined = word + below[0][2]
             if _redaction_spans(joined, joined_words=True):
                 target = found
             elif _cue_matches(joined, legacy_only=True):
@@ -372,7 +416,8 @@ def _prose_secret_matches(
             body_last = max(body_last, bodies[cursor][1])
             cursor += 1
         covered.append(body_last > first or _SECRET_MARKER in word or marker in word)
-    _prose_wraps(token_lines, found, wraps)
+    complete = _complete_fields(token_lines, bodies, marker)
+    _prose_wraps(complete, token_lines, found, wraps)
     words: list[str] = []
     word_index = 0
     header = scheme_next = unshaped_header = False
