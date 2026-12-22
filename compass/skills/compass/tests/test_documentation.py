@@ -2406,6 +2406,7 @@ class PublishedTextCarrierEnumerationTest(unittest.TestCase):
         7: "seven",
         8: "eight",
         9: "nine",
+        11: "eleven",
         10: "ten",
     }
     # Terminated on a period FOLLOWED BY A SPACE, because `tasks[].subject`
@@ -2426,6 +2427,11 @@ class PublishedTextCarrierEnumerationTest(unittest.TestCase):
             self.carriers(),
             set(re.findall(r"`([A-Za-z_]+(?:\[\]\.[A-Za-z_]+)?)`", match.group(2))),
         )
+
+    def test_readers_know_when_old_history_is_rewritten(self) -> None:
+        self.assertIn("masks every text field again on load", self.HISTORY)
+        self.assertIn("rewrites the file even without a new transition", self.HISTORY)
+        self.assertIn("compass-history.json", self.SECTION)
 
     def test_both_copies_of_the_list_name_the_same_carriers(self) -> None:
         canonical = re.search(self.CLAUSE, self.SECTION)

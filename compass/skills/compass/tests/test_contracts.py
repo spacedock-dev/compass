@@ -2661,7 +2661,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.semantic_history",
             "compass_runtime.state",
         },
-        "compass_runtime.sessions": {"compass_runtime.config"},
+        "compass_runtime.sessions": {"compass_runtime.config", "compass_runtime.records"},
         # The published snapshot is a passive container: it holds bytes and a
         # revision and takes a lock. It imports no runtime module, which is what
         # lets both aggregate and the HTTP layer depend on it without a cycle.
@@ -3196,11 +3196,7 @@ class HarnessContractTest(HarnessContractTestCase):
                 data = self.collect(build, when=self.NOW)
                 rows = self.sessions_for(data, key)
                 self.assertEqual(1, len(rows))
-                # `project` is dropped, and only `project`: three fixtures spell
-                # the working directory out of the same string they use for the
-                # prompt, so it carries the fake here in a way no real store
-                # does. A path is not prompt-derived text and is not in scope.
-                row = {k: v for k, v in rows[0].items() if k != "project"}
+                row = rows[0]
                 serialized = json.dumps(row, ensure_ascii=False)
                 self.assertNotIn("A" * 20, serialized)
                 published = (row["title"] or "") + (row["last_prompt"] or "")
@@ -3224,7 +3220,7 @@ class HarnessContractTest(HarnessContractTestCase):
                 data = self.collect(build, when=self.NOW)
                 rows = self.sessions_for(data, key)
                 self.assertEqual(1, len(rows))
-                row = {k: v for k, v in rows[0].items() if k != "project"}
+                row = rows[0]
                 self.assertNotIn("A" * 8, json.dumps(row, ensure_ascii=False))
 
     def test_a_stale_store_reads_idle_but_still_appears(self) -> None:

@@ -510,6 +510,7 @@ _RAW_ROW_TEXT: Final = (
     "title",
     "last_prompt",
     "state_detail",
+    "project",
     "project_key",
     "project_name",
     "worktree",

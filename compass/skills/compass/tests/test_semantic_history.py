@@ -52,6 +52,20 @@ class SemanticHistoryTest(unittest.TestCase):
             "evidence": {"source": "structured rollout record", "confidence": "exact"},
         }
 
+    def test_reader_keeps_colliding_old_labels_in_separate_masked_buckets(self) -> None:
+        state = build_runtime_state(self.config, started=1)
+        path = Path(semantic_history.store_path(self.config))
+        path.parent.mkdir(exist_ok=True)
+        path.write_text("{}")
+        labels = ["team/" + "gh" + "p_" + letter * 36 for letter in "QR"]
+        buckets = {label: {"events": [{"event_id": str(i)}]} for i, label in enumerate(labels)}
+        with patch.object(json, "loads", return_value={"v": 1, "projects": buckets}):
+            semantic_history.read(self.config, state, "git:one")
+        saved = json.loads(path.read_bytes()).get("projects", {})
+        self.assertEqual(2, len(saved))
+        self.assertTrue(all(label not in path.read_text() for label in labels))
+        self.assertEqual(2, len({b["events"][0]["event_id"] for b in saved.values()}))
+
     def test_nested_gate_credentials_are_redacted_on_write_and_legacy_reload(self) -> None:
         secret = "cfg_ghp_" + "D" * 36
         fact = self._fact("gate", 100, "gate_decision", "gate", "Approval", "workflow:gate")

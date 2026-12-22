@@ -24,7 +24,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, ClassVar, cast
 from unittest import mock
-from urllib.parse import urlparse
+from urllib.parse import urlencode, urlparse
 
 from compass_runtime import (
     aggregate,
@@ -39,6 +39,7 @@ from compass_runtime import (
     live_monitor,
     notifications,
     reading_policy,
+    semantic_history,
     session_outline,
     session_source,
     session_summary,
@@ -73,7 +74,7 @@ from compass_runtime.config import COMPASS_HOME_ENV
 from compass_runtime.state import build_runtime_state
 from compass_runtime.web import page as frontend_page
 
-from . import fixtures
+from . import fixtures, test_history
 from . import test_codex as codex_fixture
 from .support import (
     PAGE_BYTES,
@@ -84,6 +85,7 @@ from .support import (
     collect,
     collect_json,
     config_patch,
+    make_config,
     make_runtime,
     make_server,
     poll_fast,
@@ -13181,3 +13183,34 @@ class SummaryJobHTTPTest(unittest.TestCase):
             self.assertEqual("model-calls-paused", answer["reason"])
             self.assertFalse(answer["summaries"]["consent"])
             self.assertEqual(1, len(replies.prompts))
+
+
+class ProjectSelectorTest(unittest.TestCase):
+    def test_reader_using_an_old_label_cannot_save_it_as_a_project_key(self) -> None:
+        with tempfile.TemporaryDirectory() as root:
+            config = make_config(state_home=root, state_dir=Path(root), home=root)
+            old = "team/" + "gh" + "p_" + "Q" * 36
+            label = runtime_sessions.project_from_cwd(config, "/" + old)
+            row = runtime_sessions.base_session("claude", "sid", label)
+            row.update(active=True, state="working", last_activity=5000, own_activity=5000)
+            app = test_history.stub_application(config, [row], [], lane=False)
+            server = make_server(application=app)
+            thread = serve_until_closed(server)
+            self.addCleanup(thread.join)
+            self.addCleanup(server.shutdown)
+            with mock.patch.object(runtime_io, "atomic_write_owner_only") as write:
+                for project in (old, label):
+                    query = urlencode({"project": project, "session": "claude:sid"})
+                    reply = terminal_client.get(server.server_port, "/api/project-context?" + query)
+                    self.assertEqual(200, reply.status)
+                    if project == label:
+                        self.assertTrue(
+                            reply.data["sources"]["summary"].get("reason") != "session_not_matched"
+                        )
+                keys = [
+                    json.loads(call.args[1])["projects"]
+                    for call in write.call_args_list
+                    if str(call.args[0]) == semantic_history.store_path(config)
+                ]
+                self.assertTrue(any(label in item for item in keys))
+                self.assertTrue(all(old not in item for item in keys))

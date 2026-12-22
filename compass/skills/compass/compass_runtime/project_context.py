@@ -12797,6 +12797,23 @@ def _context_sessions(
     return analysis, [], "focused session", len(selected) - len(analysis)
 
 
+def _masked_selection(
+    sessions: Sequence[Mapping[str, Any]], project: str, focus: tuple[str, str] | None
+) -> str | None:
+    """Disambiguate a shared masked label only from the requested session."""
+    if records.SECRET_MARKER not in project:
+        return project
+    matching = [row for row in sessions if row.get("project") == project]
+    if len({row.get("project_key") or project for row in matching}) < 2:
+        return project
+    keys = {
+        str(row.get("project_key") or project)
+        for row in matching
+        if (row.get("harness"), row.get("sid")) == focus
+    }
+    return keys.pop() if len(keys) == 1 and project not in keys else None
+
+
 def _history_identity(
     sessions: Sequence[Mapping[str, Any]], project: str
 ) -> tuple[str, tuple[str, ...]]:
@@ -14855,6 +14872,7 @@ def _stage_history(
     config: RuntimeConfig,
     state: RuntimeState,
     project: str,
+    sources: set[tuple[str, str]],
     aliases: tuple[str, ...],
     merge_history: Callable[[], object],
     goal_call: reading_policy.GoalCall | None,
@@ -14864,7 +14882,7 @@ def _stage_history(
 
     # Re-merge at publication so another tab's intervening observations survive.
     def record_history() -> None:
-        semantic_history.reconcile_project(config, state, project, aliases)
+        semantic_history.reconcile_project(config, state, project, aliases, sources=sources)
         merge_history()
 
     goal_call.on_publish.append(
@@ -14893,13 +14911,27 @@ def collect(  # noqa: PLR0913, PLR0915 - the press's window rides beside the foc
     `sources.message_reach` says how far that got once the project cap has been applied.
     """
     sessions = [declared_sessions.model_row(row) for row in sessions]
+    requested = project
+    selected = _masked_selection(sessions, project, focus)
+    sessions = sessions if selected is not None else []
+    project = selected or requested
     analysis_sessions, omitted, scope, surrounding_active = _analysis_context_sessions(
         sessions, project, focus
     )
     attention_sessions, attention_coverage = _attention_context_sessions(sessions, project)
     history_project, aliases = _history_identity(sessions, project)
-    if update_history:
-        semantic_history.reconcile_project(config, state, history_project, aliases)
+    # An older board can submit a label that no longer matches any row.
+    # Leave that request read-only, including a deferred goal publication.
+    safe_identity = (
+        selected is not None and records.redact_secrets(history_project) == history_project
+    )
+    sources = {
+        (str(row["harness"]), str(row["sid"]))
+        for row in sessions
+        if row.get("project_key") == history_project and row.get("harness") and row.get("sid")
+    }
+    if safe_identity and update_history:
+        semantic_history.reconcile_project(config, state, history_project, aliases, sources=sources)
     workflow_discovery = _project_workflow_discovery(
         config,
         state,
@@ -15046,7 +15078,7 @@ def collect(  # noqa: PLR0913, PLR0915 - the press's window rides beside the foc
     project_gate_rows, prepared = _project_peer_gate_context(config, state, sessions, project, None)
     gate_events.extend(project_gate_rows)
     briefings += prepared
-    history = semantic_history.read(config, state, history_project)
+    history = semantic_history.read(config, state, history_project) if safe_identity else {}
     replacements = _history_directions(
         config, transcript_paths, records.as_dict(history), [*events, *history_events]
     )
@@ -15060,7 +15092,7 @@ def collect(  # noqa: PLR0913, PLR0915 - the press's window rides beside the foc
     )
     gate_count, steer_count, work_count = _timeline_counts(timeline)
     semantic = _semantic_model(timeline, observers, now=now)
-    if update_history or goal_call is not None:
+    if safe_identity and (update_history or goal_call is not None):
         history_timeline = _dedupe_project_events(history_events)
         history_semantic = _semantic_model(history_timeline, observers, now=now)
         history_semantic["direction_replacements"] = replacements
@@ -15076,7 +15108,7 @@ def collect(  # noqa: PLR0913, PLR0915 - the press's window rides beside the foc
             source_scans=history_source_scans,
         )
         history = merge_history(persist=update_history)
-        _stage_history(config, state, history_project, aliases, merge_history, goal_call)
+        _stage_history(config, state, history_project, sources, aliases, merge_history, goal_call)
     elif replacements:
         history["events"] = semantic_history.reconcile_directions(history["events"], replacements)
     semantic = _with_command_attention(
@@ -15106,7 +15138,7 @@ def collect(  # noqa: PLR0913, PLR0915 - the press's window rides beside the foc
             "max_prompt_bytes": observer.OBSERVER_MODEL_MAX_PROMPT_BYTES,
             "disclosure": observer_disclosure(),
         },
-        "project": project,
+        "project": requested,
         "focus": {
             "harness": focus[0],
             "sid": focus[1],
