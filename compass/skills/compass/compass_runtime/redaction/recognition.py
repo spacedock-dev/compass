@@ -210,7 +210,15 @@ def _discover_cues(
                         if view(at, at + 1) == "+":
                             chars[at] = " "
         plain = "".join(chars)
-    if not mixed_form and not _new_cue(view):
+    lower = plain.lower()
+    if (
+        not mixed_form
+        and not _new_cue(view)
+        and not any(
+            name in lower
+            for name in ("cookie", "curl", "hooks.slack.com", "discord", "private key")
+        )
+    ):
         return []
     matches = _secret_matches(plain, source_slice=view) if _needs_secret_scan(plain) else []
     matches.extend(_additional_matches(plain))

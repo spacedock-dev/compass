@@ -308,7 +308,22 @@ def _prose_wraps(
     # Over the lines with words, so a blank line between the halves is no gap.
     for above, below in itertools.pairwise([line for line in token_lines if line]):
         if above and below and not _MASK_HEADER_ALONE.fullmatch(above[-1][2]):
-            joined = above[-1][2] + below[0][2]
+            # A complete pasted field can match on its own. Joining
+            # the next sentence to it would hide both the label and
+            # the first word of the sentence as a wrapped credential.
+            word = above[-1][2]
+            if (
+                len(below) > 1
+                and below[0][2].istitle()
+                and below[0][2].isalpha()
+                and below[1][2][:1].islower()
+                and (
+                    _redaction_spans(word, joined_words=True)
+                    or _cue_matches(word, legacy_only=True)
+                )
+            ):
+                continue
+            joined = word + below[0][2]
             if _redaction_spans(joined, joined_words=True):
                 target = found
             elif _cue_matches(joined, legacy_only=True):
