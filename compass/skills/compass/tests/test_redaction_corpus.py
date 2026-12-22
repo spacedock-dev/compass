@@ -28,6 +28,32 @@ SNAPSHOT = Path(__file__).with_name("fixtures") / "redaction-verdicts.json"
 
 
 class ReaderJoins(unittest.TestCase):
+    def test_each_nested_operand_can_be_echoed_alone(self) -> None:
+        _, _, (a, b, c) = spelling("b00000")
+        for first, comma in itertools.product(("", "null", a), ("%2C", "%252C")):
+            for n in (4, 64, 128):
+                bodies = [first + comma + b + str(i) for i in range(n)]
+                raw = "pytest " + comma.join("password%3D" + body for body in bodies)
+                aliases = records.masked_values(raw.split())
+                self.assertLess(sum(map(len, aliases)), len(raw) * 20)
+                for body in bodies:
+                    for echo in (body, body.replace(comma, ",")):
+                        self.assertTrue(hidden(project_context._scrubbed_tail(echo, aliases), (b,)))
+        for join, sep, quote_char in (("\0", "/", ""), (",", ",", ""), ("\u200b", ",", '"')):
+            raw = "cmd --token" + join + quote_char + a + sep + "--password" + join + c + quote_char
+            aliases = records.masked_values(raw.split())
+            for part in (a, c):
+                self.assertTrue(hidden(records.scrub_values(part, aliases), (part,)))
+
+    def test_unwrapped_bracket_echo_is_independent_of_tag_skipping(self) -> None:
+        _, plant, parts = spelling("b00000")
+        for prefix, body in itertools.product(
+            ("-p = ", "--token , ", "--token\u200b"), (plant, "123" + plant, plant + "!")
+        ):
+            raw = "cmd " + prefix + "<" + body + ">;"
+            for shown in render(raw, body).values():
+                self.assertTrue(hidden(shown, parts))
+
     def test_examples_and_connectives_keep_their_surface_specific_visibility(self) -> None:
         def visibility(raw: str, word: str) -> str:
             shown = list(render(raw, word).values())

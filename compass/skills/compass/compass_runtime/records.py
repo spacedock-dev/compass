@@ -2685,6 +2685,8 @@ def _joined_start(
                 inner.append((gap[start + 1 : end - 1], _SECRET_MARKER))
         if not hidden:
             return None
+    if inner is not None and (bracket := re.compile(r"<([^<>\s]++)>").match(text, first)):
+        inner.append((view(*bracket.span(1)), _SECRET_MARKER))
     while hidden and (tag := _ANGLE_WORD.match(text, first)):
         start, end = view.interval(*tag.span())
         found.append(_secret_span(start, end, _SECRET_MARKER, contextual=True))
@@ -2703,17 +2705,21 @@ def _joined_start(
 
 def _join_echoes(
     view: _CueView,
-    runs: dict[int, list[int]],
+    runs: dict[int, list[tuple[int, int]]],
     found: list[_SecretSpan],
     inner: list[tuple[str, str]] | None,
 ) -> None:
     for end, starts in runs.items():
-        first, last = view.interval(starts[0], end)
+        first, last = view.interval(starts[0][1], end)
         found.append(_secret_span(first, last, _SECRET_MARKER, contextual=True))
         if inner is None:
             continue
-        for i, start in enumerate(starts):
-            stop = starts[i + 1] if i + 1 < len(starts) else end
+        for i, (_, start) in enumerate(starts):
+            stop = end
+            if i + 1 < len(starts):
+                stop = starts[i + 1][0]
+                if stop > start and view.text[stop - 1] in ",/":
+                    stop -= 1
             if start >= stop:
                 continue
             source = view(start, stop)
@@ -2730,7 +2736,7 @@ def _lex(view: _CueView, inner: list[tuple[str, str]] | None) -> list[_SecretSpa
     found: list[_SecretSpan] = []
     # First and adjacent starts suffice for a run of nested flags. Never
     # materialize each remaining suffix just to register a bare echo.
-    runs: dict[int, list[int]] = {}
+    runs: dict[int, list[tuple[int, int]]] = {}
     bare_end = 0
     for candidate in _LEX_OPEN.finditer(text):
         if candidate["prefix"]:
@@ -2744,7 +2750,7 @@ def _lex(view: _CueView, inner: list[tuple[str, str]] | None) -> list[_SecretSpa
         if candidate["assignment"]:
             if compound := _compound_range(view, candidate.end("assignment")):
                 first, last = compound
-                runs.setdefault(last, []).append(first)
+                runs.setdefault(last, []).append((candidate.start(), first))
             continue
         start = _joined_start(view, candidate, found, inner)
         if start is None:
@@ -2773,7 +2779,7 @@ def _lex(view: _CueView, inner: list[tuple[str, str]] | None) -> list[_SecretSpa
             text[first : min(first + 512, last)].strip().strip("'\"")
         ):
             continue
-        runs.setdefault(last, []).append(first)
+        runs.setdefault(last, []).append((candidate.start(), first))
     _join_echoes(view, runs, found, inner)
     return found
 
