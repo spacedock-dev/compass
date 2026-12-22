@@ -85,9 +85,12 @@ jobs:
         # bootstrap script itself is pinned by hash so CI never executes
         # unreviewed shell fetched over the network.
         env:
-          # Reviewed 2026-10-01 (DRC-4762): the only change from ee1ea43c picks an
-          # Android build when `uname -o` is Android; Linux runners are unaffected.
-          AGY_INSTALLER_SHA256: 62966c07365423bd4dc209355060744058fb30d60f5323e2d360e39de64e5042
+          # Reviewed 2026-12-23 (#1878): the whole script read again, since the
+          # 2026-10-01 copy was not kept. It detects the platform, fetches a
+          # manifest from the release host, checks the package's SHA-512, copies
+          # `agy` (extracting it first when the package is a .tar.gz) and runs
+          # `agy install --dir`. Nothing else is fetched, run or written.
+          AGY_INSTALLER_SHA256: 588bcc376fb7c3ba60f3720bccb3c431644e1e19aebffb32db2be857dcbd15d5
         run: |
           set -euo pipefail
           # Hash the decoded script; the upstream endpoint also serves gzip.
