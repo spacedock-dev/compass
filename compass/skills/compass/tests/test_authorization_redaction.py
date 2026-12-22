@@ -13,6 +13,7 @@ from urllib.parse import quote as percent_escape
 
 from compass_runtime import project_context, records
 from compass_runtime.annotations import direction_review
+from compass_runtime.redaction import flags, headers, recognition, recognizers, rows
 
 from .redaction_surfaces import render
 
@@ -34,7 +35,8 @@ class APersonSharingAuthorization(unittest.TestCase):
         prefix = "gh" + "p_"
         raw = (prefix + chr(133)) * 200 + " " + prefix + "Q" * 36
         for name in ("_WRAPPED_PARAMS", "_WRAPPED_START", "_WRAPPED_SCHEME"):
-            with mock.patch.object(records, name, wraps=getattr(records, name)) as pattern:
+            owner = recognizers if name == "_WRAPPED_PARAMS" else headers
+            with mock.patch.object(owner, name, wraps=getattr(records, name)) as pattern:
                 for line in (raw, "z " + raw):
                     self.assertTrue(
                         records.safe_text(line, len(line)).endswith(records.SECRET_MARKER)
@@ -2093,14 +2095,14 @@ class AReaderSharingCopiedCommands(unittest.TestCase):
 
     def test_a_reader_can_paste_repeated_flags_without_rescanning_the_same_value(self) -> None:
         raw = "--password\x01" * 64 + "SynthTail"
-        with mock.patch.object(records, "_FLAG_BARE", wraps=records._FLAG_BARE) as scan:
+        with mock.patch.object(flags, "_FLAG_BARE", wraps=records._FLAG_BARE) as scan:
             self.assertNotIn("SynthTail", records.redact_secrets(raw))
             self.assertLessEqual(scan.match.call_count, 2)
 
     def test_a_reader_can_paste_repeated_references_before_a_private_flag(self) -> None:
         raw = "--password\x01$" * 128 + "--password\x01SynthTail"
         pattern = records._FLAG_BARE
-        with mock.patch.object(records, "_FLAG_BARE", wraps=records._FLAG_BARE) as scan:
+        with mock.patch.object(flags, "_FLAG_BARE", wraps=records._FLAG_BARE) as scan:
             self.assertNotIn("SynthTail", records.redact_secrets(raw))
             lengths = [
                 match.end() - match.start()
@@ -2199,7 +2201,12 @@ class AReaderSharingCopiedCommands(unittest.TestCase):
 
     def test_a_reader_can_open_an_encoded_path_without_a_full_scan(self) -> None:
         raw = "https://example.test/" + "a%20b" * 3195
-        with mock.patch.object(records, "_secret_matches", wraps=records._secret_matches) as scan:
+        with (
+            mock.patch.object(
+                recognition, "_secret_matches", wraps=records._secret_matches
+            ) as scan,
+            mock.patch.object(rows, "_secret_matches", scan),
+        ):
             self.assertEqual(raw, records.safe_text(raw, len(raw)))
             scan.assert_not_called()
         self.assertEqual("%42asic …REDACTED", records.redact_secrets("%42asic SyntheticQ1w2e3r4"))

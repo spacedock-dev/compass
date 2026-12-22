@@ -34,6 +34,7 @@ from unittest import mock
 
 from compass_runtime import project_context, quota, records
 from compass_runtime.annotations import direction_review
+from compass_runtime.redaction import rows
 
 from .redaction_surfaces import render_text
 
@@ -1750,11 +1751,11 @@ class HiddenCharactersInsideACredentialTest(unittest.TestCase):
 
     def test_control_bearing_text_is_fully_redacted_only_once_before_it_is_bounded(self) -> None:
         text = "\x1b[32mordinary status\x1b[0m " * 80
-        with mock.patch.object(records, "_redaction_spans", wraps=records._redaction_spans) as scan:
+        with mock.patch.object(rows, "_redaction_spans", wraps=records._redaction_spans) as scan:
             self.assertEqual(" [32mordinary status [0m " * 80, records.safe_text(text, 4_000))
         self.assertEqual(1, scan.call_count)
         with mock.patch.object(
-            records, "_ordinary_key_name_spans", side_effect=AssertionError("no key name")
+            rows, "_ordinary_key_name_spans", side_effect=AssertionError("no key name")
         ):
             self.assertEqual(" [32mordinary status [0m " * 80, records.safe_text(text, 4_000))
 

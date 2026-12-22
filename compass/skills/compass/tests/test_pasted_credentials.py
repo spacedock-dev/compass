@@ -10,6 +10,7 @@ import unittest
 from unittest import mock
 
 from compass_runtime import project_context, records
+from compass_runtime.redaction import recognition
 
 from .redaction_surfaces import render_text
 
@@ -278,7 +279,7 @@ class PastedTest(unittest.TestCase):
         self.assertFalse(plant() in records.scrub_values(plant(), records.masked_values([raw])))
         # A cut before each vendor opener must not restart the legacy scan.
         with mock.patch.object(
-            records, "_PREFIX_SECRET_RE", wraps=records._PREFIX_SECRET_RE
+            recognition, "_PREFIX_SECRET_RE", wraps=records._PREFIX_SECRET_RE
         ) as legacy:
             records.redact_secrets(("\u200bhf_" * 32) + plant())
             self.assertEqual(legacy.match.call_count, 0)

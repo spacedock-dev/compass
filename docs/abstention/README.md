@@ -1575,7 +1575,7 @@ study needs a new prospective decision, with the failed record retained.
 ## Changing a runtime file in the Codex parser fingerprint
 
 `scripts/codex_case_sources.py::parser_digest()` stamps the code that derives a Codex case: the
-AST of eighteen runtime files under `compass_runtime/`, plus `scripts/codex_case_sources.py`
+AST of the runtime files under `compass_runtime/` listed by `python3 scripts/codex_parser_stamp.py --files`, plus `scripts/codex_case_sources.py`
 and `scripts/mark_abstention.py`. Comments and layout do not change it; any other edit does. A
 frozen Codex packet carries the stamp it was frozen under, and a packet whose stamp differs from
 the checkout's is refused as `frozen-on-another-parser`. If preparation reports a changed or
