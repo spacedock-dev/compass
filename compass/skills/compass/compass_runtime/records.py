@@ -2579,14 +2579,192 @@ _FORM_SEPARATOR = re.compile(rf"{_AUTH_NAME}:([ +]*+)[\w.-]++([ +]++)")
 _OPERAND_END = re.compile(r"""[\s"'\x60,;&)}<]""")
 
 
-def _cue_matches(text: str, *, inner: list[tuple[str, str]] | None = None) -> list[_SecretSpan]:
+# Zero-width admission leaves each inner opener eligible even if an outer
+# candidate fails, reaches its cap or shares the same end.
+_LEX_OPEN = re.compile(
+    rf"(?=(?P<flag>(?<![\w-])(?:{_FLAG_NAME}|{_ADDITIONAL_FLAG}|-p))"
+    rf"|(?P<assignment>(?<![\w])(?i:{_alternatives(_ASSIGN_SUFFIXES)})[\"']?[ \t]*+[=:][ \t]*+)"
+    rf"|(?P<prefix>{_alternatives(_LEGACY_OPENERS)}))"
+)
+_LEX_JOIN = re.compile(r"[ \t\n=,]++")
+_LEX_STOP = re.compile(r"""[\s"'\x60,;&)|]""")
+_ODD_JOIN = re.compile(rf"[{_ODD_BREAK}]")
+_LEX_QUOTE_END = {q: re.compile("[" + q + "\n]") for q in "'\""}
+
+
+_ANGLE_WORD = re.compile(r"</?[a-zA-Z][a-zA-Z0-9_-]*+/?+>")
+
+
+def _compound_range(view: _CueView, at: int) -> tuple[int, int] | None:
+    text = view.text
+    # An encoded comma or quote can be the first unit, or follow
+    # a null-like piece rejected by the scalar recognizer.
+    if not view.layers or at >= len(text):
+        return None
+    quoted = text[at] in "'\"" and not view.escaped_delimiter(at)
+    first = at + quoted
+    stop = _OPERAND_END.search(text, first, first + 513)
+    if not stop or not view.escaped_delimiter(stop.start()):
+        return None
+    last = view.operand_end(stop.start())
+    if last <= stop.end() or (quoted and not text.startswith(text[at], last)):
+        return None
+    if not view.compound_operand(first, stop.start()):
+        return None
+    if (
+        not quoted
+        and text[first : stop.start()]
+        and not _CODE_VALUE_RE.match(text[first : stop.start()])
+    ):
+        return None
+    return first, last
+
+
+def _joined_start(
+    view: _CueView,
+    candidate: re.Match[str],
+    found: list[_SecretSpan],
+    inner: list[tuple[str, str]] | None,
+) -> int | None:
+    text, raw = view.text, view.raw
+    at = candidate.end("flag")
+    join = _LEX_JOIN.match(text, at)
+    first = join.end() if join else at
+    left = view.interval(at - 1, at)[1]
+    right = view.interval(first, first + 1)[0] if first < len(text) else len(raw)
+    gap = raw[left:right]
+    # A complete empty option before a separate comma terminates the
+    # argument. A split equals with an owed value still counts as a join.
+    if not gap or re.match(r"= +,", gap):
+        return None
+    syntax = text[at:first]
+    hidden = gap != syntax and bool(
+        _HIDDEN_CHARS_RE.search(gap) or re.search("[\\u115f\\u1160\\u3164\\uffa0]", gap)
+    )
+    if candidate["flag"] == "-p":
+        if not (
+            hidden or _ODD_JOIN.search(gap) or ("=" in syntax and len(syntax) > 1 and gap != "= ")
+        ):
+            return None
+    elif not (
+        hidden
+        or "," in syntax
+        or ("=" in syntax and len(syntax) > 1)
+        or view(*candidate.span("flag")) != candidate["flag"]
+    ):
+        return None
+    if "<" in gap:
+        # An angle word may itself be the operand, including when
+        # punctuation rather than whitespace follows it.
+        for start, end in _markup_spans(gap):
+            found.append(_secret_span(left + start, left + end, _SECRET_MARKER, contextual=True))
+            if inner is not None:
+                inner.append((gap[start + 1 : end - 1], _SECRET_MARKER))
+        if not hidden:
+            return None
+    while hidden and (tag := _ANGLE_WORD.match(text, first)):
+        start, end = view.interval(*tag.span())
+        found.append(_secret_span(start, end, _SECRET_MARKER, contextual=True))
+        if inner is not None:
+            inner.append((raw[start + 1 : end - 1], _SECRET_MARKER))
+        if tag[0].lower().startswith("<your-"):
+            return None
+        first = tag.end()
+        after = _LEX_JOIN.match(text, first)
+        if after:
+            first = after.end()
+    if first >= len(text) or ("\n" in syntax and "," in syntax and not hidden):
+        return None
+    return first
+
+
+def _join_echoes(
+    view: _CueView,
+    runs: dict[int, list[int]],
+    found: list[_SecretSpan],
+    inner: list[tuple[str, str]] | None,
+) -> None:
+    for end, starts in runs.items():
+        first, last = view.interval(starts[0], end)
+        found.append(_secret_span(first, last, _SECRET_MARKER, contextual=True))
+        if inner is None:
+            continue
+        for i, start in enumerate(starts):
+            stop = starts[i + 1] if i + 1 < len(starts) else end
+            if start >= stop:
+                continue
+            source = view(start, stop)
+            decoded = view.before_fold(start, stop)
+            inner.append((source, _SECRET_MARKER))
+            if decoded != source:
+                inner.append((decoded, _SECRET_MARKER))
+            if " " in source:
+                inner.extend((word, _SECRET_MARKER) for word in source.split())
+
+
+def _lex(view: _CueView, inner: list[tuple[str, str]] | None) -> list[_SecretSpan]:
+    text = view.text
+    found: list[_SecretSpan] = []
+    # First and adjacent starts suffice for a run of nested flags. Never
+    # materialize each remaining suffix just to register a bare echo.
+    runs: dict[int, list[int]] = {}
+    bare_end = 0
+    for candidate in _LEX_OPEN.finditer(text):
+        if candidate["prefix"]:
+            match = _OVERLAP_PREFIX_RE.match(text, candidate.start())
+            if match and (marked := _mark_secret(match)):
+                prefix = _secret_span(*match.span(), marked)
+                first, last = view.interval(prefix.body_first, prefix.body_last)
+                if view(*match.span()) != match[0]:
+                    found.append(_secret_span(first, last, _SECRET_MARKER))
+            continue
+        if candidate["assignment"]:
+            if compound := _compound_range(view, candidate.end("assignment")):
+                first, last = compound
+                runs.setdefault(last, []).append(first)
+            continue
+        first = _joined_start(view, candidate, found, inner)
+        if first is None:
+            continue
+        if text[first] in "'\"":
+            stop = _LEX_QUOTE_END[text[first]].search(text, first + 1)
+            if stop is None or text[stop.start()] == "\n":
+                continue
+            first += 1
+            last = stop.start()
+        else:
+            if first >= bare_end:
+                stop = _LEX_STOP.search(text, first)
+                bare_end = stop.start() if stop else len(text)
+            last = bare_end
+        # A comma operand can continue past the scalar cap. Preserve a
+        # terminal exclamation outside the part that was already covered.
+        if (
+            last - first > 512
+            and text[last - 1] == "!"
+            and "," in text[candidate.end("flag") : first]
+        ):
+            last -= 1
+        if last <= first or _CODE_VALUE_RE.match(
+            text[first : min(first + 512, last)].strip().strip("'\"")
+        ):
+            continue
+        runs.setdefault(last, []).append(first)
+    _join_echoes(view, runs, found, inner)
+    return found
+
+
+def _cue_matches(
+    text: str, *, joined_words: bool = False, inner: list[tuple[str, str]] | None = None
+) -> list[_SecretSpan]:
     encoded = ("%" in text or "\\" in text or "&" in text) and _CUE_ENCODED.search(text)
-    if not encoded and not (not text.isascii() and _CUE_TRIGGER.search(text)):
+    if "-" not in text and not encoded and not (not text.isascii() and _CUE_TRIGGER.search(text)):
         return []
     view = _cue_view(text)
+    found = [] if joined_words else _lex(view, inner)
     if view.text == text:
-        return []
-    found = _discover_cues(view, inner)
+        return found
+    found.extend(_discover_cues(view, inner))
     # A tag can hold a second cue which the visible stream never sees.
     # Their interiors are disjoint, so each is inspected at most once.
     for first, last in view.events():
@@ -2711,6 +2889,7 @@ def _discover_cues(view: _CueView, inner: list[tuple[str, str]] | None) -> list[
     matches.extend(_curl_secret_matches(plain, source_slice=view))
     intervals = []
     tails: dict[int, int] = {}
+    adjacent: dict[int, list[int]] = {}
     for span in matches:
         start, end = span.body_first, span.body_last
         if end <= start:
@@ -2727,8 +2906,19 @@ def _discover_cues(view: _CueView, inner: list[tuple[str, str]] | None) -> list[
             # Keep the individual echo and one enclosing operand per
             # literal boundary. Copying every suffix squares argv storage.
             tails[extended] = min(start, tails.get(extended, start))
+            if inner is not None:
+                adjacent.setdefault(extended, []).append(start)
         intervals.append((start, end))
     found = []
+    if inner is not None:
+        for end, starts in adjacent.items():
+            if len(starts) < 2:
+                continue
+            stop = end
+            for start in sorted(set(starts), reverse=True):
+                inner.append((view(start, stop), _SECRET_MARKER))
+                inner.append((view.before_fold(start, stop), _SECRET_MARKER))
+                stop = start
     for start, end in itertools.chain(intervals, ((a, b) for b, a in tails.items())):
         first, last = view.interval(start, end)
         found.append(_secret_span(first, last, _SECRET_MARKER, contextual=True))
@@ -5546,6 +5736,28 @@ _AWS_PAIR = re.compile(
 )
 
 
+def _word_bodies(
+    text: str, words: list[str], masked: list[str], inner: list[tuple[str, str]]
+) -> list[_SecretSpan]:
+    aliases: list[tuple[str, str]] = []
+    added = _cue_matches(text, inner=aliases)
+    if added:
+        # A whole-word mask already registers the word. Keep its original
+        # echo and avoid adding the same alias for an empty control join.
+        covered = {
+            word for word, shown in zip(words, masked, strict=True) if shown == _SECRET_MARKER
+        }
+        inner.extend(pair for pair in aliases if pair[0] not in covered)
+        offsets = itertools.accumulate((len(w) + 1 for w in words), initial=0)
+        complete = {
+            (start, start + len(word))
+            for start, word, shown in zip(offsets, words, masked, strict=False)
+            if shown == _SECRET_MARKER
+        }
+        added = [s for s in added if (s.body_first, s.body_last) not in complete]
+    return added
+
+
 def _pasted_words(
     words: list[str], masked: list[str], inner: list[tuple[str, str]], *, echo: bool
 ) -> None:
@@ -5575,7 +5787,7 @@ def _pasted_words(
                 last = _before_view_cut(cuts, removed, item.body_last)
                 found.append(_secret_span(first, last, _SECRET_MARKER))
                 inner.append((plain[item.body_first : item.body_last], _SECRET_MARKER))
-    added = _cue_matches(text, inner=inner)
+    added = _word_bodies(text, words, masked, inner)
     if not found and not added:
         return
     starts = list(itertools.accumulate((len(w) + 1 for w in words), initial=0))
@@ -5762,6 +5974,43 @@ def _control_secret_matches(
     return _redaction_spans("".join(parts), source_slice=source_slice, prose=True)
 
 
+def _prose_joins(
+    source: str,
+    original: str,
+    invisible: list[tuple[int, int]],
+    removed: list[int],
+    found: list[_SecretSpan],
+) -> None:
+    ends = [end for _, end in invisible]
+
+    def position(at: int) -> int:
+        cut = bisect_right(ends, at)
+        return at - (removed[cut - 1] if cut else 0)
+
+    for span in itertools.chain(_additional_matches(original), _cue_matches(original)):
+        first, last = position(span.body_first), position(span.body_last)
+        if first < last:
+            found.append(_secret_span(first, last, _SECRET_MARKER, contextual=True))
+    if original != source:
+        # Each replacement retains the flag and one separator. Project
+        # original body boundaries through any collapsed separator runs.
+        shrunk = [
+            (m.end(1) + 1, m.end())
+            for m in _FLAG_INVISIBLE.finditer(source)
+            if m.end() > m.end(1) + 1
+        ]
+        ends_before = [end for _, end in shrunk]
+        shifts = list(itertools.accumulate((b - a for a, b in shrunk), initial=0))
+
+        def compact(at: int) -> int:
+            return position(at - shifts[bisect_right(ends_before, at)])
+
+        for span in _cue_matches(source):
+            first, last = compact(span.body_first), compact(span.body_last)
+            if first < last:
+                found.append(_secret_span(first, last, _SECRET_MARKER, contextual=True))
+
+
 def mask_prose(
     text: str, *, preserve_layout_if_unmasked: bool = False, direction: bool = False
 ) -> str:
@@ -5871,18 +6120,9 @@ def mask_prose(
         )
     # Retain the old prose evidence before adding spans from the original
     # joins. An invisible join can disappear entirely in the model view.
-    ends = [end for _, end in invisible]
-
-    def position(at: int) -> int:
-        cut = bisect_right(ends, at)
-        return at - (removed[cut - 1] if cut else 0)
-
     prior = " ".join(_write_marked(context, found).split()) if direction else ""
     found.extend(wraps)
-    for span in itertools.chain(_additional_matches(original), _cue_matches(original)):
-        first, last = position(span.body_first), position(span.body_last)
-        if first < last:
-            found.append(_secret_span(first, last, _SECRET_MARKER, contextual=True))
+    _prose_joins(source, original, invisible, removed, found)
     rendered = " ".join(_write_marked(context, found).split())
     if prior and prior != rendered:
         rendered = _direction_masks(prior, rendered)
@@ -5922,7 +6162,7 @@ def _prose_wraps(
             joined = above[-1][2] + below[0][2]
             if _redaction_spans(joined, joined_words=True, mapped=False):
                 target = found
-            elif _cue_matches(joined):
+            elif _cue_matches(joined, joined_words=True):
                 target = wraps
             else:
                 continue

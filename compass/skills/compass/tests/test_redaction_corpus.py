@@ -29,7 +29,9 @@ class ReaderJoins(unittest.TestCase):
     def private(self, prefix: str, suffix: str = "", *, value: str = "") -> None:
         _, plant, parts = spelling("b00000")
         raw = "cmd " + prefix + (value or plant) + suffix
-        for surface, shown in render(raw, plant + (suffix if suffix == ".log" else "")).items():
+        for surface, shown in render(
+            raw, (value or plant) + (suffix if suffix == ".log" else "")
+        ).items():
             with self.subTest(surface=surface):
                 self.assertTrue(hidden(shown, parts))
         words = raw.split()
@@ -131,9 +133,10 @@ class ReaderJoins(unittest.TestCase):
 
     def test_a_reader_keeps_the_last_nested_flag_and_long_comma_tail_private(self) -> None:
         for n in (511, 512, 513, 2048):
+            _, plant, _ = spelling("b00000")
+            self.private("--password ,", value="a" * n + plant)
             for i, prefix in enumerate(
                 (
-                    "--password ," + "a" * n,
                     "--token\0" + "," * n + "/--token\0",
                     "--token\0," + "a" * n + "/--token\0",
                     "--token ,/--token\0" + "a" * n + "/--token\0",
