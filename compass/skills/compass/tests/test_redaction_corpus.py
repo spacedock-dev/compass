@@ -257,6 +257,27 @@ class CommandReaders(unittest.TestCase):
                 if surface != "direction":
                     self.assertIn("Done.", shown)
 
+    def test_readers_can_double_line_end_and_header_scans(self) -> None:
+        if sys.gettrace() is not None or "coverage" in sys.modules:
+            self.skipTest("timed without a tracer only")
+        _, value, parts = spelling("b00000")
+        for unit, tail in (
+            ("--service-key 'word\n", "--service-key '" + value + "\nNever deploy."),
+            ("AccountKey=example; ", "X-Api-Key: Custom " + value),
+        ):
+            elapsed = []
+            for size in (100_000, 200_000):
+                raw = unit * (size // len(unit)) + tail
+                start = time.process_time()
+                shown = (
+                    records.mask_prose(raw, direction=True)
+                    if "\n" in unit
+                    else project_context._scrubbed_tail(raw, [])
+                )
+                elapsed.append(time.process_time() - start)
+                self.assertTrue(hidden(shown, parts))
+            self.assertLess(elapsed[1], elapsed[0] * 3 + 0.1)
+
     def test_readers_can_double_the_size_of_a_pasted_command(self) -> None:
         if sys.gettrace() is not None or "coverage" in sys.modules:
             self.skipTest("timed without a tracer only")
@@ -1427,6 +1448,10 @@ def check_skipped_prefixes() -> None:
         ("-p", "-P"),
         ("$" + value, "os." + value, value + "(x)"),
     ):
+        if suffix.startswith("$"):
+            aliases = records.masked_values(["cmd", *(flag + gap + prefix + suffix).split()])
+            if prefix + suffix not in aliases or suffix not in aliases:
+                raise AssertionError("Missing whole or short echo alias")
         for echo in (prefix + suffix, suffix):
             for name, shown in render(flag + gap + prefix + suffix, echo).items():
                 if not hidden(shown, parts):
@@ -1444,6 +1469,10 @@ def check_output_windows() -> None:
     _, value, parts = spelling("b00000")
     for size in (31, 42):
         operand = parts[1] * size
+        for key in ("AccountKey", "SharedAccessKey"):
+            shown = project_context._scrubbed_tail(key + "=" + operand + "==", [])
+            if key not in shown or not hidden(shown, parts[1:2]):
+                raise AssertionError("A single scalar lost its label")
         for prefix, tail in (
             ("X-Api-Key: " + parts[0] + " ", ""),
             ("- redis-cli -a ", ""),
@@ -1519,6 +1548,7 @@ def check_labels() -> None:
     for ending, size in itertools.product(("file", "stdin"), (14, 15)):
         for name, visible in (
             ("gl" + "pat-" + body[:size], size + len(ending) + 1 < 20),
+            ("gl" + "pat-" + body[:11] + "-key", False),
             ("service-key", True),
         ):
             label = "Ops --" + name + "-" + ending
