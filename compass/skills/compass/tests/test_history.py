@@ -2300,10 +2300,119 @@ class ProjectLabelTimingTest(unittest.TestCase):
             self.assertLess(times[1], 3 * times[0] + 0.1)
             self.assertLess(times[1], 2.0)
 
+    def test_a_reader_can_double_a_label_with_markup_and_headers_in_linear_time(self) -> None:
+        body = "violet" + str(742815)
+        unit = "repo%2DCookie: id=" + body + "\r\nteam-sk<b>_test_" + "Q" * 20 + "\r\n"
+        elapsed = []
+        for size in (100_000, 200_000):
+            raw = unit * (size // len(unit))
+            start = time.process_time()
+            shown = records.redact_project_label(raw)
+            elapsed.append(time.process_time() - start)
+            self.assertTrue(
+                body not in shown
+                and "Q" * 6 not in shown
+                and shown.count(records.SECRET_MARKER) == 2 * raw.count(body)
+            )
+        if sys.gettrace() is None and "coverage" not in sys.modules:
+            self.assertLess(elapsed[1], 3 * elapsed[0] + 0.1)
+            self.assertLess(elapsed[1], 4.0)
+
 
 class RedactedHistoryTest(HistoryStoreTestCase):
     body = "Q" * 36
     marker = "gh" + "p_" + body
+
+    def test_a_reader_keeps_the_sentence_after_a_disguised_project_value(self) -> None:
+        body = "Q" * 20
+        for index, start in enumerate(
+            (
+                "sk<b>_test_",
+                "sk<!--note-->_test_",
+                "s%3Cb%3Ek_test_",
+                "sk&#60;b&#62;_test_",
+                "s\u200bk<i>_te%73t_",
+                "sk<b></b>_test_",
+                "Cookie: id=",
+                "Set-Cookie: id=",
+                "Coo\u200bkie: id=",
+                "X-API-Key: ",
+                "X%2DAPI-Key%3A%20",
+                "Authorization: Bearer ",
+                "Auth&#111;rization: Bearer ",
+                "Proxy-Authorization: Bearer ",
+            )
+        ):
+            for variant, (prefix, suffix) in enumerate(
+                (
+                    ("", ""),
+                    ("team-", ""),
+                    ("folder%2D", "\r\nNext sentence."),
+                    ("team&#45;\u200b", ". Next sentence."),
+                    ('"team-', '". Next sentence.'),
+                    ("team-\r\n", "\r\nNext sentence."),
+                )
+            ):
+                with self.subTest(shape=index, variant=variant):
+                    shown = records.redact_project_label(prefix + start + body + suffix)
+                    self.assertTrue(records.SECRET_MARKER in shown and "Q" * 6 not in shown)
+                    if suffix:
+                        self.assertTrue(shown.endswith("Next sentence."))
+                    self.assertTrue(records.redact_project_label(shown) == shown)
+
+    def test_a_reader_keeps_both_edges_of_a_label_around_a_wrapped_header(self) -> None:
+        value = "violet" + str(742815)
+        for i, start in enumerate(
+            (
+                "team-Cookie:\r\n id=",
+                "team%2DX-API-Key:%0D%0A ",
+                "team&#45;Authorization:\r\n Bearer ",
+                "team%2DCoo<i>kie: id=",
+                "team-X-API-Key&#58; ",
+                "team%2DAuthorization%3A+Bearer+",
+                "team-Cookie: id=",
+            )
+        ):
+            for quote in ('"', "'", ""):
+                with self.subTest(shape=i, quote=quote):
+                    tail = quote + "\r\nNext sentence."
+                    raw = start + quote + value + tail
+                    shown = records.redact_project_label(raw)
+                    self.assertTrue(value not in shown and shown.endswith("Next sentence."))
+                    if "Bearer" not in start:
+                        self.assertTrue(shown == start + quote + records.SECRET_MARKER + tail)
+
+    def test_a_reader_gets_masked_old_project_labels_even_before_quiet_repair(self) -> None:
+        config = self.config()
+        path = Path(history.store_path(config))
+        path.write_bytes(b"{}")
+        entry = dict(history.observation(loaded_row()) or {})
+        labels = (
+            "team-" + self.marker,
+            "team-gh<!--a-->p_" + self.body,
+            "team%2DCookie: id=" + self.body,
+            "team-X-API-Key: " + self.body,
+            "team-Authorization: Bearer " + self.body,
+        )
+        entries = [dict(entry, sid=str(i), project=name) for i, name in enumerate(labels)]
+        old = json.dumps({"v": 4, "entries": entries}).encode()
+        with mock.patch.object(history, "_decode", return_value=history._decode(old)):
+            with mock.patch.object(history, "save", return_value=False) as repair:
+                data = stub_application(config, [], []).collect(show_all=False)
+                self.assertEqual([], data["sessions"])
+                self.assertEqual(len(labels), len(data["history"]))
+                self.assertTrue(
+                    all(
+                        records.SECRET_MARKER in row["project"] and "Q" * 6 not in row["project"]
+                        for row in data["history"]
+                    )
+                )
+                self.assertEqual(b"{}", repair.call_args.kwargs["expected"])
+            history.record(config, [], now=5000)
+        self.assertTrue(json.loads(path.read_bytes())["entries"] == data["history"])
+        with mock.patch.object(history, "save") as save:
+            history.record(config, [], now=5000)
+            save.assert_not_called()
 
     def test_a_reader_gets_the_same_protection_for_a_folder_found_on_disk(self) -> None:
         config = self.config(home=self.state_home)
@@ -2439,7 +2548,28 @@ class RedactedHistoryTest(HistoryStoreTestCase):
     def test_a_reader_sees_the_same_mask_in_notifications_sessions_and_saved_history(self) -> None:
         config = self.config()
         body = "Q" * 20
-        label = runtime_sessions.bounded_project_label(config, "work-team-sk_" + "test_" + body)
+        self._check_published_label(config, "work-team-sk_" + "test_" + body, body)
+
+    def test_a_reader_gets_masked_headers_and_markup_on_every_project_surface(self) -> None:
+        body = "violet" + str(742815)
+        for i, (start, value) in enumerate(
+            (
+                ("team-sk<b>_test_", "Q" * 20),
+                ("team-sk<!--note-->_test_", "Q" * 20),
+                ("team-sk%3Cb%3E_test_", "Q" * 20),
+                ("team-sk&#60;b&#62;_test_", "Q" * 20),
+                ("team-Cookie: id=", body),
+                ("team-X-API-Key: ", body),
+                ("team%2DAuthorization: Bearer ", body),
+            )
+        ):
+            with self.subTest(shape=i), tempfile.TemporaryDirectory() as home:
+                self._check_published_label(
+                    self.config(state_home=home, state_dir=Path(home)), start + value, value
+                )
+
+    def _check_published_label(self, config: RuntimeConfig, raw: str, body: str) -> None:
+        label = runtime_sessions.bounded_project_label(config, raw)
         rows = []
         for harness in ("claude", "gemini", "droid"):
             row = runtime_sessions.base_session(harness, harness + "-id", label)
@@ -2453,6 +2583,11 @@ class RedactedHistoryTest(HistoryStoreTestCase):
         port = server.server_port
         reply = terminal_client.get(port, "/api/data")
         self.assertEqual(200, reply.status)
+        context = terminal_client.get(port, "/api/project-context?" + urlencode({"project": raw}))
+        self.assertEqual(200, context.status)
+        self.assertFalse(body in json.dumps(context.data))
+        self.assertTrue("REDACTED" in context.data["project"])
+        self.assertFalse("mark" in context.data["semantic"]["history"])
         self.assertEqual(len(reply.data["sessions"]), 3)
         for row in reply.data["sessions"]:
             for key in ("project", "project_name", "project_key"):

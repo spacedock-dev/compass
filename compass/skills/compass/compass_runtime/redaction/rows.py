@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import itertools
+import re
 from bisect import bisect_left, bisect_right
 from typing import TYPE_CHECKING, Any
 
@@ -33,6 +34,7 @@ from .patterns import (
     _UNSAFE_BREAKS,
     _UNSAFE_CHARS,
     _VENDOR_END,
+    _pattern,
     _printable_ascii,
 )
 from .recognition import (
@@ -79,13 +81,41 @@ def _project_prefix_evidence(name: str, candidate: str) -> bool:
     return bool(_SECRET_CHARACTER_EVIDENCE.search(payload))
 
 
+# Consume the full name so a second dash inside it stays part of the header.
+_PROJECT_HEADER = re.compile(
+    rf"""-(\n?{_pattern("header", "scheme", "pairs", "api")}["']?[ \t]*[:=,][ \t]*\n?)""",
+    re.IGNORECASE,
+)
+
+
+def _project_headers(view: _CueView) -> Iterator[_SecretSpan]:
+    # Give the shared reader a boundary without splitting dashed names or values.
+    separated = _PROJECT_HEADER.sub(lambda m: " " + m[1].replace("\n", " "), view.text)
+    if separated == view.text:
+        return
+    # A form join can be a literal plus in a credential. Keep both readings.
+    candidates = [separated]
+    if "+" in separated and "%" in view.raw:
+        candidates.append(separated.replace("+", " "))
+    for candidate in candidates:
+        for span in Redactions().read(candidate).bodies():
+            if span.body_first < span.body_last:
+                yield _secret_span(*view.interval(span.body_first, span.body_last), _SECRET_MARKER)
+
+
 def redact_project_label(text: str) -> str:
     """Treat each dash in a possibly encoded path as a potential word boundary."""
-    # Splitting loses dashes inside a key. Rechecking every suffix would cost
-    # quadratic work. Only the bounded prefix shapes reject a preceding dash.
+    if _withhold_markup(text):
+        return _SECRET_MARKER
+    # Keep matches inside markup as well as across it. Each view maps its
+    # bodies back to the original label before any shortening or replacement.
     decoded = _cue_view(text, tags=False)
-    views = (_CueView(text), decoded) if decoded.text != text else (decoded,)
-    extra = []
+    views = [decoded]
+    if "<" in decoded.text:
+        views.append(_cue_view(text))
+    extra = [span for view in views for span in _project_headers(view)]
+    if decoded.text != text:
+        views.append(_CueView(text))
     for view in views:
         for opener in _SECRET_OPENER_RE.finditer(view.text):
             at = opener.start()
@@ -99,10 +129,8 @@ def redact_project_label(text: str) -> str:
             ):
                 body = at + _SECRET_KEEP[match.lastgroup]
                 extra.append(_secret_span(*view.interval(body, match.end()), _SECRET_MARKER))
-    if not extra:
-        return redact_secrets(text)
-    if _withhold_markup(text):
-        return _SECRET_MARKER
+    if not extra and _plain_line(text):
+        return text
     return _write_marked(text, Redactions().read(text).bodies() + extra)
 
 

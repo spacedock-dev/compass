@@ -478,6 +478,49 @@ class HttpAdmissionMatrixTest(RuntimeTestCase):
         self.assertEqual(200, self.request("GET", path, "direct"))
         self.assertEqual("team-repo", json.loads(self.last_body)["project"])
 
+    def test_a_reader_gets_only_masked_copies_of_an_unmatched_focus(self) -> None:
+        body = "Q" * 20
+        value = "sk_" + "test_" + body
+        for kind, expected in (
+            ("direct", 200),
+            ("cross-port", 200),
+            ("lan", 200),
+            ("navigation", 403),
+        ):
+            for i, value_part in enumerate(
+                (
+                    value,
+                    "team-" + value,
+                    "repo%2Dsk<b>_test_" + body,
+                    "repo&#45;sk\u200b_test_" + body,
+                    value + "\r\nNext sentence.",
+                    'prefix "' + value + '". Next sentence.',
+                )
+            ):
+                for part, session in (
+                    ("harness", value_part + ":example"),
+                    ("sid", "claude:" + value_part),
+                ):
+                    with self.subTest(kind=kind, variant=i, field=part):
+                        path = "/api/project-context?" + urlencode(
+                            {"project": "team", "session": session}
+                        )
+                        self.assertEqual(expected, self.request("GET", path, kind))
+                        self.assertFalse(body.encode() in self.last_body)
+                        if expected == 200:
+                            result = json.loads(self.last_body)
+                            shown = result["focus"][part]
+                            self.assertTrue("REDACTED" in shown)
+                            if value_part.endswith("Next sentence."):
+                                self.assertTrue(shown.endswith("Next sentence."))
+                            self.assertFalse(result["focus"]["observed"])
+                            self.assertEqual(
+                                "session_not_matched", result["sources"]["outline"]["reason"]
+                            )
+        path = "/api/project-context?project=team&session=claude:ordinary-id"
+        self.assertEqual(200, self.request("GET", path, "direct"))
+        self.assertEqual("ordinary-id", json.loads(self.last_body)["focus"]["sid"])
+
     def test_a_reader_must_pass_admission_again_on_the_verified_connection(self) -> None:
         for method, path in (("GET", "/api/paseo/checks"), ("POST", "/api/reading")):
             for kind, status in (

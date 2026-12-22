@@ -410,7 +410,7 @@ def _entry(value: Any) -> Observation | None:
     observed = {
         "harness": _text(harness),
         "sid": _text(sid),
-        "project": _text(project),
+        "project": _text(records.redact_project_label(project)),
         "state": _text(state),
         "last_activity": stamp,
         # Absent on every record written before version 2, which is why they
