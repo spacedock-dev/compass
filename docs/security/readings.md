@@ -558,15 +558,14 @@ its own fact type, kept out of the semantic history store and out of every sessi
 it is named in `history.PROMPT_DERIVED_CARRIERS`.
 
 Check lines use the [published text filter](local-state.md#published-text-credential-redaction),
-including escaped cues, pasted keys, headers, webhooks and cookies. A quoted script
-can disappear in full from a command title if any part needs a mask.
-Check lines also mask `NAME=value` assignments, including response cookie attributes,
-values after the same long flags (including `--passwd`, `--api_key` and compounds such as `--access-token`)
-and the value after `-p` or `-P` even outside login commands. These short flags can hide
-a port or path. The exception is that a pytest check shows `-p no:<plugin>` (or
-`-pno:<plugin>`) for an identifier and masks any other word after `-p` (a word spelled
-`no:<identifier>` is shown whatever it is, and credential shapes are still redacted by shape; the
-output-tail scrub keeps the plain `-p` mask).
+including escaped cues, pasted keys, headers, webhooks and cookies. A title can hide
+a whole quoted script if any part needs a mask. Check lines also mask `NAME=value`,
+including response cookie attributes, and values after long flags like `--passwd`,
+`--api_key` and `--access-token`. Output can lose individual words of a quoted flag
+value or the text inside brackets. Even outside login commands, `-p` and `-P` hide
+the next value, including a port or path. A pytest check shows any identifier in
+`-p no:<plugin>` or `-pno:<plugin>` and masks other values. Credential shapes stay
+masked. Output still masks plain `-p` values.
 
 Check lines also mask an `Authorization:` or `X-Api-Key:` header value anywhere.
 Where a header is expected (the word after `-H`, `--header` or
