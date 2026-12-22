@@ -20,9 +20,13 @@ from .headers import (
 )
 from .lexer import (
     _FORM_SEPARATOR,
+    _assignment_runs,
+    _join_echoes,
     _lex,
 )
 from .patterns import (
+    _AUTH_BASIC,
+    _AUTH_NAME,
     _AUTH_SCHEME,
     _CUES,
     _CUT_MATCH_CHARS,
@@ -67,6 +71,41 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
 
+# Argv collapses a line break to a space. Accept a complete login
+# before a new sentence, but not the subject of a continuing sentence.
+_ISOLATED_LOGIN = re.compile(
+    rf"""{_AUTH_NAME}[ \t]*+[:=]\s++(?:{_AUTH_BASIC}\s++)?["']?"""
+    r"""(?P<value>(?:(?P<user>[a-zA-Z0-9+/_~-]++)[:,])?(?P<login>[a-zA-Z0-9+/_~-]{4,}+=*+)!?)"""
+    r"""["']?(?=\s|$)"""
+)
+
+
+_NEXT_SENTENCE = re.compile(r"[ \t]*+[\r\n]|[ \t]++[A-Z]")
+
+
+def _isolated_logins(
+    view: _CueView, joined: list[_SecretSpan], aliases: list[tuple[str, str]] | None
+) -> None:
+    runs = {}
+    for match in _ISOLATED_LOGIN.finditer(view.text):
+        # A short final word alone can also be a prose example.
+        # A separator inside an assignment supplies independent evidence.
+        attached = match.start() > 0 and view.text[match.start() - 1] in "&,"
+        if not attached and not _NEXT_SENTENCE.match(view.text, match.end()):
+            continue
+        if _LEGACY_SCHEME.fullmatch(match["login"]):
+            continue
+        if not (re.search("[0-9]", match["login"]) and re.search("[a-zA-Z]", match["login"])):
+            continue
+        first, last = match.span("value")
+        runs[last] = [(match.start(), first)]
+        if aliases is not None and match["value"] != match["login"]:
+            for group in ("user", "login"):
+                if match[group]:
+                    aliases.append((view(*match.span(group)), _SECRET_MARKER))
+    _join_echoes(view, runs, joined, aliases)
+
+
 def _cue_matches(
     text: str,
     *,
@@ -74,19 +113,43 @@ def _cue_matches(
     inner: list[tuple[str, str]] | None = None,
     joined: list[_SecretSpan] | None = None,
     aliases: list[tuple[str, str]] | None = None,
+    commands: list[_SecretSpan] | None = None,
 ) -> list[_SecretSpan]:
     encoded = ("%" in text or "\\" in text or "&" in text) and _CUE_ENCODED.search(text)
     transformed = encoded or (not text.isascii() and _CUE_TRIGGER.search(text))
-    if not transformed and "--" not in text and "-p" not in text and "-a" not in text:
+    assignments = not legacy_only and (
+        transformed
+        or (
+            ("=" in text or ":" in text)
+            and (
+                len(text) >= _CUT_MATCH_CHARS
+                or '"' in text
+                or "'" in text
+                or _may_wrap_header(text)
+            )
+        )
+    )
+    lex = transformed or "--" in text or "-p" in text or "-a" in text
+    if not lex and not assignments:
         return []
     view = _cue_view(text)
     found: list[_SecretSpan] = []
     if not legacy_only:
         if joined is None:
-            found.extend(_lex(view, inner))
-            aliases = inner
-        else:
-            joined.extend(_lex(view, aliases))
+            joined, aliases = found, inner
+        if assignments:
+            _assignment_runs(view, joined, aliases)
+            if _may_wrap_header(view.text):
+                _isolated_logins(view, joined, aliases)
+            # Decoding an escaped newline ends a quoted scan early. Keep
+            # literal source boundaries as well, without crossing real lines.
+            if len(text) > _CUT_MATCH_CHARS and r"\n" in text and ('"' in text or "'" in text):
+                _assignment_runs(_CueView(text), joined, aliases)
+        if lex:
+            command_spans = _lex(view, aliases)
+            joined.extend(command_spans)
+            if commands is not None:
+                commands.extend(command_spans)
     if not transformed or view.text == text:
         return found
     found.extend(_discover_cues(view, inner, aliases))
@@ -101,6 +164,10 @@ def _cue_matches(
                 )
                 for s in _discover_cues(attribute, inner, aliases)
             )
+    # Assignment runs and decoded commands can register the same echo.
+    # Keep its first position, as the command scrubber does.
+    if aliases:
+        aliases[:] = dict.fromkeys(aliases)
     return found
 
 
@@ -455,11 +522,14 @@ class _Recognition:
         self.is_earlier = earlier
         self.inner: list[tuple[str, str]] = []
         self.mapped: list[_SecretSpan] = []
+        self.commands: list[_SecretSpan] = []
         self.earlier: _Recognition | None = None
         if not earlier:
             joined: list[_SecretSpan] = []
             aliases: list[tuple[str, str]] = []
-            mapped = _cue_matches(text, inner=self.inner, joined=joined, aliases=aliases)
+            mapped = _cue_matches(
+                text, inner=self.inner, joined=joined, aliases=aliases, commands=self.commands
+            )
             # A new mask can erase the next cue. Keep independent word and
             # row caches only where the two paths can actually diverge.
             if joined or aliases:

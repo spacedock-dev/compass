@@ -10,11 +10,14 @@ from .flags import (
     _PRIMARY_FLAGS,
     _pasted_logins,
 )
-from .headers import _mark_secret
+from .headers import _assignment_is_secret, _mark_secret, _may_wrap_header
 from .patterns import (
     _ASSIGN_SUFFIXES,
+    _AUTH_BASIC,
     _AUTH_NAME,
     _CODE_VALUE_RE,
+    _CUE_ASSIGNMENT,
+    _CUT_MATCH_CHARS,
     _FLAG_NAME,
     _HIDDEN_CHARS_RE,
     _LEGACY_OPENERS,
@@ -255,6 +258,102 @@ def _join_echoes(
                 inner.extend((piece, _SECRET_MARKER) for piece in decoded.split(",") if piece)
             if " " in source:
                 inner.extend((word, _SECRET_MARKER) for word in source.split())
+
+
+_FIRST_WORD = re.compile(r"\S++\s*+")
+_ASSIGNMENT = re.compile(_CUE_ASSIGNMENT)
+_LOGIN = re.compile(
+    rf"""{_AUTH_NAME}[ \t]*+[:=]\s++(?:{_AUTH_BASIC}\s++)?["']?"""
+    r"""(?P<login>[a-zA-Z0-9+/_~-]{4,}+=*+)(?=["'\s,;.)]|$)"""
+)
+
+
+def _assignment_end(view: _CueView, cue: re.Match[str], first: int, quote: str) -> int:
+    text = view.text
+    stop = _LEX_QUOTE_END[quote] if quote else _OPERAND_END
+    last = first
+    admitted = False
+    while last < len(text):
+        limit = min(len(text), last + _CUT_MATCH_CHARS)
+        boundary = stop.search(text, last, limit)
+        last = boundary.start() if boundary else limit
+        if quote:
+            # Like opening quotes delimit disjoint runs. An escaped quote
+            # in a literal pair is data, but serialized pairs close normally.
+            if not boundary:
+                continue
+            if text[last] != quote:
+                return first
+            if view.escaped_delimiter(last) and not view.escaped_delimiter(first - 1):
+                last += 1
+                continue
+        elif (
+            boundary
+            and 0 < last - first < 3
+            and text[last] in "'\""
+            and last + 1 < len(text)
+            and not _OPERAND_END.match(text, last + 1)
+        ):
+            # A quote can split off a prefix too short to qualify alone.
+            last += 1
+            continue
+        # Reject code references before following a long bare suffix.
+        # Many rejected cues can point into the same word.
+        if not admitted:
+            # Folding a cut ellipsis to three dots supplies false
+            # credential evidence for an ordinary word after a colon.
+            value = view.before_fold(first, last)
+            if _CODE_VALUE_RE.match(value.strip()):
+                return first
+            if not quote and boundary and view.escaped_delimiter(last):
+                last = view.operand_end(last)
+                value = text[first : min(first + _CUT_MATCH_CHARS, last)]
+            if not value or not _assignment_is_secret(
+                cue, value, quoted=bool(quote), supplemental=True
+            ):
+                return first
+            admitted = True
+        if boundary:
+            return last if quote else view.operand_end(last)
+    return first if quote else last
+
+
+def _assignment_runs(
+    view: _CueView, found: list[_SecretSpan], inner: list[tuple[str, str]] | None
+) -> None:
+    text = view.text
+    runs: dict[int, list[tuple[int, int]]] = {}
+    bare_end = word_end = 0
+    headers = _may_wrap_header(text)
+    for cue in _ASSIGNMENT.finditer(text):
+        at = cue.end()
+        if at >= len(text):
+            continue
+        if headers:
+            # A preceding assignment can swallow the header during a wrap
+            # join. Argv has already turned both line breaks into spaces.
+            login = _LOGIN.match(text, at)
+            if not login and at >= word_end and (word := _FIRST_WORD.match(text, at)):
+                word_end = word.end()
+                login = _LOGIN.match(text, word_end)
+            if (
+                login
+                and re.search("[0-9]", login["login"])
+                and re.search("[a-zA-Z]", login["login"])
+            ):
+                first, last = login.span("login")
+                runs.setdefault(last, []).append((login.start(), first))
+        quote = text[at] if text[at] in "'\"" else ""
+        first = at + bool(quote)
+        if not quote and first < bare_end:
+            continue
+        last = _assignment_end(view, cue, first, quote)
+        if last <= first:
+            continue
+        if not quote:
+            bare_end = last
+        runs.setdefault(last, []).append((cue.start(), first))
+    _join_echoes(view, runs, found, inner)
 
 
 def _lex(view: _CueView, inner: list[tuple[str, str]] | None) -> list[_SecretSpan]:

@@ -34,6 +34,7 @@ from .patterns import (
     _CODE_VALUE_RE,
     _MASK_AUTH_SCHEMES,
     _MASK_PROSE_LINE_BREAK,
+    _SECRET_CUE_HINTS,
     _SECRET_MARKER,
     _printable_ascii,
 )
@@ -351,6 +352,7 @@ def _prose_wraps(
     token_lines: list[list[tuple[int, int, str]]],
     found: list[_SecretSpan],
     wraps: list[_SecretSpan],
+    marker: str,
 ) -> None:
     # Over the lines with words, so a blank line between the halves is no gap.
     for above, below in itertools.pairwise([line for line in token_lines if line]):
@@ -359,8 +361,10 @@ def _prose_wraps(
             # the next sentence to it would hide both the label and
             # the first word of the sentence as a wrapped credential.
             word = above[-1][2]
+            marked_assignment = word.endswith((f'="{marker}"', f"='{marker}'"))
             if (
-                len(below) > 1
+                not marked_assignment
+                and len(below) > 1
                 and below[0][2].istitle()
                 and below[0][2].isalpha()
                 and below[1][2][:1].islower()
@@ -372,7 +376,19 @@ def _prose_wraps(
             ):
                 continue
             joined = word + below[0][2]
-            if _redaction_spans(joined, joined_words=True):
+            if matches := _redaction_spans(joined, joined_words=True):
+                # A complete quoted assignment may already have been masked
+                # during extraction. Its marker alone cannot justify taking
+                # the first word of the next line on the second pass.
+                following = below[0][2].lower()
+                if (
+                    marked_assignment
+                    and all(span.last <= len(word) for span in matches)
+                    and following[0].isalpha()
+                    and all(ch.isalpha() or unicodedata.category(ch) == "So" for ch in following)
+                    and not any(hint in following for hint in _SECRET_CUE_HINTS)
+                ):
+                    continue
                 target = found
             elif _cue_matches(joined, legacy_only=True):
                 target = wraps
@@ -417,7 +433,7 @@ def _prose_secret_matches(
             cursor += 1
         covered.append(body_last > first or _SECRET_MARKER in word or marker in word)
     complete = _complete_fields(token_lines, bodies, marker)
-    _prose_wraps(complete, token_lines, found, wraps)
+    _prose_wraps(complete, token_lines, found, wraps, marker)
     words: list[str] = []
     word_index = 0
     header = scheme_next = unshaped_header = False

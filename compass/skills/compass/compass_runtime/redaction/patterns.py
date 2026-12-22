@@ -357,6 +357,24 @@ _ASSIGN_SUFFIXES = _names("assignment", "scalar", "strict")
 _ASSIGN_NAMES = _alternatives((*_ASSIGN_SUFFIXES, *_names("assignment", "structural")))
 
 
+_SCALAR_ASSIGNMENT: Final = (
+    r"(?P<cuename>(?<![A-Za-z0-9_])[A-Za-z0-9_]*"
+    rf"(?i:{_ASSIGN_NAMES}))"
+    r"[\"']?\s*(?P<cuesep>[=:])\s*"
+)
+
+# These roles describe lookup and schema identifiers, including namespaced ones.
+# Uppercase assignments keep their prior protection even for these roles.
+_STRUCTURAL_KEY_ROLES: Final = frozenset({"sort", "primary", "foreign", "cache", "partition"})
+# The scalar pass checks the original spelling. A lookup cannot swallow
+# the next header, so it must not start a supplemental wrap either.
+_CUE_ASSIGNMENT: Final = (
+    r"(?<![A-Za-z0-9_])"
+    r"(?!(?=[A-Za-z0-9_]*[a-z])(?:[A-Za-z0-9_]*_)?"
+    rf"(?i:{_alternatives(sorted(_STRUCTURAL_KEY_ROLES))}_key)(?![A-Za-z0-9_]))"
+    rf"{_SCALAR_ASSIGNMENT}"
+)
+
 _ENCODED_AUTH: Final = (
     rf"(?<![\w-])(?i:{_AUTH_HEADERS}%3a)(?i:%20|\+)*"
     # Leave %20 for the separator and stop at the next encoded colon.
@@ -604,9 +622,7 @@ _SECRET_SHAPES: Final = (
             r"(?:(?P<cueauth>(?i:\bauthorization)[\"']?\s*[:=]\s*[\"']?(?i:bearer)\s+)"
             r"|(?P<cuebearer>(?i:\bbearer)\s+)"
             rf"|(?P<cueflag>(?<![\w-]){_FLAG_NAME}(?:=|\s+))"
-            r"|(?P<cuename>(?<![A-Za-z0-9_])[A-Za-z0-9_]*"
-            rf"(?i:{_ASSIGN_NAMES}))"
-            r"[\"']?\s*(?P<cuesep>[=:])\s*)"
+            rf"|{_SCALAR_ASSIGNMENT})"
             r"(?:(?P<cueq>[\"'])(?P<cuedquoted>[^\"'\n]{1,512})(?P=cueq)"
             r"|(?P<cuedvalue>[^\s\"'`,;&)]{1,512}))"
         ),
@@ -876,9 +892,6 @@ _CREDENTIAL_LIKE_RE: Final = re.compile(r"^(?:\S{16,}|\S*[0-9._~+/!@#%^*&=-]\S*)
 # credential-like value, and a bare `key` needs a name before it (`STRIPE_KEY`),
 # because "the key: value" and "sort_key=name" are prose and config.
 _CUE_STRICT: Final = _names("assignment", "strict")
-# These roles describe lookup and schema identifiers, including namespaced ones.
-# Uppercase assignments keep their prior protection even for these roles.
-_STRUCTURAL_KEY_ROLES: Final = frozenset({"sort", "primary", "foreign", "cache", "partition"})
 _KEY_ASSIGNMENT_NAME_RE: Final = re.compile(
     r"(?<![A-Za-z0-9_])(?P<cuename>[A-Za-z0-9_]*_(?i:key))[\"']?\s*[=:]"
 )

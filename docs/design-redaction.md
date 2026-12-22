@@ -47,6 +47,18 @@ untraced four-second page and row checks, one-second command checks and five-sec
 header check. The reverse tag scan tracks the next end outside quotes and inside each
 quote kind. A failed opener cannot restart a suffix search.
 
+Assignment scans advance in windows of 512 characters. A full window can
+end inside a value, even one whose next character is an encoded comma.
+Check code references before walking a long bare value. Nested starts in
+that run share its end. A quoted value can include the other kind of
+quote and stops at the matching quote on the same line.
+
+An assignment can consume the next authorization header when prose
+joins two lines. Check the following header on the original words too.
+After the header name or Basic, a login of at least four characters
+with both a letter and a digit can then stay private even when argv
+has already lost the line breaks.
+
 ## Evidence for replacing a pass
 
 Start with the eight verdicts per spelling at f9f013627. Compare page, clip, row, model,
@@ -149,7 +161,10 @@ The spelling product uses an empty known-value set for output. Separate
 tests cover joined titles, seven command-derived output cases and both
 direction cleanups. Keep the earlier word masks and echo set separate.
 A new alias can erase a header during scrubbing. Project both renderings
-before cutting the tail, and withhold it if the projection fails.
+before cutting the tail, and withhold it if the projection fails. When
+neither scrub changed the text and the earlier result fits, the combined
+source spans already cover both readings. Reconstructing those spans from
+the markers can lose the next sentence if a cue held invisible formatting.
 
 Keep the independent raw, formatting-free, escaped, wrapped, flattened,
 prefix, marker, command and prose checks. The comparison measures their
