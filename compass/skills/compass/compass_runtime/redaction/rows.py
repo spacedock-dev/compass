@@ -20,8 +20,11 @@ from .patterns import (
     _KEY_ASSIGNMENT_NAME_RE,
     _LEGACY_MAX_KEEP,
     _MASK_PROSE_LINE_BREAK,
+    _OVERLAP_PREFIX_RE,
+    _SECRET_KEEP,
     _SECRET_MARKER,
     _SECRET_MAX_KEEP,
+    _SECRET_OPENER_RE,
     _UNSAFE_BREAKS,
     _UNSAFE_CHARS,
     _VENDOR_END,
@@ -49,10 +52,33 @@ from .spans import (
     _withhold_markup,
     _write_marked,
 )
-from .view import _markup_spans
+from .view import _cue_view, _CueView, _markup_spans
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
+
+
+def redact_project_label(text: str) -> str:
+    """Treat each dash in a possibly encoded path as a potential word boundary."""
+    # Splitting loses dashes inside a key. Rechecking every suffix would cost
+    # quadratic work. Only the bounded prefix shapes reject a preceding dash.
+    decoded = _cue_view(text, tags=False)
+    views = (_CueView(text), decoded) if decoded.text != text else (decoded,)
+    extra = []
+    for view in views:
+        for opener in _SECRET_OPENER_RE.finditer(view.text):
+            at = opener.start()
+            if not at or view.text[at - 1] != "-":
+                continue
+            match = _OVERLAP_PREFIX_RE.match(view.text, at)
+            if match and match.lastgroup:
+                body = at + _SECRET_KEEP[match.lastgroup]
+                extra.append(_secret_span(*view.interval(body, match.end()), _SECRET_MARKER))
+    if not extra:
+        return redact_secrets(text)
+    if _withhold_markup(text):
+        return _SECRET_MARKER
+    return _write_marked(text, Redactions().read(text).bodies() + extra)
 
 
 def redact_secrets(text: str, *, results: Redactions | None = None) -> str:

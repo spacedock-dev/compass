@@ -147,7 +147,7 @@ def bounded_project_label(config: RuntimeConfig, dirname: str) -> str:
         if walked:
             return records.redact_secrets("/".join(walked[-PROJECT_SEGMENT_CAP:]))
     # Splitting first can discard the prefix that identifies a dashed credential.
-    label = records.redact_secrets(label)
+    label = records.redact_project_label(label)
     return "-".join(label.split("-")[-PROJECT_SEGMENT_CAP:])
 
 
