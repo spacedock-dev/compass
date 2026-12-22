@@ -282,6 +282,16 @@ def _codex_preflight(binary: str | None, state_dir: Path) -> tuple[str, str]:
     return codex_refusal(state_dir)
 
 
+# The suite checks the exact packet at launch. Rewriting it here would break
+# the byte ranges and receipts that long readings already computed.
+_CHECK_PROMPTS = False
+
+
+def _check_prompt(prompt: str) -> None:
+    if records.redact_secrets(prompt) != prompt:
+        raise AssertionError("unredacted model prompt")
+
+
 def codex_exec(
     config: RuntimeConfig,
     prompt: str,
@@ -310,6 +320,8 @@ def codex_exec(
     The caller owns the prompt bound and must redact BEFORE it clips. Clipping
     first can cut a recognizable credential into a fragment the scrub misses.
     """
+    if _CHECK_PROMPTS:
+        _check_prompt(prompt)
     binary = binary_resolver("codex")
     refusal, root = _codex_preflight(binary, config.state_dir)
     if refusal or not binary:
@@ -846,6 +858,9 @@ class PreparedClaude:
         self.analyze = analyze
 
     def __call__(self, prompt: str, *, output_cap_bytes: int) -> tuple[str, str]:
+        if _CHECK_PROMPTS:
+            _check_prompt(prompt)
+            _check_prompt(self.system_prompt)
         environment = claude_environment(os.environ, analyze=self.analyze)
         # Re-read immediately before launching. This narrows, but cannot remove,
         # the file-mutation/remote-refresh race inside the external CLI.

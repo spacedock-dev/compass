@@ -1269,6 +1269,8 @@ class RuntimeImportGraphTest(unittest.TestCase):
         },
         # The CLI is the assembly point, so it may import any runtime module.
         "compass_runtime.cli": {
+            # Startup asks the cut producer to remove abandoned private copies.
+            "compass_runtime.project_context",
             "compass_runtime.context_windows",
             "compass_runtime.declared_parent_store",
             "compass_runtime.update_check",
@@ -2264,6 +2266,8 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.probe",
         },
         "compass_runtime.lifecycle": {
+            # Legacy logs need masking before the startup tail cut.
+            "compass_runtime.records",
             "compass_runtime.update_check",
             "compass_runtime.terminal_client",
             # Cleans what it prints about a recorded pid, a log and a refused stop.
@@ -2288,6 +2292,8 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.io",
         },
         "compass_runtime.io": {
+            # Mask store errors and complete exception chains before bounding them.
+            "compass_runtime.records",
             "compass_runtime.config",
             # The Plan checkout read takes an origin and its rewrites from Git's config grammar.
             "compass_runtime.git_config",

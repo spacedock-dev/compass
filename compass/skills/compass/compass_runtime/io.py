@@ -15,6 +15,7 @@ import shlex
 import stat
 import sys
 import time
+import traceback
 import unicodedata
 from dataclasses import dataclass, field
 from enum import StrEnum
@@ -22,7 +23,7 @@ from functools import partial
 from typing import TYPE_CHECKING, Any, BinaryIO, TextIO
 from urllib.parse import quote
 
-from . import git_config, git_status, reftable
+from . import git_config, git_status, records, reftable
 from . import state as runtime_state
 from .terminal_sessions import printable, printable_text
 
@@ -500,7 +501,7 @@ def record_store_error(state: RuntimeState, path: str, exc: BaseException) -> No
     """Keep the real type and at most 1,024 message characters, including the marker."""
     # Even SQLite errors can carry store text:
     # [U-2](docs/design-unread-sources.md#u-2).
-    message = str(exc)
+    message = records.redact_secrets(str(exc))
     if len(message) > _STORE_ERROR_MESSAGE_CHARS:
         message = (
             message[: _STORE_ERROR_MESSAGE_CHARS - len(_STORE_ERROR_TRUNCATION)]
@@ -547,6 +548,36 @@ def open_sqlite_read_only(path: str, state: RuntimeState) -> sqlite3_types.Conne
 def value(value: object) -> str:
     """Untrusted diagnostic text as one terminal-safe line."""
     return printable(value)
+
+
+DAEMON_LINE_BYTES = 65536
+
+
+def daemon_exception(kind: type[BaseException], error: BaseException, trace: Any) -> None:
+    # A chain may span many writes. Mask it before splitting or bounding it,
+    # and never let a broken formatter trigger Python's raw hook fallback.
+    try:
+        details = "".join(traceback.format_exception(kind, error, trace))
+        clean = (
+            printable_text(records.redact_secrets(details)).rstrip("\n").encode("utf-8", "replace")
+        )
+        budget = DAEMON_LINE_BYTES - 1  # print supplies the only terminator.
+        if len(clean) > budget:
+            # A deep stack must leave room for the final exception. Take
+            # both pieces from the masked chain, never from the raw error.
+            cause = clean.rfind(kind.__qualname__.encode() + b":")
+            if cause > budget // 2:
+                summary = clean[cause:][: budget // 2]
+                clean = (
+                    clean[: budget - len(summary) - 5].decode("utf-8", "ignore").encode()
+                    + b"\n...\n"
+                    + summary
+                )
+        message = clean[:budget].decode("utf-8", "ignore")
+    except Exception:  # noqa: BLE001 - a failing hook exposes the original exception
+        message = "Compass: exception details unavailable"
+    with contextlib.suppress(Exception):
+        print(message, file=sys.stderr, flush=True)
 
 
 def diag(message: str, sink: Callable[[str], object]) -> None:
@@ -2612,7 +2643,11 @@ def open_owner_append(path: str, *, root: str | None = None) -> BinaryIO:
         )
         try:
             info = os.fstat(fd)
-            if not stat.S_ISREG(info.st_mode) or (os.name != "nt" and info.st_uid != os.getuid()):
+            if (
+                info.st_nlink != 1
+                or not stat.S_ISREG(info.st_mode)
+                or (os.name != "nt" and info.st_uid != os.getuid())
+            ):
                 raise OSError(errno.EPERM, "Log is not a privately owned regular file", path)  # noqa: TRY301 - close the admitted descriptor on refusal
             if os.name != "nt":
                 os.fchmod(fd, 0o600)

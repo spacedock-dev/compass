@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import atexit
 import contextlib
 import ctypes
 import errno
@@ -13,6 +14,7 @@ import json
 import math
 import os
 import queue
+import re
 import select
 import signal
 import socket
@@ -22,13 +24,14 @@ import sys
 import threading
 import time
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, BinaryIO
 
 from compass_runtime import config as runtime_config
 from compass_runtime import (
     http_api,
     reading_jobs,
     reading_long_recovery,
+    records,
     summary_jobs,
     supervise,
     terminal_client,
@@ -37,6 +40,9 @@ from compass_runtime import (
 )
 from compass_runtime import interaction_prototype as runtime_interaction
 from compass_runtime import io as runtime_io
+
+if sys.platform == "win32":
+    import msvcrt
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
@@ -309,6 +315,39 @@ def state_gone(
     return here == there and _state_process_exists(pid) is False
 
 
+def forget_logs(config: RuntimeConfig) -> bool:
+    """Called only after folder-wide refusal checks under the publication lock."""
+    home = compass_home(config)
+    ok = True
+    try:
+        with contextlib.ExitStack() as stack:
+            parent = None
+            if os.name == "nt":
+                home = stack.enter_context(
+                    runtime_io._windows_directory(home, root=home, create=False)  # noqa: SLF001
+                )
+            else:
+                parent = runtime_io._owner_directory_fd(home, create=False)  # noqa: SLF001
+                stack.callback(os.close, parent)
+            for name in os.listdir(home if parent is None else parent):
+                match = re.fullmatch(r"compass-([1-9][0-9]{0,4})\.log", name)
+                if not match or int(match[1]) > 65535:
+                    continue
+                path = os.path.join(home, name) if parent is None else name
+                try:
+                    info = os.stat(path, dir_fd=parent, follow_symlinks=False)
+                    runtime_io._check_regular(info, path)  # noqa: SLF001
+                    if info.st_nlink != 1:
+                        ok = False
+                        continue
+                    os.unlink(path, dir_fd=parent)
+                except OSError:
+                    ok = False
+    except OSError:
+        return False
+    return ok
+
+
 def forget_refusal(config: RuntimeConfig) -> str | None:
     """Require proof that every recorded writer is gone before deleting shared stores."""
     try:
@@ -441,6 +480,7 @@ def write_state(
                 )
             if refusal := _start_refusal(config, port):
                 raise StateOwnershipError(refusal)  # noqa: TRY301 - refusal must escape the recoverable write error path
+            _confirm_log(log_path(config, port))
             runtime_io.atomic_write_owner_only(target, json.dumps(payload), root=config.state_home)
             published = True
             origin = {key: payload[key] for key in ("pid", "started", "port")}
@@ -965,25 +1005,173 @@ def fork_daemon(
     return ("daemon", write_fd)
 
 
-def daemon_redirect_stdio(log_file: str) -> None:
-    """Point stdio at the log, once there is nothing left to say on the terminal.
+def _worker_exception(args: threading.ExceptHookArgs) -> None:
+    if args.exc_type is not SystemExit and args.exc_value is not None:
+        runtime_io.daemon_exception(args.exc_type, args.exc_value, args.exc_traceback)
 
-    dup2 rather than reassigning sys.stdout: writes from C and an uncaught
-    traceback go to fd 1 and 2 directly, and those are exactly the output a
-    detached failure leaves behind.
-    """
+
+_daemon_log: os.stat_result | None = None
+
+
+def _confirm_log(path: str) -> None:
+    # Forget can finish between redirection and publication. While holding
+    # the folder lock, reconnect before announcing a now-unlinked writer.
+    if _daemon_log is not None:
+        with contextlib.suppress(FileNotFoundError):
+            if os.path.samestat(_daemon_log, os.lstat(path)):
+                return
+        daemon_redirect_stdio(path)
+
+
+_LOG_LIMIT = 1 << 20
+_LINE_LIMIT = runtime_io.DAEMON_LINE_BYTES
+
+
+@contextlib.contextmanager
+def _log_lock(handle: BinaryIO) -> Iterator[None]:
+    fd = handle.fileno()
+    if runtime_io._lock_fd(fd, 1.0) != runtime_io.LOCK_HELD:  # noqa: SLF001
+        raise StateOwnershipError("Compass: could not acquire the daemon log lock.")
+    try:
+        yield
+    finally:
+        runtime_io._unlock_fd(fd)  # noqa: SLF001
+
+
+def _append_log(handle: BinaryIO, line: bytes) -> None:
+    fd = handle.fileno()
+    if os.fstat(fd).st_size + len(line) > _LOG_LIMIT:
+        os.ftruncate(fd, 0)
+    if line:
+        os.lseek(fd, 0, os.SEEK_END)  # Windows byte-range locks seek to byte zero.
+        handle.write(line)
+
+
+def drain_log(ready: int) -> int:
+    """Announce the lock over the control pipe, then drain into the validated log."""
+    if sys.platform == "win32":
+        ready = msvcrt.open_osfhandle(ready, os.O_WRONLY | os.O_BINARY)
+    if (
+        ready <= 2
+        or not stat.S_ISFIFO(os.fstat(ready).st_mode)
+        or not stat.S_ISFIFO(os.fstat(0).st_mode)
+    ):
+        return 1
+    info = os.fstat(1)
+    if (
+        not stat.S_ISREG(info.st_mode)
+        or info.st_nlink != 1
+        or (os.name != "nt" and (info.st_uid != os.getuid() or info.st_mode & 0o077))
+    ):
+        return 1
+    stream = sys.stdin.buffer
+    with os.fdopen(1, "ab", buffering=0, closefd=False) as handle, _log_lock(handle):
+        os.write(ready, b"1")
+        os.close(ready)
+        while line := stream.readline(_LINE_LIMIT + 1):
+            if len(line) > _LINE_LIMIT:
+                while line and not line.endswith(b"\n"):
+                    line = stream.readline(_LINE_LIMIT)
+                line = b"Compass: oversized diagnostic omitted\n"
+            # Keep draining on disk failure so the board cannot block.
+            with contextlib.suppress(OSError):
+                _append_log(handle, line)
+    return 0
+
+
+def _start_log_writer(handle: BinaryIO) -> subprocess.Popen[bytes]:
+    # Refuse unsupported locks in the launcher too. Only the writer holds
+    # the lock from its readiness byte through the last buffered write.
+    with _log_lock(handle):
+        _append_log(handle, b"")
+    # Imports and sitecustomize can write arbitrary stderr before the
+    # writer takes the lock. Only the control pipe can announce readiness.
+    reader, writer = os.pipe()
+    try:
+        control = writer
+        startupinfo = None
+        if sys.platform == "win32":
+            # Windows inherits an OS handle, not the CRT descriptor.
+            control = msvcrt.get_osfhandle(writer)
+            os.set_handle_inheritable(control, True)
+            startupinfo = subprocess.STARTUPINFO(lpAttributeList={"handle_list": [control]})
+        worker = subprocess.Popen(  # noqa: S603 - this installation's launcher
+            terminal_client.launch_argv(),
+            stdin=subprocess.PIPE,
+            stdout=handle,
+            stderr=subprocess.DEVNULL,
+            env={**os.environ, "_COMPASS_DAEMON_CHILD": f"writer:{control}"},
+            close_fds=True,
+            pass_fds=() if sys.platform == "win32" else (writer,),
+            startupinfo=startupinfo,
+            start_new_session=True,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+    except BaseException:
+        os.close(reader)
+        raise
+    finally:
+        os.close(writer)
+    if worker.stdin is None:  # pragma: no cover - PIPE contract
+        os.close(reader)
+        raise StateOwnershipError("Compass: missing daemon writer pipe.")
+    ready: queue.Queue[bytes] = queue.Queue()
+
+    def wait_ready() -> None:
+        try:
+            ready.put(os.read(reader, 1))
+        finally:
+            os.close(reader)
+
+    threading.Thread(target=wait_ready, daemon=True).start()
+    with contextlib.suppress(queue.Empty):
+        if ready.get(timeout=5) == b"1":
+            return worker
+    worker.stdin.close()
+    worker.kill()
+    worker.wait(timeout=2)
+    raise StateOwnershipError("Compass: could not start the daemon writer or acquire the log lock.")
+
+
+def _finish_log(worker: subprocess.Popen[bytes]) -> None:
+    for stream in (sys.stdout, sys.stderr):
+        with contextlib.suppress(Exception):
+            stream.flush()
+    # Release both pipe writers before waiting for EOF. A descendant that
+    # inherited a descriptor must not keep a stopped board alive.
+    for fd in (1, 2):
+        with contextlib.suppress(OSError):
+            os.dup2(0, fd)
+    with contextlib.suppress(subprocess.TimeoutExpired):
+        worker.wait(timeout=2)
+
+
+def daemon_redirect_stdio(log_file: str) -> None:
+    """One bounded writer for Python prints, native output and both error hooks."""
+    sys.excepthook = runtime_io.daemon_exception
+    threading.excepthook = _worker_exception
     sys.stdout.flush()
     sys.stderr.flush()
     with open(os.devnull, "rb") as devnull:
         os.dup2(devnull.fileno(), 0)
+    global _daemon_log  # noqa: PLW0603 - stdio belongs to this process
     with runtime_io.open_owner_append(log_file) as handle:
-        os.dup2(handle.fileno(), 1)
-        os.dup2(handle.fileno(), 2)
+        worker = _start_log_writer(handle)
+        _daemon_log = os.fstat(handle.fileno())
+    atexit.register(_finish_log, worker)
+    if worker.stdin is None:  # pragma: no cover - PIPE contract
+        raise StateOwnershipError("Compass: missing daemon writer pipe.")
+    # Changing the encoding can seek a stream originally backed by a
+    # regular file. Do that before replacing its descriptor with a pipe.
     for stream in (sys.stdout, sys.stderr):
         reconfigure = getattr(stream, "reconfigure", None)
         if callable(reconfigure):
             with contextlib.suppress(Exception):
-                reconfigure(line_buffering=True)
+                reconfigure(encoding="utf-8", newline="\n", line_buffering=True)
+    with worker.stdin as pipe:
+        writer = pipe.fileno()
+        os.dup2(writer, 1)
+        os.dup2(writer, 2)
 
 
 def daemon_announce(write_fd: int) -> None:
@@ -1161,6 +1349,42 @@ def spawn_argv(config: RuntimeConfig, args: argparse.Namespace) -> list[str]:
     return argv
 
 
+def _capture_startup(stream: BinaryIO, log_file: str, result: queue.Queue[str]) -> None:
+    # A cue can cross a read boundary. Omit an oversized report as a
+    # whole and drain the rest so the starting child can still exit.
+    text = ""
+    try:
+        with stream:
+            data = stream.read(_LINE_LIMIT + 1)
+            if len(data) > _LINE_LIMIT:
+                text = "Compass: oversized diagnostic omitted"
+                while stream.read(_LINE_LIMIT):
+                    pass
+            elif data:
+                clean = records.redact_secrets(data.decode("utf-8", "replace"))
+                text = terminal_sessions.printable_text(clean).strip()
+        if text:
+            line = (text + "\n").encode("utf-8")
+            if len(line) > _LINE_LIMIT:
+                line = b"Compass: oversized diagnostic omitted\n"
+            with runtime_io.open_owner_append(log_file) as handle, _log_lock(handle):
+                _append_log(handle, line)
+    except OSError:
+        # A log refusal must still reach the launching terminal.
+        pass
+    finally:
+        result.put(text[-2000:])
+
+
+def _startup_output(proc: subprocess.Popen[bytes]) -> str:
+    result = getattr(proc, "startup_output", None)
+    if isinstance(result, queue.Queue):
+        with contextlib.suppress(queue.Empty):
+            if text := result.get(timeout=2):
+                return str(text)
+    return "(no output from this child)"
+
+
 def spawn_detached(
     config: RuntimeConfig, args: argparse.Namespace, log_file: str
 ) -> subprocess.Popen[bytes]:
@@ -1168,16 +1392,25 @@ def spawn_detached(
     creationflags = getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(
         subprocess, "CREATE_NEW_PROCESS_GROUP", 0
     )
-    with runtime_io.open_owner_append(log_file) as handle:
-        return subprocess.Popen(  # noqa: S603 — fixed argv from parsed flags, no shell
-            spawn_argv(config, args),
-            stdin=subprocess.DEVNULL,
-            stdout=handle,
-            stderr=handle,
-            env={**os.environ, "_COMPASS_DAEMON_CHILD": "1"},
-            creationflags=creationflags,
-            close_fds=True,
-        )
+    proc = subprocess.Popen(  # noqa: S603 — fixed argv from parsed flags, no shell
+        spawn_argv(config, args),
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        env={**os.environ, "_COMPASS_DAEMON_CHILD": "1"},
+        creationflags=creationflags,
+        close_fds=True,
+    )
+    # Transfer the pipe to its reader so Popen.__exit__ cannot close it
+    # underneath the last read. Each launch owns its own failure report.
+    if proc.stdout is not None:
+        stream, proc.stdout = proc.stdout, None
+        result: queue.Queue[str] = queue.Queue()
+        proc.startup_output = result  # type: ignore[attr-defined]
+        threading.Thread(
+            target=_capture_startup, args=(stream, log_file, result), daemon=True
+        ).start()
+    return proc
 
 
 def log_tail(log_file: str, limit: int = 2000) -> str:
@@ -1185,13 +1418,14 @@ def log_tail(log_file: str, limit: int = 2000) -> str:
     could not watch happen."""
     try:
         with runtime_io._open_binary(log_file) as handle:  # noqa: SLF001
-            handle.seek(0, os.SEEK_END)
-            size = handle.tell()
-            handle.seek(max(0, size - limit))
-            data = handle.read()
+            data = handle.read(_LOG_LIMIT + 1)
+            if len(data) > _LOG_LIMIT:
+                return "(oversized legacy log omitted)"
     except OSError:
         return f"(could not read {terminal_sessions.printable(log_file)})"
-    return terminal_sessions.printable_text(data.decode("utf-8", "replace")).strip() or (
+    # Older logs can predate the exception hooks. A tail cut can lose the cue.
+    clean = records.redact_secrets(data.decode("utf-8", "replace"))
+    return terminal_sessions.printable_text(clean)[-limit:].strip() or (
         f"({terminal_sessions.printable(log_file)} is empty)"
     )
 
@@ -1229,7 +1463,7 @@ def await_spawned(
             return (
                 (
                     f"Compass: the background server exited immediately "
-                    f"(code {proc.returncode}). Its output was:\n{log_tail(log_file)}"
+                    f"(code {proc.returncode}). Its output was:\n{_startup_output(proc)}"
                 ),
                 1,
             )

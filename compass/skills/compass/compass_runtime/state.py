@@ -258,6 +258,7 @@ class RuntimeState:
     # means a file exists this build cannot read, which the board says rather
     # than showing every session as one nobody typed against.
     annotations_trusted: bool = True
+    annotation_repair_warning: bytes | None = None
     # The (harness, sid) keys whose entries the last read refused and kept raw.
     # Only recognized revisions with invalid numbers justify damage advice.
     annotations_held: frozenset[tuple[str, str]] = frozenset()

@@ -224,7 +224,9 @@ The posture rests on two invariants:
    whole is never written over: every save answers `untrusted` until it can be, because a write would keep
    only what this build could read, and the board says the file could not be read rather than
    showing every session as one nobody typed against. A session whose own entry this build cannot
-   read is kept as it was, and a save, adoption or discard of it answers `unreadable`. Every write
+   read stays held. A save, adoption or discard of it answers `unreadable`. The one exception
+   to preserving held text is [credential masking on read](docs/security/local-state.md).
+   Every write
    holds an OS lock on the selected annotation filename plus `.lock` beside the file across its read, its check
    and its rename (`flock` on POSIX, `msvcrt.locking` on Windows), so two dashboards sharing one
    Compass home cannot write an older copy over a newer save or reuse a revision number: a write
@@ -304,10 +306,10 @@ The posture rests on two invariants:
    refuses saves and clears if the session id has 64 characters or more, contains
    a redaction marker or changes under masking, control removal or trimming.
    These ids cannot prove ownership. Unmatched records stay off the board,
-   session page and Goal history. Compass refuses edits and preserves the entire
+   session page and Goal history. Compass refuses edits and preserves the
    record through other saves and `--forget`.
 
-   `--forget` deletes session history, ends and summaries. It keeps all typed words,
+   `--forget` deletes daemon logs, session history, ends and summaries. It keeps all typed words,
    even revisions with invalid or missing numbers, and all readings and earlier
    departures. Clear the annotation to delete those together. Forget clears progress
    check history and discard records except on unmatched records, changed harness
@@ -1366,9 +1368,9 @@ for a Claude Code session's project. It still writes nothing and transmits nothi
 `--diagnose` output is sensitive. It prints the home directory, the interpreter path, the *values* of
 the store relocation variables, every candidate store path, and per-path read errors. A recorded
 store error may include a store or prompt excerpt, even when SQLite raised it. The shared formatter
-keeps the exception type plus at most 1,024 Unicode characters of its message, including
-`... [truncated]` when clipped; clipping does not redact sensitive content. Nothing is transmitted,
-but redact it before pasting it into a public issue.
+masks recognized credentials before clipping the message to 1,024 Unicode characters including
+`... [truncated]`. It keeps the exception type. Nothing is transmitted. Check paths and excerpts
+and redact private details before pasting into a public issue.
 
 ## Dependency checks
 

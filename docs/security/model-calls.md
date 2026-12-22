@@ -101,10 +101,9 @@ The bounds, all of which hold together:
   new secret, and adds no endpoint to the list in Usage quota reads. Nothing about token handling
   changes, because there is no new token. A future feature that wanted to call a vendor API
   directly would be a different decision needing its own endpoint entry there.
-- Redacted before it leaves, and bounded after. What is sent is prompt-derived text, so it goes
-  through `records.redact_secrets` first and the bound second, the same order and for the same
-  reason Published text gives. A key pasted into a prompt must not be handed to a subprocess any
-  more than it may be published to the page.
+- Builders mask recognized credentials before clipping. In tests, Codex and Claude calls
+  (including prepared Claude calls) fail if `records.redact_secrets` changes the prompt or
+  Claude system text. Production sends the sized bytes without another pass.
 - One bounded question. The generated prompt has a byte cap and the subprocess has a timeout.
   Codex is invoked ephemerally with user configuration and rules ignored, in a read-only sandbox.
   Explicit CLI overrides disable shell execution, hooks, plugins, apps, subagents, browser and
@@ -690,9 +689,9 @@ refresh. No browser consent card is required. The notice names Codex and its con
 destination. Pause all AI use or `--no-observer-model` stops the call. Passive refreshes never
 carry the request.
 
-Transcript message content is redacted before extraction can clip credential shapes. The complete
-generated prompt, including workflow stage, then goes through `records.redact_secrets` again
-before UTF-8 clipping to **16,384 bytes (16 KiB)**. This caps the prompt Compass hands to Codex,
+Compass masks messages before extraction clips them. It masks the workflow stage and
+transcript excerpt separately before fitting the prompt into **16,384 bytes (16 KiB)**.
+This caps the prompt Compass hands to Codex,
 not the CLI's added protocol or system instructions. Redaction recognizes credential shapes;
 it does not remove arbitrary private prose. One call per session may be in flight, including
 concurrent HTTP refreshes, and a reading takes the same one-in-flight gate per session; both slots

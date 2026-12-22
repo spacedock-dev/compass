@@ -31,6 +31,7 @@ from compass_runtime import (
     notifications,
     observation,
     observer,
+    project_context,
     reading_policy,
     summary_store,
     terminal_client,
@@ -132,13 +133,19 @@ def prepare_serving(
     if coordinator is not None:
         coordinator.restore_parent_claims()
     server.server_bind()
+    # The launching parent owns the bootstrap pipe through bind. State is
+    # published by now, so cleanup can no longer unlink this child's log.
+    spawned = getattr(args, "spawned_child", False) is True
+    if spawned:
+        lifecycle.daemon_redirect_stdio(lifecycle.log_path(application.config, args.port))
     server.server_activate()
-    if not args.daemon and runtime_environ().get("_COMPASS_DAEMON_CHILD") != "1":
+    if not args.daemon and not spawned:
         # Detached runs leave their launching parent to print the hint after readiness.
         update_check.print_startup_hint(application.config)
     config = application.config
     observer.sweep_claude_scratch(config)
     observer.sweep_reading_workdirs(config)
+    project_context.sweep_codex_cuts(config)
     if args.interaction_origin_session is not None:
         prepare_interaction(
             server,
@@ -643,7 +650,8 @@ def build_parser() -> argparse.ArgumentParser:
         "--forget",
         action="store_true",
         help=(
-            "delete local observation stores and session summaries, and exit. Refused while a "
+            "delete daemon logs, local observation stores and session summaries, and exit. "
+            "Refused while a "
             "dashboard is running on --port, which would write it back"
         ),
     )
@@ -1113,6 +1121,13 @@ def _forget_stores(config: RuntimeConfig) -> int:
         else "Compass: could not forget reading permission; the store is unavailable",
         print,
     )
+    logs_forgotten = lifecycle.forget_logs(config)
+    runtime_io.diag(
+        "Compass: forgot daemon logs"
+        if logs_forgotten
+        else "Compass: could not forget daemon logs",
+        print,
+    )
     context_forgotten = context_windows.forget(config)
     runtime_io.diag(
         "Compass: forgot learned context limits"
@@ -1122,7 +1137,11 @@ def _forget_stores(config: RuntimeConfig) -> int:
     )
     return int(
         not (
-            permission_forgotten and parents_forgotten and context_forgotten and statuses_forgotten
+            logs_forgotten
+            and permission_forgotten
+            and parents_forgotten
+            and context_forgotten
+            and statuses_forgotten
         )
         or summary_outcome == "unwritable"
         or swept == annotation_store.FORGET_UNWRITABLE
@@ -1391,6 +1410,9 @@ def main(argv: Sequence[str] | None = None) -> int:  # noqa: PLR0912, PLR0915 â€
     exit is a returned code, so the CLI is callable from a test without
     catching SystemExit.
     """
+    child_role = os.environ.pop("_COMPASS_DAEMON_CHILD", "")
+    if child_role.startswith("writer:") and not argv:
+        return lifecycle.drain_log(int(child_role.removeprefix("writer:")))
     lifecycle.unignore_sigterm()
     parser = build_parser()
     args = parser.parse_args(argv)
@@ -1421,6 +1443,7 @@ def main(argv: Sequence[str] | None = None) -> int:  # noqa: PLR0912, PLR0915 â€
     one_shot = run_one_shot(args, config, state)
     if one_shot is not None:
         return one_shot
+    args.spawned_child = config.os_name == "nt" and child_role == "1" and not args.daemon
 
     if not runtime_io.sqlite_available():
         runtime_io.diag(

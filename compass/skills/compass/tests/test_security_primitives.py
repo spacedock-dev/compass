@@ -49,6 +49,10 @@ PROCESSES = {
         ("[self._executable, '-f', '/dev/null', '-S', self._socket, *arguments]",),
         "Same constructor-resolved tmux; child PATH is scrubbed.",
     ),
+    ("compass_runtime/lifecycle.py", "_start_log_writer"): (
+        ("terminal_client.launch_argv()",),
+        "The absolute launcher inherits the validated log and a separate readiness pipe.",
+    ),
     ("compass_runtime/lifecycle.py", "spawn_detached"): (
         ("spawn_argv(config, args)",),
         "spawn_argv binds sys.executable, never a PATH binary.",
@@ -217,6 +221,10 @@ RAW_FILES: dict[tuple[str, str], tuple[int, str]] = {
     ("compass_runtime/observer.py", "_state_reading_root"): (
         1,
         "_state_reading_root: mkdir under a canonical parent verified by _private_reading_parent; rejects links and verifies 0700 user ownership afterward without chmod.",
+    ),
+    ("compass_runtime/project_context.py", "_cut_directory"): (
+        1,
+        "_cut_directory: POSIX no-follow directory descriptors anchor private cut checks and leases.",
     ),
     ("compass_runtime/project_context.py", "frozen_codex_sources"): (
         2,

@@ -53,8 +53,12 @@ state write to leave a serving process hidden from `--forget` on another port. P
 parent's PID first would instead leave cleanup reasoning about the wrong process. The readiness
 pipe preserves the visible failure report while allowing publication in the child before binding.
 
-`stdin` comes from `os.devnull`; `stdout` and `stderr` are `os.dup2`'d onto the log file so that
-writes from C and uncaught tracebacks land there too, not just Python-level prints.
+The child reads `stdin` from `os.devnull`. Both output descriptors feed a separate
+writer process that drains accepted writes even if the daemon dies. Startup fails if the writer
+cannot lock the private log. Before publishing, the daemon checks under the folder lock that
+cleanup has left the same file in place and reconnects if needed. Request, worker and main exception handlers
+mask complete tracebacks before writing them. On exit the child closes both pipe writers
+and allows two seconds to drain pending output.
 
 No `chdir("/")`. It is conventional, it buys nothing for a loopback dashboard that resolves every
 store path from `HOME`, and it would silently change how any relative path in the process resolves.
@@ -64,10 +68,12 @@ store path from `HOME`, and it would silently change how any relative path in th
 ## D-2: Windows re-spawns instead of forking, and waits to be sure
 
 There is no `fork`, so the parent starts a fresh copy of itself with
-`DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP`, `stdin` from `DEVNULL`, `stdout`/`stderr` to the log
-file, then waits for the child to become reachable, bounded by a named constant,
-`DAEMON_READY_TIMEOUT_SEC = 10`, polled against `/api/health`. If the child exits first, or the wait
-runs out, the parent prints the tail of its log and exits 1.
+`DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP` and null input. The parent captures this
+child's output through binding, masks it before logging and omits oversized reports. After
+binding the child connects to its own log writer. The parent waits for the child to become
+reachable, bounded by a named constant,
+`DAEMON_READY_TIMEOUT_SEC = 10`, polled against `/api/health`. If the child exits first, the parent
+reports its startup output or says there was none. Early exit and timeout both return 1.
 
 That wait is how Windows keeps D-1's promise. The parent cannot observe the child's `bind()`
 directly, so it observes the consequence, and a port conflict remains a message on the terminal
@@ -116,10 +122,8 @@ Foreground runs write it too. A user who started the server without `--daemon` s
 `--status` and `--stop`, and a state file that exists only sometimes is a state file whose absence
 means nothing.
 
-This adds the only paths Compass writes. `CONTRIBUTING.md`'s read-only constraint is about harness
-stores and still holds exactly as written, but `SECURITY.md` has to say what is written and where:
-including that nothing ever deletes or rotates the log, so `~/.compass` accumulates one log per port
-indefinitely.
+The [local state policy](security/local-state.md) gives the log cap and cleanup rules.
+Compass still reads harness stores without writing to them.
 
 ## D-4: Liveness is an HTTP probe. Never a signal, and never `os.kill`
 
