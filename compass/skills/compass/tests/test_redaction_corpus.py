@@ -14,8 +14,9 @@ import random
 import unittest
 from pathlib import Path
 from unittest.mock import patch
+from urllib.parse import quote
 
-from compass_runtime import records
+from compass_runtime import project_context, records
 
 from .redaction_surfaces import SURFACES, predecessor, render, render_text, summary
 
@@ -23,6 +24,218 @@ SNAPSHOT = Path(__file__).with_name("fixtures") / "redaction-verdicts.json"
 
 
 class CorpusTest(unittest.TestCase):
+    def test_escaped_stops_inside_header_and_assignment_operands(self) -> None:
+        _, value, parts = spelling("b00000")
+        for cue in (
+            "Authorization: Custom ",
+            "Authorization%3A%20Custom%20",
+            "Authorization&#58; Custom ",
+        ):
+            self.check_operand(cue, "ab&#59;" + value, "ab;" + value, parts)
+        for cue in ("password%3D", "pass%77ord="):
+            for gap in (r"\"", r"\u0022"):
+                self.check_operand(cue, "a" + gap + value, 'a"' + value, parts)
+        for gap in (r"\b", r"\u0008"):
+            self.check_operand("pa" + gap + "ssword=", value, value, parts)
+        for raw in (
+            r"{\"sort_key\":\"name\",\"text\":\"a&amp;b\"}",
+            r'{"title":"read \"next\" now"}',
+        ):
+            self.assertTrue(all(raw in result for result in render_text(raw, 4096).values()))
+
+    def check_operand(self, cue: str, body: str, echo: str, parts: tuple[str, ...]) -> None:
+        raw = "Before. " + cue + body + " Done."
+        for name, shown in render(raw, echo).items():
+            with self.subTest(surface=name, prefix=len(cue), operand=len(body)):
+                self.assertTrue(hidden(shown, parts))
+                if name != "echo":
+                    self.assertTrue("Before." in shown and "Done." in shown)
+
+    def test_scheme_spelling_quotes_and_both_joins_are_local_to_the_header(self) -> None:
+        _, value, parts = spelling("b00000")
+        short = "winter" + chr(115)
+        for spelling_kind in (
+            r"Cu\u0073tom",
+            "&#67;ustom",
+            r"\u0043ustom",
+            "CustI\u0307m",
+            "&amp;#65315;ustom",
+            "Custom",
+        ):
+            for mark in ("", '"'):
+                scheme = mark + spelling_kind + mark
+                for first, second in ((": ", " "), ("&#58; ", " "), (": ", "%2520")):
+                    for suffix in ("", " to&#107;en."):
+                        body = short if spelling_kind.startswith("&amp;") else value
+                        raw = (
+                            "Before. Authorization"
+                            + first
+                            + scheme
+                            + second
+                            + body
+                            + " Done."
+                            + suffix
+                        )
+                        for name, shown in render(raw, body).items():
+                            with self.subTest(
+                                surface=name,
+                                scheme=len(scheme),
+                                first=len(first),
+                                second=len(second),
+                                suffix=bool(suffix),
+                            ):
+                                self.assertTrue(hidden(shown, (short,) if body == short else parts))
+                                # The raw header can already consume the next
+                                # word as its value when the second join is encoded.
+                                if name != "echo":
+                                    self.assertTrue("Before." in shown)
+                                    if second == " ":
+                                        self.assertTrue("Done." in shown)
+
+    def test_standalone_bearer_has_its_own_spelling_coverage(self) -> None:
+        _, value, parts = spelling("b00000")
+        for scheme in ("Be%61rer", "Be%2561rer", "Be&#97;rer", r"Be\u0061rer"):
+            for lead in ("Send ", "Authorization: "):
+                for name, shown in render(lead + scheme + " " + value + " now", value).items():
+                    with self.subTest(surface=name, header=bool(lead.startswith("A"))):
+                        self.assertTrue(hidden(shown, parts))
+
+    def test_form_joins_do_not_consume_the_operand_or_the_next_word(self) -> None:
+        _, _, parts = spelling("b00000")
+        for colon in ("%253A", "%3A"):
+            for first, second in (("%2520", "+"), ("+", "%2520"), ("%2520+", "+%2520")):
+                for plus in ("+", "%2B"):
+                    prefix = "Before. Authorization" + colon + first + "Custom" + second
+                    raw = prefix + plus.join(parts) + " Done."
+                    for name, shown in render(raw, "+".join(parts)).items():
+                        with self.subTest(
+                            surface=name, colon=len(colon), gap=len(first), data=len(plus)
+                        ):
+                            self.assertTrue(hidden(shown, parts))
+                            if name != "echo":
+                                self.assertTrue("Done." in shown)
+
+    def test_escaped_prose_and_examples_keep_their_source_framing(self) -> None:
+        titles = (
+            "Password: why it matters",
+            "password: step one",
+            "token: limits and budgets explained",
+            "secret: how it works",
+            "client_secret= meaning in oauth",
+        )
+        for raw in (
+            "The token: next&nbsp;step.",
+            "The token: next&#44; then click.",
+            "Read the URL https://example.org/?q=token%20PowerShell&lang=en",
+            'Authorization%3A%20Bearer%20"%3Ctoken%3E" Done.',
+            *(
+                "Open https://example.com/s?q=" + quote(title, safe="") + "&hl=en now"
+                for title in titles
+            ),
+        ):
+            for name, shown in render(raw, "").items():
+                with self.subTest(surface=name, size=len(raw)):
+                    self.assertTrue(records.SECRET_MARKER not in shown)
+                    if name != "echo":
+                        self.assertTrue(raw in shown)
+
+    def test_split_operands_remain_private_beside_prose(self) -> None:
+        parts = ("Orch" + "id", "Riv" + "er", "Bir" + "ch")
+        for gap in ("%2C", "%252C", "&#59;", r"\u0026", "%20"):
+            for cue in ("password=", "secret: ", "pa&#115;sword="):
+                raw = cue + gap.join(parts)
+                self.assertTrue(hidden(records.redact_secrets(raw), parts))
+
+    def test_adjacent_escapes_examples_and_overlapping_operands(self) -> None:
+        _, value, parts = spelling("b00000")
+        example = "Authorization: Bearer '%3Ctoken%3E'"
+        for prefix in (r"\ud800\u0041", "%ED%A0%80%41", "a" + "\u0315\u0300" * 128, example):
+            for cue in ("tok&#101;n=", "Authorization&#58;\nToken\n"):
+                body = "Orch" + "id%252C" + value
+                shown = records.redact_secrets(prefix + " " + cue + body + " Done.")
+                self.assertTrue(prefix in shown and hidden(shown, parts) and "Done." in shown)
+        for count in (16, 32):
+            raw = ("password%3D" + value + "%252C") * count + " Done."
+            self.assertTrue(hidden(records.redact_secrets(raw), parts))
+        for sep, decoded in (("%2C", ","), ("%252C", ",")):
+            words = ["cmd", "password%3D" + sep.join(parts)]
+            for echo in (sep.join(parts), decoded.join(parts)):
+                self.assertTrue(
+                    hidden(records.scrub_values(echo, records.masked_values(words)), parts)
+                )
+        for colon in (":", "%253A"):
+            body = "+".join(parts)
+            raw = "Au%74horization" + colon + " Custom " + body
+            self.assertTrue(hidden(records.redact_secrets(raw), parts))
+
+    def test_direction_keeps_header_evidence_across_both_cleanups(self) -> None:
+        first = "riv" + "er" + str(7)
+        login = "win" + "ter" + str(9)
+        for cue in (
+            "Use t%6Fken=",
+            "Use token%3D",
+            "Open https://x.example/cb?a=1%26token%3D",
+            "Use pa&#115;sword=",
+            "Use " + "".join(chr(ord(c) + 65248) for c in "pass") + "word=",
+            r"Use token\u003d",
+            r"pa\u0073sword=",
+        ):
+            isolated = cue.startswith("pa")
+            tail = " times" if isolated else "Then run it."
+            body = first + "st" if isolated else login
+            raw = (
+                cue
+                + ("" if isolated else first)
+                + "\nAuthorization:"
+                + ("\n" if isolated else " Basic\n")
+                + body
+                + (" 8" if isolated else "\n")
+                + tail
+            )
+            with self.subTest(index=len(cue), isolated=isolated):
+                shown = render_text(raw, 4096)
+                self.assertTrue(body not in shown["direction"] and tail in shown["direction"])
+                if not isolated:
+                    self.assertTrue(first not in shown["model"])
+                prose = records.mask_prose(records.protect_header_sentence(raw), direction=True)
+                for _ in range(2):
+                    prose = " ".join(records.safe_text(prose, 4096, expanded=False).split())
+                    self.assertTrue(body not in prose)
+
+    def test_overlapping_echoes_hide_both_ends_in_either_order(self) -> None:
+        _, _, parts = spelling("b00000")
+        for sequence in (parts, parts[::-1]):
+            left, right = "!".join(sequence[:2]), "!".join(sequence[1:])
+            for old, new in ((left, right), (right, left)):
+                words = ["cmd", "--token", old, "password%3D" + new]
+                values = records.masked_values(words)
+                self.assertTrue(old in values and new in values)
+                self.assertTrue(
+                    hidden(records.redact_title(words, records.mask_words(words), 4096), parts)
+                )
+                for show in (records.scrub_values, project_context._scrubbed_tail):
+                    result = show("Before " + "!".join(sequence) + " Done.", values)
+                    self.assertTrue(hidden(result, parts))
+                    self.assertTrue("Before" in result and "Done." in result)
+        for size in (64, 128):
+            echo = "!".join(parts * size)
+            values = ["!".join(pair) for pair in itertools.pairwise((*parts, parts[0]))]
+            self.assertTrue(hidden(records.scrub_values(echo, values), parts))
+
+    def test_colour_boundaries_survive_competing_registrations(self) -> None:
+        _, value, parts = spelling("b00000")
+        for escape in (chr(27) + "[32m", chr(155) + "31m"):
+            for other in ("m" + value, escape.join(spelling("422222")[2])):
+                words = ["cmd", "--token", value, "password%3D" + other]
+                values = records.masked_values(words)
+                self.assertTrue(value in values and other in values)
+                for prefix in ("", escape):
+                    echo = "Before " + prefix + value + chr(27) + "[0m Done."
+                    for show in (records.scrub_values, project_context._scrubbed_tail):
+                        result = show(echo, values)
+                        self.assertTrue(hidden(result, parts))
+                        self.assertTrue("Before" in result and "Done." in result)
+
     def test_readers_keep_long_values_private_across_unlisted_headers_and_separators(self) -> None:
         _, plant, parts = spelling("b00000")
         for cue, gap in (

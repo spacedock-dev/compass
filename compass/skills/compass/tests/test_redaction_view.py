@@ -5,7 +5,9 @@ from __future__ import annotations
 import sys
 import time
 import tracemalloc
+import unicodedata
 import unittest
+from typing import Literal
 from unittest.mock import patch
 
 from compass_runtime import project_context, records
@@ -15,6 +17,64 @@ from .test_redaction_corpus import compare, hidden, sample, spelling, verdict
 
 
 class ReaderOffsets(unittest.TestCase):
+    def test_malformed_neighbours_do_not_consume_a_valid_escape(self) -> None:
+        for raw, expected in ((r"\ud800\u0041", r"\ud800" + "A"), ("%ED%A0%80%41", "%ED%A0%80A")):
+            self.assertTrue(records._cue_view(raw).text == expected)
+
+    def test_short_fragments_keep_the_escaped_tail_in_both_grammars(self) -> None:
+        tail = "Riv" + "er" + str(0) * 6
+        for cue in ("tok&#101;n=", "Authorization&#58;\nToken\n"):
+            raw = "Before. " + cue + "Orch" + "id%252C" + tail + " Done."
+            self.assertTrue(tail not in records.redact_secrets(raw))
+
+    def test_changed_cue_keeps_an_untouched_example_and_registers_decoded_echo(self) -> None:
+        _, value, parts = spelling("b00000")
+        for example in (
+            "Authorization: Bearer '%3Ctoken%3E'",
+            "Authorization: Bearer &lt;token&gt;",
+        ):
+            shown = records.redact_secrets(example + " pa%73sword=" + value)
+            self.assertTrue(example in shown and hidden(shown, parts))
+        values = records.masked_values(["cmd", "password%3D" + "%252C".join(parts)])
+        self.assertTrue(hidden(records.scrub_values(",".join(parts), values), parts))
+
+    def test_only_a_percent_colon_makes_the_header_a_form(self) -> None:
+        _, value, _ = spelling("b00000")
+        for colon, join in ((":", "+"), ("%253A", " ")):
+            view = records._cue_view("Au%74horization" + colon + "Custom+" + value)
+            with patch.object(records, "_secret_matches", wraps=records._secret_matches) as scan:
+                records._discover_cues(view, [])
+            self.assertTrue(scan.call_args.args[0] == "Authorization:Custom" + join + value)
+
+    def test_combining_classes_are_ordered_before_bulk_normalization(self) -> None:
+        normalize = unicodedata.normalize
+
+        def checked(form: Literal["NFC", "NFD", "NFKC", "NFKD"], word: str) -> str:
+            if form == "NFKC" and len(word) > 64:
+                self.assertFalse("\u0315\u0300" in word)
+            return normalize(form, word)
+
+        for size in (256, 512):
+            with patch.object(unicodedata, "normalize", checked):
+                view = records._cue_view("a" + "\u0315\u0300" * size)
+            self.assertTrue(view.text == "à" + "\u0300" * (size - 1) + "\u0315" * size)
+
+    def test_matcher_walks_each_overlapping_suffix_in_bounded_work(self) -> None:
+        _, value, _ = spelling("b00000")
+
+        class Count(records._CueView):
+            visits = 0
+
+            def escaped_delimiter(self, at: int) -> bool:
+                self.visits += 1
+                return super().escaped_delimiter(at)
+
+        for size in (32, 64):
+            with patch.object(records, "_CueView", Count):
+                view = records._cue_view(("password%3D" + value + "%2C") * size + " Done.")
+                records._discover_cues(view, [])
+                self.assertTrue(isinstance(view, Count) and 0 < view.visits <= 6 * size)
+
     def test_a_reader_keeps_the_exact_source_around_each_changed_unit(self) -> None:
         for source, logical in (
             ("%25E2%2582%25AC", "€"),
