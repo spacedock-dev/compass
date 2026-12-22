@@ -1,0 +1,32 @@
+{
+  "steering": {
+    "page": 0,
+    "clip": 0,
+    "row": 0,
+    "model": 64,
+    "direction": 64,
+    "output": 0,
+    "words": 66,
+    "echo": 58
+  },
+  "sample": {
+    "page": 1,
+    "clip": 1,
+    "row": 1,
+    "model": 104,
+    "direction": 99,
+    "output": 0,
+    "words": 102,
+    "echo": 93
+  },
+  "guides": {
+    "page": 1,
+    "clip": 1,
+    "row": 1,
+    "model": 71,
+    "direction": 71,
+    "output": 1,
+    "words": 70,
+    "echo": 66
+  }
+}

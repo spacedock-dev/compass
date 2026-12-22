@@ -14,6 +14,8 @@ from urllib.parse import quote as percent_escape
 from compass_runtime import project_context, records
 from compass_runtime.annotations import direction_review
 
+from .redaction_surfaces import render
+
 
 class APersonSharingRepeatedHeaders(unittest.TestCase):
     REAL_TIME_TESTS = True
@@ -1538,17 +1540,7 @@ class AReaderSharingWrappedHeaders(unittest.TestCase):
 
 class AReaderSharingCopiedCommands(unittest.TestCase):
     def check_private(self, raw: str, value: str, *, echo: str | None = None) -> None:
-        words = (["curl", "-H"] if raw.startswith("Authorization") else ["cmd"]) + raw.split()
-        for surface, shown in (
-            ("page", records.redact_secrets(raw)),
-            ("clip", records.redact_clip(raw, 4096)),
-            ("row", records.safe_text(raw, 4096)),
-            ("model", records.mask_prose(raw)),
-            ("direction", direction_review(raw, 4096)[0]),
-            ("output", project_context._scrubbed_tail(raw, [])),
-            ("words", " ".join(records.mask_words(words))),
-            ("echo", records.scrub_values("echo " + (echo or value), records.masked_values(words))),
-        ):
+        for surface, shown in render(raw, echo or value).items():
             with self.subTest(form=raw[:40], surface=surface):
                 self.assertNotIn(value.rstrip("=")[-12:], shown)
                 self.assertIn(records.SECRET_MARKER, shown)

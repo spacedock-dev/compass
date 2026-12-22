@@ -1046,9 +1046,8 @@ forms and additional default ignorables were added on 2026-11-17. NEL (U+0085) a
 U+001E are read through like the other controls, even though Python splits lines on them.
 Before that, one of these inside a key's prefix, its cue word or its body published the whole key.
 Comments and tags are read in document order, so a comment opener inside an attribute is not a
-comment. Neither comments nor these characters acquire the 16,384-character bound, so a long
-transcript with an emoji in it is read rather than withheld. Only a matched credential changes,
-so the joiners Persian, Indic scripts and emoji sequences are spelled with stay where they are in
+comment. Comments and invisible characters alone do not trigger the length limit.
+Only a matched value changes. Joiners in Persian, Indic scripts and emoji sequences stay in
 every other word. The same view reads curl credential flags through a hidden character inside
 the command or flag. On a published row the C1 controls and the Arabic letter mark become spaces,
 as the other controls and bidi marks already did, and they are masked before they become spaces,

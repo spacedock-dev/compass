@@ -955,6 +955,15 @@ class CodexQualificationSourceTest(unittest.TestCase):
                 )
                 self.assertEqual([], sources.content_refusal(self.config, case, str(path)))
 
+    def assert_short_screen_readable(
+        self, body: dict[str, Any], case: dict[str, Any], position: str
+    ) -> None:
+        # Keep the tagged goal fixed. Only the assembled long screen should
+        # trigger withholding, not the same screen with its ledger removed.
+        with mock.patch.object(marker, "case_ledger", return_value=[]):
+            rendered = marker._render_intent_case(body, case, position)
+        self.assertTrue("Document the HTML <em> element." in rendered)
+
     def test_a_wholly_withheld_screen_collects_no_judgments(self) -> None:
         root = self.home / "codex/sessions"
         path = rollout(root / "2026/11/07")
@@ -974,6 +983,7 @@ class CodexQualificationSourceTest(unittest.TestCase):
         self.freeze_at_cli(spec, cases_path)
         body = marker._load(str(cases_path))
         (case,) = body["cases"]
+        self.assert_short_screen_readable(body, case, "1/1")
         with contextlib.redirect_stdout(io.StringIO()) as withheld:
             self.assertFalse(marker._show_mark_case(body, case, "1/1"))
         self.assertEqual("…REDACTED\n", withheld.getvalue())
@@ -1006,6 +1016,7 @@ class CodexQualificationSourceTest(unittest.TestCase):
             {**fact, "fact_id": f"fact-{i}", "summary": "x" * 180} for i in range(100)
         ]
         body: dict[str, Any] = {"v": marker.FORMAT_CODEX, "cases": [ordinary, withheld]}
+        self.assert_short_screen_readable(body, withheld, "2/2")
         with contextlib.redirect_stdout(io.StringIO()) as rendered:
             self.assertFalse(marker._show_mark_case(body, withheld, "2/2"))
         self.assertEqual("…REDACTED\n", rendered.getvalue())

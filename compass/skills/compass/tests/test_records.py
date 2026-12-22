@@ -1824,9 +1824,6 @@ class HiddenCharactersInsideACredentialTest(unittest.TestCase):
         self.assertEqual(expected, records.safe_text(text, 4_000))
 
     def test_long_text_with_a_joiner_is_read_rather_than_withheld(self) -> None:
-        # The 16,384-character bound withholds long text holding an element tag, because that
-        # grammar is quadratic over unclosed starts. Joiners and comments are linear, so a long
-        # transcript with an emoji in it is read, not replaced by a marker.
         lead = "x " * 9_000
         emoji = "\U0001f468\u200d\U0001f4bb"
         text = f"{lead}{emoji} rotate {_key(chr(0x200D))} <!-- done -->"
@@ -4217,8 +4214,40 @@ class CutTextTest(unittest.TestCase):
 
 
 class HiddenCredentialTimeTest(unittest.TestCase):
+    def test_readers_can_open_long_tagged_text_with_repeated_roles_promptly(self) -> None:
+        if sys.gettrace() is not None or "coverage" in sys.modules:
+            self.skipTest("timed without a tracer only")
+        # At 2,000 repeats the predecessor used 0.77 CPU seconds per surface.
+        # Repeating a reverse tag scan per role took 2.9 seconds on the same Mac.
+        unit = "<b>x" + "<" + ">sort_key=" + "Ab" + str(1) + "cdEf" + str(2) + " "
+        for clean in (records.redact_secrets, records.mask_prose):
+            with self.subTest(surface=clean.__name__):
+                elapsed = []
+                for count in (1000, 2000):
+                    text = "Opening. " + unit * count
+                    start = time.process_time()
+                    shown = clean(text)
+                    elapsed.append(time.process_time() - start)
+                    self.assertTrue(shown == records.SECRET_MARKER)
+                self.assertLess(elapsed[1], 2.0)
+                self.assertLess(elapsed[1], 3 * elapsed[0] + 0.1)
+
     # Measures process CPU bounds for hostile hidden-character redaction.
     REAL_TIME_TESTS = True
+
+    def test_readers_can_open_dense_or_unfinished_markup_in_linear_time(self) -> None:
+        if sys.gettrace() is not None or "coverage" in sys.modules:
+            self.skipTest("timed without a tracer only")
+        for unit in ("<a title='", '<b title=">"><!-- <b> -->\u200b', "<a "):
+            elapsed = []
+            for count in (16000, 32000):
+                raw = unit * count + "<code> Done."
+                started = time.process_time()
+                spans = records._markup_spans(raw)
+                elapsed.append(time.process_time() - started)
+                self.assertEqual((len(raw) - 12, len(raw) - 6), spans[-1])
+            self.assertLess(elapsed[1], 4.0)
+            self.assertLess(elapsed[1], 3 * elapsed[0] + 0.1)
 
     def test_a_million_hidden_prefix_characters_are_redacted_within_four_cpu_seconds(self) -> None:
         if sys.gettrace() is not None or "coverage" in sys.modules:

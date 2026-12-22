@@ -649,11 +649,9 @@ _INLINE_MARKUP_RE: Final = re.compile(
     _INLINE_MARKUP_START_RE.pattern + r"(?:[^<>\"']|\"[^\"]*\"|'[^']*')*>",
     re.IGNORECASE,
 )
-# A second view is bounded independently of the caller's later clipping. An
-# oversized string with an element tag is withheld, never returned with an unchecked
-# tail. Only the tags: their grammar rescans to the end from every unclosed start, so
-# it is quadratic past the bound, where comments and hidden characters are linear.
-INLINE_MARKUP_MAX_CHARS: Final = 16_384
+# A role can look back once per candidate. Its local work bound is independent
+# of the single document scan.
+_ROLE_LOOKBACK_CHARS: Final = 16_384
 # The slice a match is tried on from just after a removed span, and the one it is tried
 # again on when a match reaches that slice's end: longer than a JWT's three 4,096-character
 # segments, the longest prefixed shape.
@@ -837,7 +835,7 @@ def _structural_key_role_start(match: re.Match[str]) -> int | None:
             at -= 1
             continue
         if text[at - 1] == ">":
-            floor = max(0, at - INLINE_MARKUP_MAX_CHARS)
+            floor = max(0, at - _ROLE_LOOKBACK_CHARS)
             first = text.rfind("<", floor, at)
             if first >= 0 and _INLINE_MARKUP_RE.fullmatch(text, first, at):
                 at = first
@@ -1451,6 +1449,33 @@ _COMMENT_START_RE: Final = re.compile(r"<!|<\?|</(?=[\t\n\f\r ])")
 _COMMENT_END_RE: Final = re.compile(r"--!?>")
 
 
+def _element_spans(text: str) -> Iterator[tuple[int, int]]:
+    """Resolve every possible element start, including ones inside broken tags.
+
+    At each suffix, remember the end reachable outside quotes and inside each
+    quote kind. Crossing a quote backwards swaps two answers. This avoids
+    searching the same suffix again from every unsuccessful opening bracket.
+    """
+    first = _INLINE_MARKUP_START_RE.search(text)
+    if first is None:
+        return
+    ends: list[tuple[int, int]] = []
+    outside = single = double = -1
+    for at in range(len(text) - 1, first.start() - 1, -1):
+        ch = text[at]
+        if ch == ">":
+            outside = at + 1
+        elif ch == "<":
+            if outside != -1 and _INLINE_MARKUP_START_RE.match(text, at):
+                ends.append((at, outside))
+            outside = -1
+        elif ch == "'":
+            outside, single = single, outside
+        elif ch == '"':
+            outside, double = double, outside
+    yield from reversed(ends)
+
+
 def _markup_spans(text: str) -> list[tuple[int, int]]:
     """Supported element tags and closed HTML comments, in document order.
 
@@ -1461,14 +1486,15 @@ def _markup_spans(text: str) -> list[tuple[int, int]]:
     """
     spans: list[tuple[int, int]] = []
     pos = 0
-    tag = _INLINE_MARKUP_RE.search(text)
+    elements = _element_spans(text)
+    tag = next(elements, None)
     opener = _COMMENT_START_RE.search(text)
     while True:
-        if tag is not None and tag.start() < pos:
-            tag = _INLINE_MARKUP_RE.search(text, pos)
+        while tag is not None and tag[0] < pos:
+            tag = next(elements, None)
         if opener is not None and opener.start() < pos:
             opener = _COMMENT_START_RE.search(text, pos)
-        if opener is not None and (tag is None or opener.start() < tag.start()):
+        if opener is not None and (tag is None or opener.start() < tag[0]):
             first = opener.start()
             if text.startswith("<!--", first):
                 body = first + 4
@@ -1488,8 +1514,8 @@ def _markup_spans(text: str) -> list[tuple[int, int]]:
             spans.append((first, last))
             pos = last
         elif tag is not None:
-            spans.append(tag.span())
-            pos = tag.end()
+            spans.append(tag)
+            pos = tag[1]
         else:
             return spans
 
@@ -1651,6 +1677,19 @@ def _ordered_secret_spans(found: list[_SecretSpan]) -> list[_SecretSpan]:
     return ordered
 
 
+# The scanner finds element boundaries, but cannot establish the extent of
+# every value across nested attributes, comments and unknown cues.
+_LONG_MARKUP_THRESHOLD: Final = 16_384
+
+
+def _withhold_markup(text: str) -> bool:
+    return (
+        len(text) > _LONG_MARKUP_THRESHOLD
+        and "<" in text
+        and _INLINE_MARKUP_START_RE.search(text) is not None
+    )
+
+
 def _inline_secret_matches(
     text: str, *, source_slice: Callable[[int, int], str] | None = None, prose: bool = False
 ) -> list[_SecretSpan]:
@@ -1666,7 +1705,7 @@ def _inline_secret_matches(
     hidden = None if _printable_ascii(text) else _HIDDEN_CHARS_RE.search(text)
     if not tags and hidden is None:
         return []
-    if tags and len(text) > INLINE_MARKUP_MAX_CHARS and _INLINE_MARKUP_START_RE.search(text):
+    if tags and _withhold_markup(text):
         return [_secret_span(0, len(text), _SECRET_MARKER)]
     spans = _markup_spans(text) if tags else []
     if hidden is not None:
@@ -1933,6 +1972,10 @@ def redact_secrets(text: str) -> str:
     `aggregate._redact_published_text`, which calls this directly over the
     assembled rows and owns the list of them.
     """
+    # Stop before the per-role lookbacks. Keep the full scan in secret_values:
+    # other fields may echo a value from inside the withheld message.
+    if _withhold_markup(text):
+        return _SECRET_MARKER
     return _write_marked(text, _redaction_spans(text))
 
 
@@ -4236,7 +4279,7 @@ def _ordinary_key_name_spans(text: str) -> list[tuple[int, int]]:
     # Keep source intervals: raw and inline matches can start at different
     # fragments of the same name after controls become spaces.
     tags = "<" in text
-    if tags and len(text) > INLINE_MARKUP_MAX_CHARS and _INLINE_MARKUP_START_RE.search(text):
+    if tags and _withhold_markup(text):
         return []
     markup = _markup_spans(text) if tags else []
     hidden = list(markup)
@@ -4309,6 +4352,9 @@ def mask_prose(text: str, *, preserve_layout_if_unmasked: bool = False) -> str:
     A caller that shares a separate field renderer can preserve the original
     spelling if the prose scan found no mask to apply and the text stays nonempty.
     """
+
+    if _withhold_markup(text):
+        return _SECRET_MARKER
 
     # Invisible characters first: a zero-width space after a flag hid it from
     # the match while the page, which strips it, showed the flag bare. Only
@@ -4652,6 +4698,8 @@ def safe_text(value: Any, limit: int) -> str:
     text = str(value or "").encode("utf-8", "replace").decode("utf-8")
     if _printable_ascii(text) or _UNSAFE_CHARS.search(text) is None:
         return redact_clip(text, limit)
+    if _withhold_markup(text):
+        return _clip_marked(_SECRET_MARKER, limit)
     original = protect_header_sentence(text)
     breaks = [
         (match.start() + 1, match.end())

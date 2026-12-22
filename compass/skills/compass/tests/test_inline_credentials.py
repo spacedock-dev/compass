@@ -24,7 +24,9 @@ from compass_runtime.state import build_runtime_state
 
 from . import test_direction_windows as direction_tests
 from . import test_newest_final_words as final_tests
+from .redaction_surfaces import render_text
 from .test_claude_checks import SHORT
+from .test_redaction_corpus import hidden, spelling
 
 KEY = "AKIAIOSFODNN7EXAMPLE"  # documented, nonfunctional AWS example
 SPLITS = (
@@ -46,6 +48,44 @@ def command(words: str) -> str:
 
 
 class InlineCredentialsStayMasked(unittest.TestCase):
+    def test_readers_never_see_the_end_of_a_nested_or_unfinished_attribute(self) -> None:
+        _, plant, parts = spelling("b00000")
+        start = '<a title="'
+        cue = "password" + " " + parts[0]
+        rest = "".join(parts[1:])
+        for value in (
+            start + cue + "<i>" + rest + '">',
+            start + cue + "<i" + rest,
+            start + cue + "<!-- example -->" + rest + '">',
+            start + cue + "<" + rest,
+            start + "foo <script> " + plant,
+            "<a title=" + chr(10) + chr(34) + plant,
+        ):
+            for at_start in (True, False):
+                pad = " ordinary words " * 1100
+                text = "<b> " + (value + pad if at_start else pad + value) + " Done."
+                for name, shown in render_text(text, len(text) * 2).items():
+                    with self.subTest(surface=name, at_start=at_start):
+                        self.assertTrue(hidden(shown, parts))
+                        self.assertTrue(shown == records.SECRET_MARKER)
+
+    def test_readers_never_see_a_value_inside_a_completed_long_message_attribute(self) -> None:
+        body = "Orchid" + "River" + str(987654)
+        for separator in (" ", "%3D"):
+            tag = '<a title="' + "password" + separator + body + '">'
+            text = "Before. " + tag + " ordinary words" * 1200 + " After."
+            shown = records.redact_secrets(text)
+            self.assertTrue(records.SECRET_MARKER in shown and body not in shown)
+
+    def test_readers_keep_a_split_cue_private_across_single_quoted_angles(self) -> None:
+        body = "Orchid" + "River" + str(987654)
+        for angle in ("<", ">"):
+            tag = f"<a title='a {angle} b'>"
+            text = "Before. pass" + tag + "word=" + body + " After."
+            shown = records.redact_secrets(text)
+            self.assertTrue(shown.startswith("Before.") and shown.endswith(" After."))
+            self.assertTrue(records.SECRET_MARKER in shown and body not in shown)
+
     def setUp(self) -> None:
         home = tempfile.TemporaryDirectory()
         self.addCleanup(home.cleanup)
@@ -125,6 +165,69 @@ class InlineCredentialsStayMasked(unittest.TestCase):
                 title = self.collector_title(command("rotate " + split + " today"))
                 assert title is not None
                 self.assert_masked(title)
+
+    def test_readers_keep_the_limit_before_controls_or_line_breaks_are_removed(self) -> None:
+        for gap in ("\r\n", "\u200b" * 2):
+            text = ("Opening. <b> " + "ordinary words " * 1100)[:16383] + gap
+            for shown in (records.mask_prose(text), records.safe_text(text, len(text))):
+                with self.subTest():
+                    self.assertTrue(shown == records.SECRET_MARKER)
+
+    def test_a_reader_sees_a_tagged_reply_only_through_the_scan_limit(self) -> None:
+        opening = "The tests passed."
+        for tag in ("<b>", "<a ", "<code>", "<i>"):
+            for size in (16384, 16385):
+                text = (opening + " ordinary words" * 1200)[: size - len(tag) - 6] + tag + " Done."
+                for shown in (
+                    records.redact_secrets(text),
+                    records.redact_clip(text, 256),
+                    records.safe_text(text, 256),
+                    records.mask_prose(text),
+                ):
+                    if size == 16384:
+                        self.assertTrue(shown.startswith(opening))
+                    else:
+                        self.assertTrue(shown == records.SECRET_MARKER)
+                if size == 16384:
+                    self.assertTrue(records.redact_secrets(text).endswith(" Done."))
+        event = project_context._agent_message_event(
+            self.config,
+            {
+                "type": "assistant",
+                "timestamp": "2026-10-01T12:00:00Z",
+                "message": {
+                    "role": "assistant",
+                    "content": [
+                        {"type": "text", "text": opening + " ordinary words" * 1500 + " <b> Done."}
+                    ],
+                },
+            },
+            "claude",
+            "owned-session",
+        )
+        assert event is not None
+        self.assertTrue(event[project_context.AGENT_WORDS_FIELD] == records.SECRET_MARKER)
+        page = project_context.for_page({"events": [event]})["events"][0]
+        self.assertNotIn(project_context.AGENT_WORDS_FIELD, page)
+        self.assertTrue(page["title"] == records.SECRET_MARKER)
+
+    def test_a_reader_keeps_the_words_around_a_long_split_value_and_attribute(self) -> None:
+        body = "Orchid" + "River" + str(123456)
+        prefix = "Release notes. "
+        for insert in ("<b>", '<a title="a > b">', "<!-- <code> -->", "<i>\u200b"):
+            split = "pass" + insert + "word=" + body
+            attribute = '<code title="password=' + body + '">'
+            value = prefix + split + " ordinary words " * 950 + attribute + " Done."
+            for shown in (
+                records.redact_secrets(value),
+                records.safe_text(value, len(value)),
+                records.mask_prose(value),
+                records.redact_clip(value, len(value)),
+            ):
+                self.assertTrue(shown.startswith(prefix) and shown.endswith(" Done."))
+                self.assertTrue(body not in shown)
+                self.assertGreaterEqual(shown.count(records.SECRET_MARKER), 2)
+            self.assertTrue(body[:6] not in records.redact_clip(value, len(prefix + split) - 2))
 
     def test_complete_overbound_markup_withholds_arguments_without_reusing_raw_words(self) -> None:
         raw = command("note <em>" + "harmless " * 2000 + "</em>")
@@ -265,7 +368,7 @@ class InlineCredentialsStayMasked(unittest.TestCase):
 
     def test_markup_above_the_scan_bound_is_withheld_without_a_raw_tail(self) -> None:
         value = "ordinary words " * 2000 + f"rotate {SPLITS[0]} today"
-        self.assertEqual(records.SECRET_MARKER, records.redact_secrets(value))
+        self.assertTrue(records.redact_secrets(value) == records.SECRET_MARKER)
         plain = "ordinary words " * 2000
         self.assertEqual(plain, records.redact_secrets(plain))
 
