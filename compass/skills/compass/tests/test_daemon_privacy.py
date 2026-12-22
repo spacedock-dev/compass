@@ -103,6 +103,90 @@ except KeyError as e:
                 )
                 self.assertGreaterEqual(text.count("REDACTED"), 4)
 
+    def test_a_reader_sees_masked_finalizer_failures_through_the_previous_hook(self) -> None:
+        (self.home / "sitecustomize.py").write_text(
+            """
+import sys
+previous = sys.unraisablehook
+def report(args):
+    if args.exc_traceback is None and args.object is None and type(args.exc_value) is Exception:
+        print("previous hook", file=sys.stderr)
+    previous(args)
+sys.unraisablehook = report
+""",
+            encoding="utf-8",
+        )
+        text = self.child(r"""
+import gc
+class Finalizer:
+    def __init__(self, value):
+        self.value = value
+    def __del__(self):
+        raise ValueError(self.value)
+Finalizer.__del__.__qualname__ = message
+for item in (message, "cleanup "+message, 'password="'+marker+'"', "password%3D"+marker,
+             "password&#61;"+marker, "pass\u200bword="+marker, "cleanup\r\n"+message):
+    Finalizer(item+"\r\nNext sentence.")
+gc.collect()
+""")
+        self.assertFalse("violet" + str(73291) in text)
+        for word in (
+            "previous hook",
+            "ValueError",
+            "REDACTED",
+            "Next sentence.",
+            "Exception ignored",
+        ):
+            self.assertGreaterEqual(text.count(word), 7, word)
+
+    def test_a_reader_gets_one_masked_finalizer_stack_or_a_safe_formatter_failure(self) -> None:
+        text = self.child("""
+class Finalizer:
+    def __del__(self):
+        raise ValueError(message)
+Finalizer()
+with mock.patch.object(runtime_io.records, "redact_secrets", side_effect=KeyboardInterrupt):
+    Finalizer()
+""")
+        self.assertFalse("violet" + str(73291) in text)
+        self.assertEqual(text.count("Traceback"), 1)
+        self.assertEqual(text.count("ValueError:"), 1)
+        self.assertEqual(text.count("details unavailable"), 1)
+        self.assertTrue("REDACTED" in text)
+
+    def test_a_reader_gets_no_raw_fallback_when_the_previous_hook_raises(self) -> None:
+        (self.home / "sitecustomize.py").write_text(
+            """
+import sys
+def report(args):
+    raise RuntimeError("hook failed")
+sys.unraisablehook = report
+""",
+            encoding="utf-8",
+        )
+        text = self.child("""
+class Finalizer:
+    def __del__(self):
+        raise ValueError(message)
+Finalizer()
+""")
+        self.assertFalse("violet" + str(73291) in text)
+        self.assertTrue("ValueError" in text and "REDACTED" in text)
+        self.assertFalse("hook failed" in text)
+
+    def test_a_reader_can_find_a_finalizer_failure_even_with_a_silent_hook(self) -> None:
+        (self.home / "sitecustomize.py").write_text(
+            "import sys\nsys.unraisablehook = lambda args: None\n", encoding="utf-8"
+        )
+        text = self.child("""
+class Finalizer:
+    def __del__(self):
+        raise ValueError(message)
+Finalizer()
+""")
+        self.assertFalse("violet" + str(73291) in text)
+        self.assertTrue("ValueError" in text and "REDACTED" in text)
+
     def test_a_reader_gets_a_safe_notice_if_exception_formatting_fails(self) -> None:
         text = self.child("""
 with mock.patch.object(runtime_io.records,"redact_secrets",side_effect=ValueError(message)):

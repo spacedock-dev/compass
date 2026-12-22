@@ -707,6 +707,44 @@ class LongTaggedMessages(unittest.TestCase):
 
 
 class CorpusTest(unittest.TestCase):
+    def test_project_labels_keep_the_same_mask_when_reused_as_selectors(self) -> None:
+        for prefix, size in (("sk_" + "test_", 20), ("gh" + "p_", 36), ("xa" + "pp-", 30)):
+            body = "Z" + "a" * (size - 2) + "9"
+            for root, separator, opener, tail in itertools.product(
+                ("team", "work/team"),
+                ("-", "%2D", "&#45;", "-\u200b"),
+                (prefix, "".join(f"%{ord(c):02X}" for c in prefix)),
+                ("", "\u0301", ". Next sentence."),
+            ):
+                start = root + separator + opener
+                shown = records.redact_project_label(start + body + tail)
+                self.assertTrue(shown == start + records.SECRET_MARKER + tail.lstrip("\u0301"))
+                self.assertTrue(records.redact_project_label(shown) == shown)
+            for cue, join in itertools.product(
+                ("password", "pass\u200bword"), ("=", "%3D", "&#61;")
+            ):
+                marker = "violet" + str(742815)
+                text = "team-" + prefix + body + " " + cue + join + marker
+                shown = records.redact_project_label(text)
+                self.assertFalse(body in shown or marker in shown)
+                self.assertTrue(
+                    records.redact_project_label("<b>login: " + "a" * 16400 + "-" + text)
+                    == records.SECRET_MARKER
+                )
+
+    def test_ordinary_project_words_do_not_become_values_after_a_separator(self) -> None:
+        for root, word, ending in itertools.product(
+            ("repos", "manual/docs"),
+            ("fr", "sk", "xapp", "xoxb", "risk", "desk", "task"),
+            (
+                "getting-started-with-the-command-line",
+                "assessment-for-the-quarterly-board-report",
+                "tools",
+            ),
+        ):
+            name = f"{root}-{word}-{ending}"
+            self.assertTrue(records.redact_project_label(name) == name)
+
     def test_escaped_stops_inside_header_and_assignment_operands(self) -> None:
         _, value, parts = spelling("b00000")
         for cue in (

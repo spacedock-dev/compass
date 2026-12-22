@@ -15094,10 +15094,16 @@ def collect(  # noqa: PLR0913, PLR0915 - the press's window rides beside the foc
     )
     attention_sessions, attention_coverage = _attention_context_sessions(sessions, project)
     history_project, aliases = _history_identity(sessions, project)
-    # An older board can submit a label that no longer matches any row.
-    # Leave that request read-only, including a deferred goal publication.
+    # A stale selector can also appear in the history mark. Match exactly
+    # before masking and leave unsafe requests read-only, even on deferred saves.
+    published = records.redact_project_label(requested)
     safe_identity = (
-        selected is not None and records.redact_secrets(history_project) == history_project
+        selected is not None
+        and published == requested
+        and (
+            history_project == requested
+            or records.redact_project_label(history_project) == history_project
+        )
     )
     sources = {
         (str(row["harness"]), str(row["sid"]))
@@ -15312,7 +15318,7 @@ def collect(  # noqa: PLR0913, PLR0915 - the press's window rides beside the foc
             "max_prompt_bytes": observer.OBSERVER_MODEL_MAX_PROMPT_BYTES,
             "disclosure": observer_disclosure(),
         },
-        "project": requested,
+        "project": published,
         "focus": {
             "harness": focus[0],
             "sid": focus[1],

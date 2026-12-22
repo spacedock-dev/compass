@@ -165,6 +165,36 @@ class ProjectContextTest(unittest.TestCase):
         stored = json.loads(Path(semantic_history.store_path(self.config)).read_text())
         self.assertEqual({"git:example"}, set(stored["projects"]))
 
+    def test_a_reader_cannot_save_an_unsafe_key_or_select_sessions_by_a_mask_collision(
+        self,
+    ) -> None:
+        state = build_runtime_state(self.config, started=1)
+        raw = "team-" + "sk_" + "test_" + "A" * 20
+        masked = records.redact_project_label(raw)
+        row = sessions.base_session("claude", "other", "team")
+        row.update(active=True, state="working", last_activity=self.NOW, own_activity=self.NOW)
+        cases = (
+            ("team", [dict(row, project_key=raw)]),
+            (raw, [dict(row, project=masked, project_key=masked)]),
+            (
+                masked,
+                [dict(row, project=masked, project_key=f"git:{n}", sid=str(n)) for n in range(2)],
+            ),
+        )
+        for index, (selector, rows) in enumerate(cases):
+            with (
+                self.subTest(case=index),
+                mock.patch.object(observer, "resolve_transcript", return_value=None),
+                mock.patch.object(semantic_history, "_write", return_value=True) as write,
+            ):
+                data = project_context.collect(self.config, state, rows, selector, now=self.NOW)
+                history = data["semantic"]["history"]
+                self.assertFalse(history.get("persisted") or "mark" in history)
+                self.assertFalse(write.called)
+                self.assertEqual(
+                    len(data["sources"]["observer"]["unavailable"]), int(selector == "team")
+                )
+
     def test_reader_with_a_stale_project_selector_leaves_no_raw_history_key(self) -> None:
         old = "team/" + "gh" + "p_" + "Q" * 36
         label = sessions.project_from_cwd(self.config, "/" + old)

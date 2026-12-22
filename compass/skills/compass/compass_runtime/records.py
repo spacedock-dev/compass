@@ -72,6 +72,7 @@ from .redaction.recognizers import _secret_matches as _secret_matches
 from .redaction.rows import _cut_marker as _cut_marker
 from .redaction.rows import _ordinary_key_name_spans as _ordinary_key_name_spans
 from .redaction.rows import redact_clip as redact_clip
+from .redaction.rows import redact_project_label as redact_project_label
 from .redaction.rows import redact_secrets as redact_secrets
 from .redaction.rows import redact_title as redact_title
 from .redaction.rows import safe_text as safe_text

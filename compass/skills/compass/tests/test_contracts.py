@@ -2039,6 +2039,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.annotations",
             "compass_runtime.config",
             "compass_runtime.io",
+            "compass_runtime.observer",  # The suite-only prompt assertion.
             "compass_runtime.reading",
             "compass_runtime.reading_policy",
             "compass_runtime.state",
