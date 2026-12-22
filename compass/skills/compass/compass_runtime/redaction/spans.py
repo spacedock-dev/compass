@@ -223,6 +223,9 @@ def _withhold_markup(text: str) -> bool:
             continue
         # A bare mention such as "use <a here" has no attribute to lose.
         stop = text.find("<", opener.end())
+        # Adjacent unfinished openers have no intervening text boundary.
+        if stop >= 0 and not text[opener.end() : stop].strip():
+            return True
         if _ATTRIBUTE_SYNTAX.search(text, opener.end(), len(text) if stop < 0 else stop):
             return True
     return False

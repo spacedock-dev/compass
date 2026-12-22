@@ -1047,8 +1047,8 @@ formatting stay visible. The raw scan covers attributes.
 The supported elements are `a`, `abbr`, `b`, `code`, `del`, `em`, `i`, `ins`, `kbd`, `mark`,
 `s`, `samp`, `small`, `span`, `strong`, `sub`, `sup`, `time`, `u`, `var` and `wbr`, including closing and
 self-closing tags and quoted attributes. Slash-command arguments are masked before their tags turn
-into spaces. Above 16,384 characters, tagged text gets extra value checks. Broken quotes,
-nested markup in attributes or `<>` can still hide it all. Plain text has no such limit.
+into spaces. Above 16,384 characters, tagged text gets extra value checks. Broken quotes, repeated
+openers, markup in attributes or `<>` can still hide it all. Plain text has no such limit.
 Arbitrary envelope tags, encoded markup and unseen text beyond an
 existing source extraction bound are outside this correction's claim.
 

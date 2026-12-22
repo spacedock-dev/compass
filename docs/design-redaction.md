@@ -78,15 +78,15 @@ split across that same tag can each supply a mask. In the joined scan a
 backslash before an opening bracket can belong to the formatting.
 
 A tag boundary alone cannot settle where a value ends. Check bare operands,
-linking words and arrows even where a short example would be public. A cue
+linking words and runs of separators, including an arrow after a header colon. A cue
 can be the previous cue's operand. Keep looking for cues inside the match
 but skip bare runs already covered. Quoted runs stop at their matching
 quote or a break. Carry a bare value over a break into a piece with digits.
 Map the extra bodies before row and prose cleanup. Keep command arguments
 and their echo registrations independent of this display rule.
 
-Keep the whole marker for an unfinished opener with a quote before the
-next opening bracket and for another opening bracket inside an element's
+Keep the whole marker for consecutive unfinished openers, an unfinished
+opener with a quote before the next opening bracket or another bracket inside an element's
 quoted attribute. The inner text can be either data or formatting. Empty
 angle brackets also keep the marker because repeated key roles after
 them can each revisit 16 KiB of tags.

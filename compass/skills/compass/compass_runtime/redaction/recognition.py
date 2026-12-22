@@ -376,8 +376,11 @@ _LONG_CUE = re.compile(
     r"(?i)session|pgpass|passcode|key_id|otp|pin|jwt|dsn|-u[ \t]+user|"
     rf"{_alternatives(dict.fromkeys(name for row in _CUES for name in row.names))}"
 )
+# A header may already have a colon when the author adds an arrow
+# or another separator. Consume the run once before looking for a quote.
+_LONG_SEPARATOR = r"(?:\s|=>|->|[=:,])"
 _LONG_JOIN = re.compile(
-    r"""(?i)["']?\s*+(?:=>|->|[=:,])?\s*+(?:(?:is|was|equals)\b\s*+[=:]?\s*+)?"""
+    rf"""(?i)["']?{_LONG_SEPARATOR}*+(?:(?:is|was|equals){_LONG_SEPARATOR}++)?"""
 )
 _LONG_BODY = re.compile(r"""[^\s<>"'\x60]++""")
 _LONG_QUOTES = {q: re.compile(f"[^{q}\r\n]++") for q in "'\"\x60"}

@@ -815,6 +815,9 @@ class CorpusTest(unittest.TestCase):
         for cue, gap in (
             ("auth", " "),
             ("Cookie:", " "),
+            ("Cookie:", " => "),
+            ("Authorization:", ": "),
+            ("X-Api-Key:", "=\n"),
             ("PGPASS", "="),
             ("credentials", "="),
             ("X-Api-Key:", "\n"),
@@ -830,6 +833,8 @@ class CorpusTest(unittest.TestCase):
             self.assertTrue(records.redact_secrets(edge).startswith(records.redact_secrets(short)))
             self.assertTrue(records.redact_secrets(edge + " ").startswith("Start."))
             self.check_long_windows(line, parts)
+            if cue.endswith(":"):
+                self.check_long_windows(cue + gap + "'" + plant + "'", parts)
 
     def test_readers_never_see_a_long_value_after_another_cue_or_linking_word(self) -> None:
         raw, plant, parts = spelling("b00000")
