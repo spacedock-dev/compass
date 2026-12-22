@@ -28,6 +28,37 @@ SNAPSHOT = Path(__file__).with_name("fixtures") / "redaction-verdicts.json"
 
 
 class ReaderJoins(unittest.TestCase):
+    def test_shortening_a_direction_cannot_publish_its_clipped_suffix(self) -> None:
+        _, plant, _ = spelling("b00000")
+        for n in (511, 513):
+            raw = (
+                "x\u200cy --to\u200bken\v%22="
+                + "word " * n
+                + plant
+                + "\\u0022"
+                + plant
+                + ";See: --secret\x1b[31m--password\f%27\U000e0020 "
+                + plant
+                + "\u200b"
+            )
+            text, clipped, _ = direction_review(raw, 4096)
+            self.assertFalse(plant in text)
+            self.assertTrue(clipped)
+
+    def test_direction_keeps_both_cleanups_of_the_collapsed_words(self) -> None:
+        _, plant, parts = spelling("b00000")
+        wide = "".join(chr(ord(c) + 0xFEE0) for c in "--token")
+        for flag, tag, n in itertools.product(
+            (wide, "--to&#107;en", "--to%6Ben"), ("<b>", "<!-- x -->"), (505, 511, 512, 513, 520)
+        ):
+            raw = "Use " + flag + tag + " " + "z" * n + plant + " now"
+            for shown in (records.mask_prose(raw, direction=True), direction_review(raw, 4096)[0]):
+                self.assertTrue(hidden(shown, parts), n)
+        for comma in ("%2C", "%252C"):
+            raw = "cmd --api-key<b>\x85a1" + comma + " " + plant
+            for shown in (records.mask_prose(raw, direction=True), direction_review(raw, 4096)[0]):
+                self.assertTrue(hidden(shown, parts))
+
     def test_output_retains_the_independent_command_scrub(self) -> None:
         _, plant, parts = spelling("b00000")
         label = "Authorization:"

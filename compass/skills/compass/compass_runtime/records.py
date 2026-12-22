@@ -6295,13 +6295,42 @@ def mask_prose(
     # joins. An invisible join can disappear entirely in the model view.
     prior = " ".join(_write_marked(context, found).split()) if direction else ""
     found.extend(wraps)
-    _prose_joins(results, source, original, invisible, removed, found)
+    earlier = found.copy() if prior else []
+    _prose_joins(
+        results, original if results._prior else source, original, invisible, removed, found
+    )
     rendered = " ".join(_write_marked(context, found).split())
-    if prior and prior != rendered:
-        rendered = _direction_masks(prior, rendered, results)
+    if prior and results._prior:
+        return _direction_masks(prior, rendered, results) if prior != rendered else prior
+    if prior:
+        _prose_joins(results.earlier, original, original, invisible, removed, earlier)
+        old = " ".join(_write_marked(context, earlier).split())
+        rendered = _direction_paths(prior, old, rendered, results)
     if preserve_layout_if_unmasked and rendered and rendered == " ".join(context.split()):
         return _FLAG_INVISIBLE.sub(r"\1 ", source) if original != source else original
     return rendered
+
+
+def _direction_paths(prior: str, old: str, rendered: str, results: Redactions) -> str:
+    shown = _direction_masks(prior, rendered, results) if prior != rendered else prior
+    if old == rendered and not results.read(prior).earlier and not results.read(old).earlier:
+        return shown
+    previous = _direction_masks(prior, old, results.earlier) if prior != old else prior
+    if previous == shown:
+        return shown
+    # An intervening tag can disappear before the row sees the flag.
+    # Finish both earlier row passes while their evidence still exists.
+    for _ in range(2):
+        previous = " ".join(
+            safe_text(
+                previous, 2 * len(previous) + 64, expanded=False, results=results.earlier
+            ).split()
+        )
+    if previous == prior or previous == shown:
+        return shown
+    if shown == prior:
+        return previous
+    return _write_marked(prior, _mask_intervals(prior, previous) + _mask_intervals(prior, shown))
 
 
 def _direction_masks(prior: str, rendered: str, results: Redactions) -> str:

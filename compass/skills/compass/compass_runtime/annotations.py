@@ -4497,6 +4497,20 @@ def direction_review(
         records.safe_text(masked, 2 * len(masked) + 64, expanded=False, results=results).split()
     )
     text = records.safe_text(whole, DIRECTION_TEXT_CAP_CHARS, expanded=False, results=results)
+    # A shorter mask can bring an unseen suffix inside the review limit.
+    # Keep the earlier cut when its source positions no longer line up.
+    if len(raw) > DIRECTION_TEXT_CAP_CHARS and len(masked) < len(raw):
+        old = records.mask_prose(
+            records.protect_header_sentence(raw), direction=True, results=results.earlier
+        )
+        if old != masked:
+            prior = " ".join(
+                records.safe_text(
+                    old, 2 * len(old) + 64, expanded=False, results=results.earlier
+                ).split()
+            )
+            if len(prior) > DIRECTION_TEXT_CAP_CHARS:
+                return records.SECRET_MARKER, True, False
     # Raw text at the cap counts as clipped: the record reader already cut the
     # message there (`records.EXTRACT_TEXT_CAP_CHARS`), so `whole` never shows
     # the overflow (wire review F2). A direction of exactly the cap is flagged
