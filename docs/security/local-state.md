@@ -940,9 +940,9 @@ armour headers, long `private_key`, folded `client-key-data`, `AccountKey`, `Sha
 but exact `project_key` stays ordinary. Docker `auth` and npm `_auth` need base64 that
 decodes with a colon. Other cues include XML password text, CDATA and attributes,
 `PASS` and names ending in `_PASS`, `_AUTH`, `_CREDENTIALS` or `_SALT` except `first_pass`.
-Code, settings and counts can pass through. Compass checks Cookie, Set-Cookie and curl
+Code, settings and counts pass through. Compass checks Cookie, Set-Cookie and curl
 `-b` or `--cookie` pairs, even after empty pairs, and cookie and header dictionaries.
-Split lines and nested quotes can still defeat it. Header names include `X-Api-Key`,
+Split lines and nested quotes can defeat it. Header names include `X-Api-Key`,
 `api-key`, `X-Goog-Api-Key`, `Ocp-Apim-Subscription-Key`, `DD-API-KEY` and `anthropic-api-key`.
 
 Compass masks values after flags such as `--password`, `--passwd`, `--token`, `--secret`,
