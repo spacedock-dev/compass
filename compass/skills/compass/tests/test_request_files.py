@@ -25,12 +25,13 @@ END = EDGE + "END PGP PRIVATE KEY BLOCK" + EDGE
 
 
 class RequestFileTest(unittest.TestCase):
-    REAL_TIME_TESTS = True
-
-    def check(self, raw: str, values: tuple[str, ...], *public: str) -> None:
-        for i, (lead, tail) in enumerate(
-            (("", ""), ("Start. ", "\r\nNext sentence."), ("Start. ", ""))
-        ):
+    def check(
+        self, raw: str, values: tuple[str, ...], *public: str, separate: bool = False
+    ) -> None:
+        layouts = [("", ""), ("Start. ", "\r\nNext sentence."), ("Start. ", "")]
+        if separate:
+            layouts.append(("Start. ", " End.\r\nNext sentence."))
+        for i, (lead, tail) in enumerate(layouts):
             source = lead + raw + tail
             shown = render_text(source, 4096)
             for j, words in enumerate(([source], source.split())):
@@ -42,10 +43,17 @@ class RequestFileTest(unittest.TestCase):
                 with self.subTest(position=i, surface=surface):
                     self.assertTrue(records.SECRET_MARKER in text)
                     for value in values:
-                        self.assertFalse(value[:6] in text or value[-6:] in text)
+                        self.assertFalse(
+                            any(value[i : i + 6] in text for i in range(len(value) - 5))
+                        )
                     if not surface.startswith("echo"):
-                        self.assertTrue(all(word in text for word in public))
-                        self.assertTrue(tail.strip() in text)
+                        # An unfinished value may continue on the next line.
+                        # Check the full sentence again with an explicit boundary.
+                        if separate and i == 1 and surface in {"model", "direction"}:
+                            self.assertTrue("sentence." in text)
+                        else:
+                            self.assertTrue(all(word in text for word in public))
+                            self.assertTrue(not tail or "Next sentence." in text)
 
     def test_readers_see_cookie_names_after_empty_pairs_and_punctuation(self) -> None:
         for i, prefix in enumerate(
@@ -117,9 +125,9 @@ class RequestFileTest(unittest.TestCase):
         for label in ("https://discord.com", "https://hooks.slack.com", "curl"):
             words = ["curl", "-H", "X-Api-Key:", "%42asic", "then", label]
             self.assertEqual(records.mask_words(words)[4], "then")
-        self.check("https://hooks.slack.com%3A443/services/T/B/" + FIRST, (FIRST,))
-        self.check("%2D" + BEGIN[1:] + " " + FIRST, (FIRST,))
-        self.check(quote(BEGIN) + "%0A" + FIRST + "%0A" + quote(END), (FIRST,))
+        self.check("https://hooks.slack.com%3A443/services/T/B/" + FIRST, (FIRST,), separate=True)
+        self.check("%2D" + BEGIN[1:] + " " + FIRST, (FIRST,), separate=True)
+        self.check(quote(BEGIN) + "%0A" + FIRST + "%0A" + quote(END), (FIRST,), separate=True)
 
     def test_readers_can_share_encoded_cues_and_still_read_the_next_sentence(self) -> None:
         for i, cue in enumerate(
@@ -140,7 +148,7 @@ class RequestFileTest(unittest.TestCase):
                 )
             ):
                 with self.subTest(case=i, encoding=j):
-                    self.check(changed + FIRST + ("'}" if i == 5 else ""), (FIRST,))
+                    self.check(changed + FIRST + ("'}" if i == 5 else ""), (FIRST,), separate=True)
 
     def test_readers_see_the_sentence_after_partial_or_flattened_key_files(self) -> None:
         short = "End" + str(893) + "=="
@@ -226,7 +234,7 @@ class RequestFileTest(unittest.TestCase):
             ("https://hooks.slack.com:443/", "services/T/B/"),
             ("https://discord.com:443/", "api/webhooks/123/"),
         ):
-            self.check(origin + path + FIRST, (FIRST,), origin)
+            self.check(origin + path + FIRST, (FIRST,), origin, separate=True)
 
     def test_readers_keep_cookie_attributes_after_folded_or_bracketed_pairs(self) -> None:
         self.check("Cookie: a=;\r\n b=" + FIRST, (FIRST,), "b=")
@@ -265,10 +273,72 @@ class RequestFileTest(unittest.TestCase):
         ):
             self.assertTrue(records.redact_secrets(raw) == raw)
 
+    def test_readers_keep_public_context_on_both_sides_of_a_key(self) -> None:
+        for style in ("|", ">-"):
+            for sentence in ("Last paragraph.", "HTTP is supported.", "2026 results."):
+                raw = "client-key-data: " + style + "\n  " + FIRST + "\n" + sentence
+                for text in render_text(raw, 4096).values():
+                    self.assertTrue(sentence in text and style in text)
+            self.check(
+                "client-key-data: " + style + " " + "a" * 24 + " " + FIRST + " server: west",
+                (FIRST,),
+                style,
+                "server",
+            )
+        raw = "client-key-data: | " + FIRST + " Last paragraph."
+        self.assertTrue("Last paragraph." in records.redact_secrets(raw))
+        self.assertTrue("Example" in records.redact_secrets(LAST + " Example " + FIRST + " " + END))
+        self.check("Example " + FIRST + "\n" + END, (FIRST,), "Example")
+        self.check(BEGIN + "\n" + FIRST + "\n" + "elmwillow", (FIRST, "elmwillow"))
+        self.check(
+            "Endpoint=west;ACCOUNTKEY=" + FIRST + ";AccountName=demo", (FIRST,), "AccountName=demo"
+        )
+
+    def test_readers_keep_documented_names_and_shell_boundaries(self) -> None:
+        for q in ("'", '"'):
+            for example in ("header", "required"):
+                raw = q + "X-Api-Key" + q + ": " + q + example + q
+                self.assertTrue(example in records.redact_secrets(raw))
+            for end in (q + ";", q + "&&", "\n"):
+                raw = "curl -b " + q + "id=" + FIRST + end + " git switch -b topic=release"
+                self.assertTrue("release" in records.redact_secrets(raw))
+        for example in ("false", "it"):
+            for ending in ("", r" note \""):
+                self.assertTrue(example in records.redact_secrets("password=" + example + ending))
+        for raw in ('X-Api-Key: ""', 'cookies={"sid":"","t":""}', "Cookie: a=; b="):
+            self.assertTrue(records.redact_secrets(raw) == raw)
+
+    def test_readers_keep_only_numeric_cookie_lifetimes_and_real_origins(self) -> None:
+        self.check("Set-Cookie: id=" + FIRST + "; Max-Age=" + LAST, (FIRST, LAST), "Max-Age")
+        for host, path in (
+            ("hooks.slack.com", "services/T/B/"),
+            ("discord.com", "api/webhooks/123/"),
+            ("discordapp.com", "api/webhooks/123/"),
+        ):
+            for port in (":80", ":443"):
+                origin = "https://" + host + port + "/"
+                self.check(origin + path + FIRST, (FIRST,), origin, separate=True)
+        raw = "Cookie: id=" + FIRST + ",next=" + LAST
+        self.check(raw, (FIRST, LAST))
+        self.assertTrue("next=" in records.redact_secrets(raw))
+        middle = "Aspen" + str(35) + "Bamboo" + str(99)
+        for sep in (",", "'"):
+            combined = sep.join((FIRST, middle, LAST))
+            self.check("Cookie: id=" + combined, (combined,), "id=")
+
+
+class RequestTimeTest(unittest.TestCase):
+    REAL_TIME_TESTS = True
+
     def test_readers_can_open_long_runs_of_incomplete_requests_in_linear_time(self) -> None:
         if sys.gettrace() is not None or "coverage" in sys.modules:
             self.skipTest("timed without a tracer only")
         for unit in (
+            "cookies: [{name: x, value: y}, {data: {k: v}}] ",
+            "Cookie: id=x, y; a=z; ",
+            "curl -b 'jar.txt' -d '{\n}' -b 'id=x' ",
+            BEGIN + " Comment: Internationalisation test key " + FIRST + " ",
+            'b:"cookies:{k:v,"',
             "curl -sSb a=; !id=x,y; ",
             "cookies={'id':'x', ",
             "<password><![CDATA[",
