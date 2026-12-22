@@ -30,6 +30,222 @@ from .redaction_surfaces import SURFACES, predecessor, render, render_text, summ
 SNAPSHOT = Path(__file__).with_name("fixtures") / "redaction-verdicts.json"
 
 
+class RequestCorpus(unittest.TestCase):
+    def check_private(self, raw: str, value: str, surfaces: str = "") -> None:
+        shown = render_text(raw, 4096)
+        for i, words in enumerate(([raw], raw.split())):
+            shown[f"words{i}"] = " ".join(records.mask_words(words))
+            shown[f"echo{i}"] = records.scrub_values("echo " + value, records.masked_values(words))
+        for name in surfaces.split() or shown:
+            with self.subTest(surface=name):
+                self.assertFalse(
+                    any(value[i : i + 6] in shown[name] for i in range(len(value) - 5))
+                )
+
+    def test_an_empty_header_cannot_take_the_following_label(self) -> None:
+        _, value, _ = spelling("000000")
+        for a, b, gap in itertools.product(
+            ("api-key", "DD-API-KEY"), ("X-Api-Key", "api-key"), ("\n", " \r\n")
+        ):
+            self.check_private(
+                a + ":" + gap + b + ": " + value,
+                value,
+                "page clip model direction output words0 echo0",
+            )
+            self.check_private('"' + a + '":' + gap + '"' + value + '"', value)
+
+    def test_echo_knows_the_value_before_cookie_or_scalar_punctuation(self) -> None:
+        _, value, _ = spelling("000000")
+        for prefix, tail in itertools.product(
+            ("Cookie: id=", "curl -b id=", "Set-Cookie: sid="),
+            (",", ", then retry", ", https://example.org/x"),
+        ):
+            self.check_private(prefix + value + tail, value)
+        for q in ("'", '"'):
+            self.check_private("$(curl -b " + q + "id=" + value + q + ")", value)
+            self.check_private("api-key: " + q + value + "; Path=/", value)
+
+    def test_a_cut_header_cannot_erase_an_overlapping_dictionary_mask(self) -> None:
+        _, value, _ = spelling("000000")
+        other = "Magnolia" + str(88) + "Spruce" + str(31)
+        for header in ("api-key", "X-Api-Key"):
+            for field, prefix in (("Cookie", "id="), ("X-Api-Key", "")):
+                mapping = f"""headers={{"X-Api-Key":'{value}',"{field}":'{prefix}{other}'}}"""
+                words = [header + ": '", mapping]
+                for part in (value, other):
+                    self.assertFalse(part in " ".join(records.mask_words(words)))
+
+    def test_the_inner_assignment_remains_private(self) -> None:
+        _, value, _ = spelling("000000")
+        for q, field, close in itertools.product(
+            ("'", '"'), ("APP_SALT", "APP_AUTH"), (True, False)
+        ):
+            self.check_private(
+                "password="
+                + q
+                + ("hello, " if not close else "")
+                + field
+                + "="
+                + value
+                + (q if close else ""),
+                value,
+            )
+
+    def test_wrapped_values_keep_their_original_prose_masks(self) -> None:
+        _, value, _ = spelling("000000")
+        for name in ("DB_PASS", "API_KEY", "password"):
+            tail = ("Magnolia" + name.split("_")[0]).capitalize()
+            self.check_private(
+                name + "=" + value + "\n" + tail + " is the value", tail, "model direction"
+            )
+        sentence = "\nNext sentence follows."
+        self.check_private(
+            "<password>x<![CDATA[" + value + "]]></password>" + sentence, value, "model direction"
+        )
+        for prefix in ("f", "b"):
+            self.check_private(
+                "'Authorization': " + prefix + "'" + value + "'" + sentence, value, "direction"
+            )
+
+    def test_only_a_sentence_after_a_closed_value_escapes_the_join(self) -> None:
+        _, value, _ = spelling("000000")
+        for word, rest in (
+            ("magnolia", " is next"),
+            ("Magnolia3", " is next"),
+            ("Magnolia", " Is next"),
+            ("Magnolia", ""),
+        ):
+            for name in ("DB_PASS", "APP_AUTH"):
+                raw = name + '="' + value + '"\n' + word + rest
+                self.check_private(raw, word, "model direction")
+
+    def test_opaque_fields_do_not_get_the_public_word_exception(self) -> None:
+        _, value, _ = spelling("000000")
+        other = "Willow" + str(42) + "Tulip" + str(83)
+        for field in ("Endpoint=https://example.org/", "Region=", "AccountName="):
+            for pair in (
+                (field + value, "AccountKey=" + other),
+                ("AccountKey=" + other, field + value),
+            ):
+                self.check_private(";".join(pair), value, "model direction words0 words1")
+        for raw in (
+            "headers={'X-Api-Key':'" + other + "','Accept':'" + value + "'}",
+            "headers={'" + value + "':",
+        ):
+            self.check_private(raw, value, "model direction words0 words1")
+
+    def check_public(self, raw: str, phrase: str, expected: str = "1111111111") -> None:
+        shown = list(render_text(raw, 4096).values())
+        echoes = []
+        for words in ([raw], raw.split()):
+            shown.append(" ".join(records.mask_words(words)))
+            echoes.append(records.scrub_values("echo " + phrase, records.masked_values(words)))
+        for i, (text, required) in enumerate(zip(shown + echoes, expected, strict=True)):
+            if required == "1":
+                with self.subTest(surface=i):
+                    self.assertTrue(phrase in text)
+
+    def test_readers_keep_the_instructions_between_delimiter_names(self) -> None:
+        _, value, _ = spelling("000000")
+        for kind, phrase in itertools.product(
+            ("RSA ", "PGP ", ""),
+            (
+                "marks the start of the file.",
+                "Review options before looking for",
+                "is the opening delimiter and the closing delimiter is",
+            ),
+        ):
+            end = "-" * 5 + "END " + kind + "PRIVATE KEY" + "-" * 5
+            begin = end.replace("END", "BEGIN")
+            raw = "Look for " + begin + " " + phrase + " " + end + " in the docs."
+            self.check_public(raw, phrase)
+            self.check_private(raw.replace(phrase, phrase + " Cookie: id=" + value), value)
+
+    def test_delimiter_mentions_do_not_hide_adjacent_instructions(self) -> None:
+        end = "-" * 5 + "END PRIVATE KEY" + "-" * 5
+        begin = end.replace("END", "BEGIN")
+        _, value, _ = spelling("000000")
+        for verb in ("Use", "Send", "Output", "Verify", "finish with"):
+            self.check_public("Start.\n" + verb + " " + end + " to close the block.", verb)
+        for word in ("marker", "delimiter"):
+            self.check_public("Search for " + begin + " " + word, word)
+        for sentence in ("2026 was busy.", "HTTP2 supported.", "2026 results."):
+            for block in (begin + "\n", "client-key-data: |\r\n  "):
+                self.check_public(block + value + "\n" + sentence, sentence)
+
+    def test_a_cut_cookie_does_not_consume_a_following_sentence(self) -> None:
+        _, value, _ = spelling("000000")
+        for q, gap, sentence in itertools.product(
+            ("'", '"'),
+            ("\n", "\r\n"),
+            (
+                "Done.",
+                "Next, try again.",
+                "Retry in 5 minutes.",
+                "Check the URL.",
+                "See https://example.org/guide for help.",
+                "Please retry after the update has finished running on the server.",
+            ),
+        ):
+            raw = "Cookie: id=" + q + value + gap + sentence
+            self.check_public(raw, sentence)
+            self.check_private(raw, value)
+
+    def test_readers_keep_the_command_after_a_cookie_argument(self) -> None:
+        _, value, _ = spelling("000000")
+        for op, q in itertools.product(("&&", ";", "&", "|"), ("'", '"')):
+            raw = "curl -b " + q + "id=" + value + q + op + " git switch -b topic=release"
+            self.check_public(raw, "release", "1110011000")
+            self.check_private(raw, value)
+
+    def test_a_new_paragraph_ends_a_header_example(self) -> None:
+        for gap, phrase in itertools.product(
+            ("\n", "\r\n\r\n"), ("Documentation follows.", "description:", "- first")
+        ):
+            self.check_public("See X-Api-Key:" + gap + phrase, phrase, "1101011000")
+
+    def test_later_cookie_components_stay_private(self) -> None:
+        _, value, _ = spelling("000000")
+        other = "Camellia" + str(18) + "Holly" + str(52)
+        for gap in (", ", ",\t", "'; ", "' ; "):
+            raw = "Cookie: a=" + other + gap + ("id=" if ";" in gap else "") + value + "; n=1"
+            for part in (value, other):
+                self.check_private(raw, part)
+
+    def test_curl_options_survive_quoted_or_escaped_separators(self) -> None:
+        _, value, _ = spelling("000000")
+        for option in (
+            "-b 'jar.txt' -H 'Accept: a; b'",
+            r"https://example.org/?a\&b",
+            r"""-H "X: a \"b; c\" d" """,
+            r"""-H 'X: it'\''s; y' """,
+            "-d '{\n  \"a\": 1\n}'",
+        ):
+            for flag in ("-b", "--cookie"):
+                self.check_private("curl " + option + " " + flag + " 'id=" + value + "'", value)
+
+    def test_readers_cannot_see_later_cookie_dictionary_entries(self) -> None:
+        _, value, _ = spelling("000000")
+        for prior in ({"theme": None}, {"nested": {"k": 1}}, {"my key": "x"}, {"a:b": "x"}):
+            self.check_private(json.dumps({"cookies": {**prior, "sid": value}}), value)
+        self.check_private(
+            json.dumps({"cookies": [{"name": "sid", "value": value, "domain": "example.org"}]}),
+            value,
+        )
+
+    def test_readers_cannot_see_a_short_key_tail_or_body_after_a_long_comment(self) -> None:
+        _, value, _ = spelling("000000")
+        begin = "-" * 5 + "BEGIN PRIVATE KEY" + "-" * 5
+        for gap in ("\n", "\r\n", r"\n", " "):
+            for tail in ("JuniperBirch", "elmwillow"):
+                raw = gap.join((begin, value, tail)) + "\nNext sentence follows."
+                self.check_private(raw, tail)
+                self.check_public(raw, "Next sentence follows.")
+            self.check_private(
+                gap.join((begin, "Comment: Internationalisation test key", value)), value
+            )
+
+
 class ReaderJoins(unittest.TestCase):
     def test_tail_does_not_reveal_an_earlier_word_after_a_long_mask_shrinks(self) -> None:
         _, plant, parts = spelling("b00000")

@@ -39,6 +39,7 @@ from .patterns import (
 )
 from .recognizers import (
     _curl_secret_matches,
+    _decoded_requests,
     _needs_secret_scan,
     _secret_matches,
 )
@@ -210,11 +211,12 @@ def _discover_cues(
                         if view(at, at + 1) == "+":
                             chars[at] = " "
         plain = "".join(chars)
-    if not mixed_form and not _new_cue(view):
-        return []
-    matches = _secret_matches(plain, source_slice=view) if _needs_secret_scan(plain) else []
-    matches.extend(_additional_matches(plain))
-    matches.extend(_curl_secret_matches(plain, source_slice=view))
+    if mixed_form or _new_cue(view):
+        matches = _secret_matches(plain, source_slice=view) if _needs_secret_scan(plain) else []
+        matches.extend(_additional_matches(plain))
+        matches.extend(_curl_secret_matches(plain, source_slice=view))
+    else:
+        matches = list(_decoded_requests(plain))
     intervals = []
     tails: dict[int, int] = {}
     adjacent: dict[int, list[tuple[int, int]]] = {}
