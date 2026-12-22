@@ -856,30 +856,23 @@ rule in [Tool output in a Claude Code reading](readings.md#tool-output-in-a-clau
 
 ## Published text (credential redaction)
 
-A harness transcript records what the operator typed, verbatim, so if a key was ever pasted into a
-prompt the store holds it. The dashboard reads those stores and publishes prompt text. Named as
-fields rather than glossed, because a prose alias is a name no test can check, the carriers that reach the page raw are these eleven: `title`, `last_prompt`, `state_detail`,
+Transcripts keep prompts verbatim, including pasted keys. In `aggregate`'s two tables,
+the carriers that reach the page raw are these eleven: `title`, `last_prompt`, `state_detail`,
 `project`, `project_key`, `project_name`, `worktree`, `tasks[].subject`, `tasks[].activeForm`, `subagents[].name` and
-`subagents[].parent`. Those are the two tables in
-`aggregate`, and the instruction line's own `text` passes the same sweep beside them. It is a list
-of carriers rather than a list of every published string that could hold what the operator typed:
-more prompt text reaches the page through `records.safe_text` on the way, including the observer's
-derived goal, the ask question and its options, a Codex `title`, which is a prompt because Codex
-writes no generated title, the focused project context's `prompt_choices[].text`, up to five of
-the reader's prompts at 1,000 characters each (240 before 2026-10-27), and since 2026-10-03 the first sentence of each of the
-agent's messages, as the `summary` of an `agent_message` fact on `/api/project-context`, at most
-112 characters. Some of what those carriers hold came from a tool call's input rather
-than from a prompt directly: a Claude plan's first line, an `AskUserQuestion` question, and a Codex
-plan's steps, each under the bounds Irreversible actions states. A sweep of the local Claude store
-on the machine this was built on found seven Anthropic credential-shaped strings in ordinary prompt
-history. Loopback is no help against it: the dashboard is what someone opens to show a colleague
-what their agents are doing, so the exposure is the screen and the screenshot.
+`subagents[].parent`. The same sweep checks the instruction line's `text`.
+Other prompts reach the page through `records.safe_text`. These include the observer's derived goal,
+ask questions and options, Codex titles (Codex uses a prompt as the title), and focused project
+context's `prompt_choices[].text` (up to five reader prompts of 1,000 characters each, 240 before
+2026-10-27). Since 2026-10-03 that path also covers the first sentence of each agent message,
+up to 112 characters in an `agent_message` fact's `summary` on `/api/project-context`.
+The first line of a Claude plan, an `AskUserQuestion` question and Codex plan steps come from tool
+inputs under the bounds in Irreversible actions. A local Claude store contained seven
+Anthropic credential shapes in ordinary prompts. Loopback still leaves them on screen and in
+screenshots when you show a colleague the board.
 
-Credential-shaped runs are replaced before publication, in place, by a visible marker that keeps the
-prefix naming the kind: `sk-ant-…REDACTED`, `AKIA…REDACTED`, `ghp_…REDACTED`. The words around it
-survive, because those are the instruction and the reason the line is on the card. The marker is
-visible deliberately. Someone who sees it learns their prompt history holds a live key, which is the
-only route by which it gets rotated.
+A visible marker replaces the credential before publication. It keeps the kind
+(`sk-ant-…REDACTED`, `AKIA…REDACTED`, `ghp_…REDACTED`) and surrounding instructions
+so you can identify and rotate a pasted key.
 
 Each prefix shape keeps its body length and alphabet. Complete AWS access key IDs and Google
 API keys are masked even when a letter, digit, underscore or hyphen follows them, including a
@@ -942,6 +935,12 @@ value; a loginless `default password Reset` is masked, and an all-lowercase sign
 `+`, `/` or `%` is not.
 A `"SecretString"` value is masked to its closing quote however long it is, and one with no closing
 quote is masked to the end of its line.
+
+Private key blocks can have escaped line breaks or armour headers. Compass masks long
+`private_key` and `client-key-data` values, and the named fields `AccountKey`, `SharedAccessKey`,
+`SecretKey`, `AccessKey` and `privateKey`. It reads quoted credential fields through one layer
+of escaped JSON. Docker `auth` and npm `_auth` cue a base64 login if it decodes with a colon.
+Command and model text also mask assignments independently.
 
 Since 2026-10-03 the cues include an `Authorization` or `Proxy-Authorization` value after any scheme,
 a `--password`, `--token`, `--secret` or `--api-key` flag, or a name ending
@@ -1108,8 +1107,8 @@ it into a space, so the head in front of it still matches and redacts while the 
 publishes beside the marker, 75 characters of key on a probe. An invisible control no longer does
 this (see the second view above); a tab or line break still does, because the shapes are tuned to
 read the space it becomes. A run longer than any key its format
-issues is cut at the cap, and the characters past the cap publish. And the AWS secret access key is
-matched only when one of three spellings of its key name sits in front of the value, because a bare
+issues is cut at the cap, and the characters past the cap publish. AWS secrets need a name
+(`aws_secret_access_key`, `AWS_SECRET_ACCESS_KEY`, `secretAccessKey` or `SecretAccessKey`). A bare
 40-character base64 run cannot be told apart from a hash or a diff.
 
 In the other direction a genuine instruction line can be altered: 20 of 22,120 real prompts in the

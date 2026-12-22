@@ -261,7 +261,7 @@ _SECRET_SHAPES: Final = (
         0,
         False,
         (
-            r"(?:aws_secret_access_key|AWS_SECRET_ACCESS_KEY|secretAccessKey)"
+            r"(?:aws_secret_access_key|AWS_SECRET_ACCESS_KEY|[sS]ecretAccessKey)"
             r"[\"']?\s{0,4}[:=]\s{0,4}[\"']?"
             r"[A-Za-z0-9/+=]{40}(?![A-Za-z0-9/+=])"
         ),
@@ -615,11 +615,13 @@ _SECRET_HINTS: Final = (
     "secret_access_key",
     "SECRET_ACCESS_KEY",
     "secretAccessKey",
+    "SecretAccessKey",
 )
 _SECRET_CUE_HINTS: Final = (
     "sig=",
     "signature=",
     "authorization",
+    "auth",
     "basic",
     "token",
     "negotiate",
@@ -1366,11 +1368,83 @@ def _flag_fallbacks(text: str, source_slice: Callable[[int, int], str] | None) -
     return found
 
 
+# The command and row views can have spaces where the file had line breaks.
+# With metadata, even a long word in a Comment can look like body text.
+# Stop at the next armour boundary so unfinished blocks never rescan a suffix.
+_ARMOUR_GAP = r"(?:[ \t\r\n]|\\[rn]){0,40}+"
+_ARMOUR_HEADER = r"-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----"
+_ARMOUR_END = r"-----END (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----"
+_ARMOUR_METADATA = r"(?:Version|Comment|Proc-Type|DEK-Info):"
+_ARMOUR = re.compile(
+    _ARMOUR_HEADER
+    + rf"(?:{_ARMOUR_GAP}{_ARMOUR_METADATA}(?:[^-]++|-(?!----(?:BEGIN|END) ))++{_ARMOUR_END}"
+    + rf"|(?:{_ARMOUR_GAP}{_ARMOUR_METADATA}[^\r\n\\]*+(?:\r?\n|\\n))*+"
+    + rf"(?:{_ARMOUR_GAP}[A-Za-z0-9+/=]{{16,}}+)++"
+    + rf"(?:{_ARMOUR_GAP}[A-Za-z0-9+/=]{{1,15}}(?={_ARMOUR_GAP}-----END))?"
+    + rf"(?:{_ARMOUR_GAP}{_ARMOUR_END})?)",
+    re.DOTALL,
+)
+_CLOUD_FIELD = re.compile(
+    r"(?<![\w-])(?P<field>client-key-data|AccountKey|SharedAccessKey|SecretKey|"
+    r"""AccessKey|privateKey|private_key|auth|_auth)["']?\s*[:=]\s*"""
+    r"""["']?(?P<scalar>[^\s"'\x60,;&)}\]]++)"""
+)
+# Parse delimiters at the original offsets. In a JSON string containing JSON,
+# one slash quotes the delimiter and three quote a literal quote in the body.
+_JSON_FIELD = re.compile(
+    r'(?P<outer>\\?)"(?P<name>[\w-]*?(?i:password|passwd|passphrase|pwd|token|secret|api_?key|_key)|'
+    r"AccountKey|SharedAccessKey|SecretKey|AccessKey|privateKey|[sS]ecretAccessKey|client-key-data|auth|_auth)"
+    r'(?P=outer)"\s*:\s*(?P=outer)"'
+)
+_JSON_BODY = re.compile(r'(?:[^"\\\r\n]++|\\.)*+')
+_NESTED_BODY = re.compile(r'(?:[^"\\\r\n]++|\\{3}"|\\\\|\\[^"])*+')
+
+
+def _login_scalar(value: str) -> bool:
+    return bool(re.fullmatch(r"[A-Za-z0-9+/]+={0,2}", value)) and _decodes_to_login(value)
+
+
+def _file_matches(text: str) -> Iterator[_SecretSpan]:
+    if "-----BEGIN " in text:
+        for block in _ARMOUR.finditer(text):
+            yield _secret_span(*block.span(), block[0][:11] + _SECRET_MARKER)
+    if "=" not in text and ":" not in text:
+        return
+    if "key" in text.lower() or "auth" in text:
+        for field in _CLOUD_FIELD.finditer(text):
+            if field["field"] in {"auth", "_auth"} and not _login_scalar(field["scalar"]):
+                continue
+            yield _secret_span(*field.span("scalar"), _SECRET_MARKER, contextual=True)
+    if '"' in text:
+        for cue in _JSON_FIELD.finditer(text):
+            pattern = _NESTED_BODY if cue["outer"] else _JSON_BODY
+            body = pattern.match(text, cue.end())
+            if not body or not body[0]:
+                continue
+            name = cue["name"]
+            if name in {"auth", "_auth"} and not _login_scalar(body[0]):
+                continue
+            if (
+                name.lower().endswith("_key")
+                and not name.isupper()
+                and (
+                    name[:-4].lower().split("_")[-1] in _STRUCTURAL_KEY_ROLES
+                    or (cue["outer"] and name == "project_key")
+                )
+            ):
+                continue
+            if name in {"secretAccessKey", "SecretAccessKey"} and not re.fullmatch(
+                r"[A-Za-z0-9/+=]{40}", body[0]
+            ):
+                continue
+            yield _secret_span(*body.span(), _SECRET_MARKER, contextual=True)
+
+
 def _secret_matches(
     text: str, *, source_slice: Callable[[int, int], str] | None = None, prose: bool = False
 ) -> list[_SecretSpan]:
     """Accepted full and masked-body spans, merged by `_write_marked`."""
-    found: list[_SecretSpan] = []
+    found = list(_file_matches(text))
     if _MASK_PROSE_LINE_BREAK.search(text):
         found.extend(
             _secret_span(
@@ -4194,7 +4268,63 @@ def _mask_words(  # noqa: PLR0915 - one branch per masked form, read in one pass
         if masked[index] != words[index] and masked[index] != _SECRET_MARKER:
             inner.append((words[index], masked[index]))
         masked[index] = _SECRET_MARKER
+    if not prose:
+        _pasted_words(words, masked, inner)
     return masked, inner
+
+
+_AWS_PAIR = re.compile(
+    "|".join(
+        f"(?P<{name}>{pattern})"
+        for name, _, _, pattern in _SECRET_SHAPES
+        if name in {"aws", "aws_secret"}
+    )
+)
+
+
+def _pasted_words(words: list[str], masked: list[str], inner: list[tuple[str, str]]) -> None:
+    # Keep argv boundaries. A quoted document may be one argument, or a
+    # pasted command may have been split at every space before we see it.
+    text = " ".join(words)
+    found = list(_file_matches(text))
+    if (
+        "AKIA" in text
+        or "ASIA" in text
+        or "ccessKey" in text
+        or "ACCESS_KEY" in text
+        or "access_key" in text
+    ):
+        for match in _AWS_PAIR.finditer(text):
+            keep = 4 if match.lastgroup == "aws" else len(match[0]) - 40
+            found.append(_secret_span(*match.span(), match[0][:keep] + _SECRET_MARKER))
+    if not found:
+        return
+    starts = list(itertools.accumulate((len(w) + 1 for w in words), initial=0))
+    changes: dict[int, list[_SecretSpan]] = {}
+    for span in found:
+        first, last = span.body_first, span.body_last
+        value = text[first:last]
+        inner.append((value, _SECRET_MARKER))
+        if text.startswith("-----BEGIN ", span.first):
+            inner.extend(
+                (line[0], _SECRET_MARKER)
+                for line in re.finditer(
+                    r"[A-Za-z0-9+/=]{6,}|[A-Za-z0-9+/=]{1,5}(?=\s*$)",
+                    re.sub(r"\\[rn]", " ", value.partition("-----")[2].partition("-----")[0]),
+                )
+            )
+        for i in range(bisect_right(starts, first) - 1, bisect_left(starts, last)):
+            left = max(0, first - starts[i])
+            right = min(len(words[i]), last - starts[i])
+            if left < right:
+                changes.setdefault(i, []).append(_secret_span(left, right, _SECRET_MARKER))
+    for i, spans in changes.items():
+        if words[i] != masked[i]:
+            # An enclosing flag or assignment can already hide more.
+            inner.append((words[i], masked[i]))
+            start = len(os.path.commonprefix([words[i], masked[i]]))
+            spans.append(_secret_span(start, len(words[i]), _SECRET_MARKER))
+        masked[i] = _write_marked(words[i], spans)
 
 
 def _is_header_word(word: str, header_here: bool) -> bool:
