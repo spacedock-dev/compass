@@ -241,6 +241,14 @@ def _assignment_is_secret(
         return False
     if quoted:
         return True
+    # Only the supplemental scan joins a short prefix through an
+    # apostrophe. Sentence stops on a contraction add no value evidence.
+    if (
+        supplemental
+        and match["cuesep"] == ":"
+        and re.fullmatch(r"(?i:it's|we'(?:re|ve|ll|d)|i'(?:m|ve|ll|d))\.{1,3}", value)
+    ):
+        return False
     # Preserve the model's earlier mask even where spacing or markup keeps
     # the assignment out of the word scan. Only the page gains the exemption.
     strict_name = raw_name.lower() if prose else name

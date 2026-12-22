@@ -32,6 +32,7 @@ from .patterns import (
     _CODE_VALUE_RE,
     _MASK_AUTH_SCHEMES,
     _MASK_PROSE_LINE_BREAK,
+    _SECRET_CUE_HINTS,
     _SECRET_MARKER,
     _printable_ascii,
 )
@@ -315,8 +316,13 @@ def _prose_wraps(
                 # during extraction. Its marker alone cannot justify taking
                 # the first word of the next line on the second pass.
                 word = above[-1][2]
-                if word.endswith((f'="{marker}"', f"='{marker}'")) and all(
-                    span.last <= len(word) for span in matches
+                following = below[0][2].lower()
+                if (
+                    word.endswith((f'="{marker}"', f"='{marker}'"))
+                    and all(span.last <= len(word) for span in matches)
+                    and following[0].isalpha()
+                    and all(ch.isalpha() or unicodedata.category(ch) == "So" for ch in following)
+                    and not any(hint in following for hint in _SECRET_CUE_HINTS)
                 ):
                     continue
                 target = found
