@@ -538,9 +538,41 @@ _SECRET_VALUE_GROUP: Final = {
     "authscheme": "schemeval",
 }
 
+# Keep aliases with their bodies. The opener index, gate and clip allowance
+# all derive from this inventory. Bounds describe candidates, not issuance.
+_VENDOR_BODIES = {
+    prefix: re.compile(body)
+    for prefixes, body in (
+        ("hf_ gsk_ xai- r8_ pplx-", r"[A-Za-z0-9_-]{20,192}"),
+        ("key-", r"[A-Za-z0-9]{20,64}"),
+        ("pypi-", r"[A-Za-z0-9_-]{32,2048}={0,2}"),
+        ("dckr_pat_ GOCSPX- whsec_", r"[A-Za-z0-9_-]{20,128}"),
+        ("1//", r"[A-Za-z0-9._~-]{32,512}"),
+        ("SG.", r"[A-Za-z0-9_-]{22}\.[A-Za-z0-9_-]{43}"),
+        ("xoxe- xoxe.xoxb- xoxe.xoxp-", r"[A-Za-z0-9_-]{16,256}"),
+        (
+            "glrt- glrtr- gldt- glptt- glcbt- glft- glimt- glsoat- glagent- gloas- glwt-",
+            r"[A-Za-z0-9_-]{16,128}",
+        ),
+        ("sbp_ sb_secret_", r"[A-Za-z0-9_-]{20,128}"),
+        ("hvs. hvb. hvr.", r"[A-Za-z0-9._-]{16,1024}"),
+        ("AGE-SECRET-KEY-1", r"[A-Z0-9]{58}"),
+        ("dop_v1_ doo_v1_ dor_v1_", r"[A-Za-z0-9]{64}"),
+        ("shpat_ shpca_ shppa_ shpss_", r"[A-Za-z0-9]{32}"),
+        ("ATATT3xFfGF0 sntrys_ sntryu_ nfp_", r"[A-Za-z0-9_+=/-]{24,512}"),
+        ("FlyV1 fm2_", r"[A-Za-z0-9_+=/,-]{24,2048}"),
+        ("tskey-auth- tskey-api- tskey-client-", r"[A-Za-z0-9_-]{20,128}"),
+    )
+    for prefix in prefixes.split()
+}
+_VENDOR_OPENER = re.compile("|".join(map(re.escape, _VENDOR_BODIES)))
+_AMBIGUOUS_VENDOR = frozenset({"hf_", "key-", "gsk_", "r8_", "xai-", "pplx-", "1//"})
+_BOT_TOKEN = re.compile(r"(?<![0-9])([0-9]{7,12}:)[A-Za-z0-9_-]{35}")
+
+
 # The longest prefix any shape keeps in front of the marker, which is what the
 # bound in `redact_clip` has to be able to step over.
-_SECRET_MAX_KEEP: Final = max(_SECRET_KEEP.values())
+_SECRET_MAX_KEEP: Final = max(*_SECRET_KEEP.values(), *map(len, _VENDOR_BODIES))
 
 # These baseline length exceptions must bypass all new glued-body gates, even
 # for lowercase bodies. Long Anthropic candidates already qualified at 90.
@@ -583,7 +615,7 @@ _OPENROUTER_BODY: Final = re.compile(r"or-v1-[0-9a-f]{64}")
 #
 # The first group is also the literal a prefixed shape OPENS with, which is what
 # `_inline_secret_matches` tries a match from after a removed span.
-_SECRET_OPENERS: Final = (
+_LEGACY_OPENERS: Final = (
     "sk-",
     "pk-lf-",
     "sk_",
@@ -608,8 +640,9 @@ _SECRET_OPENERS: Final = (
     "ya29.",
 )
 _SECRET_OPENER_RE: Final = re.compile(
-    "(?=" + "|".join(re.escape(value) for value in _SECRET_OPENERS) + ")"
+    "(?=" + "|".join(re.escape(value) for value in _LEGACY_OPENERS) + ")"
 )
+_SECRET_OPENERS: Final = (*_LEGACY_OPENERS, *_VENDOR_BODIES)
 _SECRET_HINTS: Final = (
     *_SECRET_OPENERS,
     "secret_access_key",
@@ -627,18 +660,21 @@ _SECRET_CUE_HINTS: Final = (
     "negotiate",
     "ntlm",
     "bearer",
-    "passw",
-    "passphrase",
+    "pass",
+    "cookie",
+    "-b",
+    "_salt",
+    "_credentials",
+    "hooks.slack.com/",
+    "discord.com/",
+    "discordapp.com/",
     "pwd",
     "secret",
     "key",
 )
 
-# The shortest thing any hinted shape can match: `pwd=` and a three-character
-# value, the `cued` shape's floor. Below it the alternation cannot succeed, so
-# the hint scan is skipped as well. `urlcred` is shorter than this and is why
-# the scheme test comes first.
-_SECRET_MIN_CHARS: Final = 7
+# A whole PASS assignment can have a one-character value.
+_SECRET_MIN_CHARS: Final = 6
 
 # Transparent HTML formatting, rather than arbitrary <user>/<password> envelopes.
 # Quoted attributes may contain >; the disjoint alternatives keep the scan linear.
@@ -1440,11 +1476,140 @@ def _file_matches(text: str) -> Iterator[_SecretSpan]:
             yield _secret_span(*body.span(), _SECRET_MARKER, contextual=True)
 
 
+def _vendor_matches(text: str) -> Iterator[_SecretSpan]:
+    if ":" in text:
+        for bot in _BOT_TOKEN.finditer(text):
+            yield _secret_span(*bot.span(), bot[1] + _SECRET_MARKER)
+    for start in _VENDOR_OPENER.finditer(text):
+        prefix = start[0]
+        body = _VENDOR_BODIES[prefix].match(text, start.end())
+        if body and (prefix not in _AMBIGUOUS_VENDOR or _SECRET_CHARACTER_EVIDENCE.search(body[0])):
+            yield _secret_span(start.start(), body.end(), prefix + _SECRET_MARKER)
+
+
+_API_HEADER = re.compile(
+    r"(?i)(?<![\w-])(?:-H)?(?:X-Api-Key|api-key|X-Goog-Api-Key|"
+    r"""Ocp-Apim-Subscription-Key|DD-API-KEY|anthropic-api-key)[ \t]*:[ \t]*["']?([^\s"',;]+)"""
+)
+_WEBHOOK = re.compile(
+    r"""(?i)\bhttps?://(?:hooks\.slack\.com/(?=services/[^/\s]+/[^/\s]+/)|"""
+    r"""(?:canary\.|ptb\.)?discord(?:app)?\.com/(?=api/(?:v[0-9]+/)?webhooks/[0-9]+/))"""
+    r"""([^\s"'<>]+)"""
+)
+_ENV_VALUE = re.compile(
+    r"""(?i)(?<![\w-])(?P<name>(?:[a-z_]\w*_)?PASS|[a-z_]\w*_(?:AUTH|CREDENTIALS|SALT))"""
+    r"""[ \t]*=[ \t]*(?:"([^"\r\n]+)|'([^'\r\n]+)|([^\s"',;&)]+))"""
+)
+_PASSWORD_ELEMENT = re.compile(r"(?i)<password\s*>([^<]++)</password\s*>")
+_COOKIE_START = re.compile(
+    r"(?<![\w-])(?:(?:-H)?(?P<header>(?i:(?P<set>Set-)?Cookie))[ \t]*:|(?P<curl>(?i:curl))(?=\s)"
+    r"|(?P<flag>-b|--cookie(?:=|(?=\s))))|(?P<end>[;\r\n|&])"
+)
+_COOKIE_PAIR = re.compile(
+    r"""[ \t]*(?P<name>[\w.-]+)[ \t]*=[ \t]*(?:"([^"\r\n]*)"|'([^'\r\n]*)'|([^\s;,'"]+))"""
+)
+_COOKIE_NEXT = re.compile(r"[\t ]*[;,][\t ]*(?:(?i:secure|httponly|partitioned)[\t ]*;[\t ]*)*+")
+_COOKIE_DATE = re.compile(
+    r"(?i)(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun),[ \t]+\d{1,2}[ \t]+\w{3}[ \t]+\d{4}[ \t]+[\d:]+[ \t]+GMT"
+)
+
+
+def _cookies(text: str, public: list[tuple[int, int]] | None = None) -> Iterator[_SecretSpan]:
+    if "cookie" not in text.lower() and "-b" not in text:
+        return
+    curl = False
+    through = 0
+    for start in _COOKIE_START.finditer(text):
+        if start.start() < through:
+            continue
+        if start["curl"] or start["end"]:
+            curl = bool(start["curl"])
+            continue
+        if start["flag"] and not curl:
+            continue
+        at = start.end()
+        if start["flag"]:
+            while at < len(text) and text[at] in " \t":
+                at += 1
+            if text.startswith(("'", '"'), at):
+                at += 1
+        attribute = False
+        while pair := _COOKIE_PAIR.match(text, at):
+            first, last = pair.span(pair.lastindex or 0)
+            name = pair["name"].lower()
+            if attribute and name in {"path", "domain", "expires", "samesite"}:
+                if name == "expires" and (date := _COOKIE_DATE.match(text, first)):
+                    last = date.end()
+                if public is not None:
+                    public.append((pair.start("name"), max(last, pair.end())))
+            elif first < last:
+                yield _secret_span(first, last, _SECRET_MARKER, contextual=True)
+            through = max(last, pair.end())
+            separator = _COOKIE_NEXT.match(text, through)
+            if not separator:
+                break
+            attribute = bool(start["set"] and ";" in separator[0])
+            at = separator.end()
+
+
+_COOKIE_FLAGS_END = re.compile(r"""(?i)(?:;[ \t]*(?:Secure|HttpOnly|Partitioned))*+;?['"]?""")
+
+
+def _cookie_public_words(words: list[str]) -> set[int]:
+    # Only displace a blanket NAME=value or header mask on words inside a
+    # parsed response. The value spans still apply, including in compact
+    # headers with several pairs in one argument.
+    if not any("set-cookie" in word.lower() for word in words):
+        return set()
+    text = " ".join(words)
+    attributes: list[tuple[int, int]] = []
+    pairs = list(_cookies(text, attributes))
+    if not attributes or not pairs:
+        return set()
+    starts = list(itertools.accumulate((len(w) + 1 for w in words), initial=0))
+    result = set()
+    for first, last in attributes:
+        i = bisect_right(starts, first) - 1
+        end = starts[i + 1] - 1
+        if last < end and not _COOKIE_FLAGS_END.fullmatch(text, last, end):
+            continue
+        if (
+            first == starts[i]
+            or re.match(r"""(?i)(?:-H|--header=)?['"]?Set-Cookie:""", words[i])
+            or (_COOKIE_PAIR.match(words[i]) and text[first - 1] == ";")
+        ):
+            result.add(i)
+    return result
+
+
+def _request_matches(text: str) -> Iterator[_SecretSpan]:
+    lower = text.lower()
+    if "-key" in lower:
+        for header in _API_HEADER.finditer(text):
+            yield _secret_span(*header.span(1), _SECRET_MARKER, contextual=True)
+    if "://" in text:
+        for link in _WEBHOOK.finditer(text):
+            yield _secret_span(*link.span(1), _SECRET_MARKER, contextual=True)
+    if "<password" in lower:
+        for element in _PASSWORD_ELEMENT.finditer(text):
+            yield _secret_span(*element.span(1), _SECRET_MARKER, contextual=True)
+    if "=" in text and any(hint in lower for hint in ("pass", "_auth", "_credentials", "_salt")):
+        for assignment in _ENV_VALUE.finditer(text):
+            if assignment["name"].lower() != "first_pass":
+                yield _secret_span(
+                    *assignment.span(assignment.lastindex or 0), _SECRET_MARKER, contextual=True
+                )
+    if "=" in text:
+        yield from _cookies(text)
+
+
 def _secret_matches(
     text: str, *, source_slice: Callable[[int, int], str] | None = None, prose: bool = False
 ) -> list[_SecretSpan]:
     """Accepted full and masked-body spans, merged by `_write_marked`."""
     found = list(_file_matches(text))
+    found.extend(_request_matches(text))
+    found.extend(_vendor_matches(text))
     if _MASK_PROSE_LINE_BREAK.search(text):
         found.extend(
             _secret_span(
@@ -1838,7 +2003,7 @@ def _inline_secret_matches(
     # `"a" + ZWSP` repeated over a megabyte ran past three minutes. A cue word after a span is
     # still read from the word's own start, and by the raw scan.
     for cut in cuts:
-        if plain.startswith(_SECRET_OPENERS, cut):
+        if plain.startswith(_LEGACY_OPENERS, cut):
             piece = plain[cut : cut + _CUT_MATCH_CHARS]
             # Prefix-shaped cue names need both candidates, even when the
             # prefix matches. Without a delimiter no contextual shape can open
@@ -1870,6 +2035,8 @@ def _inline_secret_matches(
 def _needs_secret_scan(text: str) -> bool:
     scheme = text.find("://")
     if scheme != -1 and ("@" in text or ":" in text[scheme + 3 :]):
+        return True
+    if ":" in text and _BOT_TOKEN.search(text):
         return True
     if len(text) < _SECRET_MIN_CHARS:
         return False
@@ -4060,6 +4227,7 @@ def _mask_words(  # noqa: PLR0915 - one branch per masked form, read in one pass
         if subcommand[:2] == ["ssm", "put-parameter"]:
             flags |= _MASK_AWS_VALUE_FLAGS
             word_forms += (_MASK_AWS_VALUE_FORM,)
+    public_words = _cookie_public_words(words)
     positional = _positional_credential(words, start, program)
     digest_starts: list[int] = []
     header_values: list[int] = []
@@ -4176,7 +4344,9 @@ def _mask_words(  # noqa: PLR0915 - one branch per masked form, read in one pass
             masked.append(word)
             header_owed = scheme_next = True
             continue
-        if (
+        if index in public_words:
+            masked.append(_mask_userinfo(word))
+        elif (
             curl_examples
             and _curl_word_example(word, joined=True)
             and (source_unchanged is None or source_unchanged(index))
@@ -4287,6 +4457,8 @@ def _pasted_words(words: list[str], masked: list[str], inner: list[tuple[str, st
     # pasted command may have been split at every space before we see it.
     text = " ".join(words)
     found = list(_file_matches(text))
+    found.extend(_request_matches(text))
+    found.extend(_vendor_matches(text))
     if (
         "AKIA" in text
         or "ASIA" in text
@@ -4297,6 +4469,16 @@ def _pasted_words(words: list[str], masked: list[str], inner: list[tuple[str, st
         for match in _AWS_PAIR.finditer(text):
             keep = 4 if match.lastgroup == "aws" else len(match[0]) - 40
             found.append(_secret_span(*match.span(), match[0][:keep] + _SECRET_MARKER))
+    if not _printable_ascii(text) or "<" in text:
+        removed_spans = _markup_spans(text) if "<" in text else []
+        removed_spans.extend(run.span() for run in _HIDDEN_CHARS_RE.finditer(text))
+        if removed_spans:
+            plain, cuts, removed = _view(text, removed_spans)
+            for item in _vendor_matches(plain):
+                first = _after_view_cut(cuts, removed, item.body_first)
+                last = _before_view_cut(cuts, removed, item.body_last)
+                found.append(_secret_span(first, last, _SECRET_MARKER))
+                inner.append((plain[item.body_first : item.body_last], _SECRET_MARKER))
     if not found:
         return
     starts = list(itertools.accumulate((len(w) + 1 for w in words), initial=0))
@@ -4305,6 +4487,10 @@ def _pasted_words(words: list[str], masked: list[str], inner: list[tuple[str, st
         first, last = span.body_first, span.body_last
         value = text[first:last]
         inner.append((value, _SECRET_MARKER))
+        if value.startswith(("services/", "api/")):
+            inner.extend(
+                (part, _SECRET_MARKER) for part in re.split(r"[/#?&=]", value) if len(part) >= 6
+            )
         if text.startswith("-----BEGIN ", span.first):
             inner.extend(
                 (line[0], _SECRET_MARKER)

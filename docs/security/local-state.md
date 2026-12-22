@@ -915,14 +915,16 @@ of hexadecimal digits in either case and hyphens) are masked too, including in e
 assignments. Their kind stays visible as `sk-lf-…REDACTED` or
 `pk-lf-…REDACTED`.
 
-The list of shapes is measured against the local corpus and lives in one place,
-`records.redact_secrets`. It is applied at three. Inside `records.safe_text`, which nearly every
-published string already passes through, including the ask question and its options, Codex's title
-and the observer's goal. At the slice, through `records.redact_clip`, for the strings the other nine
-collectors build out of their own store by hand: `title` and `last_prompt`. And over the assembled rows
-in `aggregate`, a backstop under both that also reaches `state_detail`, the instruction line, task
-subjects and a subagent name. An ask answer needs no cover, being an index into options the asking
-agent wrote rather than text.
+The three paths through `records.redact_secrets` are `records.safe_text` for nearly every
+published string, `records.redact_clip` for the other nine collectors' hand-built `title`
+and `last_prompt`, and the row sweep in `aggregate` above. An ask answer is an index into
+agent-written options.
+
+Prefix checks also cover Hugging Face, PyPI, Docker Hub, Google OAuth, Stripe signing,
+SendGrid, Slack rotation, GitLab, Supabase, Vault, Groq, xAI, Replicate, Perplexity, age,
+Telegram bots, DigitalOcean, Shopify, Atlassian, Sentry, Netlify, Fly and Tailscale.
+`hf_`, `key-`, `gsk_`, `r8_`, `xai-`, `pplx-` and `1//` need a capital or digit in the body.
+Slack and Discord webhook URLs keep the host and lose the posting path and suffix.
 
 Since 2026-10-27 the list also holds the shapes a command's output prints with no vendor prefix: a
 gcloud `ya29.` token, an AWS `"SecretString"` value (escaped JSON inside it included), a netrc
@@ -940,18 +942,22 @@ Private key blocks can have escaped line breaks or armour headers. Compass masks
 `private_key` and `client-key-data` values, and the named fields `AccountKey`, `SharedAccessKey`,
 `SecretKey`, `AccessKey` and `privateKey`. It reads quoted credential fields through one layer
 of escaped JSON. Docker `auth` and npm `_auth` cue a base64 login if it decodes with a colon.
-Command and model text also mask assignments independently.
+Compass masks XML password bodies and assignments to `PASS` or names ending in `_PASS`,
+`_AUTH`, `_CREDENTIALS` or `_SALT`, except `first_pass`. Command and model text still mask
+assignments independently. It masks cookie values in requests, responses and curl
+`-b` or `--cookie` pairs. Response attributes Path, Domain, Expires and SameSite stay readable.
+Header values for `X-Api-Key`, `api-key`, `X-Goog-Api-Key`, `Ocp-Apim-Subscription-Key`,
+`DD-API-KEY` and `anthropic-api-key` are masked even without a header flag.
 
 Since 2026-10-03 the cues include an `Authorization` or `Proxy-Authorization` value after any scheme,
 a `--password`, `--token`, `--secret` or `--api-key` flag, or a name ending
 in `password`, `passwd`, `pwd`, `token`, `secret`, `api_key` or `apikey` in any case (`DB_PASSWORD`,
 `PGPASSWORD`, `GITHUB_API_TOKEN`, `db_password`) or a name ending in `_key` in any case
 (`STRIPE_KEY`, `Stripe_Key`, `stripe_key`), before `=` or `:` with any spacing and an optional
-closing quote (`"password":`). A non-uppercase name is an ordinary identifier when its component
+closing quote (`"password":`). A mixed or lowercase name stays ordinary when the word
 immediately before `_key` is `sort`, `primary`, `foreign`, `cache` or `partition`, compared without
 case: `sort_key`, `table_primary_key` and `Cache_Key` do not cue credential masking. A name ending
-in `api_key` or `apikey` still cues masking. Names without the `_key` separator, such as `hotkey`
-and `monkey`, do not acquire a cue. Existing uppercase cues, including fragments found in the
+in `api_key` or `apikey` still cues masking. `hotkey` and `monkey` stay ordinary names. Existing uppercase cues, including fragments found in the
 original text, retain their protection. Names split by invisible characters or inline formatting
 such as `<wbr>` are also judged in the view with that formatting removed. When sanitizing controls
 in an ordinary structural name, `safe_text` joins its role component and `_key` suffix so a second
@@ -964,7 +970,8 @@ credential cue. The value rules below still apply.
 All four redactors mask long flag values after a comma and values joined to these flags
 or `-p` by certain controls or invisible characters, even beside `=`. On the page, tabs, CR and LF
 alone after `-p` count as spaces. Quotes hide values to the closing quote or line end.
-`mask_prose` masks every `NAME=value`, including ordinary names, code references and short values.
+Outside those cookie attributes, `mask_prose` masks every `NAME=value`, even ordinary names,
+code references and short values.
 Authorization schemes include Basic, Digest, Token, AWS4-HMAC-SHA256, Negotiate and Bearer.
 Header names ignore case. Plain or encoded quotes can enclose just the scheme.
 A non-ASCII letter in it, even percent-encoded, hides the next value.
