@@ -11,16 +11,213 @@ import argparse
 import itertools
 import json
 import random
+import time
 import unittest
+from collections import Counter
 from pathlib import Path
 from unittest.mock import patch
 from urllib.parse import quote
 
-from compass_runtime import project_context, records
+from compass_runtime import annotations, project_context, records
 
 from .redaction_surfaces import SURFACES, predecessor, render, render_text, summary
 
 SNAPSHOT = Path(__file__).with_name("fixtures") / "redaction-verdicts.json"
+
+
+class ReaderJoins(unittest.TestCase):
+    def private(self, prefix: str, suffix: str = "", *, value: str = "") -> None:
+        _, plant, parts = spelling("b00000")
+        raw = "cmd " + prefix + (value or plant) + suffix
+        for surface, shown in render(raw, plant + (suffix if suffix == ".log" else "")).items():
+            with self.subTest(surface=surface):
+                self.assertTrue(hidden(shown, parts))
+        words = raw.split()
+        self.assertFalse(any(part in project_context._command_line(words) for part in parts))
+
+    def test_a_reader_keeps_joined_words_beside_invisible_flag_joins(self) -> None:
+        neighbour = "👩\u200d💻 x\u200cy"
+        for point in (
+            0xFE00,
+            0xFE0F,
+            0xE0100,
+            0xE01EF,
+            0xE0020,
+            0xE007F,
+            0x115F,
+            0x1160,
+            0x3164,
+            0xFFA0,
+        ):
+            for flag in ("--token", "-p"):
+                with self.subTest(point=point, short=len(flag) == 2):
+                    self.private(neighbour + " " + flag + chr(point))
+                    _, plant, _ = spelling("b00000")
+                    raw = neighbour + " " + flag + chr(point) + plant
+                    self.assertTrue(records.redact_secrets(raw).startswith(neighbour))
+                    cut = records.redact_secrets(raw).index(records.SECRET_MARKER) + 1
+                    self.assertTrue(records.redact_clip(raw, cut).endswith(records.SECRET_MARKER))
+
+    def test_a_reader_can_mix_breaks_controls_and_separate_arguments(self) -> None:
+        for i, join in enumerate(
+            (
+                "-p\t=\n",
+                "--token\0 =",
+                "-p\u200c\t=",
+                "-p\t=\u200b",
+                "--token = ",
+                "--token , ",
+                "--token=\t",
+                "--token , = , ",
+                "--token $ref --password=\t",
+            )
+        ):
+            with self.subTest(join=i):
+                self.private(join)
+
+    def test_a_reader_keeps_an_ordinary_git_option_and_its_operand(self) -> None:
+        for i, gap in enumerate((" ", "\t", "\n", "\r\n", "\x1b[0m ", "\x1b[0m")):
+            with self.subTest(gap=i):
+                self.readable("git log -p" + gap + "history", "history")
+
+    def readable(self, raw: str, needle: str) -> None:
+        words = raw.split()
+        for i, shown in enumerate(
+            (
+                *render_text(raw, 4096).values(),
+                " ".join(records.mask_words(words)),
+                project_context._command_line(words),
+                records.scrub_values("echo " + needle, records.masked_values(words)),
+            )
+        ):
+            with self.subTest(index=i):
+                self.assertTrue(needle in shown)
+
+    def test_a_reader_can_search_for_a_header_and_still_hide_a_real_header(self) -> None:
+        self.readable("grep Authorization: Bearer access.log", "access.log")
+        self.private("Authorization: Bearer ", ".log")
+        self.private("grep Authorization: Bearer ", ".log")
+
+    def test_a_reader_can_use_spaced_tags_and_keep_the_word_after_a_placeholder(self) -> None:
+        for i, tag in enumerate(
+            (
+                " <header> ",
+                ",<header> ",
+                '<span class="a"> ',
+                "<!-- x --> ",
+                "<b > ",
+                "<b><i> ",
+                "<b> <i> ",
+            )
+        ):
+            with self.subTest(tag=i):
+                self.private("--token\u200c" + tag)
+        self.readable("Use --token\u200b <your-token> here", "here")
+
+    def test_a_reader_can_quote_several_words_or_punctuate_a_bracketed_argument(self) -> None:
+        _, _, parts = spelling("b00000")
+        body = " ".join(parts)
+        self.private("--token\u200b<", ">;")
+        for delimiter in ("'", '"'):
+            raw = "cmd --token\u200b" + delimiter + body + delimiter
+            for words in (raw.split(), ["cmd", raw[4:]]):
+                self.assertTrue(hidden(" ".join(records.mask_words(words)), parts))
+                for echo in (*parts, body):
+                    self.assertTrue(
+                        hidden(records.scrub_values(echo, records.masked_values(words)), parts)
+                    )
+            for shown in render_text(raw, 4096).values():
+                self.assertTrue(hidden(shown, parts))
+
+    def test_a_reader_keeps_the_last_nested_flag_and_long_comma_tail_private(self) -> None:
+        for n in (511, 512, 513, 2048):
+            for i, prefix in enumerate(
+                (
+                    "--password ," + "a" * n,
+                    "--token\0" + "," * n + "/--token\0",
+                    "--token\0," + "a" * n + "/--token\0",
+                    "--token ,/--token\0" + "a" * n + "/--token\0",
+                )
+            ):
+                with self.subTest(length=n, form=i):
+                    self.private(prefix)
+
+    def test_a_reader_keeps_empty_and_null_pieces_and_inner_quotes_private(self) -> None:
+        _, plant, parts = spelling("b00000")
+        for leading in ("", "null", parts[0], plant):
+            for delimiter in ("", '"'):
+                for gap in ("%252C", "%27"):
+                    body = leading + gap + plant
+                    with self.subTest(
+                        first=len(leading), outer=bool(delimiter), comma=len(gap) == 5
+                    ):
+                        for echo in (body, leading + ("," if len(gap) == 5 else "'") + plant):
+                            for name, shown in render(
+                                "Before. password%3D" + delimiter + body + delimiter + " Done.",
+                                echo,
+                            ).items():
+                                with self.subTest(surface=name):
+                                    self.assertTrue(hidden(shown, parts))
+                                    if name != "echo":
+                                        self.assertTrue("Done." in shown)
+
+    def test_a_reader_can_echo_each_compound_operand_sharing_one_end(self) -> None:
+        _, _, (a, b, c) = spelling("b00000")
+        cue = "password%3D"
+        for gap in (" ", "%252C"):
+            body = a + "%252C" + b
+            raw = cue + c + gap + cue + body
+            words = ["cmd", raw]
+            values = records.masked_values(words)
+            for shown in (
+                records.redact_secrets(raw),
+                " ".join(records.mask_words(words)),
+                records.scrub_values(body, values),
+                records.scrub_values(a + "," + b, values),
+            ):
+                self.assertTrue(hidden(shown, (a, b)))
+
+    def test_a_reader_gets_equal_masks_after_wide_and_plain_flags(self) -> None:
+        flag = "--token"
+        for name in (flag, "".join(chr(ord(c) + 0xFEE0) for c in flag)):
+            for join in (" ", "\u200b"):
+                self.private(name + join)
+
+    def test_a_reader_can_double_nested_commands_without_copying_each_suffix(self) -> None:
+        _, plant, parts = spelling("b00000")
+        for unit in (",", '<b title="a"> ', "/--token\0", '"x" --token\0'):
+            elapsed = []
+            for n in (128, 256):
+                raw = "cmd --token\0" + unit * n + plant
+                start = time.process_time()
+                values = records.masked_values(raw.split())
+                self.assertTrue(hidden(records.redact_secrets(raw), parts))
+                self.assertTrue(hidden(records.scrub_values(plant, values), parts))
+                elapsed.append(time.process_time() - start)
+                self.assertLess(sum(map(len, values)), 20 * len(raw))
+            self.assertLess(elapsed[1], 3 * elapsed[0] + 0.1)
+
+    def test_a_reader_gets_one_recognition_per_input_across_surfaces(self) -> None:
+        _, plant, parts = spelling("b00000")
+        raw = "cmd --token\u200b" + plant
+        words = raw.split()
+        with patch.object(records, "_recognize", wraps=records._recognize) as scan:
+            result = records.Redactions()
+            for shown in (
+                records.redact_secrets(raw, results=result),
+                records.redact_clip(raw, 4096, results=result),
+                records.safe_text(raw, 4096, results=result),
+                records.mask_prose(raw, results=result),
+                annotations.direction_review(raw, 4096, results=result)[0],
+                records.redact_output(raw, raw, results=result),
+                " ".join(records.mask_words(words, results=result)),
+                records.scrub_values(plant, records.masked_values(words, results=result)),
+                project_context._command_line(words, results=result),
+            ):
+                self.assertTrue(hidden(shown, parts))
+            counts = Counter(call.args[0] for call in scan.call_args_list)
+            self.assertEqual(counts[raw], 1)
+            self.assertEqual(max(counts.values()), 1)
 
 
 class CorpusTest(unittest.TestCase):
