@@ -4193,7 +4193,11 @@ def _aligned_origins(origins: Any, lines: Any, cap: int) -> list[int | None] | b
 
 
 def _typed_lines(
-    value: Any, cap: int, *, reason: MutableMapping[str, str | int] | None = None
+    value: Any,
+    cap: int,
+    *,
+    results: records.Redactions | None = None,
+    reason: MutableMapping[str, str | int] | None = None,
 ) -> list[str] | None:
     """A posted list as the lines to save, or None when it must be refused.
 
@@ -4211,10 +4215,11 @@ def _typed_lines(
         return None
     texts: list[str] = []
     for position, item in enumerate(value, start=1):
-        whole = records.safe_text(item, max(cap, len(item)) * 16)
+        inputs = results or records.Redactions()
+        whole = records.safe_text(item, max(cap, len(item)) * 16, results=inputs)
         if not whole.strip():
             continue
-        text = records.safe_text(item, cap)
+        text = records.safe_text(item, cap, results=inputs)
         if text != whole:
             if reason is not None:
                 reason.update(
@@ -4471,7 +4476,9 @@ def _direction_later(existing: Annotation | None, options: Mapping[str, Any]) ->
     return floor is not None and at is not None and at > floor
 
 
-def direction_review(raw: str, cap: int, *, cut: bool = False) -> tuple[str, bool, bool]:
+def direction_review(
+    raw: str, cap: int, *, cut: bool = False, results: records.Redactions | None = None
+) -> tuple[str, bool, bool]:
     """A later direction's text for the reader to review: `(text, clipped, fits)`.
 
     Masked by named form first, as a check line is (`records.mask_prose`),
@@ -4482,9 +4489,28 @@ def direction_review(raw: str, cap: int, *, cut: bool = False) -> tuple[str, boo
     the one line it would become. Nothing is summarised. `fits` is the store's
     own test (`_typed_lines`), so the page cannot promise a save it refuses.
     """
-    masked = records.mask_prose(records.protect_header_sentence(raw), direction=True)
-    whole = " ".join(records.safe_text(masked, 2 * len(masked) + 64, expanded=False).split())
-    text = records.safe_text(whole, DIRECTION_TEXT_CAP_CHARS, expanded=False)
+    results = results or records.Redactions()
+    masked = records.mask_prose(
+        records.protect_header_sentence(raw), direction=True, results=results
+    )
+    whole = " ".join(
+        records.safe_text(masked, 2 * len(masked) + 64, expanded=False, results=results).split()
+    )
+    text = records.safe_text(whole, DIRECTION_TEXT_CAP_CHARS, expanded=False, results=results)
+    # A shorter mask can bring an unseen suffix inside the review limit.
+    # Keep the earlier cut when its source positions no longer line up.
+    if len(raw) > DIRECTION_TEXT_CAP_CHARS and len(masked) < len(raw):
+        old = records.mask_prose(
+            records.protect_header_sentence(raw), direction=True, results=results.earlier
+        )
+        if old != masked:
+            prior = " ".join(
+                records.safe_text(
+                    old, 2 * len(old) + 64, expanded=False, results=results.earlier
+                ).split()
+            )
+            if len(prior) > DIRECTION_TEXT_CAP_CHARS:
+                return records.SECRET_MARKER, True, False
     # Raw text at the cap counts as clipped: the record reader already cut the
     # message there (`records.EXTRACT_TEXT_CAP_CHARS`), so `whole` never shows
     # the overflow (wire review F2). A direction of exactly the cap is flagged
@@ -4492,7 +4518,7 @@ def direction_review(raw: str, cap: int, *, cut: bool = False) -> tuple[str, boo
     # `cut` is the record reader's own word that less arrived than was typed,
     # for a command that renders shorter than the cap it was cut at.
     clipped = cut or text != whole or len(raw) >= DIRECTION_TEXT_CAP_CHARS
-    return text, clipped, not clipped and _typed_lines([text], cap) == [text]
+    return text, clipped, not clipped and _typed_lines([text], cap, results=results) == [text]
 
 
 def _set_adoption_receipt(receipt: MutableMapping[str, int] | None, revision: int | None) -> None:

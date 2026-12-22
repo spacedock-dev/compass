@@ -68,3 +68,58 @@ removal test below.
 | Flag, command, control and prose passes | One join consumes mixed separators while retaining quotes, line ends, short-option distinctions, original word indices and inner echo values. |
 | Repeated caller scans | One result per input supplies all renderers. New inputs and known-value echo scrubbing still get independent checks. |
 | Whole long tagged message | Prove the value extent even after a linking word, across independent cues and separators, and inside broken quoted attributes. A linear tag boundary alone proves none of these. |
+
+## Flag joins
+
+Read the next join on the mapped text and inspect the source between the
+end of the flag and the start of the operand. A deleted control can be the
+only separator. A space alone after `-p` supplies no such evidence. The
+command and prose rules still cover a plain short option more broadly.
+A complete colour reset supplies no new evidence. Earlier masks still apply,
+including those on an attached word, on a filename after a header scheme
+and on text following some bracketed examples.
+
+Keep the opening quote until the matching quote or the line boundary.
+A separate equals sign or comma can leave a value owing across words.
+A bracketed word may be the operand itself, even before punctuation.
+Register its contents for output. After an invisible join, also look through
+formatting, including spaced tags and comments. Keep explicit `<your-...>`
+examples out of that second reading.
+
+A zero-width opener leaves a later cue eligible inside an earlier match.
+A cursor records the end of the current bare run. For compound operands
+that end together, retain one enclosing interval and use adjacent cue
+offsets for the separate echoes. Otherwise a line of nested flags would
+copy a suffix per flag. The reader tests double commas, tags, quotes and
+nested flags and check elapsed CPU, total echo length and the final echo.
+
+## Which scans remain
+
+On 2026-12-22 the full spelling product against 3cc92b197 had 1,440
+changed rows out of 20,736. All eight answers now hide the value in those
+rows. In 1,296 long-flag rows the changes were confined to argv and echo.
+The other 144 use a spaced equals sign after `-p`, raw or encoded. No
+hidden bit became visible. The 24 ordinary-line limits held. On the local
+C1 row probe, 100,000 and 200,000 repetitions used 1.45 and 2.89 process
+seconds. These measurements cover one machine.
+
+Retire repeated mapped recognition for identical inputs in a request.
+`Redactions` shares the mapped ranges and inner echoes. It retains row
+results by policy and command masks by original word boundaries, pytest
+policy and armour handling. The test counts one recognition for the same
+input across eight uses and the joined title, and once from a parsed
+pytest call through title publication. A different title, scrubbed
+output or collapsed direction is a new input.
+
+The spelling product uses an empty known-value set for output. Separate
+tests cover joined titles, seven command-derived output cases and both
+direction cleanups. Keep the earlier word masks and echo set separate.
+A new alias can erase a header during scrubbing. Project both renderings
+before cutting the tail, and withhold it if the projection fails.
+
+Keep the independent raw, formatting-free, escaped, wrapped, flattened,
+prefix, marker, command and prose checks. The comparison measures their
+union. It does not establish parity after removing them. In particular,
+a prose separator can shrink before a later cue, and an earlier word mask
+can remove the only header label. Keep the source projections for both.
+The whole-message rule above 16,384 characters remains unchanged.

@@ -5360,13 +5360,17 @@ def _ordered_summaries(  # noqa: C901 - each early return is one way the lines c
             run.update(result=result, result_source=source, result_reason="")
 
 
-def _title_words(words: list[str], raw: tuple[str, ...], *, expanded: bool) -> list[str]:
+def _title_words(
+    words: list[str], raw: tuple[str, ...], *, results: records.Redactions, expanded: bool
+) -> list[str]:
     pytest = _is_pytest(words)
-    masked = records.mask_words(words, pytest=pytest, expanded=expanded)
+    masked = records.mask_words(words, pytest=pytest, expanded=expanded, results=results)
     # A launcher option can look like a program once the prefix is gone.
     # Keep the raw mask on the unchanged suffix without undoing the inner mask.
     if words and len(raw) > len(words) and raw[-len(words) :] == tuple(words):
-        outer = records.mask_words(list(raw), pytest=pytest, expanded=expanded)[-len(words) :]
+        outer = records.mask_words(list(raw), pytest=pytest, expanded=expanded, results=results)[
+            -len(words) :
+        ]
         # A launcher flag like command -p can mask the program itself as a password.
         for i in range(1, len(words)):
             if masked[i] == words[i]:
@@ -5374,26 +5378,46 @@ def _title_words(words: list[str], raw: tuple[str, ...], *, expanded: bool) -> l
     return masked
 
 
-def _check_line(words: list[str], raw: tuple[str, ...] = ()) -> str:
+def _check_line(
+    words: list[str], raw: tuple[str, ...] = (), *, results: records.Redactions | None = None
+) -> str:
     """The runner form and the rest of its own segment, masked, redacted, clipped.
 
     Its own segment only, never the rest of the shell line (owner, 2026-09-24).
     Each word is masked before the words are joined and re-quoted.
     """
-    return _render_line(words, raw)
+    return _render_line(words, raw, results=results)
 
 
-def _render_line(words: list[str], raw: tuple[str, ...] = (), *, opaque: bool = False) -> str:
-    def joined(expanded: bool) -> list[str]:
-        masked = _title_words(words, raw, expanded=expanded)
+def _render_line(
+    words: list[str],
+    raw: tuple[str, ...] = (),
+    *,
+    opaque: bool = False,
+    results: records.Redactions | None = None,
+) -> str:
+    results = results or records.Redactions()
+
+    def joined(expanded: bool, results: records.Redactions) -> list[str]:
+        masked = _title_words(words, raw, expanded=expanded, results=results)
         if opaque:
-            masked = _hide_scripts(words, masked, expanded=expanded)
+            masked = _hide_scripts(words, masked, expanded=expanded, results=results)
         return [shlex.quote(word) if re.search(r"\s", word) else word for word in masked]
 
-    after = joined(True)
-    before = joined(False) if any("-" in word for word in words) or raw else after
-    bounded = records.redact_title(before, after, TOOL_REPORT_LINE_CHARS)
-    return records.safe_text(bounded, len(bounded))
+    distinct = any("-" in word for word in words) or raw
+    after = joined(True, results)
+    before = joined(False, results) if distinct else after
+    # The inner command, launcher and quoted scripts have all been read.
+    # Without a new join their earlier renderings are identical.
+    earlier = None
+    if results.has_joins:
+        old_after = joined(True, results.earlier)
+        old_before = joined(False, results.earlier) if distinct else old_after
+        earlier = (old_before, old_after)
+    bounded = records.redact_title(
+        before, after, TOOL_REPORT_LINE_CHARS, results=results, earlier=earlier
+    )
+    return records.safe_text(bounded, len(bounded), results=results)
 
 
 # What a word holding whitespace is shown as when it is a script or argument list the masking
@@ -5413,7 +5437,9 @@ _SHELL_BLANKS = re.compile(r"[ \t\r\n]+")
 _READABLE_QUOTED_MAX = 4096
 
 
-def _readable_word(word: str, *, expanded: bool = True) -> bool:
+def _readable_word(
+    word: str, *, results: records.Redactions | None = None, expanded: bool = True
+) -> bool:
     """Whether a word holding whitespace splits cleanly and masks to itself.
 
     A shell's `-c` script that the parser could not unwrap, or a quoted argument list with a
@@ -5429,25 +5455,29 @@ def _readable_word(word: str, *, expanded: bool = True) -> bool:
             pieces = shlex.split(word)
         except ValueError:
             return False
-    return records.mask_words(pieces, expanded=expanded) == pieces
+    return records.mask_words(pieces, expanded=expanded, results=results) == pieces
 
 
-def _command_line(words: list[str], raw: tuple[str, ...] = ()) -> str:
+def _command_line(
+    words: list[str], raw: tuple[str, ...] = (), *, results: records.Redactions | None = None
+) -> str:
     """A tier 3 command's line: masked as a check's is, an unreadable quoted word hidden whole."""
-    return _render_line(words, raw, opaque=True)
+    return _render_line(words, raw, opaque=True, results=results)
 
 
-def _hide_scripts(words: list[str], masked: list[str], *, expanded: bool) -> list[str]:
+def _hide_scripts(
+    words: list[str], masked: list[str], *, results: records.Redactions, expanded: bool
+) -> list[str]:
     scripts = records.inline_script_words(words)
     return [
         scripts[at] + _OPAQUE_WORD
         if at in scripts
         else _OPAQUE_WORD
-        if (re.search(r"\s", word) and not _readable_word(word, expanded=expanded))
+        if (re.search(r"\s", word) and not _readable_word(word, expanded=expanded, results=results))
         or (
             word != words[at]
             and re.search(r"\s", words[at])
-            and not _readable_word(words[at], expanded=expanded)
+            and not _readable_word(words[at], expanded=expanded, results=results)
         )
         else word
         for at, word in enumerate(masked)
@@ -5503,6 +5533,12 @@ class _TailCache:
 _scrubbed_tails: Final = _TailCache(SCRUBBED_TAILS_MAX)
 
 
+class _CallValues(set[str]):
+    def __init__(self) -> None:
+        super().__init__()
+        self.earlier: set[str] = set()
+
+
 def _scrubbed_tail(text: str, values: Iterable[str]) -> str:
     """The output tail with every value the call masked removed first:
     an echoed command repeats it, and the tail reaches the prompt row
@@ -5511,18 +5547,26 @@ def _scrubbed_tail(text: str, values: Iterable[str]) -> str:
 
     Held across collections by digest of the output and of the value set, so a changed set is
     scrubbed again and an unchanged one costs a hash, not a compile (`_scrubbed_tails`)."""
-    values = sorted(set(values))
+    aliases = sorted(set(values))
+    earlier = (
+        sorted(set(values.earlier))
+        if isinstance(values, (records.EchoValues, _CallValues))
+        else aliases
+    )
     key = (
         hashlib.sha256(text.encode("utf-8", "surrogatepass")).digest(),
-        hashlib.sha256("\0".join(values).encode("utf-8", "surrogatepass")).digest(),
+        hashlib.sha256(repr((aliases, earlier)).encode("utf-8", "surrogatepass")).digest(),
     )
     held = _scrubbed_tails.get(key)
     if held is not None:
         return held
-    scrubbed = records.scrub(text, values)
+    scrubbed = records.scrub(text, aliases)
+    prior = scrubbed if earlier == aliases else records.scrub(text, earlier)
     tail = (
-        records.redact_output(text, scrubbed.text)[-TOOL_REPORT_TAIL_CHARS:]
-        if scrubbed.complete
+        records.redact_output(
+            text, scrubbed.text, earlier=prior.text, tail_limit=TOOL_REPORT_TAIL_CHARS
+        )[-TOOL_REPORT_TAIL_CHARS:]
+        if scrubbed.complete and prior.complete
         else TAIL_WITHHELD
     )
     _scrubbed_tails.put(key, tail)
@@ -5753,11 +5797,12 @@ class _ShellCall:
         # reads them (review W1). Deliberately not pytest-aware: the scrub keeps
         # the unconditional `-p` mask, so a shown `-p no:<plugin>` can still be
         # erased from an echoed output tail (it fails closed).
-        self.masked_values = {
-            value
-            for part in self.parts
-            for value in (*records.masked_values(list(part.raw)), *part.hidden_values)
-        }
+        self.redactions = records.Redactions()
+        self.masked_values = _CallValues()
+        for part in self.parts:
+            aliases = records.masked_values(list(part.raw), results=self.redactions)
+            self.masked_values.update(aliases, part.hidden_values)
+            self.masked_values.earlier.update(aliases.earlier, part.hidden_values)
         self.masked = {
             piece
             for value in self.masked_values
@@ -6811,7 +6856,7 @@ class _ToolReportTally:
             if self._hash_identities:
                 identity = hashlib.sha256(identity.encode("utf-8", "replace")).hexdigest()
             self._remember_source(f"check:{identity}", call_id)
-            title = _check_line(words, call.parts[index].raw)
+            title = _check_line(words, call.parts[index].raw, results=call.redactions)
             self.runs.setdefault(identity, []).append(
                 {
                     "at": call.at,
@@ -6988,7 +7033,9 @@ class _ToolReportTally:
             )
             if self._hash_identities:
                 identity = hashlib.sha256(identity.encode("utf-8", "replace")).hexdigest()
-            title = call.parts[index].overflow_title or _command_line(words, call.parts[index].raw)
+            title = call.parts[index].overflow_title or _command_line(
+                words, call.parts[index].raw, results=call.redactions
+            )
             run = {
                 "at": call.at,
                 "record_id": call_id,

@@ -11,16 +11,503 @@ import argparse
 import itertools
 import json
 import random
+import shlex
+import time
 import unittest
+from collections import Counter
 from pathlib import Path
 from unittest.mock import patch
 from urllib.parse import quote
 
 from compass_runtime import project_context, records
+from compass_runtime.annotations import direction_review
 
 from .redaction_surfaces import SURFACES, predecessor, render, render_text, summary
 
 SNAPSHOT = Path(__file__).with_name("fixtures") / "redaction-verdicts.json"
+
+
+class ReaderJoins(unittest.TestCase):
+    def test_tail_does_not_reveal_an_earlier_word_after_a_long_mask_shrinks(self) -> None:
+        _, plant, parts = spelling("b00000")
+        for join, size in itertools.product(("\ufe0f", ", ", "\u3164"), (181, 520, 720)):
+            raw = plant + " --token" + join + "x" * size + " done"
+            for values in ([], ["unused"], ["done"]):
+                shown = project_context._scrubbed_tail(raw, values)
+                self.assertTrue(hidden(shown, parts))
+
+    def test_request_cache_respects_boundaries_policies_and_returned_copies(self) -> None:
+        _, plant, parts = spelling("b00000")
+        split = ["pytest", "-p", "no:demo"]
+        joined = ["pytest -p", "no:demo"]
+        expanded = ["cmd", "--client-secret", plant]
+        edge = "-" * 5
+        label = "PGP " + "PRIVATE KEY BLOCK"
+        armour = [
+            "cmd",
+            edge + "BEGIN",
+            *(label + edge).split(),
+            "Version:",
+            "Demo",
+            plant,
+            parts[1],
+            edge + "END",
+            *(label + edge).split(),
+        ]
+        for reverse in (False, True):
+            for words, other in (
+                (split, joined),
+                (split, split),
+                (expanded, expanded),
+                (armour, armour),
+            ):
+                results = records.Redactions()
+                for alternate in (reverse, not reverse, reverse):
+                    argv = other if alternate else words
+                    if words == armour and alternate:
+                        self.assertTrue(
+                            records.masked_values(argv, results=results)
+                            == records.masked_values(argv)
+                        )
+                        continue
+                    pytest = words == other == split and alternate
+                    full = words != expanded or alternate
+                    shown = records.mask_words(argv, results=results, pytest=pytest, expanded=full)
+                    self.assertTrue(shown == records.mask_words(argv, pytest=pytest, expanded=full))
+                    if words == expanded:
+                        raw = " ".join(argv)
+                        row = records.safe_text(raw, 4096, results=results, expanded=full)
+                        self.assertEqual(plant in row, not full)
+                        shown.clear()
+                        self.assertEqual(
+                            len(records.mask_words(argv, results=results, expanded=full)), len(argv)
+                        )
+
+    def test_parsed_call_shares_the_recognition_with_its_title(self) -> None:
+        _, plant, parts = spelling("b00000")
+        raw = "pytest --token\ufe0f" + plant
+        with patch.object(records, "_recognize", wraps=records._recognize) as scan:
+            call = project_context._ShellCall(1.0, "/w", {"command": raw})
+            part = call.parts[0]
+            title = project_context._check_line(part.words, part.raw, results=call.redactions)
+            self.assertTrue(hidden(title, parts))
+            self.assertEqual(sum(c.args[0] == raw for c in scan.call_args_list), 1)
+
+    def test_collapsed_joins_leave_no_partial_stem(self) -> None:
+        _, plant, parts = spelling("b00000")
+        for gap, tag in itertools.product(
+            ("\u200b" * 5, "\u200b" * 20, "\0" * 5),
+            (" <header> ", " <b> ", " <i> <b> ", ' <span class="a"> '),
+        ):
+            raw = "Use --token" + gap + tag + plant + " end."
+            self.assertTrue(hidden(records.mask_prose(raw), parts))
+
+    def test_both_joined_operands_survive_cursor_advancement_privately(self) -> None:
+        _, _, (a, b, _) = spelling("b00000")
+        for gap, sep in itertools.product(
+            ("\ufe0f", " , ", "\u3164"), (" ", "\r\n", " && sudo env X=1 cmd ")
+        ):
+            raw = "cmd --token" + gap + a + sep + "--secret" + gap + b
+            for shown in render(raw, a + " " + b).values():
+                self.assertTrue(hidden(shown, (a, b)))
+
+    def test_each_nested_operand_can_be_echoed_alone(self) -> None:
+        _, _, (a, b, c) = spelling("b00000")
+        for first, comma in itertools.product(("", "null", a), ("%2C", "%252C")):
+            for n in (4, 64, 128):
+                bodies = [first + comma + b + str(i) for i in range(n)]
+                raw = "pytest " + comma.join("password%3D" + body for body in bodies)
+                aliases = records.masked_values(raw.split())
+                self.assertLess(sum(map(len, aliases)), len(raw) * 20)
+                for body in bodies:
+                    for echo in (body, body.replace(comma, ",")):
+                        self.assertTrue(hidden(project_context._scrubbed_tail(echo, aliases), (b,)))
+        for join, sep, quote_char in (("\0", "/", ""), (",", ",", ""), ("\u200b", ",", '"')):
+            raw = "cmd --token" + join + quote_char + a + sep + "--password" + join + c + quote_char
+            aliases = records.masked_values(raw.split())
+            for part in (a, c):
+                self.assertTrue(hidden(records.scrub_values(part, aliases), (part,)))
+
+    def test_unwrapped_bracket_echo_is_independent_of_tag_skipping(self) -> None:
+        _, plant, parts = spelling("b00000")
+        for prefix, body in itertools.product(
+            ("-p = ", "--token , ", "--token\u200b"), (plant, "123" + plant, plant + "!")
+        ):
+            raw = "cmd " + prefix + "<" + body + ">;"
+            for shown in render(raw, body).values():
+                self.assertTrue(hidden(shown, parts))
+
+    def test_examples_and_connectives_keep_their_surface_specific_visibility(self) -> None:
+        def visibility(raw: str, word: str) -> str:
+            shown = list(render(raw, word).values())
+            words = raw.split()
+            shown.extend(
+                (
+                    project_context._command_line(words),
+                    project_context._check_line(words),
+                    project_context._scrubbed_tail(word, records.masked_values(words)),
+                )
+            )
+            return "".join(str(int(word in text)) for text in shown)
+
+        for tag in ("<your-token>", "<your_token>", "<token>"):
+            self.assertEqual(
+                visibility("Use --token\u200b " + tag + " here", "here"), "00011011111"
+            )
+        for example in ("<your-token>", "<b>example</b>"):
+            raw = "Use --token, " + example + " here"
+            for shown in list(render(raw, "here").values())[:7]:
+                self.assertTrue(
+                    example in shown and "here" in shown and records.SECRET_MARKER not in shown
+                )
+        self.assertEqual(
+            visibility("Use --token = <your-token> here", "<your-token>"), "00000011111"
+        )
+        for join, bit in ((", ", "1"), (" , ", "0"), (" , = ", "1")):
+            self.assertEqual(visibility("Use --token" + join + "then say done", "then"), bit * 11)
+            self.private("--token" + join)
+
+    def test_flag_lists_leave_ordinary_words_readable(self) -> None:
+        for line, count in (
+            ("Use --auth, --cookie, or neither", 0),
+            ("pass --token, --verbose and --json to it", 0),
+            ("The flags --token, --password and --secret are masked", 2),
+            ("It reads --token, then --config, then the file", 0),
+        ):
+            for shown in (records.redact_secrets(line), direction_review(line, 4096)[0]):
+                self.assertEqual(shown.count(records.SECRET_MARKER), count)
+
+    def test_shortening_a_direction_cannot_publish_its_clipped_suffix(self) -> None:
+        _, plant, _ = spelling("b00000")
+        for n in (511, 513):
+            raw = (
+                "x\u200cy --to\u200bken\v%22="
+                + "word " * n
+                + plant
+                + "\\u0022"
+                + plant
+                + ";See: --secret\x1b[31m--password\f%27\U000e0020 "
+                + plant
+                + "\u200b"
+            )
+            text, clipped, _ = direction_review(raw, 4096)
+            self.assertFalse(plant in text)
+            self.assertTrue(clipped)
+
+    def test_direction_keeps_both_cleanups_of_the_collapsed_words(self) -> None:
+        _, plant, parts = spelling("b00000")
+        wide = "".join(chr(ord(c) + 0xFEE0) for c in "--token")
+        for flag, tag, n in itertools.product(
+            (wide, "--to&#107;en", "--to%6Ben"), ("<b>", "<!-- x -->"), (505, 511, 512, 513, 520)
+        ):
+            raw = "Use " + flag + tag + " " + "z" * n + plant + " now"
+            for shown in (records.mask_prose(raw, direction=True), direction_review(raw, 4096)[0]):
+                self.assertTrue(hidden(shown, parts), n)
+        for comma in ("%2C", "%252C"):
+            raw = "cmd --api-key<b>\x85a1" + comma + " " + plant
+            for shown in (records.mask_prose(raw, direction=True), direction_review(raw, 4096)[0]):
+                self.assertTrue(hidden(shown, parts))
+
+    def test_output_retains_the_independent_command_scrub(self) -> None:
+        _, plant, parts = spelling("b00000")
+        label = "Authorization:"
+        call = project_context._ShellCall(1.0, "/w", {"command": "pytest --password " + label})
+        for tag, padding in itertools.product(("<b>", "<!-- x -->"), (0, 179, 180, 181)):
+            raw = (
+                "x" * padding + " Use --token\ufe0f" + tag + " " + label + "\r\n" + plant + " times"
+            )
+            for values in ([label], call.masked_values, [label, label[:-1], plant[:6]]):
+                self.assertTrue(hidden(project_context._scrubbed_tail(raw, values), parts))
+
+    def test_output_keeps_fragments_private_when_command_aliases_change(self) -> None:
+        # Each template varies the command-derived aliases as well as the scrubbed line.
+        templates = (
+            '\n--to\u200bken<span class="a">\v{0}&#59;{1}\u200b https://user: {2}\r\nnext line',
+            "Use --secret%22{0}%252C{1}<b>{2},sshpass --TOKEN<a href='q'>\r\n\u2060%2C{3}<b>{4}&b=csudo cmd Authorization: Bearer \0=/<br/>{5}&#59;{6})",
+            '; Authorization:Bearer\n\\"\r\n{0} | catx\u200cy --t<b>ok</b>en\x1b--to\u200bken=\r{1}\x1b[0m{2} && ls -la',
+            "curl https://user:{0}'{1}<b>{2})curl --to\u200bken\x85<b> {3},{4}\u200bcmd pass%77ord=\ufeff--api-key={5}%27{6}</b>",
+            ", --cookie\r{0}'{1}!grep X-Api-Key: <a href='q'>{2} done, password%3D\u200b--token\x07<!-- x --><span class=\"a\"></b>{3}\\u0022{4},{5} done",
+            ", --TOKEN</b>\ufeff\ufeff\r\n"
+            + "a" * 513
+            + "{0}%2C{1} {2}!cmd --TOKEN --api-key{3}'{4}%252C{5};",
+            'sudo cmd Set-Cookie: sid=<b> <span class="a">{0} done --t<b>ok</b>en=\t{1} {2}"{3} done',
+        )
+        for i, template in enumerate(templates):
+            rng = random.Random(i)
+            fragments = ["".join(rng.choices("bcdfghjkmnpqrstvwxz", k=10)) for _ in range(7)]
+            if i == 6:
+                fragments[0] = fragments[0][:6].title() + str(42)
+                fragments[1] = fragments[1][:9] + str(8)
+                fragments[2] = "".join(rng.choices("0123456789abcdef", k=32))
+                fragments[3] = fragments[3][:6] + str(5)
+            raw = template.format(*fragments)
+            try:
+                words = shlex.split(raw)
+            except ValueError:
+                words = raw.split()
+            values = records.masked_values(words)
+            tail = project_context._scrubbed_tail(raw, values)
+            self.assertTrue(hidden(tail, tuple(fragments)), i)
+
+    def test_published_titles_keep_the_joined_cue(self) -> None:
+        _, plant, parts = spelling("b00000")
+        wide = "".join(chr(ord(c) + 0xFEE0) for c in "--token")
+        cues = (
+            "-p = Authorization:",
+            "--token\ufe0fAuthorization:",
+            "--token,--password",
+            "--token,--secret,--password",
+            "--token,password=",
+            "--token\U000e0020--secret",
+            "'--to\u200bken<b>'",
+            "--to\u200bken\\<b\\>",
+            wide + "\u200c--password",
+            "'--to%6Ben<b>'",
+        )
+        for launch, cue, size in itertools.product(
+            ("pytest", "env pytest", "sudo pytest"), cues, (0, 511, 512, 513, 520)
+        ):
+            raw = " ".join((launch, cue, "x" * size + plant))
+            call = project_context._ShellCall(1.0, "/w", {"command": raw})
+            part = call.parts[0]
+            for publish in (project_context._check_line, project_context._command_line):
+                title = publish(part.words, part.raw, results=call.redactions)
+                for shown in (title, records.redact_secrets(title)):
+                    self.assertTrue(hidden(shown, parts), (launch, cues.index(cue), size))
+
+    def private(self, prefix: str, suffix: str = "", *, value: str = "") -> None:
+        _, plant, parts = spelling("b00000")
+        raw = "cmd " + prefix + (value or plant) + suffix
+        for surface, shown in render(
+            raw, (value or plant) + (suffix if suffix == ".log" else "")
+        ).items():
+            with self.subTest(surface=surface):
+                self.assertTrue(hidden(shown, parts))
+        words = raw.split()
+        self.assertFalse(any(part in project_context._command_line(words) for part in parts))
+
+    def test_a_reader_keeps_joined_words_beside_invisible_flag_joins(self) -> None:
+        neighbour = "👩\u200d💻 x\u200cy"
+        for point in (
+            0xFE00,
+            0xFE0F,
+            0xE0100,
+            0xE01EF,
+            0xE0020,
+            0xE007F,
+            0x115F,
+            0x1160,
+            0x3164,
+            0xFFA0,
+        ):
+            for flag in ("--token", "-p"):
+                with self.subTest(point=point, short=len(flag) == 2):
+                    self.private(neighbour + " " + flag + chr(point))
+                    _, plant, _ = spelling("b00000")
+                    raw = neighbour + " " + flag + chr(point) + plant
+                    self.assertTrue(records.redact_secrets(raw).startswith(neighbour))
+                    cut = records.redact_secrets(raw).index(records.SECRET_MARKER) + 1
+                    self.assertTrue(records.redact_clip(raw, cut).endswith(records.SECRET_MARKER))
+
+    def test_a_reader_can_mix_breaks_controls_and_separate_arguments(self) -> None:
+        for i, join in enumerate(
+            (
+                "-p\t=\n",
+                "--token\0 =",
+                "-p\u200c\t=",
+                "-p\t=\u200b",
+                "--token = ",
+                "--token , ",
+                "--token=\t",
+                "--token , = , ",
+                "--token $ref --password=\t",
+            )
+        ):
+            with self.subTest(join=i):
+                self.private(join)
+
+    def test_a_reader_keeps_an_ordinary_git_option_and_its_operand(self) -> None:
+        for i, gap in enumerate((" ", "\t", "\n", "\r\n", "\x1b[0m ", "\x1b[0m")):
+            with self.subTest(gap=i):
+                raw = "git log -p" + gap + "history"
+                self.assertFalse(records._lex(records._cue_view(raw), []))
+                # The older word pass always masks a plain -p operand,
+                # even for git. Keep every previously readable surface.
+                if gap.endswith("m "):
+                    self.readable(raw, "history")
+                elif not gap.endswith("m"):
+                    for name, shown in render_text(raw, 4096).items():
+                        if name not in ("model", "direction"):
+                            self.assertTrue("history" in shown)
+                else:
+                    self.assertTrue(
+                        "history"
+                        in records.scrub_values("history", records.masked_values(raw.split()))
+                    )
+
+    def readable(self, raw: str, needle: str) -> None:
+        words = raw.split()
+        for i, shown in enumerate(
+            (
+                *render_text(raw, 4096).values(),
+                " ".join(records.mask_words(words)),
+                project_context._command_line(words),
+                records.scrub_values("echo " + needle, records.masked_values(words)),
+            )
+        ):
+            with self.subTest(index=i):
+                self.assertTrue(needle in shown)
+
+    def test_a_reader_can_search_for_a_header_and_still_hide_a_real_header(self) -> None:
+        self.readable("grep 'Authorization:' access.log", "access.log")
+        # Even in a search, a scheme and operand still meet the base
+        # header rule. Do not create a filename exemption.
+        raw = "grep Authorization: Bearer access.log"
+        self.assertFalse(records._lex(records._cue_view(raw), []))
+        self.assertTrue(
+            all("access.log" not in shown for shown in render(raw, "access.log").values())
+        )
+        self.private("Authorization: Bearer ", ".log")
+        self.private("grep Authorization: Bearer ", ".log")
+
+    def test_a_reader_can_use_spaced_tags_and_keep_the_word_after_a_placeholder(self) -> None:
+        for i, tag in enumerate(
+            (
+                " <header> ",
+                ",<header> ",
+                '<span class="a"> ',
+                "<!-- x --> ",
+                "<b > ",
+                "<b><i> ",
+                "<b> <i> ",
+            )
+        ):
+            with self.subTest(tag=i):
+                self.private("--token\u200c" + tag)
+        self.readable("Use --token <your-token> here", "here")
+        raw = "Use --token\u200b <your-token> here"
+        for name in ("model", "direction", "words", "echo"):
+            self.assertTrue("here" in render(raw, "here")[name])
+
+    def test_a_reader_can_quote_several_words_or_punctuate_a_bracketed_argument(self) -> None:
+        _, _, parts = spelling("b00000")
+        body = " ".join(parts)
+        self.private("--token\u200b<", ">;")
+        for delimiter in ("'", '"'):
+            raw = "cmd --token\u200b" + delimiter + body + delimiter
+            for words in (raw.split(), ["cmd", raw[4:]]):
+                self.assertTrue(hidden(" ".join(records.mask_words(words)), parts))
+                for echo in (*parts, body):
+                    self.assertTrue(
+                        hidden(records.scrub_values(echo, records.masked_values(words)), parts)
+                    )
+            for shown in render_text(raw, 4096).values():
+                self.assertTrue(hidden(shown, parts))
+
+    def test_a_reader_keeps_the_last_nested_flag_and_long_comma_tail_private(self) -> None:
+        for n in (511, 512, 513, 2048):
+            _, plant, _ = spelling("b00000")
+            self.private("--password ,", value="a" * n + plant)
+            for i, prefix in enumerate(
+                (
+                    "--token\0" + "," * n + "/--token\0",
+                    "--token\0," + "a" * n + "/--token\0",
+                    "--token ,/--token\0" + "a" * n + "/--token\0",
+                )
+            ):
+                with self.subTest(length=n, form=i):
+                    self.private(prefix)
+
+    def test_a_reader_keeps_empty_and_null_pieces_and_inner_quotes_private(self) -> None:
+        _, plant, parts = spelling("b00000")
+        for leading in ("", "null", parts[0], plant):
+            for delimiter in ("", '"'):
+                for gap in ("%252C", "%27"):
+                    body = leading + gap + plant
+                    with self.subTest(
+                        first=len(leading), outer=bool(delimiter), comma=len(gap) == 5
+                    ):
+                        for echo in (body, leading + ("," if len(gap) == 5 else "'") + plant):
+                            for name, shown in render(
+                                "Before. password%3D" + delimiter + body + delimiter + " Done.",
+                                echo,
+                            ).items():
+                                with self.subTest(surface=name):
+                                    self.assertTrue(hidden(shown, parts))
+                                    if name != "echo":
+                                        self.assertTrue("Done." in shown)
+
+    def test_a_reader_can_echo_each_compound_operand_sharing_one_end(self) -> None:
+        _, _, (a, b, c) = spelling("b00000")
+        cue = "password%3D"
+        for gap in (" ", "%252C"):
+            body = a + "%252C" + b
+            raw = cue + c + gap + cue + body
+            words = ["cmd", raw]
+            values = records.masked_values(words)
+            for shown in (
+                records.redact_secrets(raw),
+                " ".join(records.mask_words(words)),
+                records.scrub_values(body, values),
+                records.scrub_values(a + "," + b, values),
+            ):
+                self.assertTrue(hidden(shown, (a, b)))
+
+        # A middle value must end before the following cue, even if
+        # the decoded comma also belongs to the enclosing operand.
+        gap = "%252C"
+        bodies = [gap.join((a + str(i), b + str(i))) for i in range(4)]
+        values = records.masked_values(["cmd", gap.join(cue + body for body in bodies)])
+        for body in bodies:
+            for echo in (body, body.replace(gap, ",")):
+                self.assertTrue(hidden(records.scrub_values(echo, values), (a, b)))
+
+    def test_a_reader_gets_equal_masks_after_wide_and_plain_flags(self) -> None:
+        flag = "--token"
+        for name in (flag, "".join(chr(ord(c) + 0xFEE0) for c in flag)):
+            for join in (" ", "\u200b"):
+                self.private(name + join)
+
+    def test_a_reader_can_double_nested_commands_without_copying_each_suffix(self) -> None:
+        _, plant, parts = spelling("b00000")
+        for unit in (",", '<b title="a"> ', "/--token\0", '"x" --token\0'):
+            elapsed = []
+            for n in (128, 256):
+                raw = "cmd --token\0" + unit * n + plant
+                start = time.process_time()
+                values = records.masked_values(raw.split())
+                self.assertTrue(hidden(records.redact_secrets(raw), parts))
+                self.assertTrue(hidden(records.scrub_values(plant, values), parts))
+                elapsed.append(time.process_time() - start)
+                self.assertLess(sum(map(len, values)), 20 * len(raw))
+            self.assertLess(elapsed[1], 3 * elapsed[0] + 0.1)
+
+    def test_a_reader_can_split_words_after_an_earlier_rejected_option(self) -> None:
+        self.private("--token=$ref/--password\0")
+        self.private("--token=\t")
+        self.private('--token\u200b"first ', '"')
+
+    def test_a_reader_gets_one_recognition_per_input_across_surfaces(self) -> None:
+        _, plant, parts = spelling("b00000")
+        raw = "cmd --token\u200b" + plant
+        words = raw.split()
+        with patch.object(records, "_recognize", wraps=records._recognize) as scan:
+            result = records.Redactions()
+            for shown in (
+                records.redact_secrets(raw, results=result),
+                records.redact_clip(raw, 4096, results=result),
+                records.safe_text(raw, 4096, results=result),
+                records.mask_prose(raw, results=result),
+                direction_review(raw, 4096, results=result)[0],
+                records.redact_output(raw, raw, results=result),
+                " ".join(records.mask_words(words, results=result)),
+                records.scrub_values(plant, records.masked_values(words, results=result)),
+                project_context._command_line(words, results=result),
+            ):
+                self.assertTrue(hidden(shown, parts))
+            counts = Counter(call.args[0] for call in scan.call_args_list)
+            self.assertEqual(counts[raw], 1)
+            self.assertEqual(max(counts.values()), 1)
 
 
 class CorpusTest(unittest.TestCase):
@@ -208,7 +695,7 @@ class CorpusTest(unittest.TestCase):
             left, right = "!".join(sequence[:2]), "!".join(sequence[1:])
             for old, new in ((left, right), (right, left)):
                 words = ["cmd", "--token", old, "password%3D" + new]
-                values = records.masked_values(words)
+                values: list[str] = records.masked_values(words)
                 self.assertTrue(old in values and new in values)
                 self.assertTrue(
                     hidden(records.redact_title(words, records.mask_words(words), 4096), parts)

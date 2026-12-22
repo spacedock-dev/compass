@@ -20,7 +20,7 @@ import unicodedata
 from array import array
 from bisect import bisect_left, bisect_right
 from datetime import UTC, datetime
-from functools import lru_cache
+from functools import cached_property, lru_cache
 from html.entities import html5
 from typing import TYPE_CHECKING, Any, Final, NamedTuple, Protocol
 from urllib.parse import unquote, urlsplit
@@ -818,8 +818,9 @@ _SECRET_CHARACTER_EVIDENCE: Final = re.compile(r"[A-Z0-9]")
 _OPENAI_GLUED_IDENTIFIER: Final = re.compile(r"[a-z][a-z0-9]*(?:[-_][a-z][a-z0-9]*)+[-_]?")
 _OPENROUTER_BODY: Final = re.compile(r"or-v1-[0-9a-f]{64}")
 
-# The literal every shape opens with, scanned with `in` before the alternation
-# runs. `str.__contains__` is a C substring search and the alternation is not,
+# The literal every shape opens with, checked before the alternation
+# runs. Short rows use the same hints grouped by first character.
+# `str.__contains__` is a C substring search and the alternation is not,
 # and nearly all published text carries none of these: on a 140-character line
 # the gated path adds 1.8 us to `safe_text` where the bare substitution adds
 # 21.5 us, and on a 2,000-character observer blob 28 us against 302 us
@@ -2134,6 +2135,11 @@ def _request_matches(text: str) -> Iterator[_SecretSpan]:
         yield from _cookies(text)
 
 
+# Without a delimiter only a standalone scheme or netrc password
+# can start a contextual body. Prefix searches above this gate still run.
+_CONTEXT_WORDS = ("password", "bearer", *_names("scheme", "basic", "token"))
+
+
 def _secret_matches(
     text: str,
     *,
@@ -2175,6 +2181,10 @@ def _secret_matches(
     # Independent streams retain a cue enclosing a prefix and non-prefix
     # credentials crossing another shape's cap. Restart rejected candidates as
     # before, while accepted unbounded spans are traversed only once per shape.
+    if not any(map(text.__contains__, (":", "=", "%", "-", ","))) and not any(
+        map(_credential_name_lower(text).__contains__, _CONTEXT_WORDS)
+    ):
+        return found
     for pattern in _OVERLAP_CONTEXT_RES:
         pos = 0
         while (match := pattern.search(text, pos)) is not None:
@@ -2579,14 +2589,235 @@ _FORM_SEPARATOR = re.compile(rf"{_AUTH_NAME}:([ +]*+)[\w.-]++([ +]++)")
 _OPERAND_END = re.compile(r"""[\s"'\x60,;&)}<]""")
 
 
-def _cue_matches(text: str, *, inner: list[tuple[str, str]] | None = None) -> list[_SecretSpan]:
+# Zero-width admission leaves each inner opener eligible even if an outer
+# candidate fails, reaches its cap or shares the same end.
+_LEX_OPEN = re.compile(
+    rf"(?=(?P<flag>(?<![\w-])(?:{_FLAG_NAME}|{_ADDITIONAL_FLAG}|-p))"
+    rf"|(?P<assignment>(?<![\w])(?i:{_alternatives(_ASSIGN_SUFFIXES)})[\"']?[ \t]*+[=:][ \t]*+)"
+    rf"|(?P<prefix>{_alternatives(_LEGACY_OPENERS)}))"
+)
+_LEX_JOIN = re.compile(r"[ \t\n=,]++")
+_LEX_STOP = re.compile(r"""[\s"'\x60,;&)|]""")
+_ODD_JOIN = re.compile(rf"[{_ODD_BREAK}]")
+_LEX_QUOTE_END = {q: re.compile("[" + q + "\n]") for q in "'\""}
+
+
+_ANGLE_WORD = re.compile(r"</?[a-zA-Z][a-zA-Z0-9_-]*+/?+>")
+
+
+def _compound_range(view: _CueView, at: int) -> tuple[int, int] | None:
+    text = view.text
+    # An encoded comma or quote can be the first unit, or follow
+    # a null-like piece rejected by the scalar recognizer.
+    if not view.layers or at >= len(text):
+        return None
+    # A serialized opening quote frames the field. Treating it as an
+    # empty first piece would eat both quotes on a second rendering.
+    if text[at] == '"' and view(at, at + 1) == r"\"":
+        return None
+    quoted = text[at] in "'\"" and not view.escaped_delimiter(at)
+    first = at + quoted
+    stop = _OPERAND_END.search(text, first, first + 513)
+    if not stop or not view.escaped_delimiter(stop.start()):
+        return None
+    last = view.operand_end(stop.start())
+    if last <= stop.end() or (quoted and not text.startswith(text[at], last)):
+        return None
+    if not view.compound_operand(first, stop.start()):
+        return None
+    if (
+        not quoted
+        and text[first : stop.start()]
+        and not _CODE_VALUE_RE.match(text[first : stop.start()])
+    ):
+        return None
+    return first, last
+
+
+def _joined_start(
+    view: _CueView,
+    candidate: re.Match[str],
+    found: list[_SecretSpan],
+    inner: list[tuple[str, str]] | None,
+) -> int | None:
+    text, raw = view.text, view.raw
+    at = candidate.end("flag")
+    join = _LEX_JOIN.match(text, at)
+    first = join.end() if join else at
+    left = view.interval(at - 1, at)[1]
+    right = view.interval(first, first + 1)[0] if first < len(text) else len(raw)
+    gap = raw[left:right]
+    # A complete empty option before a separate comma terminates the
+    # argument. A split equals with an owed value still counts as a join.
+    if gap == "= " and candidate["flag"].lower() not in _PRIMARY_FLAGS:
+        return None
+    if not gap or re.match(r"= +,", gap):
+        return None
+    syntax = text[at:first]
+    hidden = gap != syntax and bool(
+        _HIDDEN_CHARS_RE.search(gap) or re.search("[\\u115f\\u1160\\u3164\\uffa0]", gap)
+    )
+    if candidate["flag"] == "-p":
+        # A complete colour reset is formatting. An isolated ESC
+        # still carries join evidence.
+        if raw.startswith("\x1b[0m", left):
+            return None
+        if not (
+            hidden or _ODD_JOIN.search(gap) or ("=" in syntax and len(syntax) > 1 and gap != "= ")
+        ):
+            return None
+    elif not (
+        hidden
+        or "," in syntax
+        or ("=" in syntax and len(syntax) > 1)
+        or view(*candidate.span("flag")) != candidate["flag"]
+    ):
+        return None
+    # Only the new join is optional. The independent word and scalar
+    # passes still see the original punctuation and every later cue.
+    if gap in (", ", " , = ", " = ") and text.startswith(
+        ("<your-token>", "<your_token>", "<token>"), first
+    ):
+        return None
+    if gap in (", ", " , = ") and re.match(
+        r"(?:then\b|or neither\b|--[\w-]+(?:, | and | or | "
+        rf"{re.escape(unicodedata.normalize('NFKC', _SECRET_MARKER))}))",
+        text[first : first + 128],
+    ):
+        return None
+    if gap == ", <b>" and re.match(r"[^<>\s]+</b>(?:\s|$)", raw[right : right + 256]):
+        return None
+    if "<" in gap:
+        # An angle word may itself be the operand, including when
+        # punctuation rather than whitespace follows it.
+        for start, end in _markup_spans(gap):
+            found.append(_secret_span(left + start, left + end, _SECRET_MARKER, contextual=True))
+            if inner is not None:
+                inner.append((gap[start + 1 : end - 1], _SECRET_MARKER))
+        if not hidden:
+            return None
+    if inner is not None and (bracket := re.compile(r"<([^<>\s]++)>").match(text, first)):
+        inner.append((view(*bracket.span(1)), _SECRET_MARKER))
+    while hidden and (tag := _ANGLE_WORD.match(text, first)):
+        start, end = view.interval(*tag.span())
+        found.append(_secret_span(start, end, _SECRET_MARKER, contextual=True))
+        if inner is not None:
+            inner.append((raw[start + 1 : end - 1], _SECRET_MARKER))
+        if tag[0].lower().startswith("<your-") or tag[0].lower() in ("<your_token>", "<token>"):
+            return None
+        first = tag.end()
+        after = _LEX_JOIN.match(text, first)
+        if after:
+            first = after.end()
+    if first >= len(text) or ("\n" in syntax and "," in syntax and not hidden):
+        return None
+    return first
+
+
+def _join_echoes(
+    view: _CueView,
+    runs: dict[int, list[tuple[int, int]]],
+    found: list[_SecretSpan],
+    inner: list[tuple[str, str]] | None,
+) -> None:
+    for end, starts in runs.items():
+        first, last = view.interval(starts[0][1], end)
+        found.append(_secret_span(first, last, _SECRET_MARKER, contextual=True))
+        if inner is None:
+            continue
+        for i, (_, start) in enumerate(starts):
+            stop = end
+            if i + 1 < len(starts):
+                stop = starts[i + 1][0]
+                if stop > start and view.text[stop - 1] in ",/":
+                    stop -= 1
+            if start >= stop:
+                continue
+            source = view(start, stop)
+            decoded = view.before_fold(start, stop)
+            inner.append((source, _SECRET_MARKER))
+            if decoded != source:
+                inner.append((decoded, _SECRET_MARKER))
+            if " " in source:
+                inner.extend((word, _SECRET_MARKER) for word in source.split())
+
+
+def _lex(view: _CueView, inner: list[tuple[str, str]] | None) -> list[_SecretSpan]:
+    text = view.text
+    found: list[_SecretSpan] = []
+    # First and adjacent starts suffice for a run of nested flags. Never
+    # materialize each remaining suffix just to register a bare echo.
+    runs: dict[int, list[tuple[int, int]]] = {}
+    bare_end = 0
+    for candidate in _LEX_OPEN.finditer(text):
+        if candidate["prefix"]:
+            match = _OVERLAP_PREFIX_RE.match(text, candidate.start())
+            if match and (marked := _mark_secret(match)):
+                prefix = _secret_span(*match.span(), marked)
+                first, last = view.interval(prefix.body_first, prefix.body_last)
+                if view(*match.span()) != match[0]:
+                    found.append(_secret_span(first, last, _SECRET_MARKER))
+            continue
+        if candidate["assignment"]:
+            if compound := _compound_range(view, candidate.end("assignment")):
+                first, last = compound
+                runs.setdefault(last, []).append((candidate.start(), first))
+            continue
+        start = _joined_start(view, candidate, found, inner)
+        if start is None:
+            continue
+        first = start
+        if text[first] in "'\"":
+            stop = _LEX_QUOTE_END[text[first]].search(text, first + 1)
+            if stop is None or text[stop.start()] == "\n":
+                continue
+            first += 1
+            last = stop.start()
+        else:
+            if first >= bare_end:
+                stop = _LEX_STOP.search(text, first)
+                bare_end = stop.start() if stop else len(text)
+            last = bare_end
+        # A comma operand can continue past the scalar cap. Preserve a
+        # terminal exclamation outside the part that was already covered.
+        if (
+            last - first > 512
+            and text[last - 1] == "!"
+            and "," in text[candidate.end("flag") : first]
+        ):
+            last -= 1
+        if last <= first or _CODE_VALUE_RE.match(
+            text[first : min(first + 512, last)].strip().strip("'\"")
+        ):
+            continue
+        runs.setdefault(last, []).append((candidate.start(), first))
+    _join_echoes(view, runs, found, inner)
+    return found
+
+
+def _cue_matches(
+    text: str,
+    *,
+    legacy_only: bool = False,
+    inner: list[tuple[str, str]] | None = None,
+    joined: list[_SecretSpan] | None = None,
+    aliases: list[tuple[str, str]] | None = None,
+) -> list[_SecretSpan]:
     encoded = ("%" in text or "\\" in text or "&" in text) and _CUE_ENCODED.search(text)
-    if not encoded and not (not text.isascii() and _CUE_TRIGGER.search(text)):
+    transformed = encoded or (not text.isascii() and _CUE_TRIGGER.search(text))
+    if not transformed and "--" not in text and "-p" not in text:
         return []
     view = _cue_view(text)
-    if view.text == text:
-        return []
-    found = _discover_cues(view, inner)
+    found: list[_SecretSpan] = []
+    if not legacy_only:
+        if joined is None:
+            found.extend(_lex(view, inner))
+            aliases = inner
+        else:
+            joined.extend(_lex(view, aliases))
+    if not transformed or view.text == text:
+        return found
+    found.extend(_discover_cues(view, inner, aliases))
     # A tag can hold a second cue which the visible stream never sees.
     # Their interiors are disjoint, so each is inspected at most once.
     for first, last in view.events():
@@ -2596,7 +2827,7 @@ def _cue_matches(text: str, *, inner: list[tuple[str, str]] | None = None) -> li
                 _secret_span(
                     first + s.body_first, first + s.body_last, _SECRET_MARKER, contextual=True
                 )
-                for s in _discover_cues(attribute, inner)
+                for s in _discover_cues(attribute, inner, aliases)
             )
     return found
 
@@ -2685,7 +2916,11 @@ def _new_cue(view: _CueView) -> bool:
     return False
 
 
-def _discover_cues(view: _CueView, inner: list[tuple[str, str]] | None) -> list[_SecretSpan]:
+def _discover_cues(
+    view: _CueView,
+    inner: list[tuple[str, str]] | None,
+    aliases: list[tuple[str, str]] | None = None,
+) -> list[_SecretSpan]:
     plain = view.text
     mixed_form = False
     if "+" in plain and _may_wrap_header(plain):
@@ -2711,6 +2946,7 @@ def _discover_cues(view: _CueView, inner: list[tuple[str, str]] | None) -> list[
     matches.extend(_curl_secret_matches(plain, source_slice=view))
     intervals = []
     tails: dict[int, int] = {}
+    adjacent: dict[int, list[tuple[int, int]]] = {}
     for span in matches:
         start, end = span.body_first, span.body_last
         if end <= start:
@@ -2727,8 +2963,20 @@ def _discover_cues(view: _CueView, inner: list[tuple[str, str]] | None) -> list[
             # Keep the individual echo and one enclosing operand per
             # literal boundary. Copying every suffix squares argv storage.
             tails[extended] = min(start, tails.get(extended, start))
+            if aliases is not None:
+                adjacent.setdefault(extended, []).append((start, span.first))
         intervals.append((start, end))
     found = []
+    if aliases is not None:
+        for end, starts in adjacent.items():
+            if len(starts) < 2:
+                continue
+            stop = end
+            for start, cue_at in sorted(starts, reverse=True):
+                if start < stop:
+                    aliases.append((view(start, stop), _SECRET_MARKER))
+                    aliases.append((view.before_fold(start, stop), _SECRET_MARKER))
+                stop = cue_at - int(cue_at > 0 and view.escaped_delimiter(cue_at - 1))
     for start, end in itertools.chain(intervals, ((a, b) for b, a in tails.items())):
         first, last = view.interval(start, end)
         found.append(_secret_span(first, last, _SECRET_MARKER, contextual=True))
@@ -2833,6 +3081,8 @@ def _marked_parts(
 
 def _write_marked(text: str, found: list[_SecretSpan]) -> str:
     """Replace overlapping matches without restoring a body from another match's head or tail."""
+    if not found:
+        return text
     return "".join(part for part, _, _ in _marked_parts(text, found))
 
 
@@ -3021,6 +3271,21 @@ def _inline_secret_matches(
     return found
 
 
+def _short_hints(names: tuple[str, ...]) -> re.Pattern[str]:
+    # Grouping literal hints by initial saves a Python call per spelling
+    # on short rows. Longer logs still benefit from C substring searches.
+    return re.compile(
+        "|".join(
+            re.escape(first) + _alternatives(name[1:] for name in group)
+            for first, group in itertools.groupby(sorted(set(names)), key=lambda name: name[0])
+        )
+    )
+
+
+_SHORT_OPENERS = _short_hints(_SECRET_HINTS)
+_SHORT_CUES = _short_hints(_SECRET_CUE_HINTS)
+
+
 def _needs_secret_scan(text: str) -> bool:
     scheme = text.find("://")
     if scheme != -1 and ("@" in text or ":" in text[scheme + 3 :]):
@@ -3029,15 +3294,17 @@ def _needs_secret_scan(text: str) -> bool:
         return True
     if len(text) < _SECRET_MIN_CHARS:
         return False
-    if any(hint in text for hint in _SECRET_HINTS):
-        return True
-    lowered = _credential_name_lower(text)
-    if any(hint in lowered for hint in _SECRET_CUE_HINTS):
+    if len(text) <= 128:
+        if _SHORT_OPENERS.search(text) or _SHORT_CUES.search(_credential_name_lower(text)):
+            return True
+    elif any(map(text.__contains__, _SECRET_HINTS)) or any(
+        map(_credential_name_lower(text).__contains__, _SECRET_CUE_HINTS)
+    ):
         return True
     if "%" not in text:
         return False
     decoded = _credential_name_lower(unquote(text))
-    return any(hint in decoded for hint in _SECRET_CUE_HINTS)
+    return any(map(decoded.__contains__, _SECRET_CUE_HINTS))
 
 
 # One forward pass tracks curl until a command boundary. Starting a new search
@@ -3186,7 +3453,78 @@ def _curl_secret_matches(
     return found
 
 
-def redact_secrets(text: str) -> str:
+class _Recognition:
+    def __init__(self, text: str, *, earlier: bool = False) -> None:
+        self.text = text
+        self.inner: list[tuple[str, str]] = []
+        self.mapped: list[_SecretSpan] = []
+        self.earlier: _Recognition | None = None
+        if not earlier:
+            joined: list[_SecretSpan] = []
+            aliases: list[tuple[str, str]] = []
+            mapped = _cue_matches(text, inner=self.inner, joined=joined, aliases=aliases)
+            # A new mask can erase the next cue. Keep independent word and
+            # row caches only where the two paths can actually diverge.
+            if joined or aliases:
+                self.earlier = _Recognition(text, earlier=True)
+                self.earlier.mapped = mapped
+                self.earlier.inner = self.inner
+            self.mapped = joined + mapped
+            self.inner = aliases + self.inner
+        self.words: dict[
+            tuple[tuple[str, ...], bool, bool], tuple[list[str], list[tuple[str, str]]]
+        ] = {}
+        self.rows: dict[bool, str] = {}
+
+    @cached_property
+    def core(self) -> list[_SecretSpan]:
+        return _redaction_spans(self.text)
+
+    @cached_property
+    def additional(self) -> list[_SecretSpan]:
+        return list(_additional_matches(self.text))
+
+    def bodies(self, *, expanded: bool = True) -> list[_SecretSpan]:
+        return [*self.core, *self.mapped, *(self.additional if expanded else ())]
+
+
+def _recognize(text: str) -> _Recognition:
+    return _Recognition(text)
+
+
+class Redactions:
+    """One request only. Raw words, offsets and echo forms never enter a shared cache."""
+
+    def __init__(self, parent: Redactions | None = None) -> None:
+        self.inputs: dict[str, _Recognition] = {} if parent is None else parent.inputs
+        self.prior = parent is not None
+        self.has_joins = False
+
+    @cached_property
+    def earlier(self) -> Redactions:
+        return Redactions(self)
+
+    def read(self, text: str) -> _Recognition:
+        if text not in self.inputs:
+            self.inputs[text] = _recognize(text)
+        result = self.inputs[text]
+        if result.earlier is not None:
+            self.has_joins = True
+            if self.prior:
+                return result.earlier
+        return result
+
+
+# An ASCII line without command, markup or escape syntax has only
+# the ordinary shape scan left. Prose also admits positional arguments.
+_PLAIN_LINE = re.compile(r"[a-zA-Z0-9 .,_/!?]*+")
+
+
+def _plain_line(text: str) -> bool:
+    return len(text) <= 256 and bool(_PLAIN_LINE.fullmatch(text)) and not _needs_secret_scan(text)
+
+
+def redact_secrets(text: str, *, results: Redactions | None = None) -> str:
     """Credential-shaped runs replaced by a visible marker, everything else kept.
 
     One filter for every published surface rather than a guard per render site,
@@ -3206,7 +3544,9 @@ def redact_secrets(text: str) -> str:
     # other fields may echo a value from inside the withheld message.
     if _withhold_markup(text):
         return _SECRET_MARKER
-    return _write_marked(text, _published_spans(text))
+    if results is None and _plain_line(text):
+        return text
+    return _write_marked(text, (results or Redactions()).read(text).bodies())
 
 
 def _mask_intervals(source: str, shown: str) -> list[_SecretSpan]:
@@ -3236,50 +3576,105 @@ def _mask_intervals(source: str, shown: str) -> list[_SecretSpan]:
     ]
 
 
-def redact_output(text: str, scrubbed: str, *, expanded: bool = True) -> str:
+def redact_output(
+    text: str,
+    scrubbed: str,
+    *,
+    expanded: bool = True,
+    results: Redactions | None = None,
+    earlier: str | None = None,
+    tail_limit: int | None = None,
+) -> str:
     """An echo can itself be the only label for another value."""
+    results = results or Redactions()
+    shown = _output(text, scrubbed, results, expanded)
+    old = scrubbed if earlier is None else earlier
+    if shown == _SECRET_MARKER or (text == scrubbed == old and tail_limit is None):
+        return shown
+    prior = _output(text, old, results.earlier, expanded)
+    if prior == shown:
+        return shown
+    # Shortening a later value can pull previously clipped text into
+    # the output. Treat the old cut as another withheld source interval.
+    if tail_limit is not None and len(prior) > tail_limit:
+        prior = _SECRET_MARKER + prior[-tail_limit:]
+    if prior == text:
+        return shown
+    if prior == _SECRET_MARKER or shown == text:
+        return prior
+    return _write_marked(text, _mask_intervals(text, prior) + _mask_intervals(text, shown))
+
+
+def _output(text: str, scrubbed: str, results: Redactions, expanded: bool) -> str:
     if _withhold_markup(text) or _withhold_markup(scrubbed):
         return _SECRET_MARKER
-    scan = _published_spans if expanded else _redaction_spans
-    shown = _write_marked(scrubbed, scan(scrubbed))
+    shown = _write_marked(scrubbed, results.read(scrubbed).bodies(expanded=expanded))
     if text == scrubbed:
         return shown
-    found = scan(text)
+    found = results.read(text).bodies(expanded=expanded)
     if not found or shown == _SECRET_MARKER:
         return shown
     return _write_marked(text, [*found, *_mask_intervals(text, shown)])
 
 
-def redact_title(before: list[str], after: list[str], limit: int) -> str:
+def redact_title(
+    before: list[str],
+    after: list[str],
+    limit: int,
+    *,
+    results: Redactions | None = None,
+    earlier: tuple[list[str], list[str]] | None = None,
+) -> str:
     """Merge both joined scans before clipping. Quoting can change an entire word."""
+    results = results or Redactions()
     line = " ".join(after)
-    if before == after:
-        return redact_clip(line, limit)
+    if before == after and (not earlier or earlier == (before, after)):
+        return redact_clip(line, limit, results=results)
     source = " ".join(before)
     if _withhold_markup(source) or _withhold_markup(line):
         return _clip_marked(_SECRET_MARKER, limit)
-    found = _published_spans(line)
-    starts = list(itertools.accumulate((len(w) + 1 for w in before), initial=0))
+    found = results.read(line).bodies()
     targets = list(itertools.accumulate((len(w) + 1 for w in after), initial=0))
-    for span in _redaction_spans(source):
+    if before != after:
+        _project_title(before, after, targets, results.read(source).bodies(expanded=False), found)
+    if earlier and earlier != (before, after):
+        for expanded, words in enumerate(earlier):
+            prior = " ".join(words)
+            if _withhold_markup(prior):
+                return _clip_marked(_SECRET_MARKER, limit)
+            spans = results.earlier.read(prior).bodies(expanded=bool(expanded))
+            # The final row cleanup may extend a capped body when
+            # its original cue survives. Withhold the touched words.
+            _project_title(words, after, targets, spans, found, whole=True)
+        # Quoting and partial replacement can move both ends inside a word.
+        for i, word in enumerate(earlier[1]):
+            if word != after[i] and _SECRET_MARKER in word:
+                found.append(_secret_span(targets[i], targets[i] + len(after[i]), _SECRET_MARKER))
+    return _clip_marked(_write_marked(line, found), limit)
+
+
+def _project_title(
+    before: list[str],
+    after: list[str],
+    targets: list[int],
+    spans: list[_SecretSpan],
+    found: list[_SecretSpan],
+    *,
+    whole: bool = False,
+) -> None:
+    starts = list(itertools.accumulate((len(w) + 1 for w in before), initial=0))
+    for span in spans:
         left = bisect_right(starts, span.body_first) - 1
         right = bisect_left(starts, span.body_last) - 1
         if right < left:
             continue
         first = targets[left]
         last = targets[right] + len(after[right])
-        if before[left] == after[left]:
+        if not whole and before[left] == after[left]:
             first += span.body_first - starts[left]
-        if before[right] == after[right]:
+        if not whole and before[right] == after[right]:
             last = targets[right] + span.body_last - starts[right]
         found.append(_secret_span(first, last, _SECRET_MARKER))
-    return _clip_marked(_write_marked(line, found), limit)
-
-
-def _published_spans(text: str) -> list[_SecretSpan]:
-    found = _redaction_spans(text)
-    found.extend(_additional_matches(text))
-    return found
 
 
 def secret_values(text: str, *, stored_label: bool = False) -> list[tuple[str, str, bool]]:
@@ -3291,7 +3686,11 @@ def secret_values(text: str, *, stored_label: bool = False) -> list[tuple[str, s
     """
     # Old tracker records reject the entire list on a historical shape.
     # The expanded flag screen instead withholds just the affected label.
-    spans = _redaction_spans(text) if stored_label else _published_spans(text)
+    spans = (
+        [*_redaction_spans(text), *_cue_matches(text, legacy_only=True)]
+        if stored_label
+        else _recognize(text).bodies()
+    )
     return [
         (
             text[span.first : span.body_first],
@@ -3308,7 +3707,6 @@ def _redaction_spans(
     source_slice: Callable[[int, int], str] | None = None,
     prose: bool = False,
     joined_words: bool = False,
-    mapped: bool = True,
 ) -> list[_SecretSpan]:
     # Primary recognizers read the same input. Publishing a marker between them
     # can destroy a later cue, command opener, or overlapping credential prefix.
@@ -3340,8 +3738,6 @@ def _redaction_spans(
     # flag quote into the first word of the next sentence.
     if not joined_words and ("--" in text or "-p" in text):
         found.extend(_flag_fallbacks(text, source_slice))
-    if mapped and source_slice is None and not prose:
-        found.extend(_cue_matches(text))
     return found
 
 
@@ -4121,7 +4517,7 @@ def _bare_destination_end(
     return bound
 
 
-def redact_clip(text: str, limit: int) -> str:
+def redact_clip(text: str, limit: int, *, results: Redactions | None = None) -> str:
     """Credential shapes marked, and then the result bounded — in that order.
 
     The order is the whole point and it is why this is a function rather than
@@ -4146,7 +4542,7 @@ def redact_clip(text: str, limit: int) -> str:
     it half written. What is lost there is the key's NAME, which is a word like
     any other word the cap cuts; the value is inside the marker either way.
     """
-    return _clip_marked(redact_secrets(text), limit)
+    return _clip_marked(redact_secrets(text, results=results), limit)
 
 
 def _cut_marker(text: str, limit: int) -> tuple[int, int]:
@@ -5264,6 +5660,7 @@ def mask_words(
     pytest: bool = False,
     source_unchanged: Callable[[int], bool] | None = None,
     expanded: bool = True,
+    results: Redactions | None = None,
 ) -> list[str]:
     """Each word of a command with every value a named form carries replaced.
 
@@ -5274,9 +5671,34 @@ def mask_words(
     name flags. An identified HTTP client still supplies a cue for `-u`.
     [DEC-23](docs/design-reading-a-session.md#dec-23-a-claude-code-sessions-record-of-its-checks-may-show-the-work)
     """
+    if not prose and source_unchanged is None:
+        return _command_masks(words, results, pytest=pytest, expanded=expanded)[0]
     return _mask_words(
         words, prose=prose, pytest=pytest, source_unchanged=source_unchanged, expanded=expanded
     )[0]
+
+
+def _command_masks(
+    words: list[str],
+    results: Redactions | None,
+    *,
+    pytest: bool = False,
+    expanded: bool = True,
+    echo: bool = False,
+) -> tuple[list[str], list[tuple[str, str]]]:
+    result = (results or Redactions()).read(" ".join(words))
+    # Word boundaries need their own key. An armoured argument hides
+    # public metadata on display but registers only body runs for echo.
+    key = (tuple(words), pytest, echo and "-----BEGIN " in result.text)
+    if key not in result.words:
+        result.words[key] = _mask_words(
+            words, pytest=pytest, expanded=False, echo=echo, result=result
+        )
+    shown, aliases = result.words[key]
+    masked, inner = shown.copy(), aliases.copy()
+    if expanded:
+        _add_word_masks(words, masked, inner)
+    return masked, inner
 
 
 def _header_echo_forms(word: str, first: int, last: int) -> Iterable[str]:
@@ -5296,6 +5718,7 @@ def _mask_words(  # noqa: PLR0915 - one branch per masked form, read in one pass
     line_starts: set[int] | None = None,
     echo: bool = False,
     expanded: bool = True,
+    result: _Recognition | None = None,
 ) -> tuple[list[str], list[tuple[str, str]]]:
     start = _program(words)
     program = os.path.basename(words[start]) if start < len(words) else ""
@@ -5531,7 +5954,7 @@ def _mask_words(  # noqa: PLR0915 - one branch per masked form, read in one pass
             inner.append((words[index], masked[index]))
         masked[index] = _SECRET_MARKER
     if not prose:
-        _pasted_words(words, masked, inner, echo=echo)
+        _pasted_words(words, masked, inner, echo=echo, result=result or _recognize(" ".join(words)))
         if expanded:
             _add_word_masks(words, masked, inner)
     return masked, inner
@@ -5546,12 +5969,39 @@ _AWS_PAIR = re.compile(
 )
 
 
+def _word_bodies(
+    result: _Recognition, words: list[str], masked: list[str], inner: list[tuple[str, str]]
+) -> list[_SecretSpan]:
+    added = result.mapped
+    aliases = result.inner
+    if added:
+        # A whole-word mask already registers the word. Keep its original
+        # echo and avoid adding the same alias for an empty control join.
+        covered = {
+            word for word, shown in zip(words, masked, strict=True) if shown == _SECRET_MARKER
+        }
+        inner.extend(pair for pair in aliases if pair[0] not in covered)
+        offsets = itertools.accumulate((len(w) + 1 for w in words), initial=0)
+        complete = {
+            (start, start + len(word))
+            for start, word, shown in zip(offsets, words, masked, strict=False)
+            if shown == _SECRET_MARKER
+        }
+        added = [s for s in added if (s.body_first, s.body_last) not in complete]
+    return added
+
+
 def _pasted_words(
-    words: list[str], masked: list[str], inner: list[tuple[str, str]], *, echo: bool
+    words: list[str],
+    masked: list[str],
+    inner: list[tuple[str, str]],
+    *,
+    echo: bool,
+    result: _Recognition,
 ) -> None:
     # Keep argv boundaries. A quoted document may be one argument, or a
     # pasted command may have been split at every space before we see it.
-    text = " ".join(words)
+    text = result.text
     found = list(_file_matches(text))
     found.extend(_request_matches(text))
     found.extend(_vendor_matches(text))
@@ -5575,7 +6025,7 @@ def _pasted_words(
                 last = _before_view_cut(cuts, removed, item.body_last)
                 found.append(_secret_span(first, last, _SECRET_MARKER))
                 inner.append((plain[item.body_first : item.body_last], _SECRET_MARKER))
-    added = _cue_matches(text, inner=inner)
+    added = _word_bodies(result, words, masked, inner)
     if not found and not added:
         return
     starts = list(itertools.accumulate((len(w) + 1 for w in words), initial=0))
@@ -5762,8 +6212,59 @@ def _control_secret_matches(
     return _redaction_spans("".join(parts), source_slice=source_slice, prose=True)
 
 
+def _prose_joins(
+    results: Redactions,
+    source: str,
+    original: str,
+    invisible: list[tuple[int, int]],
+    removed: list[int],
+    found: list[_SecretSpan],
+) -> None:
+    ends = [end for _, end in invisible]
+
+    def position(at: int) -> int:
+        cut = bisect_right(ends, at)
+        return at - (removed[cut - 1] if cut else 0)
+
+    result = results.read(original)
+    for span in itertools.chain(result.additional, result.mapped):
+        first, last = position(span.body_first), position(span.body_last)
+        if first < last:
+            found.append(_secret_span(first, last, _SECRET_MARKER, contextual=True))
+    if original != source:
+        # Each replacement retains the flag and one separator. Project
+        # original body boundaries through any collapsed separator runs.
+        shrunk = [
+            (m.end(1) + 1, m.end())
+            for m in _FLAG_INVISIBLE.finditer(source)
+            if m.end() > m.end(1) + 1
+        ]
+        ends_before = [end for _, end in shrunk]
+        shifts = list(itertools.accumulate((b - a for a, b in shrunk), initial=0))
+
+        def compact(at: int) -> int:
+            return position(at - shifts[bisect_right(ends_before, at)])
+
+        for span in results.read(source).mapped:
+            first, last = compact(span.body_first), compact(span.body_last)
+            if first < last:
+                found.append(_secret_span(first, last, _SECRET_MARKER, contextual=True))
+
+
+def _prose_controls(text: str) -> str:
+    if _printable_ascii(text):
+        return text
+    return "".join(
+        " " if unicodedata.category(ch) == "Cc" and ch not in _LINE_BREAKS else ch for ch in text
+    )
+
+
 def mask_prose(
-    text: str, *, preserve_layout_if_unmasked: bool = False, direction: bool = False
+    text: str,
+    *,
+    preserve_layout_if_unmasked: bool = False,
+    direction: bool = False,
+    results: Redactions | None = None,
 ) -> str:
     """A person's message with every value `mask_words` names masked, as one line.
 
@@ -5783,14 +6284,14 @@ def mask_prose(
     if _withhold_markup(text):
         return _SECRET_MARKER
 
+    if results is None and _plain_line(text) and "login" not in text and "configure" not in text:
+        return text if preserve_layout_if_unmasked and text.strip() else " ".join(text.split())
+
     # Invisible characters first: a zero-width space after a flag hid it from
     # the match while the page, which strips it, showed the flag bare. Only
     # the ones that can hide a flag or split a key go; the joiners U+200C and
     # U+200D stay, because they spell Persian, Urdu and Kurdish words and join
     # emoji. Other controls become spaces, and every line break stays one.
-    def control(ch: str) -> bool:
-        return unicodedata.category(ch) == "Cc" and ch not in _LINE_BREAKS
-
     # A space retains a long flag's name in excerpts. The short form
     # still needs the control to distinguish it from ordinary -p options.
     def flag_separator(match: re.Match[str]) -> str:
@@ -5798,6 +6299,7 @@ def mask_prose(
             return match[1] + "\x00"
         return match[1] + " "
 
+    results = results or Redactions()
     source = text
     original = _FLAG_INVISIBLE.sub(flag_separator, text) if "--" in text or "-p" in text else text
     invisible = [match.span() for match in _MASK_INVISIBLE.finditer(original)]
@@ -5817,7 +6319,7 @@ def mask_prose(
     )
     # Controls become spaces only in the contextual view. Its offsets still map
     # directly to the shape view, which must read through controls inside keys.
-    context = "".join(" " if control(ch) else ch for ch in text)
+    context = _prose_controls(text)
     if context != text:
         found.extend(_control_secret_matches(text, context, source_slice=source_slice))
     found.extend(_prose_userinfo_matches(context))
@@ -5839,7 +6341,7 @@ def mask_prose(
     add_prose(context, found, source_slice if cuts else None, lambda spans: spans)
     if view != context:
         add_prose(view, [], lambda a, b: source_slice(*interval(a, b)), project, "RedactedValue123")
-    raw_context = "".join(" " if control(ch) else ch for ch in raw_view)
+    raw_context = context if raw_view == text else _prose_controls(raw_view)
     if raw_context not in (view, context):
         add_prose(
             raw_context,
@@ -5853,7 +6355,7 @@ def mask_prose(
         # Its real marker can expose another header before userinfo is read;
         # the ASCII command stand-in alone cannot preserve that admission.
         control_view, control_project, source_interval = _marked_view(text, raw_evidence)
-        control_context = "".join(" " if control(ch) else ch for ch in control_view)
+        control_context = _prose_controls(control_view)
 
         def control_source(first: int, last: int) -> str:
             return source_slice(*source_interval(first, last))
@@ -5871,35 +6373,55 @@ def mask_prose(
         )
     # Retain the old prose evidence before adding spans from the original
     # joins. An invisible join can disappear entirely in the model view.
-    ends = [end for _, end in invisible]
-
-    def position(at: int) -> int:
-        cut = bisect_right(ends, at)
-        return at - (removed[cut - 1] if cut else 0)
-
     prior = " ".join(_write_marked(context, found).split()) if direction else ""
     found.extend(wraps)
-    for span in itertools.chain(_additional_matches(original), _cue_matches(original)):
-        first, last = position(span.body_first), position(span.body_last)
-        if first < last:
-            found.append(_secret_span(first, last, _SECRET_MARKER, contextual=True))
+    earlier = found.copy() if prior else []
+    _prose_joins(
+        results, original if results.prior else source, original, invisible, removed, found
+    )
     rendered = " ".join(_write_marked(context, found).split())
-    if prior and prior != rendered:
-        rendered = _direction_masks(prior, rendered)
+    if prior and results.prior:
+        return _direction_masks(prior, rendered, results) if prior != rendered else prior
+    if prior:
+        _prose_joins(results.earlier, original, original, invisible, removed, earlier)
+        old = " ".join(_write_marked(context, earlier).split())
+        rendered = _direction_paths(prior, old, rendered, results)
     if preserve_layout_if_unmasked and rendered and rendered == " ".join(context.split()):
         return _FLAG_INVISIBLE.sub(r"\1 ", source) if original != source else original
     return rendered
 
 
-def _direction_masks(prior: str, rendered: str) -> str:
+def _direction_paths(prior: str, old: str, rendered: str, results: Redactions) -> str:
+    shown = _direction_masks(prior, rendered, results) if prior != rendered else prior
+    if old == rendered and not results.read(prior).earlier and not results.read(old).earlier:
+        return shown
+    previous = _direction_masks(prior, old, results.earlier) if prior != old else prior
+    if previous == shown:
+        return shown
+    # An intervening tag can disappear before the row sees the flag.
+    # Finish both earlier row passes while their evidence still exists.
+    for _ in range(2):
+        previous = " ".join(
+            safe_text(
+                previous, 2 * len(previous) + 64, expanded=False, results=results.earlier
+            ).split()
+        )
+    if previous in (prior, shown):
+        return shown
+    if shown == prior:
+        return previous
+    return _write_marked(prior, _mask_intervals(prior, previous) + _mask_intervals(prior, shown))
+
+
+def _direction_masks(prior: str, rendered: str, results: Redactions) -> str:
     # A mapped operand may swallow a header before direction_review
     # collapses the lines. Its first cleanup can itself reveal another
     # value, so project both cleanups onto the earlier collapsed text.
-    initial = _redaction_spans(prior, mapped=False)
+    initial = results.read(prior).core.copy()
     once, project, _ = _marked_view(prior, initial)
     if once != prior:
-        initial.extend(project(_redaction_spans(once, mapped=False)))
-    shown = redact_output(prior, rendered, expanded=False)
+        initial.extend(project(results.read(once).core))
+    shown = redact_output(prior, rendered, expanded=False, results=results)
     return _write_marked(prior, initial + _mask_intervals(prior, shown)) if initial else shown
 
 
@@ -5920,9 +6442,9 @@ def _prose_wraps(
     for above, below in itertools.pairwise([line for line in token_lines if line]):
         if above and below and not _MASK_HEADER_ALONE.fullmatch(above[-1][2]):
             joined = above[-1][2] + below[0][2]
-            if _redaction_spans(joined, joined_words=True, mapped=False):
+            if _redaction_spans(joined, joined_words=True):
                 target = found
-            elif _cue_matches(joined):
+            elif _cue_matches(joined, legacy_only=True):
                 target = wraps
             else:
                 continue
@@ -6059,7 +6581,22 @@ def _prose_secret_matches(
     return found
 
 
-def masked_values(words: list[str]) -> list[str]:
+class EchoValues(list[str]):
+    def __init__(self, values: list[str], earlier: list[str]) -> None:
+        super().__init__(values)
+        self.earlier = earlier
+        self.extend(set(earlier).difference(values))
+
+
+def masked_values(words: list[str], *, results: Redactions | None = None) -> EchoValues:
+    results = results or Redactions()
+    values = _echo_values(words, results)
+    if results.read(" ".join(words)).earlier:
+        return EchoValues(values, _echo_values(words, results.earlier))
+    return EchoValues(values, values)
+
+
+def _echo_values(words: list[str], results: Redactions) -> list[str]:
     """The raw text `mask_words` replaced in each word, so a caller can remove
     the same values from output that echoes the command.
 
@@ -6067,7 +6604,7 @@ def masked_values(words: list[str]) -> list[str]:
     each `=`, because an agent quotes the bare secret and not the pair.
     """
     found = []
-    shown, inner = _mask_words(words, echo=True)
+    shown, inner = _command_masks(words, results, echo=True)
     for word, masked in itertools.chain(zip(words, shown, strict=True), inner):
         if word == masked:
             continue
@@ -6125,7 +6662,9 @@ def _safe_controls(text: str) -> tuple[str, list[int], list[int]]:
     return _UNSAFE_CHARS.sub(" ", text), cuts, removed
 
 
-def safe_text(value: Any, limit: int, *, expanded: bool = True) -> str:
+def safe_text(
+    value: Any, limit: int, *, expanded: bool = True, results: Redactions | None = None
+) -> str:
     """Untrusted text, safe to put on a row: no control characters, no
     credentials, bounded.
 
@@ -6159,15 +6698,21 @@ def safe_text(value: Any, limit: int, *, expanded: bool = True) -> str:
     the cued shape were taken on another day and are not compared with it.
     """
     text = str(value or "").encode("utf-8", "replace").decode("utf-8")
-    if _printable_ascii(text) or _UNSAFE_CHARS.search(text) is None:
-        if expanded:
-            return redact_clip(text, limit)
-        if _withhold_markup(text):
-            return _clip_marked(_SECRET_MARKER, limit)
-        return _clip_marked(_write_marked(text, _redaction_spans(text)), limit)
     if _withhold_markup(text):
         return _clip_marked(_SECRET_MARKER, limit)
+    if results is None and _plain_line(text):
+        return _clip_marked(text, limit)
     original = protect_header_sentence(text)
+    result = (results or Redactions()).read(original)
+    if expanded not in result.rows:
+        result.rows[expanded] = _row(result, expanded=expanded)
+    return _clip_marked(result.rows[expanded], limit)
+
+
+def _row(result: _Recognition, *, expanded: bool) -> str:
+    original = result.text
+    if _printable_ascii(original) or _UNSAFE_CHARS.search(original) is None:
+        return _write_marked(original, result.bodies(expanded=expanded))
     breaks = [
         (match.start() + 1, match.end())
         for match in _UNSAFE_BREAKS.finditer(original)
@@ -6199,12 +6744,12 @@ def safe_text(value: Any, limit: int, *, expanded: bool = True) -> str:
         )
         additional.extend(
             _secret_span(flattened(span.body_first), flattened(span.body_last), _SECRET_MARKER)
-            for span in _cue_matches(original)
+            for span in result.mapped
         )
         if expanded:
             additional.extend(
                 _secret_span(flattened(span.body_first), flattened(span.body_last), _SECRET_MARKER)
-                for span in _additional_matches(original)
+                for span in result.additional
             )
         if "-p" in original:
             found.extend(
@@ -6212,11 +6757,11 @@ def safe_text(value: Any, limit: int, *, expanded: bool = True) -> str:
                 for span in _flag_fallbacks(original, None)
             )
     if _UNSAFE_CHARS.search(text) is None:
-        return _clip_marked(_write_marked(text, found + additional), limit)
+        return _write_marked(text, found + additional)
     if not has_breaks:
-        additional.extend(_cue_matches(original))
+        additional.extend(result.mapped)
     if expanded and not has_breaks:
-        additional.extend(_additional_matches(original))
+        additional.extend(result.additional)
     initial = found
     marked, project_initial, source_interval = _marked_view(text, initial)
     normalized, control_cuts, control_removed = _safe_controls(marked)
@@ -6260,8 +6805,8 @@ def safe_text(value: Any, limit: int, *, expanded: bool = True) -> str:
             for span in found
         ]
         merged = _write_marked(text, initial + additional + project_initial(derived))
-        return _clip_marked(_safe_controls(merged)[0], limit)
-    return _clip_marked(_write_marked(normalized, found), limit)
+        return _safe_controls(merged)[0]
+    return _write_marked(normalized, found)
 
 
 # Ends text `cut_text` shortened, inside the cap, so a reader sees text is missing.

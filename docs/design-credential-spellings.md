@@ -7,7 +7,8 @@ what a reader can rely on, and the [runtime architecture](design-runtime-archite
 module map.
 
 [Matching and offsets](design-redaction.md#matching-and-offsets) extends cue discovery to nested
-escapes and compatibility forms. The original admission rules below remain independent.
+escapes and compatibility forms. [Flag joins](design-redaction.md#flag-joins) use the same
+offsets. The original admission rules below remain independent.
 
 ## The fold
 

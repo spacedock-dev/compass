@@ -948,7 +948,7 @@ Bare header cues include `X-Api-Key`, `api-key`, `X-Goog-Api-Key`, `Ocp-Apim-Sub
 Compass masks values after flags such as `--password`, `--passwd`, `--token`, `--secret`,
 `--api-key`, `--apikey`, `--api_key`, `--passphrase`, `--pwd`, `--credentials`, `--cookie`,
 `--pass`, `--secret-string`, `--bearer`, `--auth`, `--_authToken`, `--_auth` and `--_password`.
-Spaces, `=` and zero-width spaces can separate values. Compounds like `--client-secret`
+Compounds like `--client-secret`
 and `--private-key` count. Switches starting with `no-`, `ask-` or `prompt-` and options ending in
 `-file` or `-stdin` alone leave the next word visible. Compass checks `sshpass -p`,
 `docker login -p`, attached `mysql -p` passwords and `-a` on `redis-cli` or HTTPie.
@@ -962,7 +962,7 @@ Since 2026-10-03 Compass checks `Authorization` and `Proxy-Authorization` with a
 It checks names ending in `password`, `passwd`, `pwd`, `token`, `secret`, `api_key`, `apikey`
 or `_key` in any case before `=` or `:`, with any spacing and an optional closing quote
 (`"password":`, `PGPASSWORD`, `GITHUB_API_TOKEN`, `db_password`, `Stripe_Key`).
-A mixed or lowercase name stays ordinary when the word immediately before `_key`
+A mixed or lowercase name stays ordinary when the word before `_key`
 is `sort`, `primary`, `foreign`, `cache` or `partition`, compared without
 case: `sort_key`, `table_primary_key` and `Cache_Key` do not cue credential masking. A name ending
 in `api_key` or `apikey` still cues masking. `hotkey` and `monkey` stay ordinary names. Existing uppercase cues, including fragments found in the
@@ -975,9 +975,12 @@ controls inside name fragments while recognizing credentials, including when for
 so credentials there keep their protection. Sanitizing name controls does not create a new
 credential cue. The value rules below still apply.
 
-All four redactors mask long flag values after a comma and values joined to these flags
-or `-p` by certain controls or invisible characters, even beside `=`. On the page, tabs, CR and LF
-alone after `-p` count as spaces. Quotes hide values to the closing quote or line end.
+Spaces, breaks, `=`, commas and hidden characters can mix before a flag value.
+Compass masks long values after a comma, but can miss them across a line break.
+Controls, zero-width spaces, variation selectors,
+tag characters and Hangul fillers can join a value even to `-p`, across tags or comments.
+On the page, tabs, CR and LF alone after `-p` count as spaces. Quotes hide values
+to the closing quote or line end.
 `mask_prose` masks `NAME=value`, even ordinary names, code references and short values.
 Command and model masks can hide response Path, Domain, Expires and SameSite too.
 Authorization schemes include Basic, Digest, Token, AWS4-HMAC-SHA256, Negotiate and Bearer.
@@ -1039,8 +1042,8 @@ and remove the end that identifies the shape. Clipping first once exposed a URL 
 cut before its `@`. A strict text cap that would split a redaction marker or its retained prefix steps back
 before that prefix, including the dot in `ya29.`.
 
-Since 2026-10-05 a second view skips inline HTML before checking for cues. Spaces,
-newlines and harmless formatting stay visible. The raw scan covers attributes.
+Since 2026-10-05 a second view skips inline HTML. Spaces, newlines and harmless
+formatting stay visible. The raw scan covers attributes.
 The supported elements are `a`, `abbr`, `b`, `code`, `del`, `em`, `i`, `ins`, `kbd`, `mark`,
 `s`, `samp`, `small`, `span`, `strong`, `sub`, `sup`, `time`, `u`, `var` and `wbr`, including closing and
 self-closing tags and quoted attributes. Slash-command arguments are masked before their tags turn
