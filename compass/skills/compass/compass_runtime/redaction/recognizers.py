@@ -238,7 +238,7 @@ def _vendor_matches(text: str) -> Iterator[_SecretSpan]:
 _QUOTED_SCALAR = r""""((?:[^"\\\r\n]++|\\.)*+)"?|'((?:[^'\\\r\n]++|\\.)*+)'?"""
 _API_HEADER = re.compile(
     rf"""(?i)(?<![\w-])(?:-H)?(?:{_pattern("header", "api")}["']?|"""
-    rf"""{_pattern("header", "scheme")}["'])"""
+    rf"""(?P<scheme>{_pattern("header", "scheme")})["'])"""
     rf"""\s*+:\s*+(?:{_QUOTED_SCALAR}|([^\s"',;]+))"""
 )
 _WEBHOOK = re.compile(
@@ -285,6 +285,7 @@ _COOKIE_DATE = re.compile(
 )
 
 
+_SCHEME_PREFIX = re.compile(r"[\w!#$%&*+.^\x60|~-]++[ \t]++(?=\S)")
 _SCHEME_VALUE = re.compile(r"""[ \t]+["']?([^\s"',;]+)""")
 
 
@@ -352,6 +353,24 @@ def _cookies(text: str) -> Iterator[_SecretSpan]:
             at = separator.end()
 
 
+def _webhooks(text: str) -> Iterator[_SecretSpan]:
+    for link in _WEBHOOK.finditer(text):
+        yield _secret_span(*link.span(1), _SECRET_MARKER, contextual=True)
+
+
+def _decoded_requests(text: str) -> Iterator[_SecretSpan]:
+    # Encoded punctuation can be far from a label. Recheck only that
+    # grammar. Reading unrelated schemes again can turn an escaped API
+    # key into a Basic cue that swallows the word after it.
+    lower = text.lower()
+    if "cookie" in lower or "curl" in lower:
+        yield from _cookies(text)
+    if "-----BEGIN " in text or "-----END " in text:
+        yield from _armour(text)
+    if "://" in text:
+        yield from _webhooks(text)
+
+
 def _request_matches(text: str) -> Iterator[_SecretSpan]:
     lower = text.lower()
     if "-key" in lower or "authorization" in lower:
@@ -364,10 +383,13 @@ def _request_matches(text: str) -> Iterator[_SecretSpan]:
                 or (header[group] == "it" and text.startswith(" is", header.end()))
             ):
                 continue
-            yield from _header_value(text, *header.span(group))
+            first, last = header.span(group)
+            if header["scheme"] and (scheme := _SCHEME_PREFIX.match(text, first, last)):
+                first = scheme.end()
+            if first < last:
+                yield from _header_value(text, first, last)
     if "://" in text:
-        for link in _WEBHOOK.finditer(text):
-            yield _secret_span(*link.span(1), _SECRET_MARKER, contextual=True)
+        yield from _webhooks(text)
     if "<password" in lower:
         for element in _PASSWORD_ELEMENT.finditer(text):
             group = element.lastindex or 0

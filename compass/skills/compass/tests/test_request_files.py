@@ -108,6 +108,19 @@ class RequestFileTest(unittest.TestCase):
                         "Accept",
                     )
 
+    def test_readers_keep_an_authorization_scheme_in_a_header_dictionary(self) -> None:
+        for name in ("Authorization", "Proxy-Authorization"):
+            raw = json.dumps({"headers": {name: "Bearer " + FIRST, "Accept": "text/plain"}})
+            self.check(raw, (FIRST,), name, "Bearer", "Accept")
+
+    def test_readers_keep_the_word_after_an_escaped_key_beside_a_webhook(self) -> None:
+        for label in ("https://discord.com", "https://hooks.slack.com", "curl"):
+            words = ["curl", "-H", "X-Api-Key:", "%42asic", "then", label]
+            self.assertEqual(records.mask_words(words)[4], "then")
+        self.check("https://hooks.slack.com%3A443/services/T/B/" + FIRST, (FIRST,))
+        self.check("%2D" + BEGIN[1:] + " " + FIRST, (FIRST,))
+        self.check(quote(BEGIN) + "%0A" + FIRST + "%0A" + quote(END), (FIRST,))
+
     def test_readers_can_share_encoded_cues_and_still_read_the_next_sentence(self) -> None:
         for i, cue in enumerate(
             (
