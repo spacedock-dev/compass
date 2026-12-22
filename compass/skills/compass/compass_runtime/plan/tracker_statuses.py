@@ -111,7 +111,11 @@ _FLAG_BEFORE_VALUE = re.compile(
     + "|"
     + _FLAG_BOUNDARY
     + r"(?:(?=--)|(?<!-))"
+    + "(?:"
     + _flag_names(_STATUS_FLAGS - _STORED_FLAGS - _EXPLICIT_FLAGS)
+    + "|"
+    + records.COMPOUND_CREDENTIAL_FLAG
+    + ")"
     + ")"
     + _VALUE_FOLLOWS,
     re.IGNORECASE,
@@ -162,7 +166,7 @@ def _credential_in_label(text: str) -> bool:
     return any(
         not cued or (head, body) != allowed
         for boundary in re.finditer(r"^|(?<=-)", text)
-        for head, body, cued in records.secret_values(text[boundary.start() :])
+        for head, body, cued in records.secret_values(text[boundary.start() :], stored_label=True)
     )
 
 

@@ -1559,8 +1559,10 @@ _NEW_NAMES = "|".join(
     for row in _LONG_FLAGS
     if row.value != "primary"
 )
-_COMPOUND = rf"(?i:--(?!(?:no|ask|prompt)[-_])(?:[a-z0-9]+[-_])+{_pattern('terminal')})"
-_ADDITIONAL_FLAG = rf"(?:{_NEW_NAMES}|{_COMPOUND})"
+COMPOUND_CREDENTIAL_FLAG: Final = (
+    rf"(?i:--(?!(?:no|ask|prompt)[-_])(?:[a-z0-9]+[-_])+{_pattern('terminal')})"
+)
+_ADDITIONAL_FLAG = rf"(?:{_NEW_NAMES}|{COMPOUND_CREDENTIAL_FLAG})"
 _FLAG_JOIN = rf"(?:{_FLAG_CONTROL_JOIN}|=|\s+)"
 _FLAG_HINT = re.compile(
     _alternatives((*_names("terminal"), *(name[2:] for row in _LONG_FLAGS for name in row.names))),
@@ -2671,20 +2673,23 @@ def _published_spans(text: str) -> list[_SecretSpan]:
     return found
 
 
-def secret_values(text: str) -> list[tuple[str, str, bool]]:
+def secret_values(text: str, *, stored_label: bool = False) -> list[tuple[str, str, bool]]:
     """Each value `redact_secrets` masks: the text kept in front of it in its match, the value,
     and whether only a cue in front of it made it a credential.
 
     A recognised shape such as `glpat-…` is a credential on its own. A cued value, such as
     the word after `Basic` or `default password`, is one because of the cue in front of it.
     """
+    # Old tracker records reject the entire list on a historical shape.
+    # The expanded flag screen instead withholds just the affected label.
+    spans = _redaction_spans(text) if stored_label else _published_spans(text)
     return [
         (
             text[span.first : span.body_first],
             text[span.body_first : span.body_last],
             span.contextual,
         )
-        for span in _published_spans(text)
+        for span in spans
     ]
 
 
