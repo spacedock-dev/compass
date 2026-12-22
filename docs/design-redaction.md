@@ -1,6 +1,6 @@
 # Matching credentials in the text a reader pasted
 
-[Runtime architecture](design-runtime-architecture.md) places the filter in `records`.
+[Runtime architecture](design-runtime-architecture.md) maps the `redaction` package and its entry points in `records`.
 [Published text](security/local-state.md#published-text-credential-redaction) lists what it
 covers. A caller can receive a title, a clipped row or words to send to a model. Each needs
 the answer for the complete input before taking its own excerpt.

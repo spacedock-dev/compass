@@ -11,6 +11,8 @@ from typing import Literal
 from unittest.mock import patch
 
 from compass_runtime import project_context, records
+from compass_runtime.redaction import prose, recognition
+from compass_runtime.redaction import view as cue_view
 
 from .redaction_surfaces import render, render_text
 from .test_redaction_corpus import compare, hidden, sample, spelling, verdict
@@ -42,7 +44,9 @@ class ReaderOffsets(unittest.TestCase):
         _, value, _ = spelling("b00000")
         for colon, join in ((":", "+"), ("%253A", " ")):
             view = records._cue_view("Au%74horization" + colon + "Custom+" + value)
-            with patch.object(records, "_secret_matches", wraps=records._secret_matches) as scan:
+            with patch.object(
+                recognition, "_secret_matches", wraps=records._secret_matches
+            ) as scan:
                 records._discover_cues(view, [])
             self.assertTrue(scan.call_args.args[0] == "Authorization:Custom" + join + value)
 
@@ -70,7 +74,7 @@ class ReaderOffsets(unittest.TestCase):
                 return super().escaped_delimiter(at)
 
         for size in (32, 64):
-            with patch.object(records, "_CueView", Count):
+            with patch.object(cue_view, "_CueView", Count):
                 view = records._cue_view(("password%3D" + value + "%2C") * size + " Done.")
                 records._discover_cues(view, [])
                 self.assertTrue(isinstance(view, Count) and 0 < view.visits <= 6 * size)
@@ -206,7 +210,8 @@ class ReaderPublication(unittest.TestCase):
             # The output cache key does not include the recognizer.
             with (
                 patch.object(project_context, "_scrubbed_tails", project_context._TailCache(1)),
-                patch.object(records, "_cue_matches", return_value=[]),
+                patch.object(recognition, "_cue_matches", return_value=[]),
+                patch.object(prose, "_cue_matches", return_value=[]),
             ):
                 previous = render(raw, plant)
             self.check_surfaces(raw, plant, parts)
@@ -290,7 +295,8 @@ class ReaderPublication(unittest.TestCase):
             # The output cache key does not include the recognizer.
             with (
                 patch.object(project_context, "_scrubbed_tails", project_context._TailCache(1)),
-                patch.object(records, "_cue_matches", return_value=[]),
+                patch.object(recognition, "_cue_matches", return_value=[]),
+                patch.object(prose, "_cue_matches", return_value=[]),
             ):
                 previous = verdict(case)
             compare(case, previous, verdict(case))

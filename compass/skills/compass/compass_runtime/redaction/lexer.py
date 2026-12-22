@@ -1,0 +1,241 @@
+"""Joined cues, command words and operand boundaries."""
+
+from __future__ import annotations
+
+import re
+import unicodedata
+
+from .flags import (
+    _ADDITIONAL_FLAG,
+    _PRIMARY_FLAGS,
+)
+from .headers import _mark_secret
+from .patterns import (
+    _ASSIGN_SUFFIXES,
+    _AUTH_NAME,
+    _CODE_VALUE_RE,
+    _FLAG_NAME,
+    _HIDDEN_CHARS_RE,
+    _LEGACY_OPENERS,
+    _ODD_BREAK,
+    _OVERLAP_PREFIX_RE,
+    _SECRET_MARKER,
+    _alternatives,
+)
+from .spans import (
+    _secret_span,
+    _SecretSpan,
+)
+from .view import (
+    _OPERAND_END,
+    _CueView,
+    _markup_spans,
+)
+
+_FORM_SEPARATOR = re.compile(rf"{_AUTH_NAME}:([ +]*+)[\w.-]++([ +]++)")
+
+
+# Zero-width admission leaves each inner opener eligible even if an outer
+# candidate fails, reaches its cap or shares the same end.
+_LEX_OPEN = re.compile(
+    rf"(?=(?P<flag>(?<![\w-])(?:{_FLAG_NAME}|{_ADDITIONAL_FLAG}|-p))"
+    rf"|(?P<assignment>(?<![\w])(?i:{_alternatives(_ASSIGN_SUFFIXES)})[\"']?[ \t]*+[=:][ \t]*+)"
+    rf"|(?P<prefix>{_alternatives(_LEGACY_OPENERS)}))"
+)
+_LEX_JOIN = re.compile(r"[ \t\n=,]++")
+_LEX_STOP = re.compile(r"""[\s"'\x60,;&)|]""")
+_ODD_JOIN = re.compile(rf"[{_ODD_BREAK}]")
+_LEX_QUOTE_END = {q: re.compile("[" + q + "\n]") for q in "'\""}
+
+
+_ANGLE_WORD = re.compile(r"</?[a-zA-Z][a-zA-Z0-9_-]*+/?+>")
+
+
+def _compound_range(view: _CueView, at: int) -> tuple[int, int] | None:
+    text = view.text
+    # An encoded comma or quote can be the first unit, or follow
+    # a null-like piece rejected by the scalar recognizer.
+    if not view.layers or at >= len(text):
+        return None
+    # A serialized opening quote frames the field. Treating it as an
+    # empty first piece would eat both quotes on a second rendering.
+    if text[at] == '"' and view(at, at + 1) == r"\"":
+        return None
+    quoted = text[at] in "'\"" and not view.escaped_delimiter(at)
+    first = at + quoted
+    stop = _OPERAND_END.search(text, first, first + 513)
+    if not stop or not view.escaped_delimiter(stop.start()):
+        return None
+    last = view.operand_end(stop.start())
+    if last <= stop.end() or (quoted and not text.startswith(text[at], last)):
+        return None
+    if not view.compound_operand(first, stop.start()):
+        return None
+    if (
+        not quoted
+        and text[first : stop.start()]
+        and not _CODE_VALUE_RE.match(text[first : stop.start()])
+    ):
+        return None
+    return first, last
+
+
+def _joined_start(
+    view: _CueView,
+    candidate: re.Match[str],
+    found: list[_SecretSpan],
+    inner: list[tuple[str, str]] | None,
+) -> int | None:
+    text, raw = view.text, view.raw
+    at = candidate.end("flag")
+    join = _LEX_JOIN.match(text, at)
+    first = join.end() if join else at
+    left = view.interval(at - 1, at)[1]
+    right = view.interval(first, first + 1)[0] if first < len(text) else len(raw)
+    gap = raw[left:right]
+    # A complete empty option before a separate comma terminates the
+    # argument. A split equals with an owed value still counts as a join.
+    if gap == "= " and candidate["flag"].lower() not in _PRIMARY_FLAGS:
+        return None
+    if not gap or re.match(r"= +,", gap):
+        return None
+    syntax = text[at:first]
+    hidden = gap != syntax and bool(
+        _HIDDEN_CHARS_RE.search(gap) or re.search("[\\u115f\\u1160\\u3164\\uffa0]", gap)
+    )
+    if candidate["flag"] == "-p":
+        # A complete colour reset is formatting. An isolated ESC
+        # still carries join evidence.
+        if raw.startswith("\x1b[0m", left):
+            return None
+        if not (
+            hidden or _ODD_JOIN.search(gap) or ("=" in syntax and len(syntax) > 1 and gap != "= ")
+        ):
+            return None
+    elif not (
+        hidden
+        or "," in syntax
+        or ("=" in syntax and len(syntax) > 1)
+        or view(*candidate.span("flag")) != candidate["flag"]
+    ):
+        return None
+    # Only the new join is optional. The independent word and scalar
+    # passes still see the original punctuation and every later cue.
+    if gap in (", ", " , = ", " = ") and text.startswith(
+        ("<your-token>", "<your_token>", "<token>"), first
+    ):
+        return None
+    if gap in (", ", " , = ") and re.match(
+        r"(?:then\b|or neither\b|--[\w-]+(?:, | and | or | "
+        rf"{re.escape(unicodedata.normalize('NFKC', _SECRET_MARKER))}))",
+        text[first : first + 128],
+    ):
+        return None
+    if gap == ", <b>" and re.match(r"[^<>\s]+</b>(?:\s|$)", raw[right : right + 256]):
+        return None
+    if "<" in gap:
+        # An angle word may itself be the operand, including when
+        # punctuation rather than whitespace follows it.
+        for start, end in _markup_spans(gap):
+            found.append(_secret_span(left + start, left + end, _SECRET_MARKER, contextual=True))
+            if inner is not None:
+                inner.append((gap[start + 1 : end - 1], _SECRET_MARKER))
+        if not hidden:
+            return None
+    if inner is not None and (bracket := re.compile(r"<([^<>\s]++)>").match(text, first)):
+        inner.append((view(*bracket.span(1)), _SECRET_MARKER))
+    while hidden and (tag := _ANGLE_WORD.match(text, first)):
+        start, end = view.interval(*tag.span())
+        found.append(_secret_span(start, end, _SECRET_MARKER, contextual=True))
+        if inner is not None:
+            inner.append((raw[start + 1 : end - 1], _SECRET_MARKER))
+        if tag[0].lower().startswith("<your-") or tag[0].lower() in ("<your_token>", "<token>"):
+            return None
+        first = tag.end()
+        after = _LEX_JOIN.match(text, first)
+        if after:
+            first = after.end()
+    if first >= len(text) or ("\n" in syntax and "," in syntax and not hidden):
+        return None
+    return first
+
+
+def _join_echoes(
+    view: _CueView,
+    runs: dict[int, list[tuple[int, int]]],
+    found: list[_SecretSpan],
+    inner: list[tuple[str, str]] | None,
+) -> None:
+    for end, starts in runs.items():
+        first, last = view.interval(starts[0][1], end)
+        found.append(_secret_span(first, last, _SECRET_MARKER, contextual=True))
+        if inner is None:
+            continue
+        for i, (_, start) in enumerate(starts):
+            stop = end
+            if i + 1 < len(starts):
+                stop = starts[i + 1][0]
+                if stop > start and view.text[stop - 1] in ",/":
+                    stop -= 1
+            if start >= stop:
+                continue
+            source = view(start, stop)
+            decoded = view.before_fold(start, stop)
+            inner.append((source, _SECRET_MARKER))
+            if decoded != source:
+                inner.append((decoded, _SECRET_MARKER))
+            if " " in source:
+                inner.extend((word, _SECRET_MARKER) for word in source.split())
+
+
+def _lex(view: _CueView, inner: list[tuple[str, str]] | None) -> list[_SecretSpan]:
+    text = view.text
+    found: list[_SecretSpan] = []
+    # First and adjacent starts suffice for a run of nested flags. Never
+    # materialize each remaining suffix just to register a bare echo.
+    runs: dict[int, list[tuple[int, int]]] = {}
+    bare_end = 0
+    for candidate in _LEX_OPEN.finditer(text):
+        if candidate["prefix"]:
+            match = _OVERLAP_PREFIX_RE.match(text, candidate.start())
+            if match and (marked := _mark_secret(match)):
+                prefix = _secret_span(*match.span(), marked)
+                first, last = view.interval(prefix.body_first, prefix.body_last)
+                if view(*match.span()) != match[0]:
+                    found.append(_secret_span(first, last, _SECRET_MARKER))
+            continue
+        if candidate["assignment"]:
+            if compound := _compound_range(view, candidate.end("assignment")):
+                first, last = compound
+                runs.setdefault(last, []).append((candidate.start(), first))
+            continue
+        start = _joined_start(view, candidate, found, inner)
+        if start is None:
+            continue
+        first = start
+        if text[first] in "'\"":
+            stop = _LEX_QUOTE_END[text[first]].search(text, first + 1)
+            if stop is None or text[stop.start()] == "\n":
+                continue
+            first += 1
+            last = stop.start()
+        else:
+            if first >= bare_end:
+                stop = _LEX_STOP.search(text, first)
+                bare_end = stop.start() if stop else len(text)
+            last = bare_end
+        # A comma operand can continue past the scalar cap. Preserve a
+        # terminal exclamation outside the part that was already covered.
+        if (
+            last - first > 512
+            and text[last - 1] == "!"
+            and "," in text[candidate.end("flag") : first]
+        ):
+            last -= 1
+        if last <= first or _CODE_VALUE_RE.match(
+            text[first : min(first + 512, last)].strip().strip("'\"")
+        ):
+            continue
+        runs.setdefault(last, []).append((candidate.start(), first))
+    _join_echoes(view, runs, found, inner)
+    return found

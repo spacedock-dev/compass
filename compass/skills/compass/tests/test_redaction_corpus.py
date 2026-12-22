@@ -21,6 +21,8 @@ from urllib.parse import quote
 
 from compass_runtime import project_context, records
 from compass_runtime.annotations import direction_review
+from compass_runtime.redaction import recognition
+from compass_runtime.redaction import words as word_masks
 
 from .redaction_surfaces import SURFACES, predecessor, render, render_text, summary
 
@@ -86,7 +88,10 @@ class ReaderJoins(unittest.TestCase):
     def test_parsed_call_shares_the_recognition_with_its_title(self) -> None:
         _, plant, parts = spelling("b00000")
         raw = "pytest --token\ufe0f" + plant
-        with patch.object(records, "_recognize", wraps=records._recognize) as scan:
+        with (
+            patch.object(recognition, "_recognize", wraps=records._recognize) as scan,
+            patch.object(word_masks, "_recognize", scan),
+        ):
             call = project_context._ShellCall(1.0, "/w", {"command": raw})
             part = call.parts[0]
             title = project_context._check_line(part.words, part.raw, results=call.redactions)
@@ -491,7 +496,10 @@ class ReaderJoins(unittest.TestCase):
         _, plant, parts = spelling("b00000")
         raw = "cmd --token\u200b" + plant
         words = raw.split()
-        with patch.object(records, "_recognize", wraps=records._recognize) as scan:
+        with (
+            patch.object(recognition, "_recognize", wraps=records._recognize) as scan,
+            patch.object(word_masks, "_recognize", scan),
+        ):
             result = records.Redactions()
             for shown in (
                 records.redact_secrets(raw, results=result),

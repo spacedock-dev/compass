@@ -1,0 +1,413 @@
+"""Page text, clipped titles and bounded record rows."""
+
+from __future__ import annotations
+
+import itertools
+from bisect import bisect_left, bisect_right
+from typing import TYPE_CHECKING, Any
+
+from .flags import (
+    _additional_matches,
+    _flag_fallbacks,
+)
+from .headers import (
+    _structural_key_role_start,
+    _wrapped_values,
+    protect_header_sentence,
+)
+from .patterns import (
+    _HIDDEN_CHARS_RE,
+    _KEY_ASSIGNMENT_NAME_RE,
+    _LEGACY_MAX_KEEP,
+    _MASK_PROSE_LINE_BREAK,
+    _SECRET_MARKER,
+    _SECRET_MAX_KEEP,
+    _UNSAFE_BREAKS,
+    _UNSAFE_CHARS,
+    _VENDOR_END,
+    _printable_ascii,
+)
+from .recognition import (
+    Redactions,
+    _inline_secret_matches,
+    _plain_line,
+    _Recognition,
+    _redaction_spans,
+)
+from .recognizers import (
+    _curl_secret_matches,
+    _needs_secret_scan,
+    _secret_matches,
+)
+from .spans import (
+    _after_view_cut,
+    _before_view_cut,
+    _marked_view,
+    _secret_span,
+    _SecretSpan,
+    _view,
+    _withhold_markup,
+    _write_marked,
+)
+from .view import _markup_spans
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
+
+
+def redact_secrets(text: str, *, results: Redactions | None = None) -> str:
+    """Credential-shaped runs replaced by a visible marker, everything else kept.
+
+    One filter for every published surface rather than a guard per render site,
+    because a guard per render site is a list that the next surface forgets to
+    join. Called from `safe_text`, which is the layer nearly every untrusted
+    string passes through on its way to the DOM — the ask question and its
+    options included, since the HTTP ingress bounds those through it. An answer
+    needs no cover: it is an index into the options, never text (see `asks`).
+
+    The hand-built row fields are the exception and do not reach `safe_text` at
+    all; the collectors slice `title`, `last_prompt`, `state_detail` and a
+    subagent name straight out of the transcript. Those are caught by
+    `aggregate._redact_published_text`, which calls this directly over the
+    assembled rows and owns the list of them.
+    """
+    # Stop before the per-role lookbacks. Keep the full scan in secret_values:
+    # other fields may echo a value from inside the withheld message.
+    if _withhold_markup(text):
+        return _SECRET_MARKER
+    if results is None and _plain_line(text):
+        return text
+    return _write_marked(text, (results or Redactions()).read(text).bodies())
+
+
+def redact_title(
+    before: list[str],
+    after: list[str],
+    limit: int,
+    *,
+    results: Redactions | None = None,
+    earlier: tuple[list[str], list[str]] | None = None,
+) -> str:
+    """Merge both joined scans before clipping. Quoting can change an entire word."""
+    results = results or Redactions()
+    line = " ".join(after)
+    if before == after and (not earlier or earlier == (before, after)):
+        return redact_clip(line, limit, results=results)
+    source = " ".join(before)
+    if _withhold_markup(source) or _withhold_markup(line):
+        return _clip_marked(_SECRET_MARKER, limit)
+    found = results.read(line).bodies()
+    targets = list(itertools.accumulate((len(w) + 1 for w in after), initial=0))
+    if before != after:
+        _project_title(before, after, targets, results.read(source).bodies(expanded=False), found)
+    if earlier and earlier != (before, after):
+        for expanded, words in enumerate(earlier):
+            prior = " ".join(words)
+            if _withhold_markup(prior):
+                return _clip_marked(_SECRET_MARKER, limit)
+            spans = results.earlier.read(prior).bodies(expanded=bool(expanded))
+            # The final row cleanup may extend a capped body when
+            # its original cue survives. Withhold the touched words.
+            _project_title(words, after, targets, spans, found, whole=True)
+        # Quoting and partial replacement can move both ends inside a word.
+        for i, word in enumerate(earlier[1]):
+            if word != after[i] and _SECRET_MARKER in word:
+                found.append(_secret_span(targets[i], targets[i] + len(after[i]), _SECRET_MARKER))
+    return _clip_marked(_write_marked(line, found), limit)
+
+
+def _project_title(
+    before: list[str],
+    after: list[str],
+    targets: list[int],
+    spans: list[_SecretSpan],
+    found: list[_SecretSpan],
+    *,
+    whole: bool = False,
+) -> None:
+    starts = list(itertools.accumulate((len(w) + 1 for w in before), initial=0))
+    for span in spans:
+        left = bisect_right(starts, span.body_first) - 1
+        right = bisect_left(starts, span.body_last) - 1
+        if right < left:
+            continue
+        first = targets[left]
+        last = targets[right] + len(after[right])
+        if not whole and before[left] == after[left]:
+            first += span.body_first - starts[left]
+        if not whole and before[right] == after[right]:
+            last = targets[right] + span.body_last - starts[right]
+        found.append(_secret_span(first, last, _SECRET_MARKER))
+
+
+def redact_clip(text: str, limit: int, *, results: Redactions | None = None) -> str:
+    """Credential shapes marked, and then the result bounded — in that order.
+
+    The order is the whole point and it is why this is a function rather than
+    two lines at each call site. A key cut at a 140-character cap is still a
+    hundred usable characters of key, and a shape whose tail fell off no longer
+    matches, so a caller that slices first publishes exactly the values the
+    filter exists to catch. Ten collectors each remembering to do it in the
+    right order is the list `redact_secrets` warns about; this is the one place
+    that knows.
+
+    The bound may overrun by up to `_SECRET_MAX_KEEP + len(_SECRET_MARKER)`
+    characters, and only ever to finish a marker the cut landed inside. Measured
+    on `last_prompt`: a key starting at lead 124 to 131 published a marker with
+    its tail cut off, and one at 132 or beyond published the kept prefix and no
+    marker at all — a row ending in `sk-ant-` that reads as a truncated key
+    rather than a redacted one. No key body was published at any lead, so this
+    is about what the operator can believe, not about a leak. `instruction_line`
+    takes the same liberty with its cap plus one and for the same reason.
+
+    A cued shape keeps more than `_SECRET_MAX_KEEP` characters in front of its
+    marker, so a cut can still land inside `aws_secret_access_key = ` and leave
+    it half written. What is lost there is the key's NAME, which is a word like
+    any other word the cap cuts; the value is inside the marker either way.
+    """
+    return _clip_marked(redact_secrets(text, results=results), limit)
+
+
+def _cut_marker(text: str, limit: int) -> tuple[int, int]:
+    # A larger blanket window changed the visible question on old ask cards.
+    # Extend it only for an actual vendor prefix, including punctuation that
+    # the token-character walk in cut_text would otherwise leave behind.
+    first = max(limit - len(_SECRET_MARKER) + 1, 0)
+    last = limit + _SECRET_MAX_KEEP + len(_SECRET_MARKER) - 1
+    start = text.find(_SECRET_MARKER, first, last)
+    if start < 0:
+        return -1, 0
+    prefix = _VENDOR_END.search(text, max(0, start - _SECRET_MAX_KEEP), start)
+    keep = start - prefix.start() if prefix else 0
+    if start >= limit + max(_LEGACY_MAX_KEEP, keep):
+        return -1, 0
+    return start, keep
+
+
+def _clip_marked(marked: str, limit: int) -> str:
+    if len(marked) <= limit:
+        return marked
+    # A marker that begins before the cut, or one whose kept prefix does, and so
+    # straddles it either way. The search runs from the earliest offset a
+    # straddling marker could start at to the latest, and the first hit is the
+    # one the cut is inside.
+    start, _ = _cut_marker(marked, limit)
+    if start != -1:
+        return marked[: start + len(_SECRET_MARKER)]
+    return marked[:limit]
+
+
+def _ordinary_key_name_spans(text: str) -> list[tuple[int, int]]:
+    # Controls and markup can split the role, `_key`, or the separator.
+    # Keep source intervals: raw and inline matches can start at different
+    # fragments of the same name after controls become spaces.
+    tags = "<" in text
+    if tags and _withhold_markup(text):
+        return []
+    markup = _markup_spans(text) if tags else []
+    hidden = list(markup)
+    hidden.extend(match.span() for match in _HIDDEN_CHARS_RE.finditer(text))
+    plain, cuts, removed = _view(text, hidden)
+    ordinary = []
+    markup_at = 0
+    for match in _KEY_ASSIGNMENT_NAME_RE.finditer(plain):
+        first = _structural_key_role_start(match)
+        if first is None or match.group("cuename").isupper():
+            continue
+        cut = bisect_right(cuts, first)
+        first += removed[cut - 1] if cut else 0
+        last = match.end("cuename")
+        cut = bisect_left(cuts, last)
+        last += removed[cut - 1] if cut else 0
+        raw_first = last
+        while (
+            raw_first
+            and text[raw_first - 1].isascii()
+            and (text[raw_first - 1].isalnum() or text[raw_first - 1] == "_")
+        ):
+            raw_first -= 1
+        raw_name = text[raw_first:last]
+        if raw_name.lower().endswith("_key") and raw_name.isupper():
+            continue
+        # A credential inside a tag/comment still needs control normalization;
+        # only the visible name fragments and their hidden characters qualify.
+        while markup_at < len(markup) and markup[markup_at][1] <= first:
+            markup_at += 1
+        while markup_at < len(markup) and markup[markup_at][0] < last:
+            tag_first, tag_last = markup[markup_at]
+            if first < tag_first:
+                ordinary.append((first, tag_first))
+            first = tag_last
+            markup_at += 1
+        if first < last:
+            ordinary.append((first, last))
+    return ordinary
+
+
+def _safe_controls(text: str) -> tuple[str, list[int], list[int]]:
+    # Turning `so<ZWSP>rt_key` into
+    # `so rt_key` would create a new cue after the full name was exempted.
+    # Join controls only inside structural names, after original redaction.
+    def collapsed(first: int, last: int) -> Iterator[tuple[int, int]]:
+        for run in _UNSAFE_CHARS.finditer(text, first, last):
+            if run.end() - run.start() > 1:
+                yield run.start() + 1, run.end()
+
+    dropped: list[tuple[int, int]] = []
+    at = 0
+    names = _ordinary_key_name_spans(text) if "k" in text or "K" in text else []
+    for first, last in names:
+        dropped.extend(collapsed(at, first))
+        dropped.extend(run.span() for run in _UNSAFE_CHARS.finditer(text, first, last))
+        at = last
+    dropped.extend(collapsed(at, len(text)))
+    # Literal examples still need the original spelling after control runs become spaces.
+    text, cuts, removed = _view(text, dropped) if dropped else (text, [], [])
+    return _UNSAFE_CHARS.sub(" ", text), cuts, removed
+
+
+def safe_text(
+    value: Any, limit: int, *, expanded: bool = True, results: Redactions | None = None
+) -> str:
+    """Untrusted text, safe to put on a row: no control characters, no
+    credentials, bounded.
+
+    The bidi and isolate ranges are stripped alongside the C0 set, and not for
+    tidiness: those characters reorder how the text after them renders, so a
+    harness record could make a row read as something it does not say. Legitimate
+    right-to-left text does not need them, since bidi resolves implicitly.
+
+    Redaction runs **before** the bound, and `redact_clip` is where that order
+    lives. A key cut at the cap is still a hundred usable characters of key, and
+    a shape whose tail fell off no longer matches, so bounding first would
+    publish exactly the values this is here to catch.
+
+    An invisible control struck through the middle of a key is masked before it
+    becomes a space, by the second view in `redact_secrets` that reads through
+    it. As a space first, it split the key: the head matched and redacted, and
+    the TAIL behind it published beside the marker, 75 characters of key on a
+    probe that put the separator 40 characters in. A tab or line break still does
+    that, because it is turned into a space before redaction for the shapes tuned to
+    read one, and `SECURITY.md` carries it with the rest of the residual.
+
+    This is a hot path — a tool name, a model id and a title each pass through it
+    on every collect — so the redaction is gated. Re-measured 2026-10-03, after
+    the `cued` shape added its hints and dropped `_SECRET_MIN_CHARS` to 7, on
+    one laptop with `timeit`: 0.49 us on a four-character tool name, 4.7 us on
+    a 140-character prompt line, 48 us on a 140-character line naming a key or
+    a token (the broad hints send it through the alternation), 68 us on a
+    2,000-character observer blob. `_SECRET_HINTS` carries what the gate buys
+    and why. End to end a whole collect measured 30.5 ms on
+    `bench_collect --simulate balanced-five` the same day; the figures before
+    the cued shape were taken on another day and are not compared with it.
+    """
+    text = str(value or "").encode("utf-8", "replace").decode("utf-8")
+    if _withhold_markup(text):
+        return _clip_marked(_SECRET_MARKER, limit)
+    if results is None and _plain_line(text):
+        return _clip_marked(text, limit)
+    original = protect_header_sentence(text)
+    result = (results or Redactions()).read(original)
+    if expanded not in result.rows:
+        result.rows[expanded] = _row(result, expanded=expanded)
+    return _clip_marked(result.rows[expanded], limit)
+
+
+def _row(result: _Recognition, *, expanded: bool) -> str:
+    original = result.text
+    if _printable_ascii(original) or _UNSAFE_CHARS.search(original) is None:
+        return _write_marked(original, result.bodies(expanded=expanded))
+    breaks = [
+        (match.start() + 1, match.end())
+        for match in _UNSAFE_BREAKS.finditer(original)
+        if match.end() - match.start() > 1
+    ]
+    text, cuts, removed = _view(original, breaks) if breaks else (original, [], [])
+    text = _UNSAFE_BREAKS.sub(" ", text)
+
+    def source_slice(first: int, last: int) -> str:
+        return original[
+            _after_view_cut(cuts, removed, first) : _after_view_cut(cuts, removed, last)
+        ]
+
+    found = _redaction_spans(text, source_slice=source_slice)
+    # Flattening loses the distinction between a wrapped login and a
+    # tutorial. Merge raw evidence without replacing any overlapping cues.
+    additional: list[_SecretSpan] = []
+    has_breaks = _UNSAFE_BREAKS.search(original) or _MASK_PROSE_LINE_BREAK.search(original)
+    if has_breaks:
+        ends = [end for _, end in breaks]
+
+        def flattened(at: int) -> int:
+            cut = bisect_right(ends, at)
+            return at - (removed[cut - 1] if cut else 0)
+
+        found.extend(
+            _secret_span(flattened(first), flattened(last), _SECRET_MARKER)
+            for first, last in _wrapped_values(original)
+        )
+        additional.extend(
+            _secret_span(flattened(span.body_first), flattened(span.body_last), _SECRET_MARKER)
+            for span in result.mapped
+        )
+        if expanded:
+            additional.extend(
+                _secret_span(flattened(span.body_first), flattened(span.body_last), _SECRET_MARKER)
+                for span in result.additional
+            )
+        if "-p" in original:
+            found.extend(
+                _secret_span(flattened(span.body_first), flattened(span.body_last), _SECRET_MARKER)
+                for span in _flag_fallbacks(original, None)
+            )
+    if _UNSAFE_CHARS.search(text) is None:
+        return _write_marked(text, found + additional)
+    if not has_breaks:
+        additional.extend(result.mapped)
+    if expanded and not has_breaks:
+        additional.extend(result.additional)
+    initial = found
+    marked, project_initial, source_interval = _marked_view(text, initial)
+    normalized, control_cuts, control_removed = _safe_controls(marked)
+
+    def normalized_source(first: int, last: int) -> str:
+        return source_slice(
+            *source_interval(
+                _after_view_cut(control_cuts, control_removed, first),
+                _after_view_cut(control_cuts, control_removed, last),
+            )
+        )
+
+    # Space normalization admits new boundaries (`s<NUL>ORT_KEY`, `Bearer<NUL>`).
+    # Controls are already gone: ANSI logs need only the gated contextual scans,
+    # while retained joiners/markup may still split a cue beside a new space.
+    found = (
+        _secret_matches(normalized, source_slice=normalized_source)
+        if _needs_secret_scan(normalized)
+        else []
+    )
+    found.extend(_curl_secret_matches(normalized, source_slice=normalized_source))
+    if "<" in normalized or not _printable_ascii(normalized):
+        inline = _inline_secret_matches(normalized, source_slice=normalized_source)
+        found.extend(inline)
+        if inline:
+            view, project, _ = _marked_view(normalized, found)
+            derived = _secret_matches(view) if _needs_secret_scan(view) else []
+            derived.extend(_curl_secret_matches(view))
+            found.extend(project(derived))
+    if expanded and not _MASK_PROSE_LINE_BREAK.search(original):
+        found.extend(_additional_matches(normalized))
+    if additional:
+        # Keep the normalized scan independent. In particular, an earlier
+        # mask must never remove the cue for a later command.
+        derived = [
+            _secret_span(
+                _after_view_cut(control_cuts, control_removed, span.body_first),
+                _before_view_cut(control_cuts, control_removed, span.body_last),
+                _SECRET_MARKER,
+            )
+            for span in found
+        ]
+        merged = _write_marked(text, initial + additional + project_initial(derived))
+        return _safe_controls(merged)[0]
+    return _write_marked(normalized, found)
