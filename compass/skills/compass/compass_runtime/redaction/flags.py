@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import itertools
 import os
 import re
 from typing import TYPE_CHECKING, Final
@@ -203,22 +204,82 @@ def _command_spans(text: str) -> Iterator[_SecretSpan]:
     yield from segment()
 
 
+# A prose apostrophe is not a shell quote. Read possible command starts
+# independently of the quoted tokenizer. Adjacent starts bound each scan.
+_LOGIN_START = re.compile(rf"(?<![\w.-])(?:{_alternatives(_LOGIN_RULES)})(?=\s)")
+_PASTE_TOKEN = re.compile(
+    r"""\\(?:\r?\n|[ \t]++)|[;|&\r\n`)]"""
+    r"""|"[^"\r\n]*+"?|'[^'\r\n]*+'?|[^\s;|&`)]++"""
+)
+_INTRO = re.compile(r"""(?:^|[\s](?:run|use)|[.!?]\s|(?<!-)[-*+•:\x60('"\n])\s*$""", re.IGNORECASE)
+
+
+def _pasted_logins(text: str, *, split: bool = False) -> Iterator[_SecretSpan]:
+    if not any(flag in text for flag in _LOGIN_FLAGS):
+        return
+    starts = _LOGIN_START.finditer(text)
+    current = next(starts, None)
+    for following in itertools.chain(starts, (None,)):
+        if current is None:
+            return
+        program, current = current, following
+        at = program.start()
+        prefix = text[max(0, at - 64) : at]
+        intro = _INTRO.search(prefix)
+        if (
+            intro
+            and intro[0].strip().lower() in ("run", "use")
+            and re.search(r"(?:^|\s)-", prefix[: intro.start()])
+        ):
+            intro = None
+        # A flattened argv no longer distinguishes an operand from the
+        # next program. Only add the starts the text pass could not see.
+        if bool(intro) == split:
+            continue
+        end = following.start() if following else len(text)
+        words = [program[0]]
+        offsets = [at]
+        for token in _PASTE_TOKEN.finditer(text, program.end(), end):
+            if token[0] in _COMMAND_ENDS or token[0] in ("`", ")"):
+                break
+            if token[0].startswith("\\") and token[0][1:].isspace():
+                continue
+            offsets.append(token.start() + len(token[0]) - len(token[0].lstrip("'\"")))
+            words.append(token[0].strip("'\""))
+        for index, offset in _login_values(words):
+            first = offsets[index] + offset
+            last = offsets[index] + len(words[index])
+            while first < last and text[first] in "='\"":
+                first += 1
+            if first < last:
+                yield _secret_span(first, last, _SECRET_MARKER, contextual=True)
+
+
 def _additional_matches(text: str) -> Iterator[_SecretSpan]:
     yield from _command_spans(text)
+    yield from _pasted_logins(text)
     if "--" not in text or not _FLAG_HINT.search(text):
         return
-    through = 0
+    through = bare_end = 0
     for flag in _ADDITIONAL_START.finditer(text):
-        if flag.end() < through:
+        first = flag.end()
+        if first < through:
             continue
-        value = _NEW_VALUE.match(text, flag.end())
-        if not value:
-            continue
-        first, last = value.span()
-        first += int(text[first] in "'\"")
-        # Keep runs of control-joined flags linear even for a rejected value.
-        through = last
-        if first < last and not _CODE_VALUE_RE.match(text[first:last]):
+        # Nested bare flags share one stop, including when the outer
+        # reference was rejected. Never copy every suffix to test it.
+        if first < bare_end:
+            last = bare_end
+        else:
+            value = _NEW_VALUE.match(text, first)
+            if not value:
+                continue
+            last = value.end()
+            if text[first] in "'\"":
+                first += 1
+            else:
+                bare_end = last
+        if first < last and not _CODE_VALUE_RE.match(text[first : min(first + 512, last)]):
+            through = last
             yield _secret_span(
                 flag.start(), last, text[flag.start() : first] + _SECRET_MARKER, contextual=True
             )
@@ -263,7 +324,8 @@ def _add_word_masks(words: list[str], masked: list[str], inner: list[tuple[str, 
             continue
         if flag.end() < len(word):
             hide(index, flag.end())
-        elif index + 1 < len(words) and not word.endswith("="):
+        elif index + 1 < len(words) and not (word.endswith("=") and words[index + 1] == ","):
+            # A pasted tab and a space collapse to the same argv boundary.
             hide(index + 1, 0)
     if not any(word.startswith(_LOGIN_FLAGS) for word in words):
         return

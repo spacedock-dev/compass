@@ -558,8 +558,8 @@ its own fact type, kept out of the semantic history store and out of every sessi
 it is named in `history.PROMPT_DERIVED_CARRIERS`.
 
 Check lines use the [published text filter](local-state.md#published-text-credential-redaction),
-including escaped cues, pasted keys, headers, webhooks and cookies. A title can hide
-a whole quoted script if any part needs a mask. Check lines also mask `NAME=value`,
+including escaped cues, pasted keys, headers, webhooks and cookies. A title can hide a whole quoted script.
+A tab or space after `--token=` can hide the next word. Checks mask `NAME=value`,
 including response cookie attributes, and values after long flags like `--passwd`,
 `--api_key` and `--access-token`. Output can lose individual words of a quoted flag
 value or the text inside brackets. Even outside login commands, `-p` and `-P` hide
@@ -849,8 +849,8 @@ question. The published record holds only the clipped first sentence. The review
 (including cookie attributes), values after the same long flags as
 the page and after `-p` or `-P`, recognized Authorization and API key values, simple cookie
 pairs including curl `-b` and `--cookie`, and `user:password@host`, quoted or not.
-Pasted commands in prose can escape these checks inside code spans, shell strings or
-substitutions, after a bullet or across a line continuation. The broader command header rule needs
+Compass checks simple logins in lists, code spans, strings and substitutions, even across a
+continuation. Shell syntax can still hide one. The broader header rule needs
 a flag, so "the Set-Cookie: header" and "Fix the password: handling" keep their words.
 It also checks for credential shapes across line breaks. It removes invisible characters
 that can hide a flag, including zero-width spaces and soft hyphens, but keeps the joiners

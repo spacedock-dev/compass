@@ -22,12 +22,246 @@ from urllib.parse import quote
 
 from compass_runtime import project_context, records
 from compass_runtime.annotations import direction_review
+from compass_runtime.plan import tracker_statuses
 from compass_runtime.redaction import recognition
 from compass_runtime.redaction import words as word_masks
 
 from .redaction_surfaces import SURFACES, predecessor, render, render_text, summary
 
 SNAPSHOT = Path(__file__).with_name("fixtures") / "redaction-verdicts.json"
+
+
+COMMAND_JOINS = (
+    " ,= ",
+    " ,\n= ",
+    " ,\r\n = ",
+    " ,&#61; ",
+    " %2C%3D ",
+    ",",
+    "<wbr>",
+    " <b>",
+    ",<i>",
+    ", -p ",
+    " , -p",
+    "\\<b\\> ",
+    "'<b>' ",
+    "\0 = ",
+    " extra = ",
+    " ,extra= ",
+    "\0extra= ",
+    " ,\0= ",
+    "\u200b\x1b[0m",
+    "\ufe0f\x1b[0m ",
+)
+
+
+class CommandReaders(unittest.TestCase):
+    def check_command(
+        self, raw: str, echo: str, parts: tuple[str, ...], *, unfinished: bool = False
+    ) -> None:
+        after = "\r\nDone." if unfinished else " Done."
+        for lead, tail in (("", ""), ("Opening. ", after), ("", "\r\nDone.")):
+            text = lead + raw + tail
+            answers = render(text, echo)
+            argv = ["cmd", lead + raw, *tail.split()]
+            answers["argument"] = " ".join(records.mask_words(argv))
+            answers["repeat"] = records.scrub_values(echo, records.masked_values(argv))
+            for surface, shown in answers.items():
+                with self.subTest(surface=surface, position=len(text)):
+                    self.assertTrue(hidden(shown, parts))
+                    if tail and surface not in ("echo", "repeat"):
+                        if unfinished and surface in ("words", "argument"):
+                            # split() erased the only evidence that the quote ended.
+                            continue
+                        if tail.startswith("\r") and surface in ("model", "direction"):
+                            # A wrapped credential can include the next line.
+                            continue
+                        self.assertTrue("Done." in shown)
+
+    def test_readers_keep_formatted_key_names_without_their_values(self) -> None:
+        _, value, parts = spelling("b00000")
+        for cue, gap in itertools.product(
+            (
+                "AccountKey=",
+                "client-key-data: ",
+                "AWS_SECRET_ACCESS_KEY=",
+                "Ocp-Apim-Subscription-Key: ",
+                "DB_PASS=",
+                "DB_PASSWORD=",
+                "PGPASSWORD=",
+                "SecretAccessKey=",
+            ),
+            ("\u200b", "<wbr>", "&#8203;", "%E2%80%8B"),
+        ):
+            body = value.ljust(40, "x") if cue.startswith(("AWS", "SecretAccessKey")) else value
+            with self.subTest(cue=cue, gap=gap):
+                self.check_command(cue[:4] + gap + cue[4:] + body, body, parts)
+
+    def test_readers_never_see_decoded_json_or_a_webhook_path_in_an_echo(self) -> None:
+        _, value, parts = spelling("b00000")
+        for escape in ('"', "\\"):
+            body = escape.join(parts)
+            doc = json.dumps({"password": body})
+            for depth, text in enumerate((doc, json.dumps(doc))):
+                with self.subTest(depth=depth, escape=escape):
+                    self.check_command(text, body, parts)
+        for route, punctuation in itertools.product(
+            (
+                "hooks.slack.com/SERVICES/T/B/",
+                "discord.com/API/WEBHOOKS/123/",
+                "discord.com/api/webhooks/123/",
+            ),
+            (".", ","),
+        ):
+            with self.subTest(route=route, punctuation=punctuation):
+                self.check_command("https://" + route + value + punctuation, value, parts)
+
+    def test_readers_keep_both_the_key_and_the_following_header_private(self) -> None:
+        _, value, parts = spelling("b00000")
+        for gap in (" ", "\n", "\r\n"):
+            with self.subTest(gap=gap):
+                self.check_command("X-Api-Key: Custom" + gap + value, value, parts)
+                self.check_command("X-Api-Key: " + parts[0] + gap + value, value, parts)
+                body = gap.join(parts)
+                self.check_command(
+                    "AccountKey=" + body + gap + "Authorization: Bearer " + "q" * 24, body, parts
+                )
+
+    def test_readers_can_paste_login_commands_inside_prose(self) -> None:
+        _, value, parts = spelling("b00000")
+        for lead, end in (
+            ("- ", ""),
+            ("* ", ""),
+            ("run: ", ""),
+            ("Try `", "`"),
+            ("echo $(", ")"),
+            ("sh -c '", "'"),
+            ("It's safe to run ", ""),
+            ("git log -p history\r\n", ""),
+        ):
+            for command in ("redis-cli -a ", "docker login -p ", "http -a reader:", "mysql -p"):
+                with self.subTest(lead=lead, command=command):
+                    self.check_command(lead + command + value + end, value, parts)
+        for br in ("\n", "\r\n"):
+            self.check_command("redis-cli \\" + br + " -a " + value, value, parts)
+            self.check_command("redis-cli -a \\" + br + " " + value, value, parts)
+
+    def test_readers_can_quote_or_encode_a_pasted_login(self) -> None:
+        _, value, parts = spelling("b00000")
+        for start in ("- redis-cli -a ", "run: redis-cli -a ", "echo $(redis-cli -a "):
+            for q in ("'", '"'):
+                body = " ".join(parts)
+                self.check_command(start + q + body + q, body, parts)
+        for gap in ("&#32;", "%20", "\u200b "):
+            self.check_command("- redis-cli" + gap + "-a " + value, value, parts)
+
+    def test_readers_keep_a_short_option_private_only_after_an_invisible_join(self) -> None:
+        _, value, parts = spelling("b00000")
+        for gap in ("\u200b", "\ufe0f", "\x00"):
+            self.check_command("-p" + gap + "\x1b[0m " + value, value, parts)
+        for shown in render("git log -p\x1b[0m history", "history").values():
+            self.assertIn("history", shown)
+
+    def test_readers_can_use_a_second_option_even_inside_a_rejected_operand(self) -> None:
+        _, value, parts = spelling("b00000")
+        for prefix in (
+            "--service-key=\t",
+            "--service-key=$ref/--client-secret=",
+            "--auth=$ref/--service-key\0",
+            '--client-secret="$ref --service-key=',
+        ):
+            with self.subTest(prefix=prefix):
+                self.check_command(prefix + value, value, parts)
+
+    def test_readers_can_see_file_and_stdin_status_labels(self) -> None:
+        for name in (
+            "service-key",
+            "private-key",
+            "client-secret",
+            "password",
+            "access-token",
+            "api-key",
+        ):
+            for ending in ("file", "stdin"):
+                label = "Ops --" + name + "-" + ending
+                self.assertEqual(tracker_statuses.status_word(label), label)
+                self.assertNotEqual(
+                    tracker_statuses.status_word(label + " --auth hidden"), label + " --auth hidden"
+                )
+
+    def test_readers_keep_every_joined_argument_private_after_shell_parsing(self) -> None:
+        _, _, parts = spelling("b00000")
+        body = " ".join(parts)
+        for gap in ("\u200b", " , ", " = ", ",=", " ,=", "%2C", "&#44;", "\ufe0f"):
+            for quote_char in ("'", '"'):
+                with self.subTest(gap=gap, quote=quote_char):
+                    # An unquoted ampersand would terminate the shell command.
+                    join = shlex.quote(gap) if "&" in gap else gap
+                    raw = "pytest --token" + join + quote_char + body + quote_char + " -q"
+                    call = project_context._ShellCall(1.0, "/w", {"command": raw})
+                    part = call.parts[0]
+                    for shown in (
+                        " ".join(records.mask_words(list(part.raw))),
+                        project_context._check_line(part.words, part.raw, results=call.redactions),
+                        project_context._scrubbed_tail(body, call.masked_values),
+                    ):
+                        self.assertTrue(hidden(shown, parts))
+
+    def test_readers_can_mix_punctuation_formatting_and_separate_equals(self) -> None:
+        _, value, parts = spelling("b00000")
+        for gap in COMMAND_JOINS:
+            with self.subTest(gap=gap):
+                self.check_command("--service-key" + gap + value, value, parts)
+
+    def test_readers_keep_an_unfinished_quote_private_to_the_line_boundary(self) -> None:
+        _, _, parts = spelling("b00000")
+        for flag, quote_char in itertools.product(
+            ("--service-key ", "--token , ", "--token\ufe0f"), ("'", '"')
+        ):
+            with self.subTest(flag=flag, quote=quote_char):
+                self.check_command(
+                    flag + quote_char + " ".join(parts), " ".join(parts), parts, unfinished=True
+                )
+
+    def test_readers_can_echo_only_the_last_piece_of_an_encoded_value(self) -> None:
+        _, value, parts = spelling("b00000")
+        for leading, comma in itertools.product(("", "null"), ("%2C", "%252C", "&#44;")):
+            with self.subTest(leading=leading, comma=comma):
+                self.check_command("password%3D" + leading + comma + value, value, parts)
+
+    def test_readers_keep_a_formatted_operand_private_beside_plain_examples(self) -> None:
+        _, value, parts = spelling("b00000")
+        self.check_command("--token, <b>" + value + "</b>", value, parts)
+        for shown in render_text("Use --token, <b>example</b> here", 4096).values():
+            self.assertIn("example", shown)
+
+    def test_readers_keep_the_next_sentence_and_ordinary_formatting(self) -> None:
+        for gap in (",\r\n", " ,\n", ", <b>example</b> "):
+            for surface, shown in render_text("Use --service-key" + gap + "Done.", 4096).items():
+                if surface != "direction":
+                    self.assertIn("Done.", shown)
+
+    def test_readers_can_double_the_size_of_a_pasted_command(self) -> None:
+        if sys.gettrace() is not None or "coverage" in sys.modules:
+            self.skipTest("timed without a tracer only")
+        _, value, parts = spelling("b00000")
+        for unit in (
+            "--auth=$x/",
+            "Try `redis-cli -a example` ",
+            "Account<wbr>Key=example ",
+            "--token ,= x ",
+        ):
+            times = []
+            for size in (100_000, 200_000):
+                raw = (unit * (size // len(unit))).ljust(size) + " --service-key ,= " + value
+                start = time.process_time()
+                shown = records.redact_secrets(raw)
+                aliases = records.masked_values(raw.split())
+                times.append(time.process_time() - start)
+                self.assertTrue(hidden(shown, parts))
+                self.assertTrue(hidden(records.scrub_values(value, aliases), parts))
+                self.assertLess(sum(map(len, aliases)), 20 * len(raw))
+            self.assertLess(times[1], times[0] * 3 + 0.1)
 
 
 class ReaderJoins(unittest.TestCase):
@@ -1051,7 +1285,8 @@ class CorpusTest(unittest.TestCase):
     def test_readers_keep_every_protection_in_the_sample(self) -> None:
         with patch(f"{__name__}.summary") as report:
             check_corpus()
-        self.assertEqual(9, report.call_count)
+        self.assertEqual(10, report.call_count)
+        self.assertEqual("Command cases 58, visible 0", report.call_args_list[-1].args[0])
         self.assertIn("cases 512,", report.call_args_list[0].args[0])
 
     def test_readers_get_every_spelling_axis_on_each_run(self) -> None:
@@ -1165,6 +1400,31 @@ def read_snapshot(data: str) -> dict[str, str]:
     return rows
 
 
+def check_commands() -> None:
+    # These operands need different echoes or several words. Keep the
+    # append-only six-axis snapshot comparable to its predecessor.
+    _, value, parts = spelling("b00000")
+    body = " ".join(parts)
+    commands = [
+        (flag + gap + value, value)
+        for flag, gap in itertools.product(("--token", "--service-key"), COMMAND_JOINS)
+    ]
+    for quote_char in QUOTES[1:]:
+        for gap in (" , ", "\ufe0f", "%2C"):
+            commands.extend(
+                ("pytest --token" + gap + quote_char + body + end, body) for end in ("", quote_char)
+            )
+    commands.extend(
+        ("password%3D" + start + comma + value, value)
+        for start, comma in itertools.product(("", "null"), ("%2C", "%252C", "&#44;"))
+    )
+    for index, (text, echo) in enumerate(commands):
+        for surface, shown in render(text, echo).items():
+            if not hidden(shown, parts):
+                raise AssertionError(f"command {index} visible on {surface}")
+    summary(f"Command cases {len(commands)}, visible 0")
+
+
 def check_long_messages(cases: list[str]) -> None:
     # Main withheld these messages outright. Even spellings visible on every
     # short surface must stay private here. Batch them to keep the PR run small.
@@ -1217,6 +1477,7 @@ def check_corpus(
     for case, bits in results.items():
         compare(case, expected[case], bits)
         agree(case, bits if update else expected[case], bits)
+    check_commands()
     check_long_messages(cases)
     if update:
         SNAPSHOT.write_text(json.dumps(results, indent=2) + "\n", encoding="utf-8")

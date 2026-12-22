@@ -53,7 +53,7 @@ def _valid_stored_word(text: str) -> bool:
         )
         and _HIDDEN_LABEL_CHARS.search(text) is None
         and _TOKEN_OR_LONG_NUMBER.search(text) is None
-        and not _credential_in_label(text)
+        and not _credential_in_label(_label_cues(text))
     )
 
 
@@ -129,8 +129,18 @@ _FLAG_WITH_JOINED_VALUE = re.compile(
 )
 
 
+def _label_cues(text: str) -> str:
+    # Hyphens normally introduce values. Only strip a terminal source
+    # suffix on a long flag, keeping all earlier cues and their operands.
+    stem, _, source = text.rpartition("-")
+    if source.lower() in ("file", "stdin") and re.search(r"(?:^|[ ,])--[\w-]+$", stem):
+        return stem
+    return text
+
+
 def _screen_flags(text: str) -> str:
-    if _FLAG_BEFORE_VALUE.search(text) or _FLAG_WITH_JOINED_VALUE.search(text):
+    cues = _label_cues(text)
+    if _FLAG_BEFORE_VALUE.search(cues) or _FLAG_WITH_JOINED_VALUE.search(cues):
         return markdown.STATUS_UNKNOWN
     return text
 
