@@ -12971,6 +12971,35 @@ def _context_sessions(
     return analysis, [], "focused session", len(selected) - len(analysis)
 
 
+def masked_focus(focus: tuple[str, str]) -> tuple[str, str]:
+    """An unmatched selector is request text, even in an unavailable answer."""
+    harness = records.redact_project_label(focus[0])
+    sid = records.redact_project_label(focus[1])
+    # The selector colon can itself introduce a value. A joined mask may
+    # consume that boundary, so never split the filtered string back apart.
+    selector = ":".join(focus)
+    joined = records.redact_project_label(selector)
+    if joined not in (selector, f"{harness}:{sid}"):
+        sid = records.SECRET_MARKER
+    return harness, sid
+
+
+def _published_focus(
+    focus: tuple[str, str] | None,
+    sessions: Sequence[Mapping[str, Any]],
+    observers: Sequence[Mapping[str, Any]],
+) -> dict[str, Any] | None:
+    if focus is None:
+        return None
+    known = any((row.get("harness"), row.get("sid")) == focus for row in sessions)
+    harness, sid = focus if known else masked_focus(focus)
+    return {
+        "harness": harness,
+        "sid": sid,
+        "observed": any((row.get("harness"), row.get("sid")) == focus for row in observers),
+    }
+
+
 def _masked_selection(
     sessions: Sequence[Mapping[str, Any]], project: str, focus: tuple[str, str] | None
 ) -> str | None:
@@ -15319,15 +15348,7 @@ def collect(  # noqa: PLR0913, PLR0915 - the press's window rides beside the foc
             "disclosure": observer_disclosure(),
         },
         "project": published,
-        "focus": {
-            "harness": focus[0],
-            "sid": focus[1],
-            "observed": any(
-                row.get("harness") == focus[0] and row.get("sid") == focus[1] for row in observers
-            ),
-        }
-        if focus
-        else None,
+        "focus": _published_focus(focus, sessions, observers),
         "observers": observers,
         "events": timeline,
         "semantic": semantic,

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import itertools
+import re
 from bisect import bisect_left, bisect_right
 from typing import TYPE_CHECKING, Any
 
@@ -16,6 +17,7 @@ from .headers import (
     protect_header_sentence,
 )
 from .patterns import (
+    _AUTH_HEADERS,
     _HIDDEN_CHARS_RE,
     _KEY_ASSIGNMENT_NAME_RE,
     _LEGACY_MAX_KEEP,
@@ -33,6 +35,7 @@ from .patterns import (
     _UNSAFE_BREAKS,
     _UNSAFE_CHARS,
     _VENDOR_END,
+    _pattern,
     _printable_ascii,
 )
 from .recognition import (
@@ -45,6 +48,7 @@ from .recognition import (
 from .recognizers import (
     _curl_secret_matches,
     _needs_secret_scan,
+    _request_matches,
     _secret_matches,
 )
 from .spans import (
@@ -79,13 +83,88 @@ def _project_prefix_evidence(name: str, candidate: str) -> bool:
     return bool(_SECRET_CHARACTER_EVIDENCE.search(payload))
 
 
+# Consume the full name so a second dash inside it stays part of the header.
+_PROJECT_HEADER = re.compile(
+    rf"""-(\n?{_pattern("header", "scheme", "pairs", "api")}["']?[ \t]*[:=,][ \t]*\n?)""",
+    re.IGNORECASE,
+)
+_PROJECT_AUTH = re.compile(rf"\n?{_AUTH_HEADERS}\b", re.IGNORECASE)
+_PROJECT_SCHEME = re.compile(rf"{_AUTH_HEADERS}|{_pattern('scheme')}", re.IGNORECASE)
+_PROJECT_JOIN = re.compile(
+    rf"""{_AUTH_HEADERS}["']?[ \t]*[:=,]([ +]*+)(?:[\w.-]++([ +]++))?""", re.IGNORECASE
+)
+_PROJECT_VERSION = re.compile(r"(?:version|release) [0-9]+", re.IGNORECASE)
+
+
+def _header_boundary(m: re.Match[str]) -> str:
+    # Only authorization accepts equals or comma. A trailing version
+    # number in a project name is not a custom authorization scheme.
+    if ":" not in m[1] and (
+        not _PROJECT_AUTH.match(m[1])
+        or ("," in m[1] and _PROJECT_VERSION.fullmatch(m.string, m.end()))
+    ):
+        return m[0]
+    return " " + m[1].replace("\n", " ")
+
+
+def _project_headers(view: _CueView) -> Iterator[_SecretSpan]:
+    # Give the shared reader a boundary without splitting dashed names or values.
+    separated = _PROJECT_HEADER.sub(_header_boundary, view.text)
+    if separated == view.text:
+        return
+    # A form join can be a literal plus in a credential. Keep both readings.
+    candidates = [separated]
+    if "+" in separated and re.search(r"%[0-9A-Fa-f]{2}", view.raw):
+        chars = list(separated)
+        for join in _PROJECT_JOIN.finditer(separated):
+            # A plus directly after the separator can open a form value.
+            # A plus after a word alone is ambiguous, so require a local escape.
+            if "+" not in join[1] and "%" not in view(*join.span()):
+                continue
+            for group in (1, 2):
+                for at in range(*join.span(group)):
+                    if separated[at] == "+" and view(at, at + 1) == "+":
+                        chars[at] = " "
+        form = "".join(chars)
+        if form != separated:
+            candidates.append(form)
+    for candidate in candidates:
+        # Custom schemes need the authorization reader. Cookie and key
+        # headers only need the request grammar at the new boundary.
+        spans = (
+            Redactions().read(candidate).bodies()
+            if _PROJECT_SCHEME.search(candidate)
+            else _request_matches(candidate)
+        )
+        for span in spans:
+            if span.body_first < span.body_last:
+                yield _secret_span(*view.interval(span.body_first, span.body_last), _SECRET_MARKER)
+
+
 def redact_project_label(text: str) -> str:
     """Treat each dash in a possibly encoded path as a potential word boundary."""
-    # Splitting loses dashes inside a key. Rechecking every suffix would cost
-    # quadratic work. Only the bounded prefix shapes reject a preceding dash.
+    # A marker can expose the next header. The published key has to survive
+    # the same filter on lookup, even for a chain of adjacent headers.
+    for _ in range(3):
+        shown = _project_label_pass(text)
+        if shown == text:
+            return shown
+        text = shown
+    return _SECRET_MARKER
+
+
+def _project_label_pass(text: str) -> str:
+    if _withhold_markup(text):
+        return _SECRET_MARKER
+    # Keep matches inside markup as well as across it. Each view maps its
+    # bodies back to the original label before any shortening or replacement.
     decoded = _cue_view(text, tags=False)
-    views = (_CueView(text), decoded) if decoded.text != text else (decoded,)
-    extra = []
+    views = [decoded]
+    if "<" in decoded.text:
+        views.append(_cue_view(text))
+    extra = [span for view in views for span in _project_headers(view)]
+    if decoded.text != text:
+        views.append(_CueView(text))
     for view in views:
         for opener in _SECRET_OPENER_RE.finditer(view.text):
             at = opener.start()
@@ -99,10 +178,8 @@ def redact_project_label(text: str) -> str:
             ):
                 body = at + _SECRET_KEEP[match.lastgroup]
                 extra.append(_secret_span(*view.interval(body, match.end()), _SECRET_MARKER))
-    if not extra:
-        return redact_secrets(text)
-    if _withhold_markup(text):
-        return _SECRET_MARKER
+    if not extra and _plain_line(text):
+        return text
     return _write_marked(text, Redactions().read(text).bodies() + extra)
 
 

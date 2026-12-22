@@ -20,7 +20,7 @@ from pathlib import Path
 from unittest.mock import patch
 from urllib.parse import quote
 
-from compass_runtime import project_context, records, transcripts
+from compass_runtime import history, project_context, records, transcripts
 from compass_runtime.annotations import direction_review
 from compass_runtime.plan import tracker_statuses
 from compass_runtime.redaction import headers, lexer, output, recognition
@@ -1599,6 +1599,86 @@ class CorpusTest(unittest.TestCase):
                     records.redact_project_label("<b>login: " + "a" * 16400 + "-" + text)
                     == records.SECRET_MARKER
                 )
+
+    def test_project_headers_keep_literal_pluses_and_values_inside_comments_private(self) -> None:
+        value = "violet" + str(742815)
+        for dash, (header, prefix), join, comment in itertools.product(
+            ("-", "%2D", "-\r\n", "%2D%0A"),
+            (("Cookie", "id="), ("X-API-Key", ""), ("Authorization", "Bearer ")),
+            (": ", " : ", '": "', ": \r\n ", "%3A%20"),
+            (False, True),
+        ):
+            label = "team" + dash + header + join + prefix + "test+" + value
+            if '"' in join:
+                label += '"'
+            if comment:
+                label = "<!--" + label + " -->"
+            shown = records.redact_project_label(label)
+            self.assertTrue(value not in shown and records.SECRET_MARKER in shown)
+        for dash, separator, scheme in itertools.product(
+            ("-", "%2D"), ("=", ", ", "%3D", "&#44; "), ("Custom ", "Bearer ")
+        ):
+            label = "team" + dash + "Authorization" + separator + scheme + value
+            self.assertFalse(value in records.redact_project_label(label))
+
+    def test_unmatched_focus_keeps_values_private_across_the_selector_colon(self) -> None:
+        value = "violet" + str(742815)
+        for root, (cue, prefix), space in itertools.product(
+            ("team-", "team%2D", "team&#45;"),
+            (("Cookie", "id="), ("X-API-Key", ""), ("Authorization", "Bearer ")),
+            (" ", "\r\n "),
+        ):
+            focus = (root + cue, space + prefix + value)
+            self.assertFalse(value in ":".join(project_context.masked_focus(focus)))
+        for cue in ("password", "api_key", "token", "https://user"):
+            whole = cue + ":" + value + ("@host/x" if cue.startswith("https") else "")
+            harness, _, sid = whole.partition(":")
+            self.assertFalse(value in ":".join(project_context.masked_focus((harness, sid))))
+
+    def test_only_an_exact_published_focus_keeps_its_original_identity(self) -> None:
+        for dash, cue in itertools.product(("-", "%2D"), ("Cookie: id=", "X-API-Key: ")):
+            value = "violet" + str(742815)
+            sid = "team" + dash + cue + value
+            row = {"harness": "claude", "sid": sid}
+            for harness in ("claude", "codex", sid):
+                focus = project_context._published_focus((harness, sid), [row], [])
+                self.assertTrue(focus and (focus["sid"] == sid) == (harness == "claude"))
+                if harness != "claude":
+                    self.assertFalse(value in str(focus))
+
+    def test_a_clipped_project_label_survives_a_quiet_reload(self) -> None:
+        for dash, scheme, keep in itertools.product(
+            ("-", "%2D"), ("Bearer", "Basic"), range(len(records.SECRET_MARKER))
+        ):
+            header = f"{dash}Authorization: {scheme} "
+            pad = history.FIELD_CAP_CHARS - len(header) - keep
+            label = "n" * pad + header + "Q" * 30
+            saved = history._text(label, project=True)
+            self.assertFalse("Q" * 6 in saved)
+            self.assertTrue(saved == history._text(saved, project=True))
+
+    def test_project_labels_stay_stable_when_a_second_header_touches_the_first(self) -> None:
+        value = "violet" + str(742815)
+        for dash, first, body, tail in itertools.product(
+            ("-", "%2D", "&#45;", "/"),
+            ("Authorization%3A+Bearer+", "Cookie: id=", "X-API-Key%3A+"),
+            ("", value),
+            ("-Cookie: id=" + value, "%0D%0ADocs", "%22"),
+        ):
+            shown = records.redact_project_label("team" + dash + first + body + tail)
+            self.assertTrue(records.redact_project_label(shown) == shown)
+
+    def test_project_labels_keep_ordinary_versions_and_literal_pluses(self) -> None:
+        for dash, separator, path, language in itertools.product(
+            ("-", "%2D"), (": ", ", "), ("100%/", "docs%20", ""), ("PowerShell", "JavaScript")
+        ):
+            label = f"team{dash}cookie{separator}{path}token+{language}"
+            self.assertTrue(records.redact_project_label(label) == label)
+        for dash, word, number in itertools.product(
+            ("-", "%2D"), ("version", "release"), ("2", "2026")
+        ):
+            label = f"team{dash}authorization, {word} {number}"
+            self.assertTrue(records.redact_project_label(label) == label)
 
     def test_ordinary_project_words_do_not_become_values_after_a_separator(self) -> None:
         for root, word, ending in itertools.product(

@@ -1215,7 +1215,15 @@ def _with_drift_view(  # noqa: C901, PLR0913 - the panel needs the exact record 
         in {str(row.get("project_key") or row.get("project") or ""), str(row.get("project") or "")}
     ]
     if len(matching) != 1:
-        return attach({**unavailable, "reason": "identity-not-unique"})
+        shown_harness, shown_sid = runtime_project_context.masked_focus(focus)
+        return attach(
+            {
+                **unavailable,
+                "harness": shown_harness,
+                "sid": shown_sid,
+                "reason": "identity-not-unique",
+            }
+        )
     row = matching[0]
     record: list[dict[str, Any]] | None = None
     try:
@@ -2826,7 +2834,12 @@ class _RequestHandler(BaseHTTPRequestHandler):
                     ticket=ticket,
                 )
                 if len(matching) == 1
-                else (session_outline.unmatched(application.config, *focus), None)
+                else (
+                    session_outline.unmatched(
+                        application.config, *runtime_project_context.masked_focus(focus)
+                    ),
+                    None,
+                )
             )
             summary: dict[str, Any] = (
                 summary_store.for_session(application.config, application.state, *focus)

@@ -375,12 +375,13 @@ def _finite(value: Any) -> float | None:
     return numeric if math.isfinite(numeric) else None
 
 
-def _text(value: Any) -> str:
+def _text(value: Any, *, project: bool = False) -> str:
     """One stored string, stripped of reordering characters and bounded."""
     # Clipping can expose a new match at the end of the stored string.
     # Compare and save only a form that a quiet reload will leave unchanged.
     for _ in range(3):
-        text = records.safe_text(value, FIELD_CAP_CHARS)
+        source = records.redact_project_label(value) if project else value
+        text = records.safe_text(source, FIELD_CAP_CHARS)
         if len(text) > FIELD_CAP_CHARS:
             text = records.cut_text(text, FIELD_CAP_CHARS, len(text))[0]
         if text == value:
@@ -410,7 +411,7 @@ def _entry(value: Any) -> Observation | None:
     observed = {
         "harness": _text(harness),
         "sid": _text(sid),
-        "project": _text(project),
+        "project": _text(project, project=True),
         "state": _text(state),
         "last_activity": stamp,
         # Absent on every record written before version 2, which is why they

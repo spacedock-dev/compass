@@ -165,6 +165,30 @@ class ProjectContextTest(unittest.TestCase):
         stored = json.loads(Path(semantic_history.store_path(self.config)).read_text())
         self.assertEqual({"git:example"}, set(stored["projects"]))
 
+    def test_a_reader_cannot_open_another_session_by_matching_its_mask(self) -> None:
+        state = build_runtime_state(self.config, started=1)
+        raw = "sk_" + "test_" + "Q" * 20
+        masked = records.redact_project_label(raw)
+        row = sessions.base_session("claude", masked, "team")
+        row.update(active=False, state="idle")
+        for sid in (raw, masked):
+            with mock.patch.object(observer, "resolve_transcript", return_value=None):
+                data = project_context.collect(
+                    self.config, state, [row], "team", now=self.NOW, focus=("claude", sid)
+                )
+            self.assertTrue(data["focus"]["sid"] == masked)
+            self.assertEqual(len(data["sources"]["observer"]["unavailable"]), int(sid == masked))
+
+        published = sessions.base_session("claude", raw, "team")
+        published.update(active=False, state="idle")
+        for harness, expected in (("claude", "claude"), (raw, masked)):
+            with mock.patch.object(observer, "resolve_transcript", return_value=None):
+                data = project_context.collect(
+                    self.config, state, [published], "team", now=self.NOW, focus=(harness, raw)
+                )
+            self.assertTrue(data["focus"]["harness"] == expected)
+            self.assertTrue(data["focus"]["sid"] == (raw if harness == "claude" else masked))
+
     def test_a_reader_cannot_save_an_unsafe_key_or_select_sessions_by_a_mask_collision(
         self,
     ) -> None:
