@@ -2601,6 +2601,10 @@ def _compound_range(view: _CueView, at: int) -> tuple[int, int] | None:
     # a null-like piece rejected by the scalar recognizer.
     if not view.layers or at >= len(text):
         return None
+    # A serialized opening quote frames the field. Treating it as an
+    # empty first piece would eat both quotes on a second rendering.
+    if text[at] == '"' and view(at, at + 1) == r"\"":
+        return None
     quoted = text[at] in "'\"" and not view.escaped_delimiter(at)
     first = at + quoted
     stop = _OPERAND_END.search(text, first, first + 513)
@@ -2635,6 +2639,8 @@ def _joined_start(
     gap = raw[left:right]
     # A complete empty option before a separate comma terminates the
     # argument. A split equals with an owed value still counts as a join.
+    if gap == "= " and candidate["flag"].lower() not in _PRIMARY_FLAGS:
+        return None
     if not gap or re.match(r"= +,", gap):
         return None
     syntax = text[at:first]
@@ -2760,14 +2766,14 @@ def _lex(view: _CueView, inner: list[tuple[str, str]] | None) -> list[_SecretSpa
 
 
 def _cue_matches(
-    text: str, *, joined_words: bool = False, inner: list[tuple[str, str]] | None = None
+    text: str, *, legacy_only: bool = False, inner: list[tuple[str, str]] | None = None
 ) -> list[_SecretSpan]:
     encoded = ("%" in text or "\\" in text or "&" in text) and _CUE_ENCODED.search(text)
     transformed = encoded or (not text.isascii() and _CUE_TRIGGER.search(text))
     if not transformed and "--" not in text and "-p" not in text:
         return []
     view = _cue_view(text)
-    found = [] if joined_words else _lex(view, inner)
+    found = [] if legacy_only else _lex(view, inner)
     if not transformed or view.text == text:
         return found
     found.extend(_discover_cues(view, inner))
@@ -3525,7 +3531,11 @@ def secret_values(text: str, *, stored_label: bool = False) -> list[tuple[str, s
     """
     # Old tracker records reject the entire list on a historical shape.
     # The expanded flag screen instead withholds just the affected label.
-    spans = _recognize(text).bodies(expanded=not stored_label)
+    spans = (
+        [*_redaction_spans(text), *_cue_matches(text, legacy_only=True)]
+        if stored_label
+        else _recognize(text).bodies()
+    )
     return [
         (
             text[span.first : span.body_first],
@@ -6242,7 +6252,7 @@ def _prose_wraps(
             joined = above[-1][2] + below[0][2]
             if _redaction_spans(joined, joined_words=True):
                 target = found
-            elif _cue_matches(joined, joined_words=True):
+            elif _cue_matches(joined, legacy_only=True):
                 target = wraps
             else:
                 continue
