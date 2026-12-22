@@ -926,17 +926,13 @@ Telegram bots, DigitalOcean, Shopify, Atlassian, Sentry, Netlify, Fly and Tailsc
 `hf_`, `key-`, `gsk_`, `r8_`, `xai-`, `pplx-` and `1//` need a capital or digit in the body.
 For recognized Slack and Discord webhooks, only the URL through the host and slash stays.
 
-Since 2026-10-27 the list also holds the shapes a command's output prints with no vendor prefix: a
-gcloud `ya29.` token, an AWS `"SecretString"` value (escaped JSON inside it included), a netrc
-password after `login` or `machine`, and the signature parameter of a pre-signed URL. The cue list
-gains `passphrase`. Each keeps its name and loses its value. Each is cued, and each has a limit where
-prose can open like it, so some false positives and misses stay: `sig=` outside a query string,
-"login page password reset", "machine learning password manager" and `sig=overview` are left alone
-because the shape needs the `login` word, a value with a digit or a capital, or a signature-like
-value; a loginless `default password Reset` is masked, and an all-lowercase signature with no digit,
-`+`, `/` or `%` is not.
-A `"SecretString"` value is masked to its closing quote however long it is, and one with no closing
-quote is masked to the end of its line.
+Since 2026-10-27 Compass also masks gcloud `ya29.` tokens, AWS `"SecretString"` values,
+netrc passwords after `login` or `machine`, pre-signed URL signatures and `passphrase` values.
+Names stay visible. `"SecretString"` masking includes escaped JSON and runs to the
+closing quote or, if missing, the line end. A netrc cue needs `login` or a digit or capital
+in the password. Compass masks `default password Reset` but leaves "login page password reset"
+and "machine learning password manager" alone. It skips `sig=` outside a query, `sig=overview`
+and lowercase signatures without a digit, `+`, `/` or `%`.
 
 Compass checks private key blocks with some escaped breaks and armour headers, long
 `private_key` and `client-key-data` values, `AccountKey`, `SharedAccessKey`, `SecretKey`,
@@ -949,13 +945,21 @@ or `--cookie` pairs. Empty pairs, escaped quotes and split lines can defeat thes
 Bare header cues include `X-Api-Key`, `api-key`, `X-Goog-Api-Key`, `Ocp-Apim-Subscription-Key`,
 `DD-API-KEY` and `anthropic-api-key`. Quoted names can be missed.
 
-Since 2026-10-03 the cues include an `Authorization` or `Proxy-Authorization` value after any scheme,
-a `--password`, `--token`, `--secret` or `--api-key` flag, or a name ending
-in `password`, `passwd`, `pwd`, `token`, `secret`, `api_key` or `apikey` in any case (`DB_PASSWORD`,
-`PGPASSWORD`, `GITHUB_API_TOKEN`, `db_password`) or a name ending in `_key` in any case
-(`STRIPE_KEY`, `Stripe_Key`, `stripe_key`), before `=` or `:` with any spacing and an optional
-closing quote (`"password":`). A mixed or lowercase name stays ordinary when the word
-immediately before `_key` is `sort`, `primary`, `foreign`, `cache` or `partition`, compared without
+Compass masks values after flags such as `--password`, `--passwd`, `--token`, `--secret`,
+`--api-key`, `--apikey`, `--api_key`, `--passphrase`, `--pwd`, `--credentials`, `--cookie`,
+`--pass`, `--secret-string`, `--bearer`, `--auth`, `--_authToken`, `--_auth` and `--_password`.
+The separator can be a space, `=` or a zero-width space. Compound names such as `--client-secret` and `--private-key`
+count too. Switches starting with `no-`, `ask-` or `prompt-` and options ending in
+`-file` or `-stdin` do not by themselves hide the next word. Compass checks `-p` on
+`sshpass` and `docker login`, an attached `mysql -p` password and `-a` on `redis-cli`
+or HTTPie. A port after `docker run -p` stays readable.
+
+Since 2026-10-03 Compass checks `Authorization` and `Proxy-Authorization` with any scheme.
+It checks names ending in `password`, `passwd`, `pwd`, `token`, `secret`, `api_key`, `apikey`
+or `_key` in any case before `=` or `:`, with any spacing and an optional closing quote
+(`"password":`, `PGPASSWORD`, `GITHUB_API_TOKEN`, `db_password`, `Stripe_Key`).
+A mixed or lowercase name stays ordinary when the word immediately before `_key`
+is `sort`, `primary`, `foreign`, `cache` or `partition`, compared without
 case: `sort_key`, `table_primary_key` and `Cache_Key` do not cue credential masking. A name ending
 in `api_key` or `apikey` still cues masking. `hotkey` and `monkey` stay ordinary names. Existing uppercase cues, including fragments found in the
 original text, retain their protection. Names split by invisible characters or inline formatting
@@ -1023,15 +1027,12 @@ On the page, visible examples include `None`, `null`,
 After a bare `Bearer`, a value stays visible if shorter than 16 characters or free of digits
 and symbols ("bearer auth"). After `secret`, `token` or a `:`, a value stays visible if shorter
 than 16 characters and free of digits and symbols (`secret=staging`, "the token: next").
-It is the withholding direction and was not
-measured against the corpus the shapes were, so a harmless value that looks like a credential is
-masked too. A title a cue newly masks hashes to a new fact id once (`project_context` records the
-precedent).
+These cues were not measured against the same corpus as the shapes. They can hide harmless
+values too. A newly masked title gets a new fact id once.
 
-The order matters as much as the coverage. Redaction runs before the bound, never after, because a
-key cut at a 140-character cap is still a hundred usable characters of key and a shape whose tail has
-fallen off no longer matches. A slice that ran first is what published a URL credential cut short of
-its `@`. A strict text cap that would split a redaction marker or its retained prefix steps back
+Compass masks before clipping. A 140-character cut can leave a hundred usable key characters
+and remove the end that identifies the shape. Clipping first once exposed a URL credential
+cut before its `@`. A strict text cap that would split a redaction marker or its retained prefix steps back
 before that prefix, including the dot in `ya29.`.
 
 Since 2026-10-05 the shared filter also checks a second view with transparent HTML inline formatting
