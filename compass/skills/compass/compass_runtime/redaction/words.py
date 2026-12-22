@@ -142,6 +142,9 @@ def _command_masks(
     shown, aliases = result.words[key]
     masked, inner = shown.copy(), aliases.copy()
     if expanded:
+        if results and results.prior:
+            _add_word_masks(words, masked, inner, earlier=True)
+            return masked, inner
         additional = list(result.additional)
         additional.extend(_pasted_logins(result.text, split=True))
         if additional:
@@ -418,6 +421,15 @@ _AWS_PAIR = re.compile(
 )
 
 
+def _whole_masks(words: list[str], masked: list[str]) -> set[tuple[int, int]]:
+    offsets = itertools.accumulate((len(w) + 1 for w in words), initial=0)
+    return {
+        (start, start + len(word))
+        for start, word, shown in zip(offsets, words, masked, strict=False)
+        if shown == _SECRET_MARKER
+    }
+
+
 def _word_bodies(
     result: _Recognition, words: list[str], masked: list[str], inner: list[tuple[str, str]]
 ) -> list[_SecretSpan]:
@@ -430,12 +442,7 @@ def _word_bodies(
             word for word, shown in zip(words, masked, strict=True) if shown == _SECRET_MARKER
         }
         inner.extend(pair for pair in aliases if pair[0] not in covered)
-        offsets = itertools.accumulate((len(w) + 1 for w in words), initial=0)
-        complete = {
-            (start, start + len(word))
-            for start, word, shown in zip(offsets, words, masked, strict=False)
-            if shown == _SECRET_MARKER
-        }
+        complete = _whole_masks(words, masked)
         added = [s for s in added if (s.body_first, s.body_last) not in complete]
     return added
 
@@ -460,9 +467,14 @@ def _pasted_words(
             # Adding an alias can erase the cue for a neighbouring value
             # in output. Keep the earlier scrub's vendor-only reading.
             matches = _vendor_matches(plain) if result.is_earlier else _secret_matches(plain)
+            complete = _whole_masks(words, masked)
             for item in matches:
                 first = _after_view_cut(cuts, removed, item.body_first)
                 last = _before_view_cut(cuts, removed, item.body_last)
+                if (first, last) in complete and text[first:last] == plain[
+                    item.body_first : item.body_last
+                ]:
+                    continue
                 found.append(_secret_span(first, last, _SECRET_MARKER))
                 inner.append((plain[item.body_first : item.body_last], _SECRET_MARKER))
     added = _word_bodies(result, words, masked, inner)
@@ -609,7 +621,7 @@ class EchoValues(list[str]):
 def masked_values(words: list[str], *, results: Redactions | None = None) -> EchoValues:
     results = results or Redactions()
     values = _echo_values(words, results)
-    if results.read(" ".join(words)).earlier:
+    if results.read(" ".join(words)).earlier or any(word.endswith("=") for word in words):
         return EchoValues(values, _echo_values(words, results.earlier))
     return EchoValues(values, values)
 
@@ -633,7 +645,7 @@ def _echo_values(words: list[str], results: Redactions) -> list[str]:
         else:
             end = len(os.path.commonprefix([rest[::-1], masked_rest[::-1]]))
         found.append(rest[: len(rest) - end])
-    values = [value for value in found if value]
+    values = list(dict.fromkeys(value for value in found if value))
     for value in list(values):
         for chunk in value.split(";"):
             name, equals, bare = chunk.strip().partition("=")

@@ -32,6 +32,7 @@ SNAPSHOT = Path(__file__).with_name("fixtures") / "redaction-verdicts.json"
 
 
 COMMAND_JOINS = (
+    "<b>{} = x",
     " ,= ",
     " ,\n= ",
     " ,\r\n = ",
@@ -77,6 +78,18 @@ class CommandReaders(unittest.TestCase):
                             # A wrapped credential can include the next line.
                             continue
                         self.assertTrue("Done." in shown)
+
+    def test_readers_keep_intermediate_values_private_and_public_neighbours_visible(self) -> None:
+        check_command_boundaries()
+
+    def test_readers_can_keep_examples_and_separate_settings(self) -> None:
+        check_public_words()
+
+    def test_readers_keep_both_echoes_private_after_a_short_option_or_reset(self) -> None:
+        check_skipped_prefixes()
+
+    def test_readers_keep_the_warning_on_the_next_line(self) -> None:
+        check_warnings()
 
     def test_readers_keep_formatted_key_names_without_their_values(self) -> None:
         _, value, parts = spelling("b00000")
@@ -173,6 +186,9 @@ class CommandReaders(unittest.TestCase):
             with self.subTest(prefix=prefix):
                 self.check_command(prefix + value, value, parts)
 
+    def test_readers_keep_vendor_labels_private_even_with_a_source_suffix(self) -> None:
+        check_labels()
+
     def test_readers_can_see_file_and_stdin_status_labels(self) -> None:
         for name in (
             "service-key",
@@ -211,7 +227,7 @@ class CommandReaders(unittest.TestCase):
         _, value, parts = spelling("b00000")
         for gap in COMMAND_JOINS:
             with self.subTest(gap=gap):
-                self.check_command("--service-key" + gap + value, value, parts)
+                self.check_command("--service-key" + joined_operand(gap, value), value, parts)
 
     def test_readers_keep_an_unfinished_quote_private_to_the_line_boundary(self) -> None:
         _, _, parts = spelling("b00000")
@@ -265,6 +281,9 @@ class CommandReaders(unittest.TestCase):
 
 
 class ReaderJoins(unittest.TestCase):
+    def test_output_keeps_the_original_cut_for_headers_logins_and_echoes(self) -> None:
+        check_output_windows()
+
     def test_tail_does_not_reveal_an_earlier_word_after_a_long_mask_shrinks(self) -> None:
         _, plant, parts = spelling("b00000")
         for join, size in itertools.product(("\ufe0f", ", ", "\u3164"), (181, 520, 720)):
@@ -1286,7 +1305,7 @@ class CorpusTest(unittest.TestCase):
         with patch(f"{__name__}.summary") as report:
             check_corpus()
         self.assertEqual(10, report.call_count)
-        self.assertEqual("Command cases 58, visible 0", report.call_args_list[-1].args[0])
+        self.assertEqual("Command cases 60, visible 0", report.call_args_list[-1].args[0])
         self.assertIn("cases 512,", report.call_args_list[0].args[0])
 
     def test_readers_get_every_spelling_axis_on_each_run(self) -> None:
@@ -1400,13 +1419,148 @@ def read_snapshot(data: str) -> dict[str, str]:
     return rows
 
 
+def check_skipped_prefixes() -> None:
+    _, value, parts = spelling("b00000")
+    for flag, gap, prefix, suffix in itertools.product(
+        ("--service-key", "--token", "--password", "--client-secret"),
+        (",", ", ", "%2C", "&#44;"),
+        ("-p", "-P"),
+        ("$" + value, "os." + value, value + "(x)"),
+    ):
+        for echo in (prefix + suffix, suffix):
+            for name, shown in render(flag + gap + prefix + suffix, echo).items():
+                if not hidden(shown, parts):
+                    raise AssertionError(f"Short option after {flag} on {name}")
+    for flag, gap, lead in itertools.product(
+        ("--service-key", "--token", "-p"), ("\ufe0f", "\u200b", " "), ("$", "<token>")
+    ):
+        raw = flag + gap + "\x1b[0m" + lead + value
+        for name, shown in render(raw, lead + value).items():
+            if not hidden(shown, parts):
+                raise AssertionError(f"Colour reset after {flag} on {name}")
+
+
+def check_output_windows() -> None:
+    _, value, parts = spelling("b00000")
+    for size in (31, 42):
+        operand = parts[1] * size
+        for prefix, tail in (
+            ("X-Api-Key: " + parts[0] + " ", ""),
+            ("- redis-cli -a ", ""),
+            ("AccountKey=" + parts[0] + " ", " Authorization: Bearer " + parts[1]),
+        ):
+            raw = value + " " + prefix + operand + tail
+            if not hidden(project_context._scrubbed_tail(raw, []), parts[:1]):
+                raise AssertionError("Clipped output became visible")
+        for flag in ("--service-key", "--client-secret"):
+            call = project_context._ShellCall(
+                1.0, "/w", {"command": "pytest " + flag + "=\t" + operand}
+            )
+            aliases = call.masked_values
+            if operand in aliases.earlier or not hidden(
+                project_context._scrubbed_tail(value + " " + operand, aliases), parts
+            ):
+                raise AssertionError("Echo changed the earlier cut")
+    for selector in ("\ufe0f", "\u200b"):
+        raw = "--passwd" + selector + ' 6"' + value + "`sshpass -p \x00" + value[0]
+        if not hidden(project_context._scrubbed_tail(raw, []), parts):
+            raise AssertionError("Overlapping login masks exposed output")
+
+
+def joined_operand(gap: str, value: str) -> str:
+    return gap.format(value) if "{}" in gap else gap + value
+
+
+def check_command_boundaries() -> None:
+    _, value, parts = spelling("b00000")
+    for flag, middle in itertools.product(("--token", "--service-key"), parts):
+        label = "Ops " + flag + "-" + middle
+        if tracker_statuses.status_word(label) == label:
+            raise AssertionError("Hyphenated operand visible")
+        for raw in (flag + " ," + middle + "= " + value, flag + "<b>" + middle + " = x"):
+            if any(not hidden(shown, (middle,)) for shown in render(raw, middle).values()):
+                raise AssertionError("Intermediate operand visible")
+    for gap in (" ", "\n", "\r\n"):
+        body = gap.join(parts)
+        raw = "X-Api-Key: " + body + gap + "Authorization: Bearer " + value
+        for echo in (body, parts[-1]):
+            if any(not hidden(shown, parts) for shown in render(raw, echo).values()):
+                raise AssertionError("Key fragment visible")
+    for end in ("public", "visible"):
+        raw = "Try `redis-cli -a " + value + "` and use -a " + end
+        if any(end not in shown for shown in render(raw, end).values()):
+            raise AssertionError("Login crossed closing code span")
+
+
+def check_public_words() -> None:
+    for flag, tag, word, end in itertools.product(
+        ("--service-key", "--token"),
+        ("b", "i", "em", "strong", "code"),
+        ("Example", "examples", "required"),
+        (".", " here"),
+    ):
+        raw = f"Use {flag}, <{tag}>{word}</{tag}>{end}"
+        for surface, shown in render(raw, word).items():
+            if surface != "direction" and word not in shown:
+                raise AssertionError(f"Lost {tag} example on {surface}")
+    for raw, word in (
+        ("Use <code>--token</code>, <code>--force</code> here", "--force"),
+        ("Start with --api-key\nregion = east", "east"),
+        ("Start with --token\r\nname = value here", "value"),
+        ("pytest --auth mode = basic", "basic"),
+    ):
+        if any(word not in shown for shown in render(raw, word).values()):
+            raise AssertionError(f"Lost {word}")
+
+
+def check_labels() -> None:
+    _, _, parts = spelling("b00000")
+    body = "".join(c for c in "".join(parts) if c.isalpha())
+    for ending, size in itertools.product(("file", "stdin"), (14, 15)):
+        for name, visible in (
+            ("gl" + "pat-" + body[:size], size + len(ending) + 1 < 20),
+            ("service-key", True),
+        ):
+            label = "Ops --" + name + "-" + ending
+            words = tracker_statuses.UnmappedWords()
+            for entry in ("Ready", label, "Done"):
+                words.add(entry)
+            snapshot = words.snapshot().unmapped
+            record = {"read_at": 1, "settings": "", "unmapped": list(snapshot), "truncated": False}
+            parsed = tracker_statuses._parse(record, "", 2)
+            if not parsed or any(
+                (label in labels) != visible or not {"Ready", "Done"}.issubset(labels)
+                for labels in (snapshot, parsed.words.unmapped)
+            ):
+                raise AssertionError("Incorrect label screening")
+
+
+def check_warnings() -> None:
+    warning = "Never deploy to production."
+    _, value, parts = spelling("b00000")
+    for flag, join, br in itertools.product(
+        ("--token", "--password", "--client-secret", "--service-key"),
+        ("=,", " '", ' "' + value),
+        ("\n", "\r\n"),
+    ):
+        for name, shown in render_text("Remove " + flag + join + br + warning, 4096).items():
+            if warning not in shown or (value in join and not hidden(shown, parts)):
+                raise AssertionError(f"Warning after {flag} on {name}")
+
+
 def check_commands() -> None:
+    check_warnings()
+    check_skipped_prefixes()
+    check_labels()
+    check_output_windows()
+    check_public_words()
+    check_command_boundaries()
     # These operands need different echoes or several words. Keep the
     # append-only six-axis snapshot comparable to its predecessor.
     _, value, parts = spelling("b00000")
     body = " ".join(parts)
     commands = [
-        (flag + gap + value, value)
+        (flag + joined_operand(gap, value), value)
         for flag, gap in itertools.product(("--token", "--service-key"), COMMAND_JOINS)
     ]
     for quote_char in QUOTES[1:]:

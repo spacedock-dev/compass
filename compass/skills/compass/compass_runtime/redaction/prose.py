@@ -13,6 +13,7 @@ from .direction import (
     _direction_paths,
 )
 from .flags import (
+    _ADDITIONAL_START,
     _FLAG_INVISIBLE,
     _FLAG_TAGS,
     _MASK_ASSIGNMENT_NAME,
@@ -29,6 +30,7 @@ from .patterns import (
     _AUTH_CREDENTIAL_WORD,
     _AUTH_HEADERS,
     _AUTH_PLACEHOLDER,
+    _BREAK_CHARS,
     _CODE_VALUE_RE,
     _MASK_AUTH_SCHEMES,
     _MASK_PROSE_LINE_BREAK,
@@ -157,6 +159,23 @@ def _prose_controls(text: str) -> str:
     )
 
 
+_LINE_END_OPERAND = re.compile(
+    rf"""(?:,[ \t]*+|'[^'{_BREAK_CHARS}]*+|"[^"{_BREAK_CHARS}]*+)(?=[{_BREAK_CHARS}])"""
+)
+
+
+def _direction_prior(context: str, found: list[_SecretSpan]) -> str:
+    # A second scan after whitespace collapse would reopen an unfinished
+    # quote or take the next instruction as a comma operand.
+    if "--" in context and _MASK_PROSE_LINE_BREAK.search(context):
+        found.extend(
+            _secret_span(*operand.span(), _SECRET_MARKER, contextual=True)
+            for flag in _ADDITIONAL_START.finditer(context)
+            if (operand := _LINE_END_OPERAND.match(context, flag.end()))
+        )
+    return " ".join(_write_marked(context, found).split())
+
+
 def mask_prose(
     text: str,
     *,
@@ -274,7 +293,7 @@ def mask_prose(
         )
     # Retain the old prose evidence before adding spans from the original
     # joins. An invisible join can disappear entirely in the model view.
-    prior = " ".join(_write_marked(context, found).split()) if direction else ""
+    prior = _direction_prior(context, found) if direction else ""
     found.extend(wraps)
     earlier = found.copy() if prior else []
     _prose_joins(

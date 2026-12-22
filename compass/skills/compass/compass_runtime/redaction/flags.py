@@ -255,9 +255,10 @@ def _pasted_logins(text: str, *, split: bool = False) -> Iterator[_SecretSpan]:
                 yield _secret_span(first, last, _SECRET_MARKER, contextual=True)
 
 
-def _additional_matches(text: str) -> Iterator[_SecretSpan]:
+def _additional_matches(text: str, *, pasted: bool = True) -> Iterator[_SecretSpan]:
     yield from _command_spans(text)
-    yield from _pasted_logins(text)
+    if pasted:
+        yield from _pasted_logins(text)
     if "--" not in text or not _FLAG_HINT.search(text):
         return
     through = bare_end = 0
@@ -285,7 +286,9 @@ def _additional_matches(text: str) -> Iterator[_SecretSpan]:
             )
 
 
-def _add_word_masks(words: list[str], masked: list[str], inner: list[tuple[str, str]]) -> None:
+def _add_word_masks(
+    words: list[str], masked: list[str], inner: list[tuple[str, str]], *, earlier: bool = False
+) -> None:
     def hide(index: int, offset: int) -> None:
         word = words[index]
         value = word[offset:]
@@ -324,7 +327,9 @@ def _add_word_masks(words: list[str], masked: list[str], inner: list[tuple[str, 
             continue
         if flag.end() < len(word):
             hide(index, flag.end())
-        elif index + 1 < len(words) and not (word.endswith("=") and words[index + 1] == ","):
+        elif index + 1 < len(words) and not (
+            word.endswith("=") and (earlier or words[index + 1] == ",")
+        ):
             # A pasted tab and a space collapse to the same argv boundary.
             hide(index + 1, 0)
     if not any(word.startswith(_LOGIN_FLAGS) for word in words):

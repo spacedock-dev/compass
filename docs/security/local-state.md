@@ -975,11 +975,11 @@ controls inside name fragments while recognizing credentials, including when for
 so credentials there keep their protection. Sanitizing name controls does not create a new
 credential cue. The value rules below still apply.
 
-Spaces, breaks, `=`, commas and hidden characters can mix before a flag value.
-A comma can cross a line break before a separate equals sign.
-Controls, zero-width spaces, variation selectors,
-tag characters and Hangul fillers can join a value even to `-p`, across tags or comments.
-On the page, tabs, CR and LF after `-p` act as spaces. Quotes hide values to the closing quote or line end.
+Spaces, breaks, `=`, commas and hidden characters can mix before flag values.
+Compass can miss values after a line-final comma unless `=` follows the break.
+Controls, zero-width spaces, variation selectors, tag characters and Hangul fillers
+can join values to `-p` across tags or comments. Tabs, CR and LF alone act as spaces.
+Quotes mask to line end or closing quote. API key masks can hide paths, options and prose.
 `mask_prose` masks `NAME=value`, even ordinary names, code references and short values.
 Command and model masks can hide response Path, Domain, Expires and SameSite too.
 Authorization schemes include Basic, Digest, Token, AWS4-HMAC-SHA256, Negotiate and Bearer.
