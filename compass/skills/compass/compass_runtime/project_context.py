@@ -12973,7 +12973,15 @@ def _context_sessions(
 
 def masked_focus(focus: tuple[str, str]) -> tuple[str, str]:
     """An unmatched selector is request text, even in an unavailable answer."""
-    return records.redact_project_label(focus[0]), records.redact_project_label(focus[1])
+    harness = records.redact_project_label(focus[0])
+    sid = records.redact_project_label(focus[1])
+    # The selector colon can itself introduce a value. A joined mask may
+    # consume that boundary, so never split the filtered string back apart.
+    selector = ":".join(focus)
+    joined = records.redact_project_label(selector)
+    if joined not in (selector, f"{harness}:{sid}"):
+        sid = records.SECRET_MARKER
+    return harness, sid
 
 
 def _published_focus(

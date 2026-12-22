@@ -487,6 +487,31 @@ class HttpAdmissionMatrixTest(RuntimeTestCase):
             ("lan", 200),
             ("navigation", 403),
         ):
+            for i, (cue, prefix, tail) in enumerate(
+                (
+                    ("Cookie", " id=", ""),
+                    ("team-Cookie", " id=", ""),
+                    ("X-API-Key", " ", ""),
+                    ("team-X-API-Key", " ", ""),
+                    ("Authorization", " ", ""),
+                    ("Authorization", " Bearer ", ""),
+                    ("password", "", ""),
+                    ("api_key", "", ""),
+                    ("token", "", ""),
+                    ("https", "//user:", "@host/x"),
+                )
+            ):
+                with self.subTest(kind=kind, join=i):
+                    session = cue + ":" + prefix + body + tail
+                    path = "/api/project-context?" + urlencode(
+                        {"project": "team", "session": session}
+                    )
+                    self.assertEqual(expected, self.request("GET", path, kind))
+                    self.assertFalse(body.encode() in self.last_body)
+                    if expected == 200:
+                        focus = json.loads(self.last_body)["focus"]
+                        self.assertTrue("REDACTED" in focus["sid"])
+                        self.assertFalse(focus["observed"])
             for i, value_part in enumerate(
                 (
                     value,

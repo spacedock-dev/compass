@@ -2300,6 +2300,20 @@ class ProjectLabelTimingTest(unittest.TestCase):
             self.assertLess(times[1], 3 * times[0] + 0.1)
             self.assertLess(times[1], 2.0)
 
+    def test_a_reader_can_double_encoded_header_joins_in_a_project_label(self) -> None:
+        value = "violet" + str(742815)
+        unit = "team%2DAuthorization%3A+Bearer+" + value + "\r\n"
+        elapsed = []
+        for size in (100_000, 200_000):
+            raw = unit * (size // len(unit))
+            start = time.process_time()
+            shown = records.redact_project_label(raw)
+            elapsed.append(time.process_time() - start)
+            self.assertFalse(value in shown)
+        if sys.gettrace() is None and "coverage" not in sys.modules:
+            self.assertLess(elapsed[1], 3 * elapsed[0] + 0.1)
+            self.assertLess(elapsed[1], 4.0)
+
     def test_a_reader_can_double_a_label_with_markup_and_headers_in_linear_time(self) -> None:
         body = "violet" + str(742815)
         unit = "repo%2DCookie: id=" + body + "\r\nteam-sk<b>_test_" + "Q" * 20 + "\r\n"
@@ -2382,6 +2396,58 @@ class RedactedHistoryTest(HistoryStoreTestCase):
                     if "Bearer" not in start:
                         self.assertTrue(shown == start + quote + records.SECRET_MARKER + tail)
 
+        for i, start in enumerate(
+            (
+                "team-\r\nCookie:\r\n id=",
+                "team-\nX-API-Key:\n ",
+                "team-Authorization=",
+                "team-Authorization, Custom ",
+                "team-Authorization=Custom ",
+                'team-Cookie": "id=',
+                'team-X-API-Key": "',
+                'team-Authorization": "',
+                "team-Cookie : id=",
+                "team-X-API-Key : ",
+                "team-Cookie: \r\n id=",
+                "team-X-API-Key: \r\n ",
+            )
+        ):
+            with self.subTest(header=i):
+                tail = ('"' if '"' in start else "") + "\r\nNext sentence."
+                shown = records.redact_project_label(start + value + tail)
+                self.assertTrue(value not in shown and shown.endswith("Next sentence."))
+
+    def test_a_reader_keeps_literal_pluses_private_and_ordinary_label_tails_visible(self) -> None:
+        value = "violet" + str(742815)
+        for start in ("team%2DCookie: id=", "team%2DX-API-Key: "):
+            shown = records.redact_project_label(start + "test+" + value)
+            self.assertTrue(shown == start + records.SECRET_MARKER)
+        for tail in ("PowerShell", "HelloWorld", "Release2026", "PowerShell%20docs"):
+            suffix = "; token+" + tail
+            shown = records.redact_project_label("team-Cookie: id=" + value + suffix)
+            self.assertTrue(value not in shown and shown.endswith(suffix))
+
+    def test_a_reader_cannot_see_a_label_value_inside_a_comment(self) -> None:
+        for start in ("gh" + "p_", "Cookie: id="):
+            shown = records.redact_project_label("<!--team-" + start + self.body + " -->")
+            self.assertTrue("Q" * 6 not in shown and records.SECRET_MARKER in shown)
+
+    def test_a_reader_needs_only_one_quiet_repair_for_clipped_project_labels(self) -> None:
+        config = self.config()
+        path = Path(history.store_path(config))
+        entry = dict(history.observation(loaded_row()) or {})
+        entries = [
+            dict(entry, sid=str(pad), project="n" * pad + "-Authorization: Bearer " + self.body)
+            for pad in range(history.FIELD_CAP_CHARS - 32, history.FIELD_CAP_CHARS - 22)
+        ]
+        path.write_bytes(json.dumps({"v": 4, "entries": entries}).encode())
+        with mock.patch.object(history, "save", wraps=history.save) as save:
+            history.load(config, now=5000)
+            self.assertEqual(save.call_count, 1)
+            self.assertFalse(("Q" * 6).encode() in path.read_bytes())
+            history.load(config, now=5000)
+            self.assertEqual(save.call_count, 1)
+
     def test_a_reader_gets_masked_old_project_labels_even_before_quiet_repair(self) -> None:
         config = self.config()
         path = Path(history.store_path(config))
@@ -2425,6 +2491,22 @@ class RedactedHistoryTest(HistoryStoreTestCase):
             runtime_sessions.bounded_project_label(config, encoded),
         ):
             self.assertTrue(label == "repos/team-" + "gh" + "p_" + records.SECRET_MARKER)
+
+    def test_a_reader_keeps_distinct_project_keys_for_versions_and_literal_pluses(self) -> None:
+        config = self.config()
+        for parent, endings in (
+            ("team-authorization, version ", ("2", "3")),
+            ("team-authorization, release ", ("2025", "2026")),
+            ("100%/team-authorization, token+", ("PowerShell", "JavaScript")),
+            ("docs%20notes/team-authorization, token+", ("PowerShell", "JavaScript")),
+            ("team-authorization,+token+", ("PowerShell", "JavaScript")),
+            ("team-cookie, 100%/token+", ("PowerShell", "JavaScript")),
+            ("team-cookie: docs%20token+", ("HelloWorld", "TypeScript")),
+            ("team%2Dcookie: token+", ("PowerShell", "JavaScript")),
+        ):
+            paths = ["/docs/" + parent + ending for ending in endings]
+            labels = [runtime_sessions.project_from_cwd(config, path) for path in paths]
+            self.assertTrue(labels == ["/".join(path.split("/")[-2:]) for path in paths])
 
     def test_a_reader_can_tell_ordinary_hyphenated_projects_apart(self) -> None:
         config = self.config()
