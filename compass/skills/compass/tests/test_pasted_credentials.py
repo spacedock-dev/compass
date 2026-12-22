@@ -168,6 +168,20 @@ class PastedTest(unittest.TestCase):
                     self.check(hidden, [body])
                 self.assertTrue(records.redact_secrets("word\u200b" + raw).endswith(MARK))
 
+    def test_readers_keep_the_same_question_cut_except_inside_new_prefixes(self) -> None:
+        legacy = "gh" + "p_" + plant(36)
+        raw = "q" * 227 + "cfg_" + legacy + " tail" * 20
+        shown, cut = records.cut_text(raw, 240, 32768)
+        self.assertTrue(cut and shown == "q" * 224 + records.CUT_MARK)
+        for prefix, body in vendors():
+            raw = "Begin " + prefix + body + " tail" * 20
+            for cap in (8, 7 + len(prefix), 8 + len(prefix)):
+                shown, cut = records.cut_text(raw, cap, 32768)
+                self.assertTrue(cut and shown == "Begin" + records.CUT_MARK)
+        # A nearby marker from an older family cannot extend the ordinary clip.
+        raw = "q" * 30 + legacy
+        self.assertTrue(records.redact_clip(raw, 21) == "q" * 21)
+
     def test_readers_can_read_lowercase_identifiers_beside_mixed_keys(self) -> None:
         for prefix in ("hf_", "key-", "r8_", "gsk_"):
             for lead in ("", "word"):

@@ -572,7 +572,9 @@ _BOT_TOKEN = re.compile(r"(?<![0-9])([0-9]{7,12}:)[A-Za-z0-9_-]{35}")
 
 # The longest prefix any shape keeps in front of the marker, which is what the
 # bound in `redact_clip` has to be able to step over.
-_SECRET_MAX_KEEP: Final = max(*_SECRET_KEEP.values(), *map(len, _VENDOR_BODIES))
+_LEGACY_MAX_KEEP: Final = max(_SECRET_KEEP.values())
+_SECRET_MAX_KEEP: Final = max(_LEGACY_MAX_KEEP, *map(len, _VENDOR_BODIES))
+_VENDOR_END = re.compile(r"(?:" + _VENDOR_OPENER.pattern + r"|[0-9]{7,12}:)\Z")
 
 # These baseline length exceptions must bypass all new glued-body gates, even
 # for lowercase bodies. Long Anthropic candidates already qualified at 90.
@@ -3076,6 +3078,22 @@ def redact_clip(text: str, limit: int) -> str:
     return _clip_marked(redact_secrets(text), limit)
 
 
+def _cut_marker(text: str, limit: int) -> tuple[int, int]:
+    # A larger blanket window changed the visible question on old ask cards.
+    # Extend it only for an actual vendor prefix, including punctuation that
+    # the token-character walk in cut_text would otherwise leave behind.
+    first = max(limit - len(_SECRET_MARKER) + 1, 0)
+    last = limit + _SECRET_MAX_KEEP + len(_SECRET_MARKER) - 1
+    start = text.find(_SECRET_MARKER, first, last)
+    if start < 0:
+        return -1, 0
+    prefix = _VENDOR_END.search(text, max(0, start - _SECRET_MAX_KEEP), start)
+    keep = start - prefix.start() if prefix else 0
+    if start >= limit + max(_LEGACY_MAX_KEEP, keep):
+        return -1, 0
+    return start, keep
+
+
 def _clip_marked(marked: str, limit: int) -> str:
     if len(marked) <= limit:
         return marked
@@ -3083,9 +3101,7 @@ def _clip_marked(marked: str, limit: int) -> str:
     # straddles it either way. The search runs from the earliest offset a
     # straddling marker could start at to the latest, and the first hit is the
     # one the cut is inside.
-    first = max(limit - len(_SECRET_MARKER) + 1, 0)
-    last = limit + _SECRET_MAX_KEEP + len(_SECRET_MARKER) - 1
-    start = marked.find(_SECRET_MARKER, first, last)
+    start, _ = _cut_marker(marked, limit)
     if start != -1:
         return marked[: start + len(_SECRET_MARKER)]
     return marked[:limit]
@@ -5104,15 +5120,16 @@ def cut_text(value: str, cap: int, whole: int) -> tuple[str, bool]:
     limit = cap - len(CUT_MARK)
     head = text[:limit]
     # The window `redact_clip` searches, for the same reason.
-    first = max(limit - len(_SECRET_MARKER) + 1, 0)
-    start = text.find(_SECRET_MARKER, first, limit + _SECRET_MAX_KEEP + len(_SECRET_MARKER) - 1)
-    if start != -1:
+    start, keep = _cut_marker(text, limit)
+    if keep:
+        head = text[: min(limit, start - keep)]
+    elif start != -1:
         # Back over the kept prefix (`sk-ant-`, `AKIA`) and no further. No shape
         # keeps more than `_SECRET_MAX_KEEP` characters in front of its marker,
         # so a word glued to the key loses at most the difference. Stepping back
         # over every token character instead cut `'y' * 1995 + '_' + key` to
         # `…`, and made two options that differed early read the same.
-        floor = max(start - _SECRET_MAX_KEEP, 0)
+        floor = max(start - _LEGACY_MAX_KEEP, 0)
         end = min(start, limit)
         # The gcloud prefix keeps a dot, which the token-character walk stops at.
         if text[max(start - 5, 0) : start] == "ya29.":
