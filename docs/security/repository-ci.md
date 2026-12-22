@@ -126,10 +126,12 @@ allows only `pull_request_target`, and only for `.github/workflows/requeue-after
 Every other workflow stays under GitHub's default. A new workflow on that event needs its own
 reviewed entry in the policy, not a wider path.
 
-## No-runner re-runs
+<a id="no-runner-re-runs"></a>
 
-`rerun-unassigned-jobs.yml` runs on `workflow_run` after any Quality Gate run, with a default-branch
-script, not the run's code. It re-runs failed jobs once if none had a runner. Its token reads
-contents and checks and writes Actions, so it could also cancel or delete runs, delete logs, caches
-and artifacts, or dispatch `workflow_dispatch` workflows. It has no secret and cannot push, merge or
-comment. The aggregator runs the repository's script with `actions: read` and `checks: read`.
+## Jobs that get no runner
+
+The automatic retry workflow and its `actions: write` token are gone. The Quality Gate
+aggregator has read-only access to contents, Actions and checks. It reads the jobs and
+their annotations and warns on the first attempt if every leg that did not pass was on
+macOS and never got a runner. A pull request can merge without those checks. The push
+to main and the nightly run still queue every macOS leg.
