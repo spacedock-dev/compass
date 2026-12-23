@@ -80,6 +80,44 @@ removal test below.
 | Flag, command, control and prose passes | One join consumes mixed separators while retaining quotes, line ends, short-option distinctions, original word indices and inner echo values. |
 | Repeated caller scans | One result per input supplies all renderers. New inputs and known-value echo scrubbing still get independent checks. |
 
+## A new mask never reveals
+
+A cue can be the evidence another pass needs. A longer mask that covers a header name, or an
+exception that moves the output cut, can put a value on the page that nobody touched. The spelling
+corpus tests one cue at a time and cannot see that.
+
+[The composition check](../compass/skills/compass/tests/redaction_compositions.py) puts two or three
+cues side by side, from every recognizer family, with different text between them. Some layouts run
+past the 512-character scan, the output cut or the long tagged threshold. A value that is masked
+when its cue stands alone must stay masked on that surface beside another cue. Text glued to the
+front of a cue spells a different word, so that rule skips it, as it skips a cut cue that is not at
+the start of its label. Commands split only at whitespace.
+
+Text is also read as a command, split into words or as one `sh -c` script, whose output repeats the
+value.
+
+The verdict of every case is recorded, and the merge base's record is read as the corpus reads its
+own. No case may show a value its record hides, glued or not. A value that only came into view
+because a shorter mask moved a clip does not count when no cue ever covered it. The check does not
+follow ordinary words brought back before the output cut either.
+
+Cases that revealed a value before the check existed stay in the record, counted by family and
+surface under `revealed`. Once hidden, they have to leave it. A count can still rise when a cue
+starts to be masked alone and its neighbours do not follow.
+
+Run every case before asking for a review of a redaction change:
+
+```bash
+python3 -m compass.skills.compass.tests.test_redaction_compositions --full
+```
+
+Validate runs a fixed sample on each pull request and the nightly gate runs them all. A failure
+names the cues, the joins and the surface, never the value. Run `--update` to record what a change
+newly hides. It refuses a newly visible value. `--list` names the revealed cases. Add cues and
+joins as new entries, because an edited one no longer matches the merge base's record. The
+sample can miss a case the full run finds, and a shape nobody listed is not covered. A password or
+key typed as a plain sentence ("my password is ...") is an accepted limit, so no case holds one.
+
 ## Long tagged messages
 
 Above 16,384 characters, a supported tag used to hide the entire message.

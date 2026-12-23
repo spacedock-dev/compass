@@ -599,6 +599,8 @@ class RedactionRunsTest(unittest.TestCase):
         self.assertEqual(QUEUE_BASE_REF, sample["env"]["BASE_REF"])
         self.assertEqual(GROUP_HEAD, sample["env"]["HEAD_SHA"])
         self.assertIn(command + " --compare-base", sample["run"])
+        beside = "python3 -m compass.skills.compass.tests.test_redaction_compositions"
+        self.assertIn(beside + " --compare-base", sample["run"])
         self.assertIn(
             "python3 -m compass.skills.compass.tests.test_redaction_prose --compare-base",
             sample["run"],
@@ -610,4 +612,6 @@ class RedactionRunsTest(unittest.TestCase):
             nightly["if"],
         )
         self.assertEqual("${{ github.run_id }}", nightly["env"]["SEED"])
-        self.assertEqual(command + ' --seed "$SEED"', nightly["run"])
+        self.assertEqual(
+            [command + ' --seed "$SEED"', beside + ' --seed "$SEED"'], nightly["run"].splitlines()
+        )
