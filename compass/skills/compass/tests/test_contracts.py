@@ -2562,6 +2562,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.session_source",
             "compass_runtime.reading_policy",
             "compass_runtime.redaction",
+            "compass_runtime.completion_claims",
         },
         # Semantic history is a pure reducer over bounded records and process
         # state. Project composition owns the higher-level joins.
@@ -2937,6 +2938,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.record_pages",
             "compass_runtime.session_source",
         },
+        "compass_runtime.completion_claims": set(),
     }
 
     @staticmethod

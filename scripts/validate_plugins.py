@@ -669,6 +669,7 @@ COMPASS_RUNTIME_FILES = (
     "skills/compass/compass_runtime/update_check.py",
     "skills/compass/compass_runtime/session_outline.py",
     "skills/compass/compass_runtime/session_summary.py",
+    "skills/compass/compass_runtime/completion_claims.py",
     "skills/compass/compass_runtime/summary_store.py",
     "skills/compass/compass_runtime/summary_jobs.py",
     "skills/compass/compass_runtime/summary_source.py",
