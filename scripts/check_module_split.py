@@ -6,33 +6,43 @@
 It takes every top-level definition and constant the named modules had at the base and finds it
 among all runtime modules now (every `.py` file under `compass/skills/compass/`, tests excluded):
 moved or stayed, unchanged or requalified, or else changed, missing or duplicated. A definition
-the base did not have is new. Without `--head` it reads the working tree, untracked files
-included. It exits 0 when nothing is changed, missing, duplicated, new or re-exported by the
-module it left, 1 when something is, and 2 when it cannot read what it was asked to.
+the base did not have is new. What a module that received a definition already had is compared
+too. Without `--head` it reads the working tree, untracked files included. It exits 0 when
+nothing is changed, missing, duplicated, new, star imported or re-exported by the module it
+left, 1 when something is, and 2 when it cannot read what it was asked to.
 
-"Unchanged" is an identical syntax tree, so comments and formatting are outside it and
-docstrings are inside it. "Requalified" is a tree that differs only in the module a name is
-reached through (`helper()` to `other.helper()`, `.config` to `..config`), where the new
-spelling names the module that now defines it. An identical tree is still changed when one of
-its names now means something else or nothing: a moved body reads its new module's globals.
+A definition is unchanged when two things hold:
 
-What counts as a definition:
+- Its syntax tree is identical. Comments and formatting are outside that, docstrings inside.
+- Every name written anywhere in it is bound to the same thing at module level in both modules,
+  followed through imports to the module that defines it. Local scopes are not modelled, so a
+  local is reported too when only one of the modules binds its name, or they bind it apart. The
+  line names both owners: read that definition to tell. A name bound in neither module passes
+  only where the definition stayed or binds it itself.
 
-- A definition is a name in a module, with every module-level statement that binds it, in order.
-  So an augmented assignment, a second `def` of the same name, a `del`, and an import that a
-  fallback definition replaces all have to travel together.
-- A decorator is part of its function or class.
-- A definition under `if`, `try`, `with`, `for`, `while` or `match` includes that header, so
-  moving it out of the condition changes it.
-- Each name of a tuple target is a definition holding the whole statement.
-- `__all__` is export metadata, not a definition. Naming a moved name there re-exports it.
-- A definition replaced by `name = other.name`, where `other` now defines `name`, is a
-  re-export. A constant that already read that way at the base is a definition like any other.
+"Requalified" is a tree that differs only in the module a name is reached through (`helper()` to
+`other.helper()`), where the new spelling names the module that defines it.
 
-Module-level statements that bind no name are listed, not judged; bare strings are skipped.
-Not checked: what other modules already had, their callers included; the order definitions are
-written in; a name spelled in a string (`getattr`, `mock.patch`); and whether the new module
-keeps `from __future__ import annotations`.
+A definition is a name in a module, with every module-level statement that binds it, in order: a
+second `def`, an augmented assignment, a `del`, an import that a fallback replaces, a `for` or
+`with` target, a walrus, a `match` capture. A name bound only by `global` in functions is one
+too. It includes its decorators and the header of each `if`, `try`, `with`, `for`, `while` or
+`match` around it. Each name of a tuple target holds the whole statement. `__all__` is not a
+definition: naming a moved name there re-exports it, and so does leaving `name = other.name`.
+
+A name imported on a condition, more than once or for type checking only is never resolved to one
+of its bindings: all of them have to match, conditions included. An import for type checking
+serves a name written only in annotations, where `from __future__ import annotations` keeps them
+as text. Star imports are refused where the change reached.
+
+A PASS does not prove:
+
+- that callers in modules that received nothing were updated, or kept their own code;
+- that the new order of definitions and imports runs, or that a cyclic import still loads;
+- anything about a name spelled in a string: `getattr`, `setattr`, `mock.patch`, a quoted type;
+- that a submodule from outside the runtime is loaded (`import a` where `import a.b` was);
+- anything about statements that bind no name, which are listed and not judged;
+- that the split is a good one, or that the tests pass.
 """
 
 from __future__ import annotations
@@ -43,8 +53,8 @@ import builtins
 import copy
 import subprocess
 import sys
-from collections import defaultdict
-from dataclasses import dataclass, field
+from collections import Counter, defaultdict
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -53,16 +63,21 @@ if TYPE_CHECKING:
 
 ROOT = Path(__file__).resolve().parents[1]
 SKILL = "compass/skills/compass"
-# Names every module has for itself: a body that reads one reads a different value once moved.
-MODULE_NAMES = frozenset(
+# Names that give each module its own answer: a body that reads one reads another value once moved.
+OWN_ANSWER = frozenset(
     {"__name__", "__file__", "__package__", "__spec__", "__doc__", "__path__", "__loader__"}
+    | {"globals", "eval", "exec"}
 )
-WRAP = 96
+WIDTH = 96
 
 # A module, and a name in it; no name means the module itself.
-Target = tuple[str, str | None]
-Signature = tuple[tuple[tuple[str, ...], str], ...]
+Place = tuple[str, str | None]
+# The blocks around a statement: which block, and the compound statement's header alone.
+Context = tuple[tuple[str, ast.stmt], ...]
 FunctionNode = ast.FunctionDef | ast.AsyncFunctionDef
+ImportNode = ast.Import | ast.ImportFrom
+COMPOUND = (ast.If, ast.For, ast.While, ast.With, ast.Try, ast.TryStar, ast.Match)
+BLOCKS = ("body", "orelse", "finalbody")
 
 
 class CheckError(Exception):
@@ -72,24 +87,24 @@ class CheckError(Exception):
 @dataclass(frozen=True)
 class Statement:
     node: ast.stmt
-    context: tuple[str, ...] = ()
+    context: Context = ()
+
+    def text(self) -> list[str]:
+        around = [part for branch, header in self.context for part in (branch, ast.dump(header))]
+        return [*around, ast.dump(self.node)]
+
+    def shown(self) -> str:
+        parts = [*(header for _, header in self.context), self.node]
+        line = " ".join(ast.unparse(part).strip().partition("\n")[0] for part in parts)
+        return line if len(line) <= WIDTH else f"{line[: WIDTH - 3]}..."
 
 
 @dataclass(frozen=True)
-class Ref:
-    """One name a definition reaches outside itself, as written and as resolved."""
+class Binding:
+    """One way a module binds a name it does not define: an import, or a `del` with no target."""
 
-    spelling: str
-    via: str | None
-    target: Target | None
-    write: bool = False
-    bare: bool = False
-
-
-@dataclass(frozen=True, order=True)
-class Imported:
-    source: str
-    item: str
+    target: Place | None
+    context: Context
     type_only: bool
 
 
@@ -98,169 +113,151 @@ class Module:
     name: str
     path: str
     package: str
+    nodes: list[ast.AST]
     definitions: dict[str, list[Statement]] = field(default_factory=lambda: defaultdict(list))
-    imports: dict[str, Target] = field(default_factory=dict)
-    type_imports: dict[str, Target] = field(default_factory=dict)
-    aliases: dict[str, Target] = field(default_factory=dict)
+    imports: dict[str, list[Binding]] = field(default_factory=lambda: defaultdict(list))
     stars: list[str] = field(default_factory=list)
     exported: set[str] = field(default_factory=set)
-    rebound: set[str] = field(default_factory=set)
-    loose: list[Statement] = field(default_factory=list)
-    imported: set[Imported] = field(default_factory=set)
+    # For the reviewer: imports, and statements that bind no name.
+    listed: Counter[str] = field(default_factory=Counter)
+    loose: Counter[str] = field(default_factory=Counter)
 
-    def absolute(self, level: int, module: str | None) -> str:
-        if not level:
-            return module or ""
-        parts = self.package.split(".") if self.package else []
-        parts = parts[: len(parts) - (level - 1)]
-        return ".".join([*parts, module] if module else parts)
+    @property
+    def postponed(self) -> bool:
+        kept_as_text = Binding(("__future__", "annotations"), (), type_only=False)
+        return kept_as_text in self.imports["annotations"]
+
+    def declared(self) -> list[str]:
+        """The names its functions declare `global`, so that running code can rebind them."""
+        return sorted(
+            {name for node in self.nodes if isinstance(node, ast.Global) for name in node.names}
+        )
+
+    def imports_in(self, nodes: Iterable[ast.AST]) -> dict[str, list[Place]]:
+        """What each import among these nodes binds, whatever scope it is in."""
+        found: dict[str, list[Place]] = defaultdict(list)
+        for node in nodes:
+            for name, target in self.imported(node) if isinstance(node, ImportNode) else ():
+                found[name].append(target)
+        return found
+
+    def imported(self, node: ImportNode) -> Iterator[tuple[str, Place]]:
+        for alias in node.names:
+            if isinstance(node, ast.ImportFrom):
+                parts = self.package.split(".")[: 1 - node.level or None] if node.level else []
+                source = ".".join([*parts, node.module] if node.module else parts)
+                yield alias.asname or alias.name, (source, alias.name)
+            else:
+                first = alias.name.partition(".")[0]
+                yield alias.asname or first, (alias.name if alias.asname else first, None)
 
 
 # Reading one module
 
 
-def leaves(
-    body: list[ast.stmt], context: tuple[str, ...] = (), type_only: bool = False
-) -> Iterator[tuple[Statement, bool]]:
-    """Each simple statement, with the compound headers around it."""
+def bare[Node: ast.AST](node: Node) -> Node:
+    """A statement, or a handler or case of one, without the blocks inside it."""
+    kept = copy.copy(node)
+    for name, value in ast.iter_fields(node):
+        if name in BLOCKS:
+            setattr(kept, name, [])
+        elif name in ("handlers", "cases"):
+            setattr(kept, name, [bare(part) for part in value])
+    return kept
+
+
+def leaves(body: list[ast.stmt], context: Context = ()) -> Iterator[Statement]:
+    """Each simple statement and each compound header, with the headers around it."""
     for node in body:
-        blocks: list[tuple[list[ast.stmt], str, bool]] = []
-        match node:
-            case ast.If():
-                test = ast.unparse(node.test)
-                checking = type_only or test.endswith("TYPE_CHECKING")
-                blocks = [
-                    (node.body, f"if {test}", checking),
-                    (node.orelse, f"else of if {test}", type_only),
-                ]
-            case ast.Try() | ast.TryStar():
-                blocks = [(node.body, "try", type_only)]
-                blocks += [
-                    (
-                        handler.body,
-                        f"except {ast.unparse(handler.type) if handler.type else ''}",
-                        type_only,
-                    )
-                    for handler in node.handlers
-                ]
-                blocks += [
-                    (node.orelse, "else of try", type_only),
-                    (node.finalbody, "finally", type_only),
-                ]
-            case ast.For():
-                header = f"for {ast.unparse(node.target)} in {ast.unparse(node.iter)}"
-                blocks = [
-                    (node.body, header, type_only),
-                    (node.orelse, f"else of {header}", type_only),
-                ]
-            case ast.While():
-                header = f"while {ast.unparse(node.test)}"
-                blocks = [
-                    (node.body, header, type_only),
-                    (node.orelse, f"else of {header}", type_only),
-                ]
-            case ast.With():
-                header = f"with {', '.join(ast.unparse(item) for item in node.items)}"
-                blocks = [(node.body, header, type_only)]
-            case ast.Match():
-                subject = ast.unparse(node.subject)
-                blocks = [
-                    (
-                        case.body,
-                        _case_header(subject, case),
-                        type_only,
-                    )
-                    for case in node.cases
-                ]
-            case _:
-                yield Statement(node, context), type_only
-        for block, header, checking in blocks:
-            yield from leaves(block, (*context, header), checking)
+        if not isinstance(node, COMPOUND):
+            yield Statement(node, context)
+            continue
+        header = bare(node)
+        yield Statement(header, context)
+        blocks = [(name, getattr(node, name, [])) for name in BLOCKS]
+        parts = [*getattr(node, "handlers", []), *getattr(node, "cases", [])]
+        blocks += [(f"part {index}", part.body) for index, part in enumerate(parts)]
+        for branch, block in blocks:
+            yield from leaves(block, (*context, (branch, header)))
 
 
-def _case_header(subject: str, case: ast.match_case) -> str:
-    guard = f" if {ast.unparse(case.guard)}" if case.guard else ""
-    return f"match {subject} case {ast.unparse(case.pattern)}{guard}"
+def bound(nodes: Iterable[ast.AST]) -> set[str]:
+    """The names these nodes bind, in whatever scope they are."""
+    names: set[object] = set()
+    for node in nodes:
+        if isinstance(node, ast.alias):
+            names.add(node.asname or node.name.partition(".")[0])
+        elif isinstance(node, ast.Name):
+            names.add(None if isinstance(node.ctx, ast.Load) else node.id)
+        elif isinstance(node, ast.arg):
+            names.add(node.arg)
+        else:  # A def, a class, a handler, a type parameter, a capture or the rest of a mapping.
+            names |= {getattr(node, "name", None), getattr(node, "rest", None)}
+    return {name for name in names if isinstance(name, str)}
 
 
-def bound_names(node: ast.stmt) -> list[str]:
-    """The names a statement defines, imports aside."""
-    targets: list[ast.expr] = []
-    match node:
-        case ast.FunctionDef() | ast.AsyncFunctionDef() | ast.ClassDef():
-            return [node.name]
-        case ast.Assign():
-            targets = node.targets
-        case ast.AnnAssign() | ast.AugAssign():
-            targets = [node.target]
-        case ast.TypeAlias():
-            targets = [node.name]
-    return list(
-        dict.fromkeys(
-            found.id
-            for target in targets
-            for found in ast.walk(target)
-            if isinstance(found, ast.Name) and isinstance(found.ctx, ast.Store)
-        )
-    )
+def module_names(node: ast.stmt) -> set[str]:
+    """The names a statement binds in the module itself."""
+    pending: list[ast.AST] = [bare(node)]
+    nodes: list[ast.AST] = []
+    while pending:
+        found = pending.pop()
+        if isinstance(found, ast.comprehension):
+            pending += [found.iter, *found.ifs]
+        elif not isinstance(found, ast.arg | ast.type_param):
+            nodes.append(found)
+            pending += ast.iter_child_nodes(found)
+    # `except ... as name` is unbound again when its handler ends.
+    return bound(found for found in nodes if not isinstance(found, ast.ExceptHandler))
 
 
-def writes_export_list(node: ast.stmt) -> bool:
-    """A statement that builds `__all__`: binding it, or calling one of its methods."""
+def import_condition(context: Context) -> tuple[Context, bool]:
+    """The condition an import runs under, and whether only a type checker follows it."""
+    kept: list[tuple[str, ast.stmt]] = []
+    type_only = False
+    for branch, header in context:
+        test = header.test if isinstance(header, ast.If) else None
+        negated = isinstance(test, ast.UnaryOp) and isinstance(test.op, ast.Not)
+        test = test.operand if isinstance(test, ast.UnaryOp) and negated else test
+        if "TYPE_CHECKING" not in (getattr(test, "id", None), getattr(test, "attr", None)):
+            kept.append((branch, header))
+        elif negated == (branch == "orelse"):
+            type_only = True
+    return tuple(kept), type_only
+
+
+def read_statement(module: Module, statement: Statement) -> None:
+    node = statement.node
+    names = module_names(node)
     match node:
         case ast.Expr(value=ast.Call(func=ast.Attribute(value=ast.Name(id="__all__")))):
-            return True
-    return "__all__" in bound_names(node)
-
-
-def deleted_names(node: ast.stmt) -> list[str]:
-    if not isinstance(node, ast.Delete):
-        return []
-    return [target.id for target in node.targets if isinstance(target, ast.Name)]
-
-
-def read_import(module: Module, statement: ast.Import | ast.ImportFrom, type_only: bool) -> None:
-    bindings = module.type_imports if type_only else module.imports
-    for alias in statement.names:
-        shown = (
-            f"{alias.name} as {alias.asname}" if alias.asname not in (None, alias.name) else None
-        )
-        if isinstance(statement, ast.Import):
-            module.imported.add(Imported("", shown or alias.name, type_only))
-            first = alias.name.partition(".")[0]
-            bindings[alias.asname or first] = (alias.name if alias.asname else first, None)
-            continue
-        source = module.absolute(statement.level, statement.module)
-        module.imported.add(Imported(source, shown or alias.name, type_only))
-        if alias.name == "*":
-            if not type_only:
-                module.stars.append(source)
-        else:
-            bindings[alias.asname or alias.name] = (source, alias.name)
-
-
-def read_statement(
-    module: Module, statement: Statement, type_only: bool, defined: set[str]
-) -> None:
-    node = statement.node
-    if writes_export_list(node):
-        module.exported.update(
-            found.value
-            for found in ast.walk(node)
-            if isinstance(found, ast.Constant) and isinstance(found.value, str)
-        )
+            names = {"__all__"}
+    if "__all__" in names:
+        constants = [found.value for found in ast.walk(node) if isinstance(found, ast.Constant)]
+        module.exported.update(value for value in constants if isinstance(value, str))
         return
-    if isinstance(node, ast.Import | ast.ImportFrom):
-        read_import(module, node, type_only)
-        names = [alias.asname or alias.name.partition(".")[0] for alias in node.names]
-    else:
-        names = bound_names(node) or deleted_names(node)
-    found = [name for name in names if name in defined]
-    for name in found:
+    for name in names:
         module.definitions[name].append(statement)
-    bare_string = isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant)
-    if not found and not bare_string and not isinstance(node, ast.Import | ast.ImportFrom):
-        module.loose.append(statement)
+    context, type_only = import_condition(statement.context)
+    if not names and not isinstance(node, COMPOUND):
+        module.loose[statement.shown()] += 1
+    elif isinstance(node, ast.Delete):
+        for name in names:
+            module.imports[name].append(Binding(None, context, type_only))
+    elif isinstance(node, ImportNode):
+        for alias, (name, target) in zip(node.names, module.imported(node), strict=True):
+            source = f"from {target[0]} " if isinstance(node, ast.ImportFrom) else ""
+            shown = f" as {alias.asname}" if alias.asname not in (None, alias.name) else ""
+            note = " (type checking only)" if type_only else ""
+            module.listed[f"{source}import {alias.name}{shown}{note}"] += 1
+            if name == "*":
+                module.stars.append(target[0])
+            else:
+                module.imports[name].append(Binding(target, context, type_only))
+
+
+def imports_only(statements: list[Statement]) -> bool:
+    return all(isinstance(found.node, ImportNode | ast.Delete) for found in statements)
 
 
 def read_module(name: str, path: str, source: bytes) -> Module:
@@ -268,192 +265,85 @@ def read_module(name: str, path: str, source: bytes) -> Module:
         tree = ast.parse(source)
     except (SyntaxError, ValueError) as error:
         raise CheckError(f"{path} does not parse: {error}") from error
-    is_package = Path(path).name == "__init__.py"
-    module = Module(name, path, name if is_package else name.rpartition(".")[0])
-    statements = list(leaves(tree.body))
-    defined = {found for statement, _ in statements for found in bound_names(statement.node)}
+    package = name if Path(path).name == "__init__.py" else name.rpartition(".")[0]
+    module = Module(name, path, package, list(ast.walk(tree)))
     for node in tree.body:
         own = list(leaves([node]))
-        binds = any(
-            bound_names(statement.node) or isinstance(statement.node, ast.Import | ast.ImportFrom)
-            for statement, _ in own
-        )
-        if own[0][0].node is node or binds:
-            for statement, type_only in own:
-                read_statement(module, statement, type_only, defined)
-        else:
-            module.loose.append(Statement(node))
-    module.rebound = {
-        found for node in ast.walk(tree) if isinstance(node, ast.Global) for found in node.names
-    }
+        if len(own) > 1 and not any(module_names(found.node) for found in own):
+            module.loose[Statement(node).shown()] += 1
+        elif not (isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant)):
+            for statement in own:
+                read_statement(module, statement)
+    for local in module.declared():
+        if imports_only(module.definitions[local]):
+            module.definitions[local].append(Statement(ast.Global([local])))
+    for local in [local for local, own in module.definitions.items() if imports_only(own)]:
+        del module.definitions[local]
     return module
 
 
-# Resolving names
-
-
-def scope_names(body: Iterable[ast.AST]) -> tuple[set[str], set[str]]:
-    """The names a function or class body binds, and those it declares global instead."""
-    names: set[str] = set()
-    declared: set[str] = set()
-    pending = list(body)
-    while pending:
-        node = pending.pop()
-        match node:
-            case ast.FunctionDef() | ast.AsyncFunctionDef() | ast.ClassDef():
-                names.add(node.name)
-                continue
-            case ast.Lambda():
-                continue
-            case ast.ListComp() | ast.SetComp() | ast.DictComp() | ast.GeneratorExp():
-                names.update(
-                    found.target.id for found in ast.walk(node) if isinstance(found, ast.NamedExpr)
-                )
-                continue
-            case ast.Name(ctx=ast.Store() | ast.Del()):
-                names.add(node.id)
-            case ast.Global():
-                declared.update(node.names)
-            case ast.Import() | ast.ImportFrom():
-                names.update(alias.asname or alias.name.partition(".")[0] for alias in node.names)
-            case ast.ExceptHandler() | ast.MatchAs() | ast.MatchStar() if node.name:
-                names.add(node.name)
-            case ast.MatchMapping() if node.rest:
-                names.add(node.rest)
-        pending.extend(ast.iter_child_nodes(node))
-    return names, declared
+# Reading the names of one definition
 
 
 @dataclass(frozen=True)
-class Scope:
-    names: set[str]
-    declared: set[str] = field(default_factory=set)
-    is_class: bool = False
+class Ref:
+    """One name as a definition writes it, what it leads to, and the module it is taken from."""
+
+    spelling: str
+    place: Place | None
+    via: str
+    # What the first name of the spelling is, and whether the definition binds that name too.
+    root: Place | None = None
+    local: bool = False
+    typed: bool = False
+    bare: bool = False
 
 
-def refs(node: ast.AST) -> list[Ref]:
-    found: list[Ref] = getattr(node, "_refs", [])
-    return found
+class Reader(ast.NodeTransformer):
+    """Drop the module each name is reached through, and record every name and where it leads."""
 
-
-def mark(node: ast.AST, found: list[Ref]) -> None:
-    node._refs = found  # type: ignore[attr-defined]  # noqa: SLF001 - our own annotation
-
-
-class Normaliser(ast.NodeTransformer):
-    """Drop the module each outside name is reached through, and record what it was."""
-
-    def __init__(self, tree: Tree, module: Module) -> None:
+    def __init__(self, tree: Tree, module: Module, statements: list[Statement]) -> None:
         self.tree = tree
         self.module = module
-        self.scopes: list[Scope] = []
-        self.typed = False
+        self.texts = [found.text() for found in statements]
+        parts = [[*(header for _, header in found.context), found.node] for found in statements]
+        nodes = [node for around in parts for part in around for node in ast.walk(part)]
+        slots = [getattr(node, slot, None) for node in nodes for slot in ("annotation", "returns")]
+        inside = {id(node) for found in slots if found for node in ast.walk(found)}
+        names = [node for node in nodes if isinstance(node, ast.Name)]
+        self.annotated = bool(inside)
+        self.names = {node.id for node in names}
+        self.local = bound(nodes)
+        self.imports = module.imports_in(nodes)
+        # The names a type-checking import can serve: those that no running code reads.
+        self.typed = self.names if module.postponed else set()
+        self.typed = self.typed - {node.id for node in names if id(node) not in inside}
+        self.refs: list[Ref] = []
+        trees = [[ast.dump(self.visit(copy.deepcopy(part))) for part in around] for around in parts]
+        branches = [[branch for branch, _ in found.context] for found in statements]
+        self.signature = (trees, branches)
 
-    def annotation(self, node: ast.expr) -> ast.expr:
-        """Visit where a name is not read while the code runs, so a type-only import serves."""
-        outer, self.typed = self.typed, True
-        visited: ast.expr = self.visit(node)
-        self.typed = outer
-        return visited
-
-    def resolve(self, name: str) -> Target | None:
-        return self.tree.resolve(self.module.name, name, typed=self.typed)
-
-    def visit_arg(self, node: ast.arg) -> ast.AST:
-        if node.annotation:
-            node.annotation = self.annotation(node.annotation)
-        return node
-
-    def visit_AnnAssign(self, node: ast.AnnAssign) -> ast.AST:
-        node.annotation = self.annotation(node.annotation)
-        node.target = self.visit(node.target)
-        if node.value:
-            node.value = self.visit(node.value)
-        return node
-
-    def visit_TypeAlias(self, node: ast.TypeAlias) -> ast.AST:
-        node.name = self.visit(node.name)
-        node.value = self.annotation(node.value)
-        return node
-
-    def local(self, name: str) -> bool:
-        for depth, scope in enumerate(reversed(self.scopes)):
-            if name in scope.declared:
-                return False
-            if name in scope.names and not (depth and scope.is_class):
-                return True
-        return False
-
-    def inside(self, scope: Scope, nodes: list[ast.stmt]) -> list[ast.stmt]:
-        self.scopes.append(scope)
-        visited = [self.visit(node) for node in nodes]
-        self.scopes.pop()
-        return visited
-
-    def function(self, node: FunctionNode) -> FunctionNode:
-        node.decorator_list = [self.visit(found) for found in node.decorator_list]
-        node.args = self.visit(node.args)
-        if node.returns:
-            node.returns = self.annotation(node.returns)
-        names, declared = scope_names(node.body)
-        names |= {found.arg for found in ast.walk(node.args) if isinstance(found, ast.arg)}
-        node.body = self.inside(Scope(names, declared), node.body)
-        return node
-
-    def visit_FunctionDef(self, node: ast.FunctionDef) -> ast.AST:
-        return self.function(node)
-
-    def visit_AsyncFunctionDef(self, node: ast.AsyncFunctionDef) -> ast.AST:
-        return self.function(node)
-
-    def visit_ClassDef(self, node: ast.ClassDef) -> ast.AST:
-        node.decorator_list = [self.visit(found) for found in node.decorator_list]
-        node.bases = [self.visit(found) for found in node.bases]
-        node.keywords = [self.visit(found) for found in node.keywords]
-        names, declared = scope_names(node.body)
-        node.body = self.inside(Scope(names, declared, is_class=True), node.body)
-        return node
-
-    def visit_Lambda(self, node: ast.Lambda) -> ast.AST:
-        node.args = self.visit(node.args)
-        self.scopes.append(
-            Scope({found.arg for found in ast.walk(node.args) if isinstance(found, ast.arg)})
-        )
-        node.body = self.visit(node.body)
-        self.scopes.pop()
-        return node
-
-    def comprehension(self, node: ast.expr) -> ast.AST:
-        targets = {
-            found.id
-            for generator in ast.walk(node)
-            if isinstance(generator, ast.comprehension)
-            for found in ast.walk(generator.target)
-            if isinstance(found, ast.Name)
-        }
-        self.scopes.append(Scope(targets))
-        visited = self.generic_visit(node)
-        self.scopes.pop()
-        return visited
-
-    def visit_ListComp(self, node: ast.ListComp) -> ast.AST:
-        return self.comprehension(node)
-
-    def visit_SetComp(self, node: ast.SetComp) -> ast.AST:
-        return self.comprehension(node)
-
-    def visit_DictComp(self, node: ast.DictComp) -> ast.AST:
-        return self.comprehension(node)
-
-    def visit_GeneratorExp(self, node: ast.GeneratorExp) -> ast.AST:
-        return self.comprehension(node)
+    def name(self, name: str) -> Ref:
+        here, typed = self.module.name, name in self.typed
+        place = self.tree.meaning(here, name, typed=typed)
+        choices = self.tree.choices((here, name), typed=typed)
+        taken = choices[0].target if choices and place != (here, name) else None
+        via = taken[0] if taken else here
+        return Ref(name, place, via, place, name in self.local, typed, bare=True)
 
     def visit_Name(self, node: ast.Name) -> ast.AST:
-        if not self.local(node.id):
-            write = not isinstance(node.ctx, ast.Load)
-            via = self.tree.source_of(self.module, node.id)
-            mark(node, [Ref(node.id, via, self.resolve(node.id), write, bare=True)])
+        self.refs.append(self.name(node.id))
         return node
+
+    def visit_Global(self, node: ast.Global) -> ast.AST:
+        self.refs += map(self.name, node.names)
+        return node
+
+    def visit_Call(self, node: ast.Call) -> ast.AST:
+        match node:
+            case ast.Call(func=ast.Name(id="vars"), args=[]):
+                self.refs.append(Ref("vars()", (self.module.name, "vars()"), self.module.name))
+        return self.generic_visit(node)
 
     def visit_Attribute(self, node: ast.Attribute) -> ast.AST:
         chain: list[ast.Attribute] = []
@@ -461,43 +351,31 @@ class Normaliser(ast.NodeTransformer):
         while isinstance(root, ast.Attribute):
             chain.append(root)
             root = root.value
-        if not isinstance(root, ast.Name) or self.local(root.id):
+        first = self.name(root.id) if isinstance(root, ast.Name) else None
+        # A name the definition binds itself may not be the module, so its prefix is kept.
+        if first is None or first.local or first.place is None or first.place[1]:
+            for place in self.tree.reached(self.imports, node):
+                self.refs.append(Ref(ast.unparse(node), place, place[0]))
             return self.generic_visit(node)
-        target = self.resolve(root.id)
-        if target is None or target[1] is not None:
-            return self.generic_visit(node)
-        spelling = root.id
-        for position in reversed(range(len(chain))):
-            attribute = chain[position]
-            spelling = f"{spelling}.{attribute.attr}"
-            member = self.tree.follow((target[0], attribute.attr))
-            if member[1] is None:
-                target = member
-                continue
-            name = ast.Name(id=attribute.attr, ctx=attribute.ctx)
-            write = not isinstance(attribute.ctx, ast.Load)
-            mark(name, [Ref(spelling, target[0], member, write)])
-            if not position:
-                return name
-            chain[position - 1].value = name
+        spelling, place, via = first.spelling, first.place, first.via
+        while chain and place[1] is None:
+            attribute = chain.pop()
+            spelling, via = f"{spelling}.{attribute.attr}", place[0]
+            place = self.tree.owner((via, attribute.attr))
+        self.refs.append(replace(first, spelling=spelling, place=place, via=via, bare=False))
+        if place[1] is None:
             return node
-        mark(node, [Ref(spelling, target[0], target)])
+        name = ast.Name(id=attribute.attr, ctx=attribute.ctx)
+        if not chain:
+            return name
+        chain[-1].value = name
         return node
 
     def visit_ImportFrom(self, node: ast.ImportFrom) -> ast.AST:
-        source = self.module.absolute(node.level, node.module)
-        written = f"from {'.' * node.level}{node.module or ''} import "
-        mark(
-            node,
-            [
-                Ref(
-                    written + alias.name + (f" as {alias.asname}" if alias.asname else ""),
-                    source,
-                    self.tree.follow((source, alias.name)),
-                )
-                for alias in node.names
-            ],
-        )
+        written = f"from {'.' * node.level}{node.module or ''} import"
+        for alias, (_, target) in zip(node.names, self.module.imported(node), strict=True):
+            spelling = f"{written} {alias.name}" + (f" as {alias.asname}" if alias.asname else "")
+            self.refs.append(Ref(spelling, self.tree.owner(target), target[0]))
         node.module, node.level = None, 0
         return node
 
@@ -505,117 +383,86 @@ class Normaliser(ast.NodeTransformer):
 class Tree:
     """Every runtime module at one commit, or in the working tree."""
 
-    def __init__(self, sources: dict[str, bytes], before: Tree | None = None) -> None:
+    def __init__(self, sources: dict[str, bytes]) -> None:
         self.modules: dict[str, Module] = {}
         for path, source in sorted(sources.items()):
             name = dotted(path)
             if name in self.modules:
                 raise CheckError(f"{path} and {self.modules[name].path} are both module {name}")
             self.modules[name] = read_module(name, path, source)
-        self._normalised: dict[tuple[str, str], tuple[Signature, list[ast.stmt]]] = {}
-        self.forwarding = self._forwarding()
-        if before:
-            self._drop_re_exports(before)
-
-    def _forwarding(self) -> dict[tuple[str, str], Target]:
-        """The definitions written `name = other.name`, where `other` defines `name`."""
-        found: dict[tuple[str, str], Target] = {}
+        self.sources = {dotted(path): source for path, source in sources.items()}
+        self.readings: dict[tuple[str, str], Reader] = {}
+        # What running code gives a new value: a copy taken by an import does not follow it.
+        self.rebound: set[Place] = set()
         for module in self.modules.values():
-            for name, statements in module.definitions.items():
-                node = statements[0].node
-                if len(statements) != 1 or not isinstance(node, ast.Assign | ast.AnnAssign):
-                    continue
-                target = self.value_of(module.name, node.value) if node.value else None
-                if target and target[1] == name:
-                    found[module.name, name] = target
-        return found
+            self.rebound.update((module.name, name) for name in module.declared())
+            imports = module.imports_in(module.nodes)
+            for node in module.nodes:
+                if isinstance(node, ast.Attribute) and not isinstance(node.ctx, ast.Load):
+                    self.rebound.update(self.reached(imports, node))
 
-    def _drop_re_exports(self, before: Tree) -> None:
-        """A definition that became a forwarding alias is a re-export of what left."""
-        for (module, name), target in self.forwarding.items():
-            if before.defines(module, name) and (module, name) not in before.forwarding:
-                del self.modules[module].definitions[name]
-                self.modules[module].aliases[name] = target
-
-    def value_of(self, module: str, node: ast.expr) -> Target | None:
+    def reached(self, imports: dict[str, list[Place]], node: ast.expr) -> list[Place]:
+        """What a dotted name can lead to through these imports."""
         if isinstance(node, ast.Name):
-            return self.resolve(module, node.id)
+            return [self.owner(target) for target in imports.get(node.id, ())]
         if isinstance(node, ast.Attribute):
-            owner = self.value_of(module, node.value)
-            if owner and owner[1] is None:
-                return self.follow((owner[0], node.attr))
-        return None
+            owners = self.reached(imports, node.value)
+            return [self.owner((place[0], node.attr)) for place in owners if not place[1]]
+        return []
 
-    def resolve(
-        self,
-        module: str,
-        name: str,
-        seen: frozenset[Target] = frozenset(),
-        *,
-        typed: bool = False,
-    ) -> Target | None:
-        """What a module-level name means: where it is defined, followed through imports.
+    def defines(self, place: Place) -> bool:
+        return place[0] in self.modules and place[1] in self.modules[place[0]].definitions
 
-        An import made only for type checking counts only where `typed` says the name is
-        written in an annotation.
-        """
-        found = self.modules[module]
-        if name in found.definitions:
-            return (module, name)
-        imported = found.imports.get(name) or found.aliases.get(name)
+    def choices(self, place: Place, *, typed: bool = False) -> list[Binding]:
+        """Every binding of a name that its module only imports."""
+        module, name = place
+        if name is None or module not in self.modules or self.defines(place):
+            return []
+        found = self.modules[module].imports.get(name, [])
         if typed:
-            imported = imported or found.type_imports.get(name)
-        if imported:
-            return self.follow(imported, seen)
-        for star in found.stars:
-            if star in self.modules and name in self.modules[star].definitions:
-                return (star, name)
-        if name in MODULE_NAMES:
+            found = [replace(binding, type_only=False) for binding in found]
+        return list(dict.fromkeys(found))
+
+    def owner(
+        self, place: Place, seen: frozenset[Place] = frozenset(), *, typed: bool = False
+    ) -> Place:
+        """Where a name is defined, followed through imports that can mean only one thing."""
+        choices = self.choices(place, typed=typed)
+        if place in seen or not choices:
+            # A package's own name hides the module inside it that shares the name.
+            child = f"{place[0]}.{place[1]}"
+            return place if self.defines(place) or child not in self.modules else (child, None)
+        if choices[1:] or not choices[0].target or choices[0].context or choices[0].type_only:
+            return place
+        return self.owner(choices[0].target, seen | {place})
+
+    def meaning(self, module: str, name: str, *, typed: bool = False) -> Place | None:
+        """What a bare name means at module level."""
+        if self.defines((module, name)) or self.modules[module].imports.get(name):
+            return self.owner((module, name), typed=typed)
+        if name in OWN_ANSWER:
             return (module, name)
         return ("builtins", name) if hasattr(builtins, name) else None
 
-    def follow(self, target: Target, seen: frozenset[Target] = frozenset()) -> Target:
-        module, name = target
-        if name is None:
-            return target
-        if f"{module}.{name}" in self.modules:
-            return (f"{module}.{name}", None)
-        if module not in self.modules or target in seen:
-            return target
-        return self.resolve(module, name, seen | {target}) or target
-
-    def source_of(self, module: Module, name: str) -> str | None:
-        """The module a bare name is taken from, as this module writes it."""
-        if name in module.definitions:
-            return module.name
-        imported = module.imports.get(name) or module.type_imports.get(name)
-        return imported[0] if imported else None
-
-    def is_module(self, module: str, name: str) -> bool:
-        target = self.resolve(module, name)
-        return target is not None and target[1] is None
-
-    def defines(self, module: str, name: str) -> bool:
-        return module in self.modules and name in self.modules[module].definitions
-
-    def normalised(self, module: str, name: str) -> tuple[Signature, list[ast.stmt]]:
-        key = (module, name)
-        if key not in self._normalised:
+    def read(self, module: str, name: str) -> Reader:
+        if (module, name) not in self.readings:
             found = self.modules[module]
-            nodes: list[ast.stmt] = []
-            signature: list[tuple[tuple[str, ...], str]] = []
-            for statement in found.definitions[name]:
-                node = Normaliser(self, found).visit(copy.deepcopy(statement.node))
-                nodes.append(node)
-                signature.append((statement.context, ast.dump(node)))
-            self._normalised[key] = (tuple(signature), nodes)
-        return self._normalised[key]
-
-    def signature(self, module: str, name: str) -> Signature:
-        return self.normalised(module, name)[0]
+            self.readings[module, name] = Reader(self, found, found.definitions[name])
+        return self.readings[module, name]
 
     def label(self, module: str) -> str:
         return self.modules[module].path if module in self.modules else module
+
+    def functions(self) -> set[tuple[str, str]]:
+        """Every top-level function and every method, as a path and a dotted name."""
+        return {
+            (module.path, name if found is top else f"{name}.{found.node.name}")
+            for module in self.modules.values()
+            for name, statements in module.definitions.items()
+            for top in statements
+            for found in (top, *leaves(top.node.body if isinstance(top.node, ast.ClassDef) else []))
+            if isinstance(found.node, FunctionNode)
+        }
 
 
 def dotted(path: str) -> str:
@@ -633,14 +480,12 @@ class Outcome:
     name: str
     destinations: list[str]
     reasons: list[str] = field(default_factory=list)
-    requalified: list[tuple[str, str]] = field(default_factory=list)
+    requalified: list[str] = field(default_factory=list)
 
     @property
     def category(self) -> str:
-        if not self.destinations:
-            return "missing"
-        if len(self.destinations) > 1:
-            return "duplicated"
+        if len(self.destinations) != 1:
+            return "duplicated" if self.destinations else "missing"
         if self.reasons:
             return "changed"
         moved = "stayed" if self.destinations[0] == self.module else "moved"
@@ -652,439 +497,273 @@ class Comparison:
         self.base = base
         self.head = head
         self.named = named
-        self.outcomes: list[Outcome] = []
-        self.moves: dict[Target, set[str]] = {}
+        self.comparing: set[tuple[Place, Place]] = set()
         sources: dict[str, list[str]] = defaultdict(list)
         for module in named:
             for name in base.modules[module].definitions:
                 sources[name].append(module)
-        for name, modules in sources.items():
-            self.outcomes.extend(self.match(name, modules))
-        self.outcomes.sort(key=lambda found: (found.module, found.name))
-        self.moves = {
-            (found.module, found.name): set(found.destinations)
+        self.outcomes = [
+            found
+            for name, modules in sorted(sources.items())
+            for found in self.match(name, modules)
+        ]
+        self.moves: dict[Place, set[Place]] = {
+            (found.module, found.name): {(module, found.name) for module in found.destinations}
             for found in self.outcomes
-            if found.destinations
         }
-        for outcome in self.outcomes:
+        self.aliases = [found for found in self.outcomes if self.forwards(found)]
+        for found in self.aliases:
+            found.destinations.remove(found.module)
+        # What a module that received something already had: a move there can change it too.
+        received = {module for found in self.outcomes for module in found.destinations}
+        self.hosted = [
+            Outcome(module, name, [module] if head.defines((module, name)) else [])
+            for module in sorted((received & base.modules.keys()) - set(named))
+            for name in sorted(base.modules[module].definitions)
+        ]
+        for outcome in (*self.outcomes, *self.hosted):
             if len(outcome.destinations) == 1:
                 self.verify(outcome)
+        self.touched = {name for name, _ in base.sources.items() ^ head.sources.items()}
 
-    def same(self, source: str, destination: str, name: str) -> bool:
-        return self.base.signature(source, name) == self.head.signature(destination, name)
-
-    def candidates(self, name: str, sources: list[str]) -> list[str]:
-        """The modules whose definition of `name` could be one of the sources."""
-        found = [module for module in sources if self.head.defines(module, name)]
-        for module in self.head.modules:
-            if module in sources or not self.head.defines(module, name):
-                continue
-            if not self.base.defines(module, name) or (
-                self.base.signature(module, name) != self.head.signature(module, name)
-                and any(self.same(source, module, name) for source in sources)
-            ):
-                found.append(module)
-        return found
+    # Where each definition went
 
     def match(self, name: str, sources: list[str]) -> list[Outcome]:
-        free = self.candidates(name, sources)
-        taken: dict[str, str] = {}
-        # Identical before edited, and each pass gives a module its own definition first, so two
-        # modules that share a name are not paired crosswise.
-        for exact, own in ((True, True), (True, False), (False, True), (False, False)):
-            for source in sources:
-                if source in taken:
-                    continue
-                for found in [source] if own else list(free):
-                    if found in free and (not exact or self.same(source, found, name)):
-                        taken[source] = found
-                        free.remove(found)
-                        break
-        outcomes = [
-            Outcome(source, name, [taken[source]] if source in taken else []) for source in sources
+        """Pair each source with the module that has its definition now, and find extra copies."""
+        free = [
+            module
+            for module in self.head.modules
+            if self.head.defines((module, name))
+            and (module in sources or not self.base.defines((module, name)))
         ]
-        for extra in free:
-            # A copy, or the name still defined where it was. Another tree under the same name in
-            # a third module is its own definition, and the new-definition pass reports it.
-            for outcome in outcomes:
-                if extra in sources or self.same(outcome.module, extra, name):
-                    outcome.destinations.append(extra)
-                    break
-        return outcomes
+        # Identical before edited, then a module's own before another's, so that two modules that
+        # share a name are not paired crosswise.
+        pairs = sorted(
+            (
+                old.signature != self.head.read(module, name).signature,
+                module != source,
+                source,
+                module,
+            )
+            for source in sources
+            for old in (self.base.read(source, name),)
+            for module in free
+        )
+        found: dict[str, list[str]] = {source: [] for source in sources}
+        for copies in (False, True):
+            for edited, _, source, module in pairs:
+                # Another tree under this name in a third module is new, not a copy.
+                extra = copies and (module in sources or not edited)
+                if module in free and (extra or not found[source]):
+                    found[source].append(module)
+                    free.remove(module)
+        return [Outcome(source, name, modules) for source, modules in found.items()]
+
+    def forwards(self, outcome: Outcome) -> bool:
+        """Whether all the original module kept of a moved name is `name = other.name`."""
+        if len(outcome.destinations) < 2 or outcome.module not in outcome.destinations:
+            return False
+        statements = self.head.modules[outcome.module].definitions[outcome.name]
+        value = getattr(statements[0].node, "value", None)
+        return len(statements) == 1 and getattr(value, "attr", None) == outcome.name
+
+    # Whether it is the same
 
     def verify(self, outcome: Outcome) -> None:
-        source, name, destination = outcome.module, outcome.name, outcome.destinations[0]
-        if not self.same(source, destination, name):
-            outcome.reasons.append(self.difference(source, destination, name))
-            return
-        if self.base.defines(destination, name) and self.base.signature(
-            destination, name
-        ) != self.head.signature(destination, name):
-            outcome.reasons.append(
-                f"replaced a different {name} that {self.head.label(destination)} already had"
-            )
-        _, before = self.base.normalised(source, name)
-        _, after = self.head.normalised(destination, name)
-        for old_statement, new_statement in zip(before, after, strict=True):
-            walked = zip(ast.walk(old_statement), ast.walk(new_statement), strict=True)
-            for old_node, new_node in walked:
-                self.compare(outcome, refs(old_node), refs(new_node))
-        outcome.reasons = list(dict.fromkeys(outcome.reasons))
-        outcome.requalified = list(dict.fromkeys(outcome.requalified))
+        old = self.base.read(outcome.module, outcome.name)
+        new = self.head.read(outcome.destinations[0], outcome.name)
+        outcome.reasons = list(dict.fromkeys(self.problems(old, new)))
+        if old.annotated and old.module.postponed != new.module.postponed:
+            outcome.reasons.append("only one module has `from __future__ import annotations`")
+        pairs = [(one.spelling, two.spelling) for one, two in zip(old.refs, new.refs, strict=False)]
+        spellings = dict.fromkeys(f"{one} -> {two}" for one, two in pairs if one != two)
+        outcome.requalified = list(spellings)
 
-    def difference(self, source: str, destination: str, name: str) -> str:
-        """Tell an edit apart from identical text whose module prefix leads nowhere now."""
-        old = self.base.modules[source].definitions[name]
-        new = self.head.modules[destination].definitions[name]
-        if len(old) == len(new) and all(map(same_statement, old, new)):
-            lost = sorted(
-                {
-                    node.id
-                    for statement in old
-                    for node in ast.walk(statement.node)
-                    if isinstance(node, ast.Name)
-                    and self.base.is_module(source, node.id)
-                    and not self.head.is_module(destination, node.id)
-                }
-            )
-            if lost:
-                where = self.head.label(destination)
-                return f"the text is the same, but `{'`, `'.join(lost)}` is not a module in {where}"
-        return "the syntax tree differs"
+    def problems(self, old: Reader, new: Reader) -> list[str]:
+        """Why these are not the same code reading the same names."""
+        pairs = list(zip(old.refs, new.refs, strict=False))
+        if old.signature != new.signature:
+            # With the same text, a name that no longer leads to a module is what differs.
+            names = old.names if old.texts == new.texts else ()
+            pairs = [(old.name(name), new.name(name)) for name in sorted(names)]
+        found = [self.problem(one, two, old.module.name, new.module.name) for one, two in pairs]
+        if old.signature != new.signature and not any(found):
+            return ["the syntax tree differs"]
+        return [problem for problem in found if problem]
 
-    def compare(self, outcome: Outcome, before: list[Ref], after: list[Ref]) -> None:
-        if bool(before) != bool(after):
-            if before:
-                outcome.reasons.append(f"`{before[0].spelling}` is now a local name")
-            else:
-                outcome.reasons.append(f"`{after[0].spelling}` was a local name and no longer is")
-            return
-        for old, new in zip(before, after, strict=True):
-            expected = self.relocated(old.target)
-            if new.target not in expected:
-                outcome.reasons.append(
-                    f"`{new.spelling}` now means {self.show(new.target)},"
-                    f" not {self.show(min(expected, key=str))}"
-                )
-                continue
-            problem = self.reach(outcome, old, new)
-            if problem:
-                outcome.reasons.append(problem)
-            elif old.spelling != new.spelling:
-                outcome.requalified.append((old.spelling, new.spelling))
-
-    def reach(self, outcome: Outcome, old: Ref, new: Ref) -> str | None:
-        """Why a spelling that resolves correctly still does not do what it did."""
-        if new.target is None or new.target[1] is None:
-            return None
-        home, name = new.target
-        if old.spelling != new.spelling and new.via not in (None, home):
-            return f"`{new.spelling}` names {self.head.label(new.via)}, which only imports {name}"
-        destination = outcome.destinations[0]
-        if not new.bare or new.via in (None, destination):
-            return None
-        if new.write:
-            return f"writes {name} through an import, so it rebinds this module's copy"
-        by_value_before = old.bare and old.via != outcome.module
-        if (
-            not by_value_before
-            and home in self.head.modules
-            and name in self.head.modules[home].rebound
-        ):
-            return f"imports {name} by value, but {self.head.label(home)} rebinds it while it runs"
+    def problem(self, old: Ref, new: Ref, source: str, destination: str) -> str | None:
+        written, typed = f"`{new.spelling}`", old.typed and new.typed
+        pairs = [(old.place, new.place), (old.root, new.root)]
+        for then, now in pairs if old.spelling == new.spelling else pairs[:1]:
+            if not self.agree(then, now, typed=typed):
+                return f"{written} now means {self.show(now)}, not {self.show(then, was=True)}"
+        if new.place is None:
+            unknown = source != destination and not old.local
+            return f"{written} is bound nowhere this check can see" if unknown else None
+        if old.spelling != new.spelling and (old.local or new.local):
+            return f"{written} was `{old.spelling}`, and the definition binds one of them itself"
+        home, name = new.place
+        copied_before = old.bare and old.via == new.via != source
+        if name and new.via not in (destination, home, old.via):
+            return f"{written} names {self.head.label(new.via)}, which only imports {name}"
+        copied = new.bare and new.via != destination and not copied_before
+        if copied and new.place in self.head.rebound:
+            return f"imports {name} by value, but it is rebound in {self.head.label(home)}"
         return None
 
-    def relocated(self, target: Target | None) -> set[Target | None]:
-        if target is None or target not in self.moves:
-            return {target}
-        return {(module, target[1]) for module in self.moves[target]}
+    def agree(self, old: Place | None, new: Place | None, *, typed: bool) -> bool:
+        """Whether a name leads to the same thing in both trees, whichever binding is in force."""
+        if old is None or new is None:
+            return old == new
+        before = self.base.choices(old, typed=typed)
+        after = self.head.choices(new, typed=typed)
+        if not before and not after:
+            return new in (self.moves.get(old) or {old})
+        if (old, new) in self.comparing:
+            return True  # Modules that import from each other differ elsewhere, if they do.
+        self.comparing.add((old, new))
+        same = len(before) == len(after) and all(
+            self.same_binding(old[0], one, new[0], two)
+            for one, two in zip(before, after, strict=True)
+        )
+        self.comparing.remove((old, new))
+        return same
 
-    def show(self, target: Target | None) -> str:
-        if target is None:
+    def same_binding(self, source: str, old: Binding, destination: str, new: Binding) -> bool:
+        then = self.base.owner(old.target) if old.target else None
+        now = self.head.owner(new.target) if new.target else None
+        if old.type_only != new.type_only or not self.agree(then, now, typed=False):
+            return False
+        sides = ((self.base, source, old), (self.head, destination, new))
+        conditions = [
+            Reader(tree, tree.modules[module], [Statement(ast.Pass(), one.context)])
+            for tree, module, one in sides
+        ]
+        return not self.problems(*conditions)
+
+    def show(self, place: Place | None, *, was: bool = False) -> str:
+        """A place for the reader; what a name was is shown where it is now."""
+        if place is None:
             return "nothing"
-        module, name = target
-        tree = self.head if module in self.head.modules else self.base
-        label = tree.label(module)
-        return label if name is None else f"{label}:{name}"
+        moved = min(self.moves.get(place) or {place}, key=str) if was else place
+        tree = self.base if was and moved == place else self.head
+        several = " (on a condition, for type checking, or more than once)"
+        name = f":{moved[1]}" if moved[1] else ""
+        return tree.label(moved[0]) + name + (several if tree.choices(moved) else "")
 
     # What is around the definitions
 
     def new_definitions(self) -> list[tuple[str, str]]:
-        used = {(module, found.name) for found in self.outcomes for module in found.destinations}
+        used = {place for places in self.moves.values() for place in places}
         return sorted(
             (module.path, name)
             for module in self.head.modules.values()
             for name in module.definitions
-            if not self.base.defines(module.name, name) and (module.name, name) not in used
+            if not self.base.defines((module.name, name)) and (module.name, name) not in used
         )
 
     def leftovers(self) -> list[str]:
         found: list[str] = []
         for outcome in self.outcomes:
-            module = self.head.modules.get(outcome.module)
-            name = outcome.name
-            if module is None or name in module.definitions:
+            module, name = self.head.modules.get(outcome.module), outcome.name
+            if not module or module.name in outcome.destinations:
                 continue
-            how: list[str] = []
-            imported = module.imports.get(name) or module.aliases.get(name)
-            if imported:
-                how.append(f"still bound from {self.head.label(imported[0])}")
-            how += [
-                f"brought back by the star import of {self.head.label(star)}"
-                for star in module.stars
-                if self.starred(star, name)
-            ]
-            if name in module.exported:
-                how.append("still named in __all__")
-            if how:
-                found.append(f"{name} in {module.path}: {'; '.join(how)}")
+            targets = [one.target for one in module.imports.get(name, []) if not one.type_only]
+            how = [f"still bound from {self.head.label(one[0])}" for one in targets if one]
+            how += ["still assigned from another module"] * (outcome in self.aliases)
+            how += ["still named in __all__"] * (name in module.exported)
+            readers = [self.head.read(module.name, one) for one in module.definitions]
+            if how and any(name in reader.names for reader in readers):
+                home = self.head.owner((module.name, name))[0].rpartition(".")[2]
+                how.append(f"used here, so reach it as {home}.{name}")
+            found += [f"{name} in {module.path}: {'; '.join(how)}"] if how else []
         return found
 
-    def starred(self, module: str, name: str) -> bool:
-        if not self.head.defines(module, name):
-            return False
-        exported = self.head.modules[module].exported
-        return name in exported if exported else not name.startswith("_")
+    def star_imports(self) -> list[str]:
+        """Star imports that could bind, or bring back, a name the change touched."""
+        return [
+            f"from {tree.label(star)} import * in {module.path}{when}"
+            for tree, when in ((self.base, " at the base"), (self.head, ""))
+            for module in tree.modules.values()
+            for star in module.stars
+            if self.touched & {module.name, star}
+        ]
 
     def moved_methods(self) -> list[str]:
+        """Each method its class no longer has, and what now has its name and did not before."""
+        before, after = self.base.functions(), self.head.functions()
         found: list[str] = []
         for outcome in self.outcomes:
-            if outcome.category not in ("changed", "missing"):
-                continue
-            before = methods(self.base.modules[outcome.module].definitions[outcome.name])
-            after: dict[str, FunctionNode] = {}
-            for destination in outcome.destinations:
-                after.update(methods(self.head.modules[destination].definitions[outcome.name]))
-            for name in before.keys() - after.keys():
-                where = self.find_method(name, ast.dump(before[name]))
-                label = self.base.label(outcome.module)
-                found.append(f"{outcome.name}.{name} ({label}) -> {where}")
-        return sorted(found)
-
-    def untouched(self, module: str, name: str) -> bool:
-        if not self.base.defines(module, name):
-            return False
-        old = self.base.modules[module].definitions[name]
-        new = self.head.modules[module].definitions[name]
-        return len(old) == len(new) and all(map(same_statement, old, new))
-
-    def find_method(self, method: str, tree: str) -> str:
-        """Where a method that left its class is now, among what this change wrote."""
-        matches: list[tuple[bool, str]] = []
-        for module in self.head.modules.values():
-            for name, statements in module.definitions.items():
-                if self.untouched(module.name, name):
-                    continue
-                node = statements[-1].node
-                if name == method and isinstance(node, FunctionNode):
-                    matches.append((ast.dump(node) == tree, f"{method} in {module.path}"))
-                member = methods(statements).get(method)
-                if member:
-                    where = f"{name}.{method} in {module.path}"
-                    matches.append((ast.dump(member) == tree, where))
-        if not matches:
-            return "not found"
-        identical = [where for same, where in matches if same]
-        if identical:
-            return f"{', '.join(identical)}, identical"
-        return f"{', '.join(where for _, where in matches)}, different"
-
-    def scope(self) -> list[str]:
-        """The named modules, everything a definition went to, and every new module."""
-        found = set(self.named)
-        for outcome in self.outcomes:
-            found.update(outcome.destinations)
-        found.update(dotted(path) for path, _ in self.new_definitions())
-        found.update(name for name in self.head.modules if name not in self.base.modules)
-        return sorted(found, key=lambda name: (name not in self.named, name))
-
-    def import_changes(self) -> list[str]:
-        found: list[str] = []
-        for name in self.scope():
-            old = self.base.modules.get(name)
-            new = self.head.modules.get(name)
-            before = old.imported if old else set()
-            after = new.imported if new else set()
-            label = self.head.label(name) if new else self.base.label(name)
-            for sign, changed in (("-", before - after), ("+", after - before)):
-                grouped: dict[tuple[str, bool], list[str]] = defaultdict(list)
-                for imported in sorted(changed):
-                    grouped[imported.source, imported.type_only].append(imported.item)
-                for (source, type_only), items in grouped.items():
-                    head = f"from {source} import " if source else "import "
-                    note = " (type checking only)" if type_only else ""
-                    found.append(f"{label}: {sign} {head}{', '.join(items)}{note}")
+            path = self.base.label(outcome.module)
+            kept = {
+                name for home, name in after if home in map(self.head.label, outcome.destinations)
+            }
+            owned = {name for home, name in before if home == path and name not in kept}
+            for name in sorted(name for name in owned if name.startswith(f"{outcome.name}.")):
+                method = name.rpartition(".")[2]
+                new = [one for one in sorted(after - before) if one[1].split(".")[-1] == method]
+                places = ", ".join(f"{one} in {home}" for home, one in new)
+                found.append(f"{name} ({path}) -> {places or 'not found'}")
         return found
 
-    def loose_statements(self) -> list[str]:
-        scope = self.scope()
-        before = [
-            (name, statement)
-            for name in scope
-            if name in self.base.modules
-            for statement in self.base.modules[name].loose
-        ]
-        unclaimed = [
-            (name, statement)
-            for name in scope
-            if name in self.head.modules
-            for statement in self.head.modules[name].loose
-        ]
+    def changes(self, kind: str) -> list[str]:
+        """What the named modules, then every other touched one, gained and lost of `kind`."""
         found: list[str] = []
-        for name, statement in before:
-            matches = [pair for pair in unclaimed if same_statement(pair[1], statement)]
-            here = [pair for pair in matches if pair[0] == name]
-            if here:
-                unclaimed.remove(here[0])
-                if name in self.named:
-                    found.append(f"{self.base.label(name)}: {first_line(statement)}, still there")
-            elif matches:
-                unclaimed.remove(matches[0])
-                destination = self.head.label(matches[0][0])
-                found.append(
-                    f"{self.base.label(name)}: {first_line(statement)}, now in {destination}"
-                )
-            else:
-                found.append(f"{self.base.label(name)}: {first_line(statement)}, gone")
-        found += [
-            f"{self.head.label(name)}: {first_line(statement)}, new"
-            for name, statement in unclaimed
-        ]
+        for name in [*self.named, *sorted(self.touched - set(self.named))]:
+            old, new = (
+                getattr(tree.modules.get(name), kind, None) for tree in (self.base, self.head)
+            )
+            before, after = old or Counter(), new or Counter()
+            kept = before & after if kind == "loose" and name in self.named else Counter()
+            for sign, lines in (("-", before - after), ("+", after - before), ("=", kept)):
+                label = (self.base if name in self.base.modules else self.head).label(name)
+                found += [f"{label}: {sign} {line}" for line in sorted(lines.elements())]
         return found
-
-
-def methods(statements: list[Statement]) -> dict[str, FunctionNode]:
-    return {
-        member.name: member
-        for statement in statements
-        if isinstance(statement.node, ast.ClassDef)
-        for member in statement.node.body
-        if isinstance(member, FunctionNode)
-    }
-
-
-def same_statement(one: Statement, other: Statement) -> bool:
-    return one.context == other.context and ast.dump(one.node) == ast.dump(other.node)
-
-
-def first_line(statement: Statement) -> str:
-    line = ast.unparse(statement.node).partition("\n")[0]
-    return line if len(line) <= WRAP else f"{line[: WRAP - 3]}..."
 
 
 # The report
 
-
-def wrapped(names: list[str]) -> list[str]:
-    lines: list[str] = []
-    for name in names:
-        if lines and len(lines[-1]) + len(name) + 2 <= WRAP:
-            lines[-1] = f"{lines[-1]}, {name}"
-        else:
-            lines.append(name)
-    return [f"    {line}" for line in lines]
-
-
-def grouped_by_destination(comparison: Comparison, category: str) -> list[str]:
-    groups: dict[tuple[str, str], list[str]] = defaultdict(list)
-    for outcome in comparison.outcomes:
-        if outcome.category == category:
-            source = comparison.base.label(outcome.module)
-            destination = comparison.head.label(outcome.destinations[0])
-            groups[source, destination].append(outcome.name)
-    lines: list[str] = []
-    for (source, destination), names in sorted(groups.items()):
-        where = source if category.startswith("stayed") else f"{source} -> {destination}"
-        lines.append(f"  {where} ({len(names)})")
-        lines += wrapped(sorted(names))
-    return lines
-
-
-def requalified_lines(comparison: Comparison) -> list[str]:
-    lines: list[str] = []
-    for outcome in comparison.outcomes:
-        if not outcome.category.endswith("requalified"):
-            continue
-        source = comparison.base.label(outcome.module)
-        destination = comparison.head.label(outcome.destinations[0])
-        where = f"stayed in {source}" if source == destination else f"{source} -> {destination}"
-        lines += [f"  {outcome.name}: {old} -> {new} ({where})" for old, new in outcome.requalified]
-    return lines
-
-
-def failed_lines(comparison: Comparison) -> dict[str, list[str]]:
-    changed: list[str] = []
-    missing: list[str] = []
-    duplicated: list[str] = []
-    for outcome in comparison.outcomes:
-        source = comparison.base.label(outcome.module)
-        destinations = [comparison.head.label(found) for found in outcome.destinations]
-        if outcome.category == "changed":
-            where = f"{source} -> {destinations[0]}"
-            changed.append(f"  {outcome.name}: {where}: {'; '.join(outcome.reasons)}")
-        elif outcome.category == "duplicated":
-            duplicated.append(f"  {outcome.name}: {', '.join(destinations)}")
-        elif outcome.category == "missing":
-            twins = [
-                module.path
-                for module in comparison.base.modules.values()
-                if module.name != outcome.module
-                and comparison.base.defines(module.name, outcome.name)
-                and comparison.base.signature(module.name, outcome.name)
-                == comparison.base.signature(outcome.module, outcome.name)
-            ]
-            note = f"; an identical one was already in {', '.join(twins)}" if twins else ""
-            missing.append(f"  {outcome.name} ({source}){note}")
-    return {"Changed": changed, "Missing": missing, "Duplicated": duplicated}
+COUNTED = ("moved unchanged", "moved, requalified", "stayed unchanged", "stayed, requalified")
+FAILING = ("changed", "missing", "duplicated", "new", "star imports", "leftover re-exports")
 
 
 def report(comparison: Comparison, allowed: set[str]) -> tuple[list[str], list[str]]:
     """The report's lines, and what makes it fail."""
+    base, head = comparison.base, comparison.head
+    placed: dict[str, list[str]] = defaultdict(list)
+    sections: dict[str, list[str]] = {name: [] for name in ("unchanged", "requalified", *FAILING)}
+    hosted = [found for found in comparison.hosted if found.category in FAILING]
+    for found in (*comparison.outcomes, *hosted):
+        source, now = base.label(found.module), ", ".join(map(head.label, found.destinations))
+        where = source if now == source else f"{source} -> {now or 'nowhere'}"
+        if found.category in FAILING:
+            line = f"{found.name}: {where}: {'; '.join(found.reasons)}"
+            sections[found.category].append(line.removesuffix(": "))
+        elif not found.requalified:
+            placed[f"{found.category}, {where}"].append(found.name)
+        for way in found.requalified if found.category not in FAILING else ():
+            sections["requalified"].append(f"{found.name}: {way} ({where})")
+    for where, names in sorted(placed.items()):
+        sections["unchanged"].append(f"{where} ({len(names)}): {', '.join(names)}")
     new = comparison.new_definitions()
-    leftovers = comparison.leftovers()
-    moved_methods = comparison.moved_methods()
-    totals: dict[str, int] = defaultdict(int)
-    for outcome in comparison.outcomes:
-        totals[outcome.category] += 1
-    refused = [name for _, name in new if name not in allowed]
-    lines = [f"definitions at base: {len(comparison.outcomes)}"]
-    moved = ("moved unchanged", "moved, requalified", "stayed unchanged", "stayed, requalified")
-    lines += [f"{category}: {totals[category]}" for category in moved]
-    lines += [
-        f"{category}: {totals[category]}" for category in ("changed", "missing", "duplicated")
-    ]
-    permitted = len(new) - len(refused)
-    lines.append(f"new: {len(new)}" + (f" ({permitted} allowed)" if permitted else ""))
-    lines.append(f"leftover re-exports: {len(leftovers)}")
-    lines.append(f"methods moved out of a class: {len(moved_methods)}")
+    sections["new"] = [f"{name} ({path})" for path, name in new if name not in allowed]
+    sections["star imports"] = comparison.star_imports()
+    sections["leftover re-exports"] = comparison.leftovers()
+    counts = {name: len(sections[name]) for name in FAILING}
+    sections["allowed new"] = [f"{name} ({path})" for path, name in new if name in allowed]
+    sections["methods moved out of a class"] = comparison.moved_methods()
+    sections["imports changed"] = comparison.changes("listed")
+    sections["statements that define no name (not judged)"] = comparison.changes("loose")
 
-    failed = failed_lines(comparison)
-    sections = {
-        "Moved unchanged": grouped_by_destination(comparison, "moved unchanged"),
-        "Stayed unchanged": grouped_by_destination(comparison, "stayed unchanged"),
-        "Requalified": requalified_lines(comparison),
-        **failed,
-        "New": [f"  {name} ({path}){', allowed' if name in allowed else ''}" for path, name in new],
-        "Methods moved out of a class": [f"  {line}" for line in moved_methods],
-        "Leftover re-exports": [f"  {line}" for line in leftovers],
-        "Imports changed": [f"  {line}" for line in comparison.import_changes()],
-        "Statements that define no name (not judged)": [
-            f"  {line}" for line in comparison.loose_statements()
-        ],
-    }
+    totals = Counter(found.category for found in comparison.outcomes)
+    lines = [f"definitions at base: {len(comparison.outcomes)}"]
+    lines += [f"{name}: {totals[name]}" for name in COUNTED]
+    lines += [f"{name}: {count}" for name, count in counts.items()]
+    lines.append(f"also compared, in modules that received one: {len(comparison.hosted)}")
     for title, body in sections.items():
         if body:
-            lines += ["", title, *body]
-    lines += [
-        f"\n--allow-new {name}: no new definition has that name"
-        for name in sorted(allowed - {name for _, name in new})
-    ]
-    problems = [f"{totals[key.lower()]} {key.lower()}" for key, body in failed.items() if body]
-    if refused:
-        problems.append(f"{len(refused)} new")
-    if leftovers:
-        problems.append(f"{len(leftovers)} leftover re-exports")
-    return lines, problems
+            lines += ["", title.capitalize(), *(f"  {line}" for line in body)]
+    return lines, [f"{count} {name}" for name, count in counts.items() if count]
 
 
 # Reading the repository
@@ -1170,7 +849,7 @@ def main(argv: list[str] | None = None, root: Path = ROOT) -> int:
         base = Tree(sources_at(root, base_commit))
         head_commit = commit_of(root, args.head) if args.head else None
         after = sources_at(root, head_commit) if head_commit else sources_in_tree(root)
-        head = Tree(after, before=base)
+        head = Tree(after)
         named = list(dict.fromkeys(named_module(root, base, module) for module in args.modules))
         lines, problems = report(Comparison(base, head, named), set(args.allow_new))
     except CheckError as error:
