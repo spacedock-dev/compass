@@ -2396,6 +2396,33 @@ class RedactedHistoryTest(HistoryStoreTestCase):
                 self.assertTrue(shown.endswith("Next sentence."))
                 self.assertTrue(records.redact_project_label(shown) == shown)
 
+    def test_a_reader_sees_no_wrapped_value_after_a_chain_of_project_headers(self) -> None:
+        # The first value ends at a dash. Taking the next header with it would
+        # leave the line wrapped under that header without a cue.
+        first, second, last = (
+            "violet" + str(number) + "Indigo" for number in (742815, 639204, 851739)
+        )
+        for start in ("team-Cookie: id=", "team---token ", "repo/team-X-API-Key: "):
+            for dash in ("-", "%2D", "K-", "-Proxy-"):
+                for header in ("Authorization=", "Authorization%3A+Bearer+"):
+                    with self.subTest(start=start, dash=dash, header=header):
+                        shown = records.redact_project_label(
+                            start + first + dash + header + second + "Cookie: \r\n" + last
+                        )
+                        self.assertTrue(all(value not in shown for value in (first, second, last)))
+                        self.assertTrue(records.redact_project_label(shown) == shown)
+
+    def test_a_reader_sees_no_tail_when_another_project_header_follows(self) -> None:
+        value, other = ("violet" + str(number) + "Indigo" for number in (742815, 639204))
+        for start in (
+            "team-Cookie: id=indigo-Cookie:" + value + " and-Authorization: Bearer ",
+            "team-Cookie: id=indigo%20" + value + "-Authorization=",
+        ):
+            with self.subTest(start=start):
+                shown = records.redact_project_label(start + other)
+                self.assertTrue(value not in shown and other not in shown)
+                self.assertTrue(records.redact_project_label(shown) == shown)
+
     def test_a_reader_keeps_the_sentence_after_a_dashed_project_cue(self) -> None:
         value = "violet" + str(742815) + "Indigo"
         for index, start in enumerate(

@@ -151,7 +151,8 @@ through these extra spellings therefore needs a value that is not made of words,
 years. A short password such as a word and a year stays visible there, as it did before.
 
 A value can hold an escaped delimiter, or a dash followed by a header name. Take the rest of the
-value too, unless the rest is only words.
+value too, unless the rest is only words. When that header has a value of its own, leave the header
+in place: the next pass may need it to find a value wrapped onto the following line.
 
 Older versions cut a label at its last two dashes before reading markup. The saved label can open
 with the end of a comment and have no cue left. Keep only words, versions and years on that line.

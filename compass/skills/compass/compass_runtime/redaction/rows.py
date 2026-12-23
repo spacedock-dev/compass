@@ -162,10 +162,13 @@ def _project_joins(view: _CueView, separated: str) -> dict[int, int]:
     return joins
 
 
-def _project_value_end(view: _CueView, end: int, joins: dict[int, int]) -> int:
+def _project_value_end(view: _CueView, end: int, joins: dict[int, int], starts: list[int]) -> int:
     # An escaped delimiter or a dash inside a value looks like its end.
-    # Take the rest too, unless it only holds ordinary words.
+    # Take the rest too, unless it only holds ordinary words. A header with
+    # its own value stays, because a later pass may need it for a wrapped line.
     last = view.operand_end(joins.get(end, end))
+    if end in joins and bisect_left(starts, end) < bisect_left(starts, last):
+        return end
     return end if last == end or _project_words(view.text[end:last]) else last
 
 
@@ -187,14 +190,16 @@ def _project_headers(view: _CueView) -> Iterator[_SecretSpan]:
         if separated == view.text:
             continue
         joins = _project_joins(view, separated)
-        for first, end in _separated_values(view, separated):
-            last = _project_value_end(view, end, joins)
+        values = list(_separated_values(view, separated))
+        starts = sorted(first for first, _end in values)
+        for first, end in values:
+            last = _project_value_end(view, end, joins, starts)
             # The narrow reading masks what a header after a slash masks.
             if separated is narrow or not _project_words(view.text[first:last]):
                 yield _secret_span(*view.interval(first, last), _SECRET_MARKER)
         if separated is wide or wide == narrow:
             for first, end in _wrapped_pairs(separated):
-                last = _project_value_end(view, end, joins)
+                last = _project_value_end(view, end, joins, starts)
                 if not _project_words(view.text[first:last]):
                     yield _secret_span(*view.interval(first, last), _SECRET_MARKER)
 
