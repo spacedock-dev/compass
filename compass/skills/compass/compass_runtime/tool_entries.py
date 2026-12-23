@@ -5,8 +5,7 @@ from __future__ import annotations
 import re
 from typing import TYPE_CHECKING, Any, NamedTuple
 
-from . import entry_numbers
-from .record_text import _semantic_id
+from . import entry_numbers, record_text
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -187,7 +186,7 @@ def _assemble_entries(
             # matches a failed run to a later pass by it; the command line alone would let a
             # pass of `pytest -q` in one directory hide a failure of it in another.
             **(
-                {"check_id": _semantic_id("check", row["_key"].removeprefix("check:"))}
+                {"check_id": record_text._semantic_id("check", row["_key"].removeprefix("check:"))}  # noqa: SLF001
                 if row["_key"].startswith("check:")
                 else {}
             ),

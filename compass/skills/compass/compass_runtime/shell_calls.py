@@ -9,47 +9,18 @@ import re
 from typing import TYPE_CHECKING, Any
 from urllib.parse import unquote
 
-from . import ci_read, project_scripts, records
+from . import check_results, ci_read, project_scripts, records, shell_checks, shell_lexer
 from .check_results import (
     _ANSI_RE,
     _LAST_LINE_MAX,
     _LAST_LINE_SUMMARIES,
     _TRAILING_LINES,
     _CallValues,
-    _last_line_summary,
-    _pass_is_refused,
-    _redacted,
-    _summary_runner,
-    _without_trailer,
 )
 from .redaction import recognition
 from .redaction import words as redaction_words
-from .shell_checks import (
-    _always_zero,
-    _assigns_environment,
-    _call_parts_once,
-    _decides_the_command,
-    _declared_check,
-    _defeated_by_arguments,
-    _family_reaches,
-    _is_check,
-    _is_fixer,
-    _listed_check,
-    _manager_steered,
-    _script_invocation,
-    _script_is_check,
-    _segment_steering,
-    _steers_a_script,
-    _without,
-)
-from .shell_lexer import (
-    _CD_OPTION_RE,
-    _PYTHON_RE,
-    _file_targets,
-    _placeable,
-    _reads_only,
-    _writes_a_file,
-)
+from .shell_checks import _always_zero
+from .shell_lexer import _CD_OPTION_RE, _PYTHON_RE
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
@@ -75,7 +46,7 @@ def _changed_directory(current: str, known: bool, args: list[str]) -> tuple[str,
     if not args or args[0] == "-":
         return current, False
     target = os.path.normpath(os.path.join(current or "/", args[0]))
-    if args[0].startswith("-") or not _placeable(args[0]):
+    if args[0].startswith("-") or not shell_lexer._placeable(args[0]):  # noqa: SLF001
         return target, False
     return target, known or os.path.isabs(args[0])
 
@@ -142,10 +113,14 @@ def _summary_for(
         return ""
     # An earlier check of the same runner prints the same shape of line, and with `&&` the later
     # one may never have run, so the last line cannot be told apart as this check's.
-    runner = _summary_runner(words)
-    if any(_summary_runner(call.words[c][0]) == runner for c in call.checks if c < index):
+    runner = check_results._summary_runner(words)  # noqa: SLF001
+    if any(
+        check_results._summary_runner(call.words[c][0]) == runner  # noqa: SLF001
+        for c in call.checks
+        if c < index
+    ):
         return ""
-    return _last_line_summary(words, _redacted(tail), trailers=trailers)
+    return check_results._last_line_summary(words, check_results._redacted(tail), trailers=trailers)  # noqa: SLF001
 
 
 _GH_REPO = r"https://github\.com/[\w.-]+/[\w.-]+/"
@@ -440,7 +415,7 @@ def _chain_passes(
     if last is None or last not in added:
         return
     words, rtk = call.words[last]
-    runner = _summary_runner(words)
+    runner = check_results._summary_runner(words)  # noqa: SLF001
     if (
         not runner
         or rtk
@@ -448,8 +423,15 @@ def _chain_passes(
         or call.negated(last)
         or call.unestablished(last)
         or not call.last_line_may_speak(last)
-        or any(_summary_runner(call.words[index][0]) == runner for index in call.checks[:-1])
-        or not _last_line_summary(words, _redacted(text), trailers=trailers)
+        or any(
+            check_results._summary_runner(call.words[index][0]) == runner  # noqa: SLF001
+            for index in call.checks[:-1]
+        )
+        or not check_results._last_line_summary(  # noqa: SLF001
+            words,
+            check_results._redacted(text),  # noqa: SLF001
+            trailers=trailers,
+        )
     ):
         return
     joiners = call.joiners()
@@ -471,7 +453,7 @@ def _chain_passes(
 def _cannot_fail(words: list[str]) -> bool:
     """A check whose own arguments make it exit 0 (`ruff check --exit-zero`): `&&` proves nothing
     of it, since it lets what follows run whatever it found."""
-    return _defeated_by_arguments(words) or _always_zero(words)
+    return shell_checks._defeated_by_arguments(words) or _always_zero(words)  # noqa: SLF001
 
 
 # Setup that cannot print, ahead of the first check (`_check_groups`). A summary-shaped line it
@@ -569,21 +551,25 @@ def _ordered_summaries(  # noqa: C901 - each early return is one way the lines c
     groups = _check_groups(call)
     if groups is None:
         return
-    runners = [_summary_runner(call.words[group[-1]][0]) for group in groups]
+    runners = [check_results._summary_runner(call.words[group[-1]][0]) for group in groups]  # noqa: SLF001
     if not all(runners):
         return
     # A runner repeated inside a group makes its last line ambiguous, as `_chain_passes` refuses:
     # `pytest a && pytest b | tail -1` prints a's failure when a fails and b never runs.
     if any(
-        _summary_runner(call.words[index][0]) == runner
+        check_results._summary_runner(call.words[index][0]) == runner  # noqa: SLF001
         for group, runner in zip(groups, runners, strict=True)
         for index in group[:-1]
     ):
         return
-    involved = {_summary_runner(call.words[index][0]) for index in call.checks} - {""}
+    involved = {check_results._summary_runner(call.words[index][0]) for index in call.checks} - {""}  # noqa: SLF001
     lines = [
         _ANSI_RE.sub("", line).rstrip()
-        for line in (_without_trailer(_redacted(text)) if trailers else _redacted(text)).split("\n")
+        for line in (
+            check_results._without_trailer(check_results._redacted(text))  # noqa: SLF001
+            if trailers
+            else check_results._redacted(text)  # noqa: SLF001
+        ).split("\n")
         if line.strip()
     ]
     trailing = _TRAILING_LINES.get(runners[-1])
@@ -612,7 +598,9 @@ def _ordered_summaries(  # noqa: C901 - each early return is one way the lines c
         start = at + 1
         if not verdict:
             return
-        if verdict == "passed" and _pass_is_refused(runner, block, call.words[last][0]):
+        if verdict == "passed" and check_results._pass_is_refused(  # noqa: SLF001
+            runner, block, call.words[last][0]
+        ):
             verdict = ""
         updates.extend(
             (index, "passed", "chain")
@@ -692,7 +680,7 @@ def _removed_targets(words: list[str]) -> list[tuple[str, str]]:
     return [
         (operand, kind)
         for operand in operands
-        if _placeable(operand) and not any(mark in operand for mark in _GLOB_MARKS)
+        if shell_lexer._placeable(operand) and not any(mark in operand for mark in _GLOB_MARKS)  # noqa: SLF001
     ]
 
 
@@ -719,7 +707,9 @@ class _ShellCall:
         # bash runs the complete lines before it (owner, 2026-09-25).
         self.unbalanced = False
         try:
-            self.parts = list(_call_parts_once(command if isinstance(command, str) else ""))
+            self.parts = list(
+                shell_checks._call_parts_once(command if isinstance(command, str) else "")  # noqa: SLF001
+            )
         except Exception:  # noqa: BLE001 - any parser fault fails closed, as unbalanced does
             self.unbalanced, self.parts = True, []
         self.words: list[tuple[list[str], bool]] = [(p.words, p.rtk) for p in self.parts]
@@ -736,11 +726,12 @@ class _ShellCall:
             (
                 i
                 for i, part in enumerate(self.parts)
-                if _assigns_environment(part.assignments) or _assigns_environment(part.raw)
+                if shell_checks._assigns_environment(part.assignments)  # noqa: SLF001
+                or shell_checks._assigns_environment(part.raw)  # noqa: SLF001
             ),
             len(self.parts),
         )
-        self.steering = _segment_steering(self.parts)
+        self.steering = shell_checks._segment_steering(self.parts)  # noqa: SLF001
         # A typed runner is held to what a declared one is: its own arguments and the variables
         # before it. The steering segment is itself refused, so `<`; a declared script reads `<=`
         # because it rechecks its own segment's words.
@@ -749,16 +740,18 @@ class _ShellCall:
             for i in self.meaningful
             if not self.parts[i].over_limit
             and not self.parts[i].appends_args
-            and not _assigns_environment(self.parts[i].assignments)
+            and not shell_checks._assigns_environment(self.parts[i].assignments)  # noqa: SLF001
         ]
         self.checks = [
             i
             for i in candidates
-            if _is_check(self.words[i][0])
+            if shell_checks._is_check(self.words[i][0])  # noqa: SLF001
             and i < steered_from
-            and not _family_reaches(self.steering[i], self.words[i][0], self.parts[i].raw)
-            and not _manager_steered(declared, self.words[i][0], self.parts[i].raw)
-            and not _defeated_by_arguments(self.words[i][0])
+            and not shell_checks._family_reaches(  # noqa: SLF001
+                self.steering[i], self.words[i][0], self.parts[i].raw
+            )
+            and not shell_checks._manager_steered(declared, self.words[i][0], self.parts[i].raw)  # noqa: SLF001
+            and not shell_checks._defeated_by_arguments(self.words[i][0])  # noqa: SLF001
             and not self._declared_body_refuses(
                 declared, i, self.directories[i] if self.placed[i] else ""
             )
@@ -773,7 +766,7 @@ class _ShellCall:
             if i not in self.checks
             and i <= steered_from
             and self.placed[i]
-            and _declared_check(
+            and shell_checks._declared_check(  # noqa: SLF001
                 declared,
                 self.directories[i],
                 self.words[i][0],
@@ -788,7 +781,7 @@ class _ShellCall:
             if i not in self.checks
             and i not in self.declared_checks
             and i <= steered_from
-            and _listed_check(
+            and shell_checks._listed_check(  # noqa: SLF001
                 declared,
                 self.words[i][0],
                 self.parts[i].raw,
@@ -805,10 +798,10 @@ class _ShellCall:
             (i, target, at)
             for i in self.checks
             for redirects, at in (
-                (_without(self.parts[i].redirects, self.parts[i].outer), i),
+                (shell_checks._without(self.parts[i].redirects, self.parts[i].outer), i),  # noqa: SLF001
                 *(([r], at) for r, at in self.parts[i].outer),
             )
-            for target in _file_targets(redirects)
+            for target in shell_lexer._file_targets(redirects)  # noqa: SLF001
         ]
         # Every value masking hides anywhere in the call, as the tail scrub
         # reads them (review W1). Deliberately not pytest-aware: the scrub keeps
@@ -826,7 +819,7 @@ class _ShellCall:
             for piece in (value, *value.split())
             if len(piece) >= _SCRUB_MIN_CHARS
         }
-        self.fixers = [i for i in self.meaningful if _is_fixer(self.words[i][0])]
+        self.fixers = [i for i in self.meaningful if shell_checks._is_fixer(self.words[i][0])]  # noqa: SLF001
         self.changing_others = [
             i for i in self.meaningful if i not in self.checks and not self._reads_only(i)
         ]
@@ -844,7 +837,8 @@ class _ShellCall:
         self.substituted += [
             i
             for i, part in enumerate(self.parts)
-            if (not part.words or part.words[0] == "cd") and _writes_a_file(part.redirects)
+            if (not part.words or part.words[0] == "cd")
+            and shell_lexer._writes_a_file(part.redirects)  # noqa: SLF001
         ]
 
     def _declared_body_refuses(
@@ -860,22 +854,22 @@ class _ShellCall:
         words = self.words[index][0]
         if words[:1] in (["npm"], ["pnpm"], ["yarn"]) and words[1:2] == ["test"]:
             words = [words[0], "run", *words[1:]]
-        steered = _steers_a_script(self.parts[index].raw, words, self.steering[index])
-        invoked = None if steered else _script_invocation(words, deciding=True)
+        steered = shell_checks._steers_a_script(self.parts[index].raw, words, self.steering[index])  # noqa: SLF001
+        invoked = None if steered else shell_checks._script_invocation(words, deciding=True)  # noqa: SLF001
         if invoked is None:
             return False
         kind, names = invoked
         script = declared.kind(kind)
         if not any(name in script for name in names):
             return False
-        return not all(_script_is_check(declared, kind, name) for name in names)
+        return not all(shell_checks._script_is_check(declared, kind, name) for name in names)  # noqa: SLF001
 
     def _reads_only(self, index: int) -> bool:
         part = self.parts[index]
         return (
             not part.over_limit
             and not part.hides_change
-            and _reads_only(part.redirects, part.words)
+            and shell_lexer._reads_only(part.redirects, part.words)  # noqa: SLF001
         )
 
     def _directories(self, cwd: str) -> tuple[list[str], list[bool]]:
@@ -934,7 +928,7 @@ class _ShellCall:
         None where it is not published: outside it, decided by the shell,
         under an unknown directory, or holding a value the line masks."""
         if (
-            not _placeable(target)
+            not shell_lexer._placeable(target)  # noqa: SLF001
             or redaction_words.mask_words([target]) != [target]
             or any(value in target for value in self.masked)
             or (not os.path.isabs(target) and not self.placed[at])
@@ -955,7 +949,9 @@ class _ShellCall:
             total = 0
             for at, part in enumerate(self.parts):
                 starts.append(total)
-                if first_decided == len(self.parts) and _decides_the_command(list(part.raw)):
+                if first_decided == len(self.parts) and shell_checks._decides_the_command(  # noqa: SLF001
+                    list(part.raw)
+                ):
                     first_decided = at
                 if first_environment < 0:
                     found = next(
@@ -1017,7 +1013,7 @@ class _ShellCall:
                 i < check
                 and words[0] == "cd"
                 and i not in self.printing_directories
-                and all(_placeable(word) for word in words[1:])
+                and all(shell_lexer._placeable(word) for word in words[1:])  # noqa: SLF001
             )
             or (
                 i > check
@@ -1050,7 +1046,7 @@ class _ShellCall:
         if len(self.checks) != 1:
             return "several_checks"
         for words, _rtk in self.words[:index]:
-            if words[:1] == ["cd"] and not all(_placeable(word) for word in words[1:]):
+            if words[:1] == ["cd"] and not all(shell_lexer._placeable(word) for word in words[1:]):  # noqa: SLF001
                 return "directory_not_placeable"
         if any(part.joiner == "|" for part in self.parts):
             return "piped_beside_other_commands"

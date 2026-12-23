@@ -10,12 +10,10 @@ import threading
 from collections import OrderedDict
 from typing import TYPE_CHECKING, Any, Final, NamedTuple
 
-from . import record_text, records
-from .record_text import _record_timestamp
+from . import record_text, records, shell_checks
 from .redaction import output as redaction_output
 from .redaction import rows as redaction_rows
 from .redaction import words as redaction_words
-from .shell_checks import _runner_words
 from .shell_lexer import _PYTHON_RE, _REDIRECT_RE
 
 if TYPE_CHECKING:
@@ -204,7 +202,7 @@ def _tool_result_blocks(
         if record.get("type") != "user" or (record.get("isSidechain") is True) is not sidechain:
             continue
         content = records.message_dict(record).get("content")
-        at = _record_timestamp(record)
+        at = record_text._record_timestamp(record)  # noqa: SLF001
         for block in content if isinstance(content, list) else ():
             if isinstance(block, dict) and block.get("type") == "tool_result":
                 call_id = block.get("tool_use_id")
@@ -267,7 +265,7 @@ def _claude_tool_uses(
         ):
             continue
         content = records.message_dict(record).get("content")
-        at = _record_timestamp(record)
+        at = record_text._record_timestamp(record)  # noqa: SLF001
         if not isinstance(content, list) or at is None:
             continue
         cwd = record.get("cwd")
@@ -394,7 +392,7 @@ _LAST_LINE_MAX = 200
 
 def _summary_runner(words: list[str]) -> str:
     """The key in `_LAST_LINE_SUMMARIES` for a stripped check segment, or ""."""
-    words = _runner_words(words)
+    words = shell_checks._runner_words(words)  # noqa: SLF001
     if _PYTHON_RE.match(words[0]) and words[1:3] == ["-m", "unittest"]:
         return "unittest"
     if _PYTHON_RE.match(words[0]) and _RUN_TESTS_SCRIPT.fullmatch(
@@ -488,7 +486,7 @@ _UNITTEST_NAMED = re.compile(r"(?!tests?$)(?:test\w*|\w*Tests?\w*|\w*_test)")
 
 def _explicit_unittest(words: list[str]) -> bool:
     """`python -m unittest` naming at least one dotted test name and no discovery or pattern."""
-    words = _runner_words(words) if words else []
+    words = shell_checks._runner_words(words) if words else []  # noqa: SLF001
     if len(words) < 4 or not _PYTHON_RE.match(words[0]) or words[1:3] != ["-m", "unittest"]:
         return False
     named = [word for word in words[3:] if word not in _UNITTEST_QUIET_FLAGS]

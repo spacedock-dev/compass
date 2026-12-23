@@ -14,11 +14,8 @@ from .shell_lexer import (
     _OPAQUE_WORD,
     _PYTHON_RE,
     _UNREAD_BODY,
-    _backgrounds,
-    _reads_only,
     _ShellLexer,
     _Unbalanced,
-    _writes_a_file,
 )
 
 if TYPE_CHECKING:
@@ -206,11 +203,11 @@ def _body_facts(body: str) -> tuple[bool, tuple[str, ...]]:
     reads = all(
         not part.over_limit
         and not part.hides_change
-        and not _writes_a_file(part.redirects)
+        and not shell_lexer._writes_a_file(part.redirects)  # noqa: SLF001
         and (
             not part.words
             or part.words[0] == "cd"
-            or (not _is_check(part.words) and _reads_only(part.redirects, part.words))
+            or (not _is_check(part.words) and shell_lexer._reads_only(part.redirects, part.words))  # noqa: SLF001
         )
         for part in parts
     )
@@ -259,7 +256,9 @@ def _call_parts(text: str, depth: int = 0) -> list[_Part]:
     parts: list[_Part] = []
     first_part: list[int] = []
     for segment, background in zip(
-        segments, _backgrounds([s.joiner for s in segments]), strict=True
+        segments,
+        shell_lexer._backgrounds([s.joiner for s in segments]),  # noqa: SLF001
+        strict=True,
     ):
         first_part.append(len(parts))
         outer = tuple((redirect, first_part[at]) for redirect, at in segment.outer)
@@ -876,7 +875,7 @@ def _script_line_is_check(
             or part.opens
             or part.closes
             or part.syntax
-            or _writes_a_file(part.redirects)
+            or shell_lexer._writes_a_file(part.redirects)  # noqa: SLF001
             or (index < len(parts) - 1 and part.joiner != "&&")
             or _is_fixer(words)
             or _always_zero(words)
@@ -1050,10 +1049,10 @@ def _listed_program_refusal(listed: list[str], raw: tuple[str, ...]) -> str:
         reason = reader_checks.BUILTIN_REASON
     elif records.uncertain_listing(listed):
         reason = reader_checks.UNKNOWN_OPTION_REASON
-    elif _reads_only([], listed, check=True):
+    elif shell_lexer._reads_only([], listed, check=True):  # noqa: SLF001
         reason = (
             reader_checks.SED_PRINT_REASON
-            if os.path.basename(listed[0]) == "sed" and not _reads_only([], listed)
+            if os.path.basename(listed[0]) == "sed" and not shell_lexer._reads_only([], listed)  # noqa: SLF001
             else reader_checks.READ_ONLY_REASON
         )
     elif _is_fixer(listed) or any(w.split("=", 1)[0] in _BODY_WRITING_ARGS for w in listed):

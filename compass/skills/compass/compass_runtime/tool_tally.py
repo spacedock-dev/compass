@@ -17,40 +17,9 @@ from . import (
     shell_lexer,
     tool_entries,
 )
-from .check_results import (
-    _EXITED_RE,
-    _FAILURE_MARKER,
-    _SUMMARY_FAILED,
-    _call_tail,
-    _check_coverage,
-    _check_identity,
-    _CheckResults,
-    _ci_outcome,
-    _covers_check,
-    _flag_result,
-    _ran_nothing,
-    _redacted,
-    _rtk_outcome,
-    _summary_outcome,
-    _tail_result,
-    _tool_result_text,
-    _without_trailer,
-)
+from .check_results import _EXITED_RE, _FAILURE_MARKER, _SUMMARY_FAILED, _CheckResults
 from .redaction import rows as redaction_rows
-from .shell_calls import (
-    _artifact_key,
-    _chain_passes,
-    _close_arguments,
-    _closed_key,
-    _created_artifact,
-    _created_key,
-    _deleted_key,
-    _ordered_summaries,
-    _summary_for,
-    _written_path,
-)
 from .shell_checks import _always_zero
-from .shell_lexer import _check_line, _output_redirected
 from .tool_entries import (
     _CLAUDE_EDGES,
     _CODEX_EDGES,
@@ -63,9 +32,6 @@ from .tool_entries import (
     _SKILL_NAME_RE,
     _SKILL_RANK,
     _WRITE_RANK,
-    _assemble_entries,
-    _earlier_unrecorded_ats,
-    _launch_record_id,
     _Listing,
 )
 
@@ -236,7 +202,7 @@ class _ToolReportTally:
         elif name == "Skill":
             self._add_skill(at, call_id, tool_input, worker)
         elif name in {"Agent", "Task", "Monitor"} and tool_input.get("run_in_background") is True:
-            found = self.results.get(_launch_record_id(call_id, stream or "parent"))
+            found = self.results.get(tool_entries._launch_record_id(call_id, stream or "parent"))  # noqa: SLF001
             if found is None or found.block.get("is_error") is not True:
                 self._add_launch(at, call_id, name, 1, worker, stream)
         if changes_before != (len(self.write_calls), len(self.changing_seqs)):
@@ -343,7 +309,7 @@ class _ToolReportTally:
         explicit_background: bool = False,
     ) -> None:
         raw_id = call_id
-        call_id = _launch_record_id(call_id, stream)
+        call_id = tool_entries._launch_record_id(call_id, stream)  # noqa: SLF001
         if explicit_background:
             self.explicit_background_calls.add(call_id)
         completed = self.completed_launch_calls.get(call_id)
@@ -383,7 +349,7 @@ class _ToolReportTally:
             # A patch that took a file away changed the work tree: it ages every earlier pass, and
             # is kept for the press's removals alone, never published as written.
             self.write_calls.append((self._changed_at(at, call_id), call_id))
-            path = _written_path(tool_input.get("file_path"), cwd, self.session_dir)
+            path = shell_calls._written_path(tool_input.get("file_path"), cwd, self.session_dir)  # noqa: SLF001
             if path is not None:
                 self.removed[path] = {"at": at, "record_id": call_id, "kind": removed}
             return
@@ -393,7 +359,7 @@ class _ToolReportTally:
             at,
             call_id,
             name,
-            _written_path(
+            shell_calls._written_path(  # noqa: SLF001
                 tool_input.get("file_path") or tool_input.get("notebook_path"),
                 cwd,
                 self.session_dir,
@@ -438,10 +404,12 @@ class _ToolReportTally:
     ) -> None:
         found = self.results.get(call_id)
         result = found.block if found is not None else None
-        text = _tool_result_text(result) if result is not None else ""
-        launch_found = self.results.get(_launch_record_id(call_id, stream or "parent"))
+        text = check_results._tool_result_text(result) if result is not None else ""  # noqa: SLF001
+        launch_found = self.results.get(tool_entries._launch_record_id(call_id, stream or "parent"))  # noqa: SLF001
         launch_result = launch_found.block if launch_found is not None else None
-        launch_text = _tool_result_text(launch_result) if launch_result is not None else ""
+        launch_text = (
+            check_results._tool_result_text(launch_result) if launch_result is not None else ""  # noqa: SLF001
+        )
         launch_call = shell_calls._ShellCall(  # noqa: SLF001
             at,
             cwd,
@@ -576,8 +544,12 @@ class _ToolReportTally:
     ) -> None:
         flag = result.get("is_error") if result is not None else None
         # Redaction runs over the whole read window before the tail is cut (item 5).
-        text = _without_trailer(text) if result is not None and self.edges.trailers else text
-        tail = _redacted(text)[-check_results.TOOL_REPORT_TAIL_CHARS :]
+        text = (
+            check_results._without_trailer(text)  # noqa: SLF001
+            if result is not None and self.edges.trailers
+            else text
+        )
+        tail = check_results._redacted(text)[-check_results.TOOL_REPORT_TAIL_CHARS :]  # noqa: SLF001
         all_and = all(joiner == "&&" for joiner in call.joiners()[:-1])
         found = self.results.get(call_id)
         status_unknown = found is not None and found.status_unknown
@@ -601,7 +573,7 @@ class _ToolReportTally:
                 ):
                     outcome, source = "not-recorded", ""
                 else:
-                    flag_result = _flag_result(
+                    flag_result = check_results._flag_result(  # noqa: SLF001
                         flag,
                         last=index == len(call.parts) - 1,
                         all_and=all_and,
@@ -612,7 +584,7 @@ class _ToolReportTally:
                         rtk=rtk,
                         attributable=attributable,
                         flag_result=flag_result,
-                        summary=_summary_for(
+                        summary=shell_calls._summary_for(  # noqa: SLF001
                             call,
                             index,
                             words,
@@ -634,7 +606,7 @@ class _ToolReportTally:
                 self.scan["unknown_flags"] += (
                     result is not None and not isinstance(flag, bool) and outcome == "not-recorded"
                 )
-            identity = _check_identity(
+            identity = check_results._check_identity(  # noqa: SLF001
                 call.directories[index],
                 words,
                 unplaced=f"{worker}:{call_id}:{index}" if not call.placed[index] else "",
@@ -642,7 +614,7 @@ class _ToolReportTally:
             if self._hash_identities:
                 identity = hashlib.sha256(identity.encode("utf-8", "replace")).hexdigest()
             self._remember_source(f"check:{identity}", call_id)
-            title = _check_line(words, call.parts[index].raw, results=call.redactions)
+            title = shell_lexer._check_line(words, call.parts[index].raw, results=call.redactions)  # noqa: SLF001
             self.runs.setdefault(identity, []).append(
                 {
                     "at": call.at,
@@ -671,12 +643,12 @@ class _ToolReportTally:
                     "listed": index in call.listed_checks,
                     # Held for the press only (`claude_check_tails`); never
                     # copied onto the published entry.
-                    "tail": _call_tail(tails, text, call.masked_values)
+                    "tail": check_results._call_tail(tails, text, call.masked_values)  # noqa: SLF001
                     if result is not None
                     else "",
                     "seq": self.shell_seq,
                     "worker": worker,
-                    "coverage": _check_coverage(
+                    "coverage": check_results._check_coverage(  # noqa: SLF001
                         call.directories[index], words, worker, call.parts[index].raw
                     )
                     if call.placed[index]
@@ -701,8 +673,8 @@ class _ToolReportTally:
             self._last_added_runs.append((identity, self.runs[identity][-1]))
             added[index] = self.runs[identity][-1]
         if result is not None and not status_unknown:
-            _chain_passes(call, text, added, trailers=self.edges.trailers)
-            _ordered_summaries(call, text, added, trailers=self.edges.trailers)
+            shell_calls._chain_passes(call, text, added, trailers=self.edges.trailers)  # noqa: SLF001
+            shell_calls._ordered_summaries(call, text, added, trailers=self.edges.trailers)  # noqa: SLF001
 
     @staticmethod
     def _outcome(
@@ -722,9 +694,9 @@ class _ToolReportTally:
         window, which another command may have printed into.
         """
         if rtk:
-            return _rtk_outcome(tail, flag_result)
+            return check_results._rtk_outcome(tail, flag_result)  # noqa: SLF001
         if summary:
-            return _summary_outcome(summary, flag_result, flag_failed=flag_failed)
+            return check_results._summary_outcome(summary, flag_result, flag_failed=flag_failed)  # noqa: SLF001
         failed_summary = bool(_SUMMARY_FAILED.search(tail))
         failure_text = failed_summary or bool(_FAILURE_MARKER.search(tail))
         if flag_result == "passed":
@@ -732,11 +704,11 @@ class _ToolReportTally:
             # a run of nothing, only withholds it.
             if failed_summary:
                 return ("failed", "summary") if attributable else ("not-recorded", "")
-            if failure_text or _ran_nothing(tail):
+            if failure_text or check_results._ran_nothing(tail):  # noqa: SLF001
                 return "not-recorded", ""
         if flag_result:
             return flag_result, "flag"
-        from_tail = _tail_result(tail) if attributable else None
+        from_tail = check_results._tail_result(tail) if attributable else None  # noqa: SLF001
         return from_tail if from_tail is not None else ("not-recorded", "")
 
     # The tiers, and what cannot fail (item 3):
@@ -775,7 +747,7 @@ class _ToolReportTally:
             if index in call.checks or call.background(index):
                 continue
             words, _rtk = call.words[index]
-            redirected = _output_redirected(call.parts[index].redirects, words)
+            redirected = shell_lexer._output_redirected(call.parts[index].redirects, words)  # noqa: SLF001
             reads_only = call._reads_only(index)  # noqa: SLF001
             ci, poll = call.poll(index) if reads_only else ("", None)
             over_limit = call.parts[index].over_limit
@@ -789,7 +761,7 @@ class _ToolReportTally:
                 or call.negated(index)
                 or masked
             ):
-                flag_result = _flag_result(
+                flag_result = check_results._flag_result(  # noqa: SLF001
                     flag,
                     last=index == len(call.parts) - 1,
                     all_and=all_and,
@@ -807,12 +779,12 @@ class _ToolReportTally:
                     )
                 ):
                     outcome, source = "not-recorded", ""
-                outcome, source = _ci_outcome(
+                outcome, source = check_results._ci_outcome(  # noqa: SLF001
                     ci, outcome, source, text, found.exit_code if found is not None else None
                 )
             if result is not None:
-                tail = _call_tail(tails, text, call.masked_values)
-            identity = _check_identity(
+                tail = check_results._call_tail(tails, text, call.masked_values)  # noqa: SLF001
+            identity = check_results._check_identity(  # noqa: SLF001
                 call.directories[index],
                 [call.parts[index].overflow_title] if over_limit else words,
                 unplaced=f"{worker}:{call_id}:{index}" if not call.placed[index] else "",
@@ -842,7 +814,7 @@ class _ToolReportTally:
                 "created_artifact": outcome == "passed"
                 and len(call.parts) == 1
                 and not call.parts[index].has_substitution
-                and _created_artifact(
+                and shell_calls._created_artifact(  # noqa: SLF001
                     words,
                     text,
                     self.ci_binding,
@@ -881,22 +853,24 @@ class _ToolReportTally:
 
     def _note_artifact(self, run: dict[str, Any], part: _Part, text: str, alone: bool) -> None:
         if run["created_artifact"]:
-            run["artifact_key"] = _created_key(part.words, text)
+            run["artifact_key"] = shell_calls._created_key(part.words, text)  # noqa: SLF001
         elif (
             run["result"] == "passed" and not part.has_substitution and run["result_at"] is not None
         ):
             launched = records.strip_wrappers(part.words, listed=True)
             if not launched.words or os.path.basename(launched.words[0]) != "gh":
                 return
-            args, repo = _close_arguments(launched.words[1:])
+            args, repo = shell_calls._close_arguments(launched.words[1:])  # noqa: SLF001
             if not repo and not (args and args[-1].lower().startswith("https://github.com/")):
                 for assignment in (*part.assignments, *launched.assignments):
                     if assignment.startswith("GH_REPO="):
                         repo = assignment.partition("=")[2]
             action = "deleted"
-            key = _deleted_key(args, repo, launched.words, self.ci_binding, run["cwd"])
+            key = shell_calls._deleted_key(args, repo, launched.words, self.ci_binding, run["cwd"])  # noqa: SLF001
             if not key:
-                key = _closed_key(args, repo, self.ci_binding, run["cwd"], text if alone else "")
+                key = shell_calls._closed_key(  # noqa: SLF001
+                    args, repo, self.ci_binding, run["cwd"], text if alone else ""
+                )
                 action = "closed"
             if key and run["result_at"] >= run["at"] > self._reversals.get(key, (0.0, ""))[0]:
                 self._reversals[key] = (run["at"], action)
@@ -940,7 +914,7 @@ class _ToolReportTally:
             entry.update(
                 self._reversal(latest["artifact_key"], latest["result_at"] or latest["at"])
             )
-        unrecorded = _earlier_unrecorded_ats(history, index)
+        unrecorded = tool_entries._earlier_unrecorded_ats(history, index)  # noqa: SLF001
         if unrecorded:
             entry["earlier_unrecorded_ats"] = unrecorded
         if latest.get("title_n"):
@@ -1027,7 +1001,7 @@ class _ToolReportTally:
             "source": source,
             "rank": _RESULT_ORDER[latest["result"]],
         }
-        unrecorded = _earlier_unrecorded_ats(history, index)
+        unrecorded = tool_entries._earlier_unrecorded_ats(history, index)  # noqa: SLF001
         if unrecorded:
             entry["earlier_unrecorded_ats"] = unrecorded
         if latest["result"] == "not-recorded" and entry["earlier_failed"]:
@@ -1087,7 +1061,11 @@ class _ToolReportTally:
         for identity, run in latest.items():
             if run["result"] != "failed":
                 continue
-            covering = [(key, passed) for key, passed in passes if _covers_check(passed, run)]
+            covering = [
+                (key, passed)
+                for key, passed in passes
+                if check_results._covers_check(passed, run)  # noqa: SLF001
+            ]
             if covering:
                 key, _passed = max(covering, key=lambda pair: check_results._evidence_at(pair[1]))  # noqa: SLF001
                 # Copied on its first join only: `runs` itself is never extended.
@@ -1131,7 +1109,7 @@ class _ToolReportTally:
         # Without a message index no position is published, and the live replay lists at every
         # step of its window, so the positions are not counted for it.
         listing = self.listing(cap, positions=index is not None, require_complete=require_complete)
-        return _assemble_entries(self.edges.harness, sid, index, listing)
+        return tool_entries._assemble_entries(self.edges.harness, sid, index, listing)  # noqa: SLF001
 
     def listing(
         self,
@@ -1220,7 +1198,10 @@ class _ToolReportTally:
         who = "Claude subagent" if pr["worker"] else "Claude"
         return {
             "kind": "pr_created",
-            **self._reversal(_artifact_key("pr", pr["repository"], str(pr["number"])), pr["at"]),
+            **self._reversal(
+                shell_calls._artifact_key("pr", pr["repository"], str(pr["number"])),  # noqa: SLF001
+                pr["at"],
+            ),
             "subject": "pr",
             "at": pr["at"],
             "record_id": pr["record_id"],
