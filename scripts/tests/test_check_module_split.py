@@ -682,12 +682,17 @@ class ScopeTest(unittest.TestCase):
         self.assertIn("caller:", section(output, "Changed"))
 
     def test_a_reader_sees_a_declared_global_read_as_the_modules(self) -> None:
-        caller = (
-            "def caller():\n    global shared\n\n    def inner():\n        return shared\n\n"
-            "    shared = 2\n    return inner\n"
-        )
-        code, output = self.moved_apart(caller)
-        self.assertEqual(1, code, output)
+        bodies = {
+            "read by an inner function": (
+                "    def inner():\n        return shared\n\n    shared = 2\n    return inner\n"
+            ),
+            "bound without being written as a name": "    def shared():\n        pass\n",
+        }
+        for how, body in bodies.items():
+            with self.subTest(how=how):
+                code, output = self.moved_apart(f"def caller():\n    global shared\n\n{body}")
+                self.assertEqual(1, code, output)
+                self.assertRegex(section(output, "Changed"), "caller: .*`shared` now means")
 
     def test_a_reader_sees_a_global_declared_past_an_outer_local_read_as_the_modules(
         self,
