@@ -9,6 +9,7 @@ from itertools import pairwise
 from typing import TYPE_CHECKING, NamedTuple
 
 from compass_runtime import records
+from compass_runtime.redaction import rows as redaction_rows
 
 from . import grammar, model
 from .settings import BriefLabel
@@ -148,7 +149,7 @@ def _text(value: str, maximum: int = MAX_TEXT_CHARS) -> str:
 def description_done_when(description: object, *, maximum: int = 4096) -> str | None:
     if not isinstance(description, str):
         return None
-    text, _ = records.hosts_only(records.redact_secrets(description))
+    text, _ = records.hosts_only(redaction_rows.redact_secrets(description))
     lines = text.replace("\r\n", "\n").split("\n")
     if not all(grammar.is_line(line) for line in lines):
         return None
@@ -156,7 +157,7 @@ def description_done_when(description: object, *, maximum: int = 4096) -> str | 
     # The whole-field redactor deliberately stops a quoted value at a newline.
     # A match revealed only by joining those lines cannot safely supply an excerpt.
     if len(lines) > 1 and (
-        _MULTILINE_VALUE.search(text) or records.redact_secrets(joined) != joined
+        _MULTILINE_VALUE.search(text) or redaction_rows.redact_secrets(joined) != joined
     ):
         return None
     chosen = None
@@ -348,9 +349,9 @@ def _issue_tasks(lines: tuple[_IssueLine, ...]) -> list[re.Match[str]]:
 
 
 def _issue_words(text: str) -> str:
-    redacted = records.redact_secrets(text.replace("\t", " "))
+    redacted = redaction_rows.redact_secrets(text.replace("\t", " "))
     joined = " ".join(_ISSUE_CONTROLS.sub("", line).strip() for line in redacted.split("\n"))
-    safe = records.redact_secrets(joined)
+    safe = redaction_rows.redact_secrets(joined)
     if tags := _ISSUE_BRACKET_TAGS.match(safe):
         # The link filter consumes reference definitions. Consecutive tags can introduce prose.
         return (records.hosts_only(tags[0])[0] + records.hosts_only(safe[tags.end() :])[0]).strip()

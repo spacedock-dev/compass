@@ -22,68 +22,14 @@ from functools import lru_cache
 from typing import TYPE_CHECKING, Any, Final, NamedTuple, Protocol
 from urllib.parse import urlsplit
 
-from .redaction.flags import _FLAG_BARE as _FLAG_BARE
-from .redaction.flags import _LISTED_WRAPPERS as _LISTED_WRAPPERS
-from .redaction.flags import _MASK_AWS_VALUE_FLAGS as _MASK_AWS_VALUE_FLAGS
-from .redaction.flags import _MASK_COMMAND_FLAGS as _MASK_COMMAND_FLAGS
-from .redaction.flags import _MASK_COOKIE_FLAGS as _MASK_COOKIE_FLAGS
-from .redaction.flags import _MASK_GH_SECRET_FLAGS as _MASK_GH_SECRET_FLAGS
-from .redaction.flags import _MASK_PAIR_FLAGS as _MASK_PAIR_FLAGS
-from .redaction.flags import _MASK_PASS_FLAGS as _MASK_PASS_FLAGS
-from .redaction.flags import _MASK_USER_FLAGS as _MASK_USER_FLAGS
-from .redaction.flags import _RUNNER_VALUE_OPTIONS as _RUNNER_VALUE_OPTIONS
-from .redaction.flags import COMPOUND_CREDENTIAL_FLAG as COMPOUND_CREDENTIAL_FLAG
-from .redaction.flags import CREDENTIAL_FLAGS as CREDENTIAL_FLAGS
-from .redaction.flags import JOINED_CREDENTIAL_FLAGS as JOINED_CREDENTIAL_FLAGS
-from .redaction.flags import MASK_FLAGS as MASK_FLAGS
-from .redaction.flags import _after_options as _after_options
-from .redaction.flags import _after_timeout as _after_timeout
-from .redaction.headers import _WRAPPED_PARAMS as _WRAPPED_PARAMS
-from .redaction.headers import _WRAPPED_SCHEME as _WRAPPED_SCHEME
-from .redaction.headers import _WRAPPED_START as _WRAPPED_START
-from .redaction.headers import _credential_name_lower as _credential_name_lower
-from .redaction.headers import _mark_secret as _mark_secret
-from .redaction.headers import _wrapped_values as _wrapped_values
-from .redaction.headers import protect_header_sentence as protect_header_sentence
-from .redaction.lexer import _lex as _lex
-from .redaction.output import redact_output as redact_output
-from .redaction.patterns import _CUES as _CUES
-from .redaction.patterns import _CUT_MATCH_LONGEST as _CUT_MATCH_LONGEST
-from .redaction.patterns import _LEGACY_MAX_KEEP as _LEGACY_MAX_KEEP
-from .redaction.patterns import _MASK_AUTH_WORDS as _MASK_AUTH_WORDS
-from .redaction.patterns import _PREFIX_SECRET_RE as _PREFIX_SECRET_RE
-from .redaction.patterns import _SECRET_MARKER as _SECRET_MARKER
-from .redaction.patterns import _SECRET_OPENERS as _SECRET_OPENERS
-from .redaction.patterns import _SECRET_RE as _SECRET_RE
-from .redaction.patterns import _SECRET_SHAPES as _SECRET_SHAPES
-from .redaction.patterns import _TOKEN_CHARS as _TOKEN_CHARS
-from .redaction.patterns import _UNSAFE_CHARS as _UNSAFE_CHARS
-from .redaction.patterns import _VENDOR_BODIES as _VENDOR_BODIES
-from .redaction.patterns import SECRET_MARKER as SECRET_MARKER
-from .redaction.patterns import _Cue as _Cue
-from .redaction.prose import mask_prose as mask_prose
-from .redaction.recognition import Redactions as Redactions
-from .redaction.recognition import _cue_matches as _cue_matches
-from .redaction.recognition import _discover_cues as _discover_cues
-from .redaction.recognition import _recognize as _recognize
-from .redaction.recognition import _redaction_spans as _redaction_spans
-from .redaction.recognition import secret_values as secret_values
-from .redaction.recognizers import _secret_matches as _secret_matches
-from .redaction.rows import _cut_marker as _cut_marker
-from .redaction.rows import _ordinary_key_name_spans as _ordinary_key_name_spans
-from .redaction.rows import redact_clip as redact_clip
-from .redaction.rows import redact_project_label as redact_project_label
-from .redaction.rows import redact_secrets as redact_secrets
-from .redaction.rows import redact_title as redact_title
-from .redaction.rows import safe_text as safe_text
-from .redaction.spans import _write_marked as _write_marked
-from .redaction.view import _cue_view as _cue_view
-from .redaction.view import _CueView as _CueView
-from .redaction.view import _markup_spans as _markup_spans
-from .redaction.words import EchoValues as EchoValues
-from .redaction.words import _mask_words as _mask_words
-from .redaction.words import mask_words as mask_words
-from .redaction.words import masked_values as masked_values
+from .redaction.flags import (
+    _LISTED_WRAPPERS,
+    _RUNNER_VALUE_OPTIONS,
+    _after_options,
+    _after_timeout,
+)
+from .redaction.patterns import _LEGACY_MAX_KEEP, _MASK_AUTH_WORDS, _SECRET_MARKER, _TOKEN_CHARS
+from .redaction.rows import _cut_marker, redact_secrets, safe_text
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Iterator, Mapping

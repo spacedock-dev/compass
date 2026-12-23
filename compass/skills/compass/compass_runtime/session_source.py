@@ -20,6 +20,8 @@ from typing import TYPE_CHECKING, Any
 from . import compass_turns, observer, project_scripts, record_pages, records, transcripts
 from . import io as runtime_io
 from . import project_context as context
+from .redaction import prose
+from .redaction import rows as redaction_rows
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Iterator, Mapping
@@ -2319,7 +2321,7 @@ def _relayed(raw: bytes, record: dict[str, Any], harness: str, sid: str) -> Sour
         or not records.injected_prompt(text, harness)
     ):
         return None
-    words = records.safe_text(" ".join(records.mask_prose(text).split()), len(raw))
+    words = redaction_rows.safe_text(" ".join(prose.mask_prose(text).split()), len(raw))
     if not words:
         return None
     event: dict[str, Any] = {"at": at, "title": RELAYED_TITLE, "harness": harness, "sid": sid}

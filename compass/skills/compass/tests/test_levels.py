@@ -15,6 +15,7 @@ from unittest import mock
 from uuid import uuid4
 
 from compass_runtime import drift_view, levels, project_context, project_scripts, reading, records
+from compass_runtime.redaction import words as redaction_words
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -1744,7 +1745,7 @@ class RecordedCreationTest(unittest.TestCase):
                     page = project_context.for_page(fact)
                     self.assertNotIn(marker, str(page))
                     self.assertIn("login …REDACTED", page["summary"])
-                    self.assertIn(marker, records.masked_values(line.split()))
+                    self.assertIn(marker, redaction_words.masked_values(line.split()))
 
     def test_the_reader_needs_a_new_pass_when_xargs_can_append_options(self) -> None:
         for cmd in (
@@ -1876,7 +1877,7 @@ class RecordedCreationTest(unittest.TestCase):
                 line = f"{prefix} vault login {marker}"
                 (fact,) = self.commands(("env " * 4 + line, ""))
                 self.assertNotIn(marker, project_context.for_page(fact)["summary"])
-                self.assertIn(marker, records.masked_values(line.split()))
+                self.assertIn(marker, redaction_words.masked_values(line.split()))
 
     def test_the_reader_cannot_count_an_assignment_as_an_overflow_check(self) -> None:
         for codex in (False, True):

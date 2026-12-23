@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any
 
 from . import io as runtime_io
 from . import reading, records
+from .redaction import patterns, rows
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
@@ -147,7 +148,7 @@ def store_path(config: RuntimeConfig) -> str:
 def _redact_history(value: Any) -> Any:
     # Nested facts are republished after restart, including records from older writers.
     if isinstance(value, str):
-        return records.redact_secrets(value)
+        return rows.redact_secrets(value)
     if isinstance(value, list):
         return [_redact_history(item) for item in value]
     if isinstance(value, dict):
@@ -161,7 +162,7 @@ def _digest(label: str) -> str:
 
 def _storage_key(label: str) -> str:
     """Keep legacy buckets distinct even when their published labels coincide."""
-    masked = records.redact_secrets(label)
+    masked = rows.redact_secrets(label)
     return label if masked == label else f"legacy:{_digest(masked)}:{_digest(label)}"
 
 
@@ -252,7 +253,7 @@ def reconcile_project(
         verified = set(sources)
         candidates = set(aliases)
         for label in aliases:
-            if records.SECRET_MARKER in label:
+            if patterns.SECRET_MARKER in label:
                 prefix = f"legacy:{_digest(label)}:"
                 candidates.discard(label)
                 candidates.update(
@@ -458,19 +459,19 @@ def _retained_scans(
 def _source_identity(fact: Mapping[str, Any]) -> str:
     source_session = fact.get("source_session")
     if isinstance(source_session, dict):
-        harness = records.safe_text(source_session.get("harness"), 32)
-        sid = records.safe_text(source_session.get("sid"), 128)
+        harness = rows.safe_text(source_session.get("harness"), 32)
+        sid = rows.safe_text(source_session.get("sid"), 128)
         if harness and sid:
             return f"{harness}:{sid}"
     branch = fact.get("branch")
     if isinstance(branch, dict):
-        harness = records.safe_text(branch.get("harness"), 32)
-        sid = records.safe_text(branch.get("sid"), 128)
+        harness = rows.safe_text(branch.get("harness"), 32)
+        sid = rows.safe_text(branch.get("sid"), 128)
         if harness and sid:
             return f"{harness}:{sid}"
     evidence = fact.get("evidence")
     source = evidence.get("source") if isinstance(evidence, dict) else ""
-    return records.safe_text(source, 160) or "source unavailable"
+    return rows.safe_text(source, 160) or "source unavailable"
 
 
 # Every Pi check fact's source begins with this, and so did the older writer's
@@ -500,12 +501,12 @@ def _event_from_fact(
     event_type = "checkpoint" if source_kind == "checkpoint" else _FACT_EVENT_TYPES.get(fact_type)
     if event_type is None or is_check_fact(fact):
         return None
-    fact_id = records.safe_text(fact.get("fact_id"), 160)
-    summary = records.safe_text(fact.get("summary"), SUMMARY_CAP_CHARS)
+    fact_id = rows.safe_text(fact.get("fact_id"), 160)
+    summary = rows.safe_text(fact.get("summary"), SUMMARY_CAP_CHARS)
     at = fact.get("at")
     if not fact_id or not summary or not isinstance(at, (int, float)):
         return None
-    work_item_id = records.safe_text(fact.get("work_item_id"), 160)
+    work_item_id = rows.safe_text(fact.get("work_item_id"), 160)
     item = work_items.get(work_item_id, {}) if work_item_id else {}
     branch = fact.get("branch")
     evidence = fact.get("evidence")
@@ -574,15 +575,15 @@ def _final_output_events(sessions: Iterable[Mapping[str, Any]]) -> list[dict[str
         output = session.get("last_output")
         if session.get("state") == "working" or not isinstance(output, str) or not output.strip():
             continue
-        harness = records.safe_text(session.get("harness"), 32)
-        sid = records.safe_text(session.get("sid"), 128)
+        harness = rows.safe_text(session.get("harness"), 32)
+        sid = rows.safe_text(session.get("sid"), 128)
         at = session.get("last_activity")
         if not harness or not sid or not isinstance(at, (int, float)):
             continue
         exact = "\n".join(
-            records.safe_text(line, RESULT_DETAIL_CAP_CHARS) for line in output.splitlines()
+            rows.safe_text(line, RESULT_DETAIL_CAP_CHARS) for line in output.splitlines()
         )[:RESULT_DETAIL_CAP_CHARS]
-        summary = records.safe_text(" ".join(exact.split()), 112)
+        summary = rows.safe_text(" ".join(exact.split()), 112)
         event_id = f"final:{harness}:{sid}:{float(at):.6f}"
         # `last_activity` is the file's mtime, which a Codex rollout's trailing bookkeeping moves
         # past `task_complete`: measured 62 ms on a real rollout. Dated there, the answer read as
@@ -617,7 +618,7 @@ def _final_output_events(sessions: Iterable[Mapping[str, Any]]) -> list[dict[str
         if required and question:
             fact["authorization_request"] = {
                 "kind": "push_pr",
-                "question": records.safe_text(question.group(0), 240),
+                "question": rows.safe_text(question.group(0), 240),
                 "status": "open",
             }
         found.append(
@@ -632,7 +633,7 @@ def _final_output_events(sessions: Iterable[Mapping[str, Any]]) -> list[dict[str
                 "fact": fact,
                 "work_item": {
                     "work_item_id": work_item_id,
-                    "label": records.safe_text(session.get("title"), 112) or "Last output",
+                    "label": rows.safe_text(session.get("title"), 112) or "Last output",
                     "kind": "session_result",
                     "source_bindings": [
                         {"source": "session identity", "value": f"{harness}:{sid}"}
@@ -707,14 +708,14 @@ def _assignment_events(
 ) -> list[dict[str, Any]]:
     found: list[dict[str, Any]] = []
     for assignment in assignments:
-        summary = records.safe_text(assignment.get("assignment"), 240)
+        summary = rows.safe_text(assignment.get("assignment"), 240)
         if assignment.get("confidence") != "exact" or not summary:
             continue
-        observer_sid = records.safe_text(assignment.get("observer_sid"), 128)
-        worker = records.safe_text(assignment.get("name"), 70) or "subagent"
-        entity = records.safe_text(assignment.get("workflow_entity"), 112)
-        stage = records.safe_text(assignment.get("workflow_stage"), 70)
-        workflow = records.safe_text(assignment.get("workflow_binding"), 1024)
+        observer_sid = rows.safe_text(assignment.get("observer_sid"), 128)
+        worker = rows.safe_text(assignment.get("name"), 70) or "subagent"
+        entity = rows.safe_text(assignment.get("workflow_entity"), 112)
+        stage = rows.safe_text(assignment.get("workflow_stage"), 70)
+        workflow = rows.safe_text(assignment.get("workflow_binding"), 1024)
         identity = f"{observer_sid}\0{worker}\0{workflow}\0{entity}\0{stage}\0{summary}"
         digest = hashlib.blake2b(identity.encode(), digest_size=12).hexdigest()
         event_id = f"assignment:{digest}"
@@ -734,7 +735,7 @@ def _assignment_events(
             "work_item_id": work_item_id,
             "assignment": summary,
             "evidence": {
-                "source": records.safe_text(assignment.get("source"), 160),
+                "source": rows.safe_text(assignment.get("source"), 160),
                 "confidence": "exact",
             },
         }
@@ -748,8 +749,8 @@ def _assignment_events(
             }
         parent_session = assignment.get("parent_session")
         if isinstance(parent_session, dict):
-            parent_harness = records.safe_text(parent_session.get("harness"), 32)
-            parent_sid = records.safe_text(parent_session.get("sid"), 128)
+            parent_harness = rows.safe_text(parent_session.get("harness"), 32)
+            parent_sid = rows.safe_text(parent_session.get("sid"), 128)
             if parent_harness and parent_sid:
                 fact["parent_session"] = {"harness": parent_harness, "sid": parent_sid}
         if stage:
@@ -846,18 +847,18 @@ def _attach_relations(events: list[dict[str, Any]], relations: object) -> list[d
     for relation in relations:
         if not isinstance(relation, dict):
             continue
-        source = records.safe_text(relation.get("from"), 160)
-        target = records.safe_text(relation.get("to"), 160)
-        relation_type = records.safe_text(relation.get("type"), 64)
+        source = rows.safe_text(relation.get("from"), 160)
+        target = rows.safe_text(relation.get("to"), 160)
+        relation_type = rows.safe_text(relation.get("type"), 64)
         if not source or not target or not relation_type:
             continue
-        evidence_ref = records.safe_text(relation.get("evidence_ref"), 160)
+        evidence_ref = rows.safe_text(relation.get("evidence_ref"), 160)
         normalized = {
             "from": source,
             "to": target,
             "type": relation_type,
-            "confidence": records.safe_text(relation.get("confidence"), 64),
-            "provenance": records.safe_text(relation.get("provenance"), 240),
+            "confidence": rows.safe_text(relation.get("confidence"), 64),
+            "provenance": rows.safe_text(relation.get("provenance"), 240),
         }
         if evidence_ref:
             normalized["evidence_ref"] = evidence_ref

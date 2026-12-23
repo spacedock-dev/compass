@@ -145,7 +145,7 @@ class Finalizer:
     def __del__(self):
         raise ValueError(message)
 Finalizer()
-with mock.patch.object(runtime_io.records, "redact_secrets", side_effect=KeyboardInterrupt):
+with mock.patch.object(runtime_io.rows, "redact_secrets", side_effect=KeyboardInterrupt):
     Finalizer()
 """)
         self.assertFalse("violet" + str(73291) in text)
@@ -189,7 +189,7 @@ Finalizer()
 
     def test_a_reader_gets_a_safe_notice_if_exception_formatting_fails(self) -> None:
         text = self.child("""
-with mock.patch.object(runtime_io.records,"redact_secrets",side_effect=ValueError(message)):
+with mock.patch.object(runtime_io.rows,"redact_secrets",side_effect=ValueError(message)):
     sys.excepthook(ValueError, ValueError(message), None)
 """)
         self.assertFalse("violet" + str(73291) in text)

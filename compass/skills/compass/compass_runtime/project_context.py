@@ -45,6 +45,10 @@ from . import (
 from . import io as runtime_io
 from . import sessions as runtime_sessions
 from . import state as runtime_state
+from .redaction import output as redaction_output
+from .redaction import patterns, prose, recognition
+from .redaction import rows as redaction_rows
+from .redaction import words as redaction_words
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Iterator, Sequence
@@ -440,7 +444,7 @@ def _cached_text(value: Any, cap: int) -> str | None:
     stage name apart from a reason literal and `config.py` grows a field per
     feature as it is.
     """
-    return records.safe_text(value, cap) if isinstance(value, str) else None
+    return redaction_rows.safe_text(value, cap) if isinstance(value, str) else None
 
 
 # Which arm produced a published goal. "unknown" is for a sidecar written
@@ -490,7 +494,7 @@ def _observe_session(  # noqa: PLR0913 - a focused refresh may stage multiple sn
         return {
             "goal": goal,
             "deterministic_goal": (
-                records.safe_text(raw_deterministic, config.observer_goal_cap_chars)
+                redaction_rows.safe_text(raw_deterministic, config.observer_goal_cap_chars)
                 if isinstance(raw_deterministic, str)
                 else None
             ),
@@ -714,7 +718,7 @@ def _message_title(
     command = transcripts.command_direction(config, text) if harness == "claude" else None
     if command is None:
         return _semantic_line(text, limit)
-    return records.safe_text(command, limit)
+    return redaction_rows.safe_text(command, limit)
 
 
 def _message_words(config: RuntimeConfig, text: str, harness: str) -> str:
@@ -725,7 +729,7 @@ def _message_words(config: RuntimeConfig, text: str, harness: str) -> str:
     docs/design-reading-a-session.md#amended-2026-10-01-a-reading-sees-the-readers-whole-message
     """
     command = transcripts.command_direction(config, text) if harness == "claude" else None
-    return records.safe_text(" ".join((command or text).split()), READER_WORDS_CAP_CHARS)
+    return redaction_rows.safe_text(" ".join((command or text).split()), READER_WORDS_CAP_CHARS)
 
 
 def whole_message_words(
@@ -737,7 +741,7 @@ def whole_message_words(
     # Rendering a slash command folds line breaks. Preserve them until the raw-prose
     # masker has removed split credentials; both summary and requested reading use this text.
     masked = _masked_window_words(config, text, harness)
-    return records.safe_text(" ".join(masked.split()), cap)
+    return redaction_rows.safe_text(" ".join(masked.split()), cap)
 
 
 def _agent_message_event(
@@ -774,8 +778,8 @@ def _agent_message_event(
     if not title:
         return None
     full = observer.parse_message_record(record, cap=text_cap)
-    words = records.safe_text(
-        " ".join(records.mask_prose(full["text"] if full else text).split()), text_cap
+    words = redaction_rows.safe_text(
+        " ".join(prose.mask_prose(full["text"] if full else text).split()), text_cap
     )
     event: dict[str, Any] = {
         "at": at,
@@ -1275,7 +1279,7 @@ def _semantic_line(text: str, limit: int) -> str:
     chosen = candidates[0]
     sentence = re.split(r"(?<=[.!?])\s+", chosen, maxsplit=1)[0]
     sentence = re.sub(r"\s+", " ", sentence).strip()
-    return records.safe_text(sentence, limit)
+    return redaction_rows.safe_text(sentence, limit)
 
 
 def _task_assignment(text: str, artifact: str) -> str:
@@ -1400,7 +1404,7 @@ def _dispatch_file_assignment(artifact: str) -> str:
     for raw in _read_dispatch_artifact(artifact).splitlines()[:40]:
         line = raw.strip()
         if line.startswith(prefix):
-            return records.safe_text(line[len(prefix) :].strip(), MAX_SEMANTIC_LINE)
+            return redaction_rows.safe_text(line[len(prefix) :].strip(), MAX_SEMANTIC_LINE)
     return ""
 
 
@@ -1457,7 +1461,7 @@ def _work_records(
 def _result_text(message: dict[str, Any]) -> str:
     content = message.get("content")
     if isinstance(content, str):
-        return records.safe_text(content, 16_000)
+        return redaction_rows.safe_text(content, 16_000)
     if not isinstance(content, list):
         return ""
     parts: list[str] = []
@@ -1466,7 +1470,7 @@ def _result_text(message: dict[str, Any]) -> str:
             parts.append(block)
         elif isinstance(block, dict) and isinstance(block.get("text"), str):
             parts.append(block["text"])
-    return records.safe_text("\n".join(parts), 16_000)
+    return redaction_rows.safe_text("\n".join(parts), 16_000)
 
 
 def _paired_results(transcript: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
@@ -1519,7 +1523,7 @@ def _pi_status(message: dict[str, Any]) -> dict[str, Any]:
         status, body = "exited", text[: found.start()]
     elif (found := _PI_STOPPED_RE.search(text)) is not None:
         status, body = "stopped", text[: found.start()]
-    return {"status": status, "tail": records.redact_secrets(body)[-TOOL_REPORT_TAIL_CHARS:]}
+    return {"status": status, "tail": redaction_rows.redact_secrets(body)[-TOOL_REPORT_TAIL_CHARS:]}
 
 
 def _dispatch_count(command: str) -> int:
@@ -3232,7 +3236,7 @@ def _body_facts(body: str) -> tuple[bool, tuple[str, ...]]:
     masked = tuple(
         value
         for part in parts
-        for value in (*records.masked_values(list(part.raw)), *part.hidden_values)
+        for value in (*redaction_words.masked_values(list(part.raw)), *part.hidden_values)
     )
     return reads, masked
 
@@ -3285,7 +3289,9 @@ def _call_parts(text: str, depth: int = 0) -> list[_Part]:
             # masker needs the program boundary beyond the fourth launcher.
             at = command.overflow_start
             suffix = segment.words[at:]
-            overflow_title = _command_line([*segment.words[:at], *records.mask_words(suffix)])
+            overflow_title = _command_line(
+                [*segment.words[:at], *redaction_words.mask_words(suffix)]
+            )
             words, rtk = [_OPAQUE_WORD], False
         else:
             words, rtk = command.words, command.filtered
@@ -4652,10 +4658,10 @@ def _node_or_gradle_runner(words: list[str]) -> str:
 
 @functools.lru_cache(maxsize=8)
 def _redacted(text: str) -> str:
-    """`records.redact_secrets`, which reads nothing but its argument, remembered for the call at
+    """`rows.redact_secrets`, which reads nothing but its argument, remembered for the call at
     hand: each check in a shell call redacted the call's whole output again, and on an 18-hour
     session with its subagents that was 22 of 34 seconds (measured 2026-10-28)."""
-    return records.redact_secrets(text)
+    return redaction_rows.redact_secrets(text)
 
 
 def _summary_for(
@@ -5361,16 +5367,16 @@ def _ordered_summaries(  # noqa: C901 - each early return is one way the lines c
 
 
 def _title_words(
-    words: list[str], raw: tuple[str, ...], *, results: records.Redactions, expanded: bool
+    words: list[str], raw: tuple[str, ...], *, results: recognition.Redactions, expanded: bool
 ) -> list[str]:
     pytest = _is_pytest(words)
-    masked = records.mask_words(words, pytest=pytest, expanded=expanded, results=results)
+    masked = redaction_words.mask_words(words, pytest=pytest, expanded=expanded, results=results)
     # A launcher option can look like a program once the prefix is gone.
     # Keep the raw mask on the unchanged suffix without undoing the inner mask.
     if words and len(raw) > len(words) and raw[-len(words) :] == tuple(words):
-        outer = records.mask_words(list(raw), pytest=pytest, expanded=expanded, results=results)[
-            -len(words) :
-        ]
+        outer = redaction_words.mask_words(
+            list(raw), pytest=pytest, expanded=expanded, results=results
+        )[-len(words) :]
         # A launcher flag like command -p can mask the program itself as a password.
         for i in range(1, len(words)):
             if masked[i] == words[i]:
@@ -5379,7 +5385,7 @@ def _title_words(
 
 
 def _check_line(
-    words: list[str], raw: tuple[str, ...] = (), *, results: records.Redactions | None = None
+    words: list[str], raw: tuple[str, ...] = (), *, results: recognition.Redactions | None = None
 ) -> str:
     """The runner form and the rest of its own segment, masked, redacted, clipped.
 
@@ -5394,11 +5400,11 @@ def _render_line(
     raw: tuple[str, ...] = (),
     *,
     opaque: bool = False,
-    results: records.Redactions | None = None,
+    results: recognition.Redactions | None = None,
 ) -> str:
-    results = results or records.Redactions()
+    results = results or recognition.Redactions()
 
-    def joined(expanded: bool, results: records.Redactions) -> list[str]:
+    def joined(expanded: bool, results: recognition.Redactions) -> list[str]:
         masked = _title_words(words, raw, expanded=expanded, results=results)
         if opaque:
             masked = _hide_scripts(words, masked, expanded=expanded, results=results)
@@ -5414,10 +5420,10 @@ def _render_line(
         old_after = joined(True, results.earlier)
         old_before = joined(False, results.earlier) if distinct else old_after
         earlier = (old_before, old_after)
-    bounded = records.redact_title(
+    bounded = redaction_rows.redact_title(
         before, after, TOOL_REPORT_LINE_CHARS, results=results, earlier=earlier
     )
-    return records.safe_text(bounded, len(bounded), results=results)
+    return redaction_rows.safe_text(bounded, len(bounded), results=results)
 
 
 # What a word holding whitespace is shown as when it is a script or argument list the masking
@@ -5438,7 +5444,7 @@ _READABLE_QUOTED_MAX = 4096
 
 
 def _readable_word(
-    word: str, *, results: records.Redactions | None = None, expanded: bool = True
+    word: str, *, results: recognition.Redactions | None = None, expanded: bool = True
 ) -> bool:
     """Whether a word holding whitespace splits cleanly and masks to itself.
 
@@ -5455,18 +5461,18 @@ def _readable_word(
             pieces = shlex.split(word)
         except ValueError:
             return False
-    return records.mask_words(pieces, expanded=expanded, results=results) == pieces
+    return redaction_words.mask_words(pieces, expanded=expanded, results=results) == pieces
 
 
 def _command_line(
-    words: list[str], raw: tuple[str, ...] = (), *, results: records.Redactions | None = None
+    words: list[str], raw: tuple[str, ...] = (), *, results: recognition.Redactions | None = None
 ) -> str:
     """A tier 3 command's line: masked as a check's is, an unreadable quoted word hidden whole."""
     return _render_line(words, raw, opaque=True, results=results)
 
 
 def _hide_scripts(
-    words: list[str], masked: list[str], *, results: records.Redactions, expanded: bool
+    words: list[str], masked: list[str], *, results: recognition.Redactions, expanded: bool
 ) -> list[str]:
     scripts = records.inline_script_words(words)
     return [
@@ -5550,7 +5556,7 @@ def _scrubbed_tail(text: str, values: Iterable[str]) -> str:
     aliases = sorted(set(values))
     earlier = (
         sorted(set(values.earlier))
-        if isinstance(values, (records.EchoValues, _CallValues))
+        if isinstance(values, (redaction_words.EchoValues, _CallValues))
         else aliases
     )
     key = (
@@ -5563,7 +5569,7 @@ def _scrubbed_tail(text: str, values: Iterable[str]) -> str:
     scrubbed = records.scrub(text, aliases)
     prior = scrubbed if earlier == aliases else records.scrub(text, earlier)
     tail = (
-        records.redact_output(
+        redaction_output.redact_output(
             text, scrubbed.text, earlier=prior.text, tail_limit=TOOL_REPORT_TAIL_CHARS
         )[-TOOL_REPORT_TAIL_CHARS:]
         if scrubbed.complete and prior.complete
@@ -5797,10 +5803,10 @@ class _ShellCall:
         # reads them (review W1). Deliberately not pytest-aware: the scrub keeps
         # the unconditional `-p` mask, so a shown `-p no:<plugin>` can still be
         # erased from an echoed output tail (it fails closed).
-        self.redactions = records.Redactions()
+        self.redactions = recognition.Redactions()
         self.masked_values = _CallValues()
         for part in self.parts:
-            aliases = records.masked_values(list(part.raw), results=self.redactions)
+            aliases = redaction_words.masked_values(list(part.raw), results=self.redactions)
             self.masked_values.update(aliases, part.hidden_values)
             self.masked_values.earlier.update(aliases.earlier, part.hidden_values)
         self.masked = {
@@ -5918,7 +5924,7 @@ class _ShellCall:
         under an unknown directory, or holding a value the line masks."""
         if (
             not _placeable(target)
-            or records.mask_words([target]) != [target]
+            or redaction_words.mask_words([target]) != [target]
             or any(value in target for value in self.masked)
             or (not os.path.isabs(target) and not self.placed[at])
         ):
@@ -7422,7 +7428,7 @@ class _ToolReportTally:
             "subject": "write",
             "at": write["at"],
             "record_id": write["record_id"],
-            "title": records.safe_text(path, TOOL_REPORT_PATH_CHARS),
+            "title": redaction_rows.safe_text(path, TOOL_REPORT_PATH_CHARS),
             "source": f"{who} {'subagent ' if write['worker'] else ''}{write['tool']} call",
             "rank": _WRITE_RANK,
             "_key": f"write:{path}",
@@ -11351,11 +11357,11 @@ def _masked_window_words(config: RuntimeConfig, text: str, harness: str) -> str:
     """Mask raw person words without letting a cue consume native closing tags."""
     command = transcripts.command_direction(config, text) if harness == "claude" else None
     if command is None:
-        return records.mask_prose(text)
+        return prose.mask_prose(text)
     # Keep raw line breaks for split credentials: rendering first would fold
     # them before masking. Whitespace separates the original field delimiters
     # from their values; it adds no closing tag to a genuinely cut record.
-    framed = records.mask_prose(text.replace("</command-", " </command-"))
+    framed = prose.mask_prose(text.replace("</command-", " </command-"))
     return transcripts.command_direction(config, framed) or ""
 
 
@@ -11423,7 +11429,7 @@ def transcript_window_words(
             previous = found.get(key)
             if previous is not None and previous[0] != signature:
                 ambiguous.add(key)
-            fact[READER_WORDS_FIELD] = records.safe_text(
+            fact[READER_WORDS_FIELD] = redaction_rows.safe_text(
                 " ".join(masked.split()), READER_WORDS_CAP_CHARS
             )
             found[key] = (signature, fact)
@@ -11577,8 +11583,8 @@ def _agent_whole_words(record: dict[str, Any], size: int) -> str | None:
     full = observer.parse_message_record(record, cap=size)
     if full is None or len(full["text"]) > FINAL_WORDS_MAX_CHARS:
         return None
-    words = records.safe_text(
-        " ".join(records.mask_prose(full["text"]).split()), FINAL_WORDS_MAX_CHARS + 1
+    words = redaction_rows.safe_text(
+        " ".join(prose.mask_prose(full["text"]).split()), FINAL_WORDS_MAX_CHARS + 1
     )
     return words if len(words) <= FINAL_WORDS_MAX_CHARS else None
 
@@ -11925,12 +11931,12 @@ def _read_first_prompt_words(
 
 
 def _goal_words(text: str) -> tuple[str, bool]:
-    folded = " ".join(records.mask_prose(text).split())
-    offered = records.safe_text(folded, READER_WORDS_CAP_CHARS)
+    folded = " ".join(prose.mask_prose(text).split())
+    offered = redaction_rows.safe_text(folded, READER_WORDS_CAP_CHARS)
     # Turning bidi controls into spaces can expose another value to mask.
     # A completed marker can cross the cap without losing a single word.
-    clipped = len(offered) >= READER_WORDS_CAP_CHARS and offered != records.safe_text(
-        folded, len(folded) * len(records.SECRET_MARKER) + 1
+    clipped = len(offered) >= READER_WORDS_CAP_CHARS and offered != redaction_rows.safe_text(
+        folded, len(folded) * len(patterns.SECRET_MARKER) + 1
     )
     return offered, clipped
 
@@ -12054,8 +12060,8 @@ def _complete_request_digest(source: DirectionText) -> str:
     """Only a complete, redacted request can prove these exact words were asked."""
     if source.cut or not source.text.strip():
         return ""
-    masked = records.mask_prose(source.text)
-    normalised = records.safe_text(masked, len(masked) * len(records.SECRET_MARKER) + 1)
+    masked = prose.mask_prose(source.text)
+    normalised = redaction_rows.safe_text(masked, len(masked) * len(patterns.SECRET_MARKER) + 1)
     return hashlib.sha256(
         json.dumps(normalised, ensure_ascii=True, separators=(",", ":")).encode()
     ).hexdigest()
@@ -12975,18 +12981,18 @@ def masked_focus(focus: tuple[str, str]) -> tuple[str, str]:
     """An unmatched selector is request text, even in an unavailable answer."""
     harness, sid = focus
     shown = (
-        records.redact_project_label(harness, selector=("", ":" + sid)),
-        records.redact_project_label(sid, selector=(harness + ":", "")),
+        redaction_rows.redact_project_label(harness, selector=("", ":" + sid)),
+        redaction_rows.redact_project_label(sid, selector=(harness + ":", "")),
     )
     # The selector colon can itself introduce a value. A joined mask may
     # consume that boundary, so never split the filtered string back apart.
     # The clipped rule can hide that evidence, so ask with it and without it.
     selector = ":".join(focus)
     for clipped in (True, False):
-        joined = records.redact_project_label(selector, clipped=clipped)
-        parts = (records.redact_project_label(part, clipped=clipped) for part in focus)
+        joined = redaction_rows.redact_project_label(selector, clipped=clipped)
+        parts = (redaction_rows.redact_project_label(part, clipped=clipped) for part in focus)
         if joined != selector and joined != ":".join(parts):
-            return shown[0], records.SECRET_MARKER
+            return shown[0], patterns.SECRET_MARKER
     return shown
 
 
@@ -13010,7 +13016,7 @@ def _masked_selection(
     sessions: Sequence[Mapping[str, Any]], project: str, focus: tuple[str, str] | None
 ) -> str | None:
     """Disambiguate a shared masked label only from the requested session."""
-    if records.SECRET_MARKER not in project:
+    if patterns.SECRET_MARKER not in project:
         return project
     matching = [row for row in sessions if row.get("project") == project]
     if len({row.get("project_key") or project for row in matching}) < 2:
@@ -13113,7 +13119,7 @@ def _gate_event(
     _sid: str,
 ) -> dict[str, Any] | None:
     current = {
-        key: records.safe_text(value, config.observer_block_cap_chars)
+        key: redaction_rows.safe_text(value, config.observer_block_cap_chars)
         for key, value in current.items()
     }
     at = records.parse_ts(current.get("at", ""))
@@ -13123,11 +13129,11 @@ def _gate_event(
     stage = current.get("stage", "unknown stage")
     application_state = current.get("application_state", "")
     phase = "gate decision" + (f" · application {application_state}" if application_state else "")
-    reason = records.safe_text(current.get("reason", ""), config.observer_block_cap_chars)
+    reason = redaction_rows.safe_text(current.get("reason", ""), config.observer_block_cap_chars)
     detail = workflow
     if reason:
         detail += f" · {reason}"
-    workflow_entity = records.safe_text(entity_id, 128)[:10] if entity_id else slug
+    workflow_entity = redaction_rows.safe_text(entity_id, 128)[:10] if entity_id else slug
     return {
         "at": at,
         "kind": "gate",
@@ -13140,7 +13146,7 @@ def _gate_event(
         "workflow_binding": workflow_binding,
         "entity": workflow_entity,
         "entity_slug": slug,
-        "entity_title": records.safe_text(entity_title, config.observer_block_cap_chars),
+        "entity_title": redaction_rows.safe_text(entity_title, config.observer_block_cap_chars),
         "stage": stage,
         "decision": decision,
         "by": current.get("by", ""),
@@ -13670,8 +13676,8 @@ def _semantic_fact_from_event(
         fact["intent_promoted"] = source_event.get("intent_promotable") is True
     if raw_kind == "gate" and source_event.get("entity"):
         fact["workflow_entity"] = source_event["entity"]
-    harness = records.safe_text(source_event.get("harness"), 32)
-    sid = records.safe_text(source_event.get("sid"), 128)
+    harness = redaction_rows.safe_text(source_event.get("harness"), 32)
+    sid = redaction_rows.safe_text(source_event.get("sid"), 128)
     if raw_kind != "gate" and harness and sid:
         fact["source_session"] = {"harness": harness, "sid": sid}
     branch = {
@@ -13892,8 +13898,8 @@ def _semantic_observer_facts(observers: list[dict[str, Any]]) -> list[dict[str, 
                 "snapshot_status": observer_row.get("snapshot_status"),
             },
         }
-        harness = records.safe_text(observer_row.get("harness"), 32)
-        sid = records.safe_text(observer_row.get("sid"), 128)
+        harness = redaction_rows.safe_text(observer_row.get("harness"), 32)
+        sid = redaction_rows.safe_text(observer_row.get("sid"), 128)
         if harness and sid:
             fact["source_session"] = {"harness": harness, "sid": sid}
         facts.append(fact)
@@ -14607,10 +14613,10 @@ def _focused_graph_scope(
     for assignment in child_assignments:
         if not isinstance(assignment, dict) or assignment.get("parent_session") != wanted:
             continue
-        observer_sid = records.safe_text(assignment.get("observer_sid"), 128)
+        observer_sid = redaction_rows.safe_text(assignment.get("observer_sid"), 128)
         if observer_sid:
             allowed_sessions.add((focus[0], observer_sid))
-        work_item_id = records.safe_text(assignment.get("work_item_id"), 256)
+        work_item_id = redaction_rows.safe_text(assignment.get("work_item_id"), 256)
         if work_item_id:
             allowed_work_items.add(work_item_id)
     return allowed_sessions, allowed_work_items
@@ -14863,8 +14869,8 @@ def _active_child_assignments(
     if not isinstance(hierarchy, list):
         return []
     assignments: list[dict[str, Any]] = []
-    parent_harness = records.safe_text(session.get("harness"), 32)
-    parent_sid = records.safe_text(session.get("sid"), 128)
+    parent_harness = redaction_rows.safe_text(session.get("harness"), 32)
+    parent_sid = redaction_rows.safe_text(session.get("sid"), 128)
     parent_session = (
         {"harness": parent_harness, "sid": parent_sid} if parent_harness and parent_sid else None
     )
@@ -14873,7 +14879,7 @@ def _active_child_assignments(
             continue
         child = records.as_dict(raw_child)
         row: dict[str, Any] = {
-            "name": records.safe_text(child.get("name") or "subagent", 70),
+            "name": redaction_rows.safe_text(child.get("name") or "subagent", 70),
             "depth": child.get("depth"),
             "parent_name": child.get("parent_name"),
             "observer_sid": child.get("observer_sid"),
@@ -15133,13 +15139,14 @@ def collect(  # noqa: PLR0913, PLR0915 - the press's window rides beside the foc
     # before masking and leave unsafe requests read-only, even on deferred saves.
     # A label the board shows now came from a folder, so nothing cut it short.
     known = any(requested in (row.get("project"), row.get("project_key")) for row in sessions)
-    published = records.redact_project_label(requested, clipped=not known)
+    published = redaction_rows.redact_project_label(requested, clipped=not known)
     safe_identity = (
         selected is not None
         and published == requested
         and (
             history_project == requested
-            or records.redact_project_label(history_project, clipped=False) == history_project
+            or redaction_rows.redact_project_label(history_project, clipped=False)
+            == history_project
         )
     )
     sources = {

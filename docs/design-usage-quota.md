@@ -947,7 +947,7 @@ sharing a prefix stay two rows (Q-1). A session row has one model and nothing to
 so it truncates and stops. The numbers agree by coincidence of purpose, and either may move without
 the other.
 
-Both are applied through `records.safe_text` at the collector, which is the one door a model string
+Both are applied through `rows.safe_text` (in `redaction/rows.py`) at the collector, which is the one door a model string
 comes through on its way to the payload. It is untrusted vendor text reaching the DOM, so it is
 bounded there and escaped again at every render site.
 

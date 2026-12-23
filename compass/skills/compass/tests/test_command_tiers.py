@@ -35,6 +35,7 @@ from compass_runtime import (
     records,
     supervise,
 )
+from compass_runtime.redaction import words as redaction_words
 
 from . import test_levels as lv
 from . import test_reading as base
@@ -152,7 +153,7 @@ class TheProducerListsEachTier(ClaudeChecksTestCase):
             with self.subTest(word=word):
                 self.assertEqual(
                     project_context._readable_word(word),
-                    records.mask_words(shlex.split(word)) == shlex.split(word),
+                    redaction_words.mask_words(shlex.split(word)) == shlex.split(word),
                 )
 
     def test_a_random_unquoted_word_splits_on_blanks_exactly_as_the_shell_reader_does(self) -> None:

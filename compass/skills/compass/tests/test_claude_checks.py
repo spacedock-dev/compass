@@ -35,6 +35,7 @@ from compass_runtime import (
     semantic_history,
 )
 from compass_runtime.config import build_runtime_config
+from compass_runtime.redaction import patterns
 from compass_runtime.state import build_runtime_state
 
 SID = "4a1c9e7d-0000-4000-8000-000000000001"
@@ -3029,7 +3030,7 @@ class PublishedCredentials(ClaudeChecksTestCase):
                     events = self.read()[0]
                     self.assertEqual(len(events), 1)
                     shown = events[0]["title"]
-                    self.assertTrue("deployctl" in shown and records.SECRET_MARKER in shown)
+                    self.assertTrue("deployctl" in shown and patterns.SECRET_MARKER in shown)
                     self.assertFalse(any(part in shown for part in parts))
 
     def test_a_reader_keeps_both_a_labelled_value_and_an_echo_out_of_the_tail(self) -> None:
@@ -3050,5 +3051,5 @@ class PublishedCredentials(ClaudeChecksTestCase):
                     tails = list(dict(press.tails).values())
                     self.assertEqual(len(tails), 1)
                     tail = tails[0]
-                    self.assertTrue("echo " in tail and records.SECRET_MARKER in tail)
+                    self.assertTrue("echo " in tail and patterns.SECRET_MARKER in tail)
                     self.assertFalse(value in tail or echo in tail)

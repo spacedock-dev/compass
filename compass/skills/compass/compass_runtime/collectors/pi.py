@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any
 from compass_runtime import io as runtime_io
 from compass_runtime import records, sessions, store_coverage, transcripts, turns
 from compass_runtime import spacedock as runtime_spacedock
+from compass_runtime.redaction import rows
 
 if TYPE_CHECKING:
     from compass_runtime.config import RuntimeConfig
@@ -34,7 +35,7 @@ def _text(value: Any) -> str | None:
     """
     if not isinstance(value, str) or not value:
         return None
-    return records.safe_text(value, sessions.MODEL_CAP_CHARS)
+    return rows.safe_text(value, sessions.MODEL_CAP_CHARS)
 
 
 def _projection(record: Any) -> dict[str, Any] | None:
@@ -590,7 +591,7 @@ def collect(
         session.update(
             {
                 "title": (info or {}).get("title"),
-                "last_prompt": records.redact_clip(
+                "last_prompt": rows.redact_clip(
                     (info or {}).get("last_prompt") or "", records.LAST_PROMPT_CAP_CHARS
                 ),
                 "provider": (info or {}).get("provider"),

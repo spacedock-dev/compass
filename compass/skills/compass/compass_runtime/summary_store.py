@@ -12,8 +12,9 @@ from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
 
 from . import io as runtime_io
-from . import records, session_source, session_summary
+from . import session_source, session_summary
 from . import state as runtime_state
+from .redaction import rows
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -144,7 +145,7 @@ _IDENTIFIERS = frozenset({"harness", "sid", "cites", "first", "last", "fingerpri
 
 def _clean(value: Any, key: str = "") -> Any:
     if isinstance(value, str):
-        cleaned = records.redact_secrets(value)
+        cleaned = rows.redact_secrets(value)
         if key in _IDENTIFIERS and cleaned != value:
             raise ValueError("credential-shaped identifier")
         return cleaned

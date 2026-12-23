@@ -822,7 +822,7 @@ class SpacedockReadContractTest(unittest.TestCase):
         push. And a bidi control in it reorders how the line after it renders,
         which is how a title reads as something it does not say.
 
-        Falsifying edit: drop the `records.safe_text` call at the `goal` key.
+        Falsifying edit: drop the `rows.safe_text` call at the `goal` key.
         """
         config, state = runtime()
 

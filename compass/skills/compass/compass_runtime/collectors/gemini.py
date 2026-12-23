@@ -22,6 +22,7 @@ import os
 from typing import TYPE_CHECKING, Any
 
 from compass_runtime import records, sessions, store_coverage, transcripts, turns
+from compass_runtime.redaction import rows
 
 if TYPE_CHECKING:
     from compass_runtime.config import RuntimeConfig
@@ -118,7 +119,7 @@ def collect(
         s.update(
             {
                 "title": (info or {}).get("title"),
-                "last_prompt": records.redact_clip(
+                "last_prompt": rows.redact_clip(
                     (info or {}).get("last_prompt") or "", records.LAST_PROMPT_CAP_CHARS
                 ),
                 "state": session_state,

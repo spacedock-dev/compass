@@ -387,7 +387,7 @@ newly silence, so it is recorded here rather than made here.
   `transcripts`, so `prompt_title` is unreachable from it, and its over-budget branch loses the
   prompt permanently across a restart.
 - **Reusing `last_prompt` for the second line.** It is read at ten render sites, two of which are
-  not the session card, and `records.safe_text` collapses newlines so two lines cannot share one
+  not the session card, and `rows.safe_text` (in `redaction/rows.py`) collapses newlines so two lines cannot share one
   string field anyway.
 
 ## What was ruled out along the way

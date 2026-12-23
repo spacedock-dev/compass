@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any, Final, NamedTuple
 from . import io as runtime_io
 from . import records, sessions, store_coverage
 from . import state as runtime_state
+from .redaction import patterns, prose, rows
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -364,20 +365,20 @@ def clip(text: str, limit: int) -> str:
 
 
 def _command_argument(raw: str) -> str:
-    masked = records.redact_secrets(raw)
+    masked = rows.redact_secrets(raw)
     plain = _PROMPT_TAG_RE.sub(" ", masked)
     if plain == masked:
         return masked.strip()
     # The old title made tags spaces. That can expose a flag or a cue
     # invisible in the literal argument, as in --token<em>value</em>.
     # Never undo either mask when the two readings disagree.
-    literal = records.mask_prose(masked)
+    literal = prose.mask_prose(masked)
     folded = " ".join(plain.split())
     projected = " ".join(_PROMPT_TAG_RE.sub(" ", literal).split())
-    legacy = records.mask_prose(folded)
-    scrubbed = records.safe_text(legacy, len(legacy) * len(records.SECRET_MARKER) + 1)
+    legacy = prose.mask_prose(folded)
+    scrubbed = rows.safe_text(legacy, len(legacy) * len(patterns.SECRET_MARKER) + 1)
     if scrubbed not in (folded, projected):
-        return records.SECRET_MARKER
+        return patterns.SECRET_MARKER
     return literal
 
 
@@ -396,12 +397,12 @@ def prompt_title(config: RuntimeConfig, text: str, limit: int | None = 80) -> st
     name = _COMMAND_NAME_RE.search(text)
     if name and name.group(1):
         args = _COMMAND_ARGS_RE.search(text)
-        command = records.redact_secrets(name.group(1)).strip()
+        command = rows.redact_secrets(name.group(1)).strip()
         argument = _command_argument(args.group(1)) if args else ""
         joined = f"{command} {argument}".strip() if argument else command
         rendered = " ".join(shorten_paths(config, joined).split())
         return (clip(rendered, limit) if limit is not None else rendered) or None
-    text = records.redact_secrets(text)
+    text = rows.redact_secrets(text)
     for line in _PROMPT_TAG_RE.sub("", text).split("\n"):
         collapsed = " ".join(shorten_paths(config, line).split())
         if collapsed:
@@ -432,7 +433,7 @@ def redact_command_framing(text: str) -> str:
     malformed overlapping fields fall back to the usual whole-record scrub.
     """
     if not (_LOCAL_COMMAND_RE.match(text) or _PROMPT_COMMAND_RE.match(text)):
-        return records.redact_secrets(text)
+        return rows.redact_secrets(text)
     # This scrub runs before extraction's cap, so boundary discovery must be
     # linear even when a large malformed field ends in whitespace without a tag.
     spans = []
@@ -447,15 +448,15 @@ def redact_command_framing(text: str) -> str:
             spans.append((start, end))
     spans.sort()
     if any(left[1] > right[0] for left, right in itertools.pairwise(spans)):
-        return records.redact_secrets(text)
+        return rows.redact_secrets(text)
     pieces: list[str] = []
     position = 0
     for start, end in spans:
         pieces.extend(
-            (records.redact_secrets(text[position:start]), records.redact_secrets(text[start:end]))
+            (rows.redact_secrets(text[position:start]), rows.redact_secrets(text[start:end]))
         )
         position = end
-    pieces.append(records.redact_secrets(text[position:]))
+    pieces.append(rows.redact_secrets(text[position:]))
     return "".join(pieces)
 
 
@@ -497,7 +498,7 @@ def command_direction(config: RuntimeConfig, text: str) -> str | None:
         name = _COMMAND_NAME_RE.search(text)
         arrived = _command_argument(text.split("<command-args>", 1)[1])
         joined = " ".join(shorten_paths(config, arrived).split())
-        command = records.redact_secrets(name.group(1)).strip() if name else ""
+        command = rows.redact_secrets(name.group(1)).strip() if name else ""
         return f"{command} {joined}".strip() + "\u2026"
     return prompt_title(config, text, limit=None) or ""
 
@@ -854,12 +855,12 @@ def _codex_mirror_source(
     if len(candidates) != 1:
         return None
     (fact,) = candidates
-    words = " ".join(records.mask_prose(text).split())
+    words = " ".join(prose.mask_prose(text).split())
     return (
         fact
         if fact.get("request_source_digest")
         and fact.get(records.GOAL_SOURCE_CUT_FIELD) is not True
-        and records.safe_text(words, len(words) + 1) == fact.get(project_context.READER_WORDS_FIELD)
+        and rows.safe_text(words, len(words) + 1) == fact.get(project_context.READER_WORDS_FIELD)
         else None
     )
 
@@ -903,7 +904,7 @@ def codex_instruction(
     # shortens, so this cannot truncate what rendering already bounded.
     rendered = prompt_title(config, prompt[0], records.PROMPT_TITLE_CAP_CHARS) if prompt else None
     title = (
-        records.safe_text(rendered, records.PROMPT_TITLE_CAP_CHARS + 1).strip() or None
+        rows.safe_text(rendered, records.PROMPT_TITLE_CAP_CHARS + 1).strip() or None
         if rendered
         else None
     )
@@ -912,9 +913,7 @@ def codex_instruction(
         # A title also exists for a bare continuation; the row must not adopt that as work.
         "prompt_states_work": bool(prompt and states_work(config, prompt[0])),
         "prompt_at": prompt[1] if prompt and prompt[1] > 0 else None,
-        "last_prompt": records.safe_text(
-            prompt[0] if prompt else "", records.LAST_PROMPT_CAP_CHARS
-        ),
+        "last_prompt": rows.safe_text(prompt[0] if prompt else "", records.LAST_PROMPT_CAP_CHARS),
         "instruction": instruction_from(config, prompt, preamble, older, title_is_prompt=True),
     }
     if sid:
@@ -1087,8 +1086,7 @@ def analyze_codex_transcript(config: RuntimeConfig, path: str) -> dict[str, Any]
                 ]
                 raw = "\n".join(chunks)
                 bounded = "\n".join(
-                    records.safe_text(line, sessions.LAST_OUTPUT_CAP_CHARS)
-                    for line in raw.split("\n")
+                    rows.safe_text(line, sessions.LAST_OUTPUT_CAP_CHARS) for line in raw.split("\n")
                 )[: sessions.LAST_OUTPUT_CAP_CHARS]
                 info["last_output"] = bounded or None
     info["pending_shell_calls"] = list(pending_shell_calls.values())
@@ -1142,7 +1140,7 @@ def _published_title(title: Any) -> str | None:
     """
     if not isinstance(title, str) or not title:
         return None
-    return records.redact_clip(title, records.PROMPT_TITLE_CAP_CHARS) or None
+    return rows.redact_clip(title, records.PROMPT_TITLE_CAP_CHARS) or None
 
 
 def analyze_gemini_transcript(config: RuntimeConfig, path: str) -> dict[str, Any]:
@@ -1381,7 +1379,7 @@ def analyze_copilot_events(config: RuntimeConfig, path: str) -> dict[str, Any]:
             # be mixed with.
             raw = data.get("model")
             info["pending_agents"][_copilot_agent_key(d, data)] = {
-                "name": records.safe_text(label, 70),
+                "name": rows.safe_text(label, 70),
                 "model": raw if isinstance(raw, str) and raw.strip() else None,
             }
         elif t in ("subagent.completed", "subagent.failed"):
@@ -1646,7 +1644,7 @@ def codex_plan(config: RuntimeConfig, state: RuntimeState, path: str) -> list[di
     tasks: list[dict[str, Any]] = []
     for index, step in enumerate(steps[:CODEX_PLAN_MAX_STEPS]):
         status = step.get("status")
-        subject = records.safe_text(str(step.get("step") or ""), CODEX_PLAN_STEP_CAP_CHARS).strip()
+        subject = rows.safe_text(str(step.get("step") or ""), CODEX_PLAN_STEP_CAP_CHARS).strip()
         if not subject:
             continue
         tasks.append(
@@ -1755,7 +1753,7 @@ def _preview_cut(config: RuntimeConfig, body: str, preview: str) -> bool:
         return True
     if _COMMAND_NAME_RE.search(body):
         return preview != (prompt_title(config, body, None) or "")
-    untagged = _PROMPT_TAG_RE.sub("", records.redact_secrets(body))
+    untagged = _PROMPT_TAG_RE.sub("", rows.redact_secrets(body))
     return preview != " ".join(shorten_paths(config, untagged).split())
 
 
@@ -1782,13 +1780,13 @@ def _scan_first_prompt(
                 if candidate is None:
                     continue
                 body, at, sender = candidate
-                named = records.safe_text(sender, records.PROMPT_TITLE_CAP_CHARS).strip()
+                named = rows.safe_text(sender, records.PROMPT_TITLE_CAP_CHARS).strip()
                 # A peer's control text is not run, and a peer that names no one after the
                 # sender's redaction is no attributable sender: neither is a first prompt.
                 if sender and (harness_control_prompt(config, body) or not named):
                     continue
                 rendered = prompt_title(config, body, records.INSTRUCTION_CAP_CHARS)
-                preview = records.safe_text(rendered, records.INSTRUCTION_CAP_CHARS + 1)
+                preview = rows.safe_text(rendered, records.INSTRUCTION_CAP_CHARS + 1)
                 result: dict[str, Any] = {
                     "first_prompt": preview,
                     "first_prompt_at": at if at > 0 else None,

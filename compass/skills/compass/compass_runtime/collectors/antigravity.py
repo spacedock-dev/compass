@@ -22,6 +22,7 @@ from compass_runtime import claude_data, records, sessions, store_coverage, tran
 from compass_runtime import config as runtime_config
 from compass_runtime import io as runtime_io
 from compass_runtime import quota as runtime_quota
+from compass_runtime.redaction import rows as redaction_rows
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -154,7 +155,7 @@ def _session_metadata(
                     pending_prompt = decoded if isinstance(decoded, str) else raw
                 except (ValueError, TypeError, RecursionError):
                     pending_prompt = raw.strip('"')
-                pending_prompt = records.safe_text(pending_prompt, 2000)
+                pending_prompt = redaction_rows.safe_text(pending_prompt, 2000)
                 continue
             match = forward_re.search(line)
             if match:
@@ -318,7 +319,7 @@ def _step_info(metadata: Any) -> dict[str, Any]:
     def text(value: Any) -> str:
         if not value:
             return ""
-        return records.safe_text(value.decode("utf-8", "replace"), 140)
+        return redaction_rows.safe_text(value.decode("utf-8", "replace"), 140)
 
     return {
         "epoch": protobuf_timestamp(started) if started else 0,
@@ -504,7 +505,7 @@ def _model_from_tail(tail: Any) -> str | None:
             name = data[offset + 3 :].decode("utf-8")
         except UnicodeDecodeError:
             continue
-        return records.safe_text(name, sessions.MODEL_CAP_CHARS).strip() or None
+        return redaction_rows.safe_text(name, sessions.MODEL_CAP_CHARS).strip() or None
     return None
 
 
@@ -624,7 +625,7 @@ def _session_info(
                 cleaned
                 for label in labels
                 if label
-                for cleaned in (records.safe_text(label, 70).strip(),)
+                for cleaned in (redaction_rows.safe_text(label, 70).strip(),)
                 if cleaned
             ),
             None,
@@ -778,9 +779,11 @@ def collect(
                 # opaque `MODEL_PLACEHOLDER_*` enum. Reading "google" off the
                 # string "Gemini" is inference, which this field forbids.
                 "model": models.get(sid),
-                "title": records.redact_clip(prompt.split("\n")[0], records.PROMPT_TITLE_CAP_CHARS)
+                "title": redaction_rows.redact_clip(
+                    prompt.split("\n")[0], records.PROMPT_TITLE_CAP_CHARS
+                )
                 or None,
-                "last_prompt": records.redact_clip(prompt, records.LAST_PROMPT_CAP_CHARS),
+                "last_prompt": redaction_rows.redact_clip(prompt, records.LAST_PROMPT_CAP_CHARS),
                 "state": session_state,
                 "state_detail": state_detail,
                 "active": active,

@@ -21,8 +21,9 @@ from typing import Any, ClassVar
 from unittest import mock
 
 from compass_runtime import annotations as annotation_store
-from compass_runtime import claude_data, history, project_context, reading, records
+from compass_runtime import claude_data, history, project_context, reading
 from compass_runtime import sessions as runtime_sessions
+from compass_runtime.redaction import rows
 
 from .fixtures import _iso, _jsonl
 from .support import HarnessContractTestCase, make_runtime
@@ -346,7 +347,7 @@ class AGoalOverTheGoalLimitIsOfferedCutTest(unittest.TestCase):
         adopted = annotation_store._adoption(row, "session-goal", goal["offered"], T0 + 5, T0 + 9)
         assert adopted is not None
         self.assertEqual(goal["offered"], adopted["goal"])
-        self.assertEqual(goal["offered"], records.safe_text(adopted["goal"], 1_000))
+        self.assertEqual(goal["offered"], rows.safe_text(adopted["goal"], 1_000))
         # Naming the whole words is a stale or forged adoption: refused, never clipped to fit.
         self.assertIsNone(
             annotation_store._adoption(row, "session-goal", goal["text"], T0 + 5, T0 + 9)

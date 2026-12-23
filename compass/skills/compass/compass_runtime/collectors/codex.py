@@ -26,6 +26,7 @@ from compass_runtime import (
     turns,
 )
 from compass_runtime import io as runtime_io
+from compass_runtime.redaction import rows
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -66,7 +67,7 @@ def _dispatch_workflow_dir(line: str) -> str:
     index = parts.index("--workflow-dir") + 1
     if index >= len(parts) or not os.path.isabs(parts[index]):
         return ""
-    return records.safe_text(os.path.realpath(parts[index]), 1024)
+    return rows.safe_text(os.path.realpath(parts[index]), 1024)
 
 
 def _usage_window(now: float, raw: Any) -> tuple[str, dict[str, Any]] | None:
@@ -202,7 +203,7 @@ def _child_lineage(
         return "", 0, None
     immediate_meta = meta_by_sid.get(immediate_parent)
     parent_name = (
-        records.safe_text(immediate_meta.get("agent_label") or "subagent", 70)
+        rows.safe_text(immediate_meta.get("agent_label") or "subagent", 70)
         if depth > 1 and immediate_meta is not None
         else None
     )
@@ -266,7 +267,7 @@ def _assignment_summary(message: str) -> str:
         if not line or line.startswith(("<", "```", "Message Type:", "Task name:", "Sender:")):
             continue
         sentence = line.split(". ", 1)[0].strip().rstrip(".")
-        return records.safe_text(sentence, _CHILD_ASSIGNMENT_CAP)
+        return rows.safe_text(sentence, _CHILD_ASSIGNMENT_CAP)
     return ""
 
 
@@ -294,7 +295,7 @@ def _ensign_dispatch_metadata(agent_path: str) -> tuple[str, str, str, str]:
             break
         line = chunk.decode("utf-8", "replace").strip()
         if line.startswith("You are working on:"):
-            title = records.safe_text(
+            title = rows.safe_text(
                 line[len("You are working on:") :].strip(),
                 _CHILD_ASSIGNMENT_CAP,
             )
@@ -708,7 +709,7 @@ def _agents(
             charged = sessions.is_fresh(config, now, mtime, config.rate_window_sec)
             rendered = sessions.is_fresh(config, now, mtime, config.working_threshold_sec)
             scan = turns.scan_turns(config, state, fp, "codex") if charged or rendered else None
-            name = records.safe_text(meta.get("agent_label") or "subagent", 70)
+            name = rows.safe_text(meta.get("agent_label") or "subagent", 70)
             data["activity"].extend(
                 [mtime] if sessions.is_fresh(config, now, mtime, window_hours * 3600) else []
             )

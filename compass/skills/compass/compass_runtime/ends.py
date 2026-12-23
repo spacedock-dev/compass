@@ -17,10 +17,10 @@ either. An overlay is a live reduction meant to be rebuilt; what has to survive
 is one value per session id, with when.
 
 A leaf shaped on `departures`, with its read-modify-write lock:
-`config` for the path and caps, `records` for the untrusted-input discipline,
-`io` for private atomic publication and the diagnostic sink. It reads nothing
-else in the runtime, which is what lets `observation` write it and `aggregate`
-read it without an edge between those two inverting.
+`config` for the path and caps, `records` and `redaction` for the untrusted-input
+discipline, `io` for private atomic publication and the diagnostic sink. It reads
+nothing else in the runtime, which is what lets `observation` write it and
+`aggregate` read it without an edge between those two inverting.
 
 ## What may be said, and what may not
 
@@ -51,6 +51,7 @@ from compass_runtime.config import (
 
 from . import io as runtime_io
 from . import records
+from .redaction import rows
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable
@@ -91,8 +92,8 @@ def _entry(value: Any) -> End | None:
     """
     if not isinstance(value, dict):
         return None
-    harness = records.safe_text(value.get("harness"), KEY_CAP_CHARS)
-    sid = records.safe_text(value.get("sid"), KEY_CAP_CHARS)
+    harness = rows.safe_text(value.get("harness"), KEY_CAP_CHARS)
+    sid = rows.safe_text(value.get("sid"), KEY_CAP_CHARS)
     at = records.norm_epoch(value.get("at"))
     if not harness or not sid or at <= 0:
         return None

@@ -10,7 +10,8 @@ import threading
 import unicodedata
 from dataclasses import dataclass
 
-from compass_runtime import io, records
+from compass_runtime import io
+from compass_runtime.redaction import flags, recognition
 
 from . import markdown, model
 from .settings import digest_on_disk
@@ -86,7 +87,7 @@ _STORED_FLAGS = {
 # Retain explicit credential cues even inside a word. For other flags the
 # double hyphen can be a dash, as in Waiting--auth review or Review--pass rate.
 _EXPLICIT_FLAGS = {"--client-secret", "--access-token", "--bearer", "--passphrase"}
-_STATUS_FLAGS = records.CREDENTIAL_FLAGS | _STORED_FLAGS | _EXPLICIT_FLAGS
+_STATUS_FLAGS = flags.CREDENTIAL_FLAGS | _STORED_FLAGS | _EXPLICIT_FLAGS
 # Unlike \w, the label grammar keeps a combining mark with the preceding word.
 _FLAG_BOUNDARY = rf"(?<![^{re.escape(_SEPARATORS)}])"
 _SEPARATOR = rf"[{re.escape(_SEPARATORS)}]"
@@ -110,7 +111,7 @@ _FLAG_BEFORE_VALUE = re.compile(
     + _FLAG_BOUNDARY
     + r"(?:(?=--)|(?<!-))"
     + "(?:"
-    + records.COMPOUND_CREDENTIAL_FLAG
+    + flags.COMPOUND_CREDENTIAL_FLAG
     + rf"(?={_SEPARATOR}|$)|"
     + _flag_names(_STATUS_FLAGS - _STORED_FLAGS)
     + ")|"
@@ -123,7 +124,7 @@ _FLAG_BEFORE_VALUE = re.compile(
 _FLAG_WITH_JOINED_VALUE = re.compile(
     _FLAG_BOUNDARY
     + r"(?<!-)(?:"
-    + "|".join(map(re.escape, sorted(records.JOINED_CREDENTIAL_FLAGS)))
+    + "|".join(map(re.escape, sorted(flags.JOINED_CREDENTIAL_FLAGS)))
     + rf"){_LABEL_CHAR}",
     re.IGNORECASE,
 )
@@ -135,7 +136,7 @@ def _label_cues(text: str) -> str:
     stem, _, source = text.rpartition("-")
     if source.lower() in ("file", "stdin") and (flag := re.search(r"(?:^|[ ,])(--[\w-]+)$", stem)):
         name = flag[1].lower()
-        if name in _STATUS_FLAGS or re.fullmatch(records.COMPOUND_CREDENTIAL_FLAG, name):
+        if name in _STATUS_FLAGS or re.fullmatch(flags.COMPOUND_CREDENTIAL_FLAG, name):
             return stem
     return text
 
@@ -178,7 +179,9 @@ def _credential_in_label(label: str) -> bool:
     return any(
         not cued or (head, body) != allowed
         for boundary in re.finditer(r"^|(?<=-)", label)
-        for head, body, cued in records.secret_values(label[boundary.start() :], stored_label=True)
+        for head, body, cued in recognition.secret_values(
+            label[boundary.start() :], stored_label=True
+        )
     )
 
 

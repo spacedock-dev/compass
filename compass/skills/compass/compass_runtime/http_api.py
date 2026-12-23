@@ -91,6 +91,7 @@ from compass_runtime import (
 from compass_runtime import stream as runtime_stream
 from compass_runtime.collectors import codex
 from compass_runtime.frontend_dev import DevelopmentFrontend
+from compass_runtime.redaction import rows as redaction_rows
 
 _WEBSOCKET_GUID = b"258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 
@@ -188,7 +189,7 @@ def _websocket_frame(opcode: int, payload: bytes) -> bytes:
 def _annotation_body_refused(payload: dict[str, Any]) -> bool:
     """Whether an annotate body carries a field of the wrong shape, which answers 400.
 
-    The text fields are strings or absent: `records.safe_text` does
+    The text fields are strings or absent: `rows.safe_text` does
     `str(value or "")`, so a dict would publish its repr. The outcome lines are
     a list of strings and nothing else, because a line sent as an object would
     be a client naming its own source, which only the server may do
@@ -823,7 +824,7 @@ def ask_text(payload: dict[str, Any], config: runtime_config.RuntimeConfig) -> A
     silently shift every later index onto the wrong option.
 
     A non-string question or option is refused rather than coerced.
-    `records.safe_text` does `str(value or "")`, so it does not fail on one:
+    `rows.safe_text` does `str(value or "")`, so it does not fail on one:
     `[{"a": 1}]` published the label `{'a': 1}`, and falsiness rather than type
     decided the rest, which is why `[1, 2]` was accepted while `[0, 1]` was
     refused. The answer is an index into this tuple, so a stringified option is
@@ -3845,7 +3846,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
         `{}`, which names no session and does nothing.
 
         The two text fields are type-checked BEFORE redaction, which is
-        `/api/ask`'s discipline rather than `/api/dismiss`'s. `records.safe_text`
+        `/api/ask`'s discipline rather than `/api/dismiss`'s. `rows.safe_text`
         does `str(value or "")`, so a dict reaching it publishes its Python repr
         — including anything inside it — where a string would have been
         redacted. That is a 400 rather than a silent stringification, because
@@ -3896,7 +3897,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
         if not isinstance(payload, dict):
             payload = {}
         harness, sid = payload.get("harness"), payload.get("sid")
-        # The identity is untrusted too, and it reaches `records.safe_text` by
+        # The identity is untrusted too, and it reaches `rows.safe_text` by
         # the same path the text does. An earlier version checked only the two
         # text fields, which let a dict harness land a store entry keyed on its
         # Python repr.
@@ -6351,7 +6352,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
                 or (saved == latest["n"] and latest.get("goal_source_digest"))
             )
             and latest["goal"]
-            == records.safe_text(
+            == redaction_rows.safe_text(
                 payload.get("expected_prompt"),
                 self.server.application.config.annotation_goal_cap_chars,
             )
@@ -7352,7 +7353,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
 
         The question and the options are bounded in `ask_text` and nowhere else
         on this side. `asks` imports nothing, so it cannot reach
-        `records.safe_text`, and every field read below was written by an agent.
+        `rows.safe_text`, and every field read below was written by an agent.
         """
         application = self.server.application
         config = application.config
@@ -7380,8 +7381,8 @@ class _RequestHandler(BaseHTTPRequestHandler):
         # harness and session_id share the option cap: they really are short
         # labels of the same order. `project` does not, and gets its own knob
         # below, because it is a filesystem path.
-        harness = records.safe_text(payload.get("harness"), label_cap).strip()
-        native_sid = records.safe_text(payload.get("session_id"), label_cap).strip()
+        harness = redaction_rows.safe_text(payload.get("harness"), label_cap).strip()
+        native_sid = redaction_rows.safe_text(payload.get("session_id"), label_cap).strip()
         # The stdio server sends Claude's whole CLAUDE_CODE_SESSION_ID, and rows key
         # on the collector's sid, so an unmapped id attached to no row: the page
         # matches the two exactly. The event route's mapping is the one rule for
@@ -7473,7 +7474,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
         # truncates from the front, so pre-trimming to anything near `cap` throws
         # away the very tail this method exists to keep. The body cap already
         # bounds how much can arrive, so this cannot run long.
-        project = records.safe_text(value, config.ask_body_cap_bytes).strip()
+        project = redaction_rows.safe_text(value, config.ask_body_cap_bytes).strip()
         if len(project) > cap:
             return "\u2026" + project[-(cap - 1) :]
         return project

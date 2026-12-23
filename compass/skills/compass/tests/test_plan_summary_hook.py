@@ -17,8 +17,9 @@ from typing import TYPE_CHECKING, Any, ClassVar
 from unittest import mock
 
 import plan_summary_hook
-from compass_runtime import records, terminal_client
+from compass_runtime import terminal_client
 from compass_runtime.plan import publish, readers, settings, sources, summary_states
+from compass_runtime.redaction import patterns, rows
 
 from .support import SERVER_PATH, make_config, server_command
 from .test_history import stub_application
@@ -845,9 +846,7 @@ class PlanSummarySpeedTest(SummaryHarness):
             mock.patch.object(
                 sources.Sources, "read_brief", autospec=True, side_effect=read_brief
             ) as briefs,
-            mock.patch.object(
-                records, "redact_secrets", side_effect=records.redact_secrets
-            ) as redact,
+            mock.patch.object(rows, "redact_secrets", side_effect=rows.redact_secrets) as redact,
         ):
             summary = publish.session_summary(str(self.home), lane="hull")
         self.assertEqual(summary, EXPECTED.rstrip("\n"))
@@ -1014,7 +1013,7 @@ class PlanSummaryFormatTest(unittest.TestCase):
         self.assertTrue(summary.endswith("More open asks: 999996"))
 
     def test_a_cut_keeps_a_redaction_marker_whole(self) -> None:
-        marker = records.SECRET_MARKER
+        marker = patterns.SECRET_MARKER
         for pad in range(280, 330):
             value = "x" * pad + " xoxb-" + marker + " tail"
             first = self.summary(None, lane={"id": "hull", "title": value, "doneWhen": None})

@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from . import codex_holds, project_context, record_pages, records, transcripts
+from .redaction import prose, rows
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Iterator, Mapping, Sequence
@@ -214,7 +215,7 @@ class _Latest:
         at: float,
     ) -> None:
         title = transcripts.prompt_title(config, text.strip(), records.PROMPT_TITLE_CAP_CHARS)
-        if at != self.row.get("prompt_at") or records.safe_text(
+        if at != self.row.get("prompt_at") or rows.safe_text(
             title, records.PROMPT_TITLE_CAP_CHARS + 1
         ).strip() != self.row.get("title"):
             self.done = True
@@ -382,8 +383,8 @@ class _Audit:
                     excerpt = project_context._direction_words(  # noqa: SLF001 - same picker admission
                         self.config, record, "codex"
                     )
-                    self.words[key] = records.safe_text(
-                        " ".join(records.mask_prose(excerpt.text).split()),
+                    self.words[key] = rows.safe_text(
+                        " ".join(prose.mask_prose(excerpt.text).split()),
                         self.config.annotation_goal_cap_chars,
                     )
         if latest is not None and not latest.done:

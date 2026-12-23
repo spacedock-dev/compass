@@ -34,7 +34,10 @@ from unittest import mock
 
 from compass_runtime import project_context, quota, records
 from compass_runtime.annotations import direction_review
-from compass_runtime.redaction import headers, rows
+from compass_runtime.redaction import headers, recognition, rows, view
+from compass_runtime.redaction import patterns as redaction_patterns
+from compass_runtime.redaction import prose as redaction_prose
+from compass_runtime.redaction import words as redaction_words
 
 from .redaction_surfaces import render_text
 
@@ -78,10 +81,10 @@ def tz(name: str) -> Iterator[None]:
 
 def public_redactors() -> dict[str, Callable[[str], str]]:
     return {
-        "redact_secrets": records.redact_secrets,
-        "safe_text": lambda text: records.safe_text(text, 100_000),
-        "redact_clip": lambda text: records.redact_clip(text, 100_000),
-        "mask_prose": records.mask_prose,
+        "redact_secrets": rows.redact_secrets,
+        "safe_text": lambda text: rows.safe_text(text, 100_000),
+        "redact_clip": lambda text: rows.redact_clip(text, 100_000),
+        "mask_prose": redaction_prose.mask_prose,
     }
 
 
@@ -818,10 +821,10 @@ class RedactSecretsTest(unittest.TestCase):
     def test_a_cued_value_with_no_shape_is_masked_and_its_cue_kept(self) -> None:
         for fake, expected in self.CUED:
             with self.subTest(fake=fake):
-                self.assertEqual(expected, records.redact_secrets(fake))
+                self.assertEqual(expected, rows.redact_secrets(fake))
         for text in self.CUED_LEFT_ALONE:
             with self.subTest(text=text):
-                self.assertEqual(text, records.redact_secrets(text))
+                self.assertEqual(text, rows.redact_secrets(text))
 
     def test_a_person_keeps_ordinary_words_after_case_variants_of_secret_assignments(self) -> None:
         for ascii_name, variant in (
@@ -834,8 +837,8 @@ class RedactSecretsTest(unittest.TestCase):
                     with self.subTest(name=name, value=value):
                         raw = f"{name}={value}"
                         expected = f"{name}={shown}"
-                        self.assertEqual(expected, records.redact_secrets(raw))
-                        self.assertEqual(expected, records.safe_text(raw, 4000))
+                        self.assertEqual(expected, rows.redact_secrets(raw))
+                        self.assertEqual(expected, rows.safe_text(raw, 4000))
 
     def test_a_person_keeps_assignment_values_out_of_model_prose_across_spellings(self) -> None:
         for name in (
@@ -852,9 +855,11 @@ class RedactSecretsTest(unittest.TestCase):
             for value in ("staging", "MadeUpExample", '"two words"'):
                 with self.subTest(name=name, value=value):
                     raw = f"Review {name}={value} now"
-                    self.assertEqual(f"Review {name}=…REDACTED now", records.mask_prose(raw))
+                    self.assertEqual(
+                        f"Review {name}=…REDACTED now", redaction_prose.mask_prose(raw)
+                    )
                     if value.isalpha():
-                        self.assertEqual(raw, records.safe_text(raw, 4000))
+                        self.assertEqual(raw, rows.safe_text(raw, 4000))
 
     def test_a_person_keeps_formatted_long_s_assignments_private_in_model_prose(self) -> None:
         for template in (
@@ -866,35 +871,35 @@ class RedactSecretsTest(unittest.TestCase):
             with self.subTest(template=template):
                 raw = template.format("staging")
                 visible = template.replace("<wbr>", "").replace("<!-- -->", "")
-                self.assertEqual(visible.format("…REDACTED"), records.mask_prose(raw))
-                self.assertEqual(raw, records.safe_text(raw, 4000))
+                self.assertEqual(visible.format("…REDACTED"), redaction_prose.mask_prose(raw))
+                self.assertEqual(raw, rows.safe_text(raw, 4000))
 
     def test_a_person_can_share_case_variants_of_credential_cues_without_the_values(self) -> None:
         for cue in ("pa\u017fsword=", "bEaReR ", "ap\u0131key=", "?s\u0130g=", "To\u212aen "):
             with self.subTest(cue=cue):
                 self.assertEqual(
-                    f"{cue}…REDACTED", records.redact_secrets(f"{cue}MadeUpExampleValue99")
+                    f"{cue}…REDACTED", rows.redact_secrets(f"{cue}MadeUpExampleValue99")
                 )
 
     def test_every_measured_shape_is_replaced_by_a_visible_marker(self) -> None:
         for name, fake, expected in self.FAKES:
             with self.subTest(shape=name):
-                self.assertEqual(expected, records.redact_secrets(fake))
+                self.assertEqual(expected, rows.redact_secrets(fake))
 
     def test_the_words_around_a_credential_survive_it(self) -> None:
         # Dropping the line would lose the instruction, which is the useful part
         # and the whole reason the card carries one.
         line = f"rotate {'ghp_' + 'M' * 36} then push the branch"
-        self.assertEqual("rotate ghp_…REDACTED then push the branch", records.redact_secrets(line))
+        self.assertEqual("rotate ghp_…REDACTED then push the branch", rows.redact_secrets(line))
 
     def test_the_marker_is_visible_rather_than_silent(self) -> None:
         # An operator who cannot see that something was removed never learns
         # their prompt history holds a live key, and so never rotates it.
-        self.assertIn("REDACTED", records.redact_secrets("AIza" + "N" * 35))
+        self.assertIn("REDACTED", rows.redact_secrets("AIza" + "N" * 35))
 
     def test_two_credentials_on_one_line_are_both_replaced(self) -> None:
         line = f"{'sk-ant-api03-' + 'P' * 90} and {'ghp_' + 'Q' * 36}"
-        redacted = records.redact_secrets(line)
+        redacted = rows.redact_secrets(line)
         self.assertEqual("sk-ant-…REDACTED and ghp_…REDACTED", redacted)
 
     def test_what_the_filter_must_leave_alone(self) -> None:
@@ -921,13 +926,13 @@ class RedactSecretsTest(unittest.TestCase):
             ("iso stamp", "2026-08-27T07:15:44.002Z"),
         ):
             with self.subTest(name=name):
-                self.assertEqual(text, records.redact_secrets(text))
+                self.assertEqual(text, rows.redact_secrets(text))
 
     def test_a_credential_shaped_body_inside_a_longer_token_is_redacted(self) -> None:
         inside = "not_a_sk-" + "R" * 40
-        self.assertEqual("not_a_sk-…REDACTED", records.redact_secrets(inside))
+        self.assertEqual("not_a_sk-…REDACTED", rows.redact_secrets(inside))
         hyphenated = "not-a-sk-" + "R" * 40
-        self.assertEqual(hyphenated, records.redact_secrets(hyphenated))
+        self.assertEqual(hyphenated, rows.redact_secrets(hyphenated))
 
     def test_an_unambiguous_key_is_redacted_whatever_precedes_it(self) -> None:
         # Each body qualifies on its own, including the shortest Anthropic body.
@@ -938,11 +943,11 @@ class RedactSecretsTest(unittest.TestCase):
                 ("github fine-grained", "github_pat_" + "C" * 40),
             ):
                 with self.subTest(shape=name, lead=lead):
-                    redacted = records.redact_secrets(lead + fake)
+                    redacted = rows.redact_secrets(lead + fake)
                     self.assertIn("REDACTED", redacted)
                     self.assertLess(len(redacted), len(lead + fake))
         short = "x" + "sk-ant-" + "B" * 20
-        self.assertEqual("xsk-ant-…REDACTED", records.redact_secrets(short))
+        self.assertEqual("xsk-ant-…REDACTED", rows.redact_secrets(short))
 
     def test_touching_credentials_hide_both_bodies_when_a_match_caps_inside_the_next_prefix(
         self,
@@ -951,10 +956,10 @@ class RedactSecretsTest(unittest.TestCase):
             for second_prefix, second_body in (("ghp_", "B" * 36), ("github_pat_", "C" * 40)):
                 raw = "rotate " + "ghp_" + "A" * length + second_prefix + second_body + " today"
                 for clean in (
-                    records.redact_secrets,
-                    lambda text: records.safe_text(text, 10_000),
-                    lambda text: records.redact_clip(text, 10_000),
-                    records.mask_prose,
+                    rows.redact_secrets,
+                    lambda text: rows.safe_text(text, 10_000),
+                    lambda text: rows.redact_clip(text, 10_000),
+                    redaction_prose.mask_prose,
                 ):
                     with self.subTest(length=length, second=second_prefix, clean=clean):
                         shown = clean(raw)
@@ -969,14 +974,14 @@ class RedactSecretsTest(unittest.TestCase):
                 for suffix in ("_prod", "-prod", "a", "7"):
                     raw = lead + prefix + body + suffix
                     for clean in (
-                        records.redact_secrets,
-                        lambda text: records.safe_text(text, 10_000),
-                        lambda text: records.redact_clip(text, 10_000),
-                        records.mask_prose,
+                        rows.redact_secrets,
+                        lambda text: rows.safe_text(text, 10_000),
+                        lambda text: rows.redact_clip(text, 10_000),
+                        redaction_prose.mask_prose,
                     ):
                         with self.subTest(prefix=prefix, lead=lead, suffix=suffix, clean=clean):
                             expected = lead + prefix + "…REDACTED" + suffix
-                            if clean is records.mask_prose:
+                            if clean is redaction_prose.mask_prose:
                                 expected = expected.strip()
                             self.assertEqual(expected, clean(raw))
 
@@ -988,9 +993,9 @@ class RedactSecretsTest(unittest.TestCase):
             for prefix in ("AKIA", "ASIA"):
                 raw = "word" + hidden + prefix + "Q" * 16 + "_K" + hidden + "EY=" + value
                 for clean in (
-                    records.redact_secrets,
-                    lambda text: records.safe_text(text, 10_000),
-                    lambda text: records.redact_clip(text, 10_000),
+                    rows.redact_secrets,
+                    lambda text: rows.safe_text(text, 10_000),
+                    lambda text: rows.redact_clip(text, 10_000),
                 ):
                     with self.subTest(hidden=hidden, prefix=prefix, clean=clean):
                         self.assertNotIn(value, clean(raw))
@@ -1004,10 +1009,10 @@ class RedactSecretsTest(unittest.TestCase):
         ):
             for suffix in suffixes:
                 for clean in (
-                    records.redact_secrets,
-                    lambda text: records.safe_text(text, 10_000),
-                    lambda text: records.redact_clip(text, 10_000),
-                    records.mask_prose,
+                    rows.redact_secrets,
+                    lambda text: rows.safe_text(text, 10_000),
+                    lambda text: rows.redact_clip(text, 10_000),
+                    redaction_prose.mask_prose,
                 ):
                     with self.subTest(prefix=prefix, suffix=suffix, clean=clean):
                         shown = clean(prefix + body + suffix + "=" + value)
@@ -1022,7 +1027,7 @@ class RedactSecretsTest(unittest.TestCase):
                 ("user:{}@host", "user:…REDACTED@host"),
             ):
                 with self.subTest(value=value, template=template):
-                    self.assertEqual(expected, records.mask_prose(template.format(value)))
+                    self.assertEqual(expected, redaction_prose.mask_prose(template.format(value)))
 
     def test_quoted_assignments_preserve_later_command_secret_masking(self) -> None:
         value = "Synthetic" + "Command123"
@@ -1043,7 +1048,9 @@ class RedactSecretsTest(unittest.TestCase):
         for lead in leads:
             for command in commands:
                 with self.subTest(lead=lead, command=command):
-                    self.assertNotIn(value, records.mask_prose(lead + command.format(value)))
+                    self.assertNotIn(
+                        value, redaction_prose.mask_prose(lead + command.format(value))
+                    )
 
     def test_a_quoted_assignment_across_lines_keeps_later_command_secrets_private(self) -> None:
         value = "Synthetic" + "Command123"
@@ -1051,7 +1058,9 @@ class RedactSecretsTest(unittest.TestCase):
             for quote in ("'", '"'):
                 with self.subTest(separator=repr(separator), quote=quote):
                     text = "X=" + quote + "user:synthetic" + separator + "setup value@host" + quote
-                    self.assertNotIn(value, records.mask_prose(text + " redis-cli -a " + value))
+                    self.assertNotIn(
+                        value, redaction_prose.mask_prose(text + " redis-cli -a " + value)
+                    )
 
     def test_an_unclosed_userinfo_assignment_keeps_later_command_secrets_private(self) -> None:
         value = "Synthetic" + "Command123"
@@ -1059,7 +1068,9 @@ class RedactSecretsTest(unittest.TestCase):
             for quote, ending in (("'", ""), ('"', ""), ("'", '"'), ('"', "'")):
                 with self.subTest(separator=repr(separator), quote=quote, ending=ending):
                     text = "X=" + quote + "user:ordinary" + separator + "setup@host" + ending
-                    self.assertNotIn(value, records.mask_prose(text + " redis-cli -a " + value))
+                    self.assertNotIn(
+                        value, redaction_prose.mask_prose(text + " redis-cli -a " + value)
+                    )
 
     def test_the_generated_slice_keeps_previously_hidden_context_values_private(self) -> None:
         # 12 prefixes x 16 contexts x 2 suffixes = 384 texts, each through four
@@ -1116,19 +1127,20 @@ class RedactSecretsTest(unittest.TestCase):
         value = "Synthetic" + "Command123"
         for opening in ("'", '"', "'''", '""'):
             with self.subTest(opening=opening):
-                self.assertNotIn(value, records.mask_prose("X=" + opening + value))
+                self.assertNotIn(value, redaction_prose.mask_prose("X=" + opening + value))
                 self.assertNotIn(
                     value,
-                    records.mask_prose("X=" + opening + " ssh-keygen -N" + value),
+                    redaction_prose.mask_prose("X=" + opening + " ssh-keygen -N" + value),
                 )
         self.assertNotIn(
-            value, records.mask_prose("X='user:ordinary setup@host'\" ssh-keygen -N " + value)
+            value,
+            redaction_prose.mask_prose("X='user:ordinary setup@host'\" ssh-keygen -N " + value),
         )
 
     def test_redacted_userinfo_does_not_hide_the_later_commands_identity(self) -> None:
         value = "Synthetic" + "Command123"
         text = "sudo _X=https://user:ordinary\x00setup@host\x1dcurl --proxy-user user:" + value
-        self.assertNotIn(value, records.mask_prose(text))
+        self.assertNotIn(value, redaction_prose.mask_prose(text))
 
     def test_an_inner_redaction_keeps_the_enclosing_quoted_assignment_private(self) -> None:
         value = "Synthetic" + "Command123"
@@ -1147,25 +1159,25 @@ class RedactSecretsTest(unittest.TestCase):
             ):
                 with self.subTest(name=name, setup=setup):
                     text = "command " + name + "=" + setup + "gh secret set NAME --body " + value
-                    self.assertNotIn(value, records.mask_prose(text))
+                    self.assertNotIn(value, redaction_prose.mask_prose(text))
 
     def test_controls_in_a_setup_value_do_not_consume_the_later_command(self) -> None:
         value = "Synthetic" + "Command123"
         text = "rtk proxy DB_PASSWORD=Authorization:\x00Bearer\x00OrdinarySetup123\tredis-cli -a "
-        self.assertNotIn(value, records.mask_prose(text + value + "'"))
+        self.assertNotIn(value, redaction_prose.mask_prose(text + value + "'"))
 
     def test_a_masked_header_keeps_its_later_userinfo_and_continued_value_private(self) -> None:
         value = "Synthetic" + "Command123"
         for text in ("'Authorization:p3' n " + value + "@", "Authorization:\x003\u2028" + value):
             with self.subTest(text=text):
-                self.assertNotIn(value, records.mask_prose(text))
+                self.assertNotIn(value, redaction_prose.mask_prose(text))
 
     def test_control_normalization_retains_later_userinfo_recognition(self) -> None:
         value = "Synthetic" + "Command123"
         for name in ("X", "AIza" + "R" * 35 + "_X"):
             with self.subTest(name=name):
                 text = "( " + name + "='Authorization:p3'\tssh-keygen -N " + value + "@host"
-                self.assertNotIn(value, records.mask_prose(text))
+                self.assertNotIn(value, redaction_prose.mask_prose(text))
 
     def test_contextual_credentials_stay_private_after_key_shaped_leads(self) -> None:
         for name, family, form, cleaner, text, value, protected in contextual_credential_cases():
@@ -1180,7 +1192,7 @@ class RedactSecretsTest(unittest.TestCase):
         for prefix, body in (("AKIA", "Q" * 16), ("ASIA", "R" * 16), ("AIza", "S" * 35)):
             for suffix in ("_SESSION", "_CONFIG", "_CREDENTIAL", "_prod"):
                 with self.subTest(prefix=prefix, suffix=suffix):
-                    shown = records.mask_prose(prefix + body + suffix + "=" + value)
+                    shown = redaction_prose.mask_prose(prefix + body + suffix + "=" + value)
                     self.assertNotIn(value, shown)
                     self.assertNotIn(body, shown)
                     self.assertIn("REDACTED", shown)
@@ -1194,10 +1206,10 @@ class RedactSecretsTest(unittest.TestCase):
             ("sk-" + "A" * 174, "AKIAIza", google_body),
         ):
             for clean in (
-                records.redact_secrets,
-                lambda text: records.safe_text(text, 10_000),
-                lambda text: records.redact_clip(text, 10_000),
-                records.mask_prose,
+                rows.redact_secrets,
+                lambda text: rows.safe_text(text, 10_000),
+                lambda text: rows.redact_clip(text, 10_000),
+                redaction_prose.mask_prose,
             ):
                 with self.subTest(collision=collision, clean=clean):
                     shown = clean(first + collision + body)
@@ -1213,10 +1225,10 @@ class RedactSecretsTest(unittest.TestCase):
         ):
             for length in lengths:
                 for clean in (
-                    records.redact_secrets,
-                    lambda text: records.safe_text(text, 10_000),
-                    lambda text: records.redact_clip(text, 10_000),
-                    records.mask_prose,
+                    rows.redact_secrets,
+                    lambda text: rows.safe_text(text, 10_000),
+                    lambda text: rows.redact_clip(text, 10_000),
+                    redaction_prose.mask_prose,
                 ):
                     with self.subTest(cue=cue, length=length, clean=clean):
                         raw = cue + "A" * length + "https://alice:" + password + "@example.com"
@@ -1228,10 +1240,10 @@ class RedactSecretsTest(unittest.TestCase):
         body = "Q" * 40
         raw = "github_pat_" + "A" * 75 + "aws_secret_access_key=" + body
         for clean in (
-            records.redact_secrets,
-            lambda text: records.safe_text(text, 10_000),
-            lambda text: records.redact_clip(text, 10_000),
-            records.mask_prose,
+            rows.redact_secrets,
+            lambda text: rows.safe_text(text, 10_000),
+            lambda text: rows.redact_clip(text, 10_000),
+            redaction_prose.mask_prose,
         ):
             with self.subTest(clean=clean):
                 self.assertNotIn(body, clean(raw))
@@ -1242,10 +1254,10 @@ class RedactSecretsTest(unittest.TestCase):
             for formatting in ("", "<wbr>" * 20, "\u200b" * 20):
                 raw = "SERVICE_" + formatting + prefix + body + "_TOKEN=" + value
                 for clean in (
-                    records.redact_secrets,
-                    lambda text: records.safe_text(text, 10_000),
-                    lambda text: records.redact_clip(text, 10_000),
-                    records.mask_prose,
+                    rows.redact_secrets,
+                    lambda text: rows.safe_text(text, 10_000),
+                    lambda text: rows.redact_clip(text, 10_000),
+                    redaction_prose.mask_prose,
                 ):
                     with self.subTest(prefix=prefix, formatting=formatting, clean=clean):
                         shown = clean(raw)
@@ -1257,10 +1269,10 @@ class RedactSecretsTest(unittest.TestCase):
         value = "Synthetic" + "Value123"
         raw = "TOKEN=" + "A" * 505 + "/PASSWORD=" + value
         for clean in (
-            records.redact_secrets,
-            lambda text: records.safe_text(text, 10_000),
-            lambda text: records.redact_clip(text, 10_000),
-            records.mask_prose,
+            rows.redact_secrets,
+            lambda text: rows.safe_text(text, 10_000),
+            lambda text: rows.redact_clip(text, 10_000),
+            redaction_prose.mask_prose,
         ):
             with self.subTest(clean=clean):
                 self.assertNotIn(value, clean(raw))
@@ -1268,7 +1280,7 @@ class RedactSecretsTest(unittest.TestCase):
     def test_a_rejected_span_does_not_shield_a_later_credential(self) -> None:
         # A rejected identifier must not stop the scan before a later credential.
         line = "dask-scheduler-configuration-defaults-file-name then AKIAIOSFODNN7EXAMPLE"
-        redacted = records.redact_secrets(line)
+        redacted = rows.redact_secrets(line)
         self.assertIn("AKIA…REDACTED", redacted)
         self.assertNotIn("EXAMPLE", redacted)
         self.assertIn("dask-scheduler-configuration-defaults-file-name", redacted)
@@ -1277,18 +1289,18 @@ class RedactSecretsTest(unittest.TestCase):
         lead = "dask-" + "word-" * 35 + "ab-"
         fake_body = "A" * 95
         raw = lead + "sk-ant-api03-" + fake_body
-        outer = records._SECRET_RE.search(raw)
+        outer = redaction_patterns._SECRET_RE.search(raw)
         self.assertIsNotNone(outer)
         assert outer is not None
         nested = raw.index("sk-ant-")
         self.assertLess(outer.start(), nested)
         self.assertLess(nested, outer.end())
-        self.assertIsNone(records._mark_secret(outer))
+        self.assertIsNone(headers._mark_secret(outer))
         for clean in (
-            records.redact_secrets,
-            lambda text: records.safe_text(text, 10_000),
-            lambda text: records.redact_clip(text, 10_000),
-            records.mask_prose,
+            rows.redact_secrets,
+            lambda text: rows.safe_text(text, 10_000),
+            lambda text: rows.redact_clip(text, 10_000),
+            redaction_prose.mask_prose,
         ):
             with self.subTest(clean=clean):
                 result = clean(raw)
@@ -1303,7 +1315,7 @@ class RedactSecretsTest(unittest.TestCase):
         for scheme in ("redis", "rediss", "postgres", "postgresql", "mysql", "mongodb", "amqp"):
             with self.subTest(scheme=scheme):
                 line = f"connect {scheme}://:NOTAREALPASSWORD@db.example:6379/0"
-                redacted = records.redact_secrets(line)
+                redacted = rows.redact_secrets(line)
                 self.assertNotIn("NOTAREALPASSWORD", redacted)
                 self.assertEqual(
                     f"connect {scheme}://…REDACTED@db.example:6379/0",
@@ -1318,7 +1330,7 @@ class RedactSecretsTest(unittest.TestCase):
         line = "redis://someone:NOTAREALPASSWORD@db.example:6379/0"
         for clip in range(line.index(":", 8) + 2, line.index("@") + 2):
             with self.subTest(clip=clip):
-                redacted = records.redact_secrets(line[:clip])
+                redacted = rows.redact_secrets(line[:clip])
                 self.assertIn("REDACTED", redacted)
                 self.assertNotIn("NOTAREALPASSWORD"[: clip - 16], redacted)
 
@@ -1334,7 +1346,7 @@ class RedactSecretsTest(unittest.TestCase):
             ("ssh url", "ssh://git@github.com/o/r.git beside http://127.0.0.1:4553"),
         ):
             with self.subTest(name=name):
-                self.assertEqual(text, records.redact_secrets(text))
+                self.assertEqual(text, rows.redact_secrets(text))
 
     def test_a_line_break_inside_a_key_leaves_its_tail_beside_the_marker(self) -> None:
         # The residual, pinned rather than described. A line break through the
@@ -1348,7 +1360,7 @@ class RedactSecretsTest(unittest.TestCase):
         for brk in ("\n", "\r", "\u2028"):
             with self.subTest(brk=repr(brk)):
                 split = "sk-ant-api03-" + "A" * 40 + brk + "B" * 75
-                published = records.safe_text(f"rotate {split} now", 400)
+                published = rows.safe_text(f"rotate {split} now", 400)
                 self.assertIn("sk-ant-…REDACTED", published)
                 self.assertEqual(75, published.count("B"))
                 self.assertNotIn("A" * 4, published, "the head in front of the break redacts")
@@ -1359,7 +1371,7 @@ class RedactSecretsTest(unittest.TestCase):
         # them instruction. The cap is the vendor's own longest key, so what a
         # run past it can cost is bounded.
         run = "sk-ant-oat01-" + "A" * 40 + "-then" * 40
-        redacted = records.redact_secrets(run)
+        redacted = rows.redact_secrets(run)
         self.assertIn("sk-ant-…REDACTED", redacted)
         # `sk-ant-` plus the 110-character cap is the most one match can eat, so
         # everything past it stands. Without the cap the whole run was one match.
@@ -1384,7 +1396,7 @@ class RedactSecretsTest(unittest.TestCase):
             ("linear", "lin_api_" + "Z" * 40),
         ):
             with self.subTest(shape=name):
-                redacted = records.redact_secrets(f"rotate {fake} today")
+                redacted = rows.redact_secrets(f"rotate {fake} today")
                 self.assertTrue(redacted.startswith("rotate "))
                 self.assertTrue(
                     redacted.endswith("\u2026REDACTED today"),
@@ -1400,7 +1412,7 @@ class RedactSecretsTest(unittest.TestCase):
         key = "sk-ant-api03-" + "Z" * 95
         for lead in range(110, 141):
             with self.subTest(lead=lead):
-                published = records.safe_text("x" * lead + " " + key, 140)
+                published = rows.safe_text("x" * lead + " " + key, 140)
                 self.assertNotIn("Z", published)
                 self.assertTrue(
                     published.endswith("sk-ant-…REDACTED"),
@@ -1414,7 +1426,7 @@ class RedactSecretsTest(unittest.TestCase):
         # redacted and the whole key went out behind it.
         body = "\n".join(["L" * 64] * 6)
         pem = f"-----BEGIN RSA PRIVATE KEY-----\n{body}\n-----END RSA PRIVATE KEY-----"
-        published = records.safe_text(pem, 600)
+        published = rows.safe_text(pem, 600)
         self.assertEqual("-----BEGIN …REDACTED", published)
 
     def test_an_indented_pem_body_does_not_survive_either(self) -> None:
@@ -1431,7 +1443,7 @@ class RedactSecretsTest(unittest.TestCase):
                     f"{pad}-----BEGIN RSA PRIVATE KEY-----\n{body}\n"
                     f"{pad}-----END RSA PRIVATE KEY-----"
                 )
-                published = records.safe_text(pem, 600)
+                published = rows.safe_text(pem, 600)
                 self.assertNotIn("L" * 16, published)
                 self.assertIn("…REDACTED", published)
 
@@ -1442,14 +1454,14 @@ class RedactSecretsTest(unittest.TestCase):
         line = "-----BEGIN RSA PRIVATE KEY----- appears in the documentation for it"
         self.assertEqual(
             "-----BEGIN …REDACTED appears in the documentation for it",
-            records.redact_secrets(line),
+            rows.redact_secrets(line),
         )
 
     def test_readers_can_follow_the_tutorial_between_two_key_delimiters(self) -> None:
         begin = "-" * 5 + "BEGIN RSA PRIVATE KEY" + "-" * 5
         instructions = "marks the start of the file. The last line is"
         line = "Look for " + begin + " " + instructions + " " + begin.replace("BEGIN", "END")
-        self.assertTrue(instructions in records.redact_secrets(line))
+        self.assertTrue(instructions in rows.redact_secrets(line))
 
     def test_a_bare_forty_character_run_is_not_an_aws_secret(self) -> None:
         # The cue is what makes the shape decidable. Without it a git SHA, a
@@ -1461,7 +1473,7 @@ class RedactSecretsTest(unittest.TestCase):
             ("a cue with no value behind it", "set aws_secret_access_key from the vault"),
         ):
             with self.subTest(name=name):
-                self.assertEqual(text, records.redact_secrets(text))
+                self.assertEqual(text, rows.redact_secrets(text))
 
     def test_a_credential_is_redacted_before_the_line_is_bounded(self) -> None:
         # Bounding first would publish the head of the key: a hundred characters
@@ -1471,7 +1483,7 @@ class RedactSecretsTest(unittest.TestCase):
         # What bounding first would have published: the cap falls inside the key.
         self.assertIn("S" * 20, line[: records.LAST_PROMPT_CAP_CHARS])
 
-        bounded = records.safe_text(line, records.LAST_PROMPT_CAP_CHARS)
+        bounded = rows.safe_text(line, records.LAST_PROMPT_CAP_CHARS)
         self.assertIn("sk-ant-…REDACTED", bounded)
         self.assertNotIn("S", bounded)
         self.assertLessEqual(len(bounded), records.LAST_PROMPT_CAP_CHARS)
@@ -1486,14 +1498,14 @@ class RedactSecretsTest(unittest.TestCase):
         # The literal gate is an optimization, and an optimization in front of a
         # security filter is a way to ship a measured shape switched off. Each
         # alternative gets a fake here, so a shape added without a hint fails.
-        listed = {name for name, _, _, _ in records._SECRET_SHAPES}
+        listed = {name for name, _, _, _ in redaction_patterns._SECRET_SHAPES}
         covered = set()
         for _name, fake, expected in self.FAKES:
-            match = records._SECRET_RE.search(fake)
+            match = redaction_patterns._SECRET_RE.search(fake)
             assert match is not None
             covered.add(match.lastgroup)
             with self.subTest(shape=match.lastgroup):
-                self.assertEqual(expected, records.redact_secrets(fake))
+                self.assertEqual(expected, rows.redact_secrets(fake))
         self.assertEqual(listed, covered)
 
 
@@ -1604,7 +1616,7 @@ class KeyAssignmentAdmissionTest(unittest.TestCase):
                             self.assertIn("column123", clean(text))
 
     def test_a_control_before_an_uppercase_key_keeps_its_word_boundary(self) -> None:
-        self.assertEqual("s ORT_KEY=…REDACTED", records.safe_text("s\x00ORT_KEY=column123", 1000))
+        self.assertEqual("s ORT_KEY=…REDACTED", rows.safe_text("s\x00ORT_KEY=column123", 1000))
 
     def test_formatting_inside_an_ordinary_key_keeps_its_own_credentials_private(self) -> None:
         value = "Synthetic" + "Credential123"
@@ -1612,13 +1624,13 @@ class KeyAssignmentAdmissionTest(unittest.TestCase):
             for credential in ("password\x00=" + value, "--password\x00" + value):
                 text = "s" + markup.format(credential) + "ort_k<wbr>ey: column123"
                 with self.subTest(markup=markup, credential=credential):
-                    self.assertNotIn(value, records.safe_text(text, 1000))
-                    self.assertNotIn(value, records.mask_prose(text))
+                    self.assertNotIn(value, rows.safe_text(text, 1000))
+                    self.assertNotIn(value, redaction_prose.mask_prose(text))
 
     def test_oversized_markup_with_controls_stays_fully_masked(self) -> None:
         text = "\x00" + "<a " * 5462 + "sort_key: column123"
-        self.assertEqual([], records._ordinary_key_name_spans(text))
-        self.assertEqual("…REDACTED", records.mask_prose(text))
+        self.assertEqual([], rows._ordinary_key_name_spans(text))
+        self.assertEqual("…REDACTED", redaction_prose.mask_prose(text))
 
     def test_a_long_invisible_run_keeps_an_ordinary_key_readable(self) -> None:
         for hidden in ("\u200b", "\u200c"):
@@ -1699,20 +1711,20 @@ class HiddenCharactersInsideACredentialTest(unittest.TestCase):
 
     def assert_masked(self, text: str, survivor: str) -> None:
         for name, published in (
-            ("redact_secrets", records.redact_secrets(text)),
-            ("safe_text", records.safe_text(text, 4_000)),
+            ("redact_secrets", rows.redact_secrets(text)),
+            ("safe_text", rows.safe_text(text, 4_000)),
         ):
             with self.subTest(via=name):
                 self.assertNotIn(survivor, published)
-                self.assertIn(records.SECRET_MARKER, published)
+                self.assertIn(redaction_patterns.SECRET_MARKER, published)
 
     def test_every_html_comment_form_keeps_a_split_key_private_and_prose_intact(self) -> None:
         for form in ("<!-->", "<!--->", "<!-- x --!>", "<!x>", "<?x>", "</ x>", "<!>"):
             with self.subTest(form=form):
                 self.assert_masked(_key(form), "A" * 5)
                 ordinary = f"ordinary{form}words remain readable"
-                self.assertEqual(ordinary, records.redact_secrets(ordinary))
-                self.assertEqual(ordinary, records.safe_text(ordinary, 4_000))
+                self.assertEqual(ordinary, rows.redact_secrets(ordinary))
+                self.assertEqual(ordinary, rows.safe_text(ordinary, 4_000))
 
     def test_the_remaining_default_ignorables_keep_split_keys_private_and_prose_intact(
         self,
@@ -1732,8 +1744,8 @@ class HiddenCharactersInsideACredentialTest(unittest.TestCase):
                 hidden = chr(point)
                 self.assert_masked(_key(hidden), "A" * 5)
                 ordinary = f"ordinary{hidden}words remain readable"
-                self.assertEqual(ordinary, records.redact_secrets(ordinary))
-                self.assertEqual(ordinary, records.safe_text(ordinary, 4_000))
+                self.assertEqual(ordinary, rows.redact_secrets(ordinary))
+                self.assertEqual(ordinary, rows.safe_text(ordinary, 4_000))
 
     def test_a_hidden_character_in_curl_or_its_user_flag_keeps_the_password_private(self) -> None:
         password = "Synthetic" + "Password123"
@@ -1752,18 +1764,20 @@ class HiddenCharactersInsideACredentialTest(unittest.TestCase):
             "cu<!-->rl\x00-u user:" + value,
         ):
             with self.subTest(text=text):
-                self.assertNotIn(value, records.safe_text(text, 4_000))
-                self.assertIn(records.SECRET_MARKER, records.safe_text(text, 4_000))
+                self.assertNotIn(value, rows.safe_text(text, 4_000))
+                self.assertIn(redaction_patterns.SECRET_MARKER, rows.safe_text(text, 4_000))
 
     def test_control_bearing_text_is_fully_redacted_only_once_before_it_is_bounded(self) -> None:
         text = "\x1b[32mordinary status\x1b[0m " * 80
-        with mock.patch.object(rows, "_redaction_spans", wraps=records._redaction_spans) as scan:
-            self.assertEqual(" [32mordinary status [0m " * 80, records.safe_text(text, 4_000))
+        with mock.patch.object(
+            rows, "_redaction_spans", wraps=recognition._redaction_spans
+        ) as scan:
+            self.assertEqual(" [32mordinary status [0m " * 80, rows.safe_text(text, 4_000))
         self.assertEqual(1, scan.call_count)
         with mock.patch.object(
             rows, "_ordinary_key_name_spans", side_effect=AssertionError("no key name")
         ):
-            self.assertEqual(" [32mordinary status [0m " * 80, records.safe_text(text, 4_000))
+            self.assertEqual(" [32mordinary status [0m " * 80, rows.safe_text(text, 4_000))
 
     def test_a_hidden_character_inside_a_key_body_masks_the_whole_key(self) -> None:
         for hidden in self.HIDDEN + self.MARKUP:
@@ -1794,7 +1808,7 @@ class HiddenCharactersInsideACredentialTest(unittest.TestCase):
         self.assertGreater(len(format_chars), 150)
         for char in format_chars:
             with self.subTest(code_point=f"U+{ord(char):04X}"):
-                self.assertNotIn("A" * 5, records.redact_secrets(_key(char)))
+                self.assertNotIn("A" * 5, rows.redact_secrets(_key(char)))
 
     def test_every_control_that_is_not_a_line_break_is_seen_through(self) -> None:
         controls = [chr(cp) for cp in (*range(0x20), *range(0x7F, 0xA0))]
@@ -1821,24 +1835,26 @@ class HiddenCharactersInsideACredentialTest(unittest.TestCase):
             "the token\u200d is fine and the key\u200c: next",
         ):
             with self.subTest(text=text):
-                self.assertEqual(text, records.redact_secrets(text))
-                self.assertEqual(text, records.safe_text(text, 4_000))
+                self.assertEqual(text, rows.redact_secrets(text))
+                self.assertEqual(text, rows.safe_text(text, 4_000))
 
     def test_the_text_around_a_masked_key_keeps_its_joiners(self) -> None:
         persian = "\u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645"
         emoji = "\U0001f468\u200d\U0001f4bb"
         text = f"{persian} rotate {_key(chr(0x2060))} {emoji}"
-        expected = f"{persian} rotate sk-ant-{records.SECRET_MARKER} {emoji}"
-        self.assertEqual(expected, records.redact_secrets(text))
-        self.assertEqual(expected, records.safe_text(text, 4_000))
+        expected = f"{persian} rotate sk-ant-{redaction_patterns.SECRET_MARKER} {emoji}"
+        self.assertEqual(expected, rows.redact_secrets(text))
+        self.assertEqual(expected, rows.safe_text(text, 4_000))
 
     def test_long_text_with_a_joiner_is_read_rather_than_withheld(self) -> None:
         lead = "x " * 9_000
         emoji = "\U0001f468\u200d\U0001f4bb"
         text = f"{lead}{emoji} rotate {_key(chr(0x200D))} <!-- done -->"
-        published = records.redact_secrets(text)
+        published = rows.redact_secrets(text)
         self.assertTrue(published.startswith(lead + emoji))
-        self.assertTrue(published.endswith(f"sk-ant-{records.SECRET_MARKER} <!-- done -->"))
+        self.assertTrue(
+            published.endswith(f"sk-ant-{redaction_patterns.SECRET_MARKER} <!-- done -->")
+        )
 
     def test_a_comment_and_a_tag_are_read_in_document_order(self) -> None:
         # Overlapping spans once merged into one, and the merge took the visible text between them
@@ -1850,11 +1866,11 @@ class HiddenCharactersInsideACredentialTest(unittest.TestCase):
             f'<!-- <b title=" -->sk-ant-<wbr>{body}">',
         ):
             with self.subTest(text=text[:40]):
-                self.assertNotIn("A" * 5, records.redact_secrets(text))
+                self.assertNotIn("A" * 5, rows.redact_secrets(text))
 
     def test_an_unclosed_comment_hides_nothing_from_the_view(self) -> None:
         # An opener nothing closes is literal text, so a tag after it is still formatting.
-        self.assertNotIn("A" * 5, records.redact_secrets(f"<!-- sk-ant-<wbr>api03-{'A' * 95}"))
+        self.assertNotIn("A" * 5, rows.redact_secrets(f"<!-- sk-ant-<wbr>api03-{'A' * 95}"))
 
     SEPARATORS: ClassVar[tuple[str, ...]] = (
         "\u200b",
@@ -1869,8 +1885,8 @@ class HiddenCharactersInsideACredentialTest(unittest.TestCase):
 
     def assert_no_body(self, text: str, runs: tuple[str, ...], tail: str) -> None:
         for name, published in (
-            ("redact_secrets", records.redact_secrets(text)),
-            ("safe_text", records.safe_text(text, 4_000)),
+            ("redact_secrets", rows.redact_secrets(text)),
+            ("safe_text", rows.safe_text(text, 4_000)),
         ):
             with self.subTest(via=name):
                 for run in runs:
@@ -1924,7 +1940,7 @@ class HiddenCharactersInsideACredentialTest(unittest.TestCase):
         for control in ("\x01", "\x1b", "\x7f", "\x9b"):
             with self.subTest(control=repr(control)):
                 key = "sk-ant-api03-" + "A" * 40 + control + "B" * 55
-                masked = records.mask_prose(f"rotate {key} now")
+                masked = redaction_prose.mask_prose(f"rotate {key} now")
                 self.assertNotIn("B" * 20, masked)
                 self.assertNotIn("A" * 20, masked)
                 self.assertTrue(masked.endswith(" now"))
@@ -1938,11 +1954,13 @@ class HiddenCharactersInsideACredentialTest(unittest.TestCase):
             ),
             (
                 "\x1b[1;32m12 passed\x1b[0m in 0.4s\x07 then token=next and \x7fdone",
-                "[1;32m12 passed [0m in 0.4s then token=" + records.SECRET_MARKER + " and done",
+                "[1;32m12 passed [0m in 0.4s then token="
+                + redaction_patterns.SECRET_MARKER
+                + " and done",
             ),
         ):
             with self.subTest(coloured=coloured[:12]):
-                self.assertEqual(expected, records.mask_prose(coloured))
+                self.assertEqual(expected, redaction_prose.mask_prose(coloured))
 
     def test_safe_text_turns_the_added_invisible_characters_into_spaces(self) -> None:
         # What a reader sees: C1 controls, the Arabic letter mark and the Unicode line and
@@ -1950,7 +1968,7 @@ class HiddenCharactersInsideACredentialTest(unittest.TestCase):
         # already did. Joiners, selectors and the soft hyphen are left for the text that uses them.
         for char in ("\x80", "\x85", "\x9f", "\u061c", "\u2028", "\u2029"):
             with self.subTest(code_point=f"U+{ord(char):04X}"):
-                self.assertEqual("a b", records.safe_text(f"a{char}b", 40))
+                self.assertEqual("a b", rows.safe_text(f"a{char}b", 40))
 
     def test_a_hidden_boundary_keeps_cued_values_private_even_after_a_credential_prefix(
         self,
@@ -1960,9 +1978,9 @@ class HiddenCharactersInsideACredentialTest(unittest.TestCase):
                 body = "Synthetic" + "Secret42"
                 raw = "word" + separator + prefix + separator + "KEY=" + body
                 for clean in (
-                    records.redact_secrets,
-                    lambda text: records.safe_text(text, 10_000),
-                    lambda text: records.redact_clip(text, 10_000),
+                    rows.redact_secrets,
+                    lambda text: rows.safe_text(text, 10_000),
+                    lambda text: rows.redact_clip(text, 10_000),
                 ):
                     with self.subTest(separator=separator, prefix=prefix, clean=clean):
                         shown = clean(raw)
@@ -1972,7 +1990,7 @@ class HiddenCharactersInsideACredentialTest(unittest.TestCase):
 
 def mask(line: str) -> str:
     """A command line masked the way a check line is: shell words, one by one."""
-    return " ".join(records.mask_words(shlex.split(line)))
+    return " ".join(redaction_words.mask_words(shlex.split(line)))
 
 
 class ScrubValuesTest(unittest.TestCase):
@@ -1989,7 +2007,7 @@ class ScrubValuesTest(unittest.TestCase):
             with self.subTest(text=text):
                 out = records.scrub_values(text, ["FakePass99"], prose=True)
                 self.assertNotIn("FakePass99", out)
-                self.assertIn(records.SECRET_MARKER, out)
+                self.assertIn(redaction_patterns.SECRET_MARKER, out)
 
     def test_a_password_quoted_as_user_colon_password_is_scrubbed_in_prose(self) -> None:
         for text in (
@@ -2040,7 +2058,7 @@ class ScrubValuesTest(unittest.TestCase):
         words = shlex.split("docker run --rm -u 1000:1000 img pytest -q")
         self.assertEqual(
             "1000 passed in 2s",
-            records.scrub_values("1000 passed in 2s", records.masked_values(words)),
+            records.scrub_values("1000 passed in 2s", redaction_words.masked_values(words)),
         )
 
     def test_the_explanation_keeps_words_that_name_no_credential(self) -> None:
@@ -2163,15 +2181,17 @@ def _one_at_a_time_scrub(text: str, values: list[str], *, prose: bool = False) -
     # `curl -u alice:<password>` is the shape that leaked there.
     before = r"(?<![\w./@+\-])"
     for spelling in sorted(spellings, key=len, reverse=True):
-        text = re.sub(rf"{before}{re.escape(spelling)}{after}", records.SECRET_MARKER, text)
+        text = re.sub(
+            rf"{before}{re.escape(spelling)}{after}", redaction_patterns.SECRET_MARKER, text
+        )
         text = re.sub(
             rf"(?<!{boundary})(-[pP]){re.escape(spelling)}{after}",
-            lambda match: match[1] + records.SECRET_MARKER,
+            lambda match: match[1] + redaction_patterns.SECRET_MARKER,
             text,
         )
         text = re.sub(
             rf"((?:[A-Za-z][A-Za-z0-9+.-]*://)?[^\s:/@'\"]+:){re.escape(spelling)}(@)",
-            lambda match: match[1] + records.SECRET_MARKER + match[2],
+            lambda match: match[1] + redaction_patterns.SECRET_MARKER + match[2],
             text,
         )
     return text
@@ -2223,7 +2243,7 @@ class ScrubManyValuesTest(unittest.TestCase):
             for prose in (False, True):
                 with self.subTest(value=value, prose=prose):
                     out = records.scrub_values(f"the token is {value} ok", [value], prose=prose)
-                    self.assertEqual(f"the token is {records.SECRET_MARKER} ok", out)
+                    self.assertEqual(f"the token is {redaction_patterns.SECRET_MARKER} ok", out)
 
     def test_two_distinct_masked_values_touching_are_both_masked(self) -> None:
         for values, text in (
@@ -2237,7 +2257,7 @@ class ScrubManyValuesTest(unittest.TestCase):
                     out = records.scrub_values(text, values, prose=prose)
                     for value in values:
                         self.assertNotIn(value, out)
-                    self.assertIn(records.SECRET_MARKER, out)
+                    self.assertIn(redaction_patterns.SECRET_MARKER, out)
 
     def test_two_masked_values_joined_by_a_colon_or_after_a_password_flag_are_all_masked(
         self,
@@ -2310,7 +2330,7 @@ class ScrubManyValuesTest(unittest.TestCase):
 
     def test_a_value_that_prefixes_another_leaves_no_tail(self) -> None:
         out = records.scrub_values("a abcdef b", ["abcd", "abcdef"])
-        self.assertEqual(f"a {records.SECRET_MARKER} b", out)
+        self.assertEqual(f"a {redaction_patterns.SECRET_MARKER} b", out)
 
     def test_a_scrub_over_512_values_is_fast(self) -> None:
         if sys.gettrace() is not None or "coverage" in sys.modules:
@@ -2327,7 +2347,7 @@ class ScrubManyValuesTest(unittest.TestCase):
 
     def test_a_value_of_regex_syntax_is_matched_literally(self) -> None:
         out = records.scrub_values("x a.b*c+d(e z", ["a.b*c+d(e", "(((("])
-        self.assertEqual(f"x {records.SECRET_MARKER} z", out)
+        self.assertEqual(f"x {redaction_patterns.SECRET_MARKER} z", out)
 
 
 def _spellings_before_the_budget(values: list[str]) -> set[str]:
@@ -2353,7 +2373,7 @@ def _scrub_before_the_budget(text: str, values: list[str], *, prose: bool = Fals
 
     Kept as the reference the new scrub must never leave more of a value visible than.
     """
-    marker = records.SECRET_MARKER
+    marker = redaction_patterns.SECRET_MARKER
     spellings = _spellings_before_the_budget(values)
 
     def patterns(found: set[str]) -> tuple[re.Pattern[str], ...]:
@@ -2428,7 +2448,8 @@ class AHostileScrubFailsClosedTest(unittest.TestCase):
                 self.assertTrue(result.complete)
                 self.assertEqual([], [value for value in values if value in result.text])
                 self.assertEqual(
-                    "tried " + ":".join([records.SECRET_MARKER] * count) + " on it", result.text
+                    "tried " + ":".join([redaction_patterns.SECRET_MARKER] * count) + " on it",
+                    result.text,
                 )
 
     def test_a_person_whose_chain_ends_inside_a_file_name_sees_the_end_of_it_and_no_more(
@@ -2442,12 +2463,13 @@ class AHostileScrubFailsClosedTest(unittest.TestCase):
         result = records.scrub(text, values, prose=True)
         self.assertTrue(result.complete)
         self.assertEqual(
-            "x " + ":".join([records.SECRET_MARKER] * 39 + values[39:]) + ".py y", result.text
+            "x " + ":".join([redaction_patterns.SECRET_MARKER] * 39 + values[39:]) + ".py y",
+            result.text,
         )
 
     def test_a_person_whose_explanation_puts_a_colon_after_a_value_sees_it_hidden(self) -> None:
         values = ["FakePass99", "FakeV01x", "FakeV02x", "FakeV03x"]
-        marker = records.SECRET_MARKER
+        marker = redaction_patterns.SECRET_MARKER
         for text, expected in (
             ("it connected with FakePass99:5432 then", f"it connected with {marker}:5432 then"),
             ("it read FakePass99:src first", f"it read {marker}:src first"),
@@ -2466,7 +2488,7 @@ class AHostileScrubFailsClosedTest(unittest.TestCase):
     def test_a_person_never_sees_more_of_a_value_than_the_scrub_before_the_budget_showed(
         self,
     ) -> None:
-        marker = records.SECRET_MARKER
+        marker = redaction_patterns.SECRET_MARKER
         rng = random.Random(5018)
         for colon_values in (False, True):
             alphabet = "ab1!.-/:'" if colon_values else "ab1!.-/'"
@@ -2511,8 +2533,8 @@ class AHostileScrubFailsClosedTest(unittest.TestCase):
             calls = passes.call_count
             plain = records.scrub_values(text, values, prose=True)
         self.assertFalse(result.complete)
-        self.assertEqual(records.SECRET_MARKER, result.text)
-        self.assertEqual(records.SECRET_MARKER, plain)
+        self.assertEqual(redaction_patterns.SECRET_MARKER, result.text)
+        self.assertEqual(redaction_patterns.SECRET_MARKER, plain)
         # Four passes over a 1 MiB reply is about 1.2 s; sixteen were silent and unbounded in cost.
         self.assertEqual(4, calls)
 
@@ -2544,8 +2566,8 @@ class AHostileScrubFailsClosedTest(unittest.TestCase):
                     plain = records.scrub_values("ran it ok", values)
                 self.assertEqual([], sources)
                 self.assertFalse(result.complete)
-                self.assertEqual(records.SECRET_MARKER, result.text)
-                self.assertEqual(records.SECRET_MARKER, plain)
+                self.assertEqual(redaction_patterns.SECRET_MARKER, result.text)
+                self.assertEqual(redaction_patterns.SECRET_MARKER, plain)
 
     def test_the_ordinary_press_at_the_budget_still_compiles_and_hides_its_values(self) -> None:
         # 4,096 values of 32 characters is the largest ordinary press, and its spellings weigh
@@ -2556,7 +2578,7 @@ class AHostileScrubFailsClosedTest(unittest.TestCase):
         with _counted_compiles() as sources:
             result = records.scrub(f"ran with {values[3]} ok", values, prose=True)
         self.assertTrue(result.complete)
-        self.assertEqual(f"ran with {records.SECRET_MARKER} ok", result.text)
+        self.assertEqual(f"ran with {redaction_patterns.SECRET_MARKER} ok", result.text)
         self.assertLessEqual(len(sources), 10)
         self.assertLessEqual(sum(map(len, sources)), 20 * records.SCRUB_SPELLING_MASS_MAX)
 
@@ -2589,7 +2611,7 @@ class AHostileScrubFailsClosedTest(unittest.TestCase):
                     sys.setrecursionlimit(original)
                 self.assertEqual([], sources)
                 self.assertFalse(result.complete)
-                self.assertEqual(records.SECRET_MARKER, result.text)
+                self.assertEqual(redaction_patterns.SECRET_MARKER, result.text)
 
     def test_values_nested_forty_deep_are_searched_and_forty_one_are_withheld(self) -> None:
         def chain(depth: int) -> list[str]:
@@ -2609,12 +2631,15 @@ class AHostileScrubFailsClosedTest(unittest.TestCase):
         searched = chain(records._TRIE_DEPTH_MAX)
         result = records.scrub(f"saw {searched[-1]} and {searched[0]} ok", searched)
         self.assertEqual(
-            records.Scrubbed(f"saw {records.SECRET_MARKER} and {records.SECRET_MARKER} ok", True),
+            records.Scrubbed(
+                f"saw {redaction_patterns.SECRET_MARKER} and {redaction_patterns.SECRET_MARKER} ok",
+                True,
+            ),
             result,
         )
         deeper = chain(records._TRIE_DEPTH_MAX + 1)
         self.assertEqual(
-            records.Scrubbed(records.SECRET_MARKER, False),
+            records.Scrubbed(redaction_patterns.SECRET_MARKER, False),
             records.scrub(f"saw {deeper[0]}", deeper),
         )
         self.assertEqual(40, records._TRIE_DEPTH_MAX)
@@ -2628,14 +2653,16 @@ class AHostileScrubFailsClosedTest(unittest.TestCase):
         with _counted_compiles() as sources:
             result = records.scrub(f"saw {values[0]} ok", values)
         self.assertEqual([], sources)
-        self.assertEqual(records.Scrubbed(records.SECRET_MARKER, False), result)
+        self.assertEqual(records.Scrubbed(redaction_patterns.SECRET_MARKER, False), result)
 
     def test_values_at_the_first_character_cap_are_searched_and_gated(self) -> None:
         # One first character short of the cap: the shell-quoted forms lead with `'`.
         cap = records._ROOT_FANOUT_MAX
         values = [chr(0x4E00 + i) + "abc" for i in range(cap - 1)]
         text = "密码 " + " ".join(values[::7]) + " 密码"
-        expected = "密码 " + " ".join([records.SECRET_MARKER] * len(values[::7])) + " 密码"
+        expected = (
+            "密码 " + " ".join([redaction_patterns.SECRET_MARKER] * len(values[::7])) + " 密码"
+        )
         self.assertEqual(records.Scrubbed(expected, True), records.scrub(text, values))
         # Every start pattern asks for a first character before it tries the root, so a position
         # that cannot begin a value costs one set test, not one trial per branch.
@@ -2666,7 +2693,9 @@ class AHostileScrubFailsClosedTest(unittest.TestCase):
         values = ["FakeV01x", "FakeV02x", "FakeV03x", "FakeV04x"]
         result = records.scrub("auth " + ":".join(values) + " failed", values)
         self.assertEqual(
-            records.Scrubbed("auth " + ":".join([records.SECRET_MARKER] * 4) + " failed", True),
+            records.Scrubbed(
+                "auth " + ":".join([redaction_patterns.SECRET_MARKER] * 4) + " failed", True
+            ),
             result,
         )
 
@@ -2674,7 +2703,9 @@ class AHostileScrubFailsClosedTest(unittest.TestCase):
         values = ["Tok" + "a" * count for count in range(1, 30)]
         result = records.scrub("x " + values[-1] + "b and " + values[-1] + " y", values)
         self.assertTrue(result.complete)
-        self.assertEqual("x " + values[-1] + "b and " + records.SECRET_MARKER + " y", result.text)
+        self.assertEqual(
+            "x " + values[-1] + "b and " + redaction_patterns.SECRET_MARKER + " y", result.text
+        )
 
 
 class _CountedInner:
@@ -2704,7 +2735,9 @@ def _old_mask_runs(text: str, spellings: tuple[str, ...], *, prose: bool) -> str
     after = rf"(?![{word}@+\-]|[./][{word}/])" if prose else rf"(?![{word}./@+\-])"
     run = re.compile(rf"{before}(?>(?:{alternation}){{2,}}){after}")
     inner = re.compile(rf"(?:{alternation})")
-    return run.sub(lambda match: records._mask_run(match[0], inner, records.SECRET_MARKER), text)
+    return run.sub(
+        lambda match: records._mask_run(match[0], inner, redaction_patterns.SECRET_MARKER), text
+    )
 
 
 class TouchingRunsAreReadInLinearWork(unittest.TestCase):
@@ -2727,7 +2760,7 @@ class TouchingRunsAreReadInLinearWork(unittest.TestCase):
             patterns.run_starts,
             counted,
             patterns.after,
-            records.SECRET_MARKER,
+            redaction_patterns.SECRET_MARKER,
         )
         return counted.calls
 
@@ -2818,7 +2851,7 @@ class TouchingRunsAreReadInLinearWork(unittest.TestCase):
                                 patterns.run_starts,
                                 patterns.inner,
                                 patterns.after,
-                                records.SECRET_MARKER,
+                                redaction_patterns.SECRET_MARKER,
                             ),
                         )
                     compared += 1
@@ -2836,7 +2869,7 @@ def _scrub_on_main(  # noqa: C901, PLR0911 - a frozen copy keeps the shape it wa
     Kept as the reference the scrub must never leave more of a value visible than, on realistic
     and credential-shaped corpora.
     """
-    marker = records.SECRET_MARKER
+    marker = redaction_patterns.SECRET_MARKER
     spellings = set().union(*map(records._spellings, values))
     if not spellings:
         return text
@@ -2987,7 +3020,7 @@ class AnEscapeOrANonAsciiLetterShieldsNoValueTest(unittest.TestCase):
                     )
 
     def test_a_masked_value_after_a_colour_code_is_hidden_and_the_code_is_kept(self) -> None:
-        m = records.SECRET_MARKER
+        m = redaction_patterns.SECRET_MARKER
         self.assert_scrubs(
             ["FakePass99"],
             (
@@ -3000,7 +3033,7 @@ class AnEscapeOrANonAsciiLetterShieldsNoValueTest(unittest.TestCase):
         )
 
     def test_a_masked_value_after_a_literal_newline_or_tab_escape_is_hidden(self) -> None:
-        m = records.SECRET_MARKER
+        m = redaction_patterns.SECRET_MARKER
         self.assert_scrubs(
             ["FakePass99"],
             (
@@ -3012,7 +3045,7 @@ class AnEscapeOrANonAsciiLetterShieldsNoValueTest(unittest.TestCase):
         )
 
     def test_a_masked_value_beside_a_non_ascii_letter_is_hidden(self) -> None:
-        m = records.SECRET_MARKER
+        m = redaction_patterns.SECRET_MARKER
         self.assert_scrubs(
             ["FakeV01x", "FakeV02x"],
             (
@@ -3027,7 +3060,7 @@ class AnEscapeOrANonAsciiLetterShieldsNoValueTest(unittest.TestCase):
         )
 
     def test_a_second_password_flag_after_a_colon_is_hidden(self) -> None:
-        m = records.SECRET_MARKER
+        m = redaction_patterns.SECRET_MARKER
         self.assert_scrubs(
             ["FakeV01x", "FakeV02x"],
             (
@@ -3039,7 +3072,7 @@ class AnEscapeOrANonAsciiLetterShieldsNoValueTest(unittest.TestCase):
     def test_a_masked_value_after_a_long_or_three_byte_or_eight_bit_escape_is_hidden(self) -> None:
         # A 24-bit foreground and background in one SGR runs to 33 parameter bytes, SS3 (`\x1bO`)
         # takes one more byte, and U+009B is CSI in one character.
-        m = records.SECRET_MARKER
+        m = redaction_patterns.SECRET_MARKER
         long_sgr = "\x1b[38;2;255;255;255;48;2;255;255;255m"
         self.assert_scrubs(
             ["FakePass99"],
@@ -3054,7 +3087,7 @@ class AnEscapeOrANonAsciiLetterShieldsNoValueTest(unittest.TestCase):
     def test_an_escape_that_ends_in_a_colon_leaves_a_userinfo_value_masked(self) -> None:
         # Only an escape whose last byte would join the value to a word is separated: a separator
         # after `:` split the userinfo head from its value.
-        m = records.SECRET_MARKER
+        m = redaction_patterns.SECRET_MARKER
         self.assert_scrubs(
             ["FakePass99"],
             (
@@ -3066,7 +3099,7 @@ class AnEscapeOrANonAsciiLetterShieldsNoValueTest(unittest.TestCase):
     def test_a_value_that_begins_with_an_escapes_last_byte_stays_hidden(self) -> None:
         # The escape's final byte is the value's first character: a separator after the escape
         # would cut the value in two and show all of it.
-        m = records.SECRET_MARKER
+        m = redaction_patterns.SECRET_MARKER
         self.assert_scrubs(
             ["FakeV99x"],
             (
@@ -3079,7 +3112,7 @@ class AnEscapeOrANonAsciiLetterShieldsNoValueTest(unittest.TestCase):
 
     def test_a_value_that_holds_an_escape_stays_hidden(self) -> None:
         # No escape is separated when a value holds one, since a separator could fall inside it.
-        m = records.SECRET_MARKER
+        m = redaction_patterns.SECRET_MARKER
         self.assert_scrubs(
             ["Fake\x1b[1mV99x"],
             (
@@ -3099,7 +3132,9 @@ class AnEscapeOrANonAsciiLetterShieldsNoValueTest(unittest.TestCase):
                     records.Scrubbed(text, True), records.scrub(text, ["FakePass99"], prose=prose)
                 )
                 masked = records.scrub(text + " FakePass99", ["FakePass99"], prose=prose)
-                self.assertEqual(records.Scrubbed(text + " " + records.SECRET_MARKER, True), masked)
+                self.assertEqual(
+                    records.Scrubbed(text + " " + redaction_patterns.SECRET_MARKER, True), masked
+                )
 
     def test_a_value_that_starts_with_the_marker_or_holds_it_stays_hidden(self) -> None:
         # The marker is held as one character while the passes run, so a value that reads into
@@ -3118,20 +3153,22 @@ class AnEscapeOrANonAsciiLetterShieldsNoValueTest(unittest.TestCase):
     def test_a_text_that_holds_every_stand_in_is_withheld(self) -> None:
         text = "".join(sorted(_NONCHARACTERS)) + " FakePass99"
         self.assertEqual(
-            records.Scrubbed(records.SECRET_MARKER, False), records.scrub(text, ["FakePass99"])
+            records.Scrubbed(redaction_patterns.SECRET_MARKER, False),
+            records.scrub(text, ["FakePass99"]),
         )
 
     def test_a_text_that_leaves_one_stand_in_free_is_withheld(self) -> None:
         # A masked value and an escape separator each need one.
         text = "".join(sorted(_NONCHARACTERS)[1:]) + " FakePass99"
         self.assertEqual(
-            records.Scrubbed(records.SECRET_MARKER, False), records.scrub(text, ["FakePass99"])
+            records.Scrubbed(redaction_patterns.SECRET_MARKER, False),
+            records.scrub(text, ["FakePass99"]),
         )
 
     def test_a_stand_in_is_never_a_character_of_a_masked_value(self) -> None:
         # Were the masked value held as U+FDD0, the next pass would read `<held>!tail` as the
         # second value and hide `!tail` too.
-        m = records.SECRET_MARKER
+        m = redaction_patterns.SECRET_MARKER
         for prose in (False, True):
             with self.subTest(prose=prose):
                 self.assertEqual(
@@ -3157,7 +3194,7 @@ class TouchingValuesAreHiddenWhicheverWasHiddenFirstTest(unittest.TestCase):
                     self.assertEqual([], [value for value in values if value in result.text])
         # The last value is part of the word `#Fake11b!!h`, as `test` is part of `test.py`; every
         # value before it is hidden.
-        m = records.SECRET_MARKER
+        m = redaction_patterns.SECRET_MARKER
         for prose in (False, True):
             self.assertEqual(
                 records.Scrubbed(f"alice:{m}{m}{m}#Fake11b!!h", True),
@@ -3170,7 +3207,7 @@ class TouchingValuesAreHiddenWhicheverWasHiddenFirstTest(unittest.TestCase):
 
     def test_a_value_right_after_a_marker_already_in_the_text_is_hidden(self) -> None:
         # The marker ends in a letter, so it once made the value after it part of a longer word.
-        m = records.SECRET_MARKER
+        m = redaction_patterns.SECRET_MARKER
         for prose in (False, True):
             with self.subTest(prose=prose):
                 self.assertEqual(
@@ -3185,7 +3222,7 @@ class TouchingValuesAreHiddenWhicheverWasHiddenFirstTest(unittest.TestCase):
     ) -> None:
         # Every pass once dropped a spelling the marker contains, so a bare `REDACTED` the first
         # pass left was never searched again and the scrub said it was complete.
-        m = records.SECRET_MARKER
+        m = redaction_patterns.SECRET_MARKER
         for prose in (False, True):
             with self.subTest(prose=prose):
                 self.assertEqual(
@@ -3296,7 +3333,7 @@ class ScrubDriversReadInLinearWorkTest(unittest.TestCase):
 
     def test_the_flag_reader_masks_exactly_what_the_flag_regex_masked(self) -> None:
         rng = random.Random(5077)
-        marker = records.SECRET_MARKER
+        marker = redaction_patterns.SECRET_MARKER
         compared = 0
         for _ in range(1_000):
             alphabet = rng.choice(("ab1:-p", "Fk9 -p", "ab:p-", "aP-p1", "\u00e9\u5bc6:a", "a!:"))
@@ -3443,20 +3480,20 @@ class IndexedScrubMatchesRegexScrubTest(unittest.TestCase):
             ("--token=https://u:", "@h.example/in/"),
         ):
             word = prefix + token + middle + suffix
-            values = records.masked_values(["deploy", word])
+            values = redaction_words.masked_values(["deploy", word])
             value = word.partition("=")[2]
             for echo in (value, body):
                 text = "posting to " + echo + " ok"
                 self.assertTrue(
                     project_context._scrubbed_tail(text, values)
-                    == "posting to " + records.SECRET_MARKER + " ok"
+                    == "posting to " + redaction_patterns.SECRET_MARKER + " ok"
                 )
                 for prose in (True, False):
                     short, indexed, _ = self.scrub_both_ways(text, values, prose=prose)
                     for result in (short, indexed):
                         self.assertTrue(result.complete)
                         self.assertTrue(
-                            result.text == "posting to " + records.SECRET_MARKER + " ok"
+                            result.text == "posting to " + redaction_patterns.SECRET_MARKER + " ok"
                         )
 
     def test_the_indexed_scrub_masks_exactly_what_the_regex_scrub_masked(self) -> None:
@@ -3601,12 +3638,12 @@ class MaskCommandTest(unittest.TestCase):
         vendor = "hf" + "_" + second
         joined = first + "/" + vendor
         for words in (["run", "FOO=" + joined], ["cmd", "--password", joined]):
-            self.assertFalse(first in " ".join(records.mask_words(words)))
-            values = records.masked_values(words)
+            self.assertFalse(first in " ".join(redaction_words.mask_words(words)))
+            values = redaction_words.masked_values(words)
             for echoed in (joined, second, joined + second):
                 self.assertFalse(first in records.scrub_values(echoed, values))
                 self.assertFalse(second in records.scrub_values(echoed, values))
-        self.assertTrue(records.mask_words([vendor], prose=True) == [vendor])
+        self.assertTrue(redaction_words.mask_words([vendor], prose=True) == [vendor])
 
     def test_the_string_masker_that_split_on_whitespace_is_gone(self) -> None:  # V9
         # It leaked a quoted value's tail; the check line masks shell words.
@@ -3656,13 +3693,15 @@ class MaskCommandTest(unittest.TestCase):
             "app:EXAMPLEaa\tEXAMPLEbb@db",
         ):
             with self.subTest(word=word[:12]):
-                (masked,) = records.mask_words([word])
+                (masked,) = redaction_words.mask_words([word])
                 self.assertNotIn("EXAMPLEaa", masked)
                 self.assertNotIn("EXAMPLEbb", masked)
                 self.assertIn("app:" if "app" in word else "u:", masked)
 
     def test_the_userinfo_mask_keeps_the_user_and_the_host(self) -> None:
-        self.assertEqual(["app:\u2026REDACTED@db"], records.mask_words(["app:EXAMPLEaa@db"]))
+        self.assertEqual(
+            ["app:\u2026REDACTED@db"], redaction_words.mask_words(["app:EXAMPLEaa@db"])
+        )
 
     def test_curl_user_flags_keep_the_user_and_lose_the_password(self) -> None:
         for line in (
@@ -3726,7 +3765,7 @@ class MaskCommandTest(unittest.TestCase):
     def test_the_values_a_new_form_masks_are_reported_for_the_tail_scrub(self) -> None:
         words = shlex.split("curl -u alice:FakePass99 --cookie sid=FakeSid99 https://x.example")
         self.assertEqual(
-            {"FakePass99", "sid=FakeSid99", "FakeSid99"}, set(records.masked_values(words))
+            {"FakePass99", "sid=FakeSid99", "FakeSid99"}, set(redaction_words.masked_values(words))
         )
 
     def test_curl_user_in_a_cluster_of_short_flags_is_masked(self) -> None:
@@ -3745,7 +3784,7 @@ class MaskCommandTest(unittest.TestCase):
         ):
             with self.subTest(line=line):
                 self.assertEqual(line, mask(line))
-                self.assertEqual([], records.masked_values(shlex.split(line)))
+                self.assertEqual([], redaction_words.masked_values(shlex.split(line)))
 
     def test_a_flag_that_only_resembles_a_credential_key_is_left_alone(self) -> None:
         for line in (
@@ -3755,7 +3794,7 @@ class MaskCommandTest(unittest.TestCase):
         ):
             with self.subTest(line=line):
                 self.assertEqual(line, mask(line))
-                self.assertEqual([], records.masked_values(shlex.split(line)))
+                self.assertEqual([], redaction_words.masked_values(shlex.split(line)))
 
     def test_a_jvm_or_spring_property_that_names_a_credential_is_masked(self) -> None:
         for line in (
@@ -3804,8 +3843,8 @@ class MaskCommandTest(unittest.TestCase):
 
     def test_a_header_name_in_an_argument_is_not_a_header(self) -> None:
         words = shlex.split("grep -n 'Authorization:' server.log")
-        self.assertEqual(words, records.mask_words(words))
-        self.assertEqual([], records.masked_values(words))
+        self.assertEqual(words, redaction_words.mask_words(words))
+        self.assertEqual([], redaction_words.masked_values(words))
         self.assertEqual("echo cookie: yes done", mask("echo cookie: yes done"))
 
     def test_redis_cli_is_found_behind_a_container_and_in_its_joined_forms(self) -> None:
@@ -3841,7 +3880,7 @@ class MaskCommandTest(unittest.TestCase):
             with self.subTest(line=line):
                 self.assertNotIn("FakeFake99", mask(line))
                 self.assertTrue(
-                    any("FakeFake99" in v for v in records.masked_values(shlex.split(line)))
+                    any("FakeFake99" in v for v in redaction_words.masked_values(shlex.split(line)))
                 )
 
     def test_aws_configure_set_reads_past_a_profile_flag(self) -> None:
@@ -3868,7 +3907,7 @@ class MaskCommandTest(unittest.TestCase):
 
     def test_a_bare_cookie_value_is_reported_beside_the_pair(self) -> None:
         words = shlex.split("curl -H 'Cookie: session=FakeSession99; theme=FakeDark77' x")
-        values = records.masked_values(words)
+        values = redaction_words.masked_values(words)
         self.assertIn("FakeSession99", values)
         self.assertIn("FakeDark77", values)
 
@@ -3879,37 +3918,41 @@ class MaskCommandTest(unittest.TestCase):
             "send the Cookie: header with every request",
         ):
             with self.subTest(text=text):
-                self.assertEqual(text, records.mask_prose(text))
+                self.assertEqual(text, redaction_prose.mask_prose(text))
 
     def test_the_prose_path_still_masks_an_authorization_value(self) -> None:
         self.assertNotIn(
-            "FakeTok99", records.mask_prose("send Authorization: Bearer FakeTok99 to it")
+            "FakeTok99", redaction_prose.mask_prose("send Authorization: Bearer FakeTok99 to it")
         )
 
     def test_a_pytest_plugin_flag_shows_only_for_pytest_and_only_as_no_identifier(self) -> None:
         pytest_line = ["python", "-m", "pytest", "-p", "no:cacheprovider", "-p", "myplugin"]
         self.assertEqual(
             ["python", "-m", "pytest", "-p", "no:cacheprovider", "-p", "\u2026REDACTED"],
-            records.mask_words(pytest_line, pytest=True),
+            redaction_words.mask_words(pytest_line, pytest=True),
         )
         self.assertEqual(
             ["pytest", "-pno:randomly", "-p\u2026REDACTED", "-p", "\u2026REDACTED"],
-            records.mask_words(["pytest", "-pno:randomly", "-pno:", "-p", "no:a b"], pytest=True),
+            redaction_words.mask_words(
+                ["pytest", "-pno:randomly", "-pno:", "-p", "no:a b"], pytest=True
+            ),
         )
         self.assertNotIn(
             "no:cacheprovider",
-            " ".join(records.mask_words(["pytest", "-P", "no:cacheprovider"], pytest=True)),
+            " ".join(redaction_words.mask_words(["pytest", "-P", "no:cacheprovider"], pytest=True)),
         )
         self.assertNotIn(
-            "no:cacheprovider", " ".join(records.mask_words(["mysql", "-p", "no:cacheprovider"]))
+            "no:cacheprovider",
+            " ".join(redaction_words.mask_words(["mysql", "-p", "no:cacheprovider"])),
         )
 
     def test_a_mysql_password_flag_stays_masked(self) -> None:
-        self.assertNotIn("secret", " ".join(records.mask_words(["mysql", "-p", "secret"])))
+        self.assertNotIn("secret", " ".join(redaction_words.mask_words(["mysql", "-p", "secret"])))
 
     def test_the_tail_scrub_keeps_the_plain_plugin_flag_mask(self) -> None:
         self.assertEqual(
-            ["no:cacheprovider"], records.masked_values(["pytest", "-p", "no:cacheprovider"])
+            ["no:cacheprovider"],
+            redaction_words.masked_values(["pytest", "-p", "no:cacheprovider"]),
         )
 
     def test_a_command_with_nothing_to_mask_reads_as_it_was_typed(self) -> None:
@@ -3968,7 +4011,7 @@ class MoreSecretFormsTest(unittest.TestCase):
 
     def test_a_pass_prefix_is_a_value_only_where_openssl_takes_one(self) -> None:
         words = ["git", "commit", "-m", "pass: ok"]
-        self.assertEqual(words, records.mask_words(words))
+        self.assertEqual(words, redaction_words.mask_words(words))
         self.assertNotIn(self.VALUE, mask(f"openssl enc -pass pass:{self.VALUE}"))
 
     def test_a_gh_secret_body_is_masked_in_its_joined_short_forms(self) -> None:
@@ -4066,7 +4109,7 @@ class MoreSecretFormsTest(unittest.TestCase):
         ):
             with self.subTest(line=line):
                 words = shlex.split(line)
-                masked = records.mask_words(words, pytest=line.startswith("pytest"))
+                masked = redaction_words.mask_words(words, pytest=line.startswith("pytest"))
                 self.assertEqual(words, masked)
 
 
@@ -4080,11 +4123,11 @@ class OutputSecretShapesTest(unittest.TestCase):
     # Measures thread CPU bounds for signature scanning.
     REAL_TIME_TESTS = True
 
-    MARK = records.SECRET_MARKER
+    MARK = redaction_patterns.SECRET_MARKER
 
     def test_a_gcloud_access_token_is_redacted(self) -> None:
         token = "ya29." + "FAKEFAKEFAKE" * 8
-        out = records.redact_secrets(f"$ gcloud auth print-access-token\n{token}\ndone")
+        out = rows.redact_secrets(f"$ gcloud auth print-access-token\n{token}\ndone")
         self.assertNotIn("FAKEFAKE", out)
         self.assertIn("ya29." + self.MARK, out)
         self.assertIn("done", out)
@@ -4093,14 +4136,14 @@ class OutputSecretShapesTest(unittest.TestCase):
         line = (
             '{"ARN": "arn:aws:secretsmanager:us-east-1:1:secret:db", "SecretString": "FakePass99"}'
         )
-        out = records.redact_secrets(line)
+        out = rows.redact_secrets(line)
         self.assertNotIn("FakePass99", out)
         self.assertIn('"SecretString": "' + self.MARK + '"', out)
         self.assertIn("arn:aws:secretsmanager", out)
 
     def test_an_aws_secret_string_holding_escaped_json_is_redacted_whole(self) -> None:
         line = r'"SecretString": "{\"username\":\"app\",\"password\":\"FakePass99\"}"'
-        out = records.redact_secrets(line)
+        out = rows.redact_secrets(line)
         for leaked in ("FakePass99", "username", "app"):
             self.assertNotIn(leaked, out)
 
@@ -4111,7 +4154,7 @@ class OutputSecretShapesTest(unittest.TestCase):
             "default login bob password FakePass99",
         ):
             with self.subTest(text=text[:20]):
-                out = records.redact_secrets(text)
+                out = rows.redact_secrets(text)
                 self.assertNotIn("FakePass99", out)
                 self.assertIn("password", out)
                 self.assertIn("bob", out)
@@ -4123,7 +4166,7 @@ class OutputSecretShapesTest(unittest.TestCase):
             "passphrase=FakePass99",
         ):
             with self.subTest(line=line):
-                out = records.redact_secrets(line)
+                out = rows.redact_secrets(line)
                 self.assertNotIn("FakePass99", out)
                 self.assertIn("PASSPHRASE".lower(), out.lower())
 
@@ -4131,7 +4174,7 @@ class OutputSecretShapesTest(unittest.TestCase):
         for name in ("X-Amz-Signature", "sig", "Signature", "X-Amz-Security-Token"):
             url = f"https://bucket.example.com/key?X-Amz-Expires=60&{name}=abcdef0123456789FAKE&x=1"
             with self.subTest(name=name):
-                out = records.redact_secrets(url)
+                out = rows.redact_secrets(url)
                 self.assertNotIn("abcdef0123456789FAKE", out)
                 self.assertIn(f"{name}={self.MARK}", out)
                 self.assertIn("&x=1", out)
@@ -4144,36 +4187,36 @@ class OutputSecretShapesTest(unittest.TestCase):
             'machine example.com login bob password "Fake Pass 99"',
         ):
             with self.subTest(text=text):
-                out = records.redact_secrets(text)
+                out = rows.redact_secrets(text)
                 for leaked in ("FakePw99", "Pass 99", "Fake Pass"):
                     self.assertNotIn(leaked, out)
 
     def test_a_secret_string_longer_than_the_old_window_is_redacted(self) -> None:
         for quote in ('"', "'"):
             body = "FakePass99" * 500
-            out = records.redact_secrets(f"{{'SecretString': {quote}{body}{quote}}}")
+            out = rows.redact_secrets(f"{{'SecretString': {quote}{body}{quote}}}")
             with self.subTest(quote=quote):
                 self.assertNotIn("FakePass99", out)
 
     def test_an_unclosed_secret_string_is_redacted_to_the_end(self) -> None:
-        out = records.redact_secrets('"SecretString": "' + "FakePass99" * 600)
+        out = rows.redact_secrets('"SecretString": "' + "FakePass99" * 600)
         self.assertNotIn("FakePass99", out)
 
     def test_an_unclosed_secret_string_masks_only_to_the_end_of_its_line(self) -> None:
-        out = records.redact_secrets('"SecretString": "FakePass99\nnext line stays')
+        out = rows.redact_secrets('"SecretString": "FakePass99\nnext line stays')
         self.assertNotIn("FakePass99", out)
         self.assertIn("next line stays", out)
 
     def test_a_long_run_after_a_signature_name_is_not_quadratic(self) -> None:
         text = "?sig=" + "a" * 100_000
         start = time.thread_time()
-        records.redact_secrets(text)
+        rows.redact_secrets(text)
         self.assertLess(time.thread_time() - start, 5.0)
 
     def test_a_secret_string_past_the_old_bound_is_redacted_whole(self) -> None:
         for tail in ('" tail', "\nnext line", ""):
             body = "FakePass99" * 7_000
-            out = records.redact_secrets('"SecretString": "' + body + tail)
+            out = rows.redact_secrets('"SecretString": "' + body + tail)
             with self.subTest(tail=tail):
                 self.assertNotIn("FakePass99", out)
 
@@ -4182,7 +4225,7 @@ class OutputSecretShapesTest(unittest.TestCase):
             for name in ("?sig=", "?x-amz-signature="):
                 text = (name + filler) * (20_000 // (len(name) + len(filler)))
                 start = time.thread_time()
-                records.redact_secrets(text)
+                rows.redact_secrets(text)
                 with self.subTest(name=name, filler=filler):
                     self.assertLess(time.thread_time() - start, 2.0)
 
@@ -4192,7 +4235,7 @@ class OutputSecretShapesTest(unittest.TestCase):
             "https://b.example.com/k?a=1\\u0026sig=abcdef123456",
         ):
             with self.subTest(url=url):
-                self.assertNotIn("abcdef123456", records.redact_secrets(url))
+                self.assertNotIn("abcdef123456", rows.redact_secrets(url))
 
     def test_sentences_that_open_like_a_shape_are_left_alone(self) -> None:
         for line in (
@@ -4203,7 +4246,7 @@ class OutputSecretShapesTest(unittest.TestCase):
             "see https://example.com/docs?sig=handler_function_name for details",
         ):
             with self.subTest(line=line):
-                self.assertEqual(line, records.redact_secrets(line))
+                self.assertEqual(line, rows.redact_secrets(line))
 
     def test_ordinary_runner_output_is_left_alone(self) -> None:
         for line in (
@@ -4220,7 +4263,7 @@ class OutputSecretShapesTest(unittest.TestCase):
             "passphrase prompt shown",
         ):
             with self.subTest(line=line):
-                self.assertEqual(line, records.redact_secrets(line))
+                self.assertEqual(line, rows.redact_secrets(line))
 
 
 class CutTextTest(unittest.TestCase):
@@ -4260,7 +4303,9 @@ class CutTextTest(unittest.TestCase):
                 shown, _ = records.cut_text("x" * lead + " " + self.KEY + " tail" * 20, 240, 32_768)
                 self.assertLessEqual(len(shown), 240)
                 self.assertFalse(shown.rstrip("\u2026").endswith(("sk", "sk-", "sk-an")))
-                self.assertTrue(records.SECRET_MARKER in shown or "sk-" not in shown, shown[-30:])
+                self.assertTrue(
+                    redaction_patterns.SECRET_MARKER in shown or "sk-" not in shown, shown[-30:]
+                )
 
 
 class HiddenCredentialTimeTest(unittest.TestCase):
@@ -4268,7 +4313,7 @@ class HiddenCredentialTimeTest(unittest.TestCase):
         if sys.gettrace() is not None or "coverage" in sys.modules:
             self.skipTest("timed without a tracer only")
         visits = 0
-        original = records._markup_spans
+        original = view._markup_spans
 
         def count(source: str) -> list[tuple[int, int]]:
             nonlocal visits
@@ -4282,7 +4327,7 @@ class HiddenCredentialTimeTest(unittest.TestCase):
             "<td>sort_key</td><td>sort_key: <b>id</b></td> ",
             "<!>sort_key=name ",
         ):
-            for clean in (records.redact_secrets, records.mask_prose):
+            for clean in (rows.redact_secrets, redaction_prose.mask_prose):
                 elapsed = []
                 for size in (100_000, 200_000):
                     text = "<b>Start</b> " + unit * (size // len(unit))
@@ -4293,7 +4338,7 @@ class HiddenCredentialTimeTest(unittest.TestCase):
                         elapsed.append(time.process_time() - start)
                     self.assertLess(elapsed[-1], 4.0)
                     self.assertLessEqual(visits, 4 * len(text))
-                    self.assertTrue(shown == records.SECRET_MARKER)
+                    self.assertTrue(shown == redaction_patterns.SECRET_MARKER)
                 self.assertLess(elapsed[1], 3 * elapsed[0] + 0.1)
 
     def test_readers_can_open_long_tagged_text_with_repeated_roles_promptly(self) -> None:
@@ -4302,7 +4347,7 @@ class HiddenCredentialTimeTest(unittest.TestCase):
         # At 2,000 repeats the predecessor used 0.77 CPU seconds per surface.
         # Repeating a reverse tag scan per role took 2.9 seconds on the same Mac.
         unit = "<b>x" + "<" + ">sort_key=" + "Ab" + str(1) + "cdEf" + str(2) + " "
-        for clean in (records.redact_secrets, records.mask_prose):
+        for clean in (rows.redact_secrets, redaction_prose.mask_prose):
             with self.subTest(surface=clean.__name__):
                 elapsed = []
                 for count in (1000, 2000):
@@ -4310,7 +4355,7 @@ class HiddenCredentialTimeTest(unittest.TestCase):
                     start = time.process_time()
                     shown = clean(text)
                     elapsed.append(time.process_time() - start)
-                    self.assertTrue(shown == records.SECRET_MARKER)
+                    self.assertTrue(shown == redaction_patterns.SECRET_MARKER)
                 self.assertLess(elapsed[1], 2.0)
                 self.assertLess(elapsed[1], 3 * elapsed[0] + 0.1)
 
@@ -4325,7 +4370,7 @@ class HiddenCredentialTimeTest(unittest.TestCase):
             for count in (16000, 32000):
                 raw = unit * count + "<code> Done."
                 started = time.process_time()
-                spans = records._markup_spans(raw)
+                spans = view._markup_spans(raw)
                 elapsed.append(time.process_time() - started)
                 self.assertEqual((len(raw) - 12, len(raw) - 6), spans[-1])
             self.assertLess(elapsed[1], 4.0)
@@ -4339,7 +4384,7 @@ class HiddenCredentialTimeTest(unittest.TestCase):
         body = "Z" * 36
         raw = ("\u200bghp_" * 200_000) + " " + "ghp_" + body
         started = time.process_time()
-        shown = records.redact_secrets(raw)
+        shown = rows.redact_secrets(raw)
         elapsed = time.process_time() - started
         self.assertNotIn(body, shown)
         self.assertIn("ghp_…REDACTED", shown)
@@ -4354,8 +4399,8 @@ class HiddenCredentialTimeTest(unittest.TestCase):
         for count in (100_000, 200_000):
             raw = (prefix + chr(0x85)) * count + " " + prefix + body
             started = time.process_time()
-            shown = records.safe_text(raw, len(raw))
-            self.assertTrue(body not in shown and shown.endswith(records.SECRET_MARKER))
+            shown = rows.safe_text(raw, len(raw))
+            self.assertTrue(body not in shown and shown.endswith(redaction_patterns.SECRET_MARKER))
             elapsed.append(time.process_time() - started)
             self.assertLess(elapsed[-1], 4.0)
         self.assertLess(elapsed[1], elapsed[0] * 3 + 0.1)
@@ -4370,7 +4415,7 @@ class HiddenCredentialTimeTest(unittest.TestCase):
             # 1.15 MB then 2.30 MB; doubling may cost at most 3x plus 0.1 CPU seconds.
             raw = "-----BEGIN PRIVATE KEY----------END " * count + "-----"
             started = time.process_time()
-            shown = records.redact_secrets(raw)
+            shown = rows.redact_secrets(raw)
             elapsed.append(time.process_time() - started)
             self.assertEqual("-----BEGIN …REDACTED", shown)
         self.assertLess(elapsed[1], 4.0)
@@ -4402,7 +4447,7 @@ class HiddenCredentialTimeTest(unittest.TestCase):
                             + '"'
                         )
                     started = time.process_time()
-                    shown = records.redact_secrets(raw)
+                    shown = rows.redact_secrets(raw)
                     elapsed.append(time.process_time() - started)
                     self.assertNotIn("Q" * 36, shown)
                 # At most 160 KB; each view has a four-CPU-second bound, and doubling
@@ -4430,8 +4475,8 @@ class HiddenCredentialTimeTest(unittest.TestCase):
         for name, text in inputs.items():
             with self.subTest(name=name):
                 started = time.process_time()
-                records.redact_secrets(text)
-                records.safe_text(text, 140)
+                rows.redact_secrets(text)
+                rows.safe_text(text, 140)
                 self.assertLess(time.process_time() - started, 4.0)
 
 
@@ -4456,8 +4501,8 @@ class MaskCommandTimeTest(unittest.TestCase):
 
     def test_a_long_run_of_dots_in_one_word_returns_promptly(self) -> None:
         started = time.thread_time()
-        self.assertEqual(["Loading" + "." * 60], records.mask_words(["Loading" + "." * 60]))
-        masked = records.mask_prose("please wait" + "." * 60 + " ok")
+        self.assertEqual(["Loading" + "." * 60], redaction_words.mask_words(["Loading" + "." * 60]))
+        masked = redaction_prose.mask_prose("please wait" + "." * 60 + " ok")
         self.assertIn("ok", masked)
         self.assertLess(time.thread_time() - started, 1.0)
         self.assertNotIn(
@@ -4487,20 +4532,20 @@ class MoreSecretFormsTimeTest(unittest.TestCase):
         ):
             with self.subTest(word=words[-1][:12]):
                 start = time.process_time()
-                records.mask_words(words)
+                redaction_words.mask_words(words)
                 self.assertLess(time.process_time() - start, 1.0)
 
 
 class AReaderSharingFlags(unittest.TestCase):
     def check_flag(self, raw: str) -> None:
         for shown in (
-            records.redact_secrets(raw),
-            records.safe_text(raw, 400),
-            records.mask_prose(raw),
+            rows.redact_secrets(raw),
+            rows.safe_text(raw, 400),
+            redaction_prose.mask_prose(raw),
         ):
             with self.subTest(raw=raw, shown=shown):
                 self.assertNotIn("Synthetic", shown)
-                self.assertIn(records.SECRET_MARKER, shown)
+                self.assertIn(redaction_patterns.SECRET_MARKER, shown)
                 self.assertIn("Next", shown)
 
     def test_a_reader_keeps_the_whole_direction_after_a_line_end_comma(self) -> None:
@@ -4511,9 +4556,9 @@ class AReaderSharingFlags(unittest.TestCase):
                     prefix = "Remove --password" + sep
                     raw = prefix + "," + gap + sentence
                     expected = prefix + "…REDACTED " + sentence
-                    self.assertEqual(raw, records.redact_secrets(raw))
-                    self.assertEqual(prefix + "," + row_gap + sentence, records.safe_text(raw, 400))
-                    self.assertEqual(expected, records.mask_prose(raw))
+                    self.assertEqual(raw, rows.redact_secrets(raw))
+                    self.assertEqual(prefix + "," + row_gap + sentence, rows.safe_text(raw, 400))
+                    self.assertEqual(expected, redaction_prose.mask_prose(raw))
                     self.assertEqual((expected, False, True), direction_review(raw, 400))
 
     def test_a_reader_keeps_code_after_a_comma_only_in_prose_and_page_text(self) -> None:
@@ -4521,13 +4566,13 @@ class AReaderSharingFlags(unittest.TestCase):
             with self.subTest(ref=ref):
                 raw = "Remove --password , " + ref
                 expected = "Remove --password …REDACTED " + ref
-                self.assertEqual(raw, records.redact_secrets(raw))
-                self.assertEqual(raw, records.safe_text(raw, 400))
-                self.assertEqual(expected, records.mask_prose(raw))
+                self.assertEqual(raw, rows.redact_secrets(raw))
+                self.assertEqual(raw, rows.safe_text(raw, 400))
+                self.assertEqual(expected, redaction_prose.mask_prose(raw))
                 self.assertEqual((expected, False, True), direction_review(raw, 400))
                 self.assertEqual(
                     ["Remove", "--password", "…REDACTED", "…REDACTED"],
-                    records.mask_words(raw.split()),
+                    redaction_words.mask_words(raw.split()),
                 )
 
     def test_a_reader_keeps_the_next_line_after_an_unfinished_quote(self) -> None:
@@ -4544,15 +4589,13 @@ class AReaderSharingFlags(unittest.TestCase):
         for gap in "\n\r\v\f\x1c\x1d\x1e\x85\u2028\u2029":
             with self.subTest(gap=gap):
                 raw = "--password 'SyntheticFirst" + gap + "Next"
-                self.assertEqual(
-                    "--password '…REDACTED" + gap + "Next", records.redact_secrets(raw)
-                )
-                self.assertEqual("--password '…REDACTED Next", records.safe_text(raw, 400))
-                self.assertEqual("--password …REDACTED Next", records.mask_prose(raw))
+                self.assertEqual("--password '…REDACTED" + gap + "Next", rows.redact_secrets(raw))
+                self.assertEqual("--password '…REDACTED Next", rows.safe_text(raw, 400))
+                self.assertEqual("--password …REDACTED Next", redaction_prose.mask_prose(raw))
 
     def test_a_reader_can_share_an_echo_after_a_comma_and_an_unfinished_quote(self) -> None:
         words = ["cmd", "--password", ",", "'SyntheticWord"]
-        values = records.masked_values(words)
+        values = redaction_words.masked_values(words)
         self.assertEqual([",", "'SyntheticWord", "SyntheticWord"], values)
         self.assertEqual(
             "echoed …REDACTED done", records.scrub_values("echoed SyntheticWord done", values)
@@ -4560,10 +4603,11 @@ class AReaderSharingFlags(unittest.TestCase):
 
     def test_a_reader_can_end_a_command_at_the_flag_or_comma(self) -> None:
         for raw in ("Use --password ", "Use --password ,", "Use --password=,", "Use --password , "):
-            self.assertEqual(raw, records.redact_secrets(raw))
-        self.assertEqual(["Use", "--password"], records.mask_words(["Use", "--password"]))
+            self.assertEqual(raw, rows.redact_secrets(raw))
+        self.assertEqual(["Use", "--password"], redaction_words.mask_words(["Use", "--password"]))
         self.assertEqual(
-            ["Use", "--password", "…REDACTED"], records.mask_words(["Use", "--password", ","])
+            ["Use", "--password", "…REDACTED"],
+            redaction_words.mask_words(["Use", "--password", ","]),
         )
 
     def test_a_reader_gets_no_extra_mask_for_empty_or_closed_quotes(self) -> None:
@@ -4572,28 +4616,28 @@ class AReaderSharingFlags(unittest.TestCase):
             "Use --password , ''",
             """Use --password '  os.getenv("X") \nNext""",
         ):
-            self.assertEqual(raw, records.redact_secrets(raw))
+            self.assertEqual(raw, rows.redact_secrets(raw))
         self.assertEqual(
             [("--password '", "SyntheticWord", True)],
-            records.secret_values("--password 'SyntheticWord'"),
+            recognition.secret_values("--password 'SyntheticWord'"),
         )
         # masked_values filters empty strings, so check the aliases before that filter.
         self.assertEqual(
-            (["--password", "…REDACTED"], []), records._mask_words(["--password", "'"])
+            (["--password", "…REDACTED"], []), redaction_words._mask_words(["--password", "'"])
         )
 
     def test_a_reader_keeps_words_outside_a_flag_and_its_value(self) -> None:
         raw = "Ops--password , Monday"
-        self.assertEqual(raw, records.redact_secrets(raw))
+        self.assertEqual(raw, rows.redact_secrets(raw))
         self.assertEqual(
             "Use --password , …REDACTED,Next",
-            records.redact_secrets("Use --password , SyntheticWord,Next"),
+            rows.redact_secrets("Use --password , SyntheticWord,Next"),
         )
 
     def test_a_reader_gets_the_full_512_character_mask_after_a_comma(self) -> None:
         value = "Synthetic".ljust(511, "x") + "Z"
         self.assertEqual(
-            "Use --password , …REDACTED!", records.redact_secrets("Use --password , " + value + "!")
+            "Use --password , …REDACTED!", rows.redact_secrets("Use --password , " + value + "!")
         )
 
     def test_a_reader_can_leave_a_flag_quote_unfinished_without_sharing_its_contents(self) -> None:
@@ -4609,18 +4653,18 @@ class AReaderSharingFlags(unittest.TestCase):
         for sep in (" ,", " , ", "=,", "=, ", " '", "='"):
             words = ("--password" + sep + "SyntheticWord").split()
             with self.subTest(sep=sep):
-                self.assertNotIn("SyntheticWord", " ".join(records.mask_words(words)))
+                self.assertNotIn("SyntheticWord", " ".join(redaction_words.mask_words(words)))
                 self.assertNotIn(
                     "SyntheticWord",
-                    records.scrub_values("SyntheticWord", records.masked_values(words)),
+                    records.scrub_values("SyntheticWord", redaction_words.masked_values(words)),
                 )
 
     def test_a_reader_keeps_code_references_and_sentence_delimiters_on_the_page(self) -> None:
         for raw in ("--password , $SYNTHETIC", "--password 'os.getenv('"):
-            self.assertEqual(raw, records.redact_secrets(raw))
+            self.assertEqual(raw, rows.redact_secrets(raw))
         self.assertEqual(
             "--password , …REDACTED; Next",
-            records.redact_secrets("--password , SyntheticWord; Next"),
+            rows.redact_secrets("--password , SyntheticWord; Next"),
         )
 
     def test_a_reader_keeps_the_argument_after_a_closed_flag_quote(self) -> None:

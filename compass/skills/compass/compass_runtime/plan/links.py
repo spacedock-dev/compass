@@ -11,7 +11,7 @@ from __future__ import annotations
 import re
 from typing import TYPE_CHECKING, Literal
 
-from compass_runtime import records
+from compass_runtime.redaction import rows
 
 from .model import Address, IssueRef
 
@@ -65,6 +65,6 @@ def published(address: Address | None, marked: Callable[[str], bool] | None) -> 
     if marked is not None and any(marked(name) for name in address.names):
         return None
     url = f"https://{address.host}/{'/'.join(address.path)}"
-    if records.redact_secrets(url) != url:
+    if rows.redact_secrets(url) != url:
         return None
     return url

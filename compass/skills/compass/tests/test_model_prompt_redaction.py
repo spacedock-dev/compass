@@ -10,10 +10,10 @@ from compass_runtime import (
     observer,
     project_context,
     reading,
-    records,
     session_summary,
     summary_jobs,
 )
+from compass_runtime.redaction import rows
 
 from . import test_reading_final_call as final_tests
 from .support import make_config
@@ -25,13 +25,13 @@ class ModelPrivacyTest(unittest.TestCase):
         self.config = make_config()
         self.marker = "violet" + str(73291)
         self.raw = "periwinkle " + "password" + "=" + self.marker
-        self.masked = records.redact_secrets(self.raw)
+        self.masked = rows.redact_secrets(self.raw)
         self.assertFalse(self.marker in self.masked)
 
     def check_prompt(self, prompt: str) -> None:
         self.assertTrue("periwinkle" in prompt and "REDACTED" in prompt)
         self.assertFalse(self.marker in prompt)
-        self.assertTrue(records.redact_secrets(prompt) == prompt)
+        self.assertTrue(rows.redact_secrets(prompt) == prompt)
 
     def test_a_reader_can_never_launch_a_marked_prompt_in_tests(self) -> None:
         runner = mock.Mock()

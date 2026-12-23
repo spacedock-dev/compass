@@ -31,7 +31,6 @@ from compass_runtime import (
     http_api,
     reading_jobs,
     reading_long_recovery,
-    records,
     summary_jobs,
     supervise,
     terminal_client,
@@ -40,6 +39,7 @@ from compass_runtime import (
 )
 from compass_runtime import interaction_prototype as runtime_interaction
 from compass_runtime import io as runtime_io
+from compass_runtime.redaction import rows
 
 if sys.platform == "win32":
     import msvcrt
@@ -1379,7 +1379,7 @@ def _capture_startup(stream: BinaryIO, log_file: str, result: queue.Queue[str]) 
                 while stream.read(_LINE_LIMIT):
                     pass
             elif data:
-                clean = records.redact_secrets(data.decode("utf-8", "replace"))
+                clean = rows.redact_secrets(data.decode("utf-8", "replace"))
                 text = terminal_sessions.printable_text(clean).strip()
         if text:
             line = (text + "\n").encode("utf-8")
@@ -1442,7 +1442,7 @@ def log_tail(log_file: str, limit: int = 2000) -> str:
     except OSError:
         return f"(could not read {terminal_sessions.printable(log_file)})"
     # Older logs can predate the exception hooks. A tail cut can lose the cue.
-    clean = records.redact_secrets(data.decode("utf-8", "replace"))
+    clean = rows.redact_secrets(data.decode("utf-8", "replace"))
     return terminal_sessions.printable_text(clean)[-limit:].strip() or (
         f"({terminal_sessions.printable(log_file)} is empty)"
     )

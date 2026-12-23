@@ -318,7 +318,7 @@ what a reader can rely on. This section holds the exact rules.
 - **Shape.** At most 64 characters, one letter at least, and only letters, combining marks, decimal
   digits, spaces, commas, apostrophes and hyphens. No hidden filler characters, token-shaped runs or
   four-digit runs.
-- **Credential flags.** The screen uses the redactor's `records.CREDENTIAL_FLAGS`, including
+- **Credential flags.** The screen uses the redactor's `flags.CREDENTIAL_FLAGS` (in `redaction/flags.py`), including
   `--cookie` and every command-specific flag regardless of program, plus `--passwd`,
   `--client-secret`, `--access-token` and `--bearer`. A flag rules out a label when spaces,
   commas, apostrophes or hyphens and then a letter, digit or combining mark follow it. The page masks values after

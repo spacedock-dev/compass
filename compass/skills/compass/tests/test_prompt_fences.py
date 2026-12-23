@@ -17,6 +17,7 @@ from typing import Any
 from unittest import mock
 
 from compass_runtime import goal_find, live_monitor, observer, reading, records, session_summary
+from compass_runtime.redaction import patterns
 
 from .support import make_config
 
@@ -232,7 +233,7 @@ class EachPromptValueKeepsItsBoundaryTest(unittest.TestCase):
                     self.assertNotIn(secret, prompt)
                     sections = fenced_sections(prompt, tag)
                     self.assertEqual(1, len(sections))
-                    self.assertIn(records.SECRET_MARKER, sections[0][1])
+                    self.assertIn(patterns.SECRET_MARKER, sections[0][1])
                     if tag == "record":
                         self.assertIn("[2] said: next", sections[0][1])
                     if tag == "earlier_titles":

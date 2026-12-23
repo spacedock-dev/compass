@@ -1131,13 +1131,13 @@ class AskEndpointTest(RuntimeTestCase):
     `test_asks` covers the registry. This covers the ingress, which is the half
     that breaks silently: the untrusted question and options are bounded here
     and nowhere else, because `asks` imports nothing and so cannot reach
-    `records.safe_text` itself.
+    `rows.safe_text` itself.
     """
 
     # Waits out the popup grace period to detect an unwanted asynchronous notification.
     REAL_TIME_TESTS = True
 
-    # A bidi mark, which `records.safe_text` strips: the same character class
+    # A bidi mark, which `rows.safe_text` strips: the same character class
     # that could make a question read as something it does not say. Spelled as
     # an escape rather than the literal, which ruff's PLE2502 rejects on sight.
     BIDI = "\u200f"
@@ -8533,7 +8533,7 @@ class AnnotateRouteTest(unittest.TestCase):
     """POST /api/annotate over a real socket.
 
     `test_annotations` covers the store. This covers the wiring, and one thing
-    the store cannot: a body field that is not a string. `records.safe_text`
+    the store cannot: a body field that is not a string. `rows.safe_text`
     does `str(value or "")`, so a dict reaching it publishes its Python repr,
     which is why `/api/ask` type-checks before redacting and this does too.
     """

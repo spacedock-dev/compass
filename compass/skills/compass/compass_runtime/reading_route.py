@@ -36,6 +36,7 @@ from . import (
 )
 from . import annotations as annotation_store
 from . import config as runtime_config
+from .redaction import rows
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Collection, Iterable, Mapping
@@ -273,7 +274,7 @@ def _host(url: str) -> str:
         raise _UnnamedError
     # `port` above already refused a port that is not plain digits.
     authority = parts.netloc.rpartition("@")[2]
-    if records.redact_secrets(authority) != authority:
+    if rows.redact_secrets(authority) != authority:
         raise _UnnamedError
     host = records.plain_url_host(parts.hostname, bracketed=authority.startswith("["))
     if host is None:

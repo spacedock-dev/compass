@@ -46,6 +46,7 @@ from . import events as runtime_events
 from . import io as runtime_io
 from . import snapshot as runtime_snapshot
 from .collectors import codex
+from .redaction import rows as redaction_rows
 from .web import page as frontend_page
 
 # Transport tokens are closed here, over producer-owned sentences. The in-process rows and
@@ -496,7 +497,7 @@ def default_harnesses(*, usage_fetch_enabled: bool = True) -> tuple[HarnessSpec,
     )
 
 
-# The published fields that never pass through `records.safe_text`, and the
+# The published fields that never pass through `rows.safe_text`, and the
 # nested lists that hold more of them. A table rather than a block per field:
 # four blocks are what let `state_detail` and `subagents[].name` be forgotten,
 # and a line in a list is harder to leave out than a paragraph of loop.
@@ -541,7 +542,7 @@ def _redact_in_place(holder: dict[str, Any], keys: tuple[str, ...]) -> None:
     for key in keys:
         value = holder.get(key)
         if isinstance(value, str) and value:
-            holder[key] = records.redact_secrets(value)
+            holder[key] = redaction_rows.redact_secrets(value)
 
 
 def _harness_row(spec: HarnessSpec, *, found: bool) -> dict[str, Any]:
@@ -580,7 +581,7 @@ def _harness_row(spec: HarnessSpec, *, found: bool) -> dict[str, Any]:
 def _redact_published_text(rows: list[Session]) -> list[Session]:
     """Credential shapes out of the row fields that carry operator text.
 
-    `records.safe_text` redacts on the way through and most published strings
+    `rows.safe_text` redacts on the way through and most published strings
     pass through it, but the fields swept here do not: the collectors build them
     out of the transcript by hand and bound them with a slice. Ten call sites
     would be ten chances for the eleventh harness to be forgotten, which is how

@@ -17,8 +17,9 @@ import sys
 import time
 from typing import TYPE_CHECKING, Any, TypeGuard
 
-from compass_runtime import records, sessions
+from compass_runtime import sessions
 from compass_runtime import state as runtime_state
+from compass_runtime.redaction import rows
 
 from . import io as runtime_io
 
@@ -802,7 +803,7 @@ def read_workflow(
     walked. Only derived scalars leave this function, plus the frontmatter
     ``title`` — the goal line, and the one piece of project-authored text on the
     surface, bounded by
-    ``config.spacedock_goal_cap_chars`` and stripped by ``records.safe_text``.
+    ``config.spacedock_goal_cap_chars`` and stripped by ``rows.safe_text``.
     No body text and no filesystem path leaves.
 
     ``resting`` is the subset of stages an entity is not moving through: the
@@ -845,7 +846,7 @@ def read_workflow(
                 # reaches a row: bounded, and stripped of the bidi controls that
                 # would let a title render as something it does not say. This is
                 # project-authored prose, not a grammar-checked slug.
-                "goal": records.safe_text(scalar(lines, "title"), config.spacedock_goal_cap_chars),
+                "goal": rows.safe_text(scalar(lines, "title"), config.spacedock_goal_cap_chars),
             }
     if _settled(info):
         with state.cache_lock:
@@ -1049,7 +1050,7 @@ def workflow_observation(
         generation = ""
     return {
         "id": identity,
-        "workflow": records.safe_text(info["name"], 120),
+        "workflow": rows.safe_text(info["name"], 120),
         "goal": info.get("goal", ""),
         "stages": info["stages"],
         "generation": generation,

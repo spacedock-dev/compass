@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Any
 
 from compass_runtime import io as runtime_io
 from compass_runtime import records, sessions, store_coverage, turns
+from compass_runtime.redaction import rows as redaction_rows
 
 if TYPE_CHECKING:
     from compass_runtime.config import RuntimeConfig
@@ -71,7 +72,7 @@ def _history_data(raw: Any, gaps: set[str]) -> dict[str, Any]:
 def _model_name(identifier: Any) -> str | None:
     if not isinstance(identifier, str) or not identifier.strip():
         return None
-    return records.safe_text(identifier, sessions.MODEL_CAP_CHARS).strip() or None
+    return redaction_rows.safe_text(identifier, sessions.MODEL_CAP_CHARS).strip() or None
 
 
 def _session_model(raw: Any) -> str | None:
@@ -341,13 +342,13 @@ def _v2_history(
             first_text = _history_data(prompts["data"], gaps).get("text")
             last_text = _history_data(prompts["latest_data"], gaps).get("text")
             if isinstance(first_text, str):
-                first_prompt = records.safe_text(first_text, records.LAST_PROMPT_CAP_CHARS)
+                first_prompt = redaction_rows.safe_text(first_text, records.LAST_PROMPT_CAP_CHARS)
                 if first_prompt.strip():
                     first_at = records.norm_epoch(prompts["time_created"]) or None
                 else:
                     first_prompt = ""
             if isinstance(last_text, str):
-                last_prompt = records.safe_text(last_text, records.LAST_PROMPT_CAP_CHARS)
+                last_prompt = redaction_rows.safe_text(last_text, records.LAST_PROMPT_CAP_CHARS)
                 if not last_prompt.strip():
                     last_prompt = ""
     except sqlite3.Error:
@@ -433,7 +434,9 @@ def collect(
                         running = sessions.is_fresh(config, now, upd, config.working_threshold_sec)
                     if running:
                         title = r["title"]
-                        label = records.safe_text(title, 70) if isinstance(title, str) else ""
+                        label = (
+                            redaction_rows.safe_text(title, 70) if isinstance(title, str) else ""
+                        )
                         if not label.strip():
                             label = "subagent"
                         children.setdefault(r["parent_id"], []).append(
@@ -571,7 +574,7 @@ def collect(
                             gaps.add(sessions.UNREAD_HISTORY)
                         model = model or from_message
                         if newest_user is not None:
-                            last_prompt = records.redact_clip(
+                            last_prompt = redaction_rows.redact_clip(
                                 _prompt_from_parts(con, config, newest_user, gaps),
                                 records.LAST_PROMPT_CAP_CHARS,
                             )
@@ -589,7 +592,7 @@ def collect(
                     title = r["title"]
                     s.update(
                         {
-                            "title": records.redact_clip(
+                            "title": redaction_rows.redact_clip(
                                 title.strip() if isinstance(title, str) else "",
                                 records.PROMPT_TITLE_CAP_CHARS,
                             )

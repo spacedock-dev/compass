@@ -3,7 +3,7 @@
 Before this a user-role message reached the reading prompt as its title alone: the first
 sentence of its first line, at most 112 characters. A correction whose second sentence carried
 the point never reached the model. Each user-role steer now carries `reader_words` beside its
-title: the whole message, whitespace collapsed, through `records.safe_text`, at most
+title: the whole message, whitespace collapsed, through `rows.safe_text`, at most
 `project_context.READER_WORDS_CAP_CHARS`. The ledger keeps the title as a person entry's summary
 and carries the words beside it; the prompt sends the words only inside their own share of the
 byte budget, newest first, and every other selected entry is chosen exactly as before.
@@ -41,12 +41,12 @@ from compass_runtime import (
     reading_jobs,
     reading_policy,
     reading_route,
-    records,
     semantic_history,
     summary_store,
     unasked,
 )
 from compass_runtime import annotations as annotation_store
+from compass_runtime.redaction import patterns
 
 from .reading_pins import refuse_real_models
 from .support import make_config, make_server, serve_until_closed
@@ -121,7 +121,7 @@ class EveryUserRoleSteerCarriesTheWholeMessageTest(_Config):
             claude_record(f"{OPENING} Use {SAMPLE_KEY} \u202efor {POINT}."), "claude"
         )
         self.assertNotIn(SAMPLE_KEY[:12], event[FIELD])
-        self.assertIn(records.SECRET_MARKER, event[FIELD])
+        self.assertIn(patterns.SECRET_MARKER, event[FIELD])
         self.assertNotIn("\u202e", event[FIELD])
         self.assertIn(POINT, event[FIELD])
 

@@ -12,10 +12,10 @@ handed to the operating system left the same mark.
 Named for the outcome rather than the event, because `raise` already means
 something else on this board: the control that switches a terminal to a session.
 
-A leaf, shaped on `dismissals`: `config` for the paths and caps, `records` for
-the untrusted-input discipline, `io` for the diagnostic sink. It reads nothing
-else in the runtime, which is what lets `notifications`, `aggregate` and
-`http_api` all consult it.
+A leaf, shaped on `dismissals`: `config` for the paths and caps, `records` and
+`redaction` for the untrusted-input discipline, `io` for the diagnostic sink. It
+reads nothing else in the runtime, which is what lets `notifications`,
+`aggregate` and `http_api` all consult it.
 
 ## Durable rather than in memory, and that is the decision
 
@@ -67,6 +67,7 @@ from typing import TYPE_CHECKING, Any, Final, TypedDict
 
 from . import io as runtime_io
 from . import records
+from .redaction import rows as redaction_rows
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable
@@ -309,9 +310,9 @@ def _entry(value: Any) -> Delivery | None:
     """
     if not isinstance(value, dict):
         return None
-    harness = records.safe_text(value.get("harness"), KEY_CAP_CHARS)
-    sid = records.safe_text(value.get("sid"), KEY_CAP_CHARS)
-    lane = records.safe_text(value.get("lane"), KEY_CAP_CHARS)
+    harness = redaction_rows.safe_text(value.get("harness"), KEY_CAP_CHARS)
+    sid = redaction_rows.safe_text(value.get("sid"), KEY_CAP_CHARS)
+    lane = redaction_rows.safe_text(value.get("lane"), KEY_CAP_CHARS)
     outcome = value.get("outcome")
     at = records.norm_epoch(value.get("at"))
     if not harness or not sid or not lane or at <= 0:

@@ -10,6 +10,8 @@ import unittest
 from collections import Counter
 
 from compass_runtime import project_context, records
+from compass_runtime.redaction import flags, patterns, prose, rows
+from compass_runtime.redaction import words as redaction_words
 
 from .redaction_surfaces import render_text
 
@@ -44,17 +46,17 @@ COMPOUNDS = [
     "--remote-passphrase",
 ]
 VALUE = "Orchid" + str(29671) + "Pending" + str(531)
-MARK = records.SECRET_MARKER
+MARK = patterns.SECRET_MARKER
 
 
 class CredentialReaders(unittest.TestCase):
     def private(self, raw: str, value: str = VALUE, *, argv: list[str] | None = None) -> None:
         answers = render_text(raw, 4096)
         for i, words in enumerate((raw.split(), argv or raw.split())):
-            answers[f"words{i}"] = " ".join(records.mask_words(words))
+            answers[f"words{i}"] = " ".join(redaction_words.mask_words(words))
             answers[f"line{i}"] = project_context._command_line(words)
             answers[f"echo{i}"] = records.scrub_values(
-                "echo " + value, records.masked_values(words)
+                "echo " + value, redaction_words.masked_values(words)
             )
             if argv is None:
                 break
@@ -68,8 +70,8 @@ class CredentialReaders(unittest.TestCase):
         at = answers["page"].find(MARK)
         self.assertTrue(at >= 0)
         for cut in (at + 1, raw.index(value) + 7):
-            self.assertTrue(MARK in records.redact_clip(raw, cut))
-        self.assertTrue(records.redact_secrets(answers["page"]) == answers["page"])
+            self.assertTrue(MARK in rows.redact_clip(raw, cut))
+        self.assertTrue(rows.redact_secrets(answers["page"]) == answers["page"])
 
     def test_a_reader_has_an_example_for_every_declared_cue(self) -> None:
         def row(
@@ -81,8 +83,8 @@ class CredentialReaders(unittest.TestCase):
             case: str = "fold",
             programs: str = "",
             subcommand: str = "",
-        ) -> records._Cue:
-            return records._Cue(
+        ) -> patterns._Cue:
+            return patterns._Cue(
                 kind,
                 tuple(names.split()),
                 value,
@@ -212,7 +214,7 @@ class CredentialReaders(unittest.TestCase):
                 "words",
             ),
         ]
-        self.assertTrue(Counter(records._CUES) == Counter(expected))
+        self.assertTrue(Counter(patterns._CUES) == Counter(expected))
         self.assertTrue(
             {
                 name
@@ -220,9 +222,9 @@ class CredentialReaders(unittest.TestCase):
                 if cue.kind in ("flag", "npm") and cue.value != "header"
                 for name in cue.names
             }
-            == records.CREDENTIAL_FLAGS
+            == flags.CREDENTIAL_FLAGS
         )
-        self.assertTrue({"-a", "-w", "-N", "-b", "-p", "-P"} == records.JOINED_CREDENTIAL_FLAGS)
+        self.assertTrue({"-a", "-w", "-N", "-b", "-p", "-P"} == flags.JOINED_CREDENTIAL_FLAGS)
         self.private("cmd --passwd " + VALUE)
 
     def test_a_reader_keeps_control_joins_and_later_commands_private(self) -> None:
@@ -280,7 +282,8 @@ class CredentialReaders(unittest.TestCase):
                 words = (prefix + operand).split()
                 output = "using " + operand
                 self.assertTrue(
-                    project_context._scrubbed_tail(output, records.masked_values(words)) == output
+                    project_context._scrubbed_tail(output, redaction_words.masked_values(words))
+                    == output
                 )
                 self.private(prefix + "--password " + VALUE)
                 self.private("cmd --" + name + "-secret " + VALUE)
@@ -307,8 +310,8 @@ class CredentialReaders(unittest.TestCase):
             raw = "cmd --" + name + " " + VALUE
             with self.subTest(name=name):
                 self.assertTrue(all(s == raw for s in render_text(raw, 4096).values()))
-                self.assertTrue(records.mask_words(raw.split()) == raw.split())
-                self.assertTrue(not records.masked_values(raw.split()))
+                self.assertTrue(redaction_words.mask_words(raw.split()) == raw.split())
+                self.assertTrue(not redaction_words.masked_values(raw.split()))
 
     def test_a_reader_can_distinguish_wrapper_options_from_the_child_command(self) -> None:
         port = str(2000 + 222)
@@ -383,12 +386,14 @@ class CredentialReaders(unittest.TestCase):
         ):
             raw = prefix + VALUE
             with self.subTest(prefix=prefix):
-                self.assertTrue(records.redact_secrets(raw) == raw)
-        self.assertTrue("reader:" in records.redact_secrets("http -a reader:" + VALUE))
+                self.assertTrue(rows.redact_secrets(raw) == raw)
+        self.assertTrue("reader:" in rows.redact_secrets("http -a reader:" + VALUE))
         plugin = ["pytest", "-p", "no:" + VALUE]
-        self.assertTrue(records.mask_words(plugin, pytest=True) == plugin)
-        self.assertTrue(VALUE not in records.mask_prose(" ".join(plugin)))
-        self.assertTrue(VALUE not in " ".join(records.mask_words(["git", "log", "-p", VALUE])))
+        self.assertTrue(redaction_words.mask_words(plugin, pytest=True) == plugin)
+        self.assertTrue(VALUE not in prose.mask_prose(" ".join(plugin)))
+        self.assertTrue(
+            VALUE not in " ".join(redaction_words.mask_words(["git", "log", "-p", VALUE]))
+        )
 
     def test_a_reader_keeps_shared_assignments_headers_and_schemes_private(self) -> None:
         for name in [
@@ -451,9 +456,9 @@ class CredentialReaders(unittest.TestCase):
             header = "X-Sample-" + suffix + ": " + VALUE
             # Assignment suffixes after a hyphen can independently mask a colon.
             if suffix in ("key", "credential"):
-                self.assertTrue(records.redact_secrets(header) == header)
+                self.assertTrue(rows.redact_secrets(header) == header)
             words = ["curl", "-H", header]
-            self.assertTrue(VALUE not in " ".join(records.mask_words(words)))
+            self.assertTrue(VALUE not in " ".join(redaction_words.mask_words(words)))
 
     def test_a_reader_gets_the_declared_command_only_masks(self) -> None:
         # The command pass in directions and model text also protects these
@@ -514,8 +519,10 @@ class CredentialReaders(unittest.TestCase):
         raw = prefix + VALUE
         answers = render_text(raw, 4096)
         words = raw.split()
-        answers["words"] = " ".join(records.mask_words(words))
-        answers["echo"] = records.scrub_values("echo " + VALUE, records.masked_values(words))
+        answers["words"] = " ".join(redaction_words.mask_words(words))
+        answers["echo"] = records.scrub_values(
+            "echo " + VALUE, redaction_words.masked_values(words)
+        )
         for name, shown in answers.items():
             with self.subTest(surface=name):
                 if name in private:
@@ -535,8 +542,8 @@ class CredentialReaders(unittest.TestCase):
             raw = prefix + VALUE + suffix
             for words in (raw.split(), shlex.split(raw)):
                 with self.subTest(prefix=prefix, literal=words == raw.split()):
-                    shown = " ".join(records.mask_words(words))
-                    values = records.masked_values(words)
+                    shown = " ".join(redaction_words.mask_words(words))
+                    values = redaction_words.masked_values(words)
                     self.assertTrue(VALUE not in shown and MARK in shown)
                     for echo in (VALUE, words[-1]):
                         tail = records.scrub_values("before " + echo + " after", values)
@@ -557,21 +564,21 @@ class CredentialReaders(unittest.TestCase):
             "tool -o run redis-cli -a ",
         ):
             with self.subTest(prefix=prefix):
-                self.assertTrue(VALUE in records.redact_secrets(prefix + VALUE))
-        self.assertTrue(VALUE not in records.safe_text("redis-cli\x00-a " + VALUE, 4096))
-        self.assertTrue(VALUE in records.redact_secrets("mysql -p -P" + VALUE))
+                self.assertTrue(VALUE in rows.redact_secrets(prefix + VALUE))
+        self.assertTrue(VALUE not in rows.safe_text("redis-cli\x00-a " + VALUE, 4096))
+        self.assertTrue(VALUE in rows.redact_secrets("mysql -p -P" + VALUE))
         for join in ("&&", "||", "|", ";"):
             self.private("git status " + join + " redis-cli -a " + VALUE)
         # Whitespace splitting cannot distinguish an empty assignment from a tab join.
-        self.assertNotIn(VALUE, records.mask_words(["cmd", "--client-secret=", VALUE]))
+        self.assertNotIn(VALUE, redaction_words.mask_words(["cmd", "--client-secret=", VALUE]))
         reference = "$" + "SETTING"
-        self.assertTrue(reference in records.redact_secrets("cmd --client-secret " + reference))
+        self.assertTrue(reference in rows.redact_secrets("cmd --client-secret " + reference))
         for flag in ("--client-secret", "--passwd"):
-            self.assertTrue(VALUE in records.masked_values(["cmd", flag, "-p" + VALUE]))
-            self.assertTrue(VALUE in records.masked_values(["cmd", flag, "-p", VALUE]))
+            self.assertTrue(VALUE in redaction_words.masked_values(["cmd", flag, "-p" + VALUE]))
+            self.assertTrue(VALUE in redaction_words.masked_values(["cmd", flag, "-p", VALUE]))
             for nested in ("--password=", "--auth="):
                 word = nested + VALUE
-                aliases = records.masked_values(["cmd", flag, word])
+                aliases = redaction_words.masked_values(["cmd", flag, word])
                 self.assertTrue(VALUE in aliases and word in aliases)
 
     def test_a_reader_keeps_each_terminal_component_private(self) -> None:
@@ -609,8 +616,8 @@ class CueTiming(unittest.TestCase):
             for count in (2000, 4000):
                 raw = unit * count + "cmd --credentials " + VALUE
                 start = time.process_time()
-                shown = records.redact_secrets(raw)
-                words = records.mask_words(raw.split())
+                shown = rows.redact_secrets(raw)
+                words = redaction_words.mask_words(raw.split())
                 elapsed.append(time.process_time() - start)
                 self.assertTrue(shown.endswith(MARK) and words[-1] == MARK)
             self.assertLess(elapsed[1], elapsed[0] * 3 + 0.1)

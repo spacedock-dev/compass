@@ -34,7 +34,6 @@ from compass_runtime import (
     reading,
     reading_policy,
     reading_route,
-    records,
     state,
     summary_jobs,
     supervise,
@@ -43,6 +42,7 @@ from compass_runtime import (
 )
 from compass_runtime import io as runtime_io
 from compass_runtime import terminal_client as client
+from compass_runtime.redaction import rows
 
 from . import redaction_fixtures as fixture
 from . import support, test_history, test_http_api, test_session_summary, test_summary_jobs
@@ -572,7 +572,7 @@ class RedactionCanaryTest(unittest.TestCase):
         self.found: Counter[str] = Counter()
         # A failed coverage witness must not hide an already detected leak.
         self.addCleanup(self.assertEqual, EXPECTED, self.found)
-        self.assertTrue(NEEDLE not in records.redact_secrets(fixture.MARKER).casefold())
+        self.assertTrue(NEEDLE not in rows.redact_secrets(fixture.MARKER).casefold())
         with tempfile.TemporaryDirectory() as temp, contextlib.ExitStack() as stack:
             self.home = Path(temp) / "state"
             self.home.mkdir(mode=0o700)

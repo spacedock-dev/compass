@@ -1262,7 +1262,7 @@ session reads. A terminal cancellation supplies an expected job id; a replacemen
 - What is sent. Entries from the session's own record, read in order and bounded in bytes and time:
   the person's words, the agent's words where the harness record admits them (Claude Code only
   today), and the checks and files the record shows. Everything goes through
-  `records.redact_secrets` first and the byte bound second, as every harness invocation does. No saved intent is needed or sent. The producer sends
+  `rows.redact_secrets` (in `redaction/rows.py`) first and the byte bound second, as every harness invocation does. No saved intent is needed or sent. The producer sends
   exactly these carriers, each masked before any cut: the person's words, text relayed
   in a person turn and the agent's words, whole where they fit or split into bounded fragments
   across windows; a check's
@@ -1615,7 +1615,7 @@ excerpts and later context are not model inputs. Its file format and checks are 
 
 Synthesised cases are admissible in the rubric expectation file, cross-verified by a different
 agent than generated them, and their text is agent-written rather than recorded. It goes through
-`records.safe_text` before the producer sees it: redaction before the clip, in that order, the same
+`rows.safe_text` before the producer sees it: redaction before the clip, in that order, the same
 as anything derived from a transcript. The rubric file also stays under `~/.compass`; the summary
 records for each of its cases the kind, the origin, whether it was admitted and why not, and the
 two scored columns, never the case body. Each of those is a closed token or empty: the file is

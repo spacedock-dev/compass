@@ -23,10 +23,10 @@ Durable, for `deliveries`' reason and one of its own: the whole framing is that
 you were away, so the read is later than the write by design and a restart in
 between is the expected case rather than an edge.
 
-A leaf, shaped on `deliveries`: `config` for the paths and caps, `records` for
-the untrusted-input discipline, `io` for the diagnostic sink. It reads nothing
-else in the runtime, which is what lets `unasked`, `aggregate` and `http_api`
-all consult it.
+A leaf, shaped on `deliveries`: `config` for the paths and caps, `records` and
+`redaction` for the untrusted-input discipline, `io` for the diagnostic sink. It
+reads nothing else in the runtime, which is what lets `unasked`, `aggregate` and
+`http_api` all consult it.
 
 ## The lock is not optional here
 
@@ -63,6 +63,7 @@ from typing import TYPE_CHECKING, Any, Final, TypedDict
 
 from . import io as runtime_io
 from . import records
+from .redaction import rows as redaction_rows
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable
@@ -196,8 +197,8 @@ def _entry(value: Any) -> Check | None:
     """
     if not isinstance(value, dict):
         return None
-    harness = records.safe_text(value.get("harness"), KEY_CAP_CHARS)
-    sid = records.safe_text(value.get("sid"), KEY_CAP_CHARS)
+    harness = redaction_rows.safe_text(value.get("harness"), KEY_CAP_CHARS)
+    sid = redaction_rows.safe_text(value.get("sid"), KEY_CAP_CHARS)
     at = records.norm_epoch(value.get("at"))
     # No `constraint` test. An empty one is a check that raised nothing, which
     # is a row this store exists to keep: dropping it is what made the caps
@@ -209,16 +210,16 @@ def _entry(value: Any) -> Check | None:
         "harness": harness,
         "sid": sid,
         "at": at,
-        "constraint": records.safe_text(value.get("constraint"), KEY_CAP_CHARS),
-        "clause": records.safe_text(value.get("clause"), KEY_CAP_CHARS),
-        "reading": records.safe_text(value.get("reading"), TEXT_CAP_CHARS),
-        "evidence": records.safe_text(value.get("evidence"), TEXT_CAP_CHARS),
+        "constraint": redaction_rows.safe_text(value.get("constraint"), KEY_CAP_CHARS),
+        "clause": redaction_rows.safe_text(value.get("clause"), KEY_CAP_CHARS),
+        "reading": redaction_rows.safe_text(value.get("reading"), TEXT_CAP_CHARS),
+        "evidence": redaction_rows.safe_text(value.get("evidence"), TEXT_CAP_CHARS),
         # 0 rather than a drop: a raise whose revision did not survive is still
         # a raise that happened, and the render says the baseline is missing
         # rather than hiding the row.
         "revision": revision if isinstance(revision, int) and not isinstance(revision, bool) else 0,
         "cutoff": records.norm_epoch(value.get("cutoff")),
-        "cutoff_text": records.safe_text(value.get("cutoff_text"), records.CUTOFF_CAP_CHARS),
+        "cutoff_text": redaction_rows.safe_text(value.get("cutoff_text"), records.CUTOFF_CAP_CHARS),
         # Absent on a file an older build wrote, and absent means not withdrawn:
         # a store that predates the mark holds no cleared session's words that
         # this build put there.

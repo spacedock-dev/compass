@@ -110,7 +110,7 @@ measured (31 live sessions), and at roughly 100 bytes an entry a full store is a
 non-object, `entries` that is not a list, a file past the read cap, and JSON nested deeply enough to
 raise `RecursionError` rather than `ValueError` all yield an empty tuple, and every row stays visible.
 A single malformed entry is dropped on its own so it cannot discard the reader's other marks. Both
-strings go through `records.safe_text` at 64 characters, because they reach the DOM through the
+strings go through `rows.safe_text` (in `redaction/rows.py`) at 64 characters, because they reach the DOM through the
 reveal endpoint; both timestamps go through `records.norm_epoch`, where a string or a null becomes 0.
 And 0 is the safe direction, since it lapses on the session's next write.
 

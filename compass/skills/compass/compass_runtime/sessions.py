@@ -13,7 +13,7 @@ from datetime import UTC, datetime
 from functools import lru_cache
 from typing import TYPE_CHECKING, Any, Final
 
-from . import records
+from .redaction import rows
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Iterator
@@ -145,15 +145,13 @@ def bounded_project_label(config: RuntimeConfig, dirname: str) -> str:
     if label != "(home)":
         walked = _walk_encoded(config.home, label, config.os_name == "nt")
         if walked:
-            return records.redact_project_label(
-                "/".join(walked[-PROJECT_SEGMENT_CAP:]), clipped=False
-            )
+            return rows.redact_project_label("/".join(walked[-PROJECT_SEGMENT_CAP:]), clipped=False)
     # Splitting first can discard the prefix that identifies a dashed credential.
-    label = records.redact_project_label(label, clipped=False)
+    label = rows.redact_project_label(label, clipped=False)
     cut = "-".join(label.split("-")[-PROJECT_SEGMENT_CAP:])
     # The cut can land inside a comment. The project page accepts a label only
     # when the filter leaves it unchanged, so the cut form settles here.
-    return records.redact_project_label(cut) if cut != label else label
+    return rows.redact_project_label(cut) if cut != label else label
 
 
 # A directory name may itself contain the separator the encoding uses, so the
@@ -257,7 +255,7 @@ def project_from_cwd(config: RuntimeConfig, cwd: str) -> str:
     parts = [p for p in rest.split(path.sep) if p and p != "."]
     if any(p == ".." for p in parts):
         return ""  # an unresolved cwd would render as an absurd label
-    return records.redact_project_label("/".join(parts[-PROJECT_SEGMENT_CAP:]), clipped=False)
+    return rows.redact_project_label("/".join(parts[-PROJECT_SEGMENT_CAP:]), clipped=False)
 
 
 def _project_identity_key(prefix: str, path: str) -> str:
@@ -408,7 +406,7 @@ def apply_project_identity(config: RuntimeConfig, session: Session, cwd: str) ->
                 session["project"] = label
                 session["project_key"] = _project_identity_key("git:", root)
                 session["project_name"] = (
-                    records.redact_project_label(os.path.basename(root), clipped=False, name=True)
+                    rows.redact_project_label(os.path.basename(root), clipped=False, name=True)
                     or label
                 )
                 session["project_identity_source"] = "inferred Claude worktree layout"
@@ -417,9 +415,7 @@ def apply_project_identity(config: RuntimeConfig, session: Session, cwd: str) ->
     session["checkout_key"] = _project_identity_key("checkout:", checkout or cwd)
     session["project_key"] = identity["key"]
     # The folder's own name has not been through the label filter yet.
-    session["project_name"] = records.redact_project_label(
-        identity["name"], clipped=False, name=True
-    )
+    session["project_name"] = rows.redact_project_label(identity["name"], clipped=False, name=True)
     session["project_identity_source"] = identity["source"]
     if checkout and main and checkout != main:
         # The label is what the board groups on, so a linked worktree files under
@@ -650,7 +646,7 @@ def base_session(harness: str, sid: Any, project: str) -> Session:
     # a tooltip naming the harness instead of leaving the slot blank. A blank
     # slot and a measurement are indistinguishable, which is the collapse this
     # field exists to avoid. Bounded to MODEL_CAP_CHARS at the collector, through
-    # `records.safe_text`: the value is untrusted vendor text.
+    # `rows.safe_text`: the value is untrusted vendor text.
     #
     # A collector must never infer it — not from a plan name, a token count, a
     # timestamp join, or which quota bucket moved. A guessed model renders
@@ -717,7 +713,7 @@ def base_session(harness: str, sid: Any, project: str) -> Session:
         # are not the session card — the Projects page puts it FIRST in its own
         # chain and another surface renders it as a standalone line — so a labelled
         # "earlier, 40m: …" packed into it would leak onto both surfaces with no
-        # label to explain it. `records.safe_text` also collapses newlines, so
+        # label to explain it. `rows.safe_text` also collapses newlines, so
         # two lines cannot share one string field at all.
         #
         # None means no honest reading was available, which is a published fact:

@@ -20,6 +20,8 @@ from compass_runtime import io as runtime_io
 from compass_runtime import records, transcripts
 from compass_runtime import sessions as runtime_sessions
 from compass_runtime import state as runtime_state
+from compass_runtime.redaction import prose
+from compass_runtime.redaction import rows as redaction_rows
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -142,14 +144,14 @@ def input_summary(block: Mapping[str, Any], *, limit: int) -> str:
         # The first *usable* line rather than the first line, because a plan can
         # open with a blank, a fence or a bullet, and none of those name it.
         for raw_line in str(payload.get("plan") or "").split("\n"):
-            line = records.safe_text(raw_line, limit).strip().lstrip("#*->` ").strip()
+            line = redaction_rows.safe_text(raw_line, limit).strip().lstrip("#*->` ").strip()
             if line:
                 return line[:limit]
         return ""
     questions = [
         text
         for item in records.as_list(payload.get("questions"))
-        if (text := records.safe_text(records.as_dict(item).get("question"), limit).strip())
+        if (text := redaction_rows.safe_text(records.as_dict(item).get("question"), limit).strip())
     ]
     if not questions:
         return ""
@@ -180,7 +182,7 @@ def model_reported(value: Any) -> str | None:
     """
     if not isinstance(value, str) or value.strip() in ("", SYNTHETIC_MODEL):
         return None
-    return records.safe_text(value, runtime_sessions.MODEL_CAP_CHARS).strip() or None
+    return redaction_rows.safe_text(value, runtime_sessions.MODEL_CAP_CHARS).strip() or None
 
 
 def session_title(config: RuntimeConfig, state: RuntimeState, path: str) -> str | None:
@@ -221,7 +223,7 @@ def session_title(config: RuntimeConfig, state: RuntimeState, path: str) -> str 
             # Measured harmless on the local corpus (max 69 characters, no C0 or
             # bidi across all 457 published values), so this is latent rather
             # than live, and closed here rather than preserved.
-            title = records.safe_text(value, records.PROMPT_TITLE_CAP_CHARS).strip() or None
+            title = redaction_rows.safe_text(value, records.PROMPT_TITLE_CAP_CHARS).strip() or None
             if title:
                 break
 
@@ -667,13 +669,15 @@ def _goal_words(condition: str, cap: int = GOAL_CAP_CHARS) -> str:
     """The condition as the one masked line a row publishes, or "" if it cannot be held whole."""
     if not condition.strip() or len(condition) > cap:
         return ""
-    masked = records.safe_text(records.mask_prose(condition), 2 * len(condition) + 64)
+    masked = redaction_rows.safe_text(prose.mask_prose(condition), 2 * len(condition) + 64)
     return " ".join(masked.split())
 
 
 def _verdict_reason(reason: str) -> str:
     """The evaluator's reason as one masked line within its bound, ending in an ellipsis if cut."""
-    masked = " ".join(records.safe_text(records.mask_prose(reason), 2 * len(reason) + 64).split())
+    masked = " ".join(
+        redaction_rows.safe_text(prose.mask_prose(reason), 2 * len(reason) + 64).split()
+    )
     if len(masked) <= VERDICT_REASON_CAP_CHARS:
         return masked
     return masked[:VERDICT_REASON_CAP_CHARS].rstrip() + "…"
@@ -990,12 +994,12 @@ def goal_history_known(state: RuntimeState, path: str) -> bool:
 def _with_excerpt(goal: dict[str, Any], cap: int) -> dict[str, Any]:
     """The goal as published, plus the excerpt the Goal field can hold when it cannot hold it whole.
 
-    `offered` is what an adoption stores (`records.safe_text` at the store's own bound), so the page
+    `offered` is what an adoption stores (`rows.safe_text` at the store's own bound), so the page
     and the server agree on the words without either clipping on its own. It and `cut` exist only
     for a goal over the bound: a key every row carried would say nothing about this goal.
     """
     words = goal["text"]
-    offered = records.safe_text(words, cap).strip()
+    offered = redaction_rows.safe_text(words, cap).strip()
     if offered == words:
         return dict(goal)
     return {**goal, "offered": offered, "cut": True}

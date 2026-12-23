@@ -1067,7 +1067,7 @@ class TheDisclosureIsWrittenWhereTheCodeSaysItIs(unittest.TestCase):
         self.assertIn("`abstention-marks.json`", section)
         self.assertIn("`abstention-results.json`", section)
         self.assertIn("never committed", section)
-        self.assertIn("`records.safe_text`", section)
+        self.assertIn("`rows.safe_text`", section)
         # The mutation that binds these: swap which file is called local and
         # the sentence below stops matching.
         self.assertRegex(section, r"`abstention-cases\.json`[^`]*stays on this machine")

@@ -2112,7 +2112,7 @@ def _synthesised(entry: Mapping[str, Any]) -> tuple[dict[str, Any], list[dict[st
 
     Everything here was written by an agent, so it goes through `safe_text`
     before it reaches the producer: redaction before the clip, the order
-    `records.safe_text` owns.
+    `rows.safe_text` owns.
     """
     _config, reading, _records = _runtime()
     screen = mark_abstention.screen_bounded_field

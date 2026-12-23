@@ -867,7 +867,7 @@
       },
       {
         "file": "frontend/src/intent/annotation.ts",
-        "sha256": "a5941ea74356308fbb015250ac6e0868be349f2647cf81fdfaeccdf920eba6f9"
+        "sha256": "645c2da34f4b551fc3ae47523e1134c7a6f98a09a42ec9aa9f88f8e235b59468"
       },
       {
         "file": "frontend/src/intent/api.ts",

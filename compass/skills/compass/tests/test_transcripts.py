@@ -18,6 +18,7 @@ from typing import Any, ClassVar
 from compass_runtime import claude_data, records
 from compass_runtime import io as runtime_io
 from compass_runtime import transcripts as runtime_transcripts
+from compass_runtime.redaction import patterns, rows
 
 from .support import (
     RuntimeTestCase,
@@ -51,7 +52,7 @@ class CompassServerTest(RuntimeTestCase):
                 result = runtime_transcripts.analyze_codex_transcript(make_config(), str(path))
                 if sys.gettrace() is None and "coverage" not in sys.modules:
                     self.assertLess(time.process_time() - start, 4.0)
-                self.assertTrue(result["last_output"] == records.SECRET_MARKER)
+                self.assertTrue(result["last_output"] == patterns.SECRET_MARKER)
 
     def test_metadata_cache_is_safe_under_concurrent_reads(self) -> None:
         config, state = make_runtime()
@@ -914,8 +915,8 @@ class MalformedRecordTest(unittest.TestCase):
         self.assertEqual([1, 2], records.as_list([1, 2]))
 
     def test_safe_text_replaces_controls_and_truncates(self) -> None:
-        self.assertEqual("a b c", records.safe_text("a\x00b\nc", 10))
-        self.assertEqual("abc", records.safe_text("abcdef", 3))
+        self.assertEqual("a b c", rows.safe_text("a\x00b\nc", 10))
+        self.assertEqual("abc", rows.safe_text("abcdef", 3))
 
     def test_safe_text_strips_what_can_reorder_a_row(self) -> None:
         # A record that reorders its own rendering can make a row read as
@@ -930,7 +931,7 @@ class MalformedRecordTest(unittest.TestCase):
             ("pop directional isolate", "\u2069"),
         ):
             with self.subTest(name=name):
-                self.assertEqual("a b", records.safe_text(f"a{char}b", 10))
+                self.assertEqual("a b", rows.safe_text(f"a{char}b", 10))
 
     def test_safe_text_keeps_the_joiners_that_words_are_spelled_with(self) -> None:
         # ZWNJ sits inside Persian and Indic words and ZWJ composes an emoji
@@ -941,7 +942,7 @@ class MalformedRecordTest(unittest.TestCase):
             ("emoji zwj", "\U0001f468\u200d\U0001f4bb"),
         ):
             with self.subTest(name=name):
-                self.assertEqual(text, records.safe_text(text, 50))
+                self.assertEqual(text, rows.safe_text(text, 50))
 
 
 class ReviewFixTest(unittest.TestCase):

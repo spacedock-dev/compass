@@ -10,7 +10,6 @@ from hashlib import sha256
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from compass_runtime import records
 from compass_runtime.plan import (
     grammar,
     model,
@@ -20,6 +19,7 @@ from compass_runtime.plan import (
     tracker_refresh,
     tracker_source,
 )
+from compass_runtime.redaction import patterns
 
 from .test_plan_trackers import TrackerTestCase
 
@@ -618,10 +618,10 @@ class GitHubAdapterTest(TrackerTestCase):
             f"- [ ] Check https://example.net/private/receipt and {fake}"
         )
         self.assertEqual(
-            f"See [the map] (example.org) with ghp_{records.SECRET_MARKER}.", item["summary"]
+            f"See [the map] (example.org) with ghp_{patterns.SECRET_MARKER}.", item["summary"]
         )
         self.assertEqual(
-            [{"text": f"Check example.net and ghp_{records.SECRET_MARKER}", "checked": False}],
+            [{"text": f"Check example.net and ghp_{patterns.SECRET_MARKER}", "checked": False}],
             item["checklist"],
         )
 

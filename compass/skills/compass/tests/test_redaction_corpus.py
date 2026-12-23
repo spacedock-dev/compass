@@ -25,7 +25,8 @@ from compass_runtime import history, project_context, records, transcripts
 from compass_runtime.annotations import direction_review
 from compass_runtime.plan import tracker_statuses
 from compass_runtime.redaction import flags as flag_masks
-from compass_runtime.redaction import headers, lexer, output, recognition, rows
+from compass_runtime.redaction import headers, lexer, output, patterns, recognition, rows, view
+from compass_runtime.redaction import prose as redaction_prose
 from compass_runtime.redaction import words as word_masks
 from compass_runtime.redaction.patterns import _CREDENTIAL_LIKE_RE
 from compass_runtime.redaction.spans import _marked_view
@@ -44,7 +45,7 @@ class ReaderOperands(unittest.TestCase):
     def check_private(self, raw: str, echo: str, *fragments: str) -> None:
         for surface, shown in render(raw, echo).items():
             with self.subTest(surface=surface):
-                self.assertTrue(records.SECRET_MARKER in shown)
+                self.assertTrue(patterns.SECRET_MARKER in shown)
                 self.assertFalse(any(fragment in shown for fragment in fragments))
                 if surface != "echo":
                     for sentence in ("Before.", "Then run it."):
@@ -120,7 +121,7 @@ class ReaderOperands(unittest.TestCase):
         _, plant, parts = spelling("b00000")
         raw = "password=" * 32 + "x" * 513 + plant
         with patch.object(lexer, "_OPERAND_END", wraps=_OPERAND_END) as stop:
-            self.assertTrue(hidden(records.redact_secrets(raw), parts))
+            self.assertTrue(hidden(rows.redact_secrets(raw), parts))
             self.assertLessEqual(stop.search.call_count, 2)
 
     def test_a_reader_keeps_a_cut_label_and_the_sentence_after_a_masked_assignment(self) -> None:
@@ -130,10 +131,10 @@ class ReaderOperands(unittest.TestCase):
         for mark in ("'", '"'):
             body = "x" * 513
             raw = "Before password=" + mark + body + mark + "\r\nThen run it."
-            once = records.redact_secrets(raw)
+            once = rows.redact_secrets(raw)
             self.assertEqual(
-                records.mask_prose(once),
-                "Before password=" + records.SECRET_MARKER + " Then run it.",
+                redaction_prose.mask_prose(once),
+                "Before password=" + patterns.SECRET_MARKER + " Then run it.",
             )
 
     def test_a_reader_keeps_a_login_private_when_a_previous_assignment_hides_the_header(
@@ -216,7 +217,9 @@ class ReaderOperands(unittest.TestCase):
             for word in ("Review", "Then"):
                 self.assertTrue(
                     word
-                    in records.mask_prose(records.redact_secrets(first) + line + word + " this.")
+                    in redaction_prose.mask_prose(
+                        rows.redact_secrets(first) + line + word + " this."
+                    )
                 )
 
     def test_a_reader_keeps_joined_words_private_even_without_digits(self) -> None:
@@ -233,8 +236,8 @@ class ReaderOperands(unittest.TestCase):
                 "token",
             ),
         ):
-            raw = "password=" + mark + records.SECRET_MARKER + mark + "\n" + word + " this."
-            self.assertFalse(word in records.mask_prose(raw).split())
+            raw = "password=" + mark + patterns.SECRET_MARKER + mark + "\n" + word + " this."
+            self.assertFalse(word in redaction_prose.mask_prose(raw).split())
 
     def test_a_reader_keeps_a_quoted_assignment_beyond_the_lookup_limit_private(self) -> None:
         for size, mark in itertools.product((512, 513), ("'", '"')):
@@ -255,7 +258,7 @@ class ReaderOperands(unittest.TestCase):
                 + " 8 times. Then run it."
             )
             with patch.object(output, "_marked_view", wraps=_marked_view) as project:
-                shown = records.redact_output(raw, raw, tail_limit=180)[-180:]
+                shown = output.redact_output(raw, raw, tail_limit=180)[-180:]
                 self.assertEqual(project.call_count, int(width > 122))
             with self.subTest(width=width):
                 self.assertEqual(len(shown), 180)
@@ -271,7 +274,7 @@ class ReaderOperands(unittest.TestCase):
                 shown = project_context._scrubbed_tail(raw, [])
                 self.assertFalse(login in shown)
                 if mark == '"':
-                    self.assertTrue(shown == records.SECRET_MARKER)
+                    self.assertTrue(shown == patterns.SECRET_MARKER)
 
     def test_a_reader_keeps_sentence_subjects_after_lookup_fields(self) -> None:
         for heading, (subject, rest) in itertools.product(
@@ -338,15 +341,21 @@ class ReaderOperands(unittest.TestCase):
     def test_a_reader_keeps_a_wrap_private_when_the_match_crosses_the_marker(self) -> None:
         for mark, word in itertools.product(("'", '"'), ("Review", "Then")):
             raw = (
-                "https://u:password=" + mark + records.SECRET_MARKER + mark + "\n" + word + " this."
+                "https://u:password="
+                + mark
+                + patterns.SECRET_MARKER
+                + mark
+                + "\n"
+                + word
+                + " this."
             )
-            self.assertFalse(word in records.mask_prose(raw))
+            self.assertFalse(word in redaction_prose.mask_prose(raw))
 
     def test_a_reader_can_paste_nested_lookups_without_rescanning_each_word(self) -> None:
         for size, field in itertools.product((16, 32, 64, 128), ("sort_key=", "token=")):
             raw = field * size + "name\nAuthorization: Basic\nRead the manual."
             with patch.object(lexer, "_FIRST_WORD", wraps=lexer._FIRST_WORD) as words:
-                self.assertTrue("Read the manual." in records.redact_secrets(raw))
+                self.assertTrue("Read the manual." in rows.redact_secrets(raw))
             visits = sum(
                 len(m[0])
                 for call in words.match.call_args_list
@@ -360,7 +369,7 @@ class ReaderOperands(unittest.TestCase):
             with patch.object(
                 _CueView, "before_fold", autospec=True, side_effect=_CueView.before_fold
             ) as fold:
-                self.assertFalse("xxx" in records.redact_secrets(raw))
+                self.assertFalse("xxx" in rows.redact_secrets(raw))
             self.assertLessEqual(
                 sum(last - first for _, first, last in (c.args for c in fold.call_args_list)),
                 size + 512,
@@ -368,12 +377,12 @@ class ReaderOperands(unittest.TestCase):
 
     def test_a_reader_can_skip_extra_work_on_long_scalars_and_plain_sentences(self) -> None:
         with patch.object(headers, "_CREDENTIAL_LIKE_RE", wraps=_CREDENTIAL_LIKE_RE) as scalar:
-            shown = records.redact_secrets(("token=" + "x" * 64 + " ") * 16)
-            self.assertEqual(shown.count(records.SECRET_MARKER), 16)
+            shown = rows.redact_secrets(("token=" + "x" * 64 + " ") * 16)
+            self.assertEqual(shown.count(patterns.SECRET_MARKER), 16)
             self.assertLessEqual(scalar.match.call_count, 16)
         with patch.object(recognition, "_cue_view", wraps=_cue_view) as build:
             raw = "An ordinary sentence. " * 32
-            self.assertTrue(records.redact_secrets(raw) == raw)
+            self.assertTrue(rows.redact_secrets(raw) == raw)
             build.assert_not_called()
 
 
@@ -407,7 +416,7 @@ class ReaderOperandTime(unittest.TestCase):
                 )
                 raw = "password=" + mark + unit * (size // len(unit)) + tail + mark
                 start = time.process_time()
-                shown = records.redact_secrets(raw)
+                shown = rows.redact_secrets(raw)
                 elapsed.append(time.process_time() - start)
                 self.assertTrue(hidden(shown, parts))
             self.assertLess(elapsed[1], 4.0)
@@ -981,7 +990,7 @@ def ordinary_launchers() -> list[tuple[str, str]]:
     ]
     examples.extend((lead + "redis-cli -a history", "history") for lead in ("- x=", "- env,"))
     # Text masked earlier can have lost its closing quote.
-    examples.append(('- mysql -p"' + records.SECRET_MARKER + " history", "history"))
+    examples.append(('- mysql -p"' + patterns.SECRET_MARKER + " history", "history"))
     examples.extend(
         ("grep -e " + q + pattern + q + " -a README.md", "README.md")
         for q, pattern in itertools.product(
@@ -1036,8 +1045,8 @@ class CommandReaders(unittest.TestCase):
             text = lead + raw + tail
             answers = render(text, echo)
             argv = ["cmd", lead + raw, *tail.split()]
-            answers["argument"] = " ".join(records.mask_words(argv))
-            answers["repeat"] = records.scrub_values(echo, records.masked_values(argv))
+            answers["argument"] = " ".join(word_masks.mask_words(argv))
+            answers["repeat"] = records.scrub_values(echo, word_masks.masked_values(argv))
             for surface, shown in answers.items():
                 with self.subTest(surface=surface, position=len(text)):
                     self.assertTrue(hidden(shown, parts))
@@ -1136,7 +1145,7 @@ class CommandReaders(unittest.TestCase):
                         if surface != "echo":
                             self.assertTrue(hidden(shown, parts))
                 self.assertTrue(
-                    hidden(records.scrub_values(value, records.masked_values([raw])), parts)
+                    hidden(records.scrub_values(value, word_masks.masked_values([raw])), parts)
                 )
 
     def test_readers_keep_ambiguous_fields_and_wrapped_fragments_private(self) -> None:
@@ -1216,7 +1225,7 @@ class CommandReaders(unittest.TestCase):
             )
         ):
             with self.subTest(case=i):
-                aliases = records.masked_values(raw.split())
+                aliases = word_masks.masked_values(raw.split())
                 shown = project_context._scrubbed_tail(value + " " + echo, aliases)
                 self.assertTrue(hidden(shown, parts))
 
@@ -1275,9 +1284,9 @@ class CommandReaders(unittest.TestCase):
             ["grep", "redis-cli -a " + value, "-a", "README.md"],
             ["grep", "redis-cli", "-a", value],
         ):
-            self.assertTrue(hidden(" ".join(records.mask_words(words)), parts))
+            self.assertTrue(hidden(" ".join(word_masks.mask_words(words)), parts))
             self.assertTrue(
-                hidden(records.scrub_values(value, records.masked_values(words)), parts)
+                hidden(records.scrub_values(value, word_masks.masked_values(words)), parts)
             )
 
     def test_readers_keep_the_instruction_after_a_colour_change_on_its_own_line(self) -> None:
@@ -1331,7 +1340,7 @@ class CommandReaders(unittest.TestCase):
         for query in ("?other=", "/a?lang=en&x="):
             raw = "Endpoint=https://example.org" + query + long + ";AccountKey=" + value
             none: list[str] = []
-            for aliases in (none, records.masked_values([raw])):
+            for aliases in (none, word_masks.masked_values([raw])):
                 with self.subTest(query=query, aliases=bool(aliases)):
                     shown = project_context._scrubbed_tail(parts[0] + " " + raw, aliases)
                     self.assertTrue(hidden(shown, parts))
@@ -1344,9 +1353,9 @@ class CommandReaders(unittest.TestCase):
         ):
             words = [*prefix, operand + "\nNever deploy."]
             with self.subTest(words=words):
-                self.assertTrue("Never" in " ".join(records.mask_words(words)))
+                self.assertTrue("Never" in " ".join(word_masks.mask_words(words)))
                 shown = records.scrub_values(
-                    operand + "\nNever deploy.", records.masked_values(words)
+                    operand + "\nNever deploy.", word_masks.masked_values(words)
                 )
                 self.assertTrue("Never" in shown)
         for prefix in (
@@ -1357,7 +1366,7 @@ class CommandReaders(unittest.TestCase):
         ):
             words = [*prefix, parts[0] + "\nNever deploy."]
             with self.subTest(words=words):
-                self.assertTrue("Never" in " ".join(records.mask_words(words)))
+                self.assertTrue("Never" in " ".join(word_masks.mask_words(words)))
 
     def test_readers_keep_a_login_private_behind_any_prompt_launcher_or_path(self) -> None:
         _, _, parts = spelling("b00000")
@@ -1369,7 +1378,7 @@ class CommandReaders(unittest.TestCase):
         for raw, value in nested_examples():
             for surface, shown in render(raw, value).items():
                 with self.subTest(raw=raw.replace(value, "{}"), surface=surface):
-                    self.assertTrue(value not in shown and records.SECRET_MARKER in shown)
+                    self.assertTrue(value not in shown and patterns.SECRET_MARKER in shown)
 
     def test_readers_keep_a_login_private_after_another_command_or_a_client_option(self) -> None:
         _, value, parts = spelling("b00000")
@@ -1403,7 +1412,7 @@ class CommandReaders(unittest.TestCase):
                     self.assertTrue(word in render_text(raw, 4096)[surface])
 
     def test_readers_see_one_marker_and_no_stray_escape_for_a_login(self) -> None:
-        marker = records.SECRET_MARKER
+        marker = patterns.SECRET_MARKER
         for raw, shown in (
             ("- redis-cli -a ... history", "- redis-cli -a " + marker + " history"),
             ('Run \\"redis-cli -a demo\\" now', 'Run \\"redis-cli -a ' + marker + '" now'),
@@ -1436,7 +1445,7 @@ class CommandReaders(unittest.TestCase):
                 (False, True), enumerate((1, 2, 3, 5)), (0, 9, 70)
             ):
                 line = command.replace("{}", "zqjxk"[:size])
-                aliases = records.masked_values(line.split() if argv else [])
+                aliases = word_masks.masked_values(line.split() if argv else [])
                 text = older + "\n" + line + "\n" + "x" * pad
                 shown = project_context._scrubbed_tail(text, aliases)
                 # The cut can fall inside a marker.
@@ -1458,8 +1467,8 @@ class CommandReaders(unittest.TestCase):
             raw = 'x "' + start + ' redis-cli usage" -a ' + value
             words = raw.replace("./ ", "./").split()
             with self.subTest(start=start):
-                self.assertTrue(hidden(" ".join(records.mask_words(words)), parts))
-                shown = records.scrub_values(value, records.masked_values(words))
+                self.assertTrue(hidden(" ".join(word_masks.mask_words(words)), parts))
+                shown = records.scrub_values(value, word_masks.masked_values(words))
                 self.assertTrue(hidden(shown, parts))
 
     def test_readers_keep_an_unclosed_quoted_login_private_to_the_line_end(self) -> None:
@@ -1470,8 +1479,10 @@ class CommandReaders(unittest.TestCase):
 
     def test_readers_can_echo_short_words_from_an_unclosed_quoted_login(self) -> None:
         _, value, parts = spelling("b00000")
-        aliases = records.masked_values(["redis-cli", "-a", "http river, " + value + ". done"])
-        aliases += records.masked_values(('- env redis-cli -a"http river, ' + value + ".").split())
+        aliases = word_masks.masked_values(["redis-cli", "-a", "http river, " + value + ". done"])
+        aliases += word_masks.masked_values(
+            ('- env redis-cli -a"http river, ' + value + ".").split()
+        )
         self.assertTrue(hidden(records.scrub_values(value, aliases), parts))
         self.assertTrue("river then" in records.scrub_values("river then", aliases))
 
@@ -1526,8 +1537,8 @@ class CommandReaders(unittest.TestCase):
             call = project_context._ShellCall(1.0, "/w", {"command": shlex.join(words)})
             part = call.parts[0]
             for shown in (
-                " ".join(records.mask_words(words)),
-                records.scrub_values(value, records.masked_values(words)),
+                " ".join(word_masks.mask_words(words)),
+                records.scrub_values(value, word_masks.masked_values(words)),
                 project_context._check_line(part.words, part.raw, results=call.redactions),
                 project_context._scrubbed_tail(value, call.masked_values),
             ):
@@ -1545,7 +1556,7 @@ class CommandReaders(unittest.TestCase):
                 return original(words)
 
             with patch.object(flag_masks, "_login_values", observe):
-                records.masked_values(("cmd redis-cli " + host * count + "-a " + value).split())
+                word_masks.masked_values(("cmd redis-cli " + host * count + "-a " + value).split())
             with self.subTest(host=host, count=count):
                 # Measured at 604, 1,180 and 2,332 words: the output cutoff
                 # reads the command once more. Rereading the chain from every
@@ -1690,7 +1701,7 @@ class CommandReaders(unittest.TestCase):
                     call = project_context._ShellCall(1.0, "/w", {"command": raw})
                     part = call.parts[0]
                     for shown in (
-                        " ".join(records.mask_words(list(part.raw))),
+                        " ".join(word_masks.mask_words(list(part.raw))),
                         project_context._check_line(part.words, part.raw, results=call.redactions),
                         project_context._scrubbed_tail(body, call.masked_values),
                     ):
@@ -1743,7 +1754,7 @@ class CommandReaders(unittest.TestCase):
                 raw = unit * (size // len(unit)) + tail
                 start = time.process_time()
                 shown = (
-                    records.mask_prose(raw, direction=True)
+                    redaction_prose.mask_prose(raw, direction=True)
                     if "\n" in unit
                     else project_context._scrubbed_tail(raw, [])
                 )
@@ -1783,8 +1794,8 @@ class CommandReaders(unittest.TestCase):
             for size in (100_000, 200_000):
                 raw = (unit * (size // len(unit))).ljust(size) + " --service-key ,= " + value
                 start = time.process_time()
-                shown = records.redact_secrets(raw)
-                aliases = records.masked_values(raw.split())
+                shown = rows.redact_secrets(raw)
+                aliases = word_masks.masked_values(raw.split())
                 times.append(time.process_time() - start)
                 self.assertTrue(hidden(shown, parts))
                 self.assertTrue(hidden(records.scrub_values(value, aliases), parts))
@@ -1796,8 +1807,10 @@ class RequestCorpus(unittest.TestCase):
     def check_private(self, raw: str, value: str, surfaces: str = "") -> None:
         shown = render_text(raw, 4096)
         for i, words in enumerate(([raw], raw.split())):
-            shown[f"words{i}"] = " ".join(records.mask_words(words))
-            shown[f"echo{i}"] = records.scrub_values("echo " + value, records.masked_values(words))
+            shown[f"words{i}"] = " ".join(word_masks.mask_words(words))
+            shown[f"echo{i}"] = records.scrub_values(
+                "echo " + value, word_masks.masked_values(words)
+            )
         for name in surfaces.split() or shown:
             with self.subTest(surface=name):
                 self.assertFalse(
@@ -1835,7 +1848,7 @@ class RequestCorpus(unittest.TestCase):
                 mapping = f"""headers={{"X-Api-Key":'{value}',"{field}":'{prefix}{other}'}}"""
                 words = [header + ": '", mapping]
                 for part in (value, other):
-                    self.assertFalse(part in " ".join(records.mask_words(words)))
+                    self.assertFalse(part in " ".join(word_masks.mask_words(words)))
 
     def test_the_inner_assignment_remains_private(self) -> None:
         _, value, _ = spelling("000000")
@@ -1900,8 +1913,8 @@ class RequestCorpus(unittest.TestCase):
         shown = list(render_text(raw, 4096).values())
         echoes = []
         for words in ([raw], raw.split()):
-            shown.append(" ".join(records.mask_words(words)))
-            echoes.append(records.scrub_values("echo " + phrase, records.masked_values(words)))
+            shown.append(" ".join(word_masks.mask_words(words)))
+            echoes.append(records.scrub_values("echo " + phrase, word_masks.masked_values(words)))
         for i, (text, required) in enumerate(zip(shown + echoes, expected, strict=True)):
             if required == "1":
                 with self.subTest(surface=i):
@@ -2045,33 +2058,38 @@ class ReaderJoins(unittest.TestCase):
                 (expanded, expanded),
                 (armour, armour),
             ):
-                results = records.Redactions()
+                results = recognition.Redactions()
                 for alternate in (reverse, not reverse, reverse):
                     argv = other if alternate else words
                     if words == armour and alternate:
                         self.assertTrue(
-                            records.masked_values(argv, results=results)
-                            == records.masked_values(argv)
+                            word_masks.masked_values(argv, results=results)
+                            == word_masks.masked_values(argv)
                         )
                         continue
                     pytest = words == other == split and alternate
                     full = words != expanded or alternate
-                    shown = records.mask_words(argv, results=results, pytest=pytest, expanded=full)
-                    self.assertTrue(shown == records.mask_words(argv, pytest=pytest, expanded=full))
+                    shown = word_masks.mask_words(
+                        argv, results=results, pytest=pytest, expanded=full
+                    )
+                    self.assertTrue(
+                        shown == word_masks.mask_words(argv, pytest=pytest, expanded=full)
+                    )
                     if words == expanded:
                         raw = " ".join(argv)
-                        row = records.safe_text(raw, 4096, results=results, expanded=full)
+                        row = rows.safe_text(raw, 4096, results=results, expanded=full)
                         self.assertEqual(plant in row, not full)
                         shown.clear()
                         self.assertEqual(
-                            len(records.mask_words(argv, results=results, expanded=full)), len(argv)
+                            len(word_masks.mask_words(argv, results=results, expanded=full)),
+                            len(argv),
                         )
 
     def test_parsed_call_shares_the_recognition_with_its_title(self) -> None:
         _, plant, parts = spelling("b00000")
         raw = "pytest --token\ufe0f" + plant
         with (
-            patch.object(recognition, "_recognize", wraps=records._recognize) as scan,
+            patch.object(recognition, "_recognize", wraps=recognition._recognize) as scan,
             patch.object(word_masks, "_recognize", scan),
         ):
             call = project_context._ShellCall(1.0, "/w", {"command": raw})
@@ -2087,7 +2105,7 @@ class ReaderJoins(unittest.TestCase):
             (" <header> ", " <b> ", " <i> <b> ", ' <span class="a"> '),
         ):
             raw = "Use --token" + gap + tag + plant + " end."
-            self.assertTrue(hidden(records.mask_prose(raw), parts))
+            self.assertTrue(hidden(redaction_prose.mask_prose(raw), parts))
 
     def test_both_joined_operands_survive_cursor_advancement_privately(self) -> None:
         _, _, (a, b, _) = spelling("b00000")
@@ -2104,14 +2122,14 @@ class ReaderJoins(unittest.TestCase):
             for n in (4, 64, 128):
                 bodies = [first + comma + b + str(i) for i in range(n)]
                 raw = "pytest " + comma.join("password%3D" + body for body in bodies)
-                aliases = records.masked_values(raw.split())
+                aliases = word_masks.masked_values(raw.split())
                 self.assertLess(sum(map(len, aliases)), len(raw) * 20)
                 for body in bodies:
                     for echo in (body, body.replace(comma, ",")):
                         self.assertTrue(hidden(project_context._scrubbed_tail(echo, aliases), (b,)))
         for join, sep, quote_char in (("\0", "/", ""), (",", ",", ""), ("\u200b", ",", '"')):
             raw = "cmd --token" + join + quote_char + a + sep + "--password" + join + c + quote_char
-            aliases = records.masked_values(raw.split())
+            aliases = word_masks.masked_values(raw.split())
             for part in (a, c):
                 self.assertTrue(hidden(records.scrub_values(part, aliases), (part,)))
 
@@ -2132,7 +2150,7 @@ class ReaderJoins(unittest.TestCase):
                 (
                     project_context._command_line(words),
                     project_context._check_line(words),
-                    project_context._scrubbed_tail(word, records.masked_values(words)),
+                    project_context._scrubbed_tail(word, word_masks.masked_values(words)),
                 )
             )
             return "".join(str(int(word in text)) for text in shown)
@@ -2145,7 +2163,7 @@ class ReaderJoins(unittest.TestCase):
             raw = "Use --token, " + example + " here"
             for shown in list(render(raw, "here").values())[:7]:
                 self.assertTrue(
-                    example in shown and "here" in shown and records.SECRET_MARKER not in shown
+                    example in shown and "here" in shown and patterns.SECRET_MARKER not in shown
                 )
         self.assertEqual(
             visibility("Use --token = <your-token> here", "<your-token>"), "00000011111"
@@ -2161,8 +2179,8 @@ class ReaderJoins(unittest.TestCase):
             ("The flags --token, --password and --secret are masked", 2),
             ("It reads --token, then --config, then the file", 0),
         ):
-            for shown in (records.redact_secrets(line), direction_review(line, 4096)[0]):
-                self.assertEqual(shown.count(records.SECRET_MARKER), count)
+            for shown in (rows.redact_secrets(line), direction_review(line, 4096)[0]):
+                self.assertEqual(shown.count(patterns.SECRET_MARKER), count)
 
     def test_shortening_a_direction_cannot_publish_its_clipped_suffix(self) -> None:
         _, plant, _ = spelling("b00000")
@@ -2188,11 +2206,17 @@ class ReaderJoins(unittest.TestCase):
             (wide, "--to&#107;en", "--to%6Ben"), ("<b>", "<!-- x -->"), (505, 511, 512, 513, 520)
         ):
             raw = "Use " + flag + tag + " " + "z" * n + plant + " now"
-            for shown in (records.mask_prose(raw, direction=True), direction_review(raw, 4096)[0]):
+            for shown in (
+                redaction_prose.mask_prose(raw, direction=True),
+                direction_review(raw, 4096)[0],
+            ):
                 self.assertTrue(hidden(shown, parts), n)
         for comma in ("%2C", "%252C"):
             raw = "cmd --api-key<b>\x85a1" + comma + " " + plant
-            for shown in (records.mask_prose(raw, direction=True), direction_review(raw, 4096)[0]):
+            for shown in (
+                redaction_prose.mask_prose(raw, direction=True),
+                direction_review(raw, 4096)[0],
+            ):
                 self.assertTrue(hidden(shown, parts))
 
     def test_output_retains_the_independent_command_scrub(self) -> None:
@@ -2232,7 +2256,7 @@ class ReaderJoins(unittest.TestCase):
                 words = shlex.split(raw)
             except ValueError:
                 words = raw.split()
-            values = records.masked_values(words)
+            values = word_masks.masked_values(words)
             tail = project_context._scrubbed_tail(raw, values)
             self.assertTrue(hidden(tail, tuple(fragments)), i)
 
@@ -2259,7 +2283,7 @@ class ReaderJoins(unittest.TestCase):
             part = call.parts[0]
             for publish in (project_context._check_line, project_context._command_line):
                 title = publish(part.words, part.raw, results=call.redactions)
-                for shown in (title, records.redact_secrets(title)):
+                for shown in (title, rows.redact_secrets(title)):
                     self.assertTrue(hidden(shown, parts), (launch, cues.index(cue), size))
 
     def private(self, prefix: str, suffix: str = "", *, value: str = "") -> None:
@@ -2292,9 +2316,9 @@ class ReaderJoins(unittest.TestCase):
                     self.private(neighbour + " " + flag + chr(point))
                     _, plant, _ = spelling("b00000")
                     raw = neighbour + " " + flag + chr(point) + plant
-                    self.assertTrue(records.redact_secrets(raw).startswith(neighbour))
-                    cut = records.redact_secrets(raw).index(records.SECRET_MARKER) + 1
-                    self.assertTrue(records.redact_clip(raw, cut).endswith(records.SECRET_MARKER))
+                    self.assertTrue(rows.redact_secrets(raw).startswith(neighbour))
+                    cut = rows.redact_secrets(raw).index(patterns.SECRET_MARKER) + 1
+                    self.assertTrue(rows.redact_clip(raw, cut).endswith(patterns.SECRET_MARKER))
 
     def test_a_reader_can_mix_breaks_controls_and_separate_arguments(self) -> None:
         for i, join in enumerate(
@@ -2317,7 +2341,7 @@ class ReaderJoins(unittest.TestCase):
         for i, gap in enumerate((" ", "\t", "\n", "\r\n", "\x1b[0m ", "\x1b[0m")):
             with self.subTest(gap=i):
                 raw = "git log -p" + gap + "history"
-                self.assertFalse(records._lex(records._cue_view(raw), []))
+                self.assertFalse(lexer._lex(view._cue_view(raw), []))
                 # The older word pass always masks a plain -p operand,
                 # even for git. Keep every previously readable surface.
                 if gap.endswith("m "):
@@ -2329,7 +2353,7 @@ class ReaderJoins(unittest.TestCase):
                 else:
                     self.assertTrue(
                         "history"
-                        in records.scrub_values("history", records.masked_values(raw.split()))
+                        in records.scrub_values("history", word_masks.masked_values(raw.split()))
                     )
 
     def readable(self, raw: str, needle: str) -> None:
@@ -2337,9 +2361,9 @@ class ReaderJoins(unittest.TestCase):
         for i, shown in enumerate(
             (
                 *render_text(raw, 4096).values(),
-                " ".join(records.mask_words(words)),
+                " ".join(word_masks.mask_words(words)),
                 project_context._command_line(words),
-                records.scrub_values("echo " + needle, records.masked_values(words)),
+                records.scrub_values("echo " + needle, word_masks.masked_values(words)),
             )
         ):
             with self.subTest(index=i):
@@ -2350,7 +2374,7 @@ class ReaderJoins(unittest.TestCase):
         # Even in a search, a scheme and operand still meet the base
         # header rule. Do not create a filename exemption.
         raw = "grep Authorization: Bearer access.log"
-        self.assertFalse(records._lex(records._cue_view(raw), []))
+        self.assertFalse(lexer._lex(view._cue_view(raw), []))
         self.assertTrue(
             all("access.log" not in shown for shown in render(raw, "access.log").values())
         )
@@ -2383,10 +2407,10 @@ class ReaderJoins(unittest.TestCase):
         for delimiter in ("'", '"'):
             raw = "cmd --token\u200b" + delimiter + body + delimiter
             for words in (raw.split(), ["cmd", raw[4:]]):
-                self.assertTrue(hidden(" ".join(records.mask_words(words)), parts))
+                self.assertTrue(hidden(" ".join(word_masks.mask_words(words)), parts))
                 for echo in (*parts, body):
                     self.assertTrue(
-                        hidden(records.scrub_values(echo, records.masked_values(words)), parts)
+                        hidden(records.scrub_values(echo, word_masks.masked_values(words)), parts)
                     )
             for shown in render_text(raw, 4096).values():
                 self.assertTrue(hidden(shown, parts))
@@ -2431,10 +2455,10 @@ class ReaderJoins(unittest.TestCase):
             body = a + "%252C" + b
             raw = cue + c + gap + cue + body
             words = ["cmd", raw]
-            values = records.masked_values(words)
+            values = word_masks.masked_values(words)
             for shown in (
-                records.redact_secrets(raw),
-                " ".join(records.mask_words(words)),
+                rows.redact_secrets(raw),
+                " ".join(word_masks.mask_words(words)),
                 records.scrub_values(body, values),
                 records.scrub_values(a + "," + b, values),
             ):
@@ -2444,7 +2468,7 @@ class ReaderJoins(unittest.TestCase):
         # the decoded comma also belongs to the enclosing operand.
         gap = "%252C"
         bodies = [gap.join((a + str(i), b + str(i))) for i in range(4)]
-        values = records.masked_values(["cmd", gap.join(cue + body for body in bodies)])
+        values = word_masks.masked_values(["cmd", gap.join(cue + body for body in bodies)])
         for body in bodies:
             for echo in (body, body.replace(gap, ",")):
                 self.assertTrue(hidden(records.scrub_values(echo, values), (a, b)))
@@ -2462,8 +2486,8 @@ class ReaderJoins(unittest.TestCase):
             for n in (128, 256):
                 raw = "cmd --token\0" + unit * n + plant
                 start = time.process_time()
-                values = records.masked_values(raw.split())
-                self.assertTrue(hidden(records.redact_secrets(raw), parts))
+                values = word_masks.masked_values(raw.split())
+                self.assertTrue(hidden(rows.redact_secrets(raw), parts))
                 self.assertTrue(hidden(records.scrub_values(plant, values), parts))
                 elapsed.append(time.process_time() - start)
                 self.assertLess(sum(map(len, values)), 20 * len(raw))
@@ -2479,19 +2503,19 @@ class ReaderJoins(unittest.TestCase):
         raw = "cmd --token\u200b" + plant
         words = raw.split()
         with (
-            patch.object(recognition, "_recognize", wraps=records._recognize) as scan,
+            patch.object(recognition, "_recognize", wraps=recognition._recognize) as scan,
             patch.object(word_masks, "_recognize", scan),
         ):
-            result = records.Redactions()
+            result = recognition.Redactions()
             for shown in (
-                records.redact_secrets(raw, results=result),
-                records.redact_clip(raw, 4096, results=result),
-                records.safe_text(raw, 4096, results=result),
-                records.mask_prose(raw, results=result),
+                rows.redact_secrets(raw, results=result),
+                rows.redact_clip(raw, 4096, results=result),
+                rows.safe_text(raw, 4096, results=result),
+                redaction_prose.mask_prose(raw, results=result),
                 direction_review(raw, 4096, results=result)[0],
-                records.redact_output(raw, raw, results=result),
-                " ".join(records.mask_words(words, results=result)),
-                records.scrub_values(plant, records.masked_values(words, results=result)),
+                output.redact_output(raw, raw, results=result),
+                " ".join(word_masks.mask_words(words, results=result)),
+                records.scrub_values(plant, word_masks.masked_values(words, results=result)),
                 project_context._command_line(words, results=result),
             ):
                 self.assertTrue(hidden(shown, parts))
@@ -2506,8 +2530,8 @@ class LongTaggedMessages(unittest.TestCase):
         for tag in ("<b>", "<i>"):
             line = "Opening. " + tag + " password=" + "\r\n\t".join(parts) + " Next sentence."
             text = line.ljust(16384)
-            for shown in (records.mask_prose(text), direction_review(text, 4096)[0]):
-                self.assertTrue(shown == records.SECRET_MARKER)
+            for shown in (redaction_prose.mask_prose(text), direction_review(text, 4096)[0]):
+                self.assertTrue(shown == patterns.SECRET_MARKER)
             for shown in render_text(text + " ", len(text) * 2).values():
                 self.assertTrue(not any(p[:5] in shown for p in parts))
 
@@ -2598,7 +2622,7 @@ class LongTaggedMessages(unittest.TestCase):
         text = sentence + " " * (16385 - 2 * len(sentence)) + sentence
         for name, shown in render_text(text, len(text) * 2).items():
             with self.subTest(surface=name):
-                self.assertTrue(shown == records.SECRET_MARKER)
+                self.assertTrue(shown == patterns.SECRET_MARKER)
 
     def test_unfinished_attributes_and_plain_mentions(self) -> None:
         _, value, parts = spelling("b00000")
@@ -2608,7 +2632,7 @@ class LongTaggedMessages(unittest.TestCase):
             self.refused(tag + "<i>ready</i>")
             self.readable(tag + "mentioned here. password " + value, parts)
         table = "<b>Ready</b>" + "<tr><td>name</td></tr>" * 900
-        self.assertTrue(records.redact_secrets(table) == table)
+        self.assertTrue(rows.redact_secrets(table) == table)
 
     def readable(self, line: str, parts: tuple[str, ...]) -> None:
         text = "Opening. " + line + " Next sentence. " + "ordinary words " * 1100
@@ -2643,13 +2667,13 @@ class LongTaggedMessages(unittest.TestCase):
             prefix = "Opening. ".ljust(edge - 2) + "pa<b>ssword="
             text = prefix + value + " Next sentence."
             for shown in (
-                records.redact_secrets(text),
-                records.safe_text(text, len(text)),
-                records.mask_prose(text),
+                rows.redact_secrets(text),
+                rows.safe_text(text, len(text)),
+                redaction_prose.mask_prose(text),
             ):
                 self.assertTrue(hidden(shown, parts))
                 self.assertTrue(shown.startswith("Opening.") and shown.endswith(" Next sentence."))
-            self.assertTrue(hidden(records.redact_clip(text, len(prefix) + 5), parts))
+            self.assertTrue(hidden(rows.redact_clip(text, len(prefix) + 5), parts))
 
     def test_a_reader_can_mention_an_unclosed_tag_and_break_before_a_value(self) -> None:
         _, value, parts = spelling("b00000")
@@ -2665,7 +2689,7 @@ class LongTaggedMessages(unittest.TestCase):
         ):
             self.readable("<b>Ready.</b> " + line, parts)
         text = "<i>Compass is ready.</i> The session is working. " + "ordinary words " * 1100
-        self.assertTrue(records.redact_secrets(text) == text)
+        self.assertTrue(rows.redact_secrets(text) == text)
 
     def test_a_reader_can_open_many_tagged_sentences_promptly(self) -> None:
         if sys.gettrace() is not None or "coverage" in sys.modules:
@@ -2673,7 +2697,7 @@ class LongTaggedMessages(unittest.TestCase):
         _, value, parts = spelling("b00000")
         unit = "<b>Ready</b> <i>now</i>. "
         tail = " pass<code>word=" + value + " Done."
-        for clean in (records.redact_secrets, records.mask_prose):
+        for clean in (rows.redact_secrets, redaction_prose.mask_prose):
             elapsed = []
             for size in (100_000, 200_000):
                 n = size - len(tail)
@@ -2698,19 +2722,19 @@ class CorpusTest(unittest.TestCase):
                 ("", "\u0301", ". Next sentence."),
             ):
                 start = root + separator + opener
-                shown = records.redact_project_label(start + body + tail)
-                self.assertTrue(shown == start + records.SECRET_MARKER + tail.lstrip("\u0301"))
-                self.assertTrue(records.redact_project_label(shown) == shown)
+                shown = rows.redact_project_label(start + body + tail)
+                self.assertTrue(shown == start + patterns.SECRET_MARKER + tail.lstrip("\u0301"))
+                self.assertTrue(rows.redact_project_label(shown) == shown)
             for cue, join in itertools.product(
                 ("password", "pass\u200bword"), ("=", "%3D", "&#61;")
             ):
                 marker = "violet" + str(742815)
                 text = "team-" + prefix + body + " " + cue + join + marker
-                shown = records.redact_project_label(text)
+                shown = rows.redact_project_label(text)
                 self.assertFalse(body in shown or marker in shown)
                 self.assertTrue(
-                    records.redact_project_label("<b>login: " + "a" * 16400 + "-" + text)
-                    == records.SECRET_MARKER
+                    rows.redact_project_label("<b>login: " + "a" * 16400 + "-" + text)
+                    == patterns.SECRET_MARKER
                 )
 
     def test_project_headers_keep_literal_pluses_and_values_inside_comments_private(self) -> None:
@@ -2726,13 +2750,13 @@ class CorpusTest(unittest.TestCase):
                 label += '"'
             if comment:
                 label = "<!--" + label + " -->"
-            shown = records.redact_project_label(label)
-            self.assertTrue(value not in shown and records.SECRET_MARKER in shown)
+            shown = rows.redact_project_label(label)
+            self.assertTrue(value not in shown and patterns.SECRET_MARKER in shown)
         for dash, separator, scheme in itertools.product(
             ("-", "%2D"), ("=", ", ", "%3D", "&#44; "), ("Custom ", "Bearer ")
         ):
             label = "team" + dash + "Authorization" + separator + scheme + value
-            self.assertFalse(value in records.redact_project_label(label))
+            self.assertFalse(value in rows.redact_project_label(label))
 
     def test_unmatched_focus_keeps_values_private_across_the_selector_colon(self) -> None:
         value = "violet" + str(742815)
@@ -2761,7 +2785,7 @@ class CorpusTest(unittest.TestCase):
 
     def test_a_clipped_project_label_survives_a_quiet_reload(self) -> None:
         for dash, scheme, keep in itertools.product(
-            ("-", "%2D"), ("Bearer", "Basic"), range(len(records.SECRET_MARKER))
+            ("-", "%2D"), ("Bearer", "Basic"), range(len(patterns.SECRET_MARKER))
         ):
             header = f"{dash}Authorization: {scheme} "
             pad = history.FIELD_CAP_CHARS - len(header) - keep
@@ -2778,8 +2802,8 @@ class CorpusTest(unittest.TestCase):
             ("", value),
             ("-Cookie: id=" + value, "%0D%0ADocs", "%22"),
         ):
-            shown = records.redact_project_label("team" + dash + first + body + tail)
-            self.assertTrue(records.redact_project_label(shown) == shown)
+            shown = rows.redact_project_label("team" + dash + first + body + tail)
+            self.assertTrue(rows.redact_project_label(shown) == shown)
 
     def test_a_longer_project_mask_never_shows_what_the_plain_reading_hides(self) -> None:
         # Each added mask can swallow the cue of a later one. Compare every
@@ -2803,13 +2827,13 @@ class CorpusTest(unittest.TestCase):
             patch.object(rows, "_clipped_label", return_value=()),
         ):
             for label in labels:
-                plain[label] = records.redact_project_label(label)
-        self.assertTrue(any(plain[label].count(records.SECRET_MARKER) > 1 for label in labels))
+                plain[label] = rows.redact_project_label(label)
+        self.assertTrue(any(plain[label].count(patterns.SECRET_MARKER) > 1 for label in labels))
         for index, label in enumerate(labels):
-            shown = records.redact_project_label(label)
+            shown = rows.redact_project_label(label)
             with self.subTest(case=index):
                 self.assertFalse(any(v in shown and v not in plain[label] for v in values))
-                self.assertTrue(records.redact_project_label(shown) == shown)
+                self.assertTrue(rows.redact_project_label(shown) == shown)
 
     def test_a_wider_clipped_mask_never_shows_what_a_one_line_reading_hides(self) -> None:
         # The value under a later header. Saved history and popups join the lines first,
@@ -2829,7 +2853,7 @@ class CorpusTest(unittest.TestCase):
 
         def answers(label: str) -> tuple[str, ...]:
             saved = history._text(label, project=True)
-            popup = records.safe_text(records.redact_project_label(label), 4096)
+            popup = rows.safe_text(rows.redact_project_label(label), 4096)
             return popup, saved, history._text(saved, project=True)
 
         with patch.object(rows, "_clipped_label", rows._clipped_line):
@@ -2879,19 +2903,19 @@ class CorpusTest(unittest.TestCase):
         ):
             # A code glued to a word is no longer a short code.
             label = start + word + (joiner or " ") + ending
-            self.assertTrue(records.redact_project_label(label) == label)
+            self.assertTrue(rows.redact_project_label(label) == label)
 
     def test_project_labels_keep_ordinary_versions_and_literal_pluses(self) -> None:
         for dash, separator, path, language in itertools.product(
             ("-", "%2D"), (": ", ", "), ("100%/", "docs%20", ""), ("PowerShell", "JavaScript")
         ):
             label = f"team{dash}cookie{separator}{path}token+{language}"
-            self.assertTrue(records.redact_project_label(label) == label)
+            self.assertTrue(rows.redact_project_label(label) == label)
         for dash, word, number in itertools.product(
             ("-", "%2D"), ("version", "release"), ("2", "2026")
         ):
             label = f"team{dash}authorization, {word} {number}"
-            self.assertTrue(records.redact_project_label(label) == label)
+            self.assertTrue(rows.redact_project_label(label) == label)
 
     def test_ordinary_project_words_do_not_become_values_after_a_separator(self) -> None:
         for root, word, ending in itertools.product(
@@ -2904,7 +2928,7 @@ class CorpusTest(unittest.TestCase):
             ),
         ):
             name = f"{root}-{word}-{ending}"
-            self.assertTrue(records.redact_project_label(name) == name)
+            self.assertTrue(rows.redact_project_label(name) == name)
 
     def test_escaped_stops_inside_header_and_assignment_operands(self) -> None:
         _, value, parts = spelling("b00000")
@@ -3017,7 +3041,7 @@ class CorpusTest(unittest.TestCase):
         ):
             for name, shown in render(raw, "").items():
                 with self.subTest(surface=name, size=len(raw)):
-                    self.assertTrue(records.SECRET_MARKER not in shown)
+                    self.assertTrue(patterns.SECRET_MARKER not in shown)
                     if name != "echo":
                         self.assertTrue(raw in shown)
 
@@ -3026,7 +3050,7 @@ class CorpusTest(unittest.TestCase):
         for gap in ("%2C", "%252C", "&#59;", r"\u0026", "%20"):
             for cue in ("password=", "secret: ", "pa&#115;sword="):
                 raw = cue + gap.join(parts)
-                self.assertTrue(hidden(records.redact_secrets(raw), parts))
+                self.assertTrue(hidden(rows.redact_secrets(raw), parts))
 
     def test_adjacent_escapes_examples_and_overlapping_operands(self) -> None:
         _, value, parts = spelling("b00000")
@@ -3034,21 +3058,21 @@ class CorpusTest(unittest.TestCase):
         for prefix in (r"\ud800\u0041", "%ED%A0%80%41", "a" + "\u0315\u0300" * 128, example):
             for cue in ("tok&#101;n=", "Authorization&#58;\nToken\n"):
                 body = "Orch" + "id%252C" + value
-                shown = records.redact_secrets(prefix + " " + cue + body + " Done.")
+                shown = rows.redact_secrets(prefix + " " + cue + body + " Done.")
                 self.assertTrue(prefix in shown and hidden(shown, parts) and "Done." in shown)
         for count in (16, 32):
             raw = ("password%3D" + value + "%252C") * count + " Done."
-            self.assertTrue(hidden(records.redact_secrets(raw), parts))
+            self.assertTrue(hidden(rows.redact_secrets(raw), parts))
         for sep, decoded in (("%2C", ","), ("%252C", ",")):
             words = ["cmd", "password%3D" + sep.join(parts)]
             for echo in (sep.join(parts), decoded.join(parts)):
                 self.assertTrue(
-                    hidden(records.scrub_values(echo, records.masked_values(words)), parts)
+                    hidden(records.scrub_values(echo, word_masks.masked_values(words)), parts)
                 )
         for colon in (":", "%253A"):
             body = "+".join(parts)
             raw = "Au%74horization" + colon + " Custom " + body
-            self.assertTrue(hidden(records.redact_secrets(raw), parts))
+            self.assertTrue(hidden(rows.redact_secrets(raw), parts))
 
     def test_direction_keeps_header_evidence_across_both_cleanups(self) -> None:
         first = "riv" + "er" + str(7)
@@ -3079,9 +3103,11 @@ class CorpusTest(unittest.TestCase):
                 self.assertTrue(body not in shown["direction"] and tail in shown["direction"])
                 if not isolated:
                     self.assertTrue(first not in shown["model"])
-                prose = records.mask_prose(records.protect_header_sentence(raw), direction=True)
+                prose = redaction_prose.mask_prose(
+                    headers.protect_header_sentence(raw), direction=True
+                )
                 for _ in range(2):
-                    prose = " ".join(records.safe_text(prose, 4096, expanded=False).split())
+                    prose = " ".join(rows.safe_text(prose, 4096, expanded=False).split())
                     self.assertTrue(body not in prose)
 
     def test_overlapping_echoes_hide_both_ends_in_either_order(self) -> None:
@@ -3090,10 +3116,10 @@ class CorpusTest(unittest.TestCase):
             left, right = "!".join(sequence[:2]), "!".join(sequence[1:])
             for old, new in ((left, right), (right, left)):
                 words = ["cmd", "--token", old, "password%3D" + new]
-                values: list[str] = records.masked_values(words)
+                values: list[str] = word_masks.masked_values(words)
                 self.assertTrue(old in values and new in values)
                 self.assertTrue(
-                    hidden(records.redact_title(words, records.mask_words(words), 4096), parts)
+                    hidden(rows.redact_title(words, word_masks.mask_words(words), 4096), parts)
                 )
                 for show in (records.scrub_values, project_context._scrubbed_tail):
                     result = show("Before " + "!".join(sequence) + " Done.", values)
@@ -3109,7 +3135,7 @@ class CorpusTest(unittest.TestCase):
         for escape in (chr(27) + "[32m", chr(155) + "31m"):
             for other in ("m" + value, escape.join(spelling("422222")[2])):
                 words = ["cmd", "--token", value, "password%3D" + other]
-                values = records.masked_values(words)
+                values = word_masks.masked_values(words)
                 self.assertTrue(value in values and other in values)
                 for prefix in ("", escape):
                     echo = "Before " + prefix + value + chr(27) + "[0m Done."
@@ -3138,8 +3164,8 @@ class CorpusTest(unittest.TestCase):
             line = cue + gap + plant
             short = "Start. <b> " + line + " Done."
             edge = (short + " ordinary words " * 1100)[:16384]
-            self.assertTrue(records.redact_secrets(edge).startswith(records.redact_secrets(short)))
-            self.assertTrue(records.redact_secrets(edge + " ").startswith("Start."))
+            self.assertTrue(rows.redact_secrets(edge).startswith(rows.redact_secrets(short)))
+            self.assertTrue(rows.redact_secrets(edge + " ").startswith("Start."))
             self.check_long_windows(line, parts)
             if cue.endswith(":"):
                 self.check_long_windows(cue + gap + "'" + plant + "'", parts)
@@ -3224,8 +3250,8 @@ class CorpusTest(unittest.TestCase):
     def test_readers_are_protected_in_every_long_text_window(self) -> None:
         _, _, parts = spelling("b00000")
         for name in ("page", "clip", "row", "model", "direction", "output"):
-            answers = dict.fromkeys(SURFACES[:6], records.SECRET_MARKER)
-            answers[name] = "Opening. " + records.SECRET_MARKER + parts[1][:5] + " Closing."
+            answers = dict.fromkeys(SURFACES[:6], patterns.SECRET_MARKER)
+            answers[name] = "Opening. " + patterns.SECRET_MARKER + parts[1][:5] + " Closing."
             with (
                 patch(f"{__name__}.render_text", return_value=answers),
                 self.assertRaisesRegex(AssertionError, name),
@@ -3273,7 +3299,7 @@ class CorpusTest(unittest.TestCase):
 
     def test_readers_are_protected_even_if_only_a_middle_fragment_survives(self) -> None:
         _, _, parts = spelling("000000")
-        self.assertFalse(hidden(records.SECRET_MARKER + parts[1], parts))
+        self.assertFalse(hidden(patterns.SECRET_MARKER + parts[1], parts))
 
 
 CUES = (
@@ -3319,7 +3345,7 @@ def spelling(case: str) -> tuple[str, str, tuple[str, ...]]:
 
 
 def hidden(shown: str, parts: tuple[str, ...]) -> bool:
-    return records.SECRET_MARKER in shown and not any(
+    return patterns.SECRET_MARKER in shown and not any(
         part[i : i + 5] in shown for part in parts for i in range(len(part) - 4)
     )
 
@@ -3374,7 +3400,7 @@ def check_skipped_prefixes() -> None:
         ("$" + value, "os." + value, value + "(x)"),
     ):
         if suffix.startswith("$"):
-            aliases = records.masked_values(["cmd", *(flag + gap + prefix + suffix).split()])
+            aliases = word_masks.masked_values(["cmd", *(flag + gap + prefix + suffix).split()])
             if prefix + suffix not in aliases or suffix not in aliases:
                 raise AssertionError("Missing whole or short echo alias")
         for echo in (prefix + suffix, suffix):
@@ -3440,10 +3466,10 @@ def check_shell_arguments() -> None:
             if not any(word.endswith(body) for word in words):
                 raise AssertionError("Shell split a quoted argument")
             for shown in (
-                " ".join(records.mask_words(words)),
+                " ".join(word_masks.mask_words(words)),
                 project_context._check_line(part.words, part.raw, results=call.redactions),
                 project_context._scrubbed_tail(body + " -q", call.masked_values),
-                records.scrub_values(body + " -q", records.masked_values(words)),
+                records.scrub_values(body + " -q", word_masks.masked_values(words)),
             ):
                 if not hidden(shown, parts) or "-q" not in shown:
                     raise AssertionError("Lost a command boundary at a quoted line break")

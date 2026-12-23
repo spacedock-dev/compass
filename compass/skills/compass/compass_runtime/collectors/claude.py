@@ -19,6 +19,7 @@ from compass_runtime import sessions as runtime_sessions
 from compass_runtime import spacedock as runtime_spacedock
 from compass_runtime import transcripts as runtime_transcripts
 from compass_runtime import turns as runtime_turns
+from compass_runtime.redaction import rows as redaction_rows
 
 if TYPE_CHECKING:
     from compass_runtime.config import RuntimeConfig
@@ -361,16 +362,16 @@ def published_agent(
     # and a bare `[:70]` bounds BEFORE the credential sweep runs over the
     # assembled rows, so a cut landing inside a key leaves a run too short to
     # match and publishes it unmarked. Redacting first is the order
-    # `records.redact_clip` exists to own, and the callers hand this the full
+    # `rows.redact_clip` exists to own, and the callers hand this the full
     # string for that reason. `aggregate._redact_published_text` still sweeps
     # both keys: it covers every harness, and redacting an already-marked
     # string is a no-op.
     return {
-        "name": records.redact_clip(name or "subagent", 70),
+        "name": redaction_rows.redact_clip(name or "subagent", 70),
         "model": model,
         "started_at": started_at,
         "active": active,
-        "parent": records.redact_clip(parent, 70) if parent else None,
+        "parent": redaction_rows.redact_clip(parent, 70) if parent else None,
     }
 
 
@@ -1301,7 +1302,7 @@ def collect(
                 # for the reason that function owns: a cut landing inside a
                 # credential leaves a run too short for the sweep downstream
                 # to match.
-                f"{records.redact_clip(pending_members[0]['label'], 70)}"
+                f"{redaction_rows.redact_clip(pending_members[0]['label'], 70)}"
                 f" has not started, waiting {waited}"
                 if len(pending_members) == 1
                 else f"{len(pending_members)} subagents have not started, waiting {waited}"
@@ -1461,7 +1462,7 @@ def collect(
                 # analysis: an inactive session is not analyzed at all and
                 # publishes None, which is "not read" and not "no model".
                 "model": (info or {}).get("model"),
-                "last_prompt": records.redact_clip(
+                "last_prompt": redaction_rows.redact_clip(
                     (info or {}).get("last_prompt") or "", records.LAST_PROMPT_CAP_CHARS
                 ),
                 "state": session_state,
