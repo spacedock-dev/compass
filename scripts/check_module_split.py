@@ -346,6 +346,34 @@ class Normaliser(ast.NodeTransformer):
         self.tree = tree
         self.module = module
         self.scopes: list[Scope] = []
+        self.typed = False
+
+    def annotation(self, node: ast.expr) -> ast.expr:
+        """Visit where a name is not read while the code runs, so a type-only import serves."""
+        outer, self.typed = self.typed, True
+        visited: ast.expr = self.visit(node)
+        self.typed = outer
+        return visited
+
+    def resolve(self, name: str) -> Target | None:
+        return self.tree.resolve(self.module.name, name, typed=self.typed)
+
+    def visit_arg(self, node: ast.arg) -> ast.AST:
+        if node.annotation:
+            node.annotation = self.annotation(node.annotation)
+        return node
+
+    def visit_AnnAssign(self, node: ast.AnnAssign) -> ast.AST:
+        node.annotation = self.annotation(node.annotation)
+        node.target = self.visit(node.target)
+        if node.value:
+            node.value = self.visit(node.value)
+        return node
+
+    def visit_TypeAlias(self, node: ast.TypeAlias) -> ast.AST:
+        node.name = self.visit(node.name)
+        node.value = self.annotation(node.value)
+        return node
 
     def local(self, name: str) -> bool:
         for depth, scope in enumerate(reversed(self.scopes)):
@@ -365,7 +393,7 @@ class Normaliser(ast.NodeTransformer):
         node.decorator_list = [self.visit(found) for found in node.decorator_list]
         node.args = self.visit(node.args)
         if node.returns:
-            node.returns = self.visit(node.returns)
+            node.returns = self.annotation(node.returns)
         names, declared = scope_names(node.body)
         names |= {found.arg for found in ast.walk(node.args) if isinstance(found, ast.arg)}
         node.body = self.inside(Scope(names, declared), node.body)
@@ -423,7 +451,7 @@ class Normaliser(ast.NodeTransformer):
         if not self.local(node.id):
             write = not isinstance(node.ctx, ast.Load)
             via = self.tree.source_of(self.module, node.id)
-            mark(node, [Ref(node.id, via, self.tree.resolve(self.module.name, node.id), write)])
+            mark(node, [Ref(node.id, via, self.resolve(node.id), write)])
         return node
 
     def visit_Attribute(self, node: ast.Attribute) -> ast.AST:
@@ -434,7 +462,7 @@ class Normaliser(ast.NodeTransformer):
             root = root.value
         if not isinstance(root, ast.Name) or self.local(root.id):
             return self.generic_visit(node)
-        target = self.tree.resolve(self.module.name, root.id)
+        target = self.resolve(root.id)
         if target is None or target[1] is not None:
             return self.generic_visit(node)
         spelling = root.id
@@ -528,15 +556,24 @@ class Tree:
         return None
 
     def resolve(
-        self, module: str, name: str, seen: frozenset[Target] = frozenset()
+        self,
+        module: str,
+        name: str,
+        seen: frozenset[Target] = frozenset(),
+        *,
+        typed: bool = False,
     ) -> Target | None:
-        """What a module-level name means: where it is defined, followed through imports."""
+        """What a module-level name means: where it is defined, followed through imports.
+
+        An import made only for type checking counts only where `typed` says the name is
+        written in an annotation.
+        """
         found = self.modules[module]
         if name in found.definitions:
             return (module, name)
-        imported = (
-            found.imports.get(name) or found.aliases.get(name) or found.type_imports.get(name)
-        )
+        imported = found.imports.get(name) or found.aliases.get(name)
+        if typed:
+            imported = imported or found.type_imports.get(name)
         if imported:
             return self.follow(imported, seen)
         for star in found.stars:

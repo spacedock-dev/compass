@@ -470,6 +470,39 @@ class ReferenceTest(unittest.TestCase):
         self.assertEqual(1, code, output)
         self.assertIn("not compass_runtime/records.py:__file__", section(output, "Changed"))
 
+    def test_a_reader_sees_a_name_imported_only_for_type_checking_fail_where_it_runs(self) -> None:
+        before = "from .config import CAP\n\ndef caller():\n    return CAP\n"
+        repo = Repository(self, {"records.py": before, "config.py": "CAP = 1\n"})
+        typed = (
+            "from typing import TYPE_CHECKING\n\nif TYPE_CHECKING:\n    from .config import CAP\n"
+            "\ndef caller():\n    return CAP\n"
+        )
+        repo.write({"records.py": "", "lexer.py": typed})
+        code, output = repo.check()
+        self.assertEqual(1, code, output)
+        self.assertIn("`CAP` now means nothing", section(output, "Changed"))
+
+    def test_a_reader_sees_a_name_used_only_in_annotations_pass_from_a_type_import(self) -> None:
+        bodies = {
+            "an argument": "def caller(x: Cap):\n    return x\n",
+            "a return": "def caller() -> Cap:\n    return 1\n",
+            "a variable": "caller: Cap = 1\n",
+            "a type alias": "type caller = Cap\n",
+        }
+        for where, body in bodies.items():
+            typed = (
+                "from typing import TYPE_CHECKING\n\nif TYPE_CHECKING:\n"
+                "    from .config import Cap\n\n"
+            )
+            with self.subTest(where=where):
+                repo = Repository(self, {"records.py": typed + body, "config.py": "Cap = int\n"})
+                repo.write({"records.py": "", "lexer.py": typed + body})
+                code, output = repo.check()
+                self.assertEqual(0, code, output)
+                repo.write({"lexer.py": body})
+                code, output = repo.check()
+                self.assertEqual(1, code, output)
+
 
 class ScopeTest(unittest.TestCase):
     """A name a body binds for itself is not the module's, however it binds it."""
