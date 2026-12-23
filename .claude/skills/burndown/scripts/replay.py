@@ -109,9 +109,13 @@ def guard_model(log: str) -> None:
 
         return refused
 
-    guarded = getattr(reading_policy, "GuardedModel", None)
+    # Archives from before the guarded model had its own module keep it in reading_policy.
+    seam: Any = reading_policy
+    if importlib.util.find_spec("compass_runtime.guarded_model") is not None:
+        seam = importlib.import_module("compass_runtime.guarded_model")
+    guarded = getattr(seam, "GuardedModel", None)
     if not isinstance(guarded, type):
-        raise ReplayError("this commit has no reading_policy.GuardedModel to guard")
+        raise ReplayError("this commit has no GuardedModel to guard")
 
     class Refused(guarded):  # type: ignore[misc, valid-type]
         def __init__(self, config: object, model: object, *args: object, **kwargs: object) -> None:
@@ -119,7 +123,7 @@ def guard_model(log: str) -> None:
             deny = refusal(kwargs.get("provider"), kwargs.get("unasked"))
             super().__init__(config, deny, *args, **kwargs)
 
-    reading_policy.GuardedModel = Refused  # type: ignore[misc]
+    seam.GuardedModel = Refused
 
     # Older archives predate summaries. A present module that fails to import or
     # lacks its guard must still stop startup.
