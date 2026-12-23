@@ -528,6 +528,8 @@ COMPASS_RUNTIME_FILES = (
     "skills/compass/compass_runtime/monitor_store.py",
     # `--drift`, which `terminal_client` imports at the top, so a missing copy breaks every command.
     "skills/compass/compass_runtime/terminal_drift.py",
+    "skills/compass/compass_runtime/terminal_intent.py",
+    "skills/compass/compass_runtime/terminal_reading.py",
     # The status line's per-session files, written by the dashboard and read by `--footer`.
     "skills/compass/compass_runtime/footer_lines.py",
     "skills/compass/compass_runtime/terminal_sessions.py",

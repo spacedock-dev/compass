@@ -24,7 +24,7 @@ from compass_runtime import (
     history,
     reading,
     records,
-    terminal_drift,
+    terminal_intent,
     terminal_sessions,
     transcripts,
 )
@@ -249,10 +249,10 @@ class ASentGoalKeepsItsOwnSourceTest(unittest.TestCase):
         payload = {"annotate": True}
         self.assertEqual(
             "Drafted from the message session board-47 sent · not saved",
-            terminal_drift.goal_source_line(SENT_ROW, payload),
+            terminal_intent.goal_source_line(SENT_ROW, payload),
         )
         saved = {**SENT_ROW, "annotation_goal": ASKED, "annotation_goal_source": "sent-prompt"}
-        line = terminal_drift.goal_source_line(saved, payload)
+        line = terminal_intent.goal_source_line(saved, payload)
         self.assertEqual("From the message session board-47 sent · saved", line)
         self.assertNotIn("your", line)
 

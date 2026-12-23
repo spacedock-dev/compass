@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, Protocol
 
-from compass_runtime import terminal_drift
+from compass_runtime import terminal_drift, terminal_intent
 from compass_runtime.terminal_sessions import names, printable
 
 if TYPE_CHECKING:
@@ -24,8 +24,8 @@ class Board(Protocol):
 def _goal_lines(row: Mapping[str, Any], payload: Mapping[str, Any]) -> list[str]:
     if row.get("annotation_goal_unreadable"):
         return [printable(row.get("annotation_goal_why")) or "Goal: Saved goal unavailable"]
-    lines = ["Goal: " + (terminal_drift.goal_text(row, payload) or "No goal offered.")]
-    source = terminal_drift.goal_source_line(row, payload)
+    lines = ["Goal: " + (terminal_intent.goal_text(row, payload) or "No goal offered.")]
+    source = terminal_intent.goal_source_line(row, payload)
     if source:
         lines.append(source)
     revision = row.get("annotation_revision")
@@ -104,7 +104,9 @@ def _body(request: GoalRequest, named: Session, payload: Mapping[str, Any]) -> d
         return "Goal not saved: the saved revision could not be read."
     body = {**_identity(row, named), "expected_revision": revision or 0}
     if request.adopt:
-        candidate = terminal_drift.session_goal_candidate(row) or terminal_drift.draft(row, payload)
+        candidate = terminal_intent.session_goal_candidate(row) or terminal_intent.draft(
+            row, payload
+        )
         if candidate is None or row.get("annotation_goal_unreadable"):
             return _adopt_refusal(row)
         body.update(
@@ -189,7 +191,7 @@ def run(request: GoalRequest, *, named: Session, board: Board, out: TextIO, err:
             elif request.clear:
                 notices.append(
                     "The saved goal is empty. A draft is now offered."
-                    if terminal_drift.draft(payload["session"], payload) is not None
+                    if terminal_intent.draft(payload["session"], payload) is not None
                     else "The saved goal is empty."
                 )
         text = "".join(

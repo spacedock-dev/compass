@@ -1335,7 +1335,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
         # Standard library only, so a short command answers before any collector is imported.
         # `--sessions` prints through `terminal_sessions`, which is the one rule for what waits on the
         # reader and imports nothing from the runtime either. `--drift` runs through
-        # `terminal_drift`, over the leaves `terminal_sessions` and `drift_steps`.
+        # `terminal_drift`, over `terminal_reading`, `terminal_intent` and `terminal_sessions`.
         "compass_runtime.loopback_transport": set(),
         "compass_runtime.monitor_store": {"compass_runtime.io"},
         "compass_runtime.terminal_monitor": {
@@ -1365,6 +1365,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.terminal_client",
             "compass_runtime.terminal_drift",
             "compass_runtime.terminal_sessions",
+            "compass_runtime.terminal_intent",
         },
         "compass_runtime.terminal_project": {"compass_runtime.terminal_sessions"},
         "compass_runtime.terminal_goal": {
@@ -1372,10 +1373,20 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.terminal_client",
             "compass_runtime.terminal_drift",
             "compass_runtime.terminal_sessions",
+            "compass_runtime.terminal_intent",
         },
         "compass_runtime.terminal_drift": {
             "compass_runtime.terminal_sessions",
+            "compass_runtime.terminal_intent",
+            "compass_runtime.terminal_reading",
+        },
+        "compass_runtime.terminal_intent": {
+            "compass_runtime.terminal_sessions",
+        },
+        "compass_runtime.terminal_reading": {
             "compass_runtime.drift_steps",
+            "compass_runtime.terminal_intent",
+            "compass_runtime.terminal_sessions",
         },
         "compass_runtime.terminal_sessions": set(),
         "compass_runtime.board_explanations": set(),

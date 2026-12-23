@@ -30,8 +30,8 @@ from compass_runtime import (
     semantic_history,
     terminal_client,
     terminal_dispatch,
-    terminal_drift,
     terminal_footer,
+    terminal_reading,
     terminal_sessions,
 )
 from compass_runtime import config as runtime_config
@@ -759,7 +759,7 @@ class TerminalGuideTest(unittest.TestCase):
             *((fixtures / f"{name}.json").read_text(encoding="utf-8") for name in names),
             *terminal_client.SENTENCES.values(),
             *terminal_footer.FOOTER_LEVELS.values(),
-            *terminal_drift.LEVEL_NAMES.values(),
+            *terminal_reading.LEVEL_NAMES.values(),
         ]
         with tempfile.TemporaryDirectory(prefix="compass-terminal-output-") as directory:
             draft = Path(directory) / "terminal-output.txt"

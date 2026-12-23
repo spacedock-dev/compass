@@ -3,7 +3,7 @@
 The board here is a fake with the dashboard's routes and nothing else: it holds one `/api/data`
 payload and one focused context, counts every request, and plays a reading job forward as the
 fake clock passes. The drift view it serves is written to the shape layer B publishes on
-`sources.work.drift_views`; `terminal_drift.adapt` is the one place that shape is read.
+`sources.work.drift_views`; `terminal_reading.adapt` is the one place that shape is read.
 """
 
 from __future__ import annotations
@@ -20,7 +20,14 @@ import unittest
 from typing import TYPE_CHECKING, Any
 from unittest import mock
 
-from compass_runtime import drift_steps, reading, terminal_client, terminal_drift
+from compass_runtime import (
+    drift_steps,
+    reading,
+    terminal_client,
+    terminal_drift,
+    terminal_intent,
+    terminal_reading,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -355,8 +362,10 @@ class APersonReadsPageWordingTest(unittest.TestCase):
         expected = json.loads((ROOT / "frontend/test/fixtures/terminal-wording.json").read_text())[
             "drift"
         ]
+        printed_with_a_reading = ("RECORD_CHANGED", "LATER_DIRECTION_HELD")
         for name, sentence in expected["reasons"].items():
-            self.assertEqual(sentence, getattr(terminal_drift, name), name)
+            holder = terminal_reading if name in printed_with_a_reading else terminal_drift
+            self.assertEqual(sentence, getattr(holder, name), name)
         self.assertEqual(expected["press"], terminal_drift.PRESS_LINES)
         self.assertEqual(
             expected["controls"][0] + " opens while this session runs or once it ends.",
@@ -368,13 +377,13 @@ class APersonReadsPageWordingTest(unittest.TestCase):
             f"{expected['heading']} · claude:abc · Fix the parser", out.splitlines()[0]
         )
         self.assertEqual(expected["pressEvents"], terminal_drift.PRESS_EVENTS)
-        self.assertEqual(expected["levels"], terminal_drift.LEVEL_NAMES)
-        self.assertEqual(expected["earlierLevel"], terminal_drift.EARLIER_LEVEL)
-        self.assertEqual(expected["why"], terminal_drift.WHY_WORDS)
-        self.assertEqual(expected["lean"], terminal_drift.LEAN_WORDS)
+        self.assertEqual(expected["levels"], terminal_reading.LEVEL_NAMES)
+        self.assertEqual(expected["earlierLevel"], terminal_reading.EARLIER_LEVEL)
+        self.assertEqual(expected["why"], terminal_reading.WHY_WORDS)
+        self.assertEqual(expected["lean"], terminal_reading.LEAN_WORDS)
         steps = expected["nextSteps"]
-        self.assertEqual(steps["steps"].keys(), terminal_drift.NEXT_STEP_WORDS.keys())
-        self.assertEqual(steps["steps"] | TERMINAL_ACTIONS, terminal_drift.NEXT_STEP_WORDS)
+        self.assertEqual(steps["steps"].keys(), terminal_reading.NEXT_STEP_WORDS.keys())
+        self.assertEqual(steps["steps"] | TERMINAL_ACTIONS, terminal_reading.NEXT_STEP_WORDS)
         self.assertEqual(steps["board"], drift_steps.STEPS)
         for action in steps["panel"].values():
             self.assertNotRegex(
@@ -393,8 +402,8 @@ class APersonReadsPageWordingTest(unittest.TestCase):
         self.assertEqual(steps["withheldPaused"], drift_steps.WITHHELD_PAUSED)
         self.assertEqual(steps["level"], drift_steps.LEVEL)
         self.assertEqual(steps["fallback"], drift_steps.withheld("", paused=False))
-        self.assertEqual(expected["clause"], terminal_drift.CLAUSE_UNRETAINED)
-        self.assertEqual(expected["unverifiable"], terminal_drift.UNVERIFIABLE)
+        self.assertEqual(expected["clause"], terminal_reading.CLAUSE_UNRETAINED)
+        self.assertEqual(expected["unverifiable"], terminal_reading.UNVERIFIABLE)
 
 
 class ALeanUnderItsLineTest(unittest.TestCase):
@@ -414,7 +423,7 @@ class ALeanUnderItsLineTest(unittest.TestCase):
         return out.splitlines()
 
     def test_each_line_says_its_own_lean_before_its_reason_and_next_step(self) -> None:
-        why = next(iter(terminal_drift.WHY_WORDS))
+        why = next(iter(terminal_reading.WHY_WORDS))
         lines = self.out(("goal", "consistent"), ("line_1", "departure"), ("line_2", ""), why=why)
         for label, words in (
             ("- Can't tell · Goal", "Leaning: in line with your goal · low confidence"),
@@ -422,7 +431,7 @@ class ALeanUnderItsLineTest(unittest.TestCase):
         ):
             with self.subTest(label=label):
                 line = next(line for line in lines if line.startswith(label))
-                reason, step = terminal_drift.WHY_WORDS[why], "Next step: "
+                reason, step = terminal_reading.WHY_WORDS[why], "Next step: "
                 self.assertLess(line.index(words), line.index(reason))
                 self.assertLess(line.index(reason), line.index(step))
         second = next(line for line in lines if line.startswith("- Can't tell · Line 2"))
@@ -430,7 +439,7 @@ class ALeanUnderItsLineTest(unittest.TestCase):
         self.assertFalse(any(line.lstrip().startswith("Leaning") for line in lines))
 
     def test_a_lean_changes_nothing_else_the_terminal_prints(self) -> None:
-        for lean, words in terminal_drift.LEAN_WORDS.items():
+        for lean, words in terminal_reading.LEAN_WORDS.items():
             with self.subTest(lean=lean):
                 leaning = self.out(("goal", lean))
                 self.assertEqual(1, sum(words in line for line in leaning))
@@ -575,7 +584,9 @@ class ANextStepUnderEveryReasonTest(unittest.TestCase):
             analysis={"level": "not_enough", "reasons": ["later-direction"], "withheld": False},
         )
         _code, out, _err = drift(board)
-        (said,) = [line for line in out.splitlines() if terminal_drift.LATER_DIRECTION_HELD in line]
+        (said,) = [
+            line for line in out.splitlines() if terminal_reading.LATER_DIRECTION_HELD in line
+        ]
         self.assertIn(f"Next step: {self.step('directionUnavailable')}", said)
 
     def test_a_person_whose_check_was_withheld_reads_the_step_for_its_reason(self) -> None:
@@ -692,7 +703,7 @@ class NativeSessionIdTest(unittest.TestCase):
         code, out, err = self.run_with(self.board(), self.FULL)
 
         self.assertEqual(0, code, err)
-        self.assertIn(terminal_drift.PROVENANCE, out)
+        self.assertIn(terminal_reading.PROVENANCE, out)
         self.assertNotIn("on the board, so nothing was read", err)
         self.assertIn("claude:734243e7", out)
 
@@ -700,7 +711,7 @@ class NativeSessionIdTest(unittest.TestCase):
         code, out, err = self.run_with(self.board(), "734243e7")
 
         self.assertEqual(0, code, err)
-        self.assertIn(terminal_drift.PROVENANCE, out)
+        self.assertIn(terminal_reading.PROVENANCE, out)
 
     def test_another_session_sharing_the_prefix_is_not_read_as_this_one(self) -> None:
         other = "734243e7-0000-4000-8000-000000000000"
@@ -805,8 +816,8 @@ class FreeReadTest(unittest.TestCase):
 
     def test_a_person_reads_that_the_reading_is_a_model_s_and_is_data(self) -> None:
         _code, out, _err = drift(stored())
-        self.assertIn(terminal_drift.PROVENANCE, out)
-        self.assertLess(out.index(terminal_drift.PROVENANCE), out.index("Level:"))
+        self.assertIn(terminal_reading.PROVENANCE, out)
+        self.assertLess(out.index(terminal_reading.PROVENANCE), out.index("Level:"))
 
     def test_a_person_reads_a_departure_demoted_by_a_later_message_as_not_verifiable(self) -> None:
         view = a_view(departures=[], analysis={"level": "not_enough", "withheld": True}, pill=None)
@@ -883,7 +894,7 @@ class FreeReadTest(unittest.TestCase):
                 self.assertEqual((0, ""), (code, err))
                 self.assertNotIn("Too early to tell", out)
                 if changes.get("stale"):
-                    self.assertNotIn(terminal_drift.SO_FAR_LINE, out)
+                    self.assertNotIn(terminal_reading.SO_FAR_LINE, out)
                 if changes.get("unsettled"):
                     self.assertIn("1 message you sent after your goal was left unsettled", out)
 
@@ -921,7 +932,7 @@ class FreeReadTest(unittest.TestCase):
             "drift"
         ]
         self.assertEqual(
-            ["Level: " + terminal_drift.LEVEL_NAMES["medium"]],
+            ["Level: " + terminal_reading.LEVEL_NAMES["medium"]],
             [
                 line
                 for line in lines
@@ -1119,7 +1130,7 @@ class FreeReadTest(unittest.TestCase):
             latest_check_withheld=True,
             analysis={"level": "not_enough", "reasons": ["outcome-not-reached"], "withheld": False},
         )
-        self.assertIsNone(terminal_drift.adapt(view).level)
+        self.assertIsNone(terminal_reading.adapt(view).level)
 
     def test_a_person_whose_record_changed_reads_no_level(self) -> None:
         board = stored()
@@ -1130,7 +1141,7 @@ class FreeReadTest(unittest.TestCase):
         _code, out, _err = drift(board)
         self.assertNotIn("Level:", out)
         (said,) = [line for line in out.splitlines() if "has changed since" in line]
-        self.assertTrue(said.startswith(terminal_drift.RECORD_CHANGED), said)
+        self.assertTrue(said.startswith(terminal_reading.RECORD_CHANGED), said)
         self.assertIn("--drift again", said)
 
     def test_a_person_whose_aged_out_direction_holds_the_level_reads_why(self) -> None:
@@ -1141,7 +1152,7 @@ class FreeReadTest(unittest.TestCase):
         )
         _code, out, _err = drift(board)
         self.assertNotIn("Level:", out)
-        self.assertIn(terminal_drift.LATER_DIRECTION_HELD, out)
+        self.assertIn(terminal_reading.LATER_DIRECTION_HELD, out)
         # Over a direction the view can still list, the unsettled line says it instead.
         board.view = a_view(
             pill=None,
@@ -1150,7 +1161,7 @@ class FreeReadTest(unittest.TestCase):
             analysis={"level": "not_enough", "reasons": ["later-direction"], "withheld": False},
         )
         _code, out, _err = drift(board)
-        self.assertNotIn(terminal_drift.LATER_DIRECTION_HELD, out)
+        self.assertNotIn(terminal_reading.LATER_DIRECTION_HELD, out)
 
     def test_a_person_whose_words_changed_reads_that_their_intent_changed(self) -> None:
         board = stored()
@@ -1893,7 +1904,7 @@ class ManagedPolicyTest(unittest.TestCase):
         self.assertEqual(1, code)
         # Progress lines come first on stderr; the refusal is the one sentence that ends it.
         self.assertEqual(
-            f"{DYNAMIC_POLICY} Next step: {terminal_drift.NEXT_STEP_WORDS['adminSettings']}",
+            f"{DYNAMIC_POLICY} Next step: {terminal_reading.NEXT_STEP_WORDS['adminSettings']}",
             err.strip().splitlines()[-1],
         )
         self.assertEqual(1, err.count("Nothing was sent"))
@@ -2022,7 +2033,7 @@ class ACodexReadingTest(unittest.TestCase):
             analysis={"level": "high", "reasons": [], "withheld": False},
             pill={"level": "high", "source": "analysis", "so_far": False},
         )
-        self.assertEqual("high", terminal_drift.adapt(carried).level)
+        self.assertEqual("high", terminal_reading.adapt(carried).level)
         board = a_codex_board(view=carried)
         code, out, err = drift(board, harness="codex")
         self.assertEqual((0, ""), (code, err))
@@ -2393,7 +2404,7 @@ class RefusalTest(unittest.TestCase):
                 code, out, err = drift(board, harness="codex")
                 self.assertEqual((1, "", reason), (code, out, err.strip()))
                 self.assertEqual([], board.posts)
-                self.assertIsNone(terminal_drift.draft(row, payload))
+                self.assertIsNone(terminal_intent.draft(row, payload))
 
     def test_nothing_typed_and_no_prompt_to_draft(self) -> None:
         row = a_row(annotation_goal="", annotation_line_1="")
@@ -2561,7 +2572,7 @@ class DraftTest(unittest.TestCase):
     """The goal a goal-less session arrives with, ported from the page with no reader state held."""
 
     def label(self, **fields: Any) -> str:
-        return terminal_drift.goal_source_line(a_row(**fields), a_payload())
+        return terminal_intent.goal_source_line(a_row(**fields), a_payload())
 
     def test_a_drafted_first_prompt_reads_as_not_saved(self) -> None:
         self.assertEqual(
@@ -2602,7 +2613,7 @@ class DraftTest(unittest.TestCase):
             first_prompt_at=NOW,
             copied_prompts=[{"fact_id": "x", "quoted_as": ["first_prompt"]}],
         )
-        self.assertIsNone(terminal_drift.draft(row, a_payload()))
+        self.assertIsNone(terminal_intent.draft(row, a_payload()))
 
     def test_a_session_opened_with_a_control_drafts_nothing(self) -> None:
         row = a_row(
@@ -2611,7 +2622,7 @@ class DraftTest(unittest.TestCase):
             first_prompt_at=NOW,
             first_prompt_control=True,
         )
-        self.assertIsNone(terminal_drift.draft(row, a_payload()))
+        self.assertIsNone(terminal_intent.draft(row, a_payload()))
 
 
 class AdapterTest(unittest.TestCase):
@@ -2622,7 +2633,7 @@ class AdapterTest(unittest.TestCase):
     def test_a_state_this_build_does_not_know_makes_the_view_unreadable(self) -> None:
         view = a_view()
         view["lines"][0]["state"] = "maybe"
-        self.assertTrue(terminal_drift.adapt(view).malformed)
+        self.assertTrue(terminal_reading.adapt(view).malformed)
 
     def test_a_mid_flight_reading_with_no_drawn_level_reads_so_far(self) -> None:
         # Measured on a live board: a not_enough reading draws no level pill, so `pill` is null, yet
@@ -2631,23 +2642,23 @@ class AdapterTest(unittest.TestCase):
         view["pill"] = None
         view["so_far"] = True
         view["analysis"] = {"level": "not_enough", "reasons": [], "withheld": False}
-        adapted = terminal_drift.adapt(view)
+        adapted = terminal_reading.adapt(view)
         self.assertTrue(adapted.so_far)
         self.assertFalse(adapted.level_so_far)
         row = {"harness": "claude", "sid": "abc"}
-        out = "\n".join(terminal_drift.render(row, {}, adapted, adopted=None, again_hint=""))
-        self.assertIn(terminal_drift.SO_FAR_LINE, out)
+        out = "\n".join(terminal_reading.render(row, {}, adapted, adopted=None, again_hint=""))
+        self.assertIn(terminal_reading.SO_FAR_LINE, out)
         self.assertNotIn("Level:", out)
 
     def test_a_finished_reading_says_nothing_of_so_far_and_the_pill_keeps_its_own(self) -> None:
         view = a_view()
         view["pill"] = {"level": "medium", "source": "analysis", "so_far": True}
         view["so_far"] = False
-        adapted = terminal_drift.adapt(view)
+        adapted = terminal_reading.adapt(view)
         self.assertFalse(adapted.so_far)
         self.assertTrue(adapted.level_so_far)
         row = {"harness": "claude", "sid": "abc"}
-        out = "\n".join(terminal_drift.render(row, {}, adapted, adopted=None, again_hint=""))
+        out = "\n".join(terminal_reading.render(row, {}, adapted, adopted=None, again_hint=""))
         self.assertNotIn("So far:", out)
         self.assertIn("Level: Slightly off course so far", out)
 
@@ -2664,9 +2675,9 @@ class AdapterTest(unittest.TestCase):
         self.assertEqual(expected["mediumView"], found)
         self.assertEqual({"level": "medium", "source": "analysis", "so_far": True}, found["pill"])
         self.assertFalse(found["analysis"]["withheld"])
-        adapted = terminal_drift.adapt(found)
+        adapted = terminal_reading.adapt(found)
         out = "\n".join(
-            terminal_drift.render(
+            terminal_reading.render(
                 {"harness": "claude", "sid": "a1b2c3d4"}, {}, adapted, adopted=None, again_hint=""
             )
         )
@@ -2679,13 +2690,13 @@ class AdapterTest(unittest.TestCase):
         self.assertIsNotNone(found)
         assert found is not None
         self.assertIn("so_far", found)
-        adapted = terminal_drift.adapt(found)
+        adapted = terminal_reading.adapt(found)
         self.assertEqual("", adapted.malformed)
         self.assertEqual(found["so_far"] is True, adapted.so_far)
         row = {"harness": "claude", "sid": "a1b2c3d4"}
-        out = "\n".join(terminal_drift.render(row, {}, adapted, adopted=None, again_hint=""))
+        out = "\n".join(terminal_reading.render(row, {}, adapted, adopted=None, again_hint=""))
         self.assertIn("Outcome lines:", out)
-        self.assertEqual(adapted.so_far, terminal_drift.SO_FAR_LINE in out)
+        self.assertEqual(adapted.so_far, terminal_reading.SO_FAR_LINE in out)
         # The recorded reading is held at not_enough, which the page draws no level for.
         self.assertEqual("not_enough", found["analysis"]["level"])
         self.assertNotIn("Level:", out)

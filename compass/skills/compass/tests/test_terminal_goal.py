@@ -27,6 +27,7 @@ from compass_runtime import (
     terminal_dispatch,
     terminal_drift,
     terminal_goal,
+    terminal_intent,
 )
 from compass_runtime import annotations as annotation_store
 
@@ -108,8 +109,8 @@ class APersonUsesTheirGoal(LeaseRoute):
             code, out, err = self.command(port, "--goal", "--session", "claude:" + SID)
             self.assertEqual((0, ""), (code, err))
             row = payload["session"]
-            self.assertIn(terminal_drift.goal_text(row, payload), out)
-            self.assertIn(terminal_drift.goal_source_line(row, payload), out)
+            self.assertIn(terminal_intent.goal_text(row, payload), out)
+            self.assertIn(terminal_intent.goal_source_line(row, payload), out)
             self.assertIn("Saved revision: 1", out)
             self.assertIn(row["annotation_line_1"], out)
             self.assertIn(row["annotation_binding_why"], out)
@@ -718,15 +719,15 @@ class APersonChoosesOneGoalOperation(unittest.TestCase):
 
     def test_a_person_reads_the_same_goal_source_and_outcomes_as_a_fresh_intent_card(self) -> None:
         fixture = SERVER_PATH.parents[3] / "frontend/test/fixtures/terminal-goal.json"
-        with mock.patch.object(terminal_drift, "clock_text", return_value="03:04"):
+        with mock.patch.object(terminal_intent, "clock_text", return_value="03:04"):
             for case in json.loads(fixture.read_text()):
                 with self.subTest(case=case["name"]):
                     payload = case["payload"]
                     row = payload["session"]
                     expected = case["expected"]
-                    self.assertEqual(expected["goal"], terminal_drift.goal_text(row, payload))
+                    self.assertEqual(expected["goal"], terminal_intent.goal_text(row, payload))
                     self.assertEqual(
-                        expected["source"], terminal_drift.goal_source_line(row, payload)
+                        expected["source"], terminal_intent.goal_source_line(row, payload)
                     )
                     output = "\n".join(terminal_goal.render(payload, port=4553))
                     for text in [expected["goal"], expected["source"], *expected["outcomes"]]:

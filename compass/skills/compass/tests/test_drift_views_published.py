@@ -21,6 +21,7 @@ from unittest import mock
 from urllib.parse import urlencode
 
 from compass_runtime import aggregate, drift_view, focused_context, terminal_drift
+from compass_runtime import aggregate, drift_view, http_api, terminal_drift, terminal_reading
 
 from .support import SERVER_PATH
 from .test_claude_checks import SHORT, START
@@ -141,8 +142,8 @@ class WhereTheViewRidesTest(unittest.TestCase):
         self.assertEqual([], work["live_levels"])
         (view,) = work["drift_views"]
         self.assertEqual((None, None, None), (view["pill"], view["analysis"], view["estimate"]))
-        lines = terminal_drift.render(
-            row, _payload(row), terminal_drift.adapt(view), adopted=None, again_hint=""
+        lines = terminal_reading.render(
+            row, _payload(row), terminal_reading.adapt(view), adopted=None, again_hint=""
         )
         self.assertTrue(lines[0].startswith("Progress check · codex:s1"))
         self.assertNotIn("Level:", "\n".join(lines))

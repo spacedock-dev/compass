@@ -24,7 +24,7 @@ from compass_runtime import (
     reading_evidence,
     reading_route,
     reading_source,
-    terminal_drift,
+    terminal_reading,
 )
 from compass_runtime import project_context as context
 from compass_runtime.config import build_runtime_config
@@ -745,8 +745,8 @@ class CompleteReadingSourceTest(CompleteReadingSourceFixture):
                     with mock.patch.dict(saved, {key: bad}):
                         late = replay()["sources"]["work"]["drift_views"][0]
                         self.assertEqual([], late["lines"][1]["cites"], key)
-                        rendered = terminal_drift.render(
-                            row, payload, terminal_drift.adapt(late), adopted=None, again_hint=""
+                        rendered = terminal_reading.render(
+                            row, payload, terminal_reading.adapt(late), adopted=None, again_hint=""
                         )
                         self.assertFalse(
                             any("Consistent" in line and "src/a.py" in line for line in rendered)
@@ -760,8 +760,8 @@ class CompleteReadingSourceTest(CompleteReadingSourceFixture):
                 "cant-tell",
                 replay()["sources"]["work"]["drift_views"][0]["lines"][1]["state"],
             )
-        terminal = terminal_drift.render(
-            row, payload, terminal_drift.adapt(published), adopted=None, again_hint=""
+        terminal = terminal_reading.render(
+            row, payload, terminal_reading.adapt(published), adopted=None, again_hint=""
         )
         return http, terminal
 

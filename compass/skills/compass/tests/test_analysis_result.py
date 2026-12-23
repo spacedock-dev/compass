@@ -45,8 +45,9 @@ from compass_runtime import (
     row_progress,
     semantic_history,
     terminal_client,
-    terminal_drift,
     terminal_footer,
+    terminal_intent,
+    terminal_reading,
 )
 from compass_runtime import annotations as annotation_store
 from compass_runtime import io as runtime_io
@@ -671,8 +672,8 @@ class RowProgressFollowsThePageTest(_RowProgress):
             self.assertEqual([], self.get(port, FOCUSED)["sources"]["work"]["analysis_levels"])
             board = self.get(port, "/api/data")
             (row,) = board["sessions"]
-            terminal = terminal_drift.render(
-                row, board, terminal_drift.adapt(view), adopted=None, again_hint=""
+            terminal = terminal_reading.render(
+                row, board, terminal_reading.adapt(view), adopted=None, again_hint=""
             )
             self.assertIn("This check was withdrawn.", "\n".join(terminal))
             self.assertNotIn("Level:", "\n".join(terminal))
@@ -1006,10 +1007,10 @@ class RowProgressFollowsThePageTest(_RowProgress):
             board = self.get(port, "/api/data")
             (row,) = board["sessions"]
             self.assertEqual("out-of-date", row["stored_progress"])
-            terminal = terminal_drift.render(
-                row, board, terminal_drift.adapt(view), adopted=None, again_hint=""
+            terminal = terminal_reading.render(
+                row, board, terminal_reading.adapt(view), adopted=None, again_hint=""
             )
-            clock = terminal_drift.clock_text(reading["read_at"])
+            clock = terminal_intent.clock_text(reading["read_at"])
             self.assertEqual(
                 ["Out of date", f"Earlier level: Slightly off course (read {clock})"],
                 terminal[terminal.index("Out of date") :][:2],
@@ -1304,7 +1305,7 @@ class StoredLevelNeedsCurrentEvidenceTest(_Result):
             "part": levels_now[0].get("evidence") if levels_now else None,
             "stale": (view.get("stale") or {}).get("kind"),
             "unsettled": view.get("unsettled_count"),
-            "terminal": terminal_drift.adapt(view).level,
+            "terminal": terminal_reading.adapt(view).level,
             "goal": row.get("annotation_goal"),
             "unreadable": row.get("annotate_unreadable"),
         }
@@ -1394,8 +1395,8 @@ class StoredLevelNeedsCurrentEvidenceTest(_Result):
             view = body["drift_view"]
             self.assertFalse(view["unsettled_count"])
             self.assertFalse(row.get("annotation_settled_through"))
-            said = terminal_drift.render(
-                row, data, terminal_drift.adapt(view), adopted=None, again_hint=""
+            said = terminal_reading.render(
+                row, data, terminal_reading.adapt(view), adopted=None, again_hint=""
             )
             for advice in (body["next_step"]["sentence"], "\n".join(said)):
                 with self.subTest(advice=advice):
