@@ -74,6 +74,9 @@ def parse_value(raw: str) -> object:
         return raw
 
 
+SCRIPT_KEPT = ("scope", "first_estimate_hours", "admitted_hours", "finished", "readiness")
+
+
 def set_value(run_dir: Path, path: str, raw: str, *, append: bool = False) -> str | None:
     """Set a value; return a warning when a group move breaks a run rule."""
     value = parse_value(raw)
@@ -83,8 +86,10 @@ def set_value(run_dir: Path, path: str, raw: str, *, append: bool = False) -> st
             return _move_group(run_dir, state, parts[1], str(value))
         if len(parts) == 3 and parts[0] == "groups" and parts[2] == "issues":
             raise BurndownError("set a group's issues with `run_state.py group`")
-        if parts[0] in ("scope", "first_estimate_hours", "finished", "readiness"):
+        if parts[0] in SCRIPT_KEPT:
             raise BurndownError(f"{parts[0]} is kept by the scripts; use admit, drop or finish")
+        if parts[0] == "groups" and len(parts) < 3:
+            raise BurndownError("write a group with `run_state.py group`, one field at a time")
         if path == "stage":
             if value not in bdlib.STAGES:
                 raise BurndownError(f"unknown stage {value}")
@@ -128,7 +133,7 @@ def _move_group(run_dir: Path, state: dict[str, Any], group: str, stage: str) ->
         record.setdefault("landed_at", record["stage_since"])
     if stage in ("RECONCILED", "CLOSEOUT"):
         record.setdefault("reconciled_at", record["stage_since"])
-    elif stage in bdlib.IN_FLIGHT:
+    elif stage == "VERIFY" or stage in bdlib.IN_FLIGHT:
         record.pop("reconciled_at", None)
     bdlib.append_event_unlocked(run_dir, "stage", **fields)
     guards.count_scope(run_dir, state)
@@ -229,8 +234,9 @@ def approve(run_dir: Path, accept_gaps: str = "") -> list[str]:
                 _move_group(run_dir, state, name, "APPROVED")
                 moved.append(name)
         was = state.get("stage")
-        bdlib.append_event_unlocked(run_dir, "run_stage", stage="APPROVED", was=was)
-        state["stage"] = "APPROVED"
+        if was in ("PLAN", "STOPPED"):
+            bdlib.append_event_unlocked(run_dir, "run_stage", stage="APPROVED", was=was)
+            state["stage"] = "APPROVED"
         return moved
 
 
@@ -339,9 +345,7 @@ def unread_handbacks(state: dict[str, Any]) -> list[str]:
 
 def due_unrendered(state: dict[str, Any]) -> list[str]:
     """Checkpoints announced and not yet rendered: they stay due across a compaction."""
-    checkpoints = state.get("checkpoints", {})
-    rendered = checkpoint.rendered_keys(checkpoints)
-    return [k for k in checkpoints.get("announced", []) if k not in rendered]
+    return checkpoint.pending(state, None)
 
 
 def _scope_counts(state: dict[str, Any]) -> dict[str, int]:
@@ -833,7 +837,7 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"open on the target and never approved: {named}", file=sys.stderr)
                 return 1
         elif args.command == "finish":
-            guards.finish(run_dir)
+            guards.finish(run_dir, checkpoint.pending)
             print("finished")
         elif args.command == "wait":
             waited = owner_wait(run_dir, args.action, args.reason)

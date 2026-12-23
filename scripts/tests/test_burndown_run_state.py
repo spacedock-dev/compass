@@ -156,7 +156,8 @@ class SetAndEventTest(TempDirTest):
         self.assertEqual([e["stage"] for e in stages][-2:], ["FIX", "FIX"])
 
     def test_a_second_lens_round_on_one_group_is_flagged(self) -> None:
-        run("set", str(self.run_dir), "groups.g1", '{"stage": "BUILD"}')
+        with bdlib.update_state(self.run_dir) as state:
+            state["groups"]["g1"] = {"stage": "BUILD"}
         run("set", str(self.run_dir), "groups.g1.stage", "REVIEW")
         with bdlib.update_state(self.run_dir) as state:
             state["groups"]["g1"]["stage"] = "BUILD"

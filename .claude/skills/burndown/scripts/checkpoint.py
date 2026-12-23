@@ -81,6 +81,19 @@ def due(state: dict[str, Any], now: float) -> list[str]:
     return [key for key in keys if key not in announced]
 
 
+def pending(state: dict[str, Any], now: float | None) -> list[str]:
+    """Checkpoints owed and not rendered; with `now`, those not yet announced too.
+
+    Announced but not rendered stays due: a compaction can lose the event, never the duty.
+    """
+    checkpoints = state.get("checkpoints", {})
+    rendered = rendered_keys(checkpoints)
+    keys = [k for k in checkpoints.get("announced", []) if k not in rendered]
+    if now is not None:
+        keys += [k for k in due(state, now) if k not in keys and k not in rendered]
+    return [k for k in keys if not guards.superseded(state, k)]
+
+
 def scope_alarm(state: dict[str, Any]) -> list[dict[str, Any]]:
     """Alarm once per scope point when filing into scope outpaces closing over the window."""
     history = state.get("scope", {}).get("history", [])
@@ -195,12 +208,7 @@ def status_text(state: dict[str, Any], run_dir: Path, now: float) -> str:
     lines.append(
         f"Frozen for review (no rebase, restack or stack on top): {', '.join(in_review) or 'none'}"
     )
-    checkpoints = state.get("checkpoints", {})
-    rendered = rendered_keys(checkpoints)
-    # Announced but not rendered stays due: a compaction can lose the event, never the duty.
-    pending = [k for k in checkpoints.get("announced", []) if k not in rendered]
-    pending += [k for k in due(state, now) if k not in pending]
-    lines.append(f"Checkpoints due: {', '.join(pending) or 'none'}")
+    lines.append(f"Checkpoints due: {', '.join(pending(state, now)) or 'none'}")
     lines.append(
         f"Checkpoints rendered, no answer: {', '.join(guards.unanswered(state)) or 'none'}"
     )

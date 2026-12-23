@@ -124,15 +124,54 @@ class CommandTest(TempDirTest):
         run_dir = make_run(self.root)
         draft = self.root / "draft.json"
         draft.write_text(json.dumps(plan(issue(1, "nothing"))), encoding="utf-8")
-        code, _ = self.run_check("--draft", str(draft), "--run-dir", str(run_dir))
-        self.assertEqual(code, 1)
-        self.assertGreater(bdlib.read_state(run_dir)["readiness"]["errors"], 0)
+        self.assertEqual(self.run_check("--draft", str(draft))[0], 1)
+        with self.assertRaises(SystemExit):
+            self.run_check("--draft", str(draft), "--run-dir", str(run_dir))
+        with mock.patch.object(
+            check_project, "load_issues", return_value=plan(issue(7, "nothing"))
+        ):
+            self.run_check("--issues", "o/r#7", "--run-dir", str(run_dir))
+        found = bdlib.read_state(run_dir)["readiness"]
+        self.assertGreater(found["errors"], 0)
+        self.assertEqual(found["issues"], [7])
+
+    def test_a_parent_issue_is_read_with_its_whole_tree(self) -> None:
+        children = {1: [2], 2: [3], 3: []}
+
+        def read(_query: str, **found: Any) -> dict[str, Any]:
+            number = found["n"]
+            nodes = [{"url": f"https://github.com/o/r/issues/{n}"} for n in children[number]]
+            raw = {"number": number, "title": "t", "body": "", "state": "OPEN", "milestone": None}
+            raw |= {"url": f"https://github.com/o/r/issues/{number}", "blockedBy": {"nodes": []}}
+            raw["subIssues"] = {"totalCount": len(nodes), "nodes": nodes}
+            return {"repository": {"issue": raw}}
+
+        with mock.patch.object(check_project, "graphql", side_effect=read):
+            found = check_project.load_issues(["o/r#1"])
+        self.assertEqual([i["id"] for i in found["issues"]], [1, 2, 3])
+        # The parents hold no work of their own; the leaf has to meet the contract.
+        text = gaps(found)
+        self.assertIn("#3", text)
+        self.assertNotIn("#1", text)
+
+    def test_issues_from_two_repositories_carry_their_repository(self) -> None:
+        raw = [
+            {"url": f"https://github.com/o/{r}/issues/12", "number": 12, "title": "t"}
+            | {"state": "OPEN", "subIssues": {"nodes": []}, "blockedBy": {"nodes": []}}
+            for r in "ab"
+        ]
+        found = check_project.from_github("issues", raw, {})
+        self.assertEqual([i["id"] for i in found["issues"]], ["o/a#12", "o/b#12"])
 
     def test_a_board_is_read_to_its_last_page_and_open_issues_only(self) -> None:
         def page(number: int, state: str, after: str | None) -> dict[str, Any]:
             url = f"https://github.com/o/r/issues/{number}"
             content = {"number": number, "title": "t", "body": BODY, "state": state, "url": url}
-            content |= {"milestone": None, "blockedBy": {"nodes": [{"url": url[:-1] + "1"}]}}
+            content |= {
+                "milestone": None,
+                "subIssues": {"nodes": []},
+                "blockedBy": {"nodes": [{"url": url[:-1] + "1"}]},
+            }
             info = {"hasNextPage": after is not None, "endCursor": after}
             items = {"pageInfo": info, "nodes": [{"content": content}, {"content": {}}]}
             return {"repositoryOwner": {"projectV2": {"title": "P", "readme": "", "items": items}}}

@@ -507,10 +507,10 @@ def reserve(
         with bdlib.update_state(run_dir) as state:
             if args.label in state["jobs"]:
                 raise BurndownError(f"job {args.label} exists; give a relaunch a new label")
-            refusal = None
-            if args.kind == "build":
+            refusal = guards.group_refusal(state, args.kind, args.group)
+            if refusal is None and args.kind == "build":
                 refusal = guards.build_refusal(state)
-            elif args.kind == "lens":
+            elif refusal is None and args.kind == "lens":
                 refusal = guards.lens_refusal(state, args.cli, args.model)
             if refusal:
                 bdlib.append_event_unlocked(run_dir, "refused", job=args.label, reasons=[refusal])

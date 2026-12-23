@@ -82,9 +82,15 @@ def make_run(root: Path, estimate_hours: float = 4.0) -> Path:
         target="OWNER/REPO#1", tracker="github", repo="OWNER/REPO", estimate_hours=estimate_hours
     )
     run_state.init(run_dir, args)
-    with bdlib.update_state(run_dir) as state:
-        state["readiness"] = {"target": args.target, "errors": 0, "notes": 0}
+    ready(run_dir)
     return run_dir
+
+
+def ready(run_dir: Path, errors: int = 0, issues: list[int] | None = None) -> None:
+    """What check_project.py records; by default it read every issue a test might name."""
+    read = list(range(1, 3000)) if issues is None else issues
+    with bdlib.update_state(run_dir) as state:
+        state["readiness"] = {"target": "test", "errors": errors, "issues": read}
 
 
 def approved_run(root: Path, groups: dict[str, list[int]], estimate_hours: float = 4.0) -> Path:

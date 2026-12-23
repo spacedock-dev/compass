@@ -168,12 +168,13 @@ def check(plan: dict[str, Any]) -> list[Finding]:
         named = ", ".join(f"#{n}" for n in looped)
         found.append(Finding(gap=True, where="project", text=f"blocked in a circle: {named}"))
     for issue in issues:
-        found += check_issue(issue, contained=is_project)
+        if not issue.get("parent"):  # its open sub-issues hold the work
+            found += check_issue(issue, contained=is_project)
     return found
 
 
 ISSUE_FIELDS = """number title body state url milestone{title description}
- labels(first:20){nodes{name}} blockedBy(first:50){nodes{url}}"""
+ subIssues(first:100){totalCount nodes{url}} blockedBy(first:50){nodes{url}}"""
 
 
 def graphql(query: str, **variables: str | int) -> dict[str, Any]:
@@ -187,14 +188,17 @@ def graphql(query: str, **variables: str | int) -> dict[str, Any]:
     return data
 
 
+def named(url: str) -> str:
+    """`owner/repo#12`, the form the burndown takes for an issue in another repository."""
+    owner, repo, _, number = url.split("/")[-4:]
+    return f"{owner}/{repo}#{number}"
+
+
 def from_github(kind: str, raw: list[dict[str, Any]], head: dict[str, Any]) -> dict[str, Any]:
     """The draft shape from live issues, open ones only, numbered as a reader sees them."""
     kept = [i for i in raw if i and i.get("state") == "OPEN"]
     repos = {i["url"].rsplit("/issues/", 1)[0] for i in kept}
-    names = {
-        i["url"]: i["number"] if len(repos) == 1 else "/".join(i["url"].split("/")[3:])
-        for i in kept
-    }
+    names = {i["url"]: i["number"] if len(repos) == 1 else named(i["url"]) for i in kept}
     milestones = {i["milestone"]["title"]: i["milestone"] for i in kept if i.get("milestone")}
     return {
         "kind": kind,
@@ -207,6 +211,7 @@ def from_github(kind: str, raw: list[dict[str, Any]], head: dict[str, Any]) -> d
                 "title": i["title"],
                 "body": i.get("body") or "",
                 "milestone": (i.get("milestone") or {}).get("title"),
+                "parent": any(c["url"] in names for c in i["subIssues"]["nodes"]),
                 "blocked_by": [
                     names[b["url"]] for b in i["blockedBy"]["nodes"] if b["url"] in names
                 ],
@@ -259,13 +264,23 @@ def load_milestone(target: str) -> dict[str, Any]:
 
 
 def load_issues(targets: list[str]) -> dict[str, Any]:
+    """The issues named and, under each, its whole tree of sub-issues."""
     raw = []
     query = f"""query($owner:String!,$repo:String!,$n:Int!){{
       repository(owner:$owner,name:$repo){{issue(number:$n){{{ISSUE_FIELDS}}}}}}}"""
-    for target in targets:
+    queue, seen = list(targets), set()
+    while queue:
         pattern = r"(?:.*github\.com/)?([\w.-]+)/([\w.-]+)(?:#|/issues/)(\d+).*"
-        owner, repo, number = split_target(target, pattern)
-        raw.append(graphql(query, owner=owner, repo=repo, n=int(number))["repository"]["issue"])
+        owner, repo, number = split_target(queue.pop(0), pattern)
+        if (owner, repo, number) in seen:
+            continue
+        seen.add((owner, repo, number))
+        issue = graphql(query, owner=owner, repo=repo, n=int(number))["repository"]["issue"]
+        children = issue["subIssues"]
+        if children["totalCount"] > len(children["nodes"]):
+            raise SystemExit(f"check_project: #{number} has more sub-issues than one read returns")
+        queue += [child["url"] for child in children["nodes"]]
+        raw.append(issue)
     return from_github("issues", raw, {})
 
 
@@ -276,12 +291,13 @@ def split_target(target: str, pattern: str) -> tuple[str, ...]:
     return match.groups()
 
 
-def record(run_dir: str, target: str, gaps: int, notes: int) -> None:
+def record(run_dir: str, target: str, plan: dict[str, Any], gaps: int) -> None:
     sys.path.insert(0, str(BURNDOWN_SCRIPTS))
     import bdlib  # noqa: PLC0415 - only a burndown run needs it
 
     with bdlib.update_state(bdlib.run_path(run_dir)) as state:
-        state["readiness"] = {"target": target, "errors": gaps, "notes": notes}
+        issues = [issue["id"] for issue in plan["issues"]]
+        state["readiness"] = {"target": target, "errors": gaps, "issues": issues}
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -293,6 +309,8 @@ def main(argv: list[str] | None = None) -> int:
     source.add_argument("--issues", nargs="+", help="OWNER/REPO#N or issue URLs")
     parser.add_argument("--run-dir", help="a burndown run to record the result in")
     args = parser.parse_args(argv)
+    if args.draft and args.run_dir:
+        parser.error("--run-dir records what is on GitHub, not a draft")
     if args.draft:
         plan = json.loads(Path(args.draft).read_text(encoding="utf-8"))
     elif args.project:
@@ -311,7 +329,7 @@ def main(argv: list[str] | None = None) -> int:
     print(f"{len(plan['issues'])} open issues, {gaps} gaps, {len(found) - gaps} notes")
     if args.run_dir:
         target = args.draft or args.project or args.milestone or " ".join(args.issues)
-        record(args.run_dir, target, gaps, len(found) - gaps)
+        record(args.run_dir, target, plan, gaps)
     return 1 if gaps else 0
 
 
