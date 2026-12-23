@@ -10,19 +10,19 @@ from typing import TYPE_CHECKING
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 if TYPE_CHECKING:
+    from tests.arc_support import (
+        LINES,
+        SealedTest,
+        edited,
+    )  # fmt: skip
     from tests.burndown_support import REPO_ROOT, git
-    from tests.test_arc_support import (
-        LINES,
-        SealedTest,
-        edited,
-    )  # fmt: skip
 else:
-    from burndown_support import REPO_ROOT, git
-    from test_arc_support import (
+    from arc_support import (
         LINES,
         SealedTest,
         edited,
     )  # fmt: skip
+    from burndown_support import REPO_ROOT, git
 
 import contextlib
 import io

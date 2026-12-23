@@ -10,18 +10,17 @@ from typing import TYPE_CHECKING
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 if TYPE_CHECKING:
+    from tests.arc_support import (
+        LINES,
+        ArcTest,
+        edited,
+        fixture,
+        page_record,
+        table,
+    )  # fmt: skip
     from tests.burndown_support import REPO_ROOT, git
-    from tests.test_arc_support import (
-        LINES,
-        ArcTest,
-        edited,
-        fixture,
-        page_record,
-        table,
-    )  # fmt: skip
 else:
-    from burndown_support import REPO_ROOT, git
-    from test_arc_support import (
+    from arc_support import (
         LINES,
         ArcTest,
         edited,
@@ -29,6 +28,7 @@ else:
         page_record,
         table,
     )  # fmt: skip
+    from burndown_support import REPO_ROOT, git
 
 from arc_board import SAMPLE
 from arc_git import BUILT, DERIVED, FIXTURE, PAGE_RECORD, SPANS, STAMP_TABLE

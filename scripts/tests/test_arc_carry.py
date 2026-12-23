@@ -10,19 +10,18 @@ from typing import TYPE_CHECKING
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 if TYPE_CHECKING:
+    from tests.arc_support import (
+        LINES,
+        ArcTest,
+        SealedTest,
+        edited,
+        fixture,
+        page_record,
+        write,
+    )  # fmt: skip
     from tests.burndown_support import git
-    from tests.test_arc_support import (
-        LINES,
-        ArcTest,
-        SealedTest,
-        edited,
-        fixture,
-        page_record,
-        write,
-    )  # fmt: skip
 else:
-    from burndown_support import git
-    from test_arc_support import (
+    from arc_support import (
         LINES,
         ArcTest,
         SealedTest,
@@ -31,6 +30,7 @@ else:
         page_record,
         write,
     )  # fmt: skip
+    from burndown_support import git
 
 from unittest import mock
 

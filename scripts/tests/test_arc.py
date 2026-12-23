@@ -14,11 +14,11 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 if TYPE_CHECKING:
+    from tests.arc_support import LINES, ArcTest, SealedTest, edited
     from tests.burndown_support import REPO_ROOT, git
-    from tests.test_arc_support import LINES, ArcTest, SealedTest, edited
 else:
+    from arc_support import LINES, ArcTest, SealedTest, edited
     from burndown_support import REPO_ROOT, git
-    from test_arc_support import LINES, ArcTest, SealedTest, edited
 
 import arc
 import arc_git
