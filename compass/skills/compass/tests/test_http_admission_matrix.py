@@ -5,9 +5,12 @@ from __future__ import annotations
 import ast
 import dataclasses
 import http.client
+import itertools
 import json
 import os
+import random
 import socket
+import string
 import tempfile
 import threading
 import unittest
@@ -23,6 +26,7 @@ from compass_runtime import (
     interaction_prototype,
     observation,
     observer,
+    project_context,
     records,
 )
 from compass_runtime.plan.tracker_refresh import TrackerRefresh
@@ -599,6 +603,67 @@ class HttpAdmissionMatrixTest(RuntimeTestCase):
                         if join != ":a%20" and cue != "Cookie":
                             self.assertTrue(shown[1].endswith(tail.lstrip(".")))
 
+    def test_a_reader_never_gets_a_random_cookie_back_from_an_unmatched_selector(self) -> None:
+        pick = random.Random(1936)
+        for size, letters in itertools.product(
+            (7, 8, 11, 12, 16, 23, 24),
+            (
+                string.ascii_letters + string.digits,
+                string.ascii_lowercase + string.digits,
+                string.hexdigits.lower(),
+                string.ascii_letters,
+            ),
+        ):
+            # The last two characters rule out a value that is one plain word.
+            body = "".join(pick.choices(letters, k=size - 2)) + ("7q" if "7" in letters else "Qz")
+            for cue in (
+                "Cookie:",
+                "Cookie: ",
+                "Cookies:",
+                "Set-Cookie:",
+                "Set-Cookie2: ",
+                "Cookie:\r\n ",
+                "Cookie=",
+                "Cookie%3A",
+                "Cookie:<br>\r\n",
+                "Cookie:<br />\r\n",
+                "Cookie: id=<br/>\r\n",
+                "Cookie:<p>\r\n",
+                "Cookie:&lt;br&gt;\r\n",
+            ):
+                pad = "==" * (size % 2)
+                selector = "claude:" + cue + body + pad + "\r\nNext sentence."
+                for shown in self.selector_answers(selector):
+                    with self.subTest(size=size, letters=letters[:12], cue=cue):
+                        self.assertFalse(body in shown[1])
+                        self.assertTrue(shown[1].endswith("\r\nNext sentence."))
+
+    def test_a_reader_never_gets_a_lone_capitalised_word_back_as_a_cookie(self) -> None:
+        for shown in self.selector_answers("claude:Cookie:Marigold"):
+            self.assertFalse("Marigold" in shown[1])
+        for shown in self.selector_answers("claude:Cookie: Notes and docs"):
+            self.assertEqual("Cookie: Notes and docs", shown[1])
+
+    def test_a_reader_gets_neither_half_of_a_value_back_when_the_colon_joins_them(self) -> None:
+        body = "violet" + str(742815)
+        code = "Zq7w" + "R4x"
+        word = "correcthorse" + "battery"
+        for selector in (
+            ">" + body + ",Authorization:\r\n" + code + ":" + word,
+            ">" + body + "&Authorization:\r\n " + code + ":" + word,
+            "->" + body + ",Authorization:\r\n" + code + ":" + word,
+            "Cookie%3A" + body + " Authorization:" + word,
+            "Cookie=" + body + " api_key:" + word,
+        ):
+            # The first colon splits a selector, so ask for the two halves themselves.
+            harness, _, sid = selector.rpartition(":")
+            shown = project_context.masked_focus((harness, sid))
+            self.assertFalse(any(part in ":".join(shown) for part in (body, code, word)))
+            self.assertEqual(records.SECRET_MARKER, shown[1])
+        # Here only the reading without the masks for a clipped label tells them apart.
+        focus = ("; " + body + "\r\nindigo-token=:", ">\nAuthorization:\r\n\n" + "hunter" + "2x")
+        self.assertEqual(records.SECRET_MARKER, project_context.masked_focus(focus)[1])
+
     def test_a_reader_never_gets_a_cookie_value_that_the_selector_colon_splits(self) -> None:
         body = "violet" + str(742815)
         for selector in ("Cookie%3A" + body + ":x", "Cookie%3A" + body + ":" + body):
@@ -612,6 +677,7 @@ class HttpAdmissionMatrixTest(RuntimeTestCase):
             ("Cookie:" + body + ". Next sentence.", "Cookie:" + mark + ". Next sentence."),
             ("Cookie:\r\n id=" + body, "Cookie:\r\n id=" + mark),
             ("Cookie: notes; " + body + "; docs", "Cookie: notes; " + mark + "; docs"),
+            ("Cookie: theme=dark; ga4=" + body, "Cookie: theme=" + mark + "; ga4=" + mark),
             # The name of a pair can be part of the value, and so can an escape.
             ("Cookie:" + body + "=" + body, "Cookie:" + mark),
             ("Cookie:indigo%20" + body, "Cookie:" + mark),
@@ -630,9 +696,11 @@ class HttpAdmissionMatrixTest(RuntimeTestCase):
             ":\r\n a=1;\r\n id=",
             ":\r\n a=1;\r\nid=",
         ):
-            for shown in self.selector_answers("claude:Cookie" + wrap + "hunter\r\nNext sentence."):
-                self.assertFalse("hunter" in shown[1])
-                self.assertTrue(shown[1].endswith("\r\nNext sentence."))
+            for cue in ("claude:Cookie", "claude:Set-Cookie2"):
+                selector = cue + wrap + "hunter\r\nNext sentence."
+                for shown in self.selector_answers(selector):
+                    self.assertFalse("hunter" in shown[1])
+                    self.assertTrue(shown[1].endswith("\r\nNext sentence."))
 
     def test_a_reader_still_reads_an_ordinary_unmatched_selector(self) -> None:
         for sid in (
@@ -640,7 +708,10 @@ class HttpAdmissionMatrixTest(RuntimeTestCase):
             "Cookie:recipe-guide",
             "cookie=roles",
             "Cookie: notes\r\nbuild a1b2c3d4e5f6",
+            "Cookie: notes for k8s and v1.2.3",
+            "Cookie: 東京",
             "cookies: size=large",
+            "Cookie: a; theme=dark",
             "myCookie: id=notes",
             "Set-Cookie: notes; docs guide",
             "cookiecutter: a1b2c3d4e5f6",

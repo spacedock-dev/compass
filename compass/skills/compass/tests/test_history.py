@@ -2790,6 +2790,9 @@ class RedactedHistoryTest(HistoryStoreTestCase):
                 "Cookie:\r\n id=",
                 "Authorization: Bearer ",
                 "client_secret%3D",
+                "tok" + "en=",
+                "pass" + "wd=",
+                "pass" + "phrase=",
             ),
             ("<!--note-->", "<!--note--!>", "%3C!--note--%3E", "&lt;!--note--&gt;"),
             ("", ". Next sentence.", "\r\nNext sentence."),
@@ -2824,6 +2827,87 @@ class RedactedHistoryTest(HistoryStoreTestCase):
                 shown = records.redact_project_label(comment + lead + value + "\r\nNext sentence.")
                 self.assertTrue(shown == comment + lead + mark + "\r\nNext sentence.")
 
+    def test_a_reader_sees_no_value_after_a_cut_pair_name_or_a_quoted_cue(self) -> None:
+        for cut, value in itertools.product(
+            ("sid=", "ssion=", "session=", 'word": "', "'word'='", 'kie: a=1; id="\r\n'),
+            ("hunter" + "2", "correcthorse" + "battery"),
+        ):
+            with self.subTest(cut=cut, value=value[:2]):
+                self.assertFalse(value in records.redact_project_label("->" + cut + value))
+                self.assertFalse(value in history._text("->" + cut + value, project=True))
+
+    def test_a_reader_never_gets_back_a_value_whose_header_a_new_mask_covers(self) -> None:
+        # Each label opens like one an old version cut. A mask over its first value can
+        # also cover the name of the next header, and nothing else hides what follows.
+        value = "correcthorse" + "battery"
+        glued = "Zq7w" + "R4x"
+        labels = [
+            start + "Cookie: id=" + fold + value
+            for start, fold in itertools.product(
+                (
+                    "->|",
+                    "->=-",
+                    "->: -",
+                    "->rd=-",
+                    "->a1b2.c3d4.",
+                    "->\r\nx9Y8z7}",
+                    "->\n" + glued + "+",
+                    "->id=" + glued + "&amp;",
+                    "->id=" + glued + "&lt;",
+                    # The mask the older rule makes is itself the next cue.
+                    "->Cookie:falcon" + str(851739) + "=\r\n ",
+                ),
+                ("\r\n", " \n", "\r\n ", "\u2028"),
+            )
+        ]
+        labels += [
+            "->a1b2.c3d4}api-key: \n" + value,
+            "->\r\nviolet" + str(742815) + ".Authorization:\r\n " + value,
+        ]
+        config = self.config()
+        history.record(config, [loaded_row()], now=1_000.0)
+        path = Path(history.store_path(config))
+        [entry] = json.loads(path.read_bytes())["entries"]
+        entries = [{**entry, "sid": str(i), "project": name} for i, name in enumerate(labels)]
+        path.write_text(json.dumps({"v": history.SCHEMA_VERSION, "entries": entries}))
+        kept, _reset = history.load(config, now=1_000.0)
+        self.assertEqual(len(labels), len(kept))
+        for label, saved in zip(labels, kept, strict=True):
+            with self.subTest(case=saved["sid"]):
+                self.assertFalse(value in history._text(label, project=True))
+                self.assertFalse(value in saved["project"])
+                shown = records.redact_project_label(label)
+                self.assertTrue(records.redact_project_label(shown) == shown)
+        self.assertFalse(value.encode() in path.read_bytes())
+
+    def test_a_reader_keeps_the_words_around_a_value_a_later_reading_hides(self) -> None:
+        mark = records.SECRET_MARKER
+        value = "correcthorse" + "battery"
+        code = "a1b2" + ".c3d4"
+        for label, expected in (
+            (
+                "-> notes " + code + " docs Cookie: id=\r\n" + value + "\r\nNext sentence.",
+                "-> notes " + mark + " docs Cookie: id=\r\n" + mark + "\r\nNext sentence.",
+            ),
+            (
+                "-> " + code + "\x00\x01 docs\x02\x03 Cookie: id=\r\n" + value + " guide",
+                "-> " + mark + "\x00\x01 docs\x02\x03 Cookie: id=\r\n" + mark + " guide",
+            ),
+            # The board shows the lines apart, so a code on a later one stays.
+            (
+                "->violet" + str(742815) + "\r\nbuild a1b2c3d4e5f6",
+                "->" + mark + "\r\nbuild a1b2c3d4e5f6",
+            ),
+        ):
+            shown = records.redact_project_label(label)
+            self.assertTrue(shown == expected, shown.replace(value, "<value>"))
+        # A cue written through markup is rewritten, so its name can go with the value.
+        shown = records.redact_project_label(
+            "-> notes " + code + " docs pass<b>word: " + value + " guide"
+        )
+        self.assertTrue(value not in shown and code not in shown)
+        self.assertTrue(shown.startswith("-> notes " + mark) and shown.endswith(" guide"))
+
     def test_a_reader_sees_no_tail_of_a_value_after_a_cut_cue(self) -> None:
         for escape in ("%20", "%3B", "&#59;"):
             shown = records.redact_project_label("->rd=indigo" + escape + "Zq7w" + "R4")
@@ -2835,6 +2919,7 @@ class RedactedHistoryTest(HistoryStoreTestCase):
             "->v1alpha1.v1beta1",
             "->k8s_e2e_i18n",
             "->OAuth2Client.Web3Js",
+            "->node20a1/node18b2",
             "->1234567",
             "->a1b2-notes",
             "->size=large",

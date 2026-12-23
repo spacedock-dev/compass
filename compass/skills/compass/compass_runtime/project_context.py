@@ -12980,10 +12980,13 @@ def masked_focus(focus: tuple[str, str]) -> tuple[str, str]:
     )
     # The selector colon can itself introduce a value. A joined mask may
     # consume that boundary, so never split the filtered string back apart.
+    # The clipped rule can hide that evidence, so ask with it and without it.
     selector = ":".join(focus)
-    joined = records.redact_project_label(selector)
-    if joined != selector and joined != ":".join(map(records.redact_project_label, focus)):
-        return shown[0], records.SECRET_MARKER
+    for clipped in (True, False):
+        joined = records.redact_project_label(selector, clipped=clipped)
+        parts = (records.redact_project_label(part, clipped=clipped) for part in focus)
+        if joined != selector and joined != ":".join(parts):
+            return shown[0], records.SECRET_MARKER
     return shown
 
 
