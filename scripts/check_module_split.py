@@ -26,7 +26,8 @@ What counts as a definition:
   moving it out of the condition changes it.
 - Each name of a tuple target is a definition holding the whole statement.
 - `__all__` is export metadata, not a definition. Naming a moved name there re-exports it.
-- `name = other.name`, where `other` defines `name`, is a re-export and not a definition.
+- A definition replaced by `name = other.name`, where `other` now defines `name`, is a
+  re-export. A constant that already read that way at the base is a definition like any other.
 
 Module-level statements that bind no name are listed, not judged; bare strings are skipped.
 Callers in modules that were not named are not compared.
@@ -476,7 +477,7 @@ class Normaliser(ast.NodeTransformer):
 class Tree:
     """Every runtime module at one commit, or in the working tree."""
 
-    def __init__(self, sources: dict[str, bytes]) -> None:
+    def __init__(self, sources: dict[str, bytes], before: Tree | None = None) -> None:
         self.modules: dict[str, Module] = {}
         for path, source in sorted(sources.items()):
             name = dotted(path)
@@ -484,10 +485,13 @@ class Tree:
                 raise CheckError(f"{path} and {self.modules[name].path} are both module {name}")
             self.modules[name] = read_module(name, path, source)
         self._normalised: dict[tuple[str, str], tuple[Signature, list[ast.stmt]]] = {}
-        self._find_aliases()
+        self.forwarding = self._forwarding()
+        if before:
+            self._drop_re_exports(before)
 
-    def _find_aliases(self) -> None:
-        found: list[tuple[Module, str, Target]] = []
+    def _forwarding(self) -> dict[tuple[str, str], Target]:
+        """The definitions written `name = other.name`, where `other` defines `name`."""
+        found: dict[tuple[str, str], Target] = {}
         for module in self.modules.values():
             for name, statements in module.definitions.items():
                 node = statements[0].node
@@ -504,10 +508,15 @@ class Tree:
                     and target[0] != module.name
                     and target[0] in self.modules
                 ):
-                    found.append((module, name, target))
-        for module, name, target in found:
-            del module.definitions[name]
-            module.aliases[name] = target
+                    found[module.name, name] = target
+        return found
+
+    def _drop_re_exports(self, before: Tree) -> None:
+        """A definition that became a forwarding alias is a re-export of what left."""
+        for (module, name), target in self.forwarding.items():
+            if before.defines(module, name) and (module, name) not in before.forwarding:
+                del self.modules[module].definitions[name]
+                self.modules[module].aliases[name] = target
 
     def value_of(self, module: str, node: ast.expr) -> Target | None:
         if isinstance(node, ast.Name):
@@ -555,6 +564,10 @@ class Tree:
             module.imports.get(name) or module.aliases.get(name) or module.type_imports.get(name)
         )
         return imported[0] if imported else None
+
+    def is_module(self, module: str, name: str) -> bool:
+        target = self.resolve(module, name)
+        return target is not None and target[1] is None
 
     def defines(self, module: str, name: str) -> bool:
         return module in self.modules and name in self.modules[module].definitions
@@ -650,19 +663,17 @@ class Comparison:
     def match(self, name: str, sources: list[str]) -> list[Outcome]:
         free = self.candidates(name, sources)
         taken: dict[str, str] = {}
-        for source in sources:
-            if source in free and self.same(source, source, name):
-                taken[source] = source
-                free.remove(source)
-        for exact in (True, False):
+        # Identical before edited, and each pass gives a module its own definition first, so two
+        # modules that share a name are not paired crosswise.
+        for exact, own in ((True, True), (True, False), (False, True), (False, False)):
             for source in sources:
                 if source in taken:
                     continue
-                fits = [found for found in free if not exact or self.same(source, found, name)]
-                if not fits:
-                    continue
-                taken[source] = source if not exact and source in fits else fits[0]
-                free.remove(taken[source])
+                for found in [source] if own else list(free):
+                    if found in free and (not exact or self.same(source, found, name)):
+                        taken[source] = found
+                        free.remove(found)
+                        break
         outcomes = [
             Outcome(source, name, [taken[source]] if source in taken else []) for source in sources
         ]
@@ -680,7 +691,7 @@ class Comparison:
     def verify(self, outcome: Outcome) -> None:
         source, name, destination = outcome.module, outcome.name, outcome.destinations[0]
         if not self.same(source, destination, name):
-            outcome.reasons.append("the syntax tree differs")
+            outcome.reasons.append(self.difference(source, destination, name))
             return
         if (
             destination != source
@@ -698,6 +709,26 @@ class Comparison:
                 self.compare(outcome, refs(old_node), refs(new_node))
         outcome.reasons = list(dict.fromkeys(outcome.reasons))
         outcome.requalified = list(dict.fromkeys(outcome.requalified))
+
+    def difference(self, source: str, destination: str, name: str) -> str:
+        """Tell an edit apart from identical text whose module prefix leads nowhere now."""
+        old = self.base.modules[source].definitions[name]
+        new = self.head.modules[destination].definitions[name]
+        if len(old) == len(new) and all(map(same_statement, old, new)):
+            lost = sorted(
+                {
+                    node.id
+                    for statement in old
+                    for node in ast.walk(statement.node)
+                    if isinstance(node, ast.Name)
+                    and self.base.is_module(source, node.id)
+                    and not self.head.is_module(destination, node.id)
+                }
+            )
+            if lost:
+                where = self.head.label(destination)
+                return f"the text is the same, but `{'`, `'.join(lost)}` is not a module in {where}"
+        return "the syntax tree differs"
 
     def compare(self, outcome: Outcome, before: list[Ref], after: list[Ref]) -> None:
         if bool(before) != bool(after):
@@ -750,7 +781,8 @@ class Comparison:
         if target is None:
             return "nothing"
         module, name = target
-        label = self.head.label(module)
+        tree = self.head if module in self.head.modules else self.base
+        label = tree.label(module)
         return label if name is None else f"{label}:{name}"
 
     # What is around the definitions
@@ -1110,7 +1142,8 @@ def main(argv: list[str] | None = None, root: Path = ROOT) -> int:
         base_commit = commit_of(root, args.base)
         base = Tree(sources_at(root, base_commit))
         head_commit = commit_of(root, args.head) if args.head else None
-        head = Tree(sources_at(root, head_commit) if head_commit else sources_in_tree(root))
+        after = sources_at(root, head_commit) if head_commit else sources_in_tree(root)
+        head = Tree(after, before=base)
         named = list(dict.fromkeys(named_module(root, base, module) for module in args.modules))
         lines, problems = report(Comparison(base, head, named), set(args.allow_new))
     except CheckError as error:

@@ -260,6 +260,29 @@ class MoveTest(unittest.TestCase):
         self.assertEqual(0, code, output)
         self.assertIn("stayed unchanged: 4", output)
 
+    def test_a_reader_sees_each_of_two_same_named_definitions_paired_with_its_own_module(
+        self,
+    ) -> None:
+        repo = Repository(
+            self,
+            {
+                "records.py": "def main():\n    return 1\n",
+                "other.py": "def main():\n    return 2\n",
+            },
+        )
+        repo.write(
+            {
+                "records.py": "",
+                "lexer.py": "def main():\n    return 10\n",
+                "other.py": "def main():\n    return 20\n",
+            }
+        )
+        code, output = repo.check(modules=(RECORDS, f"{RUNTIME}/other.py"))
+        self.assertEqual(1, code, output)
+        changed = section(output, "Changed")
+        self.assertIn("main: compass_runtime/records.py -> compass_runtime/lexer.py", changed)
+        self.assertIn("main: compass_runtime/other.py -> compass_runtime/other.py", changed)
+
 
 class ReferenceTest(unittest.TestCase):
     BEFORE = """
@@ -426,6 +449,26 @@ class ReferenceTest(unittest.TestCase):
         code, output = repo.check()
         self.assertEqual(0, code, output)
         self.assertIn("caller: builtins.len -> len", section(output, "Requalified"))
+
+    def test_a_reader_is_told_a_forgotten_module_import_and_not_an_edit(self) -> None:
+        before = "from . import other\n\ndef caller():\n    return other.CAP\n"
+        repo = Repository(self, {"records.py": before, "other.py": "CAP = 1\n"})
+        repo.write({"records.py": "", "lexer.py": "def caller():\n    return other.CAP\n"})
+        code, output = repo.check()
+        self.assertEqual(1, code, output)
+        self.assertIn(
+            "the text is the same, but `other` is not a module in compass_runtime/lexer.py",
+            section(output, "Changed"),
+        )
+
+    def test_a_reader_sees_a_deleted_module_named_by_its_path(self) -> None:
+        before = "def caller():\n    return __file__\n"
+        repo = Repository(self, {"records.py": before})
+        (repo.root / RECORDS).unlink()
+        repo.write({"lexer.py": before})
+        code, output = repo.check()
+        self.assertEqual(1, code, output)
+        self.assertIn("not compass_runtime/records.py:__file__", section(output, "Changed"))
 
 
 class ScopeTest(unittest.TestCase):
@@ -603,6 +646,32 @@ class ReExportTest(unittest.TestCase):
         changed = section(output, "Imports changed")
         self.assertIn("compass_runtime/records.py: - import re", changed)
         self.assertIn("compass_runtime/lexer.py: + import re", changed)
+
+    def test_a_reader_sees_a_constant_that_already_forwarded_another_name_counted(self) -> None:
+        before = "from . import other\n\nKEY = other.KEY\n"
+        repo = Repository(self, {"records.py": before, "other.py": "KEY = 'k'\n"})
+        repo.write({"records.py": "", "lexer.py": before})
+        code, output = repo.check()
+        self.assertEqual(0, code, output)
+        self.assertIn("definitions at base: 1", output)
+        repo.write({"lexer.py": ""})
+        code, output = repo.check()
+        self.assertEqual(1, code, output)
+        self.assertIn("KEY (compass_runtime/records.py)", section(output, "Missing"))
+
+    def test_a_reader_sees_a_forwarding_constant_follow_its_name_to_a_new_module(self) -> None:
+        records = "from . import other\n\nKEY = other.KEY\n"
+        repo = Repository(self, {"records.py": records, "other.py": "KEY = 'k'\n"})
+        repo.write(
+            {
+                "records.py": records.replace("other", "lexer"),
+                "other.py": "",
+                "lexer.py": "KEY = 'k'\n",
+            }
+        )
+        code, output = repo.check(modules=(RECORDS, f"{RUNTIME}/other.py"))
+        self.assertEqual(0, code, output)
+        self.assertIn("KEY: other.KEY -> lexer.KEY", section(output, "Requalified"))
 
 
 class ClassTest(unittest.TestCase):
