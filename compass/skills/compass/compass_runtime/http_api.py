@@ -40,7 +40,6 @@ from compass_runtime import (
     departures,
     dismissals,
     drift_evidence,
-    drift_view,
     entry_numbers,
     focused_context,
     focused_reading,

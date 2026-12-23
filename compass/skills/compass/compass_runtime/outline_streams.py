@@ -11,28 +11,13 @@ from typing import TYPE_CHECKING
 from . import compass_turns, outline_scan, record_pages, session_source
 from . import io as runtime_io
 from . import project_context as context
-from .outline_scan import (
-    _call_guard,
-    _outline_bootstrap,
-    _outline_bound,
-    _outline_call_offset,
-    _outline_forward_range,
-    _outline_intervals,
-    _outline_missing,
-    _outline_rows,
-    _OutlineVerify,
-    _read_outline_parent,
-)
+from .outline_scan import _OutlineVerify
 from .session_source import (
     _CODEX_NOTES,
     _Budget,
-    _child_stream,
-    _classify,
     _LineHash,
     _OutlineRestartError,
-    _pending_calls,
     _SourceChangedError,
-    _stamp,
     _StreamRead,
 )
 
@@ -77,7 +62,9 @@ def _outline_stamps(
     path: str, harness: str, *, deadline: float
 ) -> tuple[tuple[str, session_source.Stamp | None], ...]:
     """Bounded cache/source inventory; refusal raises ValueError with the coverage reason."""
-    inventory: list[tuple[str, session_source.Stamp | None]] = [(path, _stamp(os.stat(path)))]
+    inventory: list[tuple[str, session_source.Stamp | None]] = [
+        (path, session_source._stamp(os.stat(path)))  # noqa: SLF001
+    ]
     if harness != "claude":
         return tuple(inventory)
     for count, candidate in enumerate(_outline_candidates(path), 1):
@@ -90,7 +77,7 @@ def _outline_stamps(
         if len(inventory) >= outline_scan._OUTLINE_STREAM_LIMIT:  # noqa: SLF001
             raise ValueError("outline_stream_limit")
         try:
-            stamp = _stamp(os.stat(candidate, follow_symlinks=False))
+            stamp = session_source._stamp(os.stat(candidate, follow_symlinks=False))  # noqa: SLF001
         except OSError:
             stamp = None
         inventory.append((candidate, stamp))
@@ -115,7 +102,7 @@ def _outline_finish_stamps(
 def _outline_child(
     path: str, child: str, stamp: session_source.Stamp | None, sid: str
 ) -> outline_scan.OutlineCheckpoint:
-    stream = _child_stream(path, child)
+    stream = session_source._child_stream(path, child)  # noqa: SLF001
     return outline_scan.OutlineCheckpoint(
         record_pages._identity(child, "claude", sid),  # noqa: SLF001
         stamp or (0, 0, 0, 0),
@@ -146,7 +133,7 @@ def _outline_unread(
             else reason
         )
         regions.extend(
-            _outline_missing(
+            outline_scan._outline_missing(  # noqa: SLF001
                 current.accepted,
                 current.stamp[2],
                 current.gaps,
@@ -231,11 +218,13 @@ def _outline_replay(
         raise ValueError("outline_dependency_limit")
     if required > budget.available or budget.reason:
         return session_source.SourcePage("ok", harness, sid), checkpoint
-    source = _outline_rows(owner_path, harness, owner.stamp, lines, budget, _stream=stream)
+    source = outline_scan._outline_rows(  # noqa: SLF001
+        owner_path, harness, owner.stamp, lines, budget, _stream=stream
+    )
     if source is None or time.monotonic() >= budget.deadline:
         return session_source.SourcePage("ok", harness, sid), checkpoint
     rows = [source[line] for line in sorted(lines, key=lambda line: line.start)]
-    call = {item.call_id: item for item in _pending_calls(rows, stream)}.get(call_id)
+    call = {item.call_id: item for item in session_source._pending_calls(rows, stream)}.get(call_id)  # noqa: SLF001
     if call is None:
         raise _SourceChangedError
     call = replace(call, position=held.position, fact_ids=held.fact_ids)
@@ -252,7 +241,7 @@ def _outline_replay(
         return session_source.SourcePage("ok", harness, sid), checkpoint
     read = _StreamRead(session_source.StreamCursor(stream, owner.stamp), 0, owner_path)
     entries = tuple(
-        _classify(
+        session_source._classify(  # noqa: SLF001
             read,
             call,
             context._tool_result_blocks(rows, sidechain=stream != "parent"),  # noqa: SLF001
@@ -286,7 +275,7 @@ def _outline_replay(
             ),
         )
     )
-    offset = _outline_call_offset(held)
+    offset = outline_scan._outline_call_offset(held)  # noqa: SLF001
     page = session_source.SourcePage(
         "ok",
         harness,
@@ -347,9 +336,9 @@ def _outline_advance(
     if index is None:
         return session_source.SourcePage("ok", harness, sid), checkpoint
     stream_path, current = streams[index]
-    guard = _call_guard(checkpoint)
+    guard = outline_scan._call_guard(checkpoint)  # noqa: SLF001
     if index == 0:
-        page, advanced = _read_outline_parent(
+        page, advanced = outline_scan._read_outline_parent(  # noqa: SLF001
             config,
             path,
             harness,
@@ -388,7 +377,8 @@ def _outline_advance(
     if advanced is None or page.state not in {"ok", "limited"}:
         return page, None
     advanced = replace(
-        advanced, accepted=_outline_intervals(current.accepted, [page], stream=current.stream)
+        advanced,
+        accepted=outline_scan._outline_intervals(current.accepted, [page], stream=current.stream),  # noqa: SLF001
     )
     if index == 0:
         checkpoint = replace(advanced, children=checkpoint.children, inventory=checkpoint.inventory)
@@ -498,7 +488,7 @@ def _outline_resume_stream(  # noqa: PLR0911 - each refusal restarts the stream
     if frontier is None:
         return replace(checkpoint, stamp=stamp, confirmed=stamp)
     end = frontier.end_offset
-    forward = _outline_forward_range(checkpoint)
+    forward = outline_scan._outline_forward_range(checkpoint)  # noqa: SLF001
     if forward is None and end:
         return None
     ranges = tuple(r for r in checkpoint.ranges if r.end <= end)
@@ -539,7 +529,11 @@ def _outline_resume_stream(  # noqa: PLR0911 - each refusal restarts the stream
         accepted=tuple((a, min(b, end)) for a, b in checkpoint.accepted if a < end),
         gaps=tuple(gap for gap in checkpoint.gaps if gap.end_offset <= end),
         dependencies=dependencies,
-        resolved=tuple(c for c in checkpoint.resolved if _outline_call_offset(c) < end),
+        resolved=tuple(
+            c
+            for c in checkpoint.resolved
+            if outline_scan._outline_call_offset(c) < end  # noqa: SLF001
+        ),
     )
 
 
@@ -627,7 +621,7 @@ def _outline_confirm_stream(  # noqa: C901 - hash allowance, deadline and stamp 
         raise _OutlineRestartError("outline_unreadable") from error
     try:
         with source_file as source:
-            if _stamp(os.fstat(source.fileno())) != checkpoint.stamp:
+            if session_source._stamp(os.fstat(source.fileno())) != checkpoint.stamp:  # noqa: SLF001
                 return checkpoint
             while index < len(ranges):
                 span = ranges[index]
@@ -651,7 +645,7 @@ def _outline_confirm_stream(  # noqa: C901 - hash allowance, deadline and stamp 
                 index += 1
                 if index < len(ranges):
                     position, state = ranges[index].start, hashlib.sha256()
-        if _stamp(os.stat(path)) != checkpoint.stamp:
+        if session_source._stamp(os.stat(path)) != checkpoint.stamp:  # noqa: SLF001
             return checkpoint
     except OSError:
         return checkpoint
@@ -702,7 +696,7 @@ def _outline_streams(  # noqa: C901, PLR0913 - ordered resume, retry, confirm an
     elif after is not None and after.replay:
         page, checkpoint = _outline_replay(config, path, harness, sid, after, budget)
     elif after is None:
-        page, checkpoint = _outline_bootstrap(
+        page, checkpoint = outline_scan._outline_bootstrap(  # noqa: SLF001
             config, path, sid, None, budget, opening_bytes, harness, inventory
         )
         if checkpoint is not None:
@@ -728,7 +722,7 @@ def _outline_streams(  # noqa: C901, PLR0913 - ordered resume, retry, confirm an
     checkpoint = replace(
         checkpoint, fresh_only=(fresh_only or checkpoint.fresh_only) and not checkpoint.complete
     )
-    _outline_bound(checkpoint)
+    outline_scan._outline_bound(checkpoint)  # noqa: SLF001
     try:
         if _outline_finish_stamps(path, harness) != inventory:
             raise _SourceChangedError

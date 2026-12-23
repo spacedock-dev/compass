@@ -17,17 +17,10 @@ from . import record_pages, records, session_source
 from .session_source import (
     _CODEX_NOTES,
     _Budget,
-    _consume,
-    _cut,
     _LineHash,
-    _outline_input,
     _OutlineRestartError,
-    _pending_calls,
     _SourceChangedError,
-    _stamp,
     _StreamRead,
-    _verify,
-    _window_start,
 )
 
 if TYPE_CHECKING:
@@ -439,7 +432,7 @@ def _outline_guard(guard: _CallGuard, checkpoint: OutlineCheckpoint, read: _Stre
     ids = _outline_call_ids(read.rows, stream != "parent")
     held = {call.call_id for call in (*checkpoint.calls, *checkpoint.dependencies)}
     resolved = {call.call_id: call for call in checkpoint.resolved}
-    calls = {call.call_id: call for call in _pending_calls(read.rows, stream)}
+    calls = {call.call_id: call for call in session_source._pending_calls(read.rows, stream)}  # noqa: SLF001
     rewrites = context._hook_rewritten_commands(read.rows)  # noqa: SLF001
     for key in ids - held:
         if not _filter_has(guard.before, stream, key):
@@ -451,7 +444,7 @@ def _outline_guard(guard: _CallGuard, checkpoint: OutlineCheckpoint, read: _Stre
         if key in rewrites and session_source._digest(rewrites[key]) != command:  # noqa: SLF001
             raise _OutlineRestartError("outline_call_filter", fresh_only=True)
         if key in calls:
-            current, typed = _outline_input(calls[key])
+            current, typed = session_source._outline_input(calls[key])  # noqa: SLF001
             if current != identity or (old.rewrite is None and typed != command):
                 raise _OutlineRestartError("outline_call_filter", fresh_only=True)
         read.repeats[key] = outcome
@@ -545,7 +538,10 @@ def _outline_pending(
         source_rows = [rows[held.line]]
         if held.rewrite is not None:
             source_rows.append(rows[held.rewrite])
-        parsed = {call.call_id: call for call in _pending_calls(source_rows, checkpoint.stream)}
+        parsed = {
+            call.call_id: call
+            for call in session_source._pending_calls(source_rows, checkpoint.stream)  # noqa: SLF001
+        }
         if held.call_id not in parsed:
             raise _SourceChangedError
         pending.append(
@@ -572,7 +568,7 @@ def _outline_rows(
     rows: dict[_OutlineLine, dict[str, Any]] = {}
     with runtime_io._open_binary(path, follow_links=_stream == "parent") as source:  # noqa: SLF001
         info = os.fstat(source.fileno())
-        if not stat.S_ISREG(info.st_mode) or _stamp(info) != stamp:
+        if not stat.S_ISREG(info.st_mode) or session_source._stamp(info) != stamp:  # noqa: SLF001
             raise _SourceChangedError
         for line in lines:
             source.seek(line.start)
@@ -593,14 +589,14 @@ def _outline_rows(
             if not isinstance(row, dict):
                 raise _SourceChangedError
             rows[line] = row
-        if _stamp(os.stat(path)) != stamp:
+        if session_source._stamp(os.stat(path)) != stamp:  # noqa: SLF001
             raise _SourceChangedError
     return rows
 
 
 def _outline_defer(read: _StreamRead, before: session_source.StreamCursor, row: int) -> None:
     if len(read.rows) > row:
-        _cut(read, row)
+        session_source._cut(read, row)  # noqa: SLF001
     read.cursor = before
     read.boundaries = [(end, digest) for end, digest in read.boundaries if end <= before.end_offset]
     read.unread = [region for region in read.unread if region.end_offset <= before.end_offset]
@@ -622,7 +618,7 @@ def _outline_scan(
             break
         before, row = read.cursor, len(read.rows)
         read.unread = [region for region in read.unread if region.reason not in {"bytes", "time"}]
-        _consume(config, source, read, budget, harness, sid, one_line=True)
+        session_source._consume(config, source, read, budget, harness, sid, one_line=True)  # noqa: SLF001
         if read.cursor.fragment:
             if read.cursor.offset == read.cursor.stamp[2]:
                 read.cursor = replace(read.cursor, fragment=b"")
@@ -731,7 +727,7 @@ def _outline_parent_page(  # noqa: C901, PLR0913, PLR0915 - one page read carrie
         )
     )
     with runtime_io._open_binary(path, follow_links=checkpoint.stream == "parent") as source:  # noqa: SLF001
-        if _stamp(os.fstat(source.fileno())) != checkpoint.stamp:
+        if session_source._stamp(os.fstat(source.fileno())) != checkpoint.stamp:  # noqa: SLF001
             raise _SourceChangedError
         verified: str | None
         if newest:
@@ -745,7 +741,7 @@ def _outline_parent_page(  # noqa: C901, PLR0913, PLR0915 - one page read carrie
                 0,
                 path,
             )
-            _window_start(source, read, budget)
+            session_source._window_start(source, read, budget)  # noqa: SLF001
             old = read.cursor
             read.initial = old
             stopped, verified = False, ""
@@ -759,7 +755,7 @@ def _outline_parent_page(  # noqa: C901, PLR0913, PLR0915 - one page read carrie
                 or boundary_bytes > allowance
                 or (boundary_bytes == allowance and old.offset < old.stamp[2])
             )
-            verified = None if stopped else _verify(source, old, budget)
+            verified = None if stopped else session_source._verify(source, old, budget)  # noqa: SLF001
             if verified is not None and verified != old.boundary_digest:
                 raise _SourceChangedError
             read = _StreamRead(old, old.end_offset, path, initial=old)
@@ -946,11 +942,16 @@ def _read_outline_parent(  # noqa: PLR0913 - the guard rides beside the existing
     try:
         info = os.stat(path)
         size = info.st_size
-        checkpoint = after or OutlineCheckpoint(identity, _stamp(info), (), confirmed=_stamp(info))
+        checkpoint = after or OutlineCheckpoint(
+            identity,
+            session_source._stamp(info),  # noqa: SLF001
+            (),
+            confirmed=session_source._stamp(info),  # noqa: SLF001
+        )
         if (
             not stat.S_ISREG(info.st_mode)
             or checkpoint.identity != identity
-            or checkpoint.stamp != _stamp(info)
+            or checkpoint.stamp != session_source._stamp(info)  # noqa: SLF001
         ):
             return session_source.SourcePage(
                 "stale" if after else "unavailable", harness, sid

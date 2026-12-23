@@ -2255,8 +2255,6 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.state",
             # Single-row lookup shares the terminal native-id predicate, a stdlib-only leaf.
             "compass_runtime.terminal_sessions",
-            # The Intent draft the terminal monitor's goal starts from.
-            "compass_runtime.drift_view",
             "compass_runtime.reading_long_admission",
             "compass_runtime.reading_long_coordinator",
             # Read-only history and explicit, attributed terminal marker discard.
@@ -2328,6 +2326,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.focused_context",
             "compass_runtime.codex_reading",
             "compass_runtime.redaction",
+            # The Intent draft the terminal monitor's goal starts from.
             "compass_runtime.drift_evidence",
         },
         # Above aggregate, events and probe, and the module that starts the
