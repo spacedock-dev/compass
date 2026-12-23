@@ -39,6 +39,7 @@ from compass_runtime import (
     correction,
     departures,
     dismissals,
+    drift_evidence,
     drift_view,
     entry_numbers,
     focused_context,
@@ -4106,7 +4107,9 @@ class _RequestHandler(BaseHTTPRequestHandler):
             ),
             goal_status="existing" if annotation_store.has_typed_words(entry) else "missing",
         )
-        draft = drift_view.intent_draft({"annotate": True}, row, annotation_store.published(entry))
+        draft = drift_evidence.intent_draft(
+            {"annotate": True}, row, annotation_store.published(entry)
+        )
         if not annotation_store.has_typed_words(entry) and draft:
             source = next(
                 (

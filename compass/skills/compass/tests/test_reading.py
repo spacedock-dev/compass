@@ -33,6 +33,7 @@ if TYPE_CHECKING:
 
 from compass_runtime import annotations as annotation_store
 from compass_runtime import (
+    drift_evidence,
     drift_view,
     events,
     focused_reading,
@@ -2536,7 +2537,7 @@ class TheLastTurnLevel(AClaudeCodeReadingProducer):
                 self.assertEqual(end <= 80, "check-1" in level["cites"])
                 self.assertEqual(end <= 80, level["level"] == "high")
                 self.assertEqual(end if end <= 80 else 60, raw["evidence_through"])
-                entries = drift_view.work_entries(row, {"facts": facts})
+                entries = drift_evidence.work_entries(row, {"facts": facts})
                 shape = drift_view.reading_shape(
                     raw, None, entries, limit=False, unsettled=False, line_requests={}
                 )

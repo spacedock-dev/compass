@@ -1159,15 +1159,14 @@ class RuntimeImportGraphTest(unittest.TestCase):
         # and the stored reading's validators are spelt where the reading and the CI read own them.
         "compass_runtime.drift_steps": set(),
         "compass_runtime.drift_view": {
-            "compass_runtime.codex_holds",
             "compass_runtime.declared_sessions",
-            "compass_runtime.ci_read",
             # The next-step kinds the terminal, board and Paseo share; a leaf module.
             "compass_runtime.drift_steps",
             # The level names, spelt where the producer owns them.
             "compass_runtime.levels",
             "compass_runtime.reading",
             "compass_runtime.records",
+            "compass_runtime.drift_evidence",
         },
         # Record paging, message ordinals and stored-reading evidence extracted from http_api.
         "compass_runtime.focused_reading": {
@@ -2329,6 +2328,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.focused_context",
             "compass_runtime.codex_reading",
             "compass_runtime.redaction",
+            "compass_runtime.drift_evidence",
         },
         # Above aggregate, events and probe, and the module that starts the
         # runtime's standing threads (a reading job's thread is `reading_jobs`'). Nothing imports it except the assembly point and the
@@ -2762,6 +2762,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.terminal_drift",
             "compass_runtime.transcripts",  # Recognize harness commands in Keep reviews.
             "compass_runtime.redaction",
+            "compass_runtime.drift_evidence",
         },
         "compass_runtime.probe": {"compass_runtime.config"},
         "compass_runtime.records": {
@@ -2911,6 +2912,12 @@ class RuntimeImportGraphTest(unittest.TestCase):
         },
         "compass_runtime.web": set(),
         "compass_runtime.web.page": set(),
+        "compass_runtime.drift_evidence": {
+            "compass_runtime.ci_read",
+            "compass_runtime.codex_holds",
+            "compass_runtime.reading",
+            "compass_runtime.records",
+        },
     }
 
     @staticmethod

@@ -20,6 +20,7 @@ from unittest import mock
 from compass_runtime import annotations as annotation_store
 from compass_runtime import (
     correction,
+    drift_evidence,
     drift_view,
     levels,
     project_context,
@@ -317,7 +318,7 @@ class TheServedViewWithholdsWhatThePageWithholdsTest(unittest.TestCase):
         }
         fact.update(fact_id="read", evidence={"source": "Claude tool call"})
         check = dict(fact, fact_id="test", subject="check", summary="pytest")
-        entries = drift_view.work_entries(session, {"facts": [fact, check]})
+        entries = drift_evidence.work_entries(session, {"facts": [fact, check]})
         for key, cites, why, kept, unloaded in (
             ("goal", ["read"], reading.WHY_CHECK_DOES_NOT_SHOW_IT, (), 0),
             ("line_1", ["read", "test"], "", ("test",), 0),
@@ -335,7 +336,7 @@ class TheServedViewWithholdsWhatThePageWithholdsTest(unittest.TestCase):
                 )
                 self.assertEqual((why, kept, unloaded), (row.why, row.cited_ids, row.unloaded))
         self.assertEqual(["test"], [entry.id for entry in entries if entry.work])
-        self.assertEqual({"test": "1"}, drift_view.entry_numbering(session, entries, {}).labels)
+        self.assertEqual({"test": "1"}, drift_evidence.entry_numbering(session, entries, {}).labels)
         page = project_context.for_page({"semantic": {"facts": [fact]}, "entries": [fact, check]})
         self.assertTrue(page["semantic"]["facts"][0].get("read_only"))
         self.assertTrue(page["entries"][0].get("read_only"))
@@ -374,11 +375,11 @@ class TheServedViewWithholdsWhatThePageWithholdsTest(unittest.TestCase):
         goal.update(result=reading.RESULT_CONSISTENT, detail="The helper ran.")
         (analysis,) = case["context"]["sources"]["work"]["analysis_levels"]
         analysis.update(level="none_or_low", reasons=["floor-met"])
-        (entry,) = drift_view.work_entries(case["session"], {"facts": [fact]})
+        (entry,) = drift_evidence.work_entries(case["session"], {"facts": [fact]})
         self.assertFalse(entry.work)
         self.assertFalse(drift_view.check_supports(entry, reading.RESULT_CONSISTENT, 100))
         fact["type"] = "agent_message"
-        (message,) = drift_view.work_entries(case["session"], {"facts": [fact]})
+        (message,) = drift_evidence.work_entries(case["session"], {"facts": [fact]})
         self.assertFalse(drift_view.check_supports(message, reading.RESULT_CONSISTENT, 100))
         fact["type"] = "tool_report"
         for end in (150, None, 99):
@@ -396,7 +397,7 @@ class TheServedViewWithholdsWhatThePageWithholdsTest(unittest.TestCase):
             evidence={"source": "Claude tool call"},
             **fields,
         )
-        entries = drift_view.work_entries(session, {"facts": [fact]})
+        entries = drift_evidence.work_entries(session, {"facts": [fact]})
         if fields.get("cannot_fail"):
             self.assertFalse(entries[0].work)
         row = drift_view.criterion(
@@ -436,7 +437,7 @@ class TheServedViewWithholdsWhatThePageWithholdsTest(unittest.TestCase):
                 (fact,) = RecordedCreationTest.commands((cmd, ""))
                 page = project_context.for_page({"facts": [fact]})
                 self.assertFalse(page["facts"][0].get("read_only"))
-                entries = drift_view.work_entries(fact["source_session"], page)
+                entries = drift_evidence.work_entries(fact["source_session"], page)
                 row = drift_view.criterion(
                     "line_1",
                     "Write the file",
@@ -485,7 +486,7 @@ class TheServedViewWithholdsWhatThePageWithholdsTest(unittest.TestCase):
                     listed_by_reader=subject == "check",
                     **flag,
                 )
-                (entry,) = drift_view.work_entries(session, {"facts": [fact]})
+                (entry,) = drift_evidence.work_entries(session, {"facts": [fact]})
                 self.assertEqual(expected, entry.work)
                 self.assertEqual(
                     expected, drift_view.check_supports(entry, reading.RESULT_CONSISTENT, 100)
@@ -503,7 +504,7 @@ class TheServedViewWithholdsWhatThePageWithholdsTest(unittest.TestCase):
             "created_artifact": True,
             "before_last_change": True,
         }
-        (entry,) = drift_view.work_entries(session, {"facts": [fact]})
+        (entry,) = drift_evidence.work_entries(session, {"facts": [fact]})
         self.assertTrue(drift_view.check_supports(entry, reading.RESULT_CONSISTENT, 100))
 
     def test_the_reader_gets_a_step_that_fits_the_goal_and_record(self) -> None:
@@ -645,8 +646,8 @@ class TheServedViewWithholdsWhatThePageWithholdsTest(unittest.TestCase):
         # Hold the reading fixed while the saved lines or original citations change.
         shape = drift_view.reading_shape(
             raw,
-            drift_view.annotation_of(session),
-            drift_view.work_entries(session, case["context"]["semantic"]),
+            drift_evidence.annotation_of(session),
+            drift_evidence.work_entries(session, case["context"]["semantic"]),
             limit=False,
             unsettled=False,
             line_requests={},
@@ -908,7 +909,7 @@ class StaleReadingTest(unittest.TestCase):
                 "result_at": 300,
                 "source_session": session,
             }
-            [entry] = drift_view.work_entries(session, {"facts": [fact]})
+            [entry] = drift_evidence.work_entries(session, {"facts": [fact]})
             for raw in ({"read_at": 120}, {"read_at": 100, "evidence_through": 250}):
                 with self.subTest(kind=kind, boundary=raw):
                     shape = drift_view.reading_shape(
@@ -927,7 +928,7 @@ class StaleReadingTest(unittest.TestCase):
             "result_at": 120,
             "source_session": session,
         }
-        entries = drift_view.work_entries(session, {"facts": [fact]})
+        entries = drift_evidence.work_entries(session, {"facts": [fact]})
         raw = {"read_at": 120}
         shape = drift_view.reading_shape(
             raw, None, entries, limit=False, unsettled=False, line_requests={}
@@ -1012,11 +1013,11 @@ class DirectionAgreementTest(unittest.TestCase):
             with self.subTest(name=name):
                 case = BY_NAME[name]
                 row, payload, context = case["session"], case["payload"], case["context"]
-                ann = drift_view.annotation_of(row)
-                draft = drift_view.intent_draft(payload, row, ann)
+                ann = drift_evidence.annotation_of(row)
+                draft = drift_evidence.intent_draft(payload, row, ann)
                 facts = context["semantic"]["facts"]
-                entries = drift_view.work_entries(row, {"facts": facts})
-                floor = drift_view.baseline_at(ann, row, draft)
+                entries = drift_evidence.work_entries(row, {"facts": facts})
+                floor = drift_evidence.baseline_at(ann, row, draft)
                 # The route uses the store's floor; represent the same persisted revision.
                 stored: Any = {
                     "revisions": [
@@ -1036,7 +1037,7 @@ class DirectionAgreementTest(unittest.TestCase):
                 corrected = correction.unsettled_direction_facts(
                     row, facts, floor=floor, until=until
                 )
-                opened = drift_view.conflict_candidates(ann, entries, row, draft, until=until)
+                opened = drift_evidence.conflict_candidates(ann, entries, row, draft, until=until)
                 self.assertEqual(["gate"], [f["fact_id"] for f in corrected])
                 self.assertEqual(["gate"], [entry.id for entry in opened])
 
@@ -1048,18 +1049,22 @@ class DirectionAgreementTest(unittest.TestCase):
             with self.subTest(name=name):
                 case = BY_NAME[name]
                 row = case["session"]
-                ann = drift_view.annotation_of(row)
-                draft = drift_view.intent_draft(case["payload"], row, ann)
+                ann = drift_evidence.annotation_of(row)
+                draft = drift_evidence.intent_draft(case["payload"], row, ann)
                 facts = case["context"]["semantic"]["facts"]
-                floor = drift_view.baseline_at(ann, row, draft)
+                floor = drift_evidence.baseline_at(ann, row, draft)
                 until = row["annotation_assessment"]["read_at"]
                 self.assertEqual(
                     [], correction.unsettled_direction_facts(row, facts, floor=floor, until=until)
                 )
                 self.assertEqual(
                     [],
-                    drift_view.conflict_candidates(
-                        ann, drift_view.work_entries(row, {"facts": facts}), row, draft, until=until
+                    drift_evidence.conflict_candidates(
+                        ann,
+                        drift_evidence.work_entries(row, {"facts": facts}),
+                        row,
+                        draft,
+                        until=until,
                     ),
                 )
                 self.assertEqual("departs", view(case)["lines"][0]["state"])

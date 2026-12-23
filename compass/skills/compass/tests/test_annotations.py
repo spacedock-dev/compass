@@ -26,7 +26,7 @@ from compass_runtime import (
     cli,
     correction,
     departures,
-    drift_view,
+    drift_evidence,
     project_context,
     unasked,
 )
@@ -988,10 +988,10 @@ class SettlingALaterDirectionTest(unittest.TestCase):
         ]
         annotation = annotation_store.published(annotation_store.load(self.config)[0])
         row = {**who, **{"annotation_" + k: v for k, v in annotation.items()}}
-        entries = drift_view.work_entries(row, {"facts": facts})
+        entries = drift_evidence.work_entries(row, {"facts": facts})
         self.assertEqual(
             ["-1", "-1", "0"],
-            [e.id for e in drift_view.conflict_candidates(annotation, entries, row, None)],
+            [e.id for e in drift_evidence.conflict_candidates(annotation, entries, row, None)],
         )
         self.assertEqual(3, correction.unsettled_directions(row, facts, floor=self.NOW))
 
@@ -1046,11 +1046,12 @@ class SettlingALaterDirectionTest(unittest.TestCase):
         ):
             with self.subTest(name=name):
                 facts.append({**fact, "fact_id": added})
-                entries = drift_view.work_entries(
-                    row, drift_view.merged_facts({"facts": facts}, [])
+                entries = drift_evidence.work_entries(
+                    row, drift_evidence.merged_facts({"facts": facts}, [])
                 )
                 self.assertEqual(
-                    expected, len(drift_view.conflict_candidates(annotation, entries, row, None))
+                    expected,
+                    len(drift_evidence.conflict_candidates(annotation, entries, row, None)),
                 )
                 self.assertEqual(
                     expected, correction.unsettled_directions(row, facts, floor=self.NOW)

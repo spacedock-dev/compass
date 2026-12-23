@@ -1624,7 +1624,7 @@ was noise, and Compass cannot tell the two kinds of answer apart.
    `direction_at` a check records. On the page, `workEntries` marks the entry `answer` from the same
    structured field, and `laterDirections` leaves it out, so the goal question, the Activity log's
    later-direction flag and Steer back's offered direction agree with the server. The terminal's
-   `drift_view` carries the same mark. No per-session field is published: the fact already carries
+   `drift_evidence` carries the same mark. No per-session field is published: the fact already carries
    its source.
 2. The answer is still the reader's words. It opens its own outline phase, reaches the reading's
    ledger as a person's entry under the same cap and redaction, and is listed in the Activity log as
