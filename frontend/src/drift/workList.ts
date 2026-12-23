@@ -86,7 +86,7 @@ export const LISTING_WRITTEN =
 export const CHECK_LISTED_BY_READER = 'counted because you listed it';
 
 /* Why a rule withheld a check's result, in the reader's words, keyed by the closed token the collector publishes
-   as `result_reason` (`CHECK_NOT_RECORDED_REASONS` in project_context.py). `vocabulary.json` pins the two together. */
+   as `result_reason` (`CHECK_NOT_RECORDED_REASONS` in tool_entries.py). `vocabulary.json` pins the two together. */
 export const CHECK_NOT_RECORDED_REASONS: Readonly<Record<string, string>> = {
   several_checks: 'several checks in one call',
   directory_not_placeable: 'directory not placeable',
