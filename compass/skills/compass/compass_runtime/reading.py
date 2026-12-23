@@ -2238,7 +2238,7 @@ def bears_on_output(entry: Mapping[str, Any]) -> bool:
 
     The agent's messages are evidence of what it said, claimed and reported
     (owner ruling, 2026-10-03), so the lines are asked whenever the agent spoke.
-    Only `project_context` writes `AGENT_MESSAGE_TYPE`, on Claude Code. See
+    Only `message_events` writes `AGENT_MESSAGE_TYPE`, on Claude Code. See
     [DEC-17](docs/design-reading-a-session.md#amended-2026-10-03-owner-the-agents-own-words-are-evidence).
     """
     return demonstrates_work(entry) or str(entry.get("type") or "") == AGENT_MESSAGE_TYPE

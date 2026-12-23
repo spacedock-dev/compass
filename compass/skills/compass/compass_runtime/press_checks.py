@@ -18,8 +18,6 @@ from . import (
 )
 from . import sessions as runtime_sessions
 from . import state as runtime_state
-from .claude_checks import _activity, _claude_tally, _tally_from_scan
-from .codex_checks import _codex_tally
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping, Sequence
@@ -47,7 +45,7 @@ def claude_check_press(
     output for ever holds it. The same scan and bounds as
     `claude_tool_reports`, so both belong to the run that fact lists.
     """
-    tally = _claude_tally(
+    tally = claude_checks._claude_tally(  # noqa: SLF001
         config, transcript_path, max_bytes=max_bytes, goal_texts=goal_texts, remotes=remotes
     )
     return tool_tally._press(tally)  # noqa: SLF001
@@ -196,7 +194,7 @@ def local_helpers(
     harness, sid = str(row.get("harness")), str(row.get("sid"))
     if (
         harness not in ("claude", "codex")
-        or not any(map(_activity, lines))
+        or not any(map(claude_checks._activity, lines))  # noqa: SLF001
         or not any(isinstance(f, dict) and f.get("subject") == "helper" for f in facts)
     ):
         return {}
@@ -207,9 +205,9 @@ def local_helpers(
         config = dataclasses.replace(config, turn_scan_max_bytes=scan_bytes)
     goals = frozen_facts.goal_texts_of(row)
     tally = (
-        _claude_tally(config, path, goal_texts=goals, remotes=state.ci_remotes)
+        claude_checks._claude_tally(config, path, goal_texts=goals, remotes=state.ci_remotes)  # noqa: SLF001
         if harness == "claude"
-        else _codex_tally(
+        else codex_checks._codex_tally(  # noqa: SLF001
             config,
             path,
             goal_texts=goals,
@@ -232,7 +230,7 @@ def _delegated_tally(
         for row in scan.parent
         if row.get("sessionId") == session_id and row.get("isSidechain") is not True
     ]
-    return _tally_from_scan(scan._replace(parent=parent))
+    return claude_checks._tally_from_scan(scan._replace(parent=parent))  # noqa: SLF001
 
 
 def delegated_work_status(

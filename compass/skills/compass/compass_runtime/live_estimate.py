@@ -18,7 +18,7 @@ never on a Sessions row, in history, or in the reading route's own context, whic
 unasked lane reads (items 3 and 5). Whether the reader has the switch on is never sent to the server
 (item 4), so this runs for the focused session whenever it has a saved intent.
 
-It reads the same private check scan, result pairing and call order as `project_context`'s
+It reads the same private check scan, result pairing and call order as `claude_checks`'
 published tally. That file is in DRC-4666's qualification digest, so edits here require a fresh
 qualified run before an unqualified frozen-case result is used as evidence.
 """

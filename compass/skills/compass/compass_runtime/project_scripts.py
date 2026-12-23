@@ -14,7 +14,7 @@ this module reads it only where it cannot have been changed by the session:
   so does a changed or added `pre` or `post` hook around it. A change to a `package.json` key
   that is not a dependency or publishing field, or to anything outside the recipes of a Makefile
   or justfile (an assignment, `export`, `.IGNORE`, `set`), withdraws the whole file. A file the
-  session wrote and then restored is caught by the recorded write (`project_context`), which a
+  session wrote and then restored is caught by the recorded write (`declared_scripts`), which a
   comparison cannot see.
   `make` reads the first of `GNUmakefile`, `makefile` and `Makefile`, and so does this module.
   The rule is in

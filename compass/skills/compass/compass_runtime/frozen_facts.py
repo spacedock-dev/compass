@@ -14,12 +14,14 @@ from typing import TYPE_CHECKING, Any
 
 from . import (
     claude_checks,
+    codex_checks,
     declared_scripts,
     entry_numbers,
     message_events,
     observer,
     record_text,
     records,
+    semantic_facts,
     shell_calls,
     tool_entries,
     tool_tally,
@@ -27,21 +29,8 @@ from . import (
     transcripts,
 )
 from . import io as runtime_io
-from .claude_checks import (
-    _CheckScan,
-    _child_id,
-    _claude_helpers,
-    _compass_launcher_calls,
-    _later,
-    _named_agent_ids,
-    _scan_budget,
-    _scan_records,
-    _subagent_transcripts,
-    _tally_of,
-)
-from .codex_checks import _codex_tally
-from .message_events import _agent_message_lines
-from .semantic_facts import _SEMANTIC_FACT_TYPES, _semantic_fact_from_event
+from .claude_checks import _CheckScan
+from .semantic_facts import _SEMANTIC_FACT_TYPES
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
@@ -56,7 +45,7 @@ class FrozenCheckCutoffUnreachableError(RuntimeError):
 
 def _frozen_check_scan(config: RuntimeConfig, transcript_path: str, until: float) -> _CheckScan:
     """One bounded forward pass finds each moment's cutoff and its evidence."""
-    budget = _scan_budget(config)
+    budget = claude_checks._scan_budget(config)  # noqa: SLF001
 
     def future(raw: bytes) -> bool:
         record = record_text._json_dict(raw)  # noqa: SLF001
@@ -71,10 +60,10 @@ def _frozen_check_scan(config: RuntimeConfig, transcript_path: str, until: float
         raise FrozenCheckCutoffUnreachableError(
             "parent check cutoff unreachable within byte budget"
         )
-    parent = _scan_records(parent_read)
+    parent = claude_checks._scan_records(parent_read)  # noqa: SLF001
     session_dir = transcript_path[: -len(".jsonl")]
     paths = sorted(
-        _subagent_transcripts(transcript_path),
+        claude_checks._subagent_transcripts(transcript_path),  # noqa: SLF001
         key=lambda path: os.path.relpath(path, session_dir),
     )
     children: list[list[dict[str, Any]]] = []
@@ -94,20 +83,20 @@ def _frozen_check_scan(config: RuntimeConfig, transcript_path: str, until: float
         )
         source_reads.append((path, read))
         if read is not None and read.cutoff_reached:
-            got = _scan_records(read)
+            got = claude_checks._scan_records(read)  # noqa: SLF001
             if got:
                 children.append(got)
-                child_ids.append(_child_id(path))
-                read_ids.add(_child_id(path))
+                child_ids.append(claude_checks._child_id(path))  # noqa: SLF001
+                read_ids.add(claude_checks._child_id(path))  # noqa: SLF001
                 continue
             if read.byte_end and not read.lines:
                 # Its first stamped record is later than the frozen moment.
                 continue
         unread += 1
-        unread_ids.add(_child_id(path))
+        unread_ids.add(claude_checks._child_id(path))  # noqa: SLF001
         mtime = record_text._mtime(path)  # noqa: SLF001
-        horizon = _later(horizon, until if mtime is None else min(mtime, until))
-    missing = _named_agent_ids(parent) - read_ids
+        horizon = claude_checks._later(horizon, until if mtime is None else min(mtime, until))  # noqa: SLF001
+    missing = claude_checks._named_agent_ids(parent) - read_ids  # noqa: SLF001
     unread += len(missing - unread_ids)
     began_in = claude_checks._session_directory(config, transcript_path, parent)  # noqa: SLF001
     return _CheckScan(
@@ -310,7 +299,7 @@ def frozen_codex_checks(
         path,
         children,
     ):
-        tally = _codex_tally(config, path, child_paths=children)
+        tally = codex_checks._codex_tally(config, path, child_paths=children)  # noqa: SLF001
         if tally is None:
             raise FrozenCheckCutoffUnreachableError("codex commands unreadable")
         if (
@@ -321,7 +310,9 @@ def frozen_codex_checks(
         ):
             raise FrozenCheckCutoffUnreachableError("codex checks incomplete")
         facts = [
-            _semantic_fact_from_event(row, str(row["kind"]), _SEMANTIC_FACT_TYPES[row["kind"]], "")
+            semantic_facts._semantic_fact_from_event(  # noqa: SLF001
+                row, str(row["kind"]), _SEMANTIC_FACT_TYPES[row["kind"]], ""
+            )
             for row in tally.entries(sid, cap=listed_cap)
         ]
         return facts, tool_tally._press(tally)  # noqa: SLF001
@@ -383,7 +374,9 @@ def _codex_message_facts(
         )
         if event is None:
             continue
-        fact = _semantic_fact_from_event(event, "steer", _SEMANTIC_FACT_TYPES["steer"], "")
+        fact = semantic_facts._semantic_fact_from_event(  # noqa: SLF001
+            event, "steer", _SEMANTIC_FACT_TYPES["steer"], ""
+        )
         key = str(fact["fact_id"])
         if key not in seen:
             facts.append(fact)
@@ -453,7 +446,7 @@ def frozen_claude_checks(
     children; an unreachable parent cutoff refuses the frozen read.
     """
     scan = _frozen_check_scan(config, transcript_path, until)
-    tally = _tally_of(
+    tally = claude_checks._tally_of(  # noqa: SLF001
         scan.parent,
         scan.children,
         scan.unread,
@@ -463,11 +456,13 @@ def frozen_claude_checks(
         session_dir=scan.session_dir,
         declared=scan.declared,
         ci_binding=scan.ci_binding,
-        compass_calls=_compass_launcher_calls(scan),
-        helpers=_claude_helpers(scan),
+        compass_calls=claude_checks._compass_launcher_calls(scan),  # noqa: SLF001
+        helpers=claude_checks._claude_helpers(scan),  # noqa: SLF001
     )
     facts = [
-        _semantic_fact_from_event(row, str(row["kind"]), _SEMANTIC_FACT_TYPES[row["kind"]], "")
+        semantic_facts._semantic_fact_from_event(  # noqa: SLF001
+            row, str(row["kind"]), _SEMANTIC_FACT_TYPES[row["kind"]], ""
+        )
         for row in tally.entries(sid)
     ]
     return facts, tool_tally._press(tally)  # noqa: SLF001
@@ -493,7 +488,11 @@ def _user_message_facts(
         if key in seen:
             continue
         seen.add(key)
-        facts.append(_semantic_fact_from_event(event, "steer", _SEMANTIC_FACT_TYPES["steer"], ""))
+        facts.append(
+            semantic_facts._semantic_fact_from_event(  # noqa: SLF001
+                event, "steer", _SEMANTIC_FACT_TYPES["steer"], ""
+            )
+        )
     return facts
 
 
@@ -531,13 +530,13 @@ def frozen_claude_agent_messages(
 
     def facts(lines: Iterable[str]) -> list[dict[str, Any]]:
         return [
-            _semantic_fact_from_event(
+            semantic_facts._semantic_fact_from_event(  # noqa: SLF001
                 event,
                 record_text._AGENT_SAY,  # noqa: SLF001
                 _SEMANTIC_FACT_TYPES[record_text._AGENT_SAY],  # noqa: SLF001
                 "",
             )
-            for event in _agent_message_lines(config, lines, "claude", sid)
+            for event in message_events._agent_message_lines(config, lines, "claude", sid)  # noqa: SLF001
             if float(event["at"]) <= until
         ]
 

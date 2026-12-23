@@ -6,15 +6,16 @@ import copy
 import re
 from typing import TYPE_CHECKING, Any
 
-from . import record_text, records, semantic_history, transcript_words
-from .project_gates import _bind_dispatch_artifacts
-from .redaction import rows as redaction_rows
-from .semantic_facts import (
-    _SEMANTIC_FACT_TYPES,
-    _fact_identity,
-    _semantic_fact_from_event,
-    _semantic_work_identity,
+from . import (
+    project_gates,
+    record_text,
+    records,
+    semantic_facts,
+    semantic_history,
+    transcript_words,
 )
+from .redaction import rows as redaction_rows
+from .semantic_facts import _SEMANTIC_FACT_TYPES
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
@@ -577,7 +578,8 @@ def _semantic_model(
 ) -> dict[str, Any]:
     """Immutable source facts, explicit relations, and replaceable projections."""
     ordered = sorted(
-        _bind_dispatch_artifacts(events), key=lambda event: float(event.get("at") or 0)
+        project_gates._bind_dispatch_artifacts(events),  # noqa: SLF001
+        key=lambda event: float(event.get("at") or 0),
     )
     facts: list[dict[str, Any]] = []
     work_items: dict[str, dict[str, Any]] = {}
@@ -592,10 +594,12 @@ def _semantic_model(
         fact_type = _SEMANTIC_FACT_TYPES.get(raw_kind)
         if fact_type is None:
             continue
-        work_item_id, work_item_kind, work_item_label, binding = _semantic_work_identity(
-            source_event, raw_kind
+        work_item_id, work_item_kind, work_item_label, binding = (
+            semantic_facts._semantic_work_identity(source_event, raw_kind)  # noqa: SLF001
         )
-        fact = _semantic_fact_from_event(source_event, raw_kind, fact_type, work_item_id)
+        fact = semantic_facts._semantic_fact_from_event(  # noqa: SLF001
+            source_event, raw_kind, fact_type, work_item_id
+        )
         fact_id = str(fact["fact_id"])
         facts.append(fact)
         if raw_kind == "steer" and fact.get("intent_promoted") is True:
@@ -700,9 +704,13 @@ def _history_directions(
         if event.get("kind") != "steer" or event.get("harness") != "claude" or event.get("turn_id"):
             continue
         stamps = pending.get(str(event.get("sid")))
-        if stamps and stamps.get(key := _fact_identity(event, "steer", None)) == event["at"]:
+        if (
+            stamps
+            and stamps.get(key := semantic_facts._fact_identity(event, "steer", None))  # noqa: SLF001
+            == event["at"]
+        ):
             replacements.setdefault(key, []).append(
-                _semantic_fact_from_event(event, "steer", "user_message", "")
+                semantic_facts._semantic_fact_from_event(event, "steer", "user_message", "")  # noqa: SLF001
             )
     return replacements
 

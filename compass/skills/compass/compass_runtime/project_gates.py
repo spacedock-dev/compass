@@ -5,9 +5,8 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
-from . import observer, records, spacedock
+from . import observer, records, semantic_facts, spacedock
 from .redaction import rows as redaction_rows
-from .semantic_facts import _semantic_work_identity
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -371,7 +370,7 @@ def _allow_exact_gate_evidence(
         return
     alias_event = {"kind": "task_started", "workflow_binding": workflow, "entity": entity}
     _bind_exact_gate_alias(alias_event, gate_aliases, gate_entities)
-    canonical_work_item, _kind, _label, _binding = _semantic_work_identity(
+    canonical_work_item, _kind, _label, _binding = semantic_facts._semantic_work_identity(  # noqa: SLF001
         alias_event, "task_started"
     )
     if canonical_work_item:
@@ -392,7 +391,7 @@ def _focused_gate_events(
         for event in normalized
         if event.get("kind") != "gate"
         for work_item_id, _kind, _label, _binding in [
-            _semantic_work_identity(event, str(event.get("kind") or ""))
+            semantic_facts._semantic_work_identity(event, str(event.get("kind") or ""))  # noqa: SLF001
         ]
         if work_item_id
     }
@@ -404,7 +403,9 @@ def _focused_gate_events(
     for event in normalized:
         if event.get("kind") != "gate":
             continue
-        work_item_id, _kind, _label, _binding = _semantic_work_identity(event, "gate")
+        work_item_id, _kind, _label, _binding = semantic_facts._semantic_work_identity(  # noqa: SLF001
+            event, "gate"
+        )
         if work_item_id in allowed:
             kept.append(event)
     return kept, allowed

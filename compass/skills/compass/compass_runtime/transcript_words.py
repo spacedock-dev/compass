@@ -13,13 +13,12 @@ import stat
 import time
 from typing import TYPE_CHECKING, Any, NamedTuple
 
-from . import events, message_events, observer, record_text, records, transcripts
+from . import events, message_events, observer, record_text, records, semantic_facts, transcripts
 from . import io as runtime_io
 from . import state as runtime_state
-from .message_events import _ASSISTANT_TYPE_RE, _could_be_instruction, _masked_window_words
+from .message_events import _ASSISTANT_TYPE_RE
 from .redaction import patterns, prose
 from .redaction import rows as redaction_rows
-from .semantic_facts import _fact_identity, _semantic_fact_from_event
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Mapping, Sequence
@@ -140,7 +139,7 @@ def transcript_window_words(
             event = message_events._instruction_event(config, record, harness, sid)  # noqa: SLF001
             if event is None:
                 continue
-            fact = _semantic_fact_from_event(event, "steer", "user_message", "")
+            fact = semantic_facts._semantic_fact_from_event(event, "steer", "user_message", "")  # noqa: SLF001
             key = (fact["fact_id"], fact["at"])
             if key not in identities:
                 continue
@@ -160,7 +159,7 @@ def transcript_window_words(
             signature = hashlib.sha256(
                 json.dumps(content, sort_keys=True, ensure_ascii=False).encode("utf-8", "replace")
             ).hexdigest()
-            masked = _masked_window_words(config, text, harness)
+            masked = message_events._masked_window_words(config, text, harness)  # noqa: SLF001
             previous = found.get(key)
             if previous is not None and previous[0] != signature:
                 ambiguous.add(key)
@@ -184,7 +183,11 @@ def _ordinary_word_fact(
     if event is None:
         event = message_events._agent_message_event(config, record, harness, sid)  # noqa: SLF001
         kind, fact_type = "agent_say", "agent_message"
-    return _semantic_fact_from_event(event, kind, fact_type, "") if event is not None else None
+    return (
+        semantic_facts._semantic_fact_from_event(event, kind, fact_type, "")  # noqa: SLF001
+        if event is not None
+        else None
+    )
 
 
 def _ordinary_word_signature(record: dict[str, Any]) -> str:
@@ -441,7 +444,12 @@ def _read_final_word_proof(  # noqa: C901, PLR0912 - preserve the strict raw-rec
         event = message_events._agent_message_event(config, record, harness, sid)  # noqa: SLF001
         if event is None:
             continue
-        fact = _semantic_fact_from_event(event, record_text._AGENT_SAY, "agent_message", "")  # noqa: SLF001
+        fact = semantic_facts._semantic_fact_from_event(  # noqa: SLF001
+            event,
+            record_text._AGENT_SAY,  # noqa: SLF001
+            "agent_message",
+            "",
+        )
         key = (str(fact["fact_id"]), fact["at"])
         if key not in rows:
             continue
@@ -763,7 +771,7 @@ def _instruction_facts(
 ) -> Iterable[tuple[dict[str, Any], dict[str, Any], bytes, dict[str, Any]]]:
     """The same bounded records used by the words and their private source proof."""
     for line in raw.splitlines():
-        if not _could_be_instruction(line, harness):
+        if not message_events._could_be_instruction(line, harness):  # noqa: SLF001
             continue
         try:
             record = json.loads(line)
@@ -771,7 +779,12 @@ def _instruction_facts(
             continue
         event = message_events._instruction_event(config, record, harness, sid)  # noqa: SLF001
         if event is not None:
-            yield record, _semantic_fact_from_event(event, "steer", "user_message", ""), line, event
+            yield (
+                record,
+                semantic_facts._semantic_fact_from_event(event, "steer", "user_message", ""),  # noqa: SLF001
+                line,
+                event,
+            )
 
 
 def _remember_request(
@@ -1079,7 +1092,7 @@ class _DirectionMatches:
             # Before UUID admission, an explicit id already participated in the hash.
             # An id-less row can occupy the old key itself, so group it before lookup.
             if harness == "claude" and "turn_id" not in event:
-                old = _fact_identity(event, "steer", None)
+                old = semantic_facts._fact_identity(event, "steer", None)  # noqa: SLF001
                 if old in self.wanted:
                     self.legacy.add(old)
                     keys.add(old)

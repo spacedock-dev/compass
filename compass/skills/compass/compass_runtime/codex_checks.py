@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any, NamedTuple, cast
 
 from . import (
     check_results,
+    claude_checks,
     declared_scripts,
     record_text,
     records,
@@ -23,17 +24,7 @@ from . import (
 )
 from . import io as runtime_io
 from . import state as runtime_state
-from .claude_checks import (
-    _PRESS_TALLIES,
-    _WINDOW_NOT_REQUESTED,
-    _activity,
-    _finished_helper,
-    _last_person_at,
-    _later,
-    _scan_budget,
-    _scan_records,
-    _WindowNotRequested,
-)
+from .claude_checks import _PRESS_TALLIES, _WINDOW_NOT_REQUESTED, _WindowNotRequested
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
@@ -457,7 +448,7 @@ def _codex_assignment(
     if not at or ("items" in args or (name == "followup_task" and not target)):
         return
     found.assignments[call_id] = (at, target, payload.get("turn_id", ""))
-    found.activities[call_id] = _activity(args.get("message"))
+    found.activities[call_id] = claude_checks._activity(args.get("message"))  # noqa: SLF001
 
 
 def codex_calls(rollout: list[dict[str, Any]]) -> _CodexRead:  # noqa: C901 - one branch per row kind
@@ -480,7 +471,7 @@ def codex_calls(rollout: list[dict[str, Any]]) -> _CodexRead:  # noqa: C901 - on
         payload = record.get("payload")
         if not isinstance(payload, dict):
             continue
-        found.newest = _later(found.newest, record_text._record_timestamp(record))  # noqa: SLF001
+        found.newest = claude_checks._later(found.newest, record_text._record_timestamp(record))  # noqa: SLF001
         kind = payload.get("type")
         if record.get("type") == "response_item" and kind in (
             "function_call",
@@ -591,7 +582,7 @@ def _codex_scan(
 ) -> _CodexScan:
     """The rollout's newest records under the check scan's byte budget, and its own head."""
     read = runtime_io.scan_reverse_lines(config, rollout_path, budget, follow_links=follow_links)
-    rollout = _scan_records(read)
+    rollout = claude_checks._scan_records(read)  # noqa: SLF001
     head = runtime_io.read_first_json(config, rollout_path)
     meta = head.get("payload") if head.get("type") == "session_meta" else None
     meta = meta if isinstance(meta, dict) else {}
@@ -820,7 +811,7 @@ def _paired_turns(  # noqa: C901, PLR0912 - refuse the sequence at its first amb
         return
     for turn, (call, started, _) in turns.items():
         if turn in ends and turn not in failed:
-            yield _finished_helper(
+            yield claude_checks._finished_helper(  # noqa: SLF001
                 "Codex helper launch and return",
                 (root, thread, call, turn),
                 started,
@@ -908,12 +899,18 @@ def _codex_children(
             found = found._replace(ambiguous_parent=True)
             scan = None
         if scan is None or scan.unreadable or scan.read.failed or not scan.rollout:
-            found = found._replace(unread=found.unread + 1, horizon=_later(found.horizon, mtime))
+            found = found._replace(
+                unread=found.unread + 1,
+                horizon=claude_checks._later(found.horizon, mtime),  # noqa: SLF001
+            )
             unread.append((path, mtime))
             continue
         if not scan.read.complete:
             found = found._replace(
-                horizon=_later(found.horizon, record_text._oldest_at(scan.rollout) or mtime)  # noqa: SLF001
+                horizon=claude_checks._later(  # noqa: SLF001
+                    found.horizon,
+                    record_text._oldest_at(scan.rollout) or mtime,  # noqa: SLF001
+                )
             )
         parents[path] = scan.parent
         if (
@@ -939,7 +936,7 @@ def _codex_children(
         named[thread] = named.get(thread, set()) | {name for name in child.threads if name}
         anonymous = anonymous or "" in child.threads or child.delegated
         spawns[thread] = spawns.get(thread, 0) + child.spawns
-        newest = _later(newest, child.newest)
+        newest = claude_checks._later(newest, child.newest)  # noqa: SLF001
         worker = f"{check_results.SUBAGENT_WORKER}:{index}"
         unreturned += _codex_child_calls(child, f"{thread}/", worker, taken, found)
         found = found._replace(read=found.read + 1)
@@ -1021,7 +1018,7 @@ def _codex_tally(
     )
     if shared is not None and key in shared:
         return shared[key]
-    budget = _scan_budget(config, max_bytes)
+    budget = claude_checks._scan_budget(config, max_bytes)  # noqa: SLF001
     scan = _codex_scan(config, rollout_path, budget)
     if scan.unreadable:
         return None
@@ -1061,10 +1058,10 @@ def _codex_tally(
     # A script that sent input and never returned may still be writing at the newest record read
     # anywhere in the session: a child's can outlast the root's last record, and the root's a
     # child's.
-    newest = _later(scan.found.newest, children.newest) or 0.0
+    newest = claude_checks._later(scan.found.newest, children.newest) or 0.0  # noqa: SLF001
     for call_id in (*scan.found.unreturned, *children.unreturned):
         tally.change_ends[call_id] = newest
-    tally.scan["last_user_at"] = _last_person_at(scan.rollout, "codex")
+    tally.scan["last_user_at"] = claude_checks._last_person_at(scan.rollout, "codex")  # noqa: SLF001
     tally.named_unread = children.withheld
     tally.parent_failed = scan.read.failed
     for call in calls:

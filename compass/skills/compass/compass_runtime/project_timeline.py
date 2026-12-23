@@ -23,9 +23,7 @@ from . import (
 )
 from . import io as runtime_io
 from . import state as runtime_state
-from .frozen_facts import _assessment_window_start
-from .message_events import _transcript_signature
-from .work_evidence import _CODEX_ENSIGN_TASK_RE, _read_dispatch_artifact, _work_evidence
+from .work_evidence import _CODEX_ENSIGN_TASK_RE
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
@@ -59,7 +57,7 @@ def _session_work_evidence(  # noqa: PLR0913 - each is one keyword its caller na
     """
     harness, sid = str(session.get("harness") or ""), str(session.get("sid") or "")
     identity = {"harness": harness, "sid": sid}
-    rows, support = _work_evidence(config, transcript_path, harness, sid)
+    rows, support = work_evidence._work_evidence(config, transcript_path, harness, sid)  # noqa: SLF001
     events.extend(rows)
     readers: dict[str, Callable[..., tuple[list[dict[str, Any]], dict[str, Any]]]] = {
         "claude": claude_checks.claude_tool_reports,
@@ -73,7 +71,7 @@ def _session_work_evidence(  # noqa: PLR0913 - each is one keyword its caller na
             config,
             transcript_path,
             sid,
-            window_start=_assessment_window_start(session),
+            window_start=frozen_facts._assessment_window_start(session),  # noqa: SLF001
             index_provider=index_provider,
             goal_texts=frozen_facts.goal_texts_of(session),
             remotes=remotes,
@@ -92,7 +90,7 @@ def _codex_dispatch_artifact(task_name: str) -> tuple[str, str, str, str] | None
         (
             candidate
             for candidate in spacedock.dispatch_candidates(task_name)
-            if _read_dispatch_artifact(candidate)
+            if work_evidence._read_dispatch_artifact(candidate)  # noqa: SLF001
         ),
         "",
     )
@@ -102,7 +100,7 @@ def _codex_dispatch_artifact(task_name: str) -> tuple[str, str, str, str] | None
     entity, stage = identity
     assignment = work_evidence._dispatch_file_assignment(artifact)  # noqa: SLF001
     workflow = ""
-    for raw in _read_dispatch_artifact(artifact).splitlines()[:80]:
+    for raw in work_evidence._read_dispatch_artifact(artifact).splitlines()[:80]:  # noqa: SLF001
         if "--workflow-dir" not in raw:
             continue
         try:
@@ -202,7 +200,7 @@ def _semantic_history_source_events(
         max_bytes=max_bytes,
         since=since,
     )
-    work_rows, _support = _work_evidence(
+    work_rows, _support = work_evidence._work_evidence(  # noqa: SLF001
         config,
         transcript_path,
         harness,
@@ -234,7 +232,7 @@ def _incremental_history_events(
     *,
     now: float,
 ) -> tuple[list[dict[str, Any]], dict[str, Any] | None]:
-    signature = _transcript_signature(transcript_path)
+    signature = message_events._transcript_signature(transcript_path)  # noqa: SLF001
     if signature is None:
         return [], None
     source_identity = f"{harness}:{sid}"
@@ -258,7 +256,7 @@ def _incremental_history_events(
     )
     # An empty forgiving reader is not proof that a scan ran. Keep the prior
     # marker, if any, rather than minting empty coverage after a failed read.
-    if not source_events or _transcript_signature(transcript_path) != signature:
+    if not source_events or message_events._transcript_signature(transcript_path) != signature:  # noqa: SLF001
         return source_events, None
     return source_events, {**signature, "prior_coverage": prior_coverage}
 

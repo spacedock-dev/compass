@@ -20,12 +20,12 @@ from . import (
     project_scripts,
     record_text,
     records,
+    semantic_facts,
     shell_calls,
     tool_entries,
     tool_tally,
 )
 from . import io as runtime_io
-from .semantic_facts import _semantic_fact_from_event
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Iterator, Sequence
@@ -359,7 +359,9 @@ def helper_matches(
         if counts[run.activity] != 1 or targets.count(run.activity) != 1:
             continue
         event = {**run, "harness": tally.edges.harness, "sid": sid}
-        key = _semantic_fact_from_event(event, "helper_finished", "tool_report", "")["fact_id"]
+        key = semantic_facts._semantic_fact_from_event(event, "helper_finished", "tool_report", "")[  # noqa: SLF001
+            "fact_id"
+        ]
         if shown[key, run["at"], run["result_at"]] == 1:
             matches[key] = f"line_{targets.index(run.activity) + 1}"
     return matches

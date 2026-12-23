@@ -775,7 +775,7 @@ after a cue such as `Authorization: Bearer`, `--password`, `password:` or a name
 `next_token()`) and prose (`bearer auth`, `secret=staging`) alone; a password or token with neither
 a shape nor a cue can still go verbatim, and an agent message can repeat tool output whether or not
 tool output was allowed. The cue is applied to every published string, so a title holding one
-moves to a new fact id once, the 2026-09-12 precedent `project_context` records, accepted the same
+moves to a new fact id once, the 2026-09-12 precedent `semantic_facts` records, accepted the same
 way; the hash input is unchanged. The words are held in memory for the reading and the live project
 context only: not stored, not in the session history store, and not published on any page route,
 where only each message's title appears (its first line cut at sentence punctuation and 112

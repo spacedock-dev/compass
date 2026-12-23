@@ -326,7 +326,7 @@ counts wrong citations, and the page must not present a citation as proof of the
 
 What a summary can cite is what Compass can page through in a session's record today. These are the
 harnesses with that record, from `record_pages.HARNESSES` and `AGENT_MESSAGE_HARNESSES` (held equal
-in `project_context` and `reading_route`).
+in `message_events` and `reading_route`).
 
 | Harness | Paged record | The person's words | The agent's words | Checks and files |
 | -- | -- | -- | -- | -- |
