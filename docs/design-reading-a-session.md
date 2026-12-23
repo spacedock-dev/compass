@@ -2052,7 +2052,7 @@ C5b and the covering match were reviewed together on 2026-11-01, once the guards
 change. Three findings, from probes on the tree at the time.
 
 1. "Same command" is the publisher's identity, the directory plus the stripped command words,
-   with an unplaced run never the same as another (`project_context._check_identity`). It is not
+   with an unplaced run never the same as another (`check_results._check_identity`). It is not
    equal text at the reading layer, because facts carry no directory and equal text would settle
    a run in `a/` with a pass in `b/`. The publisher already keeps one fact per identity, and it is
    the run with the newest evidence, so a run with no result followed by a pass of the same command
@@ -3826,7 +3826,7 @@ quote the fallback split the value on spaces and masked only its first word. Ove
 check line is also the prompt row, so each leak reached the model. This amends item 3's stripping,
 item 5's fields and the closed lists.
 
-1. One parser. `project_context._ShellLexer` reads the call once, the way the shell does, into
+1. One parser. `shell_lexer._ShellLexer` reads the call once, the way the shell does, into
    segments of decoded words: the words the program receives. It reads single and double quotes,
    `$'…'` with bash's escapes decoded, `$"…"` as a double-quoted string, a backslash-newline as
    nothing, `$(…)`, backticks and process substitutions to their matching end, and a comment at a
@@ -4689,7 +4689,7 @@ The scrub above failed open at four edges. Each now hides the value or withholds
 - **Tails held across refreshes.** A refresh re-reads each transcript and rebuilds its tally, so every
   call's output tail used to compile its value set again: the pattern cache keeps 2 sets and Python's
   regex cache 512 patterns at six per set, and 95 distinct sets cost 7.4 s per refresh.
-  `project_context._scrubbed_tails` holds each scrubbed tail by digest of the output and of the value set
+  `check_results._scrubbed_tails` holds each scrubbed tail by digest of the output and of the value set
   (4,096 entries, about 1 MB), so a changed set is scrubbed again and an unchanged one costs a hash. The
   key is a hash, so the cache holds no masked value. A per-refresh compile budget that fails closed was
   rejected: it would withhold tails that are fine.
@@ -4698,7 +4698,7 @@ The scrub above failed open at four edges. Each now hides the value or withholds
   50,000 quotes), or a text still changing on the fourth pass compiles or returns nothing: the text is the
   bare marker and `complete` is false, so a caller that ignores the flag still shows nothing.
   An explanation stores `reading.SCRUB_WITHHELD_DETAIL`, and an output tail becomes
-  `project_context.TAIL_WITHHELD` in the prompt and is never searched for a verdict's quote. Passes fell
+  `check_results.TAIL_WITHHELD` in the prompt and is never searched for a verdict's quote. Passes fell
   from sixteen to four: with `:` ending a value, 12,000 random colon-heavy scrubs settled in two passes or
   three, in prose and in a tail. Re-measured, and the `later` pattern set removed, by
   [the escape and marker amendment](#amended-2026-11-02-owner-a-colour-code-an-escape-or-a-non-ascii-letter-shields-no-value-and-the-marker-ends-no-word).

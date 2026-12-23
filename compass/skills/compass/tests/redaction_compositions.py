@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from functools import cache, cached_property
 from typing import TYPE_CHECKING, Final
 
-from compass_runtime import history, project_context, records
+from compass_runtime import check_results, history, project_context, records, shell_lexer
 from compass_runtime.redaction import patterns
 from compass_runtime.redaction import rows as redaction_rows
 from compass_runtime.redaction import words as redaction_words
@@ -18,7 +18,7 @@ from .redaction_surfaces import SURFACES, render_text
 if TYPE_CHECKING:
     from collections.abc import Collection, Iterable, Iterator, Mapping
 
-CUT: Final = project_context.TOOL_REPORT_TAIL_CHARS
+CUT: Final = check_results.TOOL_REPORT_TAIL_CHARS
 TAGGED: Final = 16_384
 # After the eight answers the spelling corpus reads: a command's own published line, its text as
 # output, and an output that repeats the value, for the words after a plain
@@ -405,7 +405,7 @@ def answers(plane: str, raw: str, echoes: Collection[str]) -> dict[str, str]:
 
     def repeated(values: Iterable[str]) -> str:
         return "\n".join(
-            project_context._scrubbed_tail(f"value {word} ok", values) for word in echoes
+            check_results._scrubbed_tail(f"value {word} ok", values) for word in echoes
         )
 
     return {
@@ -413,8 +413,8 @@ def answers(plane: str, raw: str, echoes: Collection[str]) -> dict[str, str]:
         "words": " ".join(redaction_words.mask_words(words)),
         # One echo each: a value the command never registered must not hide behind one it did.
         "echo": "\n".join(records.scrub_values("echo " + word, known) for word in echoes),
-        "title": project_context._command_line(words, tuple(words)),
-        "tail": project_context._scrubbed_tail(raw, known),
+        "title": shell_lexer._command_line(words, tuple(words)),
+        "tail": check_results._scrubbed_tail(raw, known),
         "repeat": repeated(known),
         "own": repeated(redaction_words.masked_values(raw.split())),
         "script": repeated(inner),
@@ -441,7 +441,7 @@ def _expected(case: Case, raw: str, place: int, word: str, surface: str) -> bool
         return raw.index(word) + 5 <= records.LAST_PROMPT_CAP_CHARS
     if surface == "title":
         line = " ".join(_argv(raw))
-        return line.index(word) + len(word) <= project_context.TOOL_REPORT_LINE_CHARS
+        return line.index(word) + len(word) <= shell_lexer.TOOL_REPORT_LINE_CHARS
     if surface in ("output", "tail"):
         cued = SHAPES[case.shapes[place - case.start]].family not in ("bare", "clipped")
         return cued or raw.index(word) >= len(raw) - CUT

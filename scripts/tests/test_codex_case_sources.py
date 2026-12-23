@@ -58,6 +58,7 @@ from compass_runtime import (
     http_api,
     reading_policy,
     reading_route,
+    record_text,
     settings,
     state,
 )
@@ -1130,7 +1131,7 @@ class FrozenCodexRuntimeTest(unittest.TestCase):
                 )
                 self.assertEqual(len(whole), 1)
                 self.assertEqual(whole, tail)
-                self.assertIn("Please repair", whole[0][context.READER_WORDS_FIELD])
+                self.assertIn("Please repair", whole[0][record_text.READER_WORDS_FIELD])
 
     def test_a_person_is_not_credited_with_an_unattributable_older_message(self) -> None:
         rows = [json.loads(line) for line in self.path.read_text().splitlines()]
@@ -1177,7 +1178,7 @@ class FrozenCodexRuntimeTest(unittest.TestCase):
         from compass_runtime import observer  # noqa: PLC0415
 
         secret = "AKIA" + "A" * 16
-        for cap in (112, context.READER_WORDS_CAP_CHARS, 2000):
+        for cap in (112, record_text.READER_WORDS_CAP_CHARS, 2000):
             text = "Fix the observer. " + "x" * (cap - 37) + " " + secret
             row = message(text)
             parsed = observer.parse_reader_record(row, cap=cap)

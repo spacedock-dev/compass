@@ -15,6 +15,7 @@ from compass_runtime import (
     claude_data,
     project_context,
     reading,
+    record_text,
     semantic_history,
     transcripts,
 )
@@ -204,9 +205,9 @@ class InlineCredentialsStayMasked(unittest.TestCase):
             "owned-session",
         )
         assert event is not None
-        self.assertTrue(event[project_context.AGENT_WORDS_FIELD].startswith(opening))
+        self.assertTrue(event[record_text.AGENT_WORDS_FIELD].startswith(opening))
         page = project_context.for_page({"events": [event]})["events"][0]
-        self.assertNotIn(project_context.AGENT_WORDS_FIELD, page)
+        self.assertNotIn(record_text.AGENT_WORDS_FIELD, page)
         self.assertTrue(page["title"].startswith(opening))
 
     def test_a_reader_keeps_the_words_around_a_long_split_value_and_attribute(self) -> None:
@@ -327,7 +328,7 @@ class InlineCredentialsStayMasked(unittest.TestCase):
                 direction = transcripts.command_direction(self.config, raw)
                 assert direction is not None
                 self.assert_masked(direction)
-                self.assert_masked(project_context._message_words(self.config, raw, "claude"))
+                self.assert_masked(record_text._message_words(self.config, raw, "claude"))
                 event = self.event(raw)
                 self.assert_masked(event["title"])
                 self.assert_masked(event["reader_words"])

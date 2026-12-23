@@ -20,6 +20,7 @@ from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Literal
 
 from . import (
+    check_results,
     ci_read,
     compass_turns,
     project_scripts,
@@ -27,6 +28,10 @@ from . import (
     reading_source,
     reading_source_final,
     reading_source_words,
+    record_text,
+    shell_calls,
+    shell_checks,
+    tool_entries,
 )
 from . import io as runtime_io
 from . import project_context as context
@@ -84,7 +89,7 @@ class Limits:
 
 
 _DEFAULT_LIMITS = Limits()
-_CI_BINDING_TYPE = context._CiBinding  # noqa: SLF001 - owned graph type, not a lazy factory
+_CI_BINDING_TYPE = shell_calls._CiBinding  # noqa: SLF001 - owned graph type, not a lazy factory
 
 
 @dataclass(frozen=True)
@@ -484,7 +489,7 @@ class _Collection:
         )
         if not os.path.isabs(began_in) or "\x00" in began_in:
             began_in = ""
-        start = context._oldest_at(parent)  # noqa: SLF001
+        start = record_text._oldest_at(parent)  # noqa: SLF001
         info = replace(
             self.state.ancillary_info,
             project_scripts="unavailable" if self.config.git_probe_enabled else "disabled",
@@ -521,7 +526,9 @@ class _Collection:
             self.checkpoint()
             info = replace(info, reader_loads=1)
             self.accept(replace(self.state, ancillary_info=info))
-            entries = reader_checks.for_project(self.config, began_in, context.listed_entry_refusal)
+            entries = reader_checks.for_project(
+                self.config, began_in, shell_checks.listed_entry_refusal
+            )
             self.checkpoint()
             self.accept(self.state, entries)
         declared = context._declared_from_inputs(  # noqa: SLF001
@@ -554,7 +561,7 @@ class _Collection:
         self.accept(replace(self.state, ancillary_info=info))
         if self.config.git_probe_enabled:
             self.acquire_remotes(scan)
-        binding = context._CiBinding.frozen(  # noqa: SLF001
+        binding = shell_calls._CiBinding.frozen(  # noqa: SLF001
             self.config, self.state.goal_texts, recorded, dict(self.state.ci_remotes)
         )
         updated = scan._replace(ci_binding=binding)
@@ -758,7 +765,7 @@ class _Collection:
                 listed_cap=allowance,
                 require_complete=True,
             )
-        except context.ToolReportLimitError as exc:
+        except tool_entries.ToolReportLimitError as exc:
             raise _StopError("canonical_limit") from exc
         self.checkpoint()
         # The agent's facts inside a turn the reader's typed Compass command opened are marked
@@ -826,14 +833,14 @@ class _Collection:
         self.checkpoint()
         calls: dict[_OriginKey, RecordPosition | None] = {}
         for stream, rows in enumerate(self.state.rows):
-            worker = context.SUBAGENT_WORKER if stream else ""
+            worker = check_results.SUBAGENT_WORKER if stream else ""
             launch_stream = f"{worker}:{stream - 1}" if stream else ""
             for number, row in enumerate(rows):
                 self.checkpoint()
-                native = context._claude_tool_uses([row.value], sidechain=bool(stream))  # noqa: SLF001
+                native = check_results._claude_tool_uses([row.value], sidechain=bool(stream))  # noqa: SLF001
                 for _at, _cwd, call_id, _name, _input, _worker in native:
                     self.checkpoint()
-                    qualified = context._launch_record_id(call_id, launch_stream)  # noqa: SLF001
+                    qualified = tool_entries._launch_record_id(call_id, launch_stream)  # noqa: SLF001
                     for key in ((False, worker, call_id), (True, worker, qualified)):
                         if key in wanted:
                             calls[key] = (

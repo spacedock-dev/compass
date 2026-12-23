@@ -17,7 +17,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from compass_runtime import project_context, reading
+from compass_runtime import project_context, reading, tool_entries
 
 from . import test_claude_checks
 from . import test_reading as base
@@ -190,7 +190,7 @@ class AReadingIsGivenTheRunFactsAndAskedToJudgeThem(base.AClaudeCodeReadingProdu
 
     def test_the_reading_knows_how_many_runs_the_collector_lists(self) -> None:
         # Spelled twice so the reading does not import the collector; a full list is a floor.
-        self.assertEqual(project_context.MAX_PUBLISHED_RUNS, reading.RUNS_LISTED_CAP)
+        self.assertEqual(tool_entries.MAX_PUBLISHED_RUNS, reading.RUNS_LISTED_CAP)
         runs = tuple((60.0 + n, False) for n in range(reading.RUNS_LISTED_CAP))
         row = self._row(self._prompt(check_with_runs(*runs)))
         self.assertIn(reading.ran_words(reading.RUNS_LISTED_CAP, 0, floor=True), row)

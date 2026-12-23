@@ -14,7 +14,7 @@ import unittest
 from typing import Any, ClassVar, cast
 
 from compass_runtime import annotations as annotation_store
-from compass_runtime import project_context, reading
+from compass_runtime import check_results, project_context, reading
 
 from . import test_reading as base
 from .test_ci_read import GOAL_URL, GREEN, record_with
@@ -318,7 +318,7 @@ class AQuoteInARecordedChecksOutputIsSaidToBeThere(base.AClaudeCodeReadingProduc
         fits = "y" * reading.MAX_QUOTED_SPAN_CHARS
         self.assertEqual((fits,), reading._quoted_spans(f'"{fits}"'))
         self.assertEqual(180, reading.MAX_QUOTED_SPAN_CHARS)
-        self.assertEqual(project_context.TOOL_REPORT_TAIL_CHARS, reading.MAX_QUOTED_SPAN_CHARS)
+        self.assertEqual(check_results.TOOL_REPORT_TAIL_CHARS, reading.MAX_QUOTED_SPAN_CHARS)
 
     def test_a_span_naming_a_remote_job_is_left_to_the_ci_facts(self) -> None:
         for span in ("coverage-gate pass", "server-unittest pass", "ci/lint passed"):

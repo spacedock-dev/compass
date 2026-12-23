@@ -118,7 +118,7 @@ def packet_parser_changed(cases: Iterable[dict[str, Any]]) -> bool:
 
 def _head(path: Path) -> tuple[str, str, float | None, str]:
     from compass_runtime import project_context as context
-    from compass_runtime import records
+    from compass_runtime import record_text, records
 
     if path.is_symlink():
         raise marker.FreezeError("codex-source-linked")
@@ -140,7 +140,7 @@ def _head(path: Path) -> tuple[str, str, float | None, str]:
     session = payload.get("session_id", sid)
     if not isinstance(session, str) or len(session) != 36 or (session != sid and not parent):
         raise marker.FreezeError("codex-source-identity-unconfirmed")
-    return sid, parent, context._record_timestamp(row), session
+    return sid, parent, record_text._record_timestamp(row), session
 
 
 def _selection(config: Any, entry: dict[str, Any]) -> tuple[Path, Path, list[Path]]:  # noqa: C901, PLR0912 - independent native membership guards
@@ -232,7 +232,7 @@ def _refusals(
     since: float,
     timeline_people: set[str],
 ) -> list[dict[str, Any]]:
-    from compass_runtime import observer, records
+    from compass_runtime import observer, record_text, records
     from compass_runtime import project_context as context
 
     result: list[dict[str, Any]] = []
@@ -261,7 +261,7 @@ def _refusals(
                 if event is not None:
                     # Analyze keeps the first copy. A later wrapper can change its fact ID.
                     # Shared display titles can also belong to different directions.
-                    key = (*context._message_key(event), event[context.READER_WORDS_FIELD])
+                    key = (*record_text._message_key(event), event[record_text.READER_WORDS_FIELD])
                     if key in seen_directions:
                         continue
                     seen_directions.add(key)
@@ -294,10 +294,11 @@ def _verify_cuts(paths: tuple[str, ...], sources: dict[str, Any]) -> None:
 
 def _person_events(config: Any, lines: Iterable[str], sid: str) -> list[dict[str, Any]]:
     from compass_runtime import project_context as context
+    from compass_runtime import record_text
 
     people: dict[tuple[float, str], dict[str, Any]] = {}
     for raw in lines:
-        record = context._json_dict(raw.encode())
+        record = record_text._json_dict(raw.encode())
         if record is None or record.get("type") != "response_item":
             continue
         if context.codex_person_record(record):
@@ -348,6 +349,7 @@ def _focused_facts(
 ) -> tuple[list[dict[str, Any]], Any, set[str]]:
     from compass_runtime import io as runtime_io
     from compass_runtime import project_context as context
+    from compass_runtime import tool_tally
 
     tally = _check_tally(config, cut, child_cuts)
     people = _person_events(config, runtime_io.read_tail(config, cut), sid)
@@ -366,7 +368,7 @@ def _focused_facts(
         now=now,
     )
     timeline_people = {_direction_fact_id(event) for event in timeline if event["kind"] == "steer"}
-    return semantic["facts"], context._press(tally), timeline_people
+    return semantic["facts"], tool_tally._press(tally), timeline_people
 
 
 def _redact_intent(config: Any, intent: dict[str, Any]) -> dict[str, Any]:

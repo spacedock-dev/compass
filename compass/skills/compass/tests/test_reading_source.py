@@ -25,6 +25,8 @@ from compass_runtime import (
     reading_route,
     reading_source,
     terminal_reading,
+    tool_entries,
+    tool_tally,
 )
 from compass_runtime import project_context as context
 from compass_runtime.config import build_runtime_config
@@ -83,7 +85,7 @@ class CompleteReadingSourceFixture(unittest.TestCase):
         importlib.import_module("compass_runtime.reading_source")
         return reading_source
 
-    def expected(self) -> tuple[tuple[dict[str, Any], ...], context.PressChecks]:
+    def expected(self) -> tuple[tuple[dict[str, Any], ...], tool_entries.PressChecks]:
         with context.shared_tallies():
             events, _ = context.claude_tool_reports(
                 self.config, str(self.path), SHORT, goal_texts=self.goal_texts
@@ -97,7 +99,7 @@ class CompleteReadingSourceFixture(unittest.TestCase):
         return tuple(facts), press
 
     @staticmethod
-    def output(press: context.PressChecks) -> reading.ToolOutput:
+    def output(press: tool_entries.PressChecks) -> reading.ToolOutput:
         return reading.ToolOutput(
             destination="test destination",
             label="test route",
@@ -474,7 +476,9 @@ class CompleteReadingSourceTest(CompleteReadingSourceFixture):
                 )
             path = self.root / f"{SID}.jsonl"
             parent.save(path)
-            tally: context._ToolReportTally | None = context._claude_tally(self.config, str(path))
+            tally: tool_tally._ToolReportTally | None = context._claude_tally(
+                self.config, str(path)
+            )
         else:
             root = cx.Rollout(self.root)
             call = root.function_call("spawn_agent", {"message": task, "task_name": "worker"})
@@ -569,7 +573,7 @@ class CompleteReadingSourceTest(CompleteReadingSourceFixture):
                 )
 
     def test_a_reader_can_cite_only_one_verified_assignment_for_one_matching_line(self) -> None:  # noqa: PLR0915 - one transcript through every publication
-        tally: context._ToolReportTally | None
+        tally: tool_tally._ToolReportTally | None
         review = "Review src/a.py"
         for harness in ("claude", "codex"):
             for task, lines, expected in (

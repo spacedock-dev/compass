@@ -12,7 +12,7 @@ import unittest
 from types import SimpleNamespace
 from typing import Any, cast
 
-from compass_runtime import http_api, levels, project_context, reading
+from compass_runtime import http_api, levels, project_context, reading, shell_calls
 
 from .test_claude_checks import ClaudeChecksTestCase, Transcript
 from .test_harness_records import PiRecord, exited
@@ -116,7 +116,7 @@ class PisCheckCountsNeedAttributedOutput(PiRecord):
 class ChecksUseTheirShellsDirectory(ClaudeChecksTestCase):
     @staticmethod
     def directories(command: str) -> list[str]:
-        call = project_context._ShellCall(10.0, "/w", {"command": command})
+        call = shell_calls._ShellCall(10.0, "/w", {"command": command})
         return [os.path.normpath(call.directories[i]) for i in call.checks]
 
     def test_braces_run_in_the_current_shell_and_do_not_restore_its_cd(self) -> None:
@@ -204,7 +204,7 @@ class ChecksUseTheirShellsDirectory(ClaudeChecksTestCase):
             "( (if x; then cd sub; fi) ); pytest",
         ):
             with self.subTest(command=command):
-                call = project_context._ShellCall(10.0, "/w", {"command": command})
+                call = shell_calls._ShellCall(10.0, "/w", {"command": command})
                 self.assertEqual([os.path.normpath("/w")], self.directories(command))
                 self.assertTrue(call.placed[call.checks[-1]])
 

@@ -52,6 +52,7 @@ from compass_runtime import (
     terminal_drift,
     terminal_goal,
     terminal_sessions,
+    tool_entries,
     transcripts,
 )
 from compass_runtime import annotations as annotation_store
@@ -6184,9 +6185,7 @@ class ReadingRouteTest(unittest.TestCase):
             mock.patch.object(
                 runtime_project_context,
                 "press_checks",
-                lambda *_a, **_k: runtime_project_context.PressChecks(
-                    dict(tails or {}), frozenset()
-                ),
+                lambda *_a, **_k: tool_entries.PressChecks(dict(tails or {}), frozenset()),
             ),
         ):
             yield calls
@@ -8109,7 +8108,7 @@ class ReadingRouteTest(unittest.TestCase):
             mock.patch.object(
                 runtime_project_context,
                 "press_checks",
-                lambda *_a, **_k: runtime_project_context.PressChecks({}, changed),
+                lambda *_a, **_k: tool_entries.PressChecks({}, changed),
             ),
         ):
             status, _body = self._post(port, self._claude_press())
@@ -8140,7 +8139,7 @@ class ReadingRouteTest(unittest.TestCase):
             mock.patch.object(
                 runtime_project_context,
                 "press_checks",
-                lambda *_a, **_k: runtime_project_context.PressChecks(
+                lambda *_a, **_k: tool_entries.PressChecks(
                     {},
                     frozenset(),
                     masked_values=frozenset({"FakePass99"}),

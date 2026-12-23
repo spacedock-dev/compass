@@ -23,6 +23,7 @@ from typing import TYPE_CHECKING, Any, cast
 from unittest import mock
 
 from compass_runtime import (
+    check_results,
     ci_read,
     git_status,
     http_api,
@@ -33,7 +34,11 @@ from compass_runtime import (
     reading,
     reading_route,
     records,
+    shell_calls,
+    shell_checks,
+    shell_lexer,
     supervise,
+    tool_entries,
 )
 from compass_runtime.redaction import words as redaction_words
 
@@ -135,7 +140,7 @@ class TheProducerListsEachTier(ClaudeChecksTestCase):
             "node --env-file cfg.txt -e 'login(\"FakePassNine99xyz\")'",
         ):
             with self.subTest(command=command):
-                line = project_context._command_line(shlex.split(command))
+                line = shell_lexer._command_line(shlex.split(command))
                 self.assertNotIn("FakePassNine99xyz", line)
                 self.assertIn("…", line)
 
@@ -144,7 +149,7 @@ class TheProducerListsEachTier(ClaudeChecksTestCase):
         # A word with no quote or backslash splits on blanks exactly as shlex would.
         word = "a" * 100_000 + " " + "b" * 100_000
         with mock.patch.object(shlex, "split", wraps=shlex.split) as split:
-            line = project_context._command_line(["deploy", word])
+            line = shell_lexer._command_line(["deploy", word])
         self.assertEqual(0, split.call_count)
         self.assertTrue(line.startswith("deploy 'aaaa"), line[:20])
 
@@ -152,7 +157,7 @@ class TheProducerListsEachTier(ClaudeChecksTestCase):
         for word in ("a b", " a\tb ", "a\nb\rc", "a\x0bb c", "a\u00a0b c", "a\u2028b c", "x#y z"):
             with self.subTest(word=word):
                 self.assertEqual(
-                    project_context._readable_word(word),
+                    shell_lexer._readable_word(word),
                     redaction_words.mask_words(shlex.split(word)) == shlex.split(word),
                 )
 
@@ -165,7 +170,7 @@ class TheProducerListsEachTier(ClaudeChecksTestCase):
             with self.subTest(word=word):
                 self.assertEqual(
                     shlex.split(word),
-                    [piece for piece in project_context._SHELL_BLANKS.split(word) if piece],
+                    [piece for piece in shell_lexer._SHELL_BLANKS.split(word) if piece],
                 )
 
     def test_a_quoted_word_of_4096_characters_is_read_and_one_of_4097_is_not(self) -> None:
@@ -174,21 +179,21 @@ class TheProducerListsEachTier(ClaudeChecksTestCase):
             self.assertEqual(length, len(word))
             with self.subTest(length=length):
                 with mock.patch.object(shlex, "split", wraps=shlex.split) as split:
-                    line = project_context._command_line(["deploy", word])
+                    line = shell_lexer._command_line(["deploy", word])
                 self.assertEqual(int(read), split.call_count)
                 self.assertEqual(not read, line == "deploy …")
 
     def test_a_long_quoted_word_is_shown_as_an_ellipsis_unread(self) -> None:
         word = "x 'y" + "z" * 5_000 + "' w"
         with mock.patch.object(shlex, "split", wraps=shlex.split) as split:
-            line = project_context._command_line(["deploy", word])
+            line = shell_lexer._command_line(["deploy", word])
         self.assertEqual(0, split.call_count)
         self.assertEqual("deploy …", line)
 
     def test_a_tier_3_commands_line_is_built_once(self) -> None:
         self.session.bash("make deploy", "done", is_error=False)
         with mock.patch.object(
-            project_context, "_command_line", wraps=project_context._command_line
+            shell_lexer, "_command_line", wraps=shell_lexer._command_line
         ) as built:
             (command,) = self.commands()
         self.assertEqual("make deploy", command["title"])
@@ -209,7 +214,7 @@ class TheProducerListsEachTier(ClaudeChecksTestCase):
             "nodejs -e 'x=\"FakePassNine99xyz\"'",
         ):
             with self.subTest(command=command):
-                line = project_context._command_line(shlex.split(command))
+                line = shell_lexer._command_line(shlex.split(command))
                 self.assertNotIn("FakePassNine99xyz", line)
                 self.assertIn("…", line)
 
@@ -390,19 +395,19 @@ class TheProducerListsEachTier(ClaudeChecksTestCase):
 
     def test_a_huge_exit_argument_neither_raises_nor_reads_as_a_failure(self) -> None:
         zeros = "0" * 5000
-        self.assertTrue(project_context._always_zero(["exit", zeros]))
-        self.assertFalse(project_context._always_zero(["exit", zeros + "1"]))
+        self.assertTrue(shell_checks._always_zero(["exit", zeros]))
+        self.assertFalse(shell_checks._always_zero(["exit", zeros + "1"]))
         reading.cannot_fail({"summary": "exit " + zeros})
         self.assertEqual(
-            ("failed", "x"), project_context._ci_outcome("pr_checks", "failed", "x", "Exit code 1")
+            ("failed", "x"), check_results._ci_outcome("pr_checks", "failed", "x", "Exit code 1")
         )
-        project_context._ci_outcome("pr_checks", "failed", "x", "Exit code " + zeros)
+        check_results._ci_outcome("pr_checks", "failed", "x", "Exit code " + zeros)
 
     def test_the_reader_rejects_stored_plain_passes_for_every_read_only_verb(self) -> None:
         for text in (
-            *project_context._READ_ONLY_WORDS,
-            *project_context._READ_ONLY_PAIRS,
-            *project_context._READ_ONLY_TRIPLES,
+            *shell_lexer._READ_ONLY_WORDS,
+            *shell_lexer._READ_ONLY_PAIRS,
+            *shell_lexer._READ_ONLY_TRIPLES,
             "sleep",
             "seq",
             "test",
@@ -411,7 +416,7 @@ class TheProducerListsEachTier(ClaudeChecksTestCase):
             "jq",
         ):
             with self.subTest(text=text):
-                self.assertTrue(project_context._reads_only([], [*text.split(), "x"]))
+                self.assertTrue(shell_lexer._reads_only([], [*text.split(), "x"]))
                 self.assertTrue(
                     reading.cannot_fail(
                         {"subject": "command", "summary": text + " x", "cannot_fail": False}
@@ -1395,7 +1400,7 @@ class TheVendorRuleDecidesWhatOutputLeaves(ClaudeChecksTestCase):
         )
         return text
 
-    def press(self) -> project_context.PressChecks:
+    def press(self) -> tool_entries.PressChecks:
         return project_context.claude_check_press(
             self.config, str(self.path), goal_texts=self.goal_texts
         )
@@ -1547,15 +1552,15 @@ class TheEdgesOfTheCommandTiers(ClaudeChecksTestCase):
                 ("env DB_PASS=", " "),
                 ("send Cookie: sid=", " "),
             ):
-                shown = project_context._command_line([*prefix, cue + first + tail + suffix])
+                shown = shell_lexer._command_line([*prefix, cue + first + tail + suffix])
                 self.assertFalse(suffix in shown)
                 self.assertTrue("…" in shown)
             script = "echo hello " + suffix
-            self.assertTrue(script in project_context._command_line([*prefix, script]))
+            self.assertTrue(script in shell_lexer._command_line([*prefix, script]))
 
     def test_command_preserves_scheme_values(self) -> None:
         for words, fragment in scheme_cases():
-            self.assertFalse(fragment in project_context._command_line(words))
+            self.assertFalse(fragment in shell_lexer._command_line(words))
 
     def test_a_pass_of_a_command_or_a_ci_read_is_counted_by_the_unread_pass_guard(self) -> None:
         self.session.bash("make deploy", "done", is_error=False)
@@ -1711,7 +1716,7 @@ class CommandListingTimeTest(ClaudeChecksTestCase):
     def test_listing_many_segments_stays_linear(self) -> None:
         command = "make x; " * 6000
         started = time.monotonic()
-        call = project_context._ShellCall(0.0, "/", {"command": command})
+        call = shell_calls._ShellCall(0.0, "/", {"command": command})
         masked = [call.status_masked(i) for i in range(len(call.parts))]
         self.assertLess(time.monotonic() - started, 5.0)
         self.assertFalse(any(masked[-1:]))
@@ -1726,9 +1731,9 @@ class CommandErrorShapeTimeTest(ClaudeChecksTestCase):
             self.skipTest("timed without a tracer only")
         for line in ("a: " * 40_000, "a" * 100_000 + " gh auth login"):
             started = time.process_time()
-            self.assertFalse(project_context._gh_error_line(f"Exit code 1\n{line}"))
+            self.assertFalse(check_results._gh_error_line(f"Exit code 1\n{line}"))
             self.assertLess(time.process_time() - started, 1.0)
-        self.assertTrue(project_context._gh_error_line("Exit code 1\ngh: Not Found (HTTP 404)"))
+        self.assertTrue(check_results._gh_error_line("Exit code 1\ngh: Not Found (HTTP 404)"))
 
 
 if __name__ == "__main__":

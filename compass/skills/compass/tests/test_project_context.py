@@ -18,6 +18,7 @@ from compass_runtime import (
     observer,
     project_context,
     reading_route,
+    record_text,
     semantic_history,
     sessions,
     spacedock,
@@ -1057,7 +1058,7 @@ class ProjectContextTest(unittest.TestCase):
         self.assertEqual(["gate", "steer"], [event["kind"] for event in automatic["events"]])
 
     def test_a_person_sees_a_cut_task_marked_without_moving_its_citation(self) -> None:
-        limit = min(project_context.MAX_SEMANTIC_LINE, self.config.observer_goal_cap_chars)
+        limit = min(record_text.MAX_SEMANTIC_LINE, self.config.observer_goal_cap_chars)
         for length in (limit - 1, limit, limit + 1, limit + 80):
             text = "Build the parser " + "x" * (length - len("Build the parser "))
             event = project_context._instruction_event(

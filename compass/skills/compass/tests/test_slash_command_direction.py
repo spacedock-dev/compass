@@ -2,7 +2,7 @@
 
 A reader who directs a session with `/pr-review-response 1287 …` or `/review` gave a direction,
 and before this the observed record dropped it: the record parsed as the reader's message, but
-`project_context._semantic_line` skips every line that opens with `<`, and the command arrives
+`record_text._semantic_line` skips every line that opens with `<`, and the command arrives
 wholly in `<command-message>`, `<command-name>` and `<command-args>` tags. A reading could then
 call work the reader asked for a departure, and the page did not list it as a later direction.
 
@@ -30,6 +30,7 @@ from compass_runtime import (
     observer,
     project_context,
     reading,
+    record_text,
 )
 from compass_runtime.config import build_runtime_config
 from compass_runtime.redaction import patterns
@@ -180,7 +181,7 @@ class ASlashCommandIsAReaderDirectionTest(_SlashSession):
         self.assertNotIn("AKIAIOSFODNN7", title)
         self.assertIn(patterns.SECRET_MARKER, title)
         self.assertNotIn("\u202e", title)
-        self.assertLessEqual(len(title), project_context.MAX_SEMANTIC_LINE)
+        self.assertLessEqual(len(title), record_text.MAX_SEMANTIC_LINE)
 
     def test_multi_line_arguments_render_as_one_line_and_never_as_markup(self) -> None:
         # 19 measured records carry arguments over several lines; the old reader published the
@@ -322,7 +323,7 @@ class ACommandIsNeverShownWholeWhenItWasCutTest(_SlashSession):
         self.assertGreater(len(prompt_command("pr-review-response", HUGE_ARGS)), 2000)
         fact, _ = self.opened(HUGE_ARGS)
         self.assertTrue(str(fact["summary"]).startswith("/pr-review-response word0 word1"), fact)
-        self.assertLessEqual(len(str(fact["summary"])), project_context.MAX_SEMANTIC_LINE + 1)
+        self.assertLessEqual(len(str(fact["summary"])), record_text.MAX_SEMANTIC_LINE + 1)
         self.assertTrue(str(fact["summary"]).endswith("…"), fact["summary"])
 
     def test_add_it_to_my_intent_says_a_cut_command_was_clipped(self) -> None:
@@ -340,7 +341,7 @@ class ACommandIsNeverShownWholeWhenItWasCutTest(_SlashSession):
         self.assertEqual({"text": typed, "clipped": False, "fits": False}, got)
         # The preview keeps its content cap plus a cut marker; a reading reads the command whole
         # (the 2026-10-01 ruling `test_reader_words` covers).
-        preview = typed[: project_context.MAX_SEMANTIC_LINE] + "…"
+        preview = typed[: record_text.MAX_SEMANTIC_LINE] + "…"
         self.assertEqual(preview, fact["summary"])
         ledger = reading.build_ledger(self.facts(), "claude", SHORT)
         (entry,) = [row for row in ledger if row["id"] == fact["fact_id"]]

@@ -10,7 +10,7 @@ import unittest
 from typing import Literal
 from unittest.mock import patch
 
-from compass_runtime import project_context, records
+from compass_runtime import check_results, records
 from compass_runtime.redaction import patterns, prose, recognition, recognizers, rows
 from compass_runtime.redaction import spans as redaction_spans
 from compass_runtime.redaction import view as cue_view
@@ -228,7 +228,7 @@ class ReaderPublication(unittest.TestCase):
             raw = "Before. " + prefix + plant + " Done."
             # The output cache key does not include the recognizer.
             with (
-                patch.object(project_context, "_scrubbed_tails", project_context._TailCache(1)),
+                patch.object(check_results, "_scrubbed_tails", check_results._TailCache(1)),
                 patch.object(recognition, "_cue_matches", return_value=[]),
                 patch.object(prose, "_cue_matches", return_value=[]),
             ):
@@ -313,7 +313,7 @@ class ReaderPublication(unittest.TestCase):
         for case in sorted(sample()):
             # The output cache key does not include the recognizer.
             with (
-                patch.object(project_context, "_scrubbed_tails", project_context._TailCache(1)),
+                patch.object(check_results, "_scrubbed_tails", check_results._TailCache(1)),
                 patch.object(recognition, "_cue_matches", return_value=[]),
                 patch.object(prose, "_cue_matches", return_value=[]),
             ):

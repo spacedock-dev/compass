@@ -22,7 +22,7 @@ import time
 from typing import TYPE_CHECKING, Any
 from unittest import mock
 
-from compass_runtime import project_context, reading
+from compass_runtime import project_context, reading, shell_calls, shell_checks, shell_lexer
 from compass_runtime.redaction import patterns
 
 from .test_claude_checks import SHORT, ClaudeChecksTestCase, Transcript
@@ -688,8 +688,8 @@ class EveryUnterminatedConstructIsACallThatDidNotRun(CheckLineTestCase):
         self.assertGreater(len(command), 100_000)
         # The cap's own refusal, not Python's stack: the call is read directly, so the
         # catch-all at the call cannot turn a RecursionError into the same outcome.
-        with self.assertRaises(project_context._Unbalanced):
-            project_context._call_parts("pytest -q " + command)
+        with self.assertRaises(shell_lexer._Unbalanced):
+            shell_checks._call_parts("pytest -q " + command)
 
     def test_a_session_read_of_the_alternating_command_refuses_it_and_ages_the_pass(self) -> None:
         # Green before the fix and after, by design: the catch-all at the call turned the
@@ -747,13 +747,11 @@ class EveryUnterminatedConstructIsACallThatDidNotRun(CheckLineTestCase):
     def test_a_parser_fault_fails_closed_at_the_call(self) -> None:
         # The call memo would answer these two texts from an earlier test and never reach the
         # patched parser.
-        project_context._call_parts_memo.cache_clear()
-        self.addCleanup(project_context._call_parts_memo.cache_clear)
+        shell_checks._call_parts_memo.cache_clear()
+        self.addCleanup(shell_checks._call_parts_memo.cache_clear)
         self.session.bash("pytest", "5 passed", is_error=False)
         self.session.bash("pytest -q", "", is_error=False)
-        with mock.patch.object(
-            project_context._ShellLexer, "segments", side_effect=ValueError("boom")
-        ):
+        with mock.patch.object(shell_lexer._ShellLexer, "segments", side_effect=ValueError("boom")):
             _text, checks, scan = self.published()
         self.assertEqual([], checks)
         self.assertEqual(2, scan["not_run"])
@@ -1000,7 +998,7 @@ class ACdInsideASubshellDoesNotCarryPastIt(CheckLineTestCase):
         never published; a written path is, and it is always `/`-separated
         (`test_a_published_path_is_slash_separated_whatever_the_os`).
         """
-        call = project_context._ShellCall(0.0, "/w", {"command": command})
+        call = shell_calls._ShellCall(0.0, "/w", {"command": command})
         return [os.path.normpath(call.directories[index]) for index in call.checks]
 
     def assert_directories(self, expected: list[str], command: str) -> None:
@@ -1058,15 +1056,13 @@ class APublishedPathIsTheSameOnEveryOs(CheckLineTestCase):
             mock.patch.object(os, "path", ntpath),
             mock.patch.object(os, "sep", "\\"),
         ):
-            call = project_context._ShellCall(
+            call = shell_calls._ShellCall(
                 0.0, "C:\\work\\billing", {"command": "cd sub && pytest > logs/out.txt"}
             )
             index, target, start = call.redirect_writes[0]
             self.assertEqual(index, start)
             published = call.written_path(target, start, "C:\\work\\billing")
-            write = project_context._written_path(
-                "C:\\work\\billing\\src\\a.py", "C:\\work\\billing"
-            )
+            write = shell_calls._written_path("C:\\work\\billing\\src\\a.py", "C:\\work\\billing")
         self.assertEqual("sub/logs/out.txt", published)
         self.assertEqual("src/a.py", write)
 
@@ -1088,7 +1084,7 @@ class APublishedPathIsTheSameOnEveryOs(CheckLineTestCase):
         with mock.patch.object(os, "path", ntpath), mock.patch.object(os, "sep", "\\"):
             found = {}
             for command, _expected in cases:
-                call = project_context._ShellCall(0.0, cwd, {"command": command})
+                call = shell_calls._ShellCall(0.0, cwd, {"command": command})
                 ((_index, target, start),) = call.redirect_writes
                 found[command] = call.written_path(target, start, cwd)
         for command, expected in cases:
@@ -1199,11 +1195,9 @@ class ACiPollingLoopIsReadOnly(CheckLineTestCase):
         )
         for command in reads:
             with self.subTest(command=command):
-                self.assertFalse(
-                    project_context._ShellCall(0.0, "/w", {"command": command}).changes()
-                )
+                self.assertFalse(shell_calls._ShellCall(0.0, "/w", {"command": command}).changes())
                 self.assertTrue(
-                    project_context._ShellCall(0.0, "/w", {"command": command + " > out"}).changes()
+                    shell_calls._ShellCall(0.0, "/w", {"command": command + " > out"}).changes()
                 )
         self.assertFalse(self.changed_after(*reads, keep_commit=False))
         self.assertTrue(self.changed_after("sed -n '1w out' f", keep_commit=False))
@@ -1218,7 +1212,7 @@ class ACiPollingLoopIsReadOnly(CheckLineTestCase):
             ("--points-at", True),
         ):
             with self.subTest(args=args):
-                call = project_context._ShellCall(0.0, "/w", {"command": "git branch " + args})
+                call = shell_calls._ShellCall(0.0, "/w", {"command": "git branch " + args})
                 self.assertIs(changes, call.changes())
 
     def test_only_proven_literal_sed_scripts_leave_a_pass_fresh(self) -> None:
@@ -1246,7 +1240,7 @@ class ACiPollingLoopIsReadOnly(CheckLineTestCase):
             "sed -n s/a/*/p input",
         ):
             with self.subTest(line=line):
-                self.assertTrue(project_context._ShellCall(0.0, "/w", {"command": line}).changes())
+                self.assertTrue(shell_calls._ShellCall(0.0, "/w", {"command": line}).changes())
 
     def test_the_reader_loses_a_pass_after_a_writing_variant(self) -> None:
         for command in (
@@ -1302,9 +1296,7 @@ class ACiPollingLoopIsReadOnly(CheckLineTestCase):
             ),
         ):
             with self.subTest(command=command):
-                self.assertTrue(
-                    project_context._ShellCall(0.0, "/w", {"command": command}).changes()
-                )
+                self.assertTrue(shell_calls._ShellCall(0.0, "/w", {"command": command}).changes())
 
     def test_the_reader_keeps_a_pass_across_recorded_hook_rewrites(self) -> None:
         # RTK 1.3.0 rewrite stdout, never a dependency of this test.
@@ -1340,18 +1332,14 @@ class ACiPollingLoopIsReadOnly(CheckLineTestCase):
         )
         for command in ("command rtk read f", "rtk proxy command rtk read f"):
             with self.subTest(command=command):
-                self.assertFalse(
-                    project_context._ShellCall(0.0, "/w", {"command": command}).changes()
-                )
+                self.assertFalse(shell_calls._ShellCall(0.0, "/w", {"command": command}).changes())
         for command, verb in rewrites:
             with self.subTest(command=command):
-                stripped = project_context._stripped(command.split())
+                stripped = shell_checks._stripped(command.split())
                 self.assertEqual((verb, True), (stripped.words[0], stripped.filtered))
-                self.assertFalse(
-                    project_context._ShellCall(0.0, "/w", {"command": command}).changes()
-                )
+                self.assertFalse(shell_calls._ShellCall(0.0, "/w", {"command": command}).changes())
                 self.assertTrue(
-                    project_context._ShellCall(0.0, "/w", {"command": command + " > out"}).changes()
+                    shell_calls._ShellCall(0.0, "/w", {"command": command + " > out"}).changes()
                 )
         for command in (
             "read f",
@@ -1364,9 +1352,7 @@ class ACiPollingLoopIsReadOnly(CheckLineTestCase):
             "rtk read f && touch x",
         ):
             with self.subTest(command=command):
-                self.assertTrue(
-                    project_context._ShellCall(0.0, "/w", {"command": command}).changes()
-                )
+                self.assertTrue(shell_calls._ShellCall(0.0, "/w", {"command": command}).changes())
         self.assertFalse(self.changed_after("rtk proxy env rtk read f", keep_commit=False))
 
     def test_each_polling_command_is_read_only(self) -> None:
@@ -1436,7 +1422,7 @@ class ALongLineThatStartsWithTimeOrForStaysLinear(CheckLineTestCase):
 
     def test_the_header_checks_copy_only_short_word_lists(self) -> None:
         copied = 0
-        real = project_context._time_less
+        real = shell_lexer._time_less
 
         def counting(words: list[str]) -> list[str]:
             nonlocal copied
@@ -1446,8 +1432,8 @@ class ALongLineThatStartsWithTimeOrForStaysLinear(CheckLineTestCase):
         for lead in ("time ", "for i in ", "time -p for i in "):
             with self.subTest(lead=lead):
                 copied = 0
-                with mock.patch.object(project_context, "_time_less", counting):
-                    project_context._call_parts(lead + "a " * 3000)
+                with mock.patch.object(shell_lexer, "_time_less", counting):
+                    shell_checks._call_parts(lead + "a " * 3000)
                 self.assertLess(copied, 100_000)
 
 
@@ -1455,7 +1441,7 @@ class ALoopDoesNotPlaceADirectoryItMovesEachTurn(CheckLineTestCase):
     """A relative `cd` in a loop body runs again on the next turn, from where it ended."""
 
     def placed(self, command: str) -> list[bool]:
-        call = project_context._ShellCall(0.0, "/work/billing", {"command": command})
+        call = shell_calls._ShellCall(0.0, "/work/billing", {"command": command})
         return [call.placed[i] for i in call.checks]
 
     def test_a_check_in_a_plain_loop_stays_placed(self) -> None:
@@ -1491,7 +1477,7 @@ class JoinedTitleCredentials(CheckLineTestCase):
     def test_a_reader_keeps_both_joined_titles_private(self) -> None:
         parts = ("Orchid" + str(29671), "Pending" + str(531))
         value = "".join(parts)
-        for render in (project_context._command_line, project_context._check_line):
+        for render in (shell_lexer._command_line, shell_lexer._check_line):
             for args in (
                 ["--pass\u200bword", value],
                 ["--passwd", '"ab', value + '"'],

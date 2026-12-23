@@ -24,6 +24,7 @@ from typing import Any
 from unittest import mock
 
 from compass_runtime import (
+    check_results,
     ci_read,
     drift_view,
     entry_numbers,
@@ -2197,8 +2198,8 @@ class ATimeIsReadOnlyWhenFinite(CodexChecksTestCase):
 class NoClaudeCodeTrailerIsStripped(unittest.TestCase):
     def test_the_last_line_summary_reads_a_codex_trailer_shaped_line_as_the_programs(self) -> None:
         text = "1 failed in 0.2s\n(Bash completed with no output)"
-        self.assertEqual("failed", project_context._last_line_summary(["pytest"], text))
-        self.assertEqual("", project_context._last_line_summary(["pytest"], text, trailers=False))
+        self.assertEqual("failed", check_results._last_line_summary(["pytest"], text))
+        self.assertEqual("", check_results._last_line_summary(["pytest"], text, trailers=False))
 
 
 class ThePressCarriesCodexTails(CodexChecksTestCase):

@@ -838,7 +838,7 @@ def _codex_prompt_ref(
 def _codex_mirror_source(
     config: RuntimeConfig, state: RuntimeState, path: str, record: dict[str, Any], sid: str
 ) -> dict[str, Any] | None:
-    from . import project_context  # noqa: PLC0415 - the parser reads transcripts
+    from . import project_context, record_text  # noqa: PLC0415 - the parser reads transcripts
 
     _, text, displayed_at = _codex_scan_record(record)
     if not displayed_at or not 0 < len(text) < records.EXTRACT_TEXT_CAP_CHARS:
@@ -860,7 +860,7 @@ def _codex_mirror_source(
         fact
         if fact.get("request_source_digest")
         and fact.get(records.GOAL_SOURCE_CUT_FIELD) is not True
-        and rows.safe_text(words, len(words) + 1) == fact.get(project_context.READER_WORDS_FIELD)
+        and rows.safe_text(words, len(words) + 1) == fact.get(record_text.READER_WORDS_FIELD)
         else None
     )
 

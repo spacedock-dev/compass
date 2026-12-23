@@ -1213,6 +1213,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.state",
             "compass_runtime.transcripts",
             "compass_runtime.redaction",
+            "compass_runtime.record_text",
         },
         "compass_runtime.copied_corrections": {
             "compass_runtime.codex_holds",
@@ -1272,6 +1273,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.compass_turns",
             "compass_runtime.codex_holds",
             "compass_runtime.codex_reading",
+            "compass_runtime.tool_entries",
         },
         # The CLI is the assembly point, so it may import any runtime module.
         "compass_runtime.cli": {
@@ -1442,7 +1444,6 @@ class RuntimeImportGraphTest(unittest.TestCase):
         },
         "compass_runtime.diagnostics": {
             "compass_runtime.plan",
-            "compass_runtime.project_context",
             "compass_runtime.project_scripts",
             "compass_runtime.reader_checks",
             "compass_runtime.plan.tracker_refresh",
@@ -1453,6 +1454,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
             # The report is cleaned line by line before it prints.
             "compass_runtime.terminal_sessions",
             "compass_runtime.state",
+            "compass_runtime.shell_checks",
         },
         # `redact_clip` arrived with the redact-then-slice fix. Every collector that
         # bounds a prompt with a slice has to redact BEFORE it, or the sweep in
@@ -1739,6 +1741,8 @@ class RuntimeImportGraphTest(unittest.TestCase):
         "compass_runtime.reading_source": {
             "compass_runtime.config",
             "compass_runtime.project_context",
+            "compass_runtime.tool_entries",
+            "compass_runtime.tool_tally",
         },
         "compass_runtime.reading_source_words": {
             "compass_runtime.config",
@@ -1746,6 +1750,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.project_context",
             "compass_runtime.reading_source_stream",
             "compass_runtime.records",
+            "compass_runtime.record_text",
         },
         "compass_runtime.reading_source_final": {
             "compass_runtime.config",
@@ -1766,6 +1771,11 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.reader_checks",
             "compass_runtime.ci_read",
             "compass_runtime.compass_turns",
+            "compass_runtime.check_results",
+            "compass_runtime.record_text",
+            "compass_runtime.shell_calls",
+            "compass_runtime.shell_checks",
+            "compass_runtime.tool_entries",
         },
         "compass_runtime.reading_source_inventory": {
             "compass_runtime.config",
@@ -1840,7 +1850,6 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.reading_ci_acquire",
             "compass_runtime.config",
             "compass_runtime.copied_corrections",
-            "compass_runtime.project_context",
             "compass_runtime.reading",
             "compass_runtime.reading_final_call",
             "compass_runtime.reading_map_call",
@@ -1852,6 +1861,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.reading_route",
             "compass_runtime.reading_source_collect",
             "compass_runtime.records",
+            "compass_runtime.tool_entries",
         },
         "compass_runtime.reading_long_coordinator": {
             "compass_runtime.reading_policy",
@@ -2072,6 +2082,9 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.git_status",
             "compass_runtime.levels",
             "compass_runtime.project_context",
+            "compass_runtime.check_results",
+            "compass_runtime.tool_entries",
+            "compass_runtime.tool_tally",
         },
         # A reading job's thread (DRC-4686): it writes the outcome through the
         # store and reads the job registry beside the slot in `reading`. The
@@ -2403,8 +2416,6 @@ class RuntimeImportGraphTest(unittest.TestCase):
         # Spacedock, and record readers. The HTTP route is its only caller.
         "compass_runtime.project_context": {
             "compass_runtime.declared_sessions",
-            # A recorded CI poll is bound to the folder's remote and the session's own pull request.
-            "compass_runtime.ci_read",
             "compass_runtime.claude_data",
             # Shared typed-turn boundaries keep only the known launcher from aging a pass.
             "compass_runtime.compass_turns",
@@ -2434,6 +2445,13 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.state",
             "compass_runtime.transcripts",
             "compass_runtime.redaction",
+            "compass_runtime.check_results",
+            "compass_runtime.record_text",
+            "compass_runtime.shell_calls",
+            "compass_runtime.shell_checks",
+            "compass_runtime.shell_lexer",
+            "compass_runtime.tool_entries",
+            "compass_runtime.tool_tally",
         },
         # The message index, a small cache keyed by transcript. It reads messages through the record pages'
         # own reader, imported locally because that module imports project context, which imports this one.
@@ -2497,6 +2515,10 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.transcripts",
             "compass_runtime.compass_turns",
             "compass_runtime.redaction",
+            "compass_runtime.check_results",
+            "compass_runtime.record_text",
+            "compass_runtime.tool_entries",
+            "compass_runtime.tool_tally",
         },
         "compass_runtime.settings": {"compass_runtime.config", "compass_runtime.io"},
         "compass_runtime.update_check": {
@@ -2765,6 +2787,8 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.transcripts",  # Recognize harness commands in Keep reviews.
             "compass_runtime.redaction",
             "compass_runtime.drift_evidence",
+            "compass_runtime.check_results",
+            "compass_runtime.record_text",
         },
         "compass_runtime.probe": {"compass_runtime.config"},
         "compass_runtime.records": {
@@ -2903,6 +2927,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.codex_holds",
             "compass_runtime.project_context",
             "compass_runtime.redaction",
+            "compass_runtime.record_text",
         },
         "compass_runtime.turns": {
             "compass_runtime.transcripts",  # Direct Codex scans check the rollout owner.
@@ -2938,6 +2963,59 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.session_source",
         },
         "compass_runtime.completion_claims": set(),
+        "compass_runtime.record_text": {
+            "compass_runtime.config",
+            "compass_runtime.observer",
+            "compass_runtime.records",
+            "compass_runtime.redaction",
+            "compass_runtime.transcripts",
+        },
+        "compass_runtime.shell_lexer": {
+            "compass_runtime.records",
+            "compass_runtime.redaction",
+        },
+        "compass_runtime.shell_checks": {
+            "compass_runtime.project_scripts",
+            "compass_runtime.reader_checks",
+            "compass_runtime.records",
+            "compass_runtime.redaction",
+            "compass_runtime.shell_lexer",
+        },
+        "compass_runtime.check_results": {
+            "compass_runtime.record_text",
+            "compass_runtime.records",
+            "compass_runtime.redaction",
+            "compass_runtime.shell_checks",
+            "compass_runtime.shell_lexer",
+        },
+        "compass_runtime.shell_calls": {
+            "compass_runtime.check_results",
+            # A recorded CI poll is bound to the folder's remote and the session's own pull request.
+            "compass_runtime.ci_read",
+            "compass_runtime.config",
+            "compass_runtime.git_status",
+            "compass_runtime.project_scripts",
+            "compass_runtime.records",
+            "compass_runtime.redaction",
+            "compass_runtime.shell_checks",
+            "compass_runtime.shell_lexer",
+        },
+        "compass_runtime.tool_entries": {
+            "compass_runtime.entry_numbers",
+            "compass_runtime.record_text",
+        },
+        "compass_runtime.tool_tally": {
+            "compass_runtime.check_results",
+            "compass_runtime.ci_read",
+            "compass_runtime.project_scripts",
+            "compass_runtime.record_text",
+            "compass_runtime.records",
+            "compass_runtime.redaction",
+            "compass_runtime.shell_calls",
+            "compass_runtime.shell_checks",
+            "compass_runtime.shell_lexer",
+            "compass_runtime.tool_entries",
+        },
     }
 
     @staticmethod

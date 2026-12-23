@@ -33,12 +33,12 @@ if TYPE_CHECKING:
 
 from compass_runtime import annotations as annotation_store
 from compass_runtime import (
+    check_results,
     drift_evidence,
     drift_view,
     events,
     focused_reading,
     observer,
-    project_context,
     reading,
     reading_route,
     records,
@@ -4557,7 +4557,7 @@ class AStoredExplanationHoldsTheCallsMaskedValuesMasked(unittest.TestCase):
         )
         self.assertEqual(
             "[output withheld: its masked values could not all be searched]",
-            project_context.TAIL_WITHHELD,
+            check_results.TAIL_WITHHELD,
         )
 
     def test_a_value_before_a_colon_is_stored_masked(self) -> None:

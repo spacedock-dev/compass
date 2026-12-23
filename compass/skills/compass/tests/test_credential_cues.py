@@ -9,7 +9,7 @@ import time
 import unittest
 from collections import Counter
 
-from compass_runtime import project_context, records
+from compass_runtime import check_results, records, shell_lexer
 from compass_runtime.redaction import flags, patterns, prose, rows
 from compass_runtime.redaction import words as redaction_words
 
@@ -54,7 +54,7 @@ class CredentialReaders(unittest.TestCase):
         answers = render_text(raw, 4096)
         for i, words in enumerate((raw.split(), argv or raw.split())):
             answers[f"words{i}"] = " ".join(redaction_words.mask_words(words))
-            answers[f"line{i}"] = project_context._command_line(words)
+            answers[f"line{i}"] = shell_lexer._command_line(words)
             answers[f"echo{i}"] = records.scrub_values(
                 "echo " + value, redaction_words.masked_values(words)
             )
@@ -282,7 +282,7 @@ class CredentialReaders(unittest.TestCase):
                 words = (prefix + operand).split()
                 output = "using " + operand
                 self.assertTrue(
-                    project_context._scrubbed_tail(output, redaction_words.masked_values(words))
+                    check_results._scrubbed_tail(output, redaction_words.masked_values(words))
                     == output
                 )
                 self.private(prefix + "--password " + VALUE)

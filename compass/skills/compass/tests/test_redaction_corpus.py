@@ -21,7 +21,15 @@ from typing import TYPE_CHECKING
 from unittest.mock import patch
 from urllib.parse import quote
 
-from compass_runtime import history, project_context, records, transcripts
+from compass_runtime import (
+    check_results,
+    history,
+    project_context,
+    records,
+    shell_calls,
+    shell_lexer,
+    transcripts,
+)
 from compass_runtime.annotations import direction_review
 from compass_runtime.plan import tracker_statuses
 from compass_runtime.redaction import flags as flag_masks
@@ -271,7 +279,7 @@ class ReaderOperands(unittest.TestCase):
             body = mark + r"\"" + "a" * size + mark
             raw = "pass\u200bword=" + body + separator + "Authorization: Basic\n" + login
             with self.subTest(separator=separator, size=size, mark=mark):
-                shown = project_context._scrubbed_tail(raw, [])
+                shown = check_results._scrubbed_tail(raw, [])
                 self.assertFalse(login in shown)
                 if mark == '"':
                     self.assertTrue(shown == patterns.SECRET_MARKER)
@@ -1101,11 +1109,11 @@ class CommandReaders(unittest.TestCase):
                 if word == "README.md"
                 else "curl -H 'X-Api-Key: " + value + "' "
             )
-            call = project_context._ShellCall(1.0, "/w", {"command": cmd + word})
+            call = shell_calls._ShellCall(1.0, "/w", {"command": cmd + word})
             part = call.parts[0]
             for shown in (
-                project_context._check_line(part.words, part.raw, results=call.redactions),
-                project_context._scrubbed_tail("See " + word, call.masked_values),
+                shell_lexer._check_line(part.words, part.raw, results=call.redactions),
+                check_results._scrubbed_tail("See " + word, call.masked_values),
             ):
                 with self.subTest(word=word):
                     self.assertTrue(word in shown)
@@ -1226,7 +1234,7 @@ class CommandReaders(unittest.TestCase):
         ):
             with self.subTest(case=i):
                 aliases = word_masks.masked_values(raw.split())
-                shown = project_context._scrubbed_tail(value + " " + echo, aliases)
+                shown = check_results._scrubbed_tail(value + " " + echo, aliases)
                 self.assertTrue(hidden(shown, parts))
 
     def test_readers_keep_unidentified_query_fields_and_opaque_routes_private(self) -> None:
@@ -1336,13 +1344,13 @@ class CommandReaders(unittest.TestCase):
 
     def test_readers_never_see_older_output_when_an_endpoint_query_is_hidden(self) -> None:
         _, value, parts = spelling("b00000")
-        long = parts[1] * (project_context.TOOL_REPORT_TAIL_CHARS // len(parts[1]) + 9)
+        long = parts[1] * (check_results.TOOL_REPORT_TAIL_CHARS // len(parts[1]) + 9)
         for query in ("?other=", "/a?lang=en&x="):
             raw = "Endpoint=https://example.org" + query + long + ";AccountKey=" + value
             none: list[str] = []
             for aliases in (none, word_masks.masked_values([raw])):
                 with self.subTest(query=query, aliases=bool(aliases)):
-                    shown = project_context._scrubbed_tail(parts[0] + " " + raw, aliases)
+                    shown = check_results._scrubbed_tail(parts[0] + " " + raw, aliases)
                     self.assertTrue(hidden(shown, parts))
 
     def test_readers_keep_the_next_line_after_a_split_operand_when_nothing_owes_it(self) -> None:
@@ -1427,7 +1435,7 @@ class CommandReaders(unittest.TestCase):
         # pushed out before the wider reading, for 1, 2, 3 and 5 characters,
         # without and with the command's own words.
         glued = ((8, 7, 6, 4), (8, 7, 5, 3))
-        limit = project_context.TOOL_REPORT_TAIL_CHARS
+        limit = check_results.TOOL_REPORT_TAIL_CHARS
         older = "".join(f"a{i:04d}" for i in range(60))
         for command, pushed in (
             ('- docker login -p"{} && river', glued),
@@ -1447,7 +1455,7 @@ class CommandReaders(unittest.TestCase):
                 line = command.replace("{}", "zqjxk"[:size])
                 aliases = word_masks.masked_values(line.split() if argv else [])
                 text = older + "\n" + line + "\n" + "x" * pad
-                shown = project_context._scrubbed_tail(text, aliases)
+                shown = check_results._scrubbed_tail(text, aliases)
                 # The cut can fall inside a marker.
                 kept = len(shown.partition("\n")[0].rpartition("D")[2])
                 with self.subTest(command=command, size=size, pad=pad, argv=argv):
@@ -1534,13 +1542,13 @@ class CommandReaders(unittest.TestCase):
             ["grep", "redis-cli", "-a", "README.md", "redis-cli", "-a", value],
             ["grep", "redis-cli", "-a", "README.md", "x", "redis-cli", "-a", value],
         ):
-            call = project_context._ShellCall(1.0, "/w", {"command": shlex.join(words)})
+            call = shell_calls._ShellCall(1.0, "/w", {"command": shlex.join(words)})
             part = call.parts[0]
             for shown in (
                 " ".join(word_masks.mask_words(words)),
                 records.scrub_values(value, word_masks.masked_values(words)),
-                project_context._check_line(part.words, part.raw, results=call.redactions),
-                project_context._scrubbed_tail(value, call.masked_values),
+                shell_lexer._check_line(part.words, part.raw, results=call.redactions),
+                check_results._scrubbed_tail(value, call.masked_values),
             ):
                 with self.subTest(words=words):
                     self.assertTrue(hidden(shown, parts))
@@ -1698,12 +1706,12 @@ class CommandReaders(unittest.TestCase):
                     # An unquoted ampersand would terminate the shell command.
                     join = shlex.quote(gap) if "&" in gap else gap
                     raw = "pytest --token" + join + quote_char + body + quote_char + " -q"
-                    call = project_context._ShellCall(1.0, "/w", {"command": raw})
+                    call = shell_calls._ShellCall(1.0, "/w", {"command": raw})
                     part = call.parts[0]
                     for shown in (
                         " ".join(word_masks.mask_words(list(part.raw))),
-                        project_context._check_line(part.words, part.raw, results=call.redactions),
-                        project_context._scrubbed_tail(body, call.masked_values),
+                        shell_lexer._check_line(part.words, part.raw, results=call.redactions),
+                        check_results._scrubbed_tail(body, call.masked_values),
                     ):
                         self.assertTrue(hidden(shown, parts))
 
@@ -1756,7 +1764,7 @@ class CommandReaders(unittest.TestCase):
                 shown = (
                     redaction_prose.mask_prose(raw, direction=True)
                     if "\n" in unit
-                    else project_context._scrubbed_tail(raw, [])
+                    else check_results._scrubbed_tail(raw, [])
                 )
                 elapsed.append(time.process_time() - start)
                 self.assertTrue(hidden(shown, parts))
@@ -2030,7 +2038,7 @@ class ReaderJoins(unittest.TestCase):
         for join, size in itertools.product(("\ufe0f", ", ", "\u3164"), (181, 520, 720)):
             raw = plant + " --token" + join + "x" * size + " done"
             for values in ([], ["unused"], ["done"]):
-                shown = project_context._scrubbed_tail(raw, values)
+                shown = check_results._scrubbed_tail(raw, values)
                 self.assertTrue(hidden(shown, parts))
 
     def test_request_cache_respects_boundaries_policies_and_returned_copies(self) -> None:
@@ -2092,9 +2100,9 @@ class ReaderJoins(unittest.TestCase):
             patch.object(recognition, "_recognize", wraps=recognition._recognize) as scan,
             patch.object(word_masks, "_recognize", scan),
         ):
-            call = project_context._ShellCall(1.0, "/w", {"command": raw})
+            call = shell_calls._ShellCall(1.0, "/w", {"command": raw})
             part = call.parts[0]
-            title = project_context._check_line(part.words, part.raw, results=call.redactions)
+            title = shell_lexer._check_line(part.words, part.raw, results=call.redactions)
             self.assertTrue(hidden(title, parts))
             self.assertEqual(sum(c.args[0] == raw for c in scan.call_args_list), 1)
 
@@ -2126,7 +2134,7 @@ class ReaderJoins(unittest.TestCase):
                 self.assertLess(sum(map(len, aliases)), len(raw) * 20)
                 for body in bodies:
                     for echo in (body, body.replace(comma, ",")):
-                        self.assertTrue(hidden(project_context._scrubbed_tail(echo, aliases), (b,)))
+                        self.assertTrue(hidden(check_results._scrubbed_tail(echo, aliases), (b,)))
         for join, sep, quote_char in (("\0", "/", ""), (",", ",", ""), ("\u200b", ",", '"')):
             raw = "cmd --token" + join + quote_char + a + sep + "--password" + join + c + quote_char
             aliases = word_masks.masked_values(raw.split())
@@ -2148,9 +2156,9 @@ class ReaderJoins(unittest.TestCase):
             words = raw.split()
             shown.extend(
                 (
-                    project_context._command_line(words),
-                    project_context._check_line(words),
-                    project_context._scrubbed_tail(word, word_masks.masked_values(words)),
+                    shell_lexer._command_line(words),
+                    shell_lexer._check_line(words),
+                    check_results._scrubbed_tail(word, word_masks.masked_values(words)),
                 )
             )
             return "".join(str(int(word in text)) for text in shown)
@@ -2222,13 +2230,13 @@ class ReaderJoins(unittest.TestCase):
     def test_output_retains_the_independent_command_scrub(self) -> None:
         _, plant, parts = spelling("b00000")
         label = "Authorization:"
-        call = project_context._ShellCall(1.0, "/w", {"command": "pytest --password " + label})
+        call = shell_calls._ShellCall(1.0, "/w", {"command": "pytest --password " + label})
         for tag, padding in itertools.product(("<b>", "<!-- x -->"), (0, 179, 180, 181)):
             raw = (
                 "x" * padding + " Use --token\ufe0f" + tag + " " + label + "\r\n" + plant + " times"
             )
             for values in ([label], call.masked_values, [label, label[:-1], plant[:6]]):
-                self.assertTrue(hidden(project_context._scrubbed_tail(raw, values), parts))
+                self.assertTrue(hidden(check_results._scrubbed_tail(raw, values), parts))
 
     def test_output_keeps_fragments_private_when_command_aliases_change(self) -> None:
         # Each template varies the command-derived aliases as well as the scrubbed line.
@@ -2257,7 +2265,7 @@ class ReaderJoins(unittest.TestCase):
             except ValueError:
                 words = raw.split()
             values = word_masks.masked_values(words)
-            tail = project_context._scrubbed_tail(raw, values)
+            tail = check_results._scrubbed_tail(raw, values)
             self.assertTrue(hidden(tail, tuple(fragments)), i)
 
     def test_published_titles_keep_the_joined_cue(self) -> None:
@@ -2279,9 +2287,9 @@ class ReaderJoins(unittest.TestCase):
             ("pytest", "env pytest", "sudo pytest"), cues, (0, 511, 512, 513, 520)
         ):
             raw = " ".join((launch, cue, "x" * size + plant))
-            call = project_context._ShellCall(1.0, "/w", {"command": raw})
+            call = shell_calls._ShellCall(1.0, "/w", {"command": raw})
             part = call.parts[0]
-            for publish in (project_context._check_line, project_context._command_line):
+            for publish in (shell_lexer._check_line, shell_lexer._command_line):
                 title = publish(part.words, part.raw, results=call.redactions)
                 for shown in (title, rows.redact_secrets(title)):
                     self.assertTrue(hidden(shown, parts), (launch, cues.index(cue), size))
@@ -2295,7 +2303,7 @@ class ReaderJoins(unittest.TestCase):
             with self.subTest(surface=surface):
                 self.assertTrue(hidden(shown, parts))
         words = raw.split()
-        self.assertFalse(any(part in project_context._command_line(words) for part in parts))
+        self.assertFalse(any(part in shell_lexer._command_line(words) for part in parts))
 
     def test_a_reader_keeps_joined_words_beside_invisible_flag_joins(self) -> None:
         neighbour = "👩\u200d💻 x\u200cy"
@@ -2362,7 +2370,7 @@ class ReaderJoins(unittest.TestCase):
             (
                 *render_text(raw, 4096).values(),
                 " ".join(word_masks.mask_words(words)),
-                project_context._command_line(words),
+                shell_lexer._command_line(words),
                 records.scrub_values("echo " + needle, word_masks.masked_values(words)),
             )
         ):
@@ -2516,7 +2524,7 @@ class ReaderJoins(unittest.TestCase):
                 output.redact_output(raw, raw, results=result),
                 " ".join(word_masks.mask_words(words, results=result)),
                 records.scrub_values(plant, word_masks.masked_values(words, results=result)),
-                project_context._command_line(words, results=result),
+                shell_lexer._command_line(words, results=result),
             ):
                 self.assertTrue(hidden(shown, parts))
             counts = Counter(call.args[0] for call in scan.call_args_list)
@@ -3121,7 +3129,7 @@ class CorpusTest(unittest.TestCase):
                 self.assertTrue(
                     hidden(rows.redact_title(words, word_masks.mask_words(words), 4096), parts)
                 )
-                for show in (records.scrub_values, project_context._scrubbed_tail):
+                for show in (records.scrub_values, check_results._scrubbed_tail):
                     result = show("Before " + "!".join(sequence) + " Done.", values)
                     self.assertTrue(hidden(result, parts))
                     self.assertTrue("Before" in result and "Done." in result)
@@ -3139,7 +3147,7 @@ class CorpusTest(unittest.TestCase):
                 self.assertTrue(value in values and other in values)
                 for prefix in ("", escape):
                     echo = "Before " + prefix + value + chr(27) + "[0m Done."
-                    for show in (records.scrub_values, project_context._scrubbed_tail):
+                    for show in (records.scrub_values, check_results._scrubbed_tail):
                         result = show(echo, values)
                         self.assertTrue(hidden(result, parts))
                         self.assertTrue("Before" in result and "Done." in result)
@@ -3422,7 +3430,7 @@ def check_output_windows() -> None:
         operand = parts[1] * size
         for key, echoes in itertools.product(("AccountKey", "SharedAccessKey"), ([], [parts[0]])):
             raw = key + "=" + operand + "==; " + " ".join(echoes)
-            shown = project_context._scrubbed_tail(raw, echoes)
+            shown = check_results._scrubbed_tail(raw, echoes)
             if key not in shown or not hidden(shown, parts[1:2]):
                 raise AssertionError("A single scalar lost its label")
         for prefix, tail in (
@@ -3431,20 +3439,20 @@ def check_output_windows() -> None:
             ("AccountKey=" + parts[0] + " ", " Authorization: Bearer " + parts[1]),
         ):
             raw = value + " " + prefix + operand + tail
-            if not hidden(project_context._scrubbed_tail(raw, []), parts[:1]):
+            if not hidden(check_results._scrubbed_tail(raw, []), parts[:1]):
                 raise AssertionError("Clipped output became visible")
         for flag in ("--service-key", "--client-secret"):
-            call = project_context._ShellCall(
+            call = shell_calls._ShellCall(
                 1.0, "/w", {"command": "pytest " + flag + "=\t" + operand}
             )
             aliases = call.masked_values
             if operand in aliases.earlier or not hidden(
-                project_context._scrubbed_tail(value + " " + operand, aliases), parts
+                check_results._scrubbed_tail(value + " " + operand, aliases), parts
             ):
                 raise AssertionError("Echo changed the earlier cut")
     for selector in ("\ufe0f", "\u200b"):
         raw = "--passwd" + selector + ' 6"' + value + "`sshpass -p \x00" + value[0]
-        if not hidden(project_context._scrubbed_tail(raw, []), parts):
+        if not hidden(check_results._scrubbed_tail(raw, []), parts):
             raise AssertionError("Overlapping login masks exposed output")
 
 
@@ -3460,15 +3468,15 @@ def check_shell_arguments() -> None:
         ):
             body = gap.join(parts)
             command = "pytest " + flag + join + shlex.quote(body) + " -q"
-            call = project_context._ShellCall(1.0, "/w", {"command": command})
+            call = shell_calls._ShellCall(1.0, "/w", {"command": command})
             part = call.parts[0]
             words = list(part.raw)
             if not any(word.endswith(body) for word in words):
                 raise AssertionError("Shell split a quoted argument")
             for shown in (
                 " ".join(word_masks.mask_words(words)),
-                project_context._check_line(part.words, part.raw, results=call.redactions),
-                project_context._scrubbed_tail(body + " -q", call.masked_values),
+                shell_lexer._check_line(part.words, part.raw, results=call.redactions),
+                check_results._scrubbed_tail(body + " -q", call.masked_values),
                 records.scrub_values(body + " -q", word_masks.masked_values(words)),
             ):
                 if not hidden(shown, parts) or "-q" not in shown:

@@ -338,7 +338,9 @@ def _cut(source: str, until: float, into: str) -> str:
     A call made before the cut whose result arrived after it then reads as no
     recorded result, which is what the session showed at that moment.
     """
-    _config, project_context, _levels = _runtime()
+    _runtime()
+    from compass_runtime import record_text  # noqa: PLC0415
+
     path = os.path.join(into, "cut.jsonl")
     with (
         open(source, encoding="utf-8", errors="replace") as reader,
@@ -351,7 +353,7 @@ def _cut(source: str, until: float, into: str) -> str:
                 continue
             if not isinstance(record, dict):
                 continue
-            at = project_context._record_timestamp(record)  # noqa: SLF001 - the scan's own clock
+            at = record_text._record_timestamp(record)  # noqa: SLF001 - the scan's own clock
             if at is not None and at <= until:
                 writer.write(line if line.endswith("\n") else line + "\n")
     return path

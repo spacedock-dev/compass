@@ -32,7 +32,7 @@ from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any, ClassVar, Final
 from unittest import mock
 
-from compass_runtime import project_context, quota, records
+from compass_runtime import check_results, quota, records
 from compass_runtime.annotations import direction_review
 from compass_runtime.redaction import headers, recognition, rows, view
 from compass_runtime.redaction import patterns as redaction_patterns
@@ -3485,7 +3485,7 @@ class IndexedScrubMatchesRegexScrubTest(unittest.TestCase):
             for echo in (value, body):
                 text = "posting to " + echo + " ok"
                 self.assertTrue(
-                    project_context._scrubbed_tail(text, values)
+                    check_results._scrubbed_tail(text, values)
                     == "posting to " + redaction_patterns.SECRET_MARKER + " ok"
                 )
                 for prose in (True, False):

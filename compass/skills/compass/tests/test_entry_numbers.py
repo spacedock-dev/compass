@@ -13,7 +13,14 @@ from types import SimpleNamespace
 from typing import Any
 from unittest import mock
 
-from compass_runtime import entry_numbers, focused_context, observer, project_context, record_pages
+from compass_runtime import (
+    check_results,
+    entry_numbers,
+    focused_context,
+    observer,
+    record_pages,
+    tool_tally,
+)
 from compass_runtime.state import build_runtime_state
 
 from .test_claude_checks import SHORT, ClaudeChecksTestCase, Transcript
@@ -330,10 +337,10 @@ class ToolPositionTest(EntryNumbersTestCase):
         self.assertEqual((1, 1), self.positions()["pytest"])
 
     def test_the_reader_gets_no_guess_for_writes_tied_across_streams(self) -> None:
-        tally = project_context._ToolReportTally({}, str(self.cwd))
+        tally = tool_tally._ToolReportTally({}, str(self.cwd))
         index = entry_numbers.MessageIndex("claude", SHORT)
         for path, worker in (("zeta", ""), ("alpha", "worker")):
-            tally.results[path] = project_context._Result({"is_error": False}, 11)
+            tally.results[path] = check_results._Result({"is_error": False}, 11)
             tally.add(10, str(self.cwd), path, "Write", {"file_path": self.file(path)}, worker)
         rows = tally.entries(SHORT, index)
         self.assertEqual(2, len(rows))

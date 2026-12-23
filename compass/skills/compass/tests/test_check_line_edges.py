@@ -7,7 +7,14 @@ import shlex
 from typing import SupportsIndex, overload
 from unittest import mock
 
-from compass_runtime import project_context, reading, records
+from compass_runtime import (
+    check_results,
+    project_context,
+    reading,
+    records,
+    shell_calls,
+    shell_lexer,
+)
 from compass_runtime.redaction import patterns
 
 from .test_check_line_parser import CheckLineTestCase
@@ -114,7 +121,7 @@ class SafeCommonSubstitutionFormsTest(CheckLineTestCase):
     def test_a_long_read_only_gh_api_command_visits_arguments_linearly(self) -> None:
         args = ["repos/example/repo", *(["--silent"] * 2_000)]
         visits = [0]
-        self.assertTrue(project_context._gh_api_reads_only(_CountedArguments(args, visits)))
+        self.assertTrue(shell_calls._gh_api_reads_only(_CountedArguments(args, visits)))
         self.assertLess(visits[0], 6 * len(args))
 
         self.session.bash("pytest", "1 passed", is_error=False)
@@ -237,7 +244,7 @@ def scheme_cases() -> list[tuple[list[str], str]]:
 class CallWideNamedTailMaskingTest(CheckLineTestCase):
     def test_check_preserves_scheme_values(self) -> None:
         for words, fragment in scheme_cases():
-            self.assertFalse(fragment in project_context._check_line(words))
+            self.assertFalse(fragment in shell_lexer._check_line(words))
 
     def test_all_segments_assignments_and_wrappers_mask_their_named_values_in_prompt_tails(
         self,
@@ -422,7 +429,7 @@ class CoordinatedSecurityCorrectionTest(_SelectedPromptTestCase):
         self.assertIs(False, checks[0]["changed_after"])
         self.assertNotIn(placeholder, text)
         self.assert_selected_prompt_omits(placeholder)
-        call = project_context._ShellCall(
+        call = shell_calls._ShellCall(
             0, str(self.cwd), {"command": "pytest; echo $(( TOKEN=" + placeholder + " + 1 ))"}
         )
         self.assertNotIn(placeholder, call.masked_values)
@@ -503,7 +510,7 @@ class ArithmeticQuoteCorrectionTest(_SelectedPromptTestCase):
                 _text, checks, _scan = self.published()
                 self.assertEqual(1, len(checks))
                 self.assertIs(changing, checks[0]["changed_after"])
-                call = project_context._ShellCall(0, str(self.cwd), {"command": command})
+                call = shell_calls._ShellCall(0, str(self.cwd), {"command": command})
                 self.assertEqual(set(), call.masked_values)
 
     def test_double_quoted_arithmetic_executable_masks_remain_private(self) -> None:
@@ -696,7 +703,7 @@ class ATailThatCannotBeSearchedIsWithheldWhole(_SelectedPromptTestCase):
         prompt, _selection = reading.build_prompt(
             self.ledger, goal="Keep synthetic checks correct", max_bytes=65536
         )
-        self.assertIn(project_context.TAIL_WITHHELD, prompt)
+        self.assertIn(check_results.TAIL_WITHHELD, prompt)
         self.assertNotIn(value, prompt)
         self.assertNotIn("SYNTHETICUNSEARCHED", prompt)
 

@@ -31,6 +31,7 @@ from compass_runtime import (
     project_context,
     reading,
     reading_evidence,
+    record_text,
 )
 
 from . import test_direction_adoption as adoption
@@ -176,7 +177,7 @@ class AMessageAbsorbedMidTurnIsALaterDirectionTest(_Case):
         (event,) = [e for e in self.events() if e["title"] == MID_TURN]
         # Typed at 100 s and absorbed at 160 s: the reader's own time is the first.
         self.assertEqual(START.timestamp() + 100, event["at"])
-        self.assertEqual(MID_TURN, event[project_context.READER_WORDS_FIELD])
+        self.assertEqual(MID_TURN, event[record_text.READER_WORDS_FIELD])
         self.assertEqual(observer.MID_TURN_SOURCE, event["source"])
 
     def test_the_collected_fact_is_the_readers_and_counts_as_a_later_direction(self) -> None:
@@ -245,7 +246,7 @@ class AMessageAbsorbedMidTurnIsALaterDirectionTest(_Case):
         ]
         self.session.queued(blocks, typed=100, absorbed=160, queue_text=IMAGE_TEXT)
         (event,) = [e for e in self.events() if e["title"] == IMAGE_TEXT]
-        self.assertEqual(IMAGE_TEXT, event[project_context.READER_WORDS_FIELD])
+        self.assertEqual(IMAGE_TEXT, event[record_text.READER_WORDS_FIELD])
         self.assertNotIn(IMAGE_DATA, repr(event))
 
     def test_the_whole_text_of_the_direction_is_readable_for_review(self) -> None:
@@ -261,7 +262,7 @@ class AMessageAbsorbedMidTurnIsALaterDirectionTest(_Case):
 
     def test_a_credential_in_the_message_is_masked_as_in_any_other(self) -> None:
         self.session.queued("Use AKIAIOSFODNN7EXAMPLE for the upload.", typed=100, absorbed=160)
-        words = [e[project_context.READER_WORDS_FIELD] for e in self.events()]
+        words = [e[record_text.READER_WORDS_FIELD] for e in self.events()]
         self.assertFalse(any("AKIAIOSFODNN7EXAMPLE"[:12] in w for w in words))
 
 
@@ -270,7 +271,7 @@ class AnAnswerToTheAgentsQuestionIsTheReadersDirectionTest(_Case):
         self.answer({QUESTION: ANSWER})
         events = [e for e in self.events() if e["title"] != FIRST]
         (event,) = events
-        self.assertEqual(f"Provenance: {ANSWER}", event[project_context.READER_WORDS_FIELD])
+        self.assertEqual(f"Provenance: {ANSWER}", event[record_text.READER_WORDS_FIELD])
         self.assertEqual(observer.ANSWER_SOURCE, event["source"])
         self.assertGreater(event["at"], START.timestamp())
 
@@ -305,14 +306,14 @@ class AnAnswerToTheAgentsQuestionIsTheReadersDirectionTest(_Case):
     def test_several_questions_are_each_an_answer_in_one_direction(self) -> None:
         self.answer({OTHER_QUESTION: OTHER_ANSWER, QUESTION: ANSWER})
         (event,) = [e for e in self.events() if e["title"] != FIRST]
-        words = event[project_context.READER_WORDS_FIELD]
+        words = event[record_text.READER_WORDS_FIELD]
         self.assertIn(OTHER_ANSWER, words)
         self.assertIn(ANSWER, words)
 
     def test_a_note_the_reader_attached_is_their_words_too(self) -> None:
         self.answer({QUESTION: ANSWER}, {QUESTION: {"notes": NOTE}})
         (event,) = [e for e in self.events() if e["title"] != FIRST]
-        self.assertIn(NOTE, event[project_context.READER_WORDS_FIELD])
+        self.assertIn(NOTE, event[record_text.READER_WORDS_FIELD])
 
     def test_a_preview_the_agent_wrote_is_not(self) -> None:
         self.answer({QUESTION: ANSWER}, {QUESTION: {"preview": "AGENT-AUTHORED-PREVIEW"}})
@@ -336,7 +337,7 @@ class AnAnswerToTheAgentsQuestionIsTheReadersDirectionTest(_Case):
     def test_an_answer_collected_as_the_board_does_is_a_person_fact(self) -> None:
         self.answer({QUESTION: ANSWER})
         facts = self.person_facts()
-        (fact,) = [f for f in facts if ANSWER in f.get(project_context.READER_WORDS_FIELD, "")]
+        (fact,) = [f for f in facts if ANSWER in f.get(record_text.READER_WORDS_FIELD, "")]
         self.assertEqual(reading.AUTHOR_PERSON, reading.author_of(fact))
         self.assertEqual(1, len([f for f in facts if f["summary"] != FIRST]))
 
@@ -346,7 +347,7 @@ class AnAnswerToTheAgentsQuestionIsTheReadersDirectionTest(_Case):
         # the reader's mouth.
         self.answer({QUESTION: RECOMMENDED})
         (event,) = [e for e in self.events() if e["title"] != FIRST]
-        self.assertEqual(f"Provenance: {CHOSEN}", event[project_context.READER_WORDS_FIELD])
+        self.assertEqual(f"Provenance: {CHOSEN}", event[record_text.READER_WORDS_FIELD])
         self.assertEqual(f"Provenance: {CHOSEN}", event["title"])
         self.assertNotIn("Recommended", repr(event))
 
@@ -354,7 +355,7 @@ class AnAnswerToTheAgentsQuestionIsTheReadersDirectionTest(_Case):
         self.answer({QUESTION: [RECOMMENDED, "Per-file sheets"]})
         (event,) = [e for e in self.events() if e["title"] != FIRST]
         self.assertEqual(
-            f"Provenance: {CHOSEN}, Per-file sheets", event[project_context.READER_WORDS_FIELD]
+            f"Provenance: {CHOSEN}, Per-file sheets", event[record_text.READER_WORDS_FIELD]
         )
 
     def test_the_marker_goes_from_every_choice_of_a_comma_joined_answer(self) -> None:
@@ -364,7 +365,7 @@ class AnAnswerToTheAgentsQuestionIsTheReadersDirectionTest(_Case):
         (event,) = [e for e in self.events() if e["title"] != FIRST]
         self.assertEqual(
             f"Provenance: {CHOSEN}, Per-file sheets, Both",
-            event[project_context.READER_WORDS_FIELD],
+            event[record_text.READER_WORDS_FIELD],
         )
         self.assertNotIn("Recommended", repr(event))
 
@@ -383,7 +384,7 @@ class AnAnswerToTheAgentsQuestionIsTheReadersDirectionTest(_Case):
     ) -> None:
         self.answer({QUESTION: "Recommended reading first, then the rest"})
         (event,) = [e for e in self.events() if e["title"] != FIRST]
-        self.assertIn("Recommended reading first", event[project_context.READER_WORDS_FIELD])
+        self.assertIn("Recommended reading first", event[record_text.READER_WORDS_FIELD])
 
     def test_an_answer_that_was_only_the_marker_is_no_answer(self) -> None:
         self.answer({QUESTION: "(Recommended)"})
@@ -650,7 +651,7 @@ class TheStoryReadsWhatTheCollectorPublishesTest(_Case):
     def test_the_answer_it_publishes_has_no_marker_and_no_whole_words(self) -> None:
         answer = self.collected()["answer"]
         self.assertEqual(f"Ruling: {CHOSEN}", answer["summary"])
-        self.assertNotIn(project_context.READER_WORDS_FIELD, answer)
+        self.assertNotIn(record_text.READER_WORDS_FIELD, answer)
 
 
 class AMidTurnMessageNeverMovesTheGoalTest(_Case):

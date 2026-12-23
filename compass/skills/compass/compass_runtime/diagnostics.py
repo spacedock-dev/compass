@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Any
 
 from compass_runtime import config as runtime_config
 from compass_runtime import io as runtime_io
-from compass_runtime import project_context, project_scripts, reader_checks, tripwires
+from compass_runtime import project_scripts, reader_checks, shell_checks, tripwires
 from compass_runtime.plan import markdown as plan_markdown
 from compass_runtime.plan import readers as plan_readers
 from compass_runtime.plan import settings as plan_settings
@@ -282,7 +282,7 @@ def diagnose(application: Application) -> dict[str, Any]:
         "project_scripts": project_scripts.problems(config.home),
         # The reader's own list of check commands: where it is, whether it could be read, and each
         # entry that was ignored with its program and why. Never an argument or a path.
-        "reader_checks": reader_checks.report(config, project_context.listed_entry_refusal),
+        "reader_checks": reader_checks.report(config, shell_checks.listed_entry_refusal),
         "plan": _plan_report(state),
         "stores": {
             key: {

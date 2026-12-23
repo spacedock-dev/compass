@@ -24,6 +24,7 @@ from typing import Any, cast
 from unittest import mock
 
 from compass_runtime import (
+    check_results,
     ci_read,
     drift_view,
     git_status,
@@ -33,6 +34,8 @@ from compass_runtime import (
     reading,
     records,
     semantic_history,
+    shell_checks,
+    tool_entries,
 )
 from compass_runtime.config import build_runtime_config
 from compass_runtime.redaction import patterns
@@ -470,7 +473,7 @@ class WhatAReaderSeesOfTheChecksASessionRan(ClaudeChecksTestCase):
             (["pnpm", "dev"], False),
         ):
             with self.subTest(words=words):
-                self.assertIs(is_check, project_context._is_check(words))
+                self.assertIs(is_check, shell_checks._is_check(words))
 
     def test_a_lone_pnpm_shorthand_call_reads_its_summary_like_the_exec_form(self) -> None:
         output = "Test Files  1 failed (1)\n     Tests  2 failed | 5 passed (7)"
@@ -1016,7 +1019,7 @@ class WhatAReadingMayCarryOfACheckAtThePress(WhereTheChecksGoOnceCollected):
         self.session.save(self.path)
         tails = project_context.claude_check_tails(self.config, str(self.path))
         self.assertEqual([last], list(tails))
-        self.assertLessEqual(len(tails[last]), project_context.TOOL_REPORT_TAIL_CHARS)
+        self.assertLessEqual(len(tails[last]), check_results.TOOL_REPORT_TAIL_CHARS)
         self.assertTrue(tails[last].endswith("5 passed"))
         self.assertNotIn(FAKE_KEY, tails[last])
 
@@ -1712,8 +1715,8 @@ class TheClosedListIsTheDocumentsList(ClaudeChecksTestCase):
         self.assertGreater(len(runners), 60)
         for runner in runners:
             with self.subTest(runner=runner):
-                words = project_context._strip_runner_prefix(runner.split())
-                self.assertTrue(project_context._is_check(words), runner)
+                words = shell_checks._strip_runner_prefix(runner.split())
+                self.assertTrue(shell_checks._is_check(words), runner)
 
     def closed_lists(self) -> str:
         text = self.DOC.read_text(encoding="utf-8")
@@ -1735,7 +1738,7 @@ class TheClosedListIsTheDocumentsList(ClaudeChecksTestCase):
         for wrapper in [*wrappers, "rtk proxy"]:
             with self.subTest(wrapper=wrapper):
                 words = [*re.sub(r"\bN\b", "60", wrapper).split(), "pytest", "-q"]
-                self.assertEqual(["pytest", "-q"], project_context._strip_runner_prefix(words))
+                self.assertEqual(["pytest", "-q"], shell_checks._strip_runner_prefix(words))
 
     def shell_options(self) -> tuple[list[str], list[str]]:
         """The closed option set, parsed from amendment item 3: its letters and
@@ -1892,7 +1895,7 @@ class WhatTheVerifierFoundAfterTheFirstRound(ClaudeChecksTestCase):
 class ThePressCarriesTheValuesACallMasked(ClaudeChecksTestCase):
     """The press reads every masked value of the session, check or not."""
 
-    def press(self) -> project_context.PressChecks:
+    def press(self) -> tool_entries.PressChecks:
         self.session.save(self.path)
         return project_context.claude_check_press(self.config, str(self.path))
 
@@ -1918,7 +1921,7 @@ class ThePressCarriesTheValuesACallMasked(ClaudeChecksTestCase):
     def test_past_the_bound_the_newest_values_stay_and_the_press_says_the_scrub_is_partial(
         self,
     ) -> None:
-        with mock.patch.object(project_context, "MASKED_VALUES_MAX", 3):
+        with mock.patch.object(tool_entries, "MASKED_VALUES_MAX", 3):
             for index in range(5):
                 self.session.bash(f"curl -u alice:FakePass{index}9 https://x.example", "ok")
             press = self.press()
@@ -1967,7 +1970,7 @@ class ThePressCarriesTheValuesACallMasked(ClaudeChecksTestCase):
         self.assertFalse(press.masked_values_partial)
 
     def test_a_session_within_the_bound_is_not_partial(self) -> None:
-        with mock.patch.object(project_context, "MASKED_VALUES_MAX", 3):
+        with mock.patch.object(tool_entries, "MASKED_VALUES_MAX", 3):
             for index in range(3):
                 self.session.bash(f"curl -u alice:FakePass{index}9 https://x.example", "ok")
             press = self.press()
@@ -1980,7 +1983,7 @@ class ThePressCarriesTheValuesACallMasked(ClaudeChecksTestCase):
         checks = "pytest -q && ruff check . && mypy . && npm test && make deploy"
         self.session.bash(f"PASSWORD=FakePass19 {checks}", "+ FakePass19\n3 passed", is_error=False)
         with mock.patch.object(
-            project_context, "_scrubbed_tail", wraps=project_context._scrubbed_tail
+            check_results, "_scrubbed_tail", wraps=check_results._scrubbed_tail
         ) as scrubbed:
             entries, _scan = self.read()
         self.assertGreaterEqual(len([e for e in entries if e["subject"] == "check"]), 4)
@@ -1997,7 +2000,7 @@ class ThePressCarriesTheValuesACallMasked(ClaudeChecksTestCase):
     def test_a_second_collection_of_an_unchanged_session_scrubs_no_tail(self) -> None:
         # Past 85 value sets: Python's regex cache holds 512 patterns and each set compiles six, so
         # a refresh that scrubbed again recompiled all of them. Held across collections instead.
-        project_context._scrubbed_tails.clear()
+        check_results._scrubbed_tails.clear()
         self._calls(90)
         with mock.patch.object(records, "scrub", wraps=records.scrub) as scrubbed:
             first, _scan = self.read()
@@ -2012,7 +2015,7 @@ class ThePressCarriesTheValuesACallMasked(ClaudeChecksTestCase):
         self.assertEqual(first, second)
 
     def test_a_call_whose_masked_values_changed_is_scrubbed_again(self) -> None:
-        project_context._scrubbed_tails.clear()
+        check_results._scrubbed_tails.clear()
         self._calls(5)
         self.read()
         self._calls(5, changed=3)
@@ -2022,22 +2025,22 @@ class ThePressCarriesTheValuesACallMasked(ClaudeChecksTestCase):
         self.assertNotIn("FakeOther003z", json.dumps(entries))
 
     def test_the_same_output_under_other_values_is_not_read_from_the_cache(self) -> None:
-        project_context._scrubbed_tails.clear()
+        check_results._scrubbed_tails.clear()
         text = "+ FakeAlpha99 FakeBeta99"
-        alpha = project_context._scrubbed_tail(text, ["FakeAlpha99"])
-        beta = project_context._scrubbed_tail(text, ["FakeBeta99"])
+        alpha = check_results._scrubbed_tail(text, ["FakeAlpha99"])
+        beta = check_results._scrubbed_tail(text, ["FakeBeta99"])
         self.assertNotEqual(alpha, beta)
-        self.assertEqual(alpha, project_context._scrubbed_tail(text, ["FakeAlpha99"]))
+        self.assertEqual(alpha, check_results._scrubbed_tail(text, ["FakeAlpha99"]))
         self.assertIn("FakeBeta99", alpha)
         self.assertIn("FakeAlpha99", beta)
 
     def test_the_tail_cache_is_bounded_and_holds_no_value(self) -> None:
-        project_context._scrubbed_tails.clear()
-        limit = project_context.SCRUBBED_TAILS_MAX
+        check_results._scrubbed_tails.clear()
+        limit = check_results.SCRUBBED_TAILS_MAX
         for index in range(limit + 10):
-            project_context._scrubbed_tail(f"out {index}", [f"FakeBound{index:06d}"])
-        self.assertEqual(limit, len(project_context._scrubbed_tails))
-        for key in project_context._scrubbed_tails:
+            check_results._scrubbed_tail(f"out {index}", [f"FakeBound{index:06d}"])
+        self.assertEqual(limit, len(check_results._scrubbed_tails))
+        for key in check_results._scrubbed_tails:
             self.assertNotIn("FakeBound", repr(key))
 
     def test_a_checks_trailer_free_tail_and_a_commands_raw_tail_are_kept_apart(self) -> None:
@@ -2045,14 +2048,14 @@ class ThePressCarriesTheValuesACallMasked(ClaudeChecksTestCase):
         # one scrub per distinct text, never one text standing in for the other.
         tails: dict[str, str] = {}
         raw = "SYNTHETICOUT 1 passed\nShell cwd was reset to /work"
-        stripped = project_context._without_trailer(raw)
+        stripped = check_results._without_trailer(raw)
         with mock.patch.object(
-            project_context, "_scrubbed_tail", wraps=project_context._scrubbed_tail
+            check_results, "_scrubbed_tail", wraps=check_results._scrubbed_tail
         ) as scrubbed:
             for text in (stripped, raw, stripped, raw):
-                project_context._call_tail(tails, text, ())
+                check_results._call_tail(tails, text, ())
         self.assertEqual(2, scrubbed.call_count)
-        self.assertEqual(project_context._scrubbed_tail(raw, ()), tails[raw])
+        self.assertEqual(check_results._scrubbed_tail(raw, ()), tails[raw])
         self.assertNotEqual(tails[raw], tails[stripped])
 
     def test_a_session_that_masked_nothing_carries_nothing(self) -> None:
@@ -2104,7 +2107,7 @@ class ACheckFrozenAtAMomentIsTheCheckAsItStoodThen(ClaudeChecksTestCase):
     from the transcript as it stood at the capture instead.
     """
 
-    def freeze(self, seconds: int) -> tuple[list[dict[str, Any]], project_context.PressChecks]:
+    def freeze(self, seconds: int) -> tuple[list[dict[str, Any]], tool_entries.PressChecks]:
         self.session.save(self.path)
         until = (START + dt.timedelta(seconds=seconds)).timestamp()
         return project_context.frozen_claude_checks(self.config, str(self.path), SID, until=until)
@@ -2715,7 +2718,7 @@ class WhatTheLastLineOfACheckSaysWhenOtherCommandsPrintToo(ClaudeChecksTestCase)
     def test_a_storybook_runner_has_no_summary_row_and_reads_the_flag_alone(self) -> None:
         for command in ("storybook test", "test-storybook", "pnpm test:stories"):
             with self.subTest(command=command):
-                self.assertEqual("", project_context._summary_runner(command.split()))
+                self.assertEqual("", check_results._summary_runner(command.split()))
                 self.setUp()
                 self.assertEqual(
                     "not-recorded", self.result_of(f"echo a; {command}", "Tests  5 passed (5)")
@@ -2773,17 +2776,17 @@ class WhatTheLastLineOfACheckSaysWhenOtherCommandsPrintToo(ClaudeChecksTestCase)
 
     def test_a_line_of_repeated_counts_is_read_in_bounded_time(self) -> None:
         line = "      Tests  " + "1 a1 " * 3000
-        self.assertEqual("", project_context._last_line_summary(["vitest", "run"], line))
+        self.assertEqual("", check_results._last_line_summary(["vitest", "run"], line))
 
     def test_a_cancelled_node_test_after_fail_zero_is_never_a_pass(self) -> None:
-        info = project_context._INFO
+        info = check_results._INFO
         for cancelled, expected in (("1", ""), ("0", "passed")):
             text = (
                 f"{info} pass 4\n{info} fail 0\n{info} cancelled {cancelled}\n{info} duration_ms 12"
             )
             with self.subTest(cancelled=cancelled):
                 self.assertEqual(
-                    expected, project_context._last_line_summary(["node", "--test"], text)
+                    expected, check_results._last_line_summary(["node", "--test"], text)
                 )
 
     def test_an_rtk_wrapped_check_stays_flag_only(self) -> None:
@@ -2862,9 +2865,7 @@ class EveryWithheldResultNamesItsReason(ClaudeChecksTestCase):
                 self.session.result(self.session.call("Bash", {"command": command}), output)
                 for check in self.checks():
                     self.assertEqual("not-recorded", check["result"])
-                    self.assertIn(
-                        check["result_reason"], project_context.CHECK_NOT_RECORDED_REASONS
-                    )
+                    self.assertIn(check["result_reason"], tool_entries.CHECK_NOT_RECORDED_REASONS)
 
 
 class TheBiomeStorybookAndGradleRunnersAreChecks(ClaudeChecksTestCase):
@@ -2939,7 +2940,7 @@ class TheBiomeStorybookAndGradleRunnersAreChecks(ClaudeChecksTestCase):
             "pnpm run test:stories --update",
         ):
             with self.subTest(command=command):
-                self.assertTrue(project_context._is_fixer(command.split()))
+                self.assertTrue(shell_checks._is_fixer(command.split()))
 
     def test_the_read_only_spellings_are_not_fixers(self) -> None:
         for command in (
@@ -2952,7 +2953,7 @@ class TheBiomeStorybookAndGradleRunnersAreChecks(ClaudeChecksTestCase):
             "curl -u me host",
         ):
             with self.subTest(command=command):
-                self.assertFalse(project_context._is_fixer(command.split()))
+                self.assertFalse(shell_checks._is_fixer(command.split()))
 
     def test_a_fixer_run_ages_an_earlier_pass(self) -> None:
         for later in ("biome check --write .", "biome format --write .", "storybook test -u"):

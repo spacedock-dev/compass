@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Any
 from unittest import mock
 
-from compass_runtime import ci_read, live_estimate
+from compass_runtime import check_results, ci_read, live_estimate, tool_entries, tool_tally
 from compass_runtime import project_context as pc
 
 from .test_claude_checks import Transcript
@@ -75,7 +75,7 @@ class _Binding:
         return "", ""
 
 
-class FullListing(pc._ToolReportTally):
+class FullListing(tool_tally._ToolReportTally):
     """The oracle: every listing built from nothing, as the tally listed before it cached.
 
     No entry outlives the ranking that built it, the latest run of a history is the plain `max`
@@ -117,12 +117,12 @@ class FullListing(pc._ToolReportTally):
 class _Session:
     """One seeded random session, added to a cached tally and an oracle in step."""
 
-    def __init__(self, seed: int, edges: pc._Edges) -> None:
+    def __init__(self, seed: int, edges: tool_entries._Edges) -> None:
         self.rnd = random.Random(seed)
         self.edges = edges
-        self.results: dict[str, pc._Result] = {}
+        self.results: dict[str, check_results._Result] = {}
         self.ends: dict[str, float] = {}
-        self.cached = self._tally(pc._ToolReportTally)
+        self.cached = self._tally(tool_tally._ToolReportTally)
         self.oracle = self._tally(FullListing)
         self.effects: list[tuple[str, int] | None] = []
         self.at = 1000.0
@@ -132,7 +132,7 @@ class _Session:
             ("merged", "bound", "unbound", "launch", "checkpoint", "dropped", "late"), 0
         )
 
-    def _tally(self, kind: type[pc._ToolReportTally]) -> pc._ToolReportTally:
+    def _tally(self, kind: type[tool_tally._ToolReportTally]) -> tool_tally._ToolReportTally:
         tally = kind(self.results, SESSION_DIR, None, _Binding(), self.edges)  # type: ignore[arg-type]
         tally.change_ends = self.ends
         return tally
@@ -143,8 +143,8 @@ class _Session:
         delay = self.rnd.choice((0.0, 0.2, 1.0, 5.0, 30.0))
         self.seen["late"] += delay > 2
         block = {"type": "tool_result", "tool_use_id": call_id, "content": text, "is_error": error}
-        self.results[call_id] = pc._Result(block, self.at + delay, **extra)
-        if self.edges is pc._CODEX_EDGES:
+        self.results[call_id] = check_results._Result(block, self.at + delay, **extra)
+        if self.edges is tool_entries._CODEX_EDGES:
             self.ends[call_id] = self.at + delay
 
     def _shell(self, call_id: str, command: str) -> tuple[str, dict[str, Any]]:
@@ -162,7 +162,7 @@ class _Session:
         return "Bash", {"command": command}
 
     def _write(self, call_id: str) -> tuple[str, dict[str, Any]]:
-        codex = self.edges is pc._CODEX_EDGES
+        codex = self.edges is tool_entries._CODEX_EDGES
         where = self.rnd.choice(
             (f"{SESSION_DIR}/src/f{self.rnd.randrange(5)}.py", "/elsewhere/y.py")
         )
@@ -171,7 +171,7 @@ class _Session:
             tool_input["removed"] = "deleted"
         if self.rnd.random() < 0.9:
             self._result(call_id, "ok")
-        return (pc.CODEX_PATCH_TOOL if codex else "Write"), tool_input
+        return (tool_entries.CODEX_PATCH_TOOL if codex else "Write"), tool_input
 
     def _pull_request(self, call_id: str) -> tuple[str, dict[str, Any]]:
         number = self.rnd.choice((12, 13))
@@ -197,8 +197,8 @@ class _Session:
         roll = rnd.random()
         if roll < 0.14:
             name, tool_input = self._write(call_id)
-        elif roll < 0.17 and self.edges is pc._CODEX_EDGES:
-            name, tool_input = pc.CODEX_UNREAD_TOOL, {}
+        elif roll < 0.17 and self.edges is tool_entries._CODEX_EDGES:
+            name, tool_input = tool_entries.CODEX_UNREAD_TOOL, {}
             self.ends[call_id] = self.at + rnd.choice((0.0, 3.0))
         elif roll < 0.21:
             name, tool_input = self._shell(call_id, rnd.choice(_FIXERS))
@@ -254,9 +254,9 @@ class _Session:
         foreground = sum(not all(run["background"] for run in history) for history in runs.values())
         self.seen["merged"] += len(self.cached._histories()) < foreground
         for row in self.cached.entries(SID):
-            if row["subject"] == pc.CI_SUBJECT:
+            if row["subject"] == tool_entries.CI_SUBJECT:
                 self.seen["bound"] += 1
-            elif row.get("result_reason") == pc.CI_POLL_UNBOUND:
+            elif row.get("result_reason") == tool_entries.CI_POLL_UNBOUND:
                 self.seen["unbound"] += 1
 
 
@@ -271,7 +271,7 @@ class CachedListingMatchesAFullRelistingTest(unittest.TestCase):
     SEEDS = range(24)
     CALLS = 90
 
-    def replay(self, seed: int, edges: pc._Edges) -> dict[str, int]:
+    def replay(self, seed: int, edges: tool_entries._Edges) -> dict[str, int]:
         session = _Session(seed, edges)
         for step in range(self.CALLS):
             session.add(session.call())
@@ -292,7 +292,7 @@ class CachedListingMatchesAFullRelistingTest(unittest.TestCase):
         return session.seen
 
     def assert_every_step_matches(
-        self, edges: pc._Edges, unreachable: tuple[str, ...] = ()
+        self, edges: tool_entries._Edges, unreachable: tuple[str, ...] = ()
     ) -> None:
         seen: dict[str, int] = {}
         for seed in self.SEEDS:
@@ -307,22 +307,22 @@ class CachedListingMatchesAFullRelistingTest(unittest.TestCase):
                 self.assertGreater(count, 0, seen)
 
     def test_every_claude_code_step_lists_what_a_full_relisting_lists(self) -> None:
-        self.assert_every_step_matches(pc._CLAUDE_EDGES)
+        self.assert_every_step_matches(tool_entries._CLAUDE_EDGES)
 
     def test_every_codex_step_lists_what_a_full_relisting_lists(self) -> None:
-        self.assert_every_step_matches(pc._CODEX_EDGES, unreachable=("bound",))
+        self.assert_every_step_matches(tool_entries._CODEX_EDGES, unreachable=("bound",))
 
 
 class TheListingRebuildsOnlyWhatChangedTest(unittest.TestCase):
     """The work a listing does after one call is the work that call made, not the session's."""
 
-    def tally(self, checks: int) -> pc._ToolReportTally:
-        results: dict[str, pc._Result] = {}
-        tally = pc._ToolReportTally(results, SESSION_DIR)
+    def tally(self, checks: int) -> tool_tally._ToolReportTally:
+        results: dict[str, check_results._Result] = {}
+        tally = tool_tally._ToolReportTally(results, SESSION_DIR)
         for i in range(checks):
             call_id = f"c{i}"
             block = {"type": "tool_result", "tool_use_id": call_id, "content": _PASSED}
-            results[call_id] = pc._Result(block, 1000.0 + i)
+            results[call_id] = check_results._Result(block, 1000.0 + i)
             tally.add(1000.0 + i, SESSION_DIR, call_id, "Bash", {"command": f"pytest t.py::t{i}"})
         tally.entries(SID)
         return tally
@@ -351,7 +351,7 @@ class TheListingRebuildsOnlyWhatChangedTest(unittest.TestCase):
             ("poll", "Bash", {"command": "gh pr checks &"}),
             ("test", "Bash", {"command": "pytest &"}),
         ):
-            tally.results[name] = pc._Result({"is_error": False, "content": ""}, 1001.0)
+            tally.results[name] = check_results._Result({"is_error": False, "content": ""}, 1001.0)
             tally.add(1000.0, SESSION_DIR, name, tool, fields)
         binding = mock.Mock()
         binding.bound.return_value = True
@@ -366,7 +366,7 @@ class TheListingRebuildsOnlyWhatChangedTest(unittest.TestCase):
     def test_one_added_check_builds_one_entry(self) -> None:
         tally = self.tally(40)
         block = {"type": "tool_result", "tool_use_id": "new", "content": _PASSED}
-        tally.results["new"] = pc._Result(block, 2000.0)
+        tally.results["new"] = check_results._Result(block, 2000.0)
         tally.add(2000.0, SESSION_DIR, "new", "Bash", {"command": "pytest t.py::new"})
         with mock.patch.object(tally, "_check_entry", wraps=tally._check_entry) as built:
             tally.entries(SID)
@@ -374,7 +374,9 @@ class TheListingRebuildsOnlyWhatChangedTest(unittest.TestCase):
 
     def test_an_unchanged_tally_finds_no_latest_run_again(self) -> None:
         tally = self.tally(40)
-        with mock.patch.object(pc, "_evidence_at", wraps=pc._evidence_at) as read:
+        with mock.patch.object(
+            check_results, "_evidence_at", wraps=check_results._evidence_at
+        ) as read:
             tally.entries(SID)
         self.assertEqual(0, read.call_count)
 
@@ -382,7 +384,9 @@ class TheListingRebuildsOnlyWhatChangedTest(unittest.TestCase):
         saved = live_estimate._checkpoint(self.tally(40))
         with (
             mock.patch.object(saved, "_check_entry", wraps=saved._check_entry) as built,
-            mock.patch.object(pc, "_evidence_at", wraps=pc._evidence_at) as read,
+            mock.patch.object(
+                check_results, "_evidence_at", wraps=check_results._evidence_at
+            ) as read,
         ):
             saved.entries(SID)
         self.assertEqual((0, 0), (built.call_count, read.call_count))

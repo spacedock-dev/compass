@@ -513,7 +513,7 @@ def _tool_output_sentence(provider: str, harness: str, where: str) -> str:
         else "Other commands go with their exit status and no output"
     )
     # A created pull request and a skill are read from Claude Code's own records alone; a Codex
-    # rollout records neither (`project_context._CODEX_EDGES`).
+    # rollout records neither (`tool_entries._CODEX_EDGES`).
     claude_only = (
         "the paths of the files it wrote, the repository and number of a pull request it created, "
         "and the names of skills it used"

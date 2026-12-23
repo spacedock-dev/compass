@@ -70,7 +70,10 @@ from compass_runtime import codex_holds as runtime_codex_holds  # noqa: E402 - r
 from compass_runtime import copied_corrections as runtime_copied_corrections  # noqa: E402
 from compass_runtime import deliveries as runtime_deliveries  # noqa: E402
 from compass_runtime import departures as runtime_departures  # noqa: E402 - runtime path
-from compass_runtime import focused_context  # noqa: E402 - skill runtime path
+from compass_runtime import (  # noqa: E402 - runtime path
+    focused_context,
+    tool_entries,
+)
 from compass_runtime import levels as runtime_levels  # noqa: E402 - skill runtime path
 from compass_runtime import notifications as runtime_notifications  # noqa: E402 - runtime path
 from compass_runtime import observation as observation_module  # noqa: E402 - skill runtime path
@@ -2910,7 +2913,7 @@ def vocabulary() -> dict[str, Any]:
         "checkEarlierFailed": reading.CHECK_EARLIER_FAILED,
         "checkBeforeLastChange": reading.CHECK_BEFORE_LAST_CHANGE,
         "checkListedByReader": reading.CHECK_LISTED_BY_READER,
-        "checkNotRecordedReasons": dict(runtime_project_context.CHECK_NOT_RECORDED_REASONS),
+        "checkNotRecordedReasons": dict(tool_entries.CHECK_NOT_RECORDED_REASONS),
         "results": list(reading.RESULTS),
         "longWithheld": {
             reason: reading.WITHHELD[reason] for reason in reading.LONG_WITHHELD_REASONS

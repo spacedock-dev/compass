@@ -10,7 +10,7 @@ from dataclasses import replace
 from typing import Any
 from unittest import mock
 
-from compass_runtime import ci_read, git_status, reading, reading_source
+from compass_runtime import ci_read, git_status, reading, reading_source, shell_calls, tool_tally
 from compass_runtime import project_context as context
 from compass_runtime import reading_source_collect as collector
 from compass_runtime import reading_source_inventory as inventory_source
@@ -158,7 +158,7 @@ class BoundedReadingCollectionTest(BoundedReadingCollectionFixture):
             "from_complete_scan",
             return_value=reading_source.CanonicalEvidence(
                 ({"huge": "x" * 40_000},),
-                context._press(context._tally_from_scan(self.scan)),
+                tool_tally._press(context._tally_from_scan(self.scan)),
             ),
         ) as project:
             projection = self.collect(limits=replace(module.Limits(), retained_bytes=60_000))
@@ -247,7 +247,7 @@ class BoundedReadingCollectionTest(BoundedReadingCollectionFixture):
             mock.patch.object(
                 context, "_declared_scripts", side_effect=AssertionError("declarations")
             ),
-            mock.patch.object(context, "_CiBinding", side_effect=AssertionError("live CI")),
+            mock.patch.object(shell_calls, "_CiBinding", side_effect=AssertionError("live CI")),
         ):
             result = self.collect()
         self.assertIsNotNone(result.evidence)

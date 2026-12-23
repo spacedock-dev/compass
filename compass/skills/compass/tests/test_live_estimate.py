@@ -35,6 +35,7 @@ from compass_runtime import (
     project_context,
     reading,
     supervise,
+    tool_tally,
 )
 
 from .support import make_server, serve_until_closed
@@ -500,7 +501,7 @@ class TheReplayIsBoundedTest(_Replay):
         self.assertGreater(self.path.stat().st_size, 8 * 1024 * 1024)
         self.estimate()
         self.session.bash("pytest tests/test_mod.py::test_case_160", "1 passed\n" + "x" * 60_000)
-        real_add = project_context._ToolReportTally.add
+        real_add = tool_tally._ToolReportTally.add
         added = 0
 
         def counted(tally: Any, *args: Any) -> None:
@@ -508,7 +509,7 @@ class TheReplayIsBoundedTest(_Replay):
             added += 1
             real_add(tally, *args)
 
-        with mock.patch.object(project_context._ToolReportTally, "add", counted):
+        with mock.patch.object(tool_tally._ToolReportTally, "add", counted):
             shifted = self.estimate()
         self.assertLessEqual(added, live_estimate.LIVE_REPLAY_STEPS + 3)
         live_estimate._cache.clear()

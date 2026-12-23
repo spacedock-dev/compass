@@ -9,7 +9,14 @@ from pathlib import Path
 from typing import Any
 from unittest import mock
 
-from compass_runtime import ci_read, claude_data, project_scripts, reader_checks, reading_source
+from compass_runtime import (
+    ci_read,
+    claude_data,
+    project_scripts,
+    reader_checks,
+    reading_source,
+    record_text,
+)
 from compass_runtime import project_context as context
 from compass_runtime import reading_source_collect as collector
 from compass_runtime import reading_source_inventory as inventory
@@ -78,7 +85,7 @@ class CollectedDeclarationTest(source_tests.CompleteReadingSourceFixture):
         self.assertEqual(1, project.call_count)
         self.assertEqual(1, listed.call_count)
         self.assertEqual(str(self.project), project.call_args.args[0])
-        self.assertEqual(context._oldest_at(self.parent.rows), project.call_args.args[1])
+        self.assertEqual(record_text._oldest_at(self.parent.rows), project.call_args.args[1])
         for call in (self.custom, self.listed):
             fact = next(
                 f for f in result.evidence.facts if f.get("branch", {}).get("record_id") == call

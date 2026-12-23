@@ -38,6 +38,7 @@ from compass_runtime import (
     reading_jobs,
     reading_policy,
     reading_route,
+    record_text,
     semantic_history,
     unasked,
 )
@@ -91,7 +92,7 @@ class _Board(unittest.TestCase):
 
 class WhatTheAgentSaidBecomesACitableFactTest(_Board):
     def test_one_field_name_on_both_sides(self) -> None:
-        self.assertEqual(FIELD, project_context.AGENT_WORDS_FIELD)
+        self.assertEqual(FIELD, record_text.AGENT_WORDS_FIELD)
         self.assertEqual(FIELD, reading.AGENT_WORDS_FIELD)
         self.assertEqual(1_000, project_context.AGENT_WORDS_CAP_CHARS)
         self.assertEqual(project_context.AGENT_WORDS_CAP_CHARS, reading.LEDGER_WORDS_CAP_CHARS)

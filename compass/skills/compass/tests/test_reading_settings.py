@@ -31,6 +31,7 @@ from compass_runtime import (
     reading,
     reading_route,
     settings,
+    tool_entries,
 )
 
 from . import test_press_message_reach as reach_tests
@@ -59,7 +60,7 @@ class StoreTest(unittest.TestCase):
             settings.DEFAULTS.analyze_record_events, project_context.MAX_PROJECT_EVENTS
         )
         self.assertGreater(
-            settings.DEFAULTS.analyze_listed_checks, project_context.TOOL_REPORT_MAX_ENTRIES
+            settings.DEFAULTS.analyze_listed_checks, tool_entries.TOOL_REPORT_MAX_ENTRIES
         )
         self.assertGreater(settings.DEFAULTS.analyze_scan_megabytes * 1024 * 1024, 8 * 1024 * 1024)
 
@@ -69,7 +70,7 @@ class StoreTest(unittest.TestCase):
             {
                 "analyze_prompt_bytes": observer.OBSERVER_MODEL_MAX_PROMPT_BYTES,
                 "analyze_record_events": project_context.MAX_PROJECT_EVENTS,
-                "analyze_listed_checks": project_context.TOOL_REPORT_MAX_ENTRIES,
+                "analyze_listed_checks": tool_entries.TOOL_REPORT_MAX_ENTRIES,
                 # The board's `turn_scan_max_bytes`, in MiB.
                 "analyze_scan_megabytes": 8,
             },
@@ -487,7 +488,7 @@ class TheCapsFollowThePress(reach_tests.PressReachTestCase):
             )
 
         self.assertEqual(30, writes(self.collect(reach=self.window_at()._replace(listed=100))))
-        self.assertEqual(project_context.TOOL_REPORT_MAX_ENTRIES, writes(self.collect()))
+        self.assertEqual(tool_entries.TOOL_REPORT_MAX_ENTRIES, writes(self.collect()))
 
 
 class OnePressBuildsOneTally(reach_tests.PressReachTestCase):

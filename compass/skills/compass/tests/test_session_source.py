@@ -22,6 +22,8 @@ from compass_runtime import (
     project_scripts,
     reader_checks,
     record_pages,
+    tool_entries,
+    tool_tally,
 )
 from compass_runtime.config import build_runtime_config
 
@@ -186,7 +188,7 @@ class SessionSourceTest(unittest.TestCase):
         self.assertEqual([entries[0].fact_id], self.published_ids("check_run"))
 
     def test_redirects_whose_clipped_titles_match_keep_unique_ids(self) -> None:
-        folder = "d" * (project_context.TOOL_REPORT_PATH_CHARS + 10)
+        folder = "d" * (tool_entries.TOOL_REPORT_PATH_CHARS + 10)
         (self.root / folder).mkdir()
         # Only a check segment's redirect is a recorded write.
         self.session.bash(
@@ -2854,7 +2856,7 @@ class SessionSourceTest(unittest.TestCase):
         self.session.bash("pytest tests/b.py", "1 passed")
         self.save()
         now = [0.0]
-        original = project_context._ToolReportTally.add
+        original = tool_tally._ToolReportTally.add
 
         def slow(tally: Any, *args: Any, **kwargs: Any) -> None:
             original(tally, *args, **kwargs)
@@ -2862,7 +2864,7 @@ class SessionSourceTest(unittest.TestCase):
 
         with (
             mock.patch.object(self.source.time, "monotonic", side_effect=lambda: now[0]),
-            mock.patch.object(project_context._ToolReportTally, "add", slow),
+            mock.patch.object(tool_tally._ToolReportTally, "add", slow),
         ):
             page = self.read(deadline=10.0)
         self.assertFalse(page.coverage.complete)

@@ -4,7 +4,7 @@ Before this a user-role message reached the reading prompt as its title alone: t
 sentence of its first line, at most 112 characters. A correction whose second sentence carried
 the point never reached the model. Each user-role steer now carries `reader_words` beside its
 title: the whole message, whitespace collapsed, through `rows.safe_text`, at most
-`project_context.READER_WORDS_CAP_CHARS`. The ledger keeps the title as a person entry's summary
+`record_text.READER_WORDS_CAP_CHARS`. The ledger keeps the title as a person entry's summary
 and carries the words beside it; the prompt sends the words only inside their own share of the
 byte budget, newest first, and every other selected entry is chosen exactly as before.
 
@@ -42,6 +42,7 @@ from compass_runtime import (
     reading_jobs,
     reading_policy,
     reading_route,
+    record_text,
     semantic_history,
     summary_store,
     unasked,
@@ -106,7 +107,7 @@ class _Config(unittest.TestCase):
 
 class EveryUserRoleSteerCarriesTheWholeMessageTest(_Config):
     def test_one_field_name_on_both_sides(self) -> None:
-        self.assertEqual(FIELD, project_context.READER_WORDS_FIELD)
+        self.assertEqual(FIELD, record_text.READER_WORDS_FIELD)
         self.assertEqual(FIELD, reading.WORDS_FIELD)
 
     def test_a_claude_message_carries_its_words_beside_an_unchanged_title(self) -> None:
@@ -129,10 +130,10 @@ class EveryUserRoleSteerCarriesTheWholeMessageTest(_Config):
     def test_the_words_are_bounded_by_their_own_cap(self) -> None:
         long = f"{OPENING} " + " ".join(f"word{n}" for n in range(600))
         words = self.event(claude_record(long), "claude")[FIELD]
-        self.assertEqual(1_000, project_context.READER_WORDS_CAP_CHARS)
-        self.assertLessEqual(len(words), project_context.READER_WORDS_CAP_CHARS)
+        self.assertEqual(1_000, record_text.READER_WORDS_CAP_CHARS)
+        self.assertLessEqual(len(words), record_text.READER_WORDS_CAP_CHARS)
         # Well past the title's bound: the cap is the words' own, not the title's.
-        self.assertGreater(len(words), project_context.READER_WORDS_CAP_CHARS - 20)
+        self.assertGreater(len(words), record_text.READER_WORDS_CAP_CHARS - 20)
 
     def test_a_slash_command_carries_the_command_as_typed(self) -> None:
         args = f"1287 {' '.join(f'step{n:03d}' for n in range(37))} {POINT}"
@@ -143,7 +144,7 @@ class EveryUserRoleSteerCarriesTheWholeMessageTest(_Config):
         )
         (command,) = [e for e in events if str(e["title"]).startswith("/pr-")]
         self.assertEqual(f"/pr-review-response {args}", command[FIELD])
-        self.assertLessEqual(len(command["title"]), project_context.MAX_SEMANTIC_LINE)
+        self.assertLessEqual(len(command["title"]), record_text.MAX_SEMANTIC_LINE)
 
     def test_another_harnesss_user_message_carries_its_words(self) -> None:
         event = self.event(codex_message(CORRECTION, "2026-08-24T20:10:00Z"), "codex")
