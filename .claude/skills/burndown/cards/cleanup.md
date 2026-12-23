@@ -25,7 +25,7 @@ ledger worktrees through the same refusals as `wt.py remove`, and lists branches
   a lens whose group is still in REVIEW or FIX. `--salvage <dir>` copies untracked files out first;
   only then does it force.
 - After a capped kill, `wt.py sweep <run-dir> <worktree> --dry-run`, then without `--dry-run`.
-  Check the recorded port's listener too: a dev server can leave its process group.
+  Check the recorded port's listener too.
 - Delete a branch only when `gh pr view <branch> --json state` says `MERGED`
   (`-D`: a squash merge defeats `-d`). Delete backup refs this run made.
 - Then `git worktree prune`, and `gh stack sync --prune` from a stack worktree before removing it.
@@ -40,7 +40,7 @@ servers, `codex` or `agy` and run from a `.claude/worktrees/` path or carry this
 
 Never count or touch: the owner's dashboard on port 4553, `git stash`, a `.spacedock-state`
 worktree, the main checkout, another author's branch, the Codex app-server daemons, or a process
-you cannot name. A process holding files open in a worktree is not proof of use until you name it.
+you cannot name.
 
 ## Ask once
 
@@ -55,9 +55,9 @@ with none is reported, not asked. The answer covers this run only.
 | Spare-port listeners | Stop them (Recommended); leave them |
 | Old scratch | Remove those older than a week; keep them (Recommended, a hand-back may be unread) |
 
-Stop a process with TERM, confirm it is gone, and use KILL only after a TERM that did not take.
+Stop a process with TERM; use KILL only when that did not take.
 
 ## Report
 
-What was removed by category and count, what was kept and why (dirty, unmerged, unnamed, excluded),
-and what the owner skipped. Then quote `git worktree list` and the process check once more.
+What was removed by category and count, what was kept and why, and what the owner skipped. Quote
+`git worktree list`.

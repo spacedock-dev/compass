@@ -173,6 +173,8 @@ max-args = 8
   "PLR0912",
   "PLR0915",
 ]
+# The planning skill's checker is standalone too, and reads GitHub through gh.
+".claude/skills/project-planning/scripts/*.py" = ["INP001", "S603", "S607"]
 # Tests: assert usage, subprocess invocations of node, and long fixture lines.
 "**/tests/*.py" = ["S101", "S603", "S108", "S311", "E501", "SLF001", "INP001", "S104"]
 
@@ -189,7 +191,12 @@ warn_unreachable = true
 # Deleting it or writing a true justification is an open decision tracked in
 # docs/plans/native-notifications.md.
 platform = "darwin"
-mypy_path = ["compass/skills/compass", "scripts", ".claude/skills/burndown/scripts"]
+mypy_path = [
+  "compass/skills/compass",
+  "scripts",
+  ".claude/skills/burndown/scripts",
+  ".claude/skills/project-planning/scripts",
+]
 explicit_package_bases = true
 files = [
   "compass/skills/compass/compass_runtime",
@@ -206,6 +213,7 @@ files = [
   "compass/skills/compass/tests",
   "scripts",
   ".claude/skills/burndown/scripts",
+  ".claude/skills/project-planning/scripts",
 ]
 
 # PyYAML ships no type stubs and we add no runtime/type dependencies, so the

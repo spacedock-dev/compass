@@ -1,13 +1,17 @@
 # Plan
 
-Reads only until approval. `--plan` stops after printing.
+Reads only until approval.
 
 ## Load the scope
 
 Page all adapter **Load** collections fully. Body links give context only. Report failed reads
 as unavailable. Never count unavailable reads as empty.
 Defer **repairs** (stale text, missing relations, wrong states) until approval.
-Keep `Verification` last. Record `run_state.py scope <run-dir> --planned <n>`.
+Keep `Verification` last.
+
+GitHub: run `.claude/skills/project-planning/scripts/check_project.py --run-dir <run-dir>` with
+`--project`, `--milestone` or `--issues`. Repair gaps to the
+[contract](../../project-planning/SKILL.md#5-write-the-issues).
 
 ## Tag each issue
 
@@ -20,11 +24,11 @@ Keep `Verification` last. Record `run_state.py scope <run-dir> --planned <n>`.
 - **Real payloads.** A parity or shape test plans its fixture from a captured payload
   (`docs/captures/`, a recorded hook, `scripts/session_smoke.py`).
 - **Estimate.** XS 1, S 2, M 3, L 5. Label inferred estimates as yours.
-- **Design reference.** If unavailable, omit the issue and say so.
+- **Design reference.** If unavailable, omit the issue, saying so.
 
 ## Group
 
-Combine issues changing one view or contract if no outside issue intervenes on a `blockedBy`
+Combine issues changing one view or contract if no outside issue is on a `blockedBy`
 path, tiers match and points total ≤7. Group unused code with its first caller at the higher tier.
 Above 7, keep two layers and hold the lower unsubmitted until upper review.
 
@@ -52,9 +56,8 @@ lens time separately. For standard and full adversarial include one fix round pe
 | Review | Sonnet, medium | Opus, high: full adversarial | none |
 
 With `--delegate` use [delegate models](delegate.md#models), else
-[stage owners](delegate.md#without---delegate). Record rules by tier, size and surface.
-Never suggest `xhigh` or `max` unasked or change settings yourself. Recommend stepping up
-on repeated failure. Report step-ups clean across all groups.
+[stage owners](delegate.md#without---delegate). Never suggest `xhigh` or `max` unasked or change
+settings yourself. Recommend stepping up on repeated failure.
 
 ## Print the plan
 
@@ -66,19 +69,20 @@ and fresh marks on merged `main`. For a changed stamp require re-freeze unless t
 the `docs/abstention/README.md` compatibility proof (no derivation path, PR explanation,
 case-source tests on 3.12 to 3.15).
 
-Include this in one block with groups (issues, surfaces, bounds, tier, estimate, stack position
-or independent, base), repairs, exclusions with reasons, backlog label, order, closing docs-marker
-PR, estimates and model rationale. Ask stage questions and approval together, recommendation
+Print one block: this, groups (issues, surfaces, bounds, tier, estimate, stack position or
+independent, base), repairs, exclusions with reasons, order, estimates, model rationale and the
+backlog label, off the target board. Ask stage questions and approval together, recommendation
 first, skipping `--models` answers.
 
 ## After approval
 
 1. `run_state.py group <run-dir> <g> issues=[12,13] tier=standard order=1 surfaces='["web"]'
    stack=s1 review_minutes=90 fix_minutes=60` per group (stack layers alone set stack, review
-   includes fixes, both zero for self-verify). `run_state.py approve <run-dir>` moves run and groups
-   to APPROVED. Save approved hours via `run_state.py set <run-dir> estimate_hours <h>`,
-   rulings under `rulings.<issue>`.
-2. Repair and read back each write.
+   includes fixes, both zero for self-verify). Save approved hours via
+   `run_state.py set <run-dir> estimate_hours <h>`, rulings under `rulings.<issue>`.
+2. Repair, read back each write and rerun the check. `run_state.py approve <run-dir>` freezes
+   issues and the overrun stop. Open gaps need `--accept-gaps "<owner's words>"`.
 3. Give `python3 $S/checkpoint.py render <run-dir> plan-critic` output file to a fresh subagent.
    Apply its apply-now items before building.
-4. A plan change beyond the approval (new scope, a changed tier, a reordered stack) needs a new yes.
+4. A change beyond the approval needs a new yes, a new issue one that names it:
+   `run_state.py admit <run-dir> --issues 12 --owner "<words>" --hours <h>`.

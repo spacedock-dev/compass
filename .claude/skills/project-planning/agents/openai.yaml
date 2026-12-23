@@ -1,0 +1,4 @@
+interface:
+  display_name: "Project Planning"
+  short_description: "Plan a GitHub project the burndown skill can finish"
+  default_prompt: "Use $project-planning to turn this request into a Compass GitHub project with milestones and issues the burndown skill can pick up."

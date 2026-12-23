@@ -18,7 +18,7 @@ Recheck packet impact on each fix before pushing.
 - Sandboxed lenses cannot write `.git/worktrees`. Supply `{{BASE_DIR}}` via
   `wt.py new <run-dir> base --root <probe dir> --detach --base <base>`.
 - Use those SHAs for every `{{BASE}}`, `{{HEAD}}` and
-  `dispatch.py launch --kind lens --probe <dir> --base-ref <base>`. Keep ancestry checks.
+  `dispatch.py launch --kind lens --group <g> --probe <dir> --base-ref <base>`. Keep ancestry checks.
 - The [lens template](../templates/lens.md) requires a reproduction for every finding, a base
   comparison marking it introduced, made worse or pre-existing, and a mutation test of each new guard.
 - **Freeze the group while a lens reads:** no rebase, restack, amend or stack on top
@@ -31,8 +31,8 @@ Recheck packet impact on each fix before pushing.
 Read every lens report yourself. Then:
 
 - A blocking finding is reproduced before it buys a fix round: an arbiter job
-  ([template](../templates/arbiter.md), `dispatch.py launch --kind arbiter --label arb-<g> --probe
-  <dir>`) reruns the lens's probe on the base and the head. Keep the
+  ([template](../templates/arbiter.md), `dispatch.py launch --kind arbiter --group <g> --label arb-<g>
+  --probe <dir>`) reruns the lens's probe on the base and the head. Keep the
   lens worktrees until it has; `wt.py remove` refuses while the group is in REVIEW or FIX.
 - The fix list gives each finding's reproduction as run, with its output; code reading is not a
   reproduction.
@@ -40,9 +40,9 @@ Read every lens report yourself. Then:
 - When lenses disagree on a rule, write the proposed rule and have the arbiter test it.
 - Record each lens and the arbiter (verdict `GO`, `GO with should-fix` or `NO-GO`):
   `run_state.py lens-result <run-dir> <job> --verdict NO-GO --blocking 2 --reproduced 1 --refuted 1 --preexisting 3`.
-  `status.html` shows NO-GO rate and reproduction rate per model; weigh a lens's NO-GO by them.
-- Pre-existing findings go to the backlog the adapter names, with their evidence, never into the
-  scope or a fix round.
+  Always give `--reproduced`: it is what makes a blocker confirmed. A model that misses two confirmed
+  blockers, and more than it catches, is dropped and `dispatch.py` refuses it as a lens.
+- Pre-existing findings go to the adapter's backlog with their evidence, never into a fix round.
 
 ## Fix rounds
 

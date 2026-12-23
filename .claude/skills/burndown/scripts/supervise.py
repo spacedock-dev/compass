@@ -405,6 +405,9 @@ class Supervisor:
         # output, and this repository's profile holds every needle.
         self._note_failures(job_id, job, error_lines(text), emit)
         alive = bdlib.same_process(pid, job.get("start"), table)
+        if not alive and bdlib.same_process(pid, job.get("start")):
+            # The table was read before this job started, so ask about the one process.
+            return False
         if not alive:
             return self._finish(job_id, job, pid in table, now, emit)
         tree = bdlib.job_tree(table, pid, job.get("start"))

@@ -38,7 +38,8 @@ python3 $S/run_state.py watch <run-dir> --name coord   # in the background
 Keep run state in the scratchpad. The owner reads `status.html`. Always ask the owner in plain text.
 Never use blocking question dialogs. Hold dependent work. Re-arm the watcher on exit
 that turn before replying (cursor resumes). Log waits with `run_state.py wait <run-dir> start|stop`,
-decisions with `run_state.py ruling <run-dir> "<text>"`, only owner corrections with `correction`.
+decisions with `run_state.py ruling <run-dir> "<text>"`, corrections with `correction`, which
+includes "why is this slow".
 After compaction run `run_state.py report <run-dir>` and read only `HANDOFF.md`.
 Check `checkpoint.py status <run-dir>` every event.
 
@@ -62,8 +63,8 @@ Any stage may go to STOPPED.
 
 ## Invariants
 
-- Scope is frozen at approval. A defect this run's change introduced or made worse joins the scope;
-  everything else goes to the adapter's backlog.
+- Scope is frozen by number at approval. An issue joins only on the owner's words about that issue
+  (`run_state.py admit`). Older defects go to the backlog, off the board.
 - One lens round per PR. One full suite on the machine at a time, through `suite_lock.py`.
 - Nothing starts without `dispatch.py` admitting it. Nothing is removed without `wt.py remove`.
 - Every delegate runs sandboxed, with no tokens, its prompt on stdin, in its own worktree.
@@ -75,7 +76,7 @@ Any stage may go to STOPPED.
 ## Burned down
 
 Only when a final refetch of the scope finds every issue closed: shipped on its code repository's
-`main`, or canceled or duplicate with the reason in a comment. That includes issues this run filed.
+`main`, or canceled or duplicate with the reason in a comment. `run_state.py finish` agrees.
 Moving an issue out so the scope reads complete needs the owner's yes; the report says so.
 
 ## Stop and ask
@@ -84,5 +85,5 @@ Stop (`checkpoint.py status` prints the evidence) when: a design read is refused
 approval; a full-adversarial arbiter says NO-GO; a second fix round names no user-visible
 regression; CI is red twice on a head after local green; a PR wants a second lens round; the plan
 changes beyond its approval; a stage model keeps failing; work (owner waits excluded) passes the
-estimate by half; or scope is filed faster than it closes. On stopping, report every write and
+first estimate by half; or scope is filed faster than it closes. On stopping, report every write and
 everything the run started, then run [cleanup](cards/cleanup.md).
