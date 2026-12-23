@@ -61,6 +61,7 @@ compass/                           # plugin root: Claude Code, Codex, Antigravit
         │   ├── terminal_summary.py # stdlib-only: stored cited phases and explicit summary requests
         │   ├── terminal_goal.py    # stdlib-only: fresh Intent goal reads and guarded terminal saves
         │   ├── terminal_project.py # stdlib-only: --project, ported from the board's project brief
+        │   ├── redaction/          # credential masking engine: patterns, lexer, recognizers, rows, words, prose; `records` re-exports its entry points
         │   ├── collectors/         # one harness collector per file, one per supported harness
         │   ├── plan/               # Plan settings, guarded file and tracker CLI reads, lane summary, /api/plan
         │   └── web/                # the built React page, its integrity metadata and licenses, vendored

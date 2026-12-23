@@ -345,7 +345,9 @@ class LaunchFixture(TempDirTest):
 
 class LaunchTest(LaunchFixture):
     def test_a_job_runs_capped_with_its_prompt_on_stdin_and_leaves_an_exit_record(self) -> None:
-        job = dispatch.launch(self.run_dir, self.args("echo", "cat"), PROFILE)
+        # `cat` alone can end before `ps` reads its start time, which then has none to give.
+        args = self.args("echo", "sh", "-c", "cat; sleep 2")
+        job = dispatch.launch(self.run_dir, args, PROFILE)
         record = wait_for(Path(job["exit_file"]))
         self.assertEqual(record["status"], 0)
         self.assertEqual(record["reason"], "exit")
