@@ -243,7 +243,7 @@
       },
       {
         "file": "frontend/src/api/paste.ts",
-        "sha256": "96808d8981454c2071617d8d467557ac38ff3e0533cba842c434b668e7e0627c"
+        "sha256": "6c3c8f1907d6775a94d9f96ee37899f3be417e9b93cfcd3d15e4b5de088d810b"
       },
       {
         "file": "frontend/src/api/plan.ts",
@@ -951,7 +951,7 @@
       },
       {
         "file": "frontend/src/intent/work.ts",
-        "sha256": "0c476a894459335885a82cea9de44d3379ea932ecad7bd50f649494a84de2f0c"
+        "sha256": "d46b24a6878b67fc8efa082e72bf47919acb08cdd419b87bb5de000b5b5313a9"
       },
       {
         "file": "frontend/src/language/glossary.ts",
