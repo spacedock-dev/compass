@@ -13,15 +13,26 @@ from compass_runtime import history, project_context, records
 from .redaction_surfaces import SURFACES, render_text
 
 if TYPE_CHECKING:
-    from collections.abc import Collection, Iterable, Mapping
+    from collections.abc import Collection, Iterable, Iterator, Mapping
 
 CUT: Final = project_context.TOOL_REPORT_TAIL_CHARS
 TAGGED: Final = 16_384
 # After the eight answers the spelling corpus reads: a command's own published line, its text as
 # output, and an output that repeats the value, for the words after a plain
-# program, for the words as the whole command, and for one `sh -c` script.
-TEXT: Final = (*SURFACES, "title", "tail", "repeat", "own", "script")
-PROJECT: Final = ("label", "saved", "selector")
+# program, for the words as the whole command, and for one `sh -c` script. Last, a prompt clipped
+# as the board clips it.
+TEXT: Final = (*SURFACES, "title", "tail", "repeat", "own", "script", "prompt")
+# A stored label, the same label read from disk, a saved one and a selector.
+PROJECT: Final = ("label", "board", "saved", "selector")
+# What each layout publishes. A title is clipped at 120 characters. In a longer layout a shorter mask
+# moves that clip and brings in words that were never masked, so only the plain layout reads titles.
+PUBLISHED: Final = {
+    "text/plain": TEXT,
+    "text/long": tuple(name for name in TEXT if name != "title"),
+    "text/cut": tuple(name for name in TEXT if name != "title"),
+    "project/plain": PROJECT,
+    "tagged/tagged": SURFACES[:6],
+}
 
 
 @dataclass(frozen=True)
@@ -378,6 +389,7 @@ def answers(plane: str, raw: str, echoes: Collection[str]) -> dict[str, str]:
         label = "team-" + raw if raw[:2] != "->" else raw
         return {
             "label": records.redact_project_label(label),
+            "board": records.redact_project_label(label, clipped=False),
             "saved": history._text(label, project=True),
             "selector": ":".join(project_context.masked_focus(("claude", raw))),
         }
@@ -403,6 +415,7 @@ def answers(plane: str, raw: str, echoes: Collection[str]) -> dict[str, str]:
         "repeat": repeated(known),
         "own": repeated(records.masked_values(raw.split())),
         "script": repeated(inner),
+        "prompt": records.redact_clip(raw, records.LAST_PROMPT_CAP_CHARS),
     }
 
 
@@ -411,19 +424,18 @@ def visible(shown: str, word: str) -> bool:
 
 
 def surfaces(case: Case) -> tuple[str, ...]:
-    """A title is clipped at 120 characters. In a longer layout a shorter mask moves that clip and
-    brings in words that were never masked, so only the plain layout reads titles."""
-    if case.plane == "text":
-        return tuple(name for name in TEXT if name != "title" or case.layout == "plain")
-    return PROJECT if case.plane == "project" else SURFACES[:6]
+    return PUBLISHED[f"{case.plane}/{case.layout}"]
 
 
 def _expected(case: Case, raw: str, place: int, word: str, surface: str) -> bool:
     """Whether the clip leaves room for this value, so that hiding it is the filter's doing.
 
-    A mask shortens the text and moves the clip. A value past the end of a title, or text with no
-    cue before the output cut, can then come into view although nothing ever recognized it.
+    A mask shortens the text and moves the clip. A value past the end of a title or a prompt, or text
+    with no cue before the output cut, can then come into view although nothing ever recognized it.
     """
+    if surface == "prompt":
+        # Five characters are enough to count as visible, so that many have to fit.
+        return raw.index(word) + 5 <= records.LAST_PROMPT_CAP_CHARS
     if surface == "title":
         line = " ".join(_argv(raw))
         return line.index(word) + len(word) <= project_context.TOOL_REPORT_LINE_CHARS
@@ -476,22 +488,23 @@ def revealed(case: Case, verdicts: Mapping[Case, str]) -> dict[str, int]:
     return found
 
 
-# How many of every `DRAWS` chains each layout records, for each way of making chains. A checksum of
-# the chain's name picks them, so a new shape or joiner adds cases without dropping any that the
-# merge base recorded.
+# Which of every `DRAWS` chains each layout records, for each way of making chains: the first draw and
+# how many follow it. A checksum of the chain's name picks them, so a new shape or joiner, or a larger
+# count, adds cases without dropping any that the merge base recorded.
 DRAWS: Final = 2400
-SHARES: Final = {
+Shares = dict[str, dict[str, tuple[int, int]]]
+SHARES: Final[Shares] = {
     "pairs": {
-        ("text", "plain"): 80,
-        ("text", "long"): 20,
-        ("text", "cut"): 40,
-        ("project", "plain"): 10,
-        ("tagged", "tagged"): 1,
+        "text/plain": (0, 80),
+        "text/long": (80, 20),
+        "text/cut": (100, 40),
+        "project/plain": (140, 10),
+        "tagged/tagged": (150, 1),
     },
     # The joins people type most, and the cues a folder name or a selector can hold.
-    "common": {("text", "plain"): 500},
-    "labels": {("project", "plain"): 800},
-    "triples": {("text", "plain"): 12, ("text", "cut"): 6, ("project", "plain"): 12},
+    "common": {"text/plain": (0, 500)},
+    "labels": {"project/plain": (0, 800)},
+    "triples": {"text/plain": (0, 12), "text/cut": (12, 6), "project/plain": (18, 12)},
 }
 # A pull request runs one in this many.
 SAMPLED: Final = {"plain": 8, "long": 16, "cut": 16, "tagged": 24}
@@ -506,6 +519,7 @@ def axes() -> Axes:
 
     shapes = {name: mark(f"{shape.kind} {shape.text}") for name, shape in SHAPES.items()}
     joiners = {name: mark(text) for name, text in JOINERS.items()}
+    kinds = sorted({shape.kind for shape in SHAPES.values()})
     return {
         "shapes": shapes,
         "joiners": joiners,
@@ -513,38 +527,54 @@ def axes() -> Axes:
         "core_joiners": {name: joiners[name] for name in CORE_JOINERS},
         "common_joiners": {name: joiners[name] for name in COMMON},
         "labels": {name: shapes[name] for name in LABELS},
+        "values": {
+            kind: mark(" ".join(value(place, kind, "plain") for place in range(3)))
+            for kind in kinds
+        },
     }
 
 
-def plan(using: Axes) -> dict[Case, bool]:
-    """Every recorded case, and whether a pull request runs it."""
-    layouts = [("text", "plain"), ("text", "long"), ("text", "cut")]
-    layouts += [("project", "plain"), ("tagged", "tagged")]
+def _alone(using: Axes, layouts: Collection[str]) -> Iterator[tuple[Case, int]]:
+    """Every case is read against its cues alone, so all of those are recorded."""
+    for name, place in itertools.product(using["shapes"], range(3)):
+        for published in layouts:
+            plane, layout = published.split("/")
+            # Nothing tagged has a third place, and each of those takes half a second.
+            if SHAPES[name].planted and (layout != "tagged" or place < 2):
+                drawn = zlib.crc32(f"{name} {place} {layout}".encode())
+                # A tagged message is slow. The rest all run, whatever the sample draws.
+                yield Case(plane, layout, (name,), (), place), drawn if layout == "tagged" else 0
+
+
+def plan(
+    using: Axes,
+    shares: Shares = SHARES,
+    draws: int = DRAWS,
+    layouts: Collection[str] = tuple(PUBLISHED),
+) -> dict[Case, bool]:
+    """Every recorded case, and whether a pull request runs it. A record names its own arguments, so
+    an older one still reads after a share, a layout or a surface is added."""
     cases: dict[Case, bool] = {}
 
     def add(case: Case, drawn: int) -> None:
         cases.setdefault(case, drawn % SAMPLED[case.layout] == 0)
 
-    # Every case is read against its cues alone, so all of those are recorded.
-    for name, place in itertools.product(using["shapes"], range(3)):
-        for plane, layout in layouts:
-            # Nothing tagged has a third place, and each of those takes half a second.
-            if SHAPES[name].planted and (layout != "tagged" or place < 2):
-                drawn = zlib.crc32(f"{name} {place} {layout}".encode())
-                # A tagged message is slow. The rest all run, whatever the sample draws.
-                add(Case(plane, layout, (name,), (), place), drawn if layout == "tagged" else 0)
+    for case, drawn in _alone(using, layouts):
+        add(case, drawn)
     for way, shapes, joiners, length in (
         ("pairs", "shapes", "joiners", 2),
         ("common", "shapes", "common_joiners", 2),
         ("labels", "labels", "joiners", 2),
         ("triples", "core_shapes", "core_joiners", 3),
     ):
-        drawn_as = [layout for layout, n in SHARES[way].items() for _ in range(n)]
-        for chain in itertools.product(using[shapes], repeat=length):
+        windows = shares.get(way, {}).items()
+        for chain in itertools.product(using[shapes], repeat=length) if windows else ():
             if not any(SHAPES[name].planted for name in chain):
                 continue
             for joins in itertools.product(using[joiners], repeat=length - 1):
                 drawn = zlib.crc32(" ".join((*chain, *joins)).encode())
-                if drawn % DRAWS < len(drawn_as):
-                    add(Case(*drawn_as[drawn % DRAWS], chain, joins), drawn // DRAWS)
+                for published, (first, count) in windows:
+                    if first <= drawn % draws < first + count:
+                        plane, layout = published.split("/")
+                        add(Case(plane, layout, chain, joins), drawn // draws)
     return cases

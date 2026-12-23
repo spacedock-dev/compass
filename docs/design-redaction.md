@@ -105,6 +105,13 @@ Cases that revealed a value before the check existed stay in the record, counted
 surface under `revealed`. Once hidden, they have to leave it. A count can still rise when a cue
 starts to be masked alone and its neighbours do not follow.
 
+The record names the surfaces and shares it was made with, and the comparison reads only what both
+records hold. A later change can add a surface, a cue or cases. It fails if a surface or a case the
+base holds is gone, or if the record moved or was deleted.
+
+The check trusts its own exemptions, its limits and the way it composes text. An edit to any of those
+can hide a leak, so it needs the same review as a change to the filter.
+
 Run every case before asking for a review of a redaction change:
 
 ```bash

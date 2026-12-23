@@ -40,13 +40,33 @@ def summary(line: str) -> None:
             print(line, file=report)
 
 
+def _git(*args: str) -> str:
+    return subprocess.check_output(["git", *args], cwd=ROOT, text=True)  # noqa: S607
+
+
+def _ancestor() -> str:
+    base = os.environ["BASE_SHA"] or "origin/" + os.environ["BASE_REF"].removeprefix("refs/heads/")
+    return _git("merge-base", base, os.environ["HEAD_SHA"]).strip()
+
+
 def predecessor(path: Path) -> str | None:
     """Validate checks out full history. Only the PR introducing a fixture has no old file."""
-
-    def git(*args: str) -> str:
-        return subprocess.check_output(["git", *args], cwd=ROOT, text=True)  # noqa: S607
-
-    base = os.environ["BASE_SHA"] or "origin/" + os.environ["BASE_REF"].removeprefix("refs/heads/")
-    ancestor = git("merge-base", base, os.environ["HEAD_SHA"]).strip()
+    ancestor = _ancestor()
     name = path.relative_to(ROOT).as_posix()
-    return git("show", f"{ancestor}:{name}") if git("ls-tree", ancestor, "--", name) else None
+    return _git("show", f"{ancestor}:{name}") if _git("ls-tree", ancestor, "--", name) else None
+
+
+def held_by_base(pattern: str) -> list[str]:
+    """The merge base's files with a line of this pattern, whatever they are called."""
+    tree = _ancestor()
+    found = subprocess.run(
+        ["git", "grep", "-l", "-e", pattern, tree],  # noqa: S607
+        cwd=ROOT,
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+    # One means no match. Anything else is a failed search, which must not read as none.
+    if found.returncode not in (0, 1):
+        raise AssertionError(f"git grep failed: {found.stderr.strip()}")
+    return [row.removeprefix(f"{tree}:") for row in found.stdout.splitlines()]

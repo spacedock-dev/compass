@@ -211,9 +211,15 @@ jobs:
         if: github.event_name == 'schedule' && matrix.suite == 'dashboard' && matrix.shard == 1
         env:
           SEED: ${{ github.run_id }}
-        run: |
-          python3 -m compass.skills.compass.tests.test_redaction_corpus --seed "$SEED"
-          python3 -m compass.skills.compass.tests.test_redaction_compositions --seed "$SEED"
+        run: python3 -m compass.skills.compass.tests.test_redaction_corpus --seed "$SEED"
+      # On the shortest leg (124 s on 2026-12-22, against 521 s for the leg above), because every
+      # case takes minutes. Its own limit names this step if it hangs.
+      - name: Check every redaction composition
+        if: github.event_name == 'schedule' && matrix.suite == 'scripts' && matrix.shard == 2
+        timeout-minutes: 9
+        env:
+          SEED: ${{ github.run_id }}
+        run: python3 -m compass.skills.compass.tests.test_redaction_compositions --seed "$SEED"
       # Plain unittest, not `coverage run`. The threshold is owned by the `test`
       # job below and is enforced there once; a second `coverage report` on a
       # second interpreter measured nothing new, because nothing in the product
