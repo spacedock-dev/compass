@@ -1768,7 +1768,7 @@ class DaemonLifecycleTest(unittest.TestCase):
         """DRC-4556: Detached daemon stdout/stderr is line-buffered while alive."""
         code = (
             "import sys, time\n"
-            "from compass_runtime import daemon_log, lifecycle\n"
+            "from compass_runtime import daemon_log\n"
             "daemon_log.daemon_redirect_stdio(sys.argv[1])\n"
             "print('DIAGNOSTIC_LINE_WRITTEN', flush=False)\n"
             "time.sleep(60)\n"

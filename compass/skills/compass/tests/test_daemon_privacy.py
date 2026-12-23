@@ -291,7 +291,7 @@ if not forgotten and not code and sys.argv[1] in report:
                     "-c",
                     """
 import sys
-from compass_runtime import daemon_log, lifecycle
+from compass_runtime import daemon_log
 from compass_runtime import io as runtime_io
 if sys.argv[2]=="unsupported":
     runtime_io._lock_fd=lambda *args: runtime_io.LOCK_UNSUPPORTED
@@ -376,7 +376,7 @@ os.write(2,b"y"*65536+b"\\n")
     def test_a_reader_can_start_after_brief_log_contention(self) -> None:
         setup = """
 import sys
-from compass_runtime import daemon_log, lifecycle
+from compass_runtime import daemon_log
 from compass_runtime import io as runtime_io
 real = runtime_io._try_lock
 def once(fd):

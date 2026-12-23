@@ -526,7 +526,7 @@ COMPASS_RUNTIME_FILES = (
     "skills/compass/compass_runtime/reftable.py",
     "skills/compass/compass_runtime/terminal_monitor.py",
     "skills/compass/compass_runtime/monitor_store.py",
-    # `--drift`, which `terminal_client` imports at the top, so a missing copy breaks every command.
+    # `--drift`: the drift, goal and summary commands need these three.
     "skills/compass/compass_runtime/terminal_drift.py",
     "skills/compass/compass_runtime/terminal_intent.py",
     "skills/compass/compass_runtime/terminal_reading.py",

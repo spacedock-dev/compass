@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, BinaryIO
 from compass_runtime import config as runtime_config
 from compass_runtime import daemon_log, lifecycle, terminal_sessions
 from compass_runtime import io as runtime_io
-from compass_runtime.daemon_log import _LINE_LIMIT, _append_log, _log_lock
+from compass_runtime.daemon_log import _LINE_LIMIT
 from compass_runtime.redaction import rows
 
 if TYPE_CHECKING:
@@ -254,8 +254,11 @@ def _capture_startup(stream: BinaryIO, log_file: str, result: queue.Queue[str]) 
             line = (text + "\n").encode("utf-8")
             if len(line) > _LINE_LIMIT:
                 line = b"Compass: oversized diagnostic omitted\n"
-            with runtime_io.open_owner_append(log_file) as handle, _log_lock(handle):
-                _append_log(handle, line)
+            with (
+                runtime_io.open_owner_append(log_file) as handle,
+                daemon_log._log_lock(handle),  # noqa: SLF001
+            ):
+                daemon_log._append_log(handle, line)  # noqa: SLF001
     except OSError:
         # A log refusal must still reach the launching terminal.
         pass

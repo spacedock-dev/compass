@@ -27,7 +27,7 @@ if TYPE_CHECKING:
 
 # Four times the dashboard's 15 s refresh of its line files: one missed refresh and the
 # collection that follows it still leave the file fresh. A constant here rather than a
-# `config.py` value because this module imports nothing from the runtime.
+# `config.py` value because the footer's time budget is mostly imports, so it never loads `config`.
 LINE_STALE_SEC: Final = 60.0
 # `--forward-usage`'s whole budget after stdin: discovery and the one POST together. A status line
 # waits for its command, so this bounds what a hung or missing dashboard can cost each refresh; a
