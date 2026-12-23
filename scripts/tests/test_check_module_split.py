@@ -644,6 +644,19 @@ class ScopeTest(unittest.TestCase):
                     rf"f{index}: .*`s` now means compass_runtime/two.py:s, not compass_runtime/one.py:s",
                 )
 
+    def test_a_reader_is_not_told_a_parameter_named_like_a_module_lost_its_member(self) -> None:
+        records = (
+            "from . import {0}other\n\ndef f(other):\n    return other.help()\n\n"
+            "def g():\n    return {1}.help(), other\n"
+        )
+        help_ = "def help():\n    return 1\n"
+        repo = Repository(self, {"records.py": records.format("", "other"), "other.py": help_})
+        repo.write(
+            {"records.py": records.format("lexer, ", "lexer"), "other.py": "", "lexer.py": help_}
+        )
+        code, output = repo.check(modules=(RECORDS, f"{RUNTIME}/other.py"))
+        self.assertEqual(0, code, output)
+
     def test_a_reader_sees_a_requalified_name_the_body_also_binds_fail(self) -> None:
         repo = Repository(
             self,
@@ -806,6 +819,12 @@ class BindingTest(unittest.TestCase):
         cases = {
             "both branches": (guarded, guarded, 0),
             "branches swapped": (guarded, swapped, 1),
+            "a condition added": (one, f"import sys\n\nif sys.platform == 'x':\n    {one}", 1),
+            "a real and a type-checking import swapped": (
+                one + checking.format("").replace(".one", ".two"),
+                checking.format("") + one.replace(".one", ".two"),
+                1,
+            ),
             "a fallback dropped": (attempt, "from .two import shared\n", 1),
             "a fallback added": (one, attempt, 1),
             "an untaken branch that holds the old import": (one, swapped, 1),
