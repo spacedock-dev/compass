@@ -569,6 +569,8 @@ COMPASS_RUNTIME_FILES = (
     "skills/compass/compass_runtime/redaction/view.py",
     "skills/compass/compass_runtime/redaction/words.py",
     "skills/compass/compass_runtime/transcripts.py",
+    "skills/compass/compass_runtime/codex_transcripts.py",
+    "skills/compass/compass_runtime/prompt_words.py",
     "skills/compass/compass_runtime/turns.py",
     "skills/compass/compass_runtime/unasked.py",
     "skills/compass/compass_runtime/supervise.py",

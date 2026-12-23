@@ -20,9 +20,9 @@ from compass_runtime import (
     harness_prompts,
     harness_registry,
     notifications,
+    prompt_words,
     records,
     spacedock,
-    transcripts,
 )
 from compass_runtime import io as runtime_io
 from compass_runtime import sessions as runtime_sessions
@@ -3334,7 +3334,7 @@ class ClaudeInstructionTest(unittest.TestCase):
             "what the collectors actually publish, then write up the drift you find."
         )
         probe_config, _probe_state = make_runtime()
-        rendered = transcripts.prompt_title(
+        rendered = prompt_words.prompt_title(
             probe_config, prompt, harness_prompts.INSTRUCTION_CAP_CHARS
         )
         assert rendered is not None
@@ -3523,7 +3523,7 @@ class ClaudeTitleFallbackTest(unittest.TestCase):
 
     def test_a_teammate_s_instruction_still_names_the_worker(self) -> None:
         # Not the reader's intent, but it is what the worker was dispatched to do, and
-        # `transcripts.prompt_title` strips the envelope to name a worker by it.
+        # `prompt_words.prompt_title` strips the envelope to name a worker by it.
         opener = '<teammate-message teammate_id="lead">Review the auth module</teammate-message>'
         self.assertEqual("Review the auth module", self.title([self.typed(opener)]))
 

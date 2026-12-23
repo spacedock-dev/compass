@@ -6,8 +6,8 @@ import json
 import os
 from typing import TYPE_CHECKING, Any
 
+from . import codex_transcripts, records, sessions
 from . import io as runtime_io
-from . import records, sessions, transcripts
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -305,7 +305,7 @@ def _codex_key(
     if key.owner is None:
         # Direct scans can precede collection. A cold restart here would
         # lose a model declared before a long gap outside the tail budget.
-        transcripts.codex_meta(config, state, path)
+        codex_transcripts.codex_meta(config, state, path)
         key = state.codex_key(path, info)
     return key
 

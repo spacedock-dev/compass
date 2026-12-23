@@ -96,6 +96,8 @@ def parser_digest() -> str:
             "redaction/words.py",
             "observer.py",
             "transcripts.py",
+            "codex_transcripts.py",
+            "prompt_words.py",
             "collectors/codex.py",
             "reader_checks.py",
             "project_scripts.py",
@@ -424,7 +426,7 @@ def _redact_intent(config: Any, intent: dict[str, Any]) -> dict[str, Any]:
 
 
 def freeze_case(config: Any, entry: dict[str, Any]) -> dict[str, Any]:
-    from compass_runtime import frozen_facts, project_timeline, transcripts
+    from compass_runtime import codex_transcripts, frozen_facts, project_timeline
     from compass_runtime.collectors import codex
 
     if (
@@ -468,7 +470,7 @@ def freeze_case(config: Any, entry: dict[str, Any]) -> dict[str, Any]:
         # Analyze the entire already-bounded prefix. A current tail could lose the
         # task_complete needed to distinguish a late result from a resumed turn.
         lifecycle_config = replace(config, tail_bytes=config.turn_scan_max_bytes)
-        info = transcripts.analyze_codex_transcript(lifecycle_config, cut)
+        info = codex_transcripts.analyze_codex_transcript(lifecycle_config, cut)
         stop = codex.transcript_turn_end(
             config, info, work_activity=float(info.get("last_turn_ts") or 0), blocked=False
         )
@@ -489,7 +491,7 @@ def freeze_case(config: Any, entry: dict[str, Any]) -> dict[str, Any]:
         if captured < stop + config.reading_settle_sec:
             raise marker.FreezeError("captured-before-settled")
         for child in child_cuts:
-            child_info = transcripts.analyze_codex_transcript(lifecycle_config, child)
+            child_info = codex_transcripts.analyze_codex_transcript(lifecycle_config, child)
             child_stop = codex.transcript_turn_end(
                 config,
                 child_info,

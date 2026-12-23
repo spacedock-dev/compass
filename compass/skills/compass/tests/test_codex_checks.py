@@ -27,6 +27,7 @@ from compass_runtime import (
     check_results,
     ci_read,
     codex_checks,
+    codex_transcripts,
     drift_view,
     entry_numbers,
     git_status,
@@ -37,7 +38,6 @@ from compass_runtime import (
     reading_records,
     reading_route,
     semantic_history,
-    transcripts,
 )
 from compass_runtime import io as runtime_io
 from compass_runtime.collectors import codex
@@ -86,7 +86,7 @@ class Rollout:
             "cli_version": version,
         }
         if parent is not None:
-            # A child thread's head, as `transcripts.codex_meta` reads it: the root's id as its
+            # A child thread's head, as `codex_transcripts.codex_meta` reads it: the root's id as its
             # `session_id`, and the thread that spawned it.
             meta["thread_source"] = "subagent"
             meta["source"] = {
@@ -1642,7 +1642,9 @@ class ASubagentsCheckReachesThePageFromTheStore(CodexChecksTestCase):
                 self.assertEqual(2, len(rows))
                 self.assertEqual(
                     None if conflict else SID,
-                    transcripts.codex_meta(self.config, state, str(path))["parent_session_id"],
+                    codex_transcripts.codex_meta(self.config, state, str(path))[
+                        "parent_session_id"
+                    ],
                 )
                 if conflict:
                     self.assertFalse(
@@ -1676,7 +1678,7 @@ class ASubagentsCheckReachesThePageFromTheStore(CodexChecksTestCase):
     def test_a_reader_sees_a_clipped_child_head_as_unread(self) -> None:
         self.rollout.save(self.path)
         child = self.long_head_child()
-        self.assertIsNone(transcripts.codex_child_head(str(child))["parent_session_id"])
+        self.assertIsNone(codex_transcripts.codex_child_head(str(child))["parent_session_id"])
         state = build_runtime_state(self.config, started=self.NOW)
         found = observer.codex_child_rollouts(self.config, state, str(self.path))
         self.assertEqual([str(child)], found)
@@ -2054,7 +2056,9 @@ class ChildDiscoveryListsNoStoreWhileTheStoreStandsStill(CodexChecksTestCase):
         self.assertEqual([str(kept)], self.found())
         grand = self.child(GRANDCHILD)
         self.settle()
-        with mock.patch.object(transcripts, "codex_meta", wraps=transcripts.codex_meta) as read:
+        with mock.patch.object(
+            codex_transcripts, "codex_meta", wraps=codex_transcripts.codex_meta
+        ) as read:
             index = observer._codex_child_index(self.config, self.state)
         self.assertEqual([str(grand)], [call.args[2] for call in read.call_args_list])
         self.assertEqual(sorted([str(kept), str(grand)]), sorted(index[SID]))

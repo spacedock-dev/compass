@@ -14,13 +14,13 @@ from typing import TYPE_CHECKING, Any, NamedTuple, cast
 from . import (
     check_results,
     claude_checks,
+    codex_transcripts,
     declared_scripts,
     record_text,
     records,
     shell_calls,
     tool_entries,
     tool_tally,
-    transcripts,
 )
 from . import io as runtime_io
 from . import state as runtime_state
@@ -562,7 +562,7 @@ class _CodexScan(NamedTuple):
 
 def _codex_parent(head: dict[str, Any], _path: str = "") -> str:
     meta = records.as_dict(head.get("payload")) if head.get("type") == "session_meta" else {}
-    return transcripts.codex_parent(meta) or ""
+    return codex_transcripts.codex_parent(meta) or ""
 
 
 def _codex_parent_of(config: RuntimeConfig, path: str) -> str:

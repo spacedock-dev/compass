@@ -11,8 +11,8 @@ from compass_runtime import (
     claude_checks,
     claude_data,
     message_events,
+    prompt_words,
     reading_source,
-    transcripts,
 )
 from compass_runtime import reading_source_collect as collector
 from compass_runtime import reading_source_inventory as inventory
@@ -69,7 +69,7 @@ class EarlyMessageAdmissionTest(sources.CompleteReadingSourceFixture):
                         prose, "mask_prose", side_effect=AssertionError("oversized mask")
                     ),
                     mock.patch.object(
-                        transcripts,
+                        prompt_words,
                         "redact_command_framing",
                         side_effect=AssertionError("oversized extraction"),
                     ),
@@ -96,7 +96,7 @@ class EarlyMessageAdmissionTest(sources.CompleteReadingSourceFixture):
             self.assertLessEqual(len(text), message_events.PRESS_TEXT_MAX_CHARS)
             return original(text)
 
-        framing = transcripts.redact_command_framing
+        framing = prompt_words.redact_command_framing
 
         def bounded_framing(text: str) -> str:
             self.assertLessEqual(len(text), message_events.PRESS_TEXT_MAX_CHARS)
@@ -104,7 +104,7 @@ class EarlyMessageAdmissionTest(sources.CompleteReadingSourceFixture):
 
         with (
             mock.patch.object(prose, "mask_prose", side_effect=bounded),
-            mock.patch.object(transcripts, "redact_command_framing", side_effect=bounded_framing),
+            mock.patch.object(prompt_words, "redact_command_framing", side_effect=bounded_framing),
         ):
             result = self.collect()
         self.assertEqual("", result.reason)
@@ -145,7 +145,7 @@ class EarlyMessageAdmissionTest(sources.CompleteReadingSourceFixture):
                 self.assertLessEqual(len(text), message_events.PRESS_TEXT_MAX_CHARS)
             return original(text)
 
-        framing = transcripts.redact_command_framing
+        framing = prompt_words.redact_command_framing
 
         def bounded_framing(text: str) -> str:
             self.assertLessEqual(len(text), message_events.PRESS_TEXT_MAX_CHARS)
@@ -153,7 +153,7 @@ class EarlyMessageAdmissionTest(sources.CompleteReadingSourceFixture):
 
         with (
             mock.patch.object(prose, "mask_prose", side_effect=bounded),
-            mock.patch.object(transcripts, "redact_command_framing", side_effect=bounded_framing),
+            mock.patch.object(prompt_words, "redact_command_framing", side_effect=bounded_framing),
         ):
             result = self.collect()
         self.assertEqual("", result.reason)
@@ -180,7 +180,7 @@ class EarlyMessageAdmissionTest(sources.CompleteReadingSourceFixture):
         with (
             mock.patch.object(prose, "mask_prose", side_effect=AssertionError("queued mask")),
             mock.patch.object(
-                transcripts,
+                prompt_words,
                 "redact_command_framing",
                 side_effect=AssertionError("queued extraction"),
             ),
@@ -195,7 +195,7 @@ class EarlyMessageAdmissionTest(sources.CompleteReadingSourceFixture):
         with (
             mock.patch.object(prose, "mask_prose", side_effect=AssertionError("slash mask")),
             mock.patch.object(
-                transcripts,
+                prompt_words,
                 "redact_command_framing",
                 side_effect=AssertionError("slash extraction"),
             ),
@@ -217,7 +217,7 @@ class EarlyMessageAdmissionTest(sources.CompleteReadingSourceFixture):
             "answers": {"Which path?": "界" * (message_events.PRESS_TEXT_MAX_CHARS + 1)},
         }
         with mock.patch.object(
-            transcripts, "redact_command_framing", side_effect=AssertionError("answer extraction")
+            prompt_words, "redact_command_framing", side_effect=AssertionError("answer extraction")
         ):
             self.assert_refused(self.collect())
         # The same fields on an unsuccessful tool result are not reader words.

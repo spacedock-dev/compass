@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Final, cast
 
 from compass_runtime import config as runtime_config
-from compass_runtime import harness_prompts, records, transcripts
+from compass_runtime import harness_prompts, prompt_words, records
 from compass_runtime import io as runtime_io
 from compass_runtime import sessions as runtime_sessions
 from compass_runtime import state as runtime_state
@@ -236,7 +236,7 @@ def session_title(config: RuntimeConfig, state: RuntimeState, path: str) -> str 
         # Behind the `ai-title` check: a generated name is the session's identity and stays.
         goal = session_goal(config, state, path)
         if goal is not None:
-            title = transcripts.prompt_title(config, goal["text"])
+            title = prompt_words.prompt_title(config, goal["text"])
     if title is None:
         title = _prompt_title(config, state, path)
 
@@ -282,7 +282,7 @@ def _prompt_title(config: RuntimeConfig, state: RuntimeState, path: str) -> str 
                 prompt = records.extract_text(records.message_dict(record).get("content")).strip()
                 if not _prompt_names_session(prompt):
                     continue
-                candidate = transcripts.prompt_title(config, prompt)
+                candidate = prompt_words.prompt_title(config, prompt)
                 # The opener of a goal no longer held names nothing; the next prompt does.
                 # Only when no held goal is authoritative: a read that started mid-file and saw
                 # no goal event may have missed a set, so the opener stays as the last resort.
@@ -365,13 +365,13 @@ def session_instruction(
         at = records.parse_ts(record.get("timestamp") or "") or 0.0
         if prompt is None:
             prompt = (body, at)
-            if transcripts.states_work(config, body):
+            if prompt_words.states_work(config, body):
                 break
-        elif transcripts.states_work(config, body):
+        elif prompt_words.states_work(config, body):
             older = (body, at)
             break
 
-    line = transcripts.instruction_from(config, prompt, None, older)
+    line = prompt_words.instruction_from(config, prompt, None, older)
     with state.cache_lock:
         runtime_state.bounded_put(
             state.claude_instruction_cache, path, (*cache_key, line), limit=config.max_cache_entries
@@ -1196,7 +1196,7 @@ def analyze_transcript(  # noqa: PLR0915 - one pass over the tail feeds every re
         # reads this rather than the mtime: Claude Code appends `system`
         # records such as `away_summary` minutes after a turn stops, and read
         # as mtime one retired every observed stop (DRC-4770). The same
-        # definition as `frozen_facts.claude_activity_between`, which a
+        # definition as `project_context.claude_activity_between`, which a
         # test holds it to.
         "last_conversation_ts": 0,
         # The newest turn stop Claude Code recorded itself (`is_turn_stop_record`)

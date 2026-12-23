@@ -82,6 +82,9 @@ max-args = 8
 # The Gemini, Copilot and Droid analyzers keep the server's reviewed branch
 # shape: each arm is one defensively-read field of an untyped harness record.
 "compass/skills/compass/compass_runtime/transcripts.py" = ["C901", "PLR0912"]
+# The Codex head parser, the instruction walk, the analyzer and the plan's
+# JavaScript reader keep their reviewed shape: one arm per record kind.
+"compass/skills/compass/compass_runtime/codex_transcripts.py" = ["C901", "PLR0912"]
 # `scan_turns` and its reverse-scan helper keep the server's reviewed branch
 # shape: incremental offsets, rotation recovery, and the Gemini dedup arm.
 "compass/skills/compass/compass_runtime/turns.py" = ["C901", "PLR0912"]

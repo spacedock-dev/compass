@@ -25,12 +25,12 @@ from . import (
     message_events,
     observer,
     project_scripts,
+    prompt_words,
     record_pages,
     record_text,
     records,
     semantic_facts,
     tool_tally,
-    transcripts,
 )
 from . import io as runtime_io
 from .redaction import prose
@@ -357,7 +357,7 @@ def _whole_words(title: str, cap: int) -> str:
     """
     if len(title) < cap or (len(title) == cap and title.endswith((".", "!", "?"))):
         return title
-    return transcripts.clip(title, cap - 1)
+    return prompt_words.clip(title, cap - 1)
 
 
 def _message(

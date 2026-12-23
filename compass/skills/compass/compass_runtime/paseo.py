@@ -23,6 +23,7 @@ from . import (
     message_events,
     observer,
     press_checks,
+    prompt_words,
     reading_evidence,
     reading_long_preview,
     reading_records,
@@ -33,7 +34,6 @@ from . import (
     row_progress,
     terminal_drift,
     transcript_words,
-    transcripts,
 )
 from . import annotations as annotation_store
 from . import io as runtime_io
@@ -794,7 +794,7 @@ def _review_facts(
             message = observer.parse_reader_record(record, cap=len(raw))
             if message and (
                 records.parse_ts(record.get("timestamp")) is None
-                or not transcripts.harness_control_prompt(app.config, message["text"])
+                or not prompt_words.harness_control_prompt(app.config, message["text"])
             ):
                 raise ValueError
             continue

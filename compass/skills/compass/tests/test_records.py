@@ -505,7 +505,7 @@ class InjectedPromptTest(unittest.TestCase):
         """A slash command is what the person asked for, in harness markup.
 
         Rejecting it cost 1,493 of 15,109 `_turn_signal`-reachable Claude
-        prompts, and `transcripts.prompt_title` renders these same bytes as
+        prompts, and `prompt_words.prompt_title` renders these same bytes as
         `/review 1287`, so the predicate agreeing with it is the contract.
         """
         text = (

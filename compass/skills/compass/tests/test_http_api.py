@@ -33,6 +33,7 @@ from compass_runtime import (
     claude_settings,
     cli,
     codex_reading,
+    codex_transcripts,
     departures,
     focused_context,
     harness_registry,
@@ -60,7 +61,6 @@ from compass_runtime import (
     terminal_goal,
     terminal_sessions,
     tool_entries,
-    transcripts,
 )
 from compass_runtime import annotations as annotation_store
 from compass_runtime import asks as runtime_asks
@@ -9806,7 +9806,7 @@ class AnnotateRouteTest(unittest.TestCase):
             runtime_io, "open_harness", side_effect=[opened(str(foreign)), opened(str(path))]
         ):
             self.assertEqual(
-                "abc", transcripts.codex_meta(app.config, app.state, str(path))["session_id"]
+                "abc", codex_transcripts.codex_meta(app.config, app.state, str(path))["session_id"]
             )
         app.state.codex_heads.clear()
         read = runtime_io.read_first_json
@@ -9819,7 +9819,7 @@ class AnnotateRouteTest(unittest.TestCase):
 
         with mock.patch.object(runtime_io, "read_first_json", replace):
             self.assertEqual(
-                "xyz", transcripts.codex_meta(app.config, app.state, str(path))["session_id"]
+                "xyz", codex_transcripts.codex_meta(app.config, app.state, str(path))["session_id"]
             )
 
     def test_codex_incomplete_walk_cannot_retire_other_conflict(self) -> None:
@@ -9838,7 +9838,7 @@ class AnnotateRouteTest(unittest.TestCase):
             extra.write_bytes(extra.read_bytes().replace(b'"abc "', b'"other"'))
             app.snapshot.clear()
             read = runtime_io.read_first_json
-            stamp = transcripts._codex_stamp
+            stamp = codex_transcripts._codex_stamp
 
             def race(config: Any, filename: str) -> Any:
                 result = read(config, filename)
@@ -9854,7 +9854,7 @@ class AnnotateRouteTest(unittest.TestCase):
 
             with (
                 mock.patch.object(runtime_io, "read_first_json", race),
-                mock.patch.object(transcripts, "_codex_stamp", fail),
+                mock.patch.object(codex_transcripts, "_codex_stamp", fail),
             ):
                 rows = terminal_client.get(port, url).data["sessions"]
                 self.assertEqual(
@@ -9997,7 +9997,7 @@ class AnnotateRouteTest(unittest.TestCase):
         config = dataclasses.replace(app.config, max_cache_entries=2)
         paths = sorted(str(p) for p in root.rglob("rollout-*.jsonl"))
         state = app.state
-        transcripts.codex_meta(config, state, paths[0])
+        codex_transcripts.codex_meta(config, state, paths[0])
         info = os.stat(paths[0])
         device = SimpleNamespace(
             st_dev=info.st_dev + 1,
@@ -10007,7 +10007,7 @@ class AnnotateRouteTest(unittest.TestCase):
             st_ctime_ns=info.st_ctime_ns,
         )
         with (
-            mock.patch.object(transcripts, "os", stat=mock.Mock(return_value=device)),
+            mock.patch.object(codex_transcripts, "os", stat=mock.Mock(return_value=device)),
             mock.patch.object(
                 runtime_io,
                 "read_first_json",
@@ -10016,13 +10016,13 @@ class AnnotateRouteTest(unittest.TestCase):
                 ),
             ) as changed,
         ):
-            transcripts.codex_meta(config, state, paths[0])
+            codex_transcripts.codex_meta(config, state, paths[0])
             changed.assert_called_once()
         with mock.patch.object(
             runtime_io, "read_first_json", wraps=runtime_io.read_first_json
         ) as read:
             for path in paths:
-                transcripts.codex_meta(config, state, path)
+                codex_transcripts.codex_meta(config, state, path)
         self.assertEqual(3, read.call_count)
         self.assertEqual(2, len(state.codex_heads))
 

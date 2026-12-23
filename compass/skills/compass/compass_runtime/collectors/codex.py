@@ -18,6 +18,8 @@ from typing import TYPE_CHECKING, Any
 # parent-relative imports without tripping the repository's own TID252 rule.
 from compass_runtime import (
     claude_data,
+    codex_transcripts,
+    prompt_words,
     records,
     sessions,
     spacedock,
@@ -135,7 +137,7 @@ def usage(
             continue
     best: tuple[float, dict[str, Any]] | None = None
     for _, fp in heapq.nlargest(_USAGE_FILE_CAP, files):
-        snap = transcripts.codex_analysis(config, state, fp)["rate_limits"]
+        snap = codex_transcripts.codex_analysis(config, state, fp)["rate_limits"]
         if snap and (best is None or snap[0] > best[0]):
             best = snap
     # A snapshot older than the dashboard's own activity window describes
@@ -169,7 +171,7 @@ def _subagent_rate(
     start = scan.get("last_start") if scan else None
     if not start:
         return 0
-    info = transcripts.codex_analysis(config, state, path)
+    info = codex_transcripts.codex_analysis(config, state, path)
     recent: float = sum(
         tokens
         for epoch, tokens in info["usage_events"]
@@ -372,7 +374,7 @@ type Rollouts = tuple[
 
 
 def same_owner(config: RuntimeConfig, state: RuntimeState, path: str, owner: CodexOwner) -> bool:
-    return bool(transcripts.codex_meta(config, state, path).get("owner") == owner)
+    return bool(codex_transcripts.codex_meta(config, state, path).get("owner") == owner)
 
 
 class Board(bytes):
@@ -428,7 +430,7 @@ class RolloutScan:
         if self.result is None:
             try:
                 check = (
-                    transcripts.CodexNoteCheck(
+                    codex_transcripts.CodexNoteCheck(
                         verify,
                         frozenset(
                             path
@@ -492,7 +494,7 @@ def _rollouts(
     config: RuntimeConfig,
     state: RuntimeState,
     *,
-    check: transcripts.CodexNoteCheck | None,
+    check: codex_transcripts.CodexNoteCheck | None,
 ) -> Rollouts:
     """Read Codex rollout identity once and separate dashboard roots."""
     found: Roots = {}
@@ -510,7 +512,7 @@ def _rollouts(
         mtime = store_coverage.mtime(fp)
         if mtime is None:
             continue
-        meta = transcripts.codex_meta(config, state, fp, inventory=inventory, check=check)
+        meta = codex_transcripts.codex_meta(config, state, fp, inventory=inventory, check=check)
         session_sid = meta.get("session_id") or os.path.basename(fp)[: -len(".jsonl")][-36:]
         sid = (meta.get("thread_id") or session_sid) if meta.get("subagent") else session_sid
         rollouts.append((sid, mtime, fp, meta))
@@ -793,14 +795,14 @@ def collect(
             "codex", sid, now, last_activity, active=active, show_all=show_all
         ):
             continue
-        info = transcripts.codex_analysis(config, state, fp) if active else None
+        info = codex_transcripts.codex_analysis(config, state, fp) if active else None
         # The prompt and the instruction line come from a backward walk rather
         # than from `info`, whose tail read misses the newest prompt on 62% of
         # the rollouts that have one (DRC-4264). Behind the same `active` gate as
         # the analysis: a stale `?all=1` row pays for no read and reports no
         # title, which is "not read" rather than "no prompt".
         asked = (
-            transcripts.codex_instruction(config, state, fp, sid=sid)
+            codex_transcripts.codex_instruction(config, state, fp, sid=sid)
             if active
             else {"title": None, "last_prompt": "", "instruction": None}
         )
@@ -861,7 +863,7 @@ def collect(
         # Behind the same `active` gate as the rest of the reads: a stale
         # `?all=1` row pays for no walk and reports no plan, which is "not read"
         # rather than a plan that has since moved on.
-        tasks = transcripts.codex_plan(config, state, fp) if active else []
+        tasks = codex_transcripts.codex_plan(config, state, fp) if active else []
         done = sum(1 for t in tasks if t["status"] == "completed")
         last_event_sources = ((info or {}).get("last_event_ts") or 0, *activity_sources)
         session_state, state_detail = _session_state(
@@ -908,7 +910,7 @@ def collect(
                 # A session started with `/goal` and never prompted since has no prompt to name
                 # it, because the goal's own message is Codex's wrapper; its goal names it.
                 "title": asked["title"]
-                or (transcripts.prompt_title(config, goal["text"]) if goal else None),
+                or (prompt_words.prompt_title(config, goal["text"]) if goal else None),
                 "prompt_states_work": asked.get("prompt_states_work", False),
                 "prompt_at": asked.get("prompt_at"),
                 **_published_prompts(config, state, fp, sid, asked, read_opening=bool(info)),

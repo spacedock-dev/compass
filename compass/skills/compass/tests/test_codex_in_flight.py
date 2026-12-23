@@ -11,7 +11,12 @@ from pathlib import Path
 from typing import Any
 from unittest import mock
 
-from compass_runtime import aggregate, ends, harness_registry, transcripts
+from compass_runtime import (
+    aggregate,
+    codex_transcripts,
+    ends,
+    harness_registry,
+)
 from compass_runtime.collectors import codex
 
 from .support import RuntimeTestCase, runtime, store_patch
@@ -230,7 +235,7 @@ class CodexInFlightTest(RuntimeTestCase):
             with self.subTest(end=end.__name__):
                 self._collect([self._call(), end(self.call_at + 1)])
                 config, _ = runtime()
-                info = transcripts.analyze_codex_transcript(config, str(self.path))
+                info = codex_transcripts.analyze_codex_transcript(config, str(self.path))
                 self.assertEqual([], info["pending_shell_calls"])
 
     def test_ceiling_can_be_shortened_or_disabled(self) -> None:

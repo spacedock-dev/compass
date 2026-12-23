@@ -14,12 +14,12 @@ from typing import Any
 from compass_runtime import (
     claude_data,
     message_events,
+    prompt_words,
     reading_ledger,
     reading_prompt,
     record_text,
     semantic_facts,
     semantic_history,
-    transcripts,
 )
 from compass_runtime.config import build_runtime_config
 from compass_runtime.redaction import patterns, prose, rows
@@ -149,8 +149,8 @@ class InlineCredentialsStayMasked(unittest.TestCase):
                 with self.subTest(cue=cue, trailing=bool(trailing)):
                     raw = command("note " + cue + trailing)
                     wanted = "/review note " + expected
-                    self.assertEqual(wanted, transcripts.prompt_title(self.config, raw, 200))
-                    self.assertEqual(wanted, transcripts.command_direction(self.config, raw))
+                    self.assertEqual(wanted, prompt_words.prompt_title(self.config, raw, 200))
+                    self.assertEqual(wanted, prompt_words.command_direction(self.config, raw))
 
     def test_the_file_collector_keeps_complete_arguments_and_masks_credentials(self) -> None:
         for cue, expected in (
@@ -232,9 +232,9 @@ class InlineCredentialsStayMasked(unittest.TestCase):
 
     def test_a_reader_keeps_complete_tagged_command_arguments(self) -> None:
         raw = command("note <em>" + "harmless " * 2000 + "</em>")
-        self.assertTrue(str(transcripts.prompt_title(self.config, raw)).startswith("/review note"))
+        self.assertTrue(str(prompt_words.prompt_title(self.config, raw)).startswith("/review note"))
         self.assertEqual(
-            transcripts.command_direction(self.config, raw),
+            prompt_words.command_direction(self.config, raw),
             "/review note <em>" + "harmless " * 2000 + "</em>",
         )
 
@@ -244,37 +244,37 @@ class InlineCredentialsStayMasked(unittest.TestCase):
         for trailing in ("", " "):
             with self.subTest(trailing=bool(trailing)):
                 raw = command(words + trailing)
-                self.assertFalse(transcripts.command_cut(raw))
-                self.assertEqual(expected, transcripts.command_direction(self.config, raw))
-                self.assertEqual(expected, transcripts.prompt_title(self.config, raw, limit=None))
-                title = transcripts.prompt_title(self.config, raw)
+                self.assertFalse(prompt_words.command_cut(raw))
+                self.assertEqual(expected, prompt_words.command_direction(self.config, raw))
+                self.assertEqual(expected, prompt_words.prompt_title(self.config, raw, limit=None))
+                title = prompt_words.prompt_title(self.config, raw)
                 assert title is not None
                 self.assertLessEqual(len(title), 81)
 
     def test_a_genuine_cut_and_already_premasked_cut_remain_honestly_cut(self) -> None:
         raw = command("note secret=staging").removesuffix("</command-args>")
         self.assertEqual(
-            "/review note secret=staging…", transcripts.command_direction(self.config, raw)
+            "/review note secret=staging…", prompt_words.command_direction(self.config, raw)
         )
         premasked = rows.redact_secrets(command("note secret=staging"))
-        self.assertTrue(transcripts.command_cut(premasked))
+        self.assertTrue(prompt_words.command_cut(premasked))
         self.assertEqual(
             "/review note secret=…REDACTED…",
-            transcripts.command_direction(self.config, premasked),
+            prompt_words.command_direction(self.config, premasked),
         )
 
     def test_command_argument_rendering_still_clips_and_preserves_control_classification(
         self,
     ) -> None:
         raw = command("ordinary words " * 30)
-        title = transcripts.prompt_title(self.config, raw, 30)
+        title = prompt_words.prompt_title(self.config, raw, 30)
         assert title is not None
         self.assertLessEqual(len(title), 31)
         self.assertTrue(title.startswith("/review ordinary words"))
-        self.assertFalse(transcripts.harness_control_prompt(self.config, raw))
+        self.assertFalse(prompt_words.harness_control_prompt(self.config, raw))
         local = raw.replace("<command-message>review</command-message>\n", "")
-        self.assertTrue(transcripts.harness_control_prompt(self.config, local))
-        self.assertEqual("", transcripts.command_direction(self.config, local))
+        self.assertTrue(prompt_words.harness_control_prompt(self.config, local))
+        self.assertEqual("", prompt_words.command_direction(self.config, local))
 
     def test_inline_shapes_are_masked_before_hint_matching_and_clipping(self) -> None:
         for split in SPLITS:
@@ -314,8 +314,8 @@ class InlineCredentialsStayMasked(unittest.TestCase):
         for split in SPLITS:
             with self.subTest(shape=split):
                 raw = command(f"rotate {split} today")
-                title = transcripts.prompt_title(self.config, raw, 200)
-                direction = transcripts.command_direction(self.config, raw)
+                title = prompt_words.prompt_title(self.config, raw, 200)
+                direction = prompt_words.command_direction(self.config, raw)
                 assert title is not None and direction is not None
                 self.assert_masked(title)
                 self.assert_masked(direction)
@@ -327,7 +327,7 @@ class InlineCredentialsStayMasked(unittest.TestCase):
             command(words + " harmless trailer" * 200),
         ):
             with self.subTest(raw_chars=len(raw)):
-                direction = transcripts.command_direction(self.config, raw)
+                direction = prompt_words.command_direction(self.config, raw)
                 assert direction is not None
                 self.assert_masked(direction)
                 self.assert_masked(record_text._message_words(self.config, raw, "claude"))

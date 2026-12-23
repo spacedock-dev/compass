@@ -11,10 +11,10 @@ from pathlib import Path
 from unittest import mock
 
 import event_hook
+from compass_runtime import codex_transcripts
 from compass_runtime import observation as runtime_observation
 from compass_runtime import records as runtime_records
 from compass_runtime import sessions as runtime_sessions
-from compass_runtime import transcripts as runtime_transcripts
 from compass_runtime.collectors import codex as codex_collector
 from compass_runtime.collectors import droid as droid_collector
 
@@ -267,7 +267,7 @@ class CodexPathTest(unittest.TestCase):
             config, state = make_runtime()
             self.assertEqual(
                 "reviewer.md",
-                runtime_transcripts.codex_meta(config, state, str(rollout))["agent_label"],
+                codex_transcripts.codex_meta(config, state, str(rollout))["agent_label"],
             )
 
     @unittest.skipUnless(os.name == "nt", "os.path is ntpath only on Windows")
@@ -292,7 +292,7 @@ class CodexPathTest(unittest.TestCase):
             config, state = make_runtime()
             self.assertEqual(
                 "reviewer.md",
-                runtime_transcripts.codex_meta(config, state, str(rollout))["agent_label"],
+                codex_transcripts.codex_meta(config, state, str(rollout))["agent_label"],
             )
 
 

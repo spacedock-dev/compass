@@ -11,7 +11,7 @@ import time
 from collections import deque
 from typing import TYPE_CHECKING, Any, NamedTuple
 
-from . import claude_data, command_reads, observer, record_text, records, transcripts
+from . import claude_data, command_reads, observer, prompt_words, record_text, records, transcripts
 from . import io as runtime_io
 from .redaction import prose
 from .redaction import rows as redaction_rows
@@ -693,14 +693,14 @@ def _intent_promotable(text: str, title: str) -> bool:
 
 def _masked_window_words(config: RuntimeConfig, text: str, harness: str) -> str:
     """Mask raw person words without letting a cue consume native closing tags."""
-    command = transcripts.command_direction(config, text) if harness == "claude" else None
+    command = prompt_words.command_direction(config, text) if harness == "claude" else None
     if command is None:
         return prose.mask_prose(text)
     # Keep raw line breaks for split credentials: rendering first would fold
     # them before masking. Whitespace separates the original field delimiters
     # from their values; it adds no closing tag to a genuinely cut record.
     framed = prose.mask_prose(text.replace("</command-", " </command-"))
-    return transcripts.command_direction(config, framed) or ""
+    return prompt_words.command_direction(config, framed) or ""
 
 
 def instruction_events(

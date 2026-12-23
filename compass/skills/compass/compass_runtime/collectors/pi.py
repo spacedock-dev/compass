@@ -6,7 +6,15 @@ import json
 import os
 from typing import TYPE_CHECKING, Any
 
-from compass_runtime import harness_prompts, records, sessions, store_coverage, transcripts, turns
+from compass_runtime import (
+    harness_prompts,
+    prompt_words,
+    records,
+    sessions,
+    store_coverage,
+    transcripts,
+    turns,
+)
 from compass_runtime import io as runtime_io
 from compass_runtime import spacedock as runtime_spacedock
 from compass_runtime.redaction import rows
@@ -348,7 +356,7 @@ def _info(config: RuntimeConfig, scan: dict[str, Any]) -> dict[str, Any] | None:
     title = (
         name
         if isinstance(name, str) and name
-        else (transcripts.prompt_title(config, prompts[0]) if prompts else None)
+        else (prompt_words.prompt_title(config, prompts[0]) if prompts else None)
     )
     usage_events = [
         (entry["timestamp"], entry["usage"])

@@ -5496,7 +5496,7 @@ choosing option A:
   `task_complete` or `turn_aborted` had already closed, a command the stopped turn left running
   (44 times, 36 left as the newest record at the end of a file). Everything else written after a stop
   was a later turn's output, 7 of them in 3 rollouts a new turn's work with no `task_started` record
-  yet. Stop timing is in the 0.166.0 capture below. The analyzer (`transcripts.analyze_codex_transcript`) reads the newest turn record and skips
+  yet. Stop timing is in the 0.166.0 capture below. The analyzer (`codex_transcripts.analyze_codex_transcript`) reads the newest turn record and skips
   exactly those two shapes; the collector publishes it as `work_activity`, so the guard no longer reads
   the file's mtime. A record type nobody has measured retires a stop, the safe direction DRC-4101 set.
   The Stop hook fires 5 to 6 ms before Codex writes `task_complete`, and the turn's last
@@ -7384,7 +7384,7 @@ they asked for a departure. The command is the reader's message in the harness's
 line of that markup opens with `<`, which the record reader skips.
 
 - A prompt command is a direction, with arguments or without. It is published as
-  `transcripts.prompt_title` renders it, `/name` and its arguments on one line, redacted and then
+  `prompt_words.prompt_title` renders it, `/name` and its arguments on one line, redacted and then
   bounded as any message is. It is a person entry in a reading's ledger and a later direction on
   the page, and "Add it to my intent" offers the command as typed, not its tags.
 - A local command is not, with arguments or without: `/compact keep the notes` drives the harness.
@@ -7399,7 +7399,7 @@ line of that markup opens with `<`, which the record reader skips.
   without being named.
 - A prompt command on `harness_prompts.harness_control`'s list, `/insights` the one seen, is refused too.
 - The goal slot and the instruction line beneath a title read controls by the same predicate,
-  `transcripts.harness_control_prompt`, so the three cannot disagree. Before, they matched that
+  `prompt_words.harness_control_prompt`, so the three cannot disagree. Before, they matched that
   list against the rendered line, which only a bare command can match, and published
   `/compact keep notes` as a goal and as the work asked for. Over the local store this refuses
   152 more prompts and refuses none it used to: `/compact` 90, `/add-dir` 21, `/plugin` 19,
@@ -7431,7 +7431,7 @@ types one.
   never drafts from one, so a control-first session does not fall back to it either. Skipping the
   control to the first prompt that states work was the alternative, and the ruling refused it.
 - The server decides. `transcripts.first_prompt` publishes `first_prompt_control`, true when the
-  first record is a control by `transcripts.harness_control_prompt`, the same rule the goal slot
+  first record is a control by `prompt_words.harness_control_prompt`, the same rule the goal slot
   and the instruction line read. The page renders that verdict and does not classify the prompt
   itself. `annotations.prompt_candidate` refuses to adopt such a first prompt, so a request built
   by hand cannot save the command as the goal either.

@@ -15,7 +15,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, ClassVar
 
-from compass_runtime import claude_data, records
+from compass_runtime import claude_data, codex_transcripts, prompt_words, records
 from compass_runtime import io as runtime_io
 from compass_runtime import transcripts as runtime_transcripts
 from compass_runtime.redaction import patterns, rows
@@ -49,7 +49,7 @@ class CompassServerTest(RuntimeTestCase):
                 }
                 path.write_text(json.dumps({"type": "response_item", "payload": message}) + "\n")
                 start = time.process_time()
-                result = runtime_transcripts.analyze_codex_transcript(make_config(), str(path))
+                result = codex_transcripts.analyze_codex_transcript(make_config(), str(path))
                 if sys.gettrace() is None and "coverage" not in sys.modules:
                     self.assertLess(time.process_time() - start, 4.0)
                 self.assertTrue(result["last_output"] == patterns.SECRET_MARKER)
@@ -473,7 +473,7 @@ class PromptTitleTest(unittest.TestCase):
             "            <command-args></command-args>"
         )
 
-        self.assertEqual("/plugin", runtime_transcripts.prompt_title(CONFIG, prompt))
+        self.assertEqual("/plugin", prompt_words.prompt_title(CONFIG, prompt))
 
     def test_a_command_keeps_its_arguments(self) -> None:
         prompt = (
@@ -484,7 +484,7 @@ class PromptTitleTest(unittest.TestCase):
 
         self.assertEqual(
             "/recce-dev:claude-code-review https://example.test/pr/1 and fix the findings",
-            runtime_transcripts.prompt_title(CONFIG, prompt),
+            prompt_words.prompt_title(CONFIG, prompt),
         )
 
     def test_a_wrapped_payload_shows_its_content_not_the_envelope(self) -> None:
@@ -497,32 +497,28 @@ class PromptTitleTest(unittest.TestCase):
 
         self.assertEqual(
             "Read the dispatch file and start the review",
-            runtime_transcripts.prompt_title(CONFIG, prompt),
+            prompt_words.prompt_title(CONFIG, prompt),
         )
 
     def test_an_ordinary_prompt_is_left_alone(self) -> None:
         self.assertEqual(
             "Fix the flaky Windows test",
-            runtime_transcripts.prompt_title(
-                CONFIG, "Fix the flaky Windows test\nsecond line ignored"
-            ),
+            prompt_words.prompt_title(CONFIG, "Fix the flaky Windows test\nsecond line ignored"),
         )
 
     def test_markup_with_no_content_yields_nothing(self) -> None:
         # Better to fall through to another signal than to title a card "<>".
         for empty in ("<local-command-stdout></local-command-stdout>", "<a></a>", "   ", ""):
             with self.subTest(prompt=empty):
-                self.assertIsNone(runtime_transcripts.prompt_title(CONFIG, empty))
+                self.assertIsNone(prompt_words.prompt_title(CONFIG, empty))
 
     def test_the_title_is_bounded(self) -> None:
-        self.assertLessEqual(
-            len(runtime_transcripts.prompt_title(CONFIG, "x " * 400, limit=10) or ""), 11
-        )
+        self.assertLessEqual(len(prompt_words.prompt_title(CONFIG, "x " * 400, limit=10) or ""), 11)
 
     def test_absolute_paths_collapse_to_their_basename(self) -> None:
         self.assertEqual(
             "Round 3 review of PR #268 (repo pendulum-of-despair)",
-            runtime_transcripts.prompt_title(
+            prompt_words.prompt_title(
                 CONFIG, "Round 3 review of PR #268 (repo /Users/jane/repos/pendulum-of-despair)"
             ),
         )
@@ -536,11 +532,11 @@ class PromptTitleTest(unittest.TestCase):
             "Research how Goose works (github.com/block/goose)",
         ):
             with self.subTest(text=text):
-                self.assertEqual(text, runtime_transcripts.prompt_title(CONFIG, text))
+                self.assertEqual(text, prompt_words.prompt_title(CONFIG, text))
 
     def test_truncation_lands_on_a_word_boundary(self) -> None:
         prompt = "Take your time and tell all subagents the same"
-        title = runtime_transcripts.prompt_title(CONFIG, prompt, limit=30)
+        title = prompt_words.prompt_title(CONFIG, prompt, limit=30)
 
         assert title is not None
         self.assertTrue(title.endswith("…"), title)
@@ -560,7 +556,7 @@ class PromptTitleTest(unittest.TestCase):
             "Serve /a/b from the CDN",
         ):
             with self.subTest(text=text):
-                self.assertEqual(text, runtime_transcripts.prompt_title(CONFIG, text))
+                self.assertEqual(text, prompt_words.prompt_title(CONFIG, text))
 
     def test_a_clip_does_not_end_on_an_orphaned_combining_mark(self) -> None:
         # The base character it belongs to was cut away, so it would render
@@ -569,7 +565,7 @@ class PromptTitleTest(unittest.TestCase):
         orphaned = [
             limit
             for limit in range(3, 60)
-            if (kept := runtime_transcripts.clip(decomposed, limit).rstrip("…"))
+            if (kept := prompt_words.clip(decomposed, limit).rstrip("…"))
             and unicodedata.combining(kept[-1])
         ]
 
@@ -578,7 +574,7 @@ class PromptTitleTest(unittest.TestCase):
     def test_a_hard_cut_does_not_leave_dangling_punctuation(self) -> None:
         # One long token has no boundary to fall back to, and ".…" reads as a
         # typo rather than as truncation.
-        self.assertEqual("aaaa…", runtime_transcripts.clip("aaaa.bbbbbbbbbbbb", limit=5))
+        self.assertEqual("aaaa…", prompt_words.clip("aaaa.bbbbbbbbbbbb", limit=5))
 
     def test_the_path_floor_is_a_boundary_not_a_vibe(self) -> None:
         # Mutation-checked: `<` vs `<=` on prompt_path_collapse_min_length
@@ -592,11 +588,11 @@ class PromptTitleTest(unittest.TestCase):
         self.assertEqual((floor - 1, floor), (len(just_under), len(just_over)))
         self.assertEqual(
             just_under,
-            runtime_transcripts.shorten_paths(CONFIG, just_under),
+            prompt_words.shorten_paths(CONFIG, just_under),
             "collapsed below floor",
         )
         self.assertEqual(
-            "bc", runtime_transcripts.shorten_paths(CONFIG, just_over), "not collapsed at floor"
+            "bc", prompt_words.shorten_paths(CONFIG, just_over), "not collapsed at floor"
         )
 
 
@@ -619,7 +615,7 @@ class UnderscoreWrapperTest(unittest.TestCase):
         }
         for tag, body in wrapped.items():
             with self.subTest(tag=tag):
-                title = runtime_transcripts.prompt_title(CONFIG, f"<{tag}>\n{body}\n</{tag}>")
+                title = prompt_words.prompt_title(CONFIG, f"<{tag}>\n{body}\n</{tag}>")
 
                 self.assertEqual(body, title)
 
@@ -627,7 +623,7 @@ class UnderscoreWrapperTest(unittest.TestCase):
         # The Claude side is the live consumer today, and it must not move.
         self.assertEqual(
             "Read the dispatch file",
-            runtime_transcripts.prompt_title(
+            prompt_words.prompt_title(
                 CONFIG,
                 '<teammate-message teammate_id="lead">\nRead the dispatch file\n</teammate-message>',
             ),
@@ -641,7 +637,7 @@ class UnderscoreWrapperTest(unittest.TestCase):
         Claude prose texts moved, and the 312 that did were all bare tags."""
         self.assertEqual(
             "the is a template hole",
-            runtime_transcripts.prompt_title(CONFIG, "the <some_placeholder> is a template hole"),
+            prompt_words.prompt_title(CONFIG, "the <some_placeholder> is a template hole"),
         )
 
 
@@ -808,7 +804,7 @@ class MalformedRecordTest(unittest.TestCase):
             ),
             (
                 "codex",
-                functools.partial(runtime_transcripts.analyze_codex_transcript, CONFIG),
+                functools.partial(codex_transcripts.analyze_codex_transcript, CONFIG),
                 [
                     {"type": "event_msg", "payload": hostile},
                     {"type": "event_msg", "payload": {"type": "token_count", "info": hostile}},
@@ -1164,7 +1160,7 @@ class CodexInstructionTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "rollout-x.jsonl"
             path.write_text("".join(json.dumps(e) + "\n" for e in entries), encoding="utf-8")
-            return runtime_transcripts.codex_instruction(config, state, str(path))
+            return codex_transcripts.codex_instruction(config, state, str(path))
 
     def test_codex_atomic_replacement_resets_plan_and_prompt(self) -> None:
         config, state = make_runtime()
@@ -1184,10 +1180,10 @@ class CodexInstructionTest(unittest.TestCase):
                 os.utime(new, (100, 100))
                 new.replace(path)
                 self.assertEqual(
-                    word, runtime_transcripts.codex_instruction(config, state, str(path))["title"]
+                    word, codex_transcripts.codex_instruction(config, state, str(path))["title"]
                 )
                 self.assertEqual(
-                    word, runtime_transcripts.codex_plan(config, state, str(path))[0]["subject"]
+                    word, codex_transcripts.codex_plan(config, state, str(path))[0]["subject"]
                 )
 
     def test_prompt_eligibility_uses_the_source_body_not_the_clipped_title(self) -> None:
@@ -1218,7 +1214,7 @@ class CodexInstructionTest(unittest.TestCase):
             blob = path.read_bytes()
             # Only meaningful if the prompt really is out of reach. Pin that too.
             self.assertNotIn(b"Reconcile the harness", blob[-config.tail_bytes :])
-            result = runtime_transcripts.codex_instruction(config2, state, str(path))
+            result = codex_transcripts.codex_instruction(config2, state, str(path))
 
         self.assertEqual("Reconcile the harness registry with the docs", result["title"])
 
@@ -1443,7 +1439,7 @@ class CodexInstructionTest(unittest.TestCase):
             path.write_text("".join(json.dumps(e) + "\n" for e in first), encoding="utf-8")
             self.assertEqual(
                 "Draft the release notes",
-                runtime_transcripts.codex_instruction(config, state, str(path))["title"],
+                codex_transcripts.codex_instruction(config, state, str(path))["title"],
             )
             second = [*first, self._task_started(2), self._user_old(3, "Publish the release")]
             path.write_text("".join(json.dumps(e) + "\n" for e in second), encoding="utf-8")
@@ -1451,7 +1447,7 @@ class CodexInstructionTest(unittest.TestCase):
 
             self.assertEqual(
                 "Publish the release",
-                runtime_transcripts.codex_instruction(config, state, str(path))["title"],
+                codex_transcripts.codex_instruction(config, state, str(path))["title"],
             )
 
     def test_a_malformed_rollout_reads_as_nothing_rather_than_raising(self) -> None:
@@ -1478,5 +1474,5 @@ class CodexInstructionTest(unittest.TestCase):
                 "prompt_states_work": False,
                 "prompt_at": None,
             },
-            runtime_transcripts.codex_instruction(config, state, "/nonexistent/rollout.jsonl"),
+            codex_transcripts.codex_instruction(config, state, "/nonexistent/rollout.jsonl"),
         )
