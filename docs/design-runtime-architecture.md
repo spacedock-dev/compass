@@ -725,8 +725,8 @@ name invites import cycles, and patching the old name does not patch the module 
 value. The cost is a wider diff, because every importer and test patch moves in the same pull
 request.
 
-The redaction engine left `records.py` before this ruling (#1891), and `records.py` still re-exports
-the names its callers used. The ruling did not say whether those go too.
+The ruling also covers the redaction engine, which left `records.py` earlier (#1891). `records.py`
+still re-exports the names its callers used, and #1902 moves those callers and removes them.
 
 ### Hard line-count enforcement
 
