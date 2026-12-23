@@ -8,7 +8,7 @@ import sys
 import tempfile
 import textwrap
 import unittest
-from contextlib import redirect_stderr, redirect_stdout
+from contextlib import chdir, redirect_stderr, redirect_stdout
 from pathlib import Path
 from typing import ClassVar
 
@@ -471,11 +471,11 @@ class ReferenceTest(unittest.TestCase):
         self.assertIn("not compass_runtime/records.py:__file__", section(output, "Changed"))
 
     def test_a_reader_sees_a_name_imported_only_for_type_checking_fail_where_it_runs(self) -> None:
-        before = "from .config import CAP\n\ndef caller():\n    return CAP\n"
+        before = "from .config import CAP\n\ndef caller(x: int):\n    return CAP\n"
         repo = Repository(self, {"records.py": before, "config.py": "CAP = 1\n"})
         typed = (
             "from typing import TYPE_CHECKING\n\nif TYPE_CHECKING:\n    from .config import CAP\n"
-            "\ndef caller():\n    return CAP\n"
+            "\ndef caller(x: int):\n    return CAP\n"
         )
         repo.write({"records.py": "", "lexer.py": typed})
         code, output = repo.check()
@@ -593,6 +593,7 @@ class ConditionTest(unittest.TestCase):
         "while": "while FLAG:\n    X = 1\n",
         "while else": "while FLAG:\n    pass\nelse:\n    X = 1\n",
         "with": "with LOCK:\n    X = 1\n",
+        "bare except": "try:\n    pass\nexcept:\n    X = 1\n",
         "match": "match FLAG:\n    case 1:\n        X = 1\n",
         "guard": "match FLAG:\n    case 1 if LOCK:\n        X = 1\n",
         "group": "try:\n    X = 1\nexcept* OSError:\n    pass\n",
@@ -744,6 +745,25 @@ class ClassTest(unittest.TestCase):
         self.assertIn("Store:", section(output, "Changed"))
         self.assertIn("moved unchanged: 0", output)
 
+    def test_a_reader_sees_where_each_method_of_a_removed_class_went(self) -> None:
+        other = "class Other:\n    def clear(self):\n        self.value = None\n"
+        repo = Repository(self, {"records.py": self.BEFORE, "other.py": other})
+        repo.write(
+            {
+                "records.py": "",
+                "reader.py": "class Reader:\n    def read(self):\n        return self.SIZE\n",
+            }
+        )
+        code, output = repo.check("--allow-new", "Reader")
+        self.assertEqual(1, code, output)
+        methods = section(output, "Methods moved out of a class")
+        self.assertIn(
+            "Store.read (compass_runtime/records.py) -> Reader.read in compass_runtime/reader.py,"
+            " identical",
+            methods,
+        )
+        self.assertIn("Store.clear (compass_runtime/records.py) -> not found", methods)
+
     def test_a_reader_sees_a_method_that_became_a_function_and_was_edited(self) -> None:
         repo = Repository(self, {"records.py": self.BEFORE})
         kept = textwrap.dedent(self.BEFORE).split("    def clear")[0]
@@ -864,6 +884,13 @@ class ReportTest(unittest.TestCase):
                 self.assertEqual(0, code, output)
                 self.assertIn("definitions at base: 4", output)
 
+    def test_a_reader_can_name_a_module_from_the_directory_they_are_in(self) -> None:
+        repo = Repository(self, {"records.py": ORIGINAL})
+        with chdir(repo.root / RUNTIME):
+            code, output = repo.check(modules=("records.py",))
+        self.assertEqual(0, code, output)
+        self.assertIn("definitions at base: 4", output)
+
     def test_a_reader_is_told_when_a_module_was_not_there_at_the_base(self) -> None:
         repo = Repository(self, {"records.py": ORIGINAL})
         code, output = repo.check(modules=(f"{RUNTIME}/absent.py",))
@@ -884,6 +911,317 @@ class ReportTest(unittest.TestCase):
         repo.write({"../tests/test_records.py": "def helper():\n    return 0\n"})
         code, output = repo.check()
         self.assertEqual(0, code, output)
+
+
+class ResolutionTest(unittest.TestCase):
+    """Names that reach their module by less usual routes."""
+
+    def moved(self, before: dict[str, str], after: dict[str, str]) -> tuple[int, str]:
+        repo = Repository(self, before)
+        repo.write({"records.py": "", **after})
+        return repo.check()
+
+    def test_a_reader_sees_an_external_name_requalified(self) -> None:
+        code, output = self.moved(
+            {
+                "records.py": "import os.path\n\ndef f(a):\n    return os.path.join(a, ', '.join(a))\n"
+            },
+            {
+                "lexer.py": "from os import path\n\ndef f(a):\n    return path.join(a, ', '.join(a))\n"
+            },
+        )
+        self.assertEqual(0, code, output)
+        self.assertIn("f: os.path -> path", section(output, "Requalified"))
+
+    def test_a_reader_sees_a_submodule_reached_through_its_package(self) -> None:
+        package = {"inner/__init__.py": "", "inner/deep.py": "CAP = 'c'\n"}
+        code, output = self.moved(
+            {
+                **package,
+                "records.py": "from . import inner\n\ndef f():\n    return inner.deep.CAP.upper()\n",
+            },
+            {"lexer.py": "from .inner import deep\n\ndef f():\n    return deep.CAP.upper()\n"},
+        )
+        self.assertEqual(0, code, output)
+        self.assertIn("f: inner.deep.CAP -> deep.CAP", section(output, "Requalified"))
+
+    def test_a_reader_sees_a_module_imported_under_another_name(self) -> None:
+        code, output = self.moved(
+            {
+                "records.py": "from . import other\n\ndef f():\n    return other.CAP\n",
+                "other.py": "CAP = 1\n",
+            },
+            {"lexer.py": "import compass_runtime.other as o\n\ndef f():\n    return o.CAP\n"},
+        )
+        self.assertEqual(0, code, output)
+        self.assertIn("f: other.CAP -> o.CAP", section(output, "Requalified"))
+
+    def test_a_reader_sees_a_module_passed_along_checked(self) -> None:
+        packages = {
+            "inner/__init__.py": "",
+            "inner/deep.py": "",
+            "decoy/__init__.py": "",
+            "decoy/inner/__init__.py": "",
+            "decoy/inner/deep.py": "",
+        }
+        body = "def f():\n    return inner.deep\n"
+        code, output = self.moved(
+            {**packages, "records.py": f"from . import inner\n\n{body}"},
+            {"lexer.py": f"from .decoy import inner\n\n{body}"},
+        )
+        self.assertEqual(1, code, output)
+        self.assertIn("f:", section(output, "Changed"))
+
+    def test_a_reader_sees_a_module_import_inside_a_body_rewritten_for_its_depth(self) -> None:
+        body = "def f():\n    from . import other\n\n    return other\n"
+        code, output = self.moved(
+            {"records.py": body, "other.py": ""},
+            {"inner/__init__.py": "", "inner/lexer.py": body.replace("from .", "from ..")},
+        )
+        self.assertEqual(0, code, output)
+        self.assertIn(
+            "f: from . import other -> from .. import other", section(output, "Requalified")
+        )
+
+    def test_a_reader_sees_a_parameter_that_shadows_a_module_keep_its_meaning(self) -> None:
+        before = "from . import other\n\ndef f(other):\n    return other.helper()\n"
+        after = "from .other import helper\n\ndef f(other):\n    return helper()\n"
+        code, output = self.moved(
+            {"records.py": before, "other.py": "def helper():\n    return 1\n"},
+            {"lexer.py": after},
+        )
+        self.assertEqual(1, code, output)
+
+    def test_a_reader_sees_names_no_module_defines_told_apart_by_their_source(self) -> None:
+        before = "from .dynamic import MADE\n\ndef f():\n    return MADE, unknown.attr\n"
+        repo = Repository(self, {"records.py": before, "dynamic.py": "", "other.py": ""})
+        repo.write({"records.py": "", "lexer.py": before})
+        code, output = repo.check()
+        self.assertEqual(0, code, output)
+        repo.write({"lexer.py": before.replace(".dynamic", ".other")})
+        code, output = repo.check()
+        self.assertEqual(1, code, output)
+        self.assertIn("MADE", section(output, "Changed"))
+
+    def test_a_reader_sees_modules_that_import_a_name_from_each_other_end(self) -> None:
+        body = "from .one import X\n\ndef f():\n    return X\n"
+        code, output = self.moved(
+            {
+                "records.py": body,
+                "one.py": "from .two import X\n",
+                "two.py": "from .one import X\n",
+            },
+            {"lexer.py": body},
+        )
+        self.assertEqual(0, code, output)
+
+    def test_a_reader_sees_a_name_that_arrives_by_a_star_import(self) -> None:
+        code, output = self.moved(
+            {
+                "records.py": "from .other import CAP\n\ndef f():\n    return CAP\n",
+                "other.py": "CAP = 1\n",
+            },
+            {
+                "lexer.py": "from os.path import *\nfrom .other import *\n\ndef f():\n    return CAP\n"
+            },
+        )
+        self.assertEqual(0, code, output)
+
+    def test_a_reader_sees_an_external_name_imported_by_name_move(self) -> None:
+        body = "from os import sep\n\ndef f():\n    return sep\n"
+        code, output = self.moved({"records.py": body}, {"lexer.py": body})
+        self.assertEqual(0, code, output)
+
+    def test_a_reader_sees_a_rebound_name_read_through_its_module_pass(self) -> None:
+        state = "COUNT = 0\n\ndef bump():\n    global COUNT\n    COUNT = 1\n"
+        code, output = self.moved(
+            {"records.py": f"{state}\ndef read():\n    return COUNT\n"},
+            {
+                "state.py": state,
+                "lexer.py": "from . import state\n\ndef read():\n    return state.COUNT\n",
+            },
+        )
+        self.assertEqual(0, code, output)
+
+    def test_a_reader_is_not_told_a_value_import_that_was_already_there_is_new(self) -> None:
+        state = "COUNT = 0\n\ndef bump():\n    global COUNT\n    COUNT = 1\n"
+        body = "from .state import COUNT\n\ndef read():\n    return COUNT\n"
+        code, output = self.moved({"records.py": body, "state.py": state}, {"lexer.py": body})
+        self.assertEqual(0, code, output)
+
+    def test_a_reader_sees_a_type_import_that_only_re_exports_fail_a_requalification(self) -> None:
+        code, output = self.moved(
+            {
+                "records.py": "from . import config\n\ndef f(x: config.Cap):\n    return x\n",
+                "config.py": "Cap = int\n",
+                "facade.py": "from .config import Cap\n",
+            },
+            {
+                "lexer.py": "from typing import TYPE_CHECKING\n\nif TYPE_CHECKING:\n"
+                "    from .facade import Cap\n\ndef f(x: Cap):\n    return x\n"
+            },
+        )
+        self.assertEqual(1, code, output)
+        self.assertIn("only imports Cap", section(output, "Changed"))
+
+    def test_a_reader_sees_a_bare_annotation_in_a_class_move(self) -> None:
+        body = "class Row:\n    size: int\n"
+        code, output = self.moved({"records.py": body}, {"lexer.py": body})
+        self.assertEqual(0, code, output)
+
+    def test_a_reader_is_told_an_edit_is_an_edit_beside_a_forgotten_import(self) -> None:
+        before = "from . import other\n\ndef f():\n    return other.CAP\n"
+        code, output = self.moved(
+            {"records.py": before, "other.py": "CAP = 1\n"},
+            {"lexer.py": "def f():\n    return other.CAP + 1\n"},
+        )
+        self.assertEqual(1, code, output)
+        self.assertIn("the syntax tree differs", section(output, "Changed"))
+
+    def test_a_reader_is_not_shown_a_third_modules_name_as_a_copy(self) -> None:
+        code, output = self.moved(
+            {"records.py": "CAP = 1\n"}, {"lexer.py": "CAP = 1\n", "other.py": "CAP = 2\n"}
+        )
+        self.assertEqual(1, code, output)
+        self.assertIn("duplicated: 0", output)
+        self.assertIn("CAP (compass_runtime/other.py)", section(output, "New"))
+
+    def test_a_reader_is_not_told_an_untouched_twin_elsewhere_is_a_copy(self) -> None:
+        code, output = self.moved(
+            {"records.py": "CAP = 1\n", "other.py": "CAP = 1\n"}, {"lexer.py": "CAP = 1\n"}
+        )
+        self.assertEqual(0, code, output)
+
+    def test_a_reader_sees_a_dropped_name_as_missing_when_another_modules_own_changed(self) -> None:
+        code, output = self.moved(
+            {"records.py": "CAP = 1\n", "other.py": "CAP = 2\n"}, {"other.py": "CAP = 3\n"}
+        )
+        self.assertEqual(1, code, output)
+        self.assertIn("CAP (compass_runtime/records.py)", section(output, "Missing"))
+
+    def test_a_reader_sees_a_module_named_twice_counted_once(self) -> None:
+        repo = Repository(self, {"records.py": ORIGINAL})
+        code, output = repo.check(modules=(RECORDS, RECORDS))
+        self.assertEqual(0, code, output)
+        self.assertIn("definitions at base: 4", output)
+
+    def test_a_reader_sees_a_repeated_requalification_once(self) -> None:
+        before = "def helper():\n    return 1\n\ndef f():\n    return helper() + helper()\n"
+        code, output = self.moved(
+            {"records.py": before},
+            {
+                "other.py": "def helper():\n    return 1\n",
+                "lexer.py": "from . import other\n\ndef f():\n    return other.helper() + other.helper()\n",
+            },
+        )
+        self.assertEqual(0, code, output)
+        self.assertEqual(1, output.count("f: helper -> other.helper"))
+
+    def test_a_reader_sees_a_stayed_body_that_uses_a_forwarding_line_blamed_on_the_line(
+        self,
+    ) -> None:
+        helper = "def helper():\n    return 1\n"
+        caller = "def caller():\n    return helper()\n"
+        repo = Repository(self, {"records.py": f"{helper}\n{caller}"})
+        repo.write(
+            {
+                "records.py": f"from . import lexer\n\nhelper = lexer.helper\n\n{caller}",
+                "lexer.py": helper,
+            }
+        )
+        code, output = repo.check()
+        self.assertEqual(1, code, output)
+        self.assertIn("changed: 0", output)
+        self.assertIn("leftover re-exports: 1", output)
+
+    def test_a_reader_sees_a_forwarding_line_that_is_then_changed_kept_as_a_definition(
+        self,
+    ) -> None:
+        repo = Repository(self, {"records.py": "KEY = 1\n"})
+        repo.write(
+            {
+                "records.py": "from . import lexer\n\nKEY = lexer.KEY\nKEY += 1\n",
+                "lexer.py": "KEY = 1\n",
+            }
+        )
+        code, output = repo.check()
+        self.assertEqual(1, code, output)
+        self.assertIn("duplicated: 1", output)
+
+
+class ListingTest(unittest.TestCase):
+    def test_a_reader_sees_statements_that_assign_into_something_listed(self) -> None:
+        before = 'T = {}\nT["a"] = 1\ndel T["a"]\n'
+        repo = Repository(self, {"records.py": before})
+        code, output = repo.check()
+        self.assertEqual(0, code, output)
+        self.assertIn("definitions at base: 1", output)
+        listed = section(output, "Statements that define no name (not judged)")
+        self.assertIn("T['a'] = 1, still there", listed)
+        self.assertIn("del T['a'], still there", listed)
+
+    def test_a_reader_sees_a_long_statement_cut_short(self) -> None:
+        repo = Repository(self, {"records.py": f"print({'x' * 200!r})\n"})
+        output = repo.check()[1]
+        listed = section(output, "Statements that define no name (not judged)")
+        self.assertIn("x..., still there", listed)
+        self.assertNotIn("x" * 100, listed)
+
+    def test_a_reader_sees_statements_listed_only_where_the_change_reached(self) -> None:
+        repo = Repository(
+            self, {"records.py": "CAP = 1\n", "other.py": "OTHER = 1\nprint(OTHER)\n"}
+        )
+        repo.write({"records.py": "", "other.py": "OTHER = 1\nprint(OTHER)\nCAP = 1\n"})
+        code, output = repo.check()
+        self.assertEqual(0, code, output)
+        self.assertNotIn("print(OTHER)", output)
+
+    def test_a_reader_sees_imports_of_every_module_the_change_touched(self) -> None:
+        repo = Repository(self, {"records.py": "import re\nCAP = 1\n", "other.py": "OLD = 1\n"})
+        repo.write(
+            {
+                "facade.py": "import os\n",
+                "other.py": "import json\nOLD = 1\nEXTRA = 2\n",
+            }
+        )
+        (repo.root / RECORDS).unlink()
+        repo.write({"lexer.py": "CAP = 1\n"})
+        output = repo.check()[1]
+        changed = section(output, "Imports changed")
+        self.assertIn("compass_runtime/records.py: - import re", changed)
+        self.assertIn("compass_runtime/facade.py: + import os", changed)
+        self.assertIn("compass_runtime/other.py: + import json", changed)
+
+    def test_a_reader_sees_a_same_name_re_export_written_once(self) -> None:
+        repo = Repository(self, {"records.py": ORIGINAL})
+        repo.write({"records.py": "from .lexer import helper as helper\n", "lexer.py": LEXER})
+        output = repo.check()[1]
+        self.assertIn("+ from compass_runtime.lexer import helper\n", output)
+
+    def test_a_reader_sees_nested_and_starred_type_only_imports_pass(self) -> None:
+        records = (
+            "from typing import TYPE_CHECKING\n\nif TYPE_CHECKING:\n    if True:\n"
+            "        from .lexer import helper\n    from .lexer import *\n"
+        )
+        repo = Repository(self, {"records.py": ORIGINAL})
+        repo.write({"records.py": records, "lexer.py": LEXER})
+        code, output = repo.check()
+        self.assertEqual(0, code, output)
+
+    def test_a_reader_sees_a_star_import_from_outside_bring_nothing_back(self) -> None:
+        repo = Repository(self, {"records.py": ORIGINAL})
+        repo.write({"records.py": "from os.path import *\n", "lexer.py": LEXER})
+        code, output = repo.check()
+        self.assertEqual(0, code, output)
+
+    def test_a_reader_is_not_shown_a_symlink_as_a_module(self) -> None:
+        repo = Repository(self, {"records.py": ORIGINAL})
+        (repo.root / RUNTIME / "link.py").symlink_to("records.py")
+        head = repo.commit()
+        for extra in ((), ("--head", head)):
+            with self.subTest(extra=extra):
+                code, output = repo.check(*extra)
+                self.assertEqual(0, code, output)
 
 
 if __name__ == "__main__":

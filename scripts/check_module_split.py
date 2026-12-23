@@ -30,7 +30,9 @@ What counts as a definition:
   re-export. A constant that already read that way at the base is a definition like any other.
 
 Module-level statements that bind no name are listed, not judged; bare strings are skipped.
-Callers in modules that were not named are not compared.
+Not checked: what other modules already had, their callers included; the order definitions are
+written in; a name spelled in a string (`getattr`, `mock.patch`); and whether the new module
+keeps `from __future__ import annotations`.
 """
 
 from __future__ import annotations
@@ -81,7 +83,7 @@ class Ref:
     via: str | None
     target: Target | None
     write: bool = False
-    imported: bool = False
+    bare: bool = False
 
 
 @dataclass(frozen=True, order=True)
@@ -145,7 +147,7 @@ def leaves(
                     (node.orelse, "else of try", type_only),
                     (node.finalbody, "finally", type_only),
                 ]
-            case ast.For() | ast.AsyncFor():
+            case ast.For():
                 header = f"for {ast.unparse(node.target)} in {ast.unparse(node.iter)}"
                 blocks = [
                     (node.body, header, type_only),
@@ -157,7 +159,7 @@ def leaves(
                     (node.body, header, type_only),
                     (node.orelse, f"else of {header}", type_only),
                 ]
-            case ast.With() | ast.AsyncWith():
+            case ast.With():
                 header = f"with {', '.join(ast.unparse(item) for item in node.items)}"
                 blocks = [(node.body, header, type_only)]
             case ast.Match():
@@ -277,7 +279,7 @@ def read_module(name: str, path: str, source: bytes) -> Module:
             bound_names(statement.node) or isinstance(statement.node, ast.Import | ast.ImportFrom)
             for statement, _ in own
         )
-        if own and (own[0][0].node is node or binds):
+        if own[0][0].node is node or binds:
             for statement, type_only in own:
                 read_statement(module, statement, type_only, defined)
         else:
@@ -451,7 +453,7 @@ class Normaliser(ast.NodeTransformer):
         if not self.local(node.id):
             write = not isinstance(node.ctx, ast.Load)
             via = self.tree.source_of(self.module, node.id)
-            mark(node, [Ref(node.id, via, self.resolve(node.id), write)])
+            mark(node, [Ref(node.id, via, self.resolve(node.id), write, bare=True)])
         return node
 
     def visit_Attribute(self, node: ast.Attribute) -> ast.AST:
@@ -493,7 +495,6 @@ class Normaliser(ast.NodeTransformer):
                     written + alias.name + (f" as {alias.asname}" if alias.asname else ""),
                     source,
                     self.tree.follow((source, alias.name)),
-                    imported=True,
                 )
                 for alias in node.names
             ],
@@ -525,17 +526,8 @@ class Tree:
                 node = statements[0].node
                 if len(statements) != 1 or not isinstance(node, ast.Assign | ast.AnnAssign):
                     continue
-                if bound_names(node) != [name] or not isinstance(
-                    node.value, ast.Name | ast.Attribute
-                ):
-                    continue
-                target = self.value_of(module.name, node.value)
-                if (
-                    target
-                    and target[1] == name
-                    and target[0] != module.name
-                    and target[0] in self.modules
-                ):
+                target = self.value_of(module.name, node.value) if node.value else None
+                if target and target[1] == name:
                     found[module.name, name] = target
         return found
 
@@ -597,9 +589,7 @@ class Tree:
         """The module a bare name is taken from, as this module writes it."""
         if name in module.definitions:
             return module.name
-        imported = (
-            module.imports.get(name) or module.aliases.get(name) or module.type_imports.get(name)
-        )
+        imported = module.imports.get(name) or module.type_imports.get(name)
         return imported[0] if imported else None
 
     def is_module(self, module: str, name: str) -> bool:
@@ -718,9 +708,7 @@ class Comparison:
             # A copy, or the name still defined where it was. Another tree under the same name in
             # a third module is its own definition, and the new-definition pass reports it.
             for outcome in outcomes:
-                if outcome.destinations and (
-                    extra in sources or self.same(outcome.module, extra, name)
-                ):
+                if extra in sources or self.same(outcome.module, extra, name):
                     outcome.destinations.append(extra)
                     break
         return outcomes
@@ -730,11 +718,9 @@ class Comparison:
         if not self.same(source, destination, name):
             outcome.reasons.append(self.difference(source, destination, name))
             return
-        if (
-            destination != source
-            and self.base.defines(destination, name)
-            and self.base.signature(destination, name) != self.head.signature(destination, name)
-        ):
+        if self.base.defines(destination, name) and self.base.signature(
+            destination, name
+        ) != self.head.signature(destination, name):
             outcome.reasons.append(
                 f"replaced a different {name} that {self.head.label(destination)} already had"
             )
@@ -796,11 +782,11 @@ class Comparison:
         if old.spelling != new.spelling and new.via not in (None, home):
             return f"`{new.spelling}` names {self.head.label(new.via)}, which only imports {name}"
         destination = outcome.destinations[0]
-        if new.imported or "." in new.spelling or new.via in (None, destination):
+        if not new.bare or new.via in (None, destination):
             return None
         if new.write:
             return f"writes {name} through an import, so it rebinds this module's copy"
-        by_value_before = "." not in old.spelling and old.via != outcome.module
+        by_value_before = old.bare and old.via != outcome.module
         if (
             not by_value_before
             and home in self.head.modules
@@ -810,7 +796,7 @@ class Comparison:
         return None
 
     def relocated(self, target: Target | None) -> set[Target | None]:
-        if target is None or target[1] is None or target not in self.moves:
+        if target is None or target not in self.moves:
             return {target}
         return {(module, target[1]) for module in self.moves[target]}
 
@@ -864,7 +850,7 @@ class Comparison:
     def moved_methods(self) -> list[str]:
         found: list[str] = []
         for outcome in self.outcomes:
-            if outcome.category not in ("changed", "missing", "duplicated"):
+            if outcome.category not in ("changed", "missing"):
                 continue
             before = methods(self.base.modules[outcome.module].definitions[outcome.name])
             after: dict[str, FunctionNode] = {}
@@ -876,14 +862,19 @@ class Comparison:
                 found.append(f"{outcome.name}.{name} ({label}) -> {where}")
         return sorted(found)
 
+    def untouched(self, module: str, name: str) -> bool:
+        if not self.base.defines(module, name):
+            return False
+        old = self.base.modules[module].definitions[name]
+        new = self.head.modules[module].definitions[name]
+        return len(old) == len(new) and all(map(same_statement, old, new))
+
     def find_method(self, method: str, tree: str) -> str:
         """Where a method that left its class is now, among what this change wrote."""
         matches: list[tuple[bool, str]] = []
         for module in self.head.modules.values():
             for name, statements in module.definitions.items():
-                if self.base.defines(module.name, name) and (
-                    self.base.signature(module.name, name) == self.head.signature(module.name, name)
-                ):
+                if self.untouched(module.name, name):
                     continue
                 node = statements[-1].node
                 if name == method and isinstance(node, FunctionNode):
