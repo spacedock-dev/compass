@@ -17,12 +17,14 @@ import time
 import unittest
 from collections import Counter
 from pathlib import Path
+from typing import TYPE_CHECKING
 from unittest.mock import patch
 from urllib.parse import quote
 
 from compass_runtime import history, project_context, records, transcripts
 from compass_runtime.annotations import direction_review
 from compass_runtime.plan import tracker_statuses
+from compass_runtime.redaction import flags as flag_masks
 from compass_runtime.redaction import headers, lexer, output, recognition, rows
 from compass_runtime.redaction import words as word_masks
 from compass_runtime.redaction.patterns import _CREDENTIAL_LIKE_RE
@@ -31,6 +33,9 @@ from compass_runtime.redaction.view import _OPERAND_END, _cue_view, _CueView
 
 from .redaction_surfaces import SURFACES, predecessor, render, render_text, summary
 from .support import make_config
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
 
 SNAPSHOT = Path(__file__).with_name("fixtures") / "redaction-verdicts.json"
 
@@ -434,6 +439,176 @@ COMMAND_JOINS = (
 )
 
 
+def pasted_examples() -> list[tuple[str, str]]:
+    _, value, parts = spelling("b00000")
+    examples = [
+        (intro + value, value)
+        for intro in (
+            "- sudo redis-cli -a ",
+            "- docker exec c redis-cli -a ",
+            "$ redis-cli -a ",
+            "- Run redis-cli -a ",
+            "- /usr/bin/redis-cli -a ",
+            "Try `sudo mysql -p",
+            "- mysql -h mysql -p",
+            "- mysql -h mysql -u http -p",
+            "- redis-cli -h http -a ",
+            "- docker login -u http -p ",
+        )
+    ]
+    examples.append(("- redis-cli -a " + value + ".", value))
+    for q in ("'", '"'):
+        body = " http ".join(parts)
+        examples.append(("- redis-cli -a " + q + body + q, body))
+    examples.extend(
+        ("--token\u200b\x1b[" + code + "m " + value, value) for code in ("", "31", "39", "1;32")
+    )
+    # A reset directly before a second sequence still reaches the value.
+    examples.extend(
+        ("--token\u200b\x1b[0m\x1b[" + code + "m" + value, value) for code in ("0", "", "39")
+    )
+    for gap in (" ", "\n", "\r\n"):
+        body = gap.join(parts) + "=="
+        examples.append(("AccountKey=" + body + gap + "Authorization: Bearer " + "q" * 24, body))
+    examples.extend(
+        ("(https://" + host + value + ").", value)
+        for host in ("hooks.slack.com/services/T/B/", "discord.com/api/webhooks/123/")
+    )
+    # A whole endpoint is hidden when its query is unknown. An echo of
+    # just the query value must stay hidden too.
+    examples.extend(
+        ("Endpoint=https://example.org" + query + value + ";AccountKey=" + "q" * 24, value)
+        for query in ("?token=", "/a?lang=en&x=", "/?x=")
+    )
+    # A quoted search pattern can itself hold a pasted login.
+    examples.extend(
+        ("grep -e " + q + intro + "redis-cli -a " + value + q + " -a README.md", value)
+        for q, intro in itertools.product(("'", '"'), ("Run ", "sudo "))
+    )
+    return examples
+
+
+def public_shape_examples() -> list[tuple[str, str, bool]]:
+    """A public shape beside a key, and whether a reader may see it. The
+    header can fold, wrap or stay quoted around it, so only a shape at the
+    visible end of the header line is public."""
+    _, value, parts = spelling("b00000")
+    short = parts[0][:6].lower()
+    longer = short + parts[1][:-2].lower()
+    tail = parts[2] + "=="
+    label = "X-Api-Key: " + value
+    examples = []
+    for shape in (
+        "/v1/" + short + "/" + short,
+        "--" + longer + "-" + short,
+        short + "/" + longer + ".txt",
+        "api.example.com/v1/" + short,
+    ):
+        for before, after in (
+            (label + "\r\n ", "\r\n " + tail),
+            (label + "\n\t", "\n\t" + tail),
+            (label + "\u2028 ", "\u2028 " + tail),
+            (label + "\r\n", "\r\n " + tail),
+            (label + " ", " " + tail),
+            (label + " ", " next"),
+            ("curl -H '" + label + "\n", "\n" + tail + "'"),
+            ('curl -H "' + label + "\r\n", "\r\n" + tail + '"'),
+            (label + " '", ""),
+            ("Don't send " + label + " '", ""),
+        ):
+            examples.append((before + shape + after, shape, False))
+        examples.extend((label + gap + shape, shape, True) for gap in (" ", "\r\n"))
+        # Withhold when the start of a long header line is out of reach.
+        examples.append(("ordinary words " * 40 + label + " " + shape, shape, False))
+    # Only a two-letter language choice is a public endpoint query.
+    examples.extend(
+        ("Endpoint=https://example.org/?lang=" + word + ";AccountKey=" + "q" * 24, word, False)
+        for word in (short, longer)
+    )
+    return examples
+
+
+def folded_shape_examples() -> list[tuple[str, str]]:
+    """A shape on a folded continuation line ends the header value. Only
+    the line structure says so, which a flattened argv no longer has."""
+    _, value, parts = spelling("b00000")
+    short = parts[0][:6].lower()
+    return [
+        ("X-Api-Key: " + value + fold + shape, shape)
+        for fold, shape in itertools.product(
+            ("\r\n ", "\n\t", "\u2028 "),
+            ("/v1/" + short + "/" + short, "--" + short + "-" + short + "-" + short),
+        )
+    ]
+
+
+def header_phrase_examples() -> list[tuple[str, str]]:
+    """A short key fragment beside known header wording, on either side."""
+    _, value, parts = spelling("b00000")
+    examples: list[tuple[str, str]] = []
+    for fragment in (parts[0][:4].lower(), parts[1][:-2].lower(), parts[0][:6].lower()):
+        for label, gap in itertools.product(("X-Api-Key: ", "AccountKey="), (" ", "\r\n ", "\n")):
+            examples.extend(
+                (label + value + gap + phrase + " Authorization: header", fragment)
+                for phrase in (
+                    fragment + " with the usual",
+                    fragment + " along with the usual",
+                    "Next steps for " + fragment,
+                    "along with the usual " + fragment,
+                )
+            )
+    return examples
+
+
+def readable_neighbours() -> list[tuple[str, str]]:
+    """Ordinary words after formatting or a quoted search pattern."""
+    examples = [
+        ("--service-key\x1b[0m\x1b" + reset + gap + "Never deploy.", "Never")
+        for reset, gap in itertools.product(("[m", "[39m", "[31m", "[1m"), ("\r\n", "\n"))
+    ]
+    # A second colour without its own escape is printed text.
+    examples.extend(
+        (flag + " history", "history")
+        for flag in ("--service-key\x1b[1m[39m", "--token\x1b[31m[39m", "--service-key%1B[1m[39m")
+    )
+    examples.extend(
+        ("grep -e " + q + pattern + q + " -a README.md", "README.md")
+        for q, pattern in itertools.product(
+            ("'", '"'),
+            (
+                "Run redis-cli usage",
+                "sudo redis-cli usage",
+                "Run /usr/bin/redis-cli usage",
+                "use redis-cli help",
+            ),
+        )
+    )
+    return examples
+
+
+def check_header_readings() -> None:
+    for raw, shape, public in public_shape_examples():
+        for surface, shown in render(raw, shape).items():
+            if (shape in shown) != public:
+                raise AssertionError(f"public shape {public} on {surface}")
+    for raw, shape in folded_shape_examples():
+        for surface, shown in render_text(raw, 4096).items():
+            if shape in shown:
+                raise AssertionError(f"folded shape visible on {surface}")
+    check_header_neighbours()
+
+
+def check_header_neighbours() -> None:
+    for raw, fragment in header_phrase_examples():
+        for surface, shown in render(raw, fragment).items():
+            if fragment in shown:
+                raise AssertionError(f"key fragment visible on {surface}")
+    for raw, word in readable_neighbours():
+        for surface, shown in render(raw, word).items():
+            if word not in shown:
+                raise AssertionError(f"ordinary word hidden on {surface}")
+
+
 class CommandReaders(unittest.TestCase):
     def check_command(
         self, raw: str, echo: str, parts: tuple[str, ...], *, unfinished: bool = False
@@ -456,6 +631,350 @@ class CommandReaders(unittest.TestCase):
                             # A wrapped credential can include the next line.
                             continue
                         self.assertTrue("Done." in shown)
+
+    def test_readers_keep_pasted_values_private_beside_the_next_sentence(self) -> None:
+        _, _, parts = spelling("b00000")
+        for i, (raw, echo) in enumerate(pasted_examples()):
+            with self.subTest(case=i):
+                self.check_command(raw, echo, parts)
+
+    def test_readers_keep_the_last_piece_of_a_formatted_command_private(self) -> None:
+        _, value, parts = spelling("b00000")
+        for gap in ("&#32;", "%20", "\u200b ", "\\\r\n "):
+            for i, raw in enumerate(
+                (
+                    "- sudo redis-cli " + gap + "-a " + value,
+                    "- redis-cli -h http " + gap + "-a '" + value + "'",
+                )
+            ):
+                with self.subTest(case=i, gap=gap):
+                    self.check_command(raw, value, parts)
+        for sep in ("%3D", "&#61;", "\u200b="):
+            body = " ".join(parts)
+            with self.subTest(separator=sep):
+                self.check_command(
+                    "AccountKey" + sep + body + "== Authorization: Bearer " + "q" * 24,
+                    parts[-1],
+                    parts,
+                )
+
+    def test_readers_keep_a_shell_argument_private_through_its_line_break(self) -> None:
+        check_shell_arguments()
+
+    def test_readers_keep_public_arguments_in_the_title_and_output(self) -> None:
+        _, value, parts = spelling("b00000")
+        for word in (
+            "api.example.com/v1/users",
+            "--connect-timeout",
+            "build/report-output.json",
+            "README.md",
+        ):
+            cmd = (
+                "grep redis-cli -a "
+                if word == "README.md"
+                else "curl -H 'X-Api-Key: " + value + "' "
+            )
+            call = project_context._ShellCall(1.0, "/w", {"command": cmd + word})
+            part = call.parts[0]
+            for shown in (
+                project_context._check_line(part.words, part.raw, results=call.redactions),
+                project_context._scrubbed_tail("See " + word, call.masked_values),
+            ):
+                with self.subTest(word=word):
+                    self.assertTrue(word in shown)
+                    self.assertFalse(any(p in shown for p in parts))
+
+    def test_readers_keep_paths_and_instructions_after_a_key(self) -> None:
+        _, value, _ = spelling("b00000")
+        for label, gap, phrase, tail in (
+            ("X-Api-Key: ", " ", "/v1/projects/metrics", ""),
+            ("X-Api-Key: ", "\r\n", "src/components/Header.tsx", ""),
+            ("Send X-Api-Key: ", " ", "along with the usual", " Authorization: header"),
+            ("AccountKey=", "\n", "Next steps for", " Authorization:"),
+        ):
+            for surface, shown in render(label + value + gap + phrase + tail, phrase).items():
+                with self.subTest(phrase=phrase, surface=surface):
+                    # A title-case word immediately across a line break can
+                    # still be the tail of the assignment in model prose.
+                    public = (
+                        "steps for"
+                        if phrase.startswith("Next") and surface in ("model", "direction")
+                        else phrase
+                    )
+                    self.assertTrue(public in shown)
+                    self.assertFalse(value in shown)
+
+    def test_readers_keep_a_public_language_query_beside_a_hidden_key(self) -> None:
+        _, value, parts = spelling("b00000")
+        for suffix in ("", "/a", "/a?lang=en", "/?lang=fr", "?lang=en"):
+            endpoint = "https://example.org" + suffix
+            for raw in (
+                "Endpoint=" + endpoint + ";ACCOUNTKEY=" + value + ";Region=east",
+                "AccountKey=" + value + ";Endpoint=" + endpoint,
+            ):
+                for surface, shown in render(raw, endpoint).items():
+                    with self.subTest(suffix=suffix, surface=surface):
+                        self.assertTrue(endpoint in shown)
+                        if surface != "echo":
+                            self.assertTrue(hidden(shown, parts))
+                self.assertTrue(
+                    hidden(records.scrub_values(value, records.masked_values([raw])), parts)
+                )
+
+    def test_readers_keep_ambiguous_fields_and_wrapped_fragments_private(self) -> None:
+        _, value, parts = spelling("b00000")
+        for suffix in (
+            "/" + value + "?lang=en",
+            "/a?lang=" + value,
+            "/?lang=en&x=" + value,
+            "/?lang=en%26x%3D" + value,
+            "/?lang=en;" + "Other=" + value,
+        ):
+            raw = "Endpoint=https://example.org" + suffix + ";ACCOUNTKEY=" + "q" * 24
+            RequestCorpus().check_private(raw, value, "model direction words0 words1")
+        for gap in (" ", "\r\n"):
+            for arg in (
+                value,
+                "/v1/projects/" + value,
+                "--connect-timeout=" + value,
+                "src/" + value + ".tsx",
+            ):
+                for shown in render("X-Api-Key: demo" + gap + arg, arg).values():
+                    self.assertTrue(hidden(shown, parts))
+            for label in ("AccountKey=", "X-Api-Key: "):
+                body = gap.join(parts)
+                for shown in render(
+                    label + body + gap + "Authorization: header", parts[-1]
+                ).values():
+                    self.assertTrue(hidden(shown, parts))
+
+    def test_readers_keep_each_quoted_or_encoded_tail_private(self) -> None:
+        _, value, parts = spelling("b00000")
+        for q in ("'", '"'):
+            body = " http ".join(parts)
+            for cue in ("- mysql -p", "- redis-cli -a="):
+                with self.subTest(quote=q, cue=cue):
+                    self.check_command(cue + q + body + q, body, parts)
+            for gap in (" ", "\r\n"):
+                body = gap.join(parts) + "=="
+                with self.subTest(quote=q, gap=gap):
+                    self.check_command(
+                        "AccountKey=" + q + body + q + " Authorization: Bearer " + "q" * 24,
+                        body,
+                        parts,
+                    )
+        for esc in ("%1B", "&#27;", "\x1b[1m\x1b"):
+            with self.subTest(escape=esc):
+                self.check_command("--service-key" + esc + "[39m " + value, value, parts)
+        for end in ("%29.", "&#41;.", "\u200b).", ")."):
+            for suffix in ("", ")"):
+                with self.subTest(end=end, suffix=suffix):
+                    self.check_command(
+                        "(https://hooks.slack.com/services/T/B/" + value + end,
+                        value + suffix,
+                        parts,
+                    )
+
+    def test_readers_never_see_older_output_when_a_new_echo_shortens_the_tail(self) -> None:
+        _, value, parts = spelling("b00000")
+        long = parts[1] * 42
+        for i, (raw, echo) in enumerate(
+            (
+                ("- redis-cli -a " + long + ".", long),
+                ("- redis-cli -a 'abc http " + long + "'", long),
+                ("(https://hooks.slack.com/services/T/B/" + long + ").", long),
+                ("AccountKey=demo " + long + "== Authorization: header", long),
+                ("AccountKey=demo " + long + "== Authorization: header", long + "=="),
+                ("AccountKey=demo " + long + "== Authorization: header", " " + long + "=="),
+                ("--token\u200b\x1b[31m " + long, long),
+            )
+        ):
+            with self.subTest(case=i):
+                aliases = records.masked_values(raw.split())
+                shown = project_context._scrubbed_tail(value + " " + echo, aliases)
+                self.assertTrue(hidden(shown, parts))
+
+    def test_readers_keep_unidentified_query_fields_and_opaque_routes_private(self) -> None:
+        _, value, parts = spelling("b00000")
+        route = "/" + parts[0][:-2].lower()
+        for suffix in (
+            route,
+            route + "?lang=en",
+            "/?lang=en&next=" + value,
+            "/?x=" + value,
+            "/?lang=en%2C" + value,
+            "/?lang=en\u200b" + value,
+        ):
+            raw = "Endpoint=https://example.org" + suffix + ";AccountKey=" + "q" * 24
+            for name, shown in render(raw, "https://example.org" + suffix).items():
+                with self.subTest(surface=name):
+                    self.assertFalse(route in shown or any(p in shown for p in parts))
+
+    def test_readers_keep_a_colour_example_without_an_escape_and_a_search_with_options(
+        self,
+    ) -> None:
+        for raw in (
+            "--token\u200b[31m history",
+            "git log -p\x1b[31m history",
+            "grep -e Run redis-cli -a history",
+        ):
+            for name, shown in render_text(raw, 4096).items():
+                with self.subTest(surface=name):
+                    self.assertTrue("history" in shown)
+
+    def test_readers_keep_a_leading_client_inside_the_quoted_value(self) -> None:
+        _, value, parts = spelling("b00000")
+        for intro in ("- redis-cli -a ", "- mysql -p", "- docker login -p "):
+            body = "http " + value
+            self.check_command(intro + '"' + body + '"', body, parts)
+
+    def test_readers_keep_a_short_wrapped_fragment_before_header_instructions_private(self) -> None:
+        _, value, parts = spelling("b00000")
+        fragment = parts[0][:-2].lower()
+        for tail in (" along with the usual", " steps for", " with the usual"):
+            raw = "X-Api-Key: " + value + " " + fragment + tail + " Authorization: header"
+            for shown in render(raw, fragment).values():
+                self.assertFalse(fragment in shown)
+
+    def test_readers_keep_the_original_echo_when_an_operand_has_two_readings(self) -> None:
+        _, value, parts = spelling("b00000")
+        for raw, echo in (
+            ("- redis-cli -a '" + value + " http tail'", value + " "),
+            ("- redis-cli -a " + value + ".", value + "."),
+            ("--token\u200b\x1b[31m$" + value, "[31m$" + value),
+            ("--token\u200b\x1b[31m$" + value, "$" + value),
+        ):
+            self.check_command(raw, echo, parts)
+        for words in (
+            ["grep", "redis-cli -a " + value, "-a", "README.md"],
+            ["grep", "redis-cli", "-a", value],
+        ):
+            self.assertTrue(hidden(" ".join(records.mask_words(words)), parts))
+            self.assertTrue(
+                hidden(records.scrub_values(value, records.masked_values(words)), parts)
+            )
+
+    def test_readers_keep_the_instruction_after_a_colour_change_on_its_own_line(self) -> None:
+        for reset in ("[m", "[39m", "[31m"):
+            text = "--service-key\u200b\x1b" + reset + "\r\nNever deploy."
+            for name, shown in render_text(text, 4096).items():
+                if name != "direction":
+                    with self.subTest(surface=name):
+                        self.assertTrue("Never deploy." in shown)
+
+    def test_readers_keep_an_opaque_tail_when_punctuation_looks_like_an_argument_end(self) -> None:
+        _, value, _ = spelling("b00000")
+        for piece in ("--connect-timeout", "/v1/projects/metrics", "src/components/Header.tsx"):
+            for prefix, suffix in (("'", "'"), ("", ","), ("", ":"), ("", '"')):
+                raw = "X-Api-Key: " + value + " " + prefix + piece + suffix
+                for shown in render(raw, piece).values():
+                    self.assertFalse(piece in shown)
+
+    def test_readers_see_a_public_shape_only_where_the_header_line_ends(self) -> None:
+        for raw, shape, public in public_shape_examples():
+            for surface, shown in render(raw, shape).items():
+                with self.subTest(raw=raw, surface=surface):
+                    self.assertEqual(public, shape in shown)
+
+    def test_readers_keep_the_end_of_a_folded_header_private(self) -> None:
+        for raw, shape in folded_shape_examples():
+            for surface, shown in render_text(raw, 4096).items():
+                with self.subTest(raw=raw, surface=surface):
+                    self.assertFalse(shape in shown)
+
+    def test_readers_keep_a_short_fragment_private_on_either_side_of_header_wording(self) -> None:
+        for raw, fragment in header_phrase_examples():
+            for surface, shown in render(raw, fragment).items():
+                with self.subTest(raw=raw, surface=surface):
+                    self.assertFalse(fragment in shown)
+
+    def test_readers_keep_words_after_a_colour_sequence_or_a_quoted_search(self) -> None:
+        for raw, word in readable_neighbours():
+            for surface, shown in render(raw, word).items():
+                with self.subTest(raw=raw, surface=surface):
+                    self.assertTrue(word in shown)
+        # A dollar prompt needs a space before it to introduce a client.
+        for raw in ("cost$ redis-cli -a history", "a$ redis-cli -a history"):
+            for surface, shown in render_text(raw, 4096).items():
+                with self.subTest(raw=raw, surface=surface):
+                    self.assertTrue("history" in shown)
+
+    def test_readers_never_see_older_output_when_an_endpoint_query_is_hidden(self) -> None:
+        _, value, parts = spelling("b00000")
+        long = parts[1] * (project_context.TOOL_REPORT_TAIL_CHARS // len(parts[1]) + 9)
+        for query in ("?other=", "/a?lang=en&x="):
+            raw = "Endpoint=https://example.org" + query + long + ";AccountKey=" + value
+            none: list[str] = []
+            for aliases in (none, records.masked_values([raw])):
+                with self.subTest(query=query, aliases=bool(aliases)):
+                    shown = project_context._scrubbed_tail(parts[0] + " " + raw, aliases)
+                    self.assertTrue(hidden(shown, parts))
+
+    def test_readers_keep_the_next_line_after_a_split_operand_when_nothing_owes_it(self) -> None:
+        _, value, parts = spelling("b00000")
+        for operand, prefix in itertools.product(
+            (",=" + value, "=" + value, ", " + value),
+            (["pytest", "--token", ",", "="], ["pytest", "--token", ",="]),
+        ):
+            words = [*prefix, operand + "\nNever deploy."]
+            with self.subTest(words=words):
+                self.assertTrue("Never" in " ".join(records.mask_words(words)))
+                shown = records.scrub_values(
+                    operand + "\nNever deploy.", records.masked_values(words)
+                )
+                self.assertTrue("Never" in shown)
+        for prefix in (
+            ["cmd", "--service-key", ","],
+            ["cmd", "--token", "=", ","],
+            ["cmd", "--token", "\u200b="],
+            ["cmd", "X-Api-Key:"],
+        ):
+            words = [*prefix, parts[0] + "\nNever deploy."]
+            with self.subTest(words=words):
+                self.assertTrue("Never" in " ".join(records.mask_words(words)))
+
+    def test_readers_keep_a_client_with_an_unclosed_quoted_host_readable_after_it(self) -> None:
+        for raw in ('- redis-cli -a "http history', "- redis-cli -a 'http history"):
+            for surface, shown in render(raw, "history").items():
+                with self.subTest(raw=raw, surface=surface):
+                    self.assertTrue("history" in shown)
+
+    def test_readers_keep_a_login_private_after_a_search_with_more_operands(self) -> None:
+        _, value, parts = spelling("b00000")
+        for words in (
+            ["grep", "redis-cli", "-a", "README.md", "redis-cli -a " + value],
+            ["grep", "redis-cli", "-a", "README.md", "redis-cli", "-a", value],
+            ["grep", "redis-cli", "-a", "README.md", "x", "redis-cli", "-a", value],
+        ):
+            call = project_context._ShellCall(1.0, "/w", {"command": shlex.join(words)})
+            part = call.parts[0]
+            for shown in (
+                " ".join(records.mask_words(words)),
+                records.scrub_values(value, records.masked_values(words)),
+                project_context._check_line(part.words, part.raw, results=call.redactions),
+                project_context._scrubbed_tail(value, call.masked_values),
+            ):
+                with self.subTest(words=words):
+                    self.assertTrue(hidden(shown, parts))
+
+    def test_readers_get_each_client_named_host_checked_once(self) -> None:
+        _, value, _ = spelling("b00000")
+        original = flag_masks._login_values
+        for count in (32, 64, 128):
+            sizes: list[int] = []
+
+            def observe(words: list[str], sizes: list[int] = sizes) -> Iterator[tuple[int, int]]:
+                sizes.append(len(words))
+                return original(words)
+
+            with patch.object(flag_masks, "_login_values", observe):
+                records.masked_values(
+                    ("cmd redis-cli " + "-h http " * count + "-a " + value).split()
+                )
+            with self.subTest(count=count):
+                # Measured at 336, 656 and 1,296 words. Rereading the chain
+                # from every client grows with its square instead.
+                self.assertLessEqual(sum(sizes), 11 * count + 16)
 
     def test_readers_keep_intermediate_values_private_and_public_neighbours_visible(self) -> None:
         check_command_boundaries()
@@ -663,6 +1182,15 @@ class CommandReaders(unittest.TestCase):
         for unit in (
             "--auth=$x/",
             "Try `redis-cli -a example` ",
+            "- redis-cli -h http -a 'example http tail' | ",
+            "X-Api-Key: demo src/components/Header.tsx ",
+            "Endpoint=https://example.org/a?lang=en;AccountKey=demo ",
+            "AccountKey=demo more parts== Authorization: header ",
+            "--service-key\u200b\x1b[39m demo ",
+            'grep -e "Run redis-cli usage" -a README.md | ',
+            "X-Api-Key: demo\r\n /v1/projects/metrics ",
+            "Endpoint=https://example.org?x=example;AccountKey=demo ",
+            "--token\u200b\x1b[0m\x1b[39m demo ",
             "Account<wbr>Key=example ",
             "--token ,= x ",
         ):
@@ -2079,7 +2607,7 @@ class CorpusTest(unittest.TestCase):
         with patch(f"{__name__}.summary") as report:
             check_corpus()
         self.assertEqual(10, report.call_count)
-        self.assertEqual("Command cases 60, visible 0", report.call_args_list[-1].args[0])
+        self.assertEqual("Command cases 92, visible 0", report.call_args_list[-1].args[0])
         self.assertIn("cases 512,", report.call_args_list[0].args[0])
 
     def test_readers_get_every_spelling_axis_on_each_run(self) -> None:
@@ -2254,7 +2782,29 @@ def joined_operand(gap: str, value: str) -> str:
     return gap.format(value) if "{}" in gap else gap + value
 
 
+def check_shell_arguments() -> None:
+    _, _, parts = spelling("b00000")
+    for gap in ("\n", "\r\n"):
+        for join in (" ,= ", " , = "):
+            body = gap.join(parts)
+            command = "pytest --token" + join + shlex.quote(body) + " -q"
+            call = project_context._ShellCall(1.0, "/w", {"command": command})
+            part = call.parts[0]
+            words = list(part.raw)
+            if body not in words:
+                raise AssertionError("Shell split a quoted argument")
+            for shown in (
+                " ".join(records.mask_words(words)),
+                project_context._check_line(part.words, part.raw, results=call.redactions),
+                project_context._scrubbed_tail(body + " -q", call.masked_values),
+                records.scrub_values(body + " -q", records.masked_values(words)),
+            ):
+                if not hidden(shown, parts) or "-q" not in shown:
+                    raise AssertionError("Lost a command boundary at a quoted line break")
+
+
 def check_command_boundaries() -> None:
+    check_shell_arguments()
     _, value, parts = spelling("b00000")
     for flag, middle in itertools.product(("--token", "--service-key"), parts):
         label = "Ops " + flag + "-" + middle
@@ -2339,6 +2889,7 @@ def check_commands() -> None:
     check_output_windows()
     check_public_words()
     check_command_boundaries()
+    check_header_readings()
     # These operands need different echoes or several words. Keep the
     # append-only six-axis snapshot comparable to its predecessor.
     _, value, parts = spelling("b00000")
@@ -2356,6 +2907,7 @@ def check_commands() -> None:
         ("password%3D" + start + comma + value, value)
         for start, comma in itertools.product(("", "null"), ("%2C", "%252C", "&#44;"))
     )
+    commands.extend(pasted_examples())
     for index, (text, echo) in enumerate(commands):
         for surface, shown in render(text, echo).items():
             if not hidden(shown, parts):

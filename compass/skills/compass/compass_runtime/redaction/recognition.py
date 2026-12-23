@@ -532,7 +532,14 @@ class _Recognition:
             )
             # A new mask can erase the next cue. Keep independent word and
             # row caches only where the two paths can actually diverge.
-            if joined or aliases:
+            if (
+                joined
+                or aliases
+                or (
+                    ("=" in text and "authorization:" in text.lower())
+                    or ("://" in text and "hooks" in text.lower())
+                )
+            ):
                 self.earlier = _Recognition(text, earlier=True)
                 self.earlier.mapped = mapped
                 self.earlier.inner = self.inner

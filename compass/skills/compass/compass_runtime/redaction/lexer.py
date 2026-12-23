@@ -32,6 +32,7 @@ from .spans import (
 )
 from .view import (
     _OPERAND_END,
+    _cue_escapes,
     _CueView,
     _markup_spans,
 )
@@ -47,6 +48,7 @@ _LEX_OPEN = re.compile(
     rf"|(?P<prefix>{_alternatives(_LEGACY_OPENERS)}))"
 )
 _LEX_JOIN = re.compile(r"[ \t\n=,]++")
+_SGR = re.compile(r"\[[0-9;]*+m")
 _LEX_STOP = re.compile(r"""[\s"'\x60,;&)|]""")
 _ODD_JOIN = re.compile(rf"[{_ODD_BREAK}]")
 _LEX_QUOTE_END = {q: re.compile("[" + q + "\n]") for q in "'\""}
@@ -106,6 +108,34 @@ def _after_extra_equals(
     return first
 
 
+def _colour_end(view: _CueView, at: int, gap: str, *, short: bool) -> int:
+    colour = _SGR.match(view.text, at)
+    if not colour or (short and colour[0] != "[0m"):
+        return at
+    if not gap.endswith("\x1b") and not any(
+        end == len(gap) and ch == "\x1b" for _, end, ch in _cue_escapes(gap)
+    ):
+        return at
+    # Adjacent SGRs each need their own escape in the source.
+    end = colour.end()
+    while more := _SGR.match(view.text, end):
+        left = view.interval(end - 1, end)[1]
+        right = view.interval(end, end + 1)[0]
+        if view.raw[left:right] != "\x1b":
+            break
+        end = more.end()
+    join = _LEX_JOIN.match(view.text, end)
+    if colour[0] == "[0m" and end != colour.end():
+        # A leading reset keeps its old reading, which never joined
+        # across a second sequence. Only a value directly after it counts.
+        return colour.end() if join else end
+    if not join:
+        return end
+    # Preserve the existing reset join. A new colour alone does not
+    # make the first word of the next line part of the command.
+    return at if "\n" in join[0] and colour[0] != "[0m" else join.end()
+
+
 def _joined_start(
     view: _CueView,
     candidate: re.Match[str],
@@ -132,6 +162,8 @@ def _joined_start(
     hidden = gap != syntax and bool(
         _HIDDEN_CHARS_RE.search(gap) or re.search("[\\u115f\\u1160\\u3164\\uffa0]", gap)
     )
+    colour = _colour_end(view, first, gap, short=candidate["flag"] == "-p")
+    hidden = hidden or colour != first
     if candidate["flag"] == "-p":
         # A complete colour reset is formatting. An isolated ESC
         # still carries join evidence.
@@ -193,13 +225,8 @@ def _joined_start(
                 inner.append((gap[start + 1 : end - 1], _SECRET_MARKER))
         if not hidden and not ("," in syntax or "=" in syntax or gap.rstrip().endswith(">")):
             return None
-    if tag:
-        first = tag.end()
-    original = first
-    if hidden and text.startswith("[0m", first) and gap.endswith("\x1b"):
-        first += 3
-        if reset_join := _LEX_JOIN.match(text, first):
-            first = reset_join.end()
+    original = tag.end() if tag else first
+    first = tag.end() if tag else colour
     if "," in syntax and (short := _SHORT_AFTER_COMMA.match(text, first)):
         first = short.end()
     skipped = first != original

@@ -5,7 +5,13 @@ from __future__ import annotations
 from .flags import _additional_matches
 from .patterns import _SECRET_MARKER
 from .recognition import Redactions
-from .recognizers import _API_HEADER, _CLOUD_FIELD, _KEY_CONTINUATION, _OPAQUE_ARGUMENT
+from .recognizers import (
+    _API_HEADER,
+    _CLOUD_FIELD,
+    _KEY_CONTINUATION,
+    _OPAQUE_ARGUMENT,
+    _connection_matches,
+)
 from .spans import (
     _marked_view,
     _mask_intervals,
@@ -19,10 +25,19 @@ from .spans import (
 def _wrapped_key(text: str) -> bool:
     # Both passes share the header recognizers. A single long scalar
     # already shrank in the earlier output and must keep its public label.
-    return any(
-        _KEY_CONTINUATION.match(text, header.end()) or _OPAQUE_ARGUMENT.match(text, header.end())
-        for header in _API_HEADER.finditer(text)
-    ) or any(_KEY_CONTINUATION.match(text, field.end()) for field in _CLOUD_FIELD.finditer(text))
+    return (
+        any(
+            _KEY_CONTINUATION.match(text, header.end())
+            or _OPAQUE_ARGUMENT.match(text, header.end())
+            for header in _API_HEADER.finditer(text)
+        )
+        or any(_KEY_CONTINUATION.match(text, field.end()) for field in _CLOUD_FIELD.finditer(text))
+        or (
+            # An endpoint with a query is newly hidden whole. Its shorter
+            # rendering must not pull the clipped earlier text back in.
+            "?" in text and any("?" in text[s.first : s.last] for s in _connection_matches(text))
+        )
+    )
 
 
 def redact_output(

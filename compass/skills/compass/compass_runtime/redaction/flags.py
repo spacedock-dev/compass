@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import itertools
 import os
 import re
 from typing import TYPE_CHECKING, Final
@@ -214,29 +213,60 @@ _PASTE_TOKEN = re.compile(
 _INTRO = re.compile(r"""(?:^|[\s](?:run|use)|[.!?]\s|(?<!-)[-*+•:\x60('"\n])\s*$""", re.IGNORECASE)
 
 
+def _introduced(prefix: str) -> str | None:
+    """How the prefix introduces a client: "" for the original reading, the
+    opening quote for a quoted launcher, or None when it does not."""
+    intro = _INTRO.search(prefix)
+    if intro and intro[0].strip().lower() not in ("run", "use"):
+        return ""
+    if intro and not re.search(r"(?:^|\s)-", prefix[: intro.start()]):
+        return ""
+    # A bullet may introduce a launcher or the path to the client.
+    # Keep this second reading within the same bounded prefix.
+    launcher = re.search(
+        r"""(?:^|(?<!\S)[*+•$-]|[:`('"])[ \t]*+(?:(?i:run|use)[ \t]++)?"""
+        r"""(?:sudo[ \t]++|docker[ \t]++exec[ \t]++[\w.-]++[ \t]++)?(?:/(?:[\w.-]++/)*+)?$""",
+        prefix,
+    )
+    if not launcher:
+        return None
+    return launcher[0][0] if launcher[0][0] in "'\"" else ""
+
+
 def _pasted_logins(text: str, *, split: bool = False) -> Iterator[_SecretSpan]:
     if not any(flag in text for flag in _LOGIN_FLAGS):
         return
-    starts = _LOGIN_START.finditer(text)
-    current = next(starts, None)
-    for following in itertools.chain(starts, (None,)):
-        if current is None:
-            return
-        program, current = current, following
+    starts = list(_LOGIN_START.finditer(text))
+    through = 0
+    for number, program in enumerate(starts):
         at = program.start()
         prefix = text[max(0, at - 64) : at]
-        intro = _INTRO.search(prefix)
-        if (
-            intro
-            and intro[0].strip().lower() in ("run", "use")
-            and re.search(r"(?:^|\s)-", prefix[: intro.start()])
-        ):
-            intro = None
+        quote = _introduced(prefix)
         # A flattened argv no longer distinguishes an operand from the
         # next program. Only add the starts the text pass could not see.
-        if bool(intro) == split:
+        if (quote is not None) == split:
             continue
-        end = following.start() if following else len(text)
+        # A host or username can name another client. Still check
+        # each such name independently, but extend only the first
+        # command across the run so no suffix is read repeatedly.
+        stop = number + 1
+        if number >= through:
+            while stop < len(starts) and re.search(
+                r"\s(?:-h|-u|--host|--user|--username)[ \t]+$",
+                text[starts[stop - 1].end() : starts[stop].start()],
+            ):
+                stop += 1
+            through = stop
+        end = starts[stop].start() if stop < len(starts) else len(text)
+        if stop < len(starts) and text[end - 1] in "'\"":
+            # A leading client name would leave an empty quoted value.
+            quoted = _PASTE_TOKEN.match(text, end - 1)
+            if quoted and quoted[0][-1] == text[end - 1]:
+                end = quoted.end()
+        if quote and (closing := text.find(quote, program.end(), end)) >= 0:
+            # A quoted launcher, such as a search pattern, ends at its
+            # own closing quote. Words after it belong to the outer command.
+            end = closing
         words = [program[0]]
         offsets = [at]
         for token in _PASTE_TOKEN.finditer(text, program.end(), end):
@@ -253,6 +283,15 @@ def _pasted_logins(text: str, *, split: bool = False) -> Iterator[_SecretSpan]:
                 first += 1
             if first < last:
                 yield _secret_span(first, last, _SECRET_MARKER, contextual=True)
+                # Keep the old short alias as well. The closing quote
+                # can fall after a client name inside the same operand.
+                if text[first - 1] in "'\"":
+                    quote = text[first - 1]
+                    rest = re.compile("[^" + quote + "\\r\\n]*+" + quote).match(text, first)
+                    if rest and rest.end() - 1 > last:
+                        yield _secret_span(first, rest.end() - 1, _SECRET_MARKER, contextual=True)
+                if text[last - 1] == "." and last - first > 1:
+                    yield _secret_span(first, last - 1, _SECRET_MARKER, contextual=True)
 
 
 def _additional_matches(text: str, *, pasted: bool = True) -> Iterator[_SecretSpan]:
