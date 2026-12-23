@@ -17,8 +17,8 @@ message the context's bounded window does not) and no Show-more pages after it. 
 tokens, ids, numbers and the reader's own words, never a sentence of the page's; the terminal words
 its own output.
 
-`derive` is the whole answer, including the level and the stale note, and `http_api` publishes it on
-the focused context as `sources.work.drift_views`.
+`derive` is the whole answer, including the level and the stale note, and `focused_context`
+publishes it on the focused context as `sources.work.drift_views`.
 
 The `shape_view` answer is the page's `readingShape` and `priorDepartures` with the model's draft
 and numbering around them. The rules it keeps, by the shape contract

@@ -15,6 +15,7 @@ from compass_runtime import annotations as annotation_store
 from compass_runtime import (
     codex_reading,
     drift_view,
+    focused_context,
     http_api,
     observer,
     project_context,
@@ -98,11 +99,11 @@ class ThePressMeasuresTheMessageTail(checks.ClaudeChecksTestCase):
 
             with (
                 self.subTest(changed=changed),
-                mock.patch.object(http_api, "_session_context", side_effect=collected),
+                mock.patch.object(focused_context, "_session_context", side_effect=collected),
                 mock.patch.object(observer, "resolve_transcript", return_value=str(self.path)),
                 # This measures the message tail; the GitHub read has its own tests and needs
                 # a real state this stand-in does not hold.
-                mock.patch.object(http_api, "_read_ci", return_value=None),
+                mock.patch.object(focused_context, "_read_ci", return_value=None),
             ):
                 compose: Any = http_api._RequestHandler._compose_reading
                 got, why, spent = compose(
@@ -154,9 +155,9 @@ class ThePressMeasuresTheMessageTail(checks.ClaudeChecksTestCase):
             "sources": {"work": {"tool_reports": [{**scan, "subagent_transcripts_unread": 0}]}},
         }
         with (
-            mock.patch.object(http_api, "_session_context", return_value=context),
+            mock.patch.object(focused_context, "_session_context", return_value=context),
             mock.patch.object(observer, "resolve_transcript", return_value=str(self.path)),
-            mock.patch.object(http_api, "_read_ci", return_value=None),
+            mock.patch.object(focused_context, "_read_ci", return_value=None),
         ):
             compose: Any = http_api._RequestHandler._compose_reading
             got, why, _spent = compose(

@@ -20,6 +20,7 @@ from typing import Any
 from unittest import mock
 
 from compass_runtime import (
+    focused_context,
     http_api,
     observer,
     project_context,
@@ -934,7 +935,7 @@ class OnlyTheRequestedPressReadsIt(unittest.TestCase):
         )
         with (
             mock.patch.object(
-                http_api, "_session_context", return_value={"semantic": {"facts": facts}}
+                focused_context, "_session_context", return_value={"semantic": {"facts": facts}}
             ),
             mock.patch.object(observer, "resolve_transcript", return_value=str(path)),
         ):
@@ -1135,7 +1136,7 @@ class TheHttpPressStampsBeforeItReadsTheContext(unittest.TestCase):
         entry = {"revisions": [{"n": 1, "at": self.now - 300, "goal": "Fix the queue"}]}
         row = {"harness": "claude", "sid": SID, "state": "working", "resume_id": self.path.stem}
         with (
-            mock.patch.object(http_api, "_session_context", side_effect=context),
+            mock.patch.object(focused_context, "_session_context", side_effect=context),
             mock.patch.object(observer, "resolve_transcript", return_value=str(self.path)),
         ):
             compose: Any = http_api._RequestHandler._compose_reading

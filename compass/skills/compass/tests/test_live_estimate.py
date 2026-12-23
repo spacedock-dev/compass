@@ -27,8 +27,8 @@ from unittest import mock
 from compass_runtime import annotations as annotation_store
 from compass_runtime import (
     ci_read,
+    focused_context,
     git_status,
-    http_api,
     levels,
     live_estimate,
     observer,
@@ -993,7 +993,7 @@ class TheRouteTest(_Replay):
         app = self.app()
         _rev, body = app.collect_json(show_all=True)
         row = json.loads(body)["sessions"][0]
-        context = http_api._session_context(app, row)
+        context = focused_context._session_context(app, row)
         self.assertNotIn("live_levels", json.dumps(context))
 
     def test_a_later_direction_reaches_the_level_and_keep_settles_it(self) -> None:

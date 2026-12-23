@@ -11,7 +11,7 @@ from types import SimpleNamespace
 from typing import Any
 from unittest import mock
 
-from compass_runtime import http_api, observer, project_context, reading, records
+from compass_runtime import focused_context, http_api, observer, project_context, reading, records
 from compass_runtime import io as runtime_io
 from compass_runtime.redaction import patterns, prose
 from compass_runtime.redaction import rows as redaction_rows
@@ -177,7 +177,7 @@ class ThePressRecoversOnlyListedWindowWords(unittest.TestCase):
         )
         with (
             mock.patch.object(
-                http_api, "_session_context", return_value={"semantic": {"facts": facts}}
+                focused_context, "_session_context", return_value={"semantic": {"facts": facts}}
             ),
             mock.patch.object(observer, "resolve_transcript", return_value=str(self.path)),
         ):
@@ -231,7 +231,9 @@ class ThePressRecoversOnlyListedWindowWords(unittest.TestCase):
                 )
                 with (
                     mock.patch.object(
-                        http_api, "_session_context", return_value={"semantic": {"facts": [fact]}}
+                        focused_context,
+                        "_session_context",
+                        return_value={"semantic": {"facts": [fact]}},
                     ),
                     mock.patch.object(
                         project_context, "focused_transcript", return_value=str(self.path)

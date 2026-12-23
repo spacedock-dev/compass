@@ -20,8 +20,8 @@ from unittest import mock
 from compass_runtime import (
     aggregate,
     claude_data,
+    focused_context,
     footer_lines,
-    http_api,
     reading,
     terminal_client,
     terminal_drift,
@@ -661,7 +661,7 @@ class APersonUsesTheirGoal(LeaseRoute):
         collected = json.loads(application.collect_json(show_all=False)[1])
         row = collected["sessions"][0]
         row["stored_progress"] = "medium"
-        source = http_api.FooterMonitorSource(application)
+        source = focused_context.FooterMonitorSource(application)
         with self.serving(application) as port:
             lines = footer_lines.Lines(self.config.state_home, monitor=source)
             application.footer_lines = lines
@@ -791,6 +791,7 @@ from compass_runtime import entry, terminal_client
 with mock.patch.object(terminal_client, 'ensure_dashboard', return_value=terminal_client.Refusal('No board')):
     assert entry.main(['--goal', '--session', 'claude:abc']) == 1
 assert 'compass_runtime.cli' not in sys.modules
+assert 'compass_runtime.focused_context' not in sys.modules
 assert 'compass_runtime.aggregate' not in sys.modules
 """
         result = subprocess.run(

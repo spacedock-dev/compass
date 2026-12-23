@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING, Any
 from unittest import mock
 
 from compass_runtime import (
+    focused_context,
     http_api,
     observer,
     reading_long_preview,
@@ -843,7 +844,7 @@ class MonitorRouteTest(TypedPressCase):
         handler._read_body = mock.Mock(return_value=body)
         with (
             mock.patch.object(observer, "resolve_transcript", return_value=str(self.path)),
-            mock.patch.object(http_api, "_live_leases"),
+            mock.patch.object(focused_context, "_live_leases"),
             mock.patch.object(
                 http_api, "_lease_answer", return_value={"ok": accepted}, side_effect=failure
             ) as start,

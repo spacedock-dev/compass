@@ -1040,11 +1040,14 @@ class ForgetIsACommandAndNotARouteTest(HistoryStoreTestCase):
     def test_no_get_route_serves_the_history_file(self) -> None:
         from pathlib import Path  # noqa: PLC0415
 
-        from compass_runtime import http_api  # noqa: PLC0415
+        from compass_runtime import focused_context, http_api  # noqa: PLC0415
 
-        source = Path(http_api.__file__).read_text(encoding="utf-8")
-        self.assertNotIn(history.STORE_FILENAME, source)
-        self.assertNotIn("/api/history", source)
+        # The server, and the file that assembles what its focused route answers with.
+        for module in (http_api, focused_context):
+            with self.subTest(module=module.__name__):
+                source = Path(str(module.__file__)).read_text(encoding="utf-8")
+                self.assertNotIn(history.STORE_FILENAME, source)
+                self.assertNotIn("/api/history", source)
 
 
 class ATamperedStoreCannotReorderTheBoardTest(HistoryStoreTestCase):

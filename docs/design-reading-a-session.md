@@ -7243,8 +7243,8 @@ DRC-4695 built items 6, 10 and 14 on the session page, with the analysis-derived
 [DEC-26](#dec-26-four-drift-levels-and-a-live-estimate-after-every-turn). The rulings left these open,
 and each was settled on the withholding side.
 
-- The level is the server's. `http_api` calls `levels.analysis_level` over the stored reading and
-  the record as the focused project context holds it, and publishes it as
+- The level is the server's. `focused_reading.analysis_levels` calls `levels.analysis_level` over the stored reading and
+  the record as the focused project context holds it, and `focused_context` publishes it as
   `sources.work.analysis_levels` on that answer alone, recomputed on every fetch and never written.
   The lines a reading must answer are those of the revision it read, not today's; a revision the
   store no longer holds gives no level. The page draws it only for the reading it shows, matched by

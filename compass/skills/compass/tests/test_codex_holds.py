@@ -22,6 +22,7 @@ from compass_runtime import (
     codex_reading,
     correction,
     departures,
+    focused_context,
     http_api,
     project_context,
     reading,
@@ -508,7 +509,7 @@ class CodexHoldTest(unittest.TestCase):
         port = self.start_server()
         self.copy(port)
         self.message(OTHER, START + 6)
-        context = http_api._session_context(self.app, self.row())
+        context = focused_context._session_context(self.app, self.row())
         fact = next(fact for fact in context["semantic"]["facts"] if fact.get("summary") == OTHER)
         self.assertTrue(fact["codex_held"])
         self.assertEqual(reading.AUTHOR_PERSON, reading.author_of(fact))
@@ -1382,7 +1383,7 @@ class CodexHoldTest(unittest.TestCase):
             if held:
                 self.assertTrue(codex_holds.register(self.config, SID, at - 0.5))
             with mock.patch.object(
-                http_api,
+                focused_context,
                 "_session_context",
                 return_value={"semantic": {"facts": [*(marked if held else facts), failed]}},
             ):
@@ -1676,7 +1677,7 @@ class CodexHoldTest(unittest.TestCase):
         self.assertIs(eligible["prompt_scan"]["ambiguous"], True)
         marked = {"fact_id": copied, "source_session": IDENTITY, reading.COPIED_FLAG: True}
         coverage: dict[str, Any] = {}
-        facts = http_api._prompt_facts(self.app, self.row(), [marked], coverage)
+        facts = focused_context._prompt_facts(self.app, self.row(), [marked], coverage)
         self.assertEqual(
             [FIRST],
             [choice["text"] for choice in annotation_store.prompt_choices(self.row(), facts, 1000)],

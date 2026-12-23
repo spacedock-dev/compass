@@ -16,6 +16,7 @@ from unittest import mock
 from compass_runtime import annotations as annotation_store
 from compass_runtime import (
     correction,
+    focused_context,
     focused_reading,
     http_api,
     levels,
@@ -613,7 +614,7 @@ class SourceContinuityIncludesWordsOutsideTheVisibleClip(unittest.TestCase):
                     focused_reading, "request_sources", wraps=focused_reading.request_sources
                 ) as lookup,
             ):
-                published = http_api._with_levels(
+                published = focused_context._with_levels(
                     app, context, [row], ("claude", "parent"), "billing"
                 )
             work = published["sources"]["work"]

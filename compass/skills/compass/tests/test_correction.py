@@ -25,7 +25,15 @@ from typing import Any
 from unittest import mock
 
 from compass_runtime import annotations as annotation_store
-from compass_runtime import correction, http_api, observer, project_context, reading_route, records
+from compass_runtime import (
+    correction,
+    focused_context,
+    http_api,
+    observer,
+    project_context,
+    reading_route,
+    records,
+)
 from compass_runtime import reading as reading_runtime
 
 from .support import make_config, make_server, serve_until_closed
@@ -1077,7 +1085,7 @@ class CorrectionRouteTest(_App):
 
         def creation() -> dict[str, Any]:
             row = app.collect(show_all=True)["sessions"][0]
-            facts = http_api._facts_of(http_api._session_context(app, row))
+            facts = focused_context._facts_of(focused_context._session_context(app, row))
             return dict(next(f for f in facts if f.get("created_artifact")))
 
         fid = creation()["fact_id"]
@@ -1173,7 +1181,7 @@ class CorrectionRouteTest(_App):
             self.serving() as port,
             mock.patch.object(http_api._RequestHandler, "_session_row", return_value=row),
             mock.patch.object(
-                http_api, "_session_context", return_value={"semantic": {"facts": facts}}
+                focused_context, "_session_context", return_value={"semantic": {"facts": facts}}
             ),
             mock.patch.object(
                 reading_route,
@@ -1260,7 +1268,7 @@ class CorrectionRouteTest(_App):
             return {"semantic": {"facts": [person, failed]}}
 
         app = self.app(harness="codex")
-        with mock.patch.object(http_api, "_session_context", context):
+        with mock.patch.object(focused_context, "_session_context", context):
             httpd = make_server(application=app)
             thread = serve_until_closed(httpd)
             try:

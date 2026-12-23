@@ -13,7 +13,7 @@ from types import SimpleNamespace
 from typing import Any
 from unittest import mock
 
-from compass_runtime import entry_numbers, http_api, observer, project_context, record_pages
+from compass_runtime import entry_numbers, focused_context, observer, project_context, record_pages
 from compass_runtime.state import build_runtime_state
 
 from .test_claude_checks import SHORT, ClaudeChecksTestCase, Transcript
@@ -519,7 +519,7 @@ class FocusedContextTest(EntryNumbersTestCase):
     def test_the_focused_contexts_message_facts_carry_their_number(self) -> None:
         context = self.context()
         with mock.patch.object(observer, "resolve_transcript", return_value=str(self.path)):
-            out = http_api._with_message_ordinals(self.app(), context, ("claude", SHORT))
+            out = focused_context._with_message_ordinals(self.app(), context, ("claude", SHORT))
         numbers = [fact.get("ordinal") for fact in out["semantic"]["facts"]]
         self.assertEqual([1, 2, None], numbers)
         # The facts can be shared with a cache, so the input is left as it was.
@@ -529,10 +529,13 @@ class FocusedContextTest(EntryNumbersTestCase):
         context = self.context()
         with mock.patch.object(observer, "resolve_transcript", return_value=None):
             self.assertIs(
-                context, http_api._with_message_ordinals(self.app(), context, ("claude", SHORT))
+                context,
+                focused_context._with_message_ordinals(self.app(), context, ("claude", SHORT)),
             )
         bare: dict[str, Any] = {"project": "p"}
-        self.assertIs(bare, http_api._with_message_ordinals(self.app(), bare, ("claude", SHORT)))
+        self.assertIs(
+            bare, focused_context._with_message_ordinals(self.app(), bare, ("claude", SHORT))
+        )
 
 
 class MessageIndexTimeTest(EntryNumbersTestCase):

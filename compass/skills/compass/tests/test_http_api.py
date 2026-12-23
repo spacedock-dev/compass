@@ -34,6 +34,7 @@ from compass_runtime import (
     cli,
     codex_reading,
     departures,
+    focused_context,
     http_api,
     lifecycle,
     live_monitor,
@@ -4452,6 +4453,11 @@ class RejectedPostDrainTest(unittest.TestCase):
             post_region,
             "a POST path answering with send_error instead of _reject will strand its peer",
         )
+        self.assertNotIn(
+            "send_error(",
+            Path(focused_context.__file__).read_text(encoding="utf-8"),
+            "a POST path calls into the focused assembly, which holds no refusal of its own",
+        )
 
 
 class StreamEndpointTest(RuntimeTestCase):
@@ -6460,7 +6466,7 @@ class ReadingRouteTest(unittest.TestCase):
             mock.patch.object(annotation_store, "adopt", return_value="refused") as adopt,
             mock.patch.object(live_monitor, "start_with_priority") as slot,
             mock.patch.object(reading_policy, "note") as note,
-            mock.patch.object(http_api, "_read_ci") as ci,
+            mock.patch.object(focused_context, "_read_ci") as ci,
         ):
             status, raw = self._post(port, payload)
             for action in (permission, adopt, slot, note, ci):
@@ -12349,7 +12355,7 @@ class SummaryStoreHTTPTest(unittest.TestCase):
             return {"sources": {}}
 
         with (
-            mock.patch.object(http_api, "assemble_project_drift", side_effect=resume),
+            mock.patch.object(focused_context, "assemble_project_drift", side_effect=resume),
             mock.patch.object(runtime_observer, "resolve_transcript", return_value=str(self.path)),
         ):
             handler._project_context(urlparse(route))

@@ -54,6 +54,7 @@ import mark_abstention as marker
 import score_abstention as scorer
 from compass_runtime import annotations as annotation_store
 from compass_runtime import (
+    focused_context,
     http_api,
     reading_policy,
     reading_route,
@@ -1092,7 +1093,7 @@ class CodexQualificationSourceTest(unittest.TestCase):
         )
         with (
             mock.patch.object(reading_policy, "GuardedModel", return_value=sink),
-            mock.patch.object(http_api, "_read_ci", return_value=None),
+            mock.patch.object(focused_context, "_read_ci", return_value=None),
         ):
             _, why, _ = handler._compose_reading(
                 row,
