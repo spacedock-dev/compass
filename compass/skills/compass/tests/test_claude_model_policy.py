@@ -11,7 +11,7 @@ import unittest
 from pathlib import Path
 from typing import Any
 
-from compass_runtime import cli, config, lifecycle, observer, reading, reading_route
+from compass_runtime import cli, config, daemon_start, observer, reading, reading_route
 
 from .support import make_config
 
@@ -145,7 +145,7 @@ class ConfigurationAndDisclosureSelectTheSameModel(unittest.TestCase):
         args = parser.parse_args(["--claude-reading-model", "claude-sonnet-5"])
         cfg, _state = cli.build_runtime(args, started=0.0)
         self.assertEqual("claude-sonnet-5", cfg.claude_reading_model)
-        child = parser.parse_args(lifecycle.spawn_argv(cfg, args)[2:])
+        child = parser.parse_args(daemon_start.spawn_argv(cfg, args)[2:])
         child_cfg, _state = cli.build_runtime(child, started=0.0)
         self.assertEqual("claude-sonnet-5", child_cfg.claude_reading_model)
 

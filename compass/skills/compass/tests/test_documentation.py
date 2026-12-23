@@ -3803,7 +3803,8 @@ class FocusCommandContractDocumentationTest(unittest.TestCase):
         )
         for shipped in (
             "compass_runtime/notifications.py",
-            "compass_runtime/lifecycle.py",
+            "compass_runtime/daemon_log.py",
+            "compass_runtime/daemon_start.py",
             "compass_runtime/quota.py",
         ):
             source = (SERVER_PATH.parent / shipped).read_text(encoding="utf-8")

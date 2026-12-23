@@ -11,7 +11,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from compass_runtime import cli, lifecycle
+from compass_runtime import cli, daemon_log, lifecycle
 
 from . import SKILL_DIR
 from .support import make_config
@@ -28,7 +28,7 @@ class DaemonPrivacyTest(unittest.TestCase):
         setup = """
 import os, sys, threading
 from unittest import mock
-from compass_runtime import cli, http_api, lifecycle
+from compass_runtime import cli, daemon_log, daemon_start, http_api, lifecycle
 from compass_runtime import io as runtime_io
 marker = "violet" + str(73291)
 message = "password" + "=" + marker
@@ -49,7 +49,7 @@ with (
     cli.main(["--port","4837","--no-events","--no-focus"])
 """
         else:
-            setup += "lifecycle.daemon_redirect_stdio(sys.argv[1])\n"
+            setup += "daemon_log.daemon_redirect_stdio(sys.argv[1])\n"
         result = subprocess.run(
             [sys.executable, "-c", setup + body, str(self.log)],
             env={
@@ -213,7 +213,7 @@ os.write(1, b"end of diagnostics\\n")
     def test_a_reader_sees_legacy_errors_masked_before_the_startup_tail_cut(self) -> None:
         marker = "violet" + str(73291)
         self.log.write_text("password" + "=" + marker * 5)
-        self.assertFalse(marker in lifecycle.log_tail(str(self.log), 20))
+        self.assertFalse(marker in daemon_log.log_tail(str(self.log), 20))
 
     def test_a_reader_forgets_all_stopped_ports_and_keeps_other_files(self) -> None:
         config = make_config(state_home=str(self.home), state_dir=self.home)
@@ -265,7 +265,7 @@ reader,writer=os.pipe()
 server=mock.Mock(application=None,observation=None,interaction_prototype=None)
 with mock.patch.object(lifecycle,"run_producer"),mock.patch.object(lifecycle.update_check,"start"):
     lifecycle.serve(cfg,server,4837,started=1,announce_fd=writer)
-report,code=lifecycle.await_daemon(cfg,reader,4837,sys.argv[1],timeout=1)
+report,code=daemon_start.await_daemon(cfg,reader,4837,sys.argv[1],timeout=1)
 if not forgotten and not code and sys.argv[1] in report:
     print("published after cleanup")
 """,
@@ -291,11 +291,11 @@ if not forgotten and not code and sys.argv[1] in report:
                     "-c",
                     """
 import sys
-from compass_runtime import lifecycle
+from compass_runtime import daemon_log, lifecycle
 from compass_runtime import io as runtime_io
 if sys.argv[2]=="unsupported":
     runtime_io._lock_fd=lambda *args: runtime_io.LOCK_UNSUPPORTED
-lifecycle.daemon_redirect_stdio(sys.argv[1])
+daemon_log.daemon_redirect_stdio(sys.argv[1])
 print("started")
 """,
                     str(self.log),
@@ -360,9 +360,9 @@ os.write(2,b"y"*65536+b"\\n")
 
     def test_a_reader_sees_a_large_legacy_tail_only_within_the_log_cap(self) -> None:
         self.log.write_bytes(b"." * (1048576 - 4) + b"done")
-        self.assertTrue(lifecycle.log_tail(str(self.log)).endswith("done"))
+        self.assertTrue(daemon_log.log_tail(str(self.log)).endswith("done"))
         self.log.write_bytes(b"." * (1048576 - 3) + b"done")
-        self.assertTrue("oversized legacy log omitted" in lifecycle.log_tail(str(self.log)))
+        self.assertTrue("oversized legacy log omitted" in daemon_log.log_tail(str(self.log)))
 
     def test_a_reader_keeps_both_names_of_a_hard_link_when_forgetting(self) -> None:
         config = make_config(state_home=str(self.home), state_dir=self.home)
@@ -376,14 +376,14 @@ os.write(2,b"y"*65536+b"\\n")
     def test_a_reader_can_start_after_brief_log_contention(self) -> None:
         setup = """
 import sys
-from compass_runtime import lifecycle
+from compass_runtime import daemon_log, lifecycle
 from compass_runtime import io as runtime_io
 real = runtime_io._try_lock
 def once(fd):
     runtime_io._try_lock = real
     raise BlockingIOError
 runtime_io._try_lock = once
-lifecycle.daemon_redirect_stdio(sys.argv[1])
+daemon_log.daemon_redirect_stdio(sys.argv[1])
 print("brief wait")
 """
         result = subprocess.run(

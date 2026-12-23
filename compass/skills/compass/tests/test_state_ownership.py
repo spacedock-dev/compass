@@ -22,6 +22,8 @@ from unittest import mock
 
 from compass_runtime import (
     cli,
+    daemon_log,
+    daemon_start,
     declared_parent_store,
     http_api,
     lifecycle,
@@ -122,7 +124,7 @@ class FailedPublicationTest(unittest.TestCase):
                     runtime_io, "atomic_write_owner_only", side_effect=OSError("full")
                 ),
                 mock.patch.object(server, "serve_forever", side_effect=AssertionError("served")),
-                self.assertRaisesRegex(lifecycle.StateOwnershipError, "OSError"),
+                self.assertRaisesRegex(daemon_log.StateOwnershipError, "OSError"),
             ):
                 lifecycle.serve(config, server, server.server_port, started=1.0)
             self.assertEqual(-1, server.fileno())
@@ -321,7 +323,7 @@ class StateOwnershipTest(unittest.TestCase):
                     self.assertEqual(1, code)
                     self.assertIn("cannot reach", message)
                     self.assertEqual([], lifecycle.sweep_stale_states(self.config))
-                    with self.assertRaises(lifecycle.StateOwnershipError):
+                    with self.assertRaises(daemon_log.StateOwnershipError):
                         lifecycle.write_state(self.config, self.port, started=2.0)
                 self.assertEqual(before, (self.state.read_bytes(), origin.read_bytes()))
 
@@ -342,7 +344,7 @@ class StateOwnershipTest(unittest.TestCase):
         with (
             mock.patch.dict(os.environ, {"COMPASS_HOME": self.home}),
             mock.patch.object(lifecycle, "environment_identity", create=True, return_value=LOCAL),
-            mock.patch.object(lifecycle, "fork_daemon") as fork,
+            mock.patch.object(daemon_start, "fork_daemon") as fork,
             contextlib.redirect_stdout(io.StringIO()) as output,
             contextlib.redirect_stderr(output),
         ):
@@ -361,7 +363,7 @@ class StateOwnershipTest(unittest.TestCase):
         server = make_server()
         with (
             mock.patch.object(lifecycle, "environment_identity", return_value=LOCAL),
-            self.assertRaises(lifecycle.StateOwnershipError),
+            self.assertRaises(daemon_log.StateOwnershipError),
         ):
             lifecycle.serve(
                 self.config, server, self.port, started=2.0, diagnostic_sink=lambda _m: None
@@ -413,7 +415,7 @@ class StateOwnershipTest(unittest.TestCase):
                 )
                 self.assertEqual(1, lifecycle.stop_instance(self.config, self.port)[1])
                 self.assertEqual([], lifecycle.sweep_stale_states(self.config))
-                with self.assertRaises(lifecycle.StateOwnershipError):
+                with self.assertRaises(daemon_log.StateOwnershipError):
                     lifecycle.write_state(self.config, self.port, started=3.0)
         self.assertEqual(before, self.state.read_bytes())
 
@@ -446,7 +448,7 @@ class StateOwnershipTest(unittest.TestCase):
             )
             self.assertEqual(1, lifecycle.stop_instance(self.config, self.port)[1])
             self.assertEqual([], lifecycle.sweep_stale_states(self.config))
-            with self.assertRaises(lifecycle.StateOwnershipError):
+            with self.assertRaises(daemon_log.StateOwnershipError):
                 lifecycle.write_state(self.config, self.port, started=2.0)
         self.assertEqual(before, self.state.read_bytes())
 
@@ -473,7 +475,9 @@ class StateOwnershipTest(unittest.TestCase):
         with (
             mock.patch.dict(os.environ, {"COMPASS_HOME": self.home}),
             mock.patch.object(cli, "build_server"),
-            mock.patch.object(lifecycle, "fork_daemon", side_effect=RuntimeError("fork boundary")),
+            mock.patch.object(
+                daemon_start, "fork_daemon", side_effect=RuntimeError("fork boundary")
+            ),
             contextlib.redirect_stdout(io.StringIO()),
             contextlib.redirect_stderr(io.StringIO()),
             self.assertRaisesRegex(RuntimeError, "fork boundary"),
@@ -628,7 +632,7 @@ class StateOwnershipTest(unittest.TestCase):
             runtime_io.held_file_lock(
                 lifecycle.state_path(self.config, self.port) + ".lock", wait=0
             ) as held,
-            self.assertRaises(lifecycle.StateOwnershipError),
+            self.assertRaises(daemon_log.StateOwnershipError),
         ):
             self.assertEqual(runtime_io.LOCK_HELD, held)
             lifecycle.write_state(self.config, self.port, started=2.0)
@@ -659,7 +663,7 @@ class StateOwnershipTest(unittest.TestCase):
             data["environment"] = REMOTE
             origin.write_text(json.dumps(data))
             before = (self.state.read_bytes(), origin.read_bytes())
-            with self.assertRaises(lifecycle.StateOwnershipError):
+            with self.assertRaises(daemon_log.StateOwnershipError):
                 lifecycle.write_state(self.config, self.port, started=2.0)
             self.assertEqual(before, (self.state.read_bytes(), origin.read_bytes()))
 
@@ -1017,7 +1021,9 @@ class UnreachableClientTest(unittest.TestCase):
                         with (
                             mock.patch.object(cli, "build_server"),
                             mock.patch.object(
-                                lifecycle, "fork_daemon", side_effect=RuntimeError("fork boundary")
+                                daemon_start,
+                                "fork_daemon",
+                                side_effect=RuntimeError("fork boundary"),
                             ),
                         ):
                             try:

@@ -34,7 +34,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import event_hook
-from compass_runtime import cli, focus, lifecycle, observation
+from compass_runtime import cli, daemon_start, focus, observation
 
 from . import support
 
@@ -1134,9 +1134,9 @@ class OffSwitchTest(unittest.TestCase):
 
     def test_the_flag_survives_a_daemon_respawn(self) -> None:
         config = support.make_config()
-        argv = lifecycle.spawn_argv(config, _namespace(no_focus=True))
+        argv = daemon_start.spawn_argv(config, _namespace(no_focus=True))
         self.assertIn("--no-focus", argv)
-        self.assertNotIn("--no-focus", lifecycle.spawn_argv(config, _namespace(no_focus=False)))
+        self.assertNotIn("--no-focus", daemon_start.spawn_argv(config, _namespace(no_focus=False)))
 
 
 def _namespace(**overrides: object) -> argparse.Namespace:

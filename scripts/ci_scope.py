@@ -178,6 +178,8 @@ PLATFORM_PATHS = (
     # The exit watch (kqueue on 3.12, waitid on 3.13+) and process-group kills.
     "compass/skills/compass/compass_runtime/supervise.py",
     # The daemon's fork and setsid, and signal handling.
+    "compass/skills/compass/compass_runtime/daemon_log.py",
+    "compass/skills/compass/compass_runtime/daemon_start.py",
     "compass/skills/compass/compass_runtime/lifecycle.py",
     # File locks.
     "compass/skills/compass/compass_runtime/io.py",

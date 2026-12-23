@@ -407,6 +407,8 @@ class PlatformSensitiveChangesRunTheMacosLegsTest(unittest.TestCase):
     def test_platform_sensitive_code_runs_the_macos_legs(self) -> None:
         for path in (
             "compass/skills/compass/compass_runtime/supervise.py",
+            "compass/skills/compass/compass_runtime/daemon_log.py",
+            "compass/skills/compass/compass_runtime/daemon_start.py",
             "compass/skills/compass/compass_runtime/lifecycle.py",
             "compass/skills/compass/launch.py",
             "compass-gemini/hooks/launch.py",

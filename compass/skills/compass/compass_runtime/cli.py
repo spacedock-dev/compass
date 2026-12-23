@@ -19,6 +19,8 @@ from compass_runtime import (
     aggregate,
     context_windows,
     copied_corrections,
+    daemon_log,
+    daemon_start,
     declared_parent_store,
     deliveries,
     diagnostics,
@@ -138,7 +140,7 @@ def prepare_serving(
     # published by now, so cleanup can no longer unlink this child's log.
     spawned = getattr(args, "spawned_child", False) is True
     if spawned:
-        lifecycle.daemon_redirect_stdio(lifecycle.log_path(application.config, args.port))
+        daemon_log.daemon_redirect_stdio(lifecycle.log_path(application.config, args.port))
     server.server_activate()
     if not args.daemon and not spawned:
         # Detached runs leave their launching parent to print the hint after readiness.
@@ -1159,7 +1161,7 @@ def _forget(config: RuntimeConfig, port: int) -> int:
             if _forget_refused(config, port):
                 return 1
             return _forget_stores(config)
-    except lifecycle.StateOwnershipError as exc:
+    except daemon_log.StateOwnershipError as exc:
         runtime_io.diag(
             f"Compass: cleanup refused ({runtime_io.value(exc)}); no stores were changed.", print
         )
@@ -1413,7 +1415,7 @@ def main(argv: Sequence[str] | None = None) -> int:  # noqa: PLR0912, PLR0915 â€
     """
     child_role = os.environ.pop("_COMPASS_DAEMON_CHILD", "")
     if child_role.startswith("writer:") and not argv:
-        return lifecycle.drain_log(int(child_role.removeprefix("writer:")))
+        return daemon_log.drain_log(int(child_role.removeprefix("writer:")))
     lifecycle.unignore_sigterm()
     parser = build_parser()
     args = parser.parse_args(argv)
@@ -1466,7 +1468,7 @@ def main(argv: Sequence[str] | None = None) -> int:  # noqa: PLR0912, PLR0915 â€
         return 1
     lifecycle.sweep_stale_states(config)
     log_file = lifecycle.log_path(config, args.port)
-    if args.daemon and not lifecycle.prepare_daemon_home(config, log_file):
+    if args.daemon and not daemon_start.prepare_daemon_home(config, log_file):
         # Reported already; the message has to reach the terminal that asked,
         # which is why this is checked before anything detaches.
         return 1
@@ -1477,9 +1479,9 @@ def main(argv: Sequence[str] | None = None) -> int:  # noqa: PLR0912, PLR0915 â€
         # This branch returns before any bind, so the parent never holds the port it handed
         # over, and never constructs a server at all â€” the spawned foreground
         # child owns the bind and therefore owns reporting a bind failure.
-        message, code = lifecycle.await_spawned(
+        message, code = daemon_start.await_spawned(
             config,
-            lifecycle.spawn_detached(config, args, log_file),
+            daemon_start.spawn_detached(config, args, log_file),
             args.port,
             log_file,
         )
@@ -1513,18 +1515,18 @@ def main(argv: Sequence[str] | None = None) -> int:  # noqa: PLR0912, PLR0915 â€
 
     announce_fd: int | None = None
     if args.daemon:
-        role, fd = lifecycle.fork_daemon()
+        role, fd = daemon_start.fork_daemon()
         if role == "parent":
             # The daemon owns the unbound socket; this parent only waits for readiness.
             with contextlib.suppress(OSError):
                 server.server_close()
-            message, code = lifecycle.await_daemon(config, fd, args.port, log_file)
+            message, code = daemon_start.await_daemon(config, fd, args.port, log_file)
             if code == 0:
                 update_check.print_startup_hint(config)
             runtime_io.diag(message, print)
             return code
         announce_fd = fd
-        lifecycle.daemon_redirect_stdio(log_file)
+        daemon_log.daemon_redirect_stdio(log_file)
 
     try:
         lifecycle.serve(
@@ -1535,7 +1537,7 @@ def main(argv: Sequence[str] | None = None) -> int:  # noqa: PLR0912, PLR0915 â€
             announce_fd=announce_fd,
             before_ready=lambda: prepare_serving(server, application, args, coordinator),
         )
-    except lifecycle.StateOwnershipError as exc:
+    except daemon_log.StateOwnershipError as exc:
         runtime_io.diag(runtime_io.value(exc), print)
         return 1
     except OSError as exc:

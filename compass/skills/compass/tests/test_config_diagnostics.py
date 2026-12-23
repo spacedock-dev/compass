@@ -22,6 +22,7 @@ from unittest import mock
 from compass_runtime import (
     aggregate,
     cli,
+    daemon_start,
     diagnostics,
     entry,
     http_api,
@@ -336,7 +337,7 @@ class LoginProxyFlagTest(unittest.TestCase):
             *self.PROXIED, "--allow-user", "a@b.example", "--allow-user", "c@d.example"
         )
         config, _ = cli.build_runtime(args, started=1.0)
-        argv = lifecycle.spawn_argv(config, args)
+        argv = daemon_start.spawn_argv(config, args)
         expected = [
             "--allow-host",
             "vm.exe.xyz",

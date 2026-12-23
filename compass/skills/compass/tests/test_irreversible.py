@@ -22,7 +22,15 @@ from typing import TYPE_CHECKING, Any
 from unittest.mock import patch
 
 import event_hook
-from compass_runtime import aggregate, cli, irreversible, lifecycle, observation, sessions
+from compass_runtime import (
+    aggregate,
+    cli,
+    daemon_start,
+    irreversible,
+    lifecycle,
+    observation,
+    sessions,
+)
 
 from . import support
 from .test_events_ingress import FakeApplication
@@ -682,7 +690,7 @@ class CommandRetentionTest(unittest.TestCase):
         for flags in ([], ["--no-irreversible"], ["--no-events"]):
             args = cli.build_parser().parse_args(flags)
             config, _ = cli.build_runtime(args, started=NOW)
-            child = cli.build_parser().parse_args(lifecycle.spawn_argv(config, args)[2:])
+            child = cli.build_parser().parse_args(daemon_start.spawn_argv(config, args)[2:])
             child_config, _ = cli.build_runtime(child, started=NOW)
             self.assertEqual(not flags, child_config.irreversible_enabled)
             with tempfile.TemporaryDirectory() as tmp:

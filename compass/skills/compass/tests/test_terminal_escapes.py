@@ -11,6 +11,7 @@ from typing import Any
 from unittest import mock
 
 from compass_runtime import (
+    daemon_log,
     diagnostics,
     lifecycle,
     terminal_client,
@@ -150,7 +151,7 @@ class LifecycleTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as home:
             log = Path(home) / "d.log"
             log.write_bytes(f"  first\n{HOSTILE}\n    last é\n".encode())
-            text = lifecycle.log_tail(str(log))
+            text = daemon_log.log_tail(str(log))
         self.assertNotIn(PAYLOAD, text)
         self.assertNotRegex(text, "[\x00-\x09\x0b-\x1f\x7f-\x9f]")
         self.assertEqual(text.split("\n")[0], "first")
@@ -159,7 +160,7 @@ class LifecycleTest(unittest.TestCase):
     def test_log_tail_names_a_hostile_log_path_cleanly(self) -> None:
         with tempfile.TemporaryDirectory() as home:
             missing = str(Path(home) / f"gone{OSC52_8BIT}.log")
-            text = lifecycle.log_tail(missing)
+            text = daemon_log.log_tail(missing)
         self.assertNotIn(PAYLOAD, text)
         self.assertNotRegex(text, "[\x00-\x1f\x7f-\x9f]")
 

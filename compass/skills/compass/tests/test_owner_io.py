@@ -28,11 +28,11 @@ from compass_runtime import (
     claude_data,
     compass_turns,
     copied_corrections,
+    daemon_start,
     deliveries,
     departures,
     ends,
     entry_numbers,
-    lifecycle,
     observer,
     project_context,
     reading_policy,
@@ -78,7 +78,7 @@ class OwnerIoTest(unittest.TestCase):
         home = self.root / "linked-home"
         home.symlink_to(target, target_is_directory=True)
         config = dataclasses.replace(self.config, state_home=str(home), state_dir=home)
-        self.assertTrue(lifecycle.prepare_daemon_home(config, str(home / "compass-9999.log")))
+        self.assertTrue(daemon_start.prepare_daemon_home(config, str(home / "compass-9999.log")))
         self.assertTrue(deliveries.save(config, []))
         self.assertNotEqual(
             "store-unavailable", reading_policy.set_consent(config, False, now=100).get("reason")
@@ -810,7 +810,9 @@ class OwnerIoTest(unittest.TestCase):
     def test_policy_logs_and_state_writers_tighten_existing_home(self) -> None:
         operations: list[Callable[[], Any]] = [
             lambda: reading_policy.set_consent(self.config, False, now=100),
-            lambda: lifecycle.prepare_daemon_home(self.config, str(self.root / "compass-9999.log")),
+            lambda: daemon_start.prepare_daemon_home(
+                self.config, str(self.root / "compass-9999.log")
+            ),
             lambda: annotation_store.save(self.config, []),
             lambda: semantic_history._write(self.config, {"projects": {}}),
             lambda: deliveries.save(self.config, []),
@@ -834,7 +836,7 @@ class OwnerIoTest(unittest.TestCase):
         path = self.root / "compass-9999.log"
         path.symlink_to(target)
         self.assertFalse(
-            lifecycle.prepare_daemon_home(
+            daemon_start.prepare_daemon_home(
                 self.config, str(path), diagnostic_sink=lambda _text: None
             )
         )
@@ -941,7 +943,7 @@ class OwnerIoTest(unittest.TestCase):
         home = self.root / "log-home"
         config = dataclasses.replace(self.config, state_home=str(home), state_dir=home)
         log = home / "compass-9999.log"
-        self.assertTrue(lifecycle.prepare_daemon_home(config, str(log)))
+        self.assertTrue(daemon_start.prepare_daemon_home(config, str(log)))
         self.assertEqual(0o700, home.stat().st_mode & 0o777)
         self.assertEqual(0o600, log.stat().st_mode & 0o777)
 

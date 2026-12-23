@@ -27,6 +27,8 @@ from unittest import mock
 from compass_runtime import (
     cli,
     config,
+    daemon_log,
+    daemon_start,
     entry,
     frontend_dev,
     lifecycle,
@@ -453,11 +455,11 @@ class StartupEntryPointTest(unittest.TestCase):
             with (
                 self.subTest(role=role, code=code),
                 mock.patch.object(cli, "build_server"),
-                mock.patch.object(lifecycle, "fork_daemon", return_value=(role, 123)),
+                mock.patch.object(daemon_start, "fork_daemon", return_value=(role, 123)),
                 mock.patch.object(
-                    lifecycle, "await_daemon", return_value=("ready or failed", code)
+                    daemon_start, "await_daemon", return_value=("ready or failed", code)
                 ),
-                mock.patch.object(lifecycle, "daemon_redirect_stdio"),
+                mock.patch.object(daemon_log, "daemon_redirect_stdio"),
             ):
                 result, out, _ = run_main("--daemon", "--no-events", "--no-focus")
                 self.assertEqual(result, code)
@@ -468,7 +470,7 @@ class StartupEntryPointTest(unittest.TestCase):
         with (
             mock.patch.dict(os.environ, {"_COMPASS_DAEMON_CHILD": "1"}),
             mock.patch.object(cli, "build_runtime", return_value=(windows, self.state)),
-            mock.patch.object(lifecycle, "daemon_redirect_stdio") as redirect,
+            mock.patch.object(daemon_log, "daemon_redirect_stdio") as redirect,
         ):
             code, out, _ = run_main("--internal", "off")
         self.assertTrue(code == 0 and out.strip() == "off" and not redirect.called)
@@ -483,7 +485,7 @@ class StartupEntryPointTest(unittest.TestCase):
             self.assertEqual(subprocess.STDOUT, kwargs["stderr"])
             with (
                 mock.patch.dict(os.environ, kwargs["env"], clear=True),
-                mock.patch.object(lifecycle, "daemon_redirect_stdio") as redirect,
+                mock.patch.object(daemon_log, "daemon_redirect_stdio") as redirect,
                 log_path.open("a", encoding="utf-8") as log,
                 contextlib.redirect_stdout(log),
                 contextlib.redirect_stderr(log),

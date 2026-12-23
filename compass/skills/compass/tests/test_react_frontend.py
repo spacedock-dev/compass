@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Any
 from unittest import mock
 
-from compass_runtime import aggregate, cli, lifecycle
+from compass_runtime import aggregate, cli, daemon_start
 from compass_runtime import config as runtime_config
 from compass_runtime.web import page
 
@@ -175,7 +175,7 @@ class ReactFrontendTest(unittest.TestCase):
         parser = cli.build_parser()
         selected = parser.parse_args(["--daemon"])
         config, _ = cli.build_runtime(selected, started=1)
-        argv = lifecycle.spawn_argv(config, selected)
+        argv = daemon_start.spawn_argv(config, selected)
         self.assertNotIn("--frontend", argv)
         self.assertNotIn("--daemon", argv)
         # The child parses what it was given, so a stray renderer argument would refuse here.

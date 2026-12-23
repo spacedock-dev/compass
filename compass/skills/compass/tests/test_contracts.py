@@ -1313,6 +1313,8 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.interaction_prototype",
             "compass_runtime.io",
             "compass_runtime.lifecycle",
+            "compass_runtime.daemon_log",
+            "compass_runtime.daemon_start",
             "compass_runtime.notifications",
             "compass_runtime.observation",
             "compass_runtime.state",
@@ -2339,8 +2341,23 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.state",
             "compass_runtime.summary_jobs",
             "compass_runtime.supervise",
+            # The lower layer: publication confirms the log and raises its refusal type.
+            "compass_runtime.daemon_log",
+        },
+        "compass_runtime.daemon_log": {
+            "compass_runtime.io",
             # Legacy logs need masking before the startup tail cut.
             "compass_runtime.redaction",
+            "compass_runtime.terminal_client",
+            "compass_runtime.terminal_sessions",
+        },
+        "compass_runtime.daemon_start": {
+            "compass_runtime.config",
+            "compass_runtime.daemon_log",
+            "compass_runtime.io",
+            "compass_runtime.lifecycle",
+            "compass_runtime.redaction",
+            "compass_runtime.terminal_sessions",
         },
         # Registration publications share strict state I/O and diagnostic primitives; CLI,
         # lifecycle and HTTP integrations stay above the read-only terminal substrate.
