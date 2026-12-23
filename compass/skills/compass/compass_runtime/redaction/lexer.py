@@ -125,6 +125,10 @@ def _colour_end(view: _CueView, at: int, gap: str, *, short: bool) -> int:
             break
         end = more.end()
     join = _LEX_JOIN.match(view.text, end)
+    if colour[0] == "[0m" and end != colour.end():
+        # A leading reset keeps its old reading, which never joined
+        # across a second sequence. Only a value directly after it counts.
+        return colour.end() if join else end
     if not join:
         return end
     # Preserve the existing reset join. A new colour alone does not

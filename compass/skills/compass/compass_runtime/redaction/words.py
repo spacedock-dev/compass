@@ -471,6 +471,13 @@ def _pasted_echoes(value: str, *, earlier: bool) -> Iterable[tuple[str, str]]:
         yield (value.replace(r"\"", '"'), _SECRET_MARKER)
     if r"\/" in value:
         yield (value.replace(r"\\/", "/").replace(r"\/", "/"), _SECRET_MARKER)
+    if not earlier and "?" in value and value.lower().startswith(("http://", "https://")):
+        # A whole endpoint is hidden when its query is not the public
+        # one. An echo can repeat just a query value, so register each.
+        query = value.partition("?")[2]
+        for field in query.split("&"):
+            if len(part := field.partition("=")[2]) >= 6:
+                yield (part, _SECRET_MARKER)
     if not value.lower().startswith(("services/", "api/")):
         return
     aliases = [value, value.rstrip(".,")]

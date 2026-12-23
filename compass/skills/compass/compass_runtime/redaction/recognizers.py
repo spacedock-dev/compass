@@ -25,6 +25,7 @@ from .patterns import (
     _AUTH_QUOTED_VALUE,
     _BASIC_WRAPPED_PAD,
     _BOT_TOKEN,
+    _BREAK_CHARS,
     _CAPPED_CONTEXT_NAMES,
     _CODE_VALUE_RE,
     _MASK_AUTH_SCHEMES,
@@ -391,22 +392,44 @@ def _key_tail(text: str, at: int) -> Iterator[_SecretSpan]:
     continuation = _KEY_CONTINUATION.match(text, at)
     if not continuation:
         return
-    # Keep the entire wrap unless it reads as a short phrase
-    # introducing the header. Never peel words off a longer run.
+    # Keep the entire wrap unless it is known wording introducing the
+    # header. A short final fragment can precede any other phrase, so
+    # match whole words and never peel words off a longer run.
     if not re.fullmatch(
-        r"\s++(?:[A-Z][a-z]{1,3}[ \t]++[a-z]{2,6}[ \t]++for|"
-        r"[a-z]{2,5}[ \t]++with[ \t]++the[ \t]++[a-z]{2,5})",
+        r"\s++(?:Next[ \t]++steps[ \t]++for|along[ \t]++with[ \t]++the[ \t]++usual)",
         continuation[0],
     ):
         yield _secret_span(*continuation.span(), _SECRET_MARKER, contextual=True)
 
 
-def _public_argument(argument: re.Match[str]) -> bool:
+# A header line ends at a break that does not fold into the next line.
+_FOLD = re.compile(rf"[{_BREAK_CHARS}][ \t]")
+_LINE_END = re.compile(rf"[ \t]*+[{_BREAK_CHARS}]++")
+_SPACES = re.compile(r"\s*+")
+
+
+def _public_argument(
+    argument: re.Match[str], start: int, source_slice: Callable[[int, int], str] | None
+) -> bool:
     # Check the whole token, including any punctuation the scalar
     # recognizer stopped before. A suffix alone cannot prove a path.
     text = argument.string
-    end = argument.end()
-    if (end < len(text) and not text[end].isspace()) or text[argument.start(1) - 1] in "'\"":
+    first, end = argument.start(1), argument.end()
+    if (end < len(text) and not text[end].isspace()) or text[first - 1] in "'\"":
+        return False
+    # The header value can fold around the token or stay inside an open
+    # quote. Admit it only where the header line visibly ends. A row
+    # flattens breaks, so read the gaps from the original text.
+    source = source_slice or (lambda a, b: text[a:b])
+    window = max(0, start - 512)
+    line = max((b.end() for b in _MASK_PROSE_LINE_BREAK.finditer(text, window, start)), default=0)
+    following = len(text) if (spaces := _SPACES.match(text, end)) is None else spaces.end()
+    if (
+        line < window
+        or any(source(line, first).count(q) % 2 for q in "'\"")
+        or _FOLD.search(source(argument.start(), first))
+        or (following < len(text) and not _LINE_END.fullmatch(source(end, following)))
+    ):
         return False
     return bool(
         re.fullmatch(
@@ -598,7 +621,7 @@ def _request_matches(
                 continue
             yield from _key_tail(text, header.end())
             if (argument := _OPAQUE_ARGUMENT.match(text, header.end())) and not _public_argument(
-                argument
+                argument, header.start(), source_slice
             ):
                 yield _secret_span(*argument.span(1), _SECRET_MARKER, contextual=True)
     if "://" in text:

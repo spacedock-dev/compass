@@ -213,21 +213,24 @@ _PASTE_TOKEN = re.compile(
 _INTRO = re.compile(r"""(?:^|[\s](?:run|use)|[.!?]\s|(?<!-)[-*+•:\x60('"\n])\s*$""", re.IGNORECASE)
 
 
-def _introduced(prefix: str) -> bool:
+def _introduced(prefix: str) -> str | None:
+    """How the prefix introduces a client: "" for the original reading, the
+    opening quote for a quoted launcher, or None when it does not."""
     intro = _INTRO.search(prefix)
     if intro and intro[0].strip().lower() not in ("run", "use"):
-        return True
+        return ""
     if intro and not re.search(r"(?:^|\s)-", prefix[: intro.start()]):
-        return True
+        return ""
     # A bullet may introduce a launcher or the path to the client.
     # Keep this second reading within the same bounded prefix.
-    return bool(
-        re.search(
-            r"""(?:^|(?<!\S)[*+•$-]|[:`('"])[ \t]*+(?:(?i:run|use)[ \t]++)?"""
-            r"""(?:sudo[ \t]++|docker[ \t]++exec[ \t]++[\w.-]++[ \t]++)?(?:/(?:[\w.-]++/)*+)?$""",
-            prefix,
-        )
+    launcher = re.search(
+        r"""(?:^|(?<!\S)[*+•$-]|[:`('"])[ \t]*+(?:(?i:run|use)[ \t]++)?"""
+        r"""(?:sudo[ \t]++|docker[ \t]++exec[ \t]++[\w.-]++[ \t]++)?(?:/(?:[\w.-]++/)*+)?$""",
+        prefix,
     )
+    if not launcher:
+        return None
+    return launcher[0][0] if launcher[0][0] in "'\"" else ""
 
 
 def _pasted_logins(text: str, *, split: bool = False) -> Iterator[_SecretSpan]:
@@ -238,10 +241,10 @@ def _pasted_logins(text: str, *, split: bool = False) -> Iterator[_SecretSpan]:
     for number, program in enumerate(starts):
         at = program.start()
         prefix = text[max(0, at - 64) : at]
-        intro = _introduced(prefix)
+        quote = _introduced(prefix)
         # A flattened argv no longer distinguishes an operand from the
         # next program. Only add the starts the text pass could not see.
-        if intro == split:
+        if (quote is not None) == split:
             continue
         # A host or username can name another client. Still check
         # each such name independently, but extend only the first
@@ -260,6 +263,10 @@ def _pasted_logins(text: str, *, split: bool = False) -> Iterator[_SecretSpan]:
             quoted = _PASTE_TOKEN.match(text, end - 1)
             if quoted and quoted[0][-1] == text[end - 1]:
                 end = quoted.end()
+        if quote and (closing := text.find(quote, program.end(), end)) >= 0:
+            # A quoted launcher, such as a search pattern, ends at its
+            # own closing quote. Words after it belong to the outer command.
+            end = closing
         words = [program[0]]
         offsets = [at]
         for token in _PASTE_TOKEN.finditer(text, program.end(), end):
