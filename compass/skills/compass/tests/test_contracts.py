@@ -1174,7 +1174,6 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.records",
             "compass_runtime.drift_evidence",
             "compass_runtime.goal_verdict",
-            "compass_runtime.reading_ledger",
             "compass_runtime.reading_records",
             "compass_runtime.reading_rules",
             "compass_runtime.reading_wording",
@@ -2304,6 +2303,8 @@ class RuntimeImportGraphTest(unittest.TestCase):
         # One focused session's context as the server assembles it. `http_api` and `cli` import
         # it, and it imports neither.
         "compass_runtime.focused_context": {
+            "compass_runtime.reading_wording",
+            "compass_runtime.reading_records",
             "compass_runtime.transcript_words",
             "compass_runtime.press_checks",
             "compass_runtime.message_events",
@@ -2326,7 +2327,6 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.live_lease",
             "compass_runtime.observer",
             "compass_runtime.project_context",
-            "compass_runtime.reading",
             "compass_runtime.reading_jobs",
             "compass_runtime.reading_policy",
             "compass_runtime.record_pages",
@@ -3042,9 +3042,10 @@ class RuntimeImportGraphTest(unittest.TestCase):
         "compass_runtime.web": set(),
         "compass_runtime.web.page": set(),
         "compass_runtime.drift_evidence": {
+            "compass_runtime.reading_records",
+            "compass_runtime.reading_ledger",
             "compass_runtime.ci_read",
             "compass_runtime.codex_holds",
-            "compass_runtime.reading",
             "compass_runtime.records",
         },
         "compass_runtime.outline_scan": {
