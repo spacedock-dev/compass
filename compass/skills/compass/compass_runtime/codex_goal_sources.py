@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Any
 
 from . import (
     codex_holds,
+    harness_prompts,
     message_events,
     record_pages,
     record_text,
@@ -187,7 +188,9 @@ def _words(record: dict[str, Any]) -> tuple[str, bytes] | None:
     text = records.extract_text(_prompt_content(record), cap=cap + 1)
     if len(text) > cap:
         return None
-    words = " ".join(records.strip_prompt_wrappers(records.strip_paste_wrapper(text)).split())
+    words = " ".join(
+        harness_prompts.strip_prompt_wrappers(harness_prompts.strip_paste_wrapper(text)).split()
+    )
     if not words:
         return None
     excerpt = record_text.READER_WORDS_CAP_CHARS
@@ -222,9 +225,11 @@ class _Latest:
         text: str,
         at: float,
     ) -> None:
-        title = transcripts.prompt_title(config, text.strip(), records.PROMPT_TITLE_CAP_CHARS)
+        title = transcripts.prompt_title(
+            config, text.strip(), harness_prompts.PROMPT_TITLE_CAP_CHARS
+        )
         if at != self.row.get("prompt_at") or rows.safe_text(
-            title, records.PROMPT_TITLE_CAP_CHARS + 1
+            title, harness_prompts.PROMPT_TITLE_CAP_CHARS + 1
         ).strip() != self.row.get("title"):
             self.done = True
         elif fact is not None or record.get("type") == "response_item":
@@ -246,7 +251,11 @@ class _Latest:
     ) -> None:
         if self.mirror_at is None:
             kind, text, _ = transcripts._codex_scan_record(record)  # noqa: SLF001 - same displayed prompt
-            if kind == "prompt" and text.strip() and not records.injected_prompt(text, "codex"):
+            if (
+                kind == "prompt"
+                and text.strip()
+                and not harness_prompts.injected_prompt(text, "codex")
+            ):
                 self.begin(config, record, fact, text, at)
             return
         self.pair(record, fact, at)

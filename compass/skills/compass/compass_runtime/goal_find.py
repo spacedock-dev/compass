@@ -24,7 +24,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, NamedTuple, Protocol, TypedDict
 
 from . import annotations as annotation_store
-from . import reading_records, records
+from . import harness_prompts, reading_records, records
 from .redaction import rows
 
 if TYPE_CHECKING:
@@ -120,7 +120,7 @@ def prompts_from_facts(
         text, _clipped, _fits = annotation_store.direction_review(
             words, annotation_store.DIRECTION_TEXT_CAP_CHARS
         )
-        if text and not records.harness_control(text):
+        if text and not harness_prompts.harness_control(text):
             found.setdefault(fact_id, (at, text))
     ordered = sorted(found.items(), key=lambda item: (item[1][0], item[0]))
     if len(ordered) > MAX_PROMPTS:

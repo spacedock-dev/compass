@@ -152,7 +152,7 @@ class ASlashCommandIsAReaderDirectionTest(_SlashSession):
 
     def test_a_bare_skill_command_is_a_direction(self) -> None:
         # A skill invoked with no arguments is exactly what the reader asked for, as
-        # `records.harness_control` already rules for the goal and the instruction line.
+        # `harness_prompts.harness_control` already rules for the goal and the instruction line.
         self.session.skill("review")
         self.assertEqual([FIRST, "/review"], self.titles())
 
@@ -166,7 +166,7 @@ class ASlashCommandIsAReaderDirectionTest(_SlashSession):
 
     def test_a_prompt_command_on_the_shared_control_list_is_not_a_direction(self) -> None:
         # `/insights` expands into a prompt, so it leads with `<command-message>`, and the
-        # list `records.harness_control` keeps for the goal slot already calls it a control.
+        # list `harness_prompts.harness_control` keeps for the goal slot already calls it a control.
         self.session.skill("insights")
         self.assertEqual([FIRST], self.titles())
 
@@ -235,7 +235,7 @@ class WorkAfterASlashCommandWasAskedForTest(_SlashSession):
 class OneControlRuleForTheGoalAndTheInstructionLineTest(_SlashSession):
     """The goal slot and the instruction line read controls by the event builder's rule.
 
-    Before this they asked `records.harness_control` of the rendered line, a name list that
+    Before this they asked `harness_prompts.harness_control` of the rendered line, a name list that
     matches only a bare command, so `/compact keep notes` was published as the session's goal and
     as the work it was asked for.
     """

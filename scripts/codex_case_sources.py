@@ -74,6 +74,10 @@ def parser_digest() -> str:
         for name in (
             *marker._PARSER_FILES,
             "records.py",
+            "link_hosts.py",
+            "command_reads.py",
+            "harness_prompts.py",
+            "value_scrub.py",
             "redaction/__init__.py",
             "redaction/direction.py",
             "redaction/flags.py",

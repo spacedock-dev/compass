@@ -468,8 +468,8 @@ observer](docs/design-owned-process-observer.md) owns what it sees, what it cann
 with their budgets.
 
 `scripts/derive_prompt_shapes.py` re-derives the counts written into the harness-injected-prompt
-comment block in `compass_runtime/records.py`: which markup tag leads a harness's own machinery,
-how often, and which of those a turn scanner already refuses. Point it at your own store with
+comment block in `compass_runtime/harness_prompts.py`: which markup tag leads a harness's own
+machinery, how often, and which of those a turn scanner already refuses. Point it at your own store with
 `--claude-root` and `--codex-root`, or run it bare for the defaults. Every count in that comment
 block is one of its outputs, so a reviewer can check the numbers instead of trusting them, and a new
 harness build that changes a tag shows up as a name the vocabulary does not list.

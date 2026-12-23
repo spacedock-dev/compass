@@ -9,7 +9,15 @@ import re
 from typing import TYPE_CHECKING, Any
 from urllib.parse import unquote
 
-from . import check_results, ci_read, project_scripts, records, shell_checks, shell_lexer
+from . import (
+    check_results,
+    ci_read,
+    command_reads,
+    project_scripts,
+    shell_checks,
+    shell_lexer,
+    value_scrub,
+)
 from .check_results import (
     _ANSI_RE,
     _LAST_LINE_MAX,
@@ -30,10 +38,10 @@ if TYPE_CHECKING:
     from .shell_checks import _Part
 
 
-_SCRUB_MIN_CHARS = records.SCRUB_MIN_CHARS
+_SCRUB_MIN_CHARS = value_scrub.SCRUB_MIN_CHARS
 
 
-_gh_api_reads_only = records.gh_api_reads_only
+_gh_api_reads_only = command_reads.gh_api_reads_only
 
 
 def _changed_directory(current: str, known: bool, args: list[str]) -> tuple[str, bool]:

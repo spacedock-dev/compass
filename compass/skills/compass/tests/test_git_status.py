@@ -928,10 +928,10 @@ class SingleInvocationTest(unittest.TestCase):
             for path in _shipped_sources()
             if _quotes_git(path.read_text(encoding="utf-8"))
         )
-        # The hook and the read-only command grammar in `records.py` compare a
-        # literal without executing it; the invocation oracle immediately above
+        # The hook and the read-only command grammar in `command_reads.py` compare
+        # a literal without executing it; the invocation oracle immediately above
         # still permits only the probe to spawn git.
-        self.assertEqual(["event_hook.py", "git_status.py", "records.py"], offenders)
+        self.assertEqual(["command_reads.py", "event_hook.py", "git_status.py"], offenders)
 
     def test_the_shape_oracle_sees_the_evasions_the_grep_cannot(self) -> None:
         # Each of these was introduced into a real shipped file one at a time and

@@ -50,6 +50,7 @@ from compass_runtime import (
     codex_holds,
     dismissals,
     goal_verdict,
+    harness_prompts,
     levels,
     reading,
     reading_evidence,
@@ -5476,7 +5477,7 @@ def prompt_choice(
     """Mask source words before folding and bounding every offered goal choice."""
     reviewed, clipped, _ = direction_review(words, cap, cut=cut)
     text = redaction_rows.safe_text(reviewed, cap).strip()
-    if not text or records.harness_control(text):
+    if not text or harness_prompts.harness_control(text):
         return None
     return {"fact_id": fact_id, "at": at, "text": text, "cut": clipped or text != reviewed}
 

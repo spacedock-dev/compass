@@ -36,6 +36,7 @@ from typing import TYPE_CHECKING, Any, Final, NamedTuple, Protocol
 
 from . import (
     claude_settings,
+    harness_prompts,
     reading_capacity,
     reading_policy,
     records,
@@ -1480,7 +1481,7 @@ class CodexGoalModel:
 def _is_generic_opener(text: str) -> bool:
     """Whether a user message is a generic skill-load directive, not a goal.
 
-    One concept with ``records.injected_prompt`` and two disjoint lists: both ask
+    One concept with ``harness_prompts.injected_prompt`` and two disjoint lists: both ask
     "is this the harness talking". They are kept apart because this is a *goal*
     rule and that is a *record* rule — a generic opener is a real user message
     that states nothing, so no other reader should be made to drop it — but a
@@ -1498,10 +1499,10 @@ def _is_no_goal_output(text: str) -> bool:
 # deliberately takes no harness parameter (the shapes below are disjoint across
 # the whole local corpus, so the union needs no gate). That leaves the shared
 # shape with no single name to hand the injected-tag lookup, which is exactly
-# the case `records.injected_prompt` documents: a harness it has no measured
+# the case `harness_prompts.injected_prompt` documents: a harness it has no measured
 # vocabulary for gets the union of every measured set.
 #
-# So this value is deliberately NOT a key of `records._INJECTED_TAGS`, and the
+# So this value is deliberately NOT a key of `harness_prompts._INJECTED_TAGS`, and the
 # dict miss is the mechanism rather than an accident. The Droid half of the name
 # is aspirational: `resolve_transcript` answers for claude, codex and pi only, so
 # no Droid transcript reaches this module today.
@@ -1539,7 +1540,7 @@ def _redacted_message_content(value: Any, depth: int = 0) -> Any:
 
 def _is_codex_compass_command(role: Any, content: Any, harness: str) -> bool:
     """Recognize a typed user action before text extraction or redaction."""
-    return role == "user" and harness == "codex" and records.codex_compass_command(content)
+    return role == "user" and harness == "codex" and harness_prompts.codex_compass_command(content)
 
 
 @dataclass
@@ -1597,10 +1598,16 @@ def _message_from(
     # front — `strip_prompt_wrappers` is what makes `[Image #1] fix the build`
     # publishable as a goal rather than as a marker. A paste's tags come off first
     # (DRC-4920), so what a direction quotes is the pasted words, never the wrapper.
-    body = records.strip_prompt_wrappers(text if paste_tags else records.strip_paste_wrapper(text))
+    body = harness_prompts.strip_prompt_wrappers(
+        text if paste_tags else harness_prompts.strip_paste_wrapper(text)
+    )
     # The reader typing Compass's own command asked Compass, not the session: like a harness
     # control's message it publishes nothing, here so every reader of the reader's words agrees.
-    if not body or records.injected_prompt(text, harness) or records.compass_command(text):
+    if (
+        not body
+        or harness_prompts.injected_prompt(text, harness)
+        or harness_prompts.compass_command(text)
+    ):
         return None
     return {"role": "user", "text": body}
 
@@ -2067,10 +2074,10 @@ def _derive_goal_deterministic(
         # goal is unknown, not fabricated.
         return NO_GOAL, None
     # Shared command rendering rather than `split("\n")[0]`, for the one
-    # shape `records.injected_prompt` deliberately admits. A slash command is
+    # shape `harness_prompts.injected_prompt` deliberately admits. A slash command is
     # the operator's intent spelled in the harness's markup, so it is not
     # rejected as machinery (the harness's own controls are, but by
-    # `records.harness_control` above, on the rendered name) — but published raw
+    # `harness_prompts.harness_control` above, on the rendered name) — but published raw
     # it reads as `<command-message>…`, which was 60 of 400 Claude sessions and
     # 5 of 457 Codex rollouts. `command_direction` preserves a source cut,
     # and `prompt_title` owns ordinary rendering (`/review 1287 — with fresh eyes`), and
@@ -2085,7 +2092,7 @@ def _derive_goal_deterministic(
     )
     if not goal:
         return NO_GOAL, None
-    # Cap plus one, for the reason `records.instruction_line` carries the same
+    # Cap plus one, for the reason `harness_prompts.instruction_line` carries the same
     # `+ 1`: `transcripts.clip` appends its ellipsis AFTER cutting to the cap, so
     # a clipped goal is cap + 1 characters and a scrub at the cap took the `…`
     # straight back off — an unmarked mid-token cut on 8 of the 1,295 goals the

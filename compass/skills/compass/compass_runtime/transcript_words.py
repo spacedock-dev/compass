@@ -13,7 +13,16 @@ import stat
 import time
 from typing import TYPE_CHECKING, Any, NamedTuple
 
-from . import events, message_events, observer, record_text, records, semantic_facts, transcripts
+from . import (
+    events,
+    harness_prompts,
+    message_events,
+    observer,
+    record_text,
+    records,
+    semantic_facts,
+    transcripts,
+)
 from . import io as runtime_io
 from . import state as runtime_state
 from .message_events import _ASSISTANT_TYPE_RE
@@ -659,7 +668,7 @@ def _read_first_prompt_words(
             return None
         cut = False
     else:
-        peer = records.peer_prompt(record)
+        peer = harness_prompts.peer_prompt(record)
         message = None if peer is not None else observer.parse_reader_record(record, cap=bound)
         text = peer[0] if peer is not None else str((message or {}).get("text") or "")
         command = transcripts.command_direction(config, text) if peer is None else None

@@ -7,7 +7,7 @@ import math
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
 
-from . import reading_pass_context, reading_passes, reading_records, records
+from . import reading_pass_context, reading_passes, reading_records, value_scrub
 from .redaction import prose
 from .redaction import rows as redaction_rows
 
@@ -260,8 +260,8 @@ def _detail(raw: str, masked_values: Collection[str], scrub_partial: bool) -> tu
         raw.encode("utf-8")
     except UnicodeEncodeError:
         return "", "invalid-reply"
-    scrubbed = records.scrub(
-        prose.mask_prose(raw), records.explanation_values(masked_values), prose=True
+    scrubbed = value_scrub.scrub(
+        prose.mask_prose(raw), value_scrub.explanation_values(masked_values), prose=True
     )
     if scrub_partial or not scrubbed.complete:
         return "", "scrub-incomplete"

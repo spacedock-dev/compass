@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Re-derive the prompt-shape counts written into `records.py`.
+"""Re-derive the prompt-shape counts written into `harness_prompts.py`.
 
 Every number in the "Harness-injected prompts" comment block of
-`compass_runtime/records.py` was measured against a real local store. Until this
-script existed the measuring code did not survive the measurement, so no reviewer
+`compass_runtime/harness_prompts.py` was measured against a real local store. Until
+this script existed the measuring code did not survive the measurement, so no reviewer
 could tell a derived count from a plausible one. This is that code, kept.
 
     python3 scripts/derive_prompt_shapes.py                       # default roots
@@ -15,12 +15,12 @@ constraint, not a courtesy: a transcript store holds whatever the operator typed
 including credentials, and a derivation script is the one tool whose whole job is
 to read all of it. So every emitted label goes through `_safe_label`, which
 accepts a markup tag name (`[A-Za-z][A-Za-z0-9_-]*`), a literal already present in
-`records.py`'s own vocabularies, or a fixed structural label defined below —
+`harness_prompts.py`'s own vocabularies, or a fixed structural label defined below —
 and raises on anything else. Discovering a *new* prose prefix would require
 printing prose, so it is deliberately out of scope; the tag half discovers new
 names on its own because a tag name is markup rather than text.
 
-`records._HARNESS_CONTROL_COMMANDS` is also out of scope. Its counts are
+`harness_prompts._HARNESS_CONTROL_COMMANDS` is also out of scope. Its counts are
 "occurrences as the last published GOAL", which is a derivation over the
 observer's session-level pick rather than a shape scan over records, so it needs
 a different instrument than this one.
@@ -41,7 +41,7 @@ SKILL_DIR = ROOT / "compass" / "skills" / "compass"
 if str(SKILL_DIR) not in sys.path:
     sys.path.insert(0, str(SKILL_DIR))
 
-from compass_runtime import records  # noqa: E402
+from compass_runtime import harness_prompts, records  # noqa: E402
 
 DEFAULT_CLAUDE_ROOT = Path.home() / ".claude" / "projects"
 DEFAULT_CODEX_ROOT = Path.home() / ".codex" / "sessions"
@@ -54,7 +54,7 @@ CODEX_GLOB = "*/*/*/rollout-*.jsonl"
 # A markup tag name, and short enough to be one. The length bound is the part
 # that matters: without it a hyphenated run with no spaces in it — which is what
 # a prompt looks like once it is one long token — reads as a tag name and would
-# be printed. The longest TAG name in any of `records.py`'s vocabularies is 21
+# be printed. The longest TAG name in any of `harness_prompts.py`'s vocabularies is 21
 # characters (`subagent_notification`); the longer entries there are prose
 # prefixes, which reach stdout through `_safe_label`'s membership clauses and not
 # through this pattern.
@@ -118,14 +118,14 @@ def _safe_label(label: str) -> str:
     """One emitted label, or a raise.
 
     The guard the module docstring promises. Anything that is not a markup tag
-    name, a literal `records.py` already carries, or a structural label from the
+    name, a literal `harness_prompts.py` already carries, or a structural label from the
     fixed set above could be operator text, and this script never prints that.
     """
     if (
         _TAG_NAME_RE.match(label)
         or label in _STRUCTURAL_LABELS
-        or label in records._INJECTED_PROMPTS  # noqa: SLF001 - the vocabulary is the subject
-        or label in records._INJECTED_PROMPT_PREFIXES  # noqa: SLF001 - same
+        or label in harness_prompts._INJECTED_PROMPTS  # noqa: SLF001 - the vocabulary is the subject
+        or label in harness_prompts._INJECTED_PROMPT_PREFIXES  # noqa: SLF001 - same
     ):
         return label
     raise UnsafeLabelError(label)
@@ -160,10 +160,10 @@ def _leading_tag(text: str) -> str | None:
     The same two steps that function takes, in the same order: image wrappers off
     the front first, then the leading-tag match on what is left.
     """
-    body = records.strip_prompt_wrappers(text)
+    body = harness_prompts.strip_prompt_wrappers(text)
     if not body:
         return None
-    match = records._PROMPT_LEADING_TAG_RE.match(body)  # noqa: SLF001 - the regex is the subject
+    match = harness_prompts._PROMPT_LEADING_TAG_RE.match(body)  # noqa: SLF001 - the regex is the subject
     if match is None:
         return None
     name = match.group(1).casefold()
@@ -236,7 +236,7 @@ class ProseTally:
     """The prefix, whole-body and image-marker counts, for one harness.
 
     Shared by both halves because the three vocabularies are shared: splitting
-    them per harness is exactly the thing the comment block in `records.py` says
+    them per harness is exactly the thing the comment block in `harness_prompts.py` says
     was considered and rejected, so the instrument must count them the same way
     on both sides or the comparison is meaningless.
 
@@ -253,11 +253,11 @@ class ProseTally:
         self.flagged = 0
 
     def add(self, text: str, *, flagged: bool) -> None:
-        body = records.strip_prompt_wrappers(text)
-        for prefix in records._INJECTED_PROMPT_PREFIXES:  # noqa: SLF001 - the vocabulary is the subject
+        body = harness_prompts.strip_prompt_wrappers(text)
+        for prefix in harness_prompts._INJECTED_PROMPT_PREFIXES:  # noqa: SLF001 - the vocabulary is the subject
             if body.startswith(prefix):
                 self.prefixes[prefix] += 1
-        if body in records._INJECTED_PROMPTS:  # noqa: SLF001 - same
+        if body in harness_prompts._INJECTED_PROMPTS:  # noqa: SLF001 - same
             self.whole[body] += 1
             self.flagged += int(flagged)
         for name, pattern in _IMAGE_SHAPES:
@@ -275,10 +275,10 @@ class ProseTally:
                 f" {_safe_label('carries operator text')} {carries})"
             )
         print(f"\ninjected prose prefixes ({half})")
-        for prefix in records._INJECTED_PROMPT_PREFIXES:  # noqa: SLF001 - the vocabulary is the subject
+        for prefix in harness_prompts._INJECTED_PROMPT_PREFIXES:  # noqa: SLF001 - the vocabulary is the subject
             _emit(prefix, self.prefixes[prefix])
         print(f"\nwhole-body injections ({half})")
-        for value in sorted(records._INJECTED_PROMPTS):  # noqa: SLF001 - same
+        for value in sorted(harness_prompts._INJECTED_PROMPTS):  # noqa: SLF001 - same
             _emit(value, self.whole[value])
         _emit(flag_label, self.flagged, indent=4)
 
@@ -298,13 +298,17 @@ def derive_claude(root: Path) -> None:
             if not text:
                 continue
             texts += 1
-            tags.add(text, records._CLAUDE_USER_TAGS, refused=_claude_refuses(record, content))  # noqa: SLF001
+            tags.add(
+                text,
+                harness_prompts._CLAUDE_USER_TAGS,  # noqa: SLF001
+                refused=_claude_refuses(record, content),
+            )
             prose.add(text, flagged=bool(record.get("isSidechain")))
 
     print("\n=== Claude ===")
     _emit("files scanned", len(files))
     _emit("user-role texts", texts)
-    tags.report(records._CLAUDE_USER_TAGS, title="_CLAUDE_USER_TAGS (leading occurrences)")  # noqa: SLF001
+    tags.report(harness_prompts._CLAUDE_USER_TAGS, title="_CLAUDE_USER_TAGS (leading occurrences)")  # noqa: SLF001
     prose.report("Claude half", "in sidechain records")
 
 
@@ -351,8 +355,8 @@ def derive_codex(root: Path) -> None:
     """Counts for the two Codex tag sets and the Codex half of the prose list."""
     files = sorted(root.glob(CODEX_GLOB))
     tallies = {
-        DEVELOPER_POPULATION: (TagTally(), records._CODEX_DEVELOPER_TAGS),  # noqa: SLF001
-        EVENT_MSG_POPULATION: (TagTally(), records._CODEX_USER_TAGS),  # noqa: SLF001
+        DEVELOPER_POPULATION: (TagTally(), harness_prompts._CODEX_DEVELOPER_TAGS),  # noqa: SLF001
+        EVENT_MSG_POPULATION: (TagTally(), harness_prompts._CODEX_USER_TAGS),  # noqa: SLF001
     }
     # The two user populations share one tally: the vocabulary was derived from
     # their union, which is what makes its counts occurrences rather than prompts.
@@ -386,11 +390,11 @@ def derive_codex(root: Path) -> None:
         _emit(population, counts[population])
     _emit("dual-written event_msg prompts", dual)
     tallies[EVENT_MSG_POPULATION][0].report(
-        records._CODEX_USER_TAGS,  # noqa: SLF001
+        harness_prompts._CODEX_USER_TAGS,  # noqa: SLF001
         title="_CODEX_USER_TAGS (leading occurrences)",
     )
     tallies[DEVELOPER_POPULATION][0].report(
-        records._CODEX_DEVELOPER_TAGS,  # noqa: SLF001
+        harness_prompts._CODEX_DEVELOPER_TAGS,  # noqa: SLF001
         title="_CODEX_DEVELOPER_TAGS (leading occurrences)",
     )
     prose.report("Codex half", "in subagent rollouts")

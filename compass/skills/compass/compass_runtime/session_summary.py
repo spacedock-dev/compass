@@ -12,7 +12,7 @@ from collections import deque
 from dataclasses import asdict, dataclass, replace
 from typing import TYPE_CHECKING, Any, Protocol
 
-from . import completion_claims, records
+from . import completion_claims, harness_prompts, records
 from .reading_policy import RefusedError
 from .redaction import prose
 from .redaction import rows as redaction_rows
@@ -215,7 +215,7 @@ def _message_text(entry: SourceEntry) -> tuple[str, str]:
     words = entry.words or ""
     label = "said" if entry.kind == "agent" else "asked"
     if entry.kind == "relayed" or (
-        entry.kind == "person" and records.injected_prompt(words, "claude")
+        entry.kind == "person" and harness_prompts.injected_prompt(words, "claude")
     ):
         label = "relayed"
     return label, _clean(prose.mask_prose(words))

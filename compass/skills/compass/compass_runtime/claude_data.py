@@ -16,8 +16,8 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Final, cast
 
 from compass_runtime import config as runtime_config
+from compass_runtime import harness_prompts, records, transcripts
 from compass_runtime import io as runtime_io
-from compass_runtime import records, transcripts
 from compass_runtime import sessions as runtime_sessions
 from compass_runtime import state as runtime_state
 from compass_runtime.redaction import prose
@@ -223,7 +223,10 @@ def session_title(config: RuntimeConfig, state: RuntimeState, path: str) -> str 
             # Measured harmless on the local corpus (max 69 characters, no C0 or
             # bidi across all 457 published values), so this is latent rather
             # than live, and closed here rather than preserved.
-            title = redaction_rows.safe_text(value, records.PROMPT_TITLE_CAP_CHARS).strip() or None
+            title = (
+                redaction_rows.safe_text(value, harness_prompts.PROMPT_TITLE_CAP_CHARS).strip()
+                or None
+            )
             if title:
                 break
 
@@ -252,9 +255,11 @@ def _prompt_names_session(prompt: str) -> bool:
     harness text for intent, but it is what a worker was dispatched to do, and
     `transcripts.prompt_title` strips its envelope to name the worker by it.
     """
-    if not records.injected_prompt(prompt, "claude"):
+    if not harness_prompts.injected_prompt(prompt, "claude"):
         return True
-    tag = records._PROMPT_LEADING_TAG_RE.match(records.strip_prompt_wrappers(prompt))  # noqa: SLF001
+    tag = harness_prompts._PROMPT_LEADING_TAG_RE.match(  # noqa: SLF001
+        harness_prompts.strip_prompt_wrappers(prompt)
+    )
     return tag is not None and tag.group(1).casefold() == "teammate-message"
 
 
@@ -282,7 +287,7 @@ def _prompt_title(config: RuntimeConfig, state: RuntimeState, path: str) -> str 
                 # Only when no held goal is authoritative: a read that started mid-file and saw
                 # no goal event may have missed a set, so the opener stays as the last resort.
                 # Compass's own command names nothing either: the reader asked Compass.
-                if records.compass_command(prompt) or (
+                if harness_prompts.compass_command(prompt) or (
                     candidate
                     and candidate.split()[0] == "/goal"
                     and goal_history_known(state, path)
@@ -351,7 +356,11 @@ def session_instruction(
         if not signal or signal[0] != "prompt":
             continue
         body = records.extract_text(records.message_dict(record).get("content")).strip()
-        if not body or records.injected_prompt(body, "claude") or records.compass_command(body):
+        if (
+            not body
+            or harness_prompts.injected_prompt(body, "claude")
+            or harness_prompts.compass_command(body)
+        ):
             continue
         at = records.parse_ts(record.get("timestamp") or "") or 0.0
         if prompt is None:
@@ -1097,9 +1106,9 @@ def is_human_prompt_record(record: dict[str, Any]) -> bool:
     content = records.message_dict(record).get("content")
     text = records.extract_text(content).strip()
     if text:
-        return text.startswith("[Request interrupted by user") or not records.injected_prompt(
-            text, "claude"
-        )
+        return text.startswith(
+            "[Request interrupted by user"
+        ) or not harness_prompts.injected_prompt(text, "claude")
     return any(
         isinstance(block, dict) and block.get("type") == "image"
         for block in records.as_list(content)
@@ -1352,7 +1361,7 @@ def _advance_prompts(path: str, held: _PromptRead) -> _PromptRead:
             elif records.person_prompt_record(record):
                 governing = "person"
                 text = records.extract_text(records.message_dict(record).get("content")).strip()
-                words = text[: records.LAST_PROMPT_CAP_CHARS * 4]
+                words = text[: harness_prompts.LAST_PROMPT_CAP_CHARS * 4]
     return _PromptRead(held.identity, offset, governing, judged, words)
 
 

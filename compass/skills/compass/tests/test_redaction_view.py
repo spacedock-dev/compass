@@ -10,7 +10,10 @@ import unittest
 from typing import Literal
 from unittest.mock import patch
 
-from compass_runtime import check_results, records
+from compass_runtime import (
+    check_results,
+    value_scrub,
+)
 from compass_runtime.redaction import patterns, prose, recognition, recognizers, rows
 from compass_runtime.redaction import spans as redaction_spans
 from compass_runtime.redaction import view as cue_view
@@ -55,7 +58,7 @@ class ReaderOffsets(unittest.TestCase):
             shown = rows.redact_secrets(example + " pa%73sword=" + value)
             self.assertTrue(example in shown and hidden(shown, parts))
         values = redaction_words.masked_values(["cmd", "password%3D" + "%252C".join(parts)])
-        self.assertTrue(hidden(records.scrub_values(",".join(parts), values), parts))
+        self.assertTrue(hidden(value_scrub.scrub_values(",".join(parts), values), parts))
 
     def test_only_a_percent_colon_makes_the_header_a_form(self) -> None:
         _, value, _ = spelling("b00000")
@@ -193,7 +196,8 @@ class ReaderWork(unittest.TestCase):
             self.assertTrue(rows.redact_secrets(raw).endswith(" Done."))
             self.assertTrue(
                 hidden(
-                    records.scrub_values(plant, redaction_words.masked_values(["cmd", raw])), parts
+                    value_scrub.scrub_values(plant, redaction_words.masked_values(["cmd", raw])),
+                    parts,
                 )
             )
             self.assertLess(sum(len(word) for word, _ in echoes), 4 * len(raw))
@@ -246,7 +250,7 @@ class ReaderPublication(unittest.TestCase):
         words = ["cmd", raw]
         self.assertTrue(hidden(" ".join(redaction_words.mask_words(words)), parts))
         self.assertTrue(
-            hidden(records.scrub_values(plant, redaction_words.masked_values(words)), parts)
+            hidden(value_scrub.scrub_values(plant, redaction_words.masked_values(words)), parts)
         )
 
     def test_a_reader_keeps_punctuation_and_joined_words_up_to_a_cut(self) -> None:
@@ -345,7 +349,7 @@ class ReaderFormatting(unittest.TestCase):
             for value in (
                 *shown.values(),
                 " ".join(redaction_words.mask_words(words)),
-                records.scrub_values(echo, redaction_words.masked_values(words)),
+                value_scrub.scrub_values(echo, redaction_words.masked_values(words)),
             ):
                 self.assertTrue(all(hidden(value, parts) for _, parts in plants))
             clipped = rows.redact_clip(raw, len(lead) - 3)

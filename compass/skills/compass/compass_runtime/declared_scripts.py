@@ -10,10 +10,10 @@ from typing import TYPE_CHECKING, Any
 from . import (
     check_results,
     claude_data,
+    command_reads,
     project_scripts,
     reader_checks,
     record_text,
-    records,
     shell_checks,
     shell_lexer,
     tool_entries,
@@ -102,7 +102,7 @@ def _views_only(redirects: list[shell_lexer._Redirect], words: list[str]) -> boo
     if program in _VIEWERS or " ".join(words[:2]) == "git blame":
         return True
     if program == "sed":
-        return records.sed_is_view(words[1:])
+        return command_reads.sed_is_view(words[1:])
     if program == "awk":
         # A program's own `print > "f"`, `print | "cmd"` and `system(...)` write; a comparison
         # that merely contains `>` also withdraws, the safe side of a name-only match. gawk's

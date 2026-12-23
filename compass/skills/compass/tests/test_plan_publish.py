@@ -26,6 +26,7 @@ from compass_runtime import (
     history,
     http_api,
     lifecycle,
+    link_hosts,
     loopback_transport,
     records,
     sessions,
@@ -4681,7 +4682,7 @@ class PlanPublicationTest(PlanRepoTestCase):
         self.assertEqual(captured(None), (("claude", "one", hull, False),))
 
     def test_diagram_body_source_labels_and_links_are_filtered_before_the_cap(self) -> None:
-        from compass_runtime import records  # noqa: PLC0415
+        from compass_runtime import link_hosts  # noqa: PLC0415
 
         self.write_sources(
             {
@@ -4699,7 +4700,7 @@ class PlanPublicationTest(PlanRepoTestCase):
         self.assertNotIn(b"CANARY_", body)
         self.assertNotIn(b"password", body)
         self.assertNotIn(b":8443", body)
-        text, hosts = records.hosts_only(
+        text, hosts = link_hosts.hosts_only(
             "See [the note](<https://note.example.test/path?key=CANARY_NOTE>) "
             "and <//team.example.test/share/CANARY_TEAM>. "
             "Also [a file](../CANARY_LOCAL)."
@@ -5003,7 +5004,7 @@ class LinkProjectionTest(unittest.TestCase):
             "ping alice@corp: 12:30/45",
         ):
             with self.subTest(text=text):
-                self.assertEqual(records.hosts_only(text), (text, ()))
+                self.assertEqual(link_hosts.hosts_only(text), (text, ()))
 
     def test_text_glued_to_a_link_stays_beside_its_host(self) -> None:
         for text, expected, host in (
@@ -5023,7 +5024,7 @@ class LinkProjectionTest(unittest.TestCase):
         ):
             with self.subTest(text=text):
                 hosts = () if host is None else (host,)
-                self.assertEqual(records.hosts_only(text), (expected, hosts))
+                self.assertEqual(link_hosts.hosts_only(text), (expected, hosts))
 
     def test_a_form_found_here_first_never_cuts_a_later_link_short(self) -> None:
         # A form the board did not mask before can start ahead of one it did, whose own end
@@ -5038,7 +5039,7 @@ class LinkProjectionTest(unittest.TestCase):
             "'git@host:a:b/c@d:e.git' CANARY_TAIL",
         ):
             with self.subTest(text=text):
-                self.assertNotIn("CANARY", records.hosts_only(text)[0])
+                self.assertNotIn("CANARY", link_hosts.hosts_only(text)[0])
 
     def test_a_host_before_a_backslash_in_userinfo_is_not_named(self) -> None:
         # Userinfo read back past a backslash would leave a host before it named, where the
@@ -5049,7 +5050,7 @@ class LinkProjectionTest(unittest.TestCase):
             ("a.test\u3002/}\\x@www.example.test", "www.example.test"),
         ):
             with self.subTest(text=text):
-                self.assertEqual(records.hosts_only(text)[1], (host,))
+                self.assertEqual(link_hosts.hosts_only(text)[1], (host,))
 
     def test_forms_found_here_first_keep_their_masks(self) -> None:
         for text, expected, hosts in (
@@ -5058,7 +5059,7 @@ class LinkProjectionTest(unittest.TestCase):
             ("example.test\ufeff/CANARY", "[link]", ()),
         ):
             with self.subTest(text=text):
-                self.assertEqual(records.hosts_only(text), (expected, hosts))
+                self.assertEqual(link_hosts.hosts_only(text), (expected, hosts))
 
     def test_prose_a_link_could_spell_stays_masked(self) -> None:
         # Each is prose here and a link elsewhere: `.md` is a country's top-level domain, git
@@ -5072,7 +5073,7 @@ class LinkProjectionTest(unittest.TestCase):
             ("完了。中国/CANARY", "[link]", ()),
         ):
             with self.subTest(text=text):
-                self.assertEqual(records.hosts_only(text), (expected, hosts))
+                self.assertEqual(link_hosts.hosts_only(text), (expected, hosts))
 
 
 class KnownLinkOffsetsTest(unittest.TestCase):
@@ -5093,10 +5094,10 @@ class KnownLinkOffsetsTest(unittest.TestCase):
         ]
         for text in labels:
             with self.subTest(text=text[:40]):
-                known = records._KnownLinks(text)
+                known = link_hosts._KnownLinks(text)
                 for offset in range(len(text) + 1):
                     found = known.match(offset)
-                    expected = records._URL_START.search(text, offset)
+                    expected = link_hosts._URL_START.search(text, offset)
                     self.assertEqual(
                         None if found is None else found.span(),
                         None if expected is None else expected.span(),
@@ -5156,7 +5157,7 @@ class LinkProjectionTimingTest(unittest.TestCase):
         for name, text in cases.items():
             with self.subTest(name=name):
                 started = time.monotonic()
-                records.hosts_only(text)
+                link_hosts.hosts_only(text)
                 # The slow shapes took 90 to 105 s before; linear projection takes under 0.4 s
                 # here and up to 1.1 s on CI's 3.12 runner (measured 2026-11-27), so 5 s separates
                 # them without failing on a slow runner.
@@ -5182,7 +5183,7 @@ class LinkProjectionTimingTest(unittest.TestCase):
                 for size in (250_000, 1_000_000):
                     text = head + unit * (size // len(unit)) + tail
                     started = time.monotonic()
-                    records.hosts_only(text)
+                    link_hosts.hosts_only(text)
                     took.append(time.monotonic() - started)
                 self.assertLess(took[0], 5.0)
                 self.assertLess(took[1], 8 * took[0])
@@ -5200,7 +5201,7 @@ class LinkProjectionTimingTest(unittest.TestCase):
             for size in (250_000, 1_000_000):
                 text = links * (size // link) + token * (size // 2) + tail
                 started = time.monotonic()
-                records.hosts_only(text)
+                link_hosts.hosts_only(text)
                 took.append(time.monotonic() - started)
             self.assertLess(took[0], 5.0)
             self.assertLess(took[1], 8 * took[0])

@@ -15,7 +15,12 @@ from pathlib import Path
 from typing import Any
 
 from compass_runtime import annotations as annotation_store
-from compass_runtime import message_events, observer, records, transcripts
+from compass_runtime import (
+    harness_prompts,
+    message_events,
+    observer,
+    transcripts,
+)
 
 from . import test_transcripts
 from .support import make_runtime
@@ -260,7 +265,7 @@ class APersonsCodexCompassActionTest(unittest.TestCase):
         )
         for content in contents:
             with self.subTest(content=content):
-                self.assertFalse(records.codex_compass_command(content))
+                self.assertFalse(harness_prompts.codex_compass_command(content))
 
     def test_a_persons_prose_beyond_the_excerpt_does_not_turn_into_an_action(self) -> None:
         text = "$compass goal" + " " * 3000 + "then finish the parser"

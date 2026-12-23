@@ -11,7 +11,7 @@ from itertools import batched
 from typing import TYPE_CHECKING
 from urllib.parse import urlsplit
 
-from compass_runtime import records
+from compass_runtime import link_hosts
 from compass_runtime.redaction import rows as redaction_rows
 
 from . import grammar, links, markdown, model, tracker_source, tracker_statuses
@@ -87,7 +87,7 @@ def _name(value: object) -> str:
 
 
 def _title(name: str) -> str:
-    return records.hosts_only(redaction_rows.redact_secrets(name))[0]
+    return link_hosts.hosts_only(redaction_rows.redact_secrets(name))[0]
 
 
 def _date(

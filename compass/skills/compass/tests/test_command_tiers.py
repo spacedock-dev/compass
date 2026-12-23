@@ -26,6 +26,7 @@ from compass_runtime import (
     check_results,
     ci_read,
     claude_checks,
+    command_reads,
     git_status,
     http_api,
     levels,
@@ -40,7 +41,6 @@ from compass_runtime import (
     reading_route,
     reading_rules,
     reading_wording,
-    records,
     semantic_facts,
     shell_calls,
     shell_checks,
@@ -209,7 +209,7 @@ class TheProducerListsEachTier(ClaudeChecksTestCase):
 
     def test_a_module_run_keeps_its_own_c_flag_readable(self) -> None:
         self.assertEqual(
-            {}, records.inline_script_words(shlex.split("python -m pytest -c conf.ini"))
+            {}, command_reads.inline_script_words(shlex.split("python -m pytest -c conf.ini"))
         )
 
     def test_an_inline_script_is_hidden_behind_a_wrapper_program(self) -> None:

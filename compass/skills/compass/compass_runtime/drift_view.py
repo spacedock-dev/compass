@@ -38,6 +38,7 @@ from typing import Any, TypeGuard
 from compass_runtime import declared_sessions
 
 from . import (
+    command_reads,
     drift_evidence,
     drift_steps,
     goal_verdict,
@@ -150,7 +151,7 @@ def check_supports(  # noqa: C901, PLR0911 - one return per kind of entry, as th
     if (
         entry.subject in ("command", "check")
         and entry.result == "passed"
-        and records.summary_command(entry.summary).incomplete
+        and command_reads.summary_command(entry.summary).incomplete
     ):
         return False
     if result == reading_wording.RESULT_DEPARTURE:

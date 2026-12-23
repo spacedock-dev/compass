@@ -8,11 +8,11 @@ from typing import TYPE_CHECKING, Any
 
 from . import (
     check_scopes,
+    command_reads,
     reading_ledger,
     reading_records,
     reading_wording,
     recorded_departures,
-    records,
     verdict_words,
 )
 from .redaction import rows as redaction_rows
@@ -238,7 +238,7 @@ def check_supports(  # noqa: C901, PLR0911 - one return per kind of entry
     if (
         entry.get("subject") in (reading_records.COMMAND_SUBJECT, reading_records.CHECK_SUBJECT)
         and entry.get("result") == reading_records.RESULT_PASSED
-        and records.summary_command(reading_records._command_summary(entry)).incomplete  # noqa: SLF001
+        and command_reads.summary_command(reading_records._command_summary(entry)).incomplete  # noqa: SLF001
     ):
         return False
     if result == reading_wording.RESULT_DEPARTURE:

@@ -17,6 +17,7 @@ from compass_runtime import (
     aggregate,
     claude_data,
     events,
+    harness_prompts,
     notifications,
     records,
     spacedock,
@@ -3332,12 +3333,14 @@ class ClaudeInstructionTest(unittest.TestCase):
             "what the collectors actually publish, then write up the drift you find."
         )
         probe_config, _probe_state = make_runtime()
-        rendered = transcripts.prompt_title(probe_config, prompt, records.INSTRUCTION_CAP_CHARS)
+        rendered = transcripts.prompt_title(
+            probe_config, prompt, harness_prompts.INSTRUCTION_CAP_CHARS
+        )
         assert rendered is not None
         # The rendered text contains tokens like "open", "reconcile", "every" that
         # are not in the continuation vocabulary, so it's NOT classified as a bare
         # continuation. This is more accurate than the old word-count approach.
-        self.assertFalse(records.bare_continuation(rendered), rendered)
+        self.assertFalse(harness_prompts.bare_continuation(rendered), rendered)
 
         line = self.read(
             self._prompt(0, "Reconcile the harness registry with the docs"),
@@ -3457,7 +3460,7 @@ class ClaudeTitleBoundTest(unittest.TestCase):
             title = claude_data.session_title(config, state, str(path))
 
         assert title is not None
-        self.assertLessEqual(len(title), records.PROMPT_TITLE_CAP_CHARS)
+        self.assertLessEqual(len(title), harness_prompts.PROMPT_TITLE_CAP_CHARS)
         self.assertNotIn("\u202e", title)
         self.assertNotIn("\x07", title)
 
@@ -3513,7 +3516,7 @@ class ClaudeTitleFallbackTest(unittest.TestCase):
         self.assertEqual("Fix the flaky upload test", self.title(rows))
 
     def test_other_harness_text_does_not_name_the_session_either(self) -> None:
-        # The same rule the first-prompt and instruction readers apply (`records.injected_prompt`).
+        # The same rule the first-prompt and instruction readers apply (`harness_prompts.injected_prompt`).
         rows = [self.typed("Stop hook feedback:\nkeep going"), self.typed("Ship the release notes")]
         self.assertEqual("Ship the release notes", self.title(rows))
 

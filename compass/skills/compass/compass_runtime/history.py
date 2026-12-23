@@ -35,8 +35,8 @@ import threading
 import time
 from typing import TYPE_CHECKING, Any, Final, NotRequired, TypedDict, cast
 
+from compass_runtime import harness_prompts, records
 from compass_runtime import io as runtime_io
-from compass_runtime import records
 from compass_runtime.config import (
     remove_state_file,
 )
@@ -893,5 +893,7 @@ def _first_prompt_fields(row: Mapping[str, Any]) -> dict[str, Any]:
 
 def _first_prompt_text(value: Any) -> str:
     return (
-        rows.safe_text(value, records.INSTRUCTION_CAP_CHARS + 1) if isinstance(value, str) else ""
+        rows.safe_text(value, harness_prompts.INSTRUCTION_CAP_CHARS + 1)
+        if isinstance(value, str)
+        else ""
     )

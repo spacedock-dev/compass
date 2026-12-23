@@ -30,6 +30,7 @@ from compass_runtime.config import (
 
 from . import (
     codex_holds,
+    harness_prompts,
     message_events,
     observer,
     reading_records,
@@ -508,10 +509,10 @@ def _scan(
             whole = len(text) < _MESSAGE_READ_CAP
             # What was copied is the correction, and Claude Code wraps a paste in its own tags
             # (DRC-4920), so the digest reads the words between them.
-            pasted = records.strip_paste_wrapper(text)
-            cap = records.INSTRUCTION_CAP_CHARS
+            pasted = harness_prompts.strip_paste_wrapper(text)
+            cap = harness_prompts.INSTRUCTION_CAP_CHARS
             # `claude_data.latest_instruction`'s line, and `transcripts.first_prompt`'s.
-            line = records.instruction_line(
+            line = harness_prompts.instruction_line(
                 "asked", transcripts.prompt_title(config, text.strip(), cap), 1.0
             )
             first = transcripts.prompt_title(config, text, cap)

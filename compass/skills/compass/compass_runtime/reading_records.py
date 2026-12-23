@@ -8,7 +8,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, NotRequired, TypedDict
 
-from . import ci_read, observer, reading_wording, records
+from . import ci_read, command_reads, observer, reading_wording, records
 from .redaction import rows as redaction_rows
 
 if TYPE_CHECKING:
@@ -390,7 +390,7 @@ def _command_summary(entry: Mapping[str, Any]) -> str:
 
 
 def read_only_report(entry: Mapping[str, Any]) -> bool:
-    return records.read_only_report(entry, _command_summary(entry))
+    return command_reads.read_only_report(entry, _command_summary(entry))
 
 
 def cannot_fail(entry: Mapping[str, Any]) -> bool:
@@ -405,7 +405,9 @@ def cannot_fail(entry: Mapping[str, Any]) -> bool:
     if flag is False or entry.get("subject") == CI_SUBJECT:
         return False
     line = _command_summary(entry)
-    return bool(_STATUS_FORCED.search(line) or records.always_zero(records.summary_words(line)))
+    return bool(
+        _STATUS_FORCED.search(line) or command_reads.always_zero(command_reads.summary_words(line))
+    )
 
 
 @dataclass(frozen=True)

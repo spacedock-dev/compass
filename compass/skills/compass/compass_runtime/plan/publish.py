@@ -15,7 +15,7 @@ from itertools import pairwise
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Final, Literal, NamedTuple
 
-from compass_runtime import io, records
+from compass_runtime import harness_prompts, io, link_hosts, records
 from compass_runtime.redaction import patterns
 from compass_runtime.redaction import rows as redaction_rows
 from compass_runtime.terminal_sessions import _FLAG_OR_TAG, _LINE_CONTROLS, _UNSAFE
@@ -155,15 +155,15 @@ def _text(value: str | None) -> str | None:
         return None
     # Stripping can join a credential or link into a recognizable shape.
     visible = _strip_controls(value)
-    text, hosts = records.hosts_only(redaction_rows.redact_secrets(visible))
+    text, hosts = link_hosts.hosts_only(redaction_rows.redact_secrets(visible))
     if visible != value:
-        original, _ = records.hosts_only(redaction_rows.redact_secrets(value))
+        original, _ = link_hosts.hosts_only(redaction_rows.redact_secrets(value))
         if original != value:
             kept = _strip_controls(original)
             # An unnamed destination can conceal a wider span than a named one.
             # Accept newly visible host labels only where the surrounding output agrees.
             if _link_labels(text, hosts) != _link_labels(kept, hosts):
-                text, _ = records.hosts_only(redaction_rows.redact_secrets(kept))
+                text, _ = link_hosts.hosts_only(redaction_rows.redact_secrets(kept))
     return _cap(text, _TEXT_CHARS)
 
 
@@ -227,8 +227,8 @@ def _item(item: model.Item) -> dict[str, Any]:
 
 
 def _diagram(diagram: model.Diagram) -> dict[str, Any]:
-    body, body_hosts = records.hosts_only(redaction_rows.redact_secrets(diagram.unredacted_body))
-    caption, caption_hosts = records.hosts_only(redaction_rows.redact_secrets(diagram.caption))
+    body, body_hosts = link_hosts.hosts_only(redaction_rows.redact_secrets(diagram.unredacted_body))
+    caption, caption_hosts = link_hosts.hosts_only(redaction_rows.redact_secrets(diagram.caption))
     return {
         "title": _cap(caption, _TEXT_CHARS),
         "caption": _cap(caption, _TEXT_CHARS),
@@ -382,7 +382,9 @@ def _edited_lanes(
 
 
 # A board row keeps a prompt cut at this many characters, with no mark where it was cut.
-_PROMPT_CAP: Final = min(records.LAST_PROMPT_CAP_CHARS, records.INSTRUCTION_CAP_CHARS)
+_PROMPT_CAP: Final = min(
+    harness_prompts.LAST_PROMPT_CAP_CHARS, harness_prompts.INSTRUCTION_CAP_CHARS
+)
 
 
 def _prompt_reasons(

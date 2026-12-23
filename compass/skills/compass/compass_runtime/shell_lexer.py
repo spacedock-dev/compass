@@ -7,13 +7,13 @@ import re
 import shlex
 from typing import NamedTuple
 
-from . import records
+from . import command_reads
 from .redaction import recognition
 from .redaction import rows as redaction_rows
 from .redaction import words as redaction_words
 
 TOOL_REPORT_LINE_CHARS = 120
-_ASSIGNMENT_RE = records.ASSIGNMENT_RE
+_ASSIGNMENT_RE = command_reads.ASSIGNMENT_RE
 _NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 _PYTHON_RE = re.compile(r"^python(?:\d+(?:\.\d+)?)?$")
 
@@ -40,9 +40,9 @@ _ANSI_C_WIDTHS = {"x": 2, "u": 4, "U": 8}
 _HEX_DIGITS = frozenset("0123456789abcdefABCDEF")
 _OCTAL_DIGITS = frozenset("01234567")
 # Also used by the offline command coverage report.
-_READ_ONLY_WORDS = records.READ_ONLY_WORDS
-_READ_ONLY_PAIRS = records.READ_ONLY_PAIRS
-_READ_ONLY_TRIPLES = records.READ_ONLY_TRIPLES
+_READ_ONLY_WORDS = command_reads.READ_ONLY_WORDS
+_READ_ONLY_PAIRS = command_reads.READ_ONLY_PAIRS
+_READ_ONLY_TRIPLES = command_reads.READ_ONLY_TRIPLES
 # Words that write nothing: the loop and test keywords, and the commands a loop condition or a
 # polling loop's counter uses. `for`'s own header is `_for_header`.
 # An arithmetic command `((i++))` only sets a shell variable; a redirect on it is still read
@@ -204,7 +204,7 @@ class _ShellLexer:
         if not self._syntax_word(word, literal=literal, words=words):
             value = _WITHHELD if hide_next else word
             words.append(
-                records.ExpandedWord(value) if self.expanded or value == _WITHHELD else value
+                command_reads.ExpandedWord(value) if self.expanded or value == _WITHHELD else value
             )
         return word == _WITHHELD
 
@@ -774,7 +774,7 @@ def _placeable(target: str) -> bool:
 
 def _output_redirected(redirects: list[_Redirect], words: list[str]) -> bool:
     return _writes_a_file(redirects) or (
-        records.lookup_words(words)[0] == "jq"
+        command_reads.lookup_words(words)[0] == "jq"
         and any(r.kind in _WRITE_OPERATORS for r in redirects)
     )
 
@@ -790,7 +790,7 @@ def _reads_only(redirects: list[_Redirect], words: list[str], *, check: bool = F
     return (
         _for_header(words)
         or words[0] in _LOOP_WORDS
-        or records.read_only_command(words, check=check)
+        or command_reads.read_only_command(words, check=check)
     )
 
 
@@ -952,7 +952,7 @@ def _command_line(
 def _hide_scripts(
     words: list[str], masked: list[str], *, results: recognition.Redactions, expanded: bool
 ) -> list[str]:
-    scripts = records.inline_script_words(words)
+    scripts = command_reads.inline_script_words(words)
     return [
         scripts[at] + _OPAQUE_WORD
         if at in scripts

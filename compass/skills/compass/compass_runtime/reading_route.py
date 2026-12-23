@@ -29,9 +29,9 @@ from . import (
     ci_read,
     claude_settings,
     context_windows,
+    link_hosts,
     observer,
     reading_policy,
-    records,
     settings,
 )
 from . import annotations as annotation_store
@@ -276,7 +276,7 @@ def _host(url: str) -> str:
     authority = parts.netloc.rpartition("@")[2]
     if rows.redact_secrets(authority) != authority:
         raise _UnnamedError
-    host = records.plain_url_host(parts.hostname, bracketed=authority.startswith("["))
+    host = link_hosts.plain_url_host(parts.hostname, bracketed=authority.startswith("["))
     if host is None:
         raise _UnnamedError
     return f"{host}:{port}" if port else host

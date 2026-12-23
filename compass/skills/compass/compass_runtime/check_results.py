@@ -10,7 +10,7 @@ import threading
 from collections import OrderedDict
 from typing import TYPE_CHECKING, Any, Final, NamedTuple
 
-from . import record_text, records, shell_checks
+from . import record_text, records, shell_checks, value_scrub
 from .redaction import output as redaction_output
 from .redaction import rows as redaction_rows
 from .redaction import words as redaction_words
@@ -699,8 +699,8 @@ def _scrubbed_tail(text: str, values: Iterable[str]) -> str:
     held = _scrubbed_tails.get(key)
     if held is not None:
         return held
-    scrubbed = records.scrub(text, aliases)
-    prior = scrubbed if earlier == aliases else records.scrub(text, earlier)
+    scrubbed = value_scrub.scrub(text, aliases)
+    prior = scrubbed if earlier == aliases else value_scrub.scrub(text, earlier)
     tail = (
         redaction_output.redact_output(
             text, scrubbed.text, earlier=prior.text, tail_limit=TOOL_REPORT_TAIL_CHARS

@@ -5,8 +5,8 @@ from __future__ import annotations
 import json
 from typing import TYPE_CHECKING, Any
 
+from compass_runtime import harness_prompts, records, sessions, store_coverage, turns
 from compass_runtime import io as runtime_io
-from compass_runtime import records, sessions, store_coverage, turns
 from compass_runtime.redaction import rows as redaction_rows
 
 if TYPE_CHECKING:
@@ -199,14 +199,14 @@ def _collect_db(
                 s.update(
                     {
                         "title": redaction_rows.redact_clip(
-                            (r["description"] or "").strip(), records.PROMPT_TITLE_CAP_CHARS
+                            (r["description"] or "").strip(), harness_prompts.PROMPT_TITLE_CAP_CHARS
                         )
                         or None,
                         # Redacted here rather than where it is assigned, which is
                         # inside the message loop: the filter belongs on what is
                         # published, once, not on every prompt the loop walks past.
                         "last_prompt": redaction_rows.redact_clip(
-                            last_prompt, records.LAST_PROMPT_CAP_CHARS
+                            last_prompt, harness_prompts.LAST_PROMPT_CAP_CHARS
                         ),
                         "state": session_state,
                         "state_detail": state_detail,

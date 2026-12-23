@@ -6,7 +6,10 @@ import os
 import subprocess
 from pathlib import Path
 
-from compass_runtime import check_results, records
+from compass_runtime import (
+    check_results,
+    value_scrub,
+)
 from compass_runtime.annotations import direction_review
 from compass_runtime.redaction import prose, rows
 from compass_runtime.redaction import words as redaction_words
@@ -31,7 +34,7 @@ def render(raw: str, echo: str) -> dict[str, str]:
     return {
         **render_text(raw, 4096),
         "words": " ".join(redaction_words.mask_words(words)),
-        "echo": records.scrub_values("echo " + echo, redaction_words.masked_values(words)),
+        "echo": value_scrub.scrub_values("echo " + echo, redaction_words.masked_values(words)),
     }
 
 

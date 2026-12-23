@@ -25,10 +25,10 @@ from compass_runtime import (
     check_results,
     history,
     project_context,
-    records,
     shell_calls,
     shell_lexer,
     transcripts,
+    value_scrub,
 )
 from compass_runtime.annotations import direction_review
 from compass_runtime.plan import tracker_statuses
@@ -1054,7 +1054,7 @@ class CommandReaders(unittest.TestCase):
             answers = render(text, echo)
             argv = ["cmd", lead + raw, *tail.split()]
             answers["argument"] = " ".join(word_masks.mask_words(argv))
-            answers["repeat"] = records.scrub_values(echo, word_masks.masked_values(argv))
+            answers["repeat"] = value_scrub.scrub_values(echo, word_masks.masked_values(argv))
             for surface, shown in answers.items():
                 with self.subTest(surface=surface, position=len(text)):
                     self.assertTrue(hidden(shown, parts))
@@ -1153,7 +1153,7 @@ class CommandReaders(unittest.TestCase):
                         if surface != "echo":
                             self.assertTrue(hidden(shown, parts))
                 self.assertTrue(
-                    hidden(records.scrub_values(value, word_masks.masked_values([raw])), parts)
+                    hidden(value_scrub.scrub_values(value, word_masks.masked_values([raw])), parts)
                 )
 
     def test_readers_keep_ambiguous_fields_and_wrapped_fragments_private(self) -> None:
@@ -1294,7 +1294,7 @@ class CommandReaders(unittest.TestCase):
         ):
             self.assertTrue(hidden(" ".join(word_masks.mask_words(words)), parts))
             self.assertTrue(
-                hidden(records.scrub_values(value, word_masks.masked_values(words)), parts)
+                hidden(value_scrub.scrub_values(value, word_masks.masked_values(words)), parts)
             )
 
     def test_readers_keep_the_instruction_after_a_colour_change_on_its_own_line(self) -> None:
@@ -1362,7 +1362,7 @@ class CommandReaders(unittest.TestCase):
             words = [*prefix, operand + "\nNever deploy."]
             with self.subTest(words=words):
                 self.assertTrue("Never" in " ".join(word_masks.mask_words(words)))
-                shown = records.scrub_values(
+                shown = value_scrub.scrub_values(
                     operand + "\nNever deploy.", word_masks.masked_values(words)
                 )
                 self.assertTrue("Never" in shown)
@@ -1476,7 +1476,7 @@ class CommandReaders(unittest.TestCase):
             words = raw.replace("./ ", "./").split()
             with self.subTest(start=start):
                 self.assertTrue(hidden(" ".join(word_masks.mask_words(words)), parts))
-                shown = records.scrub_values(value, word_masks.masked_values(words))
+                shown = value_scrub.scrub_values(value, word_masks.masked_values(words))
                 self.assertTrue(hidden(shown, parts))
 
     def test_readers_keep_an_unclosed_quoted_login_private_to_the_line_end(self) -> None:
@@ -1491,8 +1491,8 @@ class CommandReaders(unittest.TestCase):
         aliases += word_masks.masked_values(
             ('- env redis-cli -a"http river, ' + value + ".").split()
         )
-        self.assertTrue(hidden(records.scrub_values(value, aliases), parts))
-        self.assertTrue("river then" in records.scrub_values("river then", aliases))
+        self.assertTrue(hidden(value_scrub.scrub_values(value, aliases), parts))
+        self.assertTrue("river then" in value_scrub.scrub_values("river then", aliases))
 
     def test_readers_keep_words_after_a_quoted_login_in_brackets(self) -> None:
         _, value, parts = spelling("b00000")
@@ -1546,7 +1546,7 @@ class CommandReaders(unittest.TestCase):
             part = call.parts[0]
             for shown in (
                 " ".join(word_masks.mask_words(words)),
-                records.scrub_values(value, word_masks.masked_values(words)),
+                value_scrub.scrub_values(value, word_masks.masked_values(words)),
                 shell_lexer._check_line(part.words, part.raw, results=call.redactions),
                 check_results._scrubbed_tail(value, call.masked_values),
             ):
@@ -1806,7 +1806,7 @@ class CommandReaders(unittest.TestCase):
                 aliases = word_masks.masked_values(raw.split())
                 times.append(time.process_time() - start)
                 self.assertTrue(hidden(shown, parts))
-                self.assertTrue(hidden(records.scrub_values(value, aliases), parts))
+                self.assertTrue(hidden(value_scrub.scrub_values(value, aliases), parts))
                 self.assertLess(sum(map(len, aliases)), 20 * len(raw))
             self.assertLess(times[1], times[0] * 3 + 0.1)
 
@@ -1816,7 +1816,7 @@ class RequestCorpus(unittest.TestCase):
         shown = render_text(raw, 4096)
         for i, words in enumerate(([raw], raw.split())):
             shown[f"words{i}"] = " ".join(word_masks.mask_words(words))
-            shown[f"echo{i}"] = records.scrub_values(
+            shown[f"echo{i}"] = value_scrub.scrub_values(
                 "echo " + value, word_masks.masked_values(words)
             )
         for name in surfaces.split() or shown:
@@ -1922,7 +1922,9 @@ class RequestCorpus(unittest.TestCase):
         echoes = []
         for words in ([raw], raw.split()):
             shown.append(" ".join(word_masks.mask_words(words)))
-            echoes.append(records.scrub_values("echo " + phrase, word_masks.masked_values(words)))
+            echoes.append(
+                value_scrub.scrub_values("echo " + phrase, word_masks.masked_values(words))
+            )
         for i, (text, required) in enumerate(zip(shown + echoes, expected, strict=True)):
             if required == "1":
                 with self.subTest(surface=i):
@@ -2139,7 +2141,7 @@ class ReaderJoins(unittest.TestCase):
             raw = "cmd --token" + join + quote_char + a + sep + "--password" + join + c + quote_char
             aliases = word_masks.masked_values(raw.split())
             for part in (a, c):
-                self.assertTrue(hidden(records.scrub_values(part, aliases), (part,)))
+                self.assertTrue(hidden(value_scrub.scrub_values(part, aliases), (part,)))
 
     def test_unwrapped_bracket_echo_is_independent_of_tag_skipping(self) -> None:
         _, plant, parts = spelling("b00000")
@@ -2361,7 +2363,9 @@ class ReaderJoins(unittest.TestCase):
                 else:
                     self.assertTrue(
                         "history"
-                        in records.scrub_values("history", word_masks.masked_values(raw.split()))
+                        in value_scrub.scrub_values(
+                            "history", word_masks.masked_values(raw.split())
+                        )
                     )
 
     def readable(self, raw: str, needle: str) -> None:
@@ -2371,7 +2375,7 @@ class ReaderJoins(unittest.TestCase):
                 *render_text(raw, 4096).values(),
                 " ".join(word_masks.mask_words(words)),
                 shell_lexer._command_line(words),
-                records.scrub_values("echo " + needle, word_masks.masked_values(words)),
+                value_scrub.scrub_values("echo " + needle, word_masks.masked_values(words)),
             )
         ):
             with self.subTest(index=i):
@@ -2418,7 +2422,9 @@ class ReaderJoins(unittest.TestCase):
                 self.assertTrue(hidden(" ".join(word_masks.mask_words(words)), parts))
                 for echo in (*parts, body):
                     self.assertTrue(
-                        hidden(records.scrub_values(echo, word_masks.masked_values(words)), parts)
+                        hidden(
+                            value_scrub.scrub_values(echo, word_masks.masked_values(words)), parts
+                        )
                     )
             for shown in render_text(raw, 4096).values():
                 self.assertTrue(hidden(shown, parts))
@@ -2467,8 +2473,8 @@ class ReaderJoins(unittest.TestCase):
             for shown in (
                 rows.redact_secrets(raw),
                 " ".join(word_masks.mask_words(words)),
-                records.scrub_values(body, values),
-                records.scrub_values(a + "," + b, values),
+                value_scrub.scrub_values(body, values),
+                value_scrub.scrub_values(a + "," + b, values),
             ):
                 self.assertTrue(hidden(shown, (a, b)))
 
@@ -2479,7 +2485,7 @@ class ReaderJoins(unittest.TestCase):
         values = word_masks.masked_values(["cmd", gap.join(cue + body for body in bodies)])
         for body in bodies:
             for echo in (body, body.replace(gap, ",")):
-                self.assertTrue(hidden(records.scrub_values(echo, values), (a, b)))
+                self.assertTrue(hidden(value_scrub.scrub_values(echo, values), (a, b)))
 
     def test_a_reader_gets_equal_masks_after_wide_and_plain_flags(self) -> None:
         flag = "--token"
@@ -2496,7 +2502,7 @@ class ReaderJoins(unittest.TestCase):
                 start = time.process_time()
                 values = word_masks.masked_values(raw.split())
                 self.assertTrue(hidden(rows.redact_secrets(raw), parts))
-                self.assertTrue(hidden(records.scrub_values(plant, values), parts))
+                self.assertTrue(hidden(value_scrub.scrub_values(plant, values), parts))
                 elapsed.append(time.process_time() - start)
                 self.assertLess(sum(map(len, values)), 20 * len(raw))
             self.assertLess(elapsed[1], 3 * elapsed[0] + 0.1)
@@ -2523,7 +2529,7 @@ class ReaderJoins(unittest.TestCase):
                 direction_review(raw, 4096, results=result)[0],
                 output.redact_output(raw, raw, results=result),
                 " ".join(word_masks.mask_words(words, results=result)),
-                records.scrub_values(plant, word_masks.masked_values(words, results=result)),
+                value_scrub.scrub_values(plant, word_masks.masked_values(words, results=result)),
                 shell_lexer._command_line(words, results=result),
             ):
                 self.assertTrue(hidden(shown, parts))
@@ -3075,7 +3081,7 @@ class CorpusTest(unittest.TestCase):
             words = ["cmd", "password%3D" + sep.join(parts)]
             for echo in (sep.join(parts), decoded.join(parts)):
                 self.assertTrue(
-                    hidden(records.scrub_values(echo, word_masks.masked_values(words)), parts)
+                    hidden(value_scrub.scrub_values(echo, word_masks.masked_values(words)), parts)
                 )
         for colon in (":", "%253A"):
             body = "+".join(parts)
@@ -3129,14 +3135,14 @@ class CorpusTest(unittest.TestCase):
                 self.assertTrue(
                     hidden(rows.redact_title(words, word_masks.mask_words(words), 4096), parts)
                 )
-                for show in (records.scrub_values, check_results._scrubbed_tail):
+                for show in (value_scrub.scrub_values, check_results._scrubbed_tail):
                     result = show("Before " + "!".join(sequence) + " Done.", values)
                     self.assertTrue(hidden(result, parts))
                     self.assertTrue("Before" in result and "Done." in result)
         for size in (64, 128):
             echo = "!".join(parts * size)
             values = ["!".join(pair) for pair in itertools.pairwise((*parts, parts[0]))]
-            self.assertTrue(hidden(records.scrub_values(echo, values), parts))
+            self.assertTrue(hidden(value_scrub.scrub_values(echo, values), parts))
 
     def test_colour_boundaries_survive_competing_registrations(self) -> None:
         _, value, parts = spelling("b00000")
@@ -3147,7 +3153,7 @@ class CorpusTest(unittest.TestCase):
                 self.assertTrue(value in values and other in values)
                 for prefix in ("", escape):
                     echo = "Before " + prefix + value + chr(27) + "[0m Done."
-                    for show in (records.scrub_values, check_results._scrubbed_tail):
+                    for show in (value_scrub.scrub_values, check_results._scrubbed_tail):
                         result = show(echo, values)
                         self.assertTrue(hidden(result, parts))
                         self.assertTrue("Before" in result and "Done." in result)
@@ -3477,7 +3483,7 @@ def check_shell_arguments() -> None:
                 " ".join(word_masks.mask_words(words)),
                 shell_lexer._check_line(part.words, part.raw, results=call.redactions),
                 check_results._scrubbed_tail(body + " -q", call.masked_values),
-                records.scrub_values(body + " -q", word_masks.masked_values(words)),
+                value_scrub.scrub_values(body + " -q", word_masks.masked_values(words)),
             ):
                 if not hidden(shown, parts) or "-q" not in shown:
                     raise AssertionError("Lost a command boundary at a quoted line break")

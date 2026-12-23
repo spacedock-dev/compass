@@ -15,6 +15,7 @@ from unittest import mock
 from uuid import uuid4
 
 from compass_runtime import (
+    command_reads,
     drift_evidence,
     drift_view,
     levels,
@@ -25,7 +26,6 @@ from compass_runtime import (
     reading_rules,
     reading_verdict,
     reading_wording,
-    records,
     shell_checks,
 )
 from compass_runtime.redaction import words as redaction_words
@@ -1871,7 +1871,7 @@ class RecordedCreationTest(unittest.TestCase):
         self.assertTrue(reason("xargs pytest")[0])
 
     def test_the_reader_cannot_count_a_forced_zero_after_a_launcher_terminator(self) -> None:
-        self.assertTrue(records.always_zero(["command", "--", "true"]))
+        self.assertTrue(command_reads.always_zero(["command", "--", "true"]))
 
     def test_the_reader_never_sees_a_login_value_after_overflow(self) -> None:
         marker = uuid4().hex
@@ -2015,7 +2015,7 @@ class RecordedCreationTest(unittest.TestCase):
             with self.subTest(first=prefix[0]):
                 CountedWords.slices = 0
                 words = CountedWords([*prefix, "cat", "f"])
-                self.assertEqual(["cat", "f"], records.strip_wrappers(words).words)
+                self.assertEqual(["cat", "f"], command_reads.strip_wrappers(words).words)
                 self.assertLessEqual(CountedWords.slices, 10)
                 self.assertEqual([], self.commands((" ".join(words), "")))
 

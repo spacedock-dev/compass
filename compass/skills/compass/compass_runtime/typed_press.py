@@ -26,8 +26,8 @@ import re
 from time import time
 from typing import TYPE_CHECKING, Any, Final
 
+from . import harness_prompts, records
 from . import io as runtime_io
-from . import records
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -237,7 +237,7 @@ def codex_decide(lines: Sequence[bytes], action: str) -> tuple[str, str]:
     """
     record = codex_latest_prompt(lines)
     payload = records.as_dict(record.get("payload")) if record is not None else {}
-    typed = records.codex_compass_action(payload.get("content"))
+    typed = harness_prompts.codex_compass_action(payload.get("content"))
     turn = records.as_dict(payload.get("internal_chat_message_metadata_passthrough")).get("turn_id")
     message = payload.get("id")
     uuid = f"codex:{turn}:{message}"

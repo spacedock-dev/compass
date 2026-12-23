@@ -988,11 +988,11 @@ class ObserverRecordShapeTest(unittest.TestCase):
                 self.assertIsNone(result["reason"])
 
     def test_a_slash_command_is_the_operators_intent_and_is_published(self) -> None:
-        # The deliberate carve-out. `records.injected_prompt` does not reject the
+        # The deliberate carve-out. `harness_prompts.injected_prompt` does not reject the
         # slash-command wrappers, because a slash command is what the person
         # asked for, spelled in the harness's markup — and `transcripts.prompt_title`
         # owns reading it back out. Falsifying edit: add `command-message` to
-        # `records._CLAUDE_USER_TAGS` and this session loses its goal entirely.
+        # `harness_prompts._CLAUDE_USER_TAGS` and this session loses its goal entirely.
         result = self.analyze(
             [
                 _claude_message(

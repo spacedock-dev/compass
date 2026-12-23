@@ -39,6 +39,7 @@ from compass_runtime import (
     correction,
     departures,
     focused_context,
+    harness_prompts,
     levels,
     live_estimate,
     live_monitor,
@@ -399,10 +400,12 @@ class TheFixtureIsWhatTheCaptureRecordedTest(_Case):
 
 class TheRecogniserTest(unittest.TestCase):
     def test_a_typed_compass_command_with_or_without_an_action_is_compass_s_own(self) -> None:
-        self.assertTrue(records.compass_command(prompt_command("compass:compass", "sessions")))
-        self.assertTrue(records.compass_command(prompt_command("compass:compass")))
+        self.assertTrue(
+            harness_prompts.compass_command(prompt_command("compass:compass", "sessions"))
+        )
+        self.assertTrue(harness_prompts.compass_command(prompt_command("compass:compass")))
         bare = f"<command-message>compass:compass</command-message>\n<command-name>{COMMAND}</command-name>"
-        self.assertTrue(records.compass_command(bare))
+        self.assertTrue(harness_prompts.compass_command(bare))
 
     def test_another_skill_a_project_skill_named_compass_a_control_and_prose_are_not(self) -> None:
         for text in (
@@ -417,7 +420,7 @@ class TheRecogniserTest(unittest.TestCase):
             "",
         ):
             with self.subTest(text=text[:40]):
-                self.assertFalse(records.compass_command(text))
+                self.assertFalse(harness_prompts.compass_command(text))
 
 
 class TheTypedCommandIsNotTheReadersMessageTest(_Case):
