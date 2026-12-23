@@ -716,6 +716,18 @@ split was meant to remove. The facade would have become a second mutable API and
 cycles. A transitional facade did exist *during* the split and was deleted with the last extraction;
 that was scaffolding, not a design.
 
+### Re-exports left behind when a runtime module is split
+
+Owner ruling, 2026-12-23 (#1893): when a runtime module is split, its callers move to the new files.
+It follows that the original module re-exports none of the names that left it, and that tests patch
+private names in the module that now owns them. The reasons are the ones above: a second path to a
+name invites import cycles, and patching the old name does not patch the module that reads the
+value. The cost is a wider diff, because every importer and test patch moves in the same pull
+request.
+
+The redaction engine left `records.py` before this ruling (#1891), and `records.py` still re-exports
+the names its callers used. The ruling did not say whether those go too.
+
 ### Hard line-count enforcement
 
 A numeric gate rewards artificial fragmentation and wrapper files. Responsibility and dependency

@@ -1601,6 +1601,13 @@ The frozen Codex packets are stale. Freeze fresh packets on merged `main` before
 scored Codex qualification. The same decision applies to changes for #1483 and #1503 if
 Codex case derivation reaches them.
 
+Owner ruling, 2026-12-23 (#1894): freeze the Codex evidence again once, after all the fingerprinted
+files in the module-splitting project are split. There are eight: `project_context.py`,
+`reading.py`, `records.py`, `observer.py`, `transcripts.py`, `io.py`, `claude_data.py` and
+`redaction/flags.py`, which the owner added the same day. A scored Codex qualification waits for that
+freeze (#1919). Each split adds its new files to the list in `scripts/codex_case_sources.py`. The
+2026-12-03 ruling on compatible stamps still applies to each split.
+
 1. **Check the callers.** List what you changed (a function, a constant, a class), then look for
    it from the Codex side. For each name, search every fingerprinted file, since the derivation
    runs through all of them:
