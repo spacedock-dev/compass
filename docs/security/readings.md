@@ -1262,7 +1262,7 @@ session reads. A terminal cancellation supplies an expected job id; a replacemen
 - What is sent. Entries from the session's own record, read in order and bounded in bytes and time:
   the person's words, the agent's words where the harness record admits them (Claude Code only
   today), and the checks and files the record shows. Everything goes through
-  `rows.redact_secrets` first and the byte bound second, as every harness invocation does. No saved intent is needed or sent. The producer sends
+  `rows.redact_secrets` (in `redaction/rows.py`) first and the byte bound second, as every harness invocation does. No saved intent is needed or sent. The producer sends
   exactly these carriers, each masked before any cut: the person's words, text relayed
   in a person turn and the agent's words, whole where they fit or split into bounded fragments
   across windows; a check's

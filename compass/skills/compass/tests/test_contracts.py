@@ -3138,11 +3138,13 @@ from . import page as sibling_page
         aliases = [
             alias
             for node in tree.body
-            if isinstance(node, ast.ImportFrom) and (node.module or "").startswith("redaction.")
+            if isinstance(node, ast.ImportFrom)
+            and (node.module or "").removeprefix("compass_runtime.").startswith("redaction")
             for alias in node.names
         ]
         used = {node.id for node in ast.walk(tree) if isinstance(node, ast.Name)}
         self.assertEqual([a.name for a in aliases if a.name not in used or a.asname], [])
+        self.assertFalse(hasattr(records, "__all__"), "an export list would pass these names on")
 
     def test_importing_lower_runtime_layers_performs_no_external_operation(self) -> None:
         # Reading ambient state or opening a file, socket, browser, log, or child

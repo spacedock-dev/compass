@@ -364,7 +364,7 @@ The reason the ban became an allowlist is that it was stricter than the product 
 asymmetry was doing no work. The dashboard already publishes prompt text. Published text below owns
 the enumeration, and the carriers that reach the page raw are these eleven: `title`, `last_prompt`, `state_detail`,
 `project`, `project_key`, `project_name`, `worktree`, `tasks[].subject`, `tasks[].activeForm`, `subagents[].name` and
-`subagents[].parent`. More reaches the page through `rows.safe_text`, including the observer's
+`subagents[].parent`. More reaches the page through `rows.safe_text` (in `redaction/rows.py`), including the observer's
 derived goal and Codex's `title`, which is a prompt because Codex writes no generated title. And
 `GET /api/observe` already writes prompt-derived text to disk as a sidecar under
 `~/.compass/observer/`, redacted on the way in and written owner-only. Prompt

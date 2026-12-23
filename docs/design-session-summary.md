@@ -2044,7 +2044,7 @@ for a full UUID, matching the annotation key width. The model stamp is bounded b
 `summary_store_model_stamp_cap_chars` (256), because every focused answer resends it. All nested keys and primitive types are validated. Unknown schema versions, unknown fields,
 malformed records, duplicate session keys, torn JSON and oversized files refuse the whole file.
 A normal save/delete never overwrites such a file. Every string is redacted with
-`rows.redact_secrets` on entry and again on read, before serialized size checks, because another
+`rows.redact_secrets` (in `redaction/rows.py`) on entry and again on read, before serialized size checks, because another
 local process can rewrite the file. Identifiers are matched rather than read, so they are checked
 instead of rewritten: when redaction would change the harness, session id, a citation, a block's
 first or last fact id or fingerprint, or anything under `source`, a save is `refused` and a load is

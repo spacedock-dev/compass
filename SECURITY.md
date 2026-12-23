@@ -496,7 +496,7 @@ The posture rests on two invariants:
    neither is refused before reading a transcript or writing a sidecar. Older browsers that send
    neither on cross-site images cannot trigger it. A direct client must supply the board's Origin.
    Its two components are the harness key and the session id, and
-   both must match `[A-Za-z0-9._-]{1,128}` before either reaches a path. `rows.safe_text`
+   both must match `[A-Za-z0-9._-]{1,128}` before either reaches a path. `rows.safe_text` (in `redaction/rows.py`)
    bounds a string and strips control characters, and passes a separator straight through, so the
    grammar is what keeps the write inside that directory rather than the join. The file holds
    prompt-derived text, so it is written the way the state file and the dismissal store are: a temp

@@ -102,7 +102,7 @@ The bounds, all of which hold together:
   changes, because there is no new token. A future feature that wanted to call a vendor API
   directly would be a different decision needing its own endpoint entry there.
 - Builders mask recognized credentials before clipping. In tests, Codex and Claude calls
-  (including prepared Claude calls) fail if `rows.redact_secrets` changes the prompt or
+  (including prepared Claude calls) fail if `rows.redact_secrets` (in `redaction/rows.py`) changes the prompt or
   Claude system text. Production sends the sized bytes without another pass.
 - One bounded question. The generated prompt has a byte cap and the subprocess has a timeout.
   Codex is invoked ephemerally with user configuration and rules ignored, in a read-only sandbox.
