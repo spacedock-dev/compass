@@ -77,7 +77,7 @@ export function annotationOf(session: Row | null | undefined): Annotation | null
   );
 }
 
-/* The store's own bound on a line, six, spelt as `reading.MAX_OUTCOME_LINES` spells it. */
+/* The store's own bound on a line, six, spelt as `reading_records.MAX_OUTCOME_LINES` spells it. */
 export const OUTCOME_LINES_MAX = 6;
 
 export interface OutcomeLine {

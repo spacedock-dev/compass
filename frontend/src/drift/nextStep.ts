@@ -225,7 +225,7 @@ export const STEPS = {
 
 export type StepName = keyof typeof STEPS;
 
-/* A check withheld, by the closed token the store keeps (`reading.WITHHELD`). Every token is one name here;
+/* A check withheld, by the closed token the store keeps (`reading_wording.WITHHELD`). Every token is one name here;
    the test holds the two lists equal. */
 export const STEP_OF_WITHHELD: Readonly<Record<string, StepName>> = {
   'context-limit': 'lowerPrompt',
@@ -282,7 +282,7 @@ export const STEP_OF_WITHHELD: Readonly<Record<string, StepName>> = {
   discarded: 'addGoal',
 };
 
-/* A line's `why` (`reading.WHY_TOKENS`, and `baseline-open`, which the page derives). */
+/* A line's `why` (`reading_wording.WHY_TOKENS`, and `baseline-open`, which the page derives). */
 export const STEP_OF_LINE: Readonly<Record<string, StepName>> = {
   'baseline-open': 'settleDirection',
   'not-asked': 'checkAgain',

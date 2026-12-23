@@ -25,6 +25,8 @@ from compass_runtime import (
     message_events,
     press_checks,
     reading_policy,
+    reading_records,
+    reading_wording,
     record_pages,
     row_progress,
     transcript_words,
@@ -32,7 +34,6 @@ from compass_runtime import (
 from compass_runtime import io as runtime_io
 from compass_runtime import observer as runtime_observer
 from compass_runtime import project_context as runtime_project_context
-from compass_runtime import reading as runtime_reading
 from compass_runtime import reading_jobs as runtime_reading_jobs
 from compass_runtime import records as runtime_records
 from compass_runtime import state as runtime_state
@@ -243,9 +244,9 @@ def _cites_helper(row: dict[str, Any], context: dict[str, Any]) -> bool:
         and isinstance(f.get("fact_id"), str)
     }
     return bool(ids) and any(
-        runtime_reading.is_outcome_line(key)
+        reading_records.is_outcome_line(key)
         and isinstance(line, dict)
-        and line.get("result") == runtime_reading.RESULT_CONSISTENT
+        and line.get("result") == reading_wording.RESULT_CONSISTENT
         and isinstance(line.get("cites"), (list, tuple))
         and any(isinstance(c, str) and c in ids for c in line["cites"])
         for key, line in runtime_records.as_dict(assessment.get("criteria")).items()
@@ -259,7 +260,7 @@ def _replay_helpers(
         return {}
     lines = tuple(
         str(row.get(f"annotation_line_{i}") or "")
-        for i in range(1, runtime_reading.MAX_OUTCOME_LINES + 1)
+        for i in range(1, reading_records.MAX_OUTCOME_LINES + 1)
     )
     return press_checks.local_helpers(
         application.config, application.state, row, _facts_of(context), lines, path=path
@@ -662,8 +663,8 @@ def _bind_and_read_ci(
         str(fact.get("summary") or "")
         for fact in facts
         if isinstance(fact, dict)
-        and fact.get("type") == runtime_reading.TOOL_REPORT_TYPE
-        and fact.get("subject") == runtime_reading.WRITE_SUBJECT
+        and fact.get("type") == reading_records.TOOL_REPORT_TYPE
+        and fact.get("subject") == reading_records.WRITE_SUBJECT
     )
     return ci_read.read(
         binding,
@@ -710,7 +711,7 @@ def _prompt_facts(
         fact.get("fact_id")
         for fact in facts
         if isinstance(fact, dict)
-        and fact.get(runtime_reading.COPIED_FLAG) is True
+        and fact.get(reading_records.COPIED_FLAG) is True
         and fact.get("source_session") == wanted
     }
     ambiguous = coverage.pop("ambiguous_facts", []) if coverage is not None else []
@@ -730,7 +731,7 @@ def _prompt_facts(
             if fact.get("source_session") == wanted
             and fact.get("fact_id") not in copied_ids
             and fact.get(codex_holds.HELD_FLAG) is not True
-            and runtime_reading.author_of(fact) == runtime_reading.AUTHOR_PERSON
+            and reading_records.author_of(fact) == reading_records.AUTHOR_PERSON
         ]
 
     if coverage is not None and annotation_store.prompt_choices(
@@ -805,7 +806,7 @@ def _latest_codex_source(application: Any, row: dict[str, Any]) -> dict[str, Any
     (source,) = marked["semantic"]["facts"]
     return (
         cast("dict[str, Any]", source)
-        if runtime_reading.author_of(source) == runtime_reading.AUTHOR_PERSON
+        if reading_records.author_of(source) == reading_records.AUTHOR_PERSON
         else None
     )
 
@@ -820,7 +821,7 @@ def _latest_prompt_offer(application: Any, row: dict[str, Any]) -> dict[str, Any
         or annotation_store.prompt_candidate(row, "latest-prompt")[1] is not None
     ):
         return None
-    displayed = runtime_reading.valid_prompt_time(row.get("prompt_at"))
+    displayed = reading_records.valid_prompt_time(row.get("prompt_at"))
     if displayed is None or not isinstance(row.get("title"), str) or not row["title"].strip():
         return None
     sid = str(row["sid"])

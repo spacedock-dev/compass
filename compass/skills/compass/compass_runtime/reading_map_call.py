@@ -8,11 +8,12 @@ from typing import TYPE_CHECKING, Any
 
 from . import (
     analyze_diagnostics,
-    reading,
     reading_maps,
     reading_pass_context,
     reading_passes,
     reading_policy,
+    reading_prompt,
+    reading_records,
 )
 
 if TYPE_CHECKING:
@@ -123,14 +124,14 @@ def lines_fit(
 
     Measured on the map header that carries them, as `reading_passes.plan_packets` builds it:
     the protocol, the goal rule and the frozen intent with its context, against
-    `reading.intent_share` of one packet. Without `context` the measure is a lower bound, for a
-    check before anything is frozen. Lines that do not fit are set aside whole, never clipped,
+    `reading_prompt.intent_share` of one packet. Without `context` the measure is a lower bound,
+    for a check before anything is frozen. Lines that do not fit are set aside whole, never clipped,
     so the evidence keeps its room (`reading_native.prepare`).
     """
     frozen_lines = tuple(lines)
     clauses = (
-        reading.CONSTRAINT_GOAL,
-        *(reading.outcome_line(n) for n in range(1, len(frozen_lines) + 1)),
+        reading_records.CONSTRAINT_GOAL,
+        *(reading_records.outcome_line(n) for n in range(1, len(frozen_lines) + 1)),
     )
     header = (
         protocol_prefix(goal, frozen_lines, clauses)
@@ -139,18 +140,18 @@ def lines_fit(
         + json.dumps(reading_pass_context.intent(goal, frozen_lines, context), ensure_ascii=False)
         + reading_passes.EVIDENCE_BOUNDARY
     )
-    return len(header.encode("utf-8", "replace")) <= reading.intent_share(prompt_bytes)
+    return len(header.encode("utf-8", "replace")) <= reading_prompt.intent_share(prompt_bytes)
 
 
 def protocol_prefix(goal: str, lines: Sequence[str], clauses: Sequence[str]) -> str:
     """The complete owned map protocol, validated before allocation or calling."""
     frozen_lines, frozen_clauses = tuple(lines), tuple(clauses)
-    allowed = reading.constraints_for(frozen_lines, claims=True)
+    allowed = reading_records.constraints_for(frozen_lines, claims=True)
     if (
         not isinstance(goal, str)
-        or len(frozen_lines) > reading.MAX_OUTCOME_LINES
+        or len(frozen_lines) > reading_records.MAX_OUTCOME_LINES
         or any(not isinstance(line, str) for line in frozen_lines)
-        or not 1 <= len(frozen_clauses) <= reading.MAX_OUTCOME_LINES + 2
+        or not 1 <= len(frozen_clauses) <= reading_records.MAX_OUTCOME_LINES + 2
         or any(not isinstance(clause, str) or clause not in allowed for clause in frozen_clauses)
         or len(set(frozen_clauses)) != len(frozen_clauses)
     ):
@@ -171,7 +172,7 @@ def call_packet(
     refusal = False
     refused_for = ""
     try:
-        raw, status = model(packet.prompt, output_cap_bytes=reading.REPLY_CAP_BYTES)
+        raw, status = model(packet.prompt, output_cap_bytes=reading_records.REPLY_CAP_BYTES)
     except reading_policy.RefusedError as refused:
         raw, status, refusal = "", "refused", True
         refused_for = reading_policy.long_refusal_cause(refused)

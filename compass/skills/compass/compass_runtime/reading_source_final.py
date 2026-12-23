@@ -7,7 +7,7 @@ import stat
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
 
-from . import message_events, reading, transcript_words
+from . import message_events, reading_records, transcript_words
 from . import reading_source_stream as raw_source
 
 if TYPE_CHECKING:
@@ -93,7 +93,7 @@ def build(  # noqa: PLR0911 - explicit strict-bound and current-version refusals
         for fact in facts
         if fact.get("type") == "agent_message"
         and fact.get("source_session") == {"harness": parent.harness, "sid": parent.sid}
-        and fact.get(reading.COMPASS_TURN_FLAG) is not True
+        and fact.get(reading_records.COMPASS_TURN_FLAG) is not True
     ]
     selected = transcript_words._final_word_rows(wanted)  # noqa: SLF001
     if parent.harness not in message_events.AGENT_MESSAGE_HARNESSES or not selected:

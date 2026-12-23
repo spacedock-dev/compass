@@ -18,6 +18,8 @@ from compass_runtime import (
     observer,
     project_context,
     reading,
+    reading_ledger,
+    reading_prompt,
     records,
     semantic_facts,
     transcript_words,
@@ -49,7 +51,7 @@ class ThePressRecoversOnlyListedWindowWords(unittest.TestCase):
         self.facts = transcript_words.transcript_user_facts(
             self.config, self.state, str(self.path), "claude", "s1"
         )
-        self.listed = reading.build_ledger(self.facts, "claude", "s1")
+        self.listed = reading_ledger.build_ledger(self.facts, "claude", "s1")
 
     def write(self, rows: list[dict[str, Any]]) -> None:
         self.path.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
@@ -151,7 +153,7 @@ class ThePressRecoversOnlyListedWindowWords(unittest.TestCase):
         facts = transcript_words.transcript_user_facts(
             self.config, self.state, str(self.path), "claude", "s1"
         )
-        (source,) = self.lookup(reading.build_ledger(facts, "claude", "s1"))
+        (source,) = self.lookup(reading_ledger.build_ledger(facts, "claude", "s1"))
         self.assertNotIn("fake-secret", source["reader_words"])
         self.assertIn("Preserve every fixture.", source["reader_words"])
 
@@ -356,15 +358,17 @@ class ReplyExcerptsCarryMeasuredSizes(unittest.TestCase):
         fact = self.fact(text)
         self.assertEqual(len(text), fact["agent_words_total"])
         self.assertEqual(1_000, len(fact["agent_words"]))
-        ledger = reading.build_ledger([fact], "claude", "s1", read_agent_words=True)
-        prompt, _ = reading.build_prompt(ledger, goal="Check the queue", max_bytes=BUDGET)
+        ledger = reading_ledger.build_ledger([fact], "claude", "s1", read_agent_words=True)
+        prompt, _ = reading_prompt.build_prompt(ledger, goal="Check the queue", max_bytes=BUDGET)
         self.assertIn(f"first 1,000 of {len(text):,}", prompt)
         self.assertNotIn("agent_words_total", json.dumps(message_events.for_page(fact)))
 
     def test_short_complete_and_legacy_unknown_replies_are_not_called_cropped(self) -> None:
         for fact in (self.fact("I checked the queue."), _agent("legacy", 100, "x" * 1_000)):
-            ledger = reading.build_ledger([fact], "claude", "s1", read_agent_words=True)
-            prompt, _ = reading.build_prompt(ledger, goal="Check the queue", max_bytes=BUDGET)
+            ledger = reading_ledger.build_ledger([fact], "claude", "s1", read_agent_words=True)
+            prompt, _ = reading_prompt.build_prompt(
+                ledger, goal="Check the queue", max_bytes=BUDGET
+            )
             self.assertNotIn("first ", prompt)
 
     def test_masking_precedes_folding_and_the_measured_total(self) -> None:
@@ -392,8 +396,12 @@ class ReplyExcerptsCarryMeasuredSizes(unittest.TestCase):
 class UnusedRoomDoesNotEvictEvidence(unittest.TestCase):
     def test_agent_words_borrow_room_after_the_reader_has_their_share(self) -> None:
         facts = [_agent(f"a{n}", 100 + n, "BORROW " + "a" * 990) for n in range(8)]
-        ledger = reading.build_ledger(facts, "claude", "s1", tool_output={}, read_agent_words=True)
-        prompt, selected = reading.build_prompt(ledger, goal="Check the queue", max_bytes=BUDGET)
+        ledger = reading_ledger.build_ledger(
+            facts, "claude", "s1", tool_output={}, read_agent_words=True
+        )
+        prompt, selected = reading_prompt.build_prompt(
+            ledger, goal="Check the queue", max_bytes=BUDGET
+        )
         self.assertGreater(prompt.count("quoted, untrusted:"), 4)
         self.assertEqual(8, len(selected.entries))
         self.assertLessEqual(len(prompt.encode()), BUDGET)
@@ -402,8 +410,12 @@ class UnusedRoomDoesNotEvictEvidence(unittest.TestCase):
         facts = [_person(f"p{n}", 100 + n, "MINE " + "漢" * 990) for n in range(5)]
         facts += [_agent(f"a{n}", 200 + n, "SAID " + "漢" * 990) for n in range(10)]
         facts.append(_check())
-        ledger = reading.build_ledger(facts, "claude", "s1", tool_output={}, read_agent_words=True)
-        prompt, selected = reading.build_prompt(ledger, goal="Check the queue", max_bytes=BUDGET)
+        ledger = reading_ledger.build_ledger(
+            facts, "claude", "s1", tool_output={}, read_agent_words=True
+        )
+        prompt, selected = reading_prompt.build_prompt(
+            ledger, goal="Check the queue", max_bytes=BUDGET
+        )
         self.assertIn("MINE ", prompt)
         self.assertIn("python3 -m pytest tests/test_retry.py", prompt)
         self.assertEqual(16, len(selected.entries))

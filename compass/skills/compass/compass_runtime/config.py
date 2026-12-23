@@ -475,7 +475,7 @@ class RuntimeConfig:
     lane_body_cap_bytes: int
     # The annotation store. The read cap is NOT the dismissal store's: a
     # dismissal is four scalars; an annotation is prose. 16 MiB, per item 3 of
-    # the ruling `reading.MAX_OUTCOME_LINES` cites: measured, 256 sessions at
+    # the ruling `reading_records.MAX_OUTCOME_LINES` cites: measured, 256 sessions at
     # 16 revisions of a 1,000-character goal and six 800-character lines, with a full
     # seven-criterion reading (240-character details and widest cited ids), measure
     # 28,430,613 ASCII bytes in TheStoreNeverOutgrowsItsReadLimitTest. That is already
@@ -489,7 +489,7 @@ class RuntimeConfig:
     # and the numbering keeps counting past an eviction so a dropped revision
     # reads as dropped. The line cap is 800 characters (owner, 2026-11-12). The goal has its own,
     # 1,000: the whole prompt a reading already reads in an adopted goal's
-    # place (`reading.LEDGER_WORDS_CAP_CHARS`), so a prompt chosen as the goal
+    # place (`reading_records.LEDGER_WORDS_CAP_CHARS`), so a prompt chosen as the goal
     # is shown and saved as it is read rather than cut at 240 (owner,
     # 2026-10-27).
     annotation_read_cap_bytes: int
@@ -546,7 +546,7 @@ class RuntimeConfig:
     # below even the event cap: nothing else is read from the body.
     dismissal_body_cap_bytes: int
     # What an annotation request may declare, per item 3 of the ruling
-    # `reading.MAX_OUTCOME_LINES` cites. The widest body the page can send is a
+    # `reading_records.MAX_OUTCOME_LINES` cites. The widest body the page can send is a
     # paste of control characters, which `JSON.stringify` writes as six bytes
     # each before the store collapses them: a 1,000-character goal, six 800-character
     # lines, a 64-character sid, six null origins, a 16-digit revision and read_from_now

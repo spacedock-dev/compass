@@ -1,6 +1,6 @@
 import type { WorkEntry } from '../intent/work';
 
-/* The words of `reading.CLAIMS_RULE`, which the model is told to compare with the record. The resolver cannot
+/* The words of `reading_prompt.CLAIMS_RULE`, which the model is told to compare with the record. The resolver cannot
    tell a claim's kind, so the page picks the cited message that holds one of them to quote. Keep the two lists
    equal; "passing" there is read here as its three forms. */
 const CLAIM_WORDS =

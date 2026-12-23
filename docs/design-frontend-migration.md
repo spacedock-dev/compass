@@ -1560,7 +1560,7 @@ it with `withoutKey`. The card says where the checks came from and when under th
 (`CiReadNote.tsx`), and the "What is sent" disclosure carries the page's switch for the read. The page rebuilds the
 checks as entries from the stored record (`ciEntries`) and reads a reading's citations against them beside the
 session's own, so a line that rests on a counting pass holds and one that rests on a pending check or a moved head
-is refused, as `reading.check_supports` refuses it. They join no list and no numbering. Both are held by the
+is refused, as `reading_rules.check_supports` refuses it. They join no list and no numbering. Both are held by the
 `Drift/Pull request CI read` stories. No recorded answer changes.
 
 Departures the drift proof restates, 2026-10-21, with the recording unchanged. The retired page printed

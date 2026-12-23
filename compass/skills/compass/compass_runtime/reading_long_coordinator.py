@@ -10,7 +10,17 @@ from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
 from . import annotations as annotation_store
-from . import reading, reading_evidence, reading_preparation, semantic_history, supervise
+from . import (
+    reading,
+    reading_evidence,
+    reading_preparation,
+    reading_records,
+    reading_rules,
+    reading_slot,
+    reading_wording,
+    semantic_history,
+    supervise,
+)
 from . import reading_long_admission as admission
 from . import reading_long_context as context_owner
 from . import reading_long_control as control
@@ -41,16 +51,16 @@ def _clean(started: admission.Started) -> bool:
 
 
 def _blocked(application: Application, started: admission.Started) -> None:
-    if reading.block_long_job(application.config, _key(started), started.context.active.job):
+    if reading_slot.block_long_job(application.config, _key(started), started.context.active.job):
         application.state.snapshot.clear()
 
 
 def stop(application: Application, key: str, *, reason: str) -> bool:
     """Latch Clear/Pause before consulting the handover handle; never accept Cancel."""
-    job = reading.job(application.config, key)
+    job = reading_slot.job(application.config, key)
     if job is None:
         return False
-    accepted, group = reading.stop_long_job(application.config, key, job, reason=reason)
+    accepted, group = reading_slot.stop_long_job(application.config, key, job, reason=reason)
     if accepted and group is not None:
         group.cancel()
     return accepted
@@ -60,9 +70,9 @@ def stop_all(
     application: Application, revoked: reading_policy.LongPermission | None = None
 ) -> list[supervise.Launch]:
     launches = []
-    for key in reading.published_jobs(application.config):
+    for key in reading_slot.published_jobs(application.config):
         # stop_long_job checks both long mode and object identity under the slot lock.
-        job = reading.job(application.config, key)
+        job = reading_slot.job(application.config, key)
         if job is None:
             continue
         if revoked is not None and (
@@ -71,7 +81,7 @@ def stop_all(
             or job.permission.epoch > revoked.epoch
         ):
             continue
-        accepted, group = reading.stop_long_job(
+        accepted, group = reading_slot.stop_long_job(
             application.config, key, job, reason="permission-changed"
         )
         if accepted:
@@ -83,7 +93,9 @@ def stop_all(
 
 
 def cancel(application: Application, key: str, job_id: str) -> bool:
-    accepted, group = reading.cancel_job(application.config, key, job_id, now=application.clock())
+    accepted, group = reading_slot.cancel_job(
+        application.config, key, job_id, now=application.clock()
+    )
     if accepted and group is not None:
         group.cancel()
     return accepted
@@ -101,7 +113,7 @@ def _goals(inputs: dict[str, Any]) -> tuple[tuple[str, ...], tuple[str, ...]]:
             if isinstance(value, str) and value.strip()
         )
     )
-    return tuple(dict.fromkeys((*current, *reading.outcome_lines(revision)))), current
+    return tuple(dict.fromkeys((*current, *reading_records.outcome_lines(revision)))), current
 
 
 def _collect(
@@ -150,13 +162,17 @@ def _outcome(
 ) -> tuple[str, str]:
     job = started.context.active.job
     spent = inspected.exact is not None and inspected.exact.calls > 0
-    if reading.job_cancelled(job) and not job.cancelled_after_close:
+    if reading_slot.job_cancelled(job) and not job.cancelled_after_close:
         return (
-            reading.WITHHELD_CANCELLED if spent else reading.WITHHELD_CANCELLED_UNSENT
+            reading_wording.WITHHELD_CANCELLED
+            if spent
+            else reading_wording.WITHHELD_CANCELLED_UNSENT
         ), "cancelled"
     if supervise.closed() or cause == "closed":
-        return (reading.WITHHELD_INTERRUPTED if spent else reading.WITHHELD_STOPPING), "interrupted"
-    cause = reading.long_stop_reason(job) or cause
+        return (
+            reading_wording.WITHHELD_INTERRUPTED if spent else reading_wording.WITHHELD_STOPPING
+        ), "interrupted"
+    cause = reading_slot.long_stop_reason(job) or cause
     if cause in reading.LONG_STOP_WITHHELD:
         # Spend-neutral wording, so it is safe whether or not earlier passes were charged.
         # It stays above `withheld_reason`: an earlier provider failure must not rename the stop.
@@ -177,8 +193,8 @@ def _outcome(
         # The final pass reports a settings refusal as its own cause, not as model-failed.
         "settings-refused",
     ):
-        return reading.WITHHELD_LONG_INCOMPLETE, "withheld"
-    if withheld_reason in reading.WITHHELD:
+        return reading_wording.WITHHELD_LONG_INCOMPLETE, "withheld"
+    if withheld_reason in reading_wording.WITHHELD:
         return withheld_reason, "withheld"
     return _transport_reason(job.provider, spent, diagnostic), "withheld"
 
@@ -194,26 +210,26 @@ def _transport_reason(provider: str, spent: bool, diagnostic: dict[str, Any] | N
         if not isinstance(outcome, str):
             continue
         if outcome == "timeout" and provider == "claude":
-            return reading.WITHHELD_CLAUDE_TIMED_OUT
+            return reading_wording.WITHHELD_CLAUDE_TIMED_OUT
         if outcome == "oversized":
-            return reading.WITHHELD_OVERSIZED
+            return reading_wording.WITHHELD_OVERSIZED
         if outcome == "error":
             return (
-                reading.WITHHELD_CLAUDE_FAILED
+                reading_wording.WITHHELD_CLAUDE_FAILED
                 if provider == "claude"
-                else reading.WITHHELD_CODEX_FAILED
+                else reading_wording.WITHHELD_CODEX_FAILED
             )
         if (
-            (outcome.startswith("context-") or outcome == reading.WITHHELD_SETTINGS_REFUSED)
-            and outcome in reading.WITHHELD
+            (outcome.startswith("context-") or outcome == reading_wording.WITHHELD_SETTINGS_REFUSED)
+            and outcome in reading_wording.WITHHELD
             and (not spent or measured["attempt_reserved"])
         ):
             return outcome
-        if outcome == reading.WITHHELD_SETTINGS_REFUSED:
+        if outcome == reading_wording.WITHHELD_SETTINGS_REFUSED:
             # Earlier passes were charged, so the short sentence ("nothing was sent") would be
             # false; this one still names the cause.
-            return reading.WITHHELD_LONG_SETTINGS_REFUSED
-    return reading.WITHHELD_LONG_INCOMPLETE
+            return reading_wording.WITHHELD_LONG_SETTINGS_REFUSED
+    return reading_wording.WITHHELD_LONG_INCOMPLETE
 
 
 def finish_withheld(
@@ -235,7 +251,7 @@ def finish_withheld(
     if not _clean(started):
         _blocked(application, started)
         return finalize.Finalized(reason="unstopped")
-    reading.seal_job(active.job)
+    reading_slot.seal_job(active.job)
     inspected = inspection.inspect(config, active.job.id, now=application.clock())
     reason, outcome = _outcome(started, inspected, cause, long_diagnostic, withheld_reason)
     markers.seal(
@@ -273,7 +289,7 @@ def finish_withheld(
             if outcome == "cancelled"
             else "closed"
             if outcome == "interrupted"
-            else reading.long_stop_reason(active.job) or cause
+            else reading_slot.long_stop_reason(active.job) or cause
         )
         if category is not None and (category != "unknown" or "stop_reason" not in value):
             value["stop_reason"] = category
@@ -296,7 +312,7 @@ def finish_withheld(
             diagnostic_sink=application.diagnostic_sink,
         )
     finally:
-        reading.end_job(config, _key(started), expected_job=active.job)
+        reading_slot.end_job(config, _key(started), expected_job=active.job)
         application.state.snapshot.clear()
 
 
@@ -304,7 +320,7 @@ def _evidence(
     inputs: dict[str, Any],
     collected: source.Collection,
     facts: tuple[Mapping[str, Any], ...],
-    assessment: reading.Assessment,
+    assessment: reading_records.Assessment,
     mark: dict[str, Any] | None,
 ) -> reading_evidence.Record | None:
     """What this long check read: the frozen facts it read, the parent transcript's size at its
@@ -361,7 +377,7 @@ def _completed(
             # The selected packet alone cannot prove that a concern cleared.
             facts = mapped.prepared.inputs.facts
             on_a_check = (
-                reading.lines_on_a_check(
+                reading_rules.lines_on_a_check(
                     finished.assessment,
                     facts,
                 )
@@ -407,7 +423,7 @@ def _completed(
         progress,
         inspected=inspection.inspect(config, active.job.id, now=application.clock()),
     )
-    if reading.seal_job(active.job):
+    if reading_slot.seal_job(active.job):
         finish_withheld(
             application,
             started,
@@ -447,7 +463,7 @@ def _completed(
             long_diagnostic=diagnostic,
         )
         return
-    reading.end_job(config, _key(started), expected_job=active.job)
+    reading_slot.end_job(config, _key(started), expected_job=active.job)
     application.state.snapshot.clear()
 
 

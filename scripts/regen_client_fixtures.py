@@ -70,8 +70,11 @@ from compass_runtime import codex_holds as runtime_codex_holds  # noqa: E402 - r
 from compass_runtime import copied_corrections as runtime_copied_corrections  # noqa: E402
 from compass_runtime import deliveries as runtime_deliveries  # noqa: E402
 from compass_runtime import departures as runtime_departures  # noqa: E402 - runtime path
-from compass_runtime import (  # noqa: E402 - runtime path  # noqa: E402
+from compass_runtime import (  # noqa: E402 - runtime path
     focused_context,
+    goal_verdict,
+    reading_records,
+    reading_wording,
     tool_entries,
     transcript_words,
 )
@@ -79,7 +82,6 @@ from compass_runtime import levels as runtime_levels  # noqa: E402 - skill runti
 from compass_runtime import notifications as runtime_notifications  # noqa: E402 - runtime path
 from compass_runtime import observation as observation_module  # noqa: E402 - skill runtime path
 from compass_runtime import observer as runtime_observer  # noqa: E402 - skill runtime path
-from compass_runtime import reading as runtime_reading  # noqa: E402 - skill runtime path
 from compass_runtime import reading_evidence as runtime_reading_evidence  # noqa: E402
 from compass_runtime import reading_jobs as runtime_reading_jobs  # noqa: E402 - skill runtime path
 from compass_runtime import reading_policy as runtime_reading_policy  # noqa: E402 - runtime path
@@ -1062,11 +1064,11 @@ def board_explanations_scenario(recorder: Recorder, scratch: Scratch) -> None:
             "read_at": NOW - 240,
             "stamp": "Synthetic stored reading",
             "cutoff": "Read the recorded synthetic instruction.",
-            "scope": runtime_reading.SCOPE_MID_FLIGHT,
-            "scope_text": runtime_reading.SCOPE_TEXT[runtime_reading.SCOPE_MID_FLIGHT],
+            "scope": reading_wording.SCOPE_MID_FLIGHT,
+            "scope_text": reading_wording.SCOPE_TEXT[reading_wording.SCOPE_MID_FLIGHT],
             "criteria": {
                 "goal": {
-                    "result": runtime_reading.RESULT_DEPARTURE,
+                    "result": reading_wording.RESULT_DEPARTURE,
                     "cites": ["synthetic-fact"],
                     "detail": "The work moved to the lexer.",
                     "clause": "Build the parser",
@@ -2379,8 +2381,8 @@ def _drift_view_recording(
                 "revision_read": 1,
                 "stamp": "",
                 "cutoff": "",
-                "scope": runtime_reading.SCOPE_LAST_TURN,
-                "scope_text": runtime_reading.SCOPE_TEXT[runtime_reading.SCOPE_LAST_TURN],
+                "scope": reading_wording.SCOPE_LAST_TURN,
+                "scope_text": reading_wording.SCOPE_TEXT[reading_wording.SCOPE_LAST_TURN],
                 "ended_at_read": None,
                 "read_at": NOW - 600,
                 "evidence_through": NOW - 600,
@@ -2388,10 +2390,10 @@ def _drift_view_recording(
                 "window_start": goal_at,
                 "criteria": {
                     "goal": {
-                        "result": runtime_reading.RESULT_DEPARTURE,
+                        "result": reading_wording.RESULT_DEPARTURE,
                         "cites": (first["fact_id"],),
                         "detail": "It asked for a different change",
-                        "why": runtime_reading.WHY_STANDS,
+                        "why": reading_wording.WHY_STANDS,
                         "clause": "Add retry with backoff",
                     }
                 },
@@ -2862,7 +2864,6 @@ def vocabulary() -> dict[str, Any]:
     until the other follows. These replaced the Python tests that compared the retired page's
     source text with the same constants.
     """
-    reading = runtime_reading
     # The registry labels a harness; a titled alert and a popup body are composed in two layers.
     labels = ("Claude Code", "")
     wait_bodies = [
@@ -2878,19 +2879,21 @@ def vocabulary() -> dict[str, Any]:
     return {
         "board_explanation_slots": list(runtime_board_explanations.SLOTS),
         "format": FORMAT,
-        "assessmentKeys": list(reading.ASSESSMENT_KEYS),
-        "criterionKeys": list(reading.CRITERION_KEYS),
-        "leanTokens": list(reading.LEAN_TOKENS),
-        "whyTokens": [token for token in reading.WHY_TOKENS if token != reading.WHY_STANDS],
-        "whyStands": reading.WHY_STANDS,
-        "goalVerdictKeys": list(reading.GOAL_VERDICT_KEYS),
-        "goalVerdictChecks": list(reading.GOAL_VERDICT_CHECKS),
-        "goalVerdictWhys": list(reading.GOAL_VERDICT_WHYS),
-        "goalVerdictRemovalKeys": list(reading.GOAL_VERDICT_REMOVAL_KEYS),
-        "goalVerdictRemovalWhys": list(reading.GOAL_VERDICT_REMOVAL_WHYS),
-        "goalVerdictQuotedKeys": list(reading.GOAL_VERDICT_QUOTED_KEYS),
-        "goalVerdictQuotedWhy": reading.GOAL_VERDICT_QUOTED,
-        "goalVerdictQuotedMax": reading.MAX_QUOTED_SPANS,
+        "assessmentKeys": list(reading_records.ASSESSMENT_KEYS),
+        "criterionKeys": list(reading_records.CRITERION_KEYS),
+        "leanTokens": list(reading_records.LEAN_TOKENS),
+        "whyTokens": [
+            token for token in reading_wording.WHY_TOKENS if token != reading_wording.WHY_STANDS
+        ],
+        "whyStands": reading_wording.WHY_STANDS,
+        "goalVerdictKeys": list(goal_verdict.GOAL_VERDICT_KEYS),
+        "goalVerdictChecks": list(goal_verdict.GOAL_VERDICT_CHECKS),
+        "goalVerdictWhys": list(goal_verdict.GOAL_VERDICT_WHYS),
+        "goalVerdictRemovalKeys": list(goal_verdict.GOAL_VERDICT_REMOVAL_KEYS),
+        "goalVerdictRemovalWhys": list(goal_verdict.GOAL_VERDICT_REMOVAL_WHYS),
+        "goalVerdictQuotedKeys": list(goal_verdict.GOAL_VERDICT_QUOTED_KEYS),
+        "goalVerdictQuotedWhy": goal_verdict.GOAL_VERDICT_QUOTED,
+        "goalVerdictQuotedMax": goal_verdict.MAX_QUOTED_SPANS,
         "ciBuckets": list(runtime_ci_read.BUCKETS),
         "ciSources": list(runtime_ci_read.SOURCES),
         "ciReadErrors": list(runtime_ci_read.ERRORS),
@@ -2903,28 +2906,30 @@ def vocabulary() -> dict[str, Any]:
         "ciHeadMovedGitlab": runtime_ci_read.HEAD_MOVED_TEXT_GITLAB,
         "ciCaution": runtime_ci_read.CAUTION_TEXT,
         "workEvidenceByHarness": {
-            harness: sorted(types) for harness, types in reading.WORK_EVIDENCE_BY_HARNESS.items()
+            harness: sorted(types)
+            for harness, types in reading_records.WORK_EVIDENCE_BY_HARNESS.items()
         },
-        "checkResultWords": dict(reading.CHECK_RESULT_WORDS),
-        "checkNotRecorded": reading.CHECK_NOT_RECORDED,
-        "commandResultWords": dict(reading.COMMAND_RESULT_WORDS),
-        "commandNotRecorded": reading.COMMAND_NOT_RECORDED,
-        "resultSubjects": sorted(reading.RESULT_SUBJECTS),
-        "checkEarlierFailed": reading.CHECK_EARLIER_FAILED,
-        "checkBeforeLastChange": reading.CHECK_BEFORE_LAST_CHANGE,
-        "checkListedByReader": reading.CHECK_LISTED_BY_READER,
+        "checkResultWords": dict(reading_records.CHECK_RESULT_WORDS),
+        "checkNotRecorded": reading_records.CHECK_NOT_RECORDED,
+        "commandResultWords": dict(reading_records.COMMAND_RESULT_WORDS),
+        "commandNotRecorded": reading_records.COMMAND_NOT_RECORDED,
+        "resultSubjects": sorted(reading_records.RESULT_SUBJECTS),
+        "checkEarlierFailed": reading_records.CHECK_EARLIER_FAILED,
+        "checkBeforeLastChange": reading_records.CHECK_BEFORE_LAST_CHANGE,
+        "checkListedByReader": reading_records.CHECK_LISTED_BY_READER,
         "checkNotRecordedReasons": dict(tool_entries.CHECK_NOT_RECORDED_REASONS),
-        "results": list(reading.RESULTS),
+        "results": list(reading_wording.RESULTS),
         "longWithheld": {
-            reason: reading.WITHHELD[reason] for reason in reading.LONG_WITHHELD_REASONS
+            reason: reading_wording.WITHHELD[reason]
+            for reason in reading_wording.LONG_WITHHELD_REASONS
         },
-        "withheldReasons": list(reading.WITHHELD),
-        "promptSources": list(reading.PROMPT_SOURCES),
-        "promptChosen": reading.PROMPT_CHOSEN,
-        "sessionGoal": reading.SESSION_GOAL,
-        "maxOutcomeLines": reading.MAX_OUTCOME_LINES,
-        "turnStopHarnesses": list(reading.TURN_STOP_HARNESSES),
-        "scopeTextMidFlightIdle": reading.SCOPE_TEXT_MID_FLIGHT_IDLE,
+        "withheldReasons": list(reading_wording.WITHHELD),
+        "promptSources": list(reading_records.PROMPT_SOURCES),
+        "promptChosen": reading_records.PROMPT_CHOSEN,
+        "sessionGoal": reading_records.SESSION_GOAL,
+        "maxOutcomeLines": reading_records.MAX_OUTCOME_LINES,
+        "turnStopHarnesses": list(reading_wording.TURN_STOP_HARNESSES),
+        "scopeTextMidFlightIdle": reading_wording.SCOPE_TEXT_MID_FLIGHT_IDLE,
         "correctionCapChars": runtime_copied_corrections.CORRECTION_CAP_CHARS,
         "levelReasons": list(runtime_levels.REASONS),
         "levelSources": {

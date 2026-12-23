@@ -301,7 +301,10 @@ reads (DRC-4711):
   `message_events.py`, `semantic_facts.py`, `transcript_words.py`, `work_evidence.py`,
   `declared_scripts.py`, `claude_checks.py`, `codex_checks.py`, `frozen_facts.py`,
   `press_checks.py`, `project_timeline.py`, `project_gates.py` and `semantic_graph.py`),
-  `reading.py` and `compass_turns.py` written at freeze, does not match the scorer's. Every case would differ, so this is
+  `reading.py`, the files split from it (`reading_wording.py`, `reading_records.py`,
+  `reading_slot.py`, `check_scopes.py`, `reading_ledger.py`, `verdict_words.py`,
+  `recorded_departures.py`, `reading_rules.py`, `goal_verdict.py`, `reading_prompt.py` and
+  `reading_verdict.py`) and `compass_turns.py` written at freeze, does not match the scorer's. Every case would differ, so this is
   named on its own rather than read as tampering. Freeze again on the tree you score on, with the
   freeze board started from that same checkout, since the board derives the user messages.
   `--score` does not get this far: it compares every stamp with this checkout's before the ledger

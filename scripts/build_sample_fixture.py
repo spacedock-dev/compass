@@ -121,8 +121,8 @@ def cutoff_on_timeline(assessment: dict[str, Any]) -> str:
     """The cutoff sentence's age, counted from the reading's place on the sample's timeline.
 
     The server counts the oldest entry's age from the wall clock it read at
-    (`reading._cutoff_window`), which the capture put months after the session; from the reading's
-    own moment the same entries are an hour or two old.
+    (`reading_prompt._cutoff_window`), which the capture put months after the session; from the
+    reading's own moment the same entries are an hour or two old.
     """
     oldest = assessment.get("window_start") or assessment["coverage"]["tail_start"]
     hours = max(0, int((assessment["read_at"] - oldest) // 3600))

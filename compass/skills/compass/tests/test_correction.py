@@ -31,10 +31,11 @@ from compass_runtime import (
     http_api,
     observer,
     press_checks,
+    reading_records,
     reading_route,
+    reading_wording,
     records,
 )
-from compass_runtime import reading as reading_runtime
 
 from .support import make_config, make_server, serve_until_closed
 from .test_claims_and_adopted_goal import _agent
@@ -600,7 +601,7 @@ class WhatCountsTest(unittest.TestCase):
 class LatestFailedResultTest(unittest.TestCase):
     """DRC-4780: "A check failed at" names the failure whose result arrived last.
 
-    `reading.evidence_at` is the one rule (owner, 2026-09-27, DRC-4702): a check's result time
+    `reading_records.evidence_at` is the one rule (owner, 2026-09-27, DRC-4702): a check's result time
     where one was recorded and its call time otherwise. The window already counts a failure by it;
     the sentence, its choice among several, and its clock all follow it. The entry stays
     identified by its id, which the page numbers from the call time.
@@ -1090,9 +1091,9 @@ class CorrectionRouteTest(_App):
 
         fid = creation()["fact_id"]
         read_at = START.timestamp() + session.seconds + 1
-        scope = reading_runtime.SCOPE_MID_FLIGHT
+        scope = reading_wording.SCOPE_MID_FLIGHT
 
-        def consistent(line: str) -> reading_runtime.Criterion:
+        def consistent(line: str) -> reading_records.Criterion:
             return {
                 "result": CONSISTENT,
                 "cites": (fid,),
@@ -1103,14 +1104,14 @@ class CorrectionRouteTest(_App):
 
         criteria = {f"line_{i}": consistent(line) for i, line in enumerate(lines, 1)}
         criteria["goal"] = consistent(GOAL)
-        assessment: reading_runtime.Assessment = {
+        assessment: reading_records.Assessment = {
             "criteria": criteria,
             "revision_read": 1,
             "revision_read_at": when,
             "window_start": when,
             "read_at": read_at,
             "scope": scope,
-            "scope_text": reading_runtime.SCOPE_TEXT[scope],
+            "scope_text": reading_wording.SCOPE_TEXT[scope],
             "stamp": "reading",
             "cutoff": "Read",
             "ended_at_read": None,

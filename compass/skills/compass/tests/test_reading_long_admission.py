@@ -13,9 +13,9 @@ from compass_runtime import (
     claude_settings,
     live_monitor,
     observer,
-    reading,
     reading_long_preview,
     reading_route,
+    reading_slot,
     reading_source_collect,
     settings,
 )
@@ -37,16 +37,16 @@ class LongAdmissionTest(unittest.TestCase):
         started = self.admit().started
         assert started is not None
         job = started.context.active.job
-        stop = getattr(reading, "stop_long_job", None)
+        stop = getattr(reading_slot, "stop_long_job", None)
         self.assertIsNotNone(stop)
         assert stop is not None
         accepted, group = stop(self.config, self.key, job, reason="intent-changed")
         self.assertTrue(accepted)
         self.assertIsNone(group)
-        self.assertFalse(reading.job_cancelled(job))
-        self.assertFalse(reading.cancel_job(self.config, self.key, job.id, now=20)[0])
-        self.assertFalse(reading.commit_job(job))
-        self.assertTrue(reading.hand_over(job, object()))
+        self.assertFalse(reading_slot.job_cancelled(job))
+        self.assertFalse(reading_slot.cancel_job(self.config, self.key, job.id, now=20)[0])
+        self.assertFalse(reading_slot.commit_job(job))
+        self.assertTrue(reading_slot.hand_over(job, object()))
         self.assertEqual("intent-changed", context.check(self.config, started.context))
         probe = context.Checkpoint(self.config, started.context)
         self.assertTrue(probe())
@@ -90,7 +90,7 @@ class LongAdmissionTest(unittest.TestCase):
                 }
             ).encode(),
         )
-        self.addCleanup(reading.end_job, self.config, self.key)
+        self.addCleanup(reading_slot.end_job, self.config, self.key)
         self.clock = [10.0]
         for patcher in (
             mock.patch.object(reading_route, "resolve", return_value=self.fixture.route),
@@ -125,7 +125,7 @@ class LongAdmissionTest(unittest.TestCase):
         self.assertIsNotNone(started)
         assert started is not None
         job = started.context.active.job
-        self.assertIs(job, reading.job(self.config, self.key))
+        self.assertIs(job, reading_slot.job(self.config, self.key))
         marker = markers.load(self.config, job.id)
         assert marker is not None
         self.assertEqual(job.id, marker["job_id"])
@@ -158,7 +158,7 @@ class LongAdmissionTest(unittest.TestCase):
                     result = self.admit(**changes)
                     self.assertIsNone(result.started)
                     self.assertTrue(result.reason)
-                    self.assertIsNone(reading.job(self.config, self.key))
+                    self.assertIsNone(reading_slot.job(self.config, self.key))
             policy.set_consent(self.config, False, now=self.app.clock())
             result = self.admit()
             self.assertEqual("model-calls-paused", result.reason)
@@ -189,7 +189,7 @@ class LongAdmissionTest(unittest.TestCase):
                     result = self.admit()
                 self.assertIsNone(result.started)
                 self.assertTrue(result.reason)
-                self.assertIsNone(reading.job(self.config, self.key))
+                self.assertIsNone(reading_slot.job(self.config, self.key))
                 policy.resume(self.config, now=self.app.clock())
                 settings.save(self.config, {"analyze_prompt_bytes": None})
                 entry = annotation_store.find(
@@ -202,16 +202,16 @@ class LongAdmissionTest(unittest.TestCase):
                 )["binding"]
 
     def test_ordinary_and_unasked_slot_contention_preserve_the_other_owner(self) -> None:
-        ordinary = reading.start_job(
+        ordinary = reading_slot.start_job(
             self.config, self.key, provider="claude", label="Claude", now=self.app.clock()
         )
         self.assertIsNone(self.admit().started)
-        self.assertIs(ordinary, reading.job(self.config, self.key))
-        reading.end_job(self.config, self.key)
-        self.assertTrue(reading.claim(self.config, self.key))
+        self.assertIs(ordinary, reading_slot.job(self.config, self.key))
+        reading_slot.end_job(self.config, self.key)
+        self.assertTrue(reading_slot.claim(self.config, self.key))
         self.assertIsNone(self.admit().started)
-        self.assertFalse(reading.claim(self.config, self.key))
-        reading.release(self.config, self.key)
+        self.assertFalse(reading_slot.claim(self.config, self.key))
+        reading_slot.release(self.config, self.key)
 
     def test_setup_failure_frees_only_own_job_and_preserves_unresolved_marker(self) -> None:
         real = markers.begin
@@ -226,7 +226,7 @@ class LongAdmissionTest(unittest.TestCase):
         with mock.patch.object(markers, "begin", side_effect=changed):
             result = self.admit()
         self.assertIsNone(result.started)
-        self.assertIsNone(reading.job(self.config, self.key))
+        self.assertIsNone(reading_slot.job(self.config, self.key))
         assert result.unresolved_job_id is not None
         marker = markers.load(self.config, result.unresolved_job_id)
         assert marker is not None
@@ -261,7 +261,7 @@ class LongAdmissionTest(unittest.TestCase):
             real_cancel(reason)
             asked.set()
 
-        self.assertTrue(reading.claim(self.config, self.key))
+        self.assertTrue(reading_slot.claim(self.config, self.key))
         thread = threading.Thread(target=lambda: results.append(self.admit()))
         with (
             mock.patch.dict(
@@ -275,14 +275,14 @@ class LongAdmissionTest(unittest.TestCase):
                 policy.set_consent(self.config, False, now=self.app.clock())
                 policy.resume(self.config, now=self.app.clock())
             finally:
-                reading.release(self.config, self.key)
+                reading_slot.release(self.config, self.key)
                 running.done.set()
                 thread.join(timeout=30)
         self.assertFalse(thread.is_alive())
         self.assertEqual(1, len(results))
         self.assertEqual("permission-changed", results[0].reason)
         self.assertIsNone(results[0].started)
-        self.assertIsNone(reading.job(self.config, self.key))
+        self.assertIsNone(reading_slot.job(self.config, self.key))
         self.assertEqual(0, policy.status(self.config, now=self.app.clock())["used"])
 
     def test_marker_write_failure_leaves_no_slot_or_charge(self) -> None:
@@ -290,7 +290,7 @@ class LongAdmissionTest(unittest.TestCase):
             result = self.admit()
         self.assertIsNone(result.started)
         self.assertEqual("admission-unavailable", result.reason)
-        self.assertIsNone(reading.job(self.config, self.key))
+        self.assertIsNone(reading_slot.job(self.config, self.key))
         self.assertEqual(0, policy.status(self.config, now=self.app.clock())["used"])
 
     def test_rejected_owner_callback_runs_before_expected_slot_teardown(self) -> None:
@@ -304,7 +304,7 @@ class LongAdmissionTest(unittest.TestCase):
 
         def rejected(started: admission.Started, reason: str) -> None:
             self.assertEqual("permission-changed", reason)
-            self.assertIs(started.context.active.job, reading.job(self.config, self.key))
+            self.assertIs(started.context.active.job, reading_slot.job(self.config, self.key))
             marker = markers.load(self.config, started.context.active.job.id)
             assert marker is not None
             self.assertEqual("failed", marker["state"])
@@ -320,4 +320,4 @@ class LongAdmissionTest(unittest.TestCase):
             )
         self.assertIsNone(result.started)
         self.assertEqual(1, len(seen))
-        self.assertIsNone(reading.job(self.config, self.key))
+        self.assertIsNone(reading_slot.job(self.config, self.key))

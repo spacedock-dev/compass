@@ -170,7 +170,7 @@ class Status(TypedDict):
     # Server-authored revoke note, only when stored Codex words coverage is dormant.
     dormant: dict[str, str]
     # The tool-output grants, provider to the destinations the reader allowed
-    # it to reach, item 7 of the ruling `reading.build_ledger` cites.
+    # it to reach, item 7 of the ruling `reading_ledger.build_ledger` cites.
     # Its own table: no answer in the two above is
     # ever read as one, so an Allow given before tool output was named cannot
     # cover it, and a destination that moves is asked about again.

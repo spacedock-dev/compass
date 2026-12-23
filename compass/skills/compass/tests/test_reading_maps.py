@@ -7,7 +7,7 @@ import unittest
 from dataclasses import FrozenInstanceError, replace
 from typing import TYPE_CHECKING, Any
 
-from compass_runtime import reading, reading_maps, reading_passes
+from compass_runtime import reading_ledger, reading_maps, reading_passes
 
 from .test_agent_words import _agent, _check, _person
 
@@ -23,7 +23,7 @@ class MapReplyTest(unittest.TestCase):
         self, identity: str, words: str, *, person: bool = False
     ) -> reading_passes.Original:
         fact = (_person if person else _agent)(identity, 110.0, words)
-        row = reading.build_ledger([fact], "claude", "s1", read_agent_words=True)[0]
+        row = reading_ledger.build_ledger([fact], "claude", "s1", read_agent_words=True)[0]
         return reading_passes.Original(row, words)
 
     def packets(
@@ -105,7 +105,7 @@ class MapReplyTest(unittest.TestCase):
         self.assertEqual((overlap,), work.context)
 
     def test_an_atomic_check_citation_does_not_invent_character_coverage(self) -> None:
-        row = reading.build_ledger([_check()], "claude", "s1", tool_output={})[0]
+        row = reading_ledger.build_ledger([_check()], "claude", "s1", tool_output={})[0]
         packet = self.packets([reading_passes.Original(row)])[0]
         result = self.parse(self.reply(kind="departs"), packet)
         self.assertTrue(result.usable)

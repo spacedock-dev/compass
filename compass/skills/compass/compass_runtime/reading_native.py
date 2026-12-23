@@ -15,7 +15,9 @@ from . import (
     reading_final_call,
     reading_map_call,
     reading_preparation,
+    reading_prompt,
     reading_reconcile_packet,
+    reading_records,
     reading_route,
     records,
 )
@@ -38,13 +40,13 @@ if TYPE_CHECKING:
 class Prepared:
     inputs: reading_final_call.Inputs
     originals: tuple[passes.Original, ...]
-    floor: reading.Selection
+    floor: reading_records.Selection
     context: Frozen
     final: Mapping[str, Any] | None
     scope: str
     stopped: float | None
     left_out: Mapping[str, int]
-    uncut: tuple[reading.LedgerEntry, ...]
+    uncut: tuple[reading_records.LedgerEntry, ...]
     superseded: int
     usage: Usage
     ancillary: AncillaryInfo
@@ -144,7 +146,7 @@ def prepare_calls(  # noqa: PLR0913 - same frozen preparation inputs plus the ex
             floor = reading_reconcile_packet.preflight(
                 native.originals,
                 goal=str(native.inputs.revision.get("goal") or ""),
-                lines=reading.outcome_lines(native.inputs.revision),
+                lines=reading_records.outcome_lines(native.inputs.revision),
                 scope=native.scope,
                 scope_floor=native.floor,
                 final=native.final,
@@ -164,9 +166,9 @@ def prepare_calls(  # noqa: PLR0913 - same frozen preparation inputs plus the ex
         return CallPreparation(None, budget, floor, error.reason)
 
 
-def _output(press: PressChecks, route: Mapping[str, Any]) -> reading.ToolOutput:
+def _output(press: PressChecks, route: Mapping[str, Any]) -> reading_records.ToolOutput:
     destination = route["destination"]
-    return reading.ToolOutput(
+    return reading_records.ToolOutput(
         destination=destination,
         label=route["label"],
         tails=reading_route.tails_for(
@@ -218,7 +220,7 @@ def _origin_order(
 
 def _ordered(
     inputs: reading_final_call.Inputs,
-    floor: reading.Selection,
+    floor: reading_records.Selection,
     origins: tuple[PhysicalOrigin, ...] | None,
     final: Mapping[str, Any] | None,
 ) -> tuple[passes.Original, ...]:
@@ -235,7 +237,7 @@ def _ordered(
         row = rows.get(key)
         if row is None:
             continue
-        message = row["type"] in {"user_message", reading.AGENT_MESSAGE_TYPE}
+        message = row["type"] in {"user_message", reading_records.AGENT_MESSAGE_TYPE}
         word = words.get(key)
         if message and (
             word is None
@@ -334,7 +336,7 @@ def prepare(  # noqa: C901, PLR0911, PLR0912, PLR0913 - ordered preparation refu
     frozen_row, revision = deepcopy((dict(row), dict(revisions[-1])))
     unposed: tuple[str, ...] = ()
     unposed_rows: tuple[Any, ...] = ()
-    saved_lines = reading.outcome_lines(revision)
+    saved_lines = reading_records.outcome_lines(revision)
     if saved_lines and (
         set_aside
         or not reading_map_call.lines_fit(
@@ -397,10 +399,10 @@ def prepare(  # noqa: C901, PLR0911, PLR0912, PLR0913 - ordered preparation refu
         output,
         True,
         False,
-        reading.window_start(revision),
+        reading_records.window_start(revision),
     )
     _, stopped, left_out, withheld = reading._ledger_to_read(  # noqa: SLF001
-        uncut, row, scope, reading.window_start(revision), facts=facts
+        uncut, row, scope, reading_records.window_start(revision), facts=facts
     )
     if withheld:
         return finish(withheld)
@@ -443,12 +445,12 @@ def prepare(  # noqa: C901, PLR0911, PLR0912, PLR0913 - ordered preparation refu
     if revision.get("goal_source", "typed") != "typed" and context.goal_proof is None:
         return finish(
             "stated-goal-limited"
-            if revision.get("goal_source") == reading.SESSION_GOAL
+            if revision.get("goal_source") == reading_records.SESSION_GOAL
             else "adopted-goal-unavailable"
         )
     if goal != str(revision.get("goal") or ""):
         return finish("invalid-context")
-    posed = reading.outcome_lines(revision)
+    posed = reading_records.outcome_lines(revision)
     if posed and not reading_map_call.lines_fit(goal, posed, prompt_bytes, context):
         again = prepare(
             config,
@@ -482,7 +484,9 @@ def prepare(  # noqa: C901, PLR0911, PLR0912, PLR0913 - ordered preparation refu
             collection.usage,
             collection.ancillary_info,
             route["ci_read"],
-            reading._command_counts(collection.evidence.scan, reading.COVERAGE_WORK_KEYS),  # noqa: SLF001
+            reading_records._command_counts(  # noqa: SLF001
+                collection.evidence.scan, reading_records.COVERAGE_WORK_KEYS
+            ),
             ci_record,
             ci_unbound,
         ),
@@ -496,7 +500,7 @@ def assessment(
     *,
     now: float,
     stamp_text: str,
-) -> reading.Assessment | None:
+) -> reading_records.Assessment | None:
     """Format the actual resolved fresh-menu result; never replay or publish a reading."""
     packet, criteria = result.packet, result.criteria
     resolved = result.state == "resolved" and result.reason == "ok" and not result.unresolved
@@ -540,19 +544,19 @@ def assessment(
         "goal_source": prepared.context.value()["provenance"]["goal_status"],
     }
     if prepared.work_counts is not None:
-        coverage.update(zip(reading.COVERAGE_WORK_KEYS, prepared.work_counts, strict=True))
+        coverage.update(zip(reading_records.COVERAGE_WORK_KEYS, prepared.work_counts, strict=True))
     cutoff = (
         f"Native source: {prepared.usage.source_bytes} bytes read from verified streams. "
         f"Evidence prompts: {sum(p.state == 'mapped' for p in series.passes)} usable "
         f"of {len(series.plan.packets)} planned packets. "
         "Final original packet: "
-        + reading.cutoff_text(
+        + reading_prompt.cutoff_text(
             selected.entries,
             len(prepared.floor.entries),
             now,
             **prepared.left_out,
             coverage=coverage,
-            window_start=reading.window_start(revision),
+            window_start=reading_records.window_start(revision),
             helpers=None,
         )
     )
@@ -563,7 +567,7 @@ def assessment(
         )
     cutoff += (
         ""
-        if reading.outcome_lines(revision) or inputs.unposed_lines
+        if reading_records.outcome_lines(revision) or inputs.unposed_lines
         else reading.NO_OUTCOME_LINES_NOTE
     )
     cutoff += reading._FINAL_NOTES.get(selected.newest_final or "", "")  # noqa: SLF001
@@ -574,7 +578,9 @@ def assessment(
         sid,
         bool(output.destination),
         False,
-        sent_failure=any(r["type"] == reading.TOOL_REPORT_TYPE for r in prepared.floor.entries),
+        sent_failure=any(
+            r["type"] == reading_records.TOOL_REPORT_TYPE for r in prepared.floor.entries
+        ),
         superseded=prepared.superseded,
         outside_window=reading._failures_left_out(prepared.uncut, prepared.floor.entries),  # noqa: SLF001
     )
@@ -586,10 +592,10 @@ def assessment(
             if prepared.ci_unbound
             else " Pull-request CI was not read; no independent CI result is included."
         )
-    value: reading.Assessment = {
+    value: reading_records.Assessment = {
         "revision_read": revision["n"],
         "revision_read_at": records.norm_epoch(revision.get("at")) or None,
-        "window_start": reading.window_start(revision) or None,
+        "window_start": reading_records.window_start(revision) or None,
         "read_at": now,
         "stamp": stamp_text,
         "cutoff": cutoff,
@@ -600,9 +606,9 @@ def assessment(
         "criteria": deepcopy(criteria),
         "coverage": coverage,
     }
-    if revision.get("goal_source") in reading.PROMPT_SOURCES:
+    if revision.get("goal_source") in reading_records.PROMPT_SOURCES:
         value["goal_source"] = str(revision["goal_source"])
-        value["goal_source_at"] = reading.baseline_at(revision)
+        value["goal_source_at"] = reading_records.baseline_at(revision)
     if prepared.ci_record is not None:
         value["ci"] = deepcopy(dict(prepared.ci_record))
     reading._attach_verdict_check(value, row, facts, output)  # noqa: SLF001

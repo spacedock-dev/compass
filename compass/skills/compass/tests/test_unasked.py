@@ -22,6 +22,9 @@ from compass_runtime import (
     diagnostics,
     reading,
     reading_policy,
+    reading_records,
+    reading_slot,
+    reading_wording,
     sessions,
     supervise,
     unasked,
@@ -59,7 +62,7 @@ def _installed_providers(case: unittest.TestCase) -> None:
 
 
 def _taking(seen: list[str]) -> Any:
-    """A `reading.claim` stub that records the key and always grants."""
+    """A `reading_slot.claim` stub that records the key and always grants."""
 
     def claim(_config: Any, key: str) -> bool:
         seen.append(key)
@@ -80,7 +83,7 @@ def _row(sid: str = "s-1", state: str = "working") -> dict[str, Any]:
     return {"harness": "claude", "sid": sid, "state": state, "project": "trio/app"}
 
 
-def _assessment(*results: str) -> reading.Assessment:
+def _assessment(*results: str) -> reading_records.Assessment:
     return {
         "revision_read": 4,
         "revision_read_at": 10.0,
@@ -102,7 +105,7 @@ def _assessment(*results: str) -> reading.Assessment:
                 "cites": ("e1",),
                 "detail": "went elsewhere",
                 "clause": "G",
-                "why": reading.WHY_STANDS,
+                "why": reading_wording.WHY_STANDS,
             }
             for n, result in enumerate(results)
         },
@@ -112,7 +115,7 @@ def _assessment(*results: str) -> reading.Assessment:
 class _Harness:
     """One lane with every outside edge replaced by something countable."""
 
-    def __init__(self, config: Any, assessment: reading.Assessment | None) -> None:
+    def __init__(self, config: Any, assessment: reading_records.Assessment | None) -> None:
         self.config = config
         self.state = build_runtime_state(config, started=1_000.0)
         self.readings: list[str] = []
@@ -580,14 +583,14 @@ class OnlyDeparturesAreRaisedTest(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
 
-    def _run(self, assessment: reading.Assessment | None) -> _Harness:
+    def _run(self, assessment: reading_records.Assessment | None) -> _Harness:
         harness = _Harness(_config(self.root), assessment)
         harness.consider([_row(state="working")])
         harness.consider([_row(state="idle")])
         return harness
 
     def test_a_consistent_reading_raises_nothing(self) -> None:
-        harness = self._run(_assessment(reading.RESULT_CONSISTENT))
+        harness = self._run(_assessment(reading_wording.RESULT_CONSISTENT))
 
         self.assertEqual(["s-1"], harness.readings, "the reading still ran")
         self.assertEqual([], harness.popups)
@@ -596,7 +599,7 @@ class OnlyDeparturesAreRaisedTest(unittest.TestCase):
     def test_a_reading_that_raises_nothing_is_still_recorded_as_a_check(self) -> None:
         # It spent a `codex` subprocess, which is what the caps bound, and it
         # is the only evidence that THIS session was looked at.
-        harness = self._run(_assessment(reading.RESULT_CONSISTENT))
+        harness = self._run(_assessment(reading_wording.RESULT_CONSISTENT))
 
         stored = departures.load(harness.config)
         self.assertEqual(1, len(stored))
@@ -605,7 +608,7 @@ class OnlyDeparturesAreRaisedTest(unittest.TestCase):
         self.assertIs(True, departures.checked(stored, "claude", "s-1", has_words=True))
 
     def test_an_unverifiable_reading_raises_nothing(self) -> None:
-        harness = self._run(_assessment(reading.RESULT_UNVERIFIABLE))
+        harness = self._run(_assessment(reading_wording.RESULT_UNVERIFIABLE))
 
         self.assertEqual([], harness.popups)
         self.assertEqual([], departures.published(departures.load(harness.config), "claude", "s-1"))
@@ -619,7 +622,7 @@ class OnlyDeparturesAreRaisedTest(unittest.TestCase):
         self.assertEqual((), departures.load(harness.config))
 
     def test_a_departure_is_raised_and_named_apart_from_a_question(self) -> None:
-        harness = self._run(_assessment(reading.RESULT_DEPARTURE))
+        harness = self._run(_assessment(reading_wording.RESULT_DEPARTURE))
 
         self.assertEqual(1, len(harness.popups))
         title = harness.popups[0][0]
@@ -628,7 +631,9 @@ class OnlyDeparturesAreRaisedTest(unittest.TestCase):
         self.assertNotIn("is asking you", title)
 
     def test_a_mixed_reading_raises_only_its_departures(self) -> None:
-        harness = self._run(_assessment(reading.RESULT_CONSISTENT, reading.RESULT_DEPARTURE))
+        harness = self._run(
+            _assessment(reading_wording.RESULT_CONSISTENT, reading_wording.RESULT_DEPARTURE)
+        )
 
         stored = departures.load(harness.config)
         self.assertEqual(1, len(stored))
@@ -637,7 +642,9 @@ class OnlyDeparturesAreRaisedTest(unittest.TestCase):
     def test_two_departures_in_one_reading_are_one_banner(self) -> None:
         # One reading is one thing that happened. Two banners about it would
         # read as two events.
-        harness = self._run(_assessment(reading.RESULT_DEPARTURE, reading.RESULT_DEPARTURE))
+        harness = self._run(
+            _assessment(reading_wording.RESULT_DEPARTURE, reading_wording.RESULT_DEPARTURE)
+        )
 
         self.assertEqual(2, len(departures.load(harness.config)))
         self.assertEqual(1, len(harness.popups))
@@ -648,7 +655,7 @@ class OnlyDeparturesAreRaisedTest(unittest.TestCase):
         # must not read as one the reader ignored.
         from compass_runtime import deliveries  # noqa: PLC0415
 
-        harness = self._run(_assessment(reading.RESULT_DEPARTURE))
+        harness = self._run(_assessment(reading_wording.RESULT_DEPARTURE))
 
         rows = deliveries.load(harness.config)
         self.assertEqual(1, len(rows))
@@ -663,7 +670,7 @@ class TheRaiseCarriesItsOwnBaselineTest(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.harness = _Harness(
-            _config(Path(self.temp.name)), _assessment(reading.RESULT_DEPARTURE)
+            _config(Path(self.temp.name)), _assessment(reading_wording.RESULT_DEPARTURE)
         )
         self.harness.consider([_row(state="working")])
         self.harness.consider([_row(state="idle")])
@@ -709,7 +716,7 @@ class TheRaiseCarriesItsOwnBaselineTest(unittest.TestCase):
         self.assertEqual(before, departures.load(self.harness.config)[0]["revision"])
 
     def test_a_reading_whose_account_is_empty_stores_an_empty_account(self) -> None:
-        assessment = _assessment(reading.RESULT_DEPARTURE)
+        assessment = _assessment(reading_wording.RESULT_DEPARTURE)
         assessment["cutoff"] = ""
         harness = _Harness(_config(Path(self.temp.name) / "other"), assessment)
         harness.consider([_row(state="working")])
@@ -732,7 +739,7 @@ class TheRaiseCarriesItsOwnBaselineTest(unittest.TestCase):
         """
         raised = departures.load(self.harness.config)[0]
         quiet = _Harness(
-            _config(Path(self.temp.name) / "quiet"), _assessment(reading.RESULT_CONSISTENT)
+            _config(Path(self.temp.name) / "quiet"), _assessment(reading_wording.RESULT_CONSISTENT)
         )
         quiet.consider([_row(state="working")])
         quiet.consider([_row(state="idle")])
@@ -976,7 +983,9 @@ class TheCapsStopTheReadingRatherThanTheRaiseTest(unittest.TestCase):
         self.root = Path(self.temp.name)
 
     def _harness(self, **changes: Any) -> _Harness:
-        return _Harness(_config(self.root, **changes), _assessment(reading.RESULT_DEPARTURE))
+        return _Harness(
+            _config(self.root, **changes), _assessment(reading_wording.RESULT_DEPARTURE)
+        )
 
     def test_a_session_at_its_cap_starts_no_reading(self) -> None:
         harness = self._harness(unasked_session_cap=1, unasked_session_floor_sec=0.0)
@@ -1178,7 +1187,7 @@ class TheCapsBoundSpendAndNotFindingsTest(unittest.TestCase):
         # cap must still stop the spend.
         harness = _Harness(
             _config(self.root, unasked_session_cap=3, unasked_session_floor_sec=0.0),
-            _assessment(reading.RESULT_CONSISTENT),
+            _assessment(reading_wording.RESULT_CONSISTENT),
         )
 
         for n in range(20):
@@ -1191,7 +1200,7 @@ class TheCapsBoundSpendAndNotFindingsTest(unittest.TestCase):
     def test_a_healthy_board_still_reaches_its_day_cap(self) -> None:
         harness = _Harness(
             _config(self.root, unasked_daily_cap=4, unasked_session_floor_sec=0.0),
-            _assessment(reading.RESULT_CONSISTENT),
+            _assessment(reading_wording.RESULT_CONSISTENT),
         )
 
         for n in range(20):
@@ -1202,7 +1211,7 @@ class TheCapsBoundSpendAndNotFindingsTest(unittest.TestCase):
     def test_the_day_cap_is_a_rolling_window_and_not_a_permanent_stop(self) -> None:
         harness = _Harness(
             _config(self.root, unasked_daily_cap=2, unasked_session_floor_sec=0.0),
-            _assessment(reading.RESULT_CONSISTENT),
+            _assessment(reading_wording.RESULT_CONSISTENT),
         )
         for n in range(6):
             self._flip(harness, f"s-{n}", at=5_000.0 + n)
@@ -1229,7 +1238,7 @@ class ARaiseThatCannotBeRecordedIsNotRaisedTest(unittest.TestCase):
         blocked = self.root / "state"
         blocked.parent.mkdir(parents=True, exist_ok=True)
         blocked.write_text("not a directory", encoding="utf-8")
-        harness = _Harness(_config(self.root), _assessment(reading.RESULT_DEPARTURE))
+        harness = _Harness(_config(self.root), _assessment(reading_wording.RESULT_DEPARTURE))
 
         harness.consider([_row(state="working")])
         harness.consider([_row(state="idle")])
@@ -1247,7 +1256,7 @@ class TheSlotsAreGivenBackOnEveryPathTest(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.harness = _Harness(
-            _config(Path(self.temp.name)), _assessment(reading.RESULT_DEPARTURE)
+            _config(Path(self.temp.name)), _assessment(reading_wording.RESULT_DEPARTURE)
         )
 
     def test_a_spawn_that_cannot_start_releases_the_slot(self) -> None:
@@ -1279,8 +1288,8 @@ class TheSlotsAreGivenBackOnEveryPathTest(unittest.TestCase):
         taken: list[str] = []
         released: list[str] = []
         with (
-            mock.patch.object(reading, "claim", _taking(taken)),
-            mock.patch.object(reading, "release", lambda _c, key: released.append(key)),
+            mock.patch.object(reading_slot, "claim", _taking(taken)),
+            mock.patch.object(reading_slot, "release", lambda _c, key: released.append(key)),
         ):
             self.harness.consider([_row(state="working")])
             self.harness.consider([_row(state="idle")])
@@ -1289,7 +1298,7 @@ class TheSlotsAreGivenBackOnEveryPathTest(unittest.TestCase):
         self.assertEqual(["claude:s-1"], released)
 
     def test_a_session_the_reader_is_already_reading_is_left_alone(self) -> None:
-        with mock.patch.object(reading, "claim", lambda _c, _key: False):
+        with mock.patch.object(reading_slot, "claim", lambda _c, _key: False):
             self.harness.consider([_row(state="working")])
             self.harness.consider([_row(state="idle")])
 
@@ -1305,7 +1314,7 @@ class TheLaneStateIsBoundedTest(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.config = _config(Path(self.temp.name), max_cache_entries=8)
-        self.harness = _Harness(self.config, _assessment(reading.RESULT_CONSISTENT))
+        self.harness = _Harness(self.config, _assessment(reading_wording.RESULT_CONSISTENT))
 
     def test_the_seen_map_does_not_grow_without_bound(self) -> None:
         for n in range(40):
@@ -1321,7 +1330,7 @@ class TheBannerNamesWhatTheBoardNamesTest(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.harness = _Harness(
-            _config(Path(self.temp.name)), _assessment(reading.RESULT_DEPARTURE)
+            _config(Path(self.temp.name)), _assessment(reading_wording.RESULT_DEPARTURE)
         )
 
     def test_the_registry_label_is_used_and_not_the_collector_key(self) -> None:
@@ -1338,7 +1347,7 @@ class TheBannerNamesWhatTheBoardNamesTest(unittest.TestCase):
         # `notify_mac` keeps the HEAD of the body, so the subject has to come
         # first or a long reading is cut mid-claim under a title saying the
         # session may be going off track.
-        assessment = _assessment(reading.RESULT_DEPARTURE)
+        assessment = _assessment(reading_wording.RESULT_DEPARTURE)
         assessment["criteria"]["c0"]["detail"] = "x" * 400
         harness = _Harness(_config(Path(self.temp.name) / "other"), assessment)
         harness.consider([_row(state="working")])
@@ -1375,7 +1384,7 @@ class AFailedCallStillSpendsTheCapsTest(unittest.TestCase):
 
         def produce(_config: Any, row: Any, *_args: Any, **_kwargs: Any) -> Any:
             harness.readings.append(str(row.get("sid")))
-            return None, reading.WITHHELD_MODEL_FAILED, True
+            return None, reading_wording.WITHHELD_MODEL_FAILED, True
 
         harness.lane.produce = produce
         return harness
@@ -1406,7 +1415,11 @@ class AFailedCallStillSpendsTheCapsTest(unittest.TestCase):
     def test_a_withheld_call_that_spent_nothing_is_still_not_charged(self) -> None:
         # The control: only a spent call is charged.
         harness = self._failing(unasked_session_cap=3)
-        harness.lane.produce = lambda *_a, **_k: (None, reading.WITHHELD_MODEL_UNAVAILABLE, False)
+        harness.lane.produce = lambda *_a, **_k: (
+            None,
+            reading_wording.WITHHELD_MODEL_UNAVAILABLE,
+            False,
+        )
         self._flip(harness, "s-1", at=5_000.0)
         self.assertEqual((), departures.load(harness.config))
 
@@ -1415,7 +1428,7 @@ class TheUnaskedLaneUsesTheSessionProviderTest(unittest.TestCase):
     def test_a_claude_session_uses_its_accepted_producer_through_the_guarded_seam(self) -> None:
         with tempfile.TemporaryDirectory() as home:
             config = _config(Path(home))
-            harness = _Harness(config, _assessment(reading.RESULT_CONSISTENT))
+            harness = _Harness(config, _assessment(reading_wording.RESULT_CONSISTENT))
             models: list[Any] = []
 
             def produce(_config: Any, _row: Any, *_args: Any, **kwargs: Any) -> Any:
@@ -1436,7 +1449,7 @@ class TheUnaskedLaneUsesTheSessionProviderTest(unittest.TestCase):
 
     def test_a_reader_pausing_as_an_unasked_check_starts_sees_the_unconfirmed_stop(self) -> None:
         with tempfile.TemporaryDirectory() as home:
-            harness = _Harness(_config(Path(home)), _assessment(reading.RESULT_DEPARTURE))
+            harness = _Harness(_config(Path(home)), _assessment(reading_wording.RESULT_DEPARTURE))
             pending: list[str] = []
 
             def spawn(*_args: Any, **_kwargs: Any) -> Any:
@@ -1464,7 +1477,7 @@ class TheUnaskedLaneUsesTheSessionProviderTest(unittest.TestCase):
 
     def test_revoking_cancels_the_running_child_and_keeps_its_result_from_raising(self) -> None:
         with tempfile.TemporaryDirectory() as home:
-            harness = _Harness(_config(Path(home)), _assessment(reading.RESULT_DEPARTURE))
+            harness = _Harness(_config(Path(home)), _assessment(reading_wording.RESULT_DEPARTURE))
             group = mock.Mock()
 
             def produce(_config: Any, _row: Any, *_args: Any, **kwargs: Any) -> Any:
@@ -1486,7 +1499,7 @@ class TheUnaskedLaneUsesTheSessionProviderTest(unittest.TestCase):
         # `stop` landing between the model's answer and the write: the write
         # and the cancel test share the lock, so only the spend is kept.
         with tempfile.TemporaryDirectory() as home:
-            harness = _Harness(_config(Path(home)), _assessment(reading.RESULT_DEPARTURE))
+            harness = _Harness(_config(Path(home)), _assessment(reading_wording.RESULT_DEPARTURE))
             departures_of = harness.lane._departures
 
             def revoked_between(*args: Any) -> Any:
@@ -1670,7 +1683,7 @@ class TheLaneSendsOnlyWhereAPressWouldNotAskAgainTest(unittest.TestCase):
             reading_policy.set_consent(config, False, now=1_000.0)
         sent: list[str] = []
         lines: list[str] = []
-        harness = _Harness(config, _assessment(reading.RESULT_CONSISTENT))
+        harness = _Harness(config, _assessment(reading_wording.RESULT_CONSISTENT))
 
         def produce(_config: Any, _row: Any, *_args: Any, **kwargs: Any) -> Any:
             # As the real producer does: the model is the send.

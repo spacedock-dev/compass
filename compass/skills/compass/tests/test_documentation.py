@@ -26,7 +26,7 @@ from compass_runtime import (
     focus,
     git_status,
     history,
-    reading,
+    reading_records,
     semantic_history,
     shell_lexer,
     terminal_client,
@@ -2886,8 +2886,8 @@ class HistoryStoreContractDocumentationTest(unittest.TestCase):
     def test_the_checks_a_claude_code_session_ran_are_a_named_carrier(self) -> None:
         # DEC-23 item 6 names the new fact type here, so the comparison above
         # keeps it out of the store rather than review alone.
-        self.assertIn(reading.TOOL_REPORT_TYPE, history.PROMPT_DERIVED_CARRIERS)
-        self.assertNotIn(reading.TOOL_REPORT_TYPE, history.OBSERVATION_FIELDS)
+        self.assertIn(reading_records.TOOL_REPORT_TYPE, history.PROMPT_DERIVED_CARRIERS)
+        self.assertNotIn(reading_records.TOOL_REPORT_TYPE, history.OBSERVATION_FIELDS)
 
     def test_the_allowlist_holds_baseline_fields_and_the_first_prompt(self) -> None:
         # The two have to agree about the count as well as about the contents.
@@ -3461,7 +3461,7 @@ class IrreversibleActionsContractDocumentationTest(unittest.TestCase):
         # for Codex's own "Process running" line and whether a spawn answered with a JSON object,
         # through one read of the key. The other `output` keys are not tool output: a
         # request body's (`http_api`), a usage count (`collectors/pi`, `transcripts`), a stored
-        # revision (`reading`), a reading's annotation (`annotations`) and a boot result Spacedock
+        # revision (`reading_records`), a reading's annotation (`annotations`) and a boot result Spacedock
         # writes (`spacedock`). Each is counted, so a new reader of a call's output fails here.
         found = self.counted(self.OUTPUT_READS)
         self.assertEqual(
@@ -3470,8 +3470,8 @@ class IrreversibleActionsContractDocumentationTest(unittest.TestCase):
                 "codex_checks.py": 1,
                 "http_api.py": 2,
                 "pi.py": 1,
-                "reading.py": 1,
                 "reading_final_call.py": 1,
+                "reading_records.py": 1,
                 "spacedock.py": 2,
                 "transcripts.py": 2,
             },
@@ -4760,7 +4760,7 @@ CHECK_WORDS: dict[str, tuple[tuple[str, str, tuple[str, ...]], ...]] = {
         ("none listed", RUNTIME + "diagnostics.py", ()),
         ("not read:", RUNTIME + "diagnostics.py", ()),
         ("ignored: cannot fail", RUNTIME + "diagnostics.py", ("ignored: ",)),
-        ("counted because you listed it", RUNTIME + "reading.py", ()),
+        ("counted because you listed it", RUNTIME + "reading_records.py", ()),
     ),
     "docs/how-to/15-gitlab-pipeline.md": (
         (
@@ -4940,7 +4940,7 @@ class HowToChecksTest(unittest.TestCase):
         guide = " ".join(self.read_guide("docs/how-to/12-check-progress.md").split())
         before = guide.split("## Before you start", 1)[1].split("\n## ", 1)[0]
         self.assertIn("installed **and signed in**", before)
-        printed = (self.ROOT / RUNTIME / "reading.py").read_text(encoding="utf-8")
+        printed = (self.ROOT / RUNTIME / "reading_wording.py").read_text(encoding="utf-8")
         steps = (self.ROOT / RUNTIME / "drift_steps.py").read_text(encoding="utf-8")
         self.assertIn("Claude Code said it is not logged in", before)
         self.assertIn("Claude Code said it is not logged in", printed)

@@ -10,6 +10,8 @@ from compass_runtime import (
     message_events,
     observer,
     reading,
+    reading_ledger,
+    reading_prompt,
     session_summary,
     summary_jobs,
 )
@@ -98,9 +100,9 @@ class ModelPrivacyTest(unittest.TestCase):
         self.check_prompt(prepared.call_args.args[0])
 
     def test_a_readers_pressed_and_unasked_checks_hide_the_words_at_both_clis(self) -> None:
-        ledger = reading.build_ledger([_person("rule", 100, self.raw)], "claude", "s1")
+        ledger = reading_ledger.build_ledger([_person("rule", 100, self.raw)], "claude", "s1")
         for lean in (True, False):
-            prompt, selection = reading.build_prompt(
+            prompt, selection = reading_prompt.build_prompt(
                 ledger, goal="Ship", max_bytes=20000, lean=lean
             )
             self.assertEqual(1, len(selection.entries))

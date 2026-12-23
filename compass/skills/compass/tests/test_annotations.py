@@ -28,12 +28,14 @@ from compass_runtime import (
     departures,
     drift_evidence,
     project_context,
+    reading_records,
+    reading_rules,
+    reading_wording,
     semantic_graph,
     unasked,
 )
 from compass_runtime import annotations as annotation_store
 from compass_runtime import observer as runtime_observer
-from compass_runtime import reading as runtime_reading
 from compass_runtime.config import RuntimeConfig, build_runtime_config
 from compass_runtime.state import build_runtime_state
 
@@ -1025,7 +1027,7 @@ class SettlingALaterDirectionTest(unittest.TestCase):
         )
         annotation = annotation_store.published(annotation_store.load(self.config)[0])
         row = {**who, **{"annotation_" + k: v for k, v in annotation.items()}}
-        self.assertIsNone(runtime_reading.settlement({**row, "annotation_revision": 2}))
+        self.assertIsNone(reading_records.settlement({**row, "annotation_revision": 2}))
         for invalid in ([["", at]], [["seen", at], ["seen", at]], [["seen", at + 1]]):
             self.assertEqual(
                 "refused",
@@ -1059,18 +1061,18 @@ class SettlingALaterDirectionTest(unittest.TestCase):
                 )
                 self.assertEqual(
                     {"seen"} if name == "tie" else set(),
-                    runtime_reading.settled_reader_words(
+                    reading_rules.settled_reader_words(
                         facts,
                         "pi",
                         "s1",
                         floor=self.NOW,
-                        settled_through=runtime_reading.settlement(row),
+                        settled_through=reading_records.settlement(row),
                     ),
                 )
 
     def test_a_reader_with_a_legacy_receipt_still_sees_the_boundary_message(self) -> None:
         self.assertTrue(
-            runtime_reading.unsettled_direction(
+            reading_records.unsettled_direction(
                 {"type": "user_message", "at": 20, "fact_id": "tie"}, floor=10, settled=20
             )
         )
@@ -1980,7 +1982,7 @@ class ADiscardLeavesARecordThatSaysWhenTest(unittest.TestCase):
             self.state,
             "pi",
             "s",
-            reason=runtime_reading.WITHHELD_LEDGER_EMPTY,
+            reason=reading_wording.WITHHELD_LEDGER_EMPTY,
             spent=True,
             diagnostic_sink=lambda _l: None,
         )
@@ -2503,18 +2505,18 @@ class AReadingIsKeptBesideTheWordsItReadTest(unittest.TestCase):
             "revision_read": 1,
             "stamp": "read at 10:00",
             "cutoff": "Read 1 of the 1 entry after your words",
-            "scope": runtime_reading.SCOPE_FINAL,
-            "scope_text": runtime_reading.SCOPE_TEXT[runtime_reading.SCOPE_FINAL],
+            "scope": reading_wording.SCOPE_FINAL,
+            "scope_text": reading_wording.SCOPE_TEXT[reading_wording.SCOPE_FINAL],
             "ended_at_read": 99.0,
             "criteria": {
                 "goal": {
-                    "result": runtime_reading.RESULT_DEPARTURE,
+                    "result": reading_wording.RESULT_DEPARTURE,
                     "cites": ("f1",),
                     "detail": "it renamed a different flag",
                     "clause": "rename the flag",
                 },
                 "line_1": {
-                    "result": runtime_reading.RESULT_UNVERIFIABLE,
+                    "result": reading_wording.RESULT_UNVERIFIABLE,
                     "cites": (),
                     "detail": "",
                     "clause": "",
@@ -2529,7 +2531,7 @@ class AReadingIsKeptBesideTheWordsItReadTest(unittest.TestCase):
         for index in range(22):
             annotation_store.record_withheld(
                 *args,
-                reason=runtime_reading.WITHHELD_MODEL_FAILED,
+                reason=reading_wording.WITHHELD_MODEL_FAILED,
                 spent=True,
                 job_id=f"{index:x}",
                 completed_at=100 + index,
@@ -2537,10 +2539,10 @@ class AReadingIsKeptBesideTheWordsItReadTest(unittest.TestCase):
         (active,) = annotation_store.active(self.config, self.state)
         self.assertEqual(20, len(active.get("check_attempts", [])))
         annotation_store.record_withheld(
-            *args, reason=runtime_reading.WITHHELD_CANCELLED, spent=True, job_id="15"
+            *args, reason=reading_wording.WITHHELD_CANCELLED, spent=True, job_id="15"
         )
         annotation_store.record_withheld(
-            *args, reason=runtime_reading.WITHHELD_LEDGER_EMPTY, spent=False, job_id="aa"
+            *args, reason=reading_wording.WITHHELD_LEDGER_EMPTY, spent=False, job_id="aa"
         )
         annotation_store.annotate(*args, goal="Edit the flag", now=150)
         annotation_store.annotate(self.config, self.state, "pi", "s1", goal="Other", now=160)
@@ -2642,17 +2644,17 @@ class AReadingIsKeptBesideTheWordsItReadTest(unittest.TestCase):
         )
         annotation_store.clear(*args)
         annotation_store.record_withheld(
-            *args, reason=runtime_reading.WITHHELD_MODEL_FAILED, spent=True
+            *args, reason=reading_wording.WITHHELD_MODEL_FAILED, spent=True
         )
         self.assertNotIn("check_attempts", path.read_text())
 
     def test_a_reader_sees_a_set_aside_check_as_discarded_for_each_reason(self) -> None:
         for at, reason in enumerate(
             (
-                runtime_reading.WITHHELD_DISCARDED,
-                runtime_reading.WITHHELD_UNSTORED,
-                runtime_reading.WITHHELD_LONG_INTENT_CHANGED,
-                runtime_reading.WITHHELD_LONG_PERMISSION_CHANGED,
+                reading_wording.WITHHELD_DISCARDED,
+                reading_wording.WITHHELD_UNSTORED,
+                reading_wording.WITHHELD_LONG_INTENT_CHANGED,
+                reading_wording.WITHHELD_LONG_PERMISSION_CHANGED,
             ),
             start=100,
         ):
@@ -2720,7 +2722,7 @@ class AReadingIsKeptBesideTheWordsItReadTest(unittest.TestCase):
             {"at": 52, "outcome": "medium", "detail": "private"},
             {"at": 53, "outcome": "failed", "reason": "stderr"},
             {"at": 54, "outcome": "failed", "reason": []},
-            {"at": 55, "outcome": "failed", "reason": runtime_reading.WITHHELD_CANCELLED},
+            {"at": 55, "outcome": "failed", "reason": reading_wording.WITHHELD_CANCELLED},
             {"at": 56, "outcome": "medium", "reason": "claude-failed"},
         ]
         path.write_text(json.dumps(raw))
@@ -2743,7 +2745,7 @@ class AReadingIsKeptBesideTheWordsItReadTest(unittest.TestCase):
         before = path.read_bytes()
         off = dataclasses.replace(self.config, annotations_enabled=False)
         annotation_store.record_withheld(
-            off, *args, reason=runtime_reading.WITHHELD_MODEL_FAILED, spent=True
+            off, *args, reason=reading_wording.WITHHELD_MODEL_FAILED, spent=True
         )
         self.assertEqual(before, path.read_bytes())
         expected = self._published()
@@ -2792,7 +2794,7 @@ class AReadingIsKeptBesideTheWordsItReadTest(unittest.TestCase):
                 self.state,
                 "claude",
                 "s1",
-                reason=runtime_reading.WITHHELD_LEDGER_EMPTY,
+                reason=reading_wording.WITHHELD_LEDGER_EMPTY,
                 spent=False,
             )
         published = self._published()
@@ -2821,15 +2823,15 @@ class AReadingIsKeptBesideTheWordsItReadTest(unittest.TestCase):
                     self.state,
                     "claude",
                     "s1",
-                    reason=runtime_reading.WITHHELD_CLAUDE_LOGIN,
+                    reason=reading_wording.WITHHELD_CLAUDE_LOGIN,
                     spent=True,
                 )
                 self.assertEqual(expected.format(button), self._published()["reading_withheld"])
 
     def test_a_saved_long_outcome_publishes_its_reason_separately_from_the_sentence(self) -> None:
         for reason in (
-            runtime_reading.WITHHELD_LONG_INTERRUPTED,
-            runtime_reading.WITHHELD_LONG_INCOMPLETE,
+            reading_wording.WITHHELD_LONG_INTERRUPTED,
+            reading_wording.WITHHELD_LONG_INCOMPLETE,
         ):
             with self.subTest(reason=reason):
                 annotation_store.record_withheld(
@@ -2837,7 +2839,7 @@ class AReadingIsKeptBesideTheWordsItReadTest(unittest.TestCase):
                 )
                 self.assertEqual(reason, self._published().get("reading_withheld_reason"))
                 self.assertEqual(
-                    runtime_reading.WITHHELD[reason].replace(
+                    reading_wording.WITHHELD[reason].replace(
                         "Any recorded calls remain counted, and a", "A"
                     )
                     + " This check counted against your daily limit.",
@@ -2848,12 +2850,12 @@ class AReadingIsKeptBesideTheWordsItReadTest(unittest.TestCase):
         saved = json.loads(path.read_text())
         saved["entries"][0]["withheld"] = next(
             sentence
-            for sentence, reason in runtime_reading.LEGACY_WITHHELD.items()
-            if reason == runtime_reading.WITHHELD_LONG_INTERRUPTED
+            for sentence, reason in reading_wording.LEGACY_WITHHELD.items()
+            if reason == reading_wording.WITHHELD_LONG_INTERRUPTED
         )
         path.write_text(json.dumps(saved))
         self.assertEqual(
-            runtime_reading.WITHHELD_LONG_INTERRUPTED,
+            reading_wording.WITHHELD_LONG_INTERRUPTED,
             self._published().get("reading_withheld_reason"),
         )
         annotation_store.record_reading(
@@ -2865,8 +2867,8 @@ class AReadingIsKeptBesideTheWordsItReadTest(unittest.TestCase):
         # The page chooses the one plain next step from this closed token, never from the
         # sentence, so every cause a check can be withheld for has to publish its own, and no
         # two share a sentence, or the token could not be read back from it.
-        self.assertEqual(len(runtime_reading.WITHHELD), len(set(runtime_reading.WITHHELD.values())))
-        for reason in runtime_reading.WITHHELD:
+        self.assertEqual(len(reading_wording.WITHHELD), len(set(reading_wording.WITHHELD.values())))
+        for reason in reading_wording.WITHHELD:
             with self.subTest(reason=reason):
                 annotation_store.record_withheld(
                     self.config, self.state, "claude", "s1", reason=reason, spent=True
@@ -2907,8 +2909,8 @@ class AReadingIsKeptBesideTheWordsItReadTest(unittest.TestCase):
     ) -> None:
         old_sentences = [
             sentence
-            for sentence, reason in runtime_reading.LEGACY_WITHHELD.items()
-            if reason == runtime_reading.WITHHELD_CONTEXT_LIMIT
+            for sentence, reason in reading_wording.LEGACY_WITHHELD.items()
+            if reason == reading_wording.WITHHELD_CONTEXT_LIMIT
         ]
         self.assertEqual(3, len(old_sentences))
         path = Path(annotation_store.store_path(self.config))
@@ -2918,7 +2920,7 @@ class AReadingIsKeptBesideTheWordsItReadTest(unittest.TestCase):
                 stored["entries"][0]["withheld"] = sentence
                 path.write_text(json.dumps(stored))
                 self.assertEqual(
-                    runtime_reading.WITHHELD[runtime_reading.WITHHELD_CONTEXT_LIMIT],
+                    reading_wording.WITHHELD[reading_wording.WITHHELD_CONTEXT_LIMIT],
                     self._published()["reading_withheld"],
                 )
 
@@ -2928,7 +2930,7 @@ class AReadingIsKeptBesideTheWordsItReadTest(unittest.TestCase):
             self.state,
             "claude",
             "s1",
-            reason=runtime_reading.WITHHELD_LEDGER_EMPTY,
+            reason=reading_wording.WITHHELD_LEDGER_EMPTY,
             spent=False,
         )
         annotation_store.record_reading(
@@ -2948,7 +2950,7 @@ class AReadingIsKeptBesideTheWordsItReadTest(unittest.TestCase):
         path = annotation_store.store_path(self.config)
         raw = json.loads(Path(path).read_text(encoding="utf-8"))
         entries = raw["entries"] if isinstance(raw, dict) else raw
-        entries[0]["withheld"] = runtime_reading.WITHHELD[runtime_reading.WITHHELD_LEDGER_EMPTY]
+        entries[0]["withheld"] = reading_wording.WITHHELD[reading_wording.WITHHELD_LEDGER_EMPTY]
         Path(path).write_text(json.dumps(raw), encoding="utf-8")
         published = self._published()
         self.assertTrue(published["reading_withheld"])
@@ -2968,7 +2970,7 @@ class AReadingIsKeptBesideTheWordsItReadTest(unittest.TestCase):
         self.assertEqual(1, entry["assessment"]["revision_read"])
         self.assertEqual(1, entry["readings"])
         self.assertEqual(
-            runtime_reading.RESULT_DEPARTURE, entry["assessment"]["criteria"]["goal"]["result"]
+            reading_wording.RESULT_DEPARTURE, entry["assessment"]["criteria"]["goal"]["result"]
         )
 
     def test_a_reader_typing_again_does_not_lose_the_reading_they_already_have(self) -> None:
@@ -3034,14 +3036,14 @@ class AReadingIsKeptBesideTheWordsItReadTest(unittest.TestCase):
             self.state,
             "claude",
             "s1",
-            reason=runtime_reading.WITHHELD_TURN_STOP,
+            reason=reading_wording.WITHHELD_TURN_STOP,
             spent=False,
         )
         after = annotation_store.published(
             annotation_store.find(annotation_store.load(self.config), "claude", "s1")
         )
         self.assertEqual(
-            runtime_reading.WITHHELD[runtime_reading.WITHHELD_TURN_STOP],
+            reading_wording.WITHHELD[reading_wording.WITHHELD_TURN_STOP],
             after["reading_withheld"],
         )
         # Nothing reached the model, so nothing was spent and the count that
@@ -3054,7 +3056,7 @@ class AReadingIsKeptBesideTheWordsItReadTest(unittest.TestCase):
             self.state,
             "claude",
             "s1",
-            reason=runtime_reading.WITHHELD_MODEL_FAILED,
+            reason=reading_wording.WITHHELD_MODEL_FAILED,
             spent=True,
         )
         entry = annotation_store.find(annotation_store.load(self.config), "claude", "s1")
@@ -3075,18 +3077,18 @@ class AReadingIsKeptBesideTheWordsItReadTest(unittest.TestCase):
         # re-derive it from today's harness.
         criteria = {
             "goal": {
-                "result": runtime_reading.RESULT_UNVERIFIABLE,
+                "result": reading_wording.RESULT_UNVERIFIABLE,
                 "cites": (),
                 "detail": "",
                 "clause": "rename the flag",
-                "why": runtime_reading.WHY_UNREADABLE,
+                "why": reading_wording.WHY_UNREADABLE,
             },
             "line_1": {
-                "result": runtime_reading.RESULT_UNVERIFIABLE,
+                "result": reading_wording.RESULT_UNVERIFIABLE,
                 "cites": (),
                 "detail": "",
                 "clause": "",
-                "why": runtime_reading.WHY_NOT_ASKED,
+                "why": reading_wording.WHY_NOT_ASKED,
             },
         }
         annotation_store.record_reading(
@@ -3097,8 +3099,8 @@ class AReadingIsKeptBesideTheWordsItReadTest(unittest.TestCase):
         stored = entry.get("assessment")
         self.assertIsNotNone(stored)
         assert stored is not None
-        self.assertEqual(runtime_reading.WHY_UNREADABLE, stored["criteria"]["goal"]["why"])
-        self.assertEqual(runtime_reading.WHY_NOT_ASKED, stored["criteria"]["line_1"]["why"])
+        self.assertEqual(reading_wording.WHY_UNREADABLE, stored["criteria"]["goal"]["why"])
+        self.assertEqual(reading_wording.WHY_NOT_ASKED, stored["criteria"]["line_1"]["why"])
 
     def test_a_reason_this_build_does_not_know_refuses_the_reading_whole(self) -> None:
         # A closed set, refused whole like every other bad key: a half-read
@@ -3107,14 +3109,14 @@ class AReadingIsKeptBesideTheWordsItReadTest(unittest.TestCase):
         def criteria(why: Any) -> dict[str, Any]:
             return {
                 "goal": {
-                    "result": runtime_reading.RESULT_UNVERIFIABLE,
+                    "result": reading_wording.RESULT_UNVERIFIABLE,
                     "cites": (),
                     "detail": "",
                     "clause": "g",
                     "why": why,
                 },
                 "line_1": {
-                    "result": runtime_reading.RESULT_UNVERIFIABLE,
+                    "result": reading_wording.RESULT_UNVERIFIABLE,
                     "cites": (),
                     "detail": "",
                     "clause": "",
@@ -3135,7 +3137,7 @@ class AReadingIsKeptBesideTheWordsItReadTest(unittest.TestCase):
             del row["why"]
         parsed = annotation_store._assessment(self._assessment(criteria=criteria_before), 240)
         assert parsed is not None
-        self.assertEqual(runtime_reading.WHY_STANDS, parsed["criteria"]["goal"]["why"])
+        self.assertEqual(reading_wording.WHY_STANDS, parsed["criteria"]["goal"]["why"])
 
 
 class AFinalReadingRetractsItselfWhenTheEndStopsBeingPublishedTest(unittest.TestCase):
@@ -3154,17 +3156,17 @@ class AFinalReadingRetractsItselfWhenTheEndStopsBeingPublishedTest(unittest.Test
             "revision_read": 1,
             "stamp": "",
             "cutoff": "",
-            "scope": runtime_reading.SCOPE_FINAL,
-            "scope_text": runtime_reading.SCOPE_TEXT[runtime_reading.SCOPE_FINAL],
+            "scope": reading_wording.SCOPE_FINAL,
+            "scope_text": reading_wording.SCOPE_TEXT[reading_wording.SCOPE_FINAL],
             "ended_at_read": 99.0,
             "criteria": {
                 name: {
-                    "result": runtime_reading.RESULT_UNVERIFIABLE,
+                    "result": reading_wording.RESULT_UNVERIFIABLE,
                     "cites": (),
                     "detail": "",
                     "clause": "",
                 }
-                for name in (runtime_reading.CONSTRAINT_GOAL, "line_1")
+                for name in (reading_records.CONSTRAINT_GOAL, "line_1")
             },
         }
 
@@ -3183,7 +3185,7 @@ class AFinalReadingRetractsItselfWhenTheEndStopsBeingPublishedTest(unittest.Test
         assessment = self._assessment()
         if scope is not None:
             assessment["scope"] = scope
-            assessment["scope_text"] = runtime_reading.SCOPE_TEXT[scope]
+            assessment["scope_text"] = reading_wording.SCOPE_TEXT[scope]
         annotation_store.record_reading(config, state, "claude", "s1", assessment=assessment)
         rows: list[dict[str, object]] = [
             {"harness": "claude", "sid": "s1", "state": "idle", "ended_at": None}
@@ -3209,19 +3211,19 @@ class AFinalReadingRetractsItselfWhenTheEndStopsBeingPublishedTest(unittest.Test
         annotation_store.annotate(config, state, "claude", "s1", goal="rename", now=10.0)
         for stored, expected in (
             (
-                runtime_reading.SCOPE_TEXT_LAST_TURN_TRANSCRIPT,
-                runtime_reading.SCOPE_TEXT_LAST_TURN_TRANSCRIPT,
+                reading_wording.SCOPE_TEXT_LAST_TURN_TRANSCRIPT,
+                reading_wording.SCOPE_TEXT_LAST_TURN_TRANSCRIPT,
             ),
             (
-                runtime_reading.SCOPE_TEXT_LAST_TURN_TRANSCRIPT_CODEX,
-                runtime_reading.SCOPE_TEXT_LAST_TURN_TRANSCRIPT_CODEX,
+                reading_wording.SCOPE_TEXT_LAST_TURN_TRANSCRIPT_CODEX,
+                reading_wording.SCOPE_TEXT_LAST_TURN_TRANSCRIPT_CODEX,
             ),
             # Words of the sidecar's own are never read back.
-            ("Anything at all.", runtime_reading.SCOPE_TEXT[runtime_reading.SCOPE_LAST_TURN]),
+            ("Anything at all.", reading_wording.SCOPE_TEXT[reading_wording.SCOPE_LAST_TURN]),
         ):
             with self.subTest(stored=stored):
                 assessment = self._assessment()
-                assessment["scope"] = runtime_reading.SCOPE_LAST_TURN
+                assessment["scope"] = reading_wording.SCOPE_LAST_TURN
                 assessment["scope_text"] = stored
                 annotation_store.record_reading(
                     config, state, "claude", "s1", assessment=assessment
@@ -3233,19 +3235,19 @@ class AFinalReadingRetractsItselfWhenTheEndStopsBeingPublishedTest(unittest.Test
                 )
         # A transcript sentence on another scope is not admitted either.
         assessment = self._assessment()
-        assessment["scope_text"] = runtime_reading.SCOPE_TEXT_LAST_TURN_TRANSCRIPT
+        assessment["scope_text"] = reading_wording.SCOPE_TEXT_LAST_TURN_TRANSCRIPT
         annotation_store.record_reading(config, state, "claude", "s1", assessment=assessment)
         entry = annotation_store.find(annotation_store.load(config), "claude", "s1")
         assert entry is not None
         self.assertNotEqual(
-            runtime_reading.SCOPE_TEXT_LAST_TURN_TRANSCRIPT,
+            reading_wording.SCOPE_TEXT_LAST_TURN_TRANSCRIPT,
             annotation_store.published(entry)["assessment"]["scope_text"],
         )
 
     def test_a_reader_whose_session_really_ended_is_still_told_the_reading_is_final(self) -> None:
         published = self._through_the_pipeline(99.0)
         assert isinstance(published, dict)
-        self.assertEqual(runtime_reading.SCOPE_FINAL, published["scope"])
+        self.assertEqual(reading_wording.SCOPE_FINAL, published["scope"])
         self.assertNotIn("no longer published", published["scope_text"])
 
     def test_a_reader_returning_to_a_resumed_session_is_not_told_it_is_final(self) -> None:
@@ -3253,13 +3255,13 @@ class AFinalReadingRetractsItselfWhenTheEndStopsBeingPublishedTest(unittest.Test
             with self.subTest(ended_at=ended):
                 published = self._through_the_pipeline(ended)
                 assert isinstance(published, dict)
-                self.assertEqual(runtime_reading.SCOPE_WITHDRAWN, published["scope"])
+                self.assertEqual(reading_wording.SCOPE_WITHDRAWN, published["scope"])
                 self.assertIn("no longer published", published["scope_text"])
 
     def test_a_mid_flight_reading_is_never_retracted_by_this_rule(self) -> None:
-        published = self._through_the_pipeline(None, scope=runtime_reading.SCOPE_MID_FLIGHT)
+        published = self._through_the_pipeline(None, scope=reading_wording.SCOPE_MID_FLIGHT)
         assert isinstance(published, dict)
-        self.assertEqual(runtime_reading.SCOPE_MID_FLIGHT, published["scope"])
+        self.assertEqual(reading_wording.SCOPE_MID_FLIGHT, published["scope"])
 
     def test_the_retraction_runs_after_the_field_it_reads_is_written(self) -> None:
         """The ordering itself, because nothing else can see it.
@@ -3587,7 +3589,7 @@ class TheSavePathReportsTruthfullyTest(unittest.TestCase):
         # same vocabulary: a reading of a session nobody annotated is refused,
         # a reason this build does not know is refused, and a landed one is
         # stored.
-        reason = runtime_reading.WITHHELD_MODEL_UNAVAILABLE
+        reason = reading_wording.WITHHELD_MODEL_UNAVAILABLE
         nobody = annotation_store.record_withheld(
             self.config, self.state, "pi", "nobody", reason=reason, spent=False
         )
@@ -3684,19 +3686,19 @@ class AReadingTheStoreRefusesIsNotAReadingNobodyAskedForTest(unittest.TestCase):
             "revision_read_at": 100.0,
             "stamp": "read at 10:00",
             "cutoff": "Read 1 of the 1 entry after your words",
-            "scope": runtime_reading.SCOPE_FINAL,
-            "scope_text": runtime_reading.SCOPE_TEXT[runtime_reading.SCOPE_FINAL],
+            "scope": reading_wording.SCOPE_FINAL,
+            "scope_text": reading_wording.SCOPE_TEXT[reading_wording.SCOPE_FINAL],
             "ended_at_read": 99.0,
             "criteria": {
                 "goal": {
-                    "result": runtime_reading.RESULT_UNVERIFIABLE,
+                    "result": reading_wording.RESULT_UNVERIFIABLE,
                     "cites": [],
                     "detail": "",
                     "clause": "ship it",
                     "why": "unreadable",
                 },
                 "line_1": {
-                    "result": runtime_reading.RESULT_UNVERIFIABLE,
+                    "result": reading_wording.RESULT_UNVERIFIABLE,
                     "cites": [],
                     "detail": "",
                     "clause": "",
@@ -3705,7 +3707,7 @@ class AReadingTheStoreRefusesIsNotAReadingNobodyAskedForTest(unittest.TestCase):
             },
         }
         older_build = ("result", "cites", "detail", "clause")
-        with mock.patch.object(runtime_reading, "CRITERION_KEYS", older_build):
+        with mock.patch.object(reading_records, "CRITERION_KEYS", older_build):
             row = self._write(stored)
             self.assertIsNone(row["assessment"])
             self.assertTrue(row["reading_refused"])
@@ -3798,7 +3800,7 @@ class IntentRevisionTest(unittest.TestCase):
             self.state,
             "pi",
             "off-board",
-            reason=runtime_reading.WITHHELD_MODEL_FAILED,
+            reason=reading_wording.WITHHELD_MODEL_FAILED,
             spent=True,
             completed_at=self.NOW,
         )

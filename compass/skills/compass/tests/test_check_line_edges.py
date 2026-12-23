@@ -10,7 +10,7 @@ from unittest import mock
 from compass_runtime import (
     check_results,
     press_checks,
-    reading,
+    reading_prompt,
     records,
     shell_calls,
     shell_lexer,
@@ -347,7 +347,7 @@ class CallWideNamedTailMaskingTest(CheckLineTestCase):
 
 class _SelectedPromptTestCase(CheckLineTestCase):
     def assert_selected_prompt_omits(self, placeholder: str) -> None:
-        prompt, selection = reading.build_prompt(
+        prompt, selection = reading_prompt.build_prompt(
             self.ledger, goal="Keep synthetic checks correct", max_bytes=65536
         )
         checks = [row for row in selection.entries if row.get("subject") == "check"]
@@ -544,7 +544,7 @@ class AColonDoesNotShieldAMaskedValueInATail(_SelectedPromptTestCase):
     def prompt_text(self) -> str:
         self.published()
         self.assertTrue(any(row.get("tail") for row in self.ledger))
-        prompt, _selection = reading.build_prompt(
+        prompt, _selection = reading_prompt.build_prompt(
             self.ledger, goal="Keep synthetic checks correct", max_bytes=65536
         )
         return prompt
@@ -609,7 +609,7 @@ class NothingBesideAMaskedValueShieldsItInATail(_SelectedPromptTestCase):
         self.session.bash(f"{names} pytest -q", f"{output}\n1 passed", is_error=False)
         self.published()
         self.assertTrue(any(row.get("tail") for row in self.ledger))
-        prompt, _selection = reading.build_prompt(
+        prompt, _selection = reading_prompt.build_prompt(
             self.ledger, goal="Keep synthetic checks correct", max_bytes=65536
         )
         self.assertIn("1 passed", prompt)
@@ -700,7 +700,7 @@ class ATailThatCannotBeSearchedIsWithheldWhole(_SelectedPromptTestCase):
                 is_error=False,
             )
             self.published()
-        prompt, _selection = reading.build_prompt(
+        prompt, _selection = reading_prompt.build_prompt(
             self.ledger, goal="Keep synthetic checks correct", max_bytes=65536
         )
         self.assertIn(check_results.TAIL_WITHHELD, prompt)

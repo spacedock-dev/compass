@@ -29,8 +29,10 @@ from compass_runtime import (
     correction,
     message_events,
     observer,
-    reading,
     reading_evidence,
+    reading_ledger,
+    reading_prompt,
+    reading_records,
     record_text,
     transcript_words,
 )
@@ -183,7 +185,7 @@ class AMessageAbsorbedMidTurnIsALaterDirectionTest(_Case):
         self.session.queued(MID_TURN, typed=100, absorbed=160)
         facts = self.person_facts()
         (fact,) = [f for f in facts if f["summary"] == MID_TURN]
-        self.assertEqual(reading.AUTHOR_PERSON, reading.author_of(fact))
+        self.assertEqual(reading_records.AUTHOR_PERSON, reading_records.author_of(fact))
         floor = START.timestamp() + 10
         self.assertEqual(
             1,
@@ -202,9 +204,9 @@ class AMessageAbsorbedMidTurnIsALaterDirectionTest(_Case):
 
     def test_the_reading_is_given_the_words_as_the_readers(self) -> None:
         self.session.queued(MID_TURN, typed=100, absorbed=160)
-        ledger = reading.build_ledger(self.person_facts(), "claude", SHORT)
+        ledger = reading_ledger.build_ledger(self.person_facts(), "claude", SHORT)
         (row,) = [r for r in ledger if r["summary"] == MID_TURN]
-        self.assertEqual(reading.AUTHOR_PERSON, row["author"])
+        self.assertEqual(reading_records.AUTHOR_PERSON, row["author"])
         self.assertEqual(MID_TURN, row["words"])
 
     def test_a_background_task_notification_is_not_the_readers(self) -> None:
@@ -293,10 +295,10 @@ class AnAnswerToTheAgentsQuestionIsTheReadersDirectionTest(_Case):
     def test_the_reading_input_carries_the_answer_as_the_readers_words(self) -> None:
         self.answer({QUESTION: ANSWER})
         facts = self.person_facts()
-        ledger = reading.build_ledger(facts, "claude", SHORT)
+        ledger = reading_ledger.build_ledger(facts, "claude", SHORT)
         (row,) = [r for r in ledger if ANSWER in r.get("words", "")]
-        self.assertEqual(reading.AUTHOR_PERSON, row["author"])
-        prompt, selected = reading.build_prompt(
+        self.assertEqual(reading_records.AUTHOR_PERSON, row["author"])
+        prompt, selected = reading_prompt.build_prompt(
             ledger, goal="prune the stylesheets", lines=("the gate is stricter",), max_bytes=16384
         )
         self.assertIn(ANSWER, prompt)
@@ -337,7 +339,7 @@ class AnAnswerToTheAgentsQuestionIsTheReadersDirectionTest(_Case):
         self.answer({QUESTION: ANSWER})
         facts = self.person_facts()
         (fact,) = [f for f in facts if ANSWER in f.get(record_text.READER_WORDS_FIELD, "")]
-        self.assertEqual(reading.AUTHOR_PERSON, reading.author_of(fact))
+        self.assertEqual(reading_records.AUTHOR_PERSON, reading_records.author_of(fact))
         self.assertEqual(1, len([f for f in facts if f["summary"] != FIRST]))
 
     def test_the_agents_recommendation_marker_is_not_the_readers_words(self) -> None:
@@ -567,10 +569,10 @@ class AnAnswerIsNotALaterDirectionTest(_Case):
         page = source.read(self.config, str(self.board.path), "claude", SHORT)
         blocks = outline.build(page, self.config)["blocks"]
         self.assertEqual([FIRST, f"Provenance: {ANSWER}"], [b["prompt"]["title"] for b in blocks])
-        ledger = reading.build_ledger(self.person_facts(), "claude", SHORT)
+        ledger = reading_ledger.build_ledger(self.person_facts(), "claude", SHORT)
         (row,) = [r for r in ledger if ANSWER in r.get("words", "")]
-        self.assertEqual(reading.AUTHOR_PERSON, row["author"])
-        prompt, _ = reading.build_prompt(
+        self.assertEqual(reading_records.AUTHOR_PERSON, row["author"])
+        prompt, _ = reading_prompt.build_prompt(
             ledger, goal="prune the stylesheets", lines=(), max_bytes=16384
         )
         self.assertIn(f"Provenance: {ANSWER}", prompt)

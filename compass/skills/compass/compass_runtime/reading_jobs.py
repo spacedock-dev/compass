@@ -2,7 +2,7 @@
 
 The press answers at once with the job, and the reading runs on a thread of its
 own: `produce` over the supervised CLI, then the store write. The job itself,
-its id and phase, lives beside the one-in-flight slot in `reading`, because the
+its id and phase, lives beside the one-in-flight slot in `reading_slot`, because the
 unasked lane takes that same slot. This module is the thread: it tells the job
 each real phase as it happens, publishes a revision for each, writes the
 outcome, and only then frees the slot.
@@ -32,7 +32,15 @@ import threading
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol
 
-from . import analyze_diagnostics, levels, reading, reading_evidence, reading_policy, supervise
+from . import (
+    analyze_diagnostics,
+    levels,
+    reading_evidence,
+    reading_policy,
+    reading_slot,
+    reading_wording,
+    supervise,
+)
 from . import annotations as annotation_store
 from . import io as runtime_io
 from .observer import UnredactedPromptError
@@ -40,6 +48,7 @@ from .observer import UnredactedPromptError
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
 
+    from . import reading_records
     from .analyze_capacity import Admission
     from .config import RuntimeConfig
     from .state import RuntimeState
@@ -69,21 +78,21 @@ _RECOVERY_WAIT_SECONDS = 10.0
 # The reasons a kept marker carries as they were, rather than as "unstored".
 # A refused `cancelled` recovered as "The analysis ran" would be false.
 _KEPT_REASONS = (
-    reading.WITHHELD_INTERRUPTED,
-    reading.WITHHELD_UNSTOPPED,
-    reading.WITHHELD_CANCELLED,
-    reading.WITHHELD_OVERSIZED,
+    reading_wording.WITHHELD_INTERRUPTED,
+    reading_wording.WITHHELD_UNSTOPPED,
+    reading_wording.WITHHELD_CANCELLED,
+    reading_wording.WITHHELD_OVERSIZED,
 )
 # An overflow can survive a Cancel in its session. Cross-session learning requires a check
 # that finished before Compass stopped it.
 _ENDED_BY_COMPASS = frozenset(
     {
-        reading.WITHHELD_CANCELLED,
-        reading.WITHHELD_CANCELLED_UNSENT,
-        reading.WITHHELD_INTERRUPTED,
-        reading.WITHHELD_STOPPING,
-        reading.WITHHELD_UNSTOPPED,
-        reading.WITHHELD_OVERSIZED,
+        reading_wording.WITHHELD_CANCELLED,
+        reading_wording.WITHHELD_CANCELLED_UNSENT,
+        reading_wording.WITHHELD_INTERRUPTED,
+        reading_wording.WITHHELD_STOPPING,
+        reading_wording.WITHHELD_UNSTOPPED,
+        reading_wording.WITHHELD_OVERSIZED,
     }
 )
 # Held across every read-and-rewrite and removal of a marker, because a Cancel
@@ -100,7 +109,7 @@ class CancelledBeforeReserveError(Exception):
     """A Cancel was accepted before the job's commit point, so nothing is reserved."""
 
 
-Outcome = tuple["reading.Assessment | None", str, bool]
+Outcome = tuple["reading_records.Assessment | None", str, bool]
 
 
 class Application(Protocol):
@@ -119,7 +128,7 @@ class Application(Protocol):
 class Hooks:
     """What the reading tells its job, from the seams it passes through."""
 
-    def __init__(self, application: Application, job: reading.Job) -> None:
+    def __init__(self, application: Application, job: reading_slot.Job) -> None:
         self._application = application
         self.launch = job.launch
         self._job = job
@@ -128,8 +137,8 @@ class Hooks:
         # exception after it still records a spent attempt.
         self.spent = False
         # The lines the reading answers on a check that passed, set by the press that holds the
-        # facts (`reading.lines_on_a_check`): the store keeps fact ids only, and drops an earlier
-        # departure on such a line for good.
+        # facts (`reading_rules.lines_on_a_check`): the store keeps fact ids only, and drops an
+        # earlier departure on such a line for good.
         self.on_a_check: frozenset[str] = frozenset()
         self.analyze_diagnostic: dict[str, Any] | None = None
         self.admission: Admission | None = None
@@ -190,7 +199,7 @@ class Hooks:
                 )
             except OSError as exc:
                 raise UnrecordedError(str(exc)) from exc
-            if not reading.commit_job(self._job):
+            if not reading_slot.commit_job(self._job):
                 with contextlib.suppress(OSError):
                     path.unlink(missing_ok=True)
                 raise CancelledBeforeReserveError(self._job.id)
@@ -216,9 +225,9 @@ class Hooks:
         is killed here, at once.
         """
         self.launch.on_spawn(group)
-        if reading.hand_over(self._job, group):
+        if reading_slot.hand_over(self._job, group):
             group.cancel()
-        self.phase(reading.PHASE_WAITING)
+        self.phase(reading_slot.PHASE_WAITING)
 
     def ci_spawned(self, group: Any) -> None:
         """A `gh` or `glab` call exists, so a Cancel must be able to kill it.
@@ -228,7 +237,7 @@ class Hooks:
         no-op, so the CLI's own hand-over is what ends the job. The phase is untouched: a
         read of the pull request's checks is no wait on the provider.
         """
-        if reading.hand_over(self._job, group):
+        if reading_slot.hand_over(self._job, group):
             group.cancel()
 
     def cancelled(self) -> bool:
@@ -239,10 +248,10 @@ class Hooks:
         )
         if changed:
             cancel(self._application, self._key, self._job.id)
-        return reading.job_cancelled(self._job)
+        return reading_slot.job_cancelled(self._job)
 
     def phase(self, phase: str) -> None:
-        if reading.advance_job(
+        if reading_slot.advance_job(
             self._application.config, self._key, phase, now=self._application.clock()
         ):
             _publish(self._application)
@@ -265,7 +274,7 @@ def _mark_unstored(config: RuntimeConfig, job_id: str, why: str) -> None:
             if why in _KEPT_REASONS
             else previous
             if previous in _KEPT_REASONS
-            else reading.WITHHELD_UNSTORED
+            else reading_wording.WITHHELD_UNSTORED
         )
         runtime_io.atomic_write_owner_only(
             str(path), json.dumps(marker), root=str(config.state_dir)
@@ -296,19 +305,19 @@ def _publish(application: Application) -> None:
 
 def start_job(
     config: RuntimeConfig, session_key: str, *, provider: str, label: str, now: float
-) -> reading.Job | None:
+) -> reading_slot.Job | None:
     """Bind ordinary-job admission to the durable permission epoch before registration."""
     # Pause enumeration can miss a slot still being registered. The epoch also remembers
     # a pause followed immediately by Resume, without making the identity registry durable.
     permission = reading_policy.capture_long_permission(config, now=now)
-    job = reading.start_job(config, session_key, provider=provider, label=label, now=now)
+    job = reading_slot.start_job(config, session_key, provider=provider, label=label, now=now)
     if job is not None:
         job.permission = permission
     return job
 
 
 def launch(
-    application: Application, job: reading.Job, compose: Callable[[Hooks], Outcome]
+    application: Application, job: reading_slot.Job, compose: Callable[[Hooks], Outcome]
 ) -> threading.Thread:
     """Run one job on a daemon thread and return it.
 
@@ -322,7 +331,7 @@ def launch(
     try:
         thread.start()
     except BaseException:
-        reading.end_job(application.config, f"{job.harness}:{job.sid}")
+        reading_slot.end_job(application.config, f"{job.harness}:{job.sid}")
         raise
     return thread
 
@@ -333,7 +342,7 @@ def cancel(application: Application, session_key: str, job_id: str) -> bool:
     Never waits for the reap: the job's own thread does that, so a request
     thread is never held for `supervise.REAP_TIMEOUT_SEC`.
     """
-    accepted, group = reading.cancel_job(
+    accepted, group = reading_slot.cancel_job(
         application.config, session_key, job_id, now=application.clock()
     )
     if not accepted:
@@ -350,7 +359,7 @@ def cancel(application: Application, session_key: str, job_id: str) -> bool:
         ) as handle:
             marker = json.load(handle)
         if "reason" not in marker:
-            marker["reason"] = reading.WITHHELD_CANCELLED
+            marker["reason"] = reading_wording.WITHHELD_CANCELLED
             runtime_io.atomic_write_owner_only(
                 str(path), json.dumps(marker), root=str(application.config.state_dir)
             )
@@ -367,10 +376,10 @@ def pause_all(
     launches: list[supervise.Launch] = []
     if permission is None:
         return launches
-    for key, snapshot in reading.published_jobs(application.config).items():
+    for key, snapshot in reading_slot.published_jobs(application.config).items():
         if snapshot.get("mode") == "long":
             continue
-        job = reading.job(application.config, key)
+        job = reading_slot.job(application.config, key)
         if job is None or job.id != snapshot["id"] or job.permission is None:
             continue
         # Resume can admit a new reading before an earlier pause reaches this sweep.
@@ -385,14 +394,16 @@ def pause_all(
     return launches
 
 
-def _run(application: Application, job: reading.Job, compose: Callable[[Hooks], Outcome]) -> None:
+def _run(
+    application: Application, job: reading_slot.Job, compose: Callable[[Hooks], Outcome]
+) -> None:
     config = application.config
     hooks = Hooks(application, job)
     durable = True
     try:
         _publish(application)
         outcome = _outcome(application, compose, hooks)
-        if reading.seal_job(job) and outcome is not None:
+        if reading_slot.seal_job(job) and outcome is not None:
             outcome = _cancelled(job, outcome, spent=hooks.spent)
         if outcome is not None:
             if hooks.admission is not None and outcome[1] not in _ENDED_BY_COMPASS:
@@ -425,7 +436,7 @@ def _run(application: Application, job: reading.Job, compose: Callable[[Hooks], 
             hooks.mark_unstored(outcome[1] if outcome is not None else "")
         # After the write and only then: a page that sees the job gone sees
         # its result with it, never a finished box beside no result.
-        reading.end_job(config, f"{job.harness}:{job.sid}")
+        reading_slot.end_job(config, f"{job.harness}:{job.sid}")
         _publish(application)
 
 
@@ -441,9 +452,9 @@ def _outcome(
         # published permission already says why.
         return None
     except UnrecordedError:
-        return None, reading.WITHHELD_JOB_UNRECORDED, False
+        return None, reading_wording.WITHHELD_JOB_UNRECORDED, False
     except CancelledBeforeReserveError:
-        return None, reading.WITHHELD_CANCELLED_UNSENT, False
+        return None, reading_wording.WITHHELD_CANCELLED_UNSENT, False
     except UnredactedPromptError:
         raise
     except Exception as exc:  # noqa: BLE001 (a failed job must still free its slot)
@@ -451,7 +462,7 @@ def _outcome(
             f"Compass: a reading job failed ({exc.__class__.__name__}).",
             application.diagnostic_sink,
         )
-        outcome = None, reading.WITHHELD_MODEL_FAILED, hooks.spent
+        outcome = None, reading_wording.WITHHELD_MODEL_FAILED, hooks.spent
     assessment, why, spent = outcome
     # "May still be running" is the one sentence a stop must not hide (verify
     # N5), and a CLI killed for flooding its file was killed before the stop.
@@ -459,15 +470,15 @@ def _outcome(
         assessment is None
         and spent
         and supervise.closed()
-        and why not in (reading.WITHHELD_UNSTOPPED, reading.WITHHELD_OVERSIZED)
+        and why not in (reading_wording.WITHHELD_UNSTOPPED, reading_wording.WITHHELD_OVERSIZED)
     ):
         # The dashboard is stopping and killed the call: said as the stop it
         # was, as the next start would have said it (review F5).
-        return None, reading.WITHHELD_INTERRUPTED, True
+        return None, reading_wording.WITHHELD_INTERRUPTED, True
     return outcome
 
 
-def _cancelled(job: reading.Job, outcome: Outcome, *, spent: bool) -> Outcome:
+def _cancelled(job: reading_slot.Job, outcome: Outcome, *, spent: bool) -> Outcome:
     """The outcome of a job a Cancel reached before its seal.
 
     "May still be running" outranks the cancel, as it outranks a stop (verify
@@ -482,21 +493,21 @@ def _cancelled(job: reading.Job, outcome: Outcome, *, spent: bool) -> Outcome:
     reservation on, and unspent before it.
     """
     _assessment, why, was_spent = outcome
-    if why == reading.WITHHELD_UNSTOPPED:
+    if why == reading_wording.WITHHELD_UNSTOPPED:
         return outcome
     if job.cancelled_after_close and why in (
-        reading.WITHHELD_INTERRUPTED,
-        reading.WITHHELD_STOPPING,
+        reading_wording.WITHHELD_INTERRUPTED,
+        reading_wording.WITHHELD_STOPPING,
     ):
         return outcome
     if was_spent or spent:
-        return None, reading.WITHHELD_CANCELLED, True
-    return None, reading.WITHHELD_CANCELLED_UNSENT, False
+        return None, reading_wording.WITHHELD_CANCELLED, True
+    return None, reading_wording.WITHHELD_CANCELLED_UNSENT, False
 
 
 def _record(
     application: Application,
-    job: reading.Job,
+    job: reading_slot.Job,
     outcome: Outcome,
     *,
     on_a_check: frozenset[str] = frozenset(),
@@ -535,7 +546,7 @@ def _record(
 
 def _write_outcome(
     application: Application,
-    job: reading.Job,
+    job: reading_slot.Job,
     outcome: Outcome,
     *,
     on_a_check: frozenset[str] = frozenset(),
@@ -548,9 +559,11 @@ def _write_outcome(
     assessment, why, spent = outcome
     config, state = application.config, application.state
     checked = analyze_diagnostics.validate(analyze_diagnostic, spent=spent)
-    if why == reading.WITHHELD_CONTEXT_LIMIT_SIZED and not analyze_diagnostics.reads_less(checked):
+    if why == reading_wording.WITHHELD_CONTEXT_LIMIT_SIZED and not analyze_diagnostics.reads_less(
+        checked
+    ):
         # The promise rests on the record the next press is sized from; without it, say the other.
-        why = reading.WITHHELD_CONTEXT_LIMIT
+        why = reading_wording.WITHHELD_CONTEXT_LIMIT
     try:
         if assessment is not None:
             answer = annotation_store.record_reading(
@@ -677,12 +690,12 @@ def _recovered(
             now=application.clock(),
         )
         if answer is False:
-            if kept == reading.WITHHELD_CANCELLED:
-                return reading.WITHHELD_CANCELLED_UNSENT, False
-            return reading.WITHHELD_STOPPING, False
-    if kept in (*_KEPT_REASONS, reading.WITHHELD_UNSTORED):
+            if kept == reading_wording.WITHHELD_CANCELLED:
+                return reading_wording.WITHHELD_CANCELLED_UNSENT, False
+            return reading_wording.WITHHELD_STOPPING, False
+    if kept in (*_KEPT_REASONS, reading_wording.WITHHELD_UNSTORED):
         return kept, answer
-    return reading.WITHHELD_INTERRUPTED, answer
+    return reading_wording.WITHHELD_INTERRUPTED, answer
 
 
 @contextlib.contextmanager

@@ -32,6 +32,7 @@ from compass_runtime import (
     live_monitor,
     observer,
     reading_policy,
+    reading_wording,
     summary_jobs,
     supervise,
 )
@@ -203,7 +204,7 @@ class EveryClaudeLaneRefusesSettingsThatMoveTheCall(unittest.TestCase):
         )
         self.assertEqual(("", observer.SETTINGS_REFUSED), guarded("p", output_cap_bytes=64))
         self.assertEqual(
-            (runtime_reading.WITHHELD_SETTINGS_REFUSED, False),
+            (reading_wording.WITHHELD_SETTINGS_REFUSED, False),
             runtime_reading._call_failed(model, observer.SETTINGS_REFUSED),
         )
         self.assertEqual([], self.runner.calls)
@@ -299,7 +300,7 @@ class EveryClaudeLaneRefusesSettingsThatMoveTheCall(unittest.TestCase):
                     )
                     self.assertFalse(guarded.reserved)
                     self.assertIn(
-                        "managed-mcp.json", runtime_reading.WITHHELD[observer.SETTINGS_REFUSED]
+                        "managed-mcp.json", reading_wording.WITHHELD[observer.SETTINGS_REFUSED]
                     )
                     capacity, controls = analyze_capacity._assess(
                         "p",
@@ -482,7 +483,7 @@ class CodexRunsInAnEmptyFolderWithAnAllowlistedEnvironment(unittest.TestCase):
                 self.assertEqual(("", observer.SETTINGS_REFUSED), guarded("p", output_cap_bytes=64))
                 self.assertFalse(guarded.reserved)
                 self.assertEqual(
-                    (runtime_reading.WITHHELD_SETTINGS_REFUSED, False),
+                    (reading_wording.WITHHELD_SETTINGS_REFUSED, False),
                     runtime_reading._call_failed(model, observer.SETTINGS_REFUSED),
                 )
         self.assertEqual([], self.runner.calls)

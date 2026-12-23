@@ -22,6 +22,9 @@ from compass_runtime import (
     reading,
     reading_jobs,
     reading_policy,
+    reading_prompt,
+    reading_records,
+    reading_wording,
     supervise,
 )
 from compass_runtime import annotations as annotation_store
@@ -158,7 +161,7 @@ class DiagnosticStoreTest(unittest.TestCase):
         refused = {"version": 1, "input": None, "capacity": None}
         self.assertEqual(
             annotation_store.OUTCOME_STORED,
-            self.record(refused, why=reading.WITHHELD_RECORD_UNREAD),
+            self.record(refused, why=reading_wording.WITHHELD_RECORD_UNREAD),
         )
         reopened = self.reopened()
         self.assertIn("assessment", reopened)
@@ -170,7 +173,8 @@ class DiagnosticStoreTest(unittest.TestCase):
         bad = {**diagnostic(), "private": "secret sentinel"}
         self.assertEqual(annotation_store.OUTCOME_REFUSED, self.record(bad))
         self.assertEqual(
-            annotation_store.OUTCOME_REFUSED, self.record(bad, why=reading.WITHHELD_MODEL_FAILED)
+            annotation_store.OUTCOME_REFUSED,
+            self.record(bad, why=reading_wording.WITHHELD_MODEL_FAILED),
         )
         self.assertEqual(before, self.reopened())
         self.assertNotIn("sentinel", json.dumps(annotation_store.published(self.reopened())))
@@ -200,7 +204,8 @@ class DiagnosticStoreTest(unittest.TestCase):
         annotation_store.clear(self.config, self.state, "claude", "s1", now=110)
         self.assertEqual(annotation_store.OUTCOME_REFUSED, self.record(value, read_at=120))
         self.assertEqual(
-            annotation_store.OUTCOME_REFUSED, self.record(value, why=reading.WITHHELD_MODEL_FAILED)
+            annotation_store.OUTCOME_REFUSED,
+            self.record(value, why=reading_wording.WITHHELD_MODEL_FAILED),
         )
         self.assertIsNone(annotation_store.published(self.reopened()).get("reading_diagnostic"))
 
@@ -217,7 +222,7 @@ class DiagnosticStoreTest(unittest.TestCase):
     def test_input_reservation_must_agree_with_the_outcomes_spend_flag(self) -> None:
         self.assertEqual(
             annotation_store.OUTCOME_REFUSED,
-            self.record(diagnostic(), why=reading.WITHHELD_MODEL_FAILED),
+            self.record(diagnostic(), why=reading_wording.WITHHELD_MODEL_FAILED),
         )
         self.assertNotIn("readings", self.reopened())
 
@@ -292,7 +297,7 @@ class ProducerDiagnosticTest(unittest.TestCase):
 
     def test_reused_sink_early_refusal_resets_prepared_and_model_measurements(self) -> None:
         self.produce()
-        self.produce(record_withheld=reading.WITHHELD_RECORD_UNREAD)
+        self.produce(record_withheld=reading_wording.WITHHELD_RECORD_UNREAD)
         self.assertEqual(
             {"version": 1, "input": None, "capacity": None, "prepared": None, "selection": None},
             self.snapshots[-1],
@@ -301,9 +306,9 @@ class ProducerDiagnosticTest(unittest.TestCase):
     def test_serialized_message_bytes_and_partial_characters_come_from_the_printed_row(
         self,
     ) -> None:
-        self.assertIn("measure", inspect.signature(reading.build_prompt).parameters)
+        self.assertIn("measure", inspect.signature(reading_prompt.build_prompt).parameters)
         words = '界🙂"\\' * 3000
-        row: reading.LedgerEntry = {
+        row: reading_records.LedgerEntry = {
             "id": "a",
             "at": 10.0,
             "type": "agent_message",
@@ -313,7 +318,7 @@ class ProducerDiagnosticTest(unittest.TestCase):
             "summary": "short",
             "agent_words": json.dumps("old excerpt"),
         }
-        prompt, selected = reading.build_prompt(
+        prompt, selected = reading_prompt.build_prompt(
             [row],
             goal="request",
             max_bytes=16000,
@@ -335,11 +340,11 @@ class ProducerDiagnosticTest(unittest.TestCase):
         )
         self.assertEqual(len(words), coverage["selected_source_characters"])
         self.assertNotIn("whole", coverage)
-        _, ordinary = reading.build_prompt([row], goal="request", max_bytes=16000)
+        _, ordinary = reading_prompt.build_prompt([row], goal="request", max_bytes=16000)
         self.assertIsNone(ordinary.diagnostic)
 
     def test_unselected_rows_do_not_turn_selected_counts_into_whole_source_coverage(self) -> None:
-        rows: list[reading.LedgerEntry] = [
+        rows: list[reading_records.LedgerEntry] = [
             {
                 "id": str(index),
                 "at": float(index),
@@ -352,7 +357,9 @@ class ProducerDiagnosticTest(unittest.TestCase):
             }
             for index in (1, 2)
         ]
-        prompt, selected = reading.build_prompt(rows, goal="request", max_bytes=6000, measure=True)
+        prompt, selected = reading_prompt.build_prompt(
+            rows, goal="request", max_bytes=6000, measure=True
+        )
         coverage = selected.diagnostic
         assert coverage is not None
         self.assertEqual(2, coverage["eligible_messages"])
@@ -693,7 +700,7 @@ class CliFailureStoreTest(unittest.TestCase):
         value = overflow_diagnostic()
         self.assertEqual(
             annotation_store.OUTCOME_STORED,
-            self.record(value, why=reading.WITHHELD_CONTEXT_LIMIT_SIZED),
+            self.record(value, why=reading_wording.WITHHELD_CONTEXT_LIMIT_SIZED),
         )
         reopened = self.reopened()
         self.assertEqual(value, reopened["reading_diagnostic"])
@@ -711,7 +718,7 @@ class CliFailureStoreTest(unittest.TestCase):
         )
 
     def test_a_planted_word_in_a_loaded_failure_drops_it_on_load_and_publication(self) -> None:
-        self.record(overflow_diagnostic(), why=reading.WITHHELD_CONTEXT_LIMIT)
+        self.record(overflow_diagnostic(), why=reading_wording.WITHHELD_CONTEXT_LIMIT)
         path = Path(annotation_store.store_path(self.config))
         stored = json.loads(path.read_text())
         stored["entries"][0]["reading_diagnostic"]["cli_failure"]["message"] = "PRIVATE"
@@ -750,12 +757,16 @@ class PromptSizingStoreTest(unittest.TestCase):
 
     def test_an_overflow_stores_the_size_and_every_later_outcome_keeps_it(self) -> None:
         self.withheld(
-            overflow_diagnostic(), reading.WITHHELD_CONTEXT_LIMIT_SIZED, prompt_setting=self.press
+            overflow_diagnostic(),
+            reading_wording.WITHHELD_CONTEXT_LIMIT_SIZED,
+            prompt_setting=self.press,
         )
         self.assertEqual(sizing_state(), self.reopened()["prompt_sizing"])
         # A cancelled press, a refusal, a recovered marker and an edited goal each leave it.
-        self.withheld(cancelled_diagnostic(), reading.WITHHELD_CANCELLED, prompt_setting=self.press)
-        self.withheld(None, reading.WITHHELD_INTERRUPTED)
+        self.withheld(
+            cancelled_diagnostic(), reading_wording.WITHHELD_CANCELLED, prompt_setting=self.press
+        )
+        self.withheld(None, reading_wording.WITHHELD_INTERRUPTED)
         annotation_store.annotate(self.config, self.state, "claude", "s1", goal="edited", now=20)
         self.assertEqual(sizing_state(), self.reopened()["prompt_sizing"])
         # Publication without the current setting cannot say what budget is active.
@@ -765,26 +776,33 @@ class PromptSizingStoreTest(unittest.TestCase):
 
     def test_a_changed_setting_drops_it_at_the_next_claude_outcome(self) -> None:
         self.withheld(
-            overflow_diagnostic(), reading.WITHHELD_CONTEXT_LIMIT_SIZED, prompt_setting=self.press
+            overflow_diagnostic(),
+            reading_wording.WITHHELD_CONTEXT_LIMIT_SIZED,
+            prompt_setting=self.press,
         )
         self.withheld(
             cancelled_diagnostic(),
-            reading.WITHHELD_CLAUDE_FAILED,
+            reading_wording.WITHHELD_CLAUDE_FAILED,
             prompt_setting=analyze_diagnostics.PressSetting(1_048_576, "claude"),
         )
         self.assertNotIn("prompt_sizing", self.reopened())
 
     def succeeded(self, press: analyze_diagnostics.PressSetting) -> str:
         criteria = {
-            name: {"result": reading.RESULT_UNVERIFIABLE, "cites": (), "detail": "", "clause": ""}
-            for name in (reading.CONSTRAINT_GOAL,)
+            name: {
+                "result": reading_wording.RESULT_UNVERIFIABLE,
+                "cites": (),
+                "detail": "",
+                "clause": "",
+            }
+            for name in (reading_records.CONSTRAINT_GOAL,)
         }
         assessment: Any = {
             "revision_read": 1,
             "stamp": "",
             "cutoff": "",
-            "scope": reading.SCOPE_FINAL,
-            "scope_text": reading.SCOPE_TEXT[reading.SCOPE_FINAL],
+            "scope": reading_wording.SCOPE_FINAL,
+            "scope_text": reading_wording.SCOPE_TEXT[reading_wording.SCOPE_FINAL],
             "ended_at_read": 99.0,
             "criteria": criteria,
         }
@@ -794,7 +812,9 @@ class PromptSizingStoreTest(unittest.TestCase):
 
     def test_a_success_keeps_it_at_the_same_setting_and_drops_it_at_another(self) -> None:
         self.withheld(
-            overflow_diagnostic(), reading.WITHHELD_CONTEXT_LIMIT_SIZED, prompt_setting=self.press
+            overflow_diagnostic(),
+            reading_wording.WITHHELD_CONTEXT_LIMIT_SIZED,
+            prompt_setting=self.press,
         )
         self.succeeded(self.press)
         self.assertEqual(sizing_state(), self.reopened()["prompt_sizing"])
@@ -804,14 +824,16 @@ class PromptSizingStoreTest(unittest.TestCase):
 
     def test_a_planted_word_drops_the_stored_size_on_load(self) -> None:
         self.withheld(
-            overflow_diagnostic(), reading.WITHHELD_CONTEXT_LIMIT_SIZED, prompt_setting=self.press
+            overflow_diagnostic(),
+            reading_wording.WITHHELD_CONTEXT_LIMIT_SIZED,
+            prompt_setting=self.press,
         )
         path = Path(annotation_store.store_path(self.config))
         stored = json.loads(path.read_text())
         stored["entries"][0]["prompt_sizing"]["words"] = "PRIVATE"
         path.write_text(json.dumps(stored))
         self.assertNotIn("prompt_sizing", self.reopened())
-        self.withheld(None, reading.WITHHELD_INTERRUPTED)
+        self.withheld(None, reading_wording.WITHHELD_INTERRUPTED)
         self.assertNotIn("PRIVATE", path.read_text())
 
 
@@ -875,7 +897,7 @@ class ClaudeFailureCaptureTest(unittest.TestCase):
             },
             model.cli_failure,
         )
-        self.assertEqual(reading.WITHHELD_CONTEXT_LIMIT_SIZED, model.failure_reason())
+        self.assertEqual(reading_wording.WITHHELD_CONTEXT_LIMIT_SIZED, model.failure_reason())
         self.assert_wordless(model.cli_failure, model.diagnostic)
 
     def test_an_overflow_that_cannot_read_less_keeps_the_settings_sentence(self) -> None:
@@ -883,10 +905,10 @@ class ClaudeFailureCaptureTest(unittest.TestCase):
             with self.subTest(size=len(prompt)):
                 model = self.model(stdout=CLI_OVERFLOW)
                 self.assertEqual(("", "context-limit"), model(prompt, output_cap_bytes=64))
-                self.assertEqual(reading.WITHHELD_CONTEXT_LIMIT, model.failure_reason())
+                self.assertEqual(reading_wording.WITHHELD_CONTEXT_LIMIT, model.failure_reason())
         unnumbered = self.model(stdout=b"Prompt is too long PRIVATE")
         unnumbered("x" * 40_000, output_cap_bytes=64)
-        self.assertEqual(reading.WITHHELD_CONTEXT_LIMIT, unnumbered.failure_reason())
+        self.assertEqual(reading_wording.WITHHELD_CONTEXT_LIMIT, unnumbered.failure_reason())
 
     def test_an_http_status_and_a_wordless_failure_keep_only_closed_fields(self) -> None:
         model = self.model(stdout=b"API Error: 529 Overloaded PRIVATE token-secret")
@@ -902,7 +924,7 @@ class ClaudeFailureCaptureTest(unittest.TestCase):
             },
             model.cli_failure,
         )
-        self.assertEqual(reading.WITHHELD_CLAUDE_FAILED, model.failure_reason())
+        self.assertEqual(reading_wording.WITHHELD_CLAUDE_FAILED, model.failure_reason())
         silent = self.model(stderr=b"something else PRIVATE")
         silent("p", output_cap_bytes=64)
         self.assertEqual("none", silent.cli_failure["source"])
@@ -923,7 +945,7 @@ class ClaudeFailureCaptureTest(unittest.TestCase):
             },
             model.cli_failure,
         )
-        self.assertEqual(reading.WITHHELD_CONTEXT_LIMIT, model.failure_reason())
+        self.assertEqual(reading_wording.WITHHELD_CONTEXT_LIMIT, model.failure_reason())
 
     def test_no_closed_copy_when_a_signal_ended_the_call(self) -> None:
         # A Cancel or a stop kills the process group: exit -9, which is not Claude Code failing.
@@ -961,7 +983,7 @@ class ClaudeFailureCaptureTest(unittest.TestCase):
         )
         self.assertIsNone(assessment)
         # The fixture's prompt is under the floor, so the next press cannot read less.
-        self.assertEqual(reading.WITHHELD_CONTEXT_LIMIT, why)
+        self.assertEqual(reading_wording.WITHHELD_CONTEXT_LIMIT, why)
         self.assertTrue(spent)
         last = snapshots[-1]
         self.assertEqual("context-limit", last["input"]["outcome"])
@@ -983,27 +1005,27 @@ class ClaudeFailureCaptureTest(unittest.TestCase):
             def failure_reason(self) -> str:
                 return self.reason
 
-        sized = Told(reading.WITHHELD_CONTEXT_LIMIT_SIZED)
+        sized = Told(reading_wording.WITHHELD_CONTEXT_LIMIT_SIZED)
         self.assertEqual(
-            (reading.WITHHELD_CONTEXT_LIMIT_SIZED, True),
+            (reading_wording.WITHHELD_CONTEXT_LIMIT_SIZED, True),
             reading._call_failed(cast("Any", sized), "context-limit"),
         )
         self.assertEqual(
-            (reading.WITHHELD_CONTEXT_LIMIT, True),
+            (reading_wording.WITHHELD_CONTEXT_LIMIT, True),
             reading._call_failed(cast("Any", Told("PRIVATE")), "context-limit"),
         )
         self.assertEqual(
-            (reading.WITHHELD_CONTEXT_LIMIT, True),
+            (reading_wording.WITHHELD_CONTEXT_LIMIT, True),
             reading._call_failed(cast("Any", object()), "context-limit"),
         )
         # A failure that is not a context limit can never borrow the promise.
         self.assertEqual(
-            (reading.WITHHELD_MODEL_FAILED, True),
+            (reading_wording.WITHHELD_MODEL_FAILED, True),
             reading._call_failed(cast("Any", sized), "failed"),
         )
 
     def test_the_sized_sentence_promises_less_in_plain_words(self) -> None:
-        sentence = reading.WITHHELD[reading.WITHHELD_CONTEXT_LIMIT_SIZED]
+        sentence = reading_wording.WITHHELD[reading_wording.WITHHELD_CONTEXT_LIMIT_SIZED]
         self.assertEqual(
             "This session is too large for Claude Code to read in one check. The check was "
             "counted and no new reading was saved. Until you change the Prompt size limit, checks will "
@@ -1026,7 +1048,7 @@ class SizedPromiseWriteTest(unittest.TestCase):
     def write(
         self,
         diagnostic: dict[str, Any] | None,
-        why: str = reading.WITHHELD_CONTEXT_LIMIT_SIZED,
+        why: str = reading_wording.WITHHELD_CONTEXT_LIMIT_SIZED,
         setting: analyze_diagnostics.PressSetting | None = None,
     ) -> str:
         application = mock.Mock(config=self.config, state=self.state)
@@ -1049,9 +1071,9 @@ class SizedPromiseWriteTest(unittest.TestCase):
     def test_a_reader_whose_check_is_stopped_sees_no_failure_copy_or_smaller_budget(self) -> None:
         setting = analyze_diagnostics.PressSetting(524_288, "claude")
         for why in (
-            reading.WITHHELD_INTERRUPTED,
-            reading.WITHHELD_UNSTOPPED,
-            reading.WITHHELD_OVERSIZED,
+            reading_wording.WITHHELD_INTERRUPTED,
+            reading_wording.WITHHELD_UNSTOPPED,
+            reading_wording.WITHHELD_OVERSIZED,
         ):
             with self.subTest(why=why):
                 self.write(overflow_diagnostic(), why, setting)
@@ -1060,7 +1082,7 @@ class SizedPromiseWriteTest(unittest.TestCase):
                 self.assertNotIn("cli_failure", stored["reading_diagnostic"])
                 self.assertNotIn("prompt_sizing", stored)
         # The positive control: the same record from a press that ended on its own sets the size.
-        self.write(overflow_diagnostic(), reading.WITHHELD_CONTEXT_LIMIT_SIZED, setting)
+        self.write(overflow_diagnostic(), reading_wording.WITHHELD_CONTEXT_LIMIT_SIZED, setting)
         self.assertIn("cli_failure", self.entry()["reading_diagnostic"])
         self.assertEqual(279_069, self.entry()["prompt_sizing"]["sized_prompt_bytes"])
 

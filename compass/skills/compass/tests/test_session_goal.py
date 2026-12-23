@@ -21,7 +21,7 @@ from typing import Any, ClassVar
 from unittest import mock
 
 from compass_runtime import annotations as annotation_store
-from compass_runtime import claude_data, frozen_facts, history, reading
+from compass_runtime import claude_data, frozen_facts, history, reading_records
 from compass_runtime import sessions as runtime_sessions
 from compass_runtime.redaction import rows
 
@@ -802,9 +802,11 @@ class TheCollectorPublishesTheEndingsTest(HarnessContractTestCase):
 
 class TheSourceIsInTheClosedVocabularyTest(unittest.TestCase):
     def test_the_producer_names_it_among_the_prompt_sources(self) -> None:
-        self.assertEqual("session-goal", reading.SESSION_GOAL)
-        self.assertIn(reading.SESSION_GOAL, reading.PROMPT_SOURCES)
-        self.assertEqual(len(set(reading.PROMPT_SOURCES)), len(reading.PROMPT_SOURCES))
+        self.assertEqual("session-goal", reading_records.SESSION_GOAL)
+        self.assertIn(reading_records.SESSION_GOAL, reading_records.PROMPT_SOURCES)
+        self.assertEqual(
+            len(set(reading_records.PROMPT_SOURCES)), len(reading_records.PROMPT_SOURCES)
+        )
 
     def test_a_stored_goal_from_it_reads_back(self) -> None:
         value = {"goal_source": "session-goal", "goal_source_at": 10.0, "at": 20.0}

@@ -12,8 +12,10 @@ from pathlib import Path
 from compass_runtime import (
     http_api,
     message_events,
-    reading,
+    reading_ledger,
     reading_policy,
+    reading_prompt,
+    reading_records,
     record_pages,
     session_source,
     session_summary,
@@ -225,7 +227,7 @@ class RequestedMessageTextTest(SummaryMessageTextTest):
             path.write_bytes(raw + b"\n")
             fact = record_pages._fact(self.config, raw, "claude", "s")
             assert fact is not None
-            wanted = reading.build_ledger([fact], "claude", "s")
+            wanted = reading_ledger.build_ledger([fact], "claude", "s")
             stamp = transcript_words.transcript_stamp(str(path))
             result = transcript_words.transcript_message_words(
                 self.config,
@@ -280,7 +282,7 @@ class RequestedMessageTextTest(SummaryMessageTextTest):
             path.write_bytes(raw + b"\n" + source("CONFLICTING_LATE") + b"\n")
             fact = record_pages._fact(self.config, raw, "claude", "s")
             assert fact is not None
-            wanted = reading.build_ledger([fact], "claude", "s", read_agent_words=True)
+            wanted = reading_ledger.build_ledger([fact], "claude", "s", read_agent_words=True)
             self.assertEqual(
                 [],
                 transcript_words.transcript_message_words(
@@ -326,7 +328,7 @@ class RequestedMessageTextTest(SummaryMessageTextTest):
                     str(path),
                     "claude",
                     "s",
-                    reading.build_ledger([fact], "claude", "s", read_agent_words=True),
+                    reading_ledger.build_ledger([fact], "claude", "s", read_agent_words=True),
                     max_bytes=16000,
                     expected_stamp=transcript_words.transcript_stamp(str(path)),
                 ),
@@ -334,7 +336,7 @@ class RequestedMessageTextTest(SummaryMessageTextTest):
 
     def test_adopted_goal_excerpt_does_not_suppress_later_source_words(self) -> None:
         words = "Review parser. " + "context " * 300 + "LATE_CONSTRAINT"
-        row: reading.LedgerEntry = {
+        row: reading_records.LedgerEntry = {
             "id": "p",
             "at": 10.0,
             "type": "user_message",
@@ -344,7 +346,7 @@ class RequestedMessageTextTest(SummaryMessageTextTest):
             "summary": "Review parser.",
             "words": words[:1000],
         }
-        prompt, _ = reading.build_prompt(
+        prompt, _ = reading_prompt.build_prompt(
             [row],
             goal="Review parser.",
             goal_words=words[:1000],
@@ -362,7 +364,7 @@ class RequestedMessageTextTest(SummaryMessageTextTest):
         self.assertIn("LATE_CONSTRAINT", prompt)
 
     def test_a_missing_source_never_proves_every_agent_word_was_read(self) -> None:
-        row: reading.LedgerEntry = {
+        row: reading_records.LedgerEntry = {
             "id": "a",
             "at": 10.0,
             "type": "agent_message",
@@ -372,13 +374,13 @@ class RequestedMessageTextTest(SummaryMessageTextTest):
             "summary": "The agent spoke",
             "agent_words": json.dumps("An old excerpt with no source length"),
         }
-        _, selection = reading.build_prompt(
+        _, selection = reading_prompt.build_prompt(
             [row], goal="Review parser", max_bytes=16000, message_lookup=lambda _wanted, _cap: []
         )
         self.assertFalse(selection.agent_words_whole)
 
     def test_budgeted_message_projection_holds_only_the_words_sent(self) -> None:
-        row: reading.LedgerEntry = {
+        row: reading_records.LedgerEntry = {
             "id": "a",
             "at": 10.0,
             "type": "agent_message",
@@ -388,7 +390,7 @@ class RequestedMessageTextTest(SummaryMessageTextTest):
             "summary": "The agent spoke",
             "agent_words": json.dumps("An old excerpt"),
         }
-        prompt, selection = reading.build_prompt(
+        prompt, selection = reading_prompt.build_prompt(
             [row],
             goal="Review parser",
             max_bytes=16000,
@@ -405,14 +407,14 @@ class RequestedMessageTextTest(SummaryMessageTextTest):
         self.assertNotIn("UNREAD_END", prompt)
         self.assertNotIn("UNREAD_END", json.dumps(selection.entries))
         self.assertFalse(selection.agent_words_whole)
-        self.assertIn("read only in part", reading.cutoff_text(selection.entries, 1, 20))
+        self.assertIn("read only in part", reading_prompt.cutoff_text(selection.entries, 1, 20))
 
     def test_wider_words_keep_failed_checks_and_do_not_count_checks_as_partial_messages(
         self,
     ) -> None:
         facts = [_person("p", 10, "Review parser"), _check(at=20)]
-        ledger = reading.build_ledger(facts, "claude", "s1", tool_output={})
-        prompt, selection = reading.build_prompt(
+        ledger = reading_ledger.build_ledger(facts, "claude", "s1", tool_output={})
+        prompt, selection = reading_prompt.build_prompt(
             ledger,
             goal="Review parser",
             max_bytes=16000,
@@ -425,14 +427,14 @@ class RequestedMessageTextTest(SummaryMessageTextTest):
         self.assertIn("failed", prompt)
         self.assertFalse(selection.unread_failures)
         self.assertIn(
-            "1 message was read only in part", reading.cutoff_text(selection.entries, 2, 30)
+            "1 message was read only in part", reading_prompt.cutoff_text(selection.entries, 2, 30)
         )
 
     def test_wider_older_words_leave_the_newest_final_its_whole_reply_priority(self) -> None:
         facts = [_agent("old", 10, "old excerpt"), _agent("final", 20, "final excerpt")]
-        ledger = reading.build_ledger(facts, "claude", "s1", read_agent_words=True)
+        ledger = reading_ledger.build_ledger(facts, "claude", "s1", read_agent_words=True)
         final = "Final recorded reply. " * 90 + "FINAL_END"
-        prompt, selection = reading.build_prompt(
+        prompt, selection = reading_prompt.build_prompt(
             ledger,
             goal="Review parser",
             max_bytes=16000,
@@ -479,7 +481,7 @@ class RequestedMessageTextTest(SummaryMessageTextTest):
             path.write_bytes(raw + b"\n")
             fact = record_pages._fact(self.config, raw, "codex", "s")
             assert fact is not None
-            ledger = reading.build_ledger([fact], "codex", "s")
+            ledger = reading_ledger.build_ledger([fact], "codex", "s")
             recovered = transcript_words.transcript_message_words(
                 self.config,
                 str(path),
@@ -490,7 +492,7 @@ class RequestedMessageTextTest(SummaryMessageTextTest):
                 expected_stamp=transcript_words.transcript_stamp(str(path)),
             )
             self.assertEqual(words, recovered[0]["words"])
-            prompt, _ = reading.build_prompt(
+            prompt, _ = reading_prompt.build_prompt(
                 ledger,
                 goal="Review parser",
                 max_bytes=16000,
@@ -529,11 +531,11 @@ class RequestedMessageTextTest(SummaryMessageTextTest):
             raw = [json.dumps(row).encode() for row in records]
             path.write_bytes(b"\n".join(raw) + b"\n")
             facts = [record_pages._fact(self.config, line, "claude", "s") for line in raw]
-            ledger = reading.build_ledger(
+            ledger = reading_ledger.build_ledger(
                 [fact for fact in facts if fact is not None], "claude", "s", read_agent_words=True
             )
             stamp = transcript_words.transcript_stamp(str(path))
-            prompt, selection = reading.build_prompt(
+            prompt, selection = reading_prompt.build_prompt(
                 ledger,
                 goal="Review parser",
                 max_bytes=512 * 1024,
@@ -553,7 +555,9 @@ class RequestedMessageTextTest(SummaryMessageTextTest):
                 [row["id"] for row in ledger], [row["id"] for row in selection.entries]
             )
             self.assertTrue(selection.agent_words_whole)
-            ordinary, _ = reading.build_prompt(ledger, goal="Review parser", max_bytes=512 * 1024)
+            ordinary, _ = reading_prompt.build_prompt(
+                ledger, goal="Review parser", max_bytes=512 * 1024
+            )
             self.assertNotIn("LATE_OLDER", ordinary)
             public = json.dumps(message_events.for_page({"facts": facts}))
             self.assertNotIn("LATE_OLDER", public)

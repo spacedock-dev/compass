@@ -8,12 +8,12 @@ import { isRecord, promptCopied, promptHeld, type Row } from '../observed';
    takes it through `chosen` when the Intent step passes one. Until then a row draws as it does for a
    session with no pending choice, which is every session at load. */
 
-/* The closed goal-source tokens an adopted goal carries, spelt as the server's `reading.PROMPT_SOURCES`
+/* The closed goal-source tokens an adopted goal carries, spelt as the server's `reading_records.PROMPT_SOURCES`
    spells them; the legacy page's test compares the two. */
 export const PROMPT_CHOSEN = 'chosen-prompt';
 /* The goal a Claude Code, Codex or Antigravity session states itself with `/goal`: the reader typed that command, so it
    reads as their prompt (the same tags, the same baseline at its own time). It is the server's
-   `reading.SESSION_GOAL`. */
+   `reading_records.SESSION_GOAL`. */
 export const SESSION_GOAL = 'session-goal';
 /* The harnesses whose rows publish `session_goal`, as the server's `records.SESSION_GOAL_HARNESSES`. */
 export const SESSION_GOAL_HARNESSES: readonly string[] = ['claude', 'codex', 'antigravity'];
@@ -43,13 +43,13 @@ export function sentBy(session: Row | null | undefined): string {
   return name ? `session ${name}` : 'another session';
 }
 
-/* `reading.CONSTRAINT_CLAIMS`: what the agent claimed about the work. A contradicted claim is not drift
+/* `reading_records.CONSTRAINT_CLAIMS`: what the agent claimed about the work. A contradicted claim is not drift
    from the intent, so it never makes a row say Drift. */
 export const READING_CLAIMS = 'claims';
 const OUTCOME_LINES_MAX = 6;
 const OUTCOME_LINE = /^line_([1-9][0-9]*)$/;
 
-/* Spelt once on each side: the server's `reading.ASSESSMENT_KEYS` carries the same members. A reading
+/* Spelt once on each side: the server's `reading_records.ASSESSMENT_KEYS` carries the same members. A reading
    with a key outside this list is one this build cannot read, and a reading half-read is not shown. */
 export const READING_ASSESSMENT_KEYS: readonly string[] = [
   'goal_source',

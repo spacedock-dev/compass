@@ -7,9 +7,8 @@ import threading
 import unittest
 from typing import Any
 
-from compass_runtime import reading as runtime_reading
 from compass_runtime import reading_policy as policy
-from compass_runtime import supervise
+from compass_runtime import reading_wording, supervise
 
 from . import test_reading_long_guard as guard_tests
 
@@ -118,7 +117,7 @@ class LongBeforeInvokeTest(unittest.TestCase):
 
     def test_the_after_charge_sentence_names_no_one_provider(self) -> None:
         # The same reason is published for a Codex lane, so it cannot send the reader to Claude.
-        sentence = runtime_reading.WITHHELD[runtime_reading.WITHHELD_CONTEXT_CHANGED]
+        sentence = reading_wording.WITHHELD[reading_wording.WITHHELD_CONTEXT_CHANGED]
         self.assertIn("was counted", sentence)
         self.assertNotIn("Claude", sentence)
 

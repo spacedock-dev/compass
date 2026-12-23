@@ -558,8 +558,8 @@ class ReviewedExportIntakeTest(unittest.TestCase):
     def test_actual_prompt_pipeline_race_refuses_before_delegate(self) -> None:
         resolver = self.resolver()
         case = self.freeze(resolver)
-        reading = marking._reading()
-        original = reading.build_prompt
+        reading_prompt = marking._reading("reading_prompt")
+        original = reading_prompt.build_prompt
         original_lookup = marking.native_case_final_lookup
         callback_completed = False
         called: list[Any] = []
@@ -585,7 +585,7 @@ class ReviewedExportIntakeTest(unittest.TestCase):
             return result
 
         with (
-            mock.patch.object(reading, "build_prompt", side_effect=raced),
+            mock.patch.object(reading_prompt, "build_prompt", side_effect=raced),
             mock.patch.object(marking, "native_case_final_lookup", side_effect=lookup),
         ):
             scoring.score_case(

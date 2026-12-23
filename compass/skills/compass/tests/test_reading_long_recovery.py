@@ -13,10 +13,10 @@ import unittest
 from typing import TYPE_CHECKING, Any
 from unittest import mock
 
-from compass_runtime import reading
 from compass_runtime import reading_long_inspection as inspection
 from compass_runtime import reading_long_markers as markers
 from compass_runtime import reading_policy as policy
+from compass_runtime import reading_slot
 
 from . import test_reading_long_inspection as inspection_tests
 
@@ -103,7 +103,7 @@ class LongRecoveryTest(unittest.TestCase):
         self.pid(os.getpid())
         self.assertEqual("unknown", self.item().owner)
         key = "claude:recover"
-        job = reading.start_job(
+        job = reading_slot.start_job(
             self.config,
             key,
             provider="claude",
@@ -111,18 +111,18 @@ class LongRecoveryTest(unittest.TestCase):
             now=100,
             prepared_job_id=self.fixture.job_id,
         )
-        self.addCleanup(reading.end_job, self.config, key)
+        self.addCleanup(reading_slot.end_job, self.config, key)
         self.assertIsNotNone(job)
         self.assertEqual("current", self.item(startup_before_jobs=True).owner)
-        reading.end_job(self.config, key)
+        reading_slot.end_job(self.config, key)
         self.assertEqual("interrupted", self.item(startup_before_jobs=True).outcome)
 
     def test_job_that_appears_during_liveness_probe_wins_before_write(self) -> None:
         key = "claude:new"
-        self.addCleanup(reading.end_job, self.config, key)
+        self.addCleanup(reading_slot.end_job, self.config, key)
 
         def alive(_pid: int) -> bool:
-            reading.start_job(
+            reading_slot.start_job(
                 self.config,
                 key,
                 provider="claude",

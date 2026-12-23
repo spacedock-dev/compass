@@ -36,8 +36,8 @@ if TYPE_CHECKING:
 
 # Private goal-source metadata; never part of the Analyze words or their cache.
 GOAL_SOURCE_CUT_FIELD: Final = "goal_source_cut"
-# The closed goal-source tokens an adopted goal carries; `reading` re-exports them and the page
-# mirrors them (`vocabulary.json`). `typed`, the fallback, is not one of them.
+# The closed goal-source tokens an adopted goal carries; `reading_records` republishes them and the
+# page mirrors them (`vocabulary.json`). `typed`, the fallback, is not one of them.
 PROMPT_CHOSEN: Final = "chosen-prompt"
 SESSION_GOAL: Final = "session-goal"
 # The harnesses whose rows publish `session_goal`: Claude Code, Codex and Antigravity record a
@@ -66,7 +66,7 @@ def sent_by(row: Mapping[str, Any]) -> str:
 
 # Present, and True, beside a stored reading's other-command counts when the scan that counted them
 # began after the start of the session, so both are lower bounds. Spelt here because
-# `press_checks` sets it and may not import `reading`.
+# `press_checks` sets it and may not import `reading_records`.
 COMMANDS_FLOOR_KEY: Final = "commands_floor"
 CUTOFF_CAP_CHARS: Final = 1_800
 

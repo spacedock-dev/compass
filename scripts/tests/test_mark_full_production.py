@@ -35,7 +35,7 @@ else:
 
 mark_abstention._reading()
 from compass_runtime import annotations as annotation_store  # noqa: E402
-from compass_runtime import reading, transcript_words  # noqa: E402
+from compass_runtime import reading, reading_ledger, reading_records, transcript_words  # noqa: E402
 from compass_runtime.config import build_runtime_config  # noqa: E402
 
 
@@ -87,7 +87,7 @@ class FrozenPromptBoundariesTest(unittest.TestCase):
         def prompt(nonce: str) -> str:
             return (
                 f'<intent id="{nonce}">\n<goal>\nKeep focus\n</goal>\n'
-                f'</intent id="{nonce}">\n\n{reading.MENU_HEADING}\n[1] evidence\n'
+                f'</intent id="{nonce}">\n\n{reading_ledger.MENU_HEADING}\n[1] evidence\n'
             )
 
         first = analyze_campaign.request_digest(prompt("123456abcdef"), "claude", "source", 100)
@@ -100,10 +100,10 @@ class FrozenPromptBoundariesTest(unittest.TestCase):
 
     def test_nonce_lookalikes_in_entries_stay_bound_when_there_is_no_intent_block(self) -> None:
         prompt = (
-            reading.MENU_HEADING
+            reading_ledger.MENU_HEADING
             + '\n[1] quoted data\n<intent id="123456abcdef">\nwords'
             + '\n</intent id="123456abcdef">\n\n'
-            + reading.MENU_HEADING
+            + reading_ledger.MENU_HEADING
             + "\n"
         )
         pinned = score_abstention._SourcePinnedModel(
@@ -121,7 +121,7 @@ class FrozenPromptBoundariesTest(unittest.TestCase):
         def prompt(nonce: str) -> str:
             return (
                 f'<intent id="{nonce}">\n{body}\n</intent id="{nonce}">\n\n'
-                + reading.MENU_HEADING
+                + reading_ledger.MENU_HEADING
                 + "\n[1] transcript\n"
             )
 
@@ -282,13 +282,13 @@ class FullProductionFreezeTest(unittest.TestCase):
         self.assertNotIn("production_reading", legacy)
         self.assertFalse(
             any(
-                row["type"] == reading.AGENT_MESSAGE_TYPE
+                row["type"] == reading_records.AGENT_MESSAGE_TYPE
                 for row in mark_abstention.case_ledger({"v": 5}, legacy)
             )
         )
         case = self.freeze()
         rows = mark_abstention.case_ledger({"v": 5}, case)
-        self.assertTrue(any(row["type"] == reading.AGENT_MESSAGE_TYPE for row in rows))
+        self.assertTrue(any(row["type"] == reading_records.AGENT_MESSAGE_TYPE for row in rows))
         source = case["production_reading"]
         self.assertIn("claims", mark_abstention.case_constraints({"v": 5}, case))
         self.assertNotIn("claims", mark_abstention.case_constraints({"v": 5}, legacy))
@@ -316,7 +316,7 @@ class FullProductionFreezeTest(unittest.TestCase):
         row = {"harness": "claude", "sid": "synthetic-session", "state": "idle"}
         self.assertEqual(
             ("", "idle-unknown"),
-            reading.eligibility(
+            reading_ledger.eligibility(
                 row,
                 latest_revision_at=self.start,
                 now=self.start + 30,
@@ -347,7 +347,9 @@ class FullProductionFreezeTest(unittest.TestCase):
         self.assertEqual([], mark_abstention.content_refusal(self.config, case, str(self.path)))
         altered = json.loads(json.dumps(case))
         altered["producer_facts"] = [
-            f for f in altered["producer_facts"] if f.get("type") != reading.AGENT_MESSAGE_TYPE
+            f
+            for f in altered["producer_facts"]
+            if f.get("type") != reading_records.AGENT_MESSAGE_TYPE
         ]
         self.assertIn(
             "agent-facts-unconfirmed",
@@ -404,7 +406,9 @@ class FullProductionFreezeTest(unittest.TestCase):
             read_lines=True,
             read_agent_words=True,
             admit_turn_stop=True,
-            tool_output=reading.ToolOutput(destination="native-dry", label="native dry", tails={}),
+            tool_output=reading_records.ToolOutput(
+                destination="native-dry", label="native dry", tails={}
+            ),
             person_source_lookup=mark_abstention.native_case_person_lookup(case, **kwargs),
             final_source_lookup=mark_abstention.native_case_final_lookup(case, **kwargs),
         )

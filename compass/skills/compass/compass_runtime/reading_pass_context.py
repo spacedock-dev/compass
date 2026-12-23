@@ -8,7 +8,7 @@ import math
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from . import reading, reading_goal_proof
+from . import reading_goal_proof, reading_records, reading_wording
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -92,8 +92,8 @@ def _provenance(value: Any, lines: Sequence[str]) -> bool:
         return False
     rows = value["lines"]
     if (
-        value["goal_source"] not in {"typed", *reading.PROMPT_SOURCES}
-        or value["goal_status"] not in reading.COVERAGE_GOAL_SOURCES
+        value["goal_source"] not in {"typed", *reading_records.PROMPT_SOURCES}
+        or value["goal_status"] not in reading_records.COVERAGE_GOAL_SOURCES
         or not all(_time(value[key], nullable=True) for key in ("goal_source_at", "goal_saved_at"))
         or not isinstance(rows, list)
         or len(rows) != len(lines)
@@ -102,7 +102,7 @@ def _provenance(value: Any, lines: Sequence[str]) -> bool:
     for index, row in enumerate(rows, 1):
         if (
             not _object(row, {"id", "source", "source_id", "requested_at"})
-            or row["id"] != reading.outcome_line(index)
+            or row["id"] != reading_records.outcome_line(index)
             or row["source"] not in {"typed", "entry"}
             or not _time(row["requested_at"], nullable=True)
             or (row["source_id"] is not None and not _id(row["source_id"]))
@@ -123,7 +123,11 @@ def _window(value: Any) -> bool:
         and _time(value["end"], nullable=True)
         and _time(value["open_call_at"], nullable=True)
         and value["scope"]
-        in {reading.SCOPE_FINAL, reading.SCOPE_LAST_TURN, reading.SCOPE_MID_FLIGHT}
+        in {
+            reading_wording.SCOPE_FINAL,
+            reading_wording.SCOPE_LAST_TURN,
+            reading_wording.SCOPE_MID_FLIGHT,
+        }
         and value["end_kind"]
         in {"session-end", "turn-stop", "running", "unobservable", "idle-unknown"}
     )
@@ -177,7 +181,7 @@ def freeze(
     try:
         valid = (
             isinstance(goal, str)
-            and len(lines) <= reading.MAX_OUTCOME_LINES
+            and len(lines) <= reading_records.MAX_OUTCOME_LINES
             and all(isinstance(line, str) for line in lines)
             and _object(metadata, _SECTIONS)
             and _object(metadata["revision"], {"number", "at"})
@@ -240,13 +244,13 @@ def intent(goal: str, lines: Sequence[str], context: Frozen | None = None) -> di
     return value
 
 
-def safety_floor(floor: reading.Selection) -> dict[str, Any]:
+def safety_floor(floor: reading_records.Selection) -> dict[str, Any]:
     """Copy the existing full-scope Selection's safety metadata, without inferring coverage."""
     rows = {
         row["id"]: row for row in (*floor.entries, *floor.unread_checks, *floor.unread_failures)
     }
 
-    def refs(entries: Sequence[reading.LedgerEntry]) -> list[list[Any]]:
+    def refs(entries: Sequence[reading_records.LedgerEntry]) -> list[list[Any]]:
         return [[row["id"], row["at"]] for row in entries]
 
     expected = {
@@ -274,14 +278,20 @@ def safety_floor(floor: reading.Selection) -> dict[str, Any]:
             ]
             for row in rows.values()
             if row.get("subject")
-            in {reading.CHECK_SUBJECT, reading.CI_SUBJECT, reading.CI_CHECK_SUBJECT}
+            in {
+                reading_records.CHECK_SUBJECT,
+                reading_records.CI_SUBJECT,
+                reading_records.CI_CHECK_SUBJECT,
+            }
         ],
-        writes=refs([row for row in rows.values() if row.get("subject") == reading.WRITE_SUBJECT]),
+        writes=refs(
+            [row for row in rows.values() if row.get("subject") == reading_records.WRITE_SUBJECT]
+        ),
     )
     return expected
 
 
-def require_safety(context: Frozen, floor: reading.Selection) -> None:
+def require_safety(context: Frozen, floor: reading_records.Selection) -> None:
     """The final caller cannot silently weaken the safety floor carried by every map."""
     expected = safety_floor(floor)
     actual = context.value()["safety"]

@@ -10,7 +10,7 @@ import type { WorkEntry } from '../intent/work';
 
 /* A created pull request or a launched skill shows something done and has no result to fail: the page's
    shape contract lets a reading cite either as consistent inside the window and as nothing else, the same as
-   `reading.check_supports`
+   `reading_rules.check_supports`
    ([DEC-23](../../../docs/design-reading-a-session.md#amended-2026-10-23-owner-pr-and-skill-facts)). */
 const entry = (subject: string, at: unknown): WorkEntry =>
   ({

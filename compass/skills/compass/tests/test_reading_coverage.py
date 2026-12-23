@@ -20,6 +20,9 @@ from compass_runtime import (
     observer,
     press_checks,
     reading,
+    reading_ledger,
+    reading_prompt,
+    reading_records,
     records,
     semantic_facts,
     transcript_words,
@@ -43,10 +46,10 @@ class ThePressMeasuresTheMessageTail(checks.ClaudeChecksTestCase):
         self.assertEqual(1, scan["shell_calls"])
         for admitted in (True, False):
             with self.subTest(admitted=admitted):
-                ledger = reading.build_ledger(
+                ledger = reading_ledger.build_ledger(
                     facts, "claude", checks.SHORT, tool_output={} if admitted else None
                 )
-                text = reading.cutoff_text(
+                text = reading_prompt.cutoff_text(
                     ledger, len(ledger), checks.START.timestamp() + 40, coverage=scan
                 )
                 self.assertIn("Of 1 command read, 1 showed a result and 0 did not.", text)
@@ -230,7 +233,7 @@ class ThePressMeasuresTheMessageTail(checks.ClaudeChecksTestCase):
 
 class TheCutoffNamesKindsAndOmissions(unittest.TestCase):
     def test_a_starved_prompt_still_names_tail_loss_and_omitted_checks(self) -> None:
-        text = reading.cutoff_text(
+        text = reading_prompt.cutoff_text(
             (),
             2,
             producer.NOW,
@@ -264,7 +267,7 @@ class TheCutoffNamesKindsAndOmissions(unittest.TestCase):
             producer.entry(id="said", type="agent_message"),
             producer.person_entry(),
         )
-        text = reading.cutoff_text(rows, len(rows), producer.NOW)
+        text = reading_prompt.cutoff_text(rows, len(rows), producer.NOW)
         self.assertIn("1 message from the agent", text)
         for words in (
             "1 passed check",
@@ -278,7 +281,7 @@ class TheCutoffNamesKindsAndOmissions(unittest.TestCase):
 
     def test_a_partial_tail_names_the_missing_interval_instead_of_a_false_total(self) -> None:
         rows = (producer.entry(type="agent_message", at=producer.NOW - 60),)
-        text = reading.cutoff_text(
+        text = reading_prompt.cutoff_text(
             rows,
             1,
             producer.NOW,
@@ -290,7 +293,7 @@ class TheCutoffNamesKindsAndOmissions(unittest.TestCase):
         self.assertNotIn("of the 1 entry after your intent", text)
 
     def test_listing_omissions_are_the_window_count_not_the_session_wide_more(self) -> None:
-        text = reading.cutoff_text(
+        text = reading_prompt.cutoff_text(
             (producer.entry(),), 1, producer.NOW, coverage={"unlisted": 3, "unread_checks": 2}
         )
         self.assertIn("3 passes or writes in the window", text)
@@ -320,7 +323,7 @@ class TheCutoffNamesKindsAndOmissions(unittest.TestCase):
             producer.entry(id="said", type="agent_message", at=producer.NOW - 60),
             producer.derived_entry(at=producer.NOW - 60),
         )
-        text = reading.cutoff_text(
+        text = reading_prompt.cutoff_text(
             rows,
             5000,
             producer.NOW,
@@ -341,7 +344,7 @@ class TheCutoffNamesKindsAndOmissions(unittest.TestCase):
         text += reading._goal_note(adopted=True, source=None, goal="Saved excerpt", whole=False)
         # The longest note `produce` appends after it, for a final reply that stayed an excerpt.
         text += max(reading._FINAL_NOTES.values(), key=len)
-        self.assertLessEqual(len(text), reading.CUTOFF_CAP_CHARS)
+        self.assertLessEqual(len(text), reading_records.CUTOFF_CAP_CHARS)
         for words in (
             "message tail",
             "earlier",
@@ -403,7 +406,7 @@ class TheReadingCarriesMeasuredCoverage(producer.AClaudeCodeReadingProducer):
                     "at": 50.0,
                     "goal": goal,
                     "output": "Tests pass",
-                    "goal_source": reading.SESSION_GOAL,
+                    "goal_source": reading_records.SESSION_GOAL,
                     "goal_source_at": 40.0,
                 }
             ],
@@ -428,7 +431,7 @@ class TheReadingCarriesMeasuredCoverage(producer.AClaudeCodeReadingProducer):
         self.assertEqual("excerpt", self._session_goal_coverage("A long condition cut here\u2026"))
 
     def test_unlisted_work_after_the_stop_is_not_counted_inside_the_read_window(self) -> None:
-        output = reading.ToolOutput(
+        output = reading_records.ToolOutput(
             destination="local",
             label="Local reader",
             passes_and_writes=(("inside", "inside.py", 90.0), ("later", "later.py", 110.0)),
@@ -468,7 +471,7 @@ class TheReadingCarriesMeasuredCoverage(producer.AClaudeCodeReadingProducer):
         self.assertEqual(self.prompts[0], self.prompts[1])
 
     def test_unlisted_counts_only_passes_and_writes_inside_the_read_window(self) -> None:
-        output = reading.ToolOutput(
+        output = reading_records.ToolOutput(
             destination="local",
             label="Local reader",
             passes_and_writes=(("old", "old.py", 40.0), ("new", "new.py", 110.0)),
@@ -567,12 +570,12 @@ class TheReadingCarriesMeasuredCoverage(producer.AClaudeCodeReadingProducer):
             final_source_lookup=lambda _wanted: {"outcome": "source-moved"},
             record_coverage_lookup=lambda: {"tail_truncated": True, "tail_start": 100.0},
             goal_source_lookup=list,
-            tool_output=reading.ToolOutput(
+            tool_output=reading_records.ToolOutput(
                 destination="", label="Named reading model", allowed=False
             ),
         )
         assert got is not None
-        self.assertLessEqual(len(got["cutoff"]), reading.CUTOFF_CAP_CHARS)
+        self.assertLessEqual(len(got["cutoff"]), reading_records.CUTOFF_CAP_CHARS)
         self.assertIn("message tail", got["cutoff"])
         self.assertIn(reading.GOAL_SOURCE_GONE.strip(), got["cutoff"])
         self.assertIn("tool output was not allowed", got["cutoff"])
@@ -629,10 +632,10 @@ class TheCutoffCountsTheCommandsItNeverSaw(producer.AClaudeCodeReadingProducer):
         source = {"sources": {"work": {"tool_reports": [scan]}}}
         expected = {"other_commands": 1, "read_only_commands": 1, "commands_floor": True}
         self.assertEqual(expected, press_checks.command_counts_of(source, "claude", "s1"))
-        self.assertEqual(expected, reading._counted(lambda: dict(scan, commands_floor=True)))
+        self.assertEqual(expected, reading_prompt._counted(lambda: dict(scan, commands_floor=True)))
         self.assertEqual(
             {},
-            reading._counted(
+            reading_prompt._counted(
                 lambda: {"work_commands": 0, "work_results": 0, "commands_floor": True}
             ),
         )
@@ -700,7 +703,7 @@ class TheCutoffCountsTheCommandsItNeverSaw(producer.AClaudeCodeReadingProducer):
                     "Of 2 commands read in the portion scanned, 1 showed a result and 1 did not.",
                     got["cutoff"],
                 )
-                self.assertIsNotNone(reading.validate_coverage(got["coverage"]))
+                self.assertIsNotNone(reading_records.validate_coverage(got["coverage"]))
                 self.assertNotIn("other_commands", got["coverage"])
 
     def test_seven_other_commands_are_named_and_split_by_whether_they_were_read_only(self) -> None:
@@ -769,7 +772,7 @@ class TheCutoffCountsTheCommandsItNeverSaw(producer.AClaudeCodeReadingProducer):
             lambda: {"other_commands": 1, "read_only_commands": 0, "commands_floor": True}
         )
         self.assertIn("at least 1 other command, none known to be read-only;", none["cutoff"])
-        self.assertLessEqual(len(got["cutoff"]), reading.CUTOFF_CAP_CHARS)
+        self.assertLessEqual(len(got["cutoff"]), reading_records.CUTOFF_CAP_CHARS)
 
     def test_a_whole_count_carries_no_floor_key(self) -> None:
         got = self._read(lambda: {"other_commands": 7, "read_only_commands": 4})
@@ -816,7 +819,7 @@ class CoverageAcceptsBothShapesAndRefusesAMalformedCount(unittest.TestCase):
     }
 
     def test_the_reader_gets_only_a_matched_possible_share_on_both_surfaces(self) -> None:
-        for validate in (reading.validate_coverage, drift_view.reading_coverage):
+        for validate in (reading_records.validate_coverage, drift_view.reading_coverage):
             both = {
                 **self.OLD,
                 "other_commands": 4,
@@ -851,25 +854,27 @@ class CoverageAcceptsBothShapesAndRefusesAMalformedCount(unittest.TestCase):
                 self.assertIsNone(drift_view.reading_coverage(invalid))
 
     def test_an_older_reading_still_validates_and_gains_no_counts(self) -> None:
-        self.assertEqual(self.OLD, reading.validate_coverage(dict(self.OLD)))
+        self.assertEqual(self.OLD, reading_records.validate_coverage(dict(self.OLD)))
 
     def test_a_newer_reading_validates_with_both_counts(self) -> None:
         new = {**self.OLD, "other_commands": 7, "read_only_commands": 4}
-        self.assertEqual(new, reading.validate_coverage(dict(new)))
+        self.assertEqual(new, reading_records.validate_coverage(dict(new)))
 
     def test_a_floor_validates_only_beside_both_counts_and_only_as_true(self) -> None:
         floor = {**self.OLD, "other_commands": 7, "read_only_commands": 4, "commands_floor": True}
-        self.assertEqual(floor, reading.validate_coverage(dict(floor)))
+        self.assertEqual(floor, reading_records.validate_coverage(dict(floor)))
         for patch in (
             {"commands_floor": False},
             {"commands_floor": 1},
             {"commands_floor": None},
         ):
             with self.subTest(patch=patch):
-                self.assertIsNone(reading.validate_coverage({**floor, **patch}))
-        self.assertIsNone(reading.validate_coverage({**self.OLD, "commands_floor": True}))
+                self.assertIsNone(reading_records.validate_coverage({**floor, **patch}))
+        self.assertIsNone(reading_records.validate_coverage({**self.OLD, "commands_floor": True}))
         self.assertIsNone(
-            reading.validate_coverage({**self.OLD, "other_commands": 7, "commands_floor": True})
+            reading_records.validate_coverage(
+                {**self.OLD, "other_commands": 7, "commands_floor": True}
+            )
         )
 
     def test_a_malformed_or_lone_count_is_refused_not_read_as_zero(self) -> None:
@@ -884,7 +889,7 @@ class CoverageAcceptsBothShapesAndRefusesAMalformedCount(unittest.TestCase):
             {"other_commands": 3, "read_only_commands": 4},
         ):
             with self.subTest(patch=patch):
-                self.assertIsNone(reading.validate_coverage({**self.OLD, **patch}))
+                self.assertIsNone(reading_records.validate_coverage({**self.OLD, **patch}))
 
 
 class TheCutoffSaysWhichHelpersRecordsWereRead(producer.AClaudeCodeReadingProducer):
@@ -1002,7 +1007,7 @@ class TheCutoffSaysWhichHelpersRecordsWereRead(producer.AClaudeCodeReadingProduc
 
     def test_the_helper_counts_leave_the_stored_coverage_as_it_was(self) -> None:
         got = self._read(lambda: {"subagent_transcripts": 6, "subagent_transcripts_unread": 2})
-        self.assertEqual(set(reading.COVERAGE_KEYS), set(got["coverage"]))
+        self.assertEqual(set(reading_records.COVERAGE_KEYS), set(got["coverage"]))
 
     def test_the_http_reading_takes_the_helper_counts_from_this_sessions_scan(self) -> None:
         scans = [
@@ -1049,7 +1054,7 @@ class TheCutoffSaysWhichHelpersRecordsWereRead(producer.AClaudeCodeReadingProduc
         annotation_store.annotate(config, state, "claude", "s1", goal="Keep retry", now=50.0)
         assessment = self._read(dict)
         for read, unread in ((most, most), (0, most), (most, 0)):
-            text = reading.cutoff_text(
+            text = reading_prompt.cutoff_text(
                 rows,
                 5000,
                 producer.NOW,
@@ -1085,11 +1090,15 @@ class TheCutoffSaysWhichHelpersRecordsWereRead(producer.AClaudeCodeReadingProduc
             )
             with self.subTest(read=read, unread=unread):
                 self.assertIn("showed a result", text)
-                self.assertLessEqual(len(text.encode()), reading.CUTOFF_CAP_CHARS)
+                self.assertLessEqual(len(text.encode()), reading_records.CUTOFF_CAP_CHARS)
                 self.assertIn("helper", text)
                 assessment["cutoff"] = text
                 annotation_store.record_reading(
-                    config, state, "claude", "s1", assessment=cast("reading.Assessment", assessment)
+                    config,
+                    state,
+                    "claude",
+                    "s1",
+                    assessment=cast("reading_records.Assessment", assessment),
                 )
                 (saved,) = annotation_store.load(config)
                 self.assertEqual(text, saved["assessment"]["cutoff"])
@@ -1134,7 +1143,7 @@ class HelpersThatRanBeforeTheWindowAreNotInItsCounts(subagents.SubagentChecksTes
             stamp_text="read",
             model=model,
             read_agent_words=True,
-            tool_output=reading.ToolOutput(destination="local", label="Local reader"),
+            tool_output=reading_records.ToolOutput(destination="local", label="Local reader"),
             helper_counts_lookup=lambda: http_api._helper_counts_of(
                 context, "claude", checks.SHORT
             ),
@@ -1154,7 +1163,7 @@ class TheCutoffSaysACommandsOwnResultIsNotShown(unittest.TestCase):
             producer.entry(id=str(n), type="tool_report", subject=subject, result=result)
             for n, (subject, result) in enumerate(pairs)
         )
-        return reading.cutoff_text(rows, len(rows), producer.NOW)
+        return reading_prompt.cutoff_text(rows, len(rows), producer.NOW)
 
     def test_ninety_commands_read_as_ones_whose_own_result_the_record_does_not_show(self) -> None:
         text = self._mix(*(("command", "not-recorded"),) * 90, ("command", "passed"))

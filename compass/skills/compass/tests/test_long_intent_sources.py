@@ -18,7 +18,7 @@ from compass_runtime import (
     http_api,
     message_events,
     observer,
-    reading,
+    reading_ledger,
     record_pages,
     semantic_facts,
     transcript_words,
@@ -425,7 +425,7 @@ class LongIntentSourcesTest(_LongIntentSourcesCase):
             )
         source = min(facts, key=lambda fact: fact["at"])
         self.assertIsNone(
-            reading.line_request_binding(
+            reading_ledger.line_request_binding(
                 facts,
                 source_id=source["fact_id"],
                 text=source["reader_words"],

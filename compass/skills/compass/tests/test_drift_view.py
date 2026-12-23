@@ -25,7 +25,7 @@ from compass_runtime import (
     frozen_facts,
     levels,
     message_events,
-    reading,
+    reading_wording,
     record_pages,
     row_progress,
     terminal_reading,
@@ -321,15 +321,15 @@ class TheServedViewWithholdsWhatThePageWithholdsTest(unittest.TestCase):
         check = dict(fact, fact_id="test", subject="check", summary="pytest")
         entries = drift_evidence.work_entries(session, {"facts": [fact, check]})
         for key, cites, why, kept, unloaded in (
-            ("goal", ["read"], reading.WHY_CHECK_DOES_NOT_SHOW_IT, (), 0),
+            ("goal", ["read"], reading_wording.WHY_CHECK_DOES_NOT_SHOW_IT, (), 0),
             ("line_1", ["read", "test"], "", ("test",), 0),
-            ("goal", ["missing"], reading.WHY_UNCITED, (), 1),
+            ("goal", ["missing"], reading_wording.WHY_UNCITED, (), 1),
         ):
             with self.subTest(cites=cites):
                 row = drift_view.criterion(
                     key,
                     "Tests pass",
-                    {"result": reading.RESULT_CONSISTENT, "cites": cites},
+                    {"result": reading_wording.RESULT_CONSISTENT, "cites": cites},
                     entries,
                     limit=False,
                     unsettled=False,
@@ -358,13 +358,13 @@ class TheServedViewWithholdsWhatThePageWithholdsTest(unittest.TestCase):
             }
         )
         case["session"]["annotation_assessment"]["criteria"]["claims"] = {
-            "result": reading.RESULT_CONSISTENT,
+            "result": reading_wording.RESULT_CONSISTENT,
             "detail": "Tests passed.",
             "cites": ["m1", "h"],
             "clause": "",
         }
         claims = next(line for line in view(case)["lines"] if line["key"] == "claims")
-        self.assertEqual(reading.RESULT_UNVERIFIABLE, claims["result"])
+        self.assertEqual(reading_wording.RESULT_UNVERIFIABLE, claims["result"])
 
     def test_a_terminal_reader_sees_a_helper_return_only_in_its_window(self) -> None:
         case = self.case()
@@ -373,15 +373,15 @@ class TheServedViewWithholdsWhatThePageWithholdsTest(unittest.TestCase):
             type="tool_report", subject="helper", at=50, result_at=150, summary="The helper ran."
         )
         goal = case["session"]["annotation_assessment"]["criteria"]["goal"]
-        goal.update(result=reading.RESULT_CONSISTENT, detail="The helper ran.")
+        goal.update(result=reading_wording.RESULT_CONSISTENT, detail="The helper ran.")
         (analysis,) = case["context"]["sources"]["work"]["analysis_levels"]
         analysis.update(level="none_or_low", reasons=["floor-met"])
         (entry,) = drift_evidence.work_entries(case["session"], {"facts": [fact]})
         self.assertFalse(entry.work)
-        self.assertFalse(drift_view.check_supports(entry, reading.RESULT_CONSISTENT, 100))
+        self.assertFalse(drift_view.check_supports(entry, reading_wording.RESULT_CONSISTENT, 100))
         fact["type"] = "agent_message"
         (message,) = drift_evidence.work_entries(case["session"], {"facts": [fact]})
-        self.assertFalse(drift_view.check_supports(message, reading.RESULT_CONSISTENT, 100))
+        self.assertFalse(drift_view.check_supports(message, reading_wording.RESULT_CONSISTENT, 100))
         fact["type"] = "tool_report"
         for end in (150, None, 99):
             fact["result_at"] = end
@@ -404,14 +404,16 @@ class TheServedViewWithholdsWhatThePageWithholdsTest(unittest.TestCase):
         row = drift_view.criterion(
             "line_1",
             clause,
-            {"result": reading.RESULT_CONSISTENT, "cites": ["a"]},
+            {"result": reading_wording.RESULT_CONSISTENT, "cites": ["a"]},
             entries,
             limit=False,
             unsettled=False,
             window_start=100,
         )
         self.assertEqual(
-            (reading.RESULT_CONSISTENT, ("a",)) if expected else (reading.RESULT_UNVERIFIABLE, ()),
+            (reading_wording.RESULT_CONSISTENT, ("a",))
+            if expected
+            else (reading_wording.RESULT_UNVERIFIABLE, ()),
             (row.result, row.cited_ids),
         )
 
@@ -442,14 +444,15 @@ class TheServedViewWithholdsWhatThePageWithholdsTest(unittest.TestCase):
                 row = drift_view.criterion(
                     "line_1",
                     "Write the file",
-                    {"result": reading.RESULT_CONSISTENT, "cites": [fact["fact_id"]]},
+                    {"result": reading_wording.RESULT_CONSISTENT, "cites": [fact["fact_id"]]},
                     entries,
                     limit=False,
                     unsettled=False,
                     window_start=SAVE,
                 )
                 self.assertEqual(
-                    (reading.RESULT_CONSISTENT, (fact["fact_id"],)), (row.result, row.cited_ids)
+                    (reading_wording.RESULT_CONSISTENT, (fact["fact_id"],)),
+                    (row.result, row.cited_ids),
                 )
 
     def test_the_terminal_reader_gets_no_citation_for_a_check_that_cannot_fail(self) -> None:
@@ -490,7 +493,8 @@ class TheServedViewWithholdsWhatThePageWithholdsTest(unittest.TestCase):
                 (entry,) = drift_evidence.work_entries(session, {"facts": [fact]})
                 self.assertEqual(expected, entry.work)
                 self.assertEqual(
-                    expected, drift_view.check_supports(entry, reading.RESULT_CONSISTENT, 100)
+                    expected,
+                    drift_view.check_supports(entry, reading_wording.RESULT_CONSISTENT, 100),
                 )
 
     def test_the_reader_keeps_a_verified_creation_after_a_later_write(self) -> None:
@@ -506,7 +510,7 @@ class TheServedViewWithholdsWhatThePageWithholdsTest(unittest.TestCase):
             "before_last_change": True,
         }
         (entry,) = drift_evidence.work_entries(session, {"facts": [fact]})
-        self.assertTrue(drift_view.check_supports(entry, reading.RESULT_CONSISTENT, 100))
+        self.assertTrue(drift_view.check_supports(entry, reading_wording.RESULT_CONSISTENT, 100))
 
     def test_the_reader_gets_a_step_that_fits_the_goal_and_record(self) -> None:
         for example in json.loads((FIXTURES / "goal-steps.json").read_text(encoding="utf-8")):
@@ -523,9 +527,9 @@ class TheServedViewWithholdsWhatThePageWithholdsTest(unittest.TestCase):
                 }
                 goal = raw["criteria"]["goal"]
                 goal.update(
-                    result=reading.RESULT_CONSISTENT
+                    result=reading_wording.RESULT_CONSISTENT
                     if example["cites"]
-                    else reading.RESULT_UNVERIFIABLE,
+                    else reading_wording.RESULT_UNVERIFIABLE,
                     cites=example["cites"],
                     detail="",
                 )
@@ -593,7 +597,7 @@ class TheServedViewWithholdsWhatThePageWithholdsTest(unittest.TestCase):
         raw = session["annotation_assessment"]
         raw.update(scope="final")
         raw["criteria"]["goal"].update(
-            result=reading.RESULT_CONSISTENT,
+            result=reading_wording.RESULT_CONSISTENT,
             cites=["u", "m1"],
             detail="",
             clause=session["annotation_goal"],
@@ -630,7 +634,7 @@ class TheServedViewWithholdsWhatThePageWithholdsTest(unittest.TestCase):
         work["analysis_levels"][0].update(level=level.level, reasons=list(level.reasons))
         self.assertEqual("nameResult", view(case).get("check_step"))
         raw["criteria"]["line_1"] = {
-            "result": reading.RESULT_UNVERIFIABLE,
+            "result": reading_wording.RESULT_UNVERIFIABLE,
             "clause": "Tests pass",
             "cites": [],
         }
@@ -640,7 +644,7 @@ class TheServedViewWithholdsWhatThePageWithholdsTest(unittest.TestCase):
         case = self.case()
         session = case["session"]
         raw = session["annotation_assessment"]
-        raw["criteria"]["goal"].update(result=reading.RESULT_CONSISTENT, detail="")
+        raw["criteria"]["goal"].update(result=reading_wording.RESULT_CONSISTENT, detail="")
         work = case["context"]["sources"]["work"]
         work["analysis_levels"][0].update(level="not_enough", reasons=["line-not-shown-by-a-check"])
         work["tool_reports"] = [{"harness": "claude", "sid": "s1", "passed": 1}]
@@ -696,7 +700,7 @@ class TheServedViewWithholdsWhatThePageWithholdsTest(unittest.TestCase):
                 raw = session["annotation_assessment"]
                 raw["scope"] = "mid-flight" if change == "mid-flight" else "last-turn"
                 raw["criteria"]["goal"].update(
-                    result=reading.RESULT_NOT_REACHED, detail="Work remains."
+                    result=reading_wording.RESULT_NOT_REACHED, detail="Work remains."
                 )
                 reasons = ["outcome-not-reached"]
                 if change == "mixed":

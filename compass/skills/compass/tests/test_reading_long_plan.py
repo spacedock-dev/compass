@@ -20,10 +20,10 @@ from unittest import mock
 
 from compass_runtime import (
     analyze_capacity,
-    reading,
     reading_long_plan,
     reading_pass_types,
     reading_policy,
+    reading_records,
     reading_route,
     settings,
 )
@@ -97,8 +97,8 @@ class LongPlanTest(unittest.TestCase):
         for name, value in asdict(source.Limits()).items():
             self.assertEqual(value, limits[name])
         self.assertEqual(16 * 1024 * 1024, limits["input_bytes"])
-        self.assertEqual(reading.REPLY_CAP_BYTES, limits["reply_bytes"])
-        self.assertEqual(17 * reading.REPLY_CAP_BYTES, limits["output_bytes"])
+        self.assertEqual(reading_records.REPLY_CAP_BYTES, limits["reply_bytes"])
+        self.assertEqual(17 * reading_records.REPLY_CAP_BYTES, limits["output_bytes"])
         self.assertEqual(1800 * 1000, limits["job_ms"])
         self.assertEqual(
             min(

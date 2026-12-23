@@ -13,7 +13,16 @@ from typing import Any, cast
 from unittest import mock
 
 from compass_runtime import annotations as annotation_store
-from compass_runtime import history, http_api, reading, reading_route, transcripts
+from compass_runtime import (
+    history,
+    http_api,
+    reading_ledger,
+    reading_records,
+    reading_route,
+    reading_slot,
+    reading_wording,
+    transcripts,
+)
 from compass_runtime.state import build_runtime_state
 
 from . import test_http_api, test_reading, test_transcripts, test_unasked
@@ -125,11 +134,11 @@ class AdoptionStoreTest(unittest.TestCase):
             )
 
     def test_adopted_baseline_uses_source_time_for_final_eligibility(self) -> None:
-        effective = getattr(reading, "baseline_at", None)
+        effective = getattr(reading_records, "baseline_at", None)
         self.assertIsNotNone(effective, "adopted source clock has no eligibility path")
         assert effective is not None
         revision = {"at": 30.0, "goal_source": "first-prompt", "goal_source_at": 10.0}
-        scope, why = reading.eligibility(
+        scope, why = reading_ledger.eligibility(
             {"state": "idle", "ended_at": 20.0},
             latest_revision_at=effective(revision),
             now=100.0,
@@ -191,7 +200,7 @@ class AdoptionRouteTest(unittest.TestCase):
             mock.patch.object(
                 handler,
                 "_compose_reading",
-                return_value=(None, reading.WITHHELD_CLAUDE_LOGIN, True),
+                return_value=(None, reading_wording.WITHHELD_CLAUDE_LOGIN, True),
             ) as compose,
         ):
             handler._reading()
@@ -325,7 +334,7 @@ class APersonAnalyzesADraft(unittest.TestCase):
                 self.assertTrue(annotation_store.is_discarded(self.entry()))
                 self.assertEqual(discarded[0], self.entry(), "Keep changed the discarded words")
                 self.assertEqual([], calls, "Keep started an analysis")
-                self.assertEqual({}, reading.published_jobs(self.config))
+                self.assertEqual({}, reading_slot.published_jobs(self.config))
                 self.assertEqual([], self.route.outcomes)
 
     def test_a_persons_discard_survives_analyze_before_and_after_prompt_recollection(self) -> None:
@@ -398,7 +407,7 @@ class APersonAnalyzesADraft(unittest.TestCase):
                         (status, answer["ok"], answer["produced"], answer["adoption_refused"]),
                     )
                     self.assertEqual([], calls, "Analyze read resurrected words")
-                    self.assertEqual({}, reading.published_jobs(self.config))
+                    self.assertEqual({}, reading_slot.published_jobs(self.config))
 
     def test_a_person_can_analyze_a_draft_without_losing_saved_outcome_lines(self) -> None:
         annotation_store.annotate(

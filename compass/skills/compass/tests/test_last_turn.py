@@ -21,7 +21,17 @@ from typing import Any, cast
 from unittest import mock
 
 from compass_runtime import annotations as annotation_store
-from compass_runtime import departures, reading, reading_route, unasked
+from compass_runtime import (
+    departures,
+    reading,
+    reading_ledger,
+    reading_records,
+    reading_route,
+    reading_rules,
+    reading_verdict,
+    reading_wording,
+    unasked,
+)
 from compass_runtime import sessions as runtime_sessions
 from compass_runtime.config import RuntimeConfig, build_runtime_config
 from compass_runtime.state import build_runtime_state
@@ -92,7 +102,7 @@ def _check(at: float, result: str = "failed", **over: Any) -> dict[str, Any]:
     }
 
 
-ADMITTED = reading.ToolOutput(destination="Anthropic", label="Claude Code", tails={})
+ADMITTED = reading_records.ToolOutput(destination="Anthropic", label="Claude Code", tails={})
 
 
 class _Config:
@@ -115,13 +125,14 @@ class ASessionWaitingAtItsPromptIsReadWhenYouPressTest(unittest.TestCase):
             "settle_sec": SETTLE,
         }
         arguments.update(over)
-        return reading.eligibility(row, **arguments)
+        return reading_ledger.eligibility(row, **arguments)
 
     def test_a_reader_who_presses_on_a_session_waiting_at_its_prompt_gets_its_last_turn_read(
         self,
     ) -> None:
         self.assertEqual(
-            (reading.SCOPE_LAST_TURN, ""), self.eligibility(_waiting(), admit_turn_stop=True)
+            (reading_wording.SCOPE_LAST_TURN, ""),
+            self.eligibility(_waiting(), admit_turn_stop=True),
         )
 
     def test_a_goal_typed_after_the_turn_stopped_does_not_withhold_the_reading(self) -> None:
@@ -130,10 +141,10 @@ class ASessionWaitingAtItsPromptIsReadWhenYouPressTest(unittest.TestCase):
                 scope, withheld = self.eligibility(
                     _waiting(), latest_revision_at=typed, admit_turn_stop=True
                 )
-                self.assertEqual((reading.SCOPE_LAST_TURN, ""), (scope, withheld))
+                self.assertEqual((reading_wording.SCOPE_LAST_TURN, ""), (scope, withheld))
 
     def test_nobody_who_did_not_press_gets_a_reading_of_a_turn_stop(self) -> None:
-        self.assertEqual(("", reading.WITHHELD_TURN_STOP), self.eligibility(_waiting()))
+        self.assertEqual(("", reading_wording.WITHHELD_TURN_STOP), self.eligibility(_waiting()))
 
     def test_a_reader_pressing_the_moment_the_turn_stopped_is_asked_to_wait_a_few_seconds(
         self,
@@ -141,12 +152,12 @@ class ASessionWaitingAtItsPromptIsReadWhenYouPressTest(unittest.TestCase):
         scope, withheld = self.eligibility(
             _waiting(), now=STOP + SETTLE - 0.001, admit_turn_stop=True
         )
-        self.assertEqual(("", reading.WITHHELD_STOP_SETTLING), (scope, withheld))
-        sentence = reading.WITHHELD[withheld]
+        self.assertEqual(("", reading_wording.WITHHELD_STOP_SETTLING), (scope, withheld))
+        sentence = reading_wording.WITHHELD[withheld]
         self.assertIn("turn", sentence)
         self.assertNotIn("ended", sentence)
         self.assertEqual(
-            (reading.SCOPE_LAST_TURN, ""),
+            (reading_wording.SCOPE_LAST_TURN, ""),
             self.eligibility(_waiting(), now=STOP + SETTLE, admit_turn_stop=True),
         )
 
@@ -155,36 +166,36 @@ class ASessionWaitingAtItsPromptIsReadWhenYouPressTest(unittest.TestCase):
             with self.subTest(now=now):
                 scope, withheld = self.eligibility(_waiting(), now=now, admit_turn_stop=True)
                 self.assertEqual("", scope)
-                self.assertIn(withheld, reading.WITHHELD)
+                self.assertIn(withheld, reading_wording.WITHHELD)
 
     def test_a_stop_that_is_not_a_moment_is_not_read_as_a_turn_stop(self) -> None:
         for stop in ("1800000000", True, float("nan"), 0, -1.0):
             with self.subTest(stop=stop):
                 row = {**_waiting(), "finished_at": stop}
                 scope, withheld = self.eligibility(row, admit_turn_stop=True)
-                self.assertNotEqual(reading.SCOPE_LAST_TURN, scope)
+                self.assertNotEqual(reading_wording.SCOPE_LAST_TURN, scope)
                 # No stop, so the press reads the idle session up to its last recorded entry,
                 # never final (owner, 2026-10-20).
-                self.assertEqual((reading.SCOPE_MID_FLIGHT, ""), (scope, withheld))
+                self.assertEqual((reading_wording.SCOPE_MID_FLIGHT, ""), (scope, withheld))
                 self.assertEqual(
-                    reading.SCOPE_TEXT_MID_FLIGHT_IDLE, reading._scope_text(scope, row)
+                    reading_wording.SCOPE_TEXT_MID_FLIGHT_IDLE, reading._scope_text(scope, row)
                 )
 
     def test_words_typed_after_a_session_ended_are_still_withheld_when_you_press(self) -> None:
         ended = {**_waiting(), "ended_at": STOP}
         self.assertEqual(
-            ("", reading.WITHHELD_REVISION_AFTER_END),
+            ("", reading_wording.WITHHELD_REVISION_AFTER_END),
             self.eligibility(ended, latest_revision_at=STOP + 60.0, admit_turn_stop=True),
         )
 
     def test_the_reading_says_it_covers_the_last_turn_and_not_how_the_session_ended(
         self,
     ) -> None:
-        text = reading.SCOPE_TEXT[reading.SCOPE_LAST_TURN]
+        text = reading_wording.SCOPE_TEXT[reading_wording.SCOPE_LAST_TURN]
         self.assertIn("through the last turn", text)
         self.assertIn("not a reading of how the session ended", text)
-        self.assertNotIn(text, set(reading.WITHHELD.values()))
-        self.assertNotEqual(text, reading.SCOPE_TEXT[reading.SCOPE_FINAL])
+        self.assertNotIn(text, set(reading_wording.WITHHELD.values()))
+        self.assertNotEqual(text, reading_wording.SCOPE_TEXT[reading_wording.SCOPE_FINAL])
 
 
 # ------------------------------------------------------------------------ where the window opens
@@ -195,17 +206,18 @@ class YourTypedWordsReadWorkFromYourLatestMessageTest(unittest.TestCase):
 
     def test_the_window_opens_at_your_latest_message_before_you_saved(self) -> None:
         facts = [_message("m1", PROMPT - 900.0), _message("m2", PROMPT), _message("m3", SAVE + 5)]
-        self.assertEqual(PROMPT, reading.typed_window_start(facts, "claude", "s1", SAVE))
+        self.assertEqual(PROMPT, reading_records.typed_window_start(facts, "claude", "s1", SAVE))
 
     def test_a_message_sent_at_the_moment_you_saved_opens_the_window_there(self) -> None:
         self.assertEqual(
-            SAVE, reading.typed_window_start([_message("m1", SAVE)], "claude", "s1", SAVE)
+            SAVE, reading_records.typed_window_start([_message("m1", SAVE)], "claude", "s1", SAVE)
         )
 
     def test_with_no_message_of_yours_before_the_save_the_window_opens_at_the_save(self) -> None:
-        self.assertEqual(SAVE, reading.typed_window_start([], "claude", "s1", SAVE))
+        self.assertEqual(SAVE, reading_records.typed_window_start([], "claude", "s1", SAVE))
         self.assertEqual(
-            SAVE, reading.typed_window_start([_message("m1", SAVE + 1)], "claude", "s1", SAVE)
+            SAVE,
+            reading_records.typed_window_start([_message("m1", SAVE + 1)], "claude", "s1", SAVE),
         )
 
     def test_only_your_own_messages_in_this_session_move_the_window(self) -> None:
@@ -222,18 +234,18 @@ class YourTypedWordsReadWorkFromYourLatestMessageTest(unittest.TestCase):
             _message("z4", True),
             _message("m1", PROMPT),
         ]
-        self.assertEqual(PROMPT, reading.typed_window_start(facts, "claude", "s1", SAVE))
+        self.assertEqual(PROMPT, reading_records.typed_window_start(facts, "claude", "s1", SAVE))
 
 
 class TheWindowARevisionOpensTest(unittest.TestCase):
-    """`reading.window_start`: the stored start, or the save time a build without it used."""
+    """`reading_records.window_start`: the stored start, or the save time a build without it used."""
 
     def test_a_revision_that_stored_its_window_opens_there(self) -> None:
         revision = {"n": 1, "at": SAVE, "goal": "g", "window_start": PROMPT}
-        self.assertEqual(PROMPT, reading.window_start(revision))
+        self.assertEqual(PROMPT, reading_records.window_start(revision))
 
     def test_a_revision_saved_before_window_starts_existed_opens_at_its_save(self) -> None:
-        self.assertEqual(SAVE, reading.window_start({"n": 1, "at": SAVE, "goal": "g"}))
+        self.assertEqual(SAVE, reading_records.window_start({"n": 1, "at": SAVE, "goal": "g"}))
 
     def test_adopted_words_saved_before_window_starts_existed_open_at_their_prompt(self) -> None:
         revision = {
@@ -243,11 +255,11 @@ class TheWindowARevisionOpensTest(unittest.TestCase):
             "goal_source": "first-prompt",
             "goal_source_at": PROMPT - 100,
         }
-        self.assertEqual(PROMPT - 100, reading.window_start(revision))
+        self.assertEqual(PROMPT - 100, reading_records.window_start(revision))
 
     def test_a_window_after_its_own_save_is_never_used(self) -> None:
         revision = {"n": 1, "at": SAVE, "goal": "g", "window_start": SAVE + 1}
-        self.assertEqual(SAVE, reading.window_start(revision))
+        self.assertEqual(SAVE, reading_records.window_start(revision))
 
 
 # --------------------------------------------------------------------------------- the producer
@@ -313,15 +325,17 @@ class YourPressOnAWaitingSessionReadsItsLastTurnTest(_PressCase):
         assessment, why, spent = self.produce([_message("m1", PROMPT), _check(PROMPT + 60)])
         self.assertEqual("", why)
         self.assertTrue(spent)
-        self.assertEqual(reading.SCOPE_LAST_TURN, assessment["scope"])
-        self.assertEqual(reading.SCOPE_TEXT[reading.SCOPE_LAST_TURN], assessment["scope_text"])
+        self.assertEqual(reading_wording.SCOPE_LAST_TURN, assessment["scope"])
+        self.assertEqual(
+            reading_wording.SCOPE_TEXT[reading_wording.SCOPE_LAST_TURN], assessment["scope_text"]
+        )
 
     def test_a_check_run_after_your_message_and_before_your_save_supports_its_verdict(
         self,
     ) -> None:
         assessment, _why, _spent = self.produce([_message("m1", PROMPT), _check(PROMPT + 60)])
         row = assessment["criteria"]["line_1"]
-        self.assertEqual(reading.RESULT_DEPARTURE, row["result"])
+        self.assertEqual(reading_wording.RESULT_DEPARTURE, row["result"])
         self.assertEqual((f"check-{int(PROMPT + 60)}",), row["cites"])
 
     def test_a_check_run_before_your_message_is_never_offered_to_the_reading(self) -> None:
@@ -332,7 +346,7 @@ class YourPressOnAWaitingSessionReadsItsLastTurnTest(_PressCase):
             [_check(PROMPT - 60), _message("m1", PROMPT)], cites=(1,)
         )
         row = assessment["criteria"]["line_1"]
-        self.assertEqual(reading.RESULT_UNVERIFIABLE, row["result"])
+        self.assertEqual(reading_wording.RESULT_UNVERIFIABLE, row["result"])
         self.assertNotIn(f"check-{int(PROMPT - 60)}", row["cites"])
         self.assertNotIn("pytest", self.prompts[0])
         self.assertIn("[1] user_message", self.prompts[0])
@@ -342,7 +356,7 @@ class YourPressOnAWaitingSessionReadsItsLastTurnTest(_PressCase):
         straddling = _check(PROMPT - 60, result_at=PROMPT + 30)
         assessment, _why, _spent = self.produce([straddling, _message("m1", PROMPT)], cites=(1,))
         row = assessment["criteria"]["line_1"]
-        self.assertEqual(reading.RESULT_DEPARTURE, row["result"])
+        self.assertEqual(reading_wording.RESULT_DEPARTURE, row["result"])
         self.assertEqual((f"check-{int(PROMPT - 60)}",), row["cites"])
 
     def test_a_revision_without_a_window_start_still_reads_work_from_its_save(self) -> None:
@@ -358,12 +372,14 @@ class YourPressOnAWaitingSessionReadsItsLastTurnTest(_PressCase):
             [_message("m1", PROMPT), _check(PROMPT + 60)], revision=legacy
         )
         self.assertIsNone(assessment)
-        self.assertEqual(reading.WITHHELD_WINDOW_EMPTY, why)
+        self.assertEqual(reading_wording.WITHHELD_WINDOW_EMPTY, why)
 
     def test_a_check_run_after_the_turn_stopped_is_not_read_into_the_last_turn(self) -> None:
         assessment, why, _spent = self.produce([_message("m1", PROMPT), _check(STOP + 10)])
         self.assertEqual("", why)
-        self.assertNotEqual(reading.RESULT_DEPARTURE, assessment["criteria"]["line_1"]["result"])
+        self.assertNotEqual(
+            reading_wording.RESULT_DEPARTURE, assessment["criteria"]["line_1"]["result"]
+        )
         self.assertNotIn("pytest", self.prompts[0])
         self.assertEqual(PROMPT, assessment["evidence_through"])
 
@@ -375,7 +391,7 @@ class YourPressOnAWaitingSessionReadsItsLastTurnTest(_PressCase):
         )
         self.assertNotIn("structured logging", self.prompts[0])
         self.assertEqual(PROMPT + 60, assessment["evidence_through"])
-        self.assertEqual(reading.SCOPE_LAST_TURN, assessment["scope"])
+        self.assertEqual(reading_wording.SCOPE_LAST_TURN, assessment["scope"])
 
     def test_a_last_turn_reading_of_a_transcript_stop_reads_the_turns_entries_and_leaves_out_only_what_came_after_it(
         self,
@@ -395,8 +411,8 @@ class YourPressOnAWaitingSessionReadsItsLastTurnTest(_PressCase):
         self.assertIn("pytest", self.prompts[0])
         self.assertNotIn("structured logging", self.prompts[0])
         self.assertEqual(PROMPT + 60, assessment["evidence_through"])
-        self.assertEqual(reading.SCOPE_LAST_TURN, assessment["scope"])
-        self.assertEqual(reading.SCOPE_TEXT_LAST_TURN_TRANSCRIPT, assessment["scope_text"])
+        self.assertEqual(reading_wording.SCOPE_LAST_TURN, assessment["scope"])
+        self.assertEqual(reading_wording.SCOPE_TEXT_LAST_TURN_TRANSCRIPT, assessment["scope_text"])
         self.assertIn("2 entries after the last observed stop", assessment["cutoff"])
 
     def test_a_hook_stop_wins_over_a_transcript_stop_and_says_so(self) -> None:
@@ -405,7 +421,9 @@ class YourPressOnAWaitingSessionReadsItsLastTurnTest(_PressCase):
             [_message("m1", PROMPT), _check(PROMPT + 60), _check(STOP + 60)], row=both
         )
         self.assertEqual(PROMPT + 60, assessment["evidence_through"])
-        self.assertEqual(reading.SCOPE_TEXT[reading.SCOPE_LAST_TURN], assessment["scope_text"])
+        self.assertEqual(
+            reading_wording.SCOPE_TEXT[reading_wording.SCOPE_LAST_TURN], assessment["scope_text"]
+        )
 
     def test_a_codex_row_carrying_a_transcript_stop_is_read_through_it_in_codexs_words(
         self,
@@ -413,35 +431,37 @@ class YourPressOnAWaitingSessionReadsItsLastTurnTest(_PressCase):
         # Owner, 2026-11-02: Codex's recorded turn finish is a transcript stop, and the stored
         # sentence names the rollout rather than Claude Code's transcript.
         codex = {**_waiting("codex"), "finished_at": None, "turn_end_at": STOP, "acquisition": None}
-        self.assertEqual((STOP, reading.STOP_TRANSCRIPT), reading.observed_stop(codex))
-        self.assertEqual("turn-stop", reading.end_kind(codex))
         self.assertEqual(
-            reading.SCOPE_TEXT_LAST_TURN_TRANSCRIPT_CODEX,
-            reading._scope_text(reading.SCOPE_LAST_TURN, codex),
+            (STOP, reading_ledger.STOP_TRANSCRIPT), reading_ledger.observed_stop(codex)
         )
-        self.assertNotIn("Claude", reading.SCOPE_TEXT_LAST_TURN_TRANSCRIPT_CODEX)
+        self.assertEqual("turn-stop", reading_ledger.end_kind(codex))
+        self.assertEqual(
+            reading_wording.SCOPE_TEXT_LAST_TURN_TRANSCRIPT_CODEX,
+            reading._scope_text(reading_wording.SCOPE_LAST_TURN, codex),
+        )
+        self.assertNotIn("Claude", reading_wording.SCOPE_TEXT_LAST_TURN_TRANSCRIPT_CODEX)
         self.assertIn(
-            reading.SCOPE_TEXT_LAST_TURN_TRANSCRIPT_CODEX,
-            reading.scope_texts(reading.SCOPE_LAST_TURN),
+            reading_wording.SCOPE_TEXT_LAST_TURN_TRANSCRIPT_CODEX,
+            reading_wording.scope_texts(reading_wording.SCOPE_LAST_TURN),
         )
 
     def test_a_forged_transcript_stop_on_a_harness_outside_the_list_is_still_not_read(self) -> None:
         other = {**_waiting("antigravity"), "finished_at": None, "turn_end_at": STOP}
-        self.assertIsNone(reading.observed_stop(other))
-        self.assertEqual(reading.WITHHELD_IDLE_UNKNOWN, reading.end_kind(other))
+        self.assertIsNone(reading_ledger.observed_stop(other))
+        self.assertEqual(reading_wording.WITHHELD_IDLE_UNKNOWN, reading_ledger.end_kind(other))
 
     def test_the_reading_keeps_where_its_window_opened(self) -> None:
         assessment, _why, _spent = self.produce([_message("m1", PROMPT), _check(PROMPT + 60)])
         self.assertEqual(PROMPT, assessment["window_start"])
         self.assertEqual(SAVE, assessment["revision_read_at"])
-        self.assertLessEqual(set(assessment), set(reading.ASSESSMENT_KEYS))
+        self.assertLessEqual(set(assessment), set(reading_records.ASSESSMENT_KEYS))
 
     def test_without_the_readers_press_nothing_is_spent_on_a_turn_stop(self) -> None:
         assessment, why, spent = self.produce(
             [_message("m1", PROMPT), _check(PROMPT + 60)], admit_turn_stop=False
         )
         self.assertIsNone(assessment)
-        self.assertEqual(reading.WITHHELD_TURN_STOP, why)
+        self.assertEqual(reading_wording.WITHHELD_TURN_STOP, why)
         self.assertFalse(spent)
         self.assertEqual([], self.prompts)
 
@@ -457,7 +477,7 @@ class YourPressOnAWaitingSessionReadsItsLastTurnTest(_PressCase):
                     [_message("m1", PROMPT), _check(PROMPT + 60)], row=row, admit_turn_stop=False
                 )
                 self.assertIsNone(assessment)
-                self.assertEqual(reading.WITHHELD_TURN_STOP, why)
+                self.assertEqual(reading_wording.WITHHELD_TURN_STOP, why)
                 self.assertFalse(spent)
                 self.assertEqual([], self.prompts)
 
@@ -466,8 +486,10 @@ class YourPressOnAWaitingSessionReadsItsLastTurnTest(_PressCase):
             _of_codex(_message("m1", PROMPT), _check(PROMPT + 60)), row=_waiting("codex")
         )
         self.assertEqual("", why)
-        self.assertEqual(reading.SCOPE_LAST_TURN, assessment["scope"])
-        self.assertEqual(reading.SCOPE_TEXT[reading.SCOPE_LAST_TURN], assessment["scope_text"])
+        self.assertEqual(reading_wording.SCOPE_LAST_TURN, assessment["scope"])
+        self.assertEqual(
+            reading_wording.SCOPE_TEXT[reading_wording.SCOPE_LAST_TURN], assessment["scope_text"]
+        )
 
     def test_a_press_on_an_idle_codex_session_with_no_recorded_finish_says_so_and_only_so(
         self,
@@ -478,13 +500,13 @@ class YourPressOnAWaitingSessionReadsItsLastTurnTest(_PressCase):
         facts = _of_codex(_message("m1", PROMPT), _check(PROMPT + 60))
         assessment, why, _spent = self.produce(facts, row=idle)
         self.assertEqual("", why)
-        self.assertEqual(reading.SCOPE_MID_FLIGHT, assessment["scope"])
-        self.assertEqual(reading.SCOPE_TEXT_MID_FLIGHT_IDLE, assessment["scope_text"])
+        self.assertEqual(reading_wording.SCOPE_MID_FLIGHT, assessment["scope"])
+        self.assertEqual(reading_wording.SCOPE_TEXT_MID_FLIGHT_IDLE, assessment["scope_text"])
         # A rollout that did record its finish is read at the stop, never under that sentence.
         stopped = {**idle, "turn_end_at": STOP}
         assessment, _why, _spent = self.produce(facts, row=stopped)
-        self.assertEqual(reading.SCOPE_LAST_TURN, assessment["scope"])
-        self.assertNotEqual(reading.SCOPE_TEXT_MID_FLIGHT_IDLE, assessment["scope_text"])
+        self.assertEqual(reading_wording.SCOPE_LAST_TURN, assessment["scope"])
+        self.assertNotEqual(reading_wording.SCOPE_TEXT_MID_FLIGHT_IDLE, assessment["scope_text"])
 
 
 # ------------------------------------------------------------------------------------ the store
@@ -589,7 +611,7 @@ class YourRevisionKeepsWhereItsWindowOpensTest(_StoreCase):
         self.write_raw({"n": 1, "at": SAVE, "goal": "G", "lines": []})
         latest = self.latest()
         self.assertNotIn("window_start", latest)
-        self.assertEqual(SAVE, reading.window_start(latest))
+        self.assertEqual(SAVE, reading_records.window_start(latest))
 
     def test_a_stored_window_start_that_is_not_a_moment_before_the_save_refuses_the_entry(
         self,
@@ -648,8 +670,8 @@ class AReadingOfTheLastTurnIsKeptTest(_StoreCase):
             "read_at": NOW,
             "stamp": "read",
             "cutoff": "Read 2 of the 2 entries after your words.",
-            "scope": reading.SCOPE_LAST_TURN,
-            "scope_text": reading.SCOPE_TEXT[reading.SCOPE_LAST_TURN],
+            "scope": reading_wording.SCOPE_LAST_TURN,
+            "scope_text": reading_wording.SCOPE_TEXT[reading_wording.SCOPE_LAST_TURN],
             "ended_at_read": None,
             "evidence_through": PROMPT + 60,
             "criteria": {
@@ -670,7 +692,7 @@ class AReadingOfTheLastTurnIsKeptTest(_StoreCase):
 
     def test_a_last_turn_reading_reads_back_with_its_scope_and_its_window(self) -> None:
         found = self.stored(self.assessment())
-        self.assertEqual(reading.SCOPE_LAST_TURN, found["assessment"]["scope"])
+        self.assertEqual(reading_wording.SCOPE_LAST_TURN, found["assessment"]["scope"])
         self.assertEqual(PROMPT, found["assessment"]["window_start"])
 
     def test_a_reading_stored_before_window_starts_existed_reads_back_with_none(self) -> None:
@@ -764,24 +786,33 @@ class ACheckIsInsideTheWindowWhenItsResultIsTest(unittest.TestCase):
     stays for every change comparison and for numbering."""
 
     def entry(self, at: float, **over: Any) -> dict[str, Any]:
-        base = {"type": reading.TOOL_REPORT_TYPE, "subject": "check", "result": "failed", "at": at}
+        base = {
+            "type": reading_records.TOOL_REPORT_TYPE,
+            "subject": "check",
+            "result": "failed",
+            "at": at,
+        }
         return base | over
 
     def test_a_result_that_landed_inside_the_window_admits_the_check(self) -> None:
         entry = self.entry(100, result_at=160)
-        self.assertTrue(reading.check_supports(entry, reading.RESULT_DEPARTURE, 150))
-        self.assertTrue(reading.check_supports(entry, reading.RESULT_DEPARTURE, 160))
-        self.assertFalse(reading.check_supports(entry, reading.RESULT_DEPARTURE, 161))
+        self.assertTrue(reading_rules.check_supports(entry, reading_wording.RESULT_DEPARTURE, 150))
+        self.assertTrue(reading_rules.check_supports(entry, reading_wording.RESULT_DEPARTURE, 160))
+        self.assertFalse(reading_rules.check_supports(entry, reading_wording.RESULT_DEPARTURE, 161))
 
     def test_a_check_with_no_result_time_is_placed_by_its_call(self) -> None:
         for result_at in (None, 0, -1, "160", True):
             with self.subTest(result_at=result_at):
                 entry = self.entry(100, result_at=result_at)
-                self.assertFalse(reading.check_supports(entry, reading.RESULT_DEPARTURE, 150))
-                self.assertTrue(reading.check_supports(entry, reading.RESULT_DEPARTURE, 100))
+                self.assertFalse(
+                    reading_rules.check_supports(entry, reading_wording.RESULT_DEPARTURE, 150)
+                )
+                self.assertTrue(
+                    reading_rules.check_supports(entry, reading_wording.RESULT_DEPARTURE, 100)
+                )
 
     def test_the_ledger_carries_the_result_time_of_a_check(self) -> None:
-        ledger = reading.build_ledger(
+        ledger = reading_ledger.build_ledger(
             [_check(PROMPT - 60, result_at=PROMPT + 30), _check(PROMPT + 60)],
             "claude",
             "s1",
@@ -808,7 +839,9 @@ class AReadingCitesNothingFromBeforeItsWindowTest(_PressCase):
             [self.agent("a0", PROMPT - 60), _message("m1", PROMPT), _check(PROMPT + 60)]
         )
         self.assertNotIn("rewrite the parser in Go", self.prompts[0])
-        self.assertEqual(reading.RESULT_DEPARTURE, assessment["criteria"]["line_1"]["result"])
+        self.assertEqual(
+            reading_wording.RESULT_DEPARTURE, assessment["criteria"]["line_1"]["result"]
+        )
 
     def test_an_untimed_entry_is_not_in_the_prompt(self) -> None:
         self.produce([self.agent("a0", 0), _message("m1", PROMPT), _check(PROMPT + 60)])
@@ -817,15 +850,15 @@ class AReadingCitesNothingFromBeforeItsWindowTest(_PressCase):
     def test_a_window_that_leaves_nothing_to_read_says_so(self) -> None:
         assessment, why, spent = self.produce([self.agent("a0", PROMPT - 60), _check(0)])
         self.assertIsNone(assessment)
-        self.assertEqual(reading.WITHHELD_WINDOW_EMPTY, why)
+        self.assertEqual(reading_wording.WITHHELD_WINDOW_EMPTY, why)
         self.assertFalse(spent)
         self.assertEqual([], self.prompts)
         self.assertNotEqual(
-            reading.WITHHELD[reading.WITHHELD_LEDGER_EMPTY],
-            reading.WITHHELD[reading.WITHHELD_WINDOW_EMPTY],
+            reading_wording.WITHHELD[reading_wording.WITHHELD_LEDGER_EMPTY],
+            reading_wording.WITHHELD[reading_wording.WITHHELD_WINDOW_EMPTY],
         )
         _assessment, why, _spent = self.produce([])
-        self.assertEqual(reading.WITHHELD_LEDGER_EMPTY, why)
+        self.assertEqual(reading_wording.WITHHELD_LEDGER_EMPTY, why)
 
     def test_a_turn_cut_that_empties_the_window_is_not_called_an_empty_window(self) -> None:
         # Review F1 and owner ruling N3: the check is after the words, in a resumed turn the row
@@ -838,7 +871,7 @@ class AReadingCitesNothingFromBeforeItsWindowTest(_PressCase):
             with self.subTest(first_at=facts[0]["at"]):
                 assessment, why, spent = self.produce(facts)
                 self.assertIsNone(assessment)
-                self.assertEqual(reading.WITHHELD_AFTER_STOP, why)
+                self.assertEqual(reading_wording.WITHHELD_AFTER_STOP, why)
                 self.assertFalse(spent)
 
     def test_the_cutoff_counts_each_set_it_did_not_read(self) -> None:
@@ -884,13 +917,13 @@ class AReadingCitesNothingFromBeforeItsWindowTest(_PressCase):
         )
         self.assertNotIn("not read", assessment["cutoff"])
 
-    def resolve(self, entries: list[reading.LedgerEntry], cites: list[int]) -> Any:
-        return reading.resolve(
+    def resolve(self, entries: list[reading_records.LedgerEntry], cites: list[int]) -> Any:
+        return reading_verdict.resolve(
             {
                 "goal": {"token": "departure", "cites": cites, "detail": "it went elsewhere"},
                 "line_1": {"token": "departure", "cites": cites, "detail": "the test failed"},
             },
-            reading.Selection(tuple(entries)),
+            reading_records.Selection(tuple(entries)),
             goal="add retry to the webhook",
             lines=["tests pass"],
             detail_cap_chars=240,
@@ -898,24 +931,24 @@ class AReadingCitesNothingFromBeforeItsWindowTest(_PressCase):
             line_cap_chars=800,
         )
 
-    def ledger_row(self, fact_id: str, at: float, **over: Any) -> reading.LedgerEntry:
-        row: reading.LedgerEntry = {
+    def ledger_row(self, fact_id: str, at: float, **over: Any) -> reading_records.LedgerEntry:
+        row: reading_records.LedgerEntry = {
             "id": fact_id,
             "type": "assistant_message",
             "by": "",
             "summary": "I will rewrite the parser in Go",
             "at": at,
-            "author": reading.AUTHOR_AGENT,
+            "author": reading_records.AUTHOR_AGENT,
             "source": "root transcript · exact",
         }
         row.update(cast("Any", over))
         return row
 
-    def check_row(self, fact_id: str, at: float, **over: Any) -> reading.LedgerEntry:
+    def check_row(self, fact_id: str, at: float, **over: Any) -> reading_records.LedgerEntry:
         return self.ledger_row(
             fact_id,
             at,
-            type=reading.TOOL_REPORT_TYPE,
+            type=reading_records.TOOL_REPORT_TYPE,
             subject="check",
             result="failed",
             summary="pytest (failed, as the tool reported)",
@@ -928,22 +961,22 @@ class AReadingCitesNothingFromBeforeItsWindowTest(_PressCase):
         for at in (50.0, 149.9, 0.0):
             with self.subTest(at=at):
                 goal = self.resolve([self.ledger_row("f1", at)], [1])["goal"]
-                self.assertEqual(reading.RESULT_UNVERIFIABLE, goal["result"])
-                self.assertEqual(reading.WHY_UNCITED, goal["why"])
+                self.assertEqual(reading_wording.RESULT_UNVERIFIABLE, goal["result"])
+                self.assertEqual(reading_wording.WHY_UNCITED, goal["why"])
                 self.assertEqual((), goal["cites"])
 
     def test_an_entry_exactly_at_the_window_start_stays_citable(self) -> None:
         goal = self.resolve([self.ledger_row("f1", 150.0)], [1])["goal"]
-        self.assertEqual(reading.RESULT_DEPARTURE, goal["result"])
+        self.assertEqual(reading_wording.RESULT_DEPARTURE, goal["result"])
         self.assertEqual(("f1",), goal["cites"])
 
     def test_beside_an_in_window_check_only_the_check_stands(self) -> None:
         line = self.resolve([self.ledger_row("f1", 50.0), self.check_row("c1", 160.0)], [1, 2])[
             "line_1"
         ]
-        self.assertEqual(reading.RESULT_DEPARTURE, line["result"])
+        self.assertEqual(reading_wording.RESULT_DEPARTURE, line["result"])
         self.assertEqual(("c1",), line["cites"])
 
     def test_a_check_whose_result_landed_inside_the_window_is_not_refused(self) -> None:
         line = self.resolve([self.check_row("c1", 100.0, result_at=160.0)], [1])["line_1"]
-        self.assertEqual(reading.RESULT_DEPARTURE, line["result"])
+        self.assertEqual(reading_wording.RESULT_DEPARTURE, line["result"])

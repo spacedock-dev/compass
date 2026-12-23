@@ -12,7 +12,9 @@ from typing import TYPE_CHECKING, Any
 
 from compass_runtime import (
     message_events,
-    reading,
+    reading_ledger,
+    reading_prompt,
+    reading_records,
     record_pages,
     session_source,
     session_summary,
@@ -41,11 +43,11 @@ class LongMessageCorrectionsTest(unittest.TestCase):
 
     def source(
         self, records: list[dict[str, Any]]
-    ) -> tuple[list[bytes], tuple[reading.LedgerEntry, ...]]:
+    ) -> tuple[list[bytes], tuple[reading_records.LedgerEntry, ...]]:
         raw = [json.dumps(record).encode() for record in records]
         self.path.write_bytes(b"\n".join(raw) + b"\n")
         facts = [record_pages._fact(self.config, line, "claude", "s") for line in raw]
-        return raw, reading.build_ledger(
+        return raw, reading_ledger.build_ledger(
             [fact for fact in facts if fact is not None], "claude", "s", read_agent_words=True
         )
 
@@ -77,7 +79,7 @@ class LongMessageCorrectionsTest(unittest.TestCase):
             "message": {"role": "user", "content": words},
         }
         raw, ledger = self.source([record])
-        prompt, _ = reading.build_prompt(
+        prompt, _ = reading_prompt.build_prompt(
             ledger,
             goal="Review parser",
             max_bytes=16000,
@@ -123,7 +125,7 @@ class LongMessageCorrectionsTest(unittest.TestCase):
                 self.assertEqual(ledger[0]["id"], ledger[1]["id"])
                 selected = ledger[:1]
                 self.assertEqual([], self.recover(selected, 16000))
-                _, selection = reading.build_prompt(
+                _, selection = reading_prompt.build_prompt(
                     selected,
                     goal="Review parser",
                     max_bytes=16000,
@@ -131,7 +133,7 @@ class LongMessageCorrectionsTest(unittest.TestCase):
                 )
                 self.assertIn(
                     "read only in part",
-                    reading.cutoff_text(selection.entries, 1, ledger[0]["at"] + 10),
+                    reading_prompt.cutoff_text(selection.entries, 1, ledger[0]["at"] + 10),
                 )
 
     def assert_fresh_envelope(
@@ -280,7 +282,7 @@ class LongMessageCorrectionsTest(unittest.TestCase):
                 },
             ]
         )
-        prompt, selection = reading.build_prompt(
+        prompt, selection = reading_prompt.build_prompt(
             ledger,
             goal="Review parser",
             max_bytes=8000,
@@ -296,7 +298,7 @@ class LongMessageCorrectionsTest(unittest.TestCase):
         self.assertNotIn("UNREAD_END", prompt)
         self.assertFalse(selection.agent_words_whole)
         self.assertIn(
-            "read only in part", reading.cutoff_text(selection.entries, 1, sent["at"] + 10)
+            "read only in part", reading_prompt.cutoff_text(selection.entries, 1, sent["at"] + 10)
         )
 
     def test_partial_ordinary_agent_row_uses_surplus_after_the_final_reply(self) -> None:
@@ -338,7 +340,7 @@ class LongMessageCorrectionsTest(unittest.TestCase):
                         expected_stamp=transcript_words.transcript_stamp(str(self.path)),
                     )
 
-                prompt, selection = reading.build_prompt(
+                prompt, selection = reading_prompt.build_prompt(
                     ledger,
                     goal="Review parser",
                     max_bytes=16000,

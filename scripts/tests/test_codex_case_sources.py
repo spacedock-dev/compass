@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import io
+import itertools
 import json
 import os
 import sys
@@ -594,17 +595,34 @@ class CodexQualificationSourceTest(unittest.TestCase):
             codex_parser_stamp.guidance(),
         )
 
-        runtime_file = Path(marker._SKILL) / "compass_runtime/reading.py"
         read_bytes = Path.read_bytes
-        for suffix, reasons in (
-            (b"\n# A comment leaves the parser fingerprint intact.\n", []),
-            (b"\n_fingerprint_probe = 1\n", ["frozen-on-another-parser"]),
+        # `reading.py` and every file split out of it.
+        for name, (suffix, reasons) in itertools.product(
+            (
+                "reading",
+                "reading_wording",
+                "reading_records",
+                "reading_slot",
+                "check_scopes",
+                "reading_ledger",
+                "verdict_words",
+                "recorded_departures",
+                "reading_rules",
+                "goal_verdict",
+                "reading_prompt",
+                "reading_verdict",
+            ),
+            (
+                (b"\n# A comment leaves the parser fingerprint intact.\n", []),
+                (b"\n_fingerprint_probe = 1\n", ["frozen-on-another-parser"]),
+            ),
         ):
-            with self.subTest(suffix=suffix):
+            runtime_file = Path(marker._SKILL) / f"compass_runtime/{name}.py"
+            with self.subTest(name=name, suffix=suffix):
 
-                def read(path: Path, suffix: bytes = suffix) -> bytes:
+                def read(path: Path, suffix: bytes = suffix, probed: Path = runtime_file) -> bytes:
                     data = read_bytes(path)
-                    return data + suffix if path == runtime_file else data
+                    return data + suffix if path == probed else data
 
                 with mock.patch.object(Path, "read_bytes", new=read):
                     self.assertEqual(
@@ -1049,14 +1067,16 @@ class CodexQualificationSourceTest(unittest.TestCase):
 
     def analyze_and_freeze(self, spec: dict[str, Any]) -> tuple[dict[str, Any], str, str]:
         frozen_prompts: list[str] = []
-        build_prompt = marker._reading().build_prompt
+        build_prompt = marker._reading("reading_prompt").build_prompt
 
         def capture_frozen_prompt(*args: Any, **kwargs: Any) -> Any:
             result = build_prompt(*args, **kwargs)
             frozen_prompts.append(result[0])
             return result
 
-        with mock.patch.object(marker._reading(), "build_prompt", capture_frozen_prompt):
+        with mock.patch.object(
+            marker._reading("reading_prompt"), "build_prompt", capture_frozen_prompt
+        ):
             case = sources.freeze_case(self.config, spec)
         self.assertEqual(2, len(frozen_prompts))
         self.assert_prompt_equal(*frozen_prompts)

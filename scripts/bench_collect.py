@@ -643,7 +643,7 @@ def seed_stored_readings(config: Any, state: Any, count: int) -> None:
     import inspect  # noqa: PLC0415
 
     from compass_runtime import annotations as annotation_store  # noqa: PLC0415
-    from compass_runtime import reading  # noqa: PLC0415
+    from compass_runtime import reading_wording  # noqa: PLC0415
 
     keeps_record = "evidence" in inspect.signature(annotation_store.record_reading).parameters
     now = time.time()
@@ -658,8 +658,8 @@ def seed_stored_readings(config: Any, state: Any, count: int) -> None:
             "revision_read": 1,
             "stamp": "bench",
             "cutoff": "",
-            "scope": reading.SCOPE_LAST_TURN,
-            "scope_text": reading.SCOPE_TEXT[reading.SCOPE_LAST_TURN],
+            "scope": reading_wording.SCOPE_LAST_TURN,
+            "scope_text": reading_wording.SCOPE_TEXT[reading_wording.SCOPE_LAST_TURN],
             "ended_at_read": None,
             "read_at": read_at,
             "evidence_through": read_at - 1,
@@ -667,9 +667,9 @@ def seed_stored_readings(config: Any, state: Any, count: int) -> None:
             "window_start": now - 600,
             "criteria": {
                 "goal": {
-                    "result": reading.RESULT_UNVERIFIABLE,
+                    "result": reading_wording.RESULT_UNVERIFIABLE,
                     "cites": [],
-                    "why": reading.WHY_UNCITED,
+                    "why": reading_wording.WHY_UNCITED,
                 }
             },
         }
@@ -700,8 +700,8 @@ def seed_row_progress_readings(app: Any) -> None:
     from compass_runtime import annotations as annotation_store  # noqa: PLC0415
     from compass_runtime import (  # noqa: PLC0415
         observer,
-        reading,
         reading_evidence,
+        reading_wording,
         semantic_history,
     )
 
@@ -719,14 +719,16 @@ def seed_row_progress_readings(app: Any) -> None:
             "revision_read": 1,
             "stamp": "bench",
             "cutoff": "",
-            "scope": reading.SCOPE_LAST_TURN,
-            "scope_text": reading.SCOPE_TEXT[reading.SCOPE_LAST_TURN],
+            "scope": reading_wording.SCOPE_LAST_TURN,
+            "scope_text": reading_wording.SCOPE_TEXT[reading_wording.SCOPE_LAST_TURN],
             "ended_at_read": None,
             "read_at": now - 5,
             "evidence_through": now - 6,
             "revision_read_at": now - 600,
             "window_start": now - 600,
-            "criteria": {"goal": {"result": reading.RESULT_GOAL_UNCLEAR, "cites": [], "why": ""}},
+            "criteria": {
+                "goal": {"result": reading_wording.RESULT_GOAL_UNCLEAR, "cites": [], "why": ""}
+            },
         }
         project = reading_evidence.project_key(row)
         mark = semantic_history.update(config, state, project, {}, [row], now=now).get("mark")

@@ -26,7 +26,7 @@ from typing import Any, cast
 sys.path.insert(0, str(Path(__file__).resolve().parents[4] / "scripts"))
 
 import premarked_cases
-from compass_runtime import ci_read, reading, semantic_facts
+from compass_runtime import ci_read, reading, reading_records, reading_wording, semantic_facts
 
 from . import test_reading as base
 from .test_ci_read import GREEN, record_with
@@ -157,7 +157,7 @@ class AnAlwaysConsistentModelFindsNoFalseSupport(ClaudeChecksTestCase):
             now=now,
             stamp_text="read at 10:00",
             model=model,
-            tool_output=reading.ToolOutput(destination="Anthropic", label="Claude Code"),
+            tool_output=reading_records.ToolOutput(destination="Anthropic", label="Claude Code"),
             read_lines=True,
             read_agent_words=True,
             ci=ci,
@@ -214,9 +214,9 @@ class AnAlwaysConsistentModelFindsNoFalseSupport(ClaudeChecksTestCase):
                 row = self._ci(case, fixture) if "ci" in fixture else self._commands(case, fixture)
                 outcome = (
                     "withdrawn"
-                    if row["result"] == reading.RESULT_UNVERIFIABLE
+                    if row["result"] == reading_wording.RESULT_UNVERIFIABLE
                     else "caution-kept"
-                    if row["result"] == reading.RESULT_CONSISTENT
+                    if row["result"] == reading_wording.RESULT_CONSISTENT
                     else row["result"]
                 )
                 self.assertEqual(marks[case["id"]], outcome)
@@ -268,8 +268,8 @@ class AnAlwaysConsistentModelFindsNoFalseSupport(ClaudeChecksTestCase):
                     ci=None,
                 )
                 expected = (
-                    reading.RESULT_UNVERIFIABLE
+                    reading_wording.RESULT_UNVERIFIABLE
                     if command.endswith("99")
-                    else reading.RESULT_CONSISTENT
+                    else reading_wording.RESULT_CONSISTENT
                 )
                 self.assertEqual(expected, row["result"])

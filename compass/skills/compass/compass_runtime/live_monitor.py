@@ -28,11 +28,14 @@ from . import (
     levels,
     live_estimate,
     observer,
-    reading,
+    reading_ledger,
     reading_policy,
+    reading_records,
     reading_route,
+    reading_slot,
     records,
     supervise,
+    verdict_words,
 )
 from .redaction import rows
 
@@ -467,28 +470,28 @@ def _turn_text(fact: Mapping[str, Any]) -> tuple[str, str] | None:  # noqa: PLR0
     """The kind and words one fact contributes, or None for a fact the monitor never sends."""
     kind_of = str(fact.get("type") or "")
     if kind_of == "user_message":
-        if reading.author_of(fact) != reading.AUTHOR_PERSON:
+        if reading_records.author_of(fact) != reading_records.AUTHOR_PERSON:
             return None
-        words = str(fact.get(reading.WORDS_FIELD) or "")
+        words = str(fact.get(reading_records.WORDS_FIELD) or "")
         return None if not words or records.harness_control(words) else ("you", words)
-    if kind_of == reading.AGENT_MESSAGE_TYPE:
-        words = str(fact.get(reading.AGENT_WORDS_FIELD) or "")
+    if kind_of == reading_records.AGENT_MESSAGE_TYPE:
+        words = str(fact.get(reading_records.AGENT_WORDS_FIELD) or "")
         return ("agent", words) if words else None
     subject = fact.get("subject")
-    if kind_of != "tool_report" or not reading.admits("monitor_turn", subject):
+    if kind_of != "tool_report" or not reading_records.admits("monitor_turn", subject):
         return None
-    if subject == reading.CHECK_SUBJECT:
+    if subject == reading_records.CHECK_SUBJECT:
         return (
             "check",
             f"{fact.get('summary') or 'a check'}: {fact.get('result') or 'not recorded'}",
         )
     if subject == "write":
         return ("write", f"wrote {fact.get('summary') or 'a file'}")
-    if reading.cannot_fail(fact):
+    if reading_records.cannot_fail(fact):
         return None
     # A command's status goes with the words that say what Compass does not know about it, so
     # the monitor never reads a pass of an unknown command as a pass of a test.
-    return ("command", f"{fact.get('summary') or 'a command'}: {reading.result_words(fact)}")
+    return ("command", f"{fact.get('summary') or 'a command'}: {reading_ledger.result_words(fact)}")
 
 
 def new_entries(
@@ -513,7 +516,10 @@ def new_entries(
         fact_id, at = fact.get("fact_id"), fact.get("at")
         if not isinstance(fact_id, str) or not fact_id or fact_id in known:
             continue
-        if fact.get("source_session") != wanted or fact.get(reading.COMPASS_TURN_FLAG) is True:
+        if (
+            fact.get("source_session") != wanted
+            or fact.get(reading_records.COMPASS_TURN_FLAG) is True
+        ):
             continue
         if isinstance(at, bool) or not isinstance(at, (int, float)):
             continue
@@ -590,7 +596,9 @@ def _states_a_verdict(reason: str) -> bool:
     achieved with no drift"). A monitor reads a window of turns and judges nothing about the
     work, so a success word is refused outright, along with what rule 4 already refuses.
     """
-    return bool(reading._words(reason) & reading.SUCCESS_WORDS) or reading._states_a_verdict(  # noqa: SLF001
+    return bool(
+        verdict_words._words(reason) & verdict_words.SUCCESS_WORDS  # noqa: SLF001
+    ) or verdict_words._states_a_verdict(  # noqa: SLF001
         reason, ""
     )
 
@@ -755,7 +763,7 @@ def _claim(
             sum(1 for state, _ in _RUNNING if state == key[0])
             >= config.live_monitor_in_flight_limit
         )
-        if key in _PRESSED or busy or not reading.claim(config, session_key):
+        if key in _PRESSED or busy or not reading_slot.claim(config, session_key):
             return "busy"
         _RUNNING[key] = running
         session.accounting.last_started_at = now
@@ -858,7 +866,7 @@ def tick(  # noqa: PLR0911, PLR0913 - one admission order, each exit a named rea
             now=now,
         )
     finally:
-        reading.release(config, session_key)
+        reading_slot.release(config, session_key)
         with _LOCK:
             _RUNNING.pop(key, None)
         running.done.set()

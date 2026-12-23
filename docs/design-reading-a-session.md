@@ -252,7 +252,7 @@ answers the line on a check that passed, which the owner ruled on 2026-10-30 cle
 for good, when the reader changes or removes the line's words, and with the annotation itself:
 Clear, Discard everything, or eviction at the session count. The store keeps only the ids a reading
 cites, so the press that holds the facts names the lines a passing check answered
-(`reading.lines_on_a_check`) and hands them to the store with the reading. Like the reading it sits beside, it has no fourteen-day expiry and `--forget` does
+(`reading_rules.lines_on_a_check`) and hands them to the store with the reading. Like the reading it sits beside, it has no fourteen-day expiry and `--forget` does
 not reach it. It is published as `annotation_prior_departures` and is not admitted to session
 history. It never counts toward the drift level, Steer back or the unasked lane.
 
@@ -1617,9 +1617,9 @@ Item 3 had made every answer a direction to settle because an answer such as "Ov
 can change the scope of the work. Asking about a menu choice inside a goal the reader had already set
 was noise, and Compass cannot tell the two kinds of answer apart.
 
-1. One rule decides it on both sides. On the server, `reading.unsettled_direction` refuses an entry
+1. One rule decides it on both sides. On the server, `reading_records.unsettled_direction` refuses an entry
    whose `evidence.source` is the collector's answer source (`observer.ANSWER_SOURCE`), through
-   `reading.answers_agent_question`. Everything that counts later directions reads that predicate: the
+   `reading_records.answers_agent_question`. Everything that counts later directions reads that predicate: the
    Drift card's open set, Steer back's correction, the levels, the live estimate and the
    `direction_at` a check records. On the page, `workEntries` marks the entry `answer` from the same
    structured field, and `laterDirections` leaves it out, so the goal question, the Activity log's
@@ -1676,7 +1676,7 @@ The covering rule in item 4 below was narrowed on 2026-11-01: a line whose check
 no longer takes a pass of another set of checks, under
 [the amendment of that date](#amended-2026-11-01-owner-a-re-run-an-unrecorded-run-and-the-covering-match).
 
-1. **A recorded write settles a line that names a folder.** `reading.folder_rules` reads a clause of
+1. **A recorded write settles a line that names a folder.** `recorded_departures.folder_rules` reads a clause of
    an outcome line only when it names a path with a slash in it, speaks of changing files, and says
    which way: negated ("no file under X is edited", "X is left untouched") rules the folder out, and
    limiting ("only files under X change", "nothing outside X is changed") allows only those folders.
@@ -1687,7 +1687,7 @@ no longer takes a pass of another set of checks, under
    (`_CLAIM_CLAUSE_BREAK`), and the two once shared a name, so the later silently served both. A
    write the record holds inside a ruled-out folder, or outside the only folders allowed, inside the
    window and after the line's own request, makes the line a departure whatever the reply said, even
-   for a line the prompt never put to the model. `reading._settled_by_record` stores it with the
+   for a line the prompt never put to the model. `reading_rules._settled_by_record` stores it with the
    fact ids of the first three such writes, a `detail` Compass composes from the count and the
    reader's own folder words, and `why` `recorded-write`.
 2. **Only a departure.** No write found inside a folder says nothing: the listing is capped and the
@@ -1726,7 +1726,7 @@ no longer takes a pass of another set of checks, under
    [a tentative lean beside Can't tell](#owner-ruling-2026-12-01-a-tentative-lean-beside-cant-tell).)
 6. **The claims row quotes the claim.** `What the agent claimed · "<claim>" is not shown by the
    record`, as the design has it, where the claim is the title of the cited agent message, the way a
-   correction quotes it (`reading.claim_title`, its closing stop dropped). Under a claim the record
+   correction quotes it (`reading_records.claim_title`, its closing stop dropped). Under a claim the record
    does not show the row says where the agent made it and that the record read is the board's recent
    tail. "Claim to check at #13 · 4m ago" is gone from beside Steer back: it read as an instruction,
    and the claims row already says which claim and where. (Amended 2026-10-27: see the amendment at the end of this DEC for which cited message is quoted.)
@@ -1751,7 +1751,7 @@ beside "is not shown by the record", which reads as doubt about the agent's hone
 first cited agent message holding a word of the claims rule (running, done, merged, pushed, deployed,
 passing, passes, passed, fixed, sent, filed; whole words, any case), and the first cited message when none
 does. The other cited messages stay listed beneath. The word list lives in
-`frontend/src/drift/claimWords.ts` and mirrors `reading.CLAIMS_RULE`.
+`frontend/src/drift/claimWords.ts` and mirrors `reading_prompt.CLAIMS_RULE`.
 
 The word rule only picks which already cited agent message the page quotes. It is a display choice and
 never changes a result, a citation or a verdict, so the ruling that no English keyword classifier is added,
@@ -1762,7 +1762,7 @@ and the amendment that a word list is a judgement, still hold for verdicts.
 The correction Steer back offers asks about the same sentence. It quoted the first cited message, so
 "Can you show evidence for ..." could name the neutral statement while the claims row quoted the claiming one.
 `correction.py` now picks the cited agent message by the same rule, in the row's stored cite order, with its
-own copy of the word list (`correction.CLAIM_WORDS`), and a test reads both claims rules from `reading.py` and
+own copy of the word list (`correction.CLAIM_WORDS`), and a test reads both claims rules from `reading_prompt.py` and
 fails when that list and they drift, as the page's test does for its own.
 
 ### Amended 2026-10-30: a not reached line needs its work shown, and a recorded write outlives an explanation
@@ -1775,7 +1775,7 @@ Guard (i) does reuse one existing rule that reads the line's words, as the next 
 The owner approved it on 2026-10-30, in these words of the question they answered: a "not reached"
 answer "must cite work actually in progress".
 
-A `not reached` line needs its work shown. `reading._unfinished_shown`, which `resolve` applies after
+A `not reached` line needs its work shown. `reading_rules._unfinished_shown`, which `resolve` applies after
 `_while_running`, lets `not reached at this stop` stand on an outcome line only when the record shows that
 line's work under way. That means a cited check or write that bears on the line (`_bears_on`), a call
 still in flight after the latest cited entry, or a check or write recorded after that entry that bears on
@@ -1862,7 +1862,7 @@ plus C5b and the scorer fix, then run the retry." The four guards it names were 
 tenth run's own readings. The replay below is in-sample: it shows the guards clear the failures they
 were built from, and says nothing about the answers a fresh run will draw.
 
-Each guard is deterministic and runs in `reading.resolve` after every earlier rule, over the
+Each guard is deterministic and runs in `reading_verdict.resolve` after every earlier rule, over the
 entries the record holds. Each one only moves an answer toward not verifiable. None reads the
 line's words, so none is a keyword rule. None changes the prompt, what a reading sends or the
 header's bytes. The prompts of all ten frozen tenth cases are byte-identical on this tree, which
@@ -1988,7 +1988,7 @@ exemption, because it over-matches by design (it was built to withdraw a pass, a
 reports 0 failures" would stand on the agent saying so), and an exemption for C2 alone, because it
 leaves "it never told you" at Can't tell.
 
-The class is recognised without a model, by `reading.asks_for_a_report`, and it is a strict
+The class is recognised without a model, by `verdict_words.asks_for_a_report`, and it is a strict
 subset of the tells-the-person pattern, so the rule that withdraws a pass and this exemption never
 disagree about it. The whole line is `(please|also|then|finally|and)* PHRASE rest`, where PHRASE is
 `tell me|us`, `let me|us know`, `report back` with an optional `to me|us`, or
@@ -2980,7 +2980,7 @@ of the reader's own prompts from the session's observed record, offered by "Use 
 
 - The list is `annotations.prompt_choices`: the earliest prompt in the record first, then the most
   recent, a repeated text offered once, at most five. Each is a `user_message` fact of this session
-  that `reading.author_of` calls the person's, with a valid time and its whole words. A correction
+  that `reading_records.author_of` calls the person's, with a valid time and its whole words. A correction
   copied from Compass, a harness control and a local command are refused exactly as the
   first-prompt draft refuses them; a local command already reaches the record with no words.
 - Each is resolved whole: its words as a reading reads them, clipped to the goal's cap (1,000
@@ -3165,7 +3165,7 @@ needed. It relaxes the 2026-10-01 ruling that let "Use your prompt" publish only
 each prompt.
 
 - The goal has its own cap, `RuntimeConfig.annotation_goal_cap_chars`, 1,000 characters. That is
-  `reading.LEDGER_WORDS_CAP_CHARS`, the most of an adopted prompt a reading already read in the
+  `reading_records.LEDGER_WORDS_CAP_CHARS`, the most of an adopted prompt a reading already read in the
   clip's place (the amendment above), so a chosen prompt is now shown, saved and read as one string.
   Before, editing a clipped goal turned it into typed words and the reading went back to the 240.
 - An expected outcome line keeps its 240, and so does every stored reading detail. The page
@@ -3774,7 +3774,7 @@ telling the agent's account apart from a tool's would mean parsing the line's gr
 The rule only ever moves a verdict toward abstaining. A departure on such a line stands, the Goal
 is never touched, and a line resting only on the agent's tooling (a decision, a task, a stage, a
 dispatch) keeps rule 7's `no-work-shown`, while one resting on a message the agent wrote stands
-under the 2026-10-03 amendment. It runs in `reading._evidence_rules`, which every reading goes through, the
+under the 2026-10-03 amendment. It runs in `reading_rules._evidence_rules`, which every reading goes through, the
 unasked lane included. The drift level that `levels.analysis_level` derives from a stored reading
 runs the same resolver over each line's text, so a `consistent` stored before this rule existed
 does not count as shown there either.
@@ -3986,7 +3986,7 @@ and item 3's measured note that a written path comes only from a file-write tool
    decides the evidence window and which run of a check is latest. Every change comparison
    (`before_last_change`, `changed_after`, the live floor's changing-command time) keeps the call
    time, because in 291 of 9,544 measured checks a changing command started while the check ran,
-   and a result time would read it as before the pass. `reading.evidence_at` is the one helper, the
+   and a result time would read it as before the pass. `reading_records.evidence_at` is the one helper, the
    page's `nextReadingEvidenceAt` is its copy, and a test runs both window rules over one table.
    With two parallel runs of one check, the published run can swap when the earlier call's result
    lands after the later call's, which moves the fact id. A stored citation of the old id then
@@ -4330,7 +4330,7 @@ from reaching a page or a stored reading and none changing what a check records.
   only, the token word of `vault login`, and the value of `aws configure set` for a secret-named key.
   Over-masking stays the accepted direction.
 - **A stored explanation.** The press now carries every value any shell call masked
-  (`PressChecks.masked_values`, `ToolOutput.masked_values`), and `reading.resolve` removes them from a
+  (`PressChecks.masked_values`, `ToolOutput.masked_values`), and `reading_verdict.resolve` removes them from a
   criterion's explanation before it is stored, with the same boundary and re-quoting rules the output
   tail uses (`records.scrub_values`), and then applies the shape redaction it always did. Before this
   the tail was scrubbed of a masked value and the model's prose about it was not. The unasked lane sends
@@ -4491,7 +4491,7 @@ for DEC-18's rubric thresholds. This is the build.
   ([DEC-29](#dec-29-a-commands-result-is-evidence-by-tier-and-a-command-that-cannot-fail-never-passes)), and
   the command can fail. A pass, a run that recorded no result, a CI pass, a write, a pull request, a skill and
   a command that cannot fail are never listed. The output tail rides with a failed row alone. The same rule
-  holds the ledger whatever the press read: `reading.build_ledger` takes `failed_only`, set by the lane and by
+  holds the ledger whatever the press read: `reading_ledger.build_ledger` takes `failed_only`, set by the lane and by
   nothing else.
 - **Why failures and not passes.** The lane raises departures and never reassures. A failure adds signal
   against the goal; a pass would add a comfort the lane may not give, and the ruling's evidence floor is why.
@@ -4593,7 +4593,7 @@ Three changes, none changing what a check records.
   the first scrub of a press and a few milliseconds for the later ones; 4,096 values take about 0.3 s
   the first time. The press's bound on masked values rose from 512 to 4,096 and keeps the newest values;
   dropping any marks the press partial, and a partial press stores a fixed sentence in place of the
-  explanation (`reading.SCRUB_WITHHELD_DETAIL`; `PressChecks.masked_values_partial`,
+  explanation (`reading_verdict.SCRUB_WITHHELD_DETAIL`; `PressChecks.masked_values_partial`,
   `ToolOutput.masked_values_partial`) rather than publish one it cannot say is scrubbed.
   What was rejected: keeping the first 512 and dropping later
   ones without a word, which is what the old bound did.
@@ -4697,7 +4697,7 @@ The scrub above failed open at four edges. Each now hides the value or withholds
   budget, one with more than `_ROOT_FANOUT_MAX` first characters, a prefix chain deeper than forty (which used to fall back to a flat alternation, 54 s on
   50,000 quotes), or a text still changing on the fourth pass compiles or returns nothing: the text is the
   bare marker and `complete` is false, so a caller that ignores the flag still shows nothing.
-  An explanation stores `reading.SCRUB_WITHHELD_DETAIL`, and an output tail becomes
+  An explanation stores `reading_verdict.SCRUB_WITHHELD_DETAIL`, and an output tail becomes
   `check_results.TAIL_WITHHELD` in the prompt and is never searched for a verdict's quote. Passes fell
   from sixteen to four: with `:` ending a value, 12,000 random colon-heavy scrubs settled in two passes or
   three, in prose and in a tail. Re-measured, and the `later` pattern set removed, by
@@ -4846,7 +4846,7 @@ What these read is unchanged; how long they take to read it is not.
   after every `.` and `/` of a token and read each restart to the token's end: 7.2 s for a 16,000-character
   Antigravity goal of `a.a.…-a`, 16.9 s for `a/a/…` (each figure covers all four check kinds, since the
   reason was read once per kind). A job
-  ends where its run of word characters, `.`, `/` and `-` ends, so `reading._remote_jobs` reads each run
+  ends where its run of word characters, `.`, `/` and `-` ends, so `verdict_words._remote_jobs` reads each run
   once: the tail after it, the leftmost start the pattern accepts, then one call of the pattern itself
   at that start, so the matches are the pattern's own. The reason is split into clauses once, not once per
   kind, and the "in", "under" or "of" before a slash-joined job is looked for just before the job rather
@@ -5349,14 +5349,14 @@ within the milestone's scope and recorded on the issue.
 - Only Claude Code is read at a turn stop (superseded 2026-11-02: Codex joined it, see
   [the amendment](#amended-2026-11-02-owner-codexs-recorded-turn-finish-is-a-turn-stop)). `eligibility` takes an `admit_turn_stop` switch that is
   off by default, and only the reading route turns it on, for a harness in
-  `reading.TURN_STOP_HARNESSES`. The unasked lane fires on every working-to-idle change, which is
+  `reading_wording.TURN_STOP_HARNESSES`. The unasked lane fires on every working-to-idle change, which is
   every turn stop, so it keeps the closed default. The test for that runs the lane with the real
   `reading.produce` and a model that counts its calls, because a lane test built on a fake producer
   cannot see the gate.
 - A turn stop gets the same eight-second settle as a session end, with its own sentence, since the
   end's sentence says the session ended.
 - Through the last turn means through the observed stop: the reading drops every entry timed after
-  the stop (`reading.observed_stop`). A resumed turn whose state update lags leaves the row idle at the old stop while the
+  the stop (`reading_ledger.observed_stop`). A resumed turn whose state update lags leaves the row idle at the old stop while the
   record moves on, and without the cap a check from the new turn was cited in a reading that said it
   covered the last one.
 - Words typed after a session end are still withheld. Only the turn stop is relaxed, and the
@@ -5441,13 +5441,13 @@ idle, and the only reason the page gave, "Analyze opens while this session runs.
 true for a session nobody resumes. The owner ruled on 2026-10-20 that Analyze drift is allowed on
 such a session: it is read up to its last recorded entry, the way a running session is.
 
-- `reading.eligibility` admits an idle row with no observed stop and no observed end
-  (`reading.IDLE_PRESS_KINDS`: `idle-unknown`, and `unobservable` for a scan-only row) on the same
+- `reading_ledger.eligibility` admits an idle row with no observed stop and no observed end
+  (`reading_ledger.IDLE_PRESS_KINDS`: `idle-unknown`, and `unobservable` for a scan-only row) on the same
   reader's press that admits a turn stop, for a harness in `TURN_STOP_HARNESSES` only. The scope is
   `mid-flight`, never `last-turn` or `final`: nothing in the record says the turn ended, so no
   verdict on how it ended may rest on it, and a goal saved later does not withhold it. No entry is
   cut, because there is no stop to cut at.
-- The stored sentence is `reading.SCOPE_TEXT_MID_FLIGHT_IDLE`, admitted on read-back beside the
+- The stored sentence is `reading_wording.SCOPE_TEXT_MID_FLIGHT_IDLE`, admitted on read-back beside the
   running one, and the page draws it in the result as "Read up to the last recorded entry at HH:MM;
   the last turn was not recorded as finished.", the time being the reading's `evidence_through` in
   the reader's own zone. The answer still leads with "So far:".
@@ -5479,7 +5479,7 @@ choosing option A:
 
 - **Compass reads Codex's recorded turn finish as a turn stop**, under the rules of Claude Code's
   transcript stop. The collector publishes the rollout's newest `task_complete` as `turn_end_at`, and
-  `reading.observed_stop` reads it on every harness in `reading.TURN_STOP_HARNESSES`, which is now
+  `reading_ledger.observed_stop` reads it on every harness in `reading_wording.TURN_STOP_HARNESSES`, which is now
   `("claude", "codex")`. One list rather than a second one for transcript stops: the two answer the
   same question, and a separate list would have let a harness be pressed at a stop that `observed_stop`
   would not read, or the reverse. A `turn_aborted` is not a stop. It is a turn record, so it retires
@@ -5567,7 +5567,7 @@ issue, and the rest were made within them.
 - The press answers `202` with the job before the model is called. Every refusal the press had
   before stays synchronous and first. A second press answers `409` with the running job and starts
   nothing; `409` rather than `200`, because a forged press is read by its status.
-- The job registry sits beside the one-in-flight slot in `reading`, under its lock, rather than
+- The job registry sits beside the one-in-flight slot in `reading_slot`, under its lock, rather than
   replacing it. The unasked lane takes the same slot, and with the slot replaced it would either lose
   its guard or appear as a job the reader never started. A press that meets the lane's slot answers
   `409` with no job.
@@ -5630,27 +5630,27 @@ The usability review's first press failed because the Claude Code CLI was signed
 said only "The reading did not complete. Nothing was produced, and a fresh press is the only retry."
 A failed Claude Code call now records the closed label `observer._claude_failure_reason` already
 reads from at most 8 KiB of the CLI's output after a nonzero exit, or its `timeout` category, and
-stores one sentence per label (`reading.CLAUDE_FAILURES`), such as "Analyze failed: Claude Code said
+stores one sentence per label (`reading_wording.CLAUDE_FAILURES`), such as "Analyze failed: Claude Code said
 it is not logged in. Nothing was saved. Fix that, then press Analyze drift again." A call with no
 label, or an unknown one, stores "Analyze failed: Claude Code returned an error. Nothing was saved;
 press Analyze drift to try again." Codex discards its stderr and has its own unlabelled sentence, and
 a job that failed inside Compass keeps `model-failed`, reworded the same way. That includes a
 Claude Code job that failed before the CLI started, such as no private working directory, which
-records no diagnostic (`reading.claude_failure` reads its absence as `model-failed`). No word of the CLI's
+records no diagnostic (`reading_wording.claude_failure` reads its absence as `model-failed`). No word of the CLI's
 output is stored or shown: quoting a first line of stderr, as the review suggested, would carry text
 SECURITY.md keeps off every surface, and a closed label says the same thing for every cause the list
 knows. The sentence stored before this change maps to `model-failed` on read-back
-(`reading.LEGACY_WITHHELD`). Each failure still counts as the spent attempt it was.
+(`reading_wording.LEGACY_WITHHELD`). Each failure still counts as the spent attempt it was.
 
 #### Amended 2026-10-01: a press the board says cannot read starts no job
 
 DRC-4758 (slice A2). A walk on a board no hook reached found the press offered, a `202` job started,
 and the reason it then withheld landing far below the button. The press-time withholds are now
-decided once, before any job, by `reading.press_eligibility`, and the board publishes the same
+decided once, before any job, by `reading_ledger.press_eligibility`, and the board publishes the same
 answer on every row as `reading_eligibility: {ok, reason, until}`. None there means not computed
 (annotations off), which is not the same reading as `ok: false`.
 
-- The tokens it can publish are named in `reading.PRESS_WITHHELD`: `idle-unknown`, `unobservable`,
+- The tokens it can publish are named in `reading_ledger.PRESS_WITHHELD`: `idle-unknown`, `unobservable`,
   `turn-stop`, `settling`, `stop-settling` and `revision-after-end`. Each is a fact the collection
   already holds about how the row ended. `until` is set for the two settling tokens, as the stop or
   end plus `reading_settle_sec`.
@@ -5679,7 +5679,7 @@ section below the fold.
   the same reason before it would ask, per
   [NUI-18](design-next-ui.md#nui-18-one-control-primitive-and-an-inert-control-stays-on-the-page).
   Directly under the button's row is one page-owned line keyed by the token
-  (`NEXT_READING_PRESS_LINES`, one per `reading.PRESS_WITHHELD` token, each 12 words or fewer, walked
+  (`NEXT_READING_PRESS_LINES`, one per `reading_ledger.PRESS_WITHHELD` token, each 12 words or fewer, walked
   by a test), and the server's own `WITHHELD` sentence, published beside the token as
   `reading_eligibility.sentence`, is under "Why it can't read". A Codex row between turns says
   "Codex sessions can be analyzed only while a turn is running." (owner Q8, 2026-10-01: Claude Code
@@ -5734,7 +5734,7 @@ throughout (arbiter spec, `ui3`).
   line, another harness reads "Analyze opens
   while this session runs." (or "…or once it ends." where its events reach the board), and a
   scan-only one reads "This harness sends no events, so Analyze opens only while it runs." The
-  Why under it is `reading.withheld_sentence`, per harness, which names the How to use section
+  Why under it is `reading_ledger.withheld_sentence`, per harness, which names the How to use section
   that makes a board live; `WITHHELD` stays the job-time and stored sentence. A settling row's
   Why says Analyze opens by itself.
 - No silent flips. When Analyze opens or closes with no press of the reader's, one short line under
@@ -7275,7 +7275,7 @@ and each was settled on the withholding side.
   the headline "Departs from your intent" with the count beside it and, as the short account, each
   departure's detail followed by its citation. With no departure and at least one outcome line,
   a failed check after the latest person message gives "A check failed at #n." naming the one
-  whose result arrived last (`reading.evidence_at`, the later entry on a tie), numbered from its
+  whose result arrived last (`reading_records.evidence_at`, the later entry on a tie), numbered from its
   call. The correction's sentence names the same check, timed at its result, and so does the
   page where it has no number to show (DRC-4780).
   This [owner amendment](#amended-2026-10-04-owner-a-failure-after-the-persons-last-message)
@@ -7862,7 +7862,7 @@ local one, so the first-prompt read classes it as a control and drafts nothing f
   could only be offered as an excerpt.
 - The published field is one mapping, `session_goal`, `{text, at}`. The harness verdict (met, when,
   the evaluator's reason) joins it as keys later, and nothing is renamed.
-- The source token is `session-goal`, in `reading.PROMPT_SOURCES`. The reader typed the command, so it
+- The source token is `session-goal`, in `reading_records.PROMPT_SOURCES`. The reader typed the command, so it
   is adopted words keyed on their own time like the other sources, and every place that branches on
   the closed list reads it that way: the window baseline is the command's instant and a saved one is
   "saved" and not "typed". It is not a person's message in the observed record, so a reading finds no
@@ -7941,7 +7941,7 @@ and offers the goal when it can tie it to the reader's own words.
   from. Each quote must be verbatim, whitespace aside, in the prompt it names, in the text Compass sent
   (masked and clipped as sent); one paraphrased quote drops the goal, and so does a quote filed under another
   prompt's number. The model must also call the goal clear. The prompt carries the same end-state
-  wording as a reading's `reading.GOAL_UNCLEAR_RULE`, without importing it; a test holds the shared phrase. A goal over the Goal field's 1,000 characters is dropped and never cut.
+  wording as a reading's `reading_prompt.GOAL_UNCLEAR_RULE`, without importing it; a test holds the shared phrase. A goal over the Goal field's 1,000 characters is dropped and never cut.
 - The vague-goal test is the model's judgement made in the same call. No keyword or length rule makes it,
   as for a saved goal, and a second model call over the same words would double the cost of a press. The
   limit is accepted and written in SECURITY.md: a finder more lenient than a later analysis can show a goal
@@ -7977,7 +7977,7 @@ DRC-4948, owner ruling of the same date. When a Claude Code session ran with `/g
   under the label "The harness's claim", with the reason quoted. It is drawn from the row alone, so a verdict
   with no analysis yet reads as the claim with a line saying nothing has checked it and no level is implied.
 - The analysis tests the claim the way it tests an agent saying a task is done. The test is code over the
-  recorded writes and checks (`reading.check_goal_verdict`), never a model call, and it reads only the record
+  recorded writes and checks (`goal_verdict.check_goal_verdict`), never a model call, and it reads only the record
   from the goal's own set time. The facts the reason cites are the files it names and the kinds of check it says
   passed. A cited file recorded as written, or a claimed kind of check that passed, at or before the verdict
   **agrees**, and a recorded fact that undoes it **disputes**: a cited file written again after the verdict, or
@@ -8224,7 +8224,7 @@ part of what the owner's marks validate.
   read, reads "Not enough recorded yet". An outcome line is shown only by a `consistent` with no
   `why` that cites a passing check. A cited pass that was followed by a change, when read or since,
   reads Medium, as a pass followed by a write does on the live side. The cited pass must also be
-  inside the reading's window, as `reading.check_supports` requires. A failed check in the reading's
+  inside the reading's window, as `reading_rules.check_supports` requires. A failed check in the reading's
   window originally read High whether or not the reading cited it, and a check with no time counted
   as inside. The [owner amendment](#amended-2026-10-04-owner-a-failure-after-the-persons-last-message)
   now requires a listed failure after the latest person message and limits an aged failure to
@@ -8534,7 +8534,7 @@ the evidence floor, and the stored-reading checks.
   original sentence and not a blank.
 - **A fifth result, `goal_unclear`, on the Goal row alone.** Where the shape contract's rule 1 holds
   three results per constraint and the claims row adds a fourth, the Goal row may now answer
-  "goal too vague to analyze against" (`reading.RESULT_GOAL_UNCLEAR`, the token `goal_unclear`). It is
+  "goal too vague to analyze against" (`reading_wording.RESULT_GOAL_UNCLEAR`, the token `goal_unclear`). It is
   the model's judgement of the words alone, made before it reads the entries, from the Goal and the
   outcome lines if there are any: no keyword and no length rule makes it, and the resolver cannot tell
   a vague goal from a clear one. Like `unsupported` on claims, the token means nothing on an outcome
@@ -8624,7 +8624,7 @@ below, which supersedes the floor bullet here.
   window, and a rolling 24 h cap across the board. Spending either leaves the other untouched. A tick
   skipped because the transcript did not change makes no call and costs nothing. Reservation follows
   `reading_policy`: charge before launch, never refund uncertain spend.
-- **Analyze against a tick.** A press of Analyze while a tick holds the `reading.claim` slot cancels the
+- **Analyze against a tick.** A press of Analyze while a tick holds the `reading_slot.claim` slot cancels the
   tick, and the press then takes the slot. The tick's reserved spend is not refunded, because it is
   uncertain. The owner decided this on 2026-10-23; it is no longer a recommendation.
 - **TTL.** The clock is held on the server. The banner is due 20 minutes after the start or after the last
@@ -8796,7 +8796,7 @@ Two gaps in the verdict test, both measured against the producer rather than ass
 - **Check, why and cites are one fact.** The stored-check validator accepted any listed `check` beside any listed
   `why`, so a record holding `agrees` with `not-found`, or `agrees` with `ci-passed` and no cites, read back and drew
   a pass nothing backed. The producer cannot emit those. It now builds its answer from one table
-  (`reading.GOAL_VERDICT_PAIRS`: each `why`, the `check` it always comes with, and whether it always carries cites),
+  (`goal_verdict.GOAL_VERDICT_PAIRS`: each `why`, the `check` it always comes with, and whether it always carries cites),
   and the validator reads the same table, so there is no second list to drift. A pass or a dispute that cites a fact
   needs at least one cite; `not-found`, `nothing-checkable` and the two removal tokens carry none.
 - **A bad verdict is dropped, not the reading.** A stored verdict that fails any of this is left off and the reading
@@ -9541,7 +9541,7 @@ field carries closed tokens, ids, numbers and the reader's own words, never a se
 It has no harness gate: Codex gets its line states, departures and earlier departures, and no level,
 because no analysis level is computed for it. The page keeps its own implementation; making it read
 the server's field would change the bundle and the recorded oracles, and was left for later.
-Correction and the Python view share `reading.author_of` and `reading.unsettled_direction`:
+Correction and the Python view share `reading_records.author_of` and `reading_records.unsettled_direction`:
 a person's gate decision counts alongside their messages, and a copied Compass correction does
 not. Settlement includes its timestamp; a reading includes directions at its cutoff. Both the
 page and the Python view carry the draft-aware open set into the cutoff check, so saving only
@@ -9588,7 +9588,7 @@ bytes spare, a changed header needs a fresh qualification before a scored result
 2026-10-06 clarification), and no number of added words makes a model reliable. The producer already
 applies every other rule that way, so a departure that does not hold never reaches storage.
 
-The guard (`reading._while_running`, applied by `reading.resolve` after each constraint's own rules):
+The guard (`reading_rules._while_running`, applied by `reading_verdict.resolve` after each constraint's own rules):
 at the mid-flight scope, a departure on an intent line whose every citation is words (the person's
 or the agent's own messages) is stored as `not reached at this stop`, with its explanation kept as
 what the record shows it waiting on, when work is going on after the latest of those words. Work is
@@ -9663,7 +9663,7 @@ as the first quote under a later departure.
    copy stored before it existed keeps matching on the first alone. A changed word, or a space
    inside a word, is still the reader's own message. This departs from item 9's "any edit is a
    different digest" for whitespace alone.
-3. A departure never stands on the reader's words that settled nothing. `reading.settled_reader_words`
+3. A departure never stands on the reader's words that settled nothing. `reading_rules.settled_reader_words`
    names the user messages that are a correction Compass built (`copied`) or a later direction the
    reader kept (after the intent's floor, by reviewed identity and revision), and `resolve` drops
    them from a departure's citations, whatever the model cited. A departure that rested only on them
@@ -10175,7 +10175,7 @@ the build had to decide, in the order a reader meets it:
 - **A structured git record stands alone.** A call whose result carries Claude Code's `gitOperation` publishes
   that record (the pull request) and no command line, because a pull request's title and body are free text
   the record deliberately never carried.
-- **One table decides every consumer.** `reading.CONSUMER_SUBJECTS` names the subjects each consumer reads,
+- **One table decides every consumer.** `reading_records.CONSUMER_SUBJECTS` names the subjects each consumer reads,
   and `test_subject_consumers` runs a fact of every subject through the real consumer. The work floor and the
   verdict resolver read both new subjects. The live level reads the CI read as a check and a command only as a
   blocker of its floor, and only until a later check or command passes: commands supersede one another by
@@ -11610,14 +11610,14 @@ draws a level.
 1. **One optional token, not a fourth result.** Rule 1's closed set of results is unchanged. Beside
    its own `unverifiable` on the goal or an outcome line, the model may add `lean`, either
    `departure` or `consistent`, as one optional key of the shared answer. The trusted header and the
-   long path's reconciliation ask for it in one sentence (`reading.LEAN_RULE`): `With
+   long path's reconciliation ask for it in one sentence (`reading_prompt.LEAN_RULE`): `With
    "unverifiable" only, give "lean" on goal or lines as "departure" or "consistent" if cited entries
    tilt that way.` The unasked lane never sends it and keeps no lean a reply volunteers. The Live monitor's reply has no
    such key and refuses one.
 2. **Kept only where the model itself was unsettled.** The resolver keeps a lean only where the
    model's own token was `unverifiable`, the published result is still `not verifiable` with no
    stored reason, the row cites at least one entry, and the row is the goal or an outcome line
-   (`reading._lean_kept`). A row a guard demoted (the long path's partial narrowing among them), a
+   (`reading_verdict._lean_kept`). A row a guard demoted (the long path's partial narrowing among them), a
    row citing nothing, the claims row, the legacy `output` row, a line not reached and a refused
    goal keep none, and a later guard that moves a row off `not verifiable` takes its lean with it.
    The store refuses a reading with a lean anywhere else, and the page and the terminal read such a

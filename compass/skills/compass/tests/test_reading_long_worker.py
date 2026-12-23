@@ -16,7 +16,6 @@ from compass_runtime import annotations as annotation_store
 from compass_runtime import (
     git_status,
     observer,
-    reading,
     reading_ci_acquire,
     reading_long_context,
     reading_long_control,
@@ -30,7 +29,9 @@ from compass_runtime import (
     reading_native,
     reading_policy,
     reading_preparation,
+    reading_records,
     reading_route,
+    reading_slot,
     reading_source_collect,
     settings,
     supervise,
@@ -167,7 +168,7 @@ class GuardedNativeWorkerTest(unittest.TestCase):
         assert active is not None
         self.active = active
         self.context = reading_long_context.Context(active, route, self.env.scope)
-        self.addCleanup(reading.end_job, self.config, f"claude:{SHORT}")
+        self.addCleanup(reading_slot.end_job, self.config, f"claude:{SHORT}")
 
     def ci_runner(self, command: list[str], **kwargs: Any) -> subprocess.CompletedProcess[bytes]:
         self.ci_calls.append(tuple(command))
@@ -193,7 +194,7 @@ class GuardedNativeWorkerTest(unittest.TestCase):
         assert self.collection.snapshot is not None
         self.assertFalse(self.collection.snapshot.account.lock.locked())
         self.calls.append(prompt)
-        progress = reading.published_jobs(self.config)[f"claude:{SHORT}"]["progress"]
+        progress = reading_slot.published_jobs(self.config)[f"claude:{SHORT}"]["progress"]
         self.progress.append(dict(progress))
         self.assertIsNotNone(progress["evidence"]["planned"])
         self.assertNotIn("STORED_READING_CANARY", prompt)
@@ -633,7 +634,9 @@ class GuardedNativeWorkerTest(unittest.TestCase):
         self.make_case(large=True)
 
         def cancel() -> None:
-            reading.cancel_job(self.config, f"claude:{SHORT}", self.active.job.id, now=self.now)
+            reading_slot.cancel_job(
+                self.config, f"claude:{SHORT}", self.active.job.id, now=self.now
+            )
 
         self.after_call = cancel
         result = self.run_worker()
@@ -794,7 +797,10 @@ class GuardedNativeWorkerTest(unittest.TestCase):
         self.assertIsNone(result.prepared.ci_record)
         self.assertEqual([], result.prepared.context.value()["safety"]["gaps"])
         self.assertFalse(
-            any(row["type"] == reading.CI_CHECK_TYPE for row in result.prepared.floor.entries)
+            any(
+                row["type"] == reading_records.CI_CHECK_TYPE
+                for row in result.prepared.floor.entries
+            )
         )
 
     def test_missing_ci_context_is_not_the_same_as_a_proved_absent_binding(self) -> None:
@@ -879,4 +885,4 @@ class GuardedNativeWorkerTest(unittest.TestCase):
         self.assertEqual("permission-changed", result.reason)
         self.assertEqual([], self.calls)
         self.assertEqual([], self.ci_calls)
-        self.assertFalse(reading.job_cancelled(self.active.job))
+        self.assertFalse(reading_slot.job_cancelled(self.active.job))

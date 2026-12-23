@@ -17,7 +17,15 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from compass_runtime import reading, semantic_facts, tool_entries
+from compass_runtime import (
+    check_scopes,
+    reading,
+    reading_ledger,
+    reading_prompt,
+    reading_records,
+    semantic_facts,
+    tool_entries,
+)
 
 from . import test_claude_checks
 from . import test_reading as base
@@ -108,23 +116,23 @@ class AReadingIsGivenTheRunFactsAndAskedToJudgeThem(base.AClaudeCodeReadingProdu
 
     def test_a_piped_run_is_named_piped_on_the_checks_row(self) -> None:
         row = self._row(self._prompt(check_with_runs((100.0, True))))
-        self.assertIn(reading.ran_words(1, 1), row)
+        self.assertIn(reading_ledger.ran_words(1, 1), row)
 
     def test_one_unpiped_run_is_named_once_and_not_piped(self) -> None:
         row = self._row(self._prompt(check_with_runs((100.0, False))))
-        self.assertIn(reading.ran_words(1, 0), row)
+        self.assertIn(reading_ledger.ran_words(1, 0), row)
 
     def test_a_run_before_the_words_is_not_counted(self) -> None:
         row = self._row(self._prompt(check_with_runs((40.0, False), (100.0, False))))
-        self.assertIn(reading.ran_words(1, 0), row)
+        self.assertIn(reading_ledger.ran_words(1, 0), row)
 
     def test_two_runs_in_the_window_are_counted(self) -> None:
         row = self._row(self._prompt(check_with_runs((95.0, True), (100.0, False))))
-        self.assertIn(reading.ran_words(2, 1), row)
+        self.assertIn(reading_ledger.ran_words(2, 1), row)
 
     def test_the_header_asks_the_model_to_judge_a_run_from_those_facts(self) -> None:
         prompt = self._prompt(check_with_runs((100.0, True)))
-        self.assertIn(reading.RUN_FACTS_RULE, prompt)
+        self.assertIn(reading_prompt.RUN_FACTS_RULE, prompt)
 
     def test_counts_still_prove_no_run_count_where_a_row_states_no_runs(self) -> None:
         # Review, 2026-10-30: a check recorded before this build, or another harness's, carries no
@@ -147,27 +155,27 @@ class AReadingIsGivenTheRunFactsAndAskedToJudgeThem(base.AClaudeCodeReadingProdu
             read_incomplete=True,
             at=100.0,
         )
-        cap = reading.LEDGER_SUMMARY_CAP_CHARS
-        without = reading._tool_report_summary(fact, cap, window_start=50.0)
-        with_runs = reading._tool_report_summary(
+        cap = reading_records.LEDGER_SUMMARY_CAP_CHARS
+        without = reading_ledger._tool_report_summary(fact, cap, window_start=50.0)
+        with_runs = reading_ledger._tool_report_summary(
             {**fact, "runs": [{"at": 60.0 + n, "piped": False} for n in range(3)]},
             cap,
             window_start=50.0,
         )
-        self.assertIn(reading.ran_words(3, 0), with_runs)
-        self.assertTrue(reading._check_text({"summary": without}).strip())  # type: ignore[typeddict-item]
+        self.assertIn(reading_ledger.ran_words(3, 0), with_runs)
+        self.assertTrue(check_scopes._check_text({"summary": without}).strip())  # type: ignore[typeddict-item]
         self.assertEqual(
-            reading._check_text({"summary": without}),  # type: ignore[typeddict-item]
-            reading._check_text({"summary": with_runs}),  # type: ignore[typeddict-item]
+            check_scopes._check_text({"summary": without}),  # type: ignore[typeddict-item]
+            check_scopes._check_text({"summary": with_runs}),  # type: ignore[typeddict-item]
         )
-        ledger = reading.build_ledger(
+        ledger = reading_ledger.build_ledger(
             [{**fact, "runs": [{"at": 60.0 + n, "piped": False} for n in range(3)]}],
             "claude",
             "s1",
             tool_output={},
             window_start=50.0,
         )
-        self.assertEqual(["check-1"], [row["id"] for row in ledger if reading._citable(row)])
+        self.assertEqual(["check-1"], [row["id"] for row in ledger if reading_ledger._citable(row)])
 
     def test_a_check_with_no_run_facts_says_nothing_of_its_runs(self) -> None:
         # An older fact, or another harness's check, carries no runs: nothing is said rather than
@@ -180,17 +188,17 @@ class AReadingIsGivenTheRunFactsAndAskedToJudgeThem(base.AClaudeCodeReadingProdu
         self.assertNotIn("in the window read", row)
 
     def test_the_words_read_as_the_facts(self) -> None:
-        self.assertEqual("ran once in the window read, not piped", reading.ran_words(1, 0))
-        self.assertEqual("ran once in the window read, piped", reading.ran_words(1, 1))
-        self.assertEqual("ran 3 times in the window read, 2 piped", reading.ran_words(3, 2))
+        self.assertEqual("ran once in the window read, not piped", reading_ledger.ran_words(1, 0))
+        self.assertEqual("ran once in the window read, piped", reading_ledger.ran_words(1, 1))
+        self.assertEqual("ran 3 times in the window read, 2 piped", reading_ledger.ran_words(3, 2))
         self.assertEqual(
             "ran at least 3 times in the window read, none piped",
-            reading.ran_words(3, 0, floor=True),
+            reading_ledger.ran_words(3, 0, floor=True),
         )
 
     def test_the_reading_knows_how_many_runs_the_collector_lists(self) -> None:
         # Spelled twice so the reading does not import the collector; a full list is a floor.
-        self.assertEqual(tool_entries.MAX_PUBLISHED_RUNS, reading.RUNS_LISTED_CAP)
-        runs = tuple((60.0 + n, False) for n in range(reading.RUNS_LISTED_CAP))
+        self.assertEqual(tool_entries.MAX_PUBLISHED_RUNS, reading_ledger.RUNS_LISTED_CAP)
+        runs = tuple((60.0 + n, False) for n in range(reading_ledger.RUNS_LISTED_CAP))
         row = self._row(self._prompt(check_with_runs(*runs)))
-        self.assertIn(reading.ran_words(reading.RUNS_LISTED_CAP, 0, floor=True), row)
+        self.assertIn(reading_ledger.ran_words(reading_ledger.RUNS_LISTED_CAP, 0, floor=True), row)

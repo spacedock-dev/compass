@@ -34,7 +34,12 @@ from compass_runtime import (
     press_checks,
     project_timeline,
     reading,
+    reading_ledger,
+    reading_prompt,
+    reading_records,
     reading_route,
+    reading_rules,
+    reading_wording,
     records,
     semantic_facts,
     shell_calls,
@@ -400,7 +405,7 @@ class TheProducerListsEachTier(ClaudeChecksTestCase):
         zeros = "0" * 5000
         self.assertTrue(shell_checks._always_zero(["exit", zeros]))
         self.assertFalse(shell_checks._always_zero(["exit", zeros + "1"]))
-        reading.cannot_fail({"summary": "exit " + zeros})
+        reading_records.cannot_fail({"summary": "exit " + zeros})
         self.assertEqual(
             ("failed", "x"), check_results._ci_outcome("pr_checks", "failed", "x", "Exit code 1")
         )
@@ -421,7 +426,7 @@ class TheProducerListsEachTier(ClaudeChecksTestCase):
             with self.subTest(text=text):
                 self.assertTrue(shell_lexer._reads_only([], [*text.split(), "x"]))
                 self.assertTrue(
-                    reading.cannot_fail(
+                    reading_records.cannot_fail(
                         {"subject": "command", "summary": text + " x", "cannot_fail": False}
                     )
                 )
@@ -471,11 +476,11 @@ class TheProducerListsEachTier(ClaudeChecksTestCase):
         self.session.bash("git commit -m wip", "hook rejected", is_error=True)
         self.session.bash("git commit -m fix", "done", is_error=False)
         entries, _scan = self.read()
-        rows = reading.build_ledger(
+        rows = reading_ledger.build_ledger(
             [base.WORDS_FACT, *facts_of(entries)], "claude", SHORT, tool_output={}
         )
         failed = next(r for r in rows if r.get("result") == "failed")
-        self.assertTrue(reading.check_supports(failed, reading.RESULT_DEPARTURE, 0.0))
+        self.assertTrue(reading_rules.check_supports(failed, reading_wording.RESULT_DEPARTURE, 0.0))
 
     def test_the_reader_keeps_a_recorded_file_redirect_when_the_title_omits_it(self) -> None:
         for line in (
@@ -496,12 +501,14 @@ class TheProducerListsEachTier(ClaudeChecksTestCase):
                 self.assertTrue(check["changed_after"])
                 (fact,) = (f for f in facts if f["subject"] == "command")
                 self.assertNotIn("private-target", str(fact))
-                (row,) = reading.build_ledger([fact], "claude", SHORT, tool_output={})
+                (row,) = reading_ledger.build_ledger([fact], "claude", SHORT, tool_output={})
                 self.assertTrue(row["work"])
-                self.assertTrue(reading.check_supports(row, reading.RESULT_CONSISTENT, 0.0))
+                self.assertTrue(
+                    reading_rules.check_supports(row, reading_wording.RESULT_CONSISTENT, 0.0)
+                )
                 fact.update(at=lv.SAVE + 10, result_at=lv.SAVE + 11)
                 for key in ("goal", "line_1"):
-                    claim = lv.criterion(reading.RESULT_CONSISTENT, fact["fact_id"])
+                    claim = lv.criterion(reading_wording.RESULT_CONSISTENT, fact["fact_id"])
                     got = lv.analyze(lv.a_reading(**{key: claim}), lv.evidence([fact], lv.scan()))
                     self.assertEqual(
                         (levels.NONE_OR_LOW, (fact["fact_id"],)), (got.level, got.cites)
@@ -519,16 +526,18 @@ class TheProducerListsEachTier(ClaudeChecksTestCase):
         self.assertEqual(4, len(facts))
         for fact in facts:
             with self.subTest(title=fact["summary"]):
-                self.assertFalse(reading.cannot_fail(fact))
+                self.assertFalse(reading_records.cannot_fail(fact))
                 self.assertIsNotNone(live_monitor._turn_text(fact))
-                (row,) = reading.build_ledger([fact], "claude", SHORT, tool_output={})
+                (row,) = reading_ledger.build_ledger([fact], "claude", SHORT, tool_output={})
                 self.assertTrue(row["work"])
-                self.assertTrue(reading.check_supports(row, reading.RESULT_DEPARTURE, 0.0))
+                self.assertTrue(
+                    reading_rules.check_supports(row, reading_wording.RESULT_DEPARTURE, 0.0)
+                )
 
     def test_a_command_that_writes_is_not_withdrawn_as_one_that_cannot_fail(self) -> None:
         self.session.bash("find build -delete", "", is_error=False)
         entries, _scan = self.read()
-        rows = reading.build_ledger(facts_of(entries), "claude", SHORT, tool_output={})
+        rows = reading_ledger.build_ledger(facts_of(entries), "claude", SHORT, tool_output={})
         self.assertTrue(any(row["work"] for row in rows))
 
     def test_glab_ci_status_records_no_result(self) -> None:
@@ -639,7 +648,11 @@ class ACiPollCountsOnlyWhenItReadsTheSessionsOwnPullRequest(ClaudeChecksTestCase
         facts = facts_of(entries)
         self.assertEqual(
             [],
-            [f for f in facts if f.get("subject") == "ci_command" and not reading.cannot_fail(f)],
+            [
+                f
+                for f in facts
+                if f.get("subject") == "ci_command" and not reading_records.cannot_fail(f)
+            ],
         )
 
     def test_a_poll_of_a_pull_request_the_goal_names_counts(self) -> None:
@@ -1165,7 +1178,7 @@ class TheResolverReadsATierThreeResult(base.AClaudeCodeReadingProducer):
             now=200.0,
             stamp_text="read at 10:00",
             model=self._model(json.dumps(answer)),
-            tool_output=reading.ToolOutput(destination="Anthropic", label="Claude Code"),
+            tool_output=reading_records.ToolOutput(destination="Anthropic", label="Claude Code"),
             read_lines=True,
             read_agent_words=True,
         )
@@ -1174,7 +1187,7 @@ class TheResolverReadsATierThreeResult(base.AClaudeCodeReadingProducer):
 
     def cite(self, fact: dict[str, Any], result: str = "consistent") -> dict[str, Any]:
         facts = [base.WORDS_FACT, fact]
-        ledger = reading.build_ledger(facts, "claude", "s1", tool_output={})
+        ledger = reading_ledger.build_ledger(facts, "claude", "s1", tool_output={})
         n = 1 + next(i for i, row in enumerate(ledger) if row.get("subject") == fact["subject"])
         return self.line(
             facts, {"line_1": {"result": result, "cites": [n], "detail": "The command ran."}}
@@ -1186,7 +1199,7 @@ class TheResolverReadsATierThreeResult(base.AClaudeCodeReadingProducer):
             model=self._model(
                 json.dumps({"line_1": {"result": "consistent", "cites": [2], "detail": ""}})
             ),
-            tool_output=reading.ToolOutput(
+            tool_output=reading_records.ToolOutput(
                 destination="Anthropic",
                 label="Claude Code",
                 changed_after=frozenset({("call-cmd-1", "gh issue create")}),
@@ -1195,7 +1208,7 @@ class TheResolverReadsATierThreeResult(base.AClaudeCodeReadingProducer):
         self.assertEqual("", why)
         row = assessment["criteria"]["line_1"]
         self.assertEqual(
-            (reading.RESULT_CONSISTENT, ("cmd-1",)), (row["result"], tuple(row["cites"]))
+            (reading_wording.RESULT_CONSISTENT, ("cmd-1",)), (row["result"], tuple(row["cites"]))
         )
 
     def test_the_reader_can_identify_the_check_that_lost_its_pass(self) -> None:
@@ -1204,7 +1217,7 @@ class TheResolverReadsATierThreeResult(base.AClaudeCodeReadingProducer):
             model=self._model(
                 json.dumps({"line_1": {"result": "consistent", "cites": [2], "detail": ""}})
             ),
-            tool_output=reading.ToolOutput(
+            tool_output=reading_records.ToolOutput(
                 destination="Anthropic",
                 label="Claude Code",
                 changed_after=frozenset({("call-1", "pytest")}),
@@ -1212,7 +1225,7 @@ class TheResolverReadsATierThreeResult(base.AClaudeCodeReadingProducer):
         )
         self.assertEqual("", why)
         row = assessment["criteria"]["line_1"]
-        self.assertEqual(reading.WHY_CHANGED_AFTER_CHECK, row["why"])
+        self.assertEqual(reading_wording.WHY_CHANGED_AFTER_CHECK, row["why"])
         self.assertEqual(("check-1",), tuple(row["cites"]))
 
     def test_the_reader_is_not_told_to_repeat_a_plain_command_as_a_check(self) -> None:
@@ -1221,7 +1234,7 @@ class TheResolverReadsATierThreeResult(base.AClaudeCodeReadingProducer):
             model=self._model(
                 json.dumps({"line_1": {"result": "consistent", "cites": [2], "detail": ""}})
             ),
-            tool_output=reading.ToolOutput(
+            tool_output=reading_records.ToolOutput(
                 destination="Anthropic",
                 label="Claude Code",
                 changed_after=frozenset({("call-cmd-1", "make deploy")}),
@@ -1229,12 +1242,12 @@ class TheResolverReadsATierThreeResult(base.AClaudeCodeReadingProducer):
         )
         self.assertEqual("", why)
         row = assessment["criteria"]["line_1"]
-        self.assertEqual(reading.RESULT_UNVERIFIABLE, row["result"])
-        self.assertEqual(reading.WHY_CHECK_DOES_NOT_SHOW_IT, row["why"])
+        self.assertEqual(reading_wording.RESULT_UNVERIFIABLE, row["result"])
+        self.assertEqual(reading_wording.WHY_CHECK_DOES_NOT_SHOW_IT, row["why"])
 
     def test_the_reader_can_cite_a_creation_without_treating_it_as_a_check(self) -> None:
         row = self.cite(self.command(summary="gh project create"))
-        self.assertEqual(reading.RESULT_CONSISTENT, row["result"])
+        self.assertEqual(reading_wording.RESULT_CONSISTENT, row["result"])
         self.assertEqual(("cmd-1",), tuple(row["cites"]))
         self.assertIn(
             "gh project create (exited 0; assess effect, checks unknown)", self.prompts[0]
@@ -1263,19 +1276,19 @@ class TheResolverReadsATierThreeResult(base.AClaudeCodeReadingProducer):
         prompt = live_monitor.build_prompt("Create a project", turns)
         self.assertIn(f"gh project create: {label}", prompt)
         self.assertNotIn("assess effect", prompt)
-        self.assertEqual(label, reading.result_words(fact))
+        self.assertEqual(label, reading_ledger.result_words(fact))
 
     def test_a_command_that_can_fail_settles_a_line_consistent_with_its_label(self) -> None:
         row = self.cite(self.command())
-        self.assertEqual(reading.RESULT_CONSISTENT, row["result"])
+        self.assertEqual(reading_wording.RESULT_CONSISTENT, row["result"])
         self.assertEqual(("cmd-1",), tuple(row["cites"]))
         self.assertIn("exited 0; assess effect, checks unknown", self.prompts[0])
         self.assertNotIn("passed, as the tool reported", self.prompts[0])
 
     def test_a_failed_command_supports_a_departure_and_never_a_consistent(self) -> None:
         fact = self.command(result="failed")
-        self.assertEqual(reading.RESULT_DEPARTURE, self.cite(fact, "departure")["result"])
-        self.assertNotEqual(reading.RESULT_CONSISTENT, self.cite(fact)["result"])
+        self.assertEqual(reading_wording.RESULT_DEPARTURE, self.cite(fact, "departure")["result"])
+        self.assertNotEqual(reading_wording.RESULT_CONSISTENT, self.cite(fact)["result"])
 
     def test_an_always_consistent_model_citing_only_a_command_that_cannot_fail_settles_nothing(
         self,
@@ -1290,7 +1303,7 @@ class TheResolverReadsATierThreeResult(base.AClaudeCodeReadingProducer):
             *(self.command(summary=spelling) for spelling in ALWAYS_ZERO_SPELLINGS),
         ):
             with self.subTest(summary=fact["summary"], flag=fact.get("cannot_fail")):
-                self.assertNotEqual(reading.RESULT_CONSISTENT, self.cite(fact)["result"])
+                self.assertNotEqual(reading_wording.RESULT_CONSISTENT, self.cite(fact)["result"])
 
     def test_the_reader_cannot_settle_a_line_with_a_stored_read_whatever_its_flag(self) -> None:
         for line in (
@@ -1320,14 +1333,20 @@ class TheResolverReadsATierThreeResult(base.AClaudeCodeReadingProducer):
             ):
                 with self.subTest(line=line, fields=fields):
                     fact = self.command(summary=line, **fields)
-                    (entry,) = reading.build_ledger([fact], "claude", "s1", tool_output={})
+                    (entry,) = reading_ledger.build_ledger([fact], "claude", "s1", tool_output={})
                     self.assertFalse(entry["work"])
                     entry["work"] = True
                     entry["cannot_fail"] = False
-                    self.assertFalse(reading.check_supports(entry, reading.RESULT_CONSISTENT, 0.0))
+                    self.assertFalse(
+                        reading_rules.check_supports(entry, reading_wording.RESULT_CONSISTENT, 0.0)
+                    )
                     del entry["cannot_fail"]
-                    self.assertFalse(reading.check_supports(entry, reading.RESULT_CONSISTENT, 0.0))
-                    self.assertNotEqual(reading.RESULT_CONSISTENT, self.cite(fact)["result"])
+                    self.assertFalse(
+                        reading_rules.check_supports(entry, reading_wording.RESULT_CONSISTENT, 0.0)
+                    )
+                    self.assertNotEqual(
+                        reading_wording.RESULT_CONSISTENT, self.cite(fact)["result"]
+                    )
 
     def test_the_reader_keeps_commands_that_only_resemble_reads(self) -> None:
         for line in (
@@ -1341,7 +1360,7 @@ class TheResolverReadsATierThreeResult(base.AClaudeCodeReadingProducer):
         ):
             with self.subTest(line=line):
                 self.assertEqual(
-                    reading.RESULT_CONSISTENT,
+                    reading_wording.RESULT_CONSISTENT,
                     self.cite(self.command(summary=line, cannot_fail=False))["result"],
                 )
 
@@ -1358,8 +1377,8 @@ class TheResolverReadsATierThreeResult(base.AClaudeCodeReadingProducer):
             }
             facts = [{**fact, "at": lv.SAVE + 20, "source_session": session}, message]
             row = lv.a_reading(
-                goal=lv.criterion(reading.RESULT_CONSISTENT, "m1"),
-                line_1=lv.criterion(reading.RESULT_CONSISTENT, "cmd-1"),
+                goal=lv.criterion(reading_wording.RESULT_CONSISTENT, "m1"),
+                line_1=lv.criterion(reading_wording.RESULT_CONSISTENT, "cmd-1"),
             )
             return lv.analyze(row, lv.evidence(facts, lv.scan(passed=1, written_paths=1)))
 
@@ -1368,22 +1387,22 @@ class TheResolverReadsATierThreeResult(base.AClaudeCodeReadingProducer):
         self.assertNotEqual(levels.NONE_OR_LOW, read(self.command(summary="echo deployed")).level)
 
     def test_a_command_row_reads_as_work_and_never_as_a_check_pass(self) -> None:
-        (row,) = reading.build_ledger([self.command()], "claude", "s1", tool_output={})
+        (row,) = reading_ledger.build_ledger([self.command()], "claude", "s1", tool_output={})
         self.assertTrue(row["work"])
         self.assertEqual("command", row["subject"])
         self.assertNotIn("passed", row["summary"])
 
     def test_a_command_that_cannot_fail_is_not_work(self) -> None:
-        (row,) = reading.build_ledger(
+        (row,) = reading_ledger.build_ledger(
             [self.command(summary="echo done")], "claude", "s1", tool_output={}
         )
         self.assertFalse(row["work"])
 
     def test_the_prompt_reserves_room_for_everything_before_a_command(self) -> None:
         facts = [base.WORDS_FACT, base.check_fact(fact_id="c0", result="passed"), self.command()]
-        ledger = reading.build_ledger(facts, "claude", "s1", tool_output={})
+        ledger = reading_ledger.build_ledger(facts, "claude", "s1", tool_output={})
         priorities = {
-            str(row.get("subject") or row["type"]): reading._priority(row) for row in ledger
+            str(row.get("subject") or row["type"]): reading_prompt._priority(row) for row in ledger
         }
         self.assertLess(priorities["check"], priorities["command"])
         self.assertLess(priorities["user_message"], priorities["command"])
@@ -1395,10 +1414,10 @@ class TheVendorRuleDecidesWhatOutputLeaves(ClaudeChecksTestCase):
         entries, _scan = self.read()
         press = self.press()
         tails = reading_route.tails_for(provider, "claude", press.tails, press.tier3_calls)
-        ledger = reading.build_ledger(
+        ledger = reading_ledger.build_ledger(
             [base.WORDS_FACT, *facts_of(entries)], "claude", SHORT, tool_output=tails
         )
-        text, _selection = reading.build_prompt(
+        text, _selection = reading_prompt.build_prompt(
             ledger, goal="deploy", lines=("deployed",), max_bytes=16_000
         )
         return text
@@ -1575,18 +1594,20 @@ class TheEdgesOfTheCommandTiers(ClaudeChecksTestCase):
         )
 
     def test_a_failed_command_ranks_ahead_of_a_passed_one_and_behind_a_check(self) -> None:
-        failed = reading.build_ledger(
+        failed = reading_ledger.build_ledger(
             [base.check_fact(fact_id="c1", subject="command", tier=3, summary="make a")],
             "claude",
             "s1",
             tool_output={},
         )[0]
-        passed = cast("reading.LedgerEntry", {**failed, "result": "passed"})
-        check = cast("reading.LedgerEntry", {**failed, "subject": "check"})
-        message = cast("reading.LedgerEntry", {**failed, "type": "agent_message", "subject": "x"})
-        self.assertLess(reading._priority(check), reading._priority(failed))
-        self.assertLess(reading._priority(failed), reading._priority(passed))
-        self.assertLess(reading._priority(passed), reading._priority(message))
+        passed = cast("reading_records.LedgerEntry", {**failed, "result": "passed"})
+        check = cast("reading_records.LedgerEntry", {**failed, "subject": "check"})
+        message = cast(
+            "reading_records.LedgerEntry", {**failed, "type": "agent_message", "subject": "x"}
+        )
+        self.assertLess(reading_prompt._priority(check), reading_prompt._priority(failed))
+        self.assertLess(reading_prompt._priority(failed), reading_prompt._priority(passed))
+        self.assertLess(reading_prompt._priority(passed), reading_prompt._priority(message))
 
     def test_a_failed_command_a_full_bound_left_out_is_an_unread_failure(self) -> None:
         facts = [base.WORDS_FACT]
@@ -1611,9 +1632,9 @@ class TheEdgesOfTheCommandTiers(ClaudeChecksTestCase):
                 at=50.0,
             )
         )
-        ledger = reading.build_ledger(facts, "claude", "s1", tool_output={})
+        ledger = reading_ledger.build_ledger(facts, "claude", "s1", tool_output={})
         # 100 bytes more than before: the header's lean rule (owner, 2026-12-01; 2026-11-17 precedent).
-        _text, small = reading.build_prompt(
+        _text, small = reading_prompt.build_prompt(
             ledger, goal="deploy", lines=("deployed",), max_bytes=2_700
         )
         self.assertGreater(len(ledger), len(small.entries))
@@ -1626,10 +1647,10 @@ class TheEdgesOfTheCommandTiers(ClaudeChecksTestCase):
             )
             for n in range(60)
         ]
-        ledger = reading.build_ledger(
+        ledger = reading_ledger.build_ledger(
             [base.WORDS_FACT, *flood, facts[-1]], "claude", "s1", tool_output={}
         )
-        _text, tight = reading.build_prompt(
+        _text, tight = reading_prompt.build_prompt(
             ledger, goal="deploy", lines=("deployed",), max_bytes=2_600
         )
         self.assertTrue(any("make broken" in e["summary"] for e in tight.unread_failures))

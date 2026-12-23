@@ -5184,14 +5184,14 @@ class ClaudeTranscriptTurnStopTest(RuntimeTestCase):
             return collect_claude(now, 24, False)[0]
 
     def press(self, row: dict[str, Any], now: float) -> Any:
-        from compass_runtime import reading  # noqa: PLC0415 - the press reads the row
+        from compass_runtime import reading_ledger  # noqa: PLC0415 - the press reads the row
 
-        return reading.press_eligibility(row, [], now=now, settle_sec=8.0)
+        return reading_ledger.press_eligibility(row, [], now=now, settle_sec=8.0)
 
     def test_a_reader_whose_claude_code_session_finished_its_turn_on_a_board_no_hook_reaches_sees_it_idle_and_can_analyze_its_last_turn_once_it_settles(
         self,
     ) -> None:
-        from compass_runtime import reading  # noqa: PLC0415 - the press reads the row
+        from compass_runtime import reading_ledger, reading_wording  # noqa: PLC0415 - the press reads the row
 
         stop = self.STOP
         early = self.row_at(stop + 2, _turn_records(stop))
@@ -5199,15 +5199,15 @@ class ClaudeTranscriptTurnStopTest(RuntimeTestCase):
         self.assertEqual(stop, early["turn_end_at"])
         self.assertIsNone(early["finished_at"])
         settling = self.press(self.row_at(stop + 3, _turn_records(stop)), stop + 3)
-        self.assertEqual(reading.WITHHELD_STOP_SETTLING, settling["reason"])
+        self.assertEqual(reading_wording.WITHHELD_STOP_SETTLING, settling["reason"])
         self.assertEqual(stop + 8.0, settling["until"])
         for later in (stop + 9, stop + 300):
             with self.subTest(at=later - stop):
                 row = self.row_at(later, _turn_records(stop))
                 self.assertTrue(self.press(row, later)["ok"])
                 self.assertEqual(
-                    (reading.SCOPE_LAST_TURN, ""),
-                    reading.eligibility(
+                    (reading_wording.SCOPE_LAST_TURN, ""),
+                    reading_ledger.eligibility(
                         row,
                         latest_revision_at=0.0,
                         now=later,
@@ -5219,7 +5219,7 @@ class ClaudeTranscriptTurnStopTest(RuntimeTestCase):
     def test_a_reader_whose_session_is_waiting_on_a_permission_is_not_told_its_turn_finished(
         self,
     ) -> None:
-        from compass_runtime import reading  # noqa: PLC0415 - the press reads the row
+        from compass_runtime import reading_ledger, reading_wording  # noqa: PLC0415 - the press reads the row
 
         stop = self.STOP
         rows = _turn_records(stop)[:2]
@@ -5236,8 +5236,8 @@ class ClaudeTranscriptTurnStopTest(RuntimeTestCase):
         # never as a turn that finished.
         self.assertIs(True, self.press(row, stop + 120)["ok"])
         self.assertEqual(
-            (reading.SCOPE_MID_FLIGHT, ""),
-            reading.eligibility(
+            (reading_wording.SCOPE_MID_FLIGHT, ""),
+            reading_ledger.eligibility(
                 row,
                 latest_revision_at=0.0,
                 now=stop + 120,
@@ -5252,7 +5252,7 @@ class ClaudeTranscriptTurnStopTest(RuntimeTestCase):
         Read as a stop, a long Bash showed Idle and opened a last-turn reading. Only the Stop
         hooks' summary is a stop: the 2.1.287 Stop path writes no `hookLabel`, so an absent
         label and `"Stop"` are admitted and every other label is refused."""
-        from compass_runtime import reading  # noqa: PLC0415 - the press reads the row
+        from compass_runtime import reading_ledger, reading_wording  # noqa: PLC0415 - the press reads the row
 
         stop = self.STOP
         rows = _turn_records(stop, hookLabel="PreToolUse")
@@ -5268,8 +5268,8 @@ class ClaudeTranscriptTurnStopTest(RuntimeTestCase):
                 row = self.row_at(later, rows)
                 self.assertIsNone(row["turn_end_at"])
                 self.assertNotEqual(
-                    reading.SCOPE_LAST_TURN,
-                    reading.eligibility(
+                    reading_wording.SCOPE_LAST_TURN,
+                    reading_ledger.eligibility(
                         row,
                         latest_revision_at=0.0,
                         now=later,
@@ -5341,7 +5341,7 @@ class ClaudeTranscriptTurnStopTest(RuntimeTestCase):
         return [*rows[:2], meta, rows[2]]
 
     def test_a_stop_hook_that_kept_the_turn_going_does_not_open_analyze(self) -> None:
-        from compass_runtime import reading  # noqa: PLC0415 - the press reads the row
+        from compass_runtime import reading_ledger, reading_wording  # noqa: PLC0415 - the press reads the row
 
         stop = self.STOP
         cases: dict[str, dict[str, Any]] = {
@@ -5353,11 +5353,11 @@ class ClaudeTranscriptTurnStopTest(RuntimeTestCase):
                 with self.subTest(case=name, at=later - stop):
                     row = self.row_at(later, self.kept_going(stop, **summary))
                     self.assertIsNone(row["turn_end_at"])
-                    scope, _ = reading.eligibility(
+                    scope, _ = reading_ledger.eligibility(
                         row, latest_revision_at=0.0, now=later, settle_sec=8.0,
                         admit_turn_stop=True,
                     )  # fmt: skip
-                    self.assertNotEqual(reading.SCOPE_LAST_TURN, scope)
+                    self.assertNotEqual(reading_wording.SCOPE_LAST_TURN, scope)
 
     def test_a_stop_hook_that_stopped_the_turn_is_a_turn_stop(self) -> None:
         # `preventedContinuation: true` is a hook ending the turn ("Stop hook prevented

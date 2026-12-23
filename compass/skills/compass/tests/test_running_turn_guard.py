@@ -15,7 +15,7 @@ import unittest
 from typing import Any, cast
 from unittest import mock
 
-from compass_runtime import claude_checks, reading, records
+from compass_runtime import claude_checks, reading, reading_records, reading_wording, records
 
 # Read through the module, so the loader does not collect that class a second time here.
 from . import test_claude_checks
@@ -94,7 +94,7 @@ class TheReadingAsksTheTranscriptOnlyWhileTheSessionRuns(test_claude_checks.Clau
                 "type": "agent_message",
                 "by": "agent",
                 "summary": self.PLAN,
-                reading.AGENT_WORDS_FIELD: self.PLAN,
+                reading_records.AGENT_WORDS_FIELD: self.PLAN,
                 "at": self.said_at,
                 "evidence": {"source": "root transcript", "confidence": "exact"},
                 "source_session": source,
@@ -137,7 +137,9 @@ class TheReadingAsksTheTranscriptOnlyWhileTheSessionRuns(test_claude_checks.Clau
             now=self.opened + NOW_OFFSET,
             stamp_text="read at 10:00",
             model=model,
-            tool_output=reading.ToolOutput(destination="Anthropic", label="Claude Code", tails={}),
+            tool_output=reading_records.ToolOutput(
+                destination="Anthropic", label="Claude Code", tails={}
+            ),
             read_agent_words=True,
             admit_turn_stop=True,
             open_call_lookup=lookup,
@@ -162,18 +164,20 @@ class TheReadingAsksTheTranscriptOnlyWhileTheSessionRuns(test_claude_checks.Clau
 
     def test_a_running_session_with_a_call_in_flight_does_not_depart(self) -> None:
         self.assertEqual(
-            reading.RESULT_NOT_REACHED, self.goal_result(self.running(), self.lookup())
+            reading_wording.RESULT_NOT_REACHED, self.goal_result(self.running(), self.lookup())
         )
 
     def test_the_same_reading_with_no_call_in_flight_keeps_its_departure(self) -> None:
-        self.assertEqual(reading.RESULT_DEPARTURE, self.goal_result(self.running(), lambda: None))
+        self.assertEqual(
+            reading_wording.RESULT_DEPARTURE, self.goal_result(self.running(), lambda: None)
+        )
 
     def test_an_idle_press_never_asks_what_is_in_flight(self) -> None:
         # The idle press reads mid-flight too, but nothing is running: an unanswered call there is an
         # interruption, so only work already recorded after the words can excuse a departure.
         asked = mock.Mock(return_value=self.opened)
         self.assertEqual(
-            reading.RESULT_DEPARTURE, self.goal_result(self.idle_without_a_finish(), asked)
+            reading_wording.RESULT_DEPARTURE, self.goal_result(self.idle_without_a_finish(), asked)
         )
         asked.assert_not_called()
 

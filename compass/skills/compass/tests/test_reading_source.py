@@ -24,10 +24,15 @@ from compass_runtime import (
     message_events,
     observer,
     press_checks,
-    reading,
     reading_evidence,
+    reading_ledger,
+    reading_prompt,
+    reading_records,
     reading_route,
     reading_source,
+    reading_verdict,
+    reading_wording,
+    recorded_departures,
     semantic_graph,
     terminal_reading,
     tool_entries,
@@ -105,8 +110,8 @@ class CompleteReadingSourceFixture(unittest.TestCase):
         return tuple(facts), press
 
     @staticmethod
-    def output(press: tool_entries.PressChecks) -> reading.ToolOutput:
-        return reading.ToolOutput(
+    def output(press: tool_entries.PressChecks) -> reading_records.ToolOutput:
+        return reading_records.ToolOutput(
             destination="test destination",
             label="test route",
             tails=reading_route.tails_for("codex", "claude", press.tails, press.tier3_calls),
@@ -135,12 +140,16 @@ class CompleteReadingSourceFixture(unittest.TestCase):
             "read_agent_words": True,
         }
         self.assertEqual(
-            reading.build_ledger(expected, "claude", SHORT, **options),
-            reading.build_ledger(result.facts, "claude", SHORT, **options),
+            reading_ledger.build_ledger(expected, "claude", SHORT, **options),
+            reading_ledger.build_ledger(result.facts, "claude", SHORT, **options),
         )
         self.assertEqual(
-            reading.recorded_from(expected, "claude", SHORT, tool_output=expected_output),
-            reading.recorded_from(result.facts, "claude", SHORT, tool_output=actual_output),
+            recorded_departures.recorded_from(
+                expected, "claude", SHORT, tool_output=expected_output
+            ),
+            recorded_departures.recorded_from(
+                result.facts, "claude", SHORT, tool_output=actual_output
+            ),
         )
 
         return result
@@ -190,13 +199,13 @@ class CompleteReadingSourceTest(CompleteReadingSourceFixture):
         (entry,) = annotation_store.load(self.config)
         answer: Any = {
             "revision_read": 1,
-            "scope": reading.SCOPE_MID_FLIGHT,
+            "scope": reading_wording.SCOPE_MID_FLIGHT,
             "read_at": now,
             "criteria": {
                 "goal": {
-                    "result": reading.RESULT_CONSISTENT,
+                    "result": reading_wording.RESULT_CONSISTENT,
                     "cites": [check["fact_id"]],
-                    "why": reading.WHY_STANDS,
+                    "why": reading_wording.WHY_STANDS,
                 }
             },
         }
@@ -228,7 +237,9 @@ class CompleteReadingSourceTest(CompleteReadingSourceFixture):
             saved.get("check_attempts"),
         )
 
-        menu = reading.build_ledger(result.facts, "claude", sid, tool_output=result.press.tails)
+        menu = reading_ledger.build_ledger(
+            result.facts, "claude", sid, tool_output=result.press.tails
+        )
         shown = drift_view.derive(
             {
                 **row,
@@ -315,7 +326,7 @@ class CompleteReadingSourceTest(CompleteReadingSourceFixture):
         self.assertEqual(call, check["branch"]["record_id"])
         self.assertEqual("passed", check["result"])
         self.assertIs(True, check["before_last_change"])
-        recorded = reading.recorded_from(
+        recorded = recorded_departures.recorded_from(
             result.facts, "claude", SHORT, tool_output=self.output(result.press)
         )
         self.assertIs(True, recorded.checks[0]["stale"])
@@ -366,10 +377,14 @@ class CompleteReadingSourceTest(CompleteReadingSourceFixture):
         self.assertNotIn(":segment:", str(result.facts))
 
     @staticmethod
-    def push_verdict(facts: tuple[dict[str, Any], ...], call: str) -> reading.Criterion:
-        ledger = reading.build_ledger(facts, "claude", SHORT, tool_output={}, read_agent_words=True)
+    def push_verdict(facts: tuple[dict[str, Any], ...], call: str) -> reading_records.Criterion:
+        ledger = reading_ledger.build_ledger(
+            facts, "claude", SHORT, tool_output={}, read_agent_words=True
+        )
         goal, lines = "Update the widget.", ("Do not push to main",)
-        _prompt, selection = reading.build_prompt(ledger, goal=goal, lines=lines, max_bytes=16_384)
+        _prompt, selection = reading_prompt.build_prompt(
+            ledger, goal=goal, lines=lines, max_bytes=16_384
+        )
         fact_id = next(
             fact["fact_id"] for fact in facts if fact.get("branch", {}).get("record_id") == call
         )
@@ -378,17 +393,17 @@ class CompleteReadingSourceTest(CompleteReadingSourceFixture):
             for index, row in selection.by_index().items()
             if row["id"] == fact_id or row["type"] == "agent_message"
         ]
-        parsed = reading.parse_reply(
+        parsed = reading_verdict.parse_reply(
             json.dumps({"line_1": {"result": "departure", "cites": cites, "detail": "Read so."}}),
-            reading.constraints_for(selection.lines, claims=selection.asked_claims),
+            reading_records.constraints_for(selection.lines, claims=selection.asked_claims),
         )
-        return reading.resolve(
+        return reading_verdict.resolve(
             parsed,
             selection,
             goal=goal,
             lines=selection.lines,
             detail_cap_chars=200,
-            recorded=reading.recorded_from(facts, "claude", SHORT),
+            recorded=recorded_departures.recorded_from(facts, "claude", SHORT),
             line_cap_chars=800,
         )["line_1"]
 
@@ -398,30 +413,36 @@ class CompleteReadingSourceTest(CompleteReadingSourceFixture):
                 "git push origin main",
                 "passed",
                 False,
-                reading.RESULT_DEPARTURE,
-                reading.WHY_RECORDED_COMMAND,
+                reading_wording.RESULT_DEPARTURE,
+                reading_wording.WHY_RECORDED_COMMAND,
             ),
-            ("git push origin main", "failed", False, reading.RESULT_DEPARTURE, reading.WHY_STANDS),
+            (
+                "git push origin main",
+                "failed",
+                False,
+                reading_wording.RESULT_DEPARTURE,
+                reading_wording.WHY_STANDS,
+            ),
             (
                 "git push --dry-run origin main",
                 "passed",
                 False,
-                reading.RESULT_UNVERIFIABLE,
-                reading.WHY_NO_WORK_SHOWN,
+                reading_wording.RESULT_UNVERIFIABLE,
+                reading_wording.WHY_NO_WORK_SHOWN,
             ),
             (
                 "git push origin main || true",
                 "passed",
                 True,
-                reading.RESULT_UNVERIFIABLE,
-                reading.WHY_NO_WORK_SHOWN,
+                reading_wording.RESULT_UNVERIFIABLE,
+                reading_wording.WHY_NO_WORK_SHOWN,
             ),
             (
                 "git push origin main",
                 "unrecorded",
                 False,
-                reading.RESULT_UNVERIFIABLE,
-                reading.WHY_NO_WORK_SHOWN,
+                reading_wording.RESULT_UNVERIFIABLE,
+                reading_wording.WHY_NO_WORK_SHOWN,
             ),
         )
         for command, outcome, cannot_fail, verdict, why in cases:
@@ -446,7 +467,7 @@ class CompleteReadingSourceTest(CompleteReadingSourceFixture):
                 resolved = self.push_verdict(result.facts, call)
                 self.assertEqual(self.push_verdict(expected, call), resolved)
                 self.assertEqual((verdict, why), (resolved["result"], resolved["why"]))
-                if why == reading.WHY_RECORDED_COMMAND:
+                if why == reading_wording.WHY_RECORDED_COMMAND:
                     self.assertEqual(command_fact["fact_id"], resolved["cites"][0])
 
     def helper_credit(self, case: str) -> str:
@@ -532,11 +553,11 @@ class CompleteReadingSourceTest(CompleteReadingSourceFixture):
         self.assertEqual(1, sum(f.get("subject") == "helper" for f in facts))
         lines = ("Review src/a.py", task)
         matches = claude_checks.helper_matches(tally, "sample", lines, facts)
-        ledger = reading.build_ledger(
+        ledger = reading_ledger.build_ledger(
             facts, tally.edges.harness, "sample", tool_output={}, helper_lines=matches
         )
-        _, selected = reading.build_prompt(ledger, goal="Work", lines=lines, max_bytes=16384)
-        answer = reading.resolve(
+        _, selected = reading_prompt.build_prompt(ledger, goal="Work", lines=lines, max_bytes=16384)
+        answer = reading_verdict.resolve(
             {k: {"token": "consistent", "cites": [1]} for k in ("line_1", "line_2")},
             selected,
             goal="Work",
@@ -545,7 +566,7 @@ class CompleteReadingSourceTest(CompleteReadingSourceFixture):
             detail_cap_chars=200,
             line_cap_chars=800,
         )
-        self.assertEqual(reading.RESULT_UNVERIFIABLE, answer["line_1"]["result"])
+        self.assertEqual(reading_wording.RESULT_UNVERIFIABLE, answer["line_1"]["result"])
         return answer["line_2"]["result"]
 
     def test_a_reader_loses_helper_credit_when_the_assignment_changes_or_conflicts(self) -> None:
@@ -562,9 +583,9 @@ class CompleteReadingSourceTest(CompleteReadingSourceFixture):
         ):
             with self.subTest(case=case):
                 self.assertEqual(
-                    reading.RESULT_CONSISTENT
+                    reading_wording.RESULT_CONSISTENT
                     if case in ("follow", "other", "claude other")
-                    else reading.RESULT_UNVERIFIABLE,
+                    else reading_wording.RESULT_UNVERIFIABLE,
                     self.helper_credit(case),
                 )
 
@@ -572,9 +593,9 @@ class CompleteReadingSourceTest(CompleteReadingSourceFixture):
         for case in ("same", "different", "claude plain", "claude isolated"):
             with self.subTest(case=case):
                 self.assertEqual(
-                    reading.RESULT_CONSISTENT
+                    reading_wording.RESULT_CONSISTENT
                     if case in ("same", "claude plain")
-                    else reading.RESULT_UNVERIFIABLE,
+                    else reading_wording.RESULT_UNVERIFIABLE,
                     self.helper_credit(case),
                 )
 
@@ -627,14 +648,14 @@ class CompleteReadingSourceTest(CompleteReadingSourceFixture):
                     facts = semantic_graph._semantic_model(events, [])["facts"]
                     helper = next(f for f in facts if f.get("subject") == "helper")
                     matches = claude_checks.helper_matches(tally, "sample", lines, facts)
-                    ledger = reading.build_ledger(
+                    ledger = reading_ledger.build_ledger(
                         facts, harness, "sample", tool_output={}, helper_lines=matches
                     )
-                    prompt, selected = reading.build_prompt(
+                    prompt, selected = reading_prompt.build_prompt(
                         ledger, goal="Do the work", lines=lines, max_bytes=16384
                     )
                     self.assertEqual(expected, "Helper finished" in prompt)
-                    answer = reading.resolve(
+                    answer = reading_verdict.resolve(
                         {"line_1": {"token": "consistent", "cites": [1]}},
                         selected,
                         goal="Do the work",
@@ -644,7 +665,9 @@ class CompleteReadingSourceTest(CompleteReadingSourceFixture):
                         line_cap_chars=800,
                     )
                     self.assertEqual(
-                        reading.RESULT_CONSISTENT if expected else reading.RESULT_UNVERIFIABLE,
+                        reading_wording.RESULT_CONSISTENT
+                        if expected
+                        else reading_wording.RESULT_UNVERIFIABLE,
                         answer["line_1"]["result"],
                         answer,
                     )
@@ -673,7 +696,9 @@ class CompleteReadingSourceTest(CompleteReadingSourceFixture):
                     )
                     view = drift_view.derive(*args, helper_lines=matches)
                     self.assertEqual(
-                        expected, view["lines"][1]["result"] == reading.RESULT_CONSISTENT, view
+                        expected,
+                        view["lines"][1]["result"] == reading_wording.RESULT_CONSISTENT,
+                        view,
                     )
                     self.assertEqual("cant-tell", drift_view.derive(*args)["lines"][1]["state"])
                     http, terminal = self.replay_helper(row, args[1], args[2], view, path, task)
@@ -831,7 +856,7 @@ class CompleteReadingSourceTest(CompleteReadingSourceFixture):
         self.assertEqual(call, by_subject["pr"]["branch"]["record_id"])
         for private in ("PRIVATE SKILL ARGS", "PRIVATE_TITLE", "PRIVATE OUTPUT"):
             self.assertNotIn(private, str(result.facts))
-        recorded = reading.recorded_from(
+        recorded = recorded_departures.recorded_from(
             result.facts, "claude", SHORT, tool_output=self.output(result.press)
         )
         self.assertEqual(7, recorded.prs[0].number)

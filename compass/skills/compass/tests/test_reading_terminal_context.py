@@ -12,9 +12,9 @@ from unittest import mock
 
 from compass_runtime import annotations as annotation_store
 from compass_runtime import (
-    reading,
     reading_long_markers,
     reading_policy,
+    reading_slot,
     settings,
     supervise,
 )
@@ -36,7 +36,7 @@ class TerminalContextTest(unittest.TestCase):
         self.assertTrue(
             reading_long_markers.seal(self.config, self.active.owner, state="completed", now=100)
         )
-        self.assertFalse(reading.seal_job(self.active.job))
+        self.assertFalse(reading_slot.seal_job(self.active.job))
 
     def check(self, **changes: Any) -> str:
         function: Any = getattr(self.fixture.module, "check_publication", None)
@@ -61,21 +61,23 @@ class TerminalContextTest(unittest.TestCase):
             reading_long_markers.seal(self.config, self.active.owner, state="completed", now=100)
         )
         self.assertEqual("context-changed", self.check())
-        reading.seal_job(self.active.job)
+        reading_slot.seal_job(self.active.job)
         self.assertEqual("", self.check())
-        reading.end_job(self.config, self.fixture.key)
-        reading.start_job(self.config, self.fixture.key, provider="claude", label="Claude", now=100)
+        reading_slot.end_job(self.config, self.fixture.key)
+        reading_slot.start_job(
+            self.config, self.fixture.key, provider="claude", label="Claude", now=100
+        )
         self.assertEqual("context-changed", self.check())
 
     def test_cancel_accepted_before_seal_refuses_prose_and_late_cancel_is_rejected(self) -> None:
         self.assertTrue(
-            reading.cancel_job(self.config, self.fixture.key, self.active.job.id, now=101)[0]
+            reading_slot.cancel_job(self.config, self.fixture.key, self.active.job.id, now=101)[0]
         )
         reading_long_markers.seal(self.config, self.active.owner, state="completed", now=100)
-        self.assertTrue(reading.seal_job(self.active.job))
+        self.assertTrue(reading_slot.seal_job(self.active.job))
         self.assertEqual("cancelled", self.check())
         self.assertFalse(
-            reading.cancel_job(self.config, self.fixture.key, self.active.job.id, now=102)[0]
+            reading_slot.cancel_job(self.config, self.fixture.key, self.active.job.id, now=102)[0]
         )
 
     def test_other_valid_terminal_marker_states_do_not_authorize_completed_prose(self) -> None:
@@ -158,7 +160,7 @@ class TerminalContextTest(unittest.TestCase):
         self.complete()
         before = {p: p.read_bytes() for p in self.config.state_dir.rglob("*") if p.is_file()}
         with (
-            mock.patch.object(reading, "seal_job", side_effect=AssertionError),
+            mock.patch.object(reading_slot, "seal_job", side_effect=AssertionError),
             mock.patch.object(reading_policy, "long_permission_reason", side_effect=AssertionError),
             mock.patch.object(
                 reading_policy, "capture_long_permission", side_effect=AssertionError

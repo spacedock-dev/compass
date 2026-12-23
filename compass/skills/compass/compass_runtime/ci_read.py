@@ -23,7 +23,7 @@ GitLab merge request is not measured
 A GitLab repository is stored as `host/group/.../project`, which no GitHub `owner/repo` can be,
 because a GitHub owner holds no dot.
 
-This module imports nothing from `reading`, which imports it.
+This module imports nothing from `reading` or `reading_records`, which import it.
 """
 
 from __future__ import annotations

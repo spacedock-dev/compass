@@ -10,7 +10,6 @@ from typing import TYPE_CHECKING, Any
 from . import annotations as annotation_store
 from . import (
     levels,
-    reading,
     reading_evidence,
     reading_final_call,
     reading_long_cleanup,
@@ -21,6 +20,9 @@ from . import (
     reading_long_markers,
     reading_pass_context,
     reading_policy,
+    reading_records,
+    reading_slot,
+    reading_wording,
 )
 
 if TYPE_CHECKING:
@@ -39,7 +41,7 @@ class Finalized:
 
 
 def _terminal(config: RuntimeConfig, active: Any) -> dict[str, Any] | None:
-    if type(active) is not reading_long_control.Active or type(active.job) is not reading.Job:
+    if type(active) is not reading_long_control.Active or type(active.job) is not reading_slot.Job:
         return None
     # The shared marker protocol's ownership validator is used only under its barrier.
     marker = reading_long_markers._owned(config, active.owner)  # noqa: SLF001
@@ -52,7 +54,7 @@ def _terminal(config: RuntimeConfig, active: Any) -> dict[str, Any] | None:
         or active.job.id != marker["job_id"]
         or active.job.provider != marker["header"]["provider"]
         or (active.job.harness, active.job.sid) != (publication["harness"], publication["sid"])
-        or reading.job(config, key) is not active.job
+        or reading_slot.job(config, key) is not active.job
     ):
         return None
     return marker
@@ -98,7 +100,7 @@ def withheld(
     context cannot publish after retirement/cleanup. No completed assessment,
     permission authority, owner-death or discard decision is inferred here.
     """
-    if not isinstance(reason, str) or reason not in reading.WITHHELD:
+    if not isinstance(reason, str) or reason not in reading_wording.WITHHELD:
         return Finalized()
     acknowledged = False
     try:
@@ -227,13 +229,13 @@ def _result_outcome(result: reading_final_call.Result) -> str | None:
 def _qualified(
     config: RuntimeConfig,
     result: reading_final_call.Result,
-    assessment: reading.Assessment,
+    assessment: reading_records.Assessment,
     frozen: reading_pass_context.Frozen,
     diagnostic: dict[str, Any],
     marker: dict[str, Any],
     inspected: reading_long_inspection.Inspection,
     now: float,
-) -> tuple[reading.Assessment, dict[str, Any]] | None:
+) -> tuple[reading_records.Assessment, dict[str, Any]] | None:
     """Bind the actual resolved packet and outcome to this frozen registered job."""
     outcome = _result_outcome(result)
     if (
@@ -283,7 +285,10 @@ def _qualified(
         or kept["revision_read"] != marker["header"]["publication"]["revision"]
         or kept["window_start"] != window["start"]
         or kept["scope"] != window["scope"]
-        or (window["scope"] == reading.SCOPE_FINAL and kept["ended_at_read"] != window["end"])
+        or (
+            window["scope"] == reading_wording.SCOPE_FINAL
+            and kept["ended_at_read"] != window["end"]
+        )
         # Reconciliation stamps the assessment before terminalization/publication.
         # Wall time advances between these stages; keep the original timestamp,
         # bounded to this immutable job and its actual completion, never the future.
@@ -299,11 +304,11 @@ def _locked_intent(entry: annotation_store.Annotation, frozen: reading_pass_cont
     metadata = frozen.value()
     if metadata["revision"] != {"number": revision["n"], "at": revision["at"]} or metadata[
         "window"
-    ]["start"] != reading.window_start(revision):
+    ]["start"] != reading_records.window_start(revision):
         return False
     # A job whose packets had no room for the lines froze none (`reading_native.prepare`); the
     # revision number and time above already bind the lines it set aside.
-    lines = reading.outcome_lines(revision) if metadata["provenance"]["lines"] else ()
+    lines = reading_records.outcome_lines(revision) if metadata["provenance"]["lines"] else ()
     reading_pass_context.intent(revision.get("goal", ""), lines, frozen)
     return True
 
@@ -314,7 +319,7 @@ def _write_completed(  # noqa: PLR0913 - one already-locked publication and its 
     *,
     context: reading_long_context.Context,
     marker: dict[str, Any],
-    assessment: reading.Assessment,
+    assessment: reading_records.Assessment,
     frozen: reading_pass_context.Frozen,
     diagnostic: dict[str, Any],
     on_a_check: frozenset[str],
@@ -374,7 +379,7 @@ def completed(  # noqa: PLR0913, PLR0911 - ordered closed publication gates and 
     *,
     context: reading_long_context.Context,
     result: reading_final_call.Result,
-    assessment: reading.Assessment,
+    assessment: reading_records.Assessment,
     frozen: reading_pass_context.Frozen,
     long_diagnostic: dict[str, Any],
     source_current: Callable[[], bool],
@@ -394,7 +399,7 @@ def completed(  # noqa: PLR0913, PLR0911 - ordered closed publication gates and 
     A trusted same-incarnation durable receipt permits cleanup without new authority,
     even after Pause, an intent edit or newer outcomes. No old result is restored.
     No receipt, unreadable state, or generic write refusal is an acknowledgment.
-    on_a_check is caller-owned reading.lines_on_a_check output from all frozen
+    on_a_check is caller-owned reading_rules.lines_on_a_check output from all frozen
     facts/CI; packet ledger entries are not substituted for those facts.
     evidence is the caller's `reading_evidence.capture` over the same frozen facts,
     stored beside the reading; without one the reading draws no level.

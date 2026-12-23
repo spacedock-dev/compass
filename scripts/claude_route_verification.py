@@ -701,7 +701,9 @@ def config_digest(config: Any) -> str:
 
 def app_binding(application: Any, selected: dict[str, Any]) -> str:
     """Read the actual owned application's native row, source, revision, route and consent."""
-    annotations, observer, reading, policy, route = _runtime()
+    annotations, observer, _reading, policy, route = _runtime()
+    from compass_runtime import reading_ledger  # noqa: PLC0415
+
     config = application.config
     _require(
         not config.observer_model_enabled
@@ -725,7 +727,7 @@ def app_binding(application: Any, selected: dict[str, Any]) -> str:
     entry = annotations.find(annotations.load(config), "claude", selected["full_sid"])
     _require(entry is not None and entry.get("revisions"), "route has no saved native intent")
     revisions = entry["revisions"]
-    scope, why = reading.eligibility(
+    scope, why = reading_ledger.eligibility(
         row,
         latest_revision_at=float(revisions[-1]["at"]),
         now=application.clock(),

@@ -20,8 +20,8 @@ if TYPE_CHECKING:
 MAX_SEMANTIC_LINE = 112
 # A reading's bound on one reader message: about nine titles, so a correction's later sentences
 # arrive (owner ruling, 2026-10-01). How many go whole is the prompt's to decide, not this cap's:
-# `reading.WORDS_SHARE_DIVISOR` gives them half the 16 KiB: seven full-length ASCII messages,
-# or two CJK ones at three bytes a character, measured beside a failed check and a write.
+# `reading_records.WORDS_SHARE_DIVISOR` gives them half the 16 KiB: seven full-length ASCII
+# messages, or two CJK ones at three bytes a character, measured beside a failed check and a write.
 READER_WORDS_CAP_CHARS = 1_000
 # The fact field holding them, named so `for_page` can strip it at any depth without colliding.
 READER_WORDS_FIELD = "reader_words"

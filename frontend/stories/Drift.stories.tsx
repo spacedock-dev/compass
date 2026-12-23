@@ -218,7 +218,7 @@ export const LiveMonitorAtHigh: Story = {
 };
 
 /* Stage 3: the card says what is running, in the phases the server publishes, and stands Cancel where Analyze
-   was, so no new press is offered. The steps are the producer's own words (`reading.PHASE_TEXT`), which
+   was, so no new press is offered. The steps are the producer's own words (`reading_slot.PHASE_TEXT`), which
    `drift.reasons.test.ts` holds. A step's state is only a `data-state`, with `aria-current` on the active one. */
 export const Analyzing: Story = {
   ...scenario({ facts: FAILED, payload: { reading_jobs: { 'claude:s1': JOB } } }),

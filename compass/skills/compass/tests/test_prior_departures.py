@@ -24,7 +24,15 @@ from typing import TYPE_CHECKING, Any
 from unittest import mock
 
 from compass_runtime import annotations as annotation_store
-from compass_runtime import history, levels, reading, sessions
+from compass_runtime import (
+    history,
+    levels,
+    reading,
+    reading_records,
+    reading_rules,
+    reading_wording,
+    sessions,
+)
 from compass_runtime.config import build_runtime_config
 from compass_runtime.state import build_runtime_state
 
@@ -48,21 +56,23 @@ def _row(result: str | None, cites: tuple[str, ...], clause: str, **over: Any) -
 
 
 DEPARTED = _row(
-    reading.RESULT_DEPARTURE,
+    reading_wording.RESULT_DEPARTURE,
     ("w1",),
     LINE_2,
     detail="A stylesheet was written, which this line rules out.",
-    why=reading.WHY_RECORDED_WRITE,
+    why=reading_wording.WHY_RECORDED_WRITE,
 )
-ON_THE_AGENTS_WORD = _row(reading.RESULT_CONSISTENT, ("m6",), LINE_2)
-GOAL_DEPARTED = _row(reading.RESULT_DEPARTURE, ("w2",), GOAL, detail="It built a different page.")
+ON_THE_AGENTS_WORD = _row(reading_wording.RESULT_CONSISTENT, ("m6",), LINE_2)
+GOAL_DEPARTED = _row(
+    reading_wording.RESULT_DEPARTURE, ("w2",), GOAL, detail="It built a different page."
+)
 
 
 def _assessment(read_at: float, *, revision: int = 1, **criteria: Any) -> dict[str, Any]:
     rows = {
-        "goal": _row(reading.RESULT_UNVERIFIABLE, (), GOAL),
-        "line_1": _row(reading.RESULT_UNVERIFIABLE, (), LINE_1),
-        "line_2": _row(reading.RESULT_UNVERIFIABLE, (), LINE_2),
+        "goal": _row(reading_wording.RESULT_UNVERIFIABLE, (), GOAL),
+        "line_1": _row(reading_wording.RESULT_UNVERIFIABLE, (), LINE_1),
+        "line_2": _row(reading_wording.RESULT_UNVERIFIABLE, (), LINE_2),
         **criteria,
     }
     return {
@@ -70,8 +80,8 @@ def _assessment(read_at: float, *, revision: int = 1, **criteria: Any) -> dict[s
         "read_at": read_at,
         "stamp": "read at 10:00",
         "cutoff": "Read 3 of the 3 entries after your words",
-        "scope": reading.SCOPE_MID_FLIGHT,
-        "scope_text": reading.SCOPE_TEXT[reading.SCOPE_MID_FLIGHT],
+        "scope": reading_wording.SCOPE_MID_FLIGHT,
+        "scope_text": reading_wording.SCOPE_TEXT[reading_wording.SCOPE_MID_FLIGHT],
         "ended_at_read": None,
         "criteria": rows,
     }
@@ -138,13 +148,13 @@ class ALeanNeitherMakesNorClearsAnEarlierDepartureTest(_Store):
 
     def leaning(self, lean: str) -> dict[str, Any]:
         # A lean needs an entry the row cites (owner ruling, 2026-12-02).
-        return _row(reading.RESULT_UNVERIFIABLE, ("m6",), LINE_2, lean=lean)
+        return _row(reading_wording.RESULT_UNVERIFIABLE, ("m6",), LINE_2, lean=lean)
 
     def test_a_reading_that_only_leaned_away_leaves_nothing_earlier(self) -> None:
         self.read(
             100.0,
             line_2=self.leaning("departure"),
-            goal=_row(reading.RESULT_UNVERIFIABLE, ("m6",), GOAL, lean="departure"),
+            goal=_row(reading_wording.RESULT_UNVERIFIABLE, ("m6",), GOAL, lean="departure"),
         )
         self.read(200.0, line_2=ON_THE_AGENTS_WORD)
         self.assertEqual([], self.priors())
@@ -170,11 +180,11 @@ class TheReReadingKeepsTheEarlierDepartureTest(_Store):
         self.assertEqual("line_2", prior["key"])
         self.assertEqual(100.0, prior["read_at"])
         self.assertEqual(1, prior["revision_read"])
-        self.assertEqual(reading.RESULT_DEPARTURE, prior["criterion"]["result"])
+        self.assertEqual(reading_wording.RESULT_DEPARTURE, prior["criterion"]["result"])
         self.assertEqual(("w1",), tuple(prior["criterion"]["cites"]))
         self.assertEqual(DEPARTED["detail"], prior["criterion"]["detail"])
         self.assertEqual(LINE_2, prior["criterion"]["clause"])
-        self.assertEqual(reading.WHY_RECORDED_WRITE, prior["criterion"]["why"])
+        self.assertEqual(reading_wording.WHY_RECORDED_WRITE, prior["criterion"]["why"])
 
     def test_it_survives_a_restart_and_a_third_reading_that_still_does_not_depart(self) -> None:
         self.steered()
@@ -202,7 +212,7 @@ class TheReReadingKeepsTheEarlierDepartureTest(_Store):
         self.assertEqual([("goal", 100.0), ("line_2", 100.0)], self.keys())
 
     def test_the_claims_question_is_not_kept(self) -> None:
-        claims = _row(reading.RESULT_DEPARTURE, ("m1",), "", detail="It claimed a pass.")
+        claims = _row(reading_wording.RESULT_DEPARTURE, ("m1",), "", detail="It claimed a pass.")
         self.read(100.0, claims=claims)
         self.read(200.0)
         self.assertEqual([], self.priors())
@@ -240,7 +250,7 @@ class TheReReadingKeepsTheEarlierDepartureTest(_Store):
             self.state,
             "claude",
             "s1",
-            reason=reading.WITHHELD_MODEL_FAILED,
+            reason=reading_wording.WITHHELD_MODEL_FAILED,
             spent=True,
         )
         self.assertEqual([("line_2", 100.0)], self.keys())
@@ -263,7 +273,7 @@ class AReadingRecordedOutOfOrderTest(_Store):
         self.read(150.0, line_2=ON_THE_AGENTS_WORD)
         standing = self.entry()["assessment"]
         self.assertEqual(200.0, standing["read_at"])
-        self.assertEqual(reading.RESULT_DEPARTURE, standing["criteria"]["line_2"]["result"])
+        self.assertEqual(reading_wording.RESULT_DEPARTURE, standing["criteria"]["line_2"]["result"])
         self.assertEqual([], self.priors())
 
     def test_a_late_reading_is_still_counted_as_a_press(self) -> None:
@@ -287,11 +297,13 @@ class AReadingRecordedOutOfOrderTest(_Store):
             self.state,
             "claude",
             "s1",
-            reason=reading.WITHHELD_CANCELLED,
+            reason=reading_wording.WITHHELD_CANCELLED,
             spent=True,
         )
         before = self.entry()
-        self.assertEqual(reading.WITHHELD[reading.WITHHELD_CANCELLED], before["withheld"])
+        self.assertEqual(
+            reading_wording.WITHHELD[reading_wording.WITHHELD_CANCELLED], before["withheld"]
+        )
         self.read(150.0, line_2=ON_THE_AGENTS_WORD)
         after = self.entry()
         self.assertEqual(before["withheld"], after["withheld"])
@@ -379,7 +391,7 @@ class AReadingRecordedOutOfOrderTest(_Store):
             self.state,
             "claude",
             "s1",
-            reason=reading.WITHHELD_CANCELLED,
+            reason=reading_wording.WITHHELD_CANCELLED,
             spent=True,
         )
         self.read(200.0, line_2=ON_THE_AGENTS_WORD)
@@ -395,7 +407,7 @@ class AReadingRecordedOutOfOrderTest(_Store):
         self.read(100.0, line_2=DEPARTED)
         self.read(100.0, line_2=ON_THE_AGENTS_WORD)
         self.assertEqual(
-            reading.RESULT_CONSISTENT,
+            reading_wording.RESULT_CONSISTENT,
             self.entry()["assessment"]["criteria"]["line_2"]["result"],
         )
 
@@ -404,7 +416,7 @@ class APassingCheckClearsItForGoodTest(_Store):
     """Owner, 2026-10-30: a departure a later reading answered with a passing check is cleared for
     good, and a still-later reading resting the line on the agent's message does not list it again."""
 
-    ON_A_CHECK = _row(reading.RESULT_CONSISTENT, ("c1",), LINE_2)
+    ON_A_CHECK = _row(reading_wording.RESULT_CONSISTENT, ("c1",), LINE_2)
 
     def read_on_a_check(self, read_at: float) -> str:
         revision = self.entry()["revisions"][-1]["n"]
@@ -460,26 +472,26 @@ class WhichLinesRestOnACheckTest(unittest.TestCase):
             self.fact(
                 "c2", type="tool_report", subject="check", result="failed", summary="pytest -q"
             ),
-            self.fact("m6", type=reading.AGENT_MESSAGE_TYPE, summary="I kept it."),
+            self.fact("m6", type=reading_records.AGENT_MESSAGE_TYPE, summary="I kept it."),
         ]
         stored = _assessment(
             200.0,
-            goal=_row(reading.RESULT_CONSISTENT, ("m6",), GOAL),
-            line_1=_row(reading.RESULT_CONSISTENT, ("c2",), LINE_1),
-            line_2=_row(reading.RESULT_CONSISTENT, ("m6", "c1"), LINE_2),
-            claims=_row(reading.RESULT_CONSISTENT, ("c1",), ""),
+            goal=_row(reading_wording.RESULT_CONSISTENT, ("m6",), GOAL),
+            line_1=_row(reading_wording.RESULT_CONSISTENT, ("c2",), LINE_1),
+            line_2=_row(reading_wording.RESULT_CONSISTENT, ("m6", "c1"), LINE_2),
+            claims=_row(reading_wording.RESULT_CONSISTENT, ("c1",), ""),
         )
         stored["window_start"] = self.WORDS_AT
         self.assertEqual(
             frozenset({"line_2"}),
-            reading.lines_on_a_check(stored, facts),  # type: ignore[arg-type]
+            reading_rules.lines_on_a_check(stored, facts),  # type: ignore[arg-type]
         )
 
     def test_a_departure_citing_a_passing_check_is_not_one(self) -> None:
         facts = [self.fact("c1", type="tool_report", subject="check", result="passed")]
-        stored = _assessment(200.0, line_2=_row(reading.RESULT_DEPARTURE, ("c1",), LINE_2))
+        stored = _assessment(200.0, line_2=_row(reading_wording.RESULT_DEPARTURE, ("c1",), LINE_2))
         stored["window_start"] = self.WORDS_AT
-        self.assertEqual(frozenset(), reading.lines_on_a_check(stored, facts))  # type: ignore[arg-type]
+        self.assertEqual(frozenset(), reading_rules.lines_on_a_check(stored, facts))  # type: ignore[arg-type]
 
 
 class ItGoesWhenTheWordsItWasAboutGoTest(_Store):
@@ -532,7 +544,7 @@ class ItFollowsItsWordsWhenOtherLinesMoveTest(_Store):
     def read_rows(self, read_at: float, **rows: Any) -> str:
         """A reading of exactly these rows, keyed against the newest revision."""
         stored = _assessment(read_at, revision=self.entry()["revisions"][-1]["n"])
-        stored["criteria"] = {"goal": _row(reading.RESULT_UNVERIFIABLE, (), GOAL), **rows}
+        stored["criteria"] = {"goal": _row(reading_wording.RESULT_UNVERIFIABLE, (), GOAL), **rows}
         return annotation_store.record_reading(
             self.config,
             self.state,
@@ -609,7 +621,7 @@ class EverySavePathCarriesItTest(_Store):
                 self.state,
                 "claude",
                 "s1",
-                reason=reading.WITHHELD_TURN_STOP,
+                reason=reading_wording.WITHHELD_TURN_STOP,
                 spent=False,
             ),
             "reading that does not depart": lambda: self.read(290.0, line_2=ON_THE_AGENTS_WORD),
@@ -679,7 +691,7 @@ class ATamperedFileCannotSpeakForTheBoardTest(_Store):
         self.steered()
         bad = [
             self.item(criterion={"why": "a-token-from-the-future"}),
-            self.item(criterion={"result": reading.RESULT_CONSISTENT}),
+            self.item(criterion={"result": reading_wording.RESULT_CONSISTENT}),
             self.item(criterion={"smuggled": "x"}),
             self.item(key="claims"),
             self.item(key="line_9"),
@@ -749,7 +761,7 @@ class PublishedBesideTheReadingAndNowhereElseTest(unittest.TestCase):
         stored = _assessment(200.0, line_2=ON_THE_AGENTS_WORD)
         fact = {
             "fact_id": "m6",
-            "type": reading.AGENT_MESSAGE_TYPE,
+            "type": reading_records.AGENT_MESSAGE_TYPE,
             "summary": "I kept the stylesheet edit.",
             "at": 150.0,
             "source_session": {"harness": "claude", "sid": "s1"},
@@ -827,7 +839,9 @@ class TwoTurnsOfOneSessionTest(unittest.TestCase):
             now=self.START + now,
             stamp_text="read",
             model=model,
-            tool_output=reading.ToolOutput(destination="Anthropic", label="Claude Code", tails={}),
+            tool_output=reading_records.ToolOutput(
+                destination="Anthropic", label="Claude Code", tails={}
+            ),
             read_lines=True,
             read_agent_words=True,
         )
@@ -873,7 +887,7 @@ class TwoTurnsOfOneSessionTest(unittest.TestCase):
         reported = self.fact(
             "m1",
             65.0,
-            type=reading.AGENT_MESSAGE_TYPE,
+            type=reading_records.AGENT_MESSAGE_TYPE,
             summary="I also restyled the queue table in src/styles/queue.css.",
             agent_words="I also restyled the queue table in src/styles/queue.css.",
         )
@@ -882,7 +896,7 @@ class TwoTurnsOfOneSessionTest(unittest.TestCase):
             {"result": "departure", "cites": ["c1", "m1"], "detail": "A stylesheet was edited."},
             now=100.0,
         )
-        self.assertEqual(reading.RESULT_DEPARTURE, first["criteria"]["line_2"]["result"])
+        self.assertEqual(reading_wording.RESULT_DEPARTURE, first["criteria"]["line_2"]["result"])
         with mock.patch("time.time", return_value=self.START + 101.0):
             annotation_store.record_reading(
                 self.config, self.state, "claude", "s1", assessment=first
@@ -899,7 +913,7 @@ class TwoTurnsOfOneSessionTest(unittest.TestCase):
         explained = self.fact(
             "m6",
             110.0,
-            type=reading.AGENT_MESSAGE_TYPE,
+            type=reading_records.AGENT_MESSAGE_TYPE,
             summary="The stylesheet edit was needed for the queue page.",
             agent_words="The stylesheet edit was needed for the queue page, so I kept it.",
         )
@@ -911,7 +925,9 @@ class TwoTurnsOfOneSessionTest(unittest.TestCase):
         # The explanation does not clear the line beside the failure and the write the record
         # holds: the re-reading cannot tell, and the departure is kept in the store, not listed on
         # the page (the page lists one only beside a row the later reading reads consistent).
-        self.assertEqual(reading.RESULT_UNVERIFIABLE, second["criteria"]["line_2"]["result"])
+        self.assertEqual(
+            reading_wording.RESULT_UNVERIFIABLE, second["criteria"]["line_2"]["result"]
+        )
         with mock.patch("time.time", return_value=self.START + 121.0):
             annotation_store.record_reading(
                 self.config, self.state, "claude", "s1", assessment=second
@@ -926,7 +942,7 @@ class TwoTurnsOfOneSessionTest(unittest.TestCase):
         self.assertEqual(self.START + 100.0, prior["read_at"])
         self.assertEqual(LINE_2, prior["criterion"]["clause"])
         self.assertEqual(("c1", "m1"), tuple(prior["criterion"]["cites"]))
-        self.assertEqual(reading.RESULT_DEPARTURE, prior["criterion"]["result"])
+        self.assertEqual(reading_wording.RESULT_DEPARTURE, prior["criterion"]["result"])
         self.assertEqual("A stylesheet was edited.", prior["criterion"]["detail"])
         # The standing reading is the second one, and it departs nowhere.
         self.assertEqual(self.START + 120.0, row["annotation_assessment"]["read_at"])

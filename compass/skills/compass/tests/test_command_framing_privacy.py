@@ -18,6 +18,7 @@ from compass_runtime import (
     message_events,
     observer,
     reading,
+    reading_ledger,
     record_text,
     records,
     semantic_history,
@@ -83,7 +84,7 @@ class TheObserverRetainsOriginalCommandFraming(_SlashSession):
                     (f for f in self.facts() if f.get("type") == "user_message"),
                     key=lambda f: f["at"],
                 )
-                ledger = reading.build_ledger([fact], "claude", SHORT)
+                ledger = reading_ledger.build_ledger([fact], "claude", SHORT)
                 self.assertEqual(f"/review {value}", ledger[0]["words"])
 
     def test_ordinary_cue_arguments_reach_history_without_wrappers_or_false_cuts(self) -> None:
@@ -298,7 +299,7 @@ class RestoredCommandsKeepTheirOriginalFraming(window_cases.ThePressRecoversOnly
         self.facts = transcript_words.transcript_user_facts(
             self.config, self.state, str(self.path), "claude", "s1"
         )
-        self.listed = reading.build_ledger(self.facts, "claude", "s1")
+        self.listed = reading_ledger.build_ledger(self.facts, "claude", "s1")
 
     def test_complete_ordinary_arguments_survive_actual_source_restoration(self) -> None:
         for value in ORDINARY:

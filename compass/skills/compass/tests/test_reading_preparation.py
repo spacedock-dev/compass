@@ -9,7 +9,6 @@ from typing import TYPE_CHECKING
 from unittest import mock
 
 from compass_runtime import (
-    reading,
     reading_long_diagnostics,
     reading_map_series,
     reading_native,
@@ -17,6 +16,7 @@ from compass_runtime import (
     reading_passes,
     reading_preparation,
     reading_reconcile_packet,
+    reading_records,
     reading_source_collect,
 )
 
@@ -214,7 +214,7 @@ class PreparationBudgetTest(unittest.TestCase):
                 series = reading_map_series.run(
                     p.originals,
                     goal=p.inputs.revision["goal"],
-                    lines=reading.outcome_lines(p.inputs.revision),
+                    lines=reading_records.outcome_lines(p.inputs.revision),
                     clauses=("goal", "line_1", "line_2"),
                     plan=self.plan,
                     model_for=f.fixture.model_for,
@@ -247,7 +247,7 @@ class PreparationBudgetTest(unittest.TestCase):
                 series = reading_map_series.run(
                     p.originals,
                     goal=p.inputs.revision["goal"],
-                    lines=reading.outcome_lines(p.inputs.revision),
+                    lines=reading_records.outcome_lines(p.inputs.revision),
                     clauses=("goal", "line_1", "line_2"),
                     plan=self.plan,
                     model_for=factory,
@@ -305,7 +305,9 @@ class PreparationBudgetTest(unittest.TestCase):
         p, floor = boundary.prepared, boundary.final_floor
         assert p is not None and floor is not None and floor.packet is not None
         self.assertEqual((), floor.navigation)
-        expected = {o.row["id"] for o in p.originals if o.row["type"] != reading.AGENT_MESSAGE_TYPE}
+        expected = {
+            o.row["id"] for o in p.originals if o.row["type"] != reading_records.AGENT_MESSAGE_TYPE
+        }
         assert p.final is not None
         expected.add(p.final["fact_id"])
         self.assertEqual(expected, {r["id"] for r in floor.packet.selection.entries})
@@ -314,12 +316,12 @@ class PreparationBudgetTest(unittest.TestCase):
             checked = reading_reconcile_packet.preflight(
                 p.originals,
                 goal=p.inputs.revision["goal"],
-                lines=reading.outcome_lines(p.inputs.revision),
+                lines=reading_records.outcome_lines(p.inputs.revision),
                 scope=p.scope,
                 scope_floor=p.floor,
                 final=p.final,
                 frozen_context=p.context,
-                slot=reading_map_series.FinalSlot(17, bound, reading.REPLY_CAP_BYTES),
+                slot=reading_map_series.FinalSlot(17, bound, reading_records.REPLY_CAP_BYTES),
             )
             self.assertEqual(fits, checked.packet is not None)
             if not fits:
@@ -339,12 +341,12 @@ class PreparationBudgetTest(unittest.TestCase):
                 checked = reading_reconcile_packet.preflight(
                     originals,
                     goal=p.inputs.revision["goal"],
-                    lines=reading.outcome_lines(p.inputs.revision),
+                    lines=reading_records.outcome_lines(p.inputs.revision),
                     scope=p.scope,
                     scope_floor=p.floor,
                     final=p.final,
                     frozen_context=p.context,
-                    slot=reading_map_series.FinalSlot(17, 20000, reading.REPLY_CAP_BYTES),
+                    slot=reading_map_series.FinalSlot(17, 20000, reading_records.REPLY_CAP_BYTES),
                 )
                 self.assertIsNone(checked.packet)
                 self.assertEqual("original-unavailable", checked.reason)
@@ -365,7 +367,7 @@ class PreparationBudgetTest(unittest.TestCase):
             series = reading_map_series.run(
                 p.originals,
                 goal=p.inputs.revision["goal"],
-                lines=reading.outcome_lines(p.inputs.revision),
+                lines=reading_records.outcome_lines(p.inputs.revision),
                 clauses=("goal", "line_1", "line_2"),
                 plan=self.plan,
                 model_for=factory,

@@ -31,8 +31,12 @@ from compass_runtime import (
     project_context,
     reading,
     reading_evidence,
+    reading_ledger,
     reading_policy,
+    reading_records,
     reading_route,
+    reading_slot,
+    reading_wording,
     record_pages,
     row_progress,
     semantic_history,
@@ -862,18 +866,20 @@ class PaseoTest(RuntimeTestCase):
         row["annotation_goal"] = "File a tracker issue"
         raw = row["annotation_assessment"]
         goal = raw["criteria"]["goal"]
-        goal.update(result=reading.RESULT_CONSISTENT, detail="", clause=row["annotation_goal"])
+        goal.update(
+            result=reading_wording.RESULT_CONSISTENT, detail="", clause=row["annotation_goal"]
+        )
         work = context["sources"]["work"]
         work["analysis_levels"][0].update(level="not_enough", reasons=["line-not-shown-by-a-check"])
         scan = dict.fromkeys((*levels.SCAN_KEYS, "ci_passed", "ci_failed", "ci_not_recorded"), 0)
         work["tool_reports"] = [dict(scan, harness="claude", sid="s1")]
         for source, result, count, kind in (
-            ("typed", reading.RESULT_CONSISTENT, 0, "name-result"),
-            ("typed", reading.RESULT_CONSISTENT, 1, "name-result"),
-            ("excerpt", reading.RESULT_CONSISTENT, 0, "edit-goal"),
-            ("unroomed", reading.RESULT_CONSISTENT, 0, "edit-goal"),
-            ("typed", reading.RESULT_UNVERIFIABLE, 0, "name-result"),
-            ("typed", reading.RESULT_UNVERIFIABLE, 1, None),
+            ("typed", reading_wording.RESULT_CONSISTENT, 0, "name-result"),
+            ("typed", reading_wording.RESULT_CONSISTENT, 1, "name-result"),
+            ("excerpt", reading_wording.RESULT_CONSISTENT, 0, "edit-goal"),
+            ("unroomed", reading_wording.RESULT_CONSISTENT, 0, "edit-goal"),
+            ("typed", reading_wording.RESULT_UNVERIFIABLE, 0, "name-result"),
+            ("typed", reading_wording.RESULT_UNVERIFIABLE, 1, None),
         ):
             with self.subTest(source=source, result=result, count=count):
                 goal["result"] = result
@@ -888,7 +894,7 @@ class PaseoTest(RuntimeTestCase):
                 work["drift_views"] = [drift_fixture.view(case)]
                 body = paseo.panel(self.app, board, row, context, {"entries": []}, None)
                 step = body["next_step"]
-                messages = result == reading.RESULT_CONSISTENT and source == "typed"
+                messages = result == reading_wording.RESULT_CONSISTENT and source == "typed"
                 self.assertEqual(messages, body.get("goal_messages_only", False))
                 self.assertEqual(
                     messages, body.get("explanation") == drift_steps.GOAL_MESSAGES_ONLY
@@ -906,7 +912,7 @@ class PaseoTest(RuntimeTestCase):
                     else:
                         self.assertIn("only an excerpt", step["sentence"])
 
-        goal["result"] = reading.RESULT_CONSISTENT
+        goal["result"] = reading_wording.RESULT_CONSISTENT
         board["reading"] = {"off": True}
         work["tool_reports"][0]["check_runs"] = 1
         work["drift_views"] = [drift_fixture.view(case)]
@@ -917,7 +923,7 @@ class PaseoTest(RuntimeTestCase):
         self.assertIn("name a recorded result", body["next_step"]["sentence"])
         board["reading"] = {}
 
-        goal.update(result=reading.RESULT_CONSISTENT, cites=["m1", "missing"])
+        goal.update(result=reading_wording.RESULT_CONSISTENT, cites=["m1", "missing"])
         for scan_count in (None, 0, 1):
             with self.subTest(mixed_citations=True, count=scan_count):
                 work["tool_reports"][0]["check_runs"] = scan_count
@@ -933,7 +939,7 @@ class PaseoTest(RuntimeTestCase):
         row.update(annotation_at=145, annotation_goal_saved_at=145)
         raw = row["annotation_assessment"]
         goal = raw["criteria"]["goal"]
-        goal.update(result=reading.RESULT_CONSISTENT, detail="")
+        goal.update(result=reading_wording.RESULT_CONSISTENT, detail="")
         work = context["sources"]["work"]
         work["analysis_levels"][0].update(level="not_enough", reasons=["line-not-shown-by-a-check"])
         raw["coverage"] = {
@@ -956,7 +962,7 @@ class PaseoTest(RuntimeTestCase):
     def test_a_codex_goal_without_checks_gets_no_level_note(self) -> None:
         row = self.data["sessions"][1]
         row["annotation_assessment"]["criteria"]["goal"].update(
-            result=reading.RESULT_UNVERIFIABLE, detail="", cites=[]
+            result=reading_wording.RESULT_UNVERIFIABLE, detail="", cites=[]
         )
         context = _context("codex", FULL)
         scan = dict.fromkeys((*levels.SCAN_KEYS, "ci_passed", "ci_failed", "ci_not_recorded"), 0)
@@ -1005,7 +1011,9 @@ class PaseoTest(RuntimeTestCase):
             "unread_checks": 0,
         }
         raw["criteria"]["goal"].update(
-            result=reading.RESULT_UNVERIFIABLE, why=reading.WHY_NO_WORK_SHOWN, detail=""
+            result=reading_wording.RESULT_UNVERIFIABLE,
+            why=reading_wording.WHY_NO_WORK_SHOWN,
+            detail="",
         )
         row["annotation_assessment"] = annotation_store._assessment(raw, 1000)
         self.assertIsNotNone(row["annotation_assessment"])
@@ -1621,7 +1629,7 @@ class PaseoTest(RuntimeTestCase):
     def test_a_reader_can_edit_a_vague_goal_from_the_same_reading_in_all_three_views(self) -> None:
         row = self.data["sessions"][0]
         row["annotation_assessment"]["criteria"]["goal"] = {
-            "result": reading.RESULT_GOAL_UNCLEAR,
+            "result": reading_wording.RESULT_GOAL_UNCLEAR,
             "cites": [],
             "why": "",
         }
@@ -2678,9 +2686,9 @@ class PaseoProgressTest(_RowProgress):
         return _reading(
             {
                 "goal": {
-                    "result": reading.RESULT_CONSISTENT,
+                    "result": reading_wording.RESULT_CONSISTENT,
                     "cites": [self.passing_check()],
-                    "why": reading.WHY_STANDS,
+                    "why": reading_wording.WHY_STANDS,
                 }
             },
             read_at=through + 1,
@@ -2715,9 +2723,9 @@ class PaseoProgressTest(_RowProgress):
         check = _reading(
             {
                 "goal": {
-                    "result": reading.RESULT_CONSISTENT,
+                    "result": reading_wording.RESULT_CONSISTENT,
                     "cites": [fact["fact_id"]],
-                    "why": reading.WHY_STANDS,
+                    "why": reading_wording.WHY_STANDS,
                 }
             },
             read_at=START.timestamp() + 10,
@@ -2729,7 +2737,7 @@ class PaseoProgressTest(_RowProgress):
                 app.state,
                 "codex",
                 FULL,
-                assessment=cast("reading.Assessment", check),
+                assessment=cast("reading_records.Assessment", check),
             ),
         )
 
@@ -2760,7 +2768,7 @@ class PaseoProgressTest(_RowProgress):
             ),
         )
         key = "claude:" + SID[:8]
-        job = reading.start_job(
+        job = reading_slot.start_job(
             self.config,
             key,
             provider="claude",
@@ -2769,7 +2777,7 @@ class PaseoProgressTest(_RowProgress):
             prepared_job_id="1" * 32,
         )
         assert job is not None
-        self.addCleanup(reading.end_job, self.config, key, expected_job=job)
+        self.addCleanup(reading_slot.end_job, self.config, key, expected_job=job)
         job.notice = reading_policy.note(
             self.config,
             kind="reading",
@@ -2823,7 +2831,7 @@ class PaseoProgressTest(_RowProgress):
             row["active"] = True
             app.snapshot.clear()
             read("/api/paseo/session?harness=codex&sid=" + FULL)
-            reading.end_job(self.config, key, expected_job=job)
+            reading_slot.end_job(self.config, key, expected_job=job)
             app.config = self.config
             self.abstentions(app, read)
         return cases
@@ -2833,7 +2841,11 @@ class PaseoProgressTest(_RowProgress):
         for index, criterion in enumerate(
             (
                 _unverifiable(),
-                {"result": reading.RESULT_GOAL_UNCLEAR, "why": reading.WHY_STANDS, "cites": []},
+                {
+                    "result": reading_wording.RESULT_GOAL_UNCLEAR,
+                    "why": reading_wording.WHY_STANDS,
+                    "cites": [],
+                },
             )
         ):
             self.record(
@@ -2847,7 +2859,7 @@ class PaseoProgressTest(_RowProgress):
                 self.state,
                 "claude",
                 SID[:8],
-                reason=reading.WITHHELD_JOB_UNRECORDED,
+                reason=reading_wording.WITHHELD_JOB_UNRECORDED,
                 spent=False,
                 job_id="a" * 32,
             )
@@ -2868,7 +2880,9 @@ class PaseoProgressTest(_RowProgress):
         self.assertEqual("not_enough", uncertain["drift_view"]["analysis"]["level"])
         self.assertEqual({"goal"}, set(uncertain["line_steps"]))
         self.assertIsNone(uncertain["line_steps"]["goal"]["control"])
-        self.assertEqual(reading.RESULT_GOAL_UNCLEAR, vague["drift_view"]["lines"][0]["result"])
+        self.assertEqual(
+            reading_wording.RESULT_GOAL_UNCLEAR, vague["drift_view"]["lines"][0]["result"]
+        )
         self.assertEqual("goal-editor", vague["next_step"]["control"])
         self.assertEqual({}, vague["line_steps"])
         self.assertEqual("model-calls-paused", paused["reading_reason"])
@@ -3573,15 +3587,25 @@ class PanelKeepTest(_CodexPanel):
         rollout.prompt("Compass correction: fix the failing test.")
         held_at = rollout.ms / 1000
         check = _reading(
-            {"goal": {"result": reading.RESULT_CONSISTENT, "cites": [], "why": reading.WHY_STANDS}},
+            {
+                "goal": {
+                    "result": reading_wording.RESULT_CONSISTENT,
+                    "cites": [],
+                    "why": reading_wording.WHY_STANDS,
+                }
+            },
             read_at=held_at + 1,
             evidence_through=held_at,
-            scope=reading.SCOPE_LAST_TURN,
+            scope=reading_wording.SCOPE_LAST_TURN,
         )
         self.assertEqual(
             "stored",
             annotation_store.record_reading(
-                app.config, app.state, "codex", FULL, assessment=cast("reading.Assessment", check)
+                app.config,
+                app.state,
+                "codex",
+                FULL,
+                assessment=cast("reading_records.Assessment", check),
             ),
         )
         rollout.prompt("Check the build as well.")
@@ -4624,7 +4648,7 @@ class SettledCheckTest(_CodexPanel):
 
     def check(self, app: aggregate.Application, port: int) -> dict[str, Any]:
         (row,) = self.call(port, "GET", "/api/data")[1]["sessions"]
-        stop = reading.observed_stop(row)
+        stop = reading_ledger.observed_stop(row)
         assert stop is not None, row
         facts = focused_context._facts_of(focused_context._session_context(app, dict(row)))
         self.assertEqual(
@@ -4642,15 +4666,25 @@ class SettledCheckTest(_CodexPanel):
         )
         # Dated as the press dates a last-turn check: its newest entry at or before the stop.
         check = _reading(
-            {"goal": {"result": reading.RESULT_CONSISTENT, "cites": [], "why": reading.WHY_STANDS}},
+            {
+                "goal": {
+                    "result": reading_wording.RESULT_CONSISTENT,
+                    "cites": [],
+                    "why": reading_wording.WHY_STANDS,
+                }
+            },
             read_at=self.now,
             evidence_through=reading._newest(facts, "codex", FULL, until=stop[0]),
-            scope=reading.SCOPE_LAST_TURN,
+            scope=reading_wording.SCOPE_LAST_TURN,
         )
         self.assertEqual(
             "stored",
             annotation_store.record_reading(
-                app.config, app.state, "codex", FULL, assessment=cast("reading.Assessment", check)
+                app.config,
+                app.state,
+                "codex",
+                FULL,
+                assessment=cast("reading_records.Assessment", check),
             ),
         )
         app.snapshot.clear()

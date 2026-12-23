@@ -28,7 +28,7 @@ from compass_runtime import (
     claude_settings,
     message_events,
     observer,
-    reading,
+    reading_records,
     reading_route,
     sessions,
 )
@@ -1194,8 +1194,8 @@ class TheDisclosureIsAShortListThatKeepsEveryFact(unittest.TestCase):
         )
 
     def test_every_route_still_says_what_is_sent_to_whom_and_through_what(self) -> None:
-        cap = f"{reading.LEDGER_WORDS_CAP_CHARS:,} characters"
-        self.assertEqual(reading.LEDGER_WORDS_CAP_CHARS, reading_route._WORDS_CAP)
+        cap = f"{reading_records.LEDGER_WORDS_CAP_CHARS:,} characters"
+        self.assertEqual(reading_records.LEDGER_WORDS_CAP_CHARS, reading_route._WORDS_CAP)
         for name, (harness, installed) in self.ROUTES.items():
             route = _named(harness, installed)
             text, label = route["disclosure"], route["label"]
@@ -1228,7 +1228,7 @@ class TheDisclosureIsAShortListThatKeepsEveryFact(unittest.TestCase):
         # beside a work result on Pi and Codex. A Gemini session has neither, so its list is
         # silent.
         self.assertEqual(
-            set(reading.WORK_EVIDENCE_BY_HARNESS), set(reading_route.OUTCOME_HARNESSES)
+            set(reading_records.WORK_EVIDENCE_BY_HARNESS), set(reading_route.OUTCOME_HARNESSES)
         )
         self.assertEqual(
             message_events.AGENT_MESSAGE_HARNESSES, reading_route.AGENT_MESSAGE_HARNESSES

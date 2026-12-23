@@ -26,7 +26,15 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from unittest import mock
 
-from compass_runtime import aggregate, cli, ends, observation, reading
+from compass_runtime import (
+    aggregate,
+    cli,
+    ends,
+    observation,
+    reading_ledger,
+    reading_records,
+    reading_wording,
+)
 from compass_runtime import annotations as annotation_store
 from compass_runtime.config import build_runtime_config
 from compass_runtime.state import build_runtime_state
@@ -556,10 +564,10 @@ class AStoredEndReachesAColdRowTest(ColdRowTestCase):
             )
             app.overlays = ColdSource()
             row = self._row(app)
-        self.assertEqual("session-end", reading.end_kind(row))
+        self.assertEqual("session-end", reading_ledger.end_kind(row))
         self.assertEqual(
-            (reading.SCOPE_FINAL, ""),
-            reading.eligibility(row, latest_revision_at=0.0, now=NOW, settle_sec=8.0),
+            (reading_wording.SCOPE_FINAL, ""),
+            reading_ledger.eligibility(row, latest_revision_at=0.0, now=NOW, settle_sec=8.0),
         )
 
     def test_the_end_the_first_run_observed_reaches_the_second_run_through_the_store(self) -> None:
@@ -578,17 +586,17 @@ class AStoredEndReachesAColdRowTest(ColdRowTestCase):
             "revision_read": 1,
             "stamp": "",
             "cutoff": "",
-            "scope": reading.SCOPE_FINAL,
-            "scope_text": reading.SCOPE_TEXT[reading.SCOPE_FINAL],
+            "scope": reading_wording.SCOPE_FINAL,
+            "scope_text": reading_wording.SCOPE_TEXT[reading_wording.SCOPE_FINAL],
             "ended_at_read": END_AT,
             "criteria": {
                 name: {
-                    "result": reading.RESULT_UNVERIFIABLE,
+                    "result": reading_wording.RESULT_UNVERIFIABLE,
                     "cites": (),
                     "detail": "",
                     "clause": "",
                 }
-                for name in (reading.CONSTRAINT_GOAL,)
+                for name in (reading_records.CONSTRAINT_GOAL,)
             },
         }
         with self._board() as (app, config):
@@ -601,8 +609,10 @@ class AStoredEndReachesAColdRowTest(ColdRowTestCase):
             second = self._end_then_restart(app)
             row = self._row(second)
         published = row["annotation_assessment"]
-        self.assertEqual(reading.SCOPE_FINAL, published["scope"])
-        self.assertEqual(reading.SCOPE_TEXT[reading.SCOPE_FINAL], published["scope_text"])
+        self.assertEqual(reading_wording.SCOPE_FINAL, published["scope"])
+        self.assertEqual(
+            reading_wording.SCOPE_TEXT[reading_wording.SCOPE_FINAL], published["scope_text"]
+        )
         self.assertEqual(
             row["ended_at"], published["ended_at_read"], "the stamp round-trips exactly"
         )
@@ -643,7 +653,7 @@ class NothingClaimsAnEndItDidNotSeeTest(ColdRowTestCase):
             app.overlays = ColdSource()
             row = self._row(app)
         self.assertIsNone(row["ended_at"])
-        self.assertEqual("idle-unknown", reading.end_kind(row))
+        self.assertEqual("idle-unknown", reading_ledger.end_kind(row))
 
     def test_a_corrupt_store_publishes_none_and_every_row_still_renders(self) -> None:
         with self._board() as (app, config):
@@ -672,7 +682,7 @@ class NothingClaimsAnEndItDidNotSeeTest(ColdRowTestCase):
             app.overlays = ColdSource()
             row = self._row(app)
         self.assertIsNone(row["ended_at"])
-        self.assertNotEqual("session-end", reading.end_kind(row))
+        self.assertNotEqual("session-end", reading_ledger.end_kind(row))
 
     def test_activity_inside_the_grace_keeps_the_stored_end(self) -> None:
         # The boundary from the other side: the a1 arm of the session-end capture
@@ -826,7 +836,7 @@ class OneShotCommandsAndTheStoreTest(unittest.TestCase):
                         self.assertEqual(
                             "stored",
                             annotation_store.record_withheld(
-                                *returning, reason=reading.WITHHELD_MODEL_FAILED, spent=True
+                                *returning, reason=reading_wording.WITHHELD_MODEL_FAILED, spent=True
                             ),
                         )
                 missing = native.rename(project / "missing")
@@ -837,7 +847,7 @@ class OneShotCommandsAndTheStoreTest(unittest.TestCase):
                     self.assertEqual(
                         "stored",
                         annotation_store.record_withheld(
-                            *new, reason=reading.WITHHELD_MODEL_FAILED, spent=True
+                            *new, reason=reading_wording.WITHHELD_MODEL_FAILED, spent=True
                         ),
                     )
                 missing.rename(native)

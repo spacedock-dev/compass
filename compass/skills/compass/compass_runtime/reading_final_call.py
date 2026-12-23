@@ -12,12 +12,17 @@ from . import (
     codex_reading,
     reading,
     reading_goal_proof,
+    reading_ledger,
     reading_map_series,
     reading_pass_context,
     reading_pass_types,
     reading_passes,
     reading_policy,
     reading_reconcile_packet,
+    reading_records,
+    reading_verdict,
+    reading_wording,
+    recorded_departures,
 )
 
 if TYPE_CHECKING:
@@ -38,7 +43,7 @@ class Inputs:
     row: Mapping[str, Any]
     revision: Mapping[str, Any]
     facts: tuple[Mapping[str, Any], ...]
-    tool_output: reading.ToolOutput | None
+    tool_output: reading_records.ToolOutput | None
     recovered_sources: tuple[Mapping[str, Any], ...] = ()
     settled_through: float | None = None
     open_call_at: float | None = None
@@ -54,55 +59,56 @@ class Inputs:
 
 def _request_data(inputs: Inputs) -> tuple[dict[str, float], frozenset[str], float | None]:
     harness, sid = str(inputs.row["harness"]), str(inputs.row["sid"])
-    sources = reading.listed_request_sources(
+    sources = reading_ledger.listed_request_sources(
         codex_holds.eligible_facts(inputs.facts),
         codex_holds.eligible_facts(inputs.recovered_sources),
     )
     revision = inputs.revision
     if inputs.unposed_rows:
         revision = {**revision, "lines": list(inputs.unposed_rows)}
-    floors = reading.line_request_floors(revision, sources, harness, sid)
-    through = reading.valid_prompt_time(inputs.row.get("annotation_settled_through"))
+    floors = reading_ledger.line_request_floors(revision, sources, harness, sid)
+    through = reading_records.valid_prompt_time(inputs.row.get("annotation_settled_through"))
     if inputs.row.get("annotation_settled_facts") is None:
         through = (
-            max(through or 0.0, reading.valid_prompt_time(inputs.settled_through) or 0.0) or None
+            max(through or 0.0, reading_records.valid_prompt_time(inputs.settled_through) or 0.0)
+            or None
         )
     uncitable = codex_reading.uncitable_reader_words(
         inputs.facts,
         harness,
         sid,
         floor=reading._later_direction_floor(inputs.revision),  # noqa: SLF001 - same policy as produce
-        settled_through=reading.settlement(inputs.row, through),
+        settled_through=reading_records.settlement(inputs.row, through),
     )
     return floors, uncitable, through
 
 
 def _window(inputs: Inputs, scope: str) -> dict[str, Any]:
-    kind = reading.end_kind(inputs.row)
+    kind = reading_ledger.end_kind(inputs.row)
     allowed = {
-        reading.SCOPE_FINAL: {"session-end"},
-        reading.SCOPE_LAST_TURN: {"turn-stop"},
-        reading.SCOPE_MID_FLIGHT: {"running", *reading.IDLE_PRESS_KINDS},
+        reading_wording.SCOPE_FINAL: {"session-end"},
+        reading_wording.SCOPE_LAST_TURN: {"turn-stop"},
+        reading_wording.SCOPE_MID_FLIGHT: {"running", *reading_ledger.IDLE_PRESS_KINDS},
     }
     if kind not in allowed.get(scope, set()):
         raise ValueError("Frozen scope differs from observed ending")
-    stop = reading.observed_stop(inputs.row)
+    stop = reading_ledger.observed_stop(inputs.row)
     return {
-        "start": reading.window_start(inputs.revision),
-        "end": reading.valid_prompt_time(inputs.row.get("ended_at"))
-        if scope == reading.SCOPE_FINAL
+        "start": reading_records.window_start(inputs.revision),
+        "end": reading_records.valid_prompt_time(inputs.row.get("ended_at"))
+        if scope == reading_wording.SCOPE_FINAL
         else stop[0]
-        if scope == reading.SCOPE_LAST_TURN and stop
+        if scope == reading_wording.SCOPE_LAST_TURN and stop
         else None,
         "scope": scope,
         "end_kind": kind,
         "open_call_at": inputs.open_call_at
-        if scope == reading.SCOPE_MID_FLIGHT and kind == "running"
+        if scope == reading_wording.SCOPE_MID_FLIGHT and kind == "running"
         else None,
     }
 
 
-def scope_floor(inputs: Inputs, *, scope: str) -> reading.Selection:
+def scope_floor(inputs: Inputs, *, scope: str) -> reading_records.Selection:
     """The existing producer's full ledger/window and unsent-report guards, without a prompt.
 
     Source admission and physical Original order are still caller-owned. This derives
@@ -111,7 +117,7 @@ def scope_floor(inputs: Inputs, *, scope: str) -> reading.Selection:
     harness, sid = str(inputs.row["harness"]), str(inputs.row["sid"])
     output = inputs.tool_output
     tails = output.tails if output is not None and output.destination else None
-    opened = reading.window_start(inputs.revision)
+    opened = reading_records.window_start(inputs.revision)
     ledger, _ = reading._ledger_and_superseded(  # noqa: SLF001 - reuse produce's policy unchanged
         list(inputs.facts), harness, sid, tails, output, True, False, opened
     )
@@ -120,7 +126,7 @@ def scope_floor(inputs: Inputs, *, scope: str) -> reading.Selection:
     )
     if withheld:
         raise ValueError("Frozen scope has no eligible evidence")
-    return reading.Selection(
+    return reading_records.Selection(
         ledger,
         record_failed=reading._failed_on_record(  # noqa: SLF001
             () if tails is not None else inputs.facts, harness, sid, opened
@@ -136,7 +142,7 @@ def scope_floor(inputs: Inputs, *, scope: str) -> reading.Selection:
     )
 
 
-def _require_scope(inputs: Inputs, floor: reading.Selection, scope: str) -> None:
+def _require_scope(inputs: Inputs, floor: reading_records.Selection, scope: str) -> None:
     expected = scope_floor(inputs, scope=scope)
     # Whole-source/final proof is independent of the ledger and never inferred here.
     expected = replace(
@@ -154,7 +160,7 @@ def _require_scope(inputs: Inputs, floor: reading.Selection, scope: str) -> None
         raise ValueError("Frozen scope changes original metadata")
 
 
-def _metadata(row: reading.LedgerEntry) -> dict[str, Any]:
+def _metadata(row: reading_records.LedgerEntry) -> dict[str, Any]:
     # Complete admitted message words travel alongside their original canonical row.
     return {key: value for key, value in row.items() if key not in {"agent_words", "reader_words"}}
 
@@ -175,12 +181,12 @@ def _line_sources(revision: Mapping[str, Any]) -> list[Mapping[str, Any]]:
         text = row.get("text")
         if isinstance(text, str) and text.strip():
             rows.append(row)
-    return rows[: reading.MAX_OUTCOME_LINES]
+    return rows[: reading_records.MAX_OUTCOME_LINES]
 
 
 def freeze_context(
     inputs: Inputs,
-    scope_floor: reading.Selection,
+    scope_floor: reading_records.Selection,
     *,
     scope: str,
     source_complete: bool | None,
@@ -194,17 +200,17 @@ def freeze_context(
     """
     revision = inputs.revision
     _require_scope(inputs, scope_floor, scope)
-    goal, lines = str(revision.get("goal") or ""), reading.outcome_lines(revision)
+    goal, lines = str(revision.get("goal") or ""), reading_records.outcome_lines(revision)
     floors, uncitable, through = _request_data(inputs)
     source = revision.get("goal_source") or "typed"
     proof = reading_goal_proof.restore(inputs.row, revision, inputs.facts, inputs.message_words)
     raw_lines = _line_sources(revision)
     provenance = [
         {
-            "id": reading.outcome_line(index),
+            "id": reading_records.outcome_line(index),
             "source": line.get("source") or "typed",
             "source_id": line.get("source_id"),
-            "requested_at": floors.get(reading.outcome_line(index)),
+            "requested_at": floors.get(reading_records.outcome_line(index)),
         }
         for index, line in enumerate(raw_lines, 1)
     ]
@@ -215,8 +221,8 @@ def freeze_context(
             "revision": {"number": revision.get("n"), "at": revision.get("at")},
             "provenance": {
                 "goal_source": source,
-                "goal_source_at": reading.valid_prompt_time(revision.get("goal_source_at")),
-                "goal_saved_at": reading.valid_prompt_time(revision.get("goal_saved_at")),
+                "goal_source_at": reading_records.valid_prompt_time(revision.get("goal_source_at")),
+                "goal_saved_at": reading_records.valid_prompt_time(revision.get("goal_saved_at")),
                 "goal_status": "whole"
                 if proof is not None
                 else goal_status or ("typed" if source == "typed" else "unknown"),
@@ -238,7 +244,7 @@ def freeze_context(
 class Result:
     state: str
     reason: str
-    criteria: dict[str, reading.Criterion] | None
+    criteria: dict[str, reading_records.Criterion] | None
     packet: reading_passes.EvidencePacket | None
     unresolved: tuple[str, ...]
     final_state: str | None
@@ -252,7 +258,7 @@ class Preparation:
 
     inputs: Inputs
     originals: Sequence[reading_passes.Original]
-    floor: reading.Selection
+    floor: reading_records.Selection
     packet: reading_passes.EvidencePacket | None
     observations: Sequence[dict[str, Any]]
     snapshots: Sequence[dict[str, Any]]
@@ -299,7 +305,7 @@ class _Measurements:
 
 
 def _bind(
-    inputs: Inputs, series: reading_map_series.Series, floor: reading.Selection
+    inputs: Inputs, series: reading_map_series.Series, floor: reading_records.Selection
 ) -> dict[str, Any]:
     context = series.frozen_context
     if context is None:
@@ -326,20 +332,20 @@ def _resolve(
     detail_cap_chars: int,
     goal_cap_chars: int | None,
     line_cap_chars: int,
-) -> tuple[dict[str, reading.Criterion] | None, str]:
+) -> tuple[dict[str, reading_records.Criterion] | None, str]:
     if not isinstance(raw, str):
         return None, "invalid-reply"
     try:
         size = len(raw.encode("utf-8"))
     except UnicodeError:
         return None, "invalid-reply"
-    if size > reading.REPLY_CAP_BYTES:
+    if size > reading_records.REPLY_CAP_BYTES:
         return None, "oversized-reply"
     selected = packet.selection
-    parsed = reading.parse_reply(
+    parsed = reading_verdict.parse_reply(
         raw,
-        reading.constraints_for(selected.lines, claims=selected.asked_claims),
-        salvage=size >= reading.REPLY_CAP_BYTES - reading.REPLY_CUT_SLACK_BYTES,
+        reading_records.constraints_for(selected.lines, claims=selected.asked_claims),
+        salvage=size >= reading_records.REPLY_CAP_BYTES - reading_records.REPLY_CUT_SLACK_BYTES,
     )
     if not any(row["token"] for row in parsed.values()):
         return None, "invalid-reply"
@@ -350,7 +356,7 @@ def _resolve(
         # The single prompt's answer for lines it had no room for: each is published, not asked.
         selected = replace(selected, asked_output=False, lines_no_room=True)
         lines = inputs.unposed_lines
-    return reading.resolve(
+    return reading_verdict.resolve(
         parsed,
         selected,
         goal=str(inputs.revision.get("goal") or ""),
@@ -358,11 +364,11 @@ def _resolve(
         detail_cap_chars=detail_cap_chars,
         goal_cap_chars=goal_cap_chars,
         line_cap_chars=line_cap_chars,
-        window_start=reading.window_start(inputs.revision),
+        window_start=reading_records.window_start(inputs.revision),
         scope=context["window"]["scope"],
         line_requests=floors,
         uncitable=uncitable,
-        recorded=reading.recorded_from(
+        recorded=recorded_departures.recorded_from(
             inputs.facts, str(inputs.row["harness"]), str(inputs.row["sid"]), tool_output=output
         ),
         open_call_at=context["window"]["open_call_at"],
@@ -371,24 +377,24 @@ def _resolve(
     ), "ok"
 
 
-def _demoted(criterion: reading.Criterion) -> reading.Criterion:
+def _demoted(criterion: reading_records.Criterion) -> reading_records.Criterion:
     """The row the partial narrowing cannot keep, under the long path's own reason and no lean.
 
     The store refuses a lean beside any reason but the model's own, so carrying one here would
-    drop the whole reading, structural departures and all (`reading._lean_kept`).
+    drop the whole reading, structural departures and all (`reading_verdict._lean_kept`).
     """
     return {
-        "result": reading.RESULT_UNVERIFIABLE,
+        "result": reading_wording.RESULT_UNVERIFIABLE,
         "cites": (),
         "detail": "",
         "clause": criterion["clause"],
-        "why": reading.WHY_LONG_RECONCILIATION_COVERAGE,
+        "why": reading_wording.WHY_LONG_RECONCILIATION_COVERAGE,
     }
 
 
 def _qualified_partial(
-    criteria: dict[str, reading.Criterion], selection: reading.Selection
-) -> dict[str, reading.Criterion]:
+    criteria: dict[str, reading_records.Criterion], selection: reading_records.Selection
+) -> dict[str, reading_records.Criterion]:
     """Keep only original-supported local structural departures after existing guards.
 
     This does not resolve model hypotheses. It narrows the existing full-record resolver's
@@ -398,21 +404,21 @@ def _qualified_partial(
     structural = {
         row["id"]
         for row in selection.entries
-        if row["type"] in {reading.TOOL_REPORT_TYPE, reading.CI_CHECK_TYPE}
+        if row["type"] in {reading_records.TOOL_REPORT_TYPE, reading_records.CI_CHECK_TYPE}
         and row.get("subject")
         in {
-            reading.CHECK_SUBJECT,
-            reading.CI_SUBJECT,
-            reading.CI_CHECK_SUBJECT,
-            reading.WRITE_SUBJECT,
-            reading.COMMAND_SUBJECT,
+            reading_records.CHECK_SUBJECT,
+            reading_records.CI_SUBJECT,
+            reading_records.CI_CHECK_SUBJECT,
+            reading_records.WRITE_SUBJECT,
+            reading_records.COMMAND_SUBJECT,
         }
     }
     return {
         name: criterion
         if (
-            reading.is_outcome_line(name)
-            and criterion.get("result") == reading.RESULT_DEPARTURE
+            reading_records.is_outcome_line(name)
+            and criterion.get("result") == reading_wording.RESULT_DEPARTURE
             and criterion["cites"]
             and set(criterion["cites"]) <= structural
         )
@@ -426,7 +432,7 @@ def run(  # noqa: C901, PLR0911, PLR0912, PLR0913, PLR0915 - ordered prepare/cal
     series: reading_map_series.Series,
     *,
     inputs: Inputs,
-    scope_floor: reading.Selection,
+    scope_floor: reading_records.Selection,
     final: Mapping[str, Any] | None,
     plan: dict[str, Any],
     model_for: Callable[[int], Callable[..., tuple[str, str]]],
@@ -456,7 +462,7 @@ def run(  # noqa: C901, PLR0911, PLR0912, PLR0913, PLR0915 - ordered prepare/cal
             declared["limits"]["prompt_bytes"],
             declared["limits"]["reply_bytes"],
         )
-        or slot.reply_bytes != reading.REPLY_CAP_BYTES
+        or slot.reply_bytes != reading_records.REPLY_CAP_BYTES
     ):
         raise ValueError("Final slot differs from the frozen plan")
     measures = _Measurements(declared, series.observations, on_observation)
@@ -487,7 +493,7 @@ def run(  # noqa: C901, PLR0911, PLR0912, PLR0913, PLR0915 - ordered prepare/cal
         return preparation_accepted
 
     def result(
-        state: str, reason: str, criteria: dict[str, reading.Criterion] | None = None
+        state: str, reason: str, criteria: dict[str, reading_records.Criterion] | None = None
     ) -> Result:
         if not prepared():
             state, reason, criteria = "local-unfit", "preparation-unresolved", None
@@ -514,7 +520,7 @@ def run(  # noqa: C901, PLR0911, PLR0912, PLR0913, PLR0915 - ordered prepare/cal
             originals,
             series,
             goal=str(inputs.revision.get("goal") or ""),
-            lines=reading.outcome_lines(inputs.revision),
+            lines=reading_records.outcome_lines(inputs.revision),
             scope=context["window"]["scope"],
             scope_floor=scope_floor,
             final=final,
@@ -531,7 +537,7 @@ def run(  # noqa: C901, PLR0911, PLR0912, PLR0913, PLR0915 - ordered prepare/cal
         # Metadata alone cannot establish complete adopted words or an unclipped /goal.
         gap = (
             "stated-goal-limited"
-            if context["provenance"]["goal_source"] == reading.SESSION_GOAL
+            if context["provenance"]["goal_source"] == reading_records.SESSION_GOAL
             else "adopted-goal-unavailable"
         )
         built = replace(built, unresolved=tuple(dict.fromkeys((*built.unresolved, gap))))

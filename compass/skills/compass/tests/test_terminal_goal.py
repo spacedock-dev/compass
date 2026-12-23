@@ -22,7 +22,7 @@ from compass_runtime import (
     claude_data,
     focused_context,
     footer_lines,
-    reading,
+    reading_slot,
     terminal_client,
     terminal_dispatch,
     terminal_drift,
@@ -117,7 +117,7 @@ class APersonUsesTheirGoal(LeaseRoute):
             self.assertIn(terminal_drift.session_url(port, row["project"], "claude", SHORT), out)
             post.assert_not_called()
             self.assertIsNone(self.application.live_leases)
-            self.assertEqual({}, reading.published_jobs(self.config))
+            self.assertEqual({}, reading_slot.published_jobs(self.config))
 
     def test_a_person_saves_only_the_goal_and_sees_the_normalized_words_without_a_level(
         self,

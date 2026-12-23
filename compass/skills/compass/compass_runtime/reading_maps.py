@@ -7,7 +7,7 @@ import math
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
 
-from . import reading, reading_pass_context, reading_passes, records
+from . import reading_pass_context, reading_passes, reading_records, records
 from .redaction import prose
 from .redaction import rows as redaction_rows
 
@@ -62,7 +62,7 @@ def _range(span: reading_passes.EvidenceRange) -> bool:
 
 
 def _roles(
-    spans: Sequence[object], rows: dict[str, reading.LedgerEntry], *, multiple: bool = False
+    spans: Sequence[object], rows: dict[str, reading_records.LedgerEntry], *, multiple: bool = False
 ) -> dict[str, tuple[reading_passes.EvidenceRange, ...]] | None:
     result: dict[str, tuple[reading_passes.EvidenceRange, ...]] = {}
     for span in spans:
@@ -82,9 +82,9 @@ def _roles(
 
 
 def _merged(
-    spans: tuple[reading_passes.EvidenceRange, ...], row: reading.LedgerEntry
+    spans: tuple[reading_passes.EvidenceRange, ...], row: reading_records.LedgerEntry
 ) -> reading_passes.EvidenceRange | None:
-    message = row["type"] in {"user_message", reading.AGENT_MESSAGE_TYPE}
+    message = row["type"] in {"user_message", reading_records.AGENT_MESSAGE_TYPE}
     if (
         not spans
         or len({s.total for s in spans}) != 1
@@ -106,7 +106,7 @@ def _merged(
     merged = replace(spans[0], start=start, end=end)
     words = (
         json.loads(row.get("agent_words", ""))
-        if row["type"] == reading.AGENT_MESSAGE_TYPE
+        if row["type"] == reading_records.AGENT_MESSAGE_TYPE
         else row.get("words")
     )
     length = end - start
@@ -126,12 +126,12 @@ def _merged(
 def _bindings(packet: reading_passes.EvidencePacket) -> dict[int, BoundCitation] | None:
     if (
         not isinstance(packet, reading_passes.EvidencePacket)
-        or not isinstance(packet.selection, reading.Selection)
+        or not isinstance(packet.selection, reading_records.Selection)
         or not packet.selection.entries
         or not packet.primary
     ):
         return None
-    rows: dict[str, reading.LedgerEntry] = {}
+    rows: dict[str, reading_records.LedgerEntry] = {}
     for row in packet.selection.entries:
         identity = row.get("id")
         if (
@@ -232,7 +232,10 @@ def _decode(raw: object) -> tuple[list[Any], str]:
     if not isinstance(raw, str):
         return [], "invalid-reply"
     try:
-        if len(raw) > reading.REPLY_CAP_BYTES or len(raw.encode("utf-8")) > reading.REPLY_CAP_BYTES:
+        if (
+            len(raw) > reading_records.REPLY_CAP_BYTES
+            or len(raw.encode("utf-8")) > reading_records.REPLY_CAP_BYTES
+        ):
             return [], "reply-limit"
         payload = json.loads(raw, object_pairs_hook=_object)
     except (ValueError, RecursionError):
@@ -262,7 +265,7 @@ def _detail(raw: str, masked_values: Collection[str], scrub_partial: bool) -> tu
     )
     if scrub_partial or not scrubbed.complete:
         return "", "scrub-incomplete"
-    detail = redaction_rows.safe_text(scrubbed.text, reading.REPLY_CAP_BYTES)
+    detail = redaction_rows.safe_text(scrubbed.text, reading_records.REPLY_CAP_BYTES)
     if len(detail) > DETAIL_CHARS:
         return "", "reply-limit"
     return detail, ""
@@ -284,11 +287,11 @@ def parse_reply(
     """
     try:
         bound = _bindings(packet)
-        allowed = reading.constraints_for(packet.selection.lines, claims=True)
+        allowed = reading_records.constraints_for(packet.selection.lines, claims=True)
         if (
             bound is None
-            or len(packet.selection.lines) > reading.MAX_OUTCOME_LINES
-            or not 1 <= len(clauses) <= reading.MAX_OUTCOME_LINES + 2
+            or len(packet.selection.lines) > reading_records.MAX_OUTCOME_LINES
+            or not 1 <= len(clauses) <= reading_records.MAX_OUTCOME_LINES + 2
             or any(not isinstance(c, str) or c not in allowed for c in clauses)
             or len(set(clauses)) != len(clauses)
         ):

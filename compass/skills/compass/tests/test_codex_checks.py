@@ -33,7 +33,8 @@ from compass_runtime import (
     observer,
     press_checks,
     project_context,
-    reading,
+    reading_prompt,
+    reading_records,
     reading_route,
     semantic_history,
     transcripts,
@@ -1648,7 +1649,7 @@ class ASubagentsCheckReachesThePageFromTheStore(CodexChecksTestCase):
                         any(row["subagents"] or row["subagent_events"] for row in rows)
                     )
                     self.assertEqual([], entries)
-                    self.assertIn("parent", reading._helpers_note(scan))
+                    self.assertIn("parent", reading_prompt._helpers_note(scan))
                     self.assertEqual(1, scan["subagent_transcripts_unread"])
                 else:
                     self.assertEqual({"check", "helper"}, {r["subject"] for r in entries})
@@ -2274,7 +2275,9 @@ class WhereCodexChecksGoOnceCollected(CodexChecksTestCase):
 
 class TheGatesAdmitCodex(unittest.TestCase):
     def test_a_codex_check_is_work(self) -> None:
-        self.assertEqual(frozenset({"tool_report"}), reading.WORK_EVIDENCE_BY_HARNESS["codex"])
+        self.assertEqual(
+            frozenset({"tool_report"}), reading_records.WORK_EVIDENCE_BY_HARNESS["codex"]
+        )
         self.assertIn("codex", reading_route.OUTCOME_HARNESSES)
 
     def test_a_codex_route_names_tool_output(self) -> None:

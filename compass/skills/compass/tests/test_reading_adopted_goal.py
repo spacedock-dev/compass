@@ -8,14 +8,15 @@ from dataclasses import replace
 from typing import cast
 
 from compass_runtime import (
-    reading,
     reading_final_call,
     reading_goal_proof,
     reading_maps,
     reading_pass_context,
     reading_passes,
+    reading_records,
     reading_source_collect,
     reading_source_words,
+    reading_wording,
 )
 
 from . import test_reading_final_call as final_tests
@@ -69,15 +70,15 @@ class RestoredAdoptedGoalTest(unittest.TestCase):
                 "lines": [{"text": "The tests pass", "source": "typed"}],
             },
             tuple(facts),
-            reading.ToolOutput("test", "test"),
+            reading_records.ToolOutput("test", "test"),
             message_words=collection.words,
         ), word
 
     def test_actual_complete_source_is_in_every_map_header_before_fit(self) -> None:
         inputs, word = self.inputs(self.collected())
-        floor = reading_final_call.scope_floor(inputs, scope=reading.SCOPE_FINAL)
+        floor = reading_final_call.scope_floor(inputs, scope=reading_wording.SCOPE_FINAL)
         context = reading_final_call.freeze_context(
-            inputs, floor, scope=reading.SCOPE_FINAL, source_complete=True
+            inputs, floor, scope=reading_wording.SCOPE_FINAL, source_complete=True
         )
         self.assertIsNotNone(context.goal_proof)
         assert context.goal_proof is not None
@@ -99,7 +100,7 @@ class RestoredAdoptedGoalTest(unittest.TestCase):
             packet = reading_passes.plan_packets(
                 [original],
                 goal=inputs.revision["goal"],
-                lines=reading.outcome_lines(inputs.revision),
+                lines=reading_records.outcome_lines(inputs.revision),
                 protocol_prefix="Map",
                 max_bytes=6000,
                 max_passes=1,
@@ -147,7 +148,7 @@ class RestoredAdoptedGoalTest(unittest.TestCase):
 
     def test_missing_or_stale_whole_word_join_never_promotes_metadata(self) -> None:
         inputs, word = self.inputs(self.collected())
-        floor = reading_final_call.scope_floor(inputs, scope=reading.SCOPE_FINAL)
+        floor = reading_final_call.scope_floor(inputs, scope=reading_wording.SCOPE_FINAL)
         for changes in (
             {"fact_id": "stale"},
             {"at": word.at + 2},
@@ -158,7 +159,7 @@ class RestoredAdoptedGoalTest(unittest.TestCase):
             context = reading_final_call.freeze_context(
                 replace(inputs, message_words=altered),
                 floor,
-                scope=reading.SCOPE_FINAL,
+                scope=reading_wording.SCOPE_FINAL,
                 source_complete=True,
                 goal_status="whole",
             )
@@ -184,7 +185,11 @@ class RestoredAdoptedGoalTest(unittest.TestCase):
             inputs, _ = self.inputs(self.collected())
             inputs = replace(
                 inputs,
-                revision={**inputs.revision, "goal": goal, "goal_source": reading.SESSION_GOAL},
+                revision={
+                    **inputs.revision,
+                    "goal": goal,
+                    "goal_source": reading_records.SESSION_GOAL,
+                },
                 message_words=(),
             )
             fixture = self.fixture(inputs)
@@ -206,12 +211,12 @@ class RestoredAdoptedGoalTest(unittest.TestCase):
 
     def test_over_existing_goal_word_cap_is_never_promoted_from_owner_clipped_words(self) -> None:
         inputs, word = self.inputs(
-            self.collected("Keep the retry safe. " + "x" * reading.LEDGER_WORDS_CAP_CHARS)
+            self.collected("Keep the retry safe. " + "x" * reading_records.LEDGER_WORDS_CAP_CHARS)
         )
         fixture = self.fixture(inputs)
         fixture.prepare()
         assert word.words is not None
-        self.assertGreater(len(word.words), reading.LEDGER_WORDS_CAP_CHARS)
+        self.assertGreater(len(word.words), reading_records.LEDGER_WORDS_CAP_CHARS)
         self.assertIsNone(fixture.context.goal_proof)
         result = fixture.invoke()
         self.assertIsNone(result.criteria)
@@ -228,15 +233,15 @@ class RestoredAdoptedGoalTest(unittest.TestCase):
         inputs = replace(
             inputs, facts=tuple(collection.evidence.facts), message_words=collection.words
         )
-        floor = reading_final_call.scope_floor(inputs, scope=reading.SCOPE_FINAL)
+        floor = reading_final_call.scope_floor(inputs, scope=reading_wording.SCOPE_FINAL)
         context = reading_final_call.freeze_context(
-            inputs, floor, scope=reading.SCOPE_FINAL, source_complete=True
+            inputs, floor, scope=reading_wording.SCOPE_FINAL, source_complete=True
         )
         self.assertIsNone(context.goal_proof)
 
     def test_secret_shaped_and_unencodable_fake_words_refuse_instead_of_normalizing(self) -> None:
         inputs, word = self.inputs(self.collected())
-        floor = reading_final_call.scope_floor(inputs, scope=reading.SCOPE_FINAL)
+        floor = reading_final_call.scope_floor(inputs, scope=reading_wording.SCOPE_FINAL)
         for text in (
             'Keep the retry safe. password="SHOULD_NOT_LEAK"',
             "Keep the retry safe.\ud800",
@@ -248,7 +253,7 @@ class RestoredAdoptedGoalTest(unittest.TestCase):
             context = reading_final_call.freeze_context(
                 replace(inputs, message_words=words),
                 floor,
-                scope=reading.SCOPE_FINAL,
+                scope=reading_wording.SCOPE_FINAL,
                 source_complete=True,
             )
             self.assertIsNone(context.goal_proof)
@@ -281,7 +286,7 @@ class RestoredAdoptedGoalTest(unittest.TestCase):
         plan = reading_passes.plan_packets(
             fixture.originals,
             goal=inputs.revision["goal"],
-            lines=reading.outcome_lines(inputs.revision),
+            lines=reading_records.outcome_lines(inputs.revision),
             protocol_prefix="Map",
             max_bytes=1000,
             max_passes=3,
@@ -345,6 +350,6 @@ class RestoredAdoptedGoalTest(unittest.TestCase):
             with self.subTest(proof=proof), self.assertRaises(ValueError):
                 reading_pass_context.intent(
                     inputs.revision["goal"],
-                    reading.outcome_lines(inputs.revision),
+                    reading_records.outcome_lines(inputs.revision),
                     replace(fixture.context, goal_proof=cast("reading_goal_proof.Proof", proof)),
                 )

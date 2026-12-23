@@ -16,9 +16,9 @@ from compass_runtime import (
     goal_find,
     observer,
     project_context,
-    reading,
     reading_long_plan,
     reading_policy,
+    reading_records,
     reading_route,
     settings,
 )
@@ -116,7 +116,7 @@ class ModelCallTableTest(unittest.TestCase):
         self.assertIn(
             f"{reading_long_plan.AGGREGATE_INPUT_BYTES // 1024**2} MiB in all", long_limit
         )
-        self.assertIn(f"each reply {reading.REPLY_CAP_BYTES:,} bytes", long_limit)
+        self.assertIn(f"each reply {reading_records.REPLY_CAP_BYTES:,} bytes", long_limit)
         self.assertIn(f"Drawn from the same {reading_policy.DAILY_CAP} attempts", long_limit)
 
     def test_the_ci_read_names_each_cli_the_press_notice_names(self) -> None:

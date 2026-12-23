@@ -24,7 +24,7 @@ def _earlier_unrecorded_ats(history: list[dict[str, Any]], index: int) -> list[f
     would otherwise hide them. A claim made between two of them is read against the earlier ones,
     so every time is kept and not only the newest (owner, 2026-11-01,
     [DEC-17](docs/design-reading-a-session.md#amended-2026-11-01-owner-a-re-run-an-unrecorded-run-and-the-covering-match)).
-    A run that cannot fail never counts, as `reading._ran_unrecorded_before` never counts one.
+    A run that cannot fail never counts, as `reading_rules._ran_unrecorded_before` never counts one.
     """
     if history[index]["result"] not in ("passed", "failed"):
         return []

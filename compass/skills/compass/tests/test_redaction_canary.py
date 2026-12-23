@@ -34,6 +34,7 @@ from compass_runtime import (
     reading,
     reading_policy,
     reading_route,
+    reading_wording,
     state,
     summary_jobs,
     supervise,
@@ -526,7 +527,7 @@ class RedactionCanaryTest(unittest.TestCase):
             return_value=(json.dumps({"goal": {"result": "unverifiable", "cites": []}}), "ok")
         )
         model.available.return_value = True
-        model.unavailable_reason = reading.WITHHELD_CLAUDE_UNAVAILABLE
+        model.unavailable_reason = reading_wording.WITHHELD_CLAUDE_UNAVAILABLE
         stack.enter_context(mock.patch.object(reading, "ClaudeReadingModel", return_value=model))
         stack.enter_context(mock.patch.object(reading, "CodexReadingModel", return_value=model))
         stack.enter_context(

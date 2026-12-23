@@ -77,7 +77,7 @@ export function delegatedWork(
 }
 
 /* The harnesses whose turn stop a reader may have analyzed, spelt once on this side: the server's
-   `reading.TURN_STOP_HARNESSES` is the same list, and the vocabulary fixture compares the two. Codex joined
+   `reading_wording.TURN_STOP_HARNESSES` is the same list, and the vocabulary fixture compares the two. Codex joined
    Claude Code on 2026-11-02 (docs/design-reading-a-session.md); the retired page's list stayed `["claude"]`. */
 export const READING_TURN_STOP_HARNESSES: readonly string[] = ['claude', 'codex'];
 

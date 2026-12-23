@@ -42,8 +42,10 @@ from compass_runtime import (
     live_monitor,
     observer,
     reading,
+    reading_ledger,
     reading_map_call,
     reading_passes,
+    reading_records,
     session_source,
     session_summary,
 )
@@ -151,7 +153,7 @@ def _person(fact_id: str, at: float, words: str) -> dict[str, Any]:
         "fact_id": fact_id,
         "type": "user_message",
         "summary": f"{fact_id} opens",
-        reading.WORDS_FIELD: words,
+        reading_records.WORDS_FIELD: words,
         "at": at,
         "source_session": SID,
         "evidence": {"source": "timestamped non-meta user-role record", "confidence": "exact"},
@@ -161,9 +163,9 @@ def _person(fact_id: str, at: float, words: str) -> dict[str, Any]:
 def _agent(fact_id: str, at: float, title: str) -> dict[str, Any]:
     return {
         "fact_id": fact_id,
-        "type": reading.AGENT_MESSAGE_TYPE,
+        "type": reading_records.AGENT_MESSAGE_TYPE,
         "summary": title,
-        reading.AGENT_WORDS_FIELD: f"{title} More words follow the title.",
+        reading_records.AGENT_WORDS_FIELD: f"{title} More words follow the title.",
         "at": at,
         "source_session": SID,
         "evidence": {
@@ -176,8 +178,8 @@ def _agent(fact_id: str, at: float, title: str) -> dict[str, Any]:
 def _check(fact_id: str, at: float, result: str) -> dict[str, Any]:
     return {
         "fact_id": fact_id,
-        "type": reading.TOOL_REPORT_TYPE,
-        "subject": reading.CHECK_SUBJECT,
+        "type": reading_records.TOOL_REPORT_TYPE,
+        "subject": reading_records.CHECK_SUBJECT,
         "result": result,
         "result_source": "flag",
         "summary": "python3 -m pytest tests/test_retry.py",
@@ -267,20 +269,22 @@ class WhenAReaderHasAStoredReadingAndEarlierDepartures(_Seeded):
         capture = _Capture()
         facts = self.facts()
         words = {
-            fact["fact_id"]: fact.get(reading.WORDS_FIELD, fact.get(reading.AGENT_WORDS_FIELD))
+            fact["fact_id"]: fact.get(
+                reading_records.WORDS_FIELD, fact.get(reading_records.AGENT_WORDS_FIELD)
+            )
             for fact in facts
         }
         originals = tuple(
             reading_passes.Original(row, words[row["id"]])
-            for row in reading.build_ledger(facts, "claude", "s1", read_agent_words=True)
+            for row in reading_ledger.build_ledger(facts, "claude", "s1", read_agent_words=True)
         )
         latest = self.entry["revisions"][-1]
-        lines = reading.outcome_lines(latest)
+        lines = reading_records.outcome_lines(latest)
         reading_map_call.invoke(
             originals,
             goal=latest["goal"],
             lines=lines,
-            clauses=reading.constraints_for(lines),
+            clauses=reading_records.constraints_for(lines),
             max_bytes=8_192,
             model=capture,
         )
@@ -296,7 +300,7 @@ class WhenAReaderHasAStoredReadingAndEarlierDepartures(_Seeded):
                     "type": "user_message",
                     "at": 250.0,
                     "source_session": SID,
-                    reading.WORDS_FIELD: f"{GOAL}. Also keep the tests passing.",
+                    reading_records.WORDS_FIELD: f"{GOAL}. Also keep the tests passing.",
                 }
             ],
             ordinal={"f1": 1}.get,

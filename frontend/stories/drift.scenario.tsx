@@ -255,7 +255,7 @@ const SAVED = {
   annotation_window_start: 100,
 };
 
-/* What the server publishes on every row while annotations are on (`reading.press_eligibility`). Each story
+/* What the server publishes on every row while annotations are on (`reading_ledger.press_eligibility`). Each story
    mounts a running session, which every harness may be read while it runs, so the press is open and a story
    that asserts Analyze is asserting what the server would let the reader press. A withheld press is the
    board's own refusal and is not what these stories are about. */
@@ -631,8 +631,8 @@ export const STORED_READING = {
   annotation_reading_count: 1,
 };
 
-/* A running reading as `reading.published_jobs` publishes it: the three phases in the order they happen, worded
-   by `reading.PHASE_TEXT` with the receiver's label filled in. `drift.reasons.test.ts` reads both from the
+/* A running reading as `reading_slot.published_jobs` publishes it: the three phases in the order they happen, worded
+   by `reading_slot.PHASE_TEXT` with the receiver's label filled in. `drift.reasons.test.ts` reads both from the
    producer, so a reworded or renamed phase fails there before a story passes over a step that is gone. */
 export const JOB_STEPS = [
   { phase: 'preparing', text: 'Preparing what is sent' },

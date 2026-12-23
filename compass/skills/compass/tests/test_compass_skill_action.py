@@ -47,6 +47,9 @@ from compass_runtime import (
     press_checks,
     project_context,
     reading,
+    reading_ledger,
+    reading_records,
+    reading_wording,
     records,
     semantic_facts,
     session_outline,
@@ -609,7 +612,7 @@ class TheTurnItOpensIsNotEvidenceTest(_Case):
     def test_the_page_is_told_which_facts_are_compass_s_turn(self) -> None:
         self.session.compass()
         marked = {
-            str(fact.get("summary")): fact.get(reading.COMPASS_TURN_FLAG)
+            str(fact.get("summary")): fact.get(reading_records.COMPASS_TURN_FLAG)
             for fact in self.served_facts()
         }
         self.assertIs(True, marked[ECHOED])
@@ -622,7 +625,7 @@ class TheTurnItOpensIsNotEvidenceTest(_Case):
         self.session.compass(stop=False)
         self.session.asked("Also cover the retry path with a test.")
         marked = {
-            str(fact.get("summary")): fact.get(reading.COMPASS_TURN_FLAG)
+            str(fact.get("summary")): fact.get(reading_records.COMPASS_TURN_FLAG)
             for fact in self.served_facts()
         }
         self.assertIsNone(marked["Also cover the retry path with a test."])
@@ -630,13 +633,15 @@ class TheTurnItOpensIsNotEvidenceTest(_Case):
     def test_the_record_page_route_publishes_the_mark_too(self) -> None:
         self.session.compass()
         page = self.served(f"/api/session-record?project=billing&session=claude:{SHORT}")
-        marked = {str(e.get("summary")): e.get(reading.COMPASS_TURN_FLAG) for e in page["entries"]}
+        marked = {
+            str(e.get("summary")): e.get(reading_records.COMPASS_TURN_FLAG) for e in page["entries"]
+        }
         self.assertIs(True, marked[ECHOED])
         self.assertIsNone(marked["The retry handler is in place."])
 
     def test_a_readings_ledger_holds_nothing_from_the_turn(self) -> None:
         self.session.compass()
-        ledger = reading.build_ledger(
+        ledger = reading_ledger.build_ledger(
             self.read_facts(), "claude", SHORT, tool_output={}, read_agent_words=True
         )
         summaries = [str(entry["summary"]) for entry in ledger]
@@ -668,7 +673,7 @@ class TheTurnItOpensIsNotEvidenceTest(_Case):
             now=NOW,
             stamp_text="read at 10:00",
             model=model,
-            tool_output=reading.ToolOutput(destination="api", label="Claude", tails=tails),
+            tool_output=reading_records.ToolOutput(destination="api", label="Claude", tails=tails),
             read_lines=True,
             read_agent_words=True,
         )
@@ -697,7 +702,7 @@ class TheTurnItOpensIsNotEvidenceTest(_Case):
         row = {"harness": "claude", "sid": SHORT}
         self.assertEqual(0, correction.unsettled_directions(row, after, floor=self.first_at))
         second, _ = self.produce(after, answer)
-        self.assertEqual(reading.RESULT_DEPARTURE, first["criteria"]["goal"]["result"])
+        self.assertEqual(reading_wording.RESULT_DEPARTURE, first["criteria"]["goal"]["result"])
         self.assertEqual(first["criteria"], second["criteria"])
 
     def test_the_unasked_lane_reads_nothing_from_the_turn(self) -> None:
@@ -705,7 +710,9 @@ class TheTurnItOpensIsNotEvidenceTest(_Case):
         self.save()
         lane = unasked.Lane(self.config, popup_notifier=lambda *_: None)
         facts = list(lane._facts(self.state, _row(), NOW))
-        ledger = reading.build_ledger(facts, "claude", SHORT, tool_output={}, read_agent_words=True)
+        ledger = reading_ledger.build_ledger(
+            facts, "claude", SHORT, tool_output={}, read_agent_words=True
+        )
         summaries = " ".join(str(entry["summary"]) for entry in ledger)
         self.assertIn("The retry handler is in place.", summaries)
         self.assertNotIn(ECHOED, summaries)
@@ -713,7 +720,9 @@ class TheTurnItOpensIsNotEvidenceTest(_Case):
 
     def ledger(self) -> str:
         facts = self.read_facts()
-        rows = reading.build_ledger(facts, "claude", SHORT, tool_output={}, read_agent_words=True)
+        rows = reading_ledger.build_ledger(
+            facts, "claude", SHORT, tool_output={}, read_agent_words=True
+        )
         return " ".join(str(entry["summary"]) for entry in rows)
 
     def test_a_transcript_read_while_it_grows_keeps_the_turn(self) -> None:
@@ -778,7 +787,7 @@ class AModelStartedSkillIsTheAgentsOwnWorkTest(_Case):
         self.session.model_started_compass(self.work)
 
     def test_the_work_after_a_model_started_compass_skill_stays_evidence(self) -> None:
-        ledger = reading.build_ledger(
+        ledger = reading_ledger.build_ledger(
             self.read_facts(), "claude", SHORT, tool_output={}, read_agent_words=True
         )
         summaries = " ".join(str(entry["summary"]) for entry in ledger)
@@ -836,7 +845,9 @@ class ALongReadingTakesNothingFromTheTurnTest(unittest.TestCase):
         echo["message"]["stop_reason"] = "end_turn"
         result = self.source.collect()
         assert result.evidence is not None
-        ledger = reading.build_ledger(result.evidence.facts, "claude", SHORT, read_agent_words=True)
+        ledger = reading_ledger.build_ledger(
+            result.evidence.facts, "claude", SHORT, read_agent_words=True
+        )
         summaries = [str(entry["summary"]) for entry in ledger]
         self.assertIn("The retry handler is in place.", summaries)
         self.assertNotIn(ECHOED, summaries)
@@ -864,7 +875,7 @@ class AToolResultIsNeverTheCommandTest(_Case):
         path = self.save()
         self.assertFalse(records.compass_command_record(planted))
         self.assertEqual((), compass_turns.spans(path))
-        ledger = reading.build_ledger(
+        ledger = reading_ledger.build_ledger(
             self.read_facts(), "claude", SHORT, tool_output={}, read_agent_words=True
         )
         self.assertIn("Dropped the ledger table.", [str(entry["summary"]) for entry in ledger])
@@ -900,7 +911,9 @@ class TheTurnEndsWhenTheAgentsTurnDoesTest(_Case):
 
     def ledger(self) -> str:
         facts = self.read_facts()
-        rows = reading.build_ledger(facts, "claude", SHORT, tool_output={}, read_agent_words=True)
+        rows = reading_ledger.build_ledger(
+            facts, "claude", SHORT, tool_output={}, read_agent_words=True
+        )
         return " ".join(str(entry["summary"]) for entry in rows)
 
     def test_the_turn_ends_at_the_agents_turn_stop(self) -> None:
@@ -987,11 +1000,11 @@ class APersonAskingCompassKeepsTheirPassingCheckTest(_Case):
             "window_start": START.timestamp(),
             "criteria": {
                 name: {
-                    "result": reading.RESULT_CONSISTENT,
+                    "result": reading_wording.RESULT_CONSISTENT,
                     "cites": (fact["fact_id"],),
                     "detail": "",
                     "clause": "",
-                    "why": reading.WHY_STANDS,
+                    "why": reading_wording.WHY_STANDS,
                 }
                 for name in ("goal", "line_1")
             },
@@ -1108,7 +1121,7 @@ class APersonDoesNotSpendAnotherCheckOnCompassAloneTest(_Case):
 
         def produce(*_args: Any, **_kwargs: Any) -> Any:
             self.calls.append("checked")
-            return test_unasked._assessment(reading.RESULT_CONSISTENT), "", True
+            return test_unasked._assessment(reading_wording.RESULT_CONSISTENT), "", True
 
         self.lane = unasked.Lane(
             self.config,
@@ -1245,7 +1258,7 @@ class APersonDoesNotSpendAnotherCheckOnCompassAloneTest(_Case):
             [
                 f
                 for f in self.lane._facts(self.state, _row(), self.now)
-                if not f.get(reading.COMPASS_TURN_FLAG)
+                if not f.get(reading_records.COMPASS_TURN_FLAG)
             ]
         )
         self.assertEqual(before, after)

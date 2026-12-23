@@ -20,7 +20,7 @@ if TYPE_CHECKING:
     from collections.abc import Iterable, Iterator
 
 
-# The existing ledger cap (`reading.LEDGER_SUMMARY_CAP_CHARS`), which item 5 names.
+# The existing ledger cap (`reading_records.LEDGER_SUMMARY_CAP_CHARS`), which item 5 names.
 TOOL_REPORT_TAIL_CHARS = 180
 # What a per-call output tail becomes in the prompt when its masked values could not be searched
 # (`records.scrub`): a sentence saying so, never the output with a value in it.

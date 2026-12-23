@@ -16,25 +16,15 @@ from . import (
     observer,
     reading,
     reading_goal_proof,
+    reading_records,
+    reading_rules,
     records,
 )
 from .reading import (
     _FINAL_NOTES,
     NO_OUTCOME_LINES_NOTE,
-    PHASE_CHECKING,
-    PROMPT_SOURCES,
-    REPLY_CAP_BYTES,
-    REPLY_CUT_SLACK_BYTES,
-    SCOPE_MID_FLIGHT,
-    SESSION_GOAL,
-    TOOL_REPORT_TYPE,
-    WITHHELD_LEDGER_EMPTY,
-    Assessment,
-    LedgerEntry,
-    ToolOutput,
     _attach_verdict_check,
     _call_failed,
-    _counted,
     _failed_on_record,
     _failures_left_out,
     _goal_note,
@@ -50,27 +40,34 @@ from .reading import (
     _scope_text,
     _unsent_checks_note,
     _with_ci,
+)
+from .reading_ledger import end_kind, has_line_requests, line_request_floors, listed_request_sources
+from .reading_prompt import _counted, build_prompt, cutoff_text
+from .reading_records import (
+    PROMPT_SOURCES,
+    REPLY_CAP_BYTES,
+    REPLY_CUT_SLACK_BYTES,
+    SESSION_GOAL,
+    TOOL_REPORT_TYPE,
+    Assessment,
+    LedgerEntry,
+    ToolOutput,
     asks_goal,
     baseline_at,
-    build_prompt,
     constraints_for,
-    cutoff_text,
-    end_kind,
-    has_line_requests,
-    line_request_floors,
-    listed_request_sources,
     outcome_lines,
-    parse_reply,
-    recorded_from,
-    resolve,
     window_start,
 )
+from .reading_slot import PHASE_CHECKING
+from .reading_verdict import parse_reply, resolve
+from .reading_wording import SCOPE_MID_FLIGHT, WITHHELD_LEDGER_EMPTY
+from .recorded_departures import recorded_from
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Mapping, Sequence
 
     from .config import RuntimeConfig
-    from .reading import FinalLookup, MessageLookup
+    from .reading_records import FinalLookup, MessageLookup
 
 
 def uncitable_reader_words(
@@ -81,14 +78,14 @@ def uncitable_reader_words(
     floor: float | None,
     settled_through: Any,
 ) -> frozenset[str]:
-    return reading.settled_reader_words(
+    return reading_rules.settled_reader_words(
         facts, harness, sid, floor=floor, settled_through=settled_through
     ) | codex_holds.held_ids(facts, harness, sid)
 
 
 def produce(
     config: RuntimeConfig, row: Mapping[str, Any], *args: Any, **kwargs: Any
-) -> tuple[reading.Assessment | None, str, bool]:
+) -> tuple[reading_records.Assessment | None, str, bool]:
     producer = _produce_codex if row.get("harness") == "codex" else reading.produce
     return producer(config, row, *args, **kwargs)
 
@@ -295,7 +292,7 @@ def _produce_codex(  # noqa: C901, PLR0911, PLR0913, PLR0915 - ordered gates and
             harness,
             sid,
             floor=_later_direction_floor(latest),
-            settled_through=reading.settlement(row, settled_through),
+            settled_through=reading_records.settlement(row, settled_through),
         ),
         lean=not failures_only,
     )

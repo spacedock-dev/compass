@@ -41,7 +41,10 @@ from compass_runtime import (
     observer,
     reading_evidence,
     reading_jobs,
+    reading_records,
     reading_route,
+    reading_slot,
+    reading_wording,
     row_progress,
     semantic_facts,
     semantic_history,
@@ -71,8 +74,8 @@ def _reading(criteria: dict[str, Any], **over: Any) -> dict[str, Any]:
         "revision_read": 1,
         "stamp": "",
         "cutoff": "",
-        "scope": runtime_reading.SCOPE_MID_FLIGHT,
-        "scope_text": runtime_reading.SCOPE_TEXT[runtime_reading.SCOPE_MID_FLIGHT],
+        "scope": reading_wording.SCOPE_MID_FLIGHT,
+        "scope_text": reading_wording.SCOPE_TEXT[reading_wording.SCOPE_MID_FLIGHT],
         "ended_at_read": None,
         "read_at": START.timestamp() + 500,
         "criteria": criteria,
@@ -81,8 +84,8 @@ def _reading(criteria: dict[str, Any], **over: Any) -> dict[str, Any]:
     return base
 
 
-def _unverifiable(why: str = runtime_reading.WHY_UNCITED) -> dict[str, Any]:
-    return {"result": runtime_reading.RESULT_UNVERIFIABLE, "cites": [], "why": why}
+def _unverifiable(why: str = reading_wording.WHY_UNCITED) -> dict[str, Any]:
+    return {"result": reading_wording.RESULT_UNVERIFIABLE, "cites": [], "why": why}
 
 
 class _Result(_Replay):
@@ -211,9 +214,9 @@ class _Result(_Replay):
         return _reading(
             {
                 "goal": {
-                    "result": runtime_reading.RESULT_DEPARTURE,
+                    "result": reading_wording.RESULT_DEPARTURE,
                     "cites": [cite],
-                    "why": runtime_reading.WHY_RECORDED_WRITE,
+                    "why": reading_wording.WHY_RECORDED_WRITE,
                 }
             },
             window_start=START.timestamp(),
@@ -272,7 +275,7 @@ class NotAccurateIsATokenAndNothingElseTest(_Result):
             self.state,
             "claude",
             SHORT,
-            reason=next(iter(runtime_reading.WITHHELD)),
+            reason=next(iter(reading_wording.WITHHELD)),
             spent=False,
         )
         self.assertIs(True, self.raw_entry().get("not_accurate"))
@@ -389,9 +392,9 @@ class TheAnalysisLevelIsRecomputedOnRenderTest(_Result):
             {
                 "goal": _unverifiable(),
                 "line_1": {
-                    "result": runtime_reading.RESULT_CONSISTENT,
+                    "result": reading_wording.RESULT_CONSISTENT,
                     "cites": [check],
-                    "why": runtime_reading.WHY_STANDS,
+                    "why": reading_wording.WHY_STANDS,
                 },
             },
             window_start=None,
@@ -619,17 +622,17 @@ class _RowProgress(_Result):
             reading = _reading(
                 {
                     "goal": {
-                        "result": runtime_reading.RESULT_CONSISTENT
+                        "result": reading_wording.RESULT_CONSISTENT
                         if on_track
-                        else runtime_reading.RESULT_DEPARTURE,
+                        else reading_wording.RESULT_DEPARTURE,
                         "cites": [
                             semantic_facts._semantic_fact_from_event(
                                 fact, fact["kind"], "tool_report", ""
                             )["fact_id"]
                         ],
-                        "why": runtime_reading.WHY_STANDS
+                        "why": reading_wording.WHY_STANDS
                         if on_track
-                        else runtime_reading.WHY_RECORDED_WRITE,
+                        else reading_wording.WHY_RECORDED_WRITE,
                     }
                 },
                 read_at=through + 1,
@@ -659,8 +662,8 @@ class RowProgressFollowsThePageTest(_RowProgress):
         reading = self.departure()
         end = reading["read_at"] - 0.1
         reading.update(
-            scope=runtime_reading.SCOPE_FINAL,
-            scope_text=runtime_reading.SCOPE_TEXT[runtime_reading.SCOPE_FINAL],
+            scope=reading_wording.SCOPE_FINAL,
+            scope_text=reading_wording.SCOPE_TEXT[reading_wording.SCOPE_FINAL],
             ended_at_read=end,
         )
         self.record(reading, ended_at=end, acquisition="event")
@@ -913,9 +916,9 @@ class RowProgressFollowsThePageTest(_RowProgress):
         return _reading(
             {
                 "goal": {
-                    "result": runtime_reading.RESULT_CONSISTENT,
+                    "result": reading_wording.RESULT_CONSISTENT,
                     "cites": [self.passing_check()],
-                    "why": runtime_reading.WHY_STANDS,
+                    "why": reading_wording.WHY_STANDS,
                 }
             },
             read_at=through + 1,
@@ -1105,7 +1108,7 @@ class RowProgressGuardsTest(_RowProgress):
         self.record(
             _reading(
                 {
-                    "goal": {"result": runtime_reading.RESULT_GOAL_UNCLEAR, "cites": [], "why": ""},
+                    "goal": {"result": reading_wording.RESULT_GOAL_UNCLEAR, "cites": [], "why": ""},
                 }
             )
         )
@@ -1154,8 +1157,8 @@ class RowProgressGuardsTest(_RowProgress):
         reading = self.departure()
         end = reading["read_at"] - 0.1
         reading.update(
-            scope=runtime_reading.SCOPE_FINAL,
-            scope_text=runtime_reading.SCOPE_TEXT[runtime_reading.SCOPE_FINAL],
+            scope=reading_wording.SCOPE_FINAL,
+            scope_text=reading_wording.SCOPE_TEXT[reading_wording.SCOPE_FINAL],
             ended_at_read=end,
         )
         self.record(reading, ended_at=end, acquisition="event")
@@ -1204,7 +1207,7 @@ class RowProgressGuardsTest(_RowProgress):
             self.assertEqual(levels.MEDIUM, self.page(port)["pill"]["level"])
             self.assertEqual(levels.MEDIUM, self.poll(port))
             key = f"claude:{SHORT}"
-            job = runtime_reading.start_job(
+            job = reading_slot.start_job(
                 self.config, key, provider="claude", label="Claude", now=self.now
             )
             self.assertIsNotNone(job)
@@ -1214,7 +1217,7 @@ class RowProgressGuardsTest(_RowProgress):
                 self.assertEqual(levels.MEDIUM, self.poll(port))
                 self.assertEqual(levels.MEDIUM, self.page(port)["pill"]["level"])
             finally:
-                runtime_reading.end_job(self.config, key)
+                reading_slot.end_job(self.config, key)
 
     def test_a_reader_does_not_get_a_pill_from_a_warmer_racing_history_loss(self) -> None:
         self.save_goal(lines=())
@@ -1473,9 +1476,9 @@ class StoredLevelNeedsCurrentEvidenceTest(_Result):
             _reading(
                 {
                     "goal": {
-                        "result": runtime_reading.RESULT_DEPARTURE,
+                        "result": reading_wording.RESULT_DEPARTURE,
                         "cites": [message["fact_id"]],
-                        "why": runtime_reading.WHY_RECORDED_WRITE,
+                        "why": reading_wording.WHY_RECORDED_WRITE,
                     }
                 },
                 window_start=START.timestamp(),
@@ -1549,7 +1552,7 @@ class StoredLevelNeedsCurrentEvidenceTest(_Result):
             build_runtime_state(self.config, started=self.now),
             "claude",
             SHORT,
-            reason=runtime_reading.WITHHELD_JOB_UNRECORDED,
+            reason=reading_wording.WITHHELD_JOB_UNRECORDED,
             spent=False,
             job_id="a" * 32,
         )
@@ -1759,9 +1762,9 @@ class StoredLevelNeedsCurrentEvidenceTest(_Result):
     def consistent_reading(self) -> dict[str, Any]:
         check = self.passing_check()
         consistent = {
-            "result": runtime_reading.RESULT_CONSISTENT,
+            "result": reading_wording.RESULT_CONSISTENT,
             "cites": [check],
-            "why": runtime_reading.WHY_STANDS,
+            "why": reading_wording.WHY_STANDS,
         }
         return _reading({"goal": dict(consistent), "line_1": dict(consistent)}, window_start=None)
 
@@ -2026,7 +2029,7 @@ class APressKeepsTheRecordOfWhatItReadTest(_Result):
             self.config, f"claude:{SHORT}", provider="claude", label="Claude Code", now=self.now
         )
         assert job is not None
-        self.addCleanup(runtime_reading.end_job, self.config, f"claude:{SHORT}")
+        self.addCleanup(reading_slot.end_job, self.config, f"claude:{SHORT}")
 
         def compose(hooks: reading_jobs.Hooks) -> Any:
             with contextlib.ExitStack() as stack:
@@ -2115,11 +2118,11 @@ class APressKeepsTheRecordOfWhatItReadTest(_Result):
             _reading(
                 {
                     "goal": {
-                        "result": runtime_reading.RESULT_CONSISTENT,
+                        "result": reading_wording.RESULT_CONSISTENT,
                         "cites": [self.passing_check()],
-                        "why": runtime_reading.WHY_STANDS,
+                        "why": reading_wording.WHY_STANDS,
                     },
-                    runtime_reading.CONSTRAINT_CLAIMS: _unverifiable(),
+                    reading_records.CONSTRAINT_CLAIMS: _unverifiable(),
                 },
                 read_at=self.now,
             )
@@ -2183,9 +2186,9 @@ class APressKeepsTheRecordOfWhatItReadTest(_Result):
     def test_a_reader_gets_cant_tell_when_a_check_passed_but_the_goal_is_unverified(self) -> None:
         self.save_goal()
         check = {
-            "result": runtime_reading.RESULT_CONSISTENT,
+            "result": reading_wording.RESULT_CONSISTENT,
             "cites": [self.passing_check()],
-            "why": runtime_reading.WHY_STANDS,
+            "why": reading_wording.WHY_STANDS,
         }
         # The producer refuses a missing citation. Isolate the recorder's two
         # checks as well, with a passing line that can otherwise show On track.
@@ -2217,14 +2220,14 @@ class APressKeepsTheRecordOfWhatItReadTest(_Result):
             {
                 "goal": _unverifiable(),
                 "line_1": {
-                    "result": runtime_reading.RESULT_DEPARTURE,
+                    "result": reading_wording.RESULT_DEPARTURE,
                     "cites": ["agent-1"],
                     "clause": "Write the result as JSON",
                 },
             },
             read_at=210.0,
             window_start=100.0,
-            scope=runtime_reading.SCOPE_LAST_TURN,
+            scope=reading_wording.SCOPE_LAST_TURN,
         )
         row = {**request_age.PARENT, "project": "billing"}
         record = reading_evidence.capture(
@@ -2337,7 +2340,7 @@ class TheRecordStaysWithItsReadingTest(_Result):
             self.state,
             "claude",
             SHORT,
-            reason=runtime_reading.WITHHELD_MODEL_FAILED,
+            reason=reading_wording.WITHHELD_MODEL_FAILED,
             spent=True,
         )
         self.assertEqual(self.first, self.raw_entry()["reading_evidence"])

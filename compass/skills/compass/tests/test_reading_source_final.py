@@ -7,7 +7,7 @@ import json
 from typing import Any
 from unittest import mock
 
-from compass_runtime import message_events, reading, transcript_words
+from compass_runtime import message_events, reading_ledger, transcript_words
 from compass_runtime import reading_source_collect as collector
 from compass_runtime import reading_source_inventory as inventory_source
 
@@ -48,7 +48,9 @@ class RetainedStrictFinalTest(source_tests.CompleteReadingSourceFixture):
 
     def oracle(self, result: collector.Collection) -> dict[str, Any]:
         assert result.evidence is not None
-        wanted = reading.build_ledger(result.evidence.facts, "claude", SHORT, read_agent_words=True)
+        wanted = reading_ledger.build_ledger(
+            result.evidence.facts, "claude", SHORT, read_agent_words=True
+        )
         return transcript_words.transcript_newest_final_words(
             self.config,
             str(self.path),

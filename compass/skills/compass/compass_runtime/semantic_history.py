@@ -12,7 +12,7 @@ import stat
 from typing import TYPE_CHECKING, Any
 
 from . import io as runtime_io
-from . import reading, records
+from . import reading_wording, records
 from .redaction import patterns, rows
 
 if TYPE_CHECKING:
@@ -559,7 +559,7 @@ def _event_from_fact(
 def _answer_stop(session: Mapping[str, Any]) -> float | None:
     """The newest stop the row holds, hook or transcript, or None."""
     fields = ["finished_at"]
-    if str(session.get("harness") or "") in reading.TURN_STOP_HARNESSES:
+    if str(session.get("harness") or "") in reading_wording.TURN_STOP_HARNESSES:
         fields.append("turn_end_at")
     stops = [
         float(stop)

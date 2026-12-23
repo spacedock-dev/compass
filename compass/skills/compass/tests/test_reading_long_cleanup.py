@@ -15,10 +15,10 @@ from unittest import mock
 
 from compass_runtime import annotations as store
 from compass_runtime import (
-    reading,
     reading_long_inspection,
     reading_long_jobs,
     reading_long_markers,
+    reading_wording,
 )
 from compass_runtime import reading_policy as policy
 
@@ -70,7 +70,7 @@ class LongReceiptCleanupTest(unittest.TestCase):
                 self.state,
                 "claude",
                 self.sid,
-                reason=reading.WITHHELD_MODEL_FAILED,
+                reason=reading_wording.WITHHELD_MODEL_FAILED,
                 spent=False,
                 job_id=self.job_id,
                 long_target=target,
@@ -112,7 +112,7 @@ class LongReceiptCleanupTest(unittest.TestCase):
                 self.state,
                 "claude",
                 self.sid,
-                reason=reading.WITHHELD_MODEL_FAILED,
+                reason=reading_wording.WITHHELD_MODEL_FAILED,
                 spent=False,
                 job_id="b" * 32,
                 long_target=self.target,

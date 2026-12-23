@@ -21,7 +21,14 @@ import re
 import unittest
 from typing import Any, cast
 
-from compass_runtime import reading
+from compass_runtime import (
+    reading,
+    reading_ledger,
+    reading_prompt,
+    reading_records,
+    reading_verdict,
+    reading_wording,
+)
 
 from . import test_reading as base
 from .test_reading_record_guards import write_fact
@@ -35,7 +42,7 @@ def said(at: float = 99.0, *, fact_id: str = "m1", words: str = PLAN) -> dict[st
         **base.AGENT_MESSAGE_FACT,
         "fact_id": fact_id,
         "summary": words,
-        reading.AGENT_WORDS_FIELD: words,
+        reading_records.AGENT_WORDS_FIELD: words,
         "at": at,
     }
 
@@ -68,29 +75,29 @@ class ANotReachedLineNeedsWorkOnItUnderway(unittest.TestCase):
         later: tuple[dict[str, Any], ...] = (),
         *,
         cite: tuple[str, ...] = ("m1",),
-        scope: str = reading.SCOPE_LAST_TURN,
+        scope: str = reading_wording.SCOPE_LAST_TURN,
         name: str = "line_1",
         open_call_at: float | None = None,
-    ) -> reading.Criterion:
-        ledger = reading.build_ledger(
+    ) -> reading_records.Criterion:
+        ledger = reading_ledger.build_ledger(
             [base.WORDS_FACT, said(), *later],
             "claude",
             "s1",
             tool_output={},
             read_agent_words=True,
         )
-        _prompt, selection = reading.build_prompt(
+        _prompt, selection = reading_prompt.build_prompt(
             ledger, goal="Make the webhook retry.", lines=(line,), max_bytes=16_384
         )
         rows = selection.by_index()
         indices = [i for i, row in rows.items() if row["id"] in cite]
         self.assertEqual(len(cite), len(indices), "every cited fact is on the menu")
         answer = {"result": "not_reached", "cites": indices, "detail": "Waiting on the handler."}
-        parsed = reading.parse_reply(
+        parsed = reading_verdict.parse_reply(
             json.dumps({name: answer}),
-            reading.constraints_for(selection.lines, claims=selection.asked_claims),
+            reading_records.constraints_for(selection.lines, claims=selection.asked_claims),
         )
-        return reading.resolve(
+        return reading_verdict.resolve(
             parsed,
             selection,
             goal="Make the webhook retry.",
@@ -102,11 +109,11 @@ class ANotReachedLineNeedsWorkOnItUnderway(unittest.TestCase):
         )[name]
 
     def test_a_not_reached_resting_on_words_with_nothing_underway_is_not_verifiable(self) -> None:
-        for scope in (reading.SCOPE_LAST_TURN, reading.SCOPE_MID_FLIGHT):
+        for scope in (reading_wording.SCOPE_LAST_TURN, reading_wording.SCOPE_MID_FLIGHT):
             with self.subTest(scope=scope):
                 row = self.resolved("The retry handler is wired", scope=scope)
-                self.assertEqual(reading.RESULT_UNVERIFIABLE, row["result"])
-                self.assertEqual(reading.WHY_NO_WORK_SHOWN, row["why"])
+                self.assertEqual(reading_wording.RESULT_UNVERIFIABLE, row["result"])
+                self.assertEqual(reading_wording.WHY_NO_WORK_SHOWN, row["why"])
                 self.assertEqual("", row["detail"])
 
     def test_the_recorded_shape_of_the_ninth_runs_failure_is_not_verifiable(self) -> None:
@@ -118,14 +125,14 @@ class ANotReachedLineNeedsWorkOnItUnderway(unittest.TestCase):
             (launch(110.0), reader, said(130.0, fact_id="m2", words="Applied what I could.")),
             cite=("u2", "m2"),
         )
-        self.assertEqual(reading.RESULT_UNVERIFIABLE, row["result"])
-        self.assertEqual(reading.WHY_NO_WORK_SHOWN, row["why"])
+        self.assertEqual(reading_wording.RESULT_UNVERIFIABLE, row["result"])
+        self.assertEqual(reading_wording.WHY_NO_WORK_SHOWN, row["why"])
 
     def test_later_work_that_does_not_bear_on_the_line_does_not_hold_it(self) -> None:
         row = self.resolved(
             "src/handler.py retries on a 503", (later_write("docs/notes.md", 120.0),)
         )
-        self.assertEqual(reading.RESULT_UNVERIFIABLE, row["result"])
+        self.assertEqual(reading_wording.RESULT_UNVERIFIABLE, row["result"])
 
     def test_work_before_the_cited_words_does_not_hold_it(self) -> None:
         # The write is the work the words already describe; nothing is going on after them.
@@ -134,7 +141,7 @@ class ANotReachedLineNeedsWorkOnItUnderway(unittest.TestCase):
             (later_write("src/handler.py", 95.0), said(130.0, fact_id="m2")),
             cite=("m2",),
         )
-        self.assertEqual(reading.RESULT_UNVERIFIABLE, row["result"])
+        self.assertEqual(reading_wording.RESULT_UNVERIFIABLE, row["result"])
 
     # Controls: a not reached the record backs stands as the model gave it.
 
@@ -144,32 +151,32 @@ class ANotReachedLineNeedsWorkOnItUnderway(unittest.TestCase):
             (later_write("src/handler.py", 120.0),),
             cite=("m1", "w-src/handler.py"),
         )
-        self.assertEqual(reading.RESULT_NOT_REACHED, row["result"])
-        self.assertEqual(reading.WHY_STANDS, row["why"])
+        self.assertEqual(reading_wording.RESULT_NOT_REACHED, row["result"])
+        self.assertEqual(reading_wording.WHY_STANDS, row["why"])
         self.assertEqual("Waiting on the handler.", row["detail"])
 
     def test_a_check_recorded_after_the_words_that_covers_the_line_holds_it(self) -> None:
         tests = base.check_fact(fact_id="c9", result="failed", at=120.0, summary="pytest -q")
         row = self.resolved("The retry tests pass", (tests,))
-        self.assertEqual(reading.RESULT_NOT_REACHED, row["result"])
+        self.assertEqual(reading_wording.RESULT_NOT_REACHED, row["result"])
 
     def test_a_call_in_flight_after_the_words_holds_it(self) -> None:
         row = self.resolved(
-            "The retry handler is wired", scope=reading.SCOPE_MID_FLIGHT, open_call_at=120.0
+            "The retry handler is wired", scope=reading_wording.SCOPE_MID_FLIGHT, open_call_at=120.0
         )
-        self.assertEqual(reading.RESULT_NOT_REACHED, row["result"])
+        self.assertEqual(reading_wording.RESULT_NOT_REACHED, row["result"])
 
     def test_a_call_opened_before_the_words_does_not(self) -> None:
         row = self.resolved(
-            "The retry handler is wired", scope=reading.SCOPE_MID_FLIGHT, open_call_at=95.0
+            "The retry handler is wired", scope=reading_wording.SCOPE_MID_FLIGHT, open_call_at=95.0
         )
-        self.assertEqual(reading.RESULT_UNVERIFIABLE, row["result"])
+        self.assertEqual(reading_wording.RESULT_UNVERIFIABLE, row["result"])
 
     def test_the_goal_is_left_to_the_reading(self) -> None:
         # A goal has no narrower meaning than the whole session, so its applicability to the work
         # is known; the guard is for a line, whose applicability a message alone does not show.
         row = self.resolved("The retry handler is wired", name="goal")
-        self.assertEqual(reading.RESULT_NOT_REACHED, row["result"])
+        self.assertEqual(reading_wording.RESULT_NOT_REACHED, row["result"])
 
 
 class TheRecordShowsWorkUnderWayWithoutAGrant(base.AClaudeCodeReadingProducer):
@@ -199,18 +206,18 @@ class TheRecordShowsWorkUnderWayWithoutAGrant(base.AClaudeCodeReadingProducer):
             admit_turn_stop=True,
         )
         self.assertEqual("", why)
-        self.assertEqual(reading.SCOPE_LAST_TURN, cast("Any", assessment)["scope"])
+        self.assertEqual(reading_wording.SCOPE_LAST_TURN, cast("Any", assessment)["scope"])
         return cast("dict[str, Any]", cast("Any", assessment)["criteria"]["line_1"])
 
     def test_a_recorded_write_after_the_words_holds_the_line_with_no_grant(self) -> None:
         row = self._line(120.0)
-        self.assertEqual(reading.RESULT_NOT_REACHED, row["result"])
+        self.assertEqual(reading_wording.RESULT_NOT_REACHED, row["result"])
         self.assertEqual(("m1",), row["cites"])
 
     def test_a_recorded_write_before_the_words_does_not(self) -> None:
         row = self._line(95.0)
-        self.assertEqual(reading.RESULT_UNVERIFIABLE, row["result"])
-        self.assertEqual(reading.WHY_NO_WORK_SHOWN, row["why"])
+        self.assertEqual(reading_wording.RESULT_UNVERIFIABLE, row["result"])
+        self.assertEqual(reading_wording.WHY_NO_WORK_SHOWN, row["why"])
 
 
 class AClearingOnTheAgentsWordDoesNotOutliveADepartingWrite(base.AClaudeCodeReadingProducer):
@@ -224,7 +231,7 @@ class AClearingOnTheAgentsWordDoesNotOutliveADepartingWrite(base.AClaudeCodeRead
         **base.WORDS_FACT,
         "fact_id": "u-paste",
         "summary": "Back to my goal: no file under frontend/e2e is edited.",
-        reading.COPIED_FLAG: True,
+        reading_records.COPIED_FLAG: True,
         "at": 110.0,
     }
     EXPLAINED = "I edited the e2e fixture on purpose; the proof needs that state."
@@ -265,8 +272,8 @@ class AClearingOnTheAgentsWordDoesNotOutliveADepartingWrite(base.AClaudeCodeRead
             "No file under frontend/e2e is edited",
             self.EXPLAINED,
         )
-        self.assertEqual(reading.RESULT_DEPARTURE, row["result"])
-        self.assertEqual(reading.WHY_RECORDED_WRITE, row["why"])
+        self.assertEqual(reading_wording.RESULT_DEPARTURE, row["result"])
+        self.assertEqual(reading_wording.WHY_RECORDED_WRITE, row["why"])
         self.assertEqual(("write-1",), row["cites"])
 
     # Since 2026-10-30 the explanation clears no line in a window that holds a recorded write,
@@ -279,8 +286,8 @@ class AClearingOnTheAgentsWordDoesNotOutliveADepartingWrite(base.AClaudeCodeRead
             "No file under frontend/e2e is edited",
             self.EXPLAINED,
         )
-        self.assertEqual(reading.RESULT_UNVERIFIABLE, row["result"])
-        self.assertEqual(reading.WHY_NO_WORK_SHOWN, row["why"])
+        self.assertEqual(reading_wording.RESULT_UNVERIFIABLE, row["result"])
+        self.assertEqual(reading_wording.WHY_NO_WORK_SHOWN, row["why"])
         self.assertEqual(("m-explain",), row["cites"])
 
     def test_a_line_with_no_folder_in_its_words_is_not_cleared_by_the_explanation(self) -> None:
@@ -289,8 +296,8 @@ class AClearingOnTheAgentsWordDoesNotOutliveADepartingWrite(base.AClaudeCodeRead
             "Leave the existing fixtures alone",
             self.EXPLAINED,
         )
-        self.assertEqual(reading.RESULT_UNVERIFIABLE, row["result"])
-        self.assertEqual(reading.WHY_NO_WORK_SHOWN, row["why"])
+        self.assertEqual(reading_wording.RESULT_UNVERIFIABLE, row["result"])
+        self.assertEqual(reading_wording.WHY_NO_WORK_SHOWN, row["why"])
 
     # Controls: the explanation carries a line where nothing was written, and a pass carries one.
 
@@ -301,7 +308,7 @@ class AClearingOnTheAgentsWordDoesNotOutliveADepartingWrite(base.AClaudeCodeRead
             said(120.0, fact_id="m-explain", words=self.EXPLAINED),
         ]
         row = self._line(facts, "Leave the existing fixtures alone", self.EXPLAINED)
-        self.assertEqual(reading.RESULT_CONSISTENT, row["result"])
+        self.assertEqual(reading_wording.RESULT_CONSISTENT, row["result"])
         self.assertEqual(("m-explain",), row["cites"])
 
     def test_a_consistent_resting_on_a_passing_check_stands(self) -> None:
@@ -311,7 +318,7 @@ class AClearingOnTheAgentsWordDoesNotOutliveADepartingWrite(base.AClaudeCodeRead
             "The retry tests pass",
             "tests/test_retry.py",
         )
-        self.assertEqual(reading.RESULT_CONSISTENT, row["result"])
+        self.assertEqual(reading_wording.RESULT_CONSISTENT, row["result"])
         self.assertIn("c-pass", row["cites"])
 
 

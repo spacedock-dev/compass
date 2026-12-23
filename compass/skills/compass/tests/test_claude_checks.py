@@ -36,6 +36,7 @@ from compass_runtime import (
     project_context,
     project_timeline,
     reading,
+    reading_records,
     records,
     semantic_facts,
     semantic_history,
@@ -1551,8 +1552,8 @@ class WhichOrderTheEntriesAreKeptIn(ClaudeChecksTestCase):
             {"fact_id": f"f{i}", "summary": e["title"], "branch": {"record_id": e["record_id"]}}
             for i, e in enumerate(events)
         ]
-        carried = cast("list[reading.LedgerEntry]", [{"id": f["fact_id"]} for f in facts])
-        output = reading.ToolOutput(
+        carried = cast("list[reading_records.LedgerEntry]", [{"id": f["fact_id"]} for f in facts])
+        output = reading_records.ToolOutput(
             destination="d", label="l", passes_and_writes=press.passes_and_writes
         )
         return reading._left_out(output, facts, carried, 0.0)

@@ -9,7 +9,7 @@ from itertools import pairwise
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
-from compass_runtime import message_events, reading, reading_passes
+from compass_runtime import message_events, reading_ledger, reading_passes
 from compass_runtime.config import build_runtime_config
 
 from .test_agent_words import _agent, _person
@@ -20,7 +20,7 @@ if TYPE_CHECKING:
 
 class OrdinaryMessagePacketsTest(unittest.TestCase):
     def setUp(self) -> None:
-        self.row = reading.build_ledger(
+        self.row = reading_ledger.build_ledger(
             [_agent("original-message", 110.0, "The displayed excerpt.")],
             "claude",
             "s1",
@@ -166,7 +166,7 @@ class OrderedPacketPlanTest(unittest.TestCase):
         self, fact_id: str, words: str, *, person: bool = False
     ) -> reading_passes.Original:
         fact = (_person if person else _agent)(fact_id, 110.0, words)
-        row = reading.build_ledger([fact], "claude", "s1", read_agent_words=True)[0]
+        row = reading_ledger.build_ledger([fact], "claude", "s1", read_agent_words=True)[0]
         return reading_passes.Original(row, words)
 
     def plan(

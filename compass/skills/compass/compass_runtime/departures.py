@@ -88,7 +88,7 @@ _WRITE_LOCK: Final = threading.Lock()
 # "nothing departed" and "nothing was checked" must never render alike.
 # It names the goal because the goal is all an unasked check reads: the
 # outcome lines never reach it (item 12 of the ruling
-# `reading.MAX_OUTCOME_LINES` cites).
+# `reading_records.MAX_OUTCOME_LINES` cites).
 NOTHING_DEPARTED: Final = (
     "Compass has checked this session against your goal and found nothing to raise. Checks run "
     "while you were away read only your goal, not your expected outcome."
@@ -123,7 +123,7 @@ DAY_SEC: Final = 86_400.0
 # Derived from later CHECKS in this store, not from a second model call and not
 # from a reader-requested reading. That is the affordable half and it is also
 # the only half available: a stored reading carries its evidence cutoff as the
-# producer's own sentence (`reading.Assessment.cutoff` is a string) and there is
+# producer's own sentence (`reading_records.Assessment.cutoff` is a string) and there is
 # no number on it that could be compared with a departure's cutoff.
 #
 # They say a later check RAN, and not that it read later evidence. The store

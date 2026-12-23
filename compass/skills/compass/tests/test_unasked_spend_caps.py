@@ -30,6 +30,7 @@ from compass_runtime import (
     observer,
     reading,
     reading_policy,
+    reading_wording,
     supervise,
     unasked,
 )
@@ -92,7 +93,7 @@ class _Scenario:
         self.at_model: Callable[[], Any] = lambda: None
         self.at_answer: Callable[[], Any] = lambda: None
         self.at_notifier: Callable[[], Any] = lambda: None
-        self.result = reading.RESULT_DEPARTURE
+        self.result = reading_wording.RESULT_DEPARTURE
         self.restart()
 
     def restart(self) -> None:
@@ -374,7 +375,7 @@ class UnaskedSpendCapsTest(unittest.TestCase):
         for daily, limit in ((False, 3), (True, 12)):
             with self.subTest(daily=daily):
                 s = self.new_scenario()
-                s.result = reading.RESULT_CONSISTENT
+                s.result = reading_wording.RESULT_CONSISTENT
                 s.attempts(daily=daily)
                 self.assertEqual(Totals(limit, limit, 0, 0), s.totals())
 

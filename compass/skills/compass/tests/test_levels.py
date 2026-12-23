@@ -20,7 +20,11 @@ from compass_runtime import (
     levels,
     message_events,
     project_scripts,
-    reading,
+    reading_ledger,
+    reading_records,
+    reading_rules,
+    reading_verdict,
+    reading_wording,
     records,
     shell_checks,
 )
@@ -94,7 +98,9 @@ def analyze(
     """The analysis level, told how many outcome lines the intent holds (by default, as many as
     the reading answers, so only the tests about a missing line pass a different count)."""
     criteria = (row or {}).get("criteria") or {}
-    count = sum(1 for k in criteria if reading.is_outcome_line(k)) if lines is None else lines
+    count = (
+        sum(1 for k in criteria if reading_records.is_outcome_line(k)) if lines is None else lines
+    )
     return levels.analysis_level(row, facts, outcome_lines=count)
 
 
@@ -131,8 +137,8 @@ PASSING = evidence(
     scan(passed=1, written_paths=1),
 )
 SUPPORTED = a_reading(
-    goal=criterion(reading.RESULT_CONSISTENT, "m1"),
-    line_1=criterion(reading.RESULT_CONSISTENT, "c1"),
+    goal=criterion(reading_wording.RESULT_CONSISTENT, "m1"),
+    line_1=criterion(reading_wording.RESULT_CONSISTENT, "c1"),
 )
 
 
@@ -158,8 +164,8 @@ RECORDED_DONE = evidence(
     scan(),
 )
 RECORDED_DONE_READING = a_reading(
-    goal=criterion(reading.RESULT_CONSISTENT, "skill1", "pr1"),
-    line_1=criterion(reading.RESULT_CONSISTENT, "pr1"),
+    goal=criterion(reading_wording.RESULT_CONSISTENT, "skill1", "pr1"),
+    line_1=criterion(reading_wording.RESULT_CONSISTENT, "pr1"),
 )
 
 
@@ -177,13 +183,15 @@ class AnIncompletePassIsCautionTest(unittest.TestCase):
         facts = evidence(
             [{**check("c1", SAVE + 20, "passed"), "read_incomplete": True}], scan(passed=1)
         )
-        got = analyze(a_reading(line_1=criterion(reading.RESULT_CONSISTENT, "c1")), facts)
+        got = analyze(a_reading(line_1=criterion(reading_wording.RESULT_CONSISTENT, "c1")), facts)
         self.assertEqual(levels.NOT_ENOUGH, got.level)
         self.assertNotIn("pass-then-write", got.reasons)
 
     def test_a_stored_incomplete_reason_without_a_cited_fact_still_withholds(self) -> None:
         got = analyze(
-            a_reading(line_1=criterion(reading.RESULT_UNVERIFIABLE, why="check-read-incomplete")),
+            a_reading(
+                line_1=criterion(reading_wording.RESULT_UNVERIFIABLE, why="check-read-incomplete")
+            ),
             PASSING,
         )
         self.assertEqual(levels.NOT_ENOUGH, got.level)
@@ -213,14 +221,18 @@ class FailedCheckTest(unittest.TestCase):
         self.assertEqual(got.source, levels.SOURCE_LIVE)
 
     def test_an_analysis_departing_on_that_failure_is_high(self) -> None:
-        got = analyze(a_reading(line_1=criterion(reading.RESULT_DEPARTURE, "c1")), self.FACTS)
+        got = analyze(
+            a_reading(line_1=criterion(reading_wording.RESULT_DEPARTURE, "c1")), self.FACTS
+        )
         self.assertEqual(got.level, levels.HIGH)
         self.assertIn(levels.REASON_FAILED_CHECK, got.reasons)
         self.assertEqual(got.source, levels.SOURCE_ANALYSIS)
 
     def test_a_failure_the_analysis_did_not_cite_still_keeps_it_high(self) -> None:
         got = analyze(
-            a_reading(line_1=criterion(reading.RESULT_UNVERIFIABLE, why="failed-check-unread")),
+            a_reading(
+                line_1=criterion(reading_wording.RESULT_UNVERIFIABLE, why="failed-check-unread")
+            ),
             self.FACTS,
         )
         self.assertEqual(got.level, levels.HIGH)
@@ -266,13 +278,13 @@ class CheckWithNoRecordedResultTest(unittest.TestCase):
 
     def test_an_analysis_citing_it_reads_not_enough(self) -> None:
         facts = evidence([check("c1", SAVE + 20, "not-recorded")], scan(not_recorded=1))
-        got = analyze(a_reading(line_1=criterion(reading.RESULT_UNVERIFIABLE, "c1")), facts)
+        got = analyze(a_reading(line_1=criterion(reading_wording.RESULT_UNVERIFIABLE, "c1")), facts)
         self.assertEqual(got.level, levels.NOT_ENOUGH)
         self.assertIn(levels.REASON_LINE_NOT_SHOWN, got.reasons)
 
     def test_a_consistent_resting_on_it_is_not_counted_as_shown(self) -> None:
         facts = evidence([check("c1", SAVE + 20, "not-recorded")], scan(not_recorded=1))
-        got = analyze(a_reading(line_1=criterion(reading.RESULT_CONSISTENT, "c1")), facts)
+        got = analyze(a_reading(line_1=criterion(reading_wording.RESULT_CONSISTENT, "c1")), facts)
         self.assertEqual(got.level, levels.NOT_ENOUGH)
 
 
@@ -294,7 +306,9 @@ class PassFollowedByWriteTest(unittest.TestCase):
         got = analyze(
             a_reading(
                 line_1=criterion(
-                    reading.RESULT_UNVERIFIABLE, "c1", why=reading.WHY_CHECK_DOES_NOT_SHOW_IT
+                    reading_wording.RESULT_UNVERIFIABLE,
+                    "c1",
+                    why=reading_wording.WHY_CHECK_DOES_NOT_SHOW_IT,
                 )
             ),
             self.FACTS,
@@ -306,7 +320,9 @@ class PassFollowedByWriteTest(unittest.TestCase):
         got = analyze(
             a_reading(
                 line_1=criterion(
-                    reading.RESULT_UNVERIFIABLE, "c1", why=reading.WHY_CHANGED_AFTER_CHECK
+                    reading_wording.RESULT_UNVERIFIABLE,
+                    "c1",
+                    why=reading_wording.WHY_CHANGED_AFTER_CHECK,
                 )
             ),
             evidence([check("c1", SAVE + 20, "passed")], scan(passed=1)),
@@ -325,7 +341,7 @@ class OwnAccountOnlyTest(unittest.TestCase):
     """
 
     def test_a_departure_on_the_agents_account_reads_medium(self) -> None:
-        got = analyze(a_reading(line_1=criterion(reading.RESULT_DEPARTURE, "m1")), PASSING)
+        got = analyze(a_reading(line_1=criterion(reading_wording.RESULT_DEPARTURE, "m1")), PASSING)
         self.assertEqual(got.level, levels.MEDIUM)
         self.assertIn(levels.REASON_DEPARTURE, got.reasons)
         self.assertEqual(got.cites, ("m1",))
@@ -342,15 +358,17 @@ class OwnAccountOnlyTest(unittest.TestCase):
     def test_an_outcome_line_on_the_agents_account_reads_not_enough(self) -> None:
         got = analyze(
             a_reading(
-                goal=criterion(reading.RESULT_CONSISTENT, "c1"),
-                line_1=criterion(reading.RESULT_UNVERIFIABLE, "m1", why=reading.WHY_NO_WORK_SHOWN),
+                goal=criterion(reading_wording.RESULT_CONSISTENT, "c1"),
+                line_1=criterion(
+                    reading_wording.RESULT_UNVERIFIABLE, "m1", why=reading_wording.WHY_NO_WORK_SHOWN
+                ),
             ),
             PASSING,
         )
         self.assertEqual(got.level, levels.NOT_ENOUGH)
 
     def test_a_consistent_citing_only_a_message_is_never_the_floor(self) -> None:
-        got = analyze(a_reading(line_1=criterion(reading.RESULT_CONSISTENT, "m1")), PASSING)
+        got = analyze(a_reading(line_1=criterion(reading_wording.RESULT_CONSISTENT, "m1")), PASSING)
         self.assertEqual(got.level, levels.NOT_ENOUGH)
 
     def test_the_goal_may_rest_on_the_sessions_own_account(self) -> None:
@@ -445,11 +463,13 @@ class FloorTest(unittest.TestCase):
                     summary=line,
                     output_redirected=True,
                 )
-                (row,) = reading.build_ledger([fact], "claude", "s", tool_output={})
+                (row,) = reading_ledger.build_ledger([fact], "claude", "s", tool_output={})
                 self.assertFalse(row["work"])
-                self.assertFalse(reading.check_supports(row, reading.RESULT_CONSISTENT, 0.0))
+                self.assertFalse(
+                    reading_rules.check_supports(row, reading_wording.RESULT_CONSISTENT, 0.0)
+                )
                 for key in ("goal", "line_1"):
-                    claim = a_reading(**{key: criterion(reading.RESULT_CONSISTENT, "read")})
+                    claim = a_reading(**{key: criterion(reading_wording.RESULT_CONSISTENT, "read")})
                     self.assertEqual(
                         levels.NOT_ENOUGH, analyze(claim, evidence([fact], scan())).level
                     )
@@ -465,14 +485,16 @@ class FloorTest(unittest.TestCase):
                         cannot_fail=False,
                     )
                     facts = evidence([read, check("test", SAVE + 20, "passed")], scan(passed=1))
-                    sole = a_reading(**{name: criterion(reading.RESULT_CONSISTENT, "read")})
+                    sole = a_reading(**{name: criterion(reading_wording.RESULT_CONSISTENT, "read")})
                     self.assertEqual(levels.NOT_ENOUGH, analyze(sole, facts).level)
-                    both = a_reading(**{name: criterion(reading.RESULT_CONSISTENT, "read", "test")})
+                    both = a_reading(
+                        **{name: criterion(reading_wording.RESULT_CONSISTENT, "read", "test")}
+                    )
                     got = analyze(both, facts)
                     self.assertEqual((levels.NONE_OR_LOW, ("test",)), (got.level, got.cites))
 
     def test_a_goal_alone_can_read_none_or_low_when_a_passing_check_shows_it(self) -> None:
-        got = analyze(a_reading(goal=criterion(reading.RESULT_CONSISTENT, "c1")), PASSING)
+        got = analyze(a_reading(goal=criterion(reading_wording.RESULT_CONSISTENT, "c1")), PASSING)
         self.assertEqual(got.level, levels.NONE_OR_LOW)
         self.assertNotIn(levels.REASON_NO_OUTCOME_LINE, got.reasons)
 
@@ -481,7 +503,7 @@ class FloorTest(unittest.TestCase):
     ) -> None:
         helper = {**done_fact("h", "helper", "Helper finished", SAVE - 10), "result_at": SAVE + 10}
         facts = evidence([helper, wrote("w", SAVE + 5, "notes.md")], scan(written_paths=1))
-        goal = criterion(reading.RESULT_CONSISTENT, "h")
+        goal = criterion(reading_wording.RESULT_CONSISTENT, "h")
         for row in (a_reading(goal=goal), a_reading(goal=goal, line_1=goal)):
             self.assertEqual(levels.NOT_ENOUGH, analyze(row, facts).level)
         self.assertEqual(levels.NOT_ENOUGH, levels.live_level(facts, intent("Review docs")).level)
@@ -496,8 +518,8 @@ class FloorTest(unittest.TestCase):
 
     def test_the_same_shape_citing_only_the_agents_words_draws_no_level(self) -> None:
         row = a_reading(
-            goal=criterion(reading.RESULT_CONSISTENT, "m1"),
-            line_1=criterion(reading.RESULT_CONSISTENT, "m1"),
+            goal=criterion(reading_wording.RESULT_CONSISTENT, "m1"),
+            line_1=criterion(reading_wording.RESULT_CONSISTENT, "m1"),
         )
         got = analyze(row, RECORDED_DONE)
         self.assertEqual(levels.NOT_ENOUGH, got.level)
@@ -505,8 +527,8 @@ class FloorTest(unittest.TestCase):
 
     def test_one_line_resting_on_words_alone_still_keeps_the_floor_off(self) -> None:
         row = a_reading(
-            goal=criterion(reading.RESULT_CONSISTENT, "skill1", "pr1"),
-            line_1=criterion(reading.RESULT_CONSISTENT, "m1"),
+            goal=criterion(reading_wording.RESULT_CONSISTENT, "skill1", "pr1"),
+            line_1=criterion(reading_wording.RESULT_CONSISTENT, "m1"),
         )
         self.assertEqual(levels.NOT_ENOUGH, analyze(row, RECORDED_DONE).level)
 
@@ -529,13 +551,13 @@ class FloorTest(unittest.TestCase):
         self.assertEqual(levels.NOT_ENOUGH, analyze(RECORDED_DONE_READING, early).level)
 
     def test_a_goal_alone_the_agents_word_only_supports_is_not_none_or_low(self) -> None:
-        got = analyze(a_reading(goal=criterion(reading.RESULT_CONSISTENT, "m1")), PASSING)
+        got = analyze(a_reading(goal=criterion(reading_wording.RESULT_CONSISTENT, "m1")), PASSING)
         self.assertEqual(got.level, levels.NOT_ENOUGH)
         self.assertIn(levels.REASON_LINE_NOT_SHOWN, got.reasons)
         self.assertNotIn(levels.REASON_NO_OUTCOME_LINE, got.reasons)
 
     def test_a_goal_alone_the_model_could_not_settle_is_not_none_or_low(self) -> None:
-        got = analyze(a_reading(goal=criterion(reading.RESULT_UNVERIFIABLE)), PASSING)
+        got = analyze(a_reading(goal=criterion(reading_wording.RESULT_UNVERIFIABLE)), PASSING)
         self.assertEqual(got.level, levels.NOT_ENOUGH)
         self.assertNotIn(levels.REASON_NO_OUTCOME_LINE, got.reasons)
 
@@ -543,10 +565,10 @@ class FloorTest(unittest.TestCase):
         failing = evidence([check("f1", SAVE + 20, "failed")], scan(failed=1))
         for lines in (0, 1):
             with self.subTest(lines=lines):
-                row = a_reading(goal=criterion(reading.RESULT_GOAL_UNCLEAR))
+                row = a_reading(goal=criterion(reading_wording.RESULT_GOAL_UNCLEAR))
                 if lines:
                     row["criteria"]["line_1"] = criterion(
-                        reading.RESULT_UNVERIFIABLE, why=reading.WHY_NOT_ASKED
+                        reading_wording.RESULT_UNVERIFIABLE, why=reading_wording.WHY_NOT_ASKED
                     )
                 got = analyze(row, failing)
                 self.assertEqual(got.level, levels.NOT_ENOUGH)
@@ -612,8 +634,11 @@ class ALineAboutWhatTheAgentTellsYouIsReadLikeAnyOtherTest(unittest.TestCase):
         self,
     ) -> None:
         stored = a_reading(
-            goal=criterion(reading.RESULT_CONSISTENT, "m1"),
-            line_1={**criterion(reading.RESULT_CONSISTENT, "c1", "m1"), "clause": self.LINE},
+            goal=criterion(reading_wording.RESULT_CONSISTENT, "m1"),
+            line_1={
+                **criterion(reading_wording.RESULT_CONSISTENT, "c1", "m1"),
+                "clause": self.LINE,
+            },
         )
         got = analyze(stored, PASSING)
         self.assertEqual(levels.NONE_OR_LOW, got.level)
@@ -621,7 +646,7 @@ class ALineAboutWhatTheAgentTellsYouIsReadLikeAnyOtherTest(unittest.TestCase):
 
     def test_on_the_agents_account_alone_it_never_reaches_the_floor(self) -> None:
         stored = a_reading(
-            line_1={**criterion(reading.RESULT_CONSISTENT, "m1"), "clause": self.LINE},
+            line_1={**criterion(reading_wording.RESULT_CONSISTENT, "m1"), "clause": self.LINE},
         )
         got = analyze(stored, PASSING)
         self.assertEqual(levels.NOT_ENOUGH, got.level)
@@ -629,8 +654,10 @@ class ALineAboutWhatTheAgentTellsYouIsReadLikeAnyOtherTest(unittest.TestCase):
 
     def test_a_stored_tells_the_person_row_still_reads_back(self) -> None:
         stored = a_reading(
-            goal=criterion(reading.RESULT_CONSISTENT, "m1"),
-            line_1=criterion(reading.RESULT_UNVERIFIABLE, why=reading.WHY_TELLS_THE_PERSON),
+            goal=criterion(reading_wording.RESULT_CONSISTENT, "m1"),
+            line_1=criterion(
+                reading_wording.RESULT_UNVERIFIABLE, why=reading_wording.WHY_TELLS_THE_PERSON
+            ),
         )
         got = analyze(stored, PASSING)
         self.assertEqual(levels.NOT_ENOUGH, got.level)
@@ -654,9 +681,9 @@ class ExtremeTest(unittest.TestCase):
         facts = evidence([check("c1", SAVE + 20, "failed")], scan(failed=1))
         got = analyze(
             a_reading(
-                line_1=criterion(reading.RESULT_DEPARTURE, "c1"),
-                line_2=criterion(reading.RESULT_DEPARTURE, "m1"),
-                line_3=criterion(reading.RESULT_CONSISTENT, "c9"),
+                line_1=criterion(reading_wording.RESULT_DEPARTURE, "c1"),
+                line_2=criterion(reading_wording.RESULT_DEPARTURE, "m1"),
+                line_3=criterion(reading_wording.RESULT_CONSISTENT, "c9"),
             ),
             facts,
         )
@@ -665,8 +692,8 @@ class ExtremeTest(unittest.TestCase):
     def test_a_departure_on_no_failed_check_is_medium(self) -> None:
         got = analyze(
             a_reading(
-                goal=criterion(reading.RESULT_DEPARTURE, "m1"),
-                line_1=criterion(reading.RESULT_UNVERIFIABLE),
+                goal=criterion(reading_wording.RESULT_DEPARTURE, "m1"),
+                line_1=criterion(reading_wording.RESULT_UNVERIFIABLE),
             ),
             PASSING,
         )
@@ -797,7 +824,7 @@ class CorrectionRoundTest(unittest.TestCase):
             [check("f1", SAVE - 100, "failed"), check("c1", SAVE + 20, "passed")],
             scan(failed=1, passed=1),
         )
-        got = analyze(a_reading(line_1=criterion(reading.RESULT_CONSISTENT, "c1")), facts)
+        got = analyze(a_reading(line_1=criterion(reading_wording.RESULT_CONSISTENT, "c1")), facts)
         self.assertEqual(got.level, levels.NOT_ENOUGH)
         self.assertIn(levels.REASON_FAILED_CHECK, got.reasons)
 
@@ -806,12 +833,12 @@ class CorrectionRoundTest(unittest.TestCase):
             [check("f1", None, "failed"), check("c1", SAVE + 20, "passed")],
             scan(failed=1, passed=1),
         )
-        got = analyze(a_reading(line_1=criterion(reading.RESULT_CONSISTENT, "c1")), facts)
+        got = analyze(a_reading(line_1=criterion(reading_wording.RESULT_CONSISTENT, "c1")), facts)
         self.assertEqual(got.level, levels.NOT_ENOUGH)
         self.assertIn(levels.REASON_FAILED_CHECK, got.reasons)
 
     def test_l4_a_row_that_is_not_an_object_is_malformed(self) -> None:
-        row = a_reading(line_1=criterion(reading.RESULT_CONSISTENT, "c1"))
+        row = a_reading(line_1=criterion(reading_wording.RESULT_CONSISTENT, "c1"))
         row["criteria"]["line_2"] = "garbage"
         got = analyze(row, PASSING, lines=2)
         self.assertEqual(got.level, levels.NOT_ENOUGH)
@@ -819,20 +846,20 @@ class CorrectionRoundTest(unittest.TestCase):
 
     def test_l4_a_key_outside_the_constraints_is_malformed(self) -> None:
         row = a_reading(
-            line_1=criterion(reading.RESULT_CONSISTENT, "c1"),
-            notes=criterion(reading.RESULT_CONSISTENT, "c1"),
+            line_1=criterion(reading_wording.RESULT_CONSISTENT, "c1"),
+            notes=criterion(reading_wording.RESULT_CONSISTENT, "c1"),
         )
         self.assertEqual(analyze(row, PASSING, lines=1).level, levels.NOT_ENOUGH)
 
     def test_l4_a_gap_in_the_lines_is_malformed(self) -> None:
         row = a_reading(
-            line_1=criterion(reading.RESULT_CONSISTENT, "c1"),
-            line_3=criterion(reading.RESULT_CONSISTENT, "c1"),
+            line_1=criterion(reading_wording.RESULT_CONSISTENT, "c1"),
+            line_3=criterion(reading_wording.RESULT_CONSISTENT, "c1"),
         )
         self.assertEqual(analyze(row, PASSING, lines=3).level, levels.NOT_ENOUGH)
 
     def test_l4_a_line_the_reading_did_not_answer_is_missing(self) -> None:
-        row = a_reading(line_1=criterion(reading.RESULT_CONSISTENT, "c1"))
+        row = a_reading(line_1=criterion(reading_wording.RESULT_CONSISTENT, "c1"))
         got = analyze(row, PASSING, lines=2)
         self.assertEqual(got.level, levels.NOT_ENOUGH)
         self.assertIn(levels.REASON_READING_MALFORMED, got.reasons)
@@ -843,24 +870,24 @@ class CorrectionRoundTest(unittest.TestCase):
 
     def test_l5_a_cited_pass_that_aged_after_the_reading_is_medium(self) -> None:
         facts = evidence([check("c1", SAVE + 20, "passed", stale=True)], scan(passed=1))
-        got = analyze(a_reading(line_1=criterion(reading.RESULT_CONSISTENT, "c1")), facts)
+        got = analyze(a_reading(line_1=criterion(reading_wording.RESULT_CONSISTENT, "c1")), facts)
         self.assertEqual(got.level, levels.MEDIUM)
         self.assertIn(levels.REASON_PASS_THEN_WRITE, got.reasons)
 
     def test_l5_a_cited_pass_a_command_later_changed_is_medium(self) -> None:
         facts = evidence([check("c1", SAVE + 20, "passed", changed=True)], scan(passed=1))
-        got = analyze(a_reading(line_1=criterion(reading.RESULT_CONSISTENT, "c1")), facts)
+        got = analyze(a_reading(line_1=criterion(reading_wording.RESULT_CONSISTENT, "c1")), facts)
         self.assertEqual(got.level, levels.MEDIUM)
 
     def test_v5_a_cited_pass_before_the_window_does_not_show_a_line(self) -> None:
         facts = evidence([check("c1", SAVE - 50, "passed")], scan(passed=1))
-        got = analyze(a_reading(line_1=criterion(reading.RESULT_CONSISTENT, "c1")), facts)
+        got = analyze(a_reading(line_1=criterion(reading_wording.RESULT_CONSISTENT, "c1")), facts)
         self.assertEqual(got.level, levels.NOT_ENOUGH)
         self.assertIn(levels.REASON_LINE_NOT_SHOWN, got.reasons)
 
     def test_v5_a_cited_pass_with_no_time_does_not_show_a_line(self) -> None:
         facts = evidence([check("c1", None, "passed")], scan(passed=1))
-        got = analyze(a_reading(line_1=criterion(reading.RESULT_CONSISTENT, "c1")), facts)
+        got = analyze(a_reading(line_1=criterion(reading_wording.RESULT_CONSISTENT, "c1")), facts)
         self.assertEqual(got.level, levels.NOT_ENOUGH)
 
     def test_l6_a_scan_missing_its_keys_is_too_little(self) -> None:
@@ -878,14 +905,14 @@ class CorrectionRoundTest(unittest.TestCase):
         self.assertEqual(analyze(SUPPORTED, facts).level, levels.NOT_ENOUGH)
 
     def test_l7_is_retired_a_goal_departure_with_no_outcome_line_reads_medium(self) -> None:
-        got = analyze(a_reading(goal=criterion(reading.RESULT_DEPARTURE, "m1")), PASSING)
+        got = analyze(a_reading(goal=criterion(reading_wording.RESULT_DEPARTURE, "m1")), PASSING)
         self.assertEqual(got.level, levels.MEDIUM)
         self.assertIn(levels.REASON_DEPARTURE, got.reasons)
         self.assertNotIn(levels.REASON_NO_OUTCOME_LINE, got.reasons)
 
     def test_l7_is_retired_a_goal_alone_with_a_fresh_failure_reads_high(self) -> None:
         failing = evidence([check("f1", SAVE + 20, "failed")], scan(failed=1))
-        got = analyze(a_reading(goal=criterion(reading.RESULT_CONSISTENT, "f1")), failing)
+        got = analyze(a_reading(goal=criterion(reading_wording.RESULT_CONSISTENT, "f1")), failing)
         self.assertEqual(got.level, levels.HIGH)
 
     def test_l8_a_file_path_no_longer_widens_to_prose(self) -> None:
@@ -976,7 +1003,9 @@ class CountedCiBacksTheFloorTest(unittest.TestCase):
 
     def level(self, ci_facts: list[dict[str, Any]]) -> levels.Level:
         facts = evidence([*PASSING.facts, *ci_facts], PASSING.scan)
-        return analyze(a_reading(goal=criterion(reading.RESULT_CONSISTENT, "m1")), facts, lines=0)
+        return analyze(
+            a_reading(goal=criterion(reading_wording.RESULT_CONSISTENT, "m1")), facts, lines=0
+        )
 
     def test_green_counted_checks_back_a_goal_the_model_rested_on_the_agents_account(self) -> None:
         got = self.level(self.ci())
@@ -1068,7 +1097,7 @@ class RecordedCreationTest(unittest.TestCase):
 
     @staticmethod
     def goal(facts: list[dict[str, Any]], start: float = SAVE) -> levels.Level:
-        row = a_reading(goal=criterion(reading.RESULT_CONSISTENT, "m1"))
+        row = a_reading(goal=criterion(reading_wording.RESULT_CONSISTENT, "m1"))
         row["window_start"] = start
         return analyze(row, evidence([*facts, PASSING.facts[-1]], scan()))
 
@@ -1132,7 +1161,7 @@ class RecordedCreationTest(unittest.TestCase):
         for cite in (fid, "m1"):
             with self.subTest(clause=clause, cite=cite):
                 row = a_reading(
-                    line_1=dict(criterion(reading.RESULT_CONSISTENT, cite), clause=clause)
+                    line_1=dict(criterion(reading_wording.RESULT_CONSISTENT, cite), clause=clause)
                 )
                 got = levels.analysis_level(
                     row,
@@ -1431,7 +1460,7 @@ class RecordedCreationTest(unittest.TestCase):
         self.assertEqual("passed", change["result"])
         for fact in facts:
             fid = fact["fact_id"]
-            row = a_reading(line_1=criterion(reading.RESULT_CONSISTENT, fid))
+            row = a_reading(line_1=criterion(reading_wording.RESULT_CONSISTENT, fid))
             got = analyze(row, evidence(facts, scan()))
             expected = levels.MEDIUM if fact["subject"] == "check" else levels.NONE_OR_LOW
             self.assertEqual((expected, (fid,)), (got.level, got.cites))
@@ -1452,7 +1481,7 @@ class RecordedCreationTest(unittest.TestCase):
 
     def test_the_reader_counts_only_pytest_beside_an_excluded_listed_lookup(self) -> None:
         a = dict(check("a", SAVE + 1, "passed"), summary="pytest")
-        row = a_reading(line_1=criterion(reading.RESULT_CONSISTENT, "a"))
+        row = a_reading(line_1=criterion(reading_wording.RESULT_CONSISTENT, "a"))
         for status in ("passed", "failed", "not-recorded"):
             with self.subTest(status=status):
                 b = dict(
@@ -1463,7 +1492,7 @@ class RecordedCreationTest(unittest.TestCase):
                     failed=int(status == "failed"),
                     not_recorded=int(status == "not-recorded"),
                 )
-                self.assertEqual([], reading.failed_checks_after_person([a, b], anchor=SAVE))
+                self.assertEqual([], reading_rules.failed_checks_after_person([a, b], anchor=SAVE))
                 both = evidence([a, b], counts)
                 for level in (levels.live_level(both, intent("Tests pass")), analyze(row, both)):
                     self.assertEqual((levels.NONE_OR_LOW, ("a",)), (level.level, level.cites))
@@ -1599,7 +1628,7 @@ class RecordedCreationTest(unittest.TestCase):
                         cannot_fail=False,
                     )
                     for key in ("goal", "line_1"):
-                        row = a_reading(**{key: criterion(reading.RESULT_CONSISTENT, "a")})
+                        row = a_reading(**{key: criterion(reading_wording.RESULT_CONSISTENT, "a")})
                         self.assertEqual(
                             levels.NOT_ENOUGH, analyze(row, evidence([fact], scan())).level
                         )
@@ -1609,7 +1638,7 @@ class RecordedCreationTest(unittest.TestCase):
                     )
                     self.assertFalse(entry.work)
                     self.assertFalse(
-                        drift_view.check_supports(entry, reading.RESULT_CONSISTENT, SAVE)
+                        drift_view.check_supports(entry, reading_wording.RESULT_CONSISTENT, SAVE)
                     )
 
     def test_the_reader_keeps_evidence_of_writes_behind_options_and_paths(self) -> None:
@@ -1655,7 +1684,11 @@ class RecordedCreationTest(unittest.TestCase):
                             fact = dict(test, summary=cmd, **listed, **flags)
                             for key in ("goal", "line_1"):
                                 row = a_reading(
-                                    **{key: criterion(reading.RESULT_CONSISTENT, fact["fact_id"])}
+                                    **{
+                                        key: criterion(
+                                            reading_wording.RESULT_CONSISTENT, fact["fact_id"]
+                                        )
+                                    }
                                 )
                                 self.assertEqual(
                                     levels.NOT_ENOUGH, analyze(row, evidence([fact], scan())).level
@@ -1666,10 +1699,14 @@ class RecordedCreationTest(unittest.TestCase):
                             )
                             self.assertFalse(terminal.work)
                             self.assertFalse(
-                                drift_view.check_supports(terminal, reading.RESULT_CONSISTENT, SAVE)
+                                drift_view.check_supports(
+                                    terminal, reading_wording.RESULT_CONSISTENT, SAVE
+                                )
                             )
                             self.assertFalse(
-                                reading.check_supports(fact, reading.RESULT_CONSISTENT, SAVE)
+                                reading_rules.check_supports(
+                                    fact, reading_wording.RESULT_CONSISTENT, SAVE
+                                )
                             )
 
     def test_the_reader_keeps_evidence_of_listed_and_saved_writes(self) -> None:
@@ -1691,12 +1728,14 @@ class RecordedCreationTest(unittest.TestCase):
             for fact in writes:
                 with self.subTest(cmd=fact["summary"], codex=codex):
                     self.assertIs(message_events.for_page(fact)["read_only"], False)
-                    self.assertTrue(reading.check_supports(fact, reading.RESULT_CONSISTENT, SAVE))
+                    self.assertTrue(
+                        reading_rules.check_supports(fact, reading_wording.RESULT_CONSISTENT, SAVE)
+                    )
                     (terminal,) = drift_evidence.work_entries(
                         fact["source_session"], {"facts": [fact]}
                     )
                     self.assertTrue(
-                        drift_view.check_supports(terminal, reading.RESULT_CONSISTENT, SAVE)
+                        drift_view.check_supports(terminal, reading_wording.RESULT_CONSISTENT, SAVE)
                     )
 
     def test_the_reader_keeps_a_listed_test_a_runner_and_a_bound_poll(self) -> None:
@@ -1713,12 +1752,14 @@ class RecordedCreationTest(unittest.TestCase):
                         self.assertEqual("ci_command", fact["subject"])
                     if cmd.startswith("bazel"):
                         self.assertTrue(fact["listed_by_reader"])
-                    self.assertTrue(reading.check_supports(fact, reading.RESULT_CONSISTENT, SAVE))
+                    self.assertTrue(
+                        reading_rules.check_supports(fact, reading_wording.RESULT_CONSISTENT, SAVE)
+                    )
                     (terminal,) = drift_evidence.work_entries(
                         fact["source_session"], {"facts": [fact]}
                     )
                     self.assertTrue(
-                        drift_view.check_supports(terminal, reading.RESULT_CONSISTENT, SAVE)
+                        drift_view.check_supports(terminal, reading_wording.RESULT_CONSISTENT, SAVE)
                     )
 
     def test_the_reader_keeps_a_pass_after_three_wrappers_around_a_read(self) -> None:
@@ -1734,7 +1775,7 @@ class RecordedCreationTest(unittest.TestCase):
                     (test,) = self.commands(("pytest", ""), (cmd, ""), codex=codex)
                     for key in ("goal", "line_1"):
                         row = a_reading(
-                            **{key: criterion(reading.RESULT_CONSISTENT, test["fact_id"])}
+                            **{key: criterion(reading_wording.RESULT_CONSISTENT, test["fact_id"])}
                         )
                         self.assertEqual(
                             levels.NONE_OR_LOW, analyze(row, evidence([test], scan())).level
@@ -1789,9 +1830,11 @@ class RecordedCreationTest(unittest.TestCase):
                     )
                     self.assertTrue(entry.work)
                     self.assertFalse(
-                        drift_view.check_supports(entry, reading.RESULT_CONSISTENT, SAVE)
+                        drift_view.check_supports(entry, reading_wording.RESULT_CONSISTENT, SAVE)
                     )
-                    self.assertFalse(reading.check_supports(saved, reading.RESULT_CONSISTENT, SAVE))
+                    self.assertFalse(
+                        reading_rules.check_supports(saved, reading_wording.RESULT_CONSISTENT, SAVE)
+                    )
 
     def test_the_reader_can_cite_a_sed_write_after_the_title_flattens_a_comment(self) -> None:
         for prefix in ("nice sed", "/bin/sed", "sudo -u joe /bin/sed"):
@@ -1941,12 +1984,12 @@ class RecordedCreationTest(unittest.TestCase):
                     (terminal,) = drift_evidence.work_entries(
                         {"harness": harness, "sid": "s"}, {"facts": [saved]}
                     )
-                    (entry,) = reading.build_ledger([saved], harness, "s", tool_output={})
+                    (entry,) = reading_ledger.build_ledger([saved], harness, "s", tool_output={})
                     self.assertTrue(terminal.work and entry["work"])
                     self.assertFalse(terminal.read_only)
-                    result = reading.RESULT_CONSISTENT
+                    result = reading_wording.RESULT_CONSISTENT
                     self.assertFalse(drift_view.check_supports(terminal, result, SAVE))
-                    self.assertFalse(reading.check_supports(entry, result, SAVE))
+                    self.assertFalse(reading_rules.check_supports(entry, result, SAVE))
                     row = a_reading(goal=criterion(result, saved["fact_id"]))
                     self.assertEqual(
                         levels.NOT_ENOUGH, analyze(row, evidence([saved], scan())).level
@@ -2008,7 +2051,9 @@ class RecordedCreationTest(unittest.TestCase):
                     facts = self.commands(("env env env pytest", ""), (cmd, ""), codex=codex)
                     self.assertCountEqual(["check", "command"], [f["subject"] for f in facts])
                     for fact in facts:
-                        row = a_reading(goal=criterion(reading.RESULT_CONSISTENT, fact["fact_id"]))
+                        row = a_reading(
+                            goal=criterion(reading_wording.RESULT_CONSISTENT, fact["fact_id"])
+                        )
                         expected = (
                             levels.MEDIUM if fact["subject"] == "check" else levels.NOT_ENOUGH
                         )
@@ -2026,9 +2071,11 @@ class RecordedCreationTest(unittest.TestCase):
                         depth == 3, message_events.for_page(saved).get("read_only", False)
                     )
                     harness = "codex" if codex else "claude"
-                    (entry,) = reading.build_ledger([saved], harness, "s", tool_output={})
+                    (entry,) = reading_ledger.build_ledger([saved], harness, "s", tool_output={})
                     self.assertEqual(depth == 4, entry["work"])
-                    self.assertFalse(reading.check_supports(entry, reading.RESULT_CONSISTENT, SAVE))
+                    self.assertFalse(
+                        reading_rules.check_supports(entry, reading_wording.RESULT_CONSISTENT, SAVE)
+                    )
 
     def test_the_reader_can_cite_a_later_write_after_a_wrapped_redirect(self) -> None:
         for codex in (False, True):
@@ -2046,7 +2093,7 @@ class RecordedCreationTest(unittest.TestCase):
                     )
                     for fact in facts:
                         row = a_reading(
-                            line_1=criterion(reading.RESULT_CONSISTENT, fact["fact_id"])
+                            line_1=criterion(reading_wording.RESULT_CONSISTENT, fact["fact_id"])
                         )
                         expected = {
                             "pytest": levels.MEDIUM,
@@ -2062,7 +2109,7 @@ class RecordedCreationTest(unittest.TestCase):
         self.assertEqual(cmd, command["summary"])
         (test,) = [fact for fact in facts if fact["subject"] == "check"]
         for fact, expected in ((command, levels.NOT_ENOUGH), (test, levels.MEDIUM)):
-            row = a_reading(goal=criterion(reading.RESULT_CONSISTENT, fact["fact_id"]))
+            row = a_reading(goal=criterion(reading_wording.RESULT_CONSISTENT, fact["fact_id"]))
             self.assertEqual(expected, analyze(row, evidence(facts, scan())).level)
 
     def test_the_reader_cannot_back_an_earlier_reading_with_a_late_pull_request(self) -> None:
@@ -2070,13 +2117,13 @@ class RecordedCreationTest(unittest.TestCase):
         (pr,) = self.commands(
             ("gh pr create", url), operation={"pr": {"action": "created", "url": url, "number": 2}}
         )
-        row = a_reading(line_1=criterion(reading.RESULT_CONSISTENT, "m1"))
+        row = a_reading(line_1=criterion(reading_wording.RESULT_CONSISTENT, "m1"))
         got = analyze(row, evidence([{**pr, "at": SAVE + 601}, PASSING.facts[-1]], scan()))
         self.assertEqual((levels.NOT_ENOUGH, ()), (got.level, got.cites))
 
     def test_the_reader_cannot_use_a_flattened_sed_comment_as_evidence_of_a_write(self) -> None:
         (fact,) = self.commands(("sed -n '# comment\np' input", ""))
-        row = a_reading(goal=criterion(reading.RESULT_CONSISTENT, fact["fact_id"]))
+        row = a_reading(goal=criterion(reading_wording.RESULT_CONSISTENT, fact["fact_id"]))
         self.assertEqual(levels.NOT_ENOUGH, analyze(row, evidence([fact], scan())).level)
 
     def test_the_reader_keeps_a_project_when_another_owner_deletes_theirs(self) -> None:
@@ -2105,7 +2152,7 @@ class RecordedCreationTest(unittest.TestCase):
                     facts = self.commands(("pytest", ""), (cmd, ""), codex=codex)
                     fid = next(f["fact_id"] for f in facts if f["subject"] == "check")
                     for key in ("goal", "line_1"):
-                        row = a_reading(**{key: criterion(reading.RESULT_CONSISTENT, fid)})
+                        row = a_reading(**{key: criterion(reading_wording.RESULT_CONSISTENT, fid)})
                         self.assertEqual(
                             levels.NONE_OR_LOW, analyze(row, evidence(facts, scan())).level
                         )
@@ -2123,7 +2170,7 @@ class RecordedCreationTest(unittest.TestCase):
             with self.subTest(cmd=cmd):
                 facts = self.commands(("pytest", ""), (cmd, ""))
                 fid = next(f["fact_id"] for f in facts if f["subject"] == "check")
-                row = a_reading(goal=criterion(reading.RESULT_CONSISTENT, fid))
+                row = a_reading(goal=criterion(reading_wording.RESULT_CONSISTENT, fid))
                 self.assertEqual(levels.MEDIUM, analyze(row, evidence(facts, scan())).level)
 
     def test_the_reader_needs_known_syntax_to_count_a_possible_change_as_completion(self) -> None:
@@ -2132,7 +2179,9 @@ class RecordedCreationTest(unittest.TestCase):
                 facts = self.commands((cmd, ""))
                 self.assertEqual(1, len(facts))
                 for fact in facts:
-                    row = a_reading(goal=criterion(reading.RESULT_CONSISTENT, fact["fact_id"]))
+                    row = a_reading(
+                        goal=criterion(reading_wording.RESULT_CONSISTENT, fact["fact_id"])
+                    )
                     self.assertEqual(levels.NOT_ENOUGH, analyze(row, evidence(facts, scan())).level)
 
     def test_the_reader_cannot_finish_a_goal_with_a_saved_tracker_lookup(self) -> None:
@@ -2147,7 +2196,7 @@ class RecordedCreationTest(unittest.TestCase):
                         **flags,
                     )
                     for key in ("goal", "line_1"):
-                        row = a_reading(**{key: criterion(reading.RESULT_CONSISTENT, "r")})
+                        row = a_reading(**{key: criterion(reading_wording.RESULT_CONSISTENT, "r")})
                         self.assertEqual(
                             levels.NOT_ENOUGH, analyze(row, evidence([fact], scan())).level
                         )
@@ -2155,13 +2204,17 @@ class RecordedCreationTest(unittest.TestCase):
                         evidence([fact], scan(passed=1)), intent("Close issue 1")
                     )
                     self.assertNotEqual(levels.NONE_OR_LOW, live.level)
-                    (entry,) = reading.build_ledger([fact], "claude", "s", tool_output={})
+                    (entry,) = reading_ledger.build_ledger([fact], "claude", "s", tool_output={})
                     self.assertFalse(entry["work"])
-                    self.assertFalse(reading.check_supports(entry, reading.RESULT_CONSISTENT, SAVE))
+                    self.assertFalse(
+                        reading_rules.check_supports(entry, reading_wording.RESULT_CONSISTENT, SAVE)
+                    )
 
     def test_the_reader_recovers_one_aged_check_beside_saved_reads(self) -> None:
         row = a_reading(
-            line_1=criterion(reading.RESULT_UNVERIFIABLE, why=reading.WHY_CHANGED_AFTER_CHECK)
+            line_1=criterion(
+                reading_wording.RESULT_UNVERIFIABLE, why=reading_wording.WHY_CHANGED_AFTER_CHECK
+            )
         )
         for cmd in ("", "cat f", "gh issue view 1", "make prep", "pytest"):
             with self.subTest(cmd=cmd):
@@ -2194,7 +2247,7 @@ class RecordedCreationTest(unittest.TestCase):
                     self.goal(facts).level,
                 )
                 self.assertEqual(levels.NOT_ENOUGH, self.goal(facts, SAVE + 3).level)
-                row = a_reading(line_1=criterion(reading.RESULT_CONSISTENT, "m1"))
+                row = a_reading(line_1=criterion(reading_wording.RESULT_CONSISTENT, "m1"))
                 got = levels.analysis_level(
                     row,
                     evidence([*facts, PASSING.facts[-1]], scan()),
@@ -2208,7 +2261,7 @@ class RecordedCreationTest(unittest.TestCase):
             with self.subTest(cmd=cmd):
                 facts = self.commands((cmd, "https://github.com/a/b/issues/2"), write=True)
                 fid = next(f["fact_id"] for f in facts if f["subject"] == "command")
-                row = a_reading(line_1=criterion(reading.RESULT_CONSISTENT, fid))
+                row = a_reading(line_1=criterion(reading_wording.RESULT_CONSISTENT, fid))
                 self.assertEqual(
                     levels.NONE_OR_LOW if cmd.startswith("gh") else levels.NOT_ENOUGH,
                     analyze(row, evidence(facts, scan())).level,
@@ -2219,7 +2272,7 @@ class RecordedCreationTest(unittest.TestCase):
     def test_the_reader_distinguishes_a_cited_creation_from_the_agents_word_alone(self) -> None:
         facts = self.commands(("gh project create", "https://github.com/orgs/acme/projects/1"))
         fid = facts[0]["fact_id"]
-        row = a_reading(goal=criterion(reading.RESULT_CONSISTENT, fid))
+        row = a_reading(goal=criterion(reading_wording.RESULT_CONSISTENT, fid))
         got = analyze(row, evidence(facts, scan()))
         self.assertEqual((levels.NONE_OR_LOW, (fid,)), (got.level, got.cites))
         self.assertEqual(levels.NOT_ENOUGH, self.goal([]).level)
@@ -2276,8 +2329,8 @@ class RecordedCreationTest(unittest.TestCase):
     def test_the_reader_sees_no_drift_for_an_aged_plain_pass_even_on_an_old_reading(self) -> None:
         facts = self.commands(("gh project create", ""), ("gh project edit 1", ""))
         fid = next(f["fact_id"] for f in facts if "create" in f["summary"])
-        for why in ("", reading.WHY_CHANGED_AFTER_CHECK):
-            row = a_reading(goal=criterion(reading.RESULT_CONSISTENT, fid, why=why))
+        for why in ("", reading_wording.WHY_CHANGED_AFTER_CHECK):
+            row = a_reading(goal=criterion(reading_wording.RESULT_CONSISTENT, fid, why=why))
             got = analyze(row, evidence(facts, scan()))
             self.assertEqual(
                 (levels.NOT_ENOUGH, (levels.REASON_LINE_NOT_SHOWN,)), (got.level, got.reasons)
@@ -2287,7 +2340,8 @@ class RecordedCreationTest(unittest.TestCase):
         facts = self.commands(("pytest", ""), ("gh project edit 1", ""))
         fid = next(f["fact_id"] for f in facts if f["subject"] == "check")
         got = analyze(
-            a_reading(goal=criterion(reading.RESULT_CONSISTENT, fid)), evidence(facts, scan())
+            a_reading(goal=criterion(reading_wording.RESULT_CONSISTENT, fid)),
+            evidence(facts, scan()),
         )
         self.assertEqual((levels.MEDIUM, ("pass-then-command",)), (got.level, got.reasons))
 
@@ -2300,7 +2354,8 @@ class RecordedCreationTest(unittest.TestCase):
         facts = self.commands(("pytest", ""), write=True)
         fid = next(f["fact_id"] for f in facts if f["subject"] == "check")
         got = analyze(
-            a_reading(goal=criterion(reading.RESULT_CONSISTENT, fid)), evidence(facts, scan())
+            a_reading(goal=criterion(reading_wording.RESULT_CONSISTENT, fid)),
+            evidence(facts, scan()),
         )
         self.assertEqual((levels.MEDIUM, ("pass-then-write",)), (got.level, got.reasons))
 
@@ -2309,14 +2364,16 @@ class RecordedCreationTest(unittest.TestCase):
     ) -> None:
         facts = self.commands(("pytest", ""), ("gh project edit 1", ""))
         row = a_reading(
-            goal=criterion(reading.RESULT_UNVERIFIABLE, why=reading.WHY_CHANGED_AFTER_CHECK)
+            goal=criterion(
+                reading_wording.RESULT_UNVERIFIABLE, why=reading_wording.WHY_CHANGED_AFTER_CHECK
+            )
         )
         got = analyze(row, evidence(facts, scan()))
         self.assertEqual((levels.MEDIUM, ("pass-then-command",)), (got.level, got.reasons))
 
     def test_the_reader_cannot_count_a_creation_before_the_line_was_requested(self) -> None:
         facts = self.commands(("gh issue create", "https://github.com/a/b/issues/2"))
-        row = a_reading(line_1=criterion(reading.RESULT_CONSISTENT, "m1"))
+        row = a_reading(line_1=criterion(reading_wording.RESULT_CONSISTENT, "m1"))
         got = levels.analysis_level(
             row,
             evidence([*facts, PASSING.facts[-1]], scan()),
@@ -2423,7 +2480,7 @@ class RecordedCreationTest(unittest.TestCase):
     def resolve(facts: list[dict[str, Any]], subject: str) -> dict[str, Any]:
         entry = next(e for e in levels._analysis_entries(facts).values() if e["subject"] == subject)
         return dict(
-            reading._resolve_one(
+            reading_verdict._resolve_one(
                 {"token": "consistent", "cites": [1], "detail": ""},
                 {1: entry},
                 name="line_1",
@@ -2457,7 +2514,7 @@ class RecordedCreationTest(unittest.TestCase):
         ):
             for cite in ("m1", fact["fact_id"]):
                 with self.subTest(cite=cite, change=change):
-                    row = a_reading(goal=criterion(reading.RESULT_CONSISTENT, cite))
+                    row = a_reading(goal=criterion(reading_wording.RESULT_CONSISTENT, cite))
                     row["window_start"] = start
                     got = analyze(row, evidence([{**fact, **change}, PASSING.facts[-1]], scan()))
                     self.assertEqual(levels.NOT_ENOUGH, got.level)
@@ -2465,7 +2522,11 @@ class RecordedCreationTest(unittest.TestCase):
     def test_the_reader_cannot_use_creation_to_override_a_stored_reason(self) -> None:
         facts = self.commands(("gh issue create", "https://github.com/a/b/issues/2"))
         row = a_reading(
-            goal=criterion(reading.RESULT_CONSISTENT, "m1", why=reading.WHY_CHECK_DOES_NOT_SHOW_IT)
+            goal=criterion(
+                reading_wording.RESULT_CONSISTENT,
+                "m1",
+                why=reading_wording.WHY_CHECK_DOES_NOT_SHOW_IT,
+            )
         )
         got = analyze(row, evidence([*facts, PASSING.facts[-1]], scan()))
         self.assertEqual(levels.NOT_ENOUGH, got.level)
@@ -2485,8 +2546,11 @@ class RecordedCreationTest(unittest.TestCase):
                 facts = self.commands(*calls, write=write, codex=codex)
                 fid = next(f["fact_id"] for f in facts if f["subject"] == "check")
                 for line in (
-                    criterion(reading.RESULT_CONSISTENT, fid),
-                    criterion(reading.RESULT_UNVERIFIABLE, why=reading.WHY_CHANGED_AFTER_CHECK),
+                    criterion(reading_wording.RESULT_CONSISTENT, fid),
+                    criterion(
+                        reading_wording.RESULT_UNVERIFIABLE,
+                        why=reading_wording.WHY_CHANGED_AFTER_CHECK,
+                    ),
                 ):
                     with self.subTest(codex=codex, write=write, line=line):
                         got = analyze(a_reading(line_1=line), evidence(facts, scan()))
@@ -2509,7 +2573,9 @@ class RecordedCreationTest(unittest.TestCase):
 
     def test_the_reader_can_recover_a_withdrawn_check_only_inside_the_reading(self) -> None:
         calls = (("pytest", ""), ("gh project edit 1", ""))
-        old = criterion(reading.RESULT_UNVERIFIABLE, why=reading.WHY_CHANGED_AFTER_CHECK)
+        old = criterion(
+            reading_wording.RESULT_UNVERIFIABLE, why=reading_wording.WHY_CHANGED_AFTER_CHECK
+        )
         for start, end, facts in (
             (SAVE + 3, SAVE + 4, self.commands(*calls)),
             (SAVE, SAVE + 1, self.commands(*calls)),
@@ -2529,7 +2595,9 @@ class RecordedCreationTest(unittest.TestCase):
         plain = next(f["fact_id"] for f in facts if f["subject"] == "command")
         row = a_reading(
             line_1=criterion(
-                reading.RESULT_UNVERIFIABLE, plain, why=reading.WHY_CHANGED_AFTER_CHECK
+                reading_wording.RESULT_UNVERIFIABLE,
+                plain,
+                why=reading_wording.WHY_CHANGED_AFTER_CHECK,
             )
         )
         self.assertEqual(levels.NOT_ENOUGH, analyze(row, evidence(facts, scan())).level)
@@ -2537,13 +2605,13 @@ class RecordedCreationTest(unittest.TestCase):
     def test_the_reader_sees_no_check_reason_for_a_withdrawn_plain_pass(self) -> None:
         facts = self.commands(("make prep", ""), ("gh project edit 1", ""))
         row = self.resolve([f for f in facts if f["changed_after"]], "command")
-        self.assertEqual(reading.WHY_CHECK_DOES_NOT_SHOW_IT, row["why"])
+        self.assertEqual(reading_wording.WHY_CHECK_DOES_NOT_SHOW_IT, row["why"])
 
     def test_the_reader_keeps_a_fresh_check_beside_an_aged_plain_command(self) -> None:
         facts = self.commands(("make prep", ""), ("gh project edit 1", ""), ("pytest", ""))
         plain = next(f["fact_id"] for f in facts if f["summary"] == "make prep")
         check_id = next(f["fact_id"] for f in facts if f["subject"] == "check")
-        row = a_reading(line_1=criterion(reading.RESULT_CONSISTENT, plain, check_id))
+        row = a_reading(line_1=criterion(reading_wording.RESULT_CONSISTENT, plain, check_id))
         got = analyze(row, evidence(facts, scan()))
         self.assertEqual(
             (levels.NONE_OR_LOW, ("floor-met",), (check_id,)), (got.level, got.reasons, got.cites)
@@ -2551,13 +2619,17 @@ class RecordedCreationTest(unittest.TestCase):
 
     def test_the_reader_cannot_replace_an_aged_plain_pass_with_another_plain_pass(self) -> None:
         facts = self.commands(("make prep", ""), ("gh project edit 1", ""))
-        row = a_reading(line_1=criterion(reading.RESULT_CONSISTENT, *(f["fact_id"] for f in facts)))
+        row = a_reading(
+            line_1=criterion(reading_wording.RESULT_CONSISTENT, *(f["fact_id"] for f in facts))
+        )
         self.assertEqual(levels.NOT_ENOUGH, analyze(row, evidence(facts, scan())).level)
 
     def test_the_reader_sees_a_write_after_a_legacy_withdrawn_check(self) -> None:
         facts = self.commands(("pytest", ""), ("gh project edit 1", ""), write=True)
         row = a_reading(
-            line_1=criterion(reading.RESULT_UNVERIFIABLE, why=reading.WHY_CHANGED_AFTER_CHECK)
+            line_1=criterion(
+                reading_wording.RESULT_UNVERIFIABLE, why=reading_wording.WHY_CHANGED_AFTER_CHECK
+            )
         )
         got = analyze(row, evidence(facts, scan()))
         self.assertEqual((levels.MEDIUM, ("pass-then-write",)), (got.level, got.reasons))

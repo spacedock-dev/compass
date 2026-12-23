@@ -23,7 +23,9 @@ from compass_runtime import (
     correction,
     message_events,
     project_context,
-    reading,
+    reading_records,
+    reading_rules,
+    reading_wording,
     records,
     semantic_facts,
     transcript_words,
@@ -168,7 +170,7 @@ class WhatThePageIsShownIsTheCorrectionNotTheWrapperTest(_App):
         self.assertEqual([at], [entry["at"] for entry in row["copied_prompts"]])
         self.assertEqual(
             "derived",
-            reading.author_of(
+            reading_records.author_of(
                 {**next(f for f in self.user_facts() if float(f["at"]) == at), "copied": True}
             ),
         )
@@ -302,7 +304,7 @@ class ADepartureNeverCitesTheReadersKeptDirectionOrACorrectionTest(_Producer):
             facts,
             revision=self.REVISION,
             answer=self.departure(cites),
-            row={reading.COPIED_PROMPTS: [], "annotation_settled_through": settled},
+            row={reading_records.COPIED_PROMPTS: [], "annotation_settled_through": settled},
         )
         self.assertEqual("", why)
         return cast("dict[str, Any]", assessment["criteria"]["goal"])
@@ -313,7 +315,7 @@ class ADepartureNeverCitesTheReadersKeptDirectionOrACorrectionTest(_Producer):
     def test_a_kept_direction_is_not_cited_under_a_departure(self) -> None:
         facts = [_kept("k1", 90.0, "Also prune the stylesheets."), self.agent_after()]
         criterion = self.produce_cited(facts, [1])
-        self.assertNotEqual(reading.RESULT_DEPARTURE, criterion.get("result"))
+        self.assertNotEqual(reading_wording.RESULT_DEPARTURE, criterion.get("result"))
         self.assertEqual((), tuple(criterion["cites"]))
 
     def test_a_copied_correction_is_not_cited_under_a_departure(self) -> None:
@@ -321,23 +323,23 @@ class ADepartureNeverCitesTheReadersKeptDirectionOrACorrectionTest(_Producer):
         # (`settled=None`), so the kept-direction branch cannot be what drops the citation.
         words = _person("c1", 100.0, STORED)
         control = self.produce_cited([words, self.agent_after()], [1], settled=None)
-        self.assertEqual(reading.RESULT_DEPARTURE, control["result"])
+        self.assertEqual(reading_wording.RESULT_DEPARTURE, control["result"])
         self.assertEqual(("c1",), tuple(control["cites"]))
-        flagged = {**words, reading.COPIED_FLAG: True}
+        flagged = {**words, reading_records.COPIED_FLAG: True}
         criterion = self.produce_cited([flagged, self.agent_after()], [1], settled=None)
-        self.assertNotEqual(reading.RESULT_DEPARTURE, criterion.get("result"))
+        self.assertNotEqual(reading_wording.RESULT_DEPARTURE, criterion.get("result"))
         self.assertEqual((), tuple(criterion["cites"]))
 
     def test_the_agents_own_work_beside_it_still_carries_the_departure(self) -> None:
         facts = [_kept("k1", 90.0, "Also prune the stylesheets."), self.agent_after()]
         criterion = self.produce_cited(facts, [1, 2])
-        self.assertEqual(reading.RESULT_DEPARTURE, criterion["result"])
+        self.assertEqual(reading_wording.RESULT_DEPARTURE, criterion["result"])
         self.assertEqual(("a1",), tuple(criterion["cites"]))
 
     def test_a_direction_the_reader_has_not_settled_is_still_citable(self) -> None:
         facts = [_kept("u1", 110.0, "Also prune the stylesheets."), self.agent_after()]
         criterion = self.produce_cited(facts, [1, 2])
-        self.assertEqual(reading.RESULT_DEPARTURE, criterion["result"])
+        self.assertEqual(reading_wording.RESULT_DEPARTURE, criterion["result"])
         self.assertEqual(("u1", "a1"), tuple(criterion["cites"]))
 
     def test_the_helper_names_exactly_the_kept_and_the_copied(self) -> None:
@@ -345,10 +347,10 @@ class ADepartureNeverCitesTheReadersKeptDirectionOrACorrectionTest(_Producer):
             _kept("first", 20.0, "Add retry."),
             _kept("kept", 90.0, "Also prune."),
             _kept("open", 110.0, "Now stop."),
-            {**_person("copy", 100.0, STORED), reading.COPIED_FLAG: True},
+            {**_person("copy", 100.0, STORED), reading_records.COPIED_FLAG: True},
             self.agent_after(),
         ]
-        found = reading.settled_reader_words(
+        found = reading_rules.settled_reader_words(
             facts, SID["harness"], SID["sid"], floor=FLOOR, settled_through=SETTLED
         )
         self.assertEqual(frozenset({"kept", "copy"}), found)

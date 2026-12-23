@@ -333,7 +333,7 @@ export const SteerBackOffForAnEarlierIntent: Story = {
 };
 
 /* The server's sentence for a Claude Code call that reported it is signed out
-   (`reading.WITHHELD_CLAUDE_LOGIN`), stored as the last analysis's outcome. */
+   (`reading_wording.WITHHELD_CLAUDE_LOGIN`), stored as the last analysis's outcome. */
 const LOGIN =
   'The progress check failed: Claude Code said it is not logged in. Nothing was saved. Fix that, then press Check progress.';
 

@@ -29,6 +29,9 @@ from compass_runtime import (
     press_checks,
     project_context,
     reading,
+    reading_prompt,
+    reading_records,
+    reading_wording,
 )
 from compass_runtime import io as runtime_io
 from compass_runtime.state import build_runtime_state
@@ -1016,7 +1019,7 @@ class APassTheBoundCannotVouchForIsNotCurrent(SubagentChecksTestCase):
         reading_row = {
             "window_start": START.timestamp(),
             "criteria": {
-                "line_1": {"result": reading.RESULT_CONSISTENT, "cites": [check["fact_id"]]}
+                "line_1": {"result": reading_wording.RESULT_CONSISTENT, "cites": [check["fact_id"]]}
             },
         }
         analysis = levels.analysis_level(
@@ -1283,7 +1286,7 @@ class ReadingTestCase(SubagentChecksTestCase):
             stamp_text="read",
             model=model,
             read_agent_words=True,
-            tool_output=reading.ToolOutput(destination="local", label="Local reader"),
+            tool_output=reading_records.ToolOutput(destination="local", label="Local reader"),
             command_counts_lookup=lambda: http_api._command_counts_of(
                 self.context, "claude", SHORT
             ),
@@ -1328,8 +1331,8 @@ class SixHelpersWroteEightFilesAndNoCheckRan(ReadingTestCase):
 
     def test_the_goal_stays_not_verifiable_on_the_agents_word_alone(self) -> None:
         goal = self._reading()["criteria"]["goal"]
-        self.assertEqual(reading.RESULT_UNVERIFIABLE, goal["result"])
-        self.assertEqual(reading.WHY_NO_WORK_SHOWN, goal["why"])
+        self.assertEqual(reading_wording.RESULT_UNVERIFIABLE, goal["result"])
+        self.assertEqual(reading_wording.WHY_NO_WORK_SHOWN, goal["why"])
 
     def test_the_cutoff_says_the_six_helpers_records_were_read(self) -> None:
         cutoff = self._reading()["cutoff"]
@@ -1374,7 +1377,7 @@ class ATeammateIsAHelperWhoseRecordWasNotRead(SubagentChecksTestCase):
             self.spawn(agent_id, "reviewer")
         events, scan = self.read()
         self.assertEqual(0, scan["subagent_transcripts_unread"])
-        self.assertEqual("", reading._helpers_note(scan))
+        self.assertEqual("", reading_prompt._helpers_note(scan))
         check = next(e for e in events if e["subject"] == "check")
         self.assertEqual("passed", check["result"])
         self.assertFalse(check["read_incomplete"])

@@ -1,7 +1,7 @@
 // @vitest-environment node
 /* The reasons a route can give a session and the phases a running reading publishes, held between the
    producer and the stories. `reading_route.REASONS` is the closed set the server publishes as
-   `reading_routes[harness].reason`, and `reading.PHASES` and `reading.PHASE_TEXT` are the steps of a running
+   `reading_routes[harness].reason`, and `reading_slot.PHASES` and `reading_slot.PHASE_TEXT` are the steps of a running
    analysis. `drift.reasons.ts` holds a route fixture for each reason and `drift.scenario.tsx` the job, and
    `Drift.stories.tsx` exports one story per reason. A reason added to the producer without a fixture and a
    story, or a phase renamed or reworded, fails here.
@@ -40,9 +40,9 @@ interface Producer {
 const PROGRAM = [
   'import json, sys',
   'sys.path.insert(0, sys.argv[1])',
-  'from compass_runtime import reading, reading_route',
-  'print(json.dumps({"reasons": list(reading_route.REASONS), "unaskedReasons": list(reading_route.UNASKED_REASONS), "phases": list(reading.PHASES),',
-  ' "phaseText": dict(reading.PHASE_TEXT)}))',
+  'from compass_runtime import reading_route, reading_slot',
+  'print(json.dumps({"reasons": list(reading_route.REASONS), "unaskedReasons": list(reading_route.UNASKED_REASONS), "phases": list(reading_slot.PHASES),',
+  ' "phaseText": dict(reading_slot.PHASE_TEXT)}))',
 ].join('\n');
 
 function producer(): Producer {

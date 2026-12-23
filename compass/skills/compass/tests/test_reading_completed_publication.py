@@ -14,7 +14,6 @@ from unittest import mock
 
 from compass_runtime import annotations as store
 from compass_runtime import (
-    reading,
     reading_long_context,
     reading_long_control,
     reading_long_diagnostics,
@@ -22,6 +21,9 @@ from compass_runtime import (
     reading_long_inspection,
     reading_long_jobs,
     reading_long_markers,
+    reading_rules,
+    reading_slot,
+    reading_wording,
 )
 from compass_runtime import reading_policy as policy
 
@@ -42,7 +44,7 @@ class CompletedPublicationTest(unittest.TestCase):
         self.call.setUp()
         self.addCleanup(self.call.doCleanups)
         self.sid, self.key = self.base.sid, self.base.key
-        reading.end_job(self.config, self.key)
+        reading_slot.end_job(self.config, self.key)
         self.call.row["sid"] = self.sid
         for fact in self.call.facts:
             fact["source_session"]["sid"] = self.sid
@@ -98,7 +100,7 @@ class CompletedPublicationTest(unittest.TestCase):
         )
         assert active is not None
         self.active = active
-        self.addCleanup(reading.end_job, self.config, self.key)
+        self.addCleanup(reading_slot.end_job, self.config, self.key)
         self.context = reading_long_context.Context(self.active, self.base.route, self.base.scope)
         self.call.fixture.fixture.config = self.config
         self.call.fixture.fixture.permission = self.permission
@@ -128,7 +130,7 @@ class CompletedPublicationTest(unittest.TestCase):
             "stamp": "read now",
             "cutoff": "Read original evidence",
             "scope": window["scope"],
-            "scope_text": reading.SCOPE_TEXT[window["scope"]],
+            "scope_text": reading_wording.SCOPE_TEXT[window["scope"]],
             "ended_at_read": window["end"],
             "evidence_through": 200.0,
             "criteria": self.result.criteria,
@@ -143,7 +145,7 @@ class CompletedPublicationTest(unittest.TestCase):
         function: Any = getattr(reading_long_finalize, "completed", None)
         self.assertTrue(callable(function), "completed publication must use the held fences")
         if not self.active.job.sealed:
-            reading.seal_job(self.active.job)
+            reading_slot.seal_job(self.active.job)
         options = {
             "context": self.context,
             "result": self.result,
@@ -195,7 +197,7 @@ class CompletedPublicationTest(unittest.TestCase):
         previous = copy.deepcopy(self.assessment)
         previous["read_at"] = 150.0
         previous["criteria"]["line_1"].update(
-            result=reading.RESULT_DEPARTURE, detail="The earlier check failed."
+            result=reading_wording.RESULT_DEPARTURE, detail="The earlier check failed."
         )
         self.assertEqual(
             store.OUTCOME_STORED,
@@ -204,7 +206,7 @@ class CompletedPublicationTest(unittest.TestCase):
 
     def test_owner_computed_passing_check_clears_prior_departure(self) -> None:
         self.seed_departure()
-        checked = reading.lines_on_a_check(self.assessment, self.call.facts)
+        checked = reading_rules.lines_on_a_check(self.assessment, self.call.facts)
         self.assertEqual(frozenset({"line_1"}), checked)
         self.assertTrue(self.finalize(on_a_check=checked).acknowledged)
         self.assertFalse(self.entry().get("prior_departures"))
@@ -269,7 +271,9 @@ class CompletedPublicationTest(unittest.TestCase):
             self.assertFalse(self.finalize(source_current=source).acknowledged)
 
     def test_accepted_cancel_before_seal_refuses_new_prose(self) -> None:
-        self.assertTrue(reading.cancel_job(self.config, self.key, self.active.job.id, now=201)[0])
+        self.assertTrue(
+            reading_slot.cancel_job(self.config, self.key, self.active.job.id, now=201)[0]
+        )
         self.assertEqual("cancelled", self.finalize().reason)
         self.assertNotIn("readings", self.entry())
 
@@ -309,7 +313,7 @@ class CompletedPublicationTest(unittest.TestCase):
                 self.state,
                 "claude",
                 self.sid,
-                reason=reading.WITHHELD_MODEL_FAILED,
+                reason=reading_wording.WITHHELD_MODEL_FAILED,
                 spent=True,
                 job_id=f"{n:016x}",
             )

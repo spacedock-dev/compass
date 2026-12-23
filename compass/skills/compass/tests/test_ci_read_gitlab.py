@@ -21,7 +21,16 @@ import unittest
 from typing import TYPE_CHECKING, Any, cast
 from unittest import mock
 
-from compass_runtime import ci_read, focused_context, project_context, reading, supervise
+from compass_runtime import (
+    ci_read,
+    focused_context,
+    goal_verdict,
+    project_context,
+    reading,
+    reading_ledger,
+    reading_wording,
+    supervise,
+)
 from compass_runtime import io as runtime_io
 
 from . import test_reading as base
@@ -866,7 +875,7 @@ class ADoneMergeRequestSettlesTheGoal(base.AClaudeCodeReadingProducer):
 
     def produce(self, record: dict[str, Any], row: dict[str, Any] | None = None) -> dict[str, Any]:
         facts = [base.WORDS_FACT, *ci_read.facts(record, "claude", "s1")]
-        ledger = reading.build_ledger(facts, "claude", "s1")
+        ledger = reading_ledger.build_ledger(facts, "claude", "s1")
         cites = [i + 1 for i, entry in enumerate(ledger) if entry["type"] == ci_read.FACT_TYPE]
         answer = {"line_1": {"result": "consistent", "cites": cites, "detail": ""}}
         assessment, why, _spent = reading.produce(
@@ -888,7 +897,7 @@ class ADoneMergeRequestSettlesTheGoal(base.AClaudeCodeReadingProducer):
         record = read(self.stub)
         assessment = self.produce(record)
         row = assessment["criteria"]["line_1"]
-        self.assertEqual(reading.RESULT_CONSISTENT, row["result"])
+        self.assertEqual(reading_wording.RESULT_CONSISTENT, row["result"])
         self.assertTrue(row["cites"])
         self.assertTrue(all(c.startswith("ci:12:") for c in row["cites"]))
         self.assertIn('"unit-tests" passed on the merge request', self.prompts[0])
@@ -897,26 +906,26 @@ class ADoneMergeRequestSettlesTheGoal(base.AClaudeCodeReadingProducer):
     def test_a_pipeline_still_running_cannot_carry_a_consistent(self) -> None:
         self.stub.set(mr=merge_request(status="running"), jobs=[job("lint", "running")])
         row = self.produce(read(self.stub))["criteria"]["line_1"]
-        self.assertNotEqual(reading.RESULT_CONSISTENT, row["result"])
+        self.assertNotEqual(reading_wording.RESULT_CONSISTENT, row["result"])
 
     def test_a_pipeline_of_another_commit_cannot_carry_a_consistent(self) -> None:
         self.stub.set(mr=merge_request(OTHER_HEAD))
         row = self.produce(read(self.stub))["criteria"]["line_1"]
-        self.assertNotEqual(reading.RESULT_CONSISTENT, row["result"])
+        self.assertNotEqual(reading_wording.RESULT_CONSISTENT, row["result"])
 
     def test_a_pipeline_that_never_ran_the_session_commit_cannot_carry_a_consistent(self) -> None:
         self.stub.set(mr=merge_request(pipeline_sha=OTHER_HEAD))
         row = self.produce(read(self.stub))["criteria"]["line_1"]
-        self.assertNotEqual(reading.RESULT_CONSISTENT, row["result"])
+        self.assertNotEqual(reading_wording.RESULT_CONSISTENT, row["result"])
 
     def test_a_long_dotted_token_in_a_verdict_is_matched_in_linear_time(self) -> None:
         # Measured: a linear match of 40,000 characters took 3 ms, and an unbounded host pattern
         # took 0.18 s at 4,000 characters and grows with the square. At this length a quadratic
         # match runs for many seconds, so a five-second bound tells the two apart on a busy runner.
         started = time.monotonic()
-        self.assertEqual((), reading._verdict_prs("a." * 20_000))
+        self.assertEqual((), goal_verdict._verdict_prs("a." * 20_000))
         self.assertLess(time.monotonic() - started, 5.0)
-        found = reading._verdict_prs(
+        found = goal_verdict._verdict_prs(
             f"green on {MR_URL} and on gitlab.com/g/s/p/-/merge_requests/3"
         )
         self.assertEqual(((REPOSITORY, 12), ("gitlab.com/g/s/p", 3)), found)
@@ -930,14 +939,14 @@ class ADoneMergeRequestSettlesTheGoal(base.AClaudeCodeReadingProducer):
             with self.subTest(reason=reason):
                 row = ci_goal_row(GOAL_TEXT, reason)
                 verdict = cast("Any", self.produce(read(self.stub), row))["goal_verdict"]
-                self.assertEqual(reading.GOAL_VERDICT_AGREES, verdict["check"])
-                self.assertEqual(reading.GOAL_VERDICT_CI, verdict["why"])
+                self.assertEqual(goal_verdict.GOAL_VERDICT_AGREES, verdict["check"])
+                self.assertEqual(goal_verdict.GOAL_VERDICT_CI, verdict["why"])
 
     def test_a_verdict_naming_another_projects_request_does_not_agree(self) -> None:
         other = f"https://{HOST}/acme/gadgets/-/merge_requests/12"
         row = ci_goal_row(GOAL_TEXT, f"the pipeline passed on {other}")
         verdict = cast("Any", self.produce(read(self.stub), row))["goal_verdict"]
-        self.assertNotEqual(reading.GOAL_VERDICT_CI, verdict.get("why"))
+        self.assertNotEqual(goal_verdict.GOAL_VERDICT_CI, verdict.get("why"))
 
 
 class APressOnAnUnconfiguredHostStartsNothing(unittest.TestCase):

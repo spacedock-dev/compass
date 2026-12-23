@@ -23,6 +23,7 @@ from compass_runtime import annotations as annotation_store
 from compass_runtime import (
     history,
     reading,
+    reading_records,
     records,
     terminal_intent,
     terminal_sessions,
@@ -262,7 +263,7 @@ class ASentGoalKeepsItsOwnSourceTest(unittest.TestCase):
             "fact_id": "f1",
             "at": WHEN,
             "source_session": {"harness": "claude", "sid": "s"},
-            reading.WORDS_FIELD: ASKED,
+            reading_records.WORDS_FIELD: ASKED,
         }
         revision = {"goal": ASKED, "goal_source": "first-prompt", "goal_source_at": WHEN}
         self.assertEqual(("f1", ASKED), reading.adopted_prompt(revision, [fact], "claude", "s"))

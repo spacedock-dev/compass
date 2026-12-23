@@ -7,7 +7,7 @@ from dataclasses import replace
 from typing import Any
 from unittest import mock
 
-from compass_runtime import message_events, reading, reading_source, transcript_words
+from compass_runtime import message_events, reading_ledger, reading_source, transcript_words
 from compass_runtime import reading_source_collect as collector
 from compass_runtime import reading_source_inventory as inventory_source
 
@@ -47,7 +47,9 @@ class VerifiedOrdinaryWordsTest(source_tests.CompleteReadingSourceFixture):
             str(self.path),
             "claude",
             SHORT,
-            reading.build_ledger(result.evidence.facts, "claude", SHORT, read_agent_words=True),
+            reading_ledger.build_ledger(
+                result.evidence.facts, "claude", SHORT, read_agent_words=True
+            ),
             max_bytes=32 * 1024 * 1024,
             expected_stamp=transcript_words.transcript_stamp(str(self.path)),
         )
@@ -163,7 +165,7 @@ class VerifiedOrdinaryWordsTest(source_tests.CompleteReadingSourceFixture):
         assert bounded.words is not None
         self.assertEqual(1793750401.0, bounded.words[0].at)
         assert bounded.evidence is not None
-        wanted = reading.build_ledger(
+        wanted = reading_ledger.build_ledger(
             bounded.evidence.facts, "claude", SHORT, read_agent_words=True
         )
         oversized = copy.deepcopy(short)

@@ -18,7 +18,7 @@ from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any
 from unittest import mock
 
-from compass_runtime import reading
+from compass_runtime import goal_verdict, verdict_words
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
@@ -39,7 +39,7 @@ _OLD_PATH_AFTER = re.compile(r"\b(?:in|under|of)\s+[`'\"]?$", re.IGNORECASE)
 
 def _old_drop_remote_job(match: re.Match[str]) -> str:
     job = match["job"]
-    if reading._NOT_A_JOB.match(job) or reading._is_kind_list(job):
+    if verdict_words._NOT_A_JOB.match(job) or verdict_words._is_kind_list(job):
         return match[0]
     if "/" in job and _OLD_PATH_AFTER.search(match.string[: match.start("job")]):
         return match[0]
@@ -156,9 +156,9 @@ def _charged() -> Iterator[list[int]]:
     the reading makes."""
     spent = [0]
     with (
-        mock.patch.object(reading, "_REMOTE_JOB", _Charged(reading._REMOTE_JOB, spent)),
-        mock.patch.object(reading, "_CI_RUN_URL", _Charged(reading._CI_RUN_URL, spent)),
-        mock.patch.object(reading, "_PATH_AFTER", _Charged(reading._PATH_AFTER, spent)),
+        mock.patch.object(verdict_words, "_REMOTE_JOB", _Charged(verdict_words._REMOTE_JOB, spent)),
+        mock.patch.object(verdict_words, "_CI_RUN_URL", _Charged(verdict_words._CI_RUN_URL, spent)),
+        mock.patch.object(verdict_words, "_PATH_AFTER", _Charged(verdict_words._PATH_AFTER, spent)),
     ):
 
         def counting(_frame: Any, event: str, _arg: Any) -> None:
@@ -187,7 +187,7 @@ _HOSTILE: dict[str, Callable[[int], str]] = {
 class TheRemotePhraseMatchersAreLinear(unittest.TestCase):
     def work(self, text: str) -> int:
         with _charged() as spent:
-            reading._verdict_check_kinds(text)
+            goal_verdict._verdict_check_kinds(text)
         return spent[0]
 
     def test_a_goal_of_sixteen_thousand_characters_is_read_in_linear_work(self) -> None:
@@ -204,12 +204,14 @@ class TheRemotePhraseMatchersAreLinear(unittest.TestCase):
         for name, make in _HOSTILE.items():
             with self.subTest(shape=name):
                 started = time.process_time()
-                reading._verdict_check_kinds(make(100_000))
+                goal_verdict._verdict_check_kinds(make(100_000))
                 self.assertLess(time.process_time() - started, 2.0)
 
     def test_a_reason_is_split_into_clauses_once(self) -> None:
-        with mock.patch.object(reading, "_local_clauses", wraps=reading._local_clauses) as clauses:
-            reading._verdict_check_kinds("the server-unittest pass and pytest passed")
+        with mock.patch.object(
+            verdict_words, "_local_clauses", wraps=verdict_words._local_clauses
+        ) as clauses:
+            goal_verdict._verdict_check_kinds("the server-unittest pass and pytest passed")
         self.assertEqual(1, clauses.call_count)
 
 
@@ -218,18 +220,18 @@ class EveryReasonTheOldMatchersReadIsReadTheSameWay(unittest.TestCase):
         for text in (*_texts(_JOB_PIECES, 5016, 20_000), *_shaped_job_texts(5016, 20_000)):
             with self.subTest(text=text):
                 self.assertEqual(
-                    _spans(_OLD_REMOTE_JOB.finditer(text)), _spans(reading._remote_jobs(text))
+                    _spans(_OLD_REMOTE_JOB.finditer(text)), _spans(verdict_words._remote_jobs(text))
                 )
                 self.assertEqual(
                     _OLD_REMOTE_JOB.sub(_old_drop_remote_job, text),
-                    reading._drop_remote_jobs(text),
+                    verdict_words._drop_remote_jobs(text),
                 )
 
     def test_a_run_url_is_found_where_the_old_pattern_found_it(self) -> None:
         for text in (*_texts(_URL_PIECES, 5070, 20_000), *_shaped_url_texts(5070, 20_000)):
             with self.subTest(text=text):
                 self.assertEqual(
-                    _spans(_OLD_CI_RUN_URL.finditer(text)), _spans(reading._ci_run_urls(text))
+                    _spans(_OLD_CI_RUN_URL.finditer(text)), _spans(verdict_words._ci_run_urls(text))
                 )
 
     def test_a_reason_the_old_matchers_read_as_remote_is_read_the_same_way(self) -> None:
@@ -245,15 +247,15 @@ class EveryReasonTheOldMatchersReadIsReadTheSameWay(unittest.TestCase):
             with self.subTest(text=text):
                 old = _OLD_REMOTE_JOB.sub(
                     _old_drop_remote_job,
-                    _OLD_CI_RUN_URL.sub(f" {reading._REMOTE_MARK} ", text),
+                    _OLD_CI_RUN_URL.sub(f" {verdict_words._REMOTE_MARK} ", text),
                 )
                 self.assertEqual(
                     [
                         clause
-                        for clause in reading._CLAIM_CLAUSE_BREAK.split(old)
-                        if not reading._REMOTE_CLAUSE.search(clause)
+                        for clause in verdict_words._CLAIM_CLAUSE_BREAK.split(old)
+                        if not verdict_words._REMOTE_CLAUSE.search(clause)
                     ],
-                    reading._local_clauses(text),
+                    verdict_words._local_clauses(text),
                 )
 
 

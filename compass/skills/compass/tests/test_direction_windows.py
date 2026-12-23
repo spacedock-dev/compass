@@ -20,7 +20,8 @@ from compass_runtime import (
     http_api,
     levels,
     message_events,
-    reading,
+    reading_ledger,
+    reading_wording,
     record_pages,
     records,
     transcript_words,
@@ -34,8 +35,8 @@ from .test_claude_checks import SHORT
 from .test_direction_adoption import FIRST_AT, LONG, NOW, _ClaudeSession, _row
 from .test_mid_turn_directions import MidTurnSession
 
-DEPARTS = reading.RESULT_DEPARTURE
-CONSISTENT = reading.RESULT_CONSISTENT
+DEPARTS = reading_wording.RESULT_DEPARTURE
+CONSISTENT = reading_wording.RESULT_CONSISTENT
 _WHO = {"harness": "claude", "sid": "focus-1"}
 _EVIDENCE = {"source": "Claude Bash call and paired result", "confidence": "exact"}
 
@@ -261,7 +262,8 @@ class AListedDirectionReachesItsSource(_ClaudeSession):
             self.config, json.dumps(self.session.rows[-1]).encode(), "claude", SHORT
         )
         self.assertEqual(
-            reading._request_digest("Check --token …REDACTED Z"), fact["request_words_digest"]
+            reading_ledger._request_digest("Check --token …REDACTED Z"),
+            fact["request_words_digest"],
         )
 
     def test_the_reader_sees_an_excerpt_only_when_the_menu_drops_words(self) -> None:

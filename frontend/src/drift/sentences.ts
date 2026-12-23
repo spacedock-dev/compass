@@ -14,11 +14,11 @@ export const CLAUDE_SETTINGS_LOOK =
 export const DEPARTURE = 'departure';
 export const CONSISTENT = 'consistent with the evidence read';
 export const UNVERIFIABLE = 'not verifiable from available evidence';
-/* `reading.RESULT_UNSUPPORTED`: the claims question's own fourth result, never a departure, and only ever
+/* `reading_wording.RESULT_UNSUPPORTED`: the claims question's own fourth result, never a departure, and only ever
    on the claims row. */
 export const UNSUPPORTED = 'not shown by the record';
 export const NOT_REACHED = 'not reached at this stop';
-/* `reading.RESULT_GOAL_UNCLEAR`: the model read the goal, and the outcome lines if any, before the session
+/* `reading_wording.RESULT_GOAL_UNCLEAR`: the model read the goal, and the outcome lines if any, before the session
    and found no end state to read the work against. The goal row's alone, and it stands in place of a level:
    `levels.REASON_GOAL_UNCLEAR` is the reason the level carries. */
 export const GOAL_UNCLEAR_RESULT = 'goal too vague to analyze against';
@@ -50,7 +50,7 @@ export const CRITERION_KEYS: readonly string[] = [
 ];
 
 /* Which way a Can't tell row leans, when the model said so beside its own `unverifiable`: the producer's
-   `reading.LEAN_TOKENS`. Never a verdict: no level, pill, footer, Steer back or earlier departure reads it, and
+   `reading_records.LEAN_TOKENS`. Never a verdict: no level, pill, footer, Steer back or earlier departure reads it, and
    the words always say low confidence and never the progress words
    ([owner ruling, 2026-12-01](../../../docs/design-reading-a-session.md#owner-ruling-2026-12-01-a-tentative-lean-beside-cant-tell)). */
 export const LEAN_TOKENS: readonly string[] = ['departure', 'consistent'];
@@ -140,7 +140,7 @@ export const NOT_ASKED =
   'This constraint was not put to the reading when it was made, so no verdict on it was asked for.';
 export const VERDICT_STATED =
   "The reading's explanation stated whether the work landed, which is a verdict the evidence read does not license, so its result was withdrawn.";
-/* Not "The check it cited": `reading._evidence_rules` empties the published cites whenever it withdraws a
+/* Not "The check it cited": `reading_rules._evidence_rules` empties the published cites whenever it withdraws a
    verdict, so the page cannot tell a check that does not show the line from a write, or nothing, that was
    cited instead. Owner, 2026-10-14. */
 export const CHECK_DOES_NOT_SHOW_IT =
@@ -159,13 +159,13 @@ export const FAILED_CHECK_UNREAD =
   'A check that failed was not read, because the reading had no room for it, so nothing here says the output is consistent.';
 export const CLAIM_RECORD_UNREAD =
   "Not all of this session's checks were read, so the analysis cannot say the record does not show what the agent said.";
-/* The stored token of an outcome line the producer settled from a recorded write (`reading.WHY_RECORDED_WRITE`).
+/* The stored token of an outcome line the producer settled from a recorded write (`reading_wording.WHY_RECORDED_WRITE`).
    Unlike every other token it is on a verdict that stands, so this sentence is only ever the reason a page that
    does not hold the write it cites gives for withdrawing it. */
 export const RECORDED_WRITE = 'recorded-write';
 export const RECORDED_WRITE_UNHELD =
   'Compass settled this from a file write it recorded, and this page does not hold that entry, so it reads as not verifiable.';
-/* The same for a "don't push" line departed on a passing push the code matched (`reading.WHY_RECORDED_COMMAND`):
+/* The same for a "don't push" line departed on a passing push the code matched (`reading_wording.WHY_RECORDED_COMMAND`):
    the command is the evidence, and a page that does not hold that entry gives this as the reason it withdrew it. */
 export const RECORDED_COMMAND = 'recorded-command';
 export const RECORDED_COMMAND_UNHELD =
@@ -173,7 +173,7 @@ export const RECORDED_COMMAND_UNHELD =
 export const CLAIM_UNCITED =
   "The analysis did not cite the agent's message and, for a contradiction or a match, the entry it compared it with, so it reads as not verifiable.";
 
-/* Why a stored row is `not verifiable`, token to sentence (`reading.WHY_TOKENS`). Consulted only where the
+/* Why a stored row is `not verifiable`, token to sentence (`reading_wording.WHY_TOKENS`). Consulted only where the
    page's own derivation left a `not verifiable` row without a reason: the live rules stay authoritative, and
    a stored reason never overrides a result derived from evidence the page holds. */
 export const LONG_RECONCILIATION_COVERAGE =
@@ -597,7 +597,7 @@ export const READ_SCOPE: Readonly<Record<string, string>> = {
   'last-turn': 'Everything up to the last finished turn.',
   withdrawn: 'The session end this analysis relied on is no longer reported.',
 };
-/* `reading.SCOPE_TEXT_MID_FLIGHT_IDLE`, the stored sentence of a press on an idle Claude Code or Codex session whose
+/* `reading_wording.SCOPE_TEXT_MID_FLIGHT_IDLE`, the stored sentence of a press on an idle Claude Code or Codex session whose
    last turn has no recorded finish (owner, 2026-10-20). Recognised by its words, because its scope token is
    the running session's, and drawn as the reading's own line with the local time of the last entry it read. */
 export const SCOPE_TEXT_IDLE =

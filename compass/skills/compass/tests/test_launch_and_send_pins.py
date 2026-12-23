@@ -47,6 +47,7 @@ from compass_runtime import (
     project_context,
     reading_policy,
     reading_route,
+    reading_wording,
 )
 from compass_runtime import reading as runtime_reading
 from compass_runtime import reading_jobs as runtime_reading_jobs
@@ -422,7 +423,7 @@ class TheJourneyWritesNothingIntoAHarnessStoreTest(_Journey):
             def available(self) -> bool:
                 return True
 
-            unavailable_reason = runtime_reading.WITHHELD_MODEL_UNAVAILABLE
+            unavailable_reason = reading_wording.WITHHELD_MODEL_UNAVAILABLE
 
         stack = contextlib.ExitStack()
         stack.enter_context(mock.patch.object(runtime_reading, "ClaudeReadingModel", Model))

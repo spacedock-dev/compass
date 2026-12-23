@@ -25,9 +25,11 @@ from . import (
     observer,
     quota,
     reach,
-    reading,
+    reading_ledger,
     reading_policy,
     reading_route,
+    reading_slot,
+    reading_wording,
     records,
     row_progress,
     session_outline,
@@ -69,10 +71,10 @@ _BOARD_EXPLANATIONS = {
     "why:browser-unreported": deliveries.BROWSER_LANE_UNREPORTED,
     **{f"why:delivery-{token}": sentence for token, sentence in deliveries.DELIVERY.items()},
     **{
-        f"why:press-{reason}-{acquisition}": reading.withheld_sentence(
+        f"why:press-{reason}-{acquisition}": reading_ledger.withheld_sentence(
             reason, {"harness": "claude", "acquisition": acquisition}
         )
-        for reason in reading.PRESS_WITHHELD
+        for reason in reading_ledger.PRESS_WITHHELD
         for acquisition in ("event", "poll")
     },
 }
@@ -637,13 +639,13 @@ def _withdraw_stale_finality(row: Session, assessment: object) -> None:
     says it finished, is the one claim here a reader cannot check for
     themselves.
     """
-    if not isinstance(assessment, dict) or assessment.get("scope") != reading.SCOPE_FINAL:
+    if not isinstance(assessment, dict) or assessment.get("scope") != reading_wording.SCOPE_FINAL:
         return
     ended = records.norm_epoch(row.get("ended_at"))
     if ended and ended == records.norm_epoch(assessment.get("ended_at_read")):
         return
-    assessment["scope"] = reading.SCOPE_WITHDRAWN
-    assessment["scope_text"] = reading.SCOPE_TEXT[reading.SCOPE_WITHDRAWN]
+    assessment["scope"] = reading_wording.SCOPE_WITHDRAWN
+    assessment["scope_text"] = reading_wording.SCOPE_TEXT[reading_wording.SCOPE_WITHDRAWN]
 
 
 def _identity_is_a_prefix(row: Session) -> bool:
@@ -705,10 +707,10 @@ def _attach_annotations(  # noqa: PLR0913 - collection inputs and independent st
     row too, since collection and reading the store can see different files.
 
     `now` also publishes `reading_eligibility`, the press-time withhold the
-    reading route would answer with (`reading.press_eligibility`). Here and not
+    reading route would answer with (`reading_ledger.press_eligibility`). Here and not
     earlier because it reads `state`, `finished_at` and `ended_at`, which only
     `_apply_overlays` writes, and the entry's revisions, which this pass finds.
-    The stop it rests on is `reading.observed_stop`'s, which also reads the
+    The stop it rests on is `reading_ledger.observed_stop`'s, which also reads the
     collector's `turn_end_at`, so the board, the press and the job read one.
     None leaves the declared None: annotations are off and nothing can be read.
     """
@@ -742,7 +744,7 @@ def _attach_annotations(  # noqa: PLR0913 - collection inputs and independent st
         elif _identity_is_a_prefix(row):
             binding = annotation_store.BINDING_BY_PREFIX
         if now is not None:
-            row["reading_eligibility"] = reading.press_eligibility(
+            row["reading_eligibility"] = reading_ledger.press_eligibility(
                 row,
                 entry["revisions"] if entry else (),
                 now=now,
@@ -1052,7 +1054,7 @@ class Application:
         # collection shows either the job or its outcome, never neither.
         # Sampled after, a job that ended mid-collection was published gone
         # beside the previous outcome and count (the S6 walk, W1).
-        reading_jobs = reading.published_jobs(config)
+        reading_jobs = reading_slot.published_jobs(config)
         # Alongside the dismissal refresh and for its reason: two dashboards can
         # bind on one machine and the file is the record, so a save made in the
         # other is picked up here rather than at the next restart.

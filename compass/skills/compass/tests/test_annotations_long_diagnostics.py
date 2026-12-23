@@ -11,10 +11,10 @@ from unittest import mock
 
 from compass_runtime import annotations as store
 from compass_runtime import (
-    reading,
     reading_long_diagnostics,
     reading_long_inspection,
     reading_policy,
+    reading_wording,
 )
 
 from . import test_annotations_long_receipts as receipt_tests
@@ -142,7 +142,7 @@ class LongDiagnosticStorageTest(unittest.TestCase):
                 self.state,
                 "claude",
                 "s1",
-                reason=reading.WITHHELD_MODEL_FAILED,
+                reason=reading_wording.WITHHELD_MODEL_FAILED,
                 spent=False,
             ),
         )
@@ -172,7 +172,7 @@ class LongDiagnosticStorageTest(unittest.TestCase):
                     self.state,
                     "claude",
                     "s1",
-                    reason=reading.WITHHELD_MODEL_FAILED,
+                    reason=reading_wording.WITHHELD_MODEL_FAILED,
                     spent=True,
                     job_id=f"{ordinal:016x}",
                 ),
@@ -246,7 +246,7 @@ class MeasuredWithheldFinalizationTest(unittest.TestCase):
             self.fixture.config,
             self.fixture.state,
             active=self.fixture.active,
-            reason=reading.WITHHELD_MODEL_FAILED,
+            reason=reading_wording.WITHHELD_MODEL_FAILED,
             now=100,
             long_diagnostic=value,
         )

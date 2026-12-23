@@ -34,7 +34,7 @@ from typing import TYPE_CHECKING, Any
 from unittest import mock
 
 from compass_runtime import annotations as annotation_store
-from compass_runtime import reading as runtime_reading
+from compass_runtime import reading_wording
 from compass_runtime import sessions as runtime_sessions
 from compass_runtime.state import RuntimeState, build_runtime_state
 
@@ -379,7 +379,7 @@ class EveryWriterSharesTheBoundaryTest(_SharedHomeCase):
             self.first,
             "claude",
             SID,
-            reason=next(iter(runtime_reading.WITHHELD)),
+            reason=next(iter(reading_wording.WITHHELD)),
             spent=True,
             job_id="5a4ed0e0f0a1e5",
         )
@@ -522,7 +522,7 @@ class ABusyStoreIsReportedNotWrittenTest(_SharedHomeCase):
                 state,
                 "claude",
                 SID,
-                reason=next(iter(runtime_reading.WITHHELD)),
+                reason=next(iter(reading_wording.WITHHELD)),
                 spent=True,
                 job_id="0a0b0c0d0e0f02",
             ),
@@ -1355,12 +1355,12 @@ def _assessment() -> Any:
         "revision_read": 1,
         "stamp": "read at 10:00",
         "cutoff": "Read 1 of the 1 entry after your words",
-        "scope": runtime_reading.SCOPE_FINAL,
-        "scope_text": runtime_reading.SCOPE_TEXT[runtime_reading.SCOPE_FINAL],
+        "scope": reading_wording.SCOPE_FINAL,
+        "scope_text": reading_wording.SCOPE_TEXT[reading_wording.SCOPE_FINAL],
         "ended_at_read": 99.0,
         "criteria": {
             "goal": {
-                "result": runtime_reading.RESULT_DEPARTURE,
+                "result": reading_wording.RESULT_DEPARTURE,
                 "cites": ("f1",),
                 "detail": "it renamed a different flag",
                 "clause": "Seed",

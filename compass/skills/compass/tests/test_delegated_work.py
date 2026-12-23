@@ -16,7 +16,7 @@ from compass_runtime import (
     levels,
     live_estimate,
     press_checks,
-    reading,
+    reading_ledger,
     records,
     semantic_facts,
 )
@@ -212,7 +212,7 @@ class DelegatedWorkLaunchFacts(ClaudeChecksTestCase):
             source, "background_launch", "tool_report", ""
         )
         self.assertEqual(
-            (), reading.build_ledger([fact], "claude", self.path.stem[:8], tool_output={})
+            (), reading_ledger.build_ledger([fact], "claude", self.path.stem[:8], tool_output={})
         )
 
     def test_agent_notification_result_is_terminal_without_status(self) -> None:
