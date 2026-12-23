@@ -458,6 +458,9 @@ def _word_bodies(
     return added
 
 
+_ROUTE_PART = re.compile(r"[\w-]++", re.ASCII)
+
+
 def _pasted_echoes(value: str, *, earlier: bool) -> Iterable[tuple[str, str]]:
     if "\\" in value:
         decoded = value
@@ -494,6 +497,11 @@ def _pasted_echoes(value: str, *, earlier: bool) -> Iterable[tuple[str, str]]:
             else re.split("/webhooks/", path, maxsplit=1, flags=re.IGNORECASE)[-1].split("/")
         )
         components.extend(field.partition("=")[2] for field in query.split("&"))
+        if not earlier:
+            # Any closing mark can follow the route. Its own parts are plain
+            # words, which can themselves end in a hyphen or underscore.
+            parts = [run[0] for part in components if (run := _ROUTE_PART.match(part))]
+            components += parts + [part.rstrip("_-") for part in parts]
         yield from ((part, _SECRET_MARKER) for part in components if len(part) >= 6)
 
 
@@ -534,6 +542,17 @@ def _pasted_words(
         found.extend(span for span in _redaction_spans(text, joined_words=True) if span.contextual)
     found.extend(added)
     _project_words(text, words, masked, inner, found, echo=echo, earlier=result.is_earlier)
+
+
+_OWED = re.compile(r"(?:-[^\s=,]*+)?(?:,?=|=,)")
+
+
+def _owed_argument(words: list[str], i: int, left: int) -> bool:
+    """Whether a mask at this offset covers the start of a flag's argument, so
+    a line break in the word is still inside the quotes a shell removed."""
+    if left:
+        return words[i].startswith(("--", "-p"))
+    return i > 0 and _OWED.fullmatch(words[i - 1]) is not None
 
 
 def _pasted_matches(text: str) -> Iterable[_SecretSpan]:
@@ -597,10 +616,8 @@ def _project_words(
                         words[i][right] in " \t"
                         or (
                             not earlier
-                            and not left
-                            and words[i][right] in "\r\n"
-                            and i
-                            and words[i - 1] in (",=", "=")
+                            and _MASK_PROSE_LINE_BREAK.match(words[i], right)
+                            and _owed_argument(words, i, left)
                         )
                     )
                     and (not left or words[i].startswith(("--", "-p", ",", "=")))

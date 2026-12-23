@@ -213,6 +213,141 @@ _PASTE_TOKEN = re.compile(
 _INTRO = re.compile(r"""(?:^|[\s](?:run|use)|[.!?]\s|(?<!-)[-*+•:\x60('"\n])\s*$""", re.IGNORECASE)
 
 
+# The second reading finds a prompt, a bullet or another mark, then words that
+# do nothing but start the client: `sudo -E`, `docker exec -it c`.
+_PATH_PART = r"""[^\s`'"(:;|&<>=,/\\]"""
+_CLIENT_PATH = re.compile(
+    rf"""(?:(?<![^\s`'"(:])(?:[A-Za-z]:)?{_PATH_PART}*+[/\\](?:{_PATH_PART}++[/\\])*+)?$"""
+)
+# A price or a share can end in the same character, so a prompt glued to a word
+# needs the `@`, `~`, `:` or path a shell puts there (`me@host:~$`).
+_PROMPT = (
+    r"""(?:(?<![^\s`(])|(?<=[\s(]['"]))(?:(?:(?<!\d\s)%|[$#>])(?=[\s\w./~]|$)"""
+    r"""|(?:[\u276f\u279c\u2717\u00bb\u203a\u03bb]|>{2,3}"""
+    r"""|(?:ba|z|da|k)?sh-[\d.]++[$#%]|PS>|git:\([^\s()]*+\)"""
+    r"""|(?!/>)(?=[^\s<]*[@~:\])/\\])[^\s<`'"(]++(?<=[$%#>]))(?=\s))"""
+)
+_LAUNCH_MARK = re.compile(
+    rf"""(?P<prompt>{_PROMPT})|['"`(:;|&{_BREAK_CHARS}]|[.!?](?=\s)"""
+    r"""|(?<![^\s`'"(])(?:[*+\u2022\u2013\u2014-]|\d{1,3}[.)])(?=\s)"""
+    r"""|(?<!\S)(?P<run>(?i:run|use))(?=\s)"""
+)
+_LAUNCH_WORD = re.compile(r"""(?:[^\s'"]++|"[^"]*+"?|'[^']*+'?)++""")
+_LAUNCH_ASSIGNMENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*=")
+_OPEN_QUOTE = re.compile(r"""(?<![^\s`(\[=])(['"])""")
+# Each launcher: how many words of its own precede the command (a host, a
+# container, a duration), and the options known to take no value. A word after
+# any other option may be that option's value.
+_LAUNCHERS: Final[dict[str, tuple[int, frozenset[str]]]] = {
+    name: (own, frozenset(plain.split()))
+    for names, own, plain in (
+        ("builtin command exec nohup setsid caffeinate rtk xargs nice ionice stdbuf", 0, ""),
+        ("strace npx bunx uvx", 0, ""),
+        (
+            "sudo doas",
+            0,
+            """-A -b -E -H -i -k -K -n -P -s -S --askpass --background --login
+            --non-interactive --preserve-env --set-home --shell --stdin""",
+        ),
+        ("env", 0, "- -i -0 -v --ignore-environment --null --debug"),
+        ("time", 0, "-p -v -l -a --portability --verbose"),
+        ("watch", 0, "-d -t -b -e -g -c -x"),
+        ("timeout", 1, "-v --foreground --preserve-status --verbose"),
+        ("ssh", 1, "-4 -6 -A -a -C -f -G -K -k -N -n -q -T -t -tt -v -X -x -Y -y"),
+        ("chroot gosu su-exec", 1, ""),
+    )
+    for name in names.split()
+}
+_CONTAINER_LAUNCHERS = frozenset(
+    {"docker", "podman", "nerdctl", "kubectl", "oc", "docker-compose", "podman-compose"}
+)
+_CONTAINER_FLAGS = frozenset(
+    {"-i", "-t", "-d", "-it", "-ti", "-dit", "-itd", "--interactive", "--tty", "--detach"}
+    | {"--rm", "--init", "--privileged"}
+)
+
+
+def _starts_launch(raw: str) -> bool:
+    word = raw.strip("'\"")
+    name = word.rpartition("/")[2]
+    return (
+        name in _LAUNCHERS
+        or name in _CONTAINER_LAUNCHERS
+        or name in _MASK_RUNNERS
+        or name.lower() in ("run", "use", "\\")
+        or _LAUNCH_ASSIGNMENT.match(word) is not None
+    )
+
+
+def _launches(words: list[str]) -> bool:
+    """Whether these words do nothing but start the program after them."""
+    verbs: tuple[str, ...] = ()
+    plain: frozenset[str] = frozenset()
+    own = guessed = 0
+    launched = value = False
+    for raw in words:
+        word = raw.strip("'\"")
+        name = word.rpartition("/")[2]
+        if word == "\\":
+            continue
+        if launched and word.startswith("-"):
+            value = word not in plain and word != "--" and "=" not in word
+            continue
+        if verbs and (word in verbs or not value):
+            if word in verbs:
+                own, guessed = int(plain is _CONTAINER_FLAGS), 0
+                verbs = ()
+            elif word not in ("compose", "container"):
+                return False
+        elif name in _LAUNCHERS:
+            own, plain = _LAUNCHERS[name]
+            guessed = 0
+        elif name in _CONTAINER_LAUNCHERS:
+            verbs, plain = ("exec", "run"), _CONTAINER_FLAGS
+        elif verb := _MASK_RUNNERS.get(name):
+            verbs, plain = (verb,), frozenset()
+        elif value:
+            guessed += 1
+        elif not _LAUNCH_ASSIGNMENT.match(word):
+            if not own:
+                return False
+            own -= 1
+        launched, value = True, False
+    # A guessed value may have been the launcher's own word instead.
+    return not verbs and own <= guessed
+
+
+def _launch_quote(line: str) -> str | None:
+    """The quote still open around a launched client, "" for none, or None
+    when nothing at the end of this line launches one."""
+    path = _CLIENT_PATH.search(line)
+    body = line[: path.start()] if path else line
+    glued = body[-1:].strip() != ""
+    for mark in reversed(list(_LAUNCH_MARK.finditer(body))):
+        if glued and mark.end() < len(body):
+            return None
+        # Most marks precede ordinary words. Splitting all of those again for
+        # each mark made a line of quoted operands several times slower.
+        first = _LAUNCH_WORD.search(body, mark.end())
+        if first and mark[0] != "\u279c" and not _starts_launch(first[0]):
+            continue
+        words = _LAUNCH_WORD.findall(body, mark.end())
+        if words and words[0].lower() in ("run", "use"):
+            del words[0]
+        # An option may take the word `run` itself (`grep -e Run`).
+        if mark["run"] and re.search(r"(?:^|\s)--?\w", body[: mark.start()]):
+            continue
+        # The directory after a themed prompt's arrow is not a launcher.
+        if _launches(words) or (mark[0] == "\u279c" and _launches(words[1:])):
+            at = 0
+            while quote := _OPEN_QUOTE.search(body, at):
+                at = body.find(quote[1], quote.end()) + 1
+                if not at:
+                    return quote[1]
+            return ""
+    return None
+
+
 def _introduced(prefix: str) -> str | None:
     """How the prefix introduces a client: "" for the original reading, the
     opening quote for a quoted launcher, or None when it does not."""
@@ -233,40 +368,95 @@ def _introduced(prefix: str) -> str | None:
     return launcher[0][0] if launcher[0][0] in "'\"" else ""
 
 
-def _pasted_logins(text: str, *, split: bool = False) -> Iterator[_SecretSpan]:
+# A host, a username or another option's value can itself name a client.
+_CLIENT_VALUE = re.compile(
+    r"""\s--?[\w-]++(?:[ \t]*+=[ \t]*+|(?:[ \t]|\\\r?\n)++)(?:[^\s'"]*[/:@=])?$"""
+)
+_REST_OF_QUOTE = {q: re.compile(rf"[^{q}\r\n]*+(?P<close>{q}?)") for q in "'\""}
+
+
+def _login_end(text: str, starts: list[re.Match[str]], number: int, *, chain: bool) -> int:
+    """The index of the first later client that is not part of this command."""
+    stop = number + 1
+    while stop < len(starts):
+        at = starts[stop].start()
+        if text[at - 1] in "'\"" and (quoted := _PASTE_TOKEN.match(text, at - 1)):
+            # A quoted value may open on a client name. An unclosed quote
+            # holds the rest of its line, as it does without one.
+            while stop < len(starts) and starts[stop].start() < quoted.end():
+                stop += 1
+        elif chain and _CLIENT_VALUE.search(text[starts[stop - 1].end() : at]):
+            stop += 1
+        else:
+            break
+        if not chain:
+            break
+    return stop
+
+
+_PUNCTUATED = re.compile(r"\S++")
+_ESCAPED_QUOTE = re.compile(r"""\\++['"]""")
+# The joined view spells the ellipsis with three dots.
+_MASKED = re.compile(re.escape(_SECRET_MARKER).replace("\u2026", r"(?:\u2026|\.{3})"))
+
+
+def _login_forms(text: str, first: int, last: int) -> Iterator[_SecretSpan]:
+    yield _secret_span(first, last, _SECRET_MARKER, contextual=True)
+    # The quotes a nested shell reads are not part of the value either.
+    if escaped := _ESCAPED_QUOTE.match(text, first, last):
+        end = escaped.end() + len(text[escaped.end() : last].rstrip("\\'\""))
+        if end > escaped.end():
+            yield _secret_span(escaped.end(), end, _SECRET_MARKER, contextual=True)
+    # An echo can leave off the punctuation after a value, or after one word
+    # of a quoted value. Short words would scrub ordinary output.
+    for word in _PUNCTUATED.finditer(text, first, last):
+        bare = word.start() + len(word[0].rstrip(".,;:!?)`"))
+        if bare == word.end():
+            continue
+        if word.end() == last and bare > first:
+            yield _secret_span(first, bare, _SECRET_MARKER, contextual=True)
+        if word.start() > first and bare - word.start() >= 6:
+            yield _secret_span(word.start(), bare, _SECRET_MARKER, contextual=True)
+
+
+def _pasted_logins(
+    text: str, *, split: bool = False, launched: bool = True
+) -> Iterator[_SecretSpan]:
+    """Without `launched`, only the logins the output cutoff has always counted.
+    Counting a newer one there would pull clipped text back into view."""
     if not any(flag in text for flag in _LOGIN_FLAGS):
         return
     starts = list(_LOGIN_START.finditer(text))
     through = 0
     for number, program in enumerate(starts):
         at = program.start()
-        prefix = text[max(0, at - 64) : at]
-        quote = _introduced(prefix)
+        quote = _introduced(text[max(0, at - 64) : at])
+        around = None
+        if quote is None and launched:
+            line = text[at - 256 : at] if at > 256 else "\n" + text[:at]
+            quote = around = _launch_quote(line)
         # A flattened argv no longer distinguishes an operand from the
-        # next program. Only add the starts the text pass could not see.
-        if (quote is not None) == split:
+        # next program. Only add the starts the text pass could not see,
+        # and read past the quote that bounds a launcher there.
+        if split and around:
+            quote = ""
+        elif (quote is not None) == split:
             continue
-        # A host or username can name another client. Still check
-        # each such name independently, but extend only the first
-        # command across the run so no suffix is read repeatedly.
-        stop = number + 1
-        if number >= through:
-            while stop < len(starts) and re.search(
-                r"\s(?:-h|-u|--host|--user|--username)[ \t]+$",
-                text[starts[stop - 1].end() : starts[stop].start()],
-            ):
-                stop += 1
+        # Still check each client named by a value independently, but
+        # extend only the first command across the run so no suffix is
+        # read repeatedly.
+        chain = launched and number >= through
+        stop = _login_end(text, starts, number, chain=chain)
+        if chain:
             through = stop
         end = starts[stop].start() if stop < len(starts) else len(text)
-        if stop < len(starts) and text[end - 1] in "'\"":
-            # A leading client name would leave an empty quoted value.
-            quoted = _PASTE_TOKEN.match(text, end - 1)
-            if quoted and quoted[0][-1] == text[end - 1]:
-                end = quoted.end()
-        if quote and (closing := text.find(quote, program.end(), end)) >= 0:
+        # Only these readings can meet a mask an older pass left behind.
+        inner = starts[stop - 1].start()
+        newer = around is not None or (inner > at and "=" in text[inner - 2 : inner])
+        if quote and (closing := re.compile(r"(?<!\\)" + quote).search(text, program.end(), end)):
             # A quoted launcher, such as a search pattern, ends at its
             # own closing quote. Words after it belong to the outer command.
-            end = closing
+            end = closing.start()
         words = [program[0]]
         offsets = [at]
         for token in _PASTE_TOKEN.finditer(text, program.end(), end):
@@ -281,23 +471,35 @@ def _pasted_logins(text: str, *, split: bool = False) -> Iterator[_SecretSpan]:
             last = offsets[index] + len(words[index])
             while first < last and text[first] in "='\"":
                 first += 1
-            if first < last:
-                yield _secret_span(first, last, _SECRET_MARKER, contextual=True)
-                # Keep the old short alias as well. The closing quote
-                # can fall after a client name inside the same operand.
-                if text[first - 1] in "'\"":
-                    quote = text[first - 1]
-                    rest = re.compile("[^" + quote + "\\r\\n]*+" + quote).match(text, first)
-                    if rest and rest.end() - 1 > last:
-                        yield _secret_span(first, rest.end() - 1, _SECRET_MARKER, contextual=True)
-                if text[last - 1] == "." and last - first > 1:
-                    yield _secret_span(first, last - 1, _SECRET_MARKER, contextual=True)
+            if first >= last:
+                continue
+            mark = text[first - 1]
+            rest = _REST_OF_QUOTE[mark].match(text, first) if mark in "'\"" else None
+            # A mask already in place can cover its closing quote. The words
+            # after it are not the value.
+            marked = rest and not rest["close"] and _MASKED.match(text, first)
+            if marked and newer:
+                continue
+            yield from _login_forms(text, first, last)
+            # Keep the old short alias as well. The closing quote can fall
+            # after a client name inside the same operand, or be missing. An
+            # empty pair before the value opens nothing.
+            if (
+                launched
+                and rest
+                and not marked
+                and rest.start("close") > last
+                and (rest["close"] or text[first - 2] != mark)
+            ):
+                yield from _login_forms(text, first, rest.start("close"))
 
 
-def _additional_matches(text: str, *, pasted: bool = True) -> Iterator[_SecretSpan]:
+def _additional_matches(
+    text: str, *, pasted: bool = True, launched: bool = True
+) -> Iterator[_SecretSpan]:
     yield from _command_spans(text)
     if pasted:
-        yield from _pasted_logins(text)
+        yield from _pasted_logins(text, launched=launched)
     if "--" not in text or not _FLAG_HINT.search(text):
         return
     through = bare_end = 0

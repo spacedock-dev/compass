@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from typing import TYPE_CHECKING
 
 from .flags import (
     _ADDITIONAL_FLAG,
@@ -37,6 +38,9 @@ from .view import (
     _markup_spans,
 )
 
+if TYPE_CHECKING:
+    from collections.abc import Iterator
+
 _FORM_SEPARATOR = re.compile(rf"{_AUTH_NAME}:([ +]*+)[\w.-]++([ +]++)")
 
 
@@ -49,6 +53,7 @@ _LEX_OPEN = re.compile(
 )
 _LEX_JOIN = re.compile(r"[ \t\n=,]++")
 _SGR = re.compile(r"\[[0-9;]*+m")
+_NEXT_SGR = re.compile(r"[ \t]*+(?P<sgr>\[[0-9;]*+m)")
 _LEX_STOP = re.compile(r"""[\s"'\x60,;&)|]""")
 _ODD_JOIN = re.compile(rf"[{_ODD_BREAK}]")
 _LEX_QUOTE_END = {q: re.compile("[" + q + "\n]") for q in "'\""}
@@ -108,20 +113,28 @@ def _after_extra_equals(
     return first
 
 
+def _ends_in_escape(raw: str) -> bool:
+    """Whether the source ends in ESC, in any spelling the view decodes."""
+    source = _CueView(raw)
+    for _ in range(2):
+        source.replace(_cue_escapes(source.text))
+    return source.text.endswith("\x1b")
+
+
 def _colour_end(view: _CueView, at: int, gap: str, *, short: bool) -> int:
     colour = _SGR.match(view.text, at)
     if not colour or (short and colour[0] != "[0m"):
         return at
-    if not gap.endswith("\x1b") and not any(
-        end == len(gap) and ch == "\x1b" for _, end, ch in _cue_escapes(gap)
-    ):
+    if not _ends_in_escape(gap):
         return at
-    # Adjacent SGRs each need their own escape in the source.
+    # Adjacent SGRs each need their own escape in the source, spelled the way
+    # the first may be. Only blanks and invisible characters can precede it.
     end = colour.end()
-    while more := _SGR.match(view.text, end):
+    while more := _NEXT_SGR.match(view.text, end):
+        first = more.start("sgr")
         left = view.interval(end - 1, end)[1]
-        right = view.interval(end, end + 1)[0]
-        if view.raw[left:right] != "\x1b":
+        right = view.interval(first, first + 1)[0]
+        if not _ends_in_escape(view.raw[left:right]):
             break
         end = more.end()
     join = _LEX_JOIN.match(view.text, end)
@@ -383,15 +396,19 @@ def _assignment_runs(
     _join_echoes(view, runs, found, inner)
 
 
+def _view_logins(
+    view: _CueView, inner: list[tuple[str, str]] | None, *, offset: int = 0
+) -> Iterator[_SecretSpan]:
+    for span in _pasted_logins(view.text) if view.layers else ():
+        first, last = view.interval(span.body_first, span.body_last)
+        yield _secret_span(offset + first, offset + last, _SECRET_MARKER, contextual=True)
+        if inner is not None:
+            inner.append((view.before_fold(span.body_first, span.body_last), _SECRET_MARKER))
+
+
 def _lex(view: _CueView, inner: list[tuple[str, str]] | None) -> list[_SecretSpan]:
     text = view.text
-    found: list[_SecretSpan] = []
-    if view.layers:
-        for span in _pasted_logins(text):
-            first, last = view.interval(span.body_first, span.body_last)
-            found.append(_secret_span(first, last, _SECRET_MARKER, contextual=True))
-            if inner is not None:
-                inner.append((view.before_fold(span.body_first, span.body_last), _SECRET_MARKER))
+    found = list(_view_logins(view, inner))
     # First and adjacent starts suffice for a run of nested flags. Never
     # materialize each remaining suffix just to register a bare echo.
     runs: dict[int, list[tuple[int, int]]] = {}

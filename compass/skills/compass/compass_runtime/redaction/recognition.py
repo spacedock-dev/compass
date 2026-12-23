@@ -23,6 +23,7 @@ from .lexer import (
     _assignment_runs,
     _join_echoes,
     _lex,
+    _view_logins,
 )
 from .patterns import (
     _AUTH_BASIC,
@@ -158,6 +159,8 @@ def _cue_matches(
     for first, last in view.events():
         if text[first] == "<":
             attribute = _cue_view(text[first:last], tags=False)
+            if joined is not None:
+                joined.extend(_view_logins(attribute, aliases, offset=first))
             found.extend(
                 _secret_span(
                     first + s.body_first, first + s.body_last, _SECRET_MARKER, contextual=True
@@ -280,7 +283,7 @@ def _discover_cues(
         plain = "".join(chars)
     if mixed_form or _new_cue(view) or "aws_secret_access_key" in plain.lower():
         matches = _secret_matches(plain, source_slice=view) if _needs_secret_scan(plain) else []
-        matches.extend(_additional_matches(plain))
+        matches.extend(_additional_matches(plain, launched=False))
         matches.extend(_curl_secret_matches(plain, source_slice=view))
     else:
         matches = list(_decoded_requests(plain))
