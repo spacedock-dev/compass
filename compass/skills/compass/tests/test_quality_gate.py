@@ -612,6 +612,11 @@ class RedactionRunsTest(unittest.TestCase):
             nightly["if"],
         )
         self.assertEqual("${{ github.run_id }}", nightly["env"]["SEED"])
+        self.assertEqual(command + ' --seed "$SEED"', nightly["run"])
+        every = next(step for step in floor if beside in step.get("run", ""))
         self.assertEqual(
-            [command + ' --seed "$SEED"', beside + ' --seed "$SEED"'], nightly["run"].splitlines()
+            "github.event_name == 'schedule' && matrix.suite == 'scripts' && matrix.shard == 2",
+            every["if"],
         )
+        self.assertEqual("${{ github.run_id }}", every["env"]["SEED"])
+        self.assertEqual(beside + ' --seed "$SEED"', every["run"])
