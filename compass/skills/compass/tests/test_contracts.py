@@ -2940,6 +2940,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
         # `records`, so a masking rule has one path to each of them.
         "compass_runtime.link_hosts": {"compass_runtime.redaction"},
         "compass_runtime.command_reads": {
+            "compass_runtime.redaction",
             "compass_runtime.redaction.programs",
         },
         "compass_runtime.harness_prompts": {"compass_runtime.redaction"},

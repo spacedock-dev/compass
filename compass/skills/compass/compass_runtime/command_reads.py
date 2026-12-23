@@ -7,12 +7,8 @@ import re
 import shlex
 from typing import TYPE_CHECKING, Any, Final, NamedTuple
 
-from .redaction.programs import (
-    _LISTED_WRAPPERS,
-    _RUNNER_VALUE_OPTIONS,
-    _after_options,
-    _after_timeout,
-)
+from .redaction import programs
+from .redaction.programs import _LISTED_WRAPPERS, _RUNNER_VALUE_OPTIONS
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
@@ -92,13 +88,15 @@ def strip_wrappers(
             # Count every launcher, but keep the exact listed suffix for matching.
             if not listed and match_suffix is None:
                 match_suffix = StrippedCommand(words, rtk, depth, assignments=tuple(assignments))
-            words = words[_after_options(words, 1, _LISTED_WRAPPERS[program]) :]
+            words = words[programs._after_options(words, 1, _LISTED_WRAPPERS[program]) :]  # noqa: SLF001
         elif [program, *words[1:2]] in _WRAPPER_PAIRS:
             words = words[
-                _after_options(words, 2, _RUNNER_VALUE_OPTIONS.get(program, frozenset())) :
+                programs._after_options(  # noqa: SLF001
+                    words, 2, _RUNNER_VALUE_OPTIONS.get(program, frozenset())
+                ) :
             ]
         elif program in ("npx", "bunx"):
-            words = words[_after_options(words, 1, _RUNNER_VALUE_OPTIONS[program]) :]
+            words = words[programs._after_options(words, 1, _RUNNER_VALUE_OPTIONS[program]) :]  # noqa: SLF001
         elif shorthand and shorthand(words):
             words = words[1:]
         elif program == "env":
@@ -107,7 +105,7 @@ def strip_wrappers(
                 break
             words = command
         elif program == "timeout":
-            words = words[_after_timeout(words, 1) :]
+            words = words[programs._after_timeout(words, 1) :]  # noqa: SLF001
         else:
             break
         depth += 1

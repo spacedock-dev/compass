@@ -8,12 +8,14 @@ from bisect import bisect_left
 from functools import cache, lru_cache
 from typing import TYPE_CHECKING, Final
 
-from .patterns import _BREAK_CHARS, _SECRET_MARKER, _alternatives
-from .programs import _CONTROL_SUFFIX, _LOGIN_RULES, _MASK_RUNNERS, _after_options, _program
-from .spans import _secret_span, _SecretSpan
+from . import patterns, programs, spans
+from .patterns import _BREAK_CHARS, _SECRET_MARKER
+from .programs import _CONTROL_SUFFIX, _LOGIN_RULES, _MASK_RUNNERS
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
+
+    from .spans import _SecretSpan
 
 
 _LOGIN_FLAGS = tuple(sorted({name for row in _LOGIN_RULES.values() for name in row.names}))
@@ -28,7 +30,7 @@ _DOCKER_RUN_VALUES = frozenset({"--name", "--env", "-e", "--user", "-u", "-p", "
 
 
 def _login_program(words: list[str]) -> tuple[str, int]:
-    start = _program(words, login=True)
+    start = programs._program(words, login=True)  # noqa: SLF001
     # An operand named after a client is not itself a command. Accept
     # explicit introductions, stopping at the first option.
     if start < len(words) and os.path.basename(words[start]) not in _LOGIN_RULES:
@@ -42,10 +44,10 @@ def _login_program(words: list[str]) -> tuple[str, int]:
     program = os.path.basename(words[start])
     at = start + 1
     if program == "docker":
-        at = _after_options(words, at, _DOCKER_GLOBAL_VALUES)
+        at = programs._after_options(words, at, _DOCKER_GLOBAL_VALUES)  # noqa: SLF001
         if at < len(words) and words[at] in ("exec", "run"):
             # Skip the container or image before considering its child.
-            start = _after_options(words, at + 1, _DOCKER_RUN_VALUES) + 1
+            start = programs._after_options(words, at + 1, _DOCKER_RUN_VALUES) + 1  # noqa: SLF001
             if start >= len(words):
                 return "", len(words)
             program = os.path.basename(words[start])
@@ -115,7 +117,7 @@ def _command_spans(text: str) -> Iterator[_SecretSpan]:
             if text[first] in "'\"":
                 first += 1
             if first < last:
-                yield _secret_span(first, last, _SECRET_MARKER, contextual=True)
+                yield spans._secret_span(first, last, _SECRET_MARKER, contextual=True)  # noqa: SLF001
 
     for token in _COMMAND_TOKEN.finditer(text):
         if token[0] in _COMMAND_ENDS:
@@ -131,7 +133,7 @@ def _command_spans(text: str) -> Iterator[_SecretSpan]:
 
 # A prose apostrophe is not a shell quote. Read possible command starts
 # independently of the quoted tokenizer. Adjacent starts bound each scan.
-_LOGIN_START = re.compile(rf"(?<![\w.-])(?:{_alternatives(_LOGIN_RULES)})(?=\s)")
+_LOGIN_START = re.compile(rf"(?<![\w.-])(?:{patterns._alternatives(_LOGIN_RULES)})(?=\s)")  # noqa: SLF001
 _PASTE_TOKEN = re.compile(
     r"""\\(?:\r?\n|[ \t]++)|[;|&\r\n`)]"""
     r"""|"[^"\r\n]*+"?|'[^'\r\n]*+'?|[^\s;|&`)]++"""
@@ -461,20 +463,20 @@ _MASKED = re.compile(re.escape(_SECRET_MARKER).replace("\u2026", r"(?:\u2026|\.{
 
 
 def _login_forms(text: str, first: int, last: int, *, launched: bool) -> Iterator[_SecretSpan]:
-    yield _secret_span(first, last, _SECRET_MARKER, contextual=True)
+    yield spans._secret_span(first, last, _SECRET_MARKER, contextual=True)  # noqa: SLF001
     if not launched:
         if text[last - 1] == "." and last - first > 1:
-            yield _secret_span(first, last - 1, _SECRET_MARKER, contextual=True)
+            yield spans._secret_span(first, last - 1, _SECRET_MARKER, contextual=True)  # noqa: SLF001
         return
     # The quotes a nested shell reads are not part of the value either.
     if escaped := _ESCAPED_QUOTE.match(text, first, last):
         end = escaped.end() + len(text[escaped.end() : last].rstrip("\\'\""))
         if end > escaped.end():
-            yield _secret_span(escaped.end(), end, _SECRET_MARKER, contextual=True)
+            yield spans._secret_span(escaped.end(), end, _SECRET_MARKER, contextual=True)  # noqa: SLF001
     # A value three shells deep is followed by each one's closing quote.
     bare = first + len(text[first:last].rstrip("\\'\""))
     if first < bare < last and "\\" in text[bare:last]:
-        yield _secret_span(first, bare, _SECRET_MARKER, contextual=True)
+        yield spans._secret_span(first, bare, _SECRET_MARKER, contextual=True)  # noqa: SLF001
     # An echo can leave off the punctuation after a value, or after one word
     # of a quoted value. Short words would scrub ordinary output.
     for word in _PUNCTUATED.finditer(text, first, last):
@@ -482,9 +484,9 @@ def _login_forms(text: str, first: int, last: int, *, launched: bool) -> Iterato
         if bare == word.end():
             continue
         if word.end() == last and bare > first:
-            yield _secret_span(first, bare, _SECRET_MARKER, contextual=True)
+            yield spans._secret_span(first, bare, _SECRET_MARKER, contextual=True)  # noqa: SLF001
         if word.start() > first and bare - word.start() >= 6:
-            yield _secret_span(word.start(), bare, _SECRET_MARKER, contextual=True)
+            yield spans._secret_span(word.start(), bare, _SECRET_MARKER, contextual=True)  # noqa: SLF001
 
 
 def _pasted_logins(

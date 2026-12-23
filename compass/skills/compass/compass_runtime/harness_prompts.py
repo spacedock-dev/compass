@@ -655,7 +655,7 @@ def harness_control(rendered: str | None) -> bool:
     commands are untouched either way; `prompt_title` renders those as
     `/code-review 1287 with fresh eyes`, which never matches here.
 
-    Lives in `records` rather than in any caller because three surfaces publish
+    Lives in `harness_prompts` rather than in any caller because three surfaces publish
     the same reading of the same directive: `observer.py` picks a session goal,
     `transcripts.states_work` picks the instruction line beneath a session
     title, and `transcripts.command_direction` decides whether a command is a
