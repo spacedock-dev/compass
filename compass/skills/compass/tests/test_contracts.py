@@ -1318,6 +1318,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.reading_records",
             "compass_runtime.reading_slot",
             "compass_runtime.reading_wording",
+            "compass_runtime.guarded_model",
         },
         # The CLI is the assembly point, so it may import any runtime module.
         "compass_runtime.cli": {
@@ -1370,6 +1371,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
             # Startup asks the cut producer to remove abandoned private copies.
             "compass_runtime.frozen_facts",
             "compass_runtime.harness_registry",
+            "compass_runtime.lane_permission",
         },
         # What `server.py` runs. `cli` is a function-local import by design: a short operation
         # must not load it (R-1). The walk counts that edge, so it is listed.
@@ -1788,6 +1790,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.reading_wording",
             "compass_runtime.recorded_departures",
             "compass_runtime.reading_verdict",
+            "compass_runtime.guarded_model",
         },
         "compass_runtime.reading_map_series": {
             "compass_runtime.analyze_diagnostics",
@@ -1798,6 +1801,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.reading_passes",
             "compass_runtime.reading_policy",
             "compass_runtime.reading_records",
+            "compass_runtime.guarded_model",
         },
         "compass_runtime.reading_map_call": {
             "compass_runtime.analyze_diagnostics",
@@ -1807,6 +1811,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.reading_policy",
             "compass_runtime.reading_records",
             "compass_runtime.reading_prompt",
+            "compass_runtime.guarded_model",
         },
         "compass_runtime.reading_maps": {
             "compass_runtime.reading_pass_context",
@@ -1911,6 +1916,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.reading_route",
             "compass_runtime.supervise",
             "compass_runtime.reading_slot",
+            "compass_runtime.guarded_model",
         },
         "compass_runtime.reading_long_history": {
             "compass_runtime.config",
@@ -1996,6 +2002,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.supervise",
             "compass_runtime.reading_records",
             "compass_runtime.reading_slot",
+            "compass_runtime.guarded_model",
         },
         "compass_runtime.reading_long_admission": {
             "compass_runtime.aggregate",
@@ -2032,7 +2039,6 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.reading_map_series",
             "compass_runtime.reading_native",
             "compass_runtime.reading_passes",
-            "compass_runtime.reading_policy",
             "compass_runtime.reading_preparation",
             "compass_runtime.reading_source_collect",
             "compass_runtime.reading_source_inventory",
@@ -2040,6 +2046,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.reading_records",
             "compass_runtime.reading_slot",
             "compass_runtime.reading_wording",
+            "compass_runtime.guarded_model",
         },
         "compass_runtime.reading_preparation": {
             "compass_runtime.reading_pass_types",
@@ -2143,7 +2150,6 @@ class RuntimeImportGraphTest(unittest.TestCase):
         # optional SQLite loading, and the runner says whether Compass is
         # stopping. It reaches no session or model producer.
         "compass_runtime.reading_policy": {
-            "compass_runtime.analyze_diagnostics",
             "compass_runtime.reading_long_jobs",
             "compass_runtime.config",
             "compass_runtime.io",
@@ -2257,6 +2263,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.transcripts",
             "compass_runtime.redaction",
             "compass_runtime.harness_prompts",
+            "compass_runtime.lane_permission",
         },
         # The quota fetch: the whole outbound network surface, kept below the
         # collectors so the one provider that fetches shares nothing with the
@@ -2477,6 +2484,8 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.reading_slot",
             "compass_runtime.reading_wording",
             "compass_runtime.harness_prompts",
+            "compass_runtime.guarded_model",
+            "compass_runtime.lane_permission",
         },
         # Above aggregate, events and probe, and the module that starts the
         # runtime's standing threads (a reading job's thread is `reading_jobs`'). Nothing imports it except the assembly point and the
@@ -2597,9 +2606,9 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.config",
             "compass_runtime.io",
             "compass_runtime.live_monitor",
-            "compass_runtime.reading_policy",
             "compass_runtime.reading_route",
             "compass_runtime.supervise",
+            "compass_runtime.lane_permission",
         },
         # The Live monitor's check: the model-free level as its floor, the envelope the readings
         # use, the guarded model seam and its own ledger. It never imports the unasked lane or
@@ -2689,6 +2698,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.summary_source",
             "compass_runtime.summary_store",
             "compass_runtime.supervise",
+            "compass_runtime.lane_permission",
         },
         # A summary job's bounded collector owns no store or model. Its inputs and
         # cancellation/publication callbacks come from the job that runs it.
@@ -3453,6 +3463,18 @@ class RuntimeImportGraphTest(unittest.TestCase):
         "compass_runtime.collection_lanes": {
             "compass_runtime.events",
             "compass_runtime.git_status",
+        },
+        "compass_runtime.guarded_model": {
+            "compass_runtime.analyze_diagnostics",
+            "compass_runtime.config",
+            "compass_runtime.reading_policy",
+            "compass_runtime.supervise",
+        },
+        "compass_runtime.lane_permission": {
+            "compass_runtime.config",
+            "compass_runtime.io",
+            "compass_runtime.reading_policy",
+            "compass_runtime.supervise",
         },
     }
 

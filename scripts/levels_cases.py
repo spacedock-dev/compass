@@ -3106,7 +3106,9 @@ def _read_group(  # noqa: C901 - the gate adds one stage to each group
     that one request by its digest, and the charge is recorded on the allowance before launch.
     An interruption after the charge leaves it unsettled and charged.
     """
-    reading, reading_policy, _route = _read_runtime()
+    reading, _policy, _route = _read_runtime()
+    from compass_runtime import guarded_model  # noqa: PLC0415 (after `_read_runtime`, as above)
+
     charged: list[bool] = []
     job = f"levels-replay:{keys[0]}:{clock():.6f}"
     case = cases[keys[0]]
@@ -3158,7 +3160,7 @@ def _read_group(  # noqa: C901 - the gate adds one stage to each group
 
     inner = model if model is not None else reading.CodexReadingModel(press.config)
     pinned = _Pinned(inner, request) if request else None
-    guarded = reading_policy.GuardedModel(
+    guarded = guarded_model.GuardedModel(
         press.config,
         pinned or inner,
         clock,

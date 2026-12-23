@@ -10,7 +10,7 @@ disclosure named. Two places decide it, and each row of one table is put to
 both, after a restart, on a machine whose environment the row names:
 
 - the press handler, over a socket (`http_api._reading_permission`);
-- the job, at the reservation (`reading_policy.GuardedModel`).
+- the job, at the reservation (`guarded_model.GuardedModel`).
 
 The page reads the destination the board publishes and asks for an Allow when it
 moved; that half is checked on the React side, against the same published route.
@@ -26,8 +26,8 @@ import json
 from typing import Any
 from unittest import mock
 
+from compass_runtime import guarded_model, reading_policy, reading_route
 from compass_runtime import io as runtime_io
-from compass_runtime import reading_policy, reading_route
 
 from . import test_http_api
 from .reading_pins import named_machine
@@ -124,7 +124,7 @@ class ThePressAndTheJobAgree(RuntimeTestCase):
                 status, _ = self.route._post(port, self.route._press(provider="claude"))
             pressed = len(calls)
             model = mock.Mock(return_value=("{}", "ok"))
-            guarded = reading_policy.GuardedModel(
+            guarded = guarded_model.GuardedModel(
                 config,
                 model,
                 lambda: 1_700_000_100.0,

@@ -1615,8 +1615,8 @@ class ForgetPreservesStoresWhoseDashboardMayBeElsewhereTest(HistoryStoreTestCase
             daemon_log,
             declared_parent_store,
             ends,
+            lane_permission,
             lifecycle,
-            reading_policy,
             summary_store,
         )
 
@@ -1642,7 +1642,7 @@ class ForgetPreservesStoresWhoseDashboardMayBeElsewhereTest(HistoryStoreTestCase
             copied_corrections,
             summary_store,
             declared_parent_store,
-            reading_policy,
+            lane_permission,
         )
         with contextlib.ExitStack() as stack:
             for module in modules:

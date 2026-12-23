@@ -12,6 +12,7 @@ from unittest import mock
 from compass_runtime import (
     analyze_capacity,
     analyze_diagnostics,
+    guarded_model,
     reading_ledger,
     reading_long_markers,
     reading_map_call,
@@ -83,8 +84,8 @@ class MapInvocationTest(unittest.TestCase):
         )
         return self.markers.reserve(self.config, self.owner, request=request, now=100)
 
-    def guard(self) -> reading_policy.GuardedModel:
-        return reading_policy.GuardedModel(
+    def guard(self) -> guarded_model.GuardedModel:
+        return guarded_model.GuardedModel(
             self.config,
             self.transport,
             lambda: 100,

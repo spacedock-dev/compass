@@ -19,6 +19,7 @@ from unittest import mock
 from compass_runtime import (
     departures,
     diagnostics,
+    guarded_model,
     harness_registry,
     reading,
     reading_policy,
@@ -1444,7 +1445,7 @@ class TheUnaskedLaneUsesTheSessionProviderTest(unittest.TestCase):
                     harness.state, [_row(state="idle")], [_annotation()], now=5000.0
                 )
             self.assertEqual(1, len(models))
-            self.assertIsInstance(models[0], reading_policy.GuardedModel)
+            self.assertIsInstance(models[0], guarded_model.GuardedModel)
             self.assertIsInstance(models[0].model, reading.ClaudeReadingModel)
 
     def test_a_reader_pausing_as_an_unasked_check_starts_sees_the_unconfirmed_stop(self) -> None:

@@ -674,6 +674,8 @@ COMPASS_RUNTIME_FILES = (
     "skills/compass/compass_runtime/reading_long_reconcile.py",
     "skills/compass/compass_runtime/reading_long_coordinator.py",
     "skills/compass/compass_runtime/reading_policy.py",
+    "skills/compass/compass_runtime/guarded_model.py",
+    "skills/compass/compass_runtime/lane_permission.py",
     "skills/compass/compass_runtime/reading_route.py",
     "skills/compass/compass_runtime/levels.py",
     "skills/compass/compass_runtime/live_estimate.py",

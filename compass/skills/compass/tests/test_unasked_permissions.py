@@ -10,8 +10,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+from compass_runtime import guarded_model, reading_policy, reading_route, supervise
 from compass_runtime import io as runtime_io
-from compass_runtime import reading_policy, reading_route, supervise
 
 from .support import make_runtime
 
@@ -31,7 +31,7 @@ class UnaskedPermissionTest(unittest.TestCase):
         self,
     ) -> None:
         model = mock.Mock(return_value=("{}", "ok"))
-        guarded = reading_policy.GuardedModel(
+        guarded = guarded_model.GuardedModel(
             self.config, model, lambda: 100.0, provider="codex", destination="OpenAI", unasked=True
         )
         with self.assertRaises(reading_policy.RefusedError):
@@ -51,7 +51,7 @@ class UnaskedPermissionTest(unittest.TestCase):
 
     def test_claude_needs_no_grant_but_pause_and_startup_refusals_still_win(self) -> None:
         model = mock.Mock(return_value=("{}", "ok"))
-        guarded = reading_policy.GuardedModel(
+        guarded = guarded_model.GuardedModel(
             self.config,
             model,
             lambda: 100.0,
@@ -79,7 +79,7 @@ class UnaskedPermissionTest(unittest.TestCase):
             dataclasses.replace(self.config, unasked_enabled=False),
         ):
             with self.assertRaises(reading_policy.RefusedError):
-                reading_policy.GuardedModel(
+                guarded_model.GuardedModel(
                     config, model, lambda: 104.0, provider="claude", unasked=True
                 )("words", output_cap_bytes=100)
 
@@ -91,7 +91,7 @@ class UnaskedPermissionTest(unittest.TestCase):
         )
         self.assertEqual("daily-cap", answer["reason"])
         model = mock.Mock(return_value=("{}", "ok"))
-        guarded = reading_policy.GuardedModel(
+        guarded = guarded_model.GuardedModel(
             self.config, model, lambda: 100.0, provider="codex", destination="OpenAI", unasked=True
         )
         self.assertEqual(("{}", "ok"), guarded("words", output_cap_bytes=100))
@@ -122,7 +122,7 @@ class UnaskedPermissionTest(unittest.TestCase):
         self.assertFalse(answer["providers"]["codex"])
         self.assertEqual({}, answer["tool_output"])
         with self.assertRaises(reading_policy.RefusedError):
-            reading_policy.GuardedModel(
+            guarded_model.GuardedModel(
                 self.config,
                 mock.Mock(),
                 lambda: 100.0,

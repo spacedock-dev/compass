@@ -32,6 +32,7 @@ from compass_runtime import (
     harness_registry,
     history,
     http_api,
+    lane_permission,
     lifecycle,
     notifications,
     observation,
@@ -1119,7 +1120,7 @@ def _forget_stores(config: RuntimeConfig) -> int:
         else "Compass: could not forget parent declarations; the store is unavailable",
         print,
     )
-    permission_forgotten = reading_policy.forget(config)
+    permission_forgotten = lane_permission.forget(config)
     runtime_io.diag(
         "Compass: forgot reading permission; unexpired spend timestamps remain"
         if permission_forgotten

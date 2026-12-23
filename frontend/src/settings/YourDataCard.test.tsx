@@ -69,7 +69,7 @@ describe('Forget everything in Settings', () => {
         'Discard records and progress check history on matched annotations',
         'annotation_store.forget(config, receipt=receipt)',
       ],
-      ['Reading permission', 'reading_policy.forget(config)'],
+      ['Reading permission', 'lane_permission.forget(config)'],
       ['Learned context limits', 'context_windows.forget(config)'],
     ];
     for (const [, source] of contract) expect(forget).toContain(source);

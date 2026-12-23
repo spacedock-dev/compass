@@ -7,8 +7,13 @@ import threading
 import unittest
 from typing import Any
 
+from compass_runtime import (
+    guarded_model,
+    lane_permission,
+    reading_wording,
+    supervise,
+)
 from compass_runtime import reading_policy as policy
-from compass_runtime import reading_wording, supervise
 
 from . import test_reading_long_guard as guard_tests
 
@@ -20,7 +25,7 @@ class LongBeforeInvokeTest(unittest.TestCase):
         self.addCleanup(self.fixture.doCleanups)
 
     def guard(self, **options: Any) -> Any:
-        self.assertIn("before_invoke", inspect.signature(policy.GuardedModel).parameters)
+        self.assertIn("before_invoke", inspect.signature(guarded_model.GuardedModel).parameters)
         return self.fixture.guard(**options)
 
     def assert_charged_without_entry(self, guard: Any, outcome: str) -> None:
@@ -172,11 +177,13 @@ class LongBeforeInvokeTest(unittest.TestCase):
         self.assertEqual(1, self.fixture.fixture.spends())
 
     def test_callback_requires_prompt_reservation_at_construction(self) -> None:
-        for options in ({}, {"unasked": True}, {"reserve_with": policy.reserve_monitor}):
+        for options in ({}, {"unasked": True}, {"reserve_with": lane_permission.reserve_monitor}):
             with self.subTest(options=options):
-                self.assertIn("before_invoke", inspect.signature(policy.GuardedModel).parameters)
+                self.assertIn(
+                    "before_invoke", inspect.signature(guarded_model.GuardedModel).parameters
+                )
                 with self.assertRaises(ValueError):
-                    policy.GuardedModel(
+                    guarded_model.GuardedModel(
                         self.fixture.config,
                         self.fixture.model,
                         lambda: 100,

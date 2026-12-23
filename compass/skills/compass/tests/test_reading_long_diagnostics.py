@@ -11,6 +11,7 @@ from dataclasses import replace
 from typing import Any, cast
 
 from compass_runtime import (
+    guarded_model,
     reading_long_diagnostics,
     reading_long_inspection,
     reading_map_series,
@@ -130,7 +131,7 @@ class LongDiagnosticsTest(unittest.TestCase):
         }
         self.assertEqual(
             set(expected),
-            set(reading_policy.LONG_REFUSAL_CAUSES | reading_policy.LONG_FAULT_CAUSES),
+            set(guarded_model.LONG_REFUSAL_CAUSES | guarded_model.LONG_FAULT_CAUSES),
         )
         for cause, category in expected.items():
             with self.subTest(cause=cause):

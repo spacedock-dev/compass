@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any
 
 from . import (
     analyze_diagnostics,
+    guarded_model,
     reading_map_call,
     reading_maps,
     reading_pass_context,
@@ -140,7 +141,7 @@ def _construct_model(
         return factory(ordinal), ""
     except reading_policy.RefusedError as refusal:
         # Only the closed set of reader-visible reasons is named; any other stays private.
-        return None, reading_policy.long_refusal_cause(refusal) or "factory-refused"
+        return None, guarded_model.long_refusal_cause(refusal) or "factory-refused"
     except Exception:  # noqa: BLE001 - construction cannot discard earlier charged passes
         return None, "factory-failed"
 

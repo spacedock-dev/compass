@@ -57,8 +57,8 @@ from compass_runtime import annotations as annotation_store
 from compass_runtime import (
     focused_context,
     frozen_facts,
+    guarded_model,
     http_api,
-    reading_policy,
     reading_route,
     record_text,
     settings,
@@ -1116,7 +1116,7 @@ class CodexQualificationSourceTest(unittest.TestCase):
             },
         )
         with (
-            mock.patch.object(reading_policy, "GuardedModel", return_value=sink),
+            mock.patch.object(guarded_model, "GuardedModel", return_value=sink),
             mock.patch.object(focused_context, "_read_ci", return_value=None),
         ):
             _, why, _ = handler._compose_reading(

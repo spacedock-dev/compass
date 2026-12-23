@@ -18,6 +18,7 @@ from unittest import mock
 from compass_runtime import (
     analyze_diagnostics,
     claude_settings,
+    guarded_model,
     observer,
     reading,
     reading_policy,
@@ -40,8 +41,8 @@ class AnalyzeAdmissionTest(unittest.TestCase):
         self.addCleanup(patcher.stop)
 
     def guard(self, model: Any, **kwargs: Any) -> Any:
-        self.assertIn("admit_prompt", inspect.signature(reading_policy.GuardedModel).parameters)
-        return reading_policy.GuardedModel(self.config, model, lambda: 100.0, **kwargs)
+        self.assertIn("admit_prompt", inspect.signature(guarded_model.GuardedModel).parameters)
+        return guarded_model.GuardedModel(self.config, model, lambda: 100.0, **kwargs)
 
     def module(self) -> Any:
         self.assertIsNotNone(importlib.util.find_spec("compass_runtime.analyze_capacity"))

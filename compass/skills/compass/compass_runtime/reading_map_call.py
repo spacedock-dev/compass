@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any
 
 from . import (
     analyze_diagnostics,
+    guarded_model,
     reading_maps,
     reading_pass_context,
     reading_passes,
@@ -175,7 +176,7 @@ def call_packet(
         raw, status = model(packet.prompt, output_cap_bytes=reading_records.REPLY_CAP_BYTES)
     except reading_policy.RefusedError as refused:
         raw, status, refusal = "", "refused", True
-        refused_for = reading_policy.long_refusal_cause(refused)
+        refused_for = guarded_model.long_refusal_cause(refused)
     except Exception:  # noqa: BLE001 - transport failures become a closed local outcome
         raw, status = "", "error"
     finally:

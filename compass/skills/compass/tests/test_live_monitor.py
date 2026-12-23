@@ -25,6 +25,7 @@ from unittest import mock
 
 from compass_runtime import (
     claude_settings,
+    lane_permission,
     live_estimate,
     live_monitor,
     reading_policy,
@@ -198,7 +199,7 @@ class ATerminalReadersAllowance(Case):
         self.assertEqual("ran", self.tick(NOW + 1800).status)
         self.assertEqual(31, len(self.runner.calls))
         self.assertEqual(31, (live_monitor.published(self.config, KEY) or {})["checks"])
-        self.assertEqual(31, reading_policy.monitor_status(self.config, now=NOW + 1800)["used"])
+        self.assertEqual(31, lane_permission.monitor_status(self.config, now=NOW + 1800)["used"])
 
     def test_a_terminal_reader_does_not_buy_more_ticks_with_new_turns_or_holder_churn(self) -> None:
         self.config = dataclasses.replace(self.config, live_monitor_session_tick_cap=2)
@@ -268,7 +269,7 @@ class ATerminalReadersAllowance(Case):
         self.assertEqual("ran", self.tick(NOW + 3600).status)
         after = live_monitor.published(self.config, KEY) or {}
         self.assertEqual((2, 2), (after["checks"], after["findings"]))
-        self.assertEqual(3, reading_policy.monitor_status(self.config, now=NOW + 3600)["used"])
+        self.assertEqual(3, lane_permission.monitor_status(self.config, now=NOW + 3600)["used"])
 
     def test_a_terminal_reader_joining_a_tab_anchors_fixed_buckets_at_the_terminal_start(
         self,
@@ -296,7 +297,7 @@ class ATerminalReadersAllowance(Case):
         self.start_terminal()
         entered, release, ready_started = threading.Event(), threading.Event(), threading.Event()
         ready_done = threading.Event()
-        reserve = reading_policy.reserve_monitor
+        reserve = lane_permission.reserve_monitor
         results: list[live_monitor.Tick] = []
         reasons: list[str] = []
 
@@ -311,7 +312,7 @@ class ATerminalReadersAllowance(Case):
             reasons.append(live_monitor.ready(self.config, KEY, NOW + 3600))
             ready_done.set()
 
-        with mock.patch.object(reading_policy, "reserve_monitor", side_effect=delayed):
+        with mock.patch.object(lane_permission, "reserve_monitor", side_effect=delayed):
             worker = threading.Thread(target=lambda: results.append(self.tick(NOW + 1800)))
             worker.start()
             try:
@@ -366,7 +367,7 @@ class AReaderRestartingTheMonitor(Case):
                 self.grow()
                 self.assertEqual("cap", self.tick(NOW + 120, key=key).reason)
         self.assertEqual(4, len(self.runner.calls))
-        self.assertEqual(4, reading_policy.monitor_status(self.config, now=NOW + 120)["used"])
+        self.assertEqual(4, lane_permission.monitor_status(self.config, now=NOW + 120)["used"])
 
     def test_a_person_restarting_after_the_period_gets_fresh_checks_at_the_original_boundary(
         self,
@@ -409,7 +410,7 @@ class AReaderRestartingTheMonitor(Case):
         self.assertFalse(thread.is_alive())
         self.assertEqual(("cancelled", "stopped"), (results[0].status, results[0].reason))
         self.assertIsNone(live_monitor.published(self.config, KEY))
-        self.assertEqual(1, reading_policy.monitor_status(self.config, now=NOW + 60)["used"])
+        self.assertEqual(1, lane_permission.monitor_status(self.config, now=NOW + 60)["used"])
 
     def test_a_person_restarting_after_yes_keeps_the_renewed_allowance_period(self) -> None:
         self.config = dataclasses.replace(self.config, live_monitor_session_tick_cap=1)
@@ -451,7 +452,7 @@ class AReaderRestartingTheMonitor(Case):
         self.config = dataclasses.replace(self.config, live_monitor_session_tick_cap=1)
         self.start("terminal", NOW)
         entered, release = threading.Event(), threading.Event()
-        reserve = reading_policy.reserve_monitor
+        reserve = lane_permission.reserve_monitor
         results: list[live_monitor.Tick] = []
 
         def slow_reserve(config: Any, *, now: float) -> Any:
@@ -462,7 +463,7 @@ class AReaderRestartingTheMonitor(Case):
             return answer
 
         thread = threading.Thread(target=lambda: results.append(self.tick(NOW)))
-        with mock.patch.object(reading_policy, "reserve_monitor", slow_reserve):
+        with mock.patch.object(lane_permission, "reserve_monitor", slow_reserve):
             thread.start()
             try:
                 self.assertTrue(entered.wait(timeout=10))
@@ -474,7 +475,7 @@ class AReaderRestartingTheMonitor(Case):
         self.assertFalse(thread.is_alive())
         self.assertEqual("cancelled", results[0].status)
         self.assertEqual("cap", self.tick(NOW + 60).reason)
-        self.assertEqual(1, reading_policy.monitor_status(self.config, now=NOW + 60)["used"])
+        self.assertEqual(1, lane_permission.monitor_status(self.config, now=NOW + 60)["used"])
         self.assertEqual([], self.runner.calls)
 
     def test_a_person_restarting_the_server_resets_session_caps_but_keeps_the_daily_charge(
@@ -491,7 +492,8 @@ class AReaderRestartingTheMonitor(Case):
         script = """
 import dataclasses, json, sys
 from pathlib import Path
-from compass.skills.compass.tests.test_live_monitor import Case, KEY, NOW, live_monitor, reading_policy
+from compass.skills.compass.tests.test_live_monitor import (
+    Case, KEY, NOW, lane_permission, live_monitor)
 case = Case()
 case.setUp()
 try:
@@ -499,7 +501,7 @@ try:
                                       live_monitor_session_tick_cap=1)
     live_monitor.begin_window(case.config, KEY, now=NOW + 10, holder_kind="terminal")
     result = case.tick(NOW + 10)
-    print(json.dumps([result.status, reading_policy.monitor_status(case.config, now=NOW + 10)["used"]]))
+    print(json.dumps([result.status, lane_permission.monitor_status(case.config, now=NOW + 10)["used"]]))
 finally:
     live_monitor.end(case.config, KEY)
     case.doCleanups()
@@ -533,7 +535,7 @@ class SpacingAndTheReadingSlot(Case):
         held = self.tick(NOW)
         self.assertEqual(("refused", "busy"), (held.status, held.reason))
         self.assertEqual([], self.runner.calls)
-        self.assertEqual(0, reading_policy.monitor_status(self.config, now=NOW)["used"])
+        self.assertEqual(0, lane_permission.monitor_status(self.config, now=NOW)["used"])
 
     def test_the_slot_is_given_back_after_a_check(self) -> None:
         self.begin()
@@ -556,7 +558,7 @@ class SpacingAndTheReadingSlot(Case):
         self.assertEqual(("cancelled", "analyze"), (results[0].status, results[0].reason))
         self.assertIsNone(results[0].level)
         # The reserved spend is not refunded: the call had left.
-        self.assertEqual(1, reading_policy.monitor_status(self.config, now=NOW)["used"])
+        self.assertEqual(1, lane_permission.monitor_status(self.config, now=NOW)["used"])
 
     def test_preempt_does_nothing_when_no_tick_holds_the_slot(self) -> None:
         self.begin()
@@ -606,7 +608,7 @@ class AnUnchangedTranscriptCostsNothing(Case):
         self.assertEqual(("skipped", "unchanged"), (skipped.status, skipped.reason))
         self.assertIsNone(skipped.level)
         self.assertEqual(1, len(self.runner.calls))
-        self.assertEqual(1, reading_policy.monitor_status(self.config, now=NOW + 121)["used"])
+        self.assertEqual(1, lane_permission.monitor_status(self.config, now=NOW + 121)["used"])
         self.assertEqual(before, live_monitor.published(self.config, KEY))
         # And the skip did not count against the session's window or the interval floor.
         self.grow()
@@ -727,7 +729,7 @@ class RefusalsPrecedeEverything(Case):
         refused = self.tick(NOW + 1)
         self.assertEqual(("refused", "model-calls-paused"), (refused.status, refused.reason))
         self.assertEqual([], self.runner.calls)
-        self.assertEqual(0, reading_policy.monitor_status(self.config, now=NOW + 2)["used"])
+        self.assertEqual(0, lane_permission.monitor_status(self.config, now=NOW + 2)["used"])
         self.assertEqual({}, reading_policy.status(self.config, now=NOW + 2)["notices"])
 
     def test_managed_mcp_refuses_the_live_monitor_before_reserving_a_check(self) -> None:
@@ -751,7 +753,7 @@ class RefusalsPrecedeEverything(Case):
                         mock.patch.object(claude_settings, "MANAGED_ROOT", self.home),
                         mock.patch.object(platform, "system", return_value=system),
                         mock.patch.object(
-                            reading_policy,
+                            lane_permission,
                             "reserve_monitor",
                             side_effect=AssertionError("managed MCP reached the charge"),
                         ) as reserve,
@@ -762,7 +764,7 @@ class RefusalsPrecedeEverything(Case):
                     )
                     reserve.assert_not_called()
                     self.assertEqual(
-                        0, reading_policy.monitor_status(self.config, now=NOW + 2)["used"]
+                        0, lane_permission.monitor_status(self.config, now=NOW + 2)["used"]
                     )
                     self.assertEqual(0, len(self.runner.calls))
                     target.unlink()
@@ -917,7 +919,7 @@ class TheLeaseInterface(Case):
             result = self.tick(NOW)
         self.assertEqual(("refused", "not-monitored"), (result.status, result.reason))
         self.assertEqual([], self.runner.calls)
-        self.assertEqual(0, reading_policy.monitor_status(self.config, now=NOW + 1)["used"])
+        self.assertEqual(0, lane_permission.monitor_status(self.config, now=NOW + 1)["used"])
         self.assertTrue(reading_slot.claim(self.config, KEY))
         reading_slot.release(self.config, KEY)
 
@@ -978,13 +980,13 @@ class ReservationBeforeLaunch(Case):
         seen: list[int] = []
 
         def runner(argv: list[str], **_kwargs: Any) -> subprocess.CompletedProcess[Any]:
-            seen.append(reading_policy.monitor_status(self.config, now=NOW + 1)["used"])
+            seen.append(lane_permission.monitor_status(self.config, now=NOW + 1)["used"])
             return subprocess.CompletedProcess(argv, 1)
 
         failed = self.tick(NOW, runner=runner)
         self.assertEqual([1], seen)
         self.assertEqual(("failed", "failed"), (failed.status, failed.reason))
-        self.assertEqual(1, reading_policy.monitor_status(self.config, now=NOW + 2)["used"])
+        self.assertEqual(1, lane_permission.monitor_status(self.config, now=NOW + 2)["used"])
         self.assertIsNone(live_monitor.published(self.config, KEY))
 
     def test_a_cli_that_is_not_installed_charges_nothing_and_withdraws_the_notice(self) -> None:
@@ -1001,7 +1003,7 @@ class ReservationBeforeLaunch(Case):
             binary_resolver=lambda _name: None,
         )
         self.assertEqual(("refused", "unavailable"), (result.status, result.reason))
-        self.assertEqual(0, reading_policy.monitor_status(self.config, now=NOW + 1)["used"])
+        self.assertEqual(0, lane_permission.monitor_status(self.config, now=NOW + 1)["used"])
         self.assertEqual({}, reading_policy.status(self.config, now=NOW + 1)["notices"])
 
 

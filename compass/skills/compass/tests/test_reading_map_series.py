@@ -13,6 +13,7 @@ from unittest import mock
 from compass_runtime import (
     analyze_capacity,
     analyze_diagnostics,
+    guarded_model,
     reading_ledger,
     reading_long_markers,
     reading_map_call,
@@ -97,7 +98,7 @@ class MapSeriesTest(unittest.TestCase):
     def candidate(self, ordinal: int, kind: str = "supports") -> dict[str, Any]:
         return {"clause": "line_1", "kind": kind, "cites": [1], "detail": f"Observation {ordinal}."}
 
-    def model_for(self, ordinal: int) -> reading_policy.GuardedModel:
+    def model_for(self, ordinal: int) -> guarded_model.GuardedModel:
         self.factories.append(ordinal)
         if ordinal == self.refuse:
             reading_policy.set_consent(self.fixture.config, False, now=100)
@@ -132,7 +133,7 @@ class MapSeriesTest(unittest.TestCase):
                 ),
             )
 
-        return reading_policy.GuardedModel(
+        return guarded_model.GuardedModel(
             self.fixture.config,
             transport,
             lambda: 100,
@@ -247,7 +248,7 @@ class MapSeriesTest(unittest.TestCase):
     def test_cancellation_between_calls_keeps_preplanned_uninvoked_ranges(self) -> None:
         factory = self.model_for
 
-        def model_for(ordinal: int) -> reading_policy.GuardedModel:
+        def model_for(ordinal: int) -> guarded_model.GuardedModel:
             model = factory(ordinal)
             self.stop = "cancelled"
             return model
@@ -361,7 +362,7 @@ class MapSeriesTest(unittest.TestCase):
             clock[0] += 0.001
             return packet(*args, **kwargs)
 
-        def model_for(ordinal: int) -> reading_policy.GuardedModel:
+        def model_for(ordinal: int) -> guarded_model.GuardedModel:
             model = factory(ordinal)
             clock[0] += 100
             return model
@@ -386,7 +387,7 @@ class MapSeriesTest(unittest.TestCase):
     def _factory_failure_after_one_pass(self, failure: Exception, expected: str) -> None:
         factory = self.model_for
 
-        def model_for(ordinal: int) -> reading_policy.GuardedModel:
+        def model_for(ordinal: int) -> guarded_model.GuardedModel:
             if ordinal == 2:
                 self.factories.append(ordinal)
                 raise failure

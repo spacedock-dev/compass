@@ -15,9 +15,8 @@ from typing import TYPE_CHECKING, Any
 from unittest import mock
 
 from compass_runtime import (
-    io as runtime_io,
-)
-from compass_runtime import (
+    guarded_model,
+    lane_permission,
     observer,
     reading_jobs,
     reading_policy,
@@ -30,6 +29,9 @@ from compass_runtime import (
     summary_source,
     summary_store,
     supervise,
+)
+from compass_runtime import (
+    io as runtime_io,
 )
 
 from .support import make_runtime
@@ -93,7 +95,7 @@ class APersonKeepsTheirSummary(_SummaryCase):
         )
         with (
             mock.patch.object(summary_store, "get", return_value=object()),
-            mock.patch.object(reading_policy, "note") as notice,
+            mock.patch.object(lane_permission, "note") as notice,
             mock.patch.object(threading.Thread, "start") as start,
         ):
             status, answer = summary_jobs.start_source(
@@ -154,7 +156,7 @@ class SummaryDisclosureTest(unittest.TestCase):
 
 class SummaryGrantTest(_SummaryCase):
     def test_summary_off_survives_restart_without_changing_reading_or_goal_answers(self) -> None:
-        reading_policy.note(
+        lane_permission.note(
             self.config,
             kind="goal",
             provider="codex",
@@ -164,19 +166,19 @@ class SummaryGrantTest(_SummaryCase):
             now=100.0,
         )
         before = reading_policy.status(self.config, now=100.0)
-        self.assertTrue(reading_policy.summary_status(self.config, now=100.0)["consent"])
-        reading_policy.set_summary_consent(self.config, False, now=101.0)
+        self.assertTrue(lane_permission.summary_status(self.config, now=100.0)["consent"])
+        lane_permission.set_summary_consent(self.config, False, now=101.0)
         restarted, _ = make_runtime(state_home=self.home.name, state_dir=Path(self.home.name))
         self.assertEqual(
-            "summaries-off", reading_policy.summary_status(restarted, now=102.0)["reason"]
+            "summaries-off", lane_permission.summary_status(restarted, now=102.0)["reason"]
         )
         self.assertEqual(before, reading_policy.status(restarted, now=100.0))
-        reading_policy.set_summary_consent(restarted, True, now=103.0)
+        lane_permission.set_summary_consent(restarted, True, now=103.0)
         self.assertEqual(before, reading_policy.status(restarted, now=100.0))
 
     def test_turning_on_an_already_on_summary_does_not_revoke_a_running_grant(self) -> None:
-        initial = reading_policy.summary_status(self.config, now=100.0)
-        notice = reading_policy.note(
+        initial = lane_permission.summary_status(self.config, now=100.0)
+        notice = lane_permission.note(
             self.config,
             kind="summary",
             provider="claude",
@@ -185,7 +187,7 @@ class SummaryGrantTest(_SummaryCase):
             tool_output="",
             now=100.0,
         )
-        answer = reading_policy.set_summary_consent(self.config, True, now=101.0)
+        answer = lane_permission.set_summary_consent(self.config, True, now=101.0)
         self.assertEqual(initial.get("generation", 0), answer.get("generation", 0))
         self.assertEqual(notice, answer["notices"]["summary"]["claude"])
 
@@ -193,17 +195,17 @@ class SummaryGrantTest(_SummaryCase):
         config = dataclasses.replace(self.config, session_summary_rolling_cap=2)
         for receipt in ("one", "one", "two", "two"):
             self.assertEqual(
-                "", reading_policy.reserve_summary(config, now=100.0, receipt=receipt)["reason"]
+                "", lane_permission.reserve_summary(config, now=100.0, receipt=receipt)["reason"]
             )
         self.assertEqual(
             "daily-cap",
-            reading_policy.reserve_summary(config, now=101.0, receipt="three")["reason"],
+            lane_permission.reserve_summary(config, now=101.0, receipt="three")["reason"],
         )
-        self.assertEqual(2, reading_policy.summary_status(config, now=101.0)["used"])
+        self.assertEqual(2, lane_permission.summary_status(config, now=101.0)["used"])
         self.assertEqual(0, reading_policy.status(config, now=101.0)["used"])
-        self.assertEqual(86500.0, reading_policy.summary_status(config, now=101.0)["retry_at"])
+        self.assertEqual(86500.0, lane_permission.summary_status(config, now=101.0)["retry_at"])
         self.assertEqual(
-            "", reading_policy.reserve_summary(config, now=86501.0, receipt="four")["reason"]
+            "", lane_permission.reserve_summary(config, now=86501.0, receipt="four")["reason"]
         )
 
     def test_summary_notice_is_independent_of_readings_and_repeats_for_destination_or_content(
@@ -217,32 +219,32 @@ class SummaryGrantTest(_SummaryCase):
             "tool_output": "",
             "now": 100.0,
         }
-        self.assertIsNotNone(reading_policy.note(self.config, **args))
-        self.assertIsNone(reading_policy.note(self.config, **args))
+        self.assertIsNotNone(lane_permission.note(self.config, **args))
+        self.assertIsNone(lane_permission.note(self.config, **args))
         reading_policy.set_consent(self.config, False, now=101.0)
         # Model calls paused refuses summaries too, so nothing new is due, and the pause
         # clears the record: Resume shows the notice again on the next call.
         self.assertIsNone(
-            reading_policy.note(self.config, **{**args, "destination": "gateway.example"})
+            lane_permission.note(self.config, **{**args, "destination": "gateway.example"})
         )
         reading_policy.resume(self.config, now=101.5)
-        self.assertIsNotNone(reading_policy.note(self.config, **args))
-        self.assertIsNone(reading_policy.note(self.config, **args))
+        self.assertIsNotNone(lane_permission.note(self.config, **args))
+        self.assertIsNone(lane_permission.note(self.config, **args))
         self.assertIsNotNone(
-            reading_policy.note(self.config, **{**args, "destination": "gateway.example"})
+            lane_permission.note(self.config, **{**args, "destination": "gateway.example"})
         )
         self.assertIsNotNone(
-            reading_policy.note(
+            lane_permission.note(
                 self.config, **{**args, "destination": "gateway.example", "content": 2}
             )
         )
 
     def test_run_disabled_refuses_summary_charge(self) -> None:
-        answer = reading_policy.reserve_summary(
+        answer = lane_permission.reserve_summary(
             dataclasses.replace(self.config, model_calls_disabled=True), now=100.0, receipt="one"
         )
         self.assertEqual("run-disabled", answer["reason"])
-        self.assertEqual(0, reading_policy.summary_status(self.config, now=100.0)["used"])
+        self.assertEqual(0, lane_permission.summary_status(self.config, now=100.0)["used"])
 
 
 class SummaryJobTest(_SummaryCase):
@@ -376,13 +378,13 @@ class SummaryJobTest(_SummaryCase):
         self.assertIsNotNone(stored)
         assert stored is not None
         self.assertEqual(3, len(stored.summary.blocks))
-        self.assertEqual(4, reading_policy.summary_status(self.config, now=100.0)["used"])
+        self.assertEqual(4, lane_permission.summary_status(self.config, now=100.0)["used"])
         self.assertEqual(0, reading_policy.status(self.config, now=100.0)["used"])
         self.assertNotIn("notice", self.run_job())
 
     def test_old_excerpt_notice_is_renewed_before_sending_message_fragments(self) -> None:
         self.assertIsNotNone(
-            reading_policy.note(
+            lane_permission.note(
                 self.config,
                 kind="summary",
                 provider="claude",
@@ -498,8 +500,8 @@ class SummaryJobTest(_SummaryCase):
         )
         self.assertEqual(202, code)
         self.assertTrue(entered.wait(WAIT_SEC))
-        reading_policy.set_summary_consent(self.config, False, now=101.0)
-        reading_policy.set_summary_consent(self.config, True, now=102.0)
+        lane_permission.set_summary_consent(self.config, False, now=101.0)
+        lane_permission.set_summary_consent(self.config, True, now=102.0)
         release.set()
         wait_job(self.application, "claude", "s1", timeout=WAIT_SEC)
         self.assertIsNone(summary_store.get(self.config, "claude", "s1"))
@@ -517,7 +519,7 @@ class SummaryJobTest(_SummaryCase):
         self.assertEqual("planned_calls", answer["reason"])
         self.assertEqual([], model.prompts)
         self.assertIn("largest_read", answer)
-        self.assertEqual(0, reading_policy.summary_status(self.config, now=100.0)["used"])
+        self.assertEqual(0, lane_permission.summary_status(self.config, now=100.0)["used"])
 
     def test_incremental_callback_keeps_the_existing_producer_result(self) -> None:
         results: list[Any] = []
@@ -611,7 +613,7 @@ class SummaryJobTest(_SummaryCase):
 
         def put(*args: Any, **kwargs: Any) -> str:
             result = real_put(*args, **kwargs)
-            reading_policy.set_summary_consent(self.config, False, now=101.0)
+            lane_permission.set_summary_consent(self.config, False, now=101.0)
             return result
 
         with mock.patch.object(summary_store, "put", side_effect=put):
@@ -675,7 +677,7 @@ class SummaryJobTest(_SummaryCase):
         stored = summary_store.get(self.config, "claude", "s1")
         assert stored is not None
         self.assert_finished_prefix(stored.summary)
-        self.assertEqual(2, reading_policy.summary_status(self.config, now=100.0)["used"])
+        self.assertEqual(2, lane_permission.summary_status(self.config, now=100.0)["used"])
 
     def test_bytes_and_seconds_plans_refuse_before_spending(self) -> None:
         for bound in ({"session_summary_max_bytes_sent": 1}, {"session_summary_max_seconds": 1.0}):
@@ -687,7 +689,7 @@ class SummaryJobTest(_SummaryCase):
             self.assertEqual(422, code)
             self.assertIn(answer["reason"], {"planned_bytes", "planned_seconds"})
             self.assertEqual([], replies.prompts)
-        self.assertEqual(0, reading_policy.summary_status(self.config, now=100.0)["used"])
+        self.assertEqual(0, lane_permission.summary_status(self.config, now=100.0)["used"])
 
     def test_analyze_and_summary_run_on_same_session_with_independent_slots(self) -> None:
         entered, release = threading.Event(), threading.Event()
@@ -708,7 +710,7 @@ class SummaryJobTest(_SummaryCase):
         assert analyze is not None
 
         def compose(hooks: Any) -> Any:
-            guarded = reading_policy.GuardedModel(
+            guarded = guarded_model.GuardedModel(
                 self.config,
                 lambda *_args, **_kw: ("recorded", "ok"),
                 lambda: 100.0,
@@ -725,7 +727,7 @@ class SummaryJobTest(_SummaryCase):
             thread.join(WAIT_SEC)
             self.assertFalse(thread.is_alive())
             self.assertEqual(1, reading_policy.status(self.config, now=100.0)["used"])
-            self.assertEqual(1, reading_policy.summary_status(self.config, now=100.0)["used"])
+            self.assertEqual(1, lane_permission.summary_status(self.config, now=100.0)["used"])
         finally:
             release.set()
             wait_job(self.application, "claude", "s1", timeout=WAIT_SEC)
@@ -771,7 +773,7 @@ class SummaryJobTest(_SummaryCase):
             )
         self.assertEqual((503, "job-unrecorded"), (code, answer["reason"]))
         self.assertEqual([], model.prompts)
-        self.assertEqual(0, reading_policy.summary_status(self.config, now=100.0)["used"])
+        self.assertEqual(0, lane_permission.summary_status(self.config, now=100.0)["used"])
 
     def test_summary_exec_uses_its_system_prompt_and_configured_timeout(self) -> None:
         captured: list[Any] = []
@@ -901,20 +903,20 @@ class SummaryJobTest(_SummaryCase):
             self.run_job(model)
         self.assertEqual(1, len(model.prompts))
         self.assertEqual("destination-changed", self.state.summary_jobs["claude:s1"].reason)
-        self.assertEqual(1, reading_policy.summary_status(self.config, now=100.0)["used"])
+        self.assertEqual(1, lane_permission.summary_status(self.config, now=100.0)["used"])
 
     def test_attempt_receipts_match_calls_including_one_empty_reply_retry(self) -> None:
         model = Replies(("", "unstopped"))
         self.run_job(model)
         job = self.state.summary_jobs["claude:s1"]
         self.assertEqual(5, len(model.prompts))
-        self.assertEqual(5, reading_policy.summary_receipts(self.config, job.id))
+        self.assertEqual(5, lane_permission.summary_receipts(self.config, job.id))
         self.assertEqual(5, job.attempts)
         self.assertEqual(0, reading_policy.status(self.config, now=100.0)["used"])
 
     def test_summary_off_makes_no_call_until_on_and_no_model_switch_always_refuses(self) -> None:
         model = Replies()
-        reading_policy.set_summary_consent(self.config, False, now=100.0)
+        lane_permission.set_summary_consent(self.config, False, now=100.0)
         for config in (self.config, dataclasses.replace(self.config, model_calls_disabled=True)):
             self.application.config = config
             code, answer = self.jobs.start(
@@ -924,7 +926,7 @@ class SummaryJobTest(_SummaryCase):
             self.assertIn(answer["reason"], ("summaries-off", "run-disabled"))
         self.assertEqual([], model.prompts)
         self.application.config = self.config
-        reading_policy.set_summary_consent(self.config, True, now=101.0)
+        lane_permission.set_summary_consent(self.config, True, now=101.0)
         self.run_job(model)
         self.assertGreater(len(model.prompts), 0)
 
@@ -948,7 +950,7 @@ class SummaryJobTest(_SummaryCase):
         self.assertIsNone(summary_store.get(self.config, "claude", "s1"))
 
     def test_a_reader_loses_no_summary_slot_when_pause_and_resume_beat_the_receipt(self) -> None:
-        reserve = reading_policy.reserve_summary
+        reserve = lane_permission.reserve_summary
         replies = Replies()
 
         def interrupt(*args: Any, **kwargs: Any) -> Any:
@@ -956,7 +958,7 @@ class SummaryJobTest(_SummaryCase):
             reading_policy.resume(self.config, now=101)
             return reserve(*args, **kwargs)
 
-        with mock.patch.object(reading_policy, "reserve_summary", side_effect=interrupt):
+        with mock.patch.object(lane_permission, "reserve_summary", side_effect=interrupt):
             self.run_job(replies)
         job = summary_jobs.published(self.application, "claude", "s1")
         assert job is not None
@@ -969,7 +971,7 @@ class SummaryJobTest(_SummaryCase):
         self.run_job()
         saved = summary_store.get(self.config, "claude", "s1")
         self.assertIsNotNone(saved)
-        reserve = reading_policy.reserve_summary
+        reserve = lane_permission.reserve_summary
 
         def replace() -> None:
             reading_policy.store_path(self.config).unlink()
@@ -987,7 +989,7 @@ class SummaryJobTest(_SummaryCase):
         for before, recreate in ((True, True), (False, True), (True, False), (False, False)):
             with self.subTest(before=before, recreate=recreate):
                 replies = Replies()
-                with mock.patch.object(reading_policy, "reserve_summary", side_effect=interrupt):
+                with mock.patch.object(lane_permission, "reserve_summary", side_effect=interrupt):
                     self.run_job(replies)
                 job = summary_jobs.published(self.application, "claude", "s1")
                 assert job is not None
@@ -1000,14 +1002,14 @@ class SummaryJobTest(_SummaryCase):
                 self.assertEqual(saved, summary_store.get(self.config, "claude", "s1"))
 
     def test_shutdown_at_summary_receipt_refuses_without_spending(self) -> None:
-        reserve = reading_policy.reserve_summary
+        reserve = lane_permission.reserve_summary
         replies = Replies()
 
         def interrupt(*args: Any, **kwargs: Any) -> Any:
             supervise._SHUTDOWN.set()
             return reserve(*args, **kwargs)
 
-        with mock.patch.object(reading_policy, "reserve_summary", side_effect=interrupt):
+        with mock.patch.object(lane_permission, "reserve_summary", side_effect=interrupt):
             self.run_job(replies)
         self.assertEqual("stopping", self.state.summary_jobs["claude:s1"].reason)
         self.assertEqual(0, summary_jobs.board(self.config, now=101)["used"])
@@ -1016,18 +1018,18 @@ class SummaryJobTest(_SummaryCase):
     def test_summary_receipt_replay_at_cap_respects_summaries_off(self) -> None:
         self.config = dataclasses.replace(self.config, session_summary_rolling_cap=1)
         self.application.config = self.config
-        reserve = reading_policy.reserve_summary
+        reserve = lane_permission.reserve_summary
         reasons = []
         replies = Replies()
 
         def replay(*args: Any, **kwargs: Any) -> Any:
             reasons.append(reserve(*args, **kwargs)["reason"])
-            reading_policy.set_summary_consent(self.config, False, now=100)
+            lane_permission.set_summary_consent(self.config, False, now=100)
             answer = reserve(*args, **kwargs)
             reasons.append(answer["reason"])
             return answer
 
-        with mock.patch.object(reading_policy, "reserve_summary", side_effect=replay):
+        with mock.patch.object(lane_permission, "reserve_summary", side_effect=replay):
             self.run_job(replies)
         self.assertEqual(["", "summaries-off"], reasons)
         self.assertEqual(1, summary_jobs.board(self.config, now=101)["used"])
@@ -1044,7 +1046,7 @@ class SummaryJobTest(_SummaryCase):
         self.assertFalse(job.launch.stopped.is_set())
 
     def test_a_reader_keeps_one_charge_when_a_receipt_replays_after_resume(self) -> None:
-        reserve = reading_policy.reserve_summary
+        reserve = lane_permission.reserve_summary
         replayed = []
 
         def replay(*args: Any, **kwargs: Any) -> Any:
@@ -1056,7 +1058,7 @@ class SummaryJobTest(_SummaryCase):
             return answer
 
         replies = Replies()
-        with mock.patch.object(reading_policy, "reserve_summary", side_effect=replay):
+        with mock.patch.object(lane_permission, "reserve_summary", side_effect=replay):
             self.run_job(replies)
         self.assertEqual([""], replayed)
         self.assertEqual([], replies.prompts)
@@ -1148,7 +1150,7 @@ class SummaryJobTest(_SummaryCase):
         self.assertIsNotNone(summary_store.get(self.config, "claude", "s1"))
 
     def test_a_reader_keeps_a_replacement_summary_marker_after_an_old_pause(self) -> None:
-        grant = reading_policy.summary_job_status(self.config, now=99, admit=True)
+        grant = lane_permission.summary_job_status(self.config, now=99, admit=True)
         job = summary_jobs.Job("old", "claude", "s1", 100, "", 0, 1, pause_id=grant["pause_id"])
         self.state.summary_jobs["claude:s1"] = job
         marker = summary_jobs._marker(self.config, "claude", "s1")
@@ -1247,7 +1249,7 @@ class SummaryJobTest(_SummaryCase):
             self.application, self.page, action="start", model=model, destination="Anthropic"
         )
         self.assertEqual((403, "model-calls-paused"), (code, answer["reason"]))
-        status = reading_policy.summary_status(self.config, now=100.0)
+        status = lane_permission.summary_status(self.config, now=100.0)
         self.assertEqual((False, False), (status["consent"], status["off"]))
         self.assertEqual([], model.prompts)
         reading_policy.set_consent(self.config, True, now=101.0)
@@ -1373,9 +1375,9 @@ class SummaryJobTest(_SummaryCase):
         self.assertFalse(marker.exists())
 
     def test_run_disabled_still_reports_a_stored_summary_off(self) -> None:
-        reading_policy.set_summary_consent(self.config, False, now=100.0)
+        lane_permission.set_summary_consent(self.config, False, now=100.0)
         disabled = dataclasses.replace(self.config, model_calls_disabled=True)
-        answer = reading_policy.summary_status(disabled, now=100.0)
+        answer = lane_permission.summary_status(disabled, now=100.0)
         self.assertEqual(("run-disabled", True), (answer["reason"], answer["off"]))
         board = summary_jobs.board(disabled, now=100.0)
         self.assertTrue(board["off"])

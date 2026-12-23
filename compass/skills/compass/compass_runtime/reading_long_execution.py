@@ -7,7 +7,15 @@ import threading
 import time
 from typing import TYPE_CHECKING, Any, NoReturn
 
-from . import analyze_capacity, observer, reading, reading_route, reading_slot, supervise
+from . import (
+    analyze_capacity,
+    guarded_model,
+    observer,
+    reading,
+    reading_route,
+    reading_slot,
+    supervise,
+)
 from . import reading_long_context as context_gate
 from . import reading_long_jobs as jobs
 from . import reading_long_markers as markers
@@ -83,7 +91,7 @@ def guard(  # noqa: C901, PLR0913 - bounded per-slot callbacks share the fresh p
     on_reserved: Callable[[], None] | None = None,
     source_current: Callable[[], bool] | None = None,
     on_spawn: Callable[[], None] | None = None,
-) -> policy.GuardedModel:
+) -> guarded_model.GuardedModel:
     """Build one slot's Guard; construction checks gates without charging or launching.
 
     Only a fresh durable marker permit can reach the runner once. Gate reads
@@ -155,7 +163,7 @@ def guard(  # noqa: C901, PLR0913 - bounded per-slot callbacks share the fresh p
             _refuse(reason)
 
     checked_runner = observer.CheckedRunner(runner, before_runner, before_spawn, active.job.launch)
-    return policy.GuardedModel(
+    return guarded_model.GuardedModel(
         config,
         (
             reading.ClaudeReadingModel(

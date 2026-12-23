@@ -843,14 +843,14 @@ def journey_environment(
 def _summary_config(compass_home: Path, home: str | None) -> tuple[Any, Any]:
     _runtime()
     from compass_runtime import config as runtime_config  # noqa: PLC0415
-    from compass_runtime import reading_policy  # noqa: PLC0415
+    from compass_runtime import lane_permission  # noqa: PLC0415
 
     environ = dict(os.environ)
     environ |= {"COMPASS_HOME": str(compass_home), "HOME": home or os.path.expanduser("~")}
     config = runtime_config.build_runtime_config(
         environ=environ, platform_name=sys.platform, os_name=os.name, launcher_path=SERVER
     )
-    return config, reading_policy
+    return config, lane_permission
 
 
 def summaries_off(compass_home: Path, home: str | None) -> bool:

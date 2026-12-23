@@ -23,7 +23,9 @@ from compass_runtime import (
     events,
     focused_context,
     focused_reading,
+    guarded_model,
     harness_registry,
+    lane_permission,
     levels,
     live_lease,
     message_events,
@@ -2230,7 +2232,7 @@ class PaseoTest(RuntimeTestCase):
     def test_a_reader_never_spends_or_refreshes_by_polling(self) -> None:
         self.publish()
         with (
-            mock.patch.object(reading_policy.GuardedModel, "__call__") as attempts,
+            mock.patch.object(guarded_model.GuardedModel, "__call__") as attempts,
             mock.patch.object(reading_policy, "reserve") as spend,
             mock.patch.object(observer, "claude_exec") as claude,
             mock.patch.object(observer, "codex_exec") as codex,
@@ -2780,7 +2782,7 @@ class PaseoProgressTest(_RowProgress):
         )
         assert job is not None
         self.addCleanup(reading_slot.end_job, self.config, key, expected_job=job)
-        job.notice = reading_policy.note(
+        job.notice = lane_permission.note(
             self.config,
             kind="reading",
             provider="claude",
@@ -3392,7 +3394,7 @@ class PaseoTranscriptTest(LeaseRoute):
         self.session.call("Write", {"file_path": "unfinished.py"})
         self.session.save(self.path)
         with (
-            mock.patch.object(reading_policy.GuardedModel, "__call__") as attempts,
+            mock.patch.object(guarded_model.GuardedModel, "__call__") as attempts,
             mock.patch.object(reading_policy, "reserve") as spend,
             self.serving(self.app(resume_id=SID)) as port,
         ):
@@ -3408,7 +3410,7 @@ class PaseoTranscriptTest(LeaseRoute):
 
     def test_a_reader_gets_the_saved_goal_and_page_view_without_starting_a_check(self) -> None:
         with (
-            mock.patch.object(reading_policy.GuardedModel, "__call__") as attempts,
+            mock.patch.object(guarded_model.GuardedModel, "__call__") as attempts,
             self.serving(self.app(resume_id=SID)) as port,
         ):
             status, panel = self.call(port, "GET", PANEL + SID)
@@ -3489,7 +3491,7 @@ class PanelKeepTest(_CodexPanel):
         return cast("dict[str, Any]", panel["keep_goal"])
 
     def test_a_reader_keeps_the_saved_goal_after_reviewing_every_later_message(self) -> None:
-        with mock.patch.object(reading_policy.GuardedModel, "__call__") as attempts:
+        with mock.patch.object(guarded_model.GuardedModel, "__call__") as attempts:
             keep = self.target()
             self.assertEqual(list(self.WORDS), [m["text"] for m in keep["messages"]])
             self.assertEqual(2, len({m["fact_id"] for m in keep["messages"]}))

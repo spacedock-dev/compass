@@ -26,6 +26,7 @@ from compass_runtime import (
     analyze_capacity,
     analyze_diagnostics,
     context_windows,
+    guarded_model,
     http_api,
     observer,
     reading,
@@ -980,7 +981,7 @@ class CancelAnAnalysisTest(unittest.TestCase):
             ],
             now=NOW,
             stamp_text="Codex · read at 10:00",
-            model=reading_policy.GuardedModel(
+            model=guarded_model.GuardedModel(
                 self.config,
                 inner,
                 lambda: NOW,

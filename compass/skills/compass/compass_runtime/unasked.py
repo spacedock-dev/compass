@@ -50,6 +50,7 @@ from . import (
     compass_turns,
     departures,
     frozen_facts,
+    guarded_model,
     notifications,
     press_checks,
     reading_ledger,
@@ -92,7 +93,7 @@ DAY_SEC = departures.DAY_SEC
 UNCOVERED = "was not sent"
 
 
-class _Bound(reading_policy.GuardedModel):
+class _Bound(guarded_model.GuardedModel):
     """Words-only unasked admission through the same seam as requested readings."""
 
     def __init__(

@@ -14,7 +14,13 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from compass_runtime import live_monitor, reading_policy, reading_route, reading_slot
+from compass_runtime import (
+    lane_permission,
+    live_monitor,
+    reading_policy,
+    reading_route,
+    reading_slot,
+)
 
 from . import test_http_api
 from .test_live_monitor import GOAL, NOW, FakeRunner, facts
@@ -104,7 +110,7 @@ class APressEndsATickInFlight(unittest.TestCase):
         self.assertEqual(1, len(calls))
         self.assertEqual(("cancelled", "analyze"), (results[0].status, results[0].reason))
         # The tick's reserved spend stays spent; Analyze charged its own budget besides.
-        self.assertEqual(1, reading_policy.monitor_status(self.config, now=NOW)["used"])
+        self.assertEqual(1, lane_permission.monitor_status(self.config, now=NOW)["used"])
         self.assertTrue(reading_slot.claim(self.config, KEY))
         reading_slot.release(self.config, KEY)
 

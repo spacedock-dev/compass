@@ -27,7 +27,7 @@ import time
 from typing import TYPE_CHECKING, Any
 
 from . import io as runtime_io
-from . import live_monitor, reading_policy, reading_route, supervise
+from . import lane_permission, live_monitor, reading_route, supervise
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Mapping
@@ -328,7 +328,7 @@ class Leases:
             keys = list(self._leases)
         if not keys:
             return
-        answer = reading_policy.monitor_status(self.config, now=now)
+        answer = lane_permission.monitor_status(self.config, now=now)
         for key in keys:
             self._step_one(key, now, answer["reason"])
 
@@ -504,7 +504,7 @@ class Leases:
             return "unsupported-harness", ""
         if sid == SAMPLE_SID:
             return "sample", ""
-        if reading_policy.monitor_status(self.config, now=now)["reason"] in {
+        if lane_permission.monitor_status(self.config, now=now)["reason"] in {
             "model-calls-paused",
             "run-disabled",
         }:

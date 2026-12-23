@@ -29,6 +29,8 @@ from compass_runtime import (
     analyze_capacity,
     claude_settings,
     goal_find,
+    guarded_model,
+    lane_permission,
     live_monitor,
     observer,
     reading_policy,
@@ -188,7 +190,7 @@ class EveryClaudeLaneRefusesSettingsThatMoveTheCall(unittest.TestCase):
         model = self.reading_model(analyze=False)
         self.assertEqual(observer.SETTINGS_REFUSED, model.settings_refusal())
         self.assertEqual(("", "context-config"), model("p", output_cap_bytes=64))
-        guarded = reading_policy.GuardedModel(self.config, model, time.time, provider="claude")
+        guarded = guarded_model.GuardedModel(self.config, model, time.time, provider="claude")
         prompt = goal_find.Prompt(1, "f1", 0.0, None, "ship the parser")
         result = goal_find.find([prompt], guarded, goal_cap=200)
         self.assertFalse(result.called, "a refused press must not be charged")
@@ -199,7 +201,7 @@ class EveryClaudeLaneRefusesSettingsThatMoveTheCall(unittest.TestCase):
     def test_the_unasked_lane_refuses_unspent_with_a_reason_of_its_own(self) -> None:
         self.settings({"apiKeyHelper": "/never/run"})
         model = self.reading_model(analyze=False)
-        guarded = reading_policy.GuardedModel(
+        guarded = guarded_model.GuardedModel(
             self.config, model, time.time, provider="claude", unasked=True
         )
         self.assertEqual(("", observer.SETTINGS_REFUSED), guarded("p", output_cap_bytes=64))
@@ -292,7 +294,7 @@ class EveryClaudeLaneRefusesSettingsThatMoveTheCall(unittest.TestCase):
                     self.managed_mcp(system, populated),
                 ):
                     model = self.reading_model(analyze=True)
-                    guarded = reading_policy.GuardedModel(
+                    guarded = guarded_model.GuardedModel(
                         self.config, model, time.time, provider="claude"
                     )
                     self.assertEqual(
@@ -322,7 +324,7 @@ class EveryClaudeLaneRefusesSettingsThatMoveTheCall(unittest.TestCase):
                 yield prepared
 
         model = self.reading_model(analyze=True)
-        guarded = reading_policy.GuardedModel(self.config, model, time.time, provider="claude")
+        guarded = guarded_model.GuardedModel(self.config, model, time.time, provider="claude")
         with mock.patch.object(observer, "prepare_claude_exec", side_effect=prepare):
             result = guarded("p", output_cap_bytes=64)
         self.assertTrue(guarded.reserved)
@@ -339,7 +341,7 @@ class EveryClaudeLaneRefusesSettingsThatMoveTheCall(unittest.TestCase):
                     self.subTest(system=system, populated=populated),
                     self.managed_mcp(system, populated),
                 ):
-                    guarded = reading_policy.GuardedModel(
+                    guarded = guarded_model.GuardedModel(
                         self.config, self.reading_model(analyze=False), time.time, provider="claude"
                     )
                     result = goal_find.find(
@@ -361,7 +363,7 @@ class EveryClaudeLaneRefusesSettingsThatMoveTheCall(unittest.TestCase):
                 ):
                     model = self.reading_model(analyze=False)
                     self.assertEqual(observer.SETTINGS_REFUSED, model.settings_refusal())
-                    guarded = reading_policy.GuardedModel(
+                    guarded = guarded_model.GuardedModel(
                         self.config, model, time.time, provider="claude", unasked=True
                     )
                     self.assertEqual(
@@ -384,7 +386,7 @@ class EveryClaudeLaneRefusesSettingsThatMoveTheCall(unittest.TestCase):
                     guarded = summary_jobs.GuardedSummaryModel(application, job, model)
                     with (
                         mock.patch.object(summary_jobs, "_eligible", return_value=""),
-                        mock.patch.object(reading_policy, "reserve_summary") as reserve,
+                        mock.patch.object(lane_permission, "reserve_summary") as reserve,
                         mock.patch.object(model, "available", return_value=True),
                     ):
                         self.assertEqual(("", "unavailable"), guarded("p", output_cap_bytes=64))
@@ -477,7 +479,7 @@ class CodexRunsInAnEmptyFolderWithAnAllowlistedEnvironment(unittest.TestCase):
                 # never as "the Codex CLI was not found".
                 self.assertTrue(model.available())
                 self.assertEqual(observer.SETTINGS_REFUSED, model.settings_refusal())
-                guarded = reading_policy.GuardedModel(
+                guarded = guarded_model.GuardedModel(
                     self.config, model, time.time, provider="codex"
                 )
                 self.assertEqual(("", observer.SETTINGS_REFUSED), guarded("p", output_cap_bytes=64))
