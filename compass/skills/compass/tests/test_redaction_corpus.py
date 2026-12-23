@@ -23,7 +23,7 @@ from urllib.parse import quote
 from compass_runtime import history, project_context, records, transcripts
 from compass_runtime.annotations import direction_review
 from compass_runtime.plan import tracker_statuses
-from compass_runtime.redaction import headers, lexer, output, recognition
+from compass_runtime.redaction import headers, lexer, output, recognition, rows
 from compass_runtime.redaction import words as word_masks
 from compass_runtime.redaction.patterns import _CREDENTIAL_LIKE_RE
 from compass_runtime.redaction.spans import _marked_view
@@ -1667,6 +1667,47 @@ class CorpusTest(unittest.TestCase):
         ):
             shown = records.redact_project_label("team" + dash + first + body + tail)
             self.assertTrue(records.redact_project_label(shown) == shown)
+
+    def test_a_longer_project_mask_never_shows_what_the_plain_reading_hides(self) -> None:
+        # Each added mask can swallow the cue of a later one. Compare every
+        # chain with the same filter without its added readings.
+        values = [
+            word + str(number)
+            for word, number in (("violet", 742815), ("falcon", 851739), ("walrus", 306192))
+        ]
+        plain = {}
+        labels = [
+            start + values[0] + join + header + values[1] + fold + values[2]
+            for start, join, header, fold in itertools.product(
+                ("team---token ", "team-X-API-Key: ", "team-Cookie: id=", "Authorization=", "->"),
+                ("%3B-", "%20-", "&#59;-", "%2C%2D", "-", "%2D", "-_", "%3Bindigo-"),
+                ("Authorization=", "Authorization%3A+Bearer+", "Cookie: id=", "Bearer "),
+                ("=\r\n ", "\r\n%0A ", ", ", "%20", "Cookie: \r\n"),
+            )
+        ]
+        with (
+            patch.object(rows, "_project_headers", return_value=()),
+            patch.object(rows, "_clipped_label", return_value=()),
+        ):
+            for label in labels:
+                plain[label] = records.redact_project_label(label)
+        self.assertTrue(any(plain[label].count(records.SECRET_MARKER) > 1 for label in labels))
+        for index, label in enumerate(labels):
+            shown = records.redact_project_label(label)
+            with self.subTest(case=index):
+                self.assertFalse(any(v in shown and v not in plain[label] for v in values))
+                self.assertTrue(records.redact_project_label(shown) == shown)
+
+    def test_ordinary_endings_stay_readable_after_every_added_project_cue(self) -> None:
+        for start, word, joiner, ending in itertools.product(
+            ("team-_authorization: ", "team-_api-key: ", "team---token ", "team%2DBearer ", "->"),
+            ("IPv6", "naïve", "東京", "k8s", "log4net", "PROJ-12345", "2026.12.23.1", "20261201"),
+            ("", " ", "-", "_", "%20"),
+            ("notes", "guide", "[fr]"),
+        ):
+            # A code glued to a word is no longer a short code.
+            label = start + word + (joiner or " ") + ending
+            self.assertTrue(records.redact_project_label(label) == label)
 
     def test_project_labels_keep_ordinary_versions_and_literal_pluses(self) -> None:
         for dash, separator, path, language in itertools.product(

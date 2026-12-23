@@ -145,12 +145,15 @@ def bounded_project_label(config: RuntimeConfig, dirname: str) -> str:
     if label != "(home)":
         walked = _walk_encoded(config.home, label, config.os_name == "nt")
         if walked:
-            return records.redact_project_label("/".join(walked[-PROJECT_SEGMENT_CAP:]))
+            return records.redact_project_label(
+                "/".join(walked[-PROJECT_SEGMENT_CAP:]), clipped=False
+            )
     # Splitting first can discard the prefix that identifies a dashed credential.
-    label = records.redact_project_label(label)
+    label = records.redact_project_label(label, clipped=False)
+    cut = "-".join(label.split("-")[-PROJECT_SEGMENT_CAP:])
     # The cut can land inside a comment. The project page accepts a label only
     # when the filter leaves it unchanged, so the cut form settles here.
-    return records.redact_project_label("-".join(label.split("-")[-PROJECT_SEGMENT_CAP:]))
+    return records.redact_project_label(cut) if cut != label else label
 
 
 # A directory name may itself contain the separator the encoding uses, so the
@@ -254,7 +257,7 @@ def project_from_cwd(config: RuntimeConfig, cwd: str) -> str:
     parts = [p for p in rest.split(path.sep) if p and p != "."]
     if any(p == ".." for p in parts):
         return ""  # an unresolved cwd would render as an absurd label
-    return records.redact_project_label("/".join(parts[-PROJECT_SEGMENT_CAP:]))
+    return records.redact_project_label("/".join(parts[-PROJECT_SEGMENT_CAP:]), clipped=False)
 
 
 def _project_identity_key(prefix: str, path: str) -> str:
@@ -405,7 +408,8 @@ def apply_project_identity(config: RuntimeConfig, session: Session, cwd: str) ->
                 session["project"] = label
                 session["project_key"] = _project_identity_key("git:", root)
                 session["project_name"] = (
-                    records.redact_project_label(os.path.basename(root)) or label
+                    records.redact_project_label(os.path.basename(root), clipped=False, name=True)
+                    or label
                 )
                 session["project_identity_source"] = "inferred Claude worktree layout"
                 session["worktree"] = name
@@ -413,7 +417,9 @@ def apply_project_identity(config: RuntimeConfig, session: Session, cwd: str) ->
     session["checkout_key"] = _project_identity_key("checkout:", checkout or cwd)
     session["project_key"] = identity["key"]
     # The folder's own name has not been through the label filter yet.
-    session["project_name"] = records.redact_project_label(identity["name"])
+    session["project_name"] = records.redact_project_label(
+        identity["name"], clipped=False, name=True
+    )
     session["project_identity_source"] = identity["source"]
     if checkout and main and checkout != main:
         # The label is what the board groups on, so a linked worktree files under

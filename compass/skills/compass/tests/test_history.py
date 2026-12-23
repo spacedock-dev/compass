@@ -26,7 +26,7 @@ from typing import TYPE_CHECKING, Any, ClassVar
 from unittest import mock
 from urllib.parse import urlencode
 
-from compass_runtime import history, notifications, records, terminal_client
+from compass_runtime import history, notifications, observer, records, terminal_client
 from compass_runtime import io as runtime_io
 from compass_runtime import sessions as runtime_sessions
 from compass_runtime.config import COMPASS_HOME_ENV, STORE_ENV_VARS
@@ -2412,6 +2412,45 @@ class RedactedHistoryTest(HistoryStoreTestCase):
                         self.assertTrue(all(value not in shown for value in (first, second, last)))
                         self.assertTrue(records.redact_project_label(shown) == shown)
 
+    def test_a_reader_sees_no_value_folded_under_a_header_behind_an_escape(self) -> None:
+        # The first value runs past an escaped delimiter and takes the next
+        # header with it. The line folded under that header still needs a mask.
+        first, second, last = (
+            "violet" + str(742815) + "Kappa",
+            "falcon" + str(851739) + "Sigma",
+            "walrus" + str(306192) + "Theta",
+        )
+        for start, escape, header, fold in itertools.product(
+            ("team---token ", "team---password ", "team-X-API-Key: "),
+            ("%3B", "%20", "%2C", "&#59;", "&#32;", "%3Bindigo742"),
+            (
+                "-Authorization=",
+                "-Authorization: ",
+                "-Authorization%3A+Bearer+",
+                "-Proxy-Authorization=",
+            ),
+            ("=\r\n ", "=\r\n"),
+        ):
+            with self.subTest(start=start, escape=escape, header=header, fold=fold):
+                shown = records.redact_project_label(
+                    start + first + escape + header + second + fold + last + "\r\nNext sentence."
+                )
+                self.assertFalse(any(value in shown for value in (first, second, last)))
+                self.assertTrue(shown.endswith("Next sentence."))
+                self.assertTrue(records.redact_project_label(shown) == shown)
+        # Reading the first two values together must not release the third.
+        for start, dash, line, blank in itertools.product(
+            ("", "repo/", "team "),
+            ("-", "%2D"),
+            ("\r\n", "\n"),
+            ("%0D%0A", "%0A", "&#10;", "%250A"),
+        ):
+            with self.subTest(start=start, dash=dash, line=line, blank=blank):
+                shown = records.redact_project_label(
+                    f"{start}Authorization={first}{dash}Bearer {second}{line}{blank} {last}"
+                )
+                self.assertTrue(shown == records.SECRET_MARKER)
+
     def test_a_reader_sees_no_tail_when_another_project_header_follows(self) -> None:
         value, other = ("violet" + str(number) + "Indigo" for number in (742815, 639204))
         for start in (
@@ -2505,6 +2544,24 @@ class RedactedHistoryTest(HistoryStoreTestCase):
                 ("notes.md", "main.py"),
                 ("internationalization", "internationalisation"),
                 ("docs%20guide", "docs%20notes"),
+                ("IPv4", "IPv6"),
+                ("résumé", "naïve"),
+                ("accessibilité", "intégration"),
+                ("東京", "大阪"),
+                ("開發、測試", "開發、部署"),
+                ("log4j", "k8s"),
+                ("e2e", "i18n"),
+                ("3d-viewer", "3d-printer"),
+                ("OAuth2Client", "COVID19tracker"),
+                ("MySQL", "PyTorchLightning"),
+                ("PROJ-12345", "PROJ-12346"),
+                ("20261130", "20261201"),
+                ("2026-11-30", "2026-12-01"),
+                ("2024-2025", "2025-2026"),
+                ("version-2026.12.23.1", "version-2026.12.23.2"),
+                ("1.10.0rc1", "1.10.0rc2"),
+                ("translations[en]", "translations[fr]"),
+                ("internationalization-guide", "internationalization-notes"),
             ):
                 with self.subTest(start=start, pair=pair):
                     labels = [
@@ -2522,6 +2579,118 @@ class RedactedHistoryTest(HistoryStoreTestCase):
             ]
             self.assertEqual(2, len(set(labels)))
 
+    def test_a_reader_opens_each_of_two_ordinary_projects_with_its_own_history(self) -> None:
+        cue = "team-authorization, "
+        for folder, pair, labels in (
+            ("docs/" + cue, ("IPv4", "IPv6"), 2),
+            ("docs/" + cue, ("PROJ-12345", "PROJ-12346"), 2),
+            ("docs/team---token ", ("開發", "測試"), 2),
+            ("->", ("accessibilité", "intégration"), 2),
+            ("docs/>", ("accessibilité", "intégration"), 2),
+            # A folder on disk was never cut, so its arrow is only an arrow.
+            ("docs/->", ("a1b2c3d4e5f6", "f6e5d4c3b2a1"), 2),
+            ("->", ("a1b2c3d4e5f6", "f6e5d4c3b2a1"), 2),
+            # These labels already shared one mask. The short names did not.
+            ("docs/" + cue, ("IPv4 migration", "IPv6 migration"), 1),
+        ):
+            with (
+                self.subTest(folder=folder, pair=pair),
+                tempfile.TemporaryDirectory() as home,
+                mock.patch.object(observer, "resolve_transcript", return_value=None),
+            ):
+                config = self.config(home=home, state_home=home, state_dir=Path(home))
+                rows = []
+                for index, word in enumerate(pair):
+                    path = Path(home, folder + word)
+                    (path / ".git").mkdir(parents=True)
+                    label = runtime_sessions.project_from_cwd(config, str(path))
+                    row = runtime_sessions.base_session("claude", f"sid{index}", label)
+                    row.update(active=True, state="working", last_activity=4900, own_activity=4900)
+                    runtime_sessions.apply_project_identity(config, row, str(path))
+                    rows.append(row)
+                server = make_server(application=stub_application(config, rows, []))
+                thread = serve_until_closed(server)
+                try:
+                    board = terminal_client.get(server.server_port, "/api/data").data["sessions"]
+                    self.assertEqual(2, len({row["project_name"] for row in board}))
+                    self.assertEqual(labels, len({row["project"] for row in board}))
+                    for row in board if labels == 2 else ():
+                        page = terminal_client.get(
+                            server.server_port,
+                            "/api/project-context?" + urlencode({"project": row["project"]}),
+                        ).data
+                        self.assertEqual(row["project"], page["project"])
+                        self.assertEqual(
+                            [row["sid"]],
+                            [seen["sid"] for seen in page["sources"]["observer"]["unavailable"]],
+                        )
+                finally:
+                    server.shutdown()
+                    thread.join()
+
+    def test_a_reader_keeps_two_saved_project_names_apart_after_a_reload(self) -> None:
+        config = self.config()
+        entry = dict(history.observation(loaded_row()) or {})
+        names = [
+            start + word
+            for start in ("docs/team-authorization, ", "docs/team---token ", "->", ">")
+            for word in ("IPv4", "IPv6", "東京", "大阪", "v2026.12.23.1", "v2026.12.23.2", "k8s")
+        ]
+        entries = [dict(entry, sid=str(i), project=name) for i, name in enumerate(names)]
+        saved = json.dumps({"v": 4, "entries": entries}).encode()
+        path = Path(history.store_path(config))
+        path.write_bytes(saved)
+        loaded, reset = history.load(config, now=5000)
+        self.assertIsNone(reset)
+        self.assertEqual(names, [row["project"] for row in loaded])
+        self.assertEqual(saved, path.read_bytes())
+
+    def test_a_reader_sees_words_but_no_value_in_a_short_project_name(self) -> None:
+        config = self.config(home=self.state_home)
+        value = "violet" + str(742815)
+        for index, (folder, expected) in enumerate(
+            (
+                ("team-Cookie: id=flavour", None),
+                ("team-X-API-Key: release notes", None),
+                ("team-Cookie: id=indigo%20" + value, "team-Cookie: id=" + records.SECRET_MARKER),
+                ("team-Authorization, " + value, "team-Authorization, " + records.SECRET_MARKER),
+                ("team-password=" + value, "team-password=" + records.SECRET_MARKER),
+            )
+        ):
+            path = Path(self.state_home, "repos", folder)
+            (path / ".git").mkdir(parents=True)
+            row = runtime_sessions.base_session("claude", "sid", "repos/x")
+            runtime_sessions.apply_project_identity(config, row, str(path))
+            with self.subTest(shape=index):
+                self.assertTrue(row["project_name"] == (expected or folder))
+
+    def test_a_reader_never_sees_a_value_that_only_resembles_a_project_word(self) -> None:
+        for start in ("team-_X-API-Key: ", "team-_Cookie: id=", "->"):
+            for value in (
+                "AB-" + str(482913774),
+                "hunter" + str(7424) + "Falcon",
+                "x" + "KqPzRtWbNc",
+                "Qua" + "TyuIopAsdFghJklZxc",
+                "555" + ".867.5309",
+                "k3v9" + "x2m7",
+                "2026" + "1399",
+            ):
+                with self.subTest(start=start, value=value[:2]):
+                    self.assertFalse(value in records.redact_project_label(start + value))
+
+    def test_a_reader_gets_a_mask_for_an_old_clipped_label_no_folder_shows(self) -> None:
+        config = self.config()
+        server = make_server(application=stub_application(config, [], []))
+        thread = serve_until_closed(server)
+        self.addCleanup(thread.join)
+        self.addCleanup(server.shutdown)
+        page = terminal_client.get(
+            server.server_port, "/api/project-context?" + urlencode({"project": "->_x" + self.body})
+        )
+        self.assertEqual(200, page.status)
+        self.assertFalse("Q" * 6 in json.dumps(page.data))
+        self.assertTrue("REDACTED" in page.data["project"])
+
     def test_a_reader_keeps_the_text_around_a_masked_project_value(self) -> None:
         value = "violet" + str(742815)
         build = "build a1b2c3d4e5f6"
@@ -2532,12 +2701,17 @@ class RedactedHistoryTest(HistoryStoreTestCase):
                 "team-Cookie: id=" + value + "-Authorization: Bearer " + value,
                 "team-Cookie: id=" + mark + "-Authorization: Bearer " + mark,
             ),
+            (
+                "team-Cookie: id=" + value + "-Authorization=" + value,
+                "team-Cookie: id=" + mark + "-Authorization=" + mark,
+            ),
             # Only a cookie pair continues on the next line.
             (
                 "team-X-API-Key: " + value + "\r\nsize=\r\n a1b2c3d4e5f6",
                 "team-X-API-Key: " + mark + "\r\nsize=\r\n a1b2c3d4e5f6",
             ),
             ("->_test_" + value + "\r\n" + build, "->" + mark + "\r\n" + build),
+            ("->a1b2c3d4.", "->" + mark + "."),
             # A plain word stays hidden where a header after a slash hides it.
             ("team-X-API-Key: hunterpassword", "team-X-API-Key: " + mark),
             ("team-Cookie: id=hunter", "team-Cookie: id=" + mark),

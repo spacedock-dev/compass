@@ -525,6 +525,23 @@ class HttpAdmissionMatrixTest(RuntimeTestCase):
         self.assertEqual(200, self.request("GET", path, "direct"))
         self.assertEqual("a:b", json.loads(self.last_body)["session"]["sid"])
 
+    def test_a_reader_gets_no_private_selector_when_two_sessions_share_it(self) -> None:
+        body = "Q" * 20
+        row = {"harness": "claude", "sid": "team-X-API-Key: " + body, "project": "team"}
+        board = json.dumps({"sessions": [row, row]}).encode()
+        path = "/api/session-record?" + urlencode(
+            {"project": "team", "session": "claude:" + row["sid"]}
+        )
+        with mock.patch.object(
+            type(self.httpd.application), "collect_json", return_value=(1, board)
+        ):
+            self.assertEqual(200, self.request("GET", path, "direct"))
+        page = json.loads(self.last_body)
+        self.assertEqual("unavailable", page["state"])
+        self.assertTrue(
+            body.encode() not in self.last_body and "REDACTED" in page["session"]["sid"]
+        )
+
     def test_a_reader_opens_a_matched_record_under_its_own_id(self) -> None:
         raw = "sk_" + "test_" + "Q" * 20
         masked = records.redact_project_label(raw)

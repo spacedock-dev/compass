@@ -5,7 +5,7 @@ from __future__ import annotations
 import itertools
 import re
 from bisect import bisect_left, bisect_right
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 from .flags import (
     _additional_matches,
@@ -96,13 +96,26 @@ _PROJECT_JOIN = re.compile(
 _PROJECT_VERSION = re.compile(r"(?:version|release) [0-9]+", re.IGNORECASE)
 
 
-# A dash also joins ordinary words, so the added readings need a value that
-# is not made of words, versions or years. Two such names must stay distinct.
-_PROJECT_WORD = re.compile(
-    r"(?:[a-z]{1,24}|[A-Z]{1,4}[a-z]{2,24}|[A-Z]{1,5})"
-    r"(?:[A-Z]{1,4}[a-z]{2,24}|[A-Z]{1,5}){0,2}[0-9]{0,4}|v?[0-9]{1,4}"
+# A dash also joins ordinary words, so the added readings need a value that is
+# not made of words, versions, dates or short codes. Two such names stay distinct.
+_PROJECT_GAP = re.compile(r"""(?:[\s"'\x60.,;&(){}\[\]<>=:+/_!?#-]|[^\w\x00-\x7f])+""")
+# A ticket, a dotted version and a calendar date are single words with more
+# digits than a word may hold. The bounds keep out card and telephone numbers.
+_PROJECT_NUMBER = re.compile(
+    r"(?<![^\W_])(?<!\.)(?:[A-Z]{2,10}-[0-9]{1,5}"
+    r"|v?[0-9]{1,4}(?:\.[0-9]{1,3}){1,4}(?:[.-]?(?:a|b|rc|alpha|beta|dev|post)[0-9]{1,3})?"
+    r"|(?:19|20)[0-9]{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12][0-9]|3[01]))(?!\.?[^\W_])"
 )
-_PROJECT_GAP = re.compile(r"""[\s"'\x60.,;&(){}<>=:+/_!?-]+""")
+_PROJECT_LETTERS = re.compile(r"[^\W\d_a-zA-Z]")
+_PROJECT_WORD = re.compile(
+    # A word with a year; a number; one short number between words, as in
+    # OAuth2Client; or a short code in one case, as in k8s, i18n and 3d.
+    r"([a-zA-Z]{1,40})\d{0,4}|v?\d{1,4}"
+    r"|(?=\w{1,16}\Z)([a-zA-Z]*)\d{1,2}([a-zA-Z]+)"
+    r"|(?=\w{1,8}\Z)(?!(?:\D*\d){4})(?:[a-z\d]+|[A-Z\d]+)"
+)
+_PROJECT_HUMP = re.compile(r"[A-Z]*[a-z]+|[A-Z]+")
+_PROJECT_CAPITALS = re.compile(r"[A-Z]{16}")
 # Quotes, padding, breaks and underscores can stand between a dash and its cue.
 _PROJECT_CUE = re.compile(
     rf"""-(?P<lead>[\s_"']*+)(?P<cue>"""
@@ -118,12 +131,28 @@ _PROJECT_COOKIE_LINE = re.compile(
 )
 
 
-def _project_words(text: str) -> bool:
+def _project_letters(text: str) -> bool:
+    # Random letters change case at almost every step. Names such as MySQL and
+    # PyTorch hold a one-letter step or two.
+    humps = _PROJECT_HUMP.findall(text)
     return (
-        len(text) <= 256
-        and sum(map(str.isdigit, text)) <= 8
-        and all(not word or _PROJECT_WORD.fullmatch(word) for word in _PROJECT_GAP.split(text))
+        len(humps) <= 6
+        and sum(hump[-1].islower() and hump[-2:-1].isupper() for hump in humps) <= 2
+        and not _PROJECT_CAPITALS.search(text)
     )
+
+
+def _project_words(text: str) -> bool:
+    if len(text) <= 256:
+        # Every alphabet counts. Only ASCII letters carry a useful change of case.
+        plain = _PROJECT_LETTERS.sub("a", _PROJECT_NUMBER.sub(" ", text))
+        return sum(map(str.isdigit, plain)) <= 8 and all(
+            (found := _PROJECT_WORD.fullmatch(word))
+            and all(_project_letters(part) for part in found.groups() if part)
+            for word in _PROJECT_GAP.split(plain)
+            if word
+        )
+    return False
 
 
 def _header_boundary(m: re.Match[str]) -> str:
@@ -182,20 +211,22 @@ def _wrapped_pairs(text: str) -> Iterator[tuple[int, int]]:
             cookie = part["cookie"] is not None
 
 
-def _project_headers(view: _CueView) -> Iterator[_SecretSpan]:
-    # Give the shared reader a boundary without splitting dashed names or values.
+def _project_headers(view: _CueView, values: list[tuple[int, int]]) -> Iterator[_SecretSpan]:
+    """Masks beyond the plain reading in `values`: tails and more header spellings."""
     narrow = _PROJECT_HEADER.sub(_header_boundary, view.text)
     wide = _PROJECT_CUE.sub(_cue_boundary, view.text)
     for separated in dict.fromkeys((narrow, wide)):
         if separated == view.text:
             continue
         joins = _project_joins(view, separated)
-        values = list(_separated_values(view, separated))
+        if separated is not narrow:
+            values = list(_separated_values(view, separated, _PROJECT_CONTEXT))
         starts = sorted(first for first, _end in values)
         for first, end in values:
             last = _project_value_end(view, end, joins, starts)
-            # The narrow reading masks what a header after a slash masks.
-            if separated is narrow or not _project_words(view.text[first:last]):
+            # The plain reading already decided each narrow value.
+            # Only a tail is new there, and a tail is never just words.
+            if last > end if separated is narrow else not _project_words(view.text[first:last]):
                 yield _secret_span(*view.interval(first, last), _SECRET_MARKER)
         if separated is wide or wide == narrow:
             for first, end in _wrapped_pairs(separated):
@@ -204,7 +235,9 @@ def _project_headers(view: _CueView) -> Iterator[_SecretSpan]:
                     yield _secret_span(*view.interval(first, last), _SECRET_MARKER)
 
 
-def _separated_values(view: _CueView, separated: str) -> Iterator[tuple[int, int]]:
+def _separated_values(
+    view: _CueView, separated: str, context: re.Pattern[str]
+) -> Iterator[tuple[int, int]]:
     # A form join can be a literal plus in a credential. Keep both readings.
     candidates = [separated]
     if "+" in separated and re.search(r"%[0-9A-Fa-f]{2}", view.raw):
@@ -226,7 +259,7 @@ def _separated_values(view: _CueView, separated: str) -> Iterator[tuple[int, int
         # headers only need the request grammar at the new boundary.
         spans = (
             Redactions().read(candidate).bodies()
-            if _PROJECT_CONTEXT.search(candidate)
+            if context.search(candidate)
             else _request_matches(candidate)
         )
         for span in spans:
@@ -253,29 +286,95 @@ def _clipped_label(view: _CueView) -> Iterator[_SecretSpan]:
             yield _secret_span(*view.interval(*run.span()), _SECRET_MARKER)
 
 
-def redact_project_label(text: str) -> str:
-    """Treat each dash in a possibly encoded path as a potential word boundary."""
+class _LabelRead(NamedTuple):
+    decoded: _CueView
+    headers: list[tuple[_CueView, list[tuple[int, int]]]]
+    spans: list[_SecretSpan]
+
+
+def redact_project_label(text: str, *, clipped: bool = True, name: bool = False) -> str:
+    """Treat each dash in a possibly encoded path as a potential word boundary.
+
+    `clipped` allows for a label an older version cut inside a comment; a folder
+    read from disk was never cut. `name` is a folder's own short name, which keeps
+    ordinary words after a dashed header so two folders stay apart.
+    """
     # A marker can expose the next header. The published key has to survive
     # the same filter on lookup, even for a chain of adjacent headers.
+    reads: dict[str, _LabelRead] = {}
     for _ in range(3):
-        shown = _project_label_pass(text)
+        settled = _settled_label(text, reads, name=name)
+        if settled is None:
+            return _SECRET_MARKER
+        read = reads[text]
+        added = [span for view, values in read.headers for span in _project_headers(view, values)]
+        if clipped:
+            added.extend(_clipped_label(read.decoded))
+        shown = _write_marked(text, settled + added)
         if shown == text:
             return shown
         text = shown
     return _SECRET_MARKER
 
 
-def _project_label_pass(text: str) -> str:
-    if _withhold_markup(text):
-        return _SECRET_MARKER
+def _settled_label(
+    text: str, reads: dict[str, _LabelRead], *, name: bool
+) -> list[_SecretSpan] | None:
+    """Every mask the plain reading reaches by itself, as spans of `text`.
+
+    One mask can be the cue for the next, as when a value folds under a masked
+    header. A longer added mask could swallow that cue, so follow the plain
+    reading alone to its end first. Added masks can then only hide more.
+    """
+
+    def read(shown: str) -> list[_SecretSpan] | None:
+        if _withhold_markup(shown):
+            return None
+        if shown not in reads:
+            reads[shown] = _read_label(shown, name=name)
+        return reads[shown].spans
+
+    found = read(text)
+    if found is None:
+        return None
+    once, _project, source = _marked_view(text, found)
+    if once == text:
+        return found
+    more = read(once)
+    if more is None:
+        return None
+    twice = _write_marked(once, more)
+    if twice != once:
+        # A label that still changes on its third reading is withheld whole.
+        last = read(twice)
+        if last is None or _write_marked(twice, last) != twice:
+            return None
+    return found + [
+        _secret_span(*source(span.body_first, span.body_last), _SECRET_MARKER) for span in more
+    ]
+
+
+def _read_label(text: str, *, name: bool) -> _LabelRead:
     # Keep matches inside markup as well as across it. Each view maps its
     # bodies back to the original label before any shortening or replacement.
     decoded = _cue_view(text, tags=False)
     views = [decoded]
     if "<" in decoded.text:
         views.append(_cue_view(text))
-    extra = [span for view in views for span in _project_headers(view)]
-    extra.extend(_clipped_label(decoded))
+    headers = []
+    extra: list[_SecretSpan] = []
+    for view in views:
+        # Give the shared reader a boundary without splitting dashed names or values.
+        narrow = _PROJECT_HEADER.sub(_header_boundary, view.text)
+        values = (
+            list(_separated_values(view, narrow, _PROJECT_SCHEME)) if narrow != view.text else []
+        )
+        headers.append((view, values))
+        extra.extend(
+            _secret_span(*view.interval(first, last), _SECRET_MARKER)
+            for first, last in values
+            if not name or not _project_words(view.text[first:last])
+        )
     if decoded.text != text:
         views.append(_CueView(text))
     for view in views:
@@ -291,9 +390,9 @@ def _project_label_pass(text: str) -> str:
             ):
                 body = at + _SECRET_KEEP[match.lastgroup]
                 extra.append(_secret_span(*view.interval(body, match.end()), _SECRET_MARKER))
-    if not extra and _plain_line(text):
-        return text
-    return _write_marked(text, Redactions().read(text).bodies() + extra)
+    if extra or not _plain_line(text):
+        extra = Redactions().read(text).bodies() + extra
+    return _LabelRead(decoded, headers, extra)
 
 
 def redact_secrets(text: str, *, results: Redactions | None = None) -> str:
