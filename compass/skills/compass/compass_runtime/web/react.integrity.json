@@ -783,7 +783,7 @@
       },
       {
         "file": "frontend/src/drift/workList.ts",
-        "sha256": "dd215dbddad658665addac29ab6e5a7206656112c776bbf7b02fbb5a6e2b97da"
+        "sha256": "9616cb2eb3b2a0e99572053643ac4b5c00cabe6b8a28cb5510532e4b3f5470a7"
       },
       {
         "file": "frontend/src/help/Help.tsx",
