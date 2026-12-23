@@ -213,6 +213,44 @@ class RemoveAndNewTest(TempDirTest):
             [r["action"] for r in rows if r["kind"] == "worktree"], ["created", "removed"]
         )
 
+    def test_a_new_worktree_lands_under_the_main_repository_from_anywhere(self) -> None:
+        # 2026-12-23: run from inside another worktree, `new` nested the new worktrees inside
+        # that worktree's .claude/worktrees/.
+        other = add_worktree(self.clone, "elsewhere", "p4/other")
+        (self.clone / "sub").mkdir()
+        expected_root = self.clone.resolve() / ".claude" / "worktrees"
+        for index, start in enumerate((other, self.clone / "sub", self.clone)):
+            with self.subTest(start=start):
+                args = argparse.Namespace(
+                    repo=str(start),
+                    root=None,
+                    name=f"n{index}",
+                    branch=f"p4/n{index}",
+                    base="main",
+                    detach=False,
+                    install=False,
+                    group=None,
+                )
+                path = wt.new(self.run_dir, args)
+                self.assertEqual(path, expected_root / f"n{index}")
+                self.assertTrue((path / "README.md").is_file())
+
+    def test_a_base_of_head_still_means_the_checkout_i_run_from(self) -> None:
+        other = add_worktree(self.clone, "elsewhere", "p4/other")
+        head = commit(other, "a.txt", "a\n", "work in progress")
+        args = argparse.Namespace(
+            repo=str(other),
+            root=None,
+            name="child",
+            branch="p4/child",
+            base="HEAD",
+            detach=False,
+            install=False,
+            group=None,
+        )
+        path = wt.new(self.run_dir, args)
+        self.assertEqual(git(path, "rev-parse", "HEAD").strip(), head)
+
     def test_census_lists_unledgered_worktrees_and_counts_untracked_files(self) -> None:
         base = self.clone / ".claude" / "worktrees"
         mine, theirs = (base / "mine").resolve(), (base / "theirs").resolve()

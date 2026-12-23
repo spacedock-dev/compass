@@ -30,6 +30,8 @@ LEDGER = "ledger.jsonl"
 SAMPLES = "samples.jsonl"
 WATCH_NAME = "coord"
 LOCK = "run.lock"
+# Commits listed for a job stopped at its cap.
+LEFT_COMMITS_LIMIT = 50
 
 STAGES = (
     "PLAN",

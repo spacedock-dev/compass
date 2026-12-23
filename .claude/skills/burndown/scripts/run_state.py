@@ -15,6 +15,7 @@ import contextlib
 import html
 import json
 import os
+import re
 import shutil
 import sys
 import time
@@ -159,11 +160,45 @@ def record_lens(run_dir: Path, job_id: str, verdict: str, counts: dict[str, int]
         bdlib.append_event_unlocked(run_dir, etype, job=job_id, verdict=verdict, **counts)
 
 
+def issue_numbers(value: object) -> list[int]:
+    """A group's issues as a list of numbers, from any form `group` has stored or been given.
+
+    `issues=1882,1884` used to be stored as the string and `issues=1886` as the number, and the
+    report then split the string into characters and crashed on the number (2026-12-23).
+    """
+    if value is None:
+        return []
+    items: list[object]
+    if isinstance(value, list):
+        items = list(value)
+    elif isinstance(value, str):
+        items = [part for part in re.split(r"[\s,]+", value.strip()) if part]
+    else:
+        items = [value]
+    numbers = []
+    for item in items:
+        text = str(item).strip().lstrip("#")
+        if isinstance(item, bool) or not text.isdigit():
+            raise BurndownError(f"issues must be issue numbers such as 12,13; got {value!r}")
+        numbers.append(int(text))
+    return numbers
+
+
+def shown_issues(group: dict[str, Any]) -> str:
+    """The report's issue cell; a stored value it cannot read is shown as it is, never fatal."""
+    try:
+        return " ".join(str(n) for n in issue_numbers(group.get("issues")))
+    except BurndownError:
+        return str(group.get("issues"))
+
+
 def write_group(run_dir: Path, group: str, fields: dict[str, object]) -> dict[str, Any]:
     """Create or update a group's plan and resume fields; the stage moves only through `set`."""
     unknown = sorted(set(fields) - set(GROUP_FIELDS))
     if unknown:
         raise BurndownError(f"unknown group fields {unknown}; known: {', '.join(GROUP_FIELDS)}")
+    if "issues" in fields:
+        fields = {**fields, "issues": issue_numbers(fields["issues"])}
     with bdlib.update_state(run_dir) as state:
         record = state["groups"].setdefault(group, {"stage": "PLAN", "fix_rounds": 0})
         record.update({k: v for k, v in fields.items() if v is not None or k in BUDGET_FIELDS})
@@ -371,7 +406,7 @@ def render_handoff(state: dict[str, Any], run_dir: Path, events: list[dict[str, 
     for name, group in sorted(state.get("groups", {}).items()):
         cells = [
             name,
-            " ".join(str(i) for i in group.get("issues", [])),
+            shown_issues(group),
             group.get("tier"),
             group.get("stack"),
             group.get("stage"),
@@ -400,6 +435,8 @@ def render_handoff(state: dict[str, Any], run_dir: Path, events: list[dict[str, 
         lines.append("- none")
     lines += ["", "## Hand-backs not yet checked", ""]
     lines += [f"- {job_id}" for job_id in unread_handbacks(state)] or ["- none"]
+    lines += ["", "## Capped jobs", ""]
+    lines += capped_jobs(state) or ["- none"]
     lines += ["", "## Checkpoints due", ""]
     lines += [f"- {key}" for key in due_unrendered(state)] or ["- none"]
     lines += ["", "## Next actions", ""]
@@ -410,6 +447,22 @@ def render_handoff(state: dict[str, Any], run_dir: Path, events: list[dict[str, 
         stamp = time.strftime("%m-%d %H:%M", time.localtime(float(event.get("t", 0))))
         lines.append(f"- {event.get('seq')} {stamp} {event.get('type')} {json.dumps(detail)}")
     return "\n".join(lines) + "\n"
+
+
+def capped_jobs(state: dict[str, Any]) -> list[str]:
+    """Each job stopped at its cap with the commits it left, to verify rather than redo."""
+    lines = []
+    for job_id, job in sorted(state.get("jobs", {}).items()):
+        commits = job.get("commits")
+        if commits is None:
+            continue
+        count = f"{len(commits)}{'+' if len(commits) >= bdlib.LEFT_COMMITS_LIMIT else ''}"
+        lines.append(
+            f"- {job_id}: {count} commit{'' if len(commits) == 1 else 's'} beyond "
+            f"{job.get('commits_since')}, handback {job.get('handback')}, in {job.get('worktree')}"
+        )
+        lines += [f"  - {line}" for line in commits]
+    return lines
 
 
 def _clock(value: object) -> str:
@@ -498,7 +551,7 @@ def render_status(
             f"<td>{esc(str(v or ''))}</td>"
             for v in (
                 name,
-                " ".join(str(i) for i in group.get("issues", [])),
+                shown_issues(group),
                 group.get("tier"),
                 group.get("stage"),
                 _review_budget(group),

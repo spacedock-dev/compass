@@ -27,6 +27,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import bdlib
 import dispatch
 import run_state
+import supervise
 
 if TYPE_CHECKING:
     from tests.burndown_support import (
@@ -664,6 +665,40 @@ with open(sys.argv[1] + ".tmp", "w") as handle:
 os.replace(sys.argv[1] + ".tmp", sys.argv[1])
 time.sleep(120)
 """
+
+
+class CappedJobTest(LaunchFixture):
+    """A job stopped at its cap tells the coordinator which commits it left."""
+
+    # Waits out a real cap of a few seconds.
+    REAL_TIME_TESTS = True
+
+    def test_i_see_the_commits_a_job_made_before_it_reached_its_cap(self) -> None:
+        # 2026-12-23: a merge job reached its cap with its commits made and no hand-back.
+        _, clone = make_repo(self.root)
+        worktree = add_worktree(clone, "m1", "p4/m1")
+        # An earlier commit that is on no remote either: the job did not make it.
+        commit(worktree, "earlier.txt", "e\n", "fix: before the job")
+        script = (
+            "git -c user.name=t -c user.email=t@example.invalid commit -q --no-verify "
+            "--allow-empty -m 'fix: from the job' && exec sleep 30"
+        )
+        args = self.args("merge-g1", "sh", "-c", script, worktree=str(worktree), typical=3 / 120)
+        with mock.patch.dict(os.environ, {"CAPPED_GRACE_SECONDS": "0"}):
+            job = dispatch.launch(self.run_dir, args, PROFILE)
+        self.assertEqual(wait_for(Path(job["exit_file"]), seconds=20)["reason"], "timeout")
+        made = git(worktree, "rev-parse", "--short=12", "HEAD").strip()
+        watcher = supervise.Supervisor(self.run_dir, PROFILE, pause=False, auto_reroute=False)
+        deadline = time.time() + 10
+        while bdlib.proc_start(int(job["pid"])) and time.time() < deadline:
+            time.sleep(0.05)
+        exits = [e for e in watcher.tick() if e["type"] == "exit"]
+        self.assertEqual(exits[0]["commits"], [f"{made} fix: from the job"])
+        handoff, _ = run_state.report(self.run_dir)
+        text = handoff.read_text(encoding="utf-8")
+        self.assertIn("## Capped jobs", text)
+        self.assertIn(f"- merge-g1: 1 commit beyond {job['head_before'][:12]}", text)
+        self.assertIn(f"  - {made} fix: from the job", text)
 
 
 class ProcessTreeTest(LaunchFixture):
