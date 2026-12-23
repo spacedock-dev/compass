@@ -20,8 +20,13 @@ from typing import TYPE_CHECKING, Any
 from unittest import mock
 from urllib.parse import urlencode
 
-from compass_runtime import aggregate, drift_view, focused_context, terminal_drift
-from compass_runtime import aggregate, drift_view, http_api, terminal_drift, terminal_reading
+from compass_runtime import (
+    aggregate,
+    drift_view,
+    focused_context,
+    terminal_drift,
+    terminal_reading,
+)
 
 from .support import SERVER_PATH
 from .test_claude_checks import SHORT, START

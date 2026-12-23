@@ -12,8 +12,6 @@ import time
 from typing import TYPE_CHECKING, Any, Final, NamedTuple
 
 from compass_runtime import drift_steps, terminal_intent, terminal_sessions
-from compass_runtime.terminal_intent import _number, _prompt_name, _rec, _text
-from compass_runtime.terminal_sessions import format_duration, printable
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
@@ -176,7 +174,7 @@ class View(NamedTuple):
 def _numbers(value: object) -> tuple[str, ...]:
     if not isinstance(value, list):
         return ()
-    return tuple(printable(n) for n in value if isinstance(n, str))
+    return tuple(terminal_sessions.printable(n) for n in value if isinstance(n, str))
 
 
 def _check_step(view: Mapping[str, Any]) -> str:
@@ -208,39 +206,39 @@ def adapt(view: Mapping[str, Any]) -> View:
             LineView(
                 key=str(line["key"]),
                 state=str(line["state"]),
-                result=_text(line.get("result")),
-                why=_text(line.get("why")),
+                result=terminal_intent._text(line.get("result")),  # noqa: SLF001
+                why=terminal_intent._text(line.get("why")),  # noqa: SLF001
                 numbers=_numbers(line.get("numbers")),
-                clause=_text(line.get("clause")),
-                detail=_text(line.get("detail")),
-                limit=_text(line.get("limit")),
-                lean=_text(line.get("lean")),
+                clause=terminal_intent._text(line.get("clause")),  # noqa: SLF001
+                detail=terminal_intent._text(line.get("detail")),  # noqa: SLF001
+                limit=terminal_intent._text(line.get("limit")),  # noqa: SLF001
+                lean=terminal_intent._text(line.get("lean")),  # noqa: SLF001
             )
             for line in view.get("lines") or []
         )
         priors = tuple(
             PriorView(
                 key=str(prior["key"]),
-                read_at=_number(prior.get("read_at")),
+                read_at=terminal_intent._number(prior.get("read_at")),  # noqa: SLF001
                 numbers=_numbers(prior.get("numbers")),
-                clause=_text(prior.get("clause")),
-                detail=_text(prior.get("detail")),
+                clause=terminal_intent._text(prior.get("clause")),  # noqa: SLF001
+                detail=terminal_intent._text(prior.get("detail")),  # noqa: SLF001
             )
             for prior in view.get("priors") or []
         )
         stale_raw = view.get("stale")
         stale = (
-            StaleView(str(stale_raw["kind"]), _number(stale_raw.get("before")))
-            if _rec(stale_raw)
+            StaleView(str(stale_raw["kind"]), terminal_intent._number(stale_raw.get("before")))  # noqa: SLF001
+            if terminal_intent._rec(stale_raw)  # noqa: SLF001
             else None
         )
         analysis, pill = view.get("analysis"), view.get("pill")
-        level = analysis.get("level") if _rec(analysis) else None
+        level = analysis.get("level") if terminal_intent._rec(analysis) else None  # noqa: SLF001
         count = view.get("unsettled_count")
         departures = tuple(str(key) for key in view.get("departures") or [])
     except (KeyError, TypeError, AttributeError):
         return View("unreadable", None, False, False, (), (), (), None, False, None)
-    malformed = _text(view.get("malformed"))
+    malformed = terminal_intent._text(view.get("malformed"))  # noqa: SLF001
     # `claimsDrawn`: the page draws no claims row where the agent made no claim to read.
     lines = tuple(line for line in lines if line.key != "claims" or line.result != UNVERIFIABLE)
     unknown = (
@@ -258,7 +256,7 @@ def adapt(view: Mapping[str, Any]) -> View:
     unsettled = view.get("unsettled") is True
     too_early = (
         level == "not_enough"
-        and _rec(analysis)
+        and terminal_intent._rec(analysis)  # noqa: SLF001
         and analysis.get("withheld") is False
         and analysis.get("reasons") == ["outcome-not-reached"]
         and view.get("so_far") is True
@@ -271,15 +269,15 @@ def adapt(view: Mapping[str, Any]) -> View:
     drawn = (
         isinstance(level, str)
         and stale is None
-        and ((_rec(pill) and pill.get("source") == "analysis") or too_early)
+        and ((terminal_intent._rec(pill) and pill.get("source") == "analysis") or too_early)  # noqa: SLF001
         and view.get("drafted") is not True
     )
-    reasons = analysis.get("reasons") if _rec(analysis) else None
+    reasons = analysis.get("reasons") if terminal_intent._rec(analysis) else None  # noqa: SLF001
     said = reasons if isinstance(reasons, list) else []
     # The page keeps a level under Out of date only where newer work alone made it so.
     kept = view.get("earlier_level")
-    kept_level = kept.get("level") if _rec(kept) else None
-    kept_at = _number(kept.get("read_at")) if _rec(kept) else None
+    kept_level = kept.get("level") if terminal_intent._rec(kept) else None  # noqa: SLF001
+    kept_at = terminal_intent._number(kept.get("read_at")) if terminal_intent._rec(kept) else None  # noqa: SLF001
     earlier = (
         (kept_level, kept_at)
         if isinstance(kept_level, str)
@@ -303,7 +301,9 @@ def adapt(view: Mapping[str, Any]) -> View:
         malformed=malformed or ("unknown" if unknown else ""),
         level=level if drawn else None,
         so_far=view.get("so_far") is True,
-        level_so_far=level != "not_enough" and _rec(pill) and pill.get("so_far") is True,
+        level_so_far=level != "not_enough"
+        and terminal_intent._rec(pill)  # noqa: SLF001
+        and pill.get("so_far") is True,
         lines=lines,
         departures=departures,
         priors=priors,
@@ -323,7 +323,7 @@ def adapt(view: Mapping[str, Any]) -> View:
 
 
 def _clause(text: str) -> str:
-    return printable(text) or CLAUSE_UNRETAINED
+    return terminal_sessions.printable(text) or CLAUSE_UNRETAINED
 
 
 def _label(key: str) -> str:
@@ -333,7 +333,11 @@ def _label(key: str) -> str:
         return "What the agent claimed"
     if key == "output":
         return "Output"
-    return f"Line {key.removeprefix('line_')}" if key.startswith("line_") else printable(key)
+    return (
+        f"Line {key.removeprefix('line_')}"
+        if key.startswith("line_")
+        else terminal_sessions.printable(key)
+    )
 
 
 def _line_source(row: Mapping[str, Any], key: str) -> str:
@@ -380,7 +384,7 @@ def withheld_step(row: Mapping[str, Any], *, paused: bool = False) -> str:
     A token this build does not know, or a row published before the token, is a check to try
     again, and while AI use is paused a plain retry is to resume it.
     """
-    token = _text(row.get("annotation_reading_withheld_reason"))
+    token = terminal_intent._text(row.get("annotation_reading_withheld_reason"))  # noqa: SLF001
     return NEXT_STEP_WORDS[drift_steps.withheld(token, paused=paused)]
 
 
@@ -406,7 +410,7 @@ def _outcome_line(
     if line.state != "cant-tell":
         parts.append(_entries(line.numbers))
     if line.state == "not-reached":
-        parts.append(printable(line.detail))
+        parts.append(terminal_sessions.printable(line.detail))
     text = " · ".join(part for part in parts if part)
     if line.state != "cant-tell":
         return text
@@ -415,8 +419,8 @@ def _outcome_line(
     why = WHY_WORDS.get(line.why, "")
     if _vague_goal(line):
         eligibility = row.get("reading_eligibility")
-        ended = (_number(row.get("ended_at")) or 0) > 0 or (
-            _rec(eligibility) and eligibility.get("reason") == "revision-after-end"
+        ended = (terminal_intent._number(row.get("ended_at")) or 0) > 0 or (  # noqa: SLF001
+            terminal_intent._rec(eligibility) and eligibility.get("reason") == "revision-after-end"  # noqa: SLF001
         )
         advice = (
             GOAL_COMMAND + ". Resume work in this session before you check progress again."
@@ -492,25 +496,34 @@ def render(  # noqa: C901, PLR0912 - one optional block per field, in the order 
     again_hint: str,
 ) -> list[str]:
     """The reading, one field per line, every value from the board through `printable`."""
-    harness, sid = _text(row.get("harness")), _text(row.get("sid"))
-    head = f"Progress check · {printable(harness)}:{printable(sid)}"
-    title = printable(row.get("title"))
+    harness, sid = terminal_intent._text(row.get("harness")), terminal_intent._text(row.get("sid"))  # noqa: SLF001
+    head = (
+        f"Progress check · {terminal_sessions.printable(harness)}:"
+        f"{terminal_sessions.printable(sid)}"
+    )
+    title = terminal_sessions.printable(row.get("title"))
     lines = [f"{head} · {title}" if title else head]
-    goal = printable(terminal_intent.goal_text(row, payload))
+    goal = terminal_sessions.printable(terminal_intent.goal_text(row, payload))
     if goal:
         source = terminal_intent.goal_source_line(row, payload)
         lines.append(f"Goal ({source}): {goal}" if source else f"Goal: {goal}")
     if adopted:
-        name = _prompt_name(adopted, row)
+        name = terminal_intent._prompt_name(adopted, row)  # noqa: SLF001
         lines.append(f"Saved the goal drafted from {name}, so this reading reads against it.")
     assessment = row.get("annotation_assessment")
-    read_at = _number(assessment.get("read_at")) if _rec(assessment) else None
+    read_at = (
+        terminal_intent._number(assessment.get("read_at"))  # noqa: SLF001
+        if terminal_intent._rec(assessment)  # noqa: SLF001
+        else None
+    )
     if read_at is not None:
-        age = format_duration(max(0.0, (_number(payload.get("generated")) or read_at) - read_at))
+        age = terminal_sessions.format_duration(
+            max(0.0, (terminal_intent._number(payload.get("generated")) or read_at) - read_at)  # noqa: SLF001
+        )
         so_far = " · so far" if view.so_far else ""
         lines.append(f"Read at {terminal_intent.clock_text(read_at)}, {age} ago{so_far}")
     if view.stale is not None:
-        now = _number(payload.get("generated")) or time.time()
+        now = terminal_intent._number(payload.get("generated")) or time.time()  # noqa: SLF001
         lines.extend(_out_of_date(view, view.stale, again_hint, now))
     elif view.so_far:
         lines.append(SO_FAR_LINE)
@@ -533,17 +546,17 @@ def render(  # noqa: C901, PLR0912 - one optional block per field, in the order 
     if departed:
         lines.append("Departures:")
         for line in departed:
-            words = printable(line.clause)
+            words = terminal_sessions.printable(line.clause)
             said = f'"{words}"' if words else CLAUSE_UNRETAINED
             parts = [f"{_label(line.key)}: {said}", _entries(line.numbers)]
-            parts.append(printable(line.detail))
+            parts.append(terminal_sessions.printable(line.detail))
             lines.append("- " + " · ".join(part for part in parts if part))
     if view.priors:
         lines.append("Earlier departures:")
         for prior in view.priors:
-            parts = [f'{_label(prior.key)}: "{printable(prior.clause)}"']
+            parts = [f'{_label(prior.key)}: "{terminal_sessions.printable(prior.clause)}"']
             if prior.read_at is not None:
                 parts.append(f"read at {terminal_intent.clock_text(prior.read_at)}")
-            parts.extend([_entries(prior.numbers), printable(prior.detail)])
+            parts.extend([_entries(prior.numbers), terminal_sessions.printable(prior.detail)])
             lines.append("- " + " · ".join(part for part in parts if part))
     return lines
