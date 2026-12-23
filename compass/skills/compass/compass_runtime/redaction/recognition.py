@@ -8,7 +8,6 @@ from functools import cached_property
 from typing import TYPE_CHECKING
 
 from .flags import (
-    _LOGIN_START,
     _additional_matches,
     _flag_fallbacks,
 )
@@ -26,6 +25,7 @@ from .lexer import (
     _lex,
     _view_logins,
 )
+from .logins import _LOGIN_START
 from .patterns import (
     _AUTH_BASIC,
     _AUTH_NAME,

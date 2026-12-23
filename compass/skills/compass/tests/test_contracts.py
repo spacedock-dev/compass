@@ -2939,7 +2939,9 @@ class RuntimeImportGraphTest(unittest.TestCase):
         # Four leaves over the redaction package, split from `records`. None imports another or
         # `records`, so a masking rule has one path to each of them.
         "compass_runtime.link_hosts": {"compass_runtime.redaction"},
-        "compass_runtime.command_reads": {"compass_runtime.redaction.flags"},
+        "compass_runtime.command_reads": {
+            "compass_runtime.redaction.programs",
+        },
         "compass_runtime.harness_prompts": {"compass_runtime.redaction"},
         "compass_runtime.value_scrub": {"compass_runtime.redaction.patterns"},
         "compass_runtime.redaction": set(),
@@ -2952,6 +2954,8 @@ class RuntimeImportGraphTest(unittest.TestCase):
         "compass_runtime.redaction.flags": {
             "compass_runtime.redaction.patterns",
             "compass_runtime.redaction.spans",
+            "compass_runtime.redaction.logins",
+            "compass_runtime.redaction.programs",
         },
         "compass_runtime.redaction.headers": {
             "compass_runtime.redaction.patterns",
@@ -2964,6 +2968,13 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.redaction.patterns",
             "compass_runtime.redaction.spans",
             "compass_runtime.redaction.view",
+            "compass_runtime.redaction.logins",
+        },
+        # Pasted logins sit between the flag tables and the program reader both of them use.
+        "compass_runtime.redaction.logins": {
+            "compass_runtime.redaction.patterns",
+            "compass_runtime.redaction.programs",
+            "compass_runtime.redaction.spans",
         },
         "compass_runtime.redaction.output": {
             # The earlier tail excludes pasted logins and preserves the
@@ -2975,6 +2986,9 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.redaction.spans",
         },
         "compass_runtime.redaction.patterns": set(),
+        "compass_runtime.redaction.programs": {
+            "compass_runtime.redaction.patterns",
+        },
         "compass_runtime.redaction.prose": {
             "compass_runtime.redaction.direction",
             "compass_runtime.redaction.flags",
@@ -2993,6 +3007,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.redaction.recognizers",
             "compass_runtime.redaction.spans",
             "compass_runtime.redaction.view",
+            "compass_runtime.redaction.logins",
         },
         "compass_runtime.redaction.recognizers": {
             "compass_runtime.redaction.flags",
@@ -3025,6 +3040,8 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.redaction.recognizers",
             "compass_runtime.redaction.spans",
             "compass_runtime.redaction.view",
+            "compass_runtime.redaction.logins",
+            "compass_runtime.redaction.programs",
         },
         "compass_runtime.row_progress": {
             "compass_runtime.annotations",

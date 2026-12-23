@@ -228,6 +228,7 @@ Everything else lives in one file per responsibility:
 | `redaction/patterns.py` | Cue inventory and credential shapes, with the measured counts behind each shape. |
 | `redaction/view.py`, `redaction/lexer.py` | The view maps decoded characters back to the source. The lexer finds words, joins and operands in that view. |
 | `redaction/headers.py`, `redaction/flags.py`, `redaction/recognizers.py` | Authorization headers and schemes, command flags and positional values, then vendor prefixes, files and requests. |
+| `redaction/programs.py`, `redaction/logins.py` | `programs.py` finds which program a command line runs, past its launchers and options. `logins.py` finds a password typed in a pasted database or client login. `flags.py` uses both, and neither imports it. |
 | `redaction/spans.py`, `redaction/recognition.py` | Spans locate the text to mask and project each pass back to the source. `Redactions` shares matches within one request. |
 | `redaction/rows.py` | `safe_text` bounds rows, `redact_clip` protects collectors that slice titles and prompts, and `redact_secrets` runs the final sweep in `aggregate`. |
 | `redaction/words.py` | `mask_words` masks, word by word, the command-line credential forms that have no shape (`NAME=value`, `-p` and `--password` values, `user:pass@`) before a Claude Code check line is redacted and bounded, and `masked_values` returns the raw text it replaced, so the check's output tail can drop the same values before it reaches a prompt. |

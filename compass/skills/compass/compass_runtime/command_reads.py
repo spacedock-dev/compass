@@ -7,7 +7,12 @@ import re
 import shlex
 from typing import TYPE_CHECKING, Any, Final, NamedTuple
 
-from .redaction.flags import _LISTED_WRAPPERS, _RUNNER_VALUE_OPTIONS, _after_options, _after_timeout
+from .redaction.programs import (
+    _LISTED_WRAPPERS,
+    _RUNNER_VALUE_OPTIONS,
+    _after_options,
+    _after_timeout,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping

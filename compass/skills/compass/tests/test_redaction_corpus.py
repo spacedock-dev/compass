@@ -32,8 +32,16 @@ from compass_runtime import (
 )
 from compass_runtime.annotations import direction_review
 from compass_runtime.plan import tracker_statuses
-from compass_runtime.redaction import flags as flag_masks
-from compass_runtime.redaction import headers, lexer, output, patterns, recognition, rows, view
+from compass_runtime.redaction import (
+    headers,
+    lexer,
+    logins,
+    output,
+    patterns,
+    recognition,
+    rows,
+    view,
+)
 from compass_runtime.redaction import prose as redaction_prose
 from compass_runtime.redaction import words as word_masks
 from compass_runtime.redaction.patterns import _CREDENTIAL_LIKE_RE
@@ -1555,7 +1563,7 @@ class CommandReaders(unittest.TestCase):
 
     def test_readers_get_each_client_named_host_checked_once(self) -> None:
         _, value, _ = spelling("b00000")
-        original = flag_masks._login_values
+        original = logins._login_values
         for host, count in itertools.product(("-h http ", "--host=http "), (32, 64, 128)):
             sizes: list[int] = []
 
@@ -1563,7 +1571,7 @@ class CommandReaders(unittest.TestCase):
                 sizes.append(len(words))
                 return original(words)
 
-            with patch.object(flag_masks, "_login_values", observe):
+            with patch.object(logins, "_login_values", observe):
                 word_masks.masked_values(("cmd redis-cli " + host * count + "-a " + value).split())
             with self.subTest(host=host, count=count):
                 # Measured at 604, 1,180 and 2,332 words: the output cutoff
