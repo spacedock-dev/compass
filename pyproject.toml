@@ -175,6 +175,16 @@ max-args = 8
 ]
 # The planning skill's checker is standalone too, and reads GitHub through gh.
 ".claude/skills/project-planning/scripts/*.py" = ["INP001", "S603", "S607"]
+# The arc skill's script is standalone too, and runs git, gh, pnpm and the board. Its record
+# reader and its landing guard keep one arm per thing they refuse.
+".claude/skills/arc/scripts/*.py" = [
+  "INP001",
+  "S603",
+  "S607",
+  "C901",
+  "PLR0911",
+  "PLR0912",
+]
 # Tests: assert usage, subprocess invocations of node, and long fixture lines.
 "**/tests/*.py" = ["S101", "S603", "S108", "S311", "E501", "SLF001", "INP001", "S104"]
 
@@ -196,6 +206,7 @@ mypy_path = [
   "scripts",
   ".claude/skills/burndown/scripts",
   ".claude/skills/project-planning/scripts",
+  ".claude/skills/arc/scripts",
 ]
 explicit_package_bases = true
 files = [
@@ -214,6 +225,7 @@ files = [
   "scripts",
   ".claude/skills/burndown/scripts",
   ".claude/skills/project-planning/scripts",
+  ".claude/skills/arc/scripts",
 ]
 
 # PyYAML ships no type stubs and we add no runtime/type dependencies, so the

@@ -1,0 +1,4 @@
+interface:
+  display_name: "Arc"
+  short_description: "Try open work together, land it part by part"
+  default_prompt: "Use $arc to open or resume an arc, show its open intents running together, or land one of them."

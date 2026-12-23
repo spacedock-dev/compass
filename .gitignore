@@ -35,6 +35,9 @@ docs/future-ui-exploration/.spacedock-state/
 # Restoring: see docs/roadmap-burndown/README.md, "Workflow State".
 docs/roadmap-burndown/_mods/
 
+# The arc skill's records: a linked worktree of the orphan branch `arcs`.
+/arcs/
+
 # Browser screenshots: agent capture artifacts, not source. The directory itself is
 # tracked through its .gitkeep, so a fresh clone has somewhere to put a capture; ignoring
 # `docs/screenshots/` outright would leave nothing for the negation below to rescue.
