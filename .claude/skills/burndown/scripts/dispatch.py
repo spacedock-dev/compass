@@ -574,6 +574,8 @@ def _start(
     env = delegate_env(run_dir, args.label, profile)
     before = remote_head(worktree) if args.cli != "cmd" else None
     digest = hooks_digest(worktree) if args.cli != "cmd" else None
+    # Where the job starts, so a job stopped at its cap can be told apart from what was there.
+    head = bdlib.git(worktree, "rev-parse", "--verify", "-q", "HEAD", check=False).strip()
     with contextlib.ExitStack() as stack:
         stdin = (
             stack.enter_context(Path(plan.stdin).open("rb")) if plan.stdin else subprocess.DEVNULL
@@ -622,6 +624,7 @@ def _start(
         "watch": [probe] if probe else [],
         "refs": [absolute(r) for r in args.ref],
         "remote_before": before,
+        "head_before": head or None,
         "hooks_digest": digest,
         "argv": [*argv[:3], "..."] if args.cli != "cmd" else argv,
     }

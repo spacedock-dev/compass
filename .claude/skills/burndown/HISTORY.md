@@ -617,3 +617,19 @@ skill's:
   keeps shared source files in plan order and lets branches pass when only the stamp overlaps.
 - The shared `/private/tmp` ancestor cost this branch 243 false failures on macOS. The
   [build card](cards/build.md#what-the-builder-does) now repeats the suite workdir warning.
+
+## [Supervisor events](cards/delegate.md#supervisor-events), [the hand-back check](cards/build.md#check-the-hand-back) and [worktrees](cards/build.md#worktree), 2026-12-23
+
+- Fix rounds running mutation tests in child processes read 0% CPU across 15 processes and were
+  reported as hung. A finished child takes its CPU time out of a sum, which can hide the next one's.
+  CPU is now counted per process, and worktree writes count as work. A busy builder was also reported as spinning. The CLI is itself
+  a child of the cap wrapper, so "a child is busy" proves nothing; a busy job that keeps starting
+  processes raises no `spin`, and one whose processes never change still does.
+- A merge job reached its cap with its commits made and no hand-back, and looked like a crash. The
+  exit event and HANDOFF.md now list what a capped job committed since it started.
+- Two hand-backs with no failures were refused because a module they listed as rerun alone is called
+  `test_harness_contention`. Test and file names are no longer read as blame, and the line must
+  report a failure too.
+- `wt.py new`, run from inside a worktree, nested the new worktrees in it. It now resolves the main
+  checkout through the git common directory.
+- `run_state.py group` stored `issues=1,2` as text, and `report` crashed on a single number.

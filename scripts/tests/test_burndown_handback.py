@@ -64,6 +64,44 @@ class AssessTest(TempDirTest):
         text = "test_http_api flaked under load on a port bind.\n\n## Unexplained failures\nNone\n"
         self.assertTrue(check_handback.assess(text, ["frontend/src/board/Card.tsx"]).ok)
 
+    def test_a_list_of_modules_rerun_alone_is_not_a_load_excuse(self) -> None:
+        # 2026-12-23: two hand-backs with no failures were refused because a module they reran
+        # one at a time is called test_harness_contention.
+        touched = [
+            "compass/skills/compass/compass_runtime/history.py",
+            "compass/skills/compass/tests/test_harness_records.py",
+            "compass/skills/compass/tests/test_harness_contention.py",
+        ]
+        for line in (
+            "Rerun alone: - harness_contention, harness_matrix, harness_records, history",
+            "Modules run alone: `test_harness_contention`, `test_history`, `test_records`",
+            "Ran test_history alone under no load: 41 tests, OK.",
+            "Reran test_history alone to rule out contention: 41 tests, OK.",
+            "test_harness_contention failed against my first draft; fixed in the second commit.",
+        ):
+            with self.subTest(line=line):
+                text = f"## Suites\n\n{line}\n\n## Unexplained failures\n\nNone.\n"
+                verdict = check_handback.assess(text, touched)
+                self.assertTrue(verdict.ok, verdict.reasons)
+
+    def test_a_failure_blamed_on_load_or_a_retry_in_a_touched_module_still_refuses(self) -> None:
+        touched = ["compass/skills/compass/compass_runtime/history.py"]
+        for line in (
+            "test_history failed once in the full run, put down to contention.",
+            "test_history timed out under load; it passed alone.",
+            "test_history.HistoryTest passed only on retry.",
+            "test_history is flaky on this machine.",
+            "test_history failed under load/contention.",
+            "A `TimeoutError` in test_history, put down to local load.",
+            "test_history did not pass under load.",
+            "test_history: the port was already in use, contention.",
+        ):
+            with self.subTest(line=line):
+                text = f"{line}\n\n## Unexplained failures\n\nNone.\n"
+                verdict = check_handback.assess(text, touched)
+                self.assertFalse(verdict.ok, line)
+                self.assertIn("history", verdict.reasons[0])
+
     def test_a_timing_test_name_alone_is_not_a_load_excuse(self) -> None:
         text = "Added test_timing_bounds for summary_source.\n\n## Unexplained failures\nNone\n"
         self.assertTrue(check_handback.assess(text, ["plan/summary_source.py"]).ok)

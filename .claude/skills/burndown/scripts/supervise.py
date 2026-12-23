@@ -45,6 +45,9 @@ LOCK_NAME = "supervisor.lock"
 # A job running the full suite writes nothing until it ends, and waits at 0% CPU while another
 # job holds the suite lock: on 2026-12-14 builders doing either were flagged as hung.
 SUITE_SCRIPTS = ("suite_lock.py", "run_tests.py")
+# Entries read from a silent job's worktree before giving up; a Compass worktree has about 2,600
+# outside .git and node_modules.
+WORKTREE_ENTRIES = 20_000
 
 
 def suite_script(command: str) -> str | None:
@@ -82,6 +85,54 @@ def newest_mtime(paths: list[str], limit: int = 2000) -> float:
                 with contextlib.suppress(OSError):
                     newest = max(newest, (Path(root) / name).stat().st_mtime)
     return newest
+
+
+def written_since(root: str, since: float, run_dir: Path, limit: int = WORKTREE_ENTRIES) -> float:
+    """The first modification time after `since` found under `root`, else 0.0.
+
+    Read only once a job is already silent past the hang window: a fix round copying mutants into
+    its worktree writes nothing to its log for twenty minutes (2026-12-23).
+    """
+    seen = 0
+    # Others write these: the supervisor the run directory, which is a checkpoint job's worktree,
+    # and sibling jobs the worktrees nested in the main checkout.
+    others = os.path.realpath(run_dir)
+    for base, dirs, files in os.walk(os.path.realpath(root)):
+        if base == others:
+            dirs[:] = []
+            continue
+        nested = "worktrees" if Path(base).name == ".claude" else None
+        dirs[:] = [d for d in dirs if d not in (".git", "node_modules", nested)]
+        for name in [*files, "."]:
+            seen += 1
+            if seen > limit:
+                return 0.0
+            with contextlib.suppress(OSError):
+                mtime = (Path(base) / name).stat().st_mtime
+                if mtime > since:
+                    return mtime
+    return 0.0
+
+
+def left_commits(worktree: str, start: str | None) -> list[str] | None:
+    """Commits in the worktree beyond where the job started and beyond every remote branch.
+
+    Without a recorded start, the commits on no remote branch. None when Git cannot say.
+    """
+    # rev-list, not log: no log setting of the user's can add lines of its own.
+    argv = ["rev-list", f"--max-count={bdlib.LEFT_COMMITS_LIMIT}", "--no-commit-header"]
+    argv += ["--format=%H%x09%s", "HEAD", "--not", "--remotes"]
+    if start:
+        argv.append(start)
+    try:
+        out = bdlib.git(worktree, *argv, timeout=30)
+    except (BurndownError, OSError, subprocess.SubprocessError, UnicodeDecodeError):
+        return None
+    commits = []
+    for line in out.splitlines():
+        sha, _, subject = line.partition("\t")
+        commits.append(f"{sha[:12]} {subject[:100]}")
+    return commits
 
 
 def scan_failures(text: str, patterns: dict[str, list[str]]) -> list[str]:
@@ -360,17 +411,40 @@ class Supervisor:
         cpu_s = sum(p.cpu_s for p in tree)
         rss_kb = sum(p.rss_kb for p in tree)
         last_tick = job.get("last_tick")
+        # CPU is counted per process: in a sum, a finished child takes its time back out and can
+        # hide the next one's, so a job running one mutant per child could read 0%.
+        per_proc = {f"{p.pid} {p.start}": p.cpu_s for p in tree}
+        before = job.get("proc_cpu")
         rate = None
         if last_tick is not None and now > float(last_tick):
-            rate = max(0.0, cpu_s - float(job.get("cpu_s", 0))) / (now - float(last_tick))
+            span = now - float(last_tick)
+            if isinstance(before, dict):
+                spent = (max(0.0, c - float(before.get(k, 0.0))) for k, c in per_proc.items())
+                rate = sum(spent) / span
+                if per_proc.keys() - before.keys():
+                    job["new_proc_at"] = now
+            else:
+                rate = max(0.0, cpu_s - float(job.get("cpu_s", 0))) / span
             job["peak_cpu_pct"] = max(float(job.get("peak_cpu_pct", 0)), round(rate * 100, 1))
-        job.update({"cpu_s": cpu_s, "rss_kb": rss_kb, "last_tick": now})
+        job.update({"cpu_s": cpu_s, "rss_kb": rss_kb, "last_tick": now, "proc_cpu": per_proc})
         job["peak_rss_kb"] = max(int(job.get("peak_rss_kb", 0)), rss_kb)
         quiet_since = max(
             newest_mtime([job["log"], job["output"], *job.get("watch", [])]),
             float(job.get("started_at", now)),
         )
+        if now - quiet_since >= self.hang_s and job.get("worktree"):
+            written = written_since(job["worktree"], now - self.hang_s, self.run_dir)
+            quiet_since = max(quiet_since, written)
         silent = now - quiet_since
+        # Busy and still starting processes is work (tests, mutants, tool calls), though the CLI
+        # is quiet. Busy with the same processes throughout is still a spin.
+        new_at = job.get("new_proc_at")
+        working = (
+            rate is not None
+            and rate >= IDLE_CPU
+            and new_at is not None
+            and now - float(new_at) < self.hang_s
+        )
         # Pid and script name only: a process's other arguments can carry a token.
         suite = [{"pid": p.pid, "script": name} for p in tree if (name := suite_script(p.command))]
         measured = {
@@ -378,16 +452,18 @@ class Supervisor:
             "cpu_pct": round((rate or 0.0) * 100, 1),
             "procs": len(tree),
         }
-        if job.get("state") == "running" and rate is not None and silent >= self.hang_s:
-            if suite:
-                if not flags.get("suite_quiet"):
-                    flags["suite_quiet"] = True
-                    emit("suite_running", job=job_id, suite=suite, **measured)
-            elif not flags.get("stall"):
-                flags["stall"] = "hang" if rate < IDLE_CPU else "spin"
+        quiet = job.get("state") == "running" and rate is not None and silent >= self.hang_s
+        if quiet and suite:
+            if not flags.get("suite_quiet"):
+                flags["suite_quiet"] = True
+                emit("suite_running", job=job_id, suite=suite, **measured)
+        elif quiet and not working:
+            if not flags.get("stall"):
+                flags["stall"] = "hang" if (rate or 0.0) < IDLE_CPU else "spin"
                 emit(flags["stall"], job=job_id, suite=[], **measured)
-        elif silent < self.hang_s:
-            flags.pop("suite_quiet", None)
+        elif silent < self.hang_s or working:
+            if silent < self.hang_s:
+                flags.pop("suite_quiet", None)
             if flags.pop("stall", None):
                 emit("recovered", job=job_id)
         elapsed = now - float(job.get("started_at", now))
@@ -424,6 +500,7 @@ class Supervisor:
         now: float,
         emit: Callable[..., None],
     ) -> bool:
+        job.pop("proc_cpu", None)
         record: dict[str, Any] = {}
         exit_file = Path(job.get("exit_file") or "")
         if exit_file.is_file():
@@ -455,6 +532,15 @@ class Supervisor:
                 "handback": handback,
             }
         )
+        # A job stopped at its cap may have made its commits and written no hand-back; list them
+        # so the coordinator verifies them instead of starting again (2026-12-23).
+        left: dict[str, Any] = {}
+        if reason == "timeout" and job.get("worktree"):
+            commits = left_commits(job["worktree"], job.get("head_before"))
+            if commits is not None:
+                since = str(job.get("head_before") or "")[:12] or "the remote branches"
+                left = {"commits": commits, "commits_since": since}
+                job.update(left)
         emit(
             "exit",
             job=job_id,
@@ -463,6 +549,7 @@ class Supervisor:
             handback=handback,
             failures=job.get("failures", []),
             wall_min=round(job["wall_s"] / 60, 1),
+            **left,
         )
         from dispatch import hooks_digest, remote_head  # noqa: PLC0415 - avoids a cycle
 

@@ -65,7 +65,7 @@ what waits and what collides (`checkpoint.py status`).
 | Event | Do |
 |---|---|
 | `exit` with hand-back | `check_handback.py`, then read it |
-| `exit` with no hand-back, or reason `unknown` or `pid_reused` | Read the log tail; relaunch or stop |
+| `exit` with no hand-back, or reason `unknown` or `pid_reused` | Read the log tail and any `commits`; relaunch or stop |
 | `failure_string` content_filter | The supervisor reroutes a failed job to Claude by default; a Claude reroute that cannot commit hands back, and you commit |
 | `reroute_failed` | Fix the cause it names, then `dispatch.py reroute <run-dir> <job>` |
 | `failure_string` auth, model, quota, sandbox | Fix the cause; a model that keeps failing is a stop |

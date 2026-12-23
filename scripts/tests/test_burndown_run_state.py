@@ -432,6 +432,35 @@ class ResumeFieldsTest(TempDirTest):
         self.assertIn("1301", status)
         self.assertIn("watch CI", status)
 
+    def test_i_can_name_a_groups_issues_as_a_comma_list_or_a_single_number(self) -> None:
+        # 2026-12-23: `issues=1882,1884` was stored as a string and `issues=1886` as an int, and
+        # `report` then crashed on the int and split the string into characters.
+        for raw, expected in (
+            ("1882,1884", [1882, 1884]),
+            ("1886", [1886]),
+            ("#1880, #1881", [1880, 1881]),
+            ("[12,13]", [12, 13]),
+        ):
+            code, _, err = run("group", self.path, "g1", f"issues={raw}")
+            self.assertEqual(code, 0, err)
+            self.assertEqual(bdlib.read_state(self.run_dir)["groups"]["g1"]["issues"], expected)
+        code, _, err = run("group", self.path, "g1", "issues=12,abc")
+        self.assertEqual(code, 2)
+        self.assertIn("issues", err)
+
+    def test_i_can_read_the_report_of_a_run_that_stored_issues_as_text_or_a_number(self) -> None:
+        with bdlib.update_state(self.run_dir) as state:
+            state["groups"]["bA"] = {"stage": "BUILD", "issues": "1882,1884,1888"}
+            state["groups"]["bC"] = {"stage": "BUILD", "issues": 1886}
+        code, _, err = run("report", self.path)
+        self.assertEqual(code, 0, err)
+        handoff = (self.run_dir / "HANDOFF.md").read_text(encoding="utf-8")
+        self.assertIn("| bA | 1882 1884 1888 |", handoff)
+        self.assertIn("| bC | 1886 |", handoff)
+        status = (self.run_dir / "status.html").read_text(encoding="utf-8")
+        self.assertIn("<td>1882 1884 1888</td>", status)
+        self.assertIn("<td>1886</td>", status)
+
     def test_a_group_walks_the_whole_stage_sequence(self) -> None:
         run("group", self.path, "g1", "tier=two-lens")
         code, out, _ = run("approve", self.path)

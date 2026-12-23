@@ -257,9 +257,18 @@ def remove(run_dir: Path | None, worktree: Path, salvage: Path | None) -> list[s
     return []
 
 
+def main_repository(start: Path) -> Path:
+    """The main checkout of the repository `start` is in, from any worktree or subdirectory."""
+    common = Path(bdlib.git(start, "rev-parse", "--git-common-dir").strip())
+    common = common if common.is_absolute() else start / common
+    return common.resolve().parent
+
+
 def new(run_dir: Path, args: argparse.Namespace) -> Path:
+    # Git runs in the caller's checkout, so a base such as HEAD keeps its meaning. The worktree
+    # goes under the main one: under the caller's, `new` nested them inside each other.
     repo = Path(bdlib.git(Path(args.repo), "rev-parse", "--show-toplevel").strip())
-    root = Path(args.root) if args.root else repo / ".claude" / "worktrees"
+    root = Path(args.root) if args.root else main_repository(repo) / ".claude" / "worktrees"
     path = (root / args.name).resolve()
     if path.exists():
         raise BurndownError(f"{path} already exists")

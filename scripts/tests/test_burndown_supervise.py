@@ -25,6 +25,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import bdlib
 import checkpoint
 import dispatch
+import run_state
 import supervise
 
 if TYPE_CHECKING:
@@ -92,6 +93,10 @@ class SupervisorFakeTest(TempDirTest):
         log = self.run_dir / "logs" / f"{job_id}.log"
         output = self.run_dir / "out" / f"{job_id}.md"
         log.write_text("", encoding="utf-8")
+        # A worktree of its own, written long ago, so only what a test writes there is recent.
+        worktree = self.root / "worktrees" / job_id
+        worktree.mkdir(parents=True, exist_ok=True)
+        os.utime(worktree, (self.world.now - 100_000, self.world.now - 100_000))
         job = {
             "kind": "build",
             "cli": cli,
@@ -105,7 +110,7 @@ class SupervisorFakeTest(TempDirTest):
             "cap_s": 6000,
             "weight": 1,
             "state": "running",
-            "worktree": str(self.root),
+            "worktree": str(worktree),
             **fields,
         }
         with bdlib.update_state(self.run_dir) as state:
@@ -210,6 +215,199 @@ class SupervisorFakeTest(TempDirTest):
         hangs = [e for e in sup.tick() if e["type"] == "hang"]
         self.assertEqual(len(hangs), 1)
         self.assertEqual((hangs[0]["suite"], hangs[0]["procs"]), ([], 1))
+
+    def child(self, pid: int, cpu_s: float, command: str = "python3 -m unittest x") -> bdlib.Proc:
+        return bdlib.Proc(
+            pid=pid,
+            ppid=FAKE_PID,
+            pgid=FAKE_PID,
+            rss_kb=1024,
+            cpu_s=cpu_s,
+            start=START,
+            command=command,
+        )
+
+    def silent_job(self, job_id: str = "fix-g1") -> dict[str, Any]:
+        job = self.add_job(job_id, started_at=self.world.now - 1000)
+        old = self.world.now - 1000
+        os.utime(job["log"], (old, old))
+        return job
+
+    def test_a_job_whose_test_children_come_and_go_is_not_a_hang(self) -> None:
+        # 2026-12-23: fix rounds running one mutant per child process read 0% CPU across 15
+        # processes, because each finished child took its CPU time out of the sum.
+        self.silent_job()
+        self.world.table[FAKE_PID + 1] = self.child(FAKE_PID + 1, cpu_s=40)
+        sup = self.supervisor(hang_minutes=1)
+        sup.tick()
+        self.world.now += 30
+        del self.world.table[FAKE_PID + 1]
+        self.world.table[FAKE_PID + 2] = self.child(FAKE_PID + 2, cpu_s=20)
+        events = sup.tick()
+        self.assertNotIn("hang", self.types(events))
+        self.assertNotIn("spin", self.types(events))
+
+    def test_a_job_whose_processes_are_replaced_as_it_works_raises_no_stall_alert(self) -> None:
+        # 2026-12-23: a builder silent for 20 minutes while its tests ran was reported as a spin.
+        self.silent_job()
+        sup = self.supervisor(hang_minutes=1)
+        sup.tick()
+        self.world.now += 30
+        self.world.table[FAKE_PID + 1] = self.child(FAKE_PID + 1, cpu_s=25)
+        events = sup.tick()
+        self.assertNotIn("hang", self.types(events))
+        self.assertNotIn("spin", self.types(events))
+        # Once the work stops, the silence is a hang again.
+        self.world.now += 90
+        hangs = [e for e in sup.tick() if e["type"] == "hang"]
+        self.assertEqual(len(hangs), 1)
+        self.assertEqual(hangs[0]["procs"], 2)
+        # A job reported as hung that goes back to work is reported as recovered.
+        self.world.now += 30
+        self.world.table[FAKE_PID + 2] = self.child(FAKE_PID + 2, cpu_s=25)
+        self.assertIn("recovered", self.types(sup.tick()))
+
+    def test_i_am_told_of_a_spin_when_the_same_child_stays_busy(self) -> None:
+        # The CLI is itself a child of the cap wrapper, so a busy child alone is no sign of work.
+        self.silent_job()
+        self.world.table[FAKE_PID + 1] = self.child(FAKE_PID + 1, cpu_s=0, command="claude -p")
+        sup = self.supervisor(hang_minutes=1)
+        sup.tick()
+        self.world.now += 30
+        self.world.table[FAKE_PID + 1] = self.child(FAKE_PID + 1, cpu_s=29, command="claude -p")
+        events = sup.tick()
+        self.assertEqual(self.types(events).count("spin"), 1)
+        self.assertNotIn("hang", self.types(events))
+
+    def test_i_am_told_of_a_hang_in_a_job_whose_worktree_holds_the_run_directory(self) -> None:
+        # A checkpoint job works in the run directory, which the supervisor writes every tick.
+        job = self.add_job("cp-1", worktree=str(self.run_dir), started_at=self.world.now - 1000)
+        old = self.world.now - 1000
+        os.utime(job["log"], (old, old))
+        for path in (self.run_dir, *self.run_dir.rglob("*")):
+            os.utime(path, (old, old))
+        sup = self.supervisor(hang_minutes=1)
+        sup.tick()
+        (self.run_dir / "status.html").write_text("tick\n", encoding="utf-8")
+        os.utime(self.run_dir / "status.html", (self.world.now, self.world.now))
+        self.world.now += 30
+        self.assertEqual(self.types(sup.tick()).count("hang"), 1)
+
+    def test_i_am_told_of_a_hang_while_a_sibling_writes_in_a_nested_worktree(self) -> None:
+        job = self.silent_job()
+        sibling = Path(job["worktree"]) / ".claude" / "worktrees" / "other" / "x.py"
+        sibling.parent.mkdir(parents=True)
+        sibling.write_text("x\n", encoding="utf-8")
+        old = self.world.now - 1000
+        for path in (Path(job["worktree"]), *Path(job["worktree"]).rglob("*")):
+            os.utime(path, (old, old))
+        os.utime(sibling, (self.world.now, self.world.now))
+        sup = self.supervisor(hang_minutes=1)
+        sup.tick()
+        self.world.now += 30
+        self.assertEqual(self.types(sup.tick()).count("hang"), 1)
+
+    def test_a_job_writing_in_its_worktree_is_not_a_hang_until_the_writes_stop(self) -> None:
+        job = self.silent_job()
+        mutant = Path(job["worktree"]) / "pkg" / "module.py"
+        mutant.parent.mkdir()
+        mutant.write_text("mutated\n", encoding="utf-8")
+        os.utime(mutant, (self.world.now - 20, self.world.now - 20))
+        sup = self.supervisor(hang_minutes=1)
+        sup.tick()
+        self.world.now += 30
+        self.assertNotIn("hang", self.types(sup.tick()))
+        # Writes under .git or node_modules are not the job's work.
+        ignored = Path(job["worktree"]) / "node_modules" / "x.js"
+        ignored.parent.mkdir()
+        ignored.write_text("x\n", encoding="utf-8")
+        os.utime(ignored, (self.world.now, self.world.now))
+        old = self.world.now - 1000
+        for path in (mutant.parent, mutant, Path(job["worktree"])):
+            os.utime(path, (old, old))
+        self.world.now += 30
+        self.assertEqual(self.types(sup.tick()).count("hang"), 1)
+
+    def test_a_capped_job_reports_the_commits_it_left(self) -> None:
+        # 2026-12-23: a merge job reached its cap with its commits made and no hand-back, and
+        # looked like a crash.
+        _, clone = make_repo(self.root)
+        worktree = add_worktree(clone, "m1", "p4/m1")
+        start = git(worktree, "rev-parse", "HEAD").strip()
+        self.add_job("merge-g1", worktree=str(worktree), head_before=start)
+        first = commit(worktree, "a.txt", "a\n", "fix: first")
+        second = commit(worktree, "b.txt", "b\n", "fix: second")
+        Path(bdlib.read_state(self.run_dir)["jobs"]["merge-g1"]["exit_file"]).write_text(
+            '{"status": 124, "reason": "timeout", "end": 1}\n'
+        )
+        del self.world.table[FAKE_PID]
+        exits = [e for e in self.supervisor().tick() if e["type"] == "exit"]
+        self.assertEqual(exits[0]["reason"], "timeout")
+        self.assertEqual(
+            exits[0]["commits"], [f"{second[:12]} fix: second", f"{first[:12]} fix: first"]
+        )
+        job = bdlib.read_state(self.run_dir)["jobs"]["merge-g1"]
+        self.assertEqual(job["commits"], exits[0]["commits"])
+        handoff, _ = run_state.report(self.run_dir)
+        text = handoff.read_text(encoding="utf-8")
+        self.assertIn("## Capped jobs", text)
+        self.assertIn(f"- merge-g1: 2 commits beyond {start[:12]}", text)
+        self.assertIn("handback missing", text)
+        self.assertIn(f"  - {second[:12]} fix: second", text)
+
+    def test_a_capped_job_with_no_start_head_lists_its_unpushed_commits(self) -> None:
+        _, clone = make_repo(self.root)
+        worktree = add_worktree(clone, "m1", "p4/m1")
+        self.add_job("merge-g1", worktree=str(worktree))
+        made = commit(worktree, "a.txt", "a\n", "fix: only")
+        Path(bdlib.read_state(self.run_dir)["jobs"]["merge-g1"]["exit_file"]).write_text(
+            '{"status": 124, "reason": "timeout", "end": 1}\n'
+        )
+        del self.world.table[FAKE_PID]
+        exits = [e for e in self.supervisor().tick() if e["type"] == "exit"]
+        self.assertEqual(exits[0]["commits"], [f"{made[:12]} fix: only"])
+
+    def test_a_job_that_exits_before_its_cap_reports_no_commit_list(self) -> None:
+        _, clone = make_repo(self.root)
+        worktree = add_worktree(clone, "b1", "p4/b1")
+        job = self.add_job("build-g1", worktree=str(worktree))
+        commit(worktree, "a.txt", "a\n", "fix: handed back")
+        Path(job["exit_file"]).write_text('{"status": 0, "reason": "exit", "end": 1}\n')
+        del self.world.table[FAKE_PID]
+        exits = [e for e in self.supervisor().tick() if e["type"] == "exit"]
+        self.assertNotIn("commits", exits[0])
+
+    def test_i_am_told_when_a_capped_jobs_commit_list_was_cut_short(self) -> None:
+        _, clone = make_repo(self.root)
+        worktree = add_worktree(clone, "m1", "p4/m1")
+        job = self.add_job("merge-g1", worktree=str(worktree))
+        commit(worktree, "a.txt", "a\n", "fix: first")
+        commit(worktree, "b.txt", "b\n", "fix: second")
+        Path(job["exit_file"]).write_text('{"status": 124, "reason": "timeout", "end": 1}\n')
+        del self.world.table[FAKE_PID]
+        with mock.patch.object(bdlib, "LEFT_COMMITS_LIMIT", 1):
+            self.supervisor().tick()
+            handoff, _ = run_state.report(self.run_dir)
+        self.assertIn("- merge-g1: 1+ commit beyond", handoff.read_text(encoding="utf-8"))
+
+    def test_the_worktree_read_stops_at_its_entry_limit(self) -> None:
+        (self.root / "tree").mkdir()
+        (self.root / "tree" / "new.py").write_text("x\n", encoding="utf-8")
+        tree = str(self.root / "tree")
+        self.assertGreater(supervise.written_since(tree, 0.0, self.run_dir), 0.0)
+        self.assertEqual(supervise.written_since(tree, 0.0, self.run_dir, limit=0), 0.0)
+
+    def test_i_am_told_a_quiet_job_is_running_the_suite_while_its_workers_are_busy(self) -> None:
+        self.silent_job()
+        sup = self.supervisor(hang_minutes=1)
+        sup.tick()
+        self.world.now += 30
+        self.world.table[FAKE_PID + 1] = self.child(
+            FAKE_PID + 1, cpu_s=25, command="python3 scripts/run_tests.py -j 4"
+        )
+        events = sup.tick()
+        self.assertEqual(self.types(events).count("suite_running"), 1)
+        self.assertNotIn("spin", self.types(events))
 
     def test_only_a_process_running_a_suite_script_counts_as_a_suite(self) -> None:
         self.assertEqual(

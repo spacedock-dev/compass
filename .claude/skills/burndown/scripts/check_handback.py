@@ -3,9 +3,10 @@
 
 A hand-back passes only when: the hand-back file names a commit that is the branch head, the
 branch has commits beyond the base, the worktree is clean with no untracked files, and the file
-has an "Unexplained failures" section. A failure listed there, or a failure the builder put down
-to load, flakiness or contention, that names a module the branch touches blocks the hand-back:
-the coordinator reruns it alone on the base and the head before anything else.
+has an "Unexplained failures" section. A failure listed there, or a line that reports a failure
+and puts it down to load, flakiness or contention, that names a module the branch touches blocks
+the hand-back: the coordinator reruns it alone on the base and the head before anything else. A
+list of modules rerun alone, with no failure reported, does not.
 """
 
 from __future__ import annotations
@@ -23,10 +24,19 @@ SECTION_RE = re.compile(
     r"^\s{0,3}(#{1,6}\s*)?\**unexplained failures\**\s*:?\s*(.*)$", re.IGNORECASE
 )
 NONE_RE = re.compile(r"^[\s\-*]*(none|nothing|no unexplained failures|n/a)\.?\s*$", re.IGNORECASE)
-# "Timing" is left out on purpose: builders name timing tests without blaming load.
+# "Timing" is left out on purpose: builders name timing tests without blaming load. These are
+# searched with test and file names taken out: a module rerun alone is test_harness_contention.
 LOAD_RE = re.compile(
     r"flak|under load|contention|local load|passed (only )?on retry", re.IGNORECASE
 )
+# A blame counts only on a line that reports a failure; a flake or a pass on retry is one.
+FAILURE_RE = re.compile(
+    r"fail|error|time[ds]?[ -]?out|\bred\b|flak|on retry|did(n't| not) pass|broke|crash|\bhung\b"
+    r"|traceback|exception|assert|in use|passed (alone|on its own|when rerun)",
+    re.IGNORECASE,
+)
+# Test and file names: a token with an underscore, or a dot between two letters.
+NAME_RE = re.compile(r"[\w./-]*(?:_|\w\.\w)[\w./-]*")
 TOKEN_RE = re.compile(r"[A-Za-z_][\w./-]*")
 
 
@@ -78,6 +88,12 @@ def touched_names(line: str, touched: set[str]) -> set[str]:
     return found
 
 
+def blames_load(line: str) -> bool:
+    """True when the line reports a failure and puts it down to load or flakiness."""
+    prose = NAME_RE.sub(" ", line)
+    return bool(LOAD_RE.search(prose) and FAILURE_RE.search(prose))
+
+
 def assess(text: str, touched_files: list[str]) -> Verdict:
     verdict = Verdict()
     body = section(text)
@@ -97,7 +113,7 @@ def assess(text: str, touched_files: list[str]) -> Verdict:
             else:
                 verdict.warnings.append(f"unexplained failure outside the change: {line.strip()}")
     for line in text.splitlines():
-        if LOAD_RE.search(line):
+        if blames_load(line):
             names = touched_names(line, touched)
             if names:
                 verdict.refuse(
