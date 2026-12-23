@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import re
 import unicodedata
-from typing import TYPE_CHECKING
 
 from .flags import (
     _ADDITIONAL_FLAG,
@@ -37,9 +36,6 @@ from .view import (
     _CueView,
     _markup_spans,
 )
-
-if TYPE_CHECKING:
-    from collections.abc import Iterator
 
 _FORM_SEPARATOR = re.compile(rf"{_AUTH_NAME}:([ +]*+)[\w.-]++([ +]++)")
 
@@ -397,18 +393,35 @@ def _assignment_runs(
 
 
 def _view_logins(
-    view: _CueView, inner: list[tuple[str, str]] | None, *, offset: int = 0
-) -> Iterator[_SecretSpan]:
-    for span in _pasted_logins(view.text) if view.layers else ():
+    view: _CueView,
+    inner: list[tuple[str, str]] | None,
+    logins: list[_SecretSpan] | None,
+    *,
+    offset: int = 0,
+    launched: bool = True,
+) -> list[_SecretSpan]:
+    if not view.layers:
+        return []
+    found = []
+    for span in _pasted_logins(view.text, launched=launched):
         first, last = view.interval(span.body_first, span.body_last)
-        yield _secret_span(offset + first, offset + last, _SECRET_MARKER, contextual=True)
+        found.append(_secret_span(offset + first, offset + last, _SECRET_MARKER, contextual=True))
         if inner is not None:
             inner.append((view.before_fold(span.body_first, span.body_last), _SECRET_MARKER))
+    if logins is not None:
+        logins.extend(found)
+    return found
 
 
-def _lex(view: _CueView, inner: list[tuple[str, str]] | None) -> list[_SecretSpan]:
+def _lex(
+    view: _CueView,
+    inner: list[tuple[str, str]] | None,
+    logins: list[_SecretSpan] | None = None,
+    *,
+    launched: bool = True,
+) -> list[_SecretSpan]:
     text = view.text
-    found = list(_view_logins(view, inner))
+    found = _view_logins(view, inner, logins, launched=launched)
     # First and adjacent starts suffice for a run of nested flags. Never
     # materialize each remaining suffix just to register a bare echo.
     runs: dict[int, list[tuple[int, int]]] = {}

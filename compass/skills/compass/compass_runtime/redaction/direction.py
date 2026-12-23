@@ -38,6 +38,21 @@ def _direction_paths(prior: str, old: str, rendered: str, results: Redactions) -
     return _write_marked(prior, _mask_intervals(prior, previous) + _mask_intervals(prior, shown))
 
 
+def _direction_logins(prior: str, old: str, narrow: str, rendered: str, counted: Redactions) -> str:
+    """Add what the review hid before a login's mask could cover more of its
+    line. That mask can take the label of a value on the next line with it."""
+    shown = _direction_paths(prior, old, narrow, counted)
+    for _ in range(2):
+        shown = " ".join(
+            safe_text(shown, 2 * len(shown) + 64, expanded=False, results=counted).split()
+        )
+    if shown in (prior, rendered):
+        return rendered
+    if rendered == prior:
+        return shown
+    return _write_marked(prior, _mask_intervals(prior, shown) + _mask_intervals(prior, rendered))
+
+
 def _direction_masks(prior: str, rendered: str, results: Redactions) -> str:
     # A mapped operand may swallow a header before direction_review
     # collapses the lines. Its first cleanup can itself reveal another

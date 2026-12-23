@@ -134,8 +134,11 @@ def _command_masks(
     pytest: bool = False,
     expanded: bool = True,
     echo: bool = False,
+    launched: bool = True,
 ) -> tuple[list[str], list[tuple[str, str]]]:
     result = (results or Redactions()).read(" ".join(words))
+    if not launched:
+        result = result.counted
     # Word boundaries need their own key. An armoured argument hides
     # public metadata on display but registers only body runs for echo.
     key = (tuple(words), pytest, echo and "-----BEGIN " in result.text)
@@ -157,7 +160,7 @@ def _command_masks(
             and words[:3] == ["grep", "redis-cli", "-a"]
             and re.fullmatch(r"[A-Z]{2,12}\.[a-z]{1,4}", words[3])
         ):
-            additional.extend(_pasted_logins(result.text, split=True))
+            additional.extend(_pasted_logins(result.text, split=True, launched=result.launched))
         if additional:
             _project_words(result.text, words, masked, inner, additional)
         _add_word_masks(words, masked, inner)
@@ -723,16 +726,28 @@ def masked_values(words: list[str], *, results: Redactions | None = None) -> Ech
     results = results or Redactions()
     values = _echo_values(words, results)
     result = results.read(" ".join(words))
+    earlier = []
+    if result.counted is not result:
+        # A value shorter than the marker lengthens the output it is hidden in.
+        # The cutoff still counts that when a wider mask now covers the value.
+        wider = set(values).difference(_echo_values(words, results, launched=False))
+        earlier = [
+            value
+            for value in values
+            if value not in wider
+            and len(value) < len(_SECRET_MARKER)
+            and any(value in longer for longer in wider)
+        ]
     if (
         result.earlier
         or any(word.endswith("=") for word in words)
         or ("-" in result.text and _LOGIN_START.search(result.text))
     ):
-        return EchoValues(values, _echo_values(words, results.earlier))
+        return EchoValues(values, _echo_values(words, results.earlier) + earlier)
     return EchoValues(values, values)
 
 
-def _echo_values(words: list[str], results: Redactions) -> list[str]:
+def _echo_values(words: list[str], results: Redactions, *, launched: bool = True) -> list[str]:
     """The raw text `mask_words` replaced in each word, so a caller can remove
     the same values from output that echoes the command.
 
@@ -740,7 +755,7 @@ def _echo_values(words: list[str], results: Redactions) -> list[str]:
     each `=`, because an agent quotes the bare secret and not the pair.
     """
     found = []
-    shown, inner = _command_masks(words, results, echo=True)
+    shown, inner = _command_masks(words, results, echo=True, launched=launched)
     for word, masked in itertools.chain(zip(words, shown, strict=True), inner):
         if word == masked:
             continue
