@@ -158,6 +158,12 @@ class SupervisorFakeTest(TempDirTest):
         exits = [e for e in self.supervisor().tick() if e["type"] == "exit"]
         self.assertEqual(exits[0]["reason"], "unknown")
 
+    def test_a_job_the_process_list_was_read_too_early_to_show_has_not_exited(self) -> None:
+        self.add_job("build-g1", pid=os.getpid(), start=bdlib.proc_start(os.getpid()))
+        self.world.table.clear()
+        self.assertNotIn("exit", self.types(self.supervisor().tick()))
+        self.assertEqual(bdlib.read_state(self.run_dir)["jobs"]["build-g1"]["state"], "running")
+
     def test_silence_with_no_cpu_is_a_hang_and_silence_with_cpu_is_a_spin(self) -> None:
         job = self.add_job("build-g1", started_at=self.world.now - 1000)
         old = self.world.now - 1000

@@ -68,7 +68,8 @@ class SetAndEventTest(TempDirTest):
             "negative": ("review_minutes=90", "fix_minutes=-1"),
             "boolean": ("review_minutes=90", "fix_minutes=true"),
         }
-        for name, fields in cases.items():
+        for number, (name, fields) in enumerate(cases.items(), 1):
+            run("group", directory, name, f"issues={number}")
             if name.startswith("clear"):
                 code, _, err = run("group", directory, name, "review_minutes=90", "fix_minutes=60")
                 self.assertEqual(code, 0, err)
@@ -97,12 +98,13 @@ class SetAndEventTest(TempDirTest):
                 "group",
                 directory,
                 tier,
+                "issues=12",
                 f"tier={tier}",
                 f"review_minutes={total}",
                 f"fix_minutes={fix}",
             )
             self.assertEqual(code, 0, err)
-        run("group", directory, "legacy", "tier=standard")
+        run("group", directory, "legacy", "tier=standard", "issues=13")
         run("approve", directory)
         for stage in ("BUILD", "REVIEW", "FIX"):
             for group in ("standard", "full-adversarial"):
@@ -462,7 +464,7 @@ class ResumeFieldsTest(TempDirTest):
         self.assertIn("<td>1886</td>", status)
 
     def test_a_group_walks_the_whole_stage_sequence(self) -> None:
-        run("group", self.path, "g1", "tier=two-lens")
+        run("group", self.path, "g1", "tier=two-lens", "issues=12")
         code, out, _ = run("approve", self.path)
         self.assertEqual((code, out.strip()), (0, "approved: g1"))
         self.assertEqual(bdlib.read_state(self.run_dir)["stage"], "APPROVED")

@@ -633,3 +633,28 @@ skill's:
 - `wt.py new`, run from inside a worktree, nested the new worktrees in it. It now resolves the main
   checkout through the git common directory.
 - `run_state.py group` stored `issues=1,2` as text, and `report` crashed on a single number.
+
+## [Scope by number](SKILL.md#invariants), [landing reviews](cards/reconcile.md#after-each-landing) and [finish](cards/reconcile.md#closeout), 2026-12-23
+
+A redaction board went from 12 issues to 32 and took 42.5 hours. The first 12 were done in 22.
+
+- 18 of the 20 added issues were older gaps the run's own reviews found. The coordinator planned the
+  backlog onto the board being burned down, then took a standing "take your recommendations" as
+  leave to build it. `admit` now needs the owner's words about the issues by number.
+- Scope was typed in once. The run ended with 32 closed and a recorded count of 0, so `scope_alarm`
+  had nothing to compare. Counts now come from the groups.
+- The one midpoint review ran five hours late, and nothing was scheduled for the last 21 hours, while
+  the same defect (a longer mask removing the evidence a later step needed) came back in at least
+  five groups. A review is now owed every third landing, and a build waits for its answer.
+- Raising the estimate from 16 to 28 hours moved the overrun stop with it. It is now held to the
+  first approved estimate plus hours the owner agreed to.
+- AGY caught 1 of 7 confirmed blockers there and 3 of 11 in the run before. The drop rule, replayed on both
+  runs, stops it early and keeps Codex and Opus in the redaction run. It requires more misses than
+  catches because two misses alone would have dropped Opus, which had caught six.
+- Three "why is this taking so long" messages were logged as rulings, which raise no checkpoint.
+- The run was reported finished with the closeout review and the docs marker both skipped.
+- [Planning](cards/plan.md#load-the-scope): the board had no milestones and a goal with no end.
+  Of six boards, the one planned with a finish line, milestones and discoveries kept out (30 issues,
+  user docs) gained no issue and closed the same day.
+- The supervisor reported an arbiter as exited one second after it was dispatched, because its process
+  list was read before the job started. It now asks about that one process before reporting an exit.

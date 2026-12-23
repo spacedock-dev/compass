@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Own a burndown run's state: init, group, approve, set, get, wait, correction, ruling, event,
-ledger, scope, verdict, report, watch.
+"""Own a burndown run's state: init, group, approve, admit, drop, refetch, set, get, wait,
+correction, ruling, event, ledger, scope, verdict, report, watch, finish.
 
 One run directory holds every file: state.json (written only through this module or the other
 burndown scripts), events.jsonl, ledger.jsonl, samples.jsonl, HANDOFF.md and status.html. The two
@@ -15,7 +15,6 @@ import contextlib
 import html
 import json
 import os
-import re
 import shutil
 import sys
 import time
@@ -24,14 +23,16 @@ from typing import Any
 
 import bdlib
 import checkpoint
+import guards
 from bdlib import BurndownError
+from guards import issue_numbers
 
 SCHEMA_VERSION = 1
 WATCH_NAME = bdlib.WATCH_NAME
 GROUP_COLUMNS: tuple[str, ...] = ("Group", "Issues", "Tier", "Stack", "Stage", "Branch")
 GROUP_COLUMNS += ("Worktree", "Base", "Head", "PR", "Fix", "Next", "Blocked on")
 GROUP_FIELDS: tuple[str, ...] = ("issues", "tier", "order", "surfaces", "stack", "estimate")
-GROUP_FIELDS += ("branch", "base", "worktree", "pr", "head", "next", "blocked_on")
+GROUP_FIELDS += ("branch", "base", "worktree", "pr", "head", "next", "blocked_on", "partial")
 BUDGET_FIELDS = ("review_minutes", "fix_minutes")
 GROUP_FIELDS += BUDGET_FIELDS
 VERDICTS = {
@@ -80,6 +81,10 @@ def set_value(run_dir: Path, path: str, raw: str, *, append: bool = False) -> st
         parts = path.split(".")
         if len(parts) == 3 and parts[0] == "groups" and parts[2] == "stage":
             return _move_group(run_dir, state, parts[1], str(value))
+        if len(parts) == 3 and parts[0] == "groups" and parts[2] == "issues":
+            raise BurndownError("set a group's issues with `run_state.py group`")
+        if parts[0] in ("scope", "first_estimate_hours", "finished", "readiness"):
+            raise BurndownError(f"{parts[0]} is kept by the scripts; use admit, drop or finish")
         if path == "stage":
             if value not in bdlib.STAGES:
                 raise BurndownError(f"unknown stage {value}")
@@ -94,12 +99,16 @@ def set_value(run_dir: Path, path: str, raw: str, *, append: bool = False) -> st
             current.append(value)
             value = current
         bdlib.set_path(state, path, value)
+        if path == "estimate_hours" and guards.frozen(state) and not guards.held_first(state):
+            state["first_estimate_hours"] = float(str(value))
     return None
 
 
 def _move_group(run_dir: Path, state: dict[str, Any], group: str, stage: str) -> str | None:
     if stage not in bdlib.STAGES:
         raise BurndownError(f"unknown stage {stage}")
+    if group not in state["groups"]:
+        guards.refuse_outsiders(state, group, None)
     record = state["groups"].setdefault(group, {"stage": "PLAN", "fix_rounds": 0})
     was = record.get("stage", "PLAN")
     if stage != "STOPPED" and stage not in bdlib.TRANSITIONS.get(was, ()):
@@ -115,7 +124,14 @@ def _move_group(run_dir: Path, state: dict[str, Any], group: str, stage: str) ->
         record["lens_rounds"] = int(record.get("lens_rounds", 0)) + 1
         if record["lens_rounds"] > 1:
             fields["warning"] = "second lens round; the rule is one lens round per PR"
+    if stage == "LANDED":
+        record.setdefault("landed_at", record["stage_since"])
+    if stage in ("RECONCILED", "CLOSEOUT"):
+        record.setdefault("reconciled_at", record["stage_since"])
+    elif stage in bdlib.IN_FLIGHT:
+        record.pop("reconciled_at", None)
     bdlib.append_event_unlocked(run_dir, "stage", **fields)
+    guards.count_scope(run_dir, state)
     warning = fields.get("warning")
     return str(warning) if warning else None
 
@@ -124,8 +140,16 @@ SCOPE_KEYS = ("planned", "filed_in", "filed_out", "closed", "open")
 
 
 def record_scope(run_dir: Path, counts: dict[str, int | None]) -> dict[str, Any]:
-    """Append a scope point; a count left out carries forward from the last point."""
+    """Append a scope point; a count left out carries forward from the last point.
+
+    Once approved, the counts come from the groups. On 2026-12-23 a run ended with 32 issues closed
+    and a typed-in count of 0, so the scope alarm never had anything to compare.
+    """
     with bdlib.update_state(run_dir) as state:
+        if guards.frozen(state):
+            if any(value is not None for value in counts.values()):
+                raise BurndownError("scope is counted from the groups; use admit, drop or refetch")
+            return guards.count_scope(run_dir, state) or {}
         history = state["scope"].setdefault("history", [])
         last = history[-1] if history else {}
         merged: dict[str, int] = {}
@@ -160,30 +184,6 @@ def record_lens(run_dir: Path, job_id: str, verdict: str, counts: dict[str, int]
         bdlib.append_event_unlocked(run_dir, etype, job=job_id, verdict=verdict, **counts)
 
 
-def issue_numbers(value: object) -> list[int]:
-    """A group's issues as a list of numbers, from any form `group` has stored or been given.
-
-    `issues=1882,1884` used to be stored as the string and `issues=1886` as the number, and the
-    report then split the string into characters and crashed on the number (2026-12-23).
-    """
-    if value is None:
-        return []
-    items: list[object]
-    if isinstance(value, list):
-        items = list(value)
-    elif isinstance(value, str):
-        items = [part for part in re.split(r"[\s,]+", value.strip()) if part]
-    else:
-        items = [value]
-    numbers = []
-    for item in items:
-        text = str(item).strip().lstrip("#")
-        if isinstance(item, bool) or not text.isdigit():
-            raise BurndownError(f"issues must be issue numbers such as 12,13; got {value!r}")
-        numbers.append(int(text))
-    return numbers
-
-
 def shown_issues(group: dict[str, Any]) -> str:
     """The report's issue cell; a stored value it cannot read is shown as it is, never fatal."""
     try:
@@ -199,18 +199,30 @@ def write_group(run_dir: Path, group: str, fields: dict[str, object]) -> dict[st
         raise BurndownError(f"unknown group fields {unknown}; known: {', '.join(GROUP_FIELDS)}")
     if "issues" in fields:
         fields = {**fields, "issues": issue_numbers(fields["issues"])}
+    if "partial" in fields:
+        fields = {**fields, "partial": issue_numbers(fields["partial"])}
     with bdlib.update_state(run_dir) as state:
+        if "issues" in fields or group not in state["groups"]:
+            named = issue_numbers(fields.get("issues")) or None
+            guards.refuse_outsiders(state, group, named)
         record = state["groups"].setdefault(group, {"stage": "PLAN", "fix_rounds": 0})
         record.update({k: v for k, v in fields.items() if v is not None or k in BUDGET_FIELDS})
         bdlib.append_event_unlocked(run_dir, "group", group=group, **fields)
+        guards.count_scope(run_dir, state)
         return dict(record)
 
 
-def approve(run_dir: Path) -> list[str]:
-    """The owner's yes: the run and every group still at PLAN move to APPROVED."""
+def approve(run_dir: Path, accept_gaps: str = "") -> list[str]:
+    """The owner's yes: scope freezes, and the run and every group at PLAN move to APPROVED."""
     with bdlib.update_state(run_dir) as state:
         if not state["groups"]:
             raise BurndownError("write the groups with `run_state.py group` before approving")
+        gap = guards.readiness_gap(state)
+        if gap and not accept_gaps.strip() and not guards.frozen(state):
+            raise BurndownError(f"{gap}, or pass --accept-gaps with the owner's words")
+        if accept_gaps.strip():
+            bdlib.append_event_unlocked(run_dir, "gaps_accepted", owner=accept_gaps[:300])
+        guards.freeze(run_dir, state)
         moved = []
         for name, record in sorted(state["groups"].items()):
             if record.get("stage", "PLAN") == "PLAN":
@@ -333,6 +345,8 @@ def due_unrendered(state: dict[str, Any]) -> list[str]:
 
 
 def _scope_counts(state: dict[str, Any]) -> dict[str, int]:
+    if guards.frozen(state):
+        return guards.counts(state)
     history = state.get("scope", {}).get("history", [])
     if history:
         last = history[-1]
@@ -367,8 +381,10 @@ def render_handoff(state: dict[str, Any], run_dir: Path, events: list[dict[str, 
         f"- Run stage: {state.get('stage')}",
         (
             f"- Work elapsed: {elapsed_work_s(state, now) / 3600:.1f} h of an estimated "
-            f"{state.get('estimate_hours')} h"
+            f"{state.get('estimate_hours')} h (the overrun stop is held to "
+            f"{guards.held_estimate(state):g} h)"
         ),
+        f"- Finished: {'yes' if state.get('finished') else 'no, see `run_state.py finish`'}",
         (
             "- Resume: read SKILL.md, then the card for each group's stage below. Re-arm the "
             f"watcher with `python3 $S/run_state.py watch {run_dir} --name {WATCH_NAME}`."
@@ -438,7 +454,9 @@ def render_handoff(state: dict[str, Any], run_dir: Path, events: list[dict[str, 
     lines += ["", "## Capped jobs", ""]
     lines += capped_jobs(state) or ["- none"]
     lines += ["", "## Checkpoints due", ""]
-    lines += [f"- {key}" for key in due_unrendered(state)] or ["- none"]
+    due = [f"- {key}" for key in due_unrendered(state)]
+    due += [f"- {key} (rendered, no answer)" for key in guards.unanswered(state)]
+    lines += due or ["- none"]
     lines += ["", "## Next actions", ""]
     lines += [f"- {item}" for item in state.get("next") or []] or ["- none recorded"]
     lines += ["", "## Last events", ""]
@@ -739,6 +757,23 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("fields", nargs="+", help=f"key=value; keys: {', '.join(GROUP_FIELDS)}")
     p = sub.add_parser("approve", help="the owner's yes: run and PLAN groups to APPROVED")
     p.add_argument("run_dir")
+    p.add_argument("--accept-gaps", default="", help="the owner's words accepting readiness gaps")
+    for name, text in (
+        ("admit", "add issues to the approved scope, on the owner's words"),
+        ("drop", "take issues out of the approved scope, on the owner's words"),
+    ):
+        p = sub.add_parser(name, help=text)
+        p.add_argument("run_dir")
+        p.add_argument("--issues", required=True, help="issue numbers, such as 12,13")
+        p.add_argument("--owner", required=True, help="what the owner said about these issues")
+        if name == "admit":
+            p.add_argument("--hours", type=float, default=0.0, help="hours the owner agreed to add")
+    p = sub.add_parser("refetch", help="record the target's issues as the tracker shows them now")
+    p.add_argument("run_dir")
+    p.add_argument("--open", default="", help="every open issue number on the target")
+    p.add_argument("--closed", default="", help="every closed issue number on the target")
+    p = sub.add_parser("finish", help="mark the run finished, or list what is left")
+    p.add_argument("run_dir")
     p = sub.add_parser("wait", help="open or close a wait on the owner")
     p.add_argument("run_dir")
     p.add_argument("action", choices=("start", "stop"))
@@ -783,7 +818,23 @@ def main(argv: list[str] | None = None) -> int:
         elif args.command == "group":
             print(json.dumps(write_group(run_dir, args.group, _pairs(args.fields)), sort_keys=True))
         elif args.command == "approve":
-            print("approved: " + (", ".join(approve(run_dir)) or "no PLAN groups"))
+            print(
+                "approved: " + (", ".join(approve(run_dir, args.accept_gaps)) or "no PLAN groups")
+            )
+        elif args.command == "admit":
+            issues = issue_numbers(args.issues)
+            print(json.dumps(guards.admit(run_dir, issues, args.owner, args.hours)))
+        elif args.command == "drop":
+            print(json.dumps(guards.drop(run_dir, issue_numbers(args.issues), args.owner)))
+        elif args.command == "refetch":
+            stray = guards.refetch(run_dir, issue_numbers(args.open), issue_numbers(args.closed))
+            if stray:
+                named = ", ".join(f"#{n}" for n in stray)
+                print(f"open on the target and never approved: {named}", file=sys.stderr)
+                return 1
+        elif args.command == "finish":
+            guards.finish(run_dir)
+            print("finished")
         elif args.command == "wait":
             waited = owner_wait(run_dir, args.action, args.reason)
             if args.action == "stop":

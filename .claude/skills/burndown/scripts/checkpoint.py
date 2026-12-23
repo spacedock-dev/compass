@@ -16,6 +16,7 @@ import time
 from typing import TYPE_CHECKING, Any
 
 import bdlib
+import guards
 from bdlib import BurndownError
 
 if TYPE_CHECKING:
@@ -29,7 +30,7 @@ BUDGETS = {
     "profile/": 6500,
     "templates/": 5000,
 }
-CHECKPOINT_KINDS = ("plan-critic", "midpoint", "closeout", "event")
+CHECKPOINT_KINDS = ("plan-critic", "midpoint", "landings", "closeout", "event")
 SCOPE_WINDOW = 3
 # Longer than the watcher's default 1,700 s life, so a watcher re-armed when it exits never trips
 # this; on 2026-12-05 a missed re-arm left two capped jobs unseen for 19 h.
@@ -57,13 +58,18 @@ def due(state: dict[str, Any], now: float) -> list[str]:
         keys.append("plan-critic")
     counts = _counts(state)
     planned = counts.get("planned", 0) + counts.get("filed_in", 0)
-    estimate_s = float(state.get("estimate_hours") or 0) * 3600
+    estimate_s = guards.held_estimate(state) * 3600
     work_s = bdlib.work_seconds(state, now)
     if (planned and counts.get("closed", 0) * 2 >= planned) or (
         estimate_s and work_s * 2 >= estimate_s
     ):
         keys.append("midpoint")
-    if stage == "CLOSEOUT":
+    landings = guards.landing_review(state)
+    if landings:
+        keys.append(landings)
+    live = [g for g in state.get("groups", {}).values() if g.get("stage") != "STOPPED"]
+    all_done = guards.frozen(state) and live and all(g.get("reconciled_at") for g in live)
+    if stage == "CLOSEOUT" or all_done:
         keys.append("closeout")
     for name, group in sorted(state.get("groups", {}).items()):
         if int(group.get("fix_rounds", 0)) >= 2:
@@ -116,7 +122,7 @@ def stop_checklist(state: dict[str, Any], now: float) -> list[tuple[str, bool, s
     )
     lens = [n for n, g in state.get("groups", {}).items() if int(g.get("lens_rounds", 0)) > 1]
     rows.append(("more than one lens round on a PR", bool(lens), ", ".join(lens) or "none"))
-    estimate = float(state.get("estimate_hours") or 0)
+    estimate = guards.held_estimate(state)
     work_h = bdlib.work_seconds(state, now) / 3600
     over = bool(estimate) and work_h > estimate * 1.5
     rows.append(("work past the estimate by half", over, f"{work_h:.1f} h of {estimate:g} h"))
@@ -195,6 +201,11 @@ def status_text(state: dict[str, Any], run_dir: Path, now: float) -> str:
     pending = [k for k in checkpoints.get("announced", []) if k not in rendered]
     pending += [k for k in due(state, now) if k not in pending]
     lines.append(f"Checkpoints due: {', '.join(pending) or 'none'}")
+    lines.append(
+        f"Checkpoints rendered, no answer: {', '.join(guards.unanswered(state)) or 'none'}"
+    )
+    dropped = guards.dropped_reviewers(state)
+    lines.append(f"Reviewers dropped: {', '.join(sorted(dropped)) or 'none'}")
     wait = state.get("owner_wait_open")
     if wait:
         lines.append(f"Waiting on the owner: {wait.get('reason')}")
@@ -243,6 +254,10 @@ def render(run_dir: Path, kind: str, reason: str, key: str | None = None) -> Pat
     """Write the checkpoint prompt; `key` is the announced key it answers (default the kind)."""
     if kind not in CHECKPOINT_KINDS:
         raise BurndownError(f"kind must be one of {CHECKPOINT_KINDS}")
+    if kind == "landings" and not key:
+        key = guards.landing_review(bdlib.read_state(run_dir))
+        if key is None:
+            raise BurndownError("no landing review is owed yet")
     key = announced_key(kind, key)
     template = run_dir / "templates" / "checkpoint.md"
     if not template.is_file():

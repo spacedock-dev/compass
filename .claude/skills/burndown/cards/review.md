@@ -40,9 +40,9 @@ Read every lens report yourself. Then:
 - When lenses disagree on a rule, write the proposed rule and have the arbiter test it.
 - Record each lens and the arbiter (verdict `GO`, `GO with should-fix` or `NO-GO`):
   `run_state.py lens-result <run-dir> <job> --verdict NO-GO --blocking 2 --reproduced 1 --refuted 1 --preexisting 3`.
-  `status.html` shows NO-GO rate and reproduction rate per model; weigh a lens's NO-GO by them.
-- Pre-existing findings go to the backlog the adapter names, with their evidence, never into the
-  scope or a fix round.
+  Always give `--reproduced`: it is what makes a blocker confirmed. A model that misses two confirmed
+  blockers, and more than it catches, is dropped and `dispatch.py` refuses it as a lens.
+- Pre-existing findings go to the adapter's backlog with their evidence, never into a fix round.
 
 ## Fix rounds
 

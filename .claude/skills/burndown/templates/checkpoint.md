@@ -16,6 +16,10 @@ Answer the questions for this kind, using numbers from the files:
 - **midpoint**: Is scope closing faster than it is filed? What share of lens verdicts were NO-GO,
   and how many of those reproduced, per model? Which jobs overran their typical time, and by how
   much? How many relaunches, reroutes and fix rounds, and why? Memory and load peaks?
+- **landings**: Which kind of defect came back in two or more groups, and what one change stops it
+  before the next build (a shared check, a guard, a rule in the builder prompt)? How long were no
+  jobs running, and why? Has each reviewer caught what the others confirmed? Is scope closing faster
+  than it grows, and will the rest fit the first estimate?
 - **closeout**: What cost the most wall clock, and which rule would have prevented it? Which rules
   were never used? Propose skill changes as replacements or removals that keep each file within its
   budget.

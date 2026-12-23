@@ -141,12 +141,12 @@ checks and remaining work; update it on retries. Check public drafts with
 
 ## Discoveries
 
-- **Introduced** by this run: a native sub-issue of the root, an issue in the milestone, or, for a
-  list or board, a new issue added to the frozen list (and to the board with
-  `gh project item-add N --owner OWNER --url <issue url>`). Give it a blocking dependency on a
-  non-owner-gated Verification issue when one exists.
-- **Pre-existing**: an issue outside the tree, milestone, list and board, with the run's backlog
-  label (ask for its name in the plan; `plan-hardening` is the usual one), linked back as related.
+- **Introduced** by this run and approved by number: a native sub-issue of the root, an issue in the
+  milestone, or, for a list or board, a new issue (and on the board with
+  `gh project item-add N --owner OWNER --url <issue url>`). Make it block a non-owner-gated
+  Verification issue when one exists.
+- **Pre-existing**: an issue outside the tree, milestone, list and board, with the label the readme's
+  "Found along the way" names (else ask in the plan), linked back as related.
 
 ## Finish
 

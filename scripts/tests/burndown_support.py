@@ -82,7 +82,23 @@ def make_run(root: Path, estimate_hours: float = 4.0) -> Path:
         target="OWNER/REPO#1", tracker="github", repo="OWNER/REPO", estimate_hours=estimate_hours
     )
     run_state.init(run_dir, args)
+    with bdlib.update_state(run_dir) as state:
+        state["readiness"] = {"target": args.target, "errors": 0, "notes": 0}
     return run_dir
+
+
+def approved_run(root: Path, groups: dict[str, list[int]], estimate_hours: float = 4.0) -> Path:
+    """A run past the owner's yes, with its scope frozen to the groups' issues."""
+    run_dir = make_run(root, estimate_hours)
+    for name, issues in groups.items():
+        run_state.write_group(run_dir, name, {"issues": issues, "tier": "standard"})
+    run_state.approve(run_dir)
+    return run_dir
+
+
+def move(run_dir: Path, group: str, *stages: str) -> None:
+    for stage in stages:
+        run_state.set_value(run_dir, f"groups.{group}.stage", stage)
 
 
 def fake_reading(

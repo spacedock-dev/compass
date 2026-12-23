@@ -29,6 +29,7 @@ from pathlib import Path
 from typing import Any
 
 import bdlib
+import guards
 from bdlib import BurndownError
 
 KINDS = ("build", "fix", "lens", "arbiter", "plan", "other")
@@ -506,6 +507,14 @@ def reserve(
         with bdlib.update_state(run_dir) as state:
             if args.label in state["jobs"]:
                 raise BurndownError(f"job {args.label} exists; give a relaunch a new label")
+            refusal = None
+            if args.kind == "build":
+                refusal = guards.build_refusal(state)
+            elif args.kind == "lens":
+                refusal = guards.lens_refusal(state, args.cli, args.model)
+            if refusal:
+                bdlib.append_event_unlocked(run_dir, "refused", job=args.label, reasons=[refusal])
+                raise BurndownError(refusal)
             decision = admit(
                 state,
                 reading,
