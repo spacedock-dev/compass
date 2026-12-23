@@ -2226,6 +2226,65 @@ class CorpusTest(unittest.TestCase):
                 self.assertFalse(any(v in shown and v not in plain[label] for v in values))
                 self.assertTrue(records.redact_project_label(shown) == shown)
 
+    def test_a_wider_clipped_mask_never_shows_what_a_one_line_reading_hides(self) -> None:
+        # The value under a later header. Saved history and popups join the lines first,
+        # so compare both with the same filter without its wider clipped masks.
+        # No axis has a multiple of five entries, so the sample still pairs them all.
+        labels = [
+            start + first + glue + header + fold + value
+            for start, first, glue, header, fold, value in itertools.product(
+                ("->", "->\r\n", "->rd=", "->=", "-%3E", "->kie: id="),
+                ("", "Zq7w" + "R4x", "a1b2" + ".c3d4", "violet" + str(742815)),
+                ("|", "-", ".", "+", "&lt;", "\u200b", "<b>", "%3B"),
+                ("Cookie: id=", "X-API-Key:", "Authorization: Bearer", "api-key: "),
+                ("\r\n", " \n", "\u2028"),
+                ("falcon" + str(851739) + "Sigma", "correcthorse" + "battery"),
+            )
+        ][::5]
+
+        def answers(label: str) -> tuple[str, ...]:
+            saved = history._text(label, project=True)
+            popup = records.safe_text(records.redact_project_label(label), 4096)
+            return popup, saved, history._text(saved, project=True)
+
+        with patch.object(rows, "_clipped_label", rows._clipped_line):
+            narrow = [answers(label) for label in labels]
+        hidden_before = 0
+        for index, (label, before) in enumerate(zip(labels, narrow, strict=True)):
+            value = "correcthorse" + "battery"
+            if not label.endswith(value):
+                value = "falcon" + str(851739) + "Sigma"
+            hidden_before += value not in before[1]
+            with self.subTest(case=index):
+                for old, new in zip(before, answers(label), strict=True):
+                    self.assertFalse(value in new and value not in old)
+        self.assertGreater(hidden_before, len(labels) // 2)
+
+    def test_a_selector_never_repeats_a_random_value_after_any_cookie_spelling(self) -> None:
+        pick = random.Random(1936)
+        letters = "abcdefghijkmnpqrstuvwxyz"
+        for name, join, alphabet, size in itertools.product(
+            (
+                "Cookie",
+                "cookies",
+                "Set-Cookie",
+                "set-cookie2",
+                "%43ookie",
+                "Coo\u200bkie",
+                '"Cookie"',
+            ),
+            (":", ": ", ":\r\n ", "%3A%0D%0A%20", "=", ", ", ":<br/>\r\n", ":<p>", ": id=<br>\n"),
+            (letters + "23456789", letters + letters.upper(), "0123456789abcdef"),
+            (7, 11, 16, 24),
+        ):
+            value = "".join(pick.choices(alphabet, k=size - 2)) + alphabet[-1] + alphabet[0]
+            # A padded value reads as a pair whose name is the value.
+            for tail in ("", " and notes", "\r\nNext sentence.", "==", "== and notes"):
+                shown = project_context.masked_focus(("claude", name + join + value + tail))
+                with self.subTest(name=name, join=join, size=size, tail=tail):
+                    self.assertFalse(value in shown[1])
+                    self.assertTrue(shown[1].endswith(tail.lstrip("=")))
+
     def test_ordinary_endings_stay_readable_after_every_added_project_cue(self) -> None:
         for start, word, joiner, ending in itertools.product(
             ("team-_authorization: ", "team-_api-key: ", "team---token ", "team%2DBearer ", "->"),

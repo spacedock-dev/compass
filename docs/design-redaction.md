@@ -170,13 +170,49 @@ in place, so the reader still sees which header it was.
 One mask can be the cue for the next: a value folded onto the line after a header is found once the
 header's own value is masked. A longer mask can swallow that header and leave the folded value in
 view. So follow the reading without these additions to its end first, map its masks back to the
-label, and add the longer masks to them. An addition can then only hide more. A label that still
-changes on the third reading is withheld whole.
+label, and add the longer masks to them. The filter's own answer can then only hide more. A label
+that still changes on the third reading is withheld whole.
 
 Older versions cut a label at its last two dashes before reading markup. The saved label can open
-with the end of a comment and have no cue left. Keep only ordinary words on that line. A folder on
-disk was never cut, so a name that starts with an arrow is left alone, and the project page accepts
-it while the board shows it. Saved history cannot tell the two apart and masks both.
+with the end of a comment, and the comment may have split a value or its cue. Keep only ordinary
+words on that line, or on the next one when that line holds no value. A run of seven characters can
+be hidden there too, unless all seven are digits, and so can two mixed codes in one unbroken run,
+such as `a1b2.c3d4`. Most values that short stay visible when nothing is left of their cue, because
+they read like names. Of 400 random values of seven letters and digits after `->`, 78% did, and of
+400 made of two pieces of four characters, 91% did.
+
+What is left of the cue is evidence as well. When the text before a colon or equals sign is the end
+of a cue's name, as `rd=` is the end of `password=`, read the rest as if the whole cue were there.
+That hides a value made of ordinary words. It also hides the words in a saved name such as
+`->key=notes`, because `key` ends `x-api-key`. A value made of words, such as `hunter2`, stays
+visible when nothing is left of its cue, because it looks like any other name.
+
+These masks are wide enough to cover the name of a later header. Popups and saved history then read
+the label again as one line, where that header would have hidden a value on the next line. So before
+adding one, follow those readings to their end on the label as it arrived, with only the older rule
+for long runs on the first line. Map every mask they reach back to the label and add it as well.
+What they hide without the wider masks stays hidden with them.
+
+A folder on disk was never cut, so a name that starts with an arrow is left alone, and the project
+page accepts it while the board shows it. Saved history cannot tell the two apart and masks both.
+
+## Unmatched session selectors
+
+The project page and the session record repeat the selector they were asked for. When no session
+matches it, it is only request text, and no project or history is looked up by it. A cookie there
+can be read more widely than in a label: with no pair, over line breaks, or after an equals sign or
+a comma. Read the harness and the session id with the whole selector around them, because the colon
+between them can be the cookie's own. When they hide something in the whole selector that the two
+halves alone do not, the session id is withheld whole. Ask that with and without the masks for an
+old clipped label, because those can hide the difference.
+
+No project name depends on a selector, so the rule for what directly follows the separator is
+strict. It stays readable only as plain words of up to 15 letters, as in `Cookie: notes`, and a
+capitalised word needs more words after it. A digit, mixed case or a longer word hides it. The name
+of a first pair has to be such words too, or all capitals, because a padded value such as
+`<value>==` reads as a pair whose name is the value. Further on, ordinary words and short codes
+stay, as in a label. In a `Cookie:` or `Cookie2:` header a pair's value is always hidden, as it is
+on one line. Matching a session runs before any of this and reads the selector as it was sent.
 
 ## Which scans remain
 
