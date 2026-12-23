@@ -333,16 +333,6 @@ def elapsed_work_s(state: dict[str, Any], now: float) -> float:
     return bdlib.work_seconds(state, now)
 
 
-def unread_handbacks(state: dict[str, Any]) -> list[str]:
-    return [
-        job_id
-        for job_id, job in sorted(state.get("jobs", {}).items())
-        if job.get("state") == "exited"
-        and not job.get("handback_checked")
-        and job.get("reason") != "stopped"
-    ]
-
-
 def due_unrendered(state: dict[str, Any]) -> list[str]:
     """Checkpoints announced and not yet rendered: they stay due across a compaction."""
     return checkpoint.pending(state, None)
@@ -454,7 +444,7 @@ def render_handoff(state: dict[str, Any], run_dir: Path, events: list[dict[str, 
     if not jobs:
         lines.append("- none")
     lines += ["", "## Hand-backs not yet checked", ""]
-    lines += [f"- {job_id}" for job_id in unread_handbacks(state)] or ["- none"]
+    lines += [f"- {job_id}" for job_id in checkpoint.unread_handbacks(state)] or ["- none"]
     lines += ["", "## Capped jobs", ""]
     lines += capped_jobs(state) or ["- none"]
     lines += ["", "## Checkpoints due", ""]

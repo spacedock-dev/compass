@@ -25,6 +25,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / ".claude/skills/bur
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import bdlib
+import checkpoint
 import dispatch
 import run_state
 import supervise
@@ -596,7 +597,7 @@ class StopAndRelaunchTest(LaunchFixture):
             run_state.watch(self.run_dir, "test", max_seconds=0, poll=0)
         self.assertIn("stopped", watched.getvalue())
         self.assertIn("cause F refuted on the board", watched.getvalue())
-        self.assertNotIn("build-g1", run_state.unread_handbacks(bdlib.read_state(self.run_dir)))
+        self.assertNotIn("build-g1", checkpoint.unread_handbacks(bdlib.read_state(self.run_dir)))
 
     def test_stop_needs_a_reason_and_a_running_job(self) -> None:
         job = dispatch.launch(self.run_dir, self.args("done", "true"), PROFILE)

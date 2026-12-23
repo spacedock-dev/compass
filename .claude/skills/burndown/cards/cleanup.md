@@ -44,8 +44,8 @@ you cannot name.
 
 ## Ask once
 
-One question per category that has candidates, with the counts, recommendation first. A category
-with none is reported, not asked. The answer covers this run only.
+One question per category that has candidates, with the counts, recommendation first. The answer
+covers this run only.
 
 | Category | Options |
 |---|---|

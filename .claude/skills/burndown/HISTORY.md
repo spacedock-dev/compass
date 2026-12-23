@@ -658,3 +658,6 @@ A redaction board went from 12 issues to 32 and took 42.5 hours. The first 12 we
   user docs) gained no issue and closed the same day.
 - The supervisor reported an arbiter as exited one second after it was dispatched, because its process
   list was read before the job started. It now asks about that one process before reporting an exit.
+- The closeout review, run late, found what nobody had read: four pushes to `main` with real test
+  failures while landings continued, one issue closed with a named case not delivered, and the last
+  change merged after its second reviewer timed out.
