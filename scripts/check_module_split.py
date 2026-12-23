@@ -15,10 +15,10 @@ A definition is unchanged when two things hold:
 
 - Its syntax tree is identical. Comments and formatting are outside that, docstrings inside.
 - Every name written anywhere in it is bound to the same thing at module level in both modules,
-  followed through imports to the module that defines it. Local scopes are not modelled, so a
-  local is reported too when only one of the modules binds its name, or they bind it apart. The
-  line names both owners: read that definition to tell. A name bound in neither module passes
-  only where the definition stayed or binds it itself.
+  followed through imports to the module that defines it. A name is left out only when Python's
+  own `symtable` says that no scope of the definition reads it from the module. A class body can
+  read the module first, so its names count unless nothing in it reads them. A name bound in
+  neither module passes only where the definition stayed or binds it itself.
 
 "Requalified" is a tree that differs only in the module a name is reached through (`helper()` to
 `other.helper()`), where the new spelling names the module that defines it.
@@ -52,6 +52,7 @@ import ast
 import builtins
 import copy
 import subprocess
+import symtable
 import sys
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field, replace
@@ -196,6 +197,29 @@ def bound(nodes: Iterable[ast.AST]) -> set[str]:
     return {name for name in names if isinstance(name, str)}
 
 
+def read_from_module(parts: list[ast.stmt]) -> set[str]:
+    """The names Python would look up in the module, or bind there, when it runs these."""
+    whole = copy.deepcopy(parts)
+    for node in [found for part in whole for found in ast.walk(part)]:
+        if getattr(node, "body", None) == []:  # A header is kept without its block.
+            node.body = [ast.Pass()]  # type: ignore[attr-defined]
+        if isinstance(node, ast.Try | ast.TryStar) and not node.handlers:
+            node.finalbody = [ast.Pass()]
+    found: set[str] = set()
+    tables = [symtable.symtable("\n".join(map(ast.unparse, whole)), "definition", "exec")]
+    while tables:
+        table = tables.pop()
+        tables += table.get_children()
+        # A class body looks in the module for what it has not bound yet.
+        kind = table.get_type()
+        found |= {
+            one.get_name()
+            for one in table.get_symbols()
+            if kind == "module" or one.is_global() or (kind == "class" and one.is_referenced())
+        }
+    return found
+
+
 def module_names(node: ast.stmt) -> set[str]:
     """The names a statement binds in the module itself."""
     pending: list[ast.AST] = [bare(node)]
@@ -297,6 +321,8 @@ class Ref:
     local: bool = False
     typed: bool = False
     bare: bool = False
+    # Whether Python resolves every use of the name inside the definition.
+    private: bool = False
 
 
 class Reader(ast.NodeTransformer):
@@ -314,6 +340,7 @@ class Reader(ast.NodeTransformer):
         self.annotated = bool(inside)
         self.names = {node.id for node in names}
         self.local = bound(nodes)
+        self.private = self.local - read_from_module([part for around in parts for part in around])
         self.imports = module.imports_in(nodes)
         # The names a type-checking import can serve: those that no running code reads.
         self.typed = self.names if module.postponed else set()
@@ -329,7 +356,16 @@ class Reader(ast.NodeTransformer):
         choices = self.tree.choices((here, name), typed=typed)
         taken = choices[0].target if choices and place != (here, name) else None
         via = taken[0] if taken else here
-        return Ref(name, place, via, place, name in self.local, typed, bare=True)
+        return Ref(
+            name,
+            place,
+            via,
+            place,
+            name in self.local,
+            typed,
+            bare=True,
+            private=name in self.private,
+        )
 
     def visit_Name(self, node: ast.Name) -> ast.AST:
         self.refs.append(self.name(node.id))
@@ -586,7 +622,11 @@ class Comparison:
             # With the same text, a name that no longer leads to a module is what differs.
             names = old.names if old.texts == new.texts else ()
             pairs = [(old.name(name), new.name(name)) for name in sorted(names)]
-        found = [self.problem(one, two, old.module.name, new.module.name) for one, two in pairs]
+        found = [
+            self.problem(one, two, old.module.name, new.module.name)
+            for one, two in pairs
+            if not (one.private and two.private)
+        ]
         if old.signature != new.signature and not any(found):
             return ["the syntax tree differs"]
         return [problem for problem in found if problem]

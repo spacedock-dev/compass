@@ -596,15 +596,12 @@ class ScopeTest(unittest.TestCase):
                 self.assertEqual(0, code, output)
                 self.assertIn(f"moved unchanged: {len(self.LOCALS)}\n", output)
 
-    def test_a_reader_is_told_the_name_and_both_owners_of_a_local_only_one_module_binds(
-        self,
-    ) -> None:
-        code, output = self.moved_apart(self.LOCALS["a parameter"])
-        self.assertEqual(1, code, output)
-        self.assertIn(
-            "`shared` now means nothing, not compass_runtime/other.py:shared",
-            section(output, "Changed"),
-        )
+    def test_a_reader_sees_a_local_pass_when_only_one_module_binds_its_name(self) -> None:
+        for kind, body in self.LOCALS.items():
+            with self.subTest(kind):
+                code, output = self.moved_apart(body)
+                # A class body can read the module before it binds the name, so it stays flagged.
+                self.assertEqual(int(kind == "a class body"), code, output)
 
     def test_a_reader_sees_a_read_that_only_looks_local_fail(self) -> None:
         reads = {
