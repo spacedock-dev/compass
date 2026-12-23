@@ -24,6 +24,7 @@ from compass_runtime import (
     records,
 )
 from compass_runtime import annotations as annotation_store
+from compass_runtime.redaction import prose
 
 from . import test_correction as correction_tests
 from .support import make_runtime, make_server, serve_until_closed
@@ -310,7 +311,7 @@ class AListedDirectionReachesItsSource(_ClaudeSession):
             (prefix + " x tail", prefix + " …REDACTED tail", prefix + " …REDACTED", True),
         ):
             self.session.prompt(raw)
-            with mock.patch.object(records, "mask_prose", return_value=masked):
+            with mock.patch.object(prose, "mask_prose", return_value=masked):
                 facts = project_context._transcript_user_scan(
                     self.config,
                     json.dumps(self.session.rows[-1]).encode(),

@@ -21,6 +21,7 @@ from compass_runtime import (
     semantic_history,
     transcripts,
 )
+from compass_runtime.redaction import patterns
 
 from . import test_copied_corrections as copied_cases
 from . import test_window_words as window_cases
@@ -59,7 +60,7 @@ class TheObserverRetainsOriginalCommandFraming(_SlashSession):
             with self.subTest(raw=raw):
                 goal = self.observe(prompt_command("review", raw))["goal"]
                 self.assertNotIn("DEMO_ONLY", goal)
-                self.assertIn(records.SECRET_MARKER, goal)
+                self.assertIn(patterns.SECRET_MARKER, goal)
 
     def test_complete_ordinary_cue_arguments_reach_the_observer_goal_without_a_false_cut(
         self,
@@ -352,7 +353,7 @@ class RestoredCommandsKeepTheirOriginalFraming(window_cases.ThePressRecoversOnly
             ),
             (
                 prompt_command("review", "--token fake-cli-value inspect fixtures"),
-                f"/review --token {records.SECRET_MARKER} inspect fixtures",
+                f"/review --token {patterns.SECRET_MARKER} inspect fixtures",
             ),
         ):
             with self.subTest(raw=raw):

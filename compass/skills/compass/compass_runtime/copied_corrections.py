@@ -31,6 +31,7 @@ from compass_runtime.config import (
 from . import codex_holds, observer, project_context, reading, records, transcripts
 from . import io as runtime_io
 from . import state as runtime_state
+from .redaction import rows
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
@@ -170,8 +171,8 @@ def _lock_path(config: RuntimeConfig) -> str:
 
 def _key(harness: Any, sid: Any) -> tuple[str, str]:
     return (
-        records.safe_text(harness, _KEY_CAP_CHARS).strip(),
-        records.safe_text(sid, _KEY_CAP_CHARS).strip(),
+        rows.safe_text(harness, _KEY_CAP_CHARS).strip(),
+        rows.safe_text(sid, _KEY_CAP_CHARS).strip(),
     )
 
 
@@ -513,7 +514,7 @@ def _scan(
                     digest(pasted) if whole else None,
                     folded_digest(pasted) if whole else None,
                     str(line["text"]) if line else "",
-                    records.safe_text(first, cap + 1) if first else "",
+                    rows.safe_text(first, cap + 1) if first else "",
                 )
             )
     return out, position

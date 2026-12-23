@@ -27,9 +27,9 @@ from compass_runtime import (
     observation,
     observer,
     project_context,
-    records,
 )
 from compass_runtime.plan.tracker_refresh import TrackerRefresh
+from compass_runtime.redaction import patterns, rows
 
 from .support import RuntimeTestCase, build_app, make_server, poll_fast, saturated_server
 from .test_interaction_prototype import FakeTmuxAdapter
@@ -659,10 +659,10 @@ class HttpAdmissionMatrixTest(RuntimeTestCase):
             harness, _, sid = selector.rpartition(":")
             shown = project_context.masked_focus((harness, sid))
             self.assertFalse(any(part in ":".join(shown) for part in (body, code, word)))
-            self.assertEqual(records.SECRET_MARKER, shown[1])
+            self.assertEqual(patterns.SECRET_MARKER, shown[1])
         # Here only the reading without the masks for a clipped label tells them apart.
         focus = ("; " + body + "\r\nindigo-token=:", ">\nAuthorization:\r\n\n" + "hunter" + "2x")
-        self.assertEqual(records.SECRET_MARKER, project_context.masked_focus(focus)[1])
+        self.assertEqual(patterns.SECRET_MARKER, project_context.masked_focus(focus)[1])
 
     def test_a_reader_never_gets_a_cookie_value_that_the_selector_colon_splits(self) -> None:
         body = "violet" + str(742815)
@@ -672,7 +672,7 @@ class HttpAdmissionMatrixTest(RuntimeTestCase):
 
     def test_a_reader_keeps_the_text_around_a_masked_selector_cookie(self) -> None:
         body = "violet" + str(742815) + "Kappa"
-        mark = records.SECRET_MARKER
+        mark = patterns.SECRET_MARKER
         for sid, expected in (
             ("Cookie:" + body + ". Next sentence.", "Cookie:" + mark + ". Next sentence."),
             ("Cookie:\r\n id=" + body, "Cookie:\r\n id=" + mark),
@@ -754,7 +754,7 @@ class HttpAdmissionMatrixTest(RuntimeTestCase):
 
     def test_a_reader_opens_a_matched_record_under_its_own_id(self) -> None:
         raw = "sk_" + "test_" + "Q" * 20
-        masked = records.redact_project_label(raw)
+        masked = rows.redact_project_label(raw)
         for published, asked, opened in (
             (raw, raw, True),
             (masked, masked, True),

@@ -13,7 +13,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from compass_runtime.records import SECRET_MARKER
+from compass_runtime.redaction.patterns import SECRET_MARKER
 
 from .redaction_surfaces import ROOT, SURFACES, predecessor, render, summary
 

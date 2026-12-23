@@ -46,6 +46,7 @@ from compass_runtime.plan import (
     tracker_source,
     tracker_statuses,
 )
+from compass_runtime.redaction import flags as redaction_flags
 
 from . import test_plan_linear as linear
 from .support import make_config
@@ -3781,11 +3782,11 @@ class PlanPublicationTest(PlanRepoTestCase):
         self.assertEqual(settings.load(str(self.home)).reason, settings.MALFORMED)
 
     def test_caps_keep_redaction_markers_whole(self) -> None:
-        from compass_runtime import records  # noqa: PLC0415
+        from compass_runtime.redaction import patterns  # noqa: PLC0415
 
         for limit in (512, 8192):
             with self.subTest(limit=limit):
-                marker = records.SECRET_MARKER
+                marker = patterns.SECRET_MARKER
                 for remaining in range(1, len(marker)):
                     text = "x" * (limit - 1 - remaining) + marker + " suffix"
                     capped = publish._cap(text, limit)
@@ -4364,14 +4365,14 @@ class PlanPublicationTest(PlanRepoTestCase):
         )
 
     def test_a_reader_can_share_diagnostics_for_every_redactor_flag(self) -> None:
-        flags = records.MASK_FLAGS.union(
-            records._MASK_COOKIE_FLAGS,
-            *records._MASK_COMMAND_FLAGS.values(),
-            records._MASK_USER_FLAGS,
-            records._MASK_GH_SECRET_FLAGS,
-            records._MASK_AWS_VALUE_FLAGS,
-            records._MASK_PASS_FLAGS,
-            records._MASK_PAIR_FLAGS,
+        flags = redaction_flags.MASK_FLAGS.union(
+            redaction_flags._MASK_COOKIE_FLAGS,
+            *redaction_flags._MASK_COMMAND_FLAGS.values(),
+            redaction_flags._MASK_USER_FLAGS,
+            redaction_flags._MASK_GH_SECRET_FLAGS,
+            redaction_flags._MASK_AWS_VALUE_FLAGS,
+            redaction_flags._MASK_PASS_FLAGS,
+            redaction_flags._MASK_PAIR_FLAGS,
         )
         self.assert_private_plan_statuses(
             tuple((f"Ops {flag} ", f"synthetic{i}") for i, flag in enumerate(sorted(flags)))

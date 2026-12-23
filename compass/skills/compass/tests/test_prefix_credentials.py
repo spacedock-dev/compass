@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import unittest
 
-from compass_runtime import records
+from compass_runtime.redaction import prose, rows
 
 
 class GluedCredentialTest(unittest.TestCase):
@@ -27,7 +27,7 @@ class GluedCredentialTest(unittest.TestCase):
         ):
             with self.subTest(lead=lead, tail=tail):
                 self.assertEqual(
-                    lead + "sk-…REDACTED" + tail, records.redact_secrets(lead + fake + tail)
+                    lead + "sk-…REDACTED" + tail, rows.redact_secrets(lead + fake + tail)
                 )
 
     def test_unconditional_lowercase_families_keep_baseline_protection(self) -> None:
@@ -41,14 +41,14 @@ class GluedCredentialTest(unittest.TestCase):
                 with self.subTest(prefix=prefix, lead=lead):
                     self.assertEqual(
                         lead + prefix + "…REDACTED",
-                        records.redact_secrets(lead + prefix + "a" * length),
+                        rows.redact_secrets(lead + prefix + "a" * length),
                     )
 
     def test_separated_invalid_langfuse_body_still_matches_generic_shape(self) -> None:
         for lead in ("use ", "use=", "界"):
             with self.subTest(lead=lead):
                 self.assertEqual(
-                    lead + "sk-…REDACTED", records.redact_secrets(lead + "sk-lf-" + "g" * 36)
+                    lead + "sk-…REDACTED", rows.redact_secrets(lead + "sk-lf-" + "g" * 36)
                 )
 
     # Minimum accepted bodies catch a length-dependent leading-boundary bypass.
@@ -118,8 +118,8 @@ class GluedCredentialTest(unittest.TestCase):
                         "ya29.",
                     ):
                         expected = raw
-                    self.assertEqual(expected, records.redact_secrets(raw))
-                    self.assertEqual(expected, records.redact_secrets(expected))
+                    self.assertEqual(expected, rows.redact_secrets(raw))
+                    self.assertEqual(expected, rows.redact_secrets(expected))
 
     def test_long_glued_identifiers_remain_readable(self) -> None:
         for raw in (
@@ -133,7 +133,7 @@ class GluedCredentialTest(unittest.TestCase):
             "dask-v2-" + "word-" * 40 + "end",
         ):
             with self.subTest(raw=raw):
-                self.assertEqual(raw, records.redact_secrets(raw))
+                self.assertEqual(raw, rows.redact_secrets(raw))
 
     def test_distinctive_glued_shapes_need_no_character_mixture(self) -> None:
         for prefix, body, kept in (
@@ -153,7 +153,7 @@ class GluedCredentialTest(unittest.TestCase):
             for lead in ("use ", "use=", "cfg_", "abc"):
                 with self.subTest(prefix=prefix, lead=lead):
                     self.assertEqual(
-                        lead + kept + "…REDACTED", records.redact_secrets(lead + prefix + body)
+                        lead + kept + "…REDACTED", rows.redact_secrets(lead + prefix + body)
                     )
 
     def test_collision_prone_glued_shapes_need_ascii_character_evidence(self) -> None:
@@ -173,13 +173,13 @@ class GluedCredentialTest(unittest.TestCase):
                         else lead + kept + "…REDACTED"
                     )
                     with self.subTest(prefix=prefix, lead=lead, last=last):
-                        self.assertEqual(expected, records.redact_secrets(raw))
+                        self.assertEqual(expected, rows.redact_secrets(raw))
 
     def test_anthropic_variant_digits_are_evidence_after_the_retained_prefix(self) -> None:
         for variant in ("api03-", "oat01-", "ort01-"):
             with self.subTest(variant=variant):
                 self.assertEqual(
-                    "abcsk-ant-…REDACTED", records.redact_secrets("abcsk-ant-" + variant + "a" * 16)
+                    "abcsk-ant-…REDACTED", rows.redact_secrets("abcsk-ant-" + variant + "a" * 16)
                 )
 
     def test_published_and_model_bound_prose_redacts_before_a_cut(self) -> None:
@@ -189,11 +189,11 @@ class GluedCredentialTest(unittest.TestCase):
             for lead in ("cfg_", "abc"):
                 with self.subTest(prefix=prefix, lead=lead):
                     raw = "Fix " + lead + prefix + body + " then retry"
-                    for clean in (records.safe_text, records.redact_clip):
+                    for clean in (rows.safe_text, rows.redact_clip):
                         cut = len("Fix " + lead + kept) + 1
                         self.assertEqual("Fix " + lead + kept + "…REDACTED", clean(raw, cut))
                     self.assertEqual(
-                        "Fix " + lead + kept + "…REDACTED then retry", records.mask_prose(raw)
+                        "Fix " + lead + kept + "…REDACTED then retry", prose.mask_prose(raw)
                     )
 
     def test_short_or_wrong_alphabet_bodies_are_ordinary_identifiers(self) -> None:
@@ -225,11 +225,11 @@ class GluedCredentialTest(unittest.TestCase):
             for lead in self.LEADS:
                 raw = lead + prefix + body + " then retry"
                 with self.subTest(raw=raw):
-                    self.assertEqual(raw, records.redact_secrets(raw))
+                    self.assertEqual(raw, rows.redact_secrets(raw))
         for raw in (
             "task-ant-hill",
             "desk-top",
             "dask-scheduler-configuration-defaults-file-name",
         ):
             with self.subTest(raw=raw):
-                self.assertEqual(raw, records.redact_secrets(raw))
+                self.assertEqual(raw, rows.redact_secrets(raw))

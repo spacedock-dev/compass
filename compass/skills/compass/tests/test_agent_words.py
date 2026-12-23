@@ -38,11 +38,11 @@ from compass_runtime import (
     reading_jobs,
     reading_policy,
     reading_route,
-    records,
     semantic_history,
     unasked,
 )
 from compass_runtime import annotations as annotation_store
+from compass_runtime.redaction import patterns
 
 from . import test_copied_corrections as copied_tests
 from . import test_correction as correction_tests
@@ -109,7 +109,7 @@ class WhatTheAgentSaidBecomesACitableFactTest(_Board):
         say(self.session, f"{OPENING} Used {SAMPLE_KEY} \u202efor {POINT}. " + "word " * 400)
         (event,) = self.events()
         self.assertNotIn(SAMPLE_KEY[:12], event[FIELD])
-        self.assertIn(records.SECRET_MARKER, event[FIELD])
+        self.assertIn(patterns.SECRET_MARKER, event[FIELD])
         self.assertNotIn("\u202e", event[FIELD])
         self.assertLessEqual(len(event[FIELD]), project_context.AGENT_WORDS_CAP_CHARS)
         self.assertGreater(len(event[FIELD]), project_context.AGENT_WORDS_CAP_CHARS - 20)

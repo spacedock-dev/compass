@@ -49,6 +49,7 @@ from . import https_transport, records, sessions
 from . import io as runtime_io
 from .config import primary_store
 from .reach import build_reach_opener
+from .redaction import rows as redaction_rows
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -464,7 +465,7 @@ def _scoped_limit(now: float, raw: Any) -> tuple[str, dict[str, Any]] | None:
     # percentage. The number beside it is refused just as strictly, in `_percent`.
     raw_label = model.get("display_name")
     name = (
-        records.safe_text(raw_label, MODEL_NAME_CAP_CHARS).strip()
+        redaction_rows.safe_text(raw_label, MODEL_NAME_CAP_CHARS).strip()
         if isinstance(raw_label, str)
         else ""
     )

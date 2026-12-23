@@ -43,6 +43,8 @@ from collections import Counter
 from typing import TYPE_CHECKING, Any
 
 from . import ci_read, codex_holds, codex_reading, copied_corrections, reading, records
+from .redaction import headers, patterns
+from .redaction import rows as redaction_rows
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Mapping
@@ -111,7 +113,7 @@ _SAID = "said"
 
 Part = str | dict[str, str]
 
-# The controls and line breaks `records.safe_text` turns into spaces (C0, C1, NEL and the Unicode
+# The controls and line breaks `rows.safe_text` turns into spaces (C0, C1, NEL and the Unicode
 # line and paragraph separators, any of which can start a new line where the paste lands), made
 # spaces here first so the opener strip below sees them as the spaces they become.
 _BREAKS = re.compile("[\x00-\x1f\x7f-\x9f\u2028\u2029]+")
@@ -128,7 +130,7 @@ _SELECTORS = re.compile("[\ufe00-\ufe0f\U000e0100-\U000e01ef]")
 # character. Repeated, so "> /clear" loses both.
 _OPENERS = re.compile(r"^(?:\s+|[/!>|]+|#+(?=\s|$)|[-*+](?=\s|$)|\d+[.)](?=\s|$)|~{3,}|`{3,})")
 # A credential the shape filter misses because a word character or a hyphen is joined to its front
-# ("x-" and a key): `records.safe_text` anchors most shapes there, and the explanation is pasted
+# ("x-" and a key): `rows.safe_text` anchors most shapes there, and the explanation is pasted
 # into the agent where the reading it came from was only shown. Tried from each joint of a token.
 _JOINED = re.compile(r"[A-Za-z0-9_-]*[-_][A-Za-z0-9_-]{7,}")
 # Each swapped for one look-alike character, so neutralising never lengthens the text: a backtick
@@ -169,16 +171,16 @@ def _redact_joined(text: str) -> str:
                 continue
             # Reuse the formatting-free view's bounded, anchored matching. A full
             # redaction of every suffix rescanned separator-heavy innocent text.
-            if token.startswith(records._SECRET_OPENERS, start):  # noqa: SLF001
-                window = token[start : start + records._CUT_MATCH_LONGEST]  # noqa: SLF001
-                secret = records._SECRET_RE.match(window)  # noqa: SLF001
-                if secret is not None and (marked := records._mark_secret(secret)) is not None:  # noqa: SLF001
+            if token.startswith(patterns._SECRET_OPENERS, start):  # noqa: SLF001
+                window = token[start : start + patterns._CUT_MATCH_LONGEST]  # noqa: SLF001
+                secret = patterns._SECRET_RE.match(window)  # noqa: SLF001
+                if secret is not None and (marked := headers._mark_secret(secret)) is not None:  # noqa: SLF001
                     out.extend((token[cursor:start], marked))
                     cursor = start + secret.end()
         out.append(token[cursor:])
         return "".join(out)
 
-    return _JOINED.sub(one, records.redact_secrets(text))
+    return _JOINED.sub(one, redaction_rows.redact_secrets(text))
 
 
 def explanation(detail: object) -> str:
@@ -190,7 +192,7 @@ def neutralised(value: object, cap: int) -> str:
     """Text a model or an agent wrote, as the correction may carry it, or "" for none.
 
     Invisible characters and openers go first, so nothing hides an opener and a key behind a
-    stripped "-" is whole when the redactor reads it; then `records.safe_text`, the redact-and-clip
+    stripped "-" is whole when the redactor reads it; then `rows.safe_text`, the redact-and-clip
     path every stored reading string takes; then the look-alike swaps. A redaction marker that
     finishes past the bound withholds the text rather than let it pass its room.
     """
@@ -204,12 +206,12 @@ def neutralised(value: object, cap: int) -> str:
         return ""
     raw = prefix
     # Masked before `_visible` makes a control a space: as a space, it split a key whose tail
-    # then passed every later redaction. `records.redact_secrets` reads through the control.
-    prepared = _redact_joined(_strip_openers(_visible(records.redact_secrets(raw))))
-    text = records.safe_text(prepared, cap)
+    # then passed every later redaction. `rows.redact_secrets` reads through the control.
+    prepared = _redact_joined(_strip_openers(_visible(redaction_rows.redact_secrets(raw))))
+    text = redaction_rows.safe_text(prepared, cap)
     # Cut, measured against the same text unbounded: a run of spaces collapses to one, so the raw
     # length would mark a whole sentence as cut.
-    whole = records.safe_text(prepared, 2 * len(prepared) + 64)
+    whole = redaction_rows.safe_text(prepared, 2 * len(prepared) + 64)
     if len(whole) > len(text) and not text.endswith("…"):
         text = f"{text.rstrip()}…"
     text = " ".join(_MENTION.sub("\uff20", text.translate(_SWAPS)).split())

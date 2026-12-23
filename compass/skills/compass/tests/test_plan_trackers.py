@@ -27,7 +27,6 @@ from compass_runtime import (
     diagnostics,
     lifecycle,
     loopback_transport,
-    records,
     state,
     supervise,
 )
@@ -41,6 +40,7 @@ from compass_runtime.plan import (
     tracker_source,
     tracker_statuses,
 )
+from compass_runtime.redaction import recognition
 
 from . import test_plan_linear as linear
 from .support import SERVER_PATH
@@ -2015,7 +2015,7 @@ class TrackerStatusDiagnosisTest(TrackerTestCase):
         # No shape the redactor knows keeps a cue word in front of its value. This pins the
         # rule for one that would, so a shape never reaches the cue-word allowance.
         shape = [("Basic ", "JavaScript", False)]
-        with mock.patch.object(records, "secret_values", return_value=shape):
+        with mock.patch.object(recognition, "secret_values", return_value=shape):
             self.assertEqual(
                 "Status not recognised", tracker_statuses.status_word("Docs-Basic JavaScript")
             )
@@ -2026,7 +2026,7 @@ class TrackerStatusDiagnosisTest(TrackerTestCase):
         target, valid = self.planted_record()
         target.write_text(json.dumps({**valid, "unmapped": ["Docs Basic JavaScript"]}))
         matches = [("Basic ", "JavaScript", True), ("Docs Basic ", "JavaScript", True)]
-        with mock.patch.object(records, "secret_values", return_value=matches):
+        with mock.patch.object(recognition, "secret_values", return_value=matches):
             self.assert_statuses_unavailable()
 
     def test_a_reader_sees_a_saved_hyphenated_status_holding_a_cue_word(self) -> None:

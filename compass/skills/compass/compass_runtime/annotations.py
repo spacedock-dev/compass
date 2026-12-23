@@ -58,6 +58,8 @@ from compass_runtime import (
 )
 from compass_runtime import io as runtime_io
 from compass_runtime.collectors import codex
+from compass_runtime.redaction import headers, patterns, prose, recognition
+from compass_runtime.redaction import rows as redaction_rows
 
 if TYPE_CHECKING:
     from collections.abc import (
@@ -1032,9 +1034,12 @@ def _line(value: Any, cap: int) -> OutcomeLine | None:
     source = value.get("source")
     if source not in LINE_SOURCES:
         return None
-    line: OutcomeLine = {"text": records.safe_text(value["text"], cap), "source": str(source)}
+    line: OutcomeLine = {
+        "text": redaction_rows.safe_text(value["text"], cap),
+        "source": str(source),
+    }
     if source == LINE_ENTRY:
-        fact = records.safe_text(value.get("source_id"), KEY_CAP_CHARS).strip()
+        fact = redaction_rows.safe_text(value.get("source_id"), KEY_CAP_CHARS).strip()
         if not fact:
             return None
         line["source_id"] = fact
@@ -1057,7 +1062,7 @@ def _lines(
     raw = value.get("lines")
     if raw is None:
         output = value.get("output")
-        text = records.safe_text(output, cap) if isinstance(output, str) else ""
+        text = redaction_rows.safe_text(output, cap) if isinstance(output, str) else ""
         return ({"text": text, "source": LINE_TYPED},) if text.strip() else ()
     if not isinstance(raw, list) or len(raw) > reading.MAX_OUTCOME_LINES:
         return None
@@ -1087,8 +1092,8 @@ def _revision_number(value: Any) -> int | None:
 def _revision(value: Any, cap: int, goal_cap: int | None = None) -> Revision | None:
     """One untrusted revision, or nothing.
 
-    Through `records.safe_text`, which redacts before it clips. The order is
-    load-bearing and `records.redact_clip` records why: clipping first can cut a
+    Through `rows.safe_text`, which redacts before it clips. The order is
+    load-bearing and `rows.redact_clip` records why: clipping first can cut a
     key's tail off, leaving a head the shape list no longer matches.
     """
     number = _revision_number(value)
@@ -1110,7 +1115,7 @@ def _revision(value: Any, cap: int, goal_cap: int | None = None) -> Revision | N
         # Type-checked here as well as on the way in. Any local process can
         # rewrite this file, so a dict here would publish its repr exactly as one
         # arriving over the endpoint would.
-        "goal": records.safe_text(raw_goal, cap if goal_cap is None else goal_cap)
+        "goal": redaction_rows.safe_text(raw_goal, cap if goal_cap is None else goal_cap)
         if isinstance(raw_goal, str)
         else "",
         "lines": lines,
@@ -1158,11 +1163,13 @@ def _criterion(value: Any, cap: int, clause_cap: int | None = None) -> reading.C
     ):
         return None
     criterion: reading.Criterion = {
-        "cites": tuple(records.safe_text(c, KEY_CAP_CHARS) for c in cites),
+        "cites": tuple(redaction_rows.safe_text(c, KEY_CAP_CHARS) for c in cites),
         # One over the cap: the producer marks a cut detail by appending "…" to `cap` characters,
         # and loading at `cap` dropped that mark, so a cut sentence reloaded as a whole one.
-        "detail": records.safe_text(value.get("detail"), cap + 1),
-        "clause": records.safe_text(value.get("clause"), cap if clause_cap is None else clause_cap),
+        "detail": redaction_rows.safe_text(value.get("detail"), cap + 1),
+        "clause": redaction_rows.safe_text(
+            value.get("clause"), cap if clause_cap is None else clause_cap
+        ),
         "why": why,
     }
     if result is not None:
@@ -1245,10 +1252,10 @@ def _goal_verdict(value: Any) -> reading.GoalVerdictCheck | None:
         "at": float(at),
         "check": value["check"],
         "why": value["why"],
-        "cites": tuple(records.safe_text(cite, KEY_CAP_CHARS) for cite in cites),
+        "cites": tuple(redaction_rows.safe_text(cite, KEY_CAP_CHARS) for cite in cites),
     }
     if removal:
-        checked["path"] = records.safe_text(value["path"], reading.VERDICT_PATH_CAP_CHARS)
+        checked["path"] = redaction_rows.safe_text(value["path"], reading.VERDICT_PATH_CAP_CHARS)
         checked["changed_at"] = float(value["changed_at"])
     if quoted:
         checked["quoted"] = value["quoted"]
@@ -1323,8 +1330,8 @@ def _assessment(
         **provenance,
         "revision_read": revision,
         "read_at": records.norm_epoch(value.get("read_at")) or None,
-        "stamp": records.safe_text(value.get("stamp"), cap),
-        "cutoff": records.safe_text(value.get("cutoff"), max(cap, reading.CUTOFF_CAP_CHARS)),
+        "stamp": redaction_rows.safe_text(value.get("stamp"), cap),
+        "cutoff": redaction_rows.safe_text(value.get("cutoff"), max(cap, reading.CUTOFF_CAP_CHARS)),
         "scope": scope,
         # The stored sentence only when it is one this scope may carry, so a
         # tampered sidecar cannot put words of its own here.
@@ -1565,7 +1572,7 @@ def _reviewed(value: Any, through: float) -> bool:
         if (
             not isinstance(key, str)
             or not key
-            or key != records.safe_text(key, 160).strip()
+            or key != redaction_rows.safe_text(key, 160).strip()
             or key in seen
             or reading.valid_prompt_time(at) is None
             or at > through
@@ -2087,7 +2094,7 @@ def _prose_spans(source: str, start: int, kind: str) -> Iterator[tuple[int, int,
         child = "criterion" if kind == "criteria" else fields.get(key)
         if child == "text":
             if isinstance(value, str):
-                masked = records.redact_secrets(value)
+                masked = redaction_rows.redact_secrets(value)
                 if masked != value:
                     # Escaping ordinary UTF-8 can force eviction on the next
                     # save. Only lone surrogates need JSON escapes here.
@@ -3234,7 +3241,7 @@ def _published_lines(lines: tuple[OutcomeLine, ...]) -> dict[str, Any]:
 
 
 def _key_part(value: Any) -> str:
-    return records.safe_text(value, KEY_CAP_CHARS).strip()
+    return redaction_rows.safe_text(value, KEY_CAP_CHARS).strip()
 
 
 def session_id_refusal(harness: Any, sid: Any) -> str:
@@ -3243,7 +3250,7 @@ def session_id_refusal(harness: Any, sid: Any) -> str:
         not isinstance(sid, str)
         or len(sid) >= KEY_CAP_CHARS
         or _key_part(sid) != sid
-        or records.SECRET_MARKER in sid
+        or patterns.SECRET_MARKER in sid
     ):
         return CODEX_ID_UNPROVEN if _key_part(harness) == "codex" else SESSION_ID_UNPROVEN
     return ""
@@ -3967,7 +3974,7 @@ def group_text(value: Any) -> str | None:
         return None
     # A cut inside a redaction marker keeps the whole marker. Look one
     # character past the limit so expansion cannot silently clip a suffix.
-    masked = records.safe_text(value, GROUP_CAP_CHARS + 1)
+    masked = redaction_rows.safe_text(value, GROUP_CAP_CHARS + 1)
     return masked.strip() if len(masked) <= GROUP_CAP_CHARS else None
 
 
@@ -4188,7 +4195,7 @@ def _aligned_origins(origins: Any, lines: Any, cap: int) -> list[int | None] | b
     return [
         origin
         for origin, line in zip(origins, lines, strict=True)
-        if isinstance(line, str) and records.safe_text(line, cap).strip()
+        if isinstance(line, str) and redaction_rows.safe_text(line, cap).strip()
     ]
 
 
@@ -4196,12 +4203,12 @@ def _typed_lines(
     value: Any,
     cap: int,
     *,
-    results: records.Redactions | None = None,
+    results: recognition.Redactions | None = None,
     reason: MutableMapping[str, str | int] | None = None,
 ) -> list[str] | None:
     """A posted list as the lines to save, or None when it must be refused.
 
-    Each line goes through `records.safe_text`, so a pasted line break becomes
+    Each line goes through `rows.safe_text`, so a pasted line break becomes
     one space and the line stays one line. A line the cap would clip is
     refused rather than saved clipped: a reader must never find a line saved
     that is not the line they wrote. The goal still clips, as it always has.
@@ -4215,11 +4222,11 @@ def _typed_lines(
         return None
     texts: list[str] = []
     for position, item in enumerate(value, start=1):
-        inputs = results or records.Redactions()
-        whole = records.safe_text(item, max(cap, len(item)) * 16, results=inputs)
+        inputs = results or recognition.Redactions()
+        whole = redaction_rows.safe_text(item, max(cap, len(item)) * 16, results=inputs)
         if not whole.strip():
             continue
-        text = records.safe_text(item, cap, results=inputs)
+        text = redaction_rows.safe_text(item, cap, results=inputs)
         if text != whole:
             if reason is not None:
                 reason.update(
@@ -4477,11 +4484,11 @@ def _direction_later(existing: Annotation | None, options: Mapping[str, Any]) ->
 
 
 def direction_review(
-    raw: str, cap: int, *, cut: bool = False, results: records.Redactions | None = None
+    raw: str, cap: int, *, cut: bool = False, results: recognition.Redactions | None = None
 ) -> tuple[str, bool, bool]:
     """A later direction's text for the reader to review: `(text, clipped, fits)`.
 
-    Masked by named form first, as a check line is (`records.mask_prose`),
+    Masked by named form first, as a check line is (`prose.mask_prose`),
     because the whole message reaches further than any published summary.
     Then the annotation scrub, so what the page shows is what a save would
     store: redacted before it is bounded, control characters and line breaks as
@@ -4489,28 +4496,30 @@ def direction_review(
     the one line it would become. Nothing is summarised. `fits` is the store's
     own test (`_typed_lines`), so the page cannot promise a save it refuses.
     """
-    results = results or records.Redactions()
-    masked = records.mask_prose(
-        records.protect_header_sentence(raw), direction=True, results=results
-    )
+    results = results or recognition.Redactions()
+    masked = prose.mask_prose(headers.protect_header_sentence(raw), direction=True, results=results)
     whole = " ".join(
-        records.safe_text(masked, 2 * len(masked) + 64, expanded=False, results=results).split()
+        redaction_rows.safe_text(
+            masked, 2 * len(masked) + 64, expanded=False, results=results
+        ).split()
     )
-    text = records.safe_text(whole, DIRECTION_TEXT_CAP_CHARS, expanded=False, results=results)
+    text = redaction_rows.safe_text(
+        whole, DIRECTION_TEXT_CAP_CHARS, expanded=False, results=results
+    )
     # A shorter mask can bring an unseen suffix inside the review limit.
     # Keep the earlier cut when its source positions no longer line up.
     if len(raw) > DIRECTION_TEXT_CAP_CHARS and len(masked) < len(raw):
-        old = records.mask_prose(
-            records.protect_header_sentence(raw), direction=True, results=results.earlier
+        old = prose.mask_prose(
+            headers.protect_header_sentence(raw), direction=True, results=results.earlier
         )
         if old != masked:
             prior = " ".join(
-                records.safe_text(
+                redaction_rows.safe_text(
                     old, 2 * len(old) + 64, expanded=False, results=results.earlier
                 ).split()
             )
             if len(prior) > DIRECTION_TEXT_CAP_CHARS:
-                return records.SECRET_MARKER, True, False
+                return patterns.SECRET_MARKER, True, False
     # Raw text at the cap counts as clipped: the record reader already cut the
     # message there (`records.EXTRACT_TEXT_CAP_CHARS`), so `whole` never shows
     # the overflow (wire review F2). A direction of exactly the cap is flagged
@@ -4589,7 +4598,7 @@ def _annotate(  # noqa: PLR0913
     if not config.annotations_enabled or not key[0] or not key[1]:
         return OUTCOME_REFUSED
     cap = config.annotation_line_cap_chars
-    # Type-checked before redaction, not after. `records.safe_text` does
+    # Type-checked before redaction, not after. `rows.safe_text` does
     # `str(value or "")`, so a dict arriving here would publish its Python repr
     # — with whatever is inside it — rather than being refused. `/api/ask`
     # checks for the same reason, and the endpoint above answers 400; this is
@@ -4601,7 +4610,9 @@ def _annotate(  # noqa: PLR0913
     # the outcome lines beside it, which is the opposite of the independence
     # the two are documented to have.
     new_goal = (
-        records.safe_text(goal, config.annotation_goal_cap_chars) if isinstance(goal, str) else None
+        redaction_rows.safe_text(goal, config.annotation_goal_cap_chars)
+        if isinstance(goal, str)
+        else None
     )
     new_texts = None if lines is None else _typed_lines(lines, cap, reason=reason)
     stamp = time.time() if now is None else now
@@ -5439,7 +5450,7 @@ def prompt_choice(
 ) -> PromptChoice | None:
     """Mask source words before folding and bounding every offered goal choice."""
     reviewed, clipped, _ = direction_review(words, cap, cut=cut)
-    text = records.safe_text(reviewed, cap).strip()
+    text = redaction_rows.safe_text(reviewed, cap).strip()
     if not text or records.harness_control(text):
         return None
     return {"fact_id": fact_id, "at": at, "text": text, "cut": clipped or text != reviewed}
@@ -5750,7 +5761,11 @@ def add_direction(  # noqa: PLR0913
     `expected_revision` is required, 0 when nothing is saved, because this
     save replaces the stored list with one line more.
     """
-    fact = records.safe_text(source_id, KEY_CAP_CHARS).strip() if isinstance(source_id, str) else ""
+    fact = (
+        redaction_rows.safe_text(source_id, KEY_CAP_CHARS).strip()
+        if isinstance(source_id, str)
+        else ""
+    )
     texts = (
         _typed_lines([text], config.annotation_line_cap_chars) if isinstance(text, str) else None
     )

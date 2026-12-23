@@ -10,7 +10,7 @@ from unittest import mock
 
 from compass_runtime import annotations as notes
 from compass_runtime import io as runtime_io
-from compass_runtime import records
+from compass_runtime.redaction import rows
 
 from .support import make_runtime
 
@@ -25,7 +25,7 @@ class AnnotationPrivacyTest(unittest.TestCase):
         self.marker = "violet" + str(73291)
         self.words = "keep " + "password" + "=" + self.marker
         self.raw = json.dumps(self.words)
-        self.mask = json.dumps(records.redact_secrets(self.words), ensure_ascii=False)
+        self.mask = json.dumps(rows.redact_secrets(self.words), ensure_ascii=False)
         self.source = (
             '{"entries":[{"harness":"pi","sid":"moon","revisions":[{"n":1,"goal":'
             + self.raw
@@ -135,7 +135,7 @@ class AnnotationPrivacyTest(unittest.TestCase):
                 "sid": "hold",
                 "extra": "p" * 200,
                 "revisions": [
-                    {"n": 1, "goal": records.redact_secrets(words) if control else words},
+                    {"n": 1, "goal": rows.redact_secrets(words) if control else words},
                     {"n": 1, "goal": "different"},
                 ],
             }

@@ -8,9 +8,10 @@ import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Final
 
-from compass_runtime import claude_data, deliveries, dismissals, records
+from compass_runtime import claude_data, deliveries, dismissals
 from compass_runtime import io as runtime_io
 from compass_runtime import state as runtime_state
+from compass_runtime.redaction import rows
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
@@ -184,7 +185,7 @@ def native_notifier(platform_name: str) -> str:
 
 
 # The AppleScript payload bound, and the reason a composed message has to be
-# assembled against it rather than handed over long: `records.safe_text` keeps
+# assembled against it rather than handed over long: `rows.safe_text` keeps
 # the HEAD, so a message trimmed here loses its tail silently. Named rather than
 # inlined below because `ask_popup_detail` composes against this same figure, and
 # two copies of it would drift the day one moved.
@@ -211,8 +212,8 @@ def notify_mac(
     def esc(s: str) -> str:
         return str(s).replace("\\", "\\\\").replace('"', '\\"')
 
-    safe_message = records.safe_text(message, POPUP_MESSAGE_CAP)
-    safe_title = records.safe_text(title, 60)
+    safe_message = rows.safe_text(message, POPUP_MESSAGE_CAP)
+    safe_title = rows.safe_text(title, 60)
     script = (
         f'display notification "{esc(safe_message)}"'
         f' with title "{esc(safe_title)}" sound name "Glass"'
@@ -779,7 +780,7 @@ def handle_payload(
         return {"ok": True, "cleared": "session_end"}
 
     raw_message = payload.get("message")
-    message = records.safe_text(
+    message = rows.safe_text(
         raw_message
         if isinstance(raw_message, str) and raw_message
         else "Claude is waiting for your input",

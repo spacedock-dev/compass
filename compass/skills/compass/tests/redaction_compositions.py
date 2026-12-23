@@ -9,6 +9,9 @@ from functools import cache, cached_property
 from typing import TYPE_CHECKING, Final
 
 from compass_runtime import history, project_context, records
+from compass_runtime.redaction import patterns
+from compass_runtime.redaction import rows as redaction_rows
+from compass_runtime.redaction import words as redaction_words
 
 from .redaction_surfaces import SURFACES, render_text
 
@@ -171,7 +174,7 @@ _ROWS: Final = {
         ("owing-name", "--token Authorization"),
         ("owing-password", "password="),
         ("owing-quote", 'password="'),
-        ("masked", "password='" + records.SECRET_MARKER + "'"),
+        ("masked", "password='" + patterns.SECRET_MARKER + "'"),
         ("usual", "with the usual value."),
         ("retry", "then retry it."),
         ("sentence", "Next sentence follows."),
@@ -388,8 +391,8 @@ def answers(plane: str, raw: str, echoes: Collection[str]) -> dict[str, str]:
     if plane == "project":
         label = "team-" + raw if raw[:2] != "->" else raw
         return {
-            "label": records.redact_project_label(label),
-            "board": records.redact_project_label(label, clipped=False),
+            "label": redaction_rows.redact_project_label(label),
+            "board": redaction_rows.redact_project_label(label, clipped=False),
             "saved": history._text(label, project=True),
             "selector": ":".join(project_context.masked_focus(("claude", raw))),
         }
@@ -397,8 +400,8 @@ def answers(plane: str, raw: str, echoes: Collection[str]) -> dict[str, str]:
     if plane == "tagged":
         return text
     words = _argv(raw)
-    known = records.masked_values(words)
-    inner = records.masked_values(["sh", "-c", raw])
+    known = redaction_words.masked_values(words)
+    inner = redaction_words.masked_values(["sh", "-c", raw])
 
     def repeated(values: Iterable[str]) -> str:
         return "\n".join(
@@ -407,15 +410,15 @@ def answers(plane: str, raw: str, echoes: Collection[str]) -> dict[str, str]:
 
     return {
         **text,
-        "words": " ".join(records.mask_words(words)),
+        "words": " ".join(redaction_words.mask_words(words)),
         # One echo each: a value the command never registered must not hide behind one it did.
         "echo": "\n".join(records.scrub_values("echo " + word, known) for word in echoes),
         "title": project_context._command_line(words, tuple(words)),
         "tail": project_context._scrubbed_tail(raw, known),
         "repeat": repeated(known),
-        "own": repeated(records.masked_values(raw.split())),
+        "own": repeated(redaction_words.masked_values(raw.split())),
         "script": repeated(inner),
-        "prompt": records.redact_clip(raw, records.LAST_PROMPT_CAP_CHARS),
+        "prompt": redaction_rows.redact_clip(raw, records.LAST_PROMPT_CAP_CHARS),
     }
 
 

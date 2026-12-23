@@ -10,11 +10,12 @@ import unittest
 from unittest import mock
 
 from compass_runtime import project_context, records
-from compass_runtime.redaction import recognition
+from compass_runtime.redaction import patterns, prose, recognition, rows
+from compass_runtime.redaction import words as redaction_words
 
 from .redaction_surfaces import render_text
 
-MARK = records.SECRET_MARKER
+MARK = patterns.SECRET_MARKER
 
 
 def plant(n: int = 40) -> str:
@@ -33,8 +34,8 @@ class PastedTest(unittest.TestCase):
     ) -> None:
         shown = render_text(raw, 8192)
         for i, words in enumerate((raw.split(), argv or [raw])):
-            shown[f"words{i}"] = " ".join(records.mask_words(words))
-            known = records.masked_values(words)
+            shown[f"words{i}"] = " ".join(redaction_words.mask_words(words))
+            known = redaction_words.masked_values(words)
             for j, value in enumerate(values):
                 shown[f"echo{i}.{j}"] = records.scrub_values("echo " + value, known)
         for surface, text in shown.items():
@@ -48,8 +49,8 @@ class PastedTest(unittest.TestCase):
         at = shown["page"].find(MARK)
         self.assertTrue(at >= 0)
         for limit in (at + 1, at + len(MARK) + 3):
-            self.assertTrue(MARK in records.redact_clip(raw, limit))
-        self.assertTrue(records.redact_secrets(shown["page"]) == shown["page"])
+            self.assertTrue(MARK in rows.redact_clip(raw, limit))
+        self.assertTrue(rows.redact_secrets(shown["page"]) == shown["page"])
 
     def test_readers_can_share_service_accounts_and_escaped_keys_under_other_names(self) -> None:
         for name in ("private_key", "other"):
@@ -74,7 +75,7 @@ class PastedTest(unittest.TestCase):
                 last = "Final" + str(35) + "="
                 raw = self.block(kind, metadata + "\n" + plant() + "\n" + last) + " Next sentence."
                 self.check(raw, [plant(), last], ("Next sentence.",))
-                self.assertFalse("Demo" in records.redact_secrets(raw))
+                self.assertFalse("Demo" in rows.redact_secrets(raw))
 
     def test_readers_see_the_aws_names_and_a_hash_but_neither_half_of_the_pair(self) -> None:
         identifier = "AK" + "IA" + plant(16).upper()
@@ -90,7 +91,7 @@ class PastedTest(unittest.TestCase):
                 [identifier[4:], plant(), plant(32)],
                 (name, "AccessKeyId"),
             )
-        self.assertTrue(records.redact_secrets(plant()) == plant())
+        self.assertTrue(rows.redact_secrets(plant()) == plant())
 
     def test_readers_keep_the_endpoint_and_foreign_key_but_no_padded_key_scalar(self) -> None:
         for name in (
@@ -104,15 +105,15 @@ class PastedTest(unittest.TestCase):
             value = plant(810) + "=="
             raw = name + (": " if name == "client-key-data" else "=") + value + ";Region=west"
             self.check(raw, [value], (name,))
-            self.assertFalse("==" in records.redact_secrets(raw))
+            self.assertFalse("==" in rows.redact_secrets(raw))
             if name != "client-key-data":
                 connection = "Endpoint=demo;" + raw
                 self.assertTrue(
-                    records.redact_secrets(connection)
+                    rows.redact_secrets(connection)
                     == "Endpoint=demo;" + name + "=" + MARK + ";Region=west"
                 )
         control = json.dumps({"foreignKey": plant()})
-        self.assertTrue(records.redact_secrets(control) == control)
+        self.assertTrue(rows.redact_secrets(control) == control)
 
     def test_readers_see_auth_labels_unless_the_base64_decodes_to_a_login(self) -> None:
         for docker in (False, True):
@@ -123,11 +124,11 @@ class PastedTest(unittest.TestCase):
             encoded = base64.b64encode(("reader:" + plant()).encode()).decode()
             self.check(field(encoded), [encoded])
             for other in ("ordinary", base64.b64encode(plant().encode()).decode(), encoded + "!"):
-                self.assertTrue(records.redact_secrets(field(other)) == field(other))
+                self.assertTrue(rows.redact_secrets(field(other)) == field(other))
 
     def test_readers_see_the_adjacent_json_field_after_an_escaped_quote(self) -> None:
         public = json.dumps(json.dumps({"project_key": "visible"}))
-        self.assertTrue(records.redact_secrets(public) == public)
+        self.assertTrue(rows.redact_secrets(public) == public)
         for value in (plant(), plant() + '"' + plant(29)):
             obj = json.dumps({"password": value, "next": "visible"})
             for raw in (obj, json.dumps(obj)):
@@ -135,7 +136,7 @@ class PastedTest(unittest.TestCase):
                 if raw != obj:
                     body = json.dumps(body)[1:-1]
                 self.check(raw, [body], ("visible",))
-                self.assertFalse(plant(10) in records.redact_secrets(raw))
+                self.assertFalse(plant(10) in rows.redact_secrets(raw))
 
     def test_armour_preserves_derived_authorization_masks(self) -> None:
         first, last = plant(16), "Final" + str(8)
@@ -144,7 +145,7 @@ class PastedTest(unittest.TestCase):
             for prefix in (plant(6) + str(9), plant(20)):
                 for tail in ("\t-", " -p x"):
                     raw = start + first + "\\nlYK" + gap + "Authorization:" + prefix + last + tail
-                    shown = records.redact_secrets(raw)
+                    shown = rows.redact_secrets(raw)
                     self.assertFalse(first in shown)
                     self.assertFalse(last in shown)
 
@@ -168,13 +169,13 @@ class PastedTest(unittest.TestCase):
                 words = ["cmd", *raw.split()]
                 start = time.process_time()
                 if surface == "page":
-                    records.redact_secrets(raw)
+                    rows.redact_secrets(raw)
                 elif surface == "row":
-                    records.safe_text(raw, len(raw))
+                    rows.safe_text(raw, len(raw))
                 elif surface == "words":
-                    records.mask_words(words)
+                    redaction_words.mask_words(words)
                 else:
-                    records.masked_values(words)
+                    redaction_words.masked_values(words)
                 elapsed.append(time.process_time() - start)
             with self.subTest(surface=surface, physical=sep == "\n"):
                 self.assertLess(elapsed[-1], elapsed[0] * 7 + 0.04)
@@ -186,7 +187,7 @@ class PastedTest(unittest.TestCase):
         elapsed = []
         for n in (4000, 8000):
             started = time.process_time()
-            shown = records.redact_secrets(unit * n)
+            shown = rows.redact_secrets(unit * n)
             elapsed.append(time.process_time() - started)
             self.assertFalse(plant() in shown)
         self.assertLess(elapsed[1], 4)
@@ -194,23 +195,21 @@ class PastedTest(unittest.TestCase):
 
     def test_readers_see_each_vendor_opener_even_after_a_cut_or_formatting(self) -> None:
         fixed = {prefix for prefix, _ in vendors() if not prefix.endswith(":")}
-        self.assertTrue(fixed == set(records._VENDOR_BODIES))
-        self.assertTrue(fixed.issubset(records._SECRET_OPENERS))
+        self.assertTrue(fixed == set(patterns._VENDOR_BODIES))
+        self.assertTrue(fixed.issubset(patterns._SECRET_OPENERS))
         for index, (prefix, body) in enumerate(vendors()):
             with self.subTest(case=index):
                 raw = prefix + body
                 self.check(raw, [body], (prefix,))
-                self.assertTrue(records.redact_secrets(raw) == prefix + MARK)
-                self.assertTrue(records.redact_clip(raw, 1) == prefix + MARK)
+                self.assertTrue(rows.redact_secrets(raw) == prefix + MARK)
+                self.assertTrue(rows.redact_clip(raw, 1) == prefix + MARK)
                 for miss in (prefix, prefix + body[:5]):
-                    self.assertTrue(records.redact_secrets(miss) == miss)
-                self.assertTrue(
-                    records.redact_secrets(raw[:1] + "<wbr>" + raw[1:]) == prefix + MARK
-                )
+                    self.assertTrue(rows.redact_secrets(miss) == miss)
+                self.assertTrue(rows.redact_secrets(raw[:1] + "<wbr>" + raw[1:]) == prefix + MARK)
                 for at in (1, len(prefix) + 5):
                     hidden = raw[:at] + "\u200b" + raw[at:]
                     self.check(hidden, [body])
-                self.assertTrue(records.redact_secrets("word\u200b" + raw).endswith(MARK))
+                self.assertTrue(rows.redact_secrets("word\u200b" + raw).endswith(MARK))
 
     def test_readers_keep_the_same_question_cut_except_inside_new_prefixes(self) -> None:
         legacy = "gh" + "p_" + plant(36)
@@ -224,7 +223,7 @@ class PastedTest(unittest.TestCase):
                 self.assertTrue(cut and shown == "Begin" + records.CUT_MARK)
         # A nearby marker from an older family cannot extend the ordinary clip.
         raw = "q" * 30 + legacy
-        self.assertTrue(records.redact_clip(raw, 21) == "q" * 21)
+        self.assertTrue(rows.redact_clip(raw, 21) == "q" * 21)
 
     def test_guard_cookie_pair_order_and_curl_scope(self) -> None:
         value = plant()
@@ -233,24 +232,26 @@ class PastedTest(unittest.TestCase):
             "Set-Cookie: sid=1, Path=",
             "Set-Cookie: sid=1; Secure; HttpOnly; tag=",
         ):
-            self.assertFalse(value in records.redact_secrets(prefix + value))
+            self.assertFalse(value in rows.redact_secrets(prefix + value))
         for lead in ("grep", "curl x; git switch", 'Cookie: sid="curl test"'):
             raw = lead + " -b branch=" + value
-            self.assertTrue(value in records.redact_secrets(raw))
+            self.assertTrue(value in rows.redact_secrets(raw))
         for header in ('sid=""; Path=', "sid=1; Path=/\nX-Session: ", "sid=1;Path=/;!more="):
             self.assertFalse(
                 value
-                in " ".join(records.mask_words(["curl", "-H", "Set-Cookie: " + header + value]))
+                in " ".join(
+                    redaction_words.mask_words(["curl", "-H", "Set-Cookie: " + header + value])
+                )
             )
 
     def test_guard_nested_names_and_exact_scalar_length(self) -> None:
         value = plant()
         for name in ("sort_key", "project_key"):
             raw = json.dumps(json.dumps({name: value}))
-            self.assertTrue(value in records.redact_secrets(raw))
-            self.assertTrue(value in " ".join(records.mask_words(raw.split())))
+            self.assertTrue(value in rows.redact_secrets(raw))
+            self.assertTrue(value in " ".join(redaction_words.mask_words(raw.split())))
             self.assertTrue(
-                value in records.scrub_values(value, records.masked_values(raw.split()))
+                value in records.scrub_values(value, redaction_words.masked_values(raw.split()))
             )
         for name in (
             "SORT_KEY",
@@ -263,25 +264,27 @@ class PastedTest(unittest.TestCase):
         self.check(json.dumps({"project_key": value}), [value])
         for n in (8, 39, 41):
             raw = json.dumps(json.dumps({"SecretAccessKey": plant(n)}))
-            self.assertTrue(plant(n) in records.redact_secrets(raw))
+            self.assertTrue(plant(n) in rows.redact_secrets(raw))
         final = "Dahlia" + str(19)
         raw = self.block("PRIVATE KEY", value + "\n" + final).replace("\n", "\\n")
-        self.assertFalse(final in records.redact_secrets(raw))
+        self.assertFalse(final in rows.redact_secrets(raw))
 
     def test_guard_vendor_boundaries_and_markup(self) -> None:
         for prefix in ("key-", "xai-", "pplx-", "1//"):
             raw = prefix + "x" * 32
-            self.assertTrue(records.redact_secrets(raw) == raw)
+            self.assertTrue(rows.redact_secrets(raw) == raw)
         long_number = str(12345) * 3 + ":" + plant(35)
-        self.assertTrue(records.redact_secrets(long_number) == long_number)
+        self.assertTrue(rows.redact_secrets(long_number) == long_number)
         raw = "h<wbr>f_" + plant()
-        self.assertFalse(plant() in " ".join(records.mask_words([raw])))
-        self.assertFalse(plant() in records.scrub_values(plant(), records.masked_values([raw])))
+        self.assertFalse(plant() in " ".join(redaction_words.mask_words([raw])))
+        self.assertFalse(
+            plant() in records.scrub_values(plant(), redaction_words.masked_values([raw]))
+        )
         # A cut before each vendor opener must not restart the legacy scan.
         with mock.patch.object(
-            recognition, "_PREFIX_SECRET_RE", wraps=records._PREFIX_SECRET_RE
+            recognition, "_PREFIX_SECRET_RE", wraps=patterns._PREFIX_SECRET_RE
         ) as legacy:
-            records.redact_secrets(("\u200bhf_" * 32) + plant())
+            rows.redact_secrets(("\u200bhf_" * 32) + plant())
             self.assertEqual(legacy.match.call_count, 0)
 
     def test_identifiers_dates_and_url_paths_stay_readable(self) -> None:
@@ -306,8 +309,8 @@ class PastedTest(unittest.TestCase):
         ):
             for text in (
                 *render_text(raw, 8192).values(),
-                " ".join(records.mask_words(raw.split())),
-                *records.mask_words([raw]),
+                " ".join(redaction_words.mask_words(raw.split())),
+                *redaction_words.mask_words([raw]),
             ):
                 self.assertTrue(raw in text)
 
@@ -340,9 +343,9 @@ class PastedTest(unittest.TestCase):
             "render_pass=2",
             "<password>string</password>",
         ):
-            self.assertTrue(raw == records.redact_secrets(raw))
+            self.assertTrue(raw == rows.redact_secrets(raw))
         for name in ("PASS", "DB_PASS"):
-            self.assertFalse(str(12) in records.redact_secrets(name + "=" + str(12)))
+            self.assertFalse(str(12) in rows.redact_secrets(name + "=" + str(12)))
 
     def test_echoes_keep_route_and_metadata_labels(self) -> None:
         for route, label in (
@@ -351,11 +354,13 @@ class PastedTest(unittest.TestCase):
         ):
             link = "https://" + route + plant() + "?format=verbose"
             for word in (label, "format"):
-                self.assertTrue(word == records.scrub_values(word, records.masked_values([link])))
+                self.assertTrue(
+                    word == records.scrub_values(word, redaction_words.masked_values([link]))
+                )
         raw = self.block("PRIVATE KEY", "Comment: Demo\n" + plant())
         for words in (raw.split(), [raw]):
             self.assertTrue(
-                records.scrub_values("Comment", records.masked_values(words)) == "Comment"
+                records.scrub_values("Comment", redaction_words.masked_values(words)) == "Comment"
             )
 
     def test_readers_can_read_lowercase_identifiers_beside_mixed_keys(self) -> None:
@@ -363,9 +368,9 @@ class PastedTest(unittest.TestCase):
             for lead in ("", "word"):
                 for body in ("hub_download", "ordinary_" * 6):
                     word = lead + prefix + body
-                    self.assertTrue(records.redact_secrets(word) == word)
+                    self.assertTrue(rows.redact_secrets(word) == word)
                 self.assertTrue(
-                    records.redact_secrets(lead + prefix + plant()) == lead + prefix + MARK
+                    rows.redact_secrets(lead + prefix + plant()) == lead + prefix + MARK
                 )
 
     def test_readers_keep_the_next_header_after_each_api_key(self) -> None:
@@ -411,10 +416,11 @@ class PastedTest(unittest.TestCase):
             for tail in ("", "; Secure"):
                 header = head + " " + attr + tail
                 for words in (["curl", "-H", header], ["curl", "-H", head, attr], header.split()):
-                    self.assertFalse(value in " ".join(records.mask_words(words)))
+                    self.assertFalse(value in " ".join(redaction_words.mask_words(words)))
                     if header in words or attr == words[-1]:
                         self.assertFalse(
-                            value in records.scrub_values(value, records.masked_values(words))
+                            value
+                            in records.scrub_values(value, redaction_words.masked_values(words))
                         )
 
     def test_cookie_attributes_never_cancel_assignment_or_header_masks(self) -> None:
@@ -422,11 +428,13 @@ class PastedTest(unittest.TestCase):
         head = "Set-Cookie: sid=" + plant().lower() + ";"
         for prefix in ("FOO=", "--cookie=FOO=", "a.b.extraheader="):
             raw = prefix + value + ";" + head.replace(" ", "") + "Path=/"
-            self.assertFalse(value in " ".join(records.mask_words([raw])))
-            self.assertFalse(value in records.mask_prose(raw))
+            self.assertFalse(value in " ".join(redaction_words.mask_words([raw])))
+            self.assertFalse(value in prose.mask_prose(raw))
             self.assertFalse(value in render_text(raw, 8192)["direction"])
             if prefix.startswith("--"):
-                self.assertFalse(value in records.scrub_values(value, records.masked_values([raw])))
+                self.assertFalse(
+                    value in records.scrub_values(value, redaction_words.masked_values([raw]))
+                )
         for args in (
             ["-H", head + " Path=/\nX-Session: " + value + "\n" + head + " Path=/"],
             ["RESPONSE=X-Session: " + value + " " + head + "Path=/"],
@@ -437,7 +445,7 @@ class PastedTest(unittest.TestCase):
             ],
         ):
             words = ["pytest", *args]
-            self.assertFalse(value in " ".join(records.mask_words(words)))
+            self.assertFalse(value in " ".join(redaction_words.mask_words(words)))
             self.assertFalse(value in project_context._check_line(words))
 
     def test_readers_keep_response_attributes_and_no_cookie_values(self) -> None:
@@ -459,13 +467,13 @@ class PastedTest(unittest.TestCase):
             )
         compact = "Set-Cookie: sid=" + plant() + ";Path=/;Domain=example.org"
         self.check(compact, [plant()])
-        self.assertTrue("Path=/;Domain=example.org" in records.redact_secrets(compact))
+        self.assertTrue("Path=/;Domain=example.org" in rows.redact_secrets(compact))
         secure = "Set-Cookie: sid=" + plant() + "; " + attrs + "; Secure; HttpOnly"
         self.check("curl -H '" + secure + "'", [plant()], (), ["curl", "-H", secure])
         self.check("Cookie: Path=" + plant(), [plant()])
         self.check("curl --cookie=" + pairs, [plant(), second], argv=["curl", "--cookie=" + pairs])
         control = "curl -b cookies.txt"
-        self.assertTrue(records.redact_secrets(control) == control)
+        self.assertTrue(rows.redact_secrets(control) == control)
 
     def test_readers_keep_the_webhook_host_and_ordinary_links(self) -> None:
         for host, path in (
@@ -477,9 +485,9 @@ class PastedTest(unittest.TestCase):
             suffix = path + plant() + "?extra=" + plant().lower()
             raw = origin + "/" + suffix
             self.check(raw, [plant(), plant().lower()], (host,))
-            self.assertTrue(records.redact_secrets(raw) == origin + "/" + MARK)
+            self.assertTrue(rows.redact_secrets(raw) == origin + "/" + MARK)
             for link in (origin + ".example/" + suffix, origin + "/channels/" + plant()):
-                self.assertTrue(records.redact_secrets(link) == link)
+                self.assertTrue(rows.redact_secrets(link) == link)
 
     def test_readers_keep_ordinary_words_around_environment_and_xml_values(self) -> None:
         for name in ("PASS", "DB_PASS", "APP_AUTH", "APP_CREDENTIALS", "APP_SALT"):
@@ -489,10 +497,10 @@ class PastedTest(unittest.TestCase):
                 ("Done.",),
                 [name + "=" + plant(), "Done."],
             )
-        self.assertTrue(records.redact_secrets("PASS=" + str(1)) == "PASS=" + MARK)
+        self.assertTrue(rows.redact_secrets("PASS=" + str(1)) == "PASS=" + MARK)
         for word in ("compass", "bypass", "first_pass"):
             control = word + "=" + plant()
-            self.assertTrue(records.redact_secrets(control) == control)
+            self.assertTrue(rows.redact_secrets(control) == control)
         self.check("Before <password>" + plant() + "</password> Done.", [plant()], ("Done.",))
 
     def test_readers_can_open_a_million_prefix_characters_and_repeated_near_misses(self) -> None:
@@ -506,7 +514,7 @@ class PastedTest(unittest.TestCase):
             for n in (count // 2, count):
                 raw = unit * n + " hf_" + plant()
                 start = time.process_time()
-                shown = records.redact_secrets(raw)
+                shown = rows.redact_secrets(raw)
                 elapsed.append(time.process_time() - start)
                 self.assertTrue(shown.endswith(MARK))
             self.assertLess(elapsed[1], 4)

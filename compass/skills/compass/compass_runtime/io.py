@@ -23,8 +23,9 @@ from functools import partial
 from typing import TYPE_CHECKING, Any, BinaryIO, TextIO
 from urllib.parse import quote
 
-from . import git_config, git_status, records, reftable
+from . import git_config, git_status, reftable
 from . import state as runtime_state
+from .redaction import rows
 from .terminal_sessions import printable, printable_text
 
 # The lock primitives are chosen here, once, with the module they call, rather
@@ -501,7 +502,7 @@ def record_store_error(state: RuntimeState, path: str, exc: BaseException) -> No
     """Keep the real type and at most 1,024 message characters, including the marker."""
     # Even SQLite errors can carry store text:
     # [U-2](docs/design-unread-sources.md#u-2).
-    message = records.redact_secrets(str(exc))
+    message = rows.redact_secrets(str(exc))
     if len(message) > _STORE_ERROR_MESSAGE_CHARS:
         message = (
             message[: _STORE_ERROR_MESSAGE_CHARS - len(_STORE_ERROR_TRUNCATION)]
@@ -558,9 +559,7 @@ def daemon_report(kind: type[BaseException], error: BaseException, trace: Any) -
     # and never let a broken formatter trigger Python's raw hook fallback.
     try:
         details = "".join(traceback.format_exception(kind, error, trace))
-        clean = (
-            printable_text(records.redact_secrets(details)).rstrip("\n").encode("utf-8", "replace")
-        )
+        clean = printable_text(rows.redact_secrets(details)).rstrip("\n").encode("utf-8", "replace")
         budget = DAEMON_LINE_BYTES - 1  # print supplies the only terminator.
         if len(clean) > budget:
             # A deep stack must leave room for the final exception. Take

@@ -40,6 +40,7 @@ from compass_runtime import records
 from compass_runtime.config import (
     remove_state_file,
 )
+from compass_runtime.redaction import rows
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Mapping, Sequence
@@ -380,8 +381,8 @@ def _text(value: Any, *, project: bool = False) -> str:
     # Clipping can expose a new match at the end of the stored string.
     # Compare and save only a form that a quiet reload will leave unchanged.
     for _ in range(3):
-        source = records.redact_project_label(value) if project else value
-        text = records.safe_text(source, FIELD_CAP_CHARS)
+        source = rows.redact_project_label(value) if project else value
+        text = rows.safe_text(source, FIELD_CAP_CHARS)
         if len(text) > FIELD_CAP_CHARS:
             text = records.cut_text(text, FIELD_CAP_CHARS, len(text))[0]
         if text == value:
@@ -892,7 +893,5 @@ def _first_prompt_fields(row: Mapping[str, Any]) -> dict[str, Any]:
 
 def _first_prompt_text(value: Any) -> str:
     return (
-        records.safe_text(value, records.INSTRUCTION_CAP_CHARS + 1)
-        if isinstance(value, str)
-        else ""
+        rows.safe_text(value, records.INSTRUCTION_CAP_CHARS + 1) if isinstance(value, str) else ""
     )

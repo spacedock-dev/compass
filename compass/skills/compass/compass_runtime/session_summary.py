@@ -17,6 +17,8 @@ from typing import TYPE_CHECKING, Any, Protocol
 
 from . import records
 from .reading_policy import RefusedError
+from .redaction import prose
+from .redaction import rows as redaction_rows
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Iterator, Sequence
@@ -199,8 +201,8 @@ TEXT_VERSION = 1
 
 
 def _clean(text: str) -> str:
-    redacted = records.redact_secrets(text)
-    return " ".join(records.safe_text(redacted, len(redacted)).split())
+    redacted = redaction_rows.redact_secrets(text)
+    return " ".join(redaction_rows.safe_text(redacted, len(redacted)).split())
 
 
 def _clip(text: str, chars: int) -> str:
@@ -219,7 +221,7 @@ def _message_text(entry: SourceEntry) -> tuple[str, str]:
         entry.kind == "person" and records.injected_prompt(words, "claude")
     ):
         label = "relayed"
-    return label, _clean(records.mask_prose(words))
+    return label, _clean(prose.mask_prose(words))
 
 
 def _fragments(
@@ -435,7 +437,10 @@ def _earlier(blocks: Sequence[Block], config: RuntimeConfig) -> str:
     # one that imitate a closing tag cannot leave the section.
     nonce = records.fence_nonce()
     titles = [
-        records.redact_secrets(p.title.text) for b in blocks for p in b.phases if p.title.text
+        redaction_rows.redact_secrets(p.title.text)
+        for b in blocks
+        for p in b.phases
+        if p.title.text
     ]
     kept: list[str] = []
     used = len(prefix.encode())
@@ -552,7 +557,7 @@ def _record(lines: Sequence[_Line]) -> str:
     """The numbered entries, fenced so an entry that imitates a closing tag stays inside."""
     return records.fenced(
         "record",
-        "".join(records.redact_secrets(line.text) for line in lines).rstrip("\n"),
+        "".join(redaction_rows.redact_secrets(line.text) for line in lines).rstrip("\n"),
         nonce=records.fence_nonce(),
     )
 
@@ -1690,7 +1695,7 @@ def _after_comma(clauses: Sequence[tuple[str, bool, bool, str]], index: int) -> 
 
 
 def _display(text: str, chars: int, *, kind: str | None = None, title: bool = False) -> Display:
-    if completion_claim(records.redact_secrets(text), kind=kind, title=title):
+    if completion_claim(redaction_rows.redact_secrets(text), kind=kind, title=title):
         return Display(reason="completion_claim")
     clean = _clean(text)
     if completion_claim(clean, kind=kind, title=title):

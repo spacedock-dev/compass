@@ -30,9 +30,9 @@ from compass_runtime import (
     observer,
     project_context,
     reading,
-    records,
 )
 from compass_runtime.config import build_runtime_config
+from compass_runtime.redaction import patterns
 from compass_runtime.state import build_runtime_state
 
 from . import test_direction_adoption as adoption
@@ -178,7 +178,7 @@ class ASlashCommandIsAReaderDirectionTest(_SlashSession):
         (_, title) = self.titles()
         self.assertTrue(title.startswith("/pr-review-response use "), title)
         self.assertNotIn("AKIAIOSFODNN7", title)
-        self.assertIn(records.SECRET_MARKER, title)
+        self.assertIn(patterns.SECRET_MARKER, title)
         self.assertNotIn("\u202e", title)
         self.assertLessEqual(len(title), project_context.MAX_SEMANTIC_LINE)
 

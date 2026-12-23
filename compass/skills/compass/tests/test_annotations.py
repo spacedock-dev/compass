@@ -697,7 +697,7 @@ class AnnotationStoreTest(unittest.TestCase):
     # --- untrusted input ---------------------------------------------------
 
     def test_a_credential_is_redacted_before_the_text_is_bounded(self) -> None:
-        """Order matters, and `records.redact_clip` records why.
+        """Order matters, and `rows.redact_clip` records why.
 
         Bounding first can cut a key's tail off, leaving a head that no longer
         matches the shape list and is published intact.

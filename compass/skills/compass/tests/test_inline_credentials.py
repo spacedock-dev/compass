@@ -15,11 +15,11 @@ from compass_runtime import (
     claude_data,
     project_context,
     reading,
-    records,
     semantic_history,
     transcripts,
 )
 from compass_runtime.config import build_runtime_config
+from compass_runtime.redaction import patterns, prose, rows
 from compass_runtime.state import build_runtime_state
 
 from . import test_direction_windows as direction_tests
@@ -69,24 +69,24 @@ class InlineCredentialsStayMasked(unittest.TestCase):
                 for name, shown in render_text(text, len(text) * 2).items():
                     with self.subTest(surface=name, at_start=at_start):
                         self.assertTrue(hidden(shown, parts))
-                        self.assertTrue(shown == records.SECRET_MARKER)
+                        self.assertTrue(shown == patterns.SECRET_MARKER)
 
     def test_readers_never_see_a_value_inside_a_completed_long_message_attribute(self) -> None:
         body = "Orchid" + "River" + str(987654)
         for separator in (" ", "%3D"):
             tag = '<a title="' + "password" + separator + body + '">'
             text = "Before. " + tag + " ordinary words" * 1200 + " After."
-            shown = records.redact_secrets(text)
-            self.assertTrue(records.SECRET_MARKER in shown and body not in shown)
+            shown = rows.redact_secrets(text)
+            self.assertTrue(patterns.SECRET_MARKER in shown and body not in shown)
 
     def test_readers_keep_a_split_cue_private_across_single_quoted_angles(self) -> None:
         body = "Orchid" + "River" + str(987654)
         for angle in ("<", ">"):
             tag = f"<a title='a {angle} b'>"
             text = "Before. pass" + tag + "word=" + body + " After."
-            shown = records.redact_secrets(text)
+            shown = rows.redact_secrets(text)
             self.assertTrue(shown.startswith("Before.") and shown.endswith(" After."))
-            self.assertTrue(records.SECRET_MARKER in shown and body not in shown)
+            self.assertTrue(patterns.SECRET_MARKER in shown and body not in shown)
 
     def setUp(self) -> None:
         home = tempfile.TemporaryDirectory()
@@ -100,7 +100,7 @@ class InlineCredentialsStayMasked(unittest.TestCase):
         )
 
     def assert_masked(self, value: str) -> None:
-        self.assertIn(records.SECRET_MARKER, value)
+        self.assertIn(patterns.SECRET_MARKER, value)
         self.assertNotIn("EXAMPLE", value)
         self.assertNotIn(KEY, re.sub(r"\s|<[^>]*>", "", value))
 
@@ -171,7 +171,7 @@ class InlineCredentialsStayMasked(unittest.TestCase):
     def test_readers_keep_the_opening_after_controls_or_line_breaks_are_removed(self) -> None:
         for gap in ("\r\n", "\u200b" * 2):
             text = ("Opening. <b> " + "ordinary words " * 1100)[:16383] + gap
-            for shown in (records.mask_prose(text), records.safe_text(text, len(text))):
+            for shown in (prose.mask_prose(text), rows.safe_text(text, len(text))):
                 with self.subTest():
                     self.assertTrue(shown.startswith("Opening. <b>"))
 
@@ -181,13 +181,13 @@ class InlineCredentialsStayMasked(unittest.TestCase):
             for size in (16384, 16385):
                 text = (opening + " ordinary words" * 1200)[: size - len(tag) - 6] + tag + " Done."
                 for shown in (
-                    records.redact_secrets(text),
-                    records.redact_clip(text, 256),
-                    records.safe_text(text, 256),
-                    records.mask_prose(text),
+                    rows.redact_secrets(text),
+                    rows.redact_clip(text, 256),
+                    rows.safe_text(text, 256),
+                    prose.mask_prose(text),
                 ):
                     self.assertTrue(shown.startswith(opening))
-                self.assertTrue(records.redact_secrets(text).endswith(" Done."))
+                self.assertTrue(rows.redact_secrets(text).endswith(" Done."))
         event = project_context._agent_message_event(
             self.config,
             {
@@ -217,15 +217,15 @@ class InlineCredentialsStayMasked(unittest.TestCase):
             attribute = '<code title="password=' + body + '">'
             value = prefix + split + " ordinary words " * 950 + attribute + " Done."
             for shown in (
-                records.redact_secrets(value),
-                records.safe_text(value, len(value)),
-                records.mask_prose(value),
-                records.redact_clip(value, len(value)),
+                rows.redact_secrets(value),
+                rows.safe_text(value, len(value)),
+                prose.mask_prose(value),
+                rows.redact_clip(value, len(value)),
             ):
                 self.assertTrue(shown.startswith(prefix) and shown.endswith(" Done."))
                 self.assertTrue(body not in shown)
-                self.assertGreaterEqual(shown.count(records.SECRET_MARKER), 2)
-            self.assertTrue(body[:6] not in records.redact_clip(value, len(prefix + split) - 2))
+                self.assertGreaterEqual(shown.count(patterns.SECRET_MARKER), 2)
+            self.assertTrue(body[:6] not in rows.redact_clip(value, len(prefix + split) - 2))
 
     def test_a_reader_keeps_complete_tagged_command_arguments(self) -> None:
         raw = command("note <em>" + "harmless " * 2000 + "</em>")
@@ -253,7 +253,7 @@ class InlineCredentialsStayMasked(unittest.TestCase):
         self.assertEqual(
             "/review note secret=staging…", transcripts.command_direction(self.config, raw)
         )
-        premasked = records.redact_secrets(command("note secret=staging"))
+        premasked = rows.redact_secrets(command("note secret=staging"))
         self.assertTrue(transcripts.command_cut(premasked))
         self.assertEqual(
             "/review note secret=…REDACTED…",
@@ -277,9 +277,9 @@ class InlineCredentialsStayMasked(unittest.TestCase):
         for split in SPLITS:
             with self.subTest(shape=split):
                 raw = f"rotate {split} today"
-                self.assert_masked(records.redact_secrets(raw))
-                self.assert_masked(records.safe_text(raw, 18))
-                self.assert_masked(records.mask_prose(raw))
+                self.assert_masked(rows.redact_secrets(raw))
+                self.assert_masked(rows.safe_text(raw, 18))
+                self.assert_masked(prose.mask_prose(raw))
 
     def test_ordinary_and_command_event_page_history_and_prompt_are_masked(self) -> None:
         for split in SPLITS:
@@ -341,19 +341,19 @@ class InlineCredentialsStayMasked(unittest.TestCase):
 
     def test_a_split_cue_is_masked_and_other_markup_is_preserved(self) -> None:
         value = 'keep <em>retry</em>; DB_PASS<strong>WORD</strong>="fixture-password-9"'
-        masked = records.redact_secrets(value)
+        masked = rows.redact_secrets(value)
         self.assertIn("keep <em>retry</em>", masked)
-        self.assertIn(records.SECRET_MARKER, masked)
+        self.assertIn(patterns.SECRET_MARKER, masked)
         self.assertNotIn("fixture-password-9", masked)
-        self.assertEqual(masked, records.redact_secrets(masked))
+        self.assertEqual(masked, rows.redact_secrets(masked))
 
     def test_credentials_in_attributes_are_not_hidden_from_the_raw_scan(self) -> None:
         value = f'<span title="{KEY}">keep retry</span>'
-        self.assert_masked(records.redact_secrets(value))
+        self.assert_masked(rows.redact_secrets(value))
 
     def test_formatting_after_a_credential_is_preserved(self) -> None:
         value = f"rotate {KEY}<em> then retry</em>"
-        self.assertEqual("rotate AKIA…REDACTED<em> then retry</em>", records.redact_secrets(value))
+        self.assertEqual("rotate AKIA…REDACTED<em> then retry</em>", rows.redact_secrets(value))
 
     def test_real_word_boundaries_and_plain_prose_are_preserved(self) -> None:
         for value in (
@@ -365,19 +365,19 @@ class InlineCredentialsStayMasked(unittest.TestCase):
             "PASSWORD=os.environ",
         ):
             with self.subTest(value=value):
-                self.assertEqual(value, records.redact_secrets(value))
+                self.assertEqual(value, rows.redact_secrets(value))
 
     def test_a_reader_sees_the_words_beside_a_split_key_in_a_long_message(self) -> None:
         value = "ordinary words " * 2000 + f"rotate {SPLITS[0]} today"
-        self.assertTrue(records.redact_secrets(value).endswith("rotate AKIA…REDACTED today"))
+        self.assertTrue(rows.redact_secrets(value).endswith("rotate AKIA…REDACTED today"))
         plain = "ordinary words " * 2000
-        self.assertEqual(plain, records.redact_secrets(plain))
+        self.assertEqual(plain, rows.redact_secrets(plain))
 
     def test_an_oversized_unfinished_attribute_is_refused_in_an_owned_process(self) -> None:
         script = (
-            "from compass_runtime import records; "
+            "from compass_runtime.redaction import patterns, rows; "
             "value=\"<em title='\"+'x'*1000000; "
-            "assert records.redact_secrets(value)==records.SECRET_MARKER"
+            "assert rows.redact_secrets(value)==patterns.SECRET_MARKER"
         )
         result = subprocess.run(
             [sys.executable, "-c", script],
@@ -396,7 +396,7 @@ class RestoringAnInlineCredentialFinal(final_tests._Source):
         ledger = self.ledger()
         found = self.look(ledger)
         self.assertEqual("whole", found["outcome"])
-        self.assertIn(records.SECRET_MARKER, found["words"])
+        self.assertIn(patterns.SECRET_MARKER, found["words"])
         self.assertNotIn("EXAMPLE", found["words"])
         prompt, selected = reading.build_prompt(
             ledger,
@@ -405,7 +405,7 @@ class RestoringAnInlineCredentialFinal(final_tests._Source):
             final_lookup=self.look,
         )
         self.assertEqual("whole", selected.newest_final)
-        self.assertIn(records.SECRET_MARKER, prompt)
+        self.assertIn(patterns.SECRET_MARKER, prompt)
         self.assertNotIn("EXAMPLE", prompt)
 
 
@@ -427,6 +427,6 @@ class OpeningAnInlineCredentialDirection(direction_tests.TheServerVerifiesAnExpl
                         {"harness": "claude", "sid": SHORT, "fact_id": selected["fact_id"]},
                     )
                 self.assertIs(True, opened["ok"])
-                self.assertIn(records.SECRET_MARKER, opened["text"])
+                self.assertIn(patterns.SECRET_MARKER, opened["text"])
                 self.assertNotIn("EXAMPLE", opened["text"])
-                self.assertIn(records.SECRET_MARKER, opened["goal_choice"]["text"])
+                self.assertIn(patterns.SECRET_MARKER, opened["goal_choice"]["text"])

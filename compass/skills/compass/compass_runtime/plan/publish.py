@@ -16,6 +16,8 @@ from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Final, Literal, NamedTuple
 
 from compass_runtime import io, records
+from compass_runtime.redaction import patterns
+from compass_runtime.redaction import rows as redaction_rows
 from compass_runtime.terminal_sessions import _FLAG_OR_TAG, _LINE_CONTROLS, _UNSAFE
 
 from . import (
@@ -132,7 +134,7 @@ def _cap(text: str, limit: int) -> str:
     if len(text) <= limit:
         return text
     cut = limit - len(records.CUT_MARK)
-    marker = records.SECRET_MARKER
+    marker = patterns.SECRET_MARKER
     start = text.find(marker, max(0, cut - len(marker) + 1), cut + len(marker) - 1)
     return text[: start if start != -1 else cut] + records.CUT_MARK
 
@@ -153,15 +155,15 @@ def _text(value: str | None) -> str | None:
         return None
     # Stripping can join a credential or link into a recognizable shape.
     visible = _strip_controls(value)
-    text, hosts = records.hosts_only(records.redact_secrets(visible))
+    text, hosts = records.hosts_only(redaction_rows.redact_secrets(visible))
     if visible != value:
-        original, _ = records.hosts_only(records.redact_secrets(value))
+        original, _ = records.hosts_only(redaction_rows.redact_secrets(value))
         if original != value:
             kept = _strip_controls(original)
             # An unnamed destination can conceal a wider span than a named one.
             # Accept newly visible host labels only where the surrounding output agrees.
             if _link_labels(text, hosts) != _link_labels(kept, hosts):
-                text, _ = records.hosts_only(records.redact_secrets(kept))
+                text, _ = records.hosts_only(redaction_rows.redact_secrets(kept))
     return _cap(text, _TEXT_CHARS)
 
 
@@ -225,8 +227,8 @@ def _item(item: model.Item) -> dict[str, Any]:
 
 
 def _diagram(diagram: model.Diagram) -> dict[str, Any]:
-    body, body_hosts = records.hosts_only(records.redact_secrets(diagram.unredacted_body))
-    caption, caption_hosts = records.hosts_only(records.redact_secrets(diagram.caption))
+    body, body_hosts = records.hosts_only(redaction_rows.redact_secrets(diagram.unredacted_body))
+    caption, caption_hosts = records.hosts_only(redaction_rows.redact_secrets(diagram.caption))
     return {
         "title": _cap(caption, _TEXT_CHARS),
         "caption": _cap(caption, _TEXT_CHARS),
@@ -1479,7 +1481,7 @@ def _fit(label: str, value: str | None, limit: int) -> str | None:
         return line
     room = limit - len(records.CUT_MARK.encode("utf-8"))
     cut = len(line.encode("utf-8")[:room].decode("utf-8", "ignore"))
-    marker = records.SECRET_MARKER
+    marker = patterns.SECRET_MARKER
     start = line.find(marker, max(0, cut - len(marker) + 1), cut + len(marker) - 1)
     return line[: start if start != -1 else cut] + records.CUT_MARK
 

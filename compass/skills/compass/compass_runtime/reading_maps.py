@@ -8,6 +8,8 @@ from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
 
 from . import reading, reading_pass_context, reading_passes, records
+from .redaction import prose
+from .redaction import rows as redaction_rows
 
 if TYPE_CHECKING:
     from collections.abc import Collection, Sequence
@@ -256,11 +258,11 @@ def _detail(raw: str, masked_values: Collection[str], scrub_partial: bool) -> tu
     except UnicodeEncodeError:
         return "", "invalid-reply"
     scrubbed = records.scrub(
-        records.mask_prose(raw), records.explanation_values(masked_values), prose=True
+        prose.mask_prose(raw), records.explanation_values(masked_values), prose=True
     )
     if scrub_partial or not scrubbed.complete:
         return "", "scrub-incomplete"
-    detail = records.safe_text(scrubbed.text, reading.REPLY_CAP_BYTES)
+    detail = redaction_rows.safe_text(scrubbed.text, reading.REPLY_CAP_BYTES)
     if len(detail) > DETAIL_CHARS:
         return "", "reply-limit"
     return detail, ""

@@ -8,6 +8,8 @@ from pathlib import Path
 
 from compass_runtime import project_context, records
 from compass_runtime.annotations import direction_review
+from compass_runtime.redaction import prose, rows
+from compass_runtime.redaction import words as redaction_words
 
 ROOT = Path(__file__).resolve().parents[4]
 SURFACES = ("page", "clip", "row", "model", "direction", "output", "words", "echo")
@@ -15,10 +17,10 @@ SURFACES = ("page", "clip", "row", "model", "direction", "output", "words", "ech
 
 def render_text(raw: str, limit: int) -> dict[str, str]:
     return {
-        "page": records.redact_secrets(raw),
-        "clip": records.redact_clip(raw, limit),
-        "row": records.safe_text(raw, limit),
-        "model": records.mask_prose(raw),
+        "page": rows.redact_secrets(raw),
+        "clip": rows.redact_clip(raw, limit),
+        "row": rows.safe_text(raw, limit),
+        "model": prose.mask_prose(raw),
         "direction": direction_review(raw, 4096)[0],
         "output": project_context._scrubbed_tail(raw, []),
     }
@@ -28,8 +30,8 @@ def render(raw: str, echo: str) -> dict[str, str]:
     words = (["curl", "-H"] if raw.startswith("Authorization") else ["cmd"]) + raw.split()
     return {
         **render_text(raw, 4096),
-        "words": " ".join(records.mask_words(words)),
-        "echo": records.scrub_values("echo " + echo, records.masked_values(words)),
+        "words": " ".join(redaction_words.mask_words(words)),
+        "echo": records.scrub_values("echo " + echo, redaction_words.masked_values(words)),
     }
 
 

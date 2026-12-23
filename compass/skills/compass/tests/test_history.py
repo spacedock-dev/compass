@@ -31,12 +31,12 @@ from compass_runtime import (
     notifications,
     observer,
     project_context,
-    records,
     terminal_client,
 )
 from compass_runtime import io as runtime_io
 from compass_runtime import sessions as runtime_sessions
 from compass_runtime.config import COMPASS_HOME_ENV, STORE_ENV_VARS
+from compass_runtime.redaction import patterns
 from compass_runtime.redaction import rows as redaction_rows
 
 from .support import SERVER_PATH, make_config, make_server, serve_until_closed
@@ -252,7 +252,7 @@ def run_one_shot_cli(argv: list[str], env: dict[str, str]) -> int:
 class StoredAndPublishedControlsTest(unittest.TestCase):
     def test_stored_labels_and_published_rows_remove_the_same_unsafe_characters(self) -> None:
         characters = "a\0b\u202ec\u2069d"
-        self.assertEqual(records.safe_text(characters, 256), history._text(characters))
+        self.assertEqual(redaction_rows.safe_text(characters, 256), history._text(characters))
 
 
 class HistoryStoreTestCase(unittest.TestCase):
@@ -1052,7 +1052,7 @@ class ATamperedStoreCannotReorderTheBoardTest(HistoryStoreTestCase):
     strings reach the DOM through `/api/data`.
 
     The write path is safe by construction: every value comes off a row that has
-    already been through `records.safe_text`. The read-back path is not, which is
+    already been through `rows.safe_text`. The read-back path is not, which is
     why `dismissals.py` bounds its own two strings on the way in and cites the
     same reason. This is that check, one store over.
     """
@@ -1275,7 +1275,7 @@ class AFallbackProjectLabelIsNotAPathTest(HistoryStoreTestCase):
         prefix = "sk_" + "test_"
         self.ENCODED = "-nonexistent-compass-test-team-" + prefix + "A" * 20
         config, payload = self.collected()
-        expected = "team-" + prefix + records.SECRET_MARKER
+        expected = "team-" + prefix + patterns.SECRET_MARKER
         row = payload["sessions"][0]
         self.assertTrue(
             all(row[field] == expected for field in ("project", "project_name", "project_key"))
@@ -2315,7 +2315,7 @@ class ProjectLabelTimingTest(unittest.TestCase):
         for size in (100_000, 200_000):
             raw = unit * (size // len(unit))
             start = time.process_time()
-            shown = records.redact_project_label(raw)
+            shown = redaction_rows.redact_project_label(raw)
             elapsed.append(time.process_time() - start)
             self.assertFalse(value in shown)
         if sys.gettrace() is None and "coverage" not in sys.modules:
@@ -2329,12 +2329,12 @@ class ProjectLabelTimingTest(unittest.TestCase):
         for size in (100_000, 200_000):
             raw = unit * (size // len(unit))
             start = time.process_time()
-            shown = records.redact_project_label(raw)
+            shown = redaction_rows.redact_project_label(raw)
             elapsed.append(time.process_time() - start)
             self.assertTrue(
                 body not in shown
                 and "Q" * 6 not in shown
-                and shown.count(records.SECRET_MARKER) == 2 * raw.count(body)
+                and shown.count(patterns.SECRET_MARKER) == 2 * raw.count(body)
             )
         if sys.gettrace() is None and "coverage" not in sys.modules:
             self.assertLess(elapsed[1], 3 * elapsed[0] + 0.1)
@@ -2350,7 +2350,7 @@ class ProjectLabelTimingTest(unittest.TestCase):
         for size in (100_000, 200_000):
             raw = unit * (size // len(unit))
             start = time.process_time()
-            shown = records.redact_project_label(raw)
+            shown = redaction_rows.redact_project_label(raw)
             elapsed.append(time.process_time() - start)
             self.assertFalse(value in shown)
         if sys.gettrace() is None and "coverage" not in sys.modules:
@@ -2372,7 +2372,7 @@ class ProjectLabelTimingTest(unittest.TestCase):
             for size in (100_000, 200_000):
                 raw = "->" + unit * (size // len(unit))
                 start = time.process_time()
-                records.redact_project_label(raw)
+                redaction_rows.redact_project_label(raw)
                 elapsed.append(time.process_time() - start)
             if sys.gettrace() is None and "coverage" not in sys.modules:
                 self.assertLess(elapsed[1], 3 * elapsed[0] + 0.1)
@@ -2410,7 +2410,7 @@ class RedactedHistoryTest(HistoryStoreTestCase):
                 "team-Cookie: id=indigo%20",
                 "team%2DCookie%3A%20id%3Dindigo%2520",
                 "team-Cookie: id=indigo&#32;",
-                "team-Cookie: id=" + records.SECRET_MARKER + "%20",
+                "team-Cookie: id=" + patterns.SECRET_MARKER + "%20",
                 "team-X-API-Key: indigo%3B",
                 "team-Cookie: id=indigo-Cookie=",
                 "team-Cookie: id=indigo-Authorization=",
@@ -2421,10 +2421,10 @@ class RedactedHistoryTest(HistoryStoreTestCase):
             )
         ):
             with self.subTest(shape=index):
-                shown = records.redact_project_label(prefix + value + "\r\nNext sentence.")
+                shown = redaction_rows.redact_project_label(prefix + value + "\r\nNext sentence.")
                 self.assertTrue(value not in shown and "indigo" not in shown)
                 self.assertTrue(shown.endswith("Next sentence."))
-                self.assertTrue(records.redact_project_label(shown) == shown)
+                self.assertTrue(redaction_rows.redact_project_label(shown) == shown)
 
     def test_a_reader_sees_no_wrapped_value_after_a_chain_of_project_headers(self) -> None:
         # The first value ends at a dash. Taking the next header with it would
@@ -2436,11 +2436,11 @@ class RedactedHistoryTest(HistoryStoreTestCase):
             for dash in ("-", "%2D", "K-", "-Proxy-"):
                 for header in ("Authorization=", "Authorization%3A+Bearer+"):
                     with self.subTest(start=start, dash=dash, header=header):
-                        shown = records.redact_project_label(
+                        shown = redaction_rows.redact_project_label(
                             start + first + dash + header + second + "Cookie: \r\n" + last
                         )
                         self.assertTrue(all(value not in shown for value in (first, second, last)))
-                        self.assertTrue(records.redact_project_label(shown) == shown)
+                        self.assertTrue(redaction_rows.redact_project_label(shown) == shown)
 
     def test_a_reader_sees_no_value_folded_under_a_header_behind_an_escape(self) -> None:
         # The first value runs past an escaped delimiter and takes the next
@@ -2462,12 +2462,12 @@ class RedactedHistoryTest(HistoryStoreTestCase):
             ("=\r\n ", "=\r\n"),
         ):
             with self.subTest(start=start, escape=escape, header=header, fold=fold):
-                shown = records.redact_project_label(
+                shown = redaction_rows.redact_project_label(
                     start + first + escape + header + second + fold + last + "\r\nNext sentence."
                 )
                 self.assertFalse(any(value in shown for value in (first, second, last)))
                 self.assertTrue(shown.endswith("Next sentence."))
-                self.assertTrue(records.redact_project_label(shown) == shown)
+                self.assertTrue(redaction_rows.redact_project_label(shown) == shown)
         # Reading the first two values together must not release the third.
         for start, dash, line, blank in itertools.product(
             ("", "repo/", "team "),
@@ -2476,10 +2476,10 @@ class RedactedHistoryTest(HistoryStoreTestCase):
             ("%0D%0A", "%0A", "&#10;", "%250A"),
         ):
             with self.subTest(start=start, dash=dash, line=line, blank=blank):
-                shown = records.redact_project_label(
+                shown = redaction_rows.redact_project_label(
                     f"{start}Authorization={first}{dash}Bearer {second}{line}{blank} {last}"
                 )
-                self.assertTrue(shown == records.SECRET_MARKER)
+                self.assertTrue(shown == patterns.SECRET_MARKER)
 
     def test_a_reader_sees_no_tail_when_another_project_header_follows(self) -> None:
         value, other = ("violet" + str(number) + "Indigo" for number in (742815, 639204))
@@ -2488,9 +2488,9 @@ class RedactedHistoryTest(HistoryStoreTestCase):
             "team-Cookie: id=indigo%20" + value + "-Authorization=",
         ):
             with self.subTest(start=start):
-                shown = records.redact_project_label(start + other)
+                shown = redaction_rows.redact_project_label(start + other)
                 self.assertTrue(value not in shown and other not in shown)
-                self.assertTrue(records.redact_project_label(shown) == shown)
+                self.assertTrue(redaction_rows.redact_project_label(shown) == shown)
 
     def test_a_reader_keeps_the_sentence_after_a_dashed_project_cue(self) -> None:
         value = "violet" + str(742815) + "Indigo"
@@ -2522,13 +2522,13 @@ class RedactedHistoryTest(HistoryStoreTestCase):
                 )
             ):
                 with self.subTest(shape=index, variant=variant):
-                    shown = records.redact_project_label(
+                    shown = redaction_rows.redact_project_label(
                         prefix + start + quote + value + quote + after
                     )
-                    self.assertTrue(value not in shown and records.SECRET_MARKER in shown)
+                    self.assertTrue(value not in shown and patterns.SECRET_MARKER in shown)
                     if after:
                         self.assertTrue(shown.endswith("Next sentence."))
-                    self.assertTrue(records.redact_project_label(shown) == shown)
+                    self.assertTrue(redaction_rows.redact_project_label(shown) == shown)
 
     def test_a_reader_sees_a_masked_short_name_for_existing_and_inferred_folders(self) -> None:
         config = self.config(home=self.state_home)
@@ -2544,7 +2544,7 @@ class RedactedHistoryTest(HistoryStoreTestCase):
                         "sessions"
                     ][0]
                     self.assertTrue(published["project_key"].startswith("git:"))
-                    self.assertTrue(records.SECRET_MARKER in published["project_name"])
+                    self.assertTrue(patterns.SECRET_MARKER in published["project_name"])
                     self.assertFalse("Q" * 6 in json.dumps(published))
 
     def test_a_reader_keeps_two_ordinary_projects_apart_beside_a_dashed_cue(self) -> None:
@@ -2600,7 +2600,7 @@ class RedactedHistoryTest(HistoryStoreTestCase):
                     ]
                     self.assertEqual(["docs/" + start + end for end in pair], labels)
                     for end in pair:
-                        shown = records.redact_project_label(start + end)
+                        shown = redaction_rows.redact_project_label(start + end)
                         self.assertEqual(start + end, shown)
         for pair in (("blue%20guide", "blue%20notes"), ("blue-authorization=on", "blue-cookie=on")):
             labels = [
@@ -2682,9 +2682,9 @@ class RedactedHistoryTest(HistoryStoreTestCase):
             (
                 ("team-Cookie: id=flavour", None),
                 ("team-X-API-Key: release notes", None),
-                ("team-Cookie: id=indigo%20" + value, "team-Cookie: id=" + records.SECRET_MARKER),
-                ("team-Authorization, " + value, "team-Authorization, " + records.SECRET_MARKER),
-                ("team-password=" + value, "team-password=" + records.SECRET_MARKER),
+                ("team-Cookie: id=indigo%20" + value, "team-Cookie: id=" + patterns.SECRET_MARKER),
+                ("team-Authorization, " + value, "team-Authorization, " + patterns.SECRET_MARKER),
+                ("team-password=" + value, "team-password=" + patterns.SECRET_MARKER),
             )
         ):
             path = Path(self.state_home, "repos", folder)
@@ -2706,7 +2706,7 @@ class RedactedHistoryTest(HistoryStoreTestCase):
                 "2026" + "1399",
             ):
                 with self.subTest(start=start, value=value[:2]):
-                    self.assertFalse(value in records.redact_project_label(start + value))
+                    self.assertFalse(value in redaction_rows.redact_project_label(start + value))
 
     def test_a_reader_gets_a_mask_for_an_old_clipped_label_no_folder_shows(self) -> None:
         config = self.config()
@@ -2724,7 +2724,7 @@ class RedactedHistoryTest(HistoryStoreTestCase):
     def test_a_reader_keeps_the_text_around_a_masked_project_value(self) -> None:
         value = "violet" + str(742815)
         build = "build a1b2c3d4e5f6"
-        mark = records.SECRET_MARKER
+        mark = patterns.SECRET_MARKER
         for start, end in (
             # The second header's name is not part of the first value.
             (
@@ -2748,14 +2748,14 @@ class RedactedHistoryTest(HistoryStoreTestCase):
             ("team---token 4000-1234-5678-9010", "team---token " + mark),
         ):
             with self.subTest(shown=end):
-                self.assertTrue(records.redact_project_label(start) == end)
+                self.assertTrue(redaction_rows.redact_project_label(start) == end)
 
     def test_a_reader_can_reopen_a_project_whose_label_was_cut_inside_a_comment(self) -> None:
         # The page reads saved history only for a label its filter leaves alone.
         raw = "team-<!--note-->" + "ATATT" + "3xFfGF0" + "Zq7wR4xT9" * 4
         label = runtime_sessions.bounded_project_label(self.config(), raw)
-        self.assertTrue(records.SECRET_MARKER in label)
-        self.assertTrue(records.redact_project_label(label) == label)
+        self.assertTrue(patterns.SECRET_MARKER in label)
+        self.assertTrue(redaction_rows.redact_project_label(label) == label)
 
     def test_a_reader_sees_no_value_behind_a_clipped_comment(self) -> None:
         body = "Zq7wR4xT9" * 4
@@ -2775,8 +2775,8 @@ class RedactedHistoryTest(HistoryStoreTestCase):
                     runtime_sessions.bounded_project_label(config, full),
                 ):
                     self.assertFalse(any(body[i : i + 6] in label for i in range(9)))
-                    self.assertTrue(records.redact_project_label(label) == label)
-                self.assertTrue(records.redact_project_label(saved).endswith(close))
+                    self.assertTrue(redaction_rows.redact_project_label(label) == label)
+                self.assertTrue(redaction_rows.redact_project_label(saved).endswith(close))
 
     def test_a_reader_sees_no_value_left_by_a_cue_an_old_label_cut(self) -> None:
         for cue, comment, close in itertools.product(
@@ -2809,10 +2809,10 @@ class RedactedHistoryTest(HistoryStoreTestCase):
                     shown = history._text(saved, project=True)
                     self.assertFalse(value in shown)
                     self.assertTrue(shown.endswith(close[-14:]))
-                    self.assertTrue(records.redact_project_label(shown) == shown)
+                    self.assertTrue(redaction_rows.redact_project_label(shown) == shown)
 
     def test_a_reader_sees_no_short_or_pieced_value_behind_a_clipped_comment(self) -> None:
-        mark = records.SECRET_MARKER
+        mark = patterns.SECRET_MARKER
         for comment, value, lead in itertools.product(
             ("->", "-!>", "-%3E", "-&gt;", "-%253E\u200b", ">"),
             (
@@ -2825,7 +2825,9 @@ class RedactedHistoryTest(HistoryStoreTestCase):
             ("", "\r\n", "\r\n\r\n", "%0D%0A", "notes\r\n", "_test_\r\n"),
         ):
             with self.subTest(comment=comment, value=value[:4], lead=lead):
-                shown = records.redact_project_label(comment + lead + value + "\r\nNext sentence.")
+                shown = redaction_rows.redact_project_label(
+                    comment + lead + value + "\r\nNext sentence."
+                )
                 self.assertTrue(shown == comment + lead + mark + "\r\nNext sentence.")
 
     def test_a_reader_sees_no_value_after_a_cut_pair_name_or_a_quoted_cue(self) -> None:
@@ -2834,7 +2836,7 @@ class RedactedHistoryTest(HistoryStoreTestCase):
             ("hunter" + "2", "correcthorse" + "battery"),
         ):
             with self.subTest(cut=cut, value=value[:2]):
-                self.assertFalse(value in records.redact_project_label("->" + cut + value))
+                self.assertFalse(value in redaction_rows.redact_project_label("->" + cut + value))
                 self.assertFalse(value in history._text("->" + cut + value, project=True))
 
     def test_a_reader_never_gets_back_a_value_whose_header_a_new_mask_covers(self) -> None:
@@ -2877,12 +2879,12 @@ class RedactedHistoryTest(HistoryStoreTestCase):
             with self.subTest(case=saved["sid"]):
                 self.assertFalse(value in history._text(label, project=True))
                 self.assertFalse(value in saved["project"])
-                shown = records.redact_project_label(label)
-                self.assertTrue(records.redact_project_label(shown) == shown)
+                shown = redaction_rows.redact_project_label(label)
+                self.assertTrue(redaction_rows.redact_project_label(shown) == shown)
         self.assertFalse(value.encode() in path.read_bytes())
 
     def test_a_reader_keeps_the_words_around_a_value_a_later_reading_hides(self) -> None:
-        mark = records.SECRET_MARKER
+        mark = patterns.SECRET_MARKER
         value = "correcthorse" + "battery"
         code = "a1b2" + ".c3d4"
         for label, expected in (
@@ -2900,10 +2902,10 @@ class RedactedHistoryTest(HistoryStoreTestCase):
                 "->" + mark + "\r\nbuild a1b2c3d4e5f6",
             ),
         ):
-            shown = records.redact_project_label(label)
+            shown = redaction_rows.redact_project_label(label)
             self.assertTrue(shown == expected, shown.replace(value, "<value>"))
         # A cue written through markup is rewritten, so its name can go with the value.
-        shown = records.redact_project_label(
+        shown = redaction_rows.redact_project_label(
             "-> notes " + code + " docs pass<b>word: " + value + " guide"
         )
         self.assertTrue(value not in shown and code not in shown)
@@ -2911,8 +2913,8 @@ class RedactedHistoryTest(HistoryStoreTestCase):
 
     def test_a_reader_sees_no_tail_of_a_value_after_a_cut_cue(self) -> None:
         for escape in ("%20", "%3B", "&#59;"):
-            shown = records.redact_project_label("->rd=indigo" + escape + "Zq7w" + "R4")
-            self.assertTrue(shown == "->rd=" + records.SECRET_MARKER)
+            shown = redaction_rows.redact_project_label("->rd=indigo" + escape + "Zq7w" + "R4")
+            self.assertTrue(shown == "->rd=" + patterns.SECRET_MARKER)
 
     def test_a_reader_still_sees_ordinary_words_behind_a_saved_arrow(self) -> None:
         for label in (
@@ -2930,9 +2932,11 @@ class RedactedHistoryTest(HistoryStoreTestCase):
             "team->rd=hunter",
         ):
             with self.subTest(label=label):
-                self.assertEqual(label, records.redact_project_label(label))
+                self.assertEqual(label, redaction_rows.redact_project_label(label))
         # A folder on disk was never cut, so its name is left alone.
-        self.assertEqual("->y: notes", records.redact_project_label("->y: notes", clipped=False))
+        self.assertEqual(
+            "->y: notes", redaction_rows.redact_project_label("->y: notes", clipped=False)
+        )
 
     def test_a_reader_keeps_the_sentence_after_a_disguised_project_value(self) -> None:
         body = "Q" * 20
@@ -2965,11 +2969,11 @@ class RedactedHistoryTest(HistoryStoreTestCase):
                 )
             ):
                 with self.subTest(shape=index, variant=variant):
-                    shown = records.redact_project_label(prefix + start + body + suffix)
-                    self.assertTrue(records.SECRET_MARKER in shown and "Q" * 6 not in shown)
+                    shown = redaction_rows.redact_project_label(prefix + start + body + suffix)
+                    self.assertTrue(patterns.SECRET_MARKER in shown and "Q" * 6 not in shown)
                     if suffix:
                         self.assertTrue(shown.endswith("Next sentence."))
-                    self.assertTrue(records.redact_project_label(shown) == shown)
+                    self.assertTrue(redaction_rows.redact_project_label(shown) == shown)
 
     def test_a_reader_keeps_both_edges_of_a_label_around_a_wrapped_header(self) -> None:
         value = "violet" + str(742815)
@@ -2988,10 +2992,10 @@ class RedactedHistoryTest(HistoryStoreTestCase):
                 with self.subTest(shape=i, quote=quote):
                     tail = quote + "\r\nNext sentence."
                     raw = start + quote + value + tail
-                    shown = records.redact_project_label(raw)
+                    shown = redaction_rows.redact_project_label(raw)
                     self.assertTrue(value not in shown and shown.endswith("Next sentence."))
                     if "Bearer" not in start:
-                        self.assertTrue(shown == start + quote + records.SECRET_MARKER + tail)
+                        self.assertTrue(shown == start + quote + patterns.SECRET_MARKER + tail)
 
         for i, start in enumerate(
             (
@@ -3011,23 +3015,23 @@ class RedactedHistoryTest(HistoryStoreTestCase):
         ):
             with self.subTest(header=i):
                 tail = ('"' if '"' in start else "") + "\r\nNext sentence."
-                shown = records.redact_project_label(start + value + tail)
+                shown = redaction_rows.redact_project_label(start + value + tail)
                 self.assertTrue(value not in shown and shown.endswith("Next sentence."))
 
     def test_a_reader_keeps_literal_pluses_private_and_ordinary_label_tails_visible(self) -> None:
         value = "violet" + str(742815)
         for start in ("team%2DCookie: id=", "team%2DX-API-Key: "):
-            shown = records.redact_project_label(start + "test+" + value)
-            self.assertTrue(shown == start + records.SECRET_MARKER)
+            shown = redaction_rows.redact_project_label(start + "test+" + value)
+            self.assertTrue(shown == start + patterns.SECRET_MARKER)
         for tail in ("PowerShell", "HelloWorld", "Release2026", "PowerShell%20docs"):
             suffix = "; token+" + tail
-            shown = records.redact_project_label("team-Cookie: id=" + value + suffix)
+            shown = redaction_rows.redact_project_label("team-Cookie: id=" + value + suffix)
             self.assertTrue(value not in shown and shown.endswith(suffix))
 
     def test_a_reader_cannot_see_a_label_value_inside_a_comment(self) -> None:
         for start in ("gh" + "p_", "Cookie: id="):
-            shown = records.redact_project_label("<!--team-" + start + self.body + " -->")
-            self.assertTrue("Q" * 6 not in shown and records.SECRET_MARKER in shown)
+            shown = redaction_rows.redact_project_label("<!--team-" + start + self.body + " -->")
+            self.assertTrue("Q" * 6 not in shown and patterns.SECRET_MARKER in shown)
 
     def test_a_reader_needs_only_one_quiet_repair_for_clipped_project_labels(self) -> None:
         config = self.config()
@@ -3070,7 +3074,7 @@ class RedactedHistoryTest(HistoryStoreTestCase):
                 self.assertEqual(len(labels), len(data["history"]))
                 self.assertTrue(
                     all(
-                        records.SECRET_MARKER in row["project"] and "Q" * 6 not in row["project"]
+                        patterns.SECRET_MARKER in row["project"] and "Q" * 6 not in row["project"]
                         for row in data["history"]
                     )
                 )
@@ -3091,7 +3095,7 @@ class RedactedHistoryTest(HistoryStoreTestCase):
             runtime_sessions.project_from_cwd(config, str(path)),
             runtime_sessions.bounded_project_label(config, encoded),
         ):
-            self.assertTrue(label == "repos/team-" + "gh" + "p_" + records.SECRET_MARKER)
+            self.assertTrue(label == "repos/team-" + "gh" + "p_" + patterns.SECRET_MARKER)
 
     def test_a_reader_keeps_distinct_project_keys_for_versions_and_literal_pluses(self) -> None:
         config = self.config()
@@ -3135,7 +3139,7 @@ class RedactedHistoryTest(HistoryStoreTestCase):
         masked = runtime_sessions.bounded_project_label(
             config, "team-" + prefix + "rotation-helper-scripts"
         )
-        self.assertTrue(masked == prefix + records.SECRET_MARKER)
+        self.assertTrue(masked == prefix + patterns.SECRET_MARKER)
         self.assertEqual(len({*labels, masked}), 11)
         for locale in ("fr", "sk"):
             name = f"docs-{locale}-getting-started-with-the-command-line"
@@ -3149,16 +3153,16 @@ class RedactedHistoryTest(HistoryStoreTestCase):
         prefix = "sk_" + "test_"
         body = "A" * 20
         raw = "team-" + prefix + body
-        masked = "team-" + prefix + records.SECRET_MARKER
+        masked = "team-" + prefix + patterns.SECRET_MARKER
         escaped = "team-" + "".join(f"%{ord(c):02X}" for c in prefix)
         for index, (label, expected) in enumerate(
             (
                 (raw + "\u0301", masked + "\u0301"),
-                (escaped + body, escaped + records.SECRET_MARKER),
-                ("<b>login: " + "a" * 16400 + "-" + prefix + body, records.SECRET_MARKER),
+                (escaped + body, escaped + patterns.SECRET_MARKER),
+                ("<b>login: " + "a" * 16400 + "-" + prefix + body, patterns.SECRET_MARKER),
                 (
                     raw + " password=" + "violet" + str(742815),
-                    masked + " password=" + records.SECRET_MARKER,
+                    masked + " password=" + patterns.SECRET_MARKER,
                 ),
                 ("docs-sk-tools", "sk-tools"),
             )
@@ -3307,7 +3311,7 @@ class RedactedHistoryTest(HistoryStoreTestCase):
     def test_reader_gets_masked_labels_even_when_encoded_dashes_are_ambiguous(self) -> None:
         config = self.config()
         dashed = "sk-" + "ant-" + "api03-" + "Q" * 95
-        self.assertTrue(self.body not in records.redact_secrets(dashed))
+        self.assertTrue(self.body not in redaction_rows.redact_secrets(dashed))
         with mock.patch.object(runtime_sessions, "_walk_encoded", return_value=("team", dashed)):
             resolved = runtime_sessions.bounded_project_label(config, "team-" + dashed)
         labels = {
@@ -3507,7 +3511,7 @@ class RedactedHistoryTest(HistoryStoreTestCase):
             0,
             3,
         )
-        goal = records.safe_text("".join(parts[i] for i in order), 1000)
+        goal = redaction_rows.safe_text("".join(parts[i] for i in order), 1000)
         row = dict(
             loaded_row(), project="team/my\trepo", annotation_goal=goal, annotation_line_1=goal
         )

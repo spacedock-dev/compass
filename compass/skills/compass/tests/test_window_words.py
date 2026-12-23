@@ -13,6 +13,8 @@ from unittest import mock
 
 from compass_runtime import http_api, observer, project_context, reading, records
 from compass_runtime import io as runtime_io
+from compass_runtime.redaction import patterns, prose
+from compass_runtime.redaction import rows as redaction_rows
 
 from .support import make_runtime, press_route
 from .test_agent_words import BUDGET, _agent, _check, _person
@@ -113,7 +115,7 @@ class ThePressRecoversOnlyListedWindowWords(unittest.TestCase):
         (source,) = self.lookup()
         self.assertIn("Read every fixture.", source["reader_words"])
         self.assertNotIn("fake-secret", source["reader_words"])
-        self.assertIn(records.SECRET_MARKER, source["reader_words"])
+        self.assertIn(patterns.SECRET_MARKER, source["reader_words"])
 
     def test_meta_sidechain_and_tool_result_records_do_not_supply_words(self) -> None:
         for extras in ({"isMeta": True}, {"isSidechain": True}):
@@ -357,9 +359,9 @@ class ReplyExcerptsCarryMeasuredSizes(unittest.TestCase):
         fact = self.fact(
             "I checked the queue. password: fake-secret\n" + " " * 3_000 + "Last point."
         )
-        expected = records.safe_text(
+        expected = redaction_rows.safe_text(
             " ".join(
-                records.mask_prose(
+                prose.mask_prose(
                     "I checked the queue. password: fake-secret\n" + " " * 3_000 + "Last point."
                 ).split()
             ),

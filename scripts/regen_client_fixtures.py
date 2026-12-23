@@ -81,7 +81,6 @@ from compass_runtime import reading_evidence as runtime_reading_evidence  # noqa
 from compass_runtime import reading_jobs as runtime_reading_jobs  # noqa: E402 - skill runtime path
 from compass_runtime import reading_policy as runtime_reading_policy  # noqa: E402 - runtime path
 from compass_runtime import reading_route as runtime_reading_route  # noqa: E402 - runtime path
-from compass_runtime import records as runtime_records  # noqa: E402 - skill runtime path
 from compass_runtime import semantic_history as runtime_semantic_history  # noqa: E402
 from compass_runtime import tripwires as runtime_tripwires  # noqa: E402 - runtime path
 from compass_runtime import unasked as runtime_unasked  # noqa: E402 - runtime path
@@ -89,6 +88,7 @@ from compass_runtime.aggregate import Application, HarnessSpec  # noqa: E402 - s
 from compass_runtime.asks import PendingAsk  # noqa: E402 - skill runtime path
 from compass_runtime.config import build_runtime_config  # noqa: E402 - skill runtime path
 from compass_runtime.http_api import CompassHTTPServer  # noqa: E402 - skill runtime path
+from compass_runtime.redaction import patterns  # noqa: E402 - skill runtime path
 from compass_runtime.sessions import base_session  # noqa: E402 - skill runtime path
 from compass_runtime.state import build_runtime_state  # noqa: E402 - skill runtime path
 
@@ -2931,8 +2931,8 @@ def vocabulary() -> dict[str, Any]:
         "annotationFields": sorted(annotation_store.published(None)),
         "cueWindowSeconds": annotation_store.CUE_WINDOW_SECONDS,
         "unsafeChars": {
-            "pattern": runtime_records._UNSAFE_CHARS.pattern,  # noqa: SLF001 - the rule is the contract
-            "codePoints": _code_point_ranges(runtime_records._UNSAFE_CHARS),  # noqa: SLF001
+            "pattern": patterns._UNSAFE_CHARS.pattern,  # noqa: SLF001 - the rule is the contract
+            "codePoints": _code_point_ranges(patterns._UNSAFE_CHARS),  # noqa: SLF001
         },
         "titles": {
             "waiting": {label: runtime_notifications.waiting_title(label) for label in labels},

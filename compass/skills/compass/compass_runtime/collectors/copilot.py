@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any, NamedTuple
 from compass_runtime import config as runtime_config
 from compass_runtime import io as runtime_io
 from compass_runtime import records, sessions, store_coverage, transcripts, turns
+from compass_runtime.redaction import rows as redaction_rows
 
 if TYPE_CHECKING:
     from compass_runtime.config import RuntimeConfig
@@ -185,7 +186,7 @@ def _row_model(value: Any) -> str | None:
     """
     if not isinstance(value, str):
         return None
-    return records.safe_text(value, sessions.MODEL_CAP_CHARS).strip() or None
+    return redaction_rows.safe_text(value, sessions.MODEL_CAP_CHARS).strip() or None
 
 
 def _read_ledger(
@@ -538,7 +539,7 @@ def collect(
         s.update(
             {
                 "title": (info or {}).get("title"),
-                "last_prompt": records.redact_clip(
+                "last_prompt": redaction_rows.redact_clip(
                     (info or {}).get("last_prompt") or "", records.LAST_PROMPT_CAP_CHARS
                 ),
                 # A session Compass cannot account for must not read as one that

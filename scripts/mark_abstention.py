@@ -112,38 +112,39 @@ _SKILL = os.path.join(
 
 def _screen_text(text: str) -> str:
     _reading()
-    from compass_runtime import records  # noqa: PLC0415 - see `_reading`
+    from compass_runtime.redaction import patterns, prose  # noqa: PLC0415 - see `_reading`
+    from compass_runtime.redaction import rows as redaction_rows  # noqa: PLC0415 - see `_reading`
 
     # A mask can expose another match in a wrapped header. Settle the bytes here
     # so the approval check can verify them without rewriting them.
     for _ in range(3):
-        shaped = records.redact_secrets(text)
+        shaped = redaction_rows.redact_secrets(text)
         # Analyze keeps ordinary typography that the prose scan removes.
-        screened = records.mask_prose(shaped, preserve_layout_if_unmasked=True)
+        screened = prose.mask_prose(shaped, preserve_layout_if_unmasked=True)
         # Raw prose and the field renderer can discover masks the shape pass
         # misses. Keep the whole field masked if the views cannot agree.
         if shaped != text:
-            raw_prose = records.mask_prose(text, preserve_layout_if_unmasked=True)
-            if raw_prose not in (text, screened) and records.mask_prose(
-                records.redact_secrets(raw_prose)
-            ) != records.mask_prose(shaped):
-                return records.SECRET_MARKER
+            raw_prose = prose.mask_prose(text, preserve_layout_if_unmasked=True)
+            if raw_prose not in (text, screened) and prose.mask_prose(
+                redaction_rows.redact_secrets(raw_prose)
+            ) != prose.mask_prose(shaped):
+                return patterns.SECRET_MARKER
         limit = len(text) * 16
-        safe = records.safe_text(text, limit)
+        safe = redaction_rows.safe_text(text, limit)
         if safe != shaped:
-            safe_prose = records.mask_prose(safe)
-            if safe.split() != shaped.split() or safe_prose != records.mask_prose(shaped):
-                if safe_prose != records.mask_prose(
-                    records.safe_text(screened, len(screened) * 16)
+            safe_prose = prose.mask_prose(safe)
+            if safe.split() != shaped.split() or safe_prose != prose.mask_prose(shaped):
+                if safe_prose != prose.mask_prose(
+                    redaction_rows.safe_text(screened, len(screened) * 16)
                 ):
-                    return records.SECRET_MARKER
+                    return patterns.SECRET_MARKER
                 screened = safe_prose
         if text.endswith("\n") and not screened.endswith("\n"):
             screened += "\n"
         if screened == text:
             return text
         text = screened
-    return records.SECRET_MARKER
+    return patterns.SECRET_MARKER
 
 
 def screen_field(value: object) -> str:
@@ -177,15 +178,15 @@ def require_safe_metadata_keys(value: Any) -> None:
 
 
 def screen_bounded_field(value: object, limit: int) -> str:
-    from compass_runtime import records  # noqa: PLC0415 - see `_reading`
+    from compass_runtime.redaction import rows as redaction_rows  # noqa: PLC0415 - see `_reading`
 
-    return screen_field(records.safe_text(screen_field(value or ""), limit))
+    return screen_field(redaction_rows.safe_text(screen_field(value or ""), limit))
 
 
 def _screen_before_runtime_clip(text: str, limit: int) -> str:
-    from compass_runtime import records  # noqa: PLC0415 - see `_reading`
+    from compass_runtime.redaction import rows as redaction_rows  # noqa: PLC0415 - see `_reading`
 
-    bounded = records.safe_text(text, limit)
+    bounded = redaction_rows.safe_text(text, limit)
     screened = screen_field(bounded)
     return text if screened == bounded else screened
 
@@ -256,9 +257,9 @@ def screen_tool_output(tool_output: Any) -> Any:
 
 
 def typography_only_goal(text: str, screened: str, limit: int) -> bool:
-    from compass_runtime import records  # noqa: PLC0415 - see `_reading`
+    from compass_runtime.redaction import rows as redaction_rows  # noqa: PLC0415 - see `_reading`
 
-    return not screened and bool(text.strip()) and records.safe_text(text, limit) == text
+    return not screened and bool(text.strip()) and redaction_rows.safe_text(text, limit) == text
 
 
 def screen_intent(intent: dict[str, Any]) -> dict[str, Any]:
@@ -294,7 +295,7 @@ def redact_google_screen(payload: bytes) -> bytes:
 
 
 def _screen_eligible(rendered: str) -> bool:
-    from compass_runtime.records import SECRET_MARKER  # noqa: PLC0415 - see `_reading`
+    from compass_runtime.redaction.patterns import SECRET_MARKER  # noqa: PLC0415 - see `_reading`
 
     return bool(rendered.replace(SECRET_MARKER, "").strip())
 

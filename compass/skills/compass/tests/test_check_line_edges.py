@@ -8,6 +8,7 @@ from typing import SupportsIndex, overload
 from unittest import mock
 
 from compass_runtime import project_context, reading, records
+from compass_runtime.redaction import patterns
 
 from .test_check_line_parser import CheckLineTestCase
 
@@ -677,7 +678,7 @@ class NothingBesideAMaskedValueShieldsItInATail(_SelectedPromptTestCase):
     ) -> None:
         prompt = self.prompt_for({"A1": "REDACTED", "A2": "EDAC"}, "'REDACTED':REDACTED@h")
         self.assertNotIn(":REDACTED@h", prompt)
-        self.assertIn(f":{records.SECRET_MARKER}@h", prompt)
+        self.assertIn(f":{patterns.SECRET_MARKER}@h", prompt)
 
 
 class ATailThatCannotBeSearchedIsWithheldWhole(_SelectedPromptTestCase):

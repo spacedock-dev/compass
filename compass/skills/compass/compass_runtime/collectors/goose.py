@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Any
 
 from compass_runtime import io as runtime_io
 from compass_runtime import records, sessions, store_coverage, turns
+from compass_runtime.redaction import rows as redaction_rows
 
 if TYPE_CHECKING:
     from compass_runtime.config import RuntimeConfig
@@ -197,14 +198,14 @@ def _collect_db(
                 sessions.apply_project_identity(config, s, str(r["working_dir"] or ""))
                 s.update(
                     {
-                        "title": records.redact_clip(
+                        "title": redaction_rows.redact_clip(
                             (r["description"] or "").strip(), records.PROMPT_TITLE_CAP_CHARS
                         )
                         or None,
                         # Redacted here rather than where it is assigned, which is
                         # inside the message loop: the filter belongs on what is
                         # published, once, not on every prompt the loop walks past.
-                        "last_prompt": records.redact_clip(
+                        "last_prompt": redaction_rows.redact_clip(
                             last_prompt, records.LAST_PROMPT_CAP_CHARS
                         ),
                         "state": session_state,

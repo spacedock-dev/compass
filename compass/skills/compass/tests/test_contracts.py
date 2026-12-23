@@ -24,6 +24,7 @@ from compass_runtime import turns as runtime_turns
 from compass_runtime.collectors import claude as claude_collector
 from compass_runtime.collectors import codex as codex_collector
 from compass_runtime.collectors import gemini as gemini_collector
+from compass_runtime.redaction import rows
 
 from .fixtures import (
     CURSOR_MODEL,
@@ -900,7 +901,7 @@ class HarnessRegistryTest(RuntimeTestCase):
 
 
 class PublishedTextSweepTest(unittest.TestCase):
-    """Every hand-built row field reaches `records.redact_secrets`.
+    """Every hand-built row field reaches `rows.redact_secrets`.
 
     The cross-harness `test_no_harness_publishes_a_credential_out_of_a_prompt`
     covers the fields the fixtures happen to fill. It passed while
@@ -999,7 +1000,7 @@ class PublishedTextSweepTest(unittest.TestCase):
                 self.assertLessEqual(len(element["name"]), 70 + len("…REDACTED"))
 
     # `model` is the one string on the element published through
-    # `records.safe_text` and bounded at `MODEL_CAP_CHARS` by every collector, so
+    # `rows.safe_text` and bounded at `MODEL_CAP_CHARS` by every collector, so
     # it does not reach the raw-text table. Excusing it by name rather than by
     # omission is the point: a key that is neither swept nor listed here fails
     # the check below, which is what `parent` needed and did not get.
@@ -1043,7 +1044,7 @@ class PublishedTextSweepTest(unittest.TestCase):
 
     def test_the_instruction_line_on_an_assembled_row_carries_no_credential(self) -> None:
         # The one branch of the sweep no fixture reaches: only Claude and Codex
-        # publish a line 2, and neither builds it by hand — `records.safe_text`
+        # publish a line 2, and neither builds it by hand — `rows.safe_text`
         # already covers both. That is exactly why it needs asserting here. A
         # collector that starts writing one is covered without being asked, and
         # this is the assertion that says so.
@@ -1079,14 +1080,14 @@ class RuntimeImportGraphTest(unittest.TestCase):
         # holds that. The alternative was one caller per collector, which is the
         # arrangement that left nine harnesses notifying nobody. `notifications`
         # imports no module that imports aggregate, so this stays inward.
-        # `records` arrived with the credential filter (DRC-4267). `safe_text`
-        # redacts every string that passes through it, and the hand-built row
-        # fields do not: the collectors slice `title`, `last_prompt`,
-        # `state_detail` and a subagent name straight out of the transcript.
+        # The credential filter arrived here through `records` (DRC-4267) and now comes
+        # from `redaction`. `safe_text` redacts every string that passes through it,
+        # and the hand-built row fields do not: the collectors slice `title`,
+        # `last_prompt`, `state_detail` and a subagent name straight out of the transcript.
         # Aggregate is the one place that holds every row from every harness
         # before it is published, so the sweep lives there rather than in ten
-        # collectors and whichever one is added next. `records` is a leaf, so
-        # this stays inward.
+        # collectors and whichever one is added next. `redaction` imports nothing
+        # above itself, so this stays inward.
         "compass_runtime.aggregate": {
             # A kept board can report an end after the reader closes the session page.
             "compass_runtime.session_outline",
@@ -1135,6 +1136,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.snapshot",
             "compass_runtime.state",
             "compass_runtime.unasked",
+            "compass_runtime.redaction",
         },
         # Not a leaf: it re-reads a Claude Code transcript and recomputes fact
         # ids through `project_context`, as `direction_text` does, rather than
@@ -1151,6 +1153,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.records",
             "compass_runtime.codex_holds",
             "compass_runtime.codex_reading",
+            "compass_runtime.redaction",
         },
         # The page's derivation of a reading's shape, ported for the terminal: the closed vocabularies
         # and the stored reading's validators are spelt where the reading and the CI read own them.
@@ -1210,6 +1213,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.records",
             "compass_runtime.state",
             "compass_runtime.transcripts",
+            "compass_runtime.redaction",
         },
         "compass_runtime.copied_corrections": {
             "compass_runtime.codex_holds",
@@ -1221,6 +1225,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.records",
             "compass_runtime.state",
             "compass_runtime.transcripts",
+            "compass_runtime.redaction",
         },
         # A leaf over the same four as `dismissals`, for the same reason: the
         # lane writes it, the application publishes it and a review surface
@@ -1230,6 +1235,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.config",
             "compass_runtime.io",
             "compass_runtime.records",
+            "compass_runtime.redaction",
         },
         # A leaf over the same three, for DRC-4547: `observation` writes it
         # through on the event that sets the end mark and `aggregate` reads it
@@ -1240,6 +1246,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.config",
             "compass_runtime.io",
             "compass_runtime.records",
+            "compass_runtime.redaction",
         },
         # An orchestrator rather than a leaf, and the reason it is its own
         # module: it reaches the producer, the evidence, the baseline, the
@@ -1381,7 +1388,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
         # runtime module, for the reason `stream` does not: that is what lets
         # `state` own the registry while `http_api` and `aggregate` serve from it
         # without a cycle. The consequence is that it cannot reach
-        # `records.safe_text`, so the HTTP ingress bounds the text instead.
+        # `rows.safe_text`, so the HTTP ingress bounds the text instead.
         "compass_runtime.asks": set(),
         "compass_runtime.codex_reading": {
             "compass_runtime.analyze_diagnostics",
@@ -1423,13 +1430,13 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.terminal_sessions",
             "compass_runtime.state",
         },
-        # `records` arrived with the redact-then-slice fix. Every collector that
+        # `redact_clip` arrived with the redact-then-slice fix. Every collector that
         # bounds a prompt with a slice has to redact BEFORE it, or the sweep in
         # `aggregate` is handed a shape whose tail has already fallen off and no
         # longer matches — which is what published a clipped `@` out of a URL
-        # credential. `records.redact_clip` is the one place that ordering
-        # lives, so the two collectors that had no reason to import `records`
-        # now do. It is a leaf, so both edges stay inward.
+        # credential. `rows.redact_clip` is the one place that ordering
+        # lives, so the two collectors that had no reason to import it
+        # now do. `redaction` is a leaf, so both edges stay inward.
         "compass_runtime.collectors.claude": {
             "compass_runtime.store_coverage",
             "compass_runtime.project_context",
@@ -1444,6 +1451,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.spacedock",
             "compass_runtime.state",
             "compass_runtime.turns",
+            "compass_runtime.redaction",
         },
         # `records` and `config` arrived with the AIU usage tile: the store
         # timestamps need SQL-shaped parsing, and the session-store database
@@ -1457,12 +1465,13 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.state",
             "compass_runtime.transcripts",
             "compass_runtime.turns",
+            "compass_runtime.redaction",
         },
         # `quota` arrived with the Cursor usage provider: Cursor keeps no
         # allowance on disk and pushes nothing in, so the collector reads back
         # what the fetch thread cached, exactly as Claude's does.
-        # `records` is on this list because the collector reads a model name out
-        # of a chat blob and bounds it through `records.safe_text` before it is
+        # `redaction` is on this list because the collector reads a model name out
+        # of a chat blob and bounds it through `rows.safe_text` before it is
         # published, exactly as the Antigravity collector does with its own.
         "compass_runtime.collectors.cursor": {
             "compass_runtime.store_coverage",
@@ -1472,6 +1481,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.records",
             "compass_runtime.sessions",
             "compass_runtime.state",
+            "compass_runtime.redaction",
         },
         # `records` for the same reason `collectors.claude` has it: the title
         # and the prompt are bounded here, and the bound has to run after the
@@ -1484,6 +1494,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.state",
             "compass_runtime.transcripts",
             "compass_runtime.turns",
+            "compass_runtime.redaction",
         },
         # Antigravity reads protobuf metadata and CLI logs, never transcripts;
         # the legacy Gemini pass reads JSONL transcripts and never the store
@@ -1504,6 +1515,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
             # The title fallback reads the newest typed direction (DRC-4689).
             "compass_runtime.transcripts",
             "compass_runtime.turns",
+            "compass_runtime.redaction",
         },
         "compass_runtime.collectors.gemini": {
             "compass_runtime.store_coverage",
@@ -1513,6 +1525,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.state",
             "compass_runtime.transcripts",
             "compass_runtime.turns",
+            "compass_runtime.redaction",
         },
         "compass_runtime.collectors.goose": {
             "compass_runtime.store_coverage",
@@ -1522,6 +1535,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.sessions",
             "compass_runtime.state",
             "compass_runtime.turns",
+            "compass_runtime.redaction",
         },
         "compass_runtime.collectors.opencode": {
             "compass_runtime.store_coverage",
@@ -1531,6 +1545,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.sessions",
             "compass_runtime.state",
             "compass_runtime.turns",
+            "compass_runtime.redaction",
         },
         "compass_runtime.collectors.pi": {
             "compass_runtime.store_coverage",
@@ -1545,6 +1560,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.state",
             "compass_runtime.transcripts",
             "compass_runtime.turns",
+            "compass_runtime.redaction",
         },
         # `dismissals` is here because a gate the reader cleared must raise no
         # popup, and the popup policy is this module's. The alternative was for
@@ -1560,8 +1576,8 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.deliveries",
             "compass_runtime.dismissals",
             "compass_runtime.io",
-            "compass_runtime.records",
             "compass_runtime.state",
+            "compass_runtime.redaction",
         },
         # The store: `config` for its path and its caps, `records` for the
         # untrusted-input discipline, `io` for the diagnostic sink, `state` for
@@ -1575,12 +1591,14 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.config",
             "compass_runtime.io",
             "compass_runtime.records",
+            "compass_runtime.redaction",
         },
         "compass_runtime.dismissals": {
             "compass_runtime.config",
             "compass_runtime.io",
             "compass_runtime.records",
             "compass_runtime.state",
+            "compass_runtime.redaction",
         },
         # Only the locked note read knows a discard found nothing. It uses
         # the same pure ID check in dismissals as the first-save route.
@@ -1606,6 +1624,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.sessions",
             "compass_runtime.state",
             "compass_runtime.ci_read",
+            "compass_runtime.redaction",
         },
         # The observer analyzer: a read-only bystander that derives goal +
         # stage + block from a session transcript head and its workflow entity
@@ -1633,9 +1652,9 @@ class RuntimeImportGraphTest(unittest.TestCase):
         },
         "compass_runtime.reading_goal_proof": {
             "compass_runtime.reading",
-            "compass_runtime.records",
             "compass_runtime.reading_source_words",
             "compass_runtime.codex_holds",
+            "compass_runtime.redaction",
         },
         "compass_runtime.reading_passes": {
             "compass_runtime.reading",
@@ -1691,6 +1710,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.reading_pass_context",
             "compass_runtime.reading_passes",
             "compass_runtime.records",
+            "compass_runtime.redaction",
         },
         "compass_runtime.reading_source": {
             "compass_runtime.config",
@@ -2010,6 +2030,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.rooted_path",
             "compass_runtime.supervise",
             "compass_runtime.ci_read",
+            "compass_runtime.redaction",
         },
         # The drift levels (DEC-26) read the producer's closed vocabulary: its
         # result sentences, `why` tokens and outcome-line names, spelt once
@@ -2051,7 +2072,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
         "compass_runtime.supervise": set(),
         # Who reads a session: each provider's gate, then its CLI on PATH. It
         # validates the model floor in `config`, reaches ids in `observer` and never
-        # a producer, and uses credential shapes in `records` so no key names a host.
+        # a producer, and uses credential shapes in `redaction` so no key names a host.
         "compass_runtime.claude_settings": set(),
         "compass_runtime.reading_route": {
             # The send settings include the same disclosure tier as the reservation.
@@ -2065,6 +2086,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.observer",
             "compass_runtime.records",
             "compass_runtime.ci_read",
+            "compass_runtime.redaction",
         },
         "compass_runtime.observer": {
             "compass_runtime.claude_settings",
@@ -2080,6 +2102,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.state",
             "compass_runtime.supervise",
             "compass_runtime.transcripts",
+            "compass_runtime.redaction",
         },
         # The quota fetch: the whole outbound network surface, kept below the
         # collectors so the one provider that fetches shares nothing with the
@@ -2093,14 +2116,10 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.records",
             "compass_runtime.sessions",
             "compass_runtime.state",
+            "compass_runtime.redaction",
         },
         # Standard library only: the bounded HTTPS exchange under the two outbound requests.
         "compass_runtime.https_transport": set(),
-        # `records` for `safe_text`: the workflow README's `title` is published
-        # as the goal line, the one piece of project-authored text on the
-        # surface, and it goes through the same bounding and control-character
-        # stripping every other untrusted string does. `records` is a leaf, so
-        # this is not a layering break.
         "compass_runtime.tripwires": {
             "compass_runtime.config",
             "compass_runtime.io",
@@ -2114,12 +2133,17 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.io",
             "compass_runtime.records",
         },
+        # `redaction` for `safe_text`: the workflow README's `title` is published
+        # as the goal line, the one piece of project-authored text on the
+        # surface, and it goes through the same bounding and control-character
+        # stripping every other untrusted string does. `redaction` is a leaf, so
+        # this is not a layering break.
         "compass_runtime.spacedock": {
             "compass_runtime.config",
             "compass_runtime.io",
-            "compass_runtime.records",
             "compass_runtime.sessions",
             "compass_runtime.state",
+            "compass_runtime.redaction",
         },
         # `sessions` is a pure leaf inside this package, so depending on it is
         # not a layering break: the transcript reader needs `MODEL_CAP_CHARS` to
@@ -2131,6 +2155,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.sessions",
             "compass_runtime.state",
             "compass_runtime.transcripts",
+            "compass_runtime.redaction",
         },
         # `claude_data` for `session_goal`: a Codex `/goal` advances the same goal state the
         # Claude reader keeps, read by a Codex record reader beside it.
@@ -2145,6 +2170,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.state",
             "compass_runtime.transcripts",
             "compass_runtime.turns",
+            "compass_runtime.redaction",
         },
         # Immutable development identity is typed by the stdlib-only leaf.
         "compass_runtime.config": {"compass_runtime.io", "compass_runtime.frontend_dev"},
@@ -2154,10 +2180,10 @@ class RuntimeImportGraphTest(unittest.TestCase):
         # through that attribute rather than through a module global. `events`
         # arrived with that route, which reads the registered-harness set to
         # decide whether `/api/events/<harness>` exists at all.
-        # `asks` and `records` arrived together with the ask lane, and for one
-        # reason: `asks` imports nothing, so it cannot bound the untrusted
-        # question and option text it stores. The register route builds the
-        # `PendingAsk` and is therefore the one place that bounding can happen.
+        # `asks` and the text bound (`rows.safe_text`) arrived together with the ask
+        # lane, and for one reason: `asks` imports nothing, so it cannot bound the
+        # untrusted question and option text it stores. The register route builds
+        # the `PendingAsk` and is therefore the one place that bounding can happen.
         "compass_runtime.http_api": {
             # Session lookup shares one rollout scan with the board it reads.
             "compass_runtime.collectors",
@@ -2250,6 +2276,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
             # The `compass_turn` mark on the facts a reading and the Live monitor read.
             "compass_runtime.compass_turns",
             "compass_runtime.codex_reading",
+            "compass_runtime.redaction",
         },
         # Above aggregate, events and probe, and the module that starts the
         # runtime's standing threads (a reading job's thread is `reading_jobs`'). Nothing imports it except the assembly point and the
@@ -2267,8 +2294,6 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.probe",
         },
         "compass_runtime.lifecycle": {
-            # Legacy logs need masking before the startup tail cut.
-            "compass_runtime.records",
             "compass_runtime.update_check",
             "compass_runtime.terminal_client",
             # Cleans what it prints about a recorded pid, a log and a refused stop.
@@ -2285,6 +2310,8 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.state",
             "compass_runtime.summary_jobs",
             "compass_runtime.supervise",
+            # Legacy logs need masking before the startup tail cut.
+            "compass_runtime.redaction",
         },
         # Registration publications share strict state I/O and diagnostic primitives; CLI,
         # lifecycle and HTTP integrations stay above the read-only terminal substrate.
@@ -2293,8 +2320,6 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.io",
         },
         "compass_runtime.io": {
-            # Mask store errors and complete exception chains before bounding them.
-            "compass_runtime.records",
             "compass_runtime.config",
             # The Plan checkout read takes an origin and its rewrites from Git's config grammar.
             "compass_runtime.git_config",
@@ -2305,6 +2330,8 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.state",
             # Diagnostics reuse the stdlib-only terminal sanitizer at the sink boundary.
             "compass_runtime.terminal_sessions",
+            # Mask store errors and complete exception chains before bounding them.
+            "compass_runtime.redaction",
         },
         # Read-only project composition sits above the bounded observer,
         # Spacedock, and record readers. The HTTP route is its only caller.
@@ -2340,6 +2367,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.spacedock",
             "compass_runtime.state",
             "compass_runtime.transcripts",
+            "compass_runtime.redaction",
         },
         # The message index, a small cache keyed by transcript. It reads messages through the record pages'
         # own reader, imported locally because that module imports project context, which imports this one.
@@ -2353,6 +2381,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.annotations",
             "compass_runtime.reading",
             "compass_runtime.records",
+            "compass_runtime.redaction",
         },
         # The Live monitor's lease and its ticker: it calls the check, reads no transcript itself,
         # and never imports the unasked lane or notifications.
@@ -2377,6 +2406,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.reading_route",
             "compass_runtime.records",
             "compass_runtime.supervise",
+            "compass_runtime.redaction",
         },
         # Project context shares the stateless chunk walker through a local import;
         # pages still reach its fact builders, without an import-time cycle.
@@ -2400,6 +2430,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
             # Cuts a bounded prompt title back to a whole word for the outline (`transcripts.clip`).
             "compass_runtime.transcripts",
             "compass_runtime.compass_turns",
+            "compass_runtime.redaction",
         },
         "compass_runtime.settings": {"compass_runtime.config", "compass_runtime.io"},
         "compass_runtime.update_check": {
@@ -2415,10 +2446,10 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.config",
             "compass_runtime.io",
             "compass_runtime.observer",
-            "compass_runtime.records",
             "compass_runtime.session_source",
             "compass_runtime.session_summary",
             "compass_runtime.state",
+            "compass_runtime.redaction",
         },
         # Summary jobs run the producer part by part under reading_policy's grant and ledger,
         # reuse the reading lane's process supervision, and write through the summary store.
@@ -2461,6 +2492,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.records",
             "compass_runtime.session_source",
             "compass_runtime.reading_policy",
+            "compass_runtime.redaction",
         },
         # Semantic history is a pure reducer over bounded records and process
         # state. Project composition owns the higher-level joins.
@@ -2471,6 +2503,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.reading",
             "compass_runtime.records",
             "compass_runtime.state",
+            "compass_runtime.redaction",
         },
         # The coarse store probe: stat only, no globbing and no reads. Imports
         # config for typing alone, which is why it sits at the bottom layer with
@@ -2500,12 +2533,15 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.plan.model",
             "compass_runtime.state",
         },
-        "compass_runtime.plan.grammar": {"compass_runtime.records"},
+        "compass_runtime.plan.grammar": {
+            "compass_runtime.redaction",
+        },
         "compass_runtime.plan.markdown": {
             "compass_runtime.plan.grammar",
             "compass_runtime.plan.model",
             "compass_runtime.plan.settings",
             "compass_runtime.records",
+            "compass_runtime.redaction",
         },
         "compass_runtime.plan.model": set(),
         "compass_runtime.plan.publish": {
@@ -2527,6 +2563,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.state",
             # Plan text reuses the terminal leaf's control and subdivision flag rules.
             "compass_runtime.terminal_sessions",
+            "compass_runtime.redaction",
         },
         "compass_runtime.plan.readers": {
             "compass_runtime.git_status",
@@ -2586,10 +2623,11 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.plan.tracker_source",
             "compass_runtime.records",
             "compass_runtime.plan.tracker_statuses",
+            "compass_runtime.redaction",
         },
         "compass_runtime.plan.links": {
             "compass_runtime.plan.model",
-            "compass_runtime.records",
+            "compass_runtime.redaction",
         },
         "compass_runtime.plan.session_join": {
             "compass_runtime.io",  # Type-only checkout record.
@@ -2608,9 +2646,9 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.io",
             "compass_runtime.plan.markdown",
             "compass_runtime.plan.model",
-            "compass_runtime.records",
             "compass_runtime.plan.settings",
             "compass_runtime.plan.tracker_source",
+            "compass_runtime.redaction",
         },
         "compass_runtime.plan.tracker_source": {
             "compass_runtime.plan.grammar",
@@ -2632,6 +2670,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.records",
             "compass_runtime.config",
             "compass_runtime.io",
+            "compass_runtime.redaction",
         },
         "compass_runtime.paseo": {
             "compass_runtime.aggregate",  # Application type only.
@@ -2655,21 +2694,13 @@ class RuntimeImportGraphTest(unittest.TestCase):
             # The press refusals and the hold expiry the terminal gives, so the panel never differs.
             "compass_runtime.terminal_drift",
             "compass_runtime.transcripts",  # Recognize harness commands in Keep reviews.
+            "compass_runtime.redaction",
         },
         "compass_runtime.probe": {"compass_runtime.config"},
         "compass_runtime.records": {
             "compass_runtime.redaction.flags",
-            "compass_runtime.redaction.headers",
-            "compass_runtime.redaction.lexer",
-            "compass_runtime.redaction.output",
             "compass_runtime.redaction.patterns",
-            "compass_runtime.redaction.prose",
-            "compass_runtime.redaction.recognition",
-            "compass_runtime.redaction.recognizers",
             "compass_runtime.redaction.rows",
-            "compass_runtime.redaction.spans",
-            "compass_runtime.redaction.view",
-            "compass_runtime.redaction.words",
         },
         "compass_runtime.redaction": set(),
         "compass_runtime.redaction.direction": {
@@ -2765,7 +2796,10 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.semantic_history",
             "compass_runtime.state",
         },
-        "compass_runtime.sessions": {"compass_runtime.config", "compass_runtime.records"},
+        "compass_runtime.sessions": {
+            "compass_runtime.config",
+            "compass_runtime.redaction",
+        },
         # The published snapshot is a passive container: it holds bytes and a
         # revision and takes a lock. It imports no runtime module, which is what
         # lets both aggregate and the HTTP layer depend on it without a cycle.
@@ -2798,6 +2832,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.state",
             "compass_runtime.codex_holds",
             "compass_runtime.project_context",
+            "compass_runtime.redaction",
         },
         "compass_runtime.turns": {
             "compass_runtime.transcripts",  # Direct Codex scans check the rollout owner.
@@ -2938,8 +2973,8 @@ from . import page as sibling_page
             "sqlite_ro_uri",
             "record_store_error",
         )
+        redaction_symbols = ("safe_text",)
         record_symbols = (
-            "safe_text",
             "parse_ts",
             "as_dict",
             "record_fingerprint",
@@ -3060,6 +3095,7 @@ from . import page as sibling_page
         for symbol in (
             *io_symbols,
             *record_symbols,
+            *redaction_symbols,
             *session_symbols,
             *transcript_symbols,
             *turn_symbols,
@@ -3077,6 +3113,7 @@ from . import page as sibling_page
                 self.assertNotIn(symbol, launcher_source)
         self.assertTrue(all(hasattr(runtime_io, symbol) for symbol in io_symbols))
         self.assertTrue(all(hasattr(records, symbol) for symbol in record_symbols))
+        self.assertTrue(all(hasattr(rows, symbol) for symbol in redaction_symbols))
         # HOME_PREFIX is deliberately gone rather than relocated: project_label
         # derives the encoded prefix from config.home on every call.
         self.assertTrue(
@@ -3094,6 +3131,18 @@ from . import page as sibling_page
         self.assertTrue(all(hasattr(runtime_turns, s) for s in turn_symbols))
         self.assertIs(sys.modules["compass_runtime.transcripts"], runtime_transcripts)
         self.assertIs(sys.modules["compass_runtime.turns"], runtime_turns)
+
+    def test_a_reader_finds_each_masking_rule_only_in_the_module_that_defines_it(self) -> None:
+        """`records` imports only the redaction names it uses, so it is no second path to one."""
+        tree = ast.parse(Path(records.__file__).read_text(encoding="utf-8"))
+        aliases = [
+            alias
+            for node in tree.body
+            if isinstance(node, ast.ImportFrom) and (node.module or "").startswith("redaction.")
+            for alias in node.names
+        ]
+        used = {node.id for node in ast.walk(tree) if isinstance(node, ast.Name)}
+        self.assertEqual([a.name for a in aliases if a.name not in used or a.asname], [])
 
     def test_importing_lower_runtime_layers_performs_no_external_operation(self) -> None:
         # Reading ambient state or opening a file, socket, browser, log, or child

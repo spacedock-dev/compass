@@ -17,6 +17,7 @@ from compass_runtime import transcripts as runtime_transcripts
 from compass_runtime import turns as runtime_turns
 from compass_runtime.collectors import antigravity as agy_collector
 from compass_runtime.collectors import gemini as gemini_collector
+from compass_runtime.redaction import rows as redaction_rows
 
 from .fixtures import (
     protobuf_bytes_field,
@@ -1064,7 +1065,9 @@ class GeminiAntigravityCollectorTest(RuntimeTestCase):
         marker = tail.index(agy_collector._MODEL_FIELD_TAG)
         self.assertEqual(
             "Gemini 3.6 Flash (High)J gpt-oss-safety",
-            records.safe_text(tail[marker + 3 :].decode("utf-8"), runtime_sessions.MODEL_CAP_CHARS),
+            redaction_rows.safe_text(
+                tail[marker + 3 :].decode("utf-8"), runtime_sessions.MODEL_CAP_CHARS
+            ),
         )
 
     def test_a_long_model_name_is_capped_and_its_control_bytes_scrubbed(self) -> None:

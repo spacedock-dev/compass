@@ -14,6 +14,7 @@ from compass_runtime import io as runtime_io
 from compass_runtime import quota as runtime_quota
 from compass_runtime import records, sessions, store_coverage
 from compass_runtime import state as runtime_state
+from compass_runtime.redaction import rows as redaction_rows
 
 if TYPE_CHECKING:
     import sqlite3 as sqlite3_types
@@ -250,7 +251,7 @@ def _model(config: RuntimeConfig, con: sqlite3_types.Connection, root_id: str) -
         found = _MODEL_RE.search(blob)
         if found:
             name = found.group(1).decode("utf-8", "replace")
-            return records.safe_text(name, sessions.MODEL_CAP_CHARS).strip() or None
+            return redaction_rows.safe_text(name, sessions.MODEL_CAP_CHARS).strip() or None
         if truncated:
             return None
     return None
@@ -456,7 +457,7 @@ def _meta_fields(rows: list[Any], sibling_cwd: str) -> tuple[str | None, str, st
                     "",
                 )
                 if name:
-                    title = records.redact_clip(name, records.PROMPT_TITLE_CAP_CHARS)
+                    title = redaction_rows.redact_clip(name, records.PROMPT_TITLE_CAP_CHARS)
             if not root_id:
                 # The id of the newest message list. Validated as 64 clean hex
                 # characters, because everything downstream of it is a lookup
@@ -495,12 +496,12 @@ def _meta_fields(rows: list[Any], sibling_cwd: str) -> tuple[str | None, str, st
                     if parent:
                         # Only ever an index key, never displayed; the cap is
                         # there so an absurd value cannot ride in a cache entry.
-                        parent_id = records.safe_text(parent, 120)
+                        parent_id = redaction_rows.safe_text(parent, 120)
                         # `name` is the literal "New Agent" on the live subagent
                         # store, so typeName is the only label that says what
                         # the child is. Capped at 70 like every other harness's
                         # subagent label.
-                        type_name = records.safe_text(info.get("typeName"), 70).strip()
+                        type_name = redaction_rows.safe_text(info.get("typeName"), 70).strip()
             # Keyed by spelling, not by first-seen: the keys are ranked by
             # trust, and a payload may spread them across rows, so a later row
             # holding a better-trusted key must still win.

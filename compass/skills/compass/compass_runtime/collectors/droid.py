@@ -6,6 +6,7 @@ import os
 from typing import TYPE_CHECKING
 
 from compass_runtime import records, sessions, store_coverage, transcripts, turns
+from compass_runtime.redaction import rows
 
 if TYPE_CHECKING:
     from compass_runtime.config import RuntimeConfig
@@ -67,11 +68,11 @@ def collect(
         scan = turns.scan_turns(config, state, fp, "droid") if info else None
         s.update(
             {
-                "title": records.redact_clip(
+                "title": rows.redact_clip(
                     (meta.get("title") or "").strip(), records.PROMPT_TITLE_CAP_CHARS
                 )
                 or (info or {}).get("title"),
-                "last_prompt": records.redact_clip(
+                "last_prompt": rows.redact_clip(
                     (info or {}).get("last_prompt") or "", records.LAST_PROMPT_CAP_CHARS
                 ),
                 "state": session_state,

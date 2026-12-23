@@ -708,7 +708,7 @@ class RuntimeConfig:
     # from it.
     ask_answer_body_cap_bytes: int
     # What agent-written text may occupy. Characters, not bytes, because these
-    # are bounded through `records.safe_text` at the HTTP ingress -- `asks`
+    # are bounded through `rows.safe_text` at the HTTP ingress -- `asks`
     # imports nothing and cannot reach it -- and that helper counts characters.
     ask_question_cap_chars: int
     ask_option_cap_chars: int

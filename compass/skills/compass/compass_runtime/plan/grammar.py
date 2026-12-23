@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import TYPE_CHECKING
 
-from compass_runtime import records
+from compass_runtime.redaction import rows
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable
@@ -149,7 +149,7 @@ def is_slug(text: str) -> bool:
 
 
 def is_safe_lane_id(text: str) -> bool:
-    return is_slug(text) and records.redact_secrets(text) == text
+    return is_slug(text) and rows.redact_secrets(text) == text
 
 
 _LANE_TOKEN = re.compile(r"[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*")
@@ -158,7 +158,7 @@ _LANE_TOKEN = re.compile(r"[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*")
 def admit_lane_id(word: str, *, fold: bool) -> str | None:
     """One lane ID from source text. Some secret shapes are case-sensitive, so the text is
     checked before folding as well as after."""
-    if records.redact_secrets(word) != word:
+    if rows.redact_secrets(word) != word:
         return None
     lane = folded(word) if fold else word
     return lane if is_safe_lane_id(lane) else None
@@ -166,9 +166,9 @@ def admit_lane_id(word: str, *, fold: bool) -> str | None:
 
 def lane_mentions(word: str, *, fold: bool) -> tuple[str, ...]:
     """Every lane-ID-shaped word in source text, read after secrets are masked."""
-    text = records.redact_secrets(word)
+    text = rows.redact_secrets(word)
     if fold:
-        text = records.redact_secrets(folded(text))
+        text = rows.redact_secrets(folded(text))
     words = (part for part in _LANE_TOKEN.findall(text) if is_safe_lane_id(part))
     return tuple(dict.fromkeys(words))
 

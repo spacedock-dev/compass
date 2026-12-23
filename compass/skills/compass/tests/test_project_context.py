@@ -18,13 +18,13 @@ from compass_runtime import (
     observer,
     project_context,
     reading_route,
-    records,
     semantic_history,
     sessions,
     spacedock,
 )
 from compass_runtime.collectors import pi
 from compass_runtime.config import build_runtime_config
+from compass_runtime.redaction import rows as redaction_rows
 from compass_runtime.state import build_runtime_state
 
 
@@ -168,7 +168,7 @@ class ProjectContextTest(unittest.TestCase):
     def test_a_reader_cannot_open_another_session_by_matching_its_mask(self) -> None:
         state = build_runtime_state(self.config, started=1)
         raw = "sk_" + "test_" + "Q" * 20
-        masked = records.redact_project_label(raw)
+        masked = redaction_rows.redact_project_label(raw)
         row = sessions.base_session("claude", masked, "team")
         row.update(active=False, state="idle")
         for sid in (raw, masked):
@@ -194,7 +194,7 @@ class ProjectContextTest(unittest.TestCase):
     ) -> None:
         state = build_runtime_state(self.config, started=1)
         raw = "team-" + "sk_" + "test_" + "A" * 20
-        masked = records.redact_project_label(raw)
+        masked = redaction_rows.redact_project_label(raw)
         row = sessions.base_session("claude", "other", "team")
         row.update(active=True, state="working", last_activity=self.NOW, own_activity=self.NOW)
         cases = (
@@ -1066,7 +1066,8 @@ class ProjectContextTest(unittest.TestCase):
             assert event is not None
             fact = project_context._semantic_fact_from_event(event, "steer", "user_message", "")
             self.assertEqual(
-                records.safe_text(text, limit) + ("…" if length > limit else ""), fact["summary"]
+                redaction_rows.safe_text(text, limit) + ("…" if length > limit else ""),
+                fact["summary"],
             )
             legacy = {key: value for key, value in event.items() if key != "title_truncated"}
             self.assertEqual(

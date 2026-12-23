@@ -22,7 +22,8 @@ import time
 from typing import TYPE_CHECKING, Any
 from unittest import mock
 
-from compass_runtime import project_context, reading, records
+from compass_runtime import project_context, reading
+from compass_runtime.redaction import patterns
 
 from .test_claude_checks import SHORT, ClaudeChecksTestCase, Transcript
 
@@ -1042,7 +1043,7 @@ class ACdInsideASubshellDoesNotCarryPastIt(CheckLineTestCase):
         self.session.bash(f"(cd api && pytest --password {HALF_A} -q); pytest", "", is_error=False)
         text, checks, _scan = self.published()
         self.assertEqual(
-            ["pytest", f"pytest --password {records.SECRET_MARKER} -q"],
+            ["pytest", f"pytest --password {patterns.SECRET_MARKER} -q"],
             sorted(c["title"] for c in checks),
         )
         self.assertNotIn(HALF_A, text)

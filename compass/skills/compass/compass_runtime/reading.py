@@ -67,6 +67,8 @@ from . import (
     supervise,
 )
 from .config import validate_claude_reading_model
+from .redaction import patterns, prose
+from .redaction import rows as redaction_rows
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Collection, Iterable, Iterator, Sequence
@@ -194,7 +196,7 @@ CLAIM_TITLE_CAP_CHARS = 112
 
 def claim_title(fact: Mapping[str, Any]) -> str:
     """An agent message as a claim is quoted: its published title, never its words."""
-    return records.safe_text(fact.get("summary"), CLAIM_TITLE_CAP_CHARS).strip()
+    return redaction_rows.safe_text(fact.get("summary"), CLAIM_TITLE_CAP_CHARS).strip()
 
 
 def result_for(name: str, token: str) -> str | None:
@@ -2477,7 +2479,7 @@ MENU_SEPARATOR = " · "
 MENU_HEADING = "Entries in the observed record:"
 # Each of these starts a new line in the menu the model reads -- one entry
 # forging two rows, the second of them numbered by the session itself.
-# `records.safe_text` now makes them spaces too; this stays for a menu field that
+# `rows.safe_text` now makes them spaces too; this stays for a menu field that
 # did not come through it, and costs three replaces.
 _MENU_BREAKS = ("\u2028", "\u2029", "\x85")
 
@@ -2491,7 +2493,9 @@ def _field_text(value: str, cap: int) -> str:
     the section marker inside the goal invites the model to read what follows
     it as evidence rather than as the request.
     """
-    return records.safe_text(value, cap).replace(MENU_HEADING, "Entries in the observed record -")
+    return redaction_rows.safe_text(value, cap).replace(
+        MENU_HEADING, "Entries in the observed record -"
+    )
 
 
 def _menu_field(value: str) -> str:
@@ -2603,7 +2607,7 @@ def _tool_report_summary(
         # 2026-10-30).
         if ran := _run_words(fact, window_start):
             room = max(0, cap_chars - len(suffix))
-            subject = _menu_field(records.safe_text(fact.get("summary"), room)).strip()
+            subject = _menu_field(redaction_rows.safe_text(fact.get("summary"), room)).strip()
             return f"{subject} ({'; '.join([*words, ran])})" if subject else ""
     elif fact.get("subject") in (COMMAND_SUBJECT, CI_SUBJECT):
         words = _command_words(fact, read_incomplete=read_incomplete, for_prompt=True)
@@ -2616,13 +2620,13 @@ def _tool_report_summary(
         )
         suffix = f" ({label})"
     room = max(0, cap_chars - len(suffix))
-    subject = _menu_field(records.safe_text(fact.get("summary"), room)).strip()
+    subject = _menu_field(redaction_rows.safe_text(fact.get("summary"), room)).strip()
     return f"{subject}{suffix}" if subject else ""
 
 
 def _tail_field(value: Any) -> str:
     """A check's output tail, quoted as one JSON string on one line (item 9)."""
-    text = _field_text(_menu_field(records.safe_text(value, 400)), 400).strip()
+    text = _field_text(_menu_field(redaction_rows.safe_text(value, 400)), 400).strip()
     return json.dumps(text, ensure_ascii=False) if text else ""
 
 
@@ -2710,7 +2714,7 @@ def build_ledger(  # noqa: PLR0913 (each is one keyword its caller names)
         # Stripped before the emptiness test: a whitespace-only id survives
         # `safe_text` as a single space, which is truthy, so two rows would
         # share one citation handle.
-        fact_id = records.safe_text(fact.get("fact_id"), 160).strip()
+        fact_id = redaction_rows.safe_text(fact.get("fact_id"), 160).strip()
         if not fact_id:
             continue
         raw_evidence = fact.get("evidence")
@@ -2728,15 +2732,17 @@ def build_ledger(  # noqa: PLR0913 (each is one keyword its caller names)
         author = author_of(fact)
         row: LedgerEntry = {
             "id": fact_id,
-            "type": _menu_field(records.safe_text(fact.get("type"), 64)).strip(),
-            "by": records.safe_text(fact.get("by"), 64),
-            "summary": _menu_field(records.safe_text(fact.get("summary"), cap_chars)).strip(),
+            "type": _menu_field(redaction_rows.safe_text(fact.get("type"), 64)).strip(),
+            "by": redaction_rows.safe_text(fact.get("by"), 64),
+            "summary": _menu_field(
+                redaction_rows.safe_text(fact.get("summary"), cap_chars)
+            ).strip(),
             # 0.0 means NOT OBSERVED here, exactly as it does on a row, and
             # the cutoff sentence counts these separately rather than
             # reading them as the epoch.
             "at": stamp if stamp is not None and stamp > 0 else 0.0,
             "author": author,
-            "source": _menu_field(records.safe_text(source, 160)),
+            "source": _menu_field(redaction_rows.safe_text(source, 160)),
             "work": (
                 fact.get("type") in WORK_EVIDENCE_BY_HARNESS.get(harness, frozenset())
                 and _work_subject(fact)
@@ -2794,7 +2800,7 @@ def failure_ledger(  # noqa: PLR0913 - one keyword per fact `build_ledger` takes
         window_start=window_start,
     )
     failed = {
-        records.safe_text(fact.get("fact_id"), 160).strip()
+        redaction_rows.safe_text(fact.get("fact_id"), 160).strip()
         for fact in facts
         if _listed(
             fact, harness, sid, reports=tool_output is not None, said=False, failed_only=True
@@ -2890,7 +2896,9 @@ def _add_person_words(row: LedgerEntry, fact: Mapping[str, Any]) -> None:
     """
     if fact.get("type") != "user_message" or row["author"] != AUTHOR_PERSON:
         return
-    words = _menu_field(records.safe_text(fact.get(WORDS_FIELD), LEDGER_WORDS_CAP_CHARS)).strip()
+    words = _menu_field(
+        redaction_rows.safe_text(fact.get(WORDS_FIELD), LEDGER_WORDS_CAP_CHARS)
+    ).strip()
     if words:
         row["words"] = words
 
@@ -2907,7 +2915,7 @@ def _add_agent_words(row: LedgerEntry, fact: Mapping[str, Any]) -> None:
     if fact.get("type") != AGENT_MESSAGE_TYPE or row["author"] != AUTHOR_AGENT:
         return
     words = _field_text(
-        _menu_field(records.safe_text(fact.get(AGENT_WORDS_FIELD), LEDGER_WORDS_CAP_CHARS)),
+        _menu_field(redaction_rows.safe_text(fact.get(AGENT_WORDS_FIELD), LEDGER_WORDS_CAP_CHARS)),
         LEDGER_WORDS_CAP_CHARS,
     ).strip()
     if words:
@@ -3901,10 +3909,13 @@ def _header(
         + "`detail`: one plain sentence explaining departure or unfinished work; empty otherwise. "
         "Never declare work met, complete, delivered or verified.\n\n"
     )
-    block = f"<goal>\n{_inert(records.redact_secrets(goal_text))}\n</goal>\n" if ask_goal else ""
+    block = (
+        f"<goal>\n{_inert(redaction_rows.redact_secrets(goal_text))}\n</goal>\n" if ask_goal else ""
+    )
     for k, text in enumerate(line_texts, start=1):
         block += (
-            f'<outcome_line n="{k}">\n{_inert(records.redact_secrets(text))}\n</outcome_line>\n'
+            f'<outcome_line n="{k}">\n'
+            f"{_inert(redaction_rows.redact_secrets(text))}\n</outcome_line>\n"
         )
     if block:
         header += records.fenced("intent", block.rstrip("\n"), nonce=records.fence_nonce())
@@ -3913,7 +3924,7 @@ def _header(
 
 def _menu_row(index: int, row: LedgerEntry, *, whole: bool = False) -> str:
     """One numbered menu row, its summary or, `whole`, its words."""
-    return records.redact_secrets(render_admitted_row(index, row, whole=whole))
+    return redaction_rows.redact_secrets(render_admitted_row(index, row, whole=whole))
 
 
 def render_admitted_row(index: int, row: LedgerEntry, *, whole: bool = False) -> str:
@@ -3991,7 +4002,7 @@ def _wider_messages(
         ):
             continue
         # Defence in depth: mask the returned complete admitted text before a transmission cut.
-        text = _field_text(_menu_field(records.mask_prose(words)), len(words)).strip()
+        text = _field_text(_menu_field(prose.mask_prose(words)), len(words)).strip()
         size = len(text.encode("utf-8"))
         if not text or size > left:
             continue
@@ -4199,7 +4210,7 @@ def _newest_final(  # noqa: C901, PLR0911 - one guard per selected source/word b
     # would leave a reply one character under the share looking whole.
     if len(collapsed) > share:
         return row, None, "unfit"
-    scrubbed = _field_text(_menu_field(records.safe_text(collapsed, cap)), cap)
+    scrubbed = _field_text(_menu_field(redaction_rows.safe_text(collapsed, cap)), cap)
     if len(scrubbed) > share:
         return row, None, "unfit"
     text = scrubbed.strip()
@@ -4764,7 +4775,7 @@ def settled_reader_words(
             or (session.get("harness"), session.get("sid")) != (harness, sid)
         ):
             continue
-        fact_id = records.safe_text(fact.get("fact_id"), 160).strip()
+        fact_id = redaction_rows.safe_text(fact.get("fact_id"), 160).strip()
         at = valid_prompt_time(fact.get("at"))
         kept = (
             floor is not None
@@ -5961,7 +5972,7 @@ def _resolve_one(  # noqa: PLR0913 - each is one fact the evidence rules read
     detail = (
         (SCRUB_WITHHELD_DETAIL if raw_detail else "")
         if withheld
-        else records.safe_text(scrubbed, detail_cap_chars)
+        else redaction_rows.safe_text(scrubbed, detail_cap_chars)
     )
     if not withheld and detail and len(scrubbed) > len(detail):
         # A cut sentence loses its qualifier, and the qualifier is always last.
@@ -6454,7 +6465,7 @@ def recorded_from(  # noqa: C901 - one branch per kind of fact the record holds
             continue
         if fact.get("subject") == WRITE_SUBJECT:
             session = fact.get("source_session")
-            fact_id = records.safe_text(fact.get("fact_id"), 160).strip()
+            fact_id = redaction_rows.safe_text(fact.get("fact_id"), 160).strip()
             path = str(fact.get("summary") or "").strip().removeprefix("./")
             stamp = _number(fact.get("at"))
             if (
@@ -6501,7 +6512,7 @@ def recorded_from(  # noqa: C901 - one branch per kind of fact the record holds
 
 def _recorded_ci(fact: Mapping[str, Any], harness: str, sid: str) -> RecordedCi | None:
     session = fact.get("source_session")
-    fact_id = records.safe_text(fact.get("fact_id"), 160).strip()
+    fact_id = redaction_rows.safe_text(fact.get("fact_id"), 160).strip()
     stamp, number = _number(fact.get("at")), fact.get("ci_number")
     repository = str(fact.get("ci_repository") or "")
     if (
@@ -6529,7 +6540,7 @@ def _recorded_ci(fact: Mapping[str, Any], harness: str, sid: str) -> RecordedCi 
 
 def _recorded_pr(fact: Mapping[str, Any], harness: str, sid: str) -> RecordedPr | None:
     session = fact.get("source_session")
-    fact_id = records.safe_text(fact.get("fact_id"), 160).strip()
+    fact_id = redaction_rows.safe_text(fact.get("fact_id"), 160).strip()
     stamp, number = _number(fact.get("at")), fact.get("pr_number")
     repository = str(fact.get("pr_repository") or "")
     if (
@@ -6584,7 +6595,7 @@ def recorded_departure(
         return {
             "result": RESULT_DEPARTURE,
             "cites": tuple(write.id for write in hits[:MAX_RECORDED_CITES]),
-            "detail": records.safe_text(detail, detail_cap_chars),
+            "detail": redaction_rows.safe_text(detail, detail_cap_chars),
             "clause": clause,
             "why": WHY_RECORDED_WRITE,
         }
@@ -6849,8 +6860,8 @@ def _quoted_spans(reason: str) -> tuple[str, ...]:
             not MIN_QUOTED_SPAN_CHARS <= len(span) <= MAX_QUOTED_SPAN_CHARS
             or span in found
             or all(word.strip(".,:;!()[]") in _QUOTED_FILLER for word in span.split())
-            or records.redact_secrets(raw) != raw
-            or records.SECRET_MARKER in raw
+            or redaction_rows.redact_secrets(raw) != raw
+            or patterns.SECRET_MARKER in raw
             or _drop_remote_jobs(raw) != raw
             or _REMOTE_CLAUSE.search(raw)
         ):
@@ -7014,7 +7025,7 @@ def check_goal_verdict(  # noqa: C901, PLR0911 - one return per answer the recor
             **result(
                 GOAL_VERDICT_DELETED_AFTER if taken.kind == "deleted" else GOAL_VERDICT_MOVED_AFTER,
             ),
-            "path": records.safe_text(taken.path, VERDICT_PATH_CAP_CHARS),
+            "path": redaction_rows.safe_text(taken.path, VERDICT_PATH_CAP_CHARS),
             "changed_at": taken.at,
         }
     if not files and not kinds and not named_prs and not named_jobs:
@@ -7639,7 +7650,7 @@ def resolve(  # noqa: PLR0913 - one keyword per fact the rules read, as `_resolv
             if is_outcome_line(name)
             else detail_cap_chars
         )
-        clause = records.safe_text(clauses[name], clause_cap)
+        clause = redaction_rows.safe_text(clauses[name], clause_cap)
         if refused:
             # A line the prompt had no room for keeps saying so: "not asked" would hide that
             # the reader's words, not the refusal, kept it out.
@@ -8209,7 +8220,7 @@ def _left_out(
     shown: set[tuple[str, str]] = set()
     for fact in facts:
         branch = fact.get("branch")
-        fact_id = records.safe_text(fact.get("fact_id"), 160).strip()
+        fact_id = redaction_rows.safe_text(fact.get("fact_id"), 160).strip()
         if fact_id in ids and isinstance(branch, dict):
             shown.add((str(branch.get("record_id") or ""), str(fact.get("summary") or "")))
     return tuple(
@@ -8480,7 +8491,7 @@ def _ledger_and_superseded(  # noqa: PLR0913 - the evidence admitted at this pre
             if isinstance(fact, dict)
             and fact.get("subject") == HELPER_SUBJECT
             and _listed(fact, harness, sid, reports=True, said=False)
-            and records.safe_text(fact.get("fact_id"), 160).strip()
+            and redaction_rows.safe_text(fact.get("fact_id"), 160).strip()
         )
     return ledger, 0
 
@@ -8575,7 +8586,7 @@ def _has_unsent_reports(
         and isinstance(fact.get("source_session"), dict)
         and (fact["source_session"].get("harness"), fact["source_session"].get("sid"))
         == (harness, sid)
-        and records.safe_text(fact.get("fact_id"), 160).strip() not in sent
+        and redaction_rows.safe_text(fact.get("fact_id"), 160).strip() not in sent
         for fact in facts
     )
 
@@ -8889,8 +8900,8 @@ def _goal_source_candidates(
     )
     candidates: dict[tuple[str, str], dict[str, Any]] = {}
     for fact in (*looked_up, *facts):
-        fact_id = records.safe_text(fact.get("fact_id"), 160)
-        words = records.safe_text(fact.get(WORDS_FIELD), LEDGER_WORDS_CAP_CHARS)
+        fact_id = redaction_rows.safe_text(fact.get("fact_id"), 160)
+        words = redaction_rows.safe_text(fact.get(WORDS_FIELD), LEDGER_WORDS_CAP_CHARS)
         candidates[(fact_id, words)] = {
             **fact,
             **({COPIED_FLAG: True} if fact_id in copied else {}),
@@ -8939,8 +8950,8 @@ def adopted_prompt(
         stamp = valid_prompt_time(fact.get("at"))
         if stamp is None or abs(stamp - at) > _SOURCE_AT_SLACK_SEC:
             continue
-        fact_id = records.safe_text(fact.get("fact_id"), 160).strip()
-        words = records.safe_text(fact.get(WORDS_FIELD), LEDGER_WORDS_CAP_CHARS).strip()
+        fact_id = redaction_rows.safe_text(fact.get("fact_id"), 160).strip()
+        words = redaction_rows.safe_text(fact.get(WORDS_FIELD), LEDGER_WORDS_CAP_CHARS).strip()
         if fact_id and words:
             found.append((fact_id, words))
     if len(found) > 1:

@@ -5,7 +5,8 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass
 from typing import TYPE_CHECKING, Any
 
-from . import codex_holds, reading, records
+from . import codex_holds, reading
+from .redaction import rows
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -101,7 +102,7 @@ def _whole(words: Any) -> bool:
         return False
     # This equality refuses a changed/secret-shaped or clipped input. It never substitutes
     # normalized words for the caller's complete G2 value.
-    return records.safe_text(words, reading.LEDGER_WORDS_CAP_CHARS).strip() == words
+    return rows.safe_text(words, reading.LEDGER_WORDS_CAP_CHARS).strip() == words
 
 
 def _joined(

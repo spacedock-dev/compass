@@ -10,7 +10,6 @@ from unittest import mock
 from compass_runtime import (
     claude_data,
     reading_source,
-    records,
     transcripts,
 )
 from compass_runtime import (
@@ -18,6 +17,7 @@ from compass_runtime import (
 )
 from compass_runtime import reading_source_collect as collector
 from compass_runtime import reading_source_inventory as inventory
+from compass_runtime.redaction import prose
 
 from . import test_reading_source as sources
 from .test_claude_checks import SHORT, Transcript
@@ -64,7 +64,7 @@ class EarlyMessageAdmissionTest(sources.CompleteReadingSourceFixture):
                 )
                 with (
                     mock.patch.object(
-                        records, "mask_prose", side_effect=AssertionError("oversized mask")
+                        prose, "mask_prose", side_effect=AssertionError("oversized mask")
                     ),
                     mock.patch.object(
                         transcripts,
@@ -86,7 +86,7 @@ class EarlyMessageAdmissionTest(sources.CompleteReadingSourceFixture):
         self.parent.save(self.path)
         scan = context._live_check_scan(self.config, str(self.path))
         expected = reading_source.from_complete_scan(self.config, scan, "claude", SHORT)
-        original = records.mask_prose
+        original = prose.mask_prose
 
         def bounded(text: str) -> str:
             self.assertLessEqual(len(text), context.PRESS_TEXT_MAX_CHARS)
@@ -99,7 +99,7 @@ class EarlyMessageAdmissionTest(sources.CompleteReadingSourceFixture):
             return framing(text)
 
         with (
-            mock.patch.object(records, "mask_prose", side_effect=bounded),
+            mock.patch.object(prose, "mask_prose", side_effect=bounded),
             mock.patch.object(transcripts, "redact_command_framing", side_effect=bounded_framing),
         ):
             result = self.collect()
@@ -134,7 +134,7 @@ class EarlyMessageAdmissionTest(sources.CompleteReadingSourceFixture):
         child = Transcript(self.root)
         child.prompt(large)
         child.save(self.path.with_suffix("") / "subagents" / "agent-ab12.jsonl")
-        original = records.mask_prose
+        original = prose.mask_prose
 
         def bounded(text: str) -> str:
             if "IGNORED" in text:
@@ -148,7 +148,7 @@ class EarlyMessageAdmissionTest(sources.CompleteReadingSourceFixture):
             return framing(text)
 
         with (
-            mock.patch.object(records, "mask_prose", side_effect=bounded),
+            mock.patch.object(prose, "mask_prose", side_effect=bounded),
             mock.patch.object(transcripts, "redact_command_framing", side_effect=bounded_framing),
         ):
             result = self.collect()
@@ -174,7 +174,7 @@ class EarlyMessageAdmissionTest(sources.CompleteReadingSourceFixture):
         }
         self.parent.rows = [queued]
         with (
-            mock.patch.object(records, "mask_prose", side_effect=AssertionError("queued mask")),
+            mock.patch.object(prose, "mask_prose", side_effect=AssertionError("queued mask")),
             mock.patch.object(
                 transcripts,
                 "redact_command_framing",
@@ -189,7 +189,7 @@ class EarlyMessageAdmissionTest(sources.CompleteReadingSourceFixture):
             + "</command-args>"
         )
         with (
-            mock.patch.object(records, "mask_prose", side_effect=AssertionError("slash mask")),
+            mock.patch.object(prose, "mask_prose", side_effect=AssertionError("slash mask")),
             mock.patch.object(
                 transcripts,
                 "redact_command_framing",

@@ -22,8 +22,9 @@ from typing import Any, ClassVar
 
 from compass_runtime import annotations as annotation_store
 from compass_runtime import copied_corrections as copies
-from compass_runtime import history, project_context, records
+from compass_runtime import history, project_context
 from compass_runtime import reading as runtime_reading
+from compass_runtime.redaction import rows
 
 from . import test_copied_corrections as copied_tests
 from .support import make_runtime, make_server, serve_until_closed
@@ -137,7 +138,7 @@ class WhichPromptsAreOffered(unittest.TestCase):
         # offered text must be a fixed point of it or a fair press is refused.
         words = "ship the export and " * 40
         (choice,) = annotation_store.prompt_choices(self.ROW, [_fact(1, words)], CAP)
-        self.assertEqual(choice["text"], records.safe_text(choice["text"], CAP))
+        self.assertEqual(choice["text"], rows.safe_text(choice["text"], CAP))
 
 
 class AChosenPromptIsAdoptedOnlyAsTheServerFoundIt(unittest.TestCase):

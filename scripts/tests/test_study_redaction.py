@@ -33,7 +33,10 @@ import levels_cases as levels
 import mark_abstention as marker
 import score_abstention as scorer
 from compass_runtime import annotations as annotation_store
-from compass_runtime import project_context, records
+from compass_runtime import project_context
+from compass_runtime.redaction import patterns
+from compass_runtime.redaction import prose as redaction_prose
+from compass_runtime.redaction import rows as redaction_rows
 
 GOOGLE: dict[str, Any] = {
     "purpose": "blind-marking",
@@ -166,12 +169,12 @@ class StudyRedactionTest(unittest.TestCase):
 
     def test_the_witnessed_attempt_screens_model_prose_unrelated_to_source_checks(self) -> None:
         prose, value = QUOTED_CURL
-        self.assertNotIn(value, records.mask_prose(prose))
+        self.assertNotIn(value, redaction_prose.mask_prose(prose))
         record = self.score_explanation(prose)
         criterion = record["criteria"]["goal"]
         self.assertEqual(marker._reading().RESULT_DEPARTURE, criterion["result"])
         self.assertNotIn(value, criterion["detail"])
-        self.assertIn(records.SECRET_MARKER, criterion["detail"])
+        self.assertIn(patterns.SECRET_MARKER, criterion["detail"])
 
         ledger = mock.Mock(path=str(self.home / "allowance"))
         record.update(charge_id="synthetic-attempt", classification="usable")
@@ -249,12 +252,12 @@ class StudyRedactionTest(unittest.TestCase):
             ("prefix\u2060machine example.com login bob password FakePass99", "FakePass99"),
         ):
             with self.subTest(raw=raw):
-                self.assertNotIn(value, records.redact_secrets(raw))
+                self.assertNotIn(value, redaction_rows.redact_secrets(raw))
                 self.assert_intent_masked(raw, value)
                 self.assertNotIn(value.encode(), marker.redact_google_screen(raw.encode()))
 
     def assert_intent_masked(self, raw: str, value: str) -> None:
-        self.assertNotIn(value, records.safe_text(raw, 4000))
+        self.assertNotIn(value, redaction_rows.safe_text(raw, 4000))
         self.spec["intent"].update(goal=raw, lines=[raw, {"text": raw, "source": "typed"}])
         case = sources.freeze_case(self.config, self.spec)
         body = {"v": marker.FORMAT_CODEX}
@@ -300,7 +303,7 @@ class StudyRedactionTest(unittest.TestCase):
         self.spec["intent"]["lines"] = [line]
         case = sources.freeze_case(self.config, self.spec)
         self.assertEqual([], sources.content_refusal(self.config, case, str(self.path)))
-        self.assertTrue(case["intent"]["lines"][0].endswith(records.SECRET_MARKER))
+        self.assertTrue(case["intent"]["lines"][0].endswith(patterns.SECRET_MARKER))
 
     def test_google_inventory_accepts_only_the_redacted_screen_bytes(self) -> None:
         raw = b"Evidence\n  Authorization: Bearer FakeTok99xx\n"
@@ -321,7 +324,7 @@ class StudyRedactionTest(unittest.TestCase):
 
     @staticmethod
     def withheld_google_screens() -> tuple[bytes, ...]:
-        marker_line = (records.SECRET_MARKER + "\n").encode()
+        marker_line = (patterns.SECRET_MARKER + "\n").encode()
         return b"\n", marker_line, marker_line * 2
 
     def test_google_blind_marking_refuses_marker_only_and_blank_screens(self) -> None:
@@ -406,12 +409,12 @@ class StudyRedactionTest(unittest.TestCase):
             marker._show_intent_case({"v": marker.FORMAT_CODEX}, case, "1/1")
         self.assertNotIn("MadeUp42", screen.getvalue())
         self.assertIn("Opening request (review context):", screen.getvalue())
-        self.assertIn(records.SECRET_MARKER, screen.getvalue())
+        self.assertIn(patterns.SECRET_MARKER, screen.getvalue())
 
     def test_study_text_matches_the_runtime_redaction_corpus(self) -> None:
         for raw, _ in SHARED_CORPUS:
             with self.subTest(raw=raw):
-                masked = records.mask_prose(raw)
+                masked = redaction_prose.mask_prose(raw)
                 self.assertEqual(
                     masked,
                     " ".join(marker.redact_google_screen(raw.encode()).decode().split()),
@@ -425,7 +428,8 @@ class StudyRedactionTest(unittest.TestCase):
         body = {"v": marker.FORMAT_CODEX}
         for raw, value in CORPUS:
             self.assertTrue(
-                value not in records.mask_prose(raw) or value not in records.safe_text(raw, 4000)
+                value not in redaction_prose.mask_prose(raw)
+                or value not in redaction_rows.safe_text(raw, 4000)
             )
             fact = {
                 "at": case["captured_at"] - 1,
@@ -462,7 +466,7 @@ class StudyRedactionTest(unittest.TestCase):
                     with contextlib.redirect_stdout(io.StringIO()) as screen:
                         marker._show_intent_case(body, {**case, **fields}, "1/1")
                     self.assertNotIn(value, screen.getvalue())
-                    self.assertIn(records.SECRET_MARKER, screen.getvalue())
+                    self.assertIn(patterns.SECRET_MARKER, screen.getvalue())
 
     def test_original_tail_is_screened_in_packet_screen_and_provider_request(self) -> None:
         self.use_authored_source()
@@ -584,7 +588,7 @@ class StudyRedactionTest(unittest.TestCase):
             levels._clip("A" * 172 + " Authorization: Bearer <token>", 200),
             marker._headline({"asked_for": "A" * 80 + ' curl -u "alice:<token with spaces>"'}),
         ):
-            self.assertEqual(display, records.redact_secrets(display))
+            self.assertEqual(display, redaction_rows.redact_secrets(display))
 
     def test_historical_levels_provider_screens_evidence_components(self) -> None:
         for raw, value in CORPUS:
@@ -685,23 +689,24 @@ class StudyRedactionTest(unittest.TestCase):
 
     def test_disagreeing_raw_and_shape_first_prose_withholds_the_field(self) -> None:
         raw = "Authorization: Bearer FakeTok99xx Bear<wbr>er\x85SyntheticControl123456"
-        shaped = records.redact_secrets(raw)
-        raw_prose = records.mask_prose(raw, preserve_layout_if_unmasked=True)
-        shape_first = records.mask_prose(shaped, preserve_layout_if_unmasked=True)
+        shaped = redaction_rows.redact_secrets(raw)
+        raw_prose = redaction_prose.mask_prose(raw, preserve_layout_if_unmasked=True)
+        shape_first = redaction_prose.mask_prose(shaped, preserve_layout_if_unmasked=True)
         self.assertNotEqual(raw, shaped)
         self.assertNotEqual(raw, raw_prose)
         self.assertNotEqual(shape_first, raw_prose)
         self.assertNotEqual(
-            records.mask_prose(records.redact_secrets(raw_prose)), records.mask_prose(shaped)
+            redaction_prose.mask_prose(redaction_rows.redact_secrets(raw_prose)),
+            redaction_prose.mask_prose(shaped),
         )
-        self.assertEqual(records.SECRET_MARKER, marker.redact_google_screen(raw.encode()).decode())
+        self.assertEqual(patterns.SECRET_MARKER, marker.redact_google_screen(raw.encode()).decode())
 
     def test_google_screen_preserves_masks_from_direct_runtime_vectors(self) -> None:
         for raw, value in DIRECT_RUNTIME_CORPUS:
             with self.subTest(raw=raw):
                 self.assertTrue(
-                    value not in records.mask_prose(raw)
-                    or value not in records.safe_text(raw, 4_000)
+                    value not in redaction_prose.mask_prose(raw)
+                    or value not in redaction_rows.safe_text(raw, 4_000)
                 )
                 screened = marker.redact_google_screen(raw.encode())
                 self.assertNotIn(value.encode(), screened)

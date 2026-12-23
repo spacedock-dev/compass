@@ -7,9 +7,10 @@ it, and it is bounded by a count where history is bounded by age. See
 docs/design-dismissals.md for the keying, the invalidation rule and what a
 corrupt or unwritable store does.
 
-A leaf: `config` for the paths and the caps, `records` for the untrusted-input
-discipline, `io` for the diagnostic sink. It reads nothing else in the runtime,
-which is what lets `aggregate`, `notifications` and `http_api` all consult it.
+A leaf: `config` for the paths and the caps, `records` and `redaction` for the
+untrusted-input discipline, `io` for the diagnostic sink. It reads nothing else
+in the runtime, which is what lets `aggregate`, `notifications` and `http_api`
+all consult it.
 """
 
 from __future__ import annotations
@@ -21,6 +22,7 @@ from typing import TYPE_CHECKING, Any, TypedDict, cast
 
 from compass_runtime import io as runtime_io
 from compass_runtime import records
+from compass_runtime.redaction import rows as redaction_rows
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable
@@ -84,15 +86,15 @@ def _entry(value: Any) -> Dismissal | None:
     """One untrusted record as a dismissal, or nothing.
 
     Same discipline as every other record this product reads: bounded through
-    `records.safe_text` because these two strings reach the DOM through
+    `rows.safe_text` because these two strings reach the DOM through
     /api/cleared, and coerced through `records.norm_epoch` so a string or a null
     where a timestamp belongs reads as 0 rather than raising. A 0 watermark is
     the safe direction — it lapses on the session's next write.
     """
     if not isinstance(value, dict):
         return None
-    harness = records.safe_text(value.get("harness"), KEY_CAP_CHARS).strip()
-    sid = records.safe_text(value.get("sid"), KEY_CAP_CHARS).strip()
+    harness = redaction_rows.safe_text(value.get("harness"), KEY_CAP_CHARS).strip()
+    sid = redaction_rows.safe_text(value.get("sid"), KEY_CAP_CHARS).strip()
     if not is_matchable(harness, sid):
         return None
     return {
@@ -250,8 +252,8 @@ def suppresses(
 
 def _key(harness: Any, sid: Any) -> tuple[str, str]:
     return (
-        records.safe_text(harness, KEY_CAP_CHARS).strip(),
-        records.safe_text(sid, KEY_CAP_CHARS).strip(),
+        redaction_rows.safe_text(harness, KEY_CAP_CHARS).strip(),
+        redaction_rows.safe_text(sid, KEY_CAP_CHARS).strip(),
     )
 
 

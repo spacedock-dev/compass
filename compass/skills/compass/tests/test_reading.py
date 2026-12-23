@@ -42,6 +42,8 @@ from compass_runtime import (
     reading_route,
     records,
 )
+from compass_runtime.redaction import patterns
+from compass_runtime.redaction import words as redaction_words
 
 from .reading_pins import named_machine
 from .recorded_name import original_product_name
@@ -4476,7 +4478,7 @@ class AStoredExplanationHoldsTheCallsMaskedValuesMasked(unittest.TestCase):
             frozenset({"FakePass99"}),
         )
         self.assertNotIn("FakePass99", detail)
-        self.assertIn(records.SECRET_MARKER, detail)
+        self.assertIn(patterns.SECRET_MARKER, detail)
         self.assertIn("renamed the wrong flag", detail)
 
     def test_a_value_inside_a_longer_word_or_path_is_not_cut(self) -> None:
@@ -4504,7 +4506,7 @@ class AStoredExplanationHoldsTheCallsMaskedValuesMasked(unittest.TestCase):
     def test_ordinary_words_a_command_masked_stay_in_the_explanation(self) -> None:
         masked = frozenset(
             {
-                *records.masked_values(
+                *redaction_words.masked_values(
                     shlex.split("CI=true NODE_ENV=production pnpm test")
                     + shlex.split("curl -H 'Authorization: Bearer FakeTok99xx' x")
                 ),
@@ -4562,7 +4564,7 @@ class AStoredExplanationHoldsTheCallsMaskedValuesMasked(unittest.TestCase):
             with self.subTest(said=said):
                 detail = self.resolve_detail(said, frozenset({"FakePass99"}))
                 self.assertNotIn("FakePass99", detail)
-                self.assertIn(records.SECRET_MARKER, detail)
+                self.assertIn(patterns.SECRET_MARKER, detail)
 
     def test_a_person_reading_a_chinese_or_accented_explanation_never_sees_the_masked_value(
         self,
@@ -4581,7 +4583,7 @@ class AStoredExplanationHoldsTheCallsMaskedValuesMasked(unittest.TestCase):
                 detail = self.resolve_detail(said, frozenset({value, other}))
                 self.assertNotIn(value, detail)
                 self.assertNotIn(other, detail)
-                self.assertIn(records.SECRET_MARKER, detail)
+                self.assertIn(patterns.SECRET_MARKER, detail)
 
     def test_a_person_whose_explanation_quotes_coloured_or_escaped_output_never_sees_the_value(
         self,
@@ -4604,7 +4606,7 @@ class AStoredExplanationHoldsTheCallsMaskedValuesMasked(unittest.TestCase):
             with self.subTest(said=repr(said)):
                 detail = self.resolve_detail(said, frozenset({value}))
                 self.assertNotIn(value, detail)
-                self.assertIn(records.SECRET_MARKER, detail)
+                self.assertIn(patterns.SECRET_MARKER, detail)
 
     def test_a_person_never_reads_a_second_password_flag_after_a_colon(self) -> None:
         detail = self.resolve_detail(
@@ -4633,7 +4635,7 @@ class AStoredExplanationHoldsTheCallsMaskedValuesMasked(unittest.TestCase):
     ) -> None:
         detail = self.resolve_detail("'REDACTED':REDACTED@h", frozenset({"REDACTED", "EDAC"}))
         self.assertNotIn(":REDACTED@h", detail)
-        self.assertIn(f":{records.SECRET_MARKER}@h", detail)
+        self.assertIn(f":{patterns.SECRET_MARKER}@h", detail)
 
     def test_when_the_scrub_cannot_finish_the_person_sees_the_withheld_sentence(self) -> None:
         # The press kept every value, but they are too heavy to search: the scrub withholds, and
@@ -4678,7 +4680,7 @@ class AStoredExplanationHoldsTheCallsMaskedValuesMasked(unittest.TestCase):
             frozenset({"P9" * 30}),
         )
         self.assertFalse(detail.endswith("\u2026"), detail)
-        self.assertIn(records.SECRET_MARKER, detail)
+        self.assertIn(patterns.SECRET_MARKER, detail)
 
     def test_a_press_masked_value_reaches_the_stored_explanation_through_produce(self) -> None:
         words = shlex.split("curl -u alice:FakePass99 https://x.example")
@@ -4701,7 +4703,7 @@ class AStoredExplanationHoldsTheCallsMaskedValuesMasked(unittest.TestCase):
             tool_output=reading.ToolOutput(
                 destination="",
                 label="l",
-                masked_values=frozenset(records.masked_values(words)),
+                masked_values=frozenset(redaction_words.masked_values(words)),
             ),
         )
         self.assertNotIn("FakePass99", json.dumps(assessment))

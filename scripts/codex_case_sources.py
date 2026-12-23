@@ -370,7 +370,7 @@ def _focused_facts(
 
 
 def _redact_intent(config: Any, intent: dict[str, Any]) -> dict[str, Any]:
-    from compass_runtime import records
+    from compass_runtime.redaction import rows
 
     marker.require_safe_metadata_keys(intent)
 
@@ -383,7 +383,7 @@ def _redact_intent(config: Any, intent: dict[str, Any]) -> dict[str, Any]:
             # Analyze retains typography even when the prose view renders it empty.
             if optional_goal and marker.typography_only_goal(text, screened, limit):
                 return text
-            screened = records.safe_text(screened, limit)
+            screened = rows.safe_text(screened, limit)
             if screened == text:
                 return screened
             text = screened

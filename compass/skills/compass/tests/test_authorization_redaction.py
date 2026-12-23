@@ -13,7 +13,9 @@ from urllib.parse import quote as percent_escape
 
 from compass_runtime import project_context, records
 from compass_runtime.annotations import direction_review
-from compass_runtime.redaction import flags, headers, recognition, recognizers, rows
+from compass_runtime.redaction import flags, headers, patterns, recognition, recognizers, rows
+from compass_runtime.redaction import prose as redaction_prose
+from compass_runtime.redaction import words as redaction_words
 
 from .redaction_surfaces import render
 
@@ -26,7 +28,7 @@ class APersonSharingRepeatedHeaders(unittest.TestCase):
         size = 256 * 1024
         raw = (unit * (size // len(unit) + 1))[:size]
         start = time.process_time()
-        records.redact_secrets(raw)
+        rows.redact_secrets(raw)
         self.assertLess(time.process_time() - start, 5.0)
 
 
@@ -36,18 +38,18 @@ class APersonSharingAuthorization(unittest.TestCase):
         raw = (prefix + chr(133)) * 200 + " " + prefix + "Q" * 36
         for name in ("_WRAPPED_PARAMS", "_WRAPPED_START", "_WRAPPED_SCHEME"):
             owner = recognizers if name == "_WRAPPED_PARAMS" else headers
-            with mock.patch.object(owner, name, wraps=getattr(records, name)) as pattern:
+            with mock.patch.object(owner, name, wraps=getattr(headers, name)) as pattern:
                 for line in (raw, "z " + raw):
                     self.assertTrue(
-                        records.safe_text(line, len(line)).endswith(records.SECRET_MARKER)
+                        rows.safe_text(line, len(line)).endswith(patterns.SECRET_MARKER)
                     )
-                    self.assertFalse(list(records._wrapped_values(line)))
+                    self.assertFalse(list(headers._wrapped_values(line)))
                 self.assertEqual(0, pattern.finditer.call_count)
 
     def test_a_reader_keeps_wrapped_values_private_in_each_view(self) -> None:
         login = base64.b64encode(b"a:" + b"r" * 3).decode()
-        row = records.safe_text("Authorization: Basic\u2028" + login + " next word", 400)
-        self.assertTrue(login not in row and row.endswith(records.SECRET_MARKER + " next word"))
+        row = rows.safe_text("Authorization: Basic\u2028" + login + " next word", 400)
+        self.assertTrue(login not in row and row.endswith(patterns.SECRET_MARKER + " next word"))
         parts = ("Orchid", str(29561), "Birch")
         value = "".join(parts)
         for name in (
@@ -62,12 +64,12 @@ class APersonSharingAuthorization(unittest.TestCase):
                     payload = ("response=" if scheme == "Digest" else "") + value
                     raw = name + ": " + scheme + gap + payload
                     for shown in (
-                        records.redact_secrets(raw),
-                        records.safe_text(raw, 400),
-                        records.mask_prose(raw),
+                        rows.redact_secrets(raw),
+                        rows.safe_text(raw, 400),
+                        redaction_prose.mask_prose(raw),
                     ):
                         self.assertTrue(
-                            records.SECRET_MARKER in shown
+                            patterns.SECRET_MARKER in shown
                             and not any(part in shown for part in parts)
                         )
 
@@ -76,25 +78,25 @@ class APersonSharingAuthorization(unittest.TestCase):
             sentence = "Winter arrives."
             raw = "Authorization: \u0392asic" + gap + sentence
             self.assertTrue(
-                records.safe_text(raw, 400)
-                == "Authorization: " + records.SECRET_MARKER + " " + sentence
+                rows.safe_text(raw, 400)
+                == "Authorization: " + patterns.SECRET_MARKER + " " + sentence
             )
 
     def assert_shared_text(self, raw: str, expected: str) -> None:
         for surface, shown in (
-            ("redact_secrets", records.redact_secrets(raw)),
-            ("mask_prose", records.mask_prose(raw)),
-            ("safe_text", records.safe_text(raw, 4_000)),
+            ("redact_secrets", rows.redact_secrets(raw)),
+            ("mask_prose", redaction_prose.mask_prose(raw)),
+            ("safe_text", rows.safe_text(raw, 4_000)),
         ):
             with self.subTest(raw=raw, surface=surface):
                 self.assertEqual(expected, shown)
 
     def assert_private(self, raw: str, value: str) -> None:
-        for mask in (records.redact_secrets, records.mask_prose):
+        for mask in (rows.redact_secrets, redaction_prose.mask_prose):
             with self.subTest(raw=raw, mask=mask.__name__):
                 masked = mask(raw)
                 self.assertNotIn(value, masked)
-                self.assertIn(records.SECRET_MARKER, masked)
+                self.assertIn(patterns.SECRET_MARKER, masked)
 
     def test_a_reader_can_share_a_header_with_any_non_ascii_scheme_letter(self) -> None:
         for scheme in (
@@ -116,13 +118,13 @@ class APersonSharingAuthorization(unittest.TestCase):
                     raw = prefix + "winter"
                     with self.subTest(raw=raw):
                         for shown in (
-                            records.redact_secrets(raw),
-                            records.safe_text(raw, 4000),
-                            records.mask_prose(raw),
+                            rows.redact_secrets(raw),
+                            rows.safe_text(raw, 4000),
+                            redaction_prose.mask_prose(raw),
                         ):
                             self.assertNotIn("winter", shown)
                             self.assertTrue(shown.endswith("…REDACTED"))
-                        self.assertNotIn("win", records.safe_text(raw, len(prefix) + 4))
+                        self.assertNotIn("win", rows.safe_text(raw, len(prefix) + 4))
         self.assert_shared_text(
             "Authorization: %CE%92asic winter", "Authorization: …REDACTED …REDACTED"
         )
@@ -146,15 +148,15 @@ class APersonSharingAuthorization(unittest.TestCase):
         ):
             words = ["curl", "-H", "Proxy-Authorization:", scheme, "winter", "then"]
             with self.subTest(scheme=scheme):
-                self.assertNotIn("winter", records.mask_words(words))
-                self.assertIn("winter", records.masked_values(words))
+                self.assertNotIn("winter", redaction_words.mask_words(words))
+                self.assertIn("winter", redaction_words.masked_values(words))
         self.assertEqual(
-            "Authorization: \u0392asic", records.mask_prose("Authorization: \u0392asic")
+            "Authorization: \u0392asic", redaction_prose.mask_prose("Authorization: \u0392asic")
         )
 
     def test_a_reader_keeps_a_password_flag_private_after_a_split_header(self) -> None:
         words = ["curl", "-H", "Authorization:", "\u0392asic", "--password", "winter"]
-        self.assertEqual(["…REDACTED"] * 3, records.mask_words(words)[-3:])
+        self.assertEqual(["…REDACTED"] * 3, redaction_words.mask_words(words)[-3:])
 
     def test_a_reader_can_share_echoes_of_values_inside_a_split_header(self) -> None:
         value = "zq7Wv9Kp"
@@ -167,7 +169,7 @@ class APersonSharingAuthorization(unittest.TestCase):
                 f"--from-literal=k={value}",
             ):
                 words = ["curl", "-H", "Authorization:", scheme, word]
-                values = records.masked_values(words)
+                values = redaction_words.masked_values(words)
                 with self.subTest(scheme=scheme, word=word):
                     self.assertIn(value, values)
                     self.assertEqual(
@@ -176,8 +178,8 @@ class APersonSharingAuthorization(unittest.TestCase):
 
     def test_a_reader_keeps_the_entire_padded_value_private_after_a_quoted_scheme(self) -> None:
         words = ["curl", "-H", "Authorization:", '"Basic"', "dXM6cA==", "https://example.test"]
-        self.assertEqual("…REDACTED", records.mask_words(words)[4])
-        self.assertIn("dXM6cA==", records.masked_values(words))
+        self.assertEqual("…REDACTED", redaction_words.mask_words(words)[4])
+        self.assertIn("dXM6cA==", redaction_words.masked_values(words))
 
     def test_a_reader_sees_no_echo_of_a_split_header_in_a_check_path_or_tail(self) -> None:
         value = "zq7Wv9Kp"
@@ -202,8 +204,8 @@ class APersonSharingAuthorization(unittest.TestCase):
             "After authorization, Zoë merged the branch.",
         ):
             self.assert_shared_text(raw, raw)
-            self.assertEqual(raw, records.redact_clip(raw, 4000))
-            self.assertEqual(raw.split(), records.mask_words(raw.split()))
+            self.assertEqual(raw, rows.redact_clip(raw, 4000))
+            self.assertEqual(raw.split(), redaction_words.mask_words(raw.split()))
 
     def test_a_reader_can_share_quoted_header_arguments_without_the_value(self) -> None:
         for raw in (
@@ -214,11 +216,13 @@ class APersonSharingAuthorization(unittest.TestCase):
         ):
             expected = raw.replace("winter", "…REDACTED")
             self.assert_shared_text(raw, expected)
-            self.assertEqual(expected, records.redact_clip(raw, 4000))
+            self.assertEqual(expected, rows.redact_clip(raw, 4000))
 
     def test_a_reader_can_share_a_split_header_ending_at_the_scheme(self) -> None:
         words = ["curl", "-H", "Authorization:", "\u0392asic"]
-        self.assertEqual(["curl", "-H", "Authorization:", "…REDACTED"], records.mask_words(words))
+        self.assertEqual(
+            ["curl", "-H", "Authorization:", "…REDACTED"], redaction_words.mask_words(words)
+        )
 
     def test_a_reader_can_discuss_scheme_words_with_non_ascii_digits_or_symbols(self) -> None:
         for raw in ("Authorization: X\uff12 winter", "Authorization%3A%20X-%E2%98%83%20winter"):
@@ -245,13 +249,13 @@ class APersonSharingAuthorization(unittest.TestCase):
                 prefix = f"Authorization: {quote}{scheme}{quote} "
                 shown = prefix.replace("%42asic", "…REDACTED")
                 self.assert_shared_text(prefix + "AbCdEfGh", shown + "…REDACTED")
-                self.assertNotIn("AbC", records.safe_text(prefix + "AbCdEfGh", len(prefix) + 4))
+                self.assertNotIn("AbC", rows.safe_text(prefix + "AbCdEfGh", len(prefix) + 4))
                 raw = f"Authorization: {quote}{scheme} AbCdEfGh{quote} then retry"
                 expected = raw.replace("AbCdEfGh", "…REDACTED")
-                self.assertEqual(expected, records.redact_secrets(raw))
-                self.assertEqual(expected, records.safe_text(raw, 4000))
+                self.assertEqual(expected, rows.redact_secrets(raw))
+                self.assertEqual(expected, rows.safe_text(raw, 4000))
                 self.assertEqual(
-                    expected.replace(quote + " then", " then"), records.mask_prose(raw)
+                    expected.replace(quote + " then", " then"), redaction_prose.mask_prose(raw)
                 )
 
     def test_a_person_can_escape_any_letter_of_a_url_encoded_authorization_scheme(self) -> None:
@@ -287,9 +291,9 @@ class APersonSharingAuthorization(unittest.TestCase):
                 raw = prefix + value + after
                 expected = prefix + "…REDACTED" + after
                 with self.subTest(raw=raw):
-                    self.assertEqual(expected, records.redact_secrets(raw))
-                    self.assertEqual(expected.replace("\n", " "), records.safe_text(raw, 4000))
-                    self.assertEqual(expected.replace("\n", " "), records.mask_prose(raw))
+                    self.assertEqual(expected, rows.redact_secrets(raw))
+                    self.assertEqual(expected.replace("\n", " "), rows.safe_text(raw, 4000))
+                    self.assertEqual(expected.replace("\n", " "), redaction_prose.mask_prose(raw))
 
     def test_a_person_can_read_prose_after_an_escaped_scheme(self) -> None:
         for scheme in ("%42asic", "Ba%73ic"):
@@ -297,7 +301,7 @@ class APersonSharingAuthorization(unittest.TestCase):
                 raw = f"Authorization: {scheme} {words}"
                 self.assert_shared_text(raw, raw)
             raw = f"Authorization: {scheme} TestAbCdTest\nretry"
-            self.assertEqual(raw.replace("\n", " "), records.safe_text(raw, 4000))
+            self.assertEqual(raw.replace("\n", " "), rows.safe_text(raw, 4000))
 
     def test_a_person_can_escape_a_scheme_without_losing_its_value_rules(self) -> None:
         for scheme, value in (
@@ -316,17 +320,17 @@ class APersonSharingAuthorization(unittest.TestCase):
         for scheme in ("Ba%73ic", "%42asic"):
             prefix = f"Authorization: {scheme} "
             raw = prefix + "YWJjZA==;retry now"
-            self.assertEqual(prefix + "…REDACTED;retry now", records.redact_secrets(raw))
-            self.assertEqual(prefix + "…REDACTED;retry now", records.safe_text(raw, 4000))
+            self.assertEqual(prefix + "…REDACTED;retry now", rows.redact_secrets(raw))
+            self.assertEqual(prefix + "…REDACTED;retry now", rows.safe_text(raw, 4000))
 
     def test_a_person_can_put_markup_after_an_escaped_scheme_value(self) -> None:
         for scheme in ("To%6ben", "%42asic", "Ba%C5%BFic"):
             prefix = f"Authorization: {scheme} "
             raw = prefix + "TestAbCd<end>"
             with self.subTest(scheme=scheme):
-                self.assertEqual(prefix + "…REDACTED<end>", records.redact_secrets(raw))
-                self.assertEqual(prefix + "…REDACTED<end>", records.safe_text(raw, 4000))
-                self.assertNotIn("TestAbCd", records.mask_prose(raw))
+                self.assertEqual(prefix + "…REDACTED<end>", rows.redact_secrets(raw))
+                self.assertEqual(prefix + "…REDACTED<end>", rows.safe_text(raw, 4000))
+                self.assertNotIn("TestAbCd", redaction_prose.mask_prose(raw))
 
     def test_a_person_can_share_an_escaped_basic_login_with_only_one_capital(self) -> None:
         value = base64.b64encode(b"g:ozYb").decode("ascii")
@@ -345,15 +349,19 @@ class APersonSharingAuthorization(unittest.TestCase):
                 words = [*header, scheme, _LOGIN, "https://example.test"]
                 with self.subTest(header=header, scheme=scheme):
                     expected = [*header, scheme, "…REDACTED", words[-1]]
-                    self.assertEqual(expected, records.mask_words(words))
-                    self.assertEqual([_LOGIN], records.masked_values(words))
+                    self.assertEqual(expected, redaction_words.mask_words(words))
+                    self.assertEqual([_LOGIN], redaction_words.masked_values(words))
 
     def test_a_person_keeps_a_key_that_looks_like_an_escaped_scheme_private(self) -> None:
         for header in ("X-Api-Key:", "Cookie:"):
             words = ["curl", "-H", header, "%42asic", "then"]
             with self.subTest(header=header):
-                self.assertEqual([*words[:3], "…REDACTED", "then"], records.mask_words(words))
-        self.assertEqual("X-Api-Key: …REDACTED then", records.mask_prose("X-Api-Key: %42asic then"))
+                self.assertEqual(
+                    [*words[:3], "…REDACTED", "then"], redaction_words.mask_words(words)
+                )
+        self.assertEqual(
+            "X-Api-Key: …REDACTED then", redaction_prose.mask_prose("X-Api-Key: %42asic then")
+        )
         self.assert_shared_text(
             "Authorization: %41Synthetic99 next2", "Authorization: …REDACTED next2"
         )
@@ -365,11 +373,11 @@ class APersonSharingAuthorization(unittest.TestCase):
                     raw = prefix + "TestAbCdTestAbCdAA%3D" + sep + "%3d then retry"
                     expected = prefix + "…REDACTED then retry"
                     with self.subTest(raw=raw):
-                        self.assertEqual(expected, records.redact_secrets(raw))
-                        self.assertEqual(expected, records.safe_text(raw, 4000))
+                        self.assertEqual(expected, rows.redact_secrets(raw))
+                        self.assertEqual(expected, rows.safe_text(raw, 4000))
                         # The prose wrap check masks a whole encoded header split across lines.
                         prose = expected if ":" in prefix else "…REDACTED then retry"
-                        self.assertEqual(prose, records.mask_prose(raw))
+                        self.assertEqual(prose, redaction_prose.mask_prose(raw))
         for raw in (
             "Authorization: Basic TestAbCdTestAbCdAA%3D %3D",
             "Authorization: Basic TestAbCdTestAbCdAA%3D\n%3Details",
@@ -378,21 +386,21 @@ class APersonSharingAuthorization(unittest.TestCase):
         ):
             expected = raw.replace(raw.split()[2], "…REDACTED")
             with self.subTest(raw=raw):
-                self.assertEqual(expected, records.redact_secrets(raw))
-                self.assertEqual(expected.replace("\n", " "), records.safe_text(raw, 4000))
-                self.assertEqual(expected.replace("\n", " "), records.mask_prose(raw))
+                self.assertEqual(expected, rows.redact_secrets(raw))
+                self.assertEqual(expected.replace("\n", " "), rows.safe_text(raw, 4000))
+                self.assertEqual(expected.replace("\n", " "), redaction_prose.mask_prose(raw))
 
     def test_a_person_can_wrap_encoded_padding_without_a_basic_scheme(self) -> None:
         value = "TestAbCdAA%3D\n%3D"
         password = "password=" + value
-        self.assertEqual("password=…REDACTED\n%3D", records.redact_secrets(password))
-        self.assertEqual("password=…REDACTED %3D", records.safe_text(password, 4000))
-        self.assertEqual("…REDACTED …REDACTED", records.mask_prose(password))
+        self.assertEqual("password=…REDACTED\n%3D", rows.redact_secrets(password))
+        self.assertEqual("password=…REDACTED %3D", rows.safe_text(password, 4000))
+        self.assertEqual("…REDACTED …REDACTED", redaction_prose.mask_prose(password))
 
         header = "Authorization: " + value
-        self.assertEqual("Authorization: …REDACTED\n%3D", records.redact_secrets(header))
-        self.assertEqual("Authorization: TestAbCdAA%3D …REDACTED", records.safe_text(header, 4000))
-        self.assertEqual("Authorization: …REDACTED %3D", records.mask_prose(header))
+        self.assertEqual("Authorization: …REDACTED\n%3D", rows.redact_secrets(header))
+        self.assertEqual("Authorization: TestAbCdAA%3D …REDACTED", rows.safe_text(header, 4000))
+        self.assertEqual("Authorization: …REDACTED %3D", redaction_prose.mask_prose(header))
 
     def test_a_person_can_escape_a_curl_header_without_publishing_its_value(self) -> None:
         for scheme in ("Basic", "Token", "Bearer", "Negotiate"):
@@ -408,11 +416,11 @@ class APersonSharingAuthorization(unittest.TestCase):
             rf"curl -H Authorization:\ Basic\ {value} https://example.test",
         ):
             expected = raw.replace(value, "…REDACTED")
-            self.assertEqual(expected, records.redact_secrets(raw))
-            self.assertEqual(expected, records.safe_text(raw, 4_000))
+            self.assertEqual(expected, rows.redact_secrets(raw))
+            self.assertEqual(expected, rows.safe_text(raw, 4_000))
             self.assertEqual(
                 expected.replace("Authorization:\\", "Authorization:…REDACTED"),
-                records.mask_prose(raw),
+                redaction_prose.mask_prose(raw),
             )
 
     def test_curl_executable_case_does_not_expose_the_password(self) -> None:
@@ -427,10 +435,11 @@ class APersonSharingAuthorization(unittest.TestCase):
             for quote in ("", "'", '"'):
                 raw = f"curl {option}{quote}alice:MadeUpPass99{quote} https://example.test"
                 expected = f"curl {option}{quote}…REDACTED{quote} https://example.test"
-                self.assertEqual(expected, records.redact_secrets(raw))
-                self.assertEqual(expected, records.safe_text(raw, 4_000))
+                self.assertEqual(expected, rows.redact_secrets(raw))
+                self.assertEqual(expected, rows.safe_text(raw, 4_000))
                 self.assertEqual(
-                    f"curl {option}{quote}…REDACTED https://example.test", records.mask_prose(raw)
+                    f"curl {option}{quote}…REDACTED https://example.test",
+                    redaction_prose.mask_prose(raw),
                 )
 
     def test_curl_keeps_literal_example_pairs_and_empty_passwords(self) -> None:
@@ -468,9 +477,11 @@ class APersonSharingAuthorization(unittest.TestCase):
             )
         raw = "CMD=curl -u alice:MadeUpPass99 https://e.test"
         expected = "CMD=curl -u …REDACTED https://e.test"
-        self.assertEqual(expected, records.redact_secrets(raw))
-        self.assertEqual(expected, records.safe_text(raw, 4_000))
-        self.assertEqual("CMD=…REDACTED -u …REDACTED https://e.test", records.mask_prose(raw))
+        self.assertEqual(expected, rows.redact_secrets(raw))
+        self.assertEqual(expected, rows.safe_text(raw, 4_000))
+        self.assertEqual(
+            "CMD=…REDACTED -u …REDACTED https://e.test", redaction_prose.mask_prose(raw)
+        )
 
     def test_curl_url_does_not_start_a_command(self) -> None:
         raw = "The page https://example.test/curl documents --proxy-user format:field"
@@ -487,22 +498,22 @@ class APersonSharingAuthorization(unittest.TestCase):
         for command in ("cu<!-- note -->rl -u", "curl -\u200bu"):
             raw = f"{command} user:password https://example.test"
             for shown in (
-                records.redact_secrets(raw),
-                records.mask_prose(raw),
-                records.safe_text(raw, 4_000),
+                rows.redact_secrets(raw),
+                redaction_prose.mask_prose(raw),
+                rows.safe_text(raw, 4_000),
             ):
                 self.assertNotIn("user:password", shown)
                 self.assertIn("…REDACTED", shown)
         self.assertEqual(
-            "curl -u user:…REDACTED", records.mask_prose("curl\n-u u\u200bser:password")
+            "curl -u user:…REDACTED", redaction_prose.mask_prose("curl\n-u u\u200bser:password")
         )
 
     def test_curl_short_option_arguments_do_not_start_user_flags(self) -> None:
         for flag in ("-dmenu", "-omenu", "-sdmenu"):
             raw = f"curl {flag} https://example.test/guide"
-            self.assertEqual(raw, records.redact_secrets(raw))
-            self.assertEqual(raw, records.safe_text(raw, 4_000))
-            self.assertEqual(f"curl {flag} https:…REDACTED", records.mask_prose(raw))
+            self.assertEqual(raw, rows.redact_secrets(raw))
+            self.assertEqual(raw, rows.safe_text(raw, 4_000))
+            self.assertEqual(f"curl {flag} https:…REDACTED", redaction_prose.mask_prose(raw))
 
     def test_curl_prose_keeps_the_base_word_fallback(self) -> None:
         for raw, expected in (
@@ -515,19 +526,19 @@ class APersonSharingAuthorization(unittest.TestCase):
             ("curl -u\nalice:MadeUpPass99", "curl -u alice:…REDACTED"),
         ):
             with self.subTest(raw=raw):
-                self.assertEqual(expected, records.mask_prose(raw))
+                self.assertEqual(expected, redaction_prose.mask_prose(raw))
         self.assertEqual(
             ["curl", "--proxy-user", "alice:…REDACTED"],
-            records.mask_words(["curl", "--proxy-user", "alice:MadeUpPass99"], prose=True),
+            redaction_words.mask_words(["curl", "--proxy-user", "alice:MadeUpPass99"], prose=True),
         )
 
     def test_curl_masks_an_escaped_quote_inside_a_double_quoted_argument(self) -> None:
         for option in ('-u "', '"--user=', '"--proxy-user='):
             raw = rf'curl {option}alice:abc\"MadeUpPass99" https://example.test'
             for mask in (
-                records.redact_secrets,
-                records.mask_prose,
-                lambda s: records.safe_text(s, 4_000),
+                rows.redact_secrets,
+                redaction_prose.mask_prose,
+                lambda s: rows.safe_text(s, 4_000),
             ):
                 with self.subTest(raw=raw, mask=mask):
                     self.assertNotIn("MadeUpPass99", mask(raw))
@@ -542,9 +553,9 @@ class APersonSharingAuthorization(unittest.TestCase):
             "curl '--user=alice:<abc MadeUpPass99>' https://example.test",
         ):
             for shown in (
-                records.redact_secrets(raw),
-                records.mask_prose(raw),
-                records.safe_text(raw, 4_000),
+                rows.redact_secrets(raw),
+                redaction_prose.mask_prose(raw),
+                rows.safe_text(raw, 4_000),
             ):
                 self.assertNotIn("alice:", shown)
                 self.assertNotIn("MadeUpPass99", shown)
@@ -586,7 +597,7 @@ class APersonSharingAuthorization(unittest.TestCase):
         self.assert_shared_text("curl -nu alice:MadeUpPass99", "curl -nu alice:…REDACTED")
         self.assertEqual(
             ["CURL", "-u", "alice:…REDACTED"],
-            records.mask_words(["CURL", "-u", "alice:MadeUpPass99"], prose=False),
+            redaction_words.mask_words(["CURL", "-u", "alice:MadeUpPass99"], prose=False),
         )
 
     def test_curl_proxy_user_masks_separate_and_joined_passwords(self) -> None:
@@ -606,16 +617,14 @@ class APersonSharingAuthorization(unittest.TestCase):
 
     def test_curl_keeps_the_outer_quote_on_a_joined_option(self) -> None:
         raw = """curl '--user=alice:MadeUpPass99"quote' https://example.test"""
+        self.assertEqual("curl '--user=…REDACTED' https://example.test", rows.redact_secrets(raw))
+        self.assertEqual("curl '--user=…REDACTED' https://example.test", rows.safe_text(raw, 4_000))
         self.assertEqual(
-            "curl '--user=…REDACTED' https://example.test", records.redact_secrets(raw)
+            "curl '--user=…REDACTED https://example.test", redaction_prose.mask_prose(raw)
         )
-        self.assertEqual(
-            "curl '--user=…REDACTED' https://example.test", records.safe_text(raw, 4_000)
-        )
-        self.assertEqual("curl '--user=…REDACTED https://example.test", records.mask_prose(raw))
         for flag in ("-u", "--proxy-user="):
             raw = f"curl '{flag}alice:MadeUpPass99\"quote' https://example.test"
-            for shown in (records.redact_secrets(raw), records.safe_text(raw, 4_000)):
+            for shown in (rows.redact_secrets(raw), rows.safe_text(raw, 4_000)):
                 self.assertNotIn('"quote', shown)
                 self.assertTrue(shown.endswith("…REDACTED' https://example.test"), shown)
 
@@ -625,8 +634,8 @@ class APersonSharingAuthorization(unittest.TestCase):
         for flag, masked in (("--user=", "…REDACTED"), ("--proxy-user=", "alice:…REDACTED")):
             raw = f"curl '{flag}alice:MadeUpPass99\"quote' https://example.test"
             expected = f"curl '{flag}{masked} https://example.test"
-            self.assertEqual(expected, records.mask_prose(raw))
-            self.assertEqual(expected, records.mask_prose(expected))
+            self.assertEqual(expected, redaction_prose.mask_prose(raw))
+            self.assertEqual(expected, redaction_prose.mask_prose(expected))
 
     def test_curl_examples_keep_shell_and_markdown_delimiters(self) -> None:
         for raw in (
@@ -637,9 +646,9 @@ class APersonSharingAuthorization(unittest.TestCase):
         ):
             self.assert_shared_text(raw, raw)
         raw = "curl -u alice:MadeUpPass99; echo hi"
-        self.assertEqual("curl -u …REDACTED; echo hi", records.redact_secrets(raw))
-        self.assertEqual("curl -u …REDACTED; echo hi", records.safe_text(raw, 4_000))
-        self.assertEqual("curl -u …REDACTED echo hi", records.mask_prose(raw))
+        self.assertEqual("curl -u …REDACTED; echo hi", rows.redact_secrets(raw))
+        self.assertEqual("curl -u …REDACTED; echo hi", rows.safe_text(raw, 4_000))
+        self.assertEqual("curl -u …REDACTED echo hi", redaction_prose.mask_prose(raw))
         self.assert_shared_text("curl -u alice:MadeUp`Pass99", "curl -u …REDACTED")
 
     def test_curl_masks_markup_between_the_username_and_password(self) -> None:
@@ -663,11 +672,9 @@ class APersonSharingAuthorization(unittest.TestCase):
         ):
             self.assert_shared_text(raw, expected)
         raw = 'curl -u alice:<a href="https://example.test">MadeUpPass99</a> https://example.test'
-        self.assertEqual("curl -u …REDACTED</a> https://example.test", records.redact_secrets(raw))
-        self.assertEqual(
-            "curl -u …REDACTED</a> https://example.test", records.safe_text(raw, 4_000)
-        )
-        self.assertEqual("curl -u …REDACTED https://example.test", records.mask_prose(raw))
+        self.assertEqual("curl -u …REDACTED</a> https://example.test", rows.redact_secrets(raw))
+        self.assertEqual("curl -u …REDACTED</a> https://example.test", rows.safe_text(raw, 4_000))
+        self.assertEqual("curl -u …REDACTED https://example.test", redaction_prose.mask_prose(raw))
 
     def test_bearer_placeholders_stay_visible_in_literal_and_encoded_form(self) -> None:
         for placeholder in ("<token>", "%3Ctoken%3E", "%3ctoken%3e"):
@@ -690,9 +697,9 @@ class APersonSharingAuthorization(unittest.TestCase):
             )
         value = "%3Ct<!-- MadeUpPass99 -->oken%3E"
         raw = f"Authorization: Bearer\n{value}"
-        self.assertEqual("Authorization: Bearer\n…REDACTED", records.redact_secrets(raw))
-        self.assertEqual("Authorization: Bearer …REDACTED", records.mask_prose(raw))
-        self.assertEqual("Authorization: Bearer …REDACTED", records.safe_text(raw, 4_000))
+        self.assertEqual("Authorization: Bearer\n…REDACTED", rows.redact_secrets(raw))
+        self.assertEqual("Authorization: Bearer …REDACTED", redaction_prose.mask_prose(raw))
+        self.assertEqual("Authorization: Bearer …REDACTED", rows.safe_text(raw, 4_000))
         self.assert_shared_text(
             f"Authorization%3A%20Bearer%20{value}", "Authorization%3A%20Bearer%20…REDACTED"
         )
@@ -707,9 +714,9 @@ class APersonSharingAuthorization(unittest.TestCase):
                 f"Authorization: {scheme} {value}", f"Authorization: {scheme} …REDACTED"
             )
         raw = "Authorization: Bearer\n%3Ctoken%3E9x"
-        self.assertEqual("Authorization: Bearer\n…REDACTED", records.redact_secrets(raw))
-        self.assertEqual("Authorization: Bearer …REDACTED", records.mask_prose(raw))
-        self.assertEqual("Authorization: Bearer …REDACTED", records.safe_text(raw, 4_000))
+        self.assertEqual("Authorization: Bearer\n…REDACTED", rows.redact_secrets(raw))
+        self.assertEqual("Authorization: Bearer …REDACTED", redaction_prose.mask_prose(raw))
+        self.assertEqual("Authorization: Bearer …REDACTED", rows.safe_text(raw, 4_000))
 
     def test_escaped_basic_keeps_unpadded_brackets(self) -> None:
         for value in ("dXNlcjpwYXNz", "dXNlcjpzM2Ny"):
@@ -729,17 +736,17 @@ class APersonSharingAuthorization(unittest.TestCase):
         for separator in ("\\ ", "\\ \\ "):
             raw = f"[Authorization:{separator}Basic{separator}{value}]"
             expected = f"[Authorization:{separator}Basic{separator}…REDACTED]"
-            self.assertEqual(expected, records.redact_secrets(raw))
-            self.assertEqual(expected, records.safe_text(raw, 4_000))
-            self.assertEqual(expected[:-1], records.mask_prose(raw))
+            self.assertEqual(expected, rows.redact_secrets(raw))
+            self.assertEqual(expected, rows.safe_text(raw, 4_000))
+            self.assertEqual(expected[:-1], redaction_prose.mask_prose(raw))
         for separator in (" ", "\\ ", "\\ \\ "):
             raw = f'"Authorization:{separator}Basic{separator}{value}"'
             expected = f'"Authorization:{separator}Basic{separator}…REDACTED"'
-            self.assertEqual(expected, records.redact_secrets(raw))
-            self.assertEqual(expected, records.safe_text(raw, 4_000))
+            self.assertEqual(expected, rows.redact_secrets(raw))
+            self.assertEqual(expected, rows.safe_text(raw, 4_000))
             self.assertEqual(
                 expected[:-1].replace("Authorization:\\", "Authorization:…REDACTED"),
-                records.mask_prose(raw),
+                redaction_prose.mask_prose(raw),
             )
         self.assert_shared_text(
             f"[Authorization: Basic {value}]", "[Authorization: Basic …REDACTED"
@@ -756,8 +763,8 @@ class APersonSharingAuthorization(unittest.TestCase):
                     with self.subTest(scheme=scheme, template=template, size=len(login)):
                         raw = template.format(value)
                         expected = template.format("…REDACTED")
-                        self.assertEqual(expected, records.redact_secrets(raw))
-                        self.assertEqual(expected, records.safe_text(raw, 4_000))
+                        self.assertEqual(expected, rows.redact_secrets(raw))
+                        self.assertEqual(expected, rows.safe_text(raw, 4_000))
 
     def test_a_person_keeps_ambiguous_tails_after_basic_padding_private(self) -> None:
         value = base64.b64encode(b"a:bc").decode("ascii")
@@ -766,8 +773,8 @@ class APersonSharingAuthorization(unittest.TestCase):
                 with self.subTest(scheme=scheme, tail=tail):
                     raw = f"Authorization: {scheme} {value}{tail}"
                     expected = f"Authorization: {scheme} …REDACTED"
-                    self.assertEqual(expected, records.redact_secrets(raw))
-                    self.assertEqual(expected, records.safe_text(raw, 4_000))
+                    self.assertEqual(expected, rows.redact_secrets(raw))
+                    self.assertEqual(expected, rows.safe_text(raw, 4_000))
 
     def test_a_person_keeps_complete_authorization_parameter_lists_private(self) -> None:
         for scheme, parameters in (
@@ -785,15 +792,15 @@ class APersonSharingAuthorization(unittest.TestCase):
             with self.subTest(scheme=scheme):
                 raw = f"Authorization: {scheme} {parameters}, then retry"
                 expected = f"Authorization: {scheme} …REDACTED, then retry"
-                self.assertEqual(expected, records.redact_secrets(raw))
-                self.assertEqual(expected, records.safe_text(raw, 4_000))
+                self.assertEqual(expected, rows.redact_secrets(raw))
+                self.assertEqual(expected, rows.safe_text(raw, 4_000))
 
     def test_basic_with_escaped_spaces_keeps_prose(self) -> None:
         raw = r"Authorization:\ Basic\ JavaScript clients"
-        self.assertEqual(raw, records.redact_secrets(raw))
-        self.assertEqual(raw, records.safe_text(raw, 4_000))
+        self.assertEqual(raw, rows.redact_secrets(raw))
+        self.assertEqual(raw, rows.safe_text(raw, 4_000))
         self.assertEqual(
-            r"Authorization:…REDACTED Basic\ JavaScript clients", records.mask_prose(raw)
+            r"Authorization:…REDACTED Basic\ JavaScript clients", redaction_prose.mask_prose(raw)
         )
 
     def test_escaped_authorization_masks_bare_joined_and_extra_spaces(self) -> None:
@@ -808,13 +815,13 @@ class APersonSharingAuthorization(unittest.TestCase):
                 r"curl -HAuthorization:\ Basic\ …REDACTED https://example.test",
             ),
         ):
-            self.assertEqual(expected, records.redact_secrets(raw))
-            self.assertEqual(expected, records.safe_text(raw, 4_000))
+            self.assertEqual(expected, rows.redact_secrets(raw))
+            self.assertEqual(expected, rows.safe_text(raw, 4_000))
             self.assertEqual(
                 expected.replace("Authorization:\\", "Authorization:…REDACTED")
                 if raw.startswith("Authorization:")
                 else expected,
-                records.mask_prose(raw),
+                redaction_prose.mask_prose(raw),
             )
 
     def test_escaped_authorization_masks_each_digest_and_aws_parameter(self) -> None:
@@ -824,10 +831,10 @@ class APersonSharingAuthorization(unittest.TestCase):
         ):
             raw = rf"Authorization:\ {scheme}\ {parameters}"
             expected = rf"Authorization:\ {scheme}\ …REDACTED"
-            self.assertEqual(expected, records.redact_secrets(raw))
-            self.assertEqual(expected, records.safe_text(raw, 4_000))
+            self.assertEqual(expected, rows.redact_secrets(raw))
+            self.assertEqual(expected, rows.safe_text(raw, 4_000))
             self.assertEqual(
-                rf"Authorization:…REDACTED {scheme}\ …REDACTED", records.mask_prose(raw)
+                rf"Authorization:…REDACTED {scheme}\ …REDACTED", redaction_prose.mask_prose(raw)
             )
 
     def test_a_trailing_powershell_reference_after_token_stays_visible(self) -> None:
@@ -842,50 +849,48 @@ class APersonSharingAuthorization(unittest.TestCase):
         )
         self.assert_shared_text("use the Basic PowerShell", "use the Basic …REDACTED")
         raw = "use the Token PowerShell\nthen retry"
-        self.assertEqual(raw, records.redact_secrets(raw))
-        self.assertEqual("use the Token PowerShell then retry", records.mask_prose(raw))
-        self.assertEqual("use the Token PowerShell then retry", records.safe_text(raw, 4_000))
+        self.assertEqual(raw, rows.redact_secrets(raw))
+        self.assertEqual("use the Token PowerShell then retry", redaction_prose.mask_prose(raw))
+        self.assertEqual("use the Token PowerShell then retry", rows.safe_text(raw, 4_000))
         for newline in ("\r\n", "\n"):
             raw = f"use the Token PowerShell{newline}"
-            self.assertEqual(raw, records.redact_secrets(raw))
-            self.assertEqual("use the Token PowerShell", records.mask_prose(raw))
-            self.assertEqual("use the Token PowerShell ", records.safe_text(raw, 4_000))
+            self.assertEqual(raw, rows.redact_secrets(raw))
+            self.assertEqual("use the Token PowerShell", redaction_prose.mask_prose(raw))
+            self.assertEqual("use the Token PowerShell ", rows.safe_text(raw, 4_000))
         for separator in ("\n", "\t"):
             raw = f"use the Token{separator}PowerShell"
-            self.assertEqual(f"use the Token{separator}…REDACTED", records.redact_secrets(raw))
-            self.assertEqual("use the Token …REDACTED", records.mask_prose(raw))
-            self.assertEqual("use the Token …REDACTED", records.safe_text(raw, 4_000))
+            self.assertEqual(f"use the Token{separator}…REDACTED", rows.redact_secrets(raw))
+            self.assertEqual("use the Token …REDACTED", redaction_prose.mask_prose(raw))
+            self.assertEqual("use the Token …REDACTED", rows.safe_text(raw, 4_000))
         raw = "use the Token\x00PowerShell"
-        self.assertEqual(raw, records.redact_secrets(raw))
-        self.assertEqual("use the Token …REDACTED", records.mask_prose(raw))
-        self.assertEqual("use the Token …REDACTED", records.safe_text(raw, 4_000))
+        self.assertEqual(raw, rows.redact_secrets(raw))
+        self.assertEqual("use the Token …REDACTED", redaction_prose.mask_prose(raw))
+        self.assertEqual("use the Token …REDACTED", rows.safe_text(raw, 4_000))
         raw = "use the Token PowerShell\n\x00\x00"
-        self.assertEqual(raw, records.redact_secrets(raw))
-        self.assertEqual("use the Token PowerShell", records.mask_prose(raw))
-        self.assertEqual("use the Token PowerShell  ", records.safe_text(raw, 4_000))
+        self.assertEqual(raw, rows.redact_secrets(raw))
+        self.assertEqual("use the Token PowerShell", redaction_prose.mask_prose(raw))
+        self.assertEqual("use the Token PowerShell  ", rows.safe_text(raw, 4_000))
         self.assertEqual(
             "  use the Token PowerShell",
-            records.safe_text("\x00\x00 use the Token PowerShell", 4_000),
+            rows.safe_text("\x00\x00 use the Token PowerShell", 4_000),
         )
         self.assertEqual(
             "First line. use the Token …REDACTED, then retry",
-            records.safe_text("First line.\nuse the Token PowerShell, then retry", 4_000),
+            rows.safe_text("First line.\nuse the Token PowerShell, then retry", 4_000),
         )
 
     def test_explicit_wrapped_token_header_masks_powershell(self) -> None:
         for name in ("Authorization", "Proxy-Authorization"):
             for raw in (f"{name}: Token\nPowerShell", f"{name}:\nToken PowerShell"):
-                self.assertEqual(
-                    raw.replace("PowerShell", "…REDACTED"), records.redact_secrets(raw)
-                )
-                self.assertEqual(f"{name}: Token …REDACTED", records.mask_prose(raw))
-                self.assertEqual(f"{name}: Token …REDACTED", records.safe_text(raw, 4_000))
+                self.assertEqual(raw.replace("PowerShell", "…REDACTED"), rows.redact_secrets(raw))
+                self.assertEqual(f"{name}: Token …REDACTED", redaction_prose.mask_prose(raw))
+                self.assertEqual(f"{name}: Token …REDACTED", rows.safe_text(raw, 4_000))
 
     def test_explicit_wrapped_token_header_accepts_escaped_spaces(self) -> None:
         raw = "Authorization:\\ \nToken PowerShell"
-        self.assertEqual("Authorization:\\ \nToken …REDACTED", records.redact_secrets(raw))
-        self.assertEqual("Authorization:…REDACTED Token …REDACTED", records.mask_prose(raw))
-        self.assertEqual("Authorization:\\  Token …REDACTED", records.safe_text(raw, 4_000))
+        self.assertEqual("Authorization:\\ \nToken …REDACTED", rows.redact_secrets(raw))
+        self.assertEqual("Authorization:…REDACTED Token …REDACTED", redaction_prose.mask_prose(raw))
+        self.assertEqual("Authorization:\\  Token …REDACTED", rows.safe_text(raw, 4_000))
 
     def test_credentials_close_to_placeholder_spellings_still_mask(self) -> None:
         for user, password in (("user", "password9zD8rU5m"), ("admin", "MadeUpPass99")):
@@ -912,7 +917,7 @@ class APersonSharingAuthorization(unittest.TestCase):
                 raw = template.format(header=header, value=value)
                 self.assert_private(raw, value)
                 self.assertEqual(
-                    raw.replace(value, records.SECRET_MARKER), records.redact_secrets(raw)
+                    raw.replace(value, patterns.SECRET_MARKER), rows.redact_secrets(raw)
                 )
 
     def test_a_person_can_pass_any_authorization_scheme_as_a_call_argument(self) -> None:
@@ -938,7 +943,7 @@ class APersonSharingAuthorization(unittest.TestCase):
                     raw = template.format(header=header, scheme=scheme, value=value)
                     self.assert_private(raw, value)
                     self.assertEqual(
-                        raw.replace(value, records.SECRET_MARKER), records.redact_secrets(raw)
+                        raw.replace(value, patterns.SECRET_MARKER), rows.redact_secrets(raw)
                     )
 
     def test_a_person_can_share_curl_user_credentials_without_publishing_them(self) -> None:
@@ -973,7 +978,7 @@ class APersonSharingAuthorization(unittest.TestCase):
         for value in ("YTpi", "eA==", "abcd"):
             raw = f"Authorization: Basic {value}"
             self.assert_private(raw, value)
-            self.assertEqual(raw.replace(value, records.SECRET_MARKER), records.redact_secrets(raw))
+            self.assertEqual(raw.replace(value, patterns.SECRET_MARKER), rows.redact_secrets(raw))
 
     def test_a_person_can_assign_either_langfuse_key_with_uppercase_hex_privately(self) -> None:
         value = "ABCDEF01-2345-6789-ABCD-EF0123456789"
@@ -981,7 +986,7 @@ class APersonSharingAuthorization(unittest.TestCase):
             for name in ("PK", "LANGFUSE_PUBLIC_KEY"):
                 raw = f"{name}={prefix}{value}"
                 self.assert_private(raw, value)
-            self.assertEqual(f"PK={prefix}…REDACTED", records.redact_secrets(f"PK={prefix}{value}"))
+            self.assertEqual(f"PK={prefix}…REDACTED", rows.redact_secrets(f"PK={prefix}{value}"))
 
     def test_a_person_can_share_any_authorization_scheme_without_its_value(self) -> None:
         for header in ("Authorization", "Proxy-Authorization", "aUtHoRiZaTiOn"):
@@ -1016,18 +1021,18 @@ class APersonSharingAuthorization(unittest.TestCase):
                     )
                     raw = template.format(header=header, scheme=scheme, value=escaped)
                     expected = template.format(
-                        header=header, scheme=scheme, value=records.SECRET_MARKER
+                        header=header, scheme=scheme, value=patterns.SECRET_MARKER
                     )
                     with self.subTest(header=header, scheme=scheme, template=template):
-                        self.assertEqual(expected, records.redact_secrets(raw))
+                        self.assertEqual(expected, rows.redact_secrets(raw))
                         if template == "{header}: {scheme} {value}":
-                            self.assertEqual(expected, records.mask_prose(raw))
-                        for mask in (records.redact_secrets, records.mask_prose):
+                            self.assertEqual(expected, redaction_prose.mask_prose(raw))
+                        for mask in (rows.redact_secrets, redaction_prose.mask_prose):
                             masked = mask(raw)
                             self.assertNotIn("MadeUp", masked)
                             self.assertNotIn("ZmFrZTpmYWtlOTk=", masked)
                             self.assertNotIn("madeup", masked)
-                            self.assertIn(records.SECRET_MARKER, masked)
+                            self.assertIn(patterns.SECRET_MARKER, masked)
 
     def test_a_person_can_share_quoted_authorization_values_and_keep_nearby_words(self) -> None:
         for raw, expected in (
@@ -1045,9 +1050,9 @@ class APersonSharingAuthorization(unittest.TestCase):
             ),
         ):
             with self.subTest(raw=raw):
-                self.assertEqual(expected, records.redact_secrets(raw))
-                self.assertNotIn("MadeUpValue99", records.mask_prose(raw))
-                self.assertIn("…REDACTED", records.mask_prose(raw))
+                self.assertEqual(expected, rows.redact_secrets(raw))
+                self.assertNotIn("MadeUpValue99", redaction_prose.mask_prose(raw))
+                self.assertIn("…REDACTED", redaction_prose.mask_prose(raw))
 
     def test_a_person_can_share_either_langfuse_key_without_its_body(self) -> None:
         for prefix in ("sk-lf-", "pk-lf-"):
@@ -1056,7 +1061,7 @@ class APersonSharingAuthorization(unittest.TestCase):
                 "abcdef01-2345-6789-abcd-ef0123456789",
             ):
                 raw = f"rotate {prefix}{body} then retry"
-                for mask in (records.redact_secrets, records.mask_prose):
+                for mask in (rows.redact_secrets, redaction_prose.mask_prose):
                     with self.subTest(prefix=prefix, size=len(body), mask=mask.__name__):
                         self.assertEqual(f"rotate {prefix}…REDACTED then retry", mask(raw))
 
@@ -1086,10 +1091,11 @@ class APersonSharingAuthorization(unittest.TestCase):
             "Authorization: Custom",
             "use sk-lf-identifier and pk-lf-label as example prefixes",
         ):
-            for mask in (records.redact_secrets, records.mask_prose):
+            for mask in (rows.redact_secrets, redaction_prose.mask_prose):
                 with self.subTest(raw=raw, mask=mask.__name__):
                     self.assertEqual(
-                        " ".join(raw.split()) if mask is records.mask_prose else raw, mask(raw)
+                        " ".join(raw.split()) if mask is redaction_prose.mask_prose else raw,
+                        mask(raw),
                     )
 
     def test_a_person_can_wrap_a_header_without_publishing_its_credential(self) -> None:
@@ -1100,16 +1106,16 @@ class APersonSharingAuthorization(unittest.TestCase):
                     f"{header}: {scheme}\n{value}",
                     f"{header}:\n  {scheme} {value}",
                 ):
-                    for mask in (records.redact_secrets, records.mask_prose):
+                    for mask in (rows.redact_secrets, redaction_prose.mask_prose):
                         with self.subTest(raw=raw, mask=mask.__name__):
-                            expected = raw.replace(value, records.SECRET_MARKER)
-                            if mask is records.mask_prose:
+                            expected = raw.replace(value, patterns.SECRET_MARKER)
+                            if mask is redaction_prose.mask_prose:
                                 expected = " ".join(expected.split())
                             self.assertEqual(expected, mask(raw))
             with self.subTest(header=header):
                 self.assertEqual(
                     f"{header}: …REDACTED",
-                    records.mask_prose(f"{header}:\n{value}"),
+                    redaction_prose.mask_prose(f"{header}:\n{value}"),
                 )
                 for raw in (
                     f"{header}: Basic\nnext line stays",
@@ -1117,7 +1123,7 @@ class APersonSharingAuthorization(unittest.TestCase):
                     f"{header}: Basic\nshort99",
                     f"{header}:\nauthenticationrequirements",
                 ):
-                    self.assertEqual(" ".join(raw.split()), records.mask_prose(raw))
+                    self.assertEqual(" ".join(raw.split()), redaction_prose.mask_prose(raw))
 
     def test_a_person_can_share_a_scheme_in_code_without_publishing_its_credential(self) -> None:
         value = "ZmFrZXVzZXI6ZmFrZXBhc3M+/w=="
@@ -1132,10 +1138,10 @@ class APersonSharingAuthorization(unittest.TestCase):
                 f"Authorization: {scheme}\n{value}",
                 f"{{Authorization: `{scheme} {value}`}}",
             ):
-                for mask in (records.redact_secrets, records.mask_prose):
+                for mask in (rows.redact_secrets, redaction_prose.mask_prose):
                     with self.subTest(raw=raw, mask=mask.__name__):
-                        expected = raw.replace(value, records.SECRET_MARKER)
-                        if mask is records.mask_prose:
+                        expected = raw.replace(value, patterns.SECRET_MARKER)
+                        if mask is redaction_prose.mask_prose:
                             expected = " ".join(expected.split())
                             if raw.startswith("HTTP_AUTHORIZATION="):
                                 expected = "HTTP_AUTHORIZATION=…REDACTED …REDACTED"
@@ -1174,36 +1180,37 @@ class APersonSharingAuthorization(unittest.TestCase):
                 )
             ),
         ):
-            for mask in (records.redact_secrets, records.mask_prose):
+            for mask in (rows.redact_secrets, redaction_prose.mask_prose):
                 with self.subTest(raw=raw, mask=mask.__name__):
                     self.assertEqual(raw, mask(raw))
 
     def test_a_person_still_keeps_an_api_key_header_value_private(self) -> None:
         self.assertEqual(
-            "X-Api-Key: …REDACTED then retry", records.mask_prose("X-Api-Key: madeup then retry")
+            "X-Api-Key: …REDACTED then retry",
+            redaction_prose.mask_prose("X-Api-Key: madeup then retry"),
         )
 
     def test_a_person_can_show_code_that_reads_an_authorization_value(self) -> None:
         for value in ("None", "null", "$MADE_UP_TOKEN", "${MADE_UP_TOKEN}", "make_header()"):
             raw = f"Authorization: Custom {value}"
             with self.subTest(value=value):
-                self.assertEqual(raw, records.redact_secrets(raw))
+                self.assertEqual(raw, rows.redact_secrets(raw))
 
     def test_a_person_can_share_long_or_unclosed_quoted_values_without_a_tail(self) -> None:
         for header in ("Authorization", "Proxy-Authorization"):
             for ending in ('"}', "", "\r\nnext line stays"):
                 raw = f'{{"{header}": "Custom ' + "MadeUp99" * 1000 + ending
                 with self.subTest(header=header, ending=ending):
-                    for mask in (records.redact_secrets, records.mask_prose):
+                    for mask in (rows.redact_secrets, redaction_prose.mask_prose):
                         masked = mask(raw)
                         self.assertNotIn("MadeUp", masked)
                         self.assertIn("…REDACTED", masked)
-                        if mask is records.redact_secrets or ending != "\r\nnext line stays":
+                        if mask is rows.redact_secrets or ending != "\r\nnext line stays":
                             self.assertEqual(masked, mask(masked))
 
     def test_a_person_can_share_digest_parameters_with_escaped_quotes(self) -> None:
         raw = 'Authorization: Digest username="MadeUp\\"User99", response="MadeUpResponse99"'
-        for mask in (records.redact_secrets, records.mask_prose):
+        for mask in (rows.redact_secrets, redaction_prose.mask_prose):
             with self.subTest(mask=mask.__name__):
                 self.assertEqual("Authorization: Digest …REDACTED", mask(raw))
 
@@ -1215,9 +1222,9 @@ class APersonSharingAuthorization(unittest.TestCase):
                 ('{header}: Basic "MadeUp99\\', '{header}: Basic "…REDACTED'),
             ):
                 with self.subTest(header=header, raw=raw):
-                    for mask in (records.redact_secrets, records.mask_prose):
+                    for mask in (rows.redact_secrets, redaction_prose.mask_prose):
                         masked = mask(raw.format(header=header))
-                        if mask is records.redact_secrets:
+                        if mask is rows.redact_secrets:
                             self.assertEqual(expected.format(header=header), masked)
                         self.assertNotIn("MadeUp", masked)
                         self.assertIn("…REDACTED", masked)
@@ -1230,7 +1237,7 @@ class APersonSharingAuthorization(unittest.TestCase):
             f"curl -H 'authorization: basic {value}' https://example.test",
             f'{{"Authorization": "Basic {value}"}}',
         ):
-            for mask in (records.redact_secrets, records.mask_prose):
+            for mask in (rows.redact_secrets, redaction_prose.mask_prose):
                 with self.subTest(raw=raw, mask=mask.__name__):
                     masked = mask(raw)
                     self.assertNotIn(value, masked)
@@ -1272,8 +1279,8 @@ class APersonSharingAuthorization(unittest.TestCase):
                     with self.subTest(scheme=scheme, template=template):
                         raw = template.format(scheme, value)
                         expected = template.format(scheme, "…REDACTED")
-                        self.assertEqual(expected, records.redact_secrets(raw))
-                        self.assertEqual(expected, records.safe_text(raw, 4000))
+                        self.assertEqual(expected, rows.redact_secrets(raw))
+                        self.assertEqual(expected, rows.safe_text(raw, 4000))
 
     def test_a_person_can_name_basic_authentication_in_prose(self) -> None:
         for raw in (
@@ -1314,9 +1321,9 @@ class APersonSharingAuthorization(unittest.TestCase):
             ):
                 raw = template.format(value=value)
                 self.assert_private(raw, value)
-                for mask in (records.redact_secrets, records.mask_prose):
+                for mask in (rows.redact_secrets, redaction_prose.mask_prose):
                     with self.subTest(raw=raw, mask=mask.__name__):
-                        self.assertEqual(raw.replace(value, records.SECRET_MARKER), mask(raw))
+                        self.assertEqual(raw.replace(value, patterns.SECRET_MARKER), mask(raw))
 
     def test_a_person_can_continue_a_curl_command_without_publishing_the_password(self) -> None:
         value = "alice:MadeUpPass99"
@@ -1327,15 +1334,15 @@ class APersonSharingAuthorization(unittest.TestCase):
                     raw = f"{prefix} {continuation}  {flag}{value}"
                     self.assert_private(raw, "MadeUpPass99")
                     expected = raw.replace(value, "…REDACTED")
-                    self.assertEqual(expected, records.redact_secrets(raw))
-                    self.assertEqual(" ".join(expected.split()), records.mask_prose(raw))
+                    self.assertEqual(expected, rows.redact_secrets(raw))
+                    self.assertEqual(" ".join(expected.split()), redaction_prose.mask_prose(raw))
             raw = f"curl {continuation} -H 'A: b' {continuation} -u '{value}' {continuation} https://example.test"
             self.assert_private(raw, "MadeUpPass99")
 
     def test_a_person_can_run_another_command_after_curl_without_hiding_its_arguments(self) -> None:
         for boundary in ("\n", "\r\n", ";", "|", "&"):
             raw = f"curl https://example.test{boundary} other -u alice:MadeUpPass99"
-            self.assertEqual(raw, records.redact_secrets(raw))
+            self.assertEqual(raw, rows.redact_secrets(raw))
 
     def test_a_person_can_discuss_basic_headers_without_losing_prose_words(self) -> None:
         for words in (
@@ -1355,7 +1362,7 @@ class APersonSharingAuthorization(unittest.TestCase):
         ):
             for header in ("Authorization", "Proxy-Authorization"):
                 raw = f"{header}: Basic {words}"
-                for mask in (records.redact_secrets, records.mask_prose):
+                for mask in (rows.redact_secrets, redaction_prose.mask_prose):
                     with self.subTest(raw=raw, mask=mask.__name__):
                         self.assertEqual(raw, mask(raw))
 
@@ -1366,7 +1373,7 @@ class APersonSharingAuthorization(unittest.TestCase):
             "Basic McDonald menu",
             "Basic JavaScript tutorial and Token PostgreSQL connection",
         ):
-            for mask in (records.redact_secrets, records.mask_prose):
+            for mask in (rows.redact_secrets, redaction_prose.mask_prose):
                 with self.subTest(raw=raw, mask=mask.__name__):
                     self.assertEqual(raw, mask(raw))
 
@@ -1388,12 +1395,12 @@ class APersonSharingAuthorization(unittest.TestCase):
             f"[Basic {value}]",
             f"x=Basic {value}&y=1",
         ):
-            for mask in (records.redact_secrets, records.mask_prose):
+            for mask in (rows.redact_secrets, redaction_prose.mask_prose):
                 with self.subTest(raw=raw, mask=mask.__name__):
                     self.assertNotIn(value, mask(raw))
 
     def test_a_person_can_end_a_sentence_on_a_product_name_after_a_scheme(self) -> None:
-        for mask in (records.redact_secrets, records.mask_prose):
+        for mask in (rows.redact_secrets, redaction_prose.mask_prose):
             with self.subTest(mask=mask.__name__):
                 self.assertIn("JavaScript", mask("We teach Basic JavaScript."))
 
@@ -1422,8 +1429,8 @@ class APersonSharingAnAuthorizationWithUnicodeLetters(unittest.TestCase):
                 words = ["curl", "-H", "Authorization:", scheme, value, "https://example.test"]
                 expected = ["curl", "-H", "Authorization:", scheme, "…REDACTED", words[-1]]
                 with self.subTest(scheme=ascii_scheme, spelling=scheme, value=value):
-                    self.assertEqual(expected, records.mask_words(words))
-                    self.assertEqual([value], records.masked_values(words))
+                    self.assertEqual(expected, redaction_words.mask_words(words))
+                    self.assertEqual([value], redaction_words.masked_values(words))
 
     def test_a_person_can_share_a_quoted_header_name_with_the_value_in_later_arguments(
         self,
@@ -1431,7 +1438,7 @@ class APersonSharingAnAuthorizationWithUnicodeLetters(unittest.TestCase):
         for _, scheme in _UNICODE_SCHEMES:
             words = ["curl", "--header", "Authorization:", scheme, _LOGIN, "https://example.test"]
             with self.subTest(spelling=scheme):
-                self.assertNotIn(_LOGIN, " ".join(records.mask_words(words)))
+                self.assertNotIn(_LOGIN, " ".join(redaction_words.mask_words(words)))
 
     def test_a_person_can_wrap_a_basic_value_with_encoded_padding_in_model_bound_prose(
         self,
@@ -1445,8 +1452,8 @@ class APersonSharingAnAuthorizationWithUnicodeLetters(unittest.TestCase):
         ):
             for ascii_scheme, scheme in _UNICODE_SCHEMES[:3]:
                 with self.subTest(template=template, spelling=scheme):
-                    twin = records.mask_prose(template.format(ascii_scheme, value))
-                    shown = records.mask_prose(template.format(scheme, value))
+                    twin = redaction_prose.mask_prose(template.format(ascii_scheme, value))
+                    shown = redaction_prose.mask_prose(template.format(scheme, value))
                     self.assertEqual(twin, shown.replace(scheme, ascii_scheme))
                     self.assertNotIn(value[:6], shown)
 
@@ -1454,8 +1461,8 @@ class APersonSharingAnAuthorizationWithUnicodeLetters(unittest.TestCase):
         for ascii_scheme, scheme in _UNICODE_SCHEMES[:5]:
             raw = f"'Authorization:{scheme}'\n{_LOGIN}=="
             with self.subTest(scheme=ascii_scheme, spelling=scheme):
-                twin = records.mask_prose(f"'Authorization:{ascii_scheme}'\n{_LOGIN}==")
-                shown = records.mask_prose(raw)
+                twin = redaction_prose.mask_prose(f"'Authorization:{ascii_scheme}'\n{_LOGIN}==")
+                shown = redaction_prose.mask_prose(raw)
                 self.assertEqual(twin, shown.replace(scheme, ascii_scheme))
                 self.assertNotIn(_LOGIN[:8], shown)
 
@@ -1467,9 +1474,9 @@ class APersonSharingAnAuthorizationWithUnicodeLetters(unittest.TestCase):
                 raw = f"Authorization%3A{separator}{escaped}{separator}{_LOGIN}"
                 expected = f"Authorization%3A{separator}{escaped}{separator}…REDACTED"
                 for surface, shown in (
-                    ("redact_secrets", records.redact_secrets(raw)),
-                    ("mask_prose", records.mask_prose(raw)),
-                    ("safe_text", records.safe_text(raw, 4_000)),
+                    ("redact_secrets", rows.redact_secrets(raw)),
+                    ("mask_prose", redaction_prose.mask_prose(raw)),
+                    ("safe_text", rows.safe_text(raw, 4_000)),
                 ):
                     with self.subTest(spelling=scheme, separator=separator, surface=surface):
                         self.assertEqual(expected, shown)
@@ -1486,11 +1493,15 @@ class APersonSharingAnAuthorizationWithUnicodeLetters(unittest.TestCase):
             ):
                 raw = template.format(escaped, _LOGIN)
                 expected = template.format(escaped, "…REDACTED")
-                twin = records.mask_prose(template.format(ascii_scheme, _LOGIN))
+                twin = redaction_prose.mask_prose(template.format(ascii_scheme, _LOGIN))
                 for surface, shown, wanted in (
-                    ("redact_secrets", records.redact_secrets(raw), expected),
-                    ("mask_prose", records.mask_prose(raw), twin.replace(ascii_scheme, escaped)),
-                    ("safe_text", records.safe_text(raw, 4_000), expected),
+                    ("redact_secrets", rows.redact_secrets(raw), expected),
+                    (
+                        "mask_prose",
+                        redaction_prose.mask_prose(raw),
+                        twin.replace(ascii_scheme, escaped),
+                    ),
+                    ("safe_text", rows.safe_text(raw, 4_000), expected),
                 ):
                     with self.subTest(scheme=ascii_scheme, template=template, surface=surface):
                         self.assertEqual(wanted, shown)
@@ -1499,9 +1510,7 @@ class APersonSharingAnAuthorizationWithUnicodeLetters(unittest.TestCase):
         self,
     ) -> None:
         raw = "Authorization%3A%20%C5%BFignature%20Example123"
-        self.assertEqual(
-            "Authorization%3A%20%C5%BFignature%20…REDACTED", records.redact_secrets(raw)
-        )
+        self.assertEqual("Authorization%3A%20%C5%BFignature%20…REDACTED", rows.redact_secrets(raw))
 
     def test_a_person_can_share_a_short_basic_value_in_percent_encoded_quotes(self) -> None:
         for _, scheme in (("Basic", "Basic"), *_UNICODE_SCHEMES[:3]):
@@ -1509,9 +1518,9 @@ class APersonSharingAnAuthorizationWithUnicodeLetters(unittest.TestCase):
                 raw = f"Authorization%3A%20{scheme}%20{quote_mark}{_SHORT_LOGIN}{quote_mark}"
                 expected = f"Authorization%3A%20{scheme}%20…REDACTED"
                 for surface, shown in (
-                    ("redact_secrets", records.redact_secrets(raw)),
-                    ("mask_prose", records.mask_prose(raw)),
-                    ("safe_text", records.safe_text(raw, 4_000)),
+                    ("redact_secrets", rows.redact_secrets(raw)),
+                    ("mask_prose", redaction_prose.mask_prose(raw)),
+                    ("safe_text", rows.safe_text(raw, 4_000)),
                 ):
                     with self.subTest(spelling=scheme, quote=quote_mark, surface=surface):
                         self.assertEqual(expected, shown)
@@ -1522,14 +1531,14 @@ class APersonSharingAnAuthorizationWithUnicodeLetters(unittest.TestCase):
             "Authorization%3A%20%22Basic%22",
         ):
             with self.subTest(raw=raw):
-                self.assertEqual(raw, records.redact_secrets(raw))
+                self.assertEqual(raw, rows.redact_secrets(raw))
 
 
 class AReaderSharingWrappedHeaders(unittest.TestCase):
     def test_a_reader_can_quote_a_wrapped_value(self) -> None:
         self.assertEqual(
             "Authorization: Custom\n…REDACTED",
-            records.redact_secrets('Authorization: Custom\n"Synthetic12345"'),
+            rows.redact_secrets('Authorization: Custom\n"Synthetic12345"'),
         )
 
     def test_a_reader_keeps_punctuation_after_a_wrapped_value_on_the_page(self) -> None:
@@ -1538,25 +1547,25 @@ class AReaderSharingWrappedHeaders(unittest.TestCase):
                 prefix = "Authorization: \u017fail\n"
                 raw = prefix + "Synthetic12345" + punctuation + " then retry"
                 self.assertEqual(
-                    prefix + "…REDACTED" + punctuation + " then retry", records.redact_secrets(raw)
+                    prefix + "…REDACTED" + punctuation + " then retry", rows.redact_secrets(raw)
                 )
                 self.assertEqual(
-                    "Authorization: \u017fail …REDACTED then retry", records.mask_prose(raw)
+                    "Authorization: \u017fail …REDACTED then retry", redaction_prose.mask_prose(raw)
                 )
 
     def test_a_reader_sees_where_a_wrapped_parameter_list_starts_and_stops(self) -> None:
         raw = "Authorization: AWS4-HMAC-SHA256\nCredential=SyntheticWord, Signature=SyntheticWord"
-        self.assertEqual("Authorization: …REDACTED\n…REDACTED", records.redact_secrets(raw))
+        self.assertEqual("Authorization: …REDACTED\n…REDACTED", rows.redact_secrets(raw))
         separate = "Authorization:\nDigest\nstatus=ready"
-        self.assertEqual(separate, records.redact_secrets(separate))
+        self.assertEqual(separate, rows.redact_secrets(separate))
 
     def test_a_reader_can_wrap_a_value_after_an_unfamiliar_scheme(self) -> None:
         for scheme in ("Sail", "\u017fail", "\u0392eta"):
             for gap in ("\n", "\r", " \r\n  "):
                 prefix = f"Authorization: {scheme}{gap}"
                 raw = prefix + "Synthetic12345"
-                self.assertEqual(prefix + records.SECRET_MARKER, records.redact_secrets(raw))
-                for shown in (records.safe_text(raw, 400), records.mask_prose(raw)):
+                self.assertEqual(prefix + patterns.SECRET_MARKER, rows.redact_secrets(raw))
+                for shown in (rows.safe_text(raw, 400), redaction_prose.mask_prose(raw)):
                     self.assertIn(scheme, shown)
                     self.assertNotIn("Synthetic12345", shown)
 
@@ -1565,7 +1574,9 @@ class AReaderSharingWrappedHeaders(unittest.TestCase):
             for suffix in ("", ",", ";", ")"):
                 self.assertEqual(
                     f"Authorization: {scheme} …REDACTED",
-                    records.mask_prose(f"Authorization: {scheme}\n\nSynthetic12345{suffix}"),
+                    redaction_prose.mask_prose(
+                        f"Authorization: {scheme}\n\nSynthetic12345{suffix}"
+                    ),
                 )
 
     def test_a_reader_can_wrap_digest_before_the_scheme_or_its_parameters(self) -> None:
@@ -1574,18 +1585,16 @@ class AReaderSharingWrappedHeaders(unittest.TestCase):
                 prefix = f"Authorization:{before}{scheme}{after}"
                 raw = prefix + 'realm="sample, area", response="SyntheticWord"\nNext sentence'
                 with self.subTest(prefix=prefix):
-                    self.assertEqual(
-                        prefix + "…REDACTED\nNext sentence", records.redact_secrets(raw)
-                    )
-                    for shown in (records.safe_text(raw, 400), records.mask_prose(raw)):
+                    self.assertEqual(prefix + "…REDACTED\nNext sentence", rows.redact_secrets(raw))
+                    for shown in (rows.safe_text(raw, 400), redaction_prose.mask_prose(raw)):
                         self.assertNotIn("SyntheticWord", shown)
                         self.assertIn("Next sentence", shown)
 
     def test_a_reader_keeps_the_sentence_after_an_unfinished_header(self) -> None:
         for scheme in ("Sail", "\u017fail", "\u0392eta"):
             raw = f"Authorization: {scheme}\nNext sentence"
-            self.assertEqual(raw, records.redact_secrets(raw))
-            self.assertEqual(raw.replace("\n", " "), records.mask_prose(raw))
+            self.assertEqual(raw, rows.redact_secrets(raw))
+            self.assertEqual(raw.replace("\n", " "), redaction_prose.mask_prose(raw))
 
 
 class AReaderSharingCopiedCommands(unittest.TestCase):
@@ -1593,7 +1602,7 @@ class AReaderSharingCopiedCommands(unittest.TestCase):
         for surface, shown in render(raw, echo or value).items():
             with self.subTest(form=raw[:40], surface=surface):
                 self.assertNotIn(value.rstrip("=")[-12:], shown)
-                self.assertIn(records.SECRET_MARKER, shown)
+                self.assertIn(patterns.SECRET_MARKER, shown)
 
     def test_a_reader_can_split_a_short_password_flag_on_a_control_that_counts_as_space(
         self,
@@ -1607,8 +1616,8 @@ class AReaderSharingCopiedCommands(unittest.TestCase):
         for sep in ("\t\u200b", "\u200b\n", "\x00\n"):
             raw = f"Use -p{sep}SynthQ1w2e3r4 next"
             for shown in (
-                records.redact_secrets(raw),
-                records.redact_clip(raw, 400),
+                rows.redact_secrets(raw),
+                rows.redact_clip(raw, 400),
                 project_context._scrubbed_tail(raw, []),
             ):
                 with self.subTest(sep=sep):
@@ -1631,18 +1640,14 @@ class AReaderSharingCopiedCommands(unittest.TestCase):
     def test_a_reader_can_use_a_page_break_after_padding_or_before_a_digest_extension(self) -> None:
         for gap in ("\u2028", "\u2029", "\v", "\f"):
             raw = f"Authorization: Digest{gap}ext=sample, other=next"
-            self.assertEqual(f"Authorization: Digest{gap}…REDACTED", records.redact_secrets(raw))
+            self.assertEqual(f"Authorization: Digest{gap}…REDACTED", rows.redact_secrets(raw))
             raw = f"Authorization: Basic TestAbCdTestAbCdAA%3D{gap}%3d then retry"
-            self.assertEqual(
-                "Authorization: Basic …REDACTED then retry", records.redact_secrets(raw)
-            )
-            self.assertEqual(
-                "Authorization: Basic …REDACTED then retry", records.safe_text(raw, 400)
-            )
+            self.assertEqual("Authorization: Basic …REDACTED then retry", rows.redact_secrets(raw))
+            self.assertEqual("Authorization: Basic …REDACTED then retry", rows.safe_text(raw, 400))
             raw = f"Authorization: Basic{gap}aBcdEfGh{gap}Next"
             self.check_private(raw, "aBcdEfGh")
             raw = f"Authorization: Bearer{gap}winter. Next"
-            self.assertEqual("Authorization: Bearer …REDACTED. Next", records.safe_text(raw, 400))
+            self.assertEqual("Authorization: Bearer …REDACTED. Next", rows.safe_text(raw, 400))
 
     def test_a_reader_keeps_a_long_header_argument_private_when_its_period_counts_toward_length(
         self,
@@ -1651,9 +1656,9 @@ class AReaderSharingCopiedCommands(unittest.TestCase):
 
     def test_a_reader_can_leave_an_incomplete_flag_in_an_unmasked_message(self) -> None:
         for flag in ("--token", "-p"):
-            text = records.mask_prose(f"Use {flag}\u200b", preserve_layout_if_unmasked=True)
+            text = redaction_prose.mask_prose(f"Use {flag}\u200b", preserve_layout_if_unmasked=True)
             self.assertEqual(f"Use {flag} ", text)
-        tagged = records.mask_prose(
+        tagged = redaction_prose.mask_prose(
             "Use --token\u200b<header> None", preserve_layout_if_unmasked=True
         )
         self.assertEqual("Use --token …REDACTED None", tagged)
@@ -1666,8 +1671,10 @@ class AReaderSharingCopiedCommands(unittest.TestCase):
         ):
             words = ["env", "/bin/echo", "--", raw]
             value = "dTpw" if "Basic" in raw else "SynthQ1w2e3r4"
-            self.assertNotIn(value, " ".join(records.mask_words(words)))
-            self.assertNotIn(value, records.scrub_values(value, records.masked_values(words)))
+            self.assertNotIn(value, " ".join(redaction_words.mask_words(words)))
+            self.assertNotIn(
+                value, records.scrub_values(value, redaction_words.masked_values(words))
+            )
 
     def test_a_reader_can_stop_after_a_header_name_or_short_password_flag(self) -> None:
         for words in (
@@ -1676,31 +1683,33 @@ class AReaderSharingCopiedCommands(unittest.TestCase):
             ["cmd", "-p"],
             ["see", "Authorization:", "why?", "Read", "this."],
         ):
-            self.assertEqual(words, records.mask_words(words))
-            self.assertEqual([], records.masked_values(words))
+            self.assertEqual(words, redaction_words.mask_words(words))
+            self.assertEqual([], redaction_words.masked_values(words))
 
     def test_a_reader_can_still_name_a_pytest_plugin_or_pass_an_empty_option(self) -> None:
         words = ["pytest", "-p", "no:cacheprovider"]
-        self.assertEqual(words, records.mask_words(words, pytest=True))
+        self.assertEqual(words, redaction_words.mask_words(words, pytest=True))
         words = ["cmd", "--token=", ",", "next"]
-        self.assertEqual(words, records.mask_words(words))
+        self.assertEqual(words, redaction_words.mask_words(words))
         self.assertEqual(
-            ["cmd", "…REDACTED", "next"], records.mask_words(["cmd", "--token\x01winter", "next"])
+            ["cmd", "…REDACTED", "next"],
+            redaction_words.mask_words(["cmd", "--token\x01winter", "next"]),
         )
-        self.assertEqual("Use -p…REDACTED next", records.mask_prose("Use -p= next"))
-        self.assertEqual(["winter"], records.masked_values(["cmd", "-p", "winter"]))
-        self.assertEqual(["winter"], records.masked_values(["cmd", "--token=winter"]))
+        self.assertEqual("Use -p…REDACTED next", redaction_prose.mask_prose("Use -p= next"))
+        self.assertEqual(["winter"], redaction_words.masked_values(["cmd", "-p", "winter"]))
+        self.assertEqual(["winter"], redaction_words.masked_values(["cmd", "--token=winter"]))
         # Check before masked_values discards empty aliases.
-        self.assertEqual([], records._mask_words(["cmd", "--token\x01", "winter"])[1])
+        self.assertEqual([], redaction_words._mask_words(["cmd", "--token\x01", "winter"])[1])
         self.assertEqual(
-            ["--token\x01", "winter"], records.masked_values(["cmd", "--token\x01", "winter"])
+            ["--token\x01", "winter"],
+            redaction_words.masked_values(["cmd", "--token\x01", "winter"]),
         )
 
     def test_a_reader_can_keep_a_quoted_value_private_in_the_model_and_echo(self) -> None:
         for raw in ('Use -p\u200b"first second" next', 'Use -p=\u200b"first second" next'):
-            self.assertNotIn("second", records.mask_prose(raw))
+            self.assertNotIn("second", redaction_prose.mask_prose(raw))
         words = ["echo", "see Authorization: Custom\n'SynthQ1w2e3r4.'"]
-        self.assertIn("SynthQ1w2e3r4", records.masked_values(words))
+        self.assertIn("SynthQ1w2e3r4", redaction_words.masked_values(words))
 
     def test_a_reader_keeps_a_value_private_before_a_single_unfinished_word_after_a_page_break(
         self,
@@ -1710,13 +1719,13 @@ class AReaderSharingCopiedCommands(unittest.TestCase):
                 self.check_private(f"Authorization: \u0392asic{gap}{value} next", value)
                 self.check_private(f"see Authorization: \u0392asic{gap}{value} next", value)
             raw = f"Authorization: \u0392asic{gap}winter next{gap}Other text"
-            self.assertNotIn("winter", records.redact_secrets(raw))
+            self.assertNotIn("winter", rows.redact_secrets(raw))
             for sentence in ("Winter arrives.", "winter is here"):
                 raw = f"see Authorization: \u0392asic{gap}{sentence}"
                 self.check_readable(raw)
-                self.assertTrue(records.safe_text(raw, 400).endswith(sentence))
+                self.assertTrue(rows.safe_text(raw, 400).endswith(sentence))
                 self.assertTrue(direction_review(raw, 400)[0].endswith(sentence))
-                self.assertEqual(raw.split(), records.mask_words(raw.split()))
+                self.assertEqual(raw.split(), redaction_words.mask_words(raw.split()))
         for gap in ("\r", "\n"):
             self.check_readable(f"Authorization: \u0392asic{gap}Next sentence")
 
@@ -1732,16 +1741,17 @@ class AReaderSharingCopiedCommands(unittest.TestCase):
     def test_a_reader_sees_the_flag_name_and_no_value_after_an_intervening_tag(self) -> None:
         for join in ("\u202e", "\u200c", "\u200b"):
             self.assertEqual(
-                "Use --token …REDACTED next", records.mask_prose(f"Use --token{join}winter next")
+                "Use --token …REDACTED next",
+                redaction_prose.mask_prose(f"Use --token{join}winter next"),
             )
             self.check_private(f"Use --token{join}<header> SynthQ1w2e3r4 next", "SynthQ1w2e3r4")
             self.check_private(f"Use --token{join}<header> 'SynthQ1w2e3r4' next", "SynthQ1w2e3r4")
             for tail in ("", " next"):
                 raw = f"Use --token{join}<SynthQ1w2e3r4>{tail}"
-                self.assertNotIn("SynthQ1w2e3r4", records.redact_secrets(raw))
+                self.assertNotIn("SynthQ1w2e3r4", rows.redact_secrets(raw))
         self.assertEqual(
             "Use --password ,…REDACTED next",
-            records.redact_secrets("Use --password ,<header> next"),
+            rows.redact_secrets("Use --password ,<header> next"),
         )
 
     def test_a_reader_can_paste_long_flags_joined_by_invisible_characters(self) -> None:
@@ -1777,7 +1787,7 @@ class AReaderSharingCopiedCommands(unittest.TestCase):
                 self.check_private(f"Authorization:{middle}ab12 next", "ab12")
             self.check_private(f"Authorization: Basic{gap}dXNlcjpwYXNz next", "dXNlcjpwYXNz")
             raw = f"Authorization: \u0392asic{gap}Read 2 files."
-            for shown in (records.safe_text(raw, 400), direction_review(raw, 400)[0]):
+            for shown in (rows.safe_text(raw, 400), direction_review(raw, 400)[0]):
                 self.assertTrue(shown.endswith("Read 2 files."), shown)
 
     def test_a_reader_can_quote_a_wrapped_header_in_a_sentence_without_an_echo(self) -> None:
@@ -1800,15 +1810,17 @@ class AReaderSharingCopiedCommands(unittest.TestCase):
             for tail in ([], ["next"]):
                 words = ["cmd", f"--token{join}<{value}>", *tail]
                 with self.subTest(words=words):
-                    echo = records.scrub_values(f"echo <{value}>", records.masked_values(words))
+                    echo = records.scrub_values(
+                        f"echo <{value}>", redaction_words.masked_values(words)
+                    )
                     self.assertEqual("echo …REDACTED", echo)
         for raw in (value, f"'{value}'"):
             words = ["curl", "-H", "Authorization:", "Custom", raw]
-            self.assertEqual(1, records.masked_values(words).count(value))
+            self.assertEqual(1, redaction_words.masked_values(words).count(value))
         for ending in ("'.", ".'"):
             header = f"Authorization: Custom\n'{value}{ending}"
             for args in ([header], header.split()):
-                values = records.masked_values(["curl", "-H", *args])
+                values = redaction_words.masked_values(["curl", "-H", *args])
                 for suffix in ("", "."):
                     with self.subTest(args=args, suffix=suffix):
                         echo = records.scrub_values(f"echo {value}{suffix}", values)
@@ -1835,8 +1847,8 @@ class AReaderSharingCopiedCommands(unittest.TestCase):
             "see Authorization: Basic\nRead 2 files.",
         ):
             words = ["cmd", *raw.split()]
-            self.assertEqual(words, records.mask_words(words))
-            self.assertEqual([], records.masked_values(words))
+            self.assertEqual(words, redaction_words.mask_words(words))
+            self.assertEqual([], redaction_words.masked_values(words))
             self.check_readable(raw)
 
     def test_a_reader_keeps_values_after_a_non_ascii_scheme_private_across_breaks(self) -> None:
@@ -1851,10 +1863,10 @@ class AReaderSharingCopiedCommands(unittest.TestCase):
                 sentence = start + " change this."
                 raw = f"Authorization: {scheme}\n{sentence}"
                 for shown in (
-                    records.redact_secrets(raw),
-                    records.redact_clip(raw, 400),
-                    records.safe_text(raw, 400),
-                    records.mask_prose(raw),
+                    rows.redact_secrets(raw),
+                    rows.redact_clip(raw, 400),
+                    rows.safe_text(raw, 400),
+                    redaction_prose.mask_prose(raw),
                     direction_review(raw, 400)[0],
                     project_context._scrubbed_tail(raw, []),
                 ):
@@ -1867,11 +1879,11 @@ class AReaderSharingCopiedCommands(unittest.TestCase):
             row = f"Authorization: …REDACTED {sentence}"
             with self.subTest(sentence=sentence):
                 self.check_readable(raw)
-                self.assertEqual(raw.replace("\n", " "), records.mask_prose(raw))
-                self.assertEqual(row, records.safe_text(raw, 400))
+                self.assertEqual(raw.replace("\n", " "), redaction_prose.mask_prose(raw))
+                self.assertEqual(row, rows.safe_text(raw, 400))
                 self.assertEqual(row, direction_review(raw, 400)[0])
                 self.assertNotIn(
-                    sentence.split()[0], records.mask_words(["curl", "-H", *raw.split()])
+                    sentence.split()[0], redaction_words.mask_words(["curl", "-H", *raw.split()])
                 )
 
     def test_a_reader_keeps_the_subject_of_instructions_and_status_updates(self) -> None:
@@ -1896,27 +1908,29 @@ class AReaderSharingCopiedCommands(unittest.TestCase):
             with self.subTest(raw=raw):
                 self.check_readable(raw)
                 flat = raw.replace("\n", " ")
-                self.assertEqual(flat, records.mask_prose(raw))
+                self.assertEqual(flat, redaction_prose.mask_prose(raw))
                 row = flat if subject.isalpha() else flat.replace(subject, "…REDACTED")
-                self.assertEqual(row, records.safe_text(raw, 400))
+                self.assertEqual(row, rows.safe_text(raw, 400))
                 self.assertEqual(row, direction_review(raw, 400)[0])
                 prefix = ["curl", "-H", "Authorization:"]
                 words = [*prefix, scheme, subject, *rest]
-                self.assertEqual([*prefix, "…REDACTED", subject, *rest], records.mask_words(words))
                 self.assertEqual(
-                    subject, records.scrub_values(subject, records.masked_values(words))
+                    [*prefix, "…REDACTED", subject, *rest], redaction_words.mask_words(words)
+                )
+                self.assertEqual(
+                    subject, records.scrub_values(subject, redaction_words.masked_values(words))
                 )
 
     def test_a_reader_keeps_the_encoding_in_a_status_line(self) -> None:
         raw = "Authorization: UTF-8\nBase64 encoding is required."
         self.assertEqual(
-            "Authorization: …REDACTED\nBase64 encoding is required.", records.redact_secrets(raw)
+            "Authorization: …REDACTED\nBase64 encoding is required.", rows.redact_secrets(raw)
         )
         self.assertEqual(
-            "Authorization: …REDACTED Base64 encoding is required.", records.mask_prose(raw)
+            "Authorization: …REDACTED Base64 encoding is required.", redaction_prose.mask_prose(raw)
         )
         words = ["curl", "-H", *raw.split()]
-        self.assertEqual("Base64", records.mask_words(words)[4])
+        self.assertEqual("Base64", redaction_words.mask_words(words)[4])
 
     def test_a_reader_keeps_ambiguous_header_arguments_private(self) -> None:
         for text, value in (
@@ -1963,9 +1977,9 @@ class AReaderSharingCopiedCommands(unittest.TestCase):
         prefix = ["curl", "-H", "Authorization:", "Digest"]
         for scheme in ('"Digest"', "%44igest"):
             words = [*prefix[:-1], scheme, "realm=staging,", 'x-field="SynthOther"']
-            self.assertEqual("realm=…REDACTED", records.mask_words(words)[4])
+            self.assertEqual("realm=…REDACTED", redaction_words.mask_words(words)[4])
         unfinished = [*prefix[:-1], '"Digest"', "realm"]
-        self.assertEqual("…REDACTED", records.mask_words(unfinished)[4])
+        self.assertEqual("…REDACTED", redaction_words.mask_words(unfinished)[4])
         for field in (
             "realm=staging",
             "uri=/health",
@@ -1978,13 +1992,15 @@ class AReaderSharingCopiedCommands(unittest.TestCase):
             name, _, value = field.partition("=")
             words = [*prefix, field + ",", 'x-field="SynthOther"']
             with self.subTest(field=field):
-                shown = records.mask_words(words)
+                shown = redaction_words.mask_words(words)
                 if name != "username":
                     self.assertEqual([*prefix, name + "=…REDACTED", "…REDACTED"], shown)
                 public = value.strip('"')
                 self.assertEqual(
                     public + " …REDACTED",
-                    records.scrub_values(public + " SynthOther", records.masked_values(words)),
+                    records.scrub_values(
+                        public + " SynthOther", redaction_words.masked_values(words)
+                    ),
                 )
         command = "curl -H Authorization: Digest realm=staging, nonce=SynthNonce"
         call = project_context._ShellCall(0.0, "/w", {"command": command})
@@ -2006,22 +2022,24 @@ class AReaderSharingCopiedCommands(unittest.TestCase):
     def test_a_reader_can_stop_typing_a_command_after_the_scheme(self) -> None:
         for scheme in ("Basic", "Bearer"):
             words = ["curl", "-H", "Authorization:", scheme]
-            self.assertEqual(words, records.mask_words(words))
-            self.assertEqual([], records.masked_values(words))
+            self.assertEqual(words, redaction_words.mask_words(words))
+            self.assertEqual([], redaction_words.masked_values(words))
 
     def test_a_reader_keeps_short_versions_after_an_unfamiliar_scheme(self) -> None:
         for version in ("v2", "ab1"):
             raw = f"Authorization: Custom\n{version} next"
             self.check_readable(raw)
             words = ["curl", "-H", *raw.split()]
-            self.assertEqual(version, records.mask_words(words)[4])
-            self.assertEqual(version, records.scrub_values(version, records.masked_values(words)))
+            self.assertEqual(version, redaction_words.mask_words(words)[4])
+            self.assertEqual(
+                version, records.scrub_values(version, redaction_words.masked_values(words))
+            )
 
     def test_a_reader_can_copy_a_scheme_with_punctuation_or_end_a_value_with_a_comma(self) -> None:
         self.check_private("Authorization:\nX+Custom ab12 next", "ab12")
         self.check_private("Authorization:\nCustom ab12, next", "ab12")
         words = ["curl", "-H", "Authorization:", "Read", "GitHub,", "documentation"]
-        self.assertEqual("…REDACTED", records.mask_words(words)[4])
+        self.assertEqual("…REDACTED", redaction_words.mask_words(words)[4])
 
     def test_a_reader_keeps_long_values_private_after_an_unfamiliar_scheme(self) -> None:
         for value in ("abcdef+ghijkl", "token.12345678"):
@@ -2035,10 +2053,10 @@ class AReaderSharingCopiedCommands(unittest.TestCase):
             ):
                 expected = raw.replace(value, "…REDACTED")
                 with self.subTest(raw=raw):
-                    self.assertEqual(expected, records.redact_secrets(raw))
-                    self.assertEqual(expected, records.redact_clip(raw, 400))
+                    self.assertEqual(expected, rows.redact_secrets(raw))
+                    self.assertEqual(expected, rows.redact_clip(raw, 400))
                     self.assertEqual(expected, project_context._scrubbed_tail(raw, []))
-                    self.assertEqual(expected.replace("\n", " "), records.mask_prose(raw))
+                    self.assertEqual(expected.replace("\n", " "), redaction_prose.mask_prose(raw))
 
     def test_a_reader_keeps_a_wrapped_value_private_before_a_period(self) -> None:
         for scheme in ("Custom", "%43ustom", "Basic", "\u0392asic", "Bearer"):
@@ -2055,11 +2073,11 @@ class AReaderSharingCopiedCommands(unittest.TestCase):
             raw = f"Authorization: {scheme}\n{value}. Next"
             expected = raw.replace(value, "…REDACTED")
             for shown in (
-                records.redact_secrets(raw),
-                records.redact_clip(raw, 400),
+                rows.redact_secrets(raw),
+                rows.redact_clip(raw, 400),
                 project_context._scrubbed_tail(raw, []),
-                records.safe_text(raw, 400),
-                records.mask_prose(raw),
+                rows.safe_text(raw, 400),
+                redaction_prose.mask_prose(raw),
                 direction_review(raw, 400)[0],
             ):
                 with self.subTest(scheme=scheme, shown=shown):
@@ -2067,16 +2085,16 @@ class AReaderSharingCopiedCommands(unittest.TestCase):
 
     def test_a_reader_still_gets_the_full_mask_for_an_inline_header_value(self) -> None:
         raw = "Authorization: Bearer winter. Next"
-        self.assertEqual("Authorization: Bearer …REDACTED Next", records.redact_secrets(raw))
+        self.assertEqual("Authorization: Bearer …REDACTED Next", rows.redact_secrets(raw))
 
     def test_a_reader_sees_one_mask_when_the_entire_wrapped_value_is_a_period(self) -> None:
         raw = "Authorization: Bearer\n. Next"
-        self.assertEqual("Authorization: Bearer\n…REDACTED Next", records.redact_secrets(raw))
-        self.assertEqual("Authorization: Bearer …REDACTED Next", records.safe_text(raw, 400))
+        self.assertEqual("Authorization: Bearer\n…REDACTED Next", rows.redact_secrets(raw))
+        self.assertEqual("Authorization: Bearer …REDACTED Next", rows.safe_text(raw, 400))
 
     def test_a_reader_can_quote_digest_without_exposing_a_wrapped_token(self) -> None:
         self.check_private('Authorization:\n"Digest" SynthQ1w2e3r4', "SynthQ1w2e3r4")
-        self.assertNotIn("winter", records.redact_secrets("Authorization: Digest\n\nstatus=winter"))
+        self.assertNotIn("winter", rows.redact_secrets("Authorization: Digest\n\nstatus=winter"))
 
     def test_a_reader_can_use_a_short_mixed_case_value_after_an_unfamiliar_scheme(self) -> None:
         for value in ("aBcd", "ZzQx", "aB_cd-1234", "value%2B1234"):
@@ -2095,15 +2113,15 @@ class AReaderSharingCopiedCommands(unittest.TestCase):
 
     def test_a_reader_can_paste_repeated_flags_without_rescanning_the_same_value(self) -> None:
         raw = "--password\x01" * 64 + "SynthTail"
-        with mock.patch.object(flags, "_FLAG_BARE", wraps=records._FLAG_BARE) as scan:
-            self.assertNotIn("SynthTail", records.redact_secrets(raw))
+        with mock.patch.object(flags, "_FLAG_BARE", wraps=flags._FLAG_BARE) as scan:
+            self.assertNotIn("SynthTail", rows.redact_secrets(raw))
             self.assertLessEqual(scan.match.call_count, 2)
 
     def test_a_reader_can_paste_repeated_references_before_a_private_flag(self) -> None:
         raw = "--password\x01$" * 128 + "--password\x01SynthTail"
-        pattern = records._FLAG_BARE
-        with mock.patch.object(flags, "_FLAG_BARE", wraps=records._FLAG_BARE) as scan:
-            self.assertNotIn("SynthTail", records.redact_secrets(raw))
+        pattern = flags._FLAG_BARE
+        with mock.patch.object(flags, "_FLAG_BARE", wraps=flags._FLAG_BARE) as scan:
+            self.assertNotIn("SynthTail", rows.redact_secrets(raw))
             lengths = [
                 match.end() - match.start()
                 for call in scan.match.call_args_list
@@ -2123,7 +2141,7 @@ class AReaderSharingCopiedCommands(unittest.TestCase):
 
     def test_a_reader_can_follow_a_wrapped_header_with_a_second_header(self) -> None:
         raw = "Authorization: Basic\nAuthorization: \u0392asic\nx7Kp"
-        for shown in (records.redact_secrets(raw), records.mask_prose(raw)):
+        for shown in (rows.redact_secrets(raw), redaction_prose.mask_prose(raw)):
             self.assertNotIn("x7Kp", shown)
 
     def test_a_reader_keeps_an_inline_value_private_when_the_scheme_starts_a_line(self) -> None:
@@ -2134,7 +2152,7 @@ class AReaderSharingCopiedCommands(unittest.TestCase):
             self.check_private(f"Authorization: Basic\r\n\n{tail}", tail.split()[0])
         self.assertEqual(
             "Authorization: Basic …REDACTED next",
-            records.safe_text("Authorization: Basic\r\n\ndTpw next", 400),
+            rows.safe_text("Authorization: Basic\r\n\ndTpw next", 400),
         )
 
     def test_a_reader_can_paste_a_digest_field_with_a_hyphen(self) -> None:
@@ -2143,13 +2161,13 @@ class AReaderSharingCopiedCommands(unittest.TestCase):
     def test_a_reader_keeps_both_words_of_a_quoted_flag_private_after_a_joiner(self) -> None:
         for ending in ("' next", "\nnext"):
             raw = f"Use --password\u2060='Synthetic winter{ending}"
-            for shown in (records.mask_prose(raw), direction_review(raw, 400)[0]):
+            for shown in (redaction_prose.mask_prose(raw), direction_review(raw, 400)[0]):
                 self.assertNotIn("winter", shown)
                 self.assertIn("next", shown)
 
     def test_a_reader_can_wrap_before_an_escaped_bearer(self) -> None:
         self.check_private("Authorization:\n%42earer winter", "winter")
-        for mask in (records.redact_secrets, records.mask_prose):
+        for mask in (rows.redact_secrets, redaction_prose.mask_prose):
             self.assertIn("<token>", mask("Authorization:\n%42earer <token>"))
             self.assertNotIn("<token>", mask("Authorization:\n%42earer <to\u200bken>"))
             self.assertNotIn("tail", mask('Authorization:\n%42earer "Synthetic tail" next'))
@@ -2175,7 +2193,7 @@ class AReaderSharingCopiedCommands(unittest.TestCase):
 
     def test_a_reader_can_wrap_on_both_sides_of_digest(self) -> None:
         status = "Authorization:\nDigest\nstatus=200"
-        self.assertEqual(status, records.redact_secrets(status))
+        self.assertEqual(status, rows.redact_secrets(status))
         for params in (
             'realm="sample", response="SyntheticWord"',
             'realm="sample",response="SyntheticWord"',
@@ -2186,16 +2204,16 @@ class AReaderSharingCopiedCommands(unittest.TestCase):
     def test_a_reader_keeps_the_sentence_when_a_row_flattens_an_unfinished_header(self) -> None:
         for scheme in ("\u017fail", "\u0392eta"):
             raw = f"Authorization: {scheme}\nNext sentence follows."
-            for shown in (records.safe_text(raw, 400), direction_review(raw, 400)[0]):
+            for shown in (rows.safe_text(raw, 400), direction_review(raw, 400)[0]):
                 self.assertTrue(shown.endswith("Next sentence follows."), shown)
-                self.assertEqual(shown, records.redact_secrets(shown))
+                self.assertEqual(shown, rows.redact_secrets(shown))
 
     def test_a_reader_can_name_signature_with_an_escaped_letter(self) -> None:
         raw = "Authorization: %53ignature auth"
         for shown in (
-            records.redact_secrets(raw),
-            records.safe_text(raw, 400),
-            records.mask_prose(raw),
+            rows.redact_secrets(raw),
+            rows.safe_text(raw, 400),
+            redaction_prose.mask_prose(raw),
         ):
             self.assertEqual(raw, shown)
 
@@ -2203,13 +2221,13 @@ class AReaderSharingCopiedCommands(unittest.TestCase):
         raw = "https://example.test/" + "a%20b" * 3195
         with (
             mock.patch.object(
-                recognition, "_secret_matches", wraps=records._secret_matches
+                recognition, "_secret_matches", wraps=recognizers._secret_matches
             ) as scan,
             mock.patch.object(rows, "_secret_matches", scan),
         ):
-            self.assertEqual(raw, records.safe_text(raw, len(raw)))
+            self.assertEqual(raw, rows.safe_text(raw, len(raw)))
             scan.assert_not_called()
-        self.assertEqual("%42asic …REDACTED", records.redact_secrets("%42asic SyntheticQ1w2e3r4"))
+        self.assertEqual("%42asic …REDACTED", rows.redact_secrets("%42asic SyntheticQ1w2e3r4"))
 
     def test_a_reader_can_start_a_closed_flag_value_with_the_other_quote(self) -> None:
         for prefix, end in (("--password '\"", "'"), ("--token \"'", '"'), ("--secret='\"", "'")):
@@ -2231,7 +2249,7 @@ class AReaderSharingCopiedCommands(unittest.TestCase):
         for gap in ("\n", "\r\n", "\n\n"):
             for value in ("aBcd", "ABCD", "ZzQx", "wInter"):
                 raw = f"Authorization: \u0392asic{gap}{value} is here"
-                for shown in (records.safe_text(raw, 400), direction_review(raw, 400)[0]):
+                for shown in (rows.safe_text(raw, 400), direction_review(raw, 400)[0]):
                     with self.subTest(raw=raw, shown=shown):
                         self.assertNotIn(value, shown)
                         self.assertIn("is here", shown)
@@ -2245,24 +2263,24 @@ class AReaderSharingCopiedCommands(unittest.TestCase):
             ("\u0392asic", "syntheticlongword more text", "syntheticlongword"),
         ):
             raw = f"Authorization: {scheme}\n{tail}"
-            for shown in (records.safe_text(raw, 400), direction_review(raw, 400)[0]):
+            for shown in (rows.safe_text(raw, 400), direction_review(raw, 400)[0]):
                 self.assertNotIn(hidden, shown)
         raw = "Authorization: \u017fail\nwinter is here"
-        for shown in (records.safe_text(raw, 400), direction_review(raw, 400)[0]):
+        for shown in (rows.safe_text(raw, 400), direction_review(raw, 400)[0]):
             self.assertTrue(shown.endswith("winter is here"), shown)
 
     def test_a_reader_keeps_basic_when_a_later_word_has_an_accent(self) -> None:
         raw = "Authorization: Basic\nNext check café support."
-        for shown in (records.safe_text(raw, 400), direction_review(raw, 400)[0]):
+        for shown in (rows.safe_text(raw, 400), direction_review(raw, 400)[0]):
             self.assertEqual("Authorization: Basic Next check café support.", shown)
 
     def test_a_reader_can_read_a_wrapped_basic_tutorial_but_keeps_a_login_private(self) -> None:
         for word, tail in (("JavaScript", "tutorial"), ("dXNlcjpwYXNz", "more text")):
             raw = f"Authorization:\nBasic {word} {tail}"
             for shown in (
-                records.redact_secrets(raw),
-                records.redact_clip(raw, 400),
-                records.mask_prose(raw),
+                rows.redact_secrets(raw),
+                rows.redact_clip(raw, 400),
+                redaction_prose.mask_prose(raw),
                 direction_review(raw, 400)[0],
                 project_context._scrubbed_tail(raw, []),
             ):
@@ -2271,7 +2289,7 @@ class AReaderSharingCopiedCommands(unittest.TestCase):
                     self.assertEqual(word == "JavaScript", word in shown)
         self.assertEqual(
             "Authorization: Basic JavaScript tutorial",
-            records.safe_text("Authorization:\nBasic JavaScript tutorial", 400),
+            rows.safe_text("Authorization:\nBasic JavaScript tutorial", 400),
         )
 
     def test_a_reader_keeps_a_short_login_after_a_quoted_wrapped_basic_private(self) -> None:
@@ -2279,8 +2297,8 @@ class AReaderSharingCopiedCommands(unittest.TestCase):
 
     def check_readable(self, raw: str) -> None:
         for shown in (
-            records.redact_secrets(raw),
-            records.redact_clip(raw, 400),
+            rows.redact_secrets(raw),
+            rows.redact_clip(raw, 400),
             project_context._scrubbed_tail(raw, []),
         ):
             with self.subTest(raw=raw, shown=shown):
@@ -2298,9 +2316,9 @@ class AReaderSharingCopiedCommands(unittest.TestCase):
             prefix = "Authorization:\nDigest" + gap
             self.check_private(prefix + 'opaque="SynthWordAbc"', "SynthWordAbc")
             self.check_private(prefix + 'qop=auth, nc=00000001, cnonce="SynthNonce"', "SynthNonce")
-            self.assertNotIn("qop=auth", records.redact_secrets(prefix + "qop=auth, nc=00000001"))
-            self.assertNotIn("SynthWord", records.redact_secrets(prefix + "x=1, opaque=SynthWord"))
-        self.assertNotIn("count=3", records.redact_secrets("Authorization: Digest\r\ncount=3"))
+            self.assertNotIn("qop=auth", rows.redact_secrets(prefix + "qop=auth, nc=00000001"))
+            self.assertNotIn("SynthWord", rows.redact_secrets(prefix + "x=1, opaque=SynthWord"))
+        self.assertNotIn("count=3", rows.redact_secrets("Authorization: Digest\r\ncount=3"))
 
     def test_a_reader_sees_digest_status_in_output_without_the_nonce_or_response(self) -> None:
         words = [
@@ -2314,7 +2332,7 @@ class AReaderSharingCopiedCommands(unittest.TestCase):
             'cnonce="SynthNonce",',
             'response="SynthResponse"',
         ]
-        values = records.masked_values(words)
+        values = redaction_words.masked_values(words)
         self.assertIn("SynthNonce", values)
         self.assertIn("SynthResponse", values)
         self.assertNotIn("auth", values)
@@ -2327,9 +2345,9 @@ class AReaderSharingCopiedCommands(unittest.TestCase):
     def test_a_reader_keeps_an_encoded_bearer_placeholder_in_a_command_and_echo(self) -> None:
         for scheme in ("Bearer", "%22Bearer%22"):
             words = ["curl", "-H", f"Authorization%3A%20{scheme}%20%3Ctoken%3E"]
-            self.assertEqual(words, records.mask_words(words))
+            self.assertEqual(words, redaction_words.mask_words(words))
             echo = "echo %3Ctoken%3E"
-            self.assertEqual(echo, records.scrub_values(echo, records.masked_values(words)))
+            self.assertEqual(echo, records.scrub_values(echo, redaction_words.masked_values(words)))
 
     def test_a_reader_keeps_a_quoted_encoded_basic_value_private_before_more_text(self) -> None:
         for mark, value in (("%27", "S3cr3tValue"), ("%22", "SynthQ1w2e3r4")):
@@ -2339,7 +2357,7 @@ class AReaderSharingCopiedCommands(unittest.TestCase):
     def test_a_reader_keeps_a_quoted_none_example_after_a_password_flag(self) -> None:
         raw = """Use --password '"None"' next"""
         self.check_readable(raw)
-        self.assertEqual(raw, records.safe_text(raw, 400))
+        self.assertEqual(raw, rows.safe_text(raw, 400))
 
     def test_a_reader_keeps_a_quoted_password_private_after_a_control(self) -> None:
         self.check_private("Use --password\x00'winter' next", "winter")
@@ -2348,9 +2366,9 @@ class AReaderSharingCopiedCommands(unittest.TestCase):
     def test_a_reader_can_name_a_file_after_an_unfamiliar_wrapped_scheme(self) -> None:
         raw = "Authorization:\nCustom file.txt"
         self.check_readable(raw)
-        self.assertIn("file.txt", records.mask_prose(raw))
+        self.assertIn("file.txt", redaction_prose.mask_prose(raw))
 
     def test_a_reader_sees_no_wrapped_padding_after_an_encoded_quoted_basic_value(self) -> None:
         prefix = "Authorization%3A%20%22Basic%22%20"
         raw = prefix + "QWJjREVGZ2hpams%3D\n%3D next"
-        self.assertEqual(prefix + records.SECRET_MARKER + " next", records.redact_secrets(raw))
+        self.assertEqual(prefix + patterns.SECRET_MARKER + " next", rows.redact_secrets(raw))

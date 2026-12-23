@@ -364,7 +364,7 @@ The reason the ban became an allowlist is that it was stricter than the product 
 asymmetry was doing no work. The dashboard already publishes prompt text. Published text below owns
 the enumeration, and the carriers that reach the page raw are these eleven: `title`, `last_prompt`, `state_detail`,
 `project`, `project_key`, `project_name`, `worktree`, `tasks[].subject`, `tasks[].activeForm`, `subagents[].name` and
-`subagents[].parent`. More reaches the page through `records.safe_text`, including the observer's
+`subagents[].parent`. More reaches the page through `rows.safe_text`, including the observer's
 derived goal and Codex's `title`, which is a prompt because Codex writes no generated title. And
 `GET /api/observe` already writes prompt-derived text to disk as a sidecar under
 `~/.compass/observer/`, redacted on the way in and written owner-only. Prompt
@@ -376,7 +376,7 @@ A field carrying prompt-derived text may be kept only when every one of these ho
 1. it is named in the allowlist below, on its own line, with the feature that needs it;
 2. it is already published on the live board, so the one rule above, that the store holds nothing the
    live snapshot does not already serve, still holds unchanged;
-3. it has passed `records.redact_secrets`, through `safe_text` or `redact_clip`, **before** it is
+3. it has passed `rows.redact_secrets`, through `safe_text` or `redact_clip`, **before** it is
    bounded and never after, the order Published text requires and for the reason given there;
 4. it is bounded to a cap this section states;
 5. it lives inside the retention window, the size cap, `--no-history` and `--forget` described
@@ -394,7 +394,7 @@ The allowlist, one line per field:
 
 - `annotation_goal`, for the outcome baseline DEC-15b admits. What the reader typed one session
   should achieve, at most 1,000 characters as the annotation store bounds it and at most 256 as this
-  store does, which keeps a longer goal's opening. Published on every row, redacted by `records.safe_text` inside
+  store does, which keeps a longer goal's opening. Published on every row, redacted by `rows.safe_text` inside
   `annotations.annotate` before either bound is applied, and kept so the words a reading was read
   against reopen after a restart and after the live row leaves the board.
 - `annotation_line_1`, the first line of the expected outcome: one thing the reader typed the
@@ -415,7 +415,7 @@ an explicitly adopted latest or first prompt as `annotation_goal`, and, since th
 2026-10-01 ([amended](../design-reading-a-session.md#amended-2026-10-01-up-to-five-of-your-prompts-may-be-chosen)),
 one of up to five of the reader's own prompts chosen from the observed record, under the closed
 source token `chosen-prompt`. The five are published as `prompt_choices` on the focused project
-context only, each redacted by `records.safe_text` before it is bounded to the goal's 1,000 characters,
+context only, each redacted by `rows.safe_text` before it is bounded to the goal's 1,000 characters,
 and they are neither stored nor admitted here: no history field holds the list, and only the one
 the reader adopts is kept, as `annotation_goal`. A choice is resolved again on the server by its
 fact id, and refused unless its displayed text and time still match an offered source; a copied
@@ -659,7 +659,7 @@ tool Compass owns rather than one it observed, and The ask lane states its bound
 - `claude_data.input_summary` reads two fields of two Claude tools. `ExitPlanMode` carries `plan`,
   and what is kept is its first usable line, which is the plan's own title in practice.
   `AskUserQuestion` carries `questions`, and what is kept is each item's `question`. Both go through
-  `records.safe_text` and are bounded at `config.input_summary_cap_chars`, 160 characters. The pair
+  `rows.safe_text` and are bounded at `config.input_summary_cap_chars`, 160 characters. The pair
   of tool names is `claude_data.INPUT_TOOLS`, and a tool absent from it and from
   `claude_data.WRITE_TOOLS` below has its input read by nothing.
 - `claude_data._written_files` reads one field of the four Claude write tools in
@@ -676,7 +676,7 @@ tool Compass owns rather than one it observed, and The ask lane states its bound
 - `transcripts.codex_plan` reads Codex's `update_plan` payload, in both shapes Codex writes: the
   `arguments` of a `function_call` and the `input` of a `custom_tool_call`. What is kept is the plan
   steps and their statuses, bounded at `transcripts.CODEX_PLAN_MAX_STEPS` steps, 64, with each
-  step's text through `records.safe_text` and bounded at `transcripts.CODEX_PLAN_STEP_CAP_CHARS`,
+  step's text through `rows.safe_text` and bounded at `transcripts.CODEX_PLAN_STEP_CAP_CHARS`,
   160 characters. Codex caps its own plan well below both, and the record is untrusted input, so the
   bound is against a malformed one rather than against ordinary use.
 
@@ -860,7 +860,7 @@ Transcripts keep prompts verbatim, including pasted keys. In `aggregate`'s two t
 the carriers that reach the page raw are these eleven: `title`, `last_prompt`, `state_detail`,
 `project`, `project_key`, `project_name`, `worktree`, `tasks[].subject`, `tasks[].activeForm`, `subagents[].name` and
 `subagents[].parent`. The same sweep checks the instruction line's `text`.
-Other prompts reach the page through `records.safe_text`. These include the observer's derived goal,
+Other prompts reach the page through `rows.safe_text`. These include the observer's derived goal,
 ask questions and options, Codex titles (Codex uses a prompt as the title), and focused project
 context's `prompt_choices[].text` (up to five reader prompts of 1,000 characters each, 240 before
 2026-10-27). Since 2026-10-03 that path also covers the first sentence of each agent message,
@@ -913,8 +913,8 @@ of hexadecimal digits in either case and hyphens) are masked too, including in e
 assignments. Their kind stays visible as `sk-lf-…REDACTED` or
 `pk-lf-…REDACTED`.
 
-`records.redact_secrets` runs through `records.safe_text` for most published strings,
-`records.redact_clip` for the other nine collectors' hand-built `title` and `last_prompt`,
+`rows.redact_secrets` runs through `rows.safe_text` for most published strings,
+`rows.redact_clip` for the other nine collectors' hand-built `title` and `last_prompt`,
 and the `aggregate` row sweep. Ask answers index agent-written options.
 
 Prefix checks also cover Hugging Face, PyPI, Docker Hub, Google OAuth, Stripe signing,

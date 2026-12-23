@@ -102,7 +102,7 @@ The bounds, all of which hold together:
   changes, because there is no new token. A future feature that wanted to call a vendor API
   directly would be a different decision needing its own endpoint entry there.
 - Builders mask recognized credentials before clipping. In tests, Codex and Claude calls
-  (including prepared Claude calls) fail if `records.redact_secrets` changes the prompt or
+  (including prepared Claude calls) fail if `rows.redact_secrets` changes the prompt or
   Claude system text. Production sends the sized bytes without another pass.
 - One bounded question. The generated prompt has a byte cap and the subprocess has a timeout.
   Codex is invoked ephemerally with user configuration and rules ignored, in a read-only sandbox.
@@ -375,7 +375,7 @@ rather than reusing the observer's.
 The evidence includes the reader's own messages in the session's record, and since 2026-10-01 each
 is sent whole rather than as its first sentence where the prompt has room (the newest first,
 within half the prompt; the rest go by their first sentence): collapsed to one line, redacted by
-`records.safe_text`, and cut at 1,000 characters (`project_context.READER_WORDS_CAP_CHARS`, held
+`rows.safe_text`, and cut at 1,000 characters (`project_context.READER_WORDS_CAP_CHARS`, held
 again by the ledger's `reading.LEDGER_WORDS_CAP_CHARS`), inside the press's prompt bound (below). That
 sends more of what the reader typed than the first sentence did, including any private prose in a
 later sentence that redaction does not recognize. The owner accepted that, because a first sentence
@@ -416,7 +416,7 @@ The earlier 1,000-character limits below still describe shared fields and other 
 Since 2026-10-21 the reader's own messages include two Claude Code records that carry no user turn: a
 message the reader sent while the agent worked, and the reader's answer to the agent's multiple-choice
 question ([the amendment](../design-reading-a-session.md#amended-2026-10-21-a-message-sent-mid-turn-and-an-answer-to-the-agents-question-are-the-readers-words)).
-Both are sent as any other reader message is: whole, redacted by `records.safe_text`, at most 1,000
+Both are sent as any other reader message is: whole, redacted by `rows.safe_text`, at most 1,000
 characters, inside the press's prompt bound, and never stored or published. An answer is its
 question's one-word `header` (the agent's label), the answer and any note the reader attached. The
 question's text and every option's preview, which are the agent's words, are not read as the
@@ -483,7 +483,7 @@ owner's ruling that what the agent says is evidence
 On a Claude Code session each top-level assistant text message in the bounded transcript tail is
 an entry of its own; sidechain and meta records, thinking and tool call blocks, and the CLI's own
 `<synthetic>` records are not. Its first sentence is the entry's title, and the whole message,
-masked as raw prose before it is collapsed to one line, then redacted by `records.safe_text` and
+masked as raw prose before it is collapsed to one line, then redacted by `rows.safe_text` and
 cut at 1,000 characters (`project_context.AGENT_WORDS_CAP_CHARS`), replaces the title inside a quarter of the
 prompt bound (`reading.AGENT_WORDS_SHARE_DIVISOR`), newest first, after the reader's own messages have had
 their half. Amended 2026-10-04 by the owner: additional selected agent excerpts may use room left

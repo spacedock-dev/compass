@@ -35,7 +35,6 @@ from compass_runtime import (
     project_context,
     reading_policy,
     reading_route,
-    records,
 )
 from compass_runtime import annotations as annotation_store
 from compass_runtime import io as runtime_io
@@ -43,6 +42,7 @@ from compass_runtime import reading as runtime_reading
 from compass_runtime import reading_jobs as runtime_reading_jobs
 from compass_runtime import sessions as runtime_sessions
 from compass_runtime.config import build_runtime_config
+from compass_runtime.redaction import patterns
 from compass_runtime.state import build_runtime_state
 
 from .support import make_runtime, make_server, serve_until_closed
@@ -943,7 +943,7 @@ class DirectionReviewTest(unittest.TestCase):
         raw = "Before --_authToken\u00a0--passphrase\u00a0Authorization: "
         shown = annotation_store.direction_review(raw + value + " - after", 240)[0]
         self.assertTrue(shown.startswith("Before") and shown.endswith("after"))
-        self.assertTrue(records.SECRET_MARKER in shown and value not in shown)
+        self.assertTrue(patterns.SECRET_MARKER in shown and value not in shown)
 
     def test_the_review_text_is_whole_one_line_redacted_and_says_whether_it_fits(self) -> None:
         text, clipped, fits = annotation_store.direction_review(LONG, 240)
@@ -1002,7 +1002,7 @@ class DirectionReviewMaskingTest(unittest.TestCase):
                     lead + "redis-cli -a " + value, 240
                 )
                 self.assertNotIn(value, text)
-                self.assertIn(records.SECRET_MARKER, text)
+                self.assertIn(patterns.SECRET_MARKER, text)
                 self.assertEqual((False, True), (clipped, fits))
 
     def test_each_named_form_is_masked_after_the_first_sentence(self) -> None:
@@ -1023,7 +1023,7 @@ class DirectionReviewMaskingTest(unittest.TestCase):
                 text = self._review(form)
                 self.assertNotIn(self.SECRET, text)
                 self.assertNotIn("two@", text)
-                self.assertIn(records.SECRET_MARKER, text)
+                self.assertIn(patterns.SECRET_MARKER, text)
 
     def test_the_verifiers_edge_forms_are_masked(self) -> None:
         forms = {
@@ -1071,7 +1071,7 @@ class DirectionReviewMaskingTest(unittest.TestCase):
         text = self._review("AKIAIOSFODNN7\nEXAMPLE")
         self.assertNotIn("AKIAIOSFODNN7", text)
         self.assertNotIn("EXAMPLE", text)
-        self.assertIn(records.SECRET_MARKER, text)
+        self.assertIn(patterns.SECRET_MARKER, text)
 
 
 class _ClaudeSession(unittest.TestCase):

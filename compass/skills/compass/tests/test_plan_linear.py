@@ -15,7 +15,6 @@ from typing import Any, ClassVar
 from unittest import mock
 from uuid import UUID
 
-from compass_runtime import records
 from compass_runtime.plan import (
     grammar,
     model,
@@ -25,6 +24,7 @@ from compass_runtime.plan import (
     tracker_refresh,
     tracker_source,
 )
+from compass_runtime.redaction import patterns
 
 FIXTURES = Path(__file__).with_name("fixtures") / "plan" / "linear"
 
@@ -1515,7 +1515,7 @@ class LinearTrackerTest(unittest.TestCase):
         plan = model.PlanModel(data.goals, (), (), (), (), data.lanes, (), (), None)
         payload = publish._project(plan, {})
         self.assertIn("field.example.test", payload["goals"][0]["title"])
-        self.assertIn(records.SECRET_MARKER, payload["lanes"][0]["title"])
+        self.assertIn(patterns.SECRET_MARKER, payload["lanes"][0]["title"])
         # The issue's link is rebuilt from its key: the tracker's own URL and title slug stay out.
         self.assertEqual("https://linear.app/orchard-labs/issue/ORC-3", payload["lanes"][0]["link"])
         wire = json.dumps(payload).replace(payload["lanes"][0]["link"], "")

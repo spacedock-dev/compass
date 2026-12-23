@@ -9,6 +9,8 @@ import unittest
 from urllib.parse import quote
 
 from compass_runtime import records
+from compass_runtime.redaction import patterns, rows
+from compass_runtime.redaction import words as redaction_words
 
 from .redaction_surfaces import render_text
 
@@ -35,13 +37,13 @@ class RequestFileTest(unittest.TestCase):
             source = lead + raw + tail
             shown = render_text(source, 4096)
             for j, words in enumerate(([source], source.split())):
-                shown[f"words{j}"] = " ".join(records.mask_words(words))
-                known = records.masked_values(words)
+                shown[f"words{j}"] = " ".join(redaction_words.mask_words(words))
+                known = redaction_words.masked_values(words)
                 for k, value in enumerate(values):
                     shown[f"echo{j}.{k}"] = records.scrub_values("echo " + value, known)
             for surface, text in shown.items():
                 with self.subTest(position=i, surface=surface):
-                    self.assertTrue(records.SECRET_MARKER in text)
+                    self.assertTrue(patterns.SECRET_MARKER in text)
                     for value in values:
                         self.assertFalse(
                             any(value[i : i + 6] in text for i in range(len(value) - 5))
@@ -92,7 +94,7 @@ class RequestFileTest(unittest.TestCase):
                 self.check(prefix + "sid=" + FIRST, (FIRST,), "sid=")
         for boundary in (";", "&", "|", "\n"):
             raw = "curl x" + boundary + " git switch -b topic=" + FIRST
-            self.assertTrue(FIRST in records.redact_secrets(raw))
+            self.assertTrue(FIRST in rows.redact_secrets(raw))
 
     def test_readers_see_cookie_and_header_dictionary_keys(self) -> None:
         for i, raw in enumerate(
@@ -124,7 +126,7 @@ class RequestFileTest(unittest.TestCase):
     def test_readers_keep_the_word_after_an_escaped_key_beside_a_webhook(self) -> None:
         for label in ("https://discord.com", "https://hooks.slack.com", "curl"):
             words = ["curl", "-H", "X-Api-Key:", "%42asic", "then", label]
-            self.assertEqual(records.mask_words(words)[4], "then")
+            self.assertEqual(redaction_words.mask_words(words)[4], "then")
         self.check("https://hooks.slack.com%3A443/services/T/B/" + FIRST, (FIRST,), separate=True)
         self.check("%2D" + BEGIN[1:] + " " + FIRST, (FIRST,), separate=True)
         self.check(quote(BEGIN) + "%0A" + FIRST + "%0A" + quote(END), (FIRST,), separate=True)
@@ -244,8 +246,8 @@ class RequestFileTest(unittest.TestCase):
         raw = "Set-Cookie: !id=" + FIRST + "; " + attrs
         for key in ("page", "clip", "row", "output"):
             self.assertTrue(attrs in render_text(raw, 4096)[key])
-        self.assertFalse(FIRST in records.redact_clip(raw, raw.index(FIRST) + 3))
-        self.assertTrue(records.SECRET_MARKER in records.redact_clip(raw, raw.index(FIRST) + 3))
+        self.assertFalse(FIRST in rows.redact_clip(raw, raw.index(FIRST) + 3))
+        self.assertTrue(patterns.SECRET_MARKER in rows.redact_clip(raw, raw.index(FIRST) + 3))
 
     def test_readers_do_not_see_a_decoded_echo_or_a_short_key_line(self) -> None:
         value = FIRST + '"' + LAST
@@ -265,13 +267,13 @@ class RequestFileTest(unittest.TestCase):
             "headers={'X-Api-Key': '" + FIRST + "', 'X-Other': '" + LAST + "'}",
             "Endpoint=west;ACCOUNTKEY=" + FIRST + ";Other=" + LAST,
         ):
-            self.assertFalse(LAST in records.mask_words([raw])[0])
+            self.assertFalse(LAST in redaction_words.mask_words([raw])[0])
         for raw in (
             '{"foreignKey": "' + FIRST + '"}',
             "attributes={'theme': '" + FIRST + "'}",
             "https://hooks.slack.com.example:443/services/T/B/" + FIRST,
         ):
-            self.assertTrue(records.redact_secrets(raw) == raw)
+            self.assertTrue(rows.redact_secrets(raw) == raw)
 
     def test_readers_keep_public_context_on_both_sides_of_a_key(self) -> None:
         for style in ("|", ">-"):
@@ -286,8 +288,8 @@ class RequestFileTest(unittest.TestCase):
                 "server",
             )
         raw = "client-key-data: | " + FIRST + " Last paragraph."
-        self.assertTrue("Last paragraph." in records.redact_secrets(raw))
-        self.assertTrue("Example" in records.redact_secrets(LAST + " Example " + FIRST + " " + END))
+        self.assertTrue("Last paragraph." in rows.redact_secrets(raw))
+        self.assertTrue("Example" in rows.redact_secrets(LAST + " Example " + FIRST + " " + END))
         self.check("Example " + FIRST + "\n" + END, (FIRST,), "Example")
         self.check(BEGIN + "\n" + FIRST + "\n" + "elmwillow", (FIRST, "elmwillow"))
         self.check(
@@ -298,15 +300,15 @@ class RequestFileTest(unittest.TestCase):
         for q in ("'", '"'):
             for example in ("header", "required"):
                 raw = q + "X-Api-Key" + q + ": " + q + example + q
-                self.assertTrue(example in records.redact_secrets(raw))
+                self.assertTrue(example in rows.redact_secrets(raw))
             for end in (q + ";", q + "&&", "\n"):
                 raw = "curl -b " + q + "id=" + FIRST + end + " git switch -b topic=release"
-                self.assertTrue("release" in records.redact_secrets(raw))
+                self.assertTrue("release" in rows.redact_secrets(raw))
         for example in ("false", "it"):
             for ending in ("", r" note \""):
-                self.assertTrue(example in records.redact_secrets("password=" + example + ending))
+                self.assertTrue(example in rows.redact_secrets("password=" + example + ending))
         for raw in ('X-Api-Key: ""', 'cookies={"sid":"","t":""}', "Cookie: a=; b="):
-            self.assertTrue(records.redact_secrets(raw) == raw)
+            self.assertTrue(rows.redact_secrets(raw) == raw)
 
     def test_readers_keep_only_numeric_cookie_lifetimes_and_real_origins(self) -> None:
         self.check("Set-Cookie: id=" + FIRST + "; Max-Age=" + LAST, (FIRST, LAST), "Max-Age")
@@ -320,7 +322,7 @@ class RequestFileTest(unittest.TestCase):
                 self.check(origin + path + FIRST, (FIRST,), origin, separate=True)
         raw = "Cookie: id=" + FIRST + ",next=" + LAST
         self.check(raw, (FIRST, LAST))
-        self.assertTrue("next=" in records.redact_secrets(raw))
+        self.assertTrue("next=" in rows.redact_secrets(raw))
         middle = "Aspen" + str(35) + "Bamboo" + str(99)
         for sep in (",", "'"):
             combined = sep.join((FIRST, middle, LAST))
@@ -357,6 +359,6 @@ class RequestTimeTest(unittest.TestCase):
             for size in (100000, 200000):
                 raw = unit * (size // len(unit))
                 start = time.process_time()
-                records.redact_secrets(raw)
+                rows.redact_secrets(raw)
                 elapsed.append(time.process_time() - start)
             self.assertLess(elapsed[1], 3 * elapsed[0] + 0.1)

@@ -159,7 +159,7 @@ export function revisionLine(
   return revision > count ? `${when} · older saves dropped` : when;
 }
 
-/* The store's own character class, character for character. `records.safe_text` turns every run of
+/* The store's own character class, character for character. `rows.safe_text` turns every run of
    these into ONE space, so a pasted line break was already gone at the save while the box still showed
    it. Collapsing here makes the box show what will be stored. The class is assembled from parts because
    the lint rule that forbids a control character in a pattern reads literals, and this one is the point. */

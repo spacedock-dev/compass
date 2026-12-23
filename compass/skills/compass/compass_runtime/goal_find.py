@@ -25,6 +25,7 @@ from typing import TYPE_CHECKING, Any, NamedTuple, Protocol, TypedDict
 
 from . import annotations as annotation_store
 from . import reading, records
+from .redaction import rows
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Mapping
@@ -142,7 +143,7 @@ def build_prompt(prompts: Iterable[Prompt], *, goal_cap: int) -> str:
     """
     nonce = records.fence_nonce()
     body = "".join(
-        records.fenced("prompt", records.redact_secrets(prompt.text), nonce=nonce, n=prompt.number)
+        records.fenced("prompt", rows.redact_secrets(prompt.text), nonce=nonce, n=prompt.number)
         for prompt in prompts
     )
     return (
@@ -248,7 +249,7 @@ def _held(reply: str, prompts: list[Prompt], goal_cap: int) -> Found:
         raise _Dropped(WHY_PARAPHRASED)
     # Scrubbed as typed words are, then refused rather than cut: a goal cut at the field's limit
     # would be words the model did not write and the reader did not see chosen.
-    text = fold(records.safe_text(goal, 4 * goal_cap))
+    text = fold(rows.safe_text(goal, 4 * goal_cap))
     if not text:
         raise _Dropped(WHY_NONE)
     if len(text) > goal_cap:

@@ -67,7 +67,7 @@ class LayeringTest(unittest.TestCase):
         """The layering rule that lets `state` own the registry without a cycle.
 
         `test_contracts` asserts the whole import graph; this asserts the one
-        edge that would break if someone reached for `records.safe_text`.
+        edge that would break if someone reached for `rows.safe_text`.
         """
         tree = ast.parse(inspect.getsource(runtime_asks))
         named: list[str] = []

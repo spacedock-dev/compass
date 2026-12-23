@@ -30,6 +30,7 @@ from . import (
 )
 from . import annotations as annotation_store
 from . import io as runtime_io
+from .redaction import patterns
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -750,7 +751,7 @@ def _whole_draft(app: Application, session: Row, draft: Row) -> Row:
 def _whole_direction(app: Application, record: Row, harness: str, size: int) -> str | None:
     # Masking can expand one character to a whole marker before extraction.
     # Two cuts in the same run of whitespace would strip to the same prefix.
-    full_cap = size * len(records.SECRET_MARKER) + 1
+    full_cap = size * len(patterns.SECRET_MARKER) + 1
     if observer.parse_reader_record(record, cap=full_cap) != observer.parse_reader_record(record):
         return None
     words = project_context._direction_words(app.config, record, harness)  # noqa: SLF001
