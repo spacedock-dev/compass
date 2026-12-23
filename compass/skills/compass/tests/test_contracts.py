@@ -2551,6 +2551,8 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.session_source",
             "compass_runtime.session_summary",
             "compass_runtime.state",
+            "compass_runtime.outline_scan",
+            "compass_runtime.outline_streams",
         },
         # The summary producer is a pure function of source facts and a model seam:
         # no store, thread or subprocess. Policy is imported only for a guarded refusal.
@@ -2917,6 +2919,23 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.codex_holds",
             "compass_runtime.reading",
             "compass_runtime.records",
+        },
+        "compass_runtime.outline_scan": {
+            "compass_runtime.config",
+            "compass_runtime.io",
+            "compass_runtime.project_context",
+            "compass_runtime.record_pages",
+            "compass_runtime.records",
+            "compass_runtime.session_source",
+        },
+        "compass_runtime.outline_streams": {
+            "compass_runtime.compass_turns",
+            "compass_runtime.config",
+            "compass_runtime.io",
+            "compass_runtime.outline_scan",
+            "compass_runtime.project_context",
+            "compass_runtime.record_pages",
+            "compass_runtime.session_source",
         },
     }
 

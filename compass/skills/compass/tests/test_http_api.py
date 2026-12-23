@@ -39,6 +39,7 @@ from compass_runtime import (
     lifecycle,
     live_monitor,
     notifications,
+    outline_streams,
     reading_policy,
     semantic_history,
     session_outline,
@@ -12331,7 +12332,7 @@ class SummaryStoreHTTPTest(unittest.TestCase):
                 worker.join(5)
             self.assertIsNone(self.state.session_outline_worker)
             with mock.patch.object(
-                session_source, "_read_outline", wraps=session_source._read_outline
+                outline_streams, "_read_outline", wraps=outline_streams._read_outline
             ) as reads:
                 handler._project_context(urlparse(route))
                 answer = json.loads(handler._send.call_args.args[0])["sources"]["outline"]
@@ -12390,7 +12391,7 @@ class SummaryStoreHTTPTest(unittest.TestCase):
             if worker:
                 worker.join(30)
             with mock.patch.object(
-                session_source, "_read_outline", wraps=session_source._read_outline
+                outline_streams, "_read_outline", wraps=outline_streams._read_outline
             ) as read:
                 answer = self.request(port, "GET", route)[1]["sources"]["outline"]
                 self.assertTrue(answer["coverage"]["complete"])

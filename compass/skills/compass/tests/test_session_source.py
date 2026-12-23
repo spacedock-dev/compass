@@ -32,6 +32,11 @@ from .test_project_script_checks import git, package
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
+# Loaded by name, as each test loads `session_source`. A static import would type every private
+# helper, and these tests narrow none of their optional results.
+outline_scan = importlib.import_module("compass_runtime.outline_scan")
+outline_streams = importlib.import_module("compass_runtime.outline_streams")
+
 
 def stop_the_clock(case: unittest.TestCase) -> None:
     """Hold `time.monotonic` still for the rest of the test, unless the test moves it.
@@ -283,7 +288,7 @@ class SessionSourceTest(unittest.TestCase):
         page = self.source._finish(
             self.config, str(self.path), "claude", "root", [first], [], None, first_budget
         )
-        checkpoint = self.source._outline_checkpoint(
+        checkpoint = outline_scan._outline_checkpoint(
             str(self.path), "claude", "root", first, page.snapshot.cursor.pending
         )
         self.assertEqual({untouched, call}, {item.call_id for item in checkpoint.calls})
@@ -325,7 +330,7 @@ class SessionSourceTest(unittest.TestCase):
                 first.cursor,
                 newest=False,
             )
-            pending = self.source._outline_pending(
+            pending = outline_scan._outline_pending(
                 str(self.path), "claude", "root", checkpoint, later, budget
             )
         self.assertIsNotNone(pending)
@@ -359,7 +364,7 @@ class SessionSourceTest(unittest.TestCase):
             ),
             resumed.replacements,
         )
-        continued = self.source._outline_checkpoint(
+        continued = outline_scan._outline_checkpoint(
             str(self.path), "claude", "root", later, resumed.snapshot.cursor.pending, checkpoint
         )
         self.assertEqual((untouched,), tuple(item.call_id for item in continued.calls))
@@ -386,7 +391,7 @@ class SessionSourceTest(unittest.TestCase):
         page = self.source._finish(
             self.config, str(self.path), "claude", "root", [first], [], None, first_budget
         )
-        checkpoint = self.source._outline_checkpoint(
+        checkpoint = outline_scan._outline_checkpoint(
             str(self.path), "claude", "root", first, page.snapshot.cursor.pending
         )
         retained = json.dumps(dataclasses.asdict(checkpoint))
@@ -406,13 +411,15 @@ class SessionSourceTest(unittest.TestCase):
         needed = checkpoint.calls[0].line.end - checkpoint.calls[0].line.start
         short = self.source._Budget(needed - 1, deadline, deadline)
         self.assertIsNone(
-            self.source._outline_pending(str(self.path), "claude", "root", checkpoint, later, short)
+            outline_scan._outline_pending(
+                str(self.path), "claude", "root", checkpoint, later, short
+            )
         )
         self.assertEqual(0, short.used)
         self.assertEqual(retained, json.dumps(dataclasses.asdict(checkpoint)))
         self.assertEqual(
             (),
-            self.source._outline_pending(
+            outline_scan._outline_pending(
                 str(self.path),
                 "claude",
                 "root",
@@ -423,14 +430,14 @@ class SessionSourceTest(unittest.TestCase):
         )
         for limit in ("_OUTLINE_PENDING_LIMIT", "_OUTLINE_CHECKPOINT_BYTES"):
             with (
-                mock.patch.object(self.source, limit, 0),
+                mock.patch.object(outline_scan, limit, 0),
                 self.assertRaisesRegex(ValueError, "outline_state_limit"),
             ):
-                self.source._outline_checkpoint(
+                outline_scan._outline_checkpoint(
                     str(self.path), "claude", "root", first, page.snapshot.cursor.pending
                 )
         with self.assertRaises(self.source._SourceChangedError):
-            self.source._outline_pending(
+            outline_scan._outline_pending(
                 str(self.path), "claude", "other", checkpoint, later, budget
             )
         damaged = dataclasses.replace(
@@ -443,7 +450,7 @@ class SessionSourceTest(unittest.TestCase):
             ),
         )
         with self.assertRaises(self.source._SourceChangedError):
-            self.source._outline_pending(
+            outline_scan._outline_pending(
                 str(self.path),
                 "claude",
                 "root",
@@ -475,7 +482,7 @@ class SessionSourceTest(unittest.TestCase):
         page = self.source._finish(
             self.config, str(self.path), "claude", "root", [first], [], None, first_budget
         )
-        checkpoint = self.source._outline_checkpoint(
+        checkpoint = outline_scan._outline_checkpoint(
             str(self.path), "claude", "root", first, page.snapshot.cursor.pending
         )
         self.assertEqual(0, checkpoint.calls[0].line.start)
@@ -495,7 +502,7 @@ class SessionSourceTest(unittest.TestCase):
             first.cursor,
             newest=False,
         )
-        pending = self.source._outline_pending(
+        pending = outline_scan._outline_pending(
             str(self.path), "claude", "root", checkpoint, later, budget
         )
         self.assertIsNotNone(pending)
@@ -514,7 +521,7 @@ class SessionSourceTest(unittest.TestCase):
         self.assertEqual(split, dict(resumed.observations)[resumed.entries[0].fact_id])
         self.assertEqual(self.read().entries, resumed.entries)
         self.assertEqual(page.positions, resumed.positions)
-        finished = self.source._outline_checkpoint(
+        finished = outline_scan._outline_checkpoint(
             str(self.path), "claude", "root", later, resumed.snapshot.cursor.pending, checkpoint
         )
         self.assertEqual((), finished.calls)
@@ -537,7 +544,7 @@ class SessionSourceTest(unittest.TestCase):
         held_unresolved = False
         transient_words = False
         for _poll in range(30):
-            page, checkpoint = self.source._read_outline_parent(
+            page, checkpoint = outline_scan._read_outline_parent(
                 self.config,
                 str(self.path),
                 "claude",
@@ -622,7 +629,7 @@ class SessionSourceTest(unittest.TestCase):
             ),
             mock.patch.object(project_scripts, "load", return_value=None),
         ):
-            page, checkpoint = self.source._read_outline_parent(
+            page, checkpoint = outline_scan._read_outline_parent(
                 config,
                 str(self.path),
                 "claude",
@@ -645,7 +652,7 @@ class SessionSourceTest(unittest.TestCase):
         self.save()
         lines = self.path.read_bytes().splitlines(keepends=True)
         self.path.write_bytes(lines[0] + b"{broken-record}\n" + lines[1])
-        page, checkpoint = self.source._read_outline_parent(
+        page, checkpoint = outline_scan._read_outline_parent(
             self.config,
             str(self.path),
             "claude",
@@ -675,7 +682,7 @@ class SessionSourceTest(unittest.TestCase):
                     self.session.prompt("A later owned record.")
                     self.save()
                     first_record_bytes = len(self.path.read_bytes().splitlines(keepends=True)[0])
-                    _page, checkpoint = self.source._read_outline_parent(
+                    _page, checkpoint = outline_scan._read_outline_parent(
                         self.config,
                         str(self.path),
                         "claude",
@@ -686,7 +693,7 @@ class SessionSourceTest(unittest.TestCase):
                     self.assertGreater(checkpoint.frontier.end_offset, 0)
                     self.assertEqual(first_record_bytes, checkpoint.frontier.end_offset)
                     self.assertFalse(checkpoint.parent_complete)
-                    wrong, wrong_checkpoint = self.source._read_outline_parent(
+                    wrong, wrong_checkpoint = outline_scan._read_outline_parent(
                         self.config,
                         str(self.path),
                         "claude",
@@ -702,7 +709,7 @@ class SessionSourceTest(unittest.TestCase):
                         stream.seek(checkpoint.frontier.boundary_start)
                         stream.write(b"[")
                     os.utime(self.path, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
-                    stale, stale_checkpoint = self.source._read_outline_parent(
+                    stale, stale_checkpoint = outline_scan._read_outline_parent(
                         self.config,
                         str(self.path),
                         "claude",
@@ -717,8 +724,8 @@ class SessionSourceTest(unittest.TestCase):
     def test_outline_parent_retention_limit_refuses_without_publishing_the_checkpoint(self) -> None:
         self.session.prompt("Owned input with a tiny retained-state allowance.")
         self.save()
-        with mock.patch.object(self.source, "_OUTLINE_CHECKPOINT_BYTES", 1):
-            page, checkpoint = self.source._read_outline_parent(
+        with mock.patch.object(outline_scan, "_OUTLINE_CHECKPOINT_BYTES", 1):
+            page, checkpoint = outline_scan._read_outline_parent(
                 self.config,
                 str(self.path),
                 "claude",
@@ -737,7 +744,7 @@ class SessionSourceTest(unittest.TestCase):
         self.session.prompt("PRIVATE_UNFINISHED_WORDS " * 10)
         self.save()
         self.path.write_bytes(self.path.read_bytes().rstrip(b"\n"))
-        page, checkpoint = self.source._read_outline_parent(
+        page, checkpoint = outline_scan._read_outline_parent(
             self.config,
             str(self.path),
             "claude",
@@ -751,7 +758,7 @@ class SessionSourceTest(unittest.TestCase):
         self.assertEqual((), page.entries)
         self.assertIn("partial_line", [region.reason for region in page.coverage.unread])
         self.assertNotIn("PRIVATE_UNFINISHED_WORDS", repr(checkpoint))
-        again, continued = self.source._read_outline_parent(
+        again, continued = outline_scan._read_outline_parent(
             self.config,
             str(self.path),
             "claude",
@@ -780,7 +787,7 @@ class SessionSourceTest(unittest.TestCase):
         lines = self.path.read_bytes().splitlines(keepends=True)
         earlier_offset = sum(map(len, lines[:earlier]))
         latest_offset = sum(map(len, lines[:latest]))
-        page, checkpoint = self.source._read_outline(
+        page, checkpoint = outline_streams._read_outline(
             self.config,
             str(self.path),
             "claude",
@@ -795,7 +802,7 @@ class SessionSourceTest(unittest.TestCase):
         self.assertEqual(latest_offset, dict(page.observations)[fact_id])
         self.assertEqual(len(lines[0]), dict(page.positions)[fact_id][0])
         for _poll in range(20):
-            prefix, checkpoint = self.source._read_outline(
+            prefix, checkpoint = outline_streams._read_outline(
                 self.config,
                 str(self.path),
                 "claude",
@@ -848,7 +855,7 @@ class SessionSourceTest(unittest.TestCase):
         with self._meter_source_reads() as reads:
             for poll in range(100):
                 before = reads[0]
-                page, checkpoint = self.source._read_outline(
+                page, checkpoint = outline_streams._read_outline(
                     self.config,
                     str(self.path),
                     "claude",
@@ -897,7 +904,7 @@ class SessionSourceTest(unittest.TestCase):
             self.session.prompt(f"Owned middle {number}. " + "padding " * 50)
         self.session.result(call, "1 passed", is_error=False)
         self.save()
-        page, checkpoint = self.source._read_outline(
+        page, checkpoint = outline_streams._read_outline(
             self.config,
             str(self.path),
             "claude",
@@ -916,7 +923,7 @@ class SessionSourceTest(unittest.TestCase):
         for number in range(20):
             self.session.prompt(f"Owned later prompt {number}. " + "padding " * 30)
         self.save()
-        page, checkpoint = self.source._read_outline(
+        page, checkpoint = outline_streams._read_outline(
             self.config,
             str(self.path),
             "claude",
@@ -929,7 +936,7 @@ class SessionSourceTest(unittest.TestCase):
         self.assertEqual((), checkpoint.gaps)
         self.assertFalse(checkpoint.stopped)
         self.assertNotIn("outline_line_limit", [gap.reason for gap in page.coverage.unread])
-        later, continued = self.source._read_outline(
+        later, continued = outline_streams._read_outline(
             self.config,
             str(self.path),
             "claude",
@@ -948,7 +955,7 @@ class SessionSourceTest(unittest.TestCase):
         self.session.prompt("An owned record after the deadline.")
         self.save()
         with self._meter_source_reads() as reads:
-            page, checkpoint = self.source._read_outline(
+            page, checkpoint = outline_streams._read_outline(
                 self.config,
                 str(self.path),
                 "claude",
@@ -969,7 +976,7 @@ class SessionSourceTest(unittest.TestCase):
         self.session.prompt("A complete small owned input with all its words.")
         self.session.bash("pytest tests", "1 passed")
         self.save()
-        page, checkpoint = self.source._read_outline(
+        page, checkpoint = outline_streams._read_outline(
             self.config,
             str(self.path),
             "claude",
@@ -987,7 +994,7 @@ class SessionSourceTest(unittest.TestCase):
         for row in child.rows:
             row["isSidechain"] = True
         child.save(self.path.with_suffix("") / "subagents" / "agent-ab12.jsonl")
-        partial, parent = self.source._read_outline(
+        partial, parent = outline_streams._read_outline(
             self.config,
             str(self.path),
             "claude",
@@ -1038,7 +1045,7 @@ class SessionSourceTest(unittest.TestCase):
         with self._meter_source_reads() as reads:
             for poll in range(80):
                 before = reads[0]
-                page, checkpoint = self.source._read_outline(
+                page, checkpoint = outline_streams._read_outline(
                     self.config,
                     str(self.path),
                     "claude",
@@ -1093,7 +1100,7 @@ class SessionSourceTest(unittest.TestCase):
         child_path = self.save_outline_child(child)
         for change in ("append", "inventory"):
             with self.subTest(change=change):
-                _page, checkpoint = self.source._read_outline(
+                _page, checkpoint = outline_streams._read_outline(
                     self.config,
                     str(self.path),
                     "claude",
@@ -1105,7 +1112,7 @@ class SessionSourceTest(unittest.TestCase):
                     self.save_outline_child(child)
                 else:
                     self.save_outline_child(child, "agent-cd34.jsonl")
-                page, refused = self.source._read_outline(
+                page, refused = outline_streams._read_outline(
                     self.config,
                     str(self.path),
                     "claude",
@@ -1126,7 +1133,7 @@ class SessionSourceTest(unittest.TestCase):
         child_path = self.save_outline_child(child)
         link = child_path.with_name("agent-dead.jsonl")
         link.symlink_to(child_path)
-        _page, checkpoint = self.source._read_outline(
+        _page, checkpoint = outline_streams._read_outline(
             self.config,
             str(self.path),
             "claude",
@@ -1135,8 +1142,8 @@ class SessionSourceTest(unittest.TestCase):
         )
         self.assertTrue(hasattr(checkpoint, "children"), "bounded child inventory is missing")
         self.assertEqual([str(child_path)], [path for path, _ in checkpoint.children])
-        with mock.patch.object(self.source, "_OUTLINE_STREAM_LIMIT", 1):
-            limited, refused = self.source._read_outline(
+        with mock.patch.object(outline_scan, "_OUTLINE_STREAM_LIMIT", 1):
+            limited, refused = outline_streams._read_outline(
                 self.config,
                 str(self.path),
                 "claude",
@@ -1153,8 +1160,8 @@ class SessionSourceTest(unittest.TestCase):
         self.save()
         child = Transcript(self.root)
         child.bash("pytest tests/child.py", "1 passed")
-        with mock.patch.object(self.source, "_OUTLINE_CHECKPOINT_BYTES", 1800):
-            allowed, checkpoint = self.source._read_outline(
+        with mock.patch.object(outline_scan, "_OUTLINE_CHECKPOINT_BYTES", 1800):
+            allowed, checkpoint = outline_streams._read_outline(
                 self.config,
                 str(self.path),
                 "claude",
@@ -1165,7 +1172,7 @@ class SessionSourceTest(unittest.TestCase):
             self.assertIsNotNone(checkpoint)
             for number in range(3):
                 self.save_outline_child(child, f"agent-{number:080x}.jsonl")
-            refused, checkpoint = self.source._read_outline(
+            refused, checkpoint = outline_streams._read_outline(
                 self.config,
                 str(self.path),
                 "claude",
@@ -1181,15 +1188,15 @@ class SessionSourceTest(unittest.TestCase):
         self.save()
         child = Transcript(self.root)
         child.bash("pytest tests/child.py", "1 passed")
-        read_page = self.source._outline_parent_page
+        read_page = outline_scan._outline_parent_page
 
         def changed(*args: Any, **kwargs: Any) -> Any:
             result = read_page(*args, **kwargs)
             self.save_outline_child(child)
             return result
 
-        with mock.patch.object(self.source, "_outline_parent_page", side_effect=changed):
-            page, checkpoint = self.source._read_outline(
+        with mock.patch.object(outline_scan, "_outline_parent_page", side_effect=changed):
+            page, checkpoint = outline_streams._read_outline(
                 self.config,
                 str(self.path),
                 "claude",
@@ -1219,7 +1226,7 @@ class SessionSourceTest(unittest.TestCase):
                 target.parent.mkdir(exist_ok=True)
                 target.symlink_to(external, target_is_directory=True)
                 with mock.patch.object(self.source.os, "scandir", side_effect=recording):
-                    stamps = self.source._outline_stamps(
+                    stamps = outline_streams._outline_stamps(
                         str(self.path),
                         "claude",
                         deadline=time.monotonic() + 30,
@@ -1237,7 +1244,7 @@ class SessionSourceTest(unittest.TestCase):
         path.write_bytes(path.read_bytes().rstrip(b"\n"))
         checkpoint = None
         for _ in range(3):
-            page, checkpoint = self.source._read_outline(
+            page, checkpoint = outline_streams._read_outline(
                 self.config,
                 str(self.path),
                 "claude",
@@ -1259,7 +1266,7 @@ class SessionSourceTest(unittest.TestCase):
         child = Transcript(self.root)
         child.bash("pytest tests/child.py", "1 passed")
         path = self.save_outline_child(child)
-        _page, checkpoint = self.source._read_outline(
+        _page, checkpoint = outline_streams._read_outline(
             self.config,
             str(self.path),
             "claude",
@@ -1276,7 +1283,7 @@ class SessionSourceTest(unittest.TestCase):
             return open_binary(candidate, **kwargs)
 
         with mock.patch.object(self.source.runtime_io, "_open_binary", side_effect=swapped):
-            page, continued = self.source._read_outline(
+            page, continued = outline_streams._read_outline(
                 self.config,
                 str(self.path),
                 "claude",
@@ -1523,7 +1530,7 @@ class SessionSourceTest(unittest.TestCase):
         with self._meter_source_reads() as reads:
             for _ in range(100):
                 before = reads[0]
-                page, checkpoint = self.source._read_outline(
+                page, checkpoint = outline_streams._read_outline(
                     self.config,
                     str(self.path),
                     "claude",
@@ -1642,8 +1649,8 @@ class SessionSourceTest(unittest.TestCase):
         for row in self.session.rows:
             row.pop("cwd", None)
         self.save()
-        with mock.patch.object(self.source, "_OUTLINE_DEPENDENCY_LIMIT", 0):
-            page, checkpoint = self.source._read_outline(
+        with mock.patch.object(outline_scan, "_OUTLINE_DEPENDENCY_LIMIT", 0):
+            page, checkpoint = outline_streams._read_outline(
                 self.config, str(self.path), "claude", "root"
             )
         self.assertEqual("limited", page.state)
@@ -1656,8 +1663,8 @@ class SessionSourceTest(unittest.TestCase):
         self.session.prompt("Owned known metadata.")
         self.session.bash("pytest tests/direct.py", "1 passed")
         self.save()
-        with mock.patch.object(self.source, "_OUTLINE_DEPENDENCY_LIMIT", 0):
-            page, checkpoint = self.source._read_outline(
+        with mock.patch.object(outline_scan, "_OUTLINE_DEPENDENCY_LIMIT", 0):
+            page, checkpoint = outline_streams._read_outline(
                 self.config, str(self.path), "claude", "root"
             )
         self.assertEqual("ok", page.state)
@@ -1807,7 +1814,7 @@ class SessionSourceTest(unittest.TestCase):
         for failure in ("none", "time", "outline_stream_limit", "os", "parent", "child"):
             now = [100.0]
             rejected = [False]
-            streams, stamps = self.source._outline_streams, self.source._outline_stamps
+            streams, stamps = outline_streams._outline_streams, outline_streams._outline_stamps
 
             def reject(
                 *args: Any,
@@ -1848,14 +1855,14 @@ class SessionSourceTest(unittest.TestCase):
 
             with (
                 self.subTest(failure=failure),
-                mock.patch.object(self.source, "_OUTLINE_DEPENDENCY_LIMIT", 0),
-                mock.patch.object(self.source, "_outline_streams", side_effect=reject),
-                mock.patch.object(self.source, "_outline_stamps", side_effect=inventory),
+                mock.patch.object(outline_scan, "_OUTLINE_DEPENDENCY_LIMIT", 0),
+                mock.patch.object(outline_streams, "_outline_streams", side_effect=reject),
+                mock.patch.object(outline_streams, "_outline_stamps", side_effect=inventory),
                 mock.patch.object(
                     self.source.time, "monotonic", side_effect=lambda now=now: now[0]
                 ),
             ):
-                page, checkpoint = self.source._read_outline(
+                page, checkpoint = outline_streams._read_outline(
                     self.config, str(self.path), "claude", "root", max_bytes=4000, deadline=100.25
                 )
                 self.assertTrue(rejected[0])
@@ -1897,11 +1904,13 @@ class SessionSourceTest(unittest.TestCase):
         for row in child.rows:
             row["isSidechain"] = True
         child.save(self.path.with_suffix("") / "subagents" / "agent-ab12.jsonl")
-        _page, accepted = self.source._read_outline(self.config, str(self.path), "claude", "root")
+        _page, accepted = outline_streams._read_outline(
+            self.config, str(self.path), "claude", "root"
+        )
         self.assertIsNotNone(accepted)
         for mutate in (False, True):
             now = [100.0]
-            streams = self.source._outline_streams
+            streams = outline_streams._outline_streams
 
             def reject(
                 *args: Any,
@@ -1922,13 +1931,13 @@ class SessionSourceTest(unittest.TestCase):
 
             with (
                 self.subTest(mutate=mutate),
-                mock.patch.object(self.source, "_OUTLINE_DEPENDENCY_LIMIT", 0),
-                mock.patch.object(self.source, "_outline_streams", side_effect=reject),
+                mock.patch.object(outline_scan, "_OUTLINE_DEPENDENCY_LIMIT", 0),
+                mock.patch.object(outline_streams, "_outline_streams", side_effect=reject),
                 mock.patch.object(
                     self.source.time, "monotonic", side_effect=lambda now=now: now[0]
                 ),
             ):
-                page, checkpoint = self.source._read_outline(
+                page, checkpoint = outline_streams._read_outline(
                     self.config,
                     str(self.path),
                     "claude",
@@ -1952,8 +1961,8 @@ class SessionSourceTest(unittest.TestCase):
         self.session.prompt("Owned limited declaration.")
         self.session.bash("pnpm typecheck", "1 passed")
         self.save()
-        with mock.patch.object(self.source, "_OUTLINE_DEPENDENCY_LIMIT", 0):
-            page, checkpoint = self.source._read_outline(
+        with mock.patch.object(outline_scan, "_OUTLINE_DEPENDENCY_LIMIT", 0):
+            page, checkpoint = outline_streams._read_outline(
                 self.config,
                 str(self.path),
                 "claude",
@@ -1965,7 +1974,7 @@ class SessionSourceTest(unittest.TestCase):
         self.assertTrue(checkpoint.done)
         self.assertFalse(checkpoint.complete)
         self.assertIn("outline_dependency_limit", [gap.reason for gap in page.coverage.unread])
-        again, continued = self.source._read_outline(
+        again, continued = outline_streams._read_outline(
             self.config,
             str(self.path),
             "claude",
@@ -2001,7 +2010,7 @@ class SessionSourceTest(unittest.TestCase):
         self.session.prompt("Owned replay identity.")
         self.session.bash("pnpm typecheck", "1 passed")
         self.save()
-        _page, checkpoint = self.source._read_outline(
+        _page, checkpoint = outline_streams._read_outline(
             self.config, str(self.path), "claude", "root", max_bytes=4000
         )
         checkpoint = dataclasses.replace(
@@ -2011,7 +2020,7 @@ class SessionSourceTest(unittest.TestCase):
         )
         for harness, sid in (("codex", "root"), ("claude", "other")):
             with self.subTest(harness=harness, sid=sid):
-                page, refused = self.source._read_outline(
+                page, refused = outline_streams._read_outline(
                     self.config, str(self.path), harness, sid, after=checkpoint, max_bytes=4000
                 )
                 self.assertEqual("stale", page.state)
@@ -2024,7 +2033,7 @@ class SessionSourceTest(unittest.TestCase):
         self.session.bash("pnpm typecheck", "1 passed")
         self.session.write(str(self.root / reader_checks.FILENAME))
         self.save()
-        page, checkpoint = self.source._read_outline(
+        page, checkpoint = outline_streams._read_outline(
             self.config, str(self.path), "claude", "root", max_bytes=4000
         )
         self.assertTrue(page.coverage.complete)
@@ -2060,14 +2069,14 @@ class SessionSourceTest(unittest.TestCase):
         self.save()
         directory = self.path.with_suffix("") / "subagents" / "agent-dead.jsonl"
         directory.mkdir(parents=True)
-        _page, checkpoint = self.source._read_outline(
+        _page, checkpoint = outline_streams._read_outline(
             self.config,
             str(self.path),
             "claude",
             "root",
             max_bytes=3000,
         )
-        page, checkpoint = self.source._read_outline(
+        page, checkpoint = outline_streams._read_outline(
             self.config,
             str(self.path),
             "claude",
@@ -2089,7 +2098,7 @@ class SessionSourceTest(unittest.TestCase):
         self.save()
         lines = self.path.read_bytes().splitlines(keepends=True)
         boundary = len(lines[0])
-        _page, checkpoint = self.source._read_outline_parent(
+        _page, checkpoint = outline_scan._read_outline_parent(
             self.config,
             str(self.path),
             "claude",
@@ -2098,7 +2107,7 @@ class SessionSourceTest(unittest.TestCase):
             deadline=time.monotonic() + 30,
         )
         self.assertEqual(boundary, checkpoint.frontier.end_offset)
-        limited, stopped = self.source._read_outline_parent(
+        limited, stopped = outline_scan._read_outline_parent(
             self.config,
             str(self.path),
             "claude",
@@ -2116,7 +2125,7 @@ class SessionSourceTest(unittest.TestCase):
         )
 
         # One additional byte permits bounded discard progress; a fitting next line is admitted.
-        _page, advancing = self.source._read_outline_parent(
+        _page, advancing = outline_scan._read_outline_parent(
             self.config,
             str(self.path),
             "claude",
@@ -2127,7 +2136,7 @@ class SessionSourceTest(unittest.TestCase):
         )
         self.assertFalse(advancing.stopped)
         self.assertGreater(advancing.frontier.offset, boundary)
-        complete, finished = self.source._read_outline_parent(
+        complete, finished = outline_scan._read_outline_parent(
             self.config,
             str(self.path),
             "claude",
@@ -2146,7 +2155,7 @@ class SessionSourceTest(unittest.TestCase):
         self.session.prompt("Second owned prompt.")
         self.save()
         boundary = len(self.path.read_bytes().splitlines(keepends=True)[0])
-        _page, checkpoint = self.source._read_outline_parent(
+        _page, checkpoint = outline_scan._read_outline_parent(
             self.config,
             str(self.path),
             "claude",
@@ -2161,7 +2170,7 @@ class SessionSourceTest(unittest.TestCase):
         with self.path.open("rb") as source:
             while budget.remaining > boundary - 1:
                 budget.line(source, budget.remaining - (boundary - 1))
-        deferred, continued = self.source._outline_parent_page(
+        deferred, continued = outline_scan._outline_parent_page(
             self.config, str(self.path), "root", checkpoint, budget
         )
         self.assertEqual("ok", deferred.state)
@@ -2171,7 +2180,7 @@ class SessionSourceTest(unittest.TestCase):
             "outline_boundary_limit", [region.reason for region in deferred.coverage.unread]
         )
         self.assertLessEqual(budget.used, allowance)
-        _page, finished = self.source._read_outline_parent(
+        _page, finished = outline_scan._read_outline_parent(
             self.config,
             str(self.path),
             "claude",
@@ -2189,7 +2198,7 @@ class SessionSourceTest(unittest.TestCase):
         checkpoint = None
         offsets = []
         for _poll in range(40):
-            page, checkpoint = self.source._read_outline_parent(
+            page, checkpoint = outline_scan._read_outline_parent(
                 self.config,
                 str(self.path),
                 "claude",
@@ -2300,7 +2309,7 @@ class SessionSourceTest(unittest.TestCase):
         self.assertEqual(["person"] * 3, [e.kind for e in page.entries])
         self.assertEqual("not_read", page.coverage.agent_replies)
         self.assertEqual("not_admitted", page.coverage.checks_and_files)
-        wrapped, checkpoint = self.source._read_outline(
+        wrapped, checkpoint = outline_streams._read_outline(
             self.config,
             str(self.path),
             "codex",
@@ -2382,7 +2391,7 @@ class SessionSourceTest(unittest.TestCase):
             self._meter_source_reads() as reads,
             mock.patch.object(self.source, "_tools", side_effect=AssertionError("no Codex tools")),
             mock.patch.object(
-                self.source, "_outline_pending", side_effect=AssertionError("no Codex inputs")
+                outline_scan, "_outline_pending", side_effect=AssertionError("no Codex inputs")
             ),
             mock.patch.object(
                 self.source, "_rows_of", side_effect=AssertionError("no Codex classifier")
@@ -2390,7 +2399,7 @@ class SessionSourceTest(unittest.TestCase):
         ):
             for poll in range(50):
                 before = reads[0]
-                page, checkpoint = self.source._read_outline(
+                page, checkpoint = outline_streams._read_outline(
                     self.config,
                     str(self.path),
                     "codex",
@@ -2452,7 +2461,7 @@ class SessionSourceTest(unittest.TestCase):
             1, harness="codex", text="UNFINISHED_PRIVATE_SENTINEL " * 8
         )
         self.path.write_text(json.dumps(record))
-        page, checkpoint = self.source._read_outline_parent(
+        page, checkpoint = outline_scan._read_outline_parent(
             self.config,
             str(self.path),
             "codex",
@@ -2990,37 +2999,37 @@ class OutlineResumeLimitsTest(unittest.TestCase):
 
     def test_a_filter_never_misses_an_id_it_holds(self) -> None:
         ids = [("root", f"toolu_{n}") for n in range(2_000)]
-        mask = self.source._filter_mask(ids)
-        self.assertTrue(all(self.source._filter_has(mask, s, c) for s, c in ids))
+        mask = outline_scan._filter_mask(ids)
+        self.assertTrue(all(outline_scan._filter_has(mask, s, c) for s, c in ids))
 
     def test_a_filter_rarely_names_an_id_it_never_held(self) -> None:
-        mask = self.source._filter_mask(("root", f"toolu_{n}") for n in range(2_000))
-        strangers = sum(self.source._filter_has(mask, "root", f"other_{n}") for n in range(5_000))
+        mask = outline_scan._filter_mask(("root", f"toolu_{n}") for n in range(2_000))
+        strangers = sum(outline_scan._filter_has(mask, "root", f"other_{n}") for n in range(5_000))
         self.assertLess(strangers, 5)
 
     def test_an_empty_filter_names_nothing_and_a_stream_is_part_of_the_name(self) -> None:
-        self.assertFalse(self.source._filter_has(0, "root", "toolu_1"))
-        mask = self.source._filter_mask([("root", "toolu_1")])
-        self.assertFalse(self.source._filter_has(mask, "helper", "toolu_1"))
+        self.assertFalse(outline_scan._filter_has(0, "root", "toolu_1"))
+        mask = outline_scan._filter_mask([("root", "toolu_1")])
+        self.assertFalse(outline_scan._filter_has(mask, "helper", "toolu_1"))
 
     def test_more_ranges_than_the_bound_restart_the_outline(self) -> None:
-        limit = self.source._OUTLINE_RANGE_LIMIT
+        limit = outline_scan._OUTLINE_RANGE_LIMIT
         ranges = ()
         for n in range(limit):
-            ranges = self.source._outline_merge_ranges(
+            ranges = outline_scan._outline_merge_ranges(
                 ranges,
-                self.source._OutlineRange(n * 20, n * 20 + 10),
+                outline_scan._OutlineRange(n * 20, n * 20 + 10),
             )
         self.assertEqual(limit, len(ranges))
         with self.assertRaises(self.source._OutlineRestartError):
-            self.source._outline_merge_ranges(
+            outline_scan._outline_merge_ranges(
                 ranges,
-                self.source._OutlineRange(limit * 20, limit * 20 + 10),
+                outline_scan._OutlineRange(limit * 20, limit * 20 + 10),
             )
 
     def test_a_range_another_covers_is_dropped(self) -> None:
-        merged = self.source._outline_merge_ranges(
-            (self.source._OutlineRange(0, 100),),
-            self.source._OutlineRange(10, 50),
+        merged = outline_scan._outline_merge_ranges(
+            (outline_scan._OutlineRange(0, 100),),
+            outline_scan._OutlineRange(10, 50),
         )
         self.assertEqual([(0, 100)], [(r.start, r.end) for r in merged])

@@ -16,7 +16,7 @@ from dataclasses import asdict, dataclass, field, is_dataclass, replace
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any
 
-from . import observer, session_source, session_summary
+from . import observer, outline_scan, outline_streams, session_source, session_summary
 
 if TYPE_CHECKING:
     from _thread import LockType
@@ -561,7 +561,7 @@ def _plan(
 @dataclass(frozen=True, slots=True)
 class _Progress:
     identity: tuple[object, ...]
-    checkpoint: session_source.OutlineCheckpoint | None
+    checkpoint: outline_scan.OutlineCheckpoint | None
     coverage: session_source.SourceCoverage | None
     result: tuple[dict[str, Any], dict[str, Any] | None]
     terminal: bool = False
@@ -651,7 +651,7 @@ def _project_parent(
 
 def _report_records(
     coverage: dict[str, Any],
-    checkpoint: session_source.OutlineCheckpoint | None,
+    checkpoint: outline_scan.OutlineCheckpoint | None,
     stamps: tuple[tuple[str, session_source.Stamp | None], ...],
 ) -> None:
     if len(stamps) < 2:
@@ -728,14 +728,16 @@ def _limit_parent(
     return result, admitted.graph if not admitted.limited else None
 
 
-def _log_outline(event: str, reason: str, after: session_source.OutlineCheckpoint | None) -> None:
+def _log_outline(event: str, reason: str, after: outline_scan.OutlineCheckpoint | None) -> None:
     """One line when the outline starts over or is refused: the record, a reason token, an offset.
 
     The record and offset are those of the read that stopped: the stream whose turn it was in
     `after`, at its own frontier. Nothing the session said goes in, so a report can be matched
     to the log without leaking it.
     """
-    kind, offset = session_source.outline_turn_position(after) if after is not None else ("main", 0)
+    kind, offset = (
+        outline_streams.outline_turn_position(after) if after is not None else ("main", 0)
+    )
     logging.getLogger(__name__).warning(
         "Outline %s: reason=%s record=%s offset=%d", event, reason, kind, offset
     )
@@ -779,7 +781,7 @@ def _without_finished_history(progress: _Progress) -> _Progress:
     if checkpoint is None:
         return progress
 
-    def trim(stream: session_source.OutlineCheckpoint) -> session_source.OutlineCheckpoint:
+    def trim(stream: outline_scan.OutlineCheckpoint) -> outline_scan.OutlineCheckpoint:
         # Until forward EOF these locators still reconcile the preview. After EOF
         # the filters alone can safely force a fresh read on the next repeat.
         if stream.resolved and stream.frontier and stream.frontier.end_offset == stream.stamp[2]:
@@ -840,7 +842,7 @@ def _advance_once(  # noqa: C901, PLR0911, PLR0912 - resume, restart and unconfi
             <= config.session_outline_max_bytes
         )
         resumed = (
-            session_source.resume_outline(after, stamps, harness, sid, request.path)
+            outline_streams.resume_outline(after, stamps, harness, sid, request.path)
             if after is not None and not old.refusal and not fits
             else None
         )
@@ -862,7 +864,7 @@ def _advance_once(  # noqa: C901, PLR0911, PLR0912 - resume, restart and unconfi
     # not reading time, so a long outline cannot leave this record's turn with nothing to read.
     # Time spent before the slot was admitted still counts, as the design record says.
     deadline += time.monotonic() - started
-    page, checkpoint = session_source._read_outline(  # noqa: SLF001
+    page, checkpoint = outline_streams._read_outline(  # noqa: SLF001
         config,
         request.path,
         harness,
@@ -876,7 +878,7 @@ def _advance_once(  # noqa: C901, PLR0911, PLR0912 - resume, restart and unconfi
         # The same stamps with different bytes is a rewrite the retained progress cannot be
         # trusted across; a stamp that moved during the read is only a busy record, retried later.
         try:
-            current = session_source._outline_finish_stamps(request.path, harness)  # noqa: SLF001
+            current = outline_streams._outline_finish_stamps(request.path, harness)  # noqa: SLF001
         except (OSError, ValueError):
             current = None
         if page.state == "restart" or current == stamps:
@@ -1102,7 +1104,7 @@ def _read_candidate(
         progress
         and progress.terminal
         and progress.stamps == request.stamps
-        and not session_source.outline_recovers(
+        and not outline_streams.outline_recovers(
             request.path, request.sid, progress.checkpoint, request.stamps
         )
     ):
@@ -1156,7 +1158,7 @@ def _owned_poll(
         moved = False
         try:
             unchanged = (
-                session_source._outline_finish_stamps(  # noqa: SLF001
+                outline_streams._outline_finish_stamps(  # noqa: SLF001
                     request.path,
                     request.harness,
                     remaining=request.deadline - time.monotonic(),
@@ -1379,7 +1381,7 @@ def _poll(
     # is no part of the outline's own work.
     deadline = time.monotonic() + config.session_outline_max_seconds
     try:
-        stamps = session_source._outline_stamps(path, harness, deadline=deadline)  # noqa: SLF001
+        stamps = outline_streams._outline_stamps(path, harness, deadline=deadline)  # noqa: SLF001
     except ValueError as error:
         if str(error) not in {"time", "outline_stream_limit"}:
             raise
