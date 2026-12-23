@@ -2684,7 +2684,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
         },
         # Semantic history is a pure reducer over bounded records and process
         # state. Project composition owns the higher-level joins.
-        # `reading_ledger.observed_stop` dates a stopped session's final answer at its turn stop.
+        # `reading_wording.TURN_STOP_HARNESSES` names the harnesses whose turn stop dates an answer.
         "compass_runtime.semantic_history": {
             "compass_runtime.config",
             "compass_runtime.io",
@@ -2844,7 +2844,8 @@ class RuntimeImportGraphTest(unittest.TestCase):
         },
         # The pull request CI read: it reuses the git probe's PATH scrub and binary lookup,
         # the supervised runner for `gh`, and the bounded transcript reader. It imports nothing
-        # from `reading` or `reading_records`, which import it, and `config` only for a type.
+        # from `reading`, `reading_records` or `recorded_departures`, which import it, and
+        # `config` only for a type.
         "compass_runtime.ci_read": {
             "compass_runtime.config",
             "compass_runtime.git_status",
