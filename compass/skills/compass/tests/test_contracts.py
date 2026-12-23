@@ -2188,6 +2188,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
             # The `compass_turn` mark on the facts a reading and the Live monitor read.
             "compass_runtime.compass_turns",
             "compass_runtime.copied_corrections",
+            # The Drift card's answer, published on the focused context beside the levels.
             "compass_runtime.drift_view",
             "compass_runtime.focused_reading",
             "compass_runtime.git_status",
@@ -2203,6 +2204,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.record_pages",
             "compass_runtime.records",
             "compass_runtime.row_progress",
+            # Per-application focused views use the state owner's bounded cache insertion.
             "compass_runtime.state",
         },
         # `observation` is here for typing only: the server carries the
@@ -2227,11 +2229,11 @@ class RuntimeImportGraphTest(unittest.TestCase):
             # One derivation keeps the page and the Sessions progress memo in agreement.
             "compass_runtime.row_progress",
             "compass_runtime.board_explanations",
-            # Per-application focused views use the state owner's bounded cache insertion.
+            # The record of row-progress attempts uses the state owner's bounded insertion.
             "compass_runtime.state",
             # Single-row lookup shares the terminal native-id predicate, a stdlib-only leaf.
             "compass_runtime.terminal_sessions",
-            # The Drift card's answer, published on the focused context beside the levels.
+            # The Intent draft the terminal monitor's goal starts from.
             "compass_runtime.drift_view",
             "compass_runtime.reading_long_admission",
             "compass_runtime.reading_long_coordinator",
