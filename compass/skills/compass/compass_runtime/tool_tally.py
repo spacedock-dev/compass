@@ -13,6 +13,7 @@ from . import (
     project_scripts,
     record_text,
     records,
+    shell_calls,
     shell_lexer,
     tool_entries,
 )
@@ -45,7 +46,6 @@ from .shell_calls import (
     _created_key,
     _deleted_key,
     _ordered_summaries,
-    _ShellCall,
     _summary_for,
     _written_path,
 )
@@ -72,14 +72,13 @@ from .tool_entries import (
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
 
-    from . import shell_calls
     from .check_results import _Result
     from .shell_checks import _Part
     from .tool_entries import _Edges
 
 
 def _withheld_reason(
-    call: _ShellCall,
+    call: shell_calls._ShellCall,
     index: int,
     outcome: str,
     tail: str,
@@ -443,7 +442,7 @@ class _ToolReportTally:
         launch_found = self.results.get(_launch_record_id(call_id, stream or "parent"))
         launch_result = launch_found.block if launch_found is not None else None
         launch_text = _tool_result_text(launch_result) if launch_result is not None else ""
-        launch_call = _ShellCall(
+        launch_call = shell_calls._ShellCall(  # noqa: SLF001
             at,
             cwd,
             tool_input,
@@ -479,7 +478,7 @@ class _ToolReportTally:
         call = (
             launch_call
             if launch_found is found
-            else _ShellCall(
+            else shell_calls._ShellCall(  # noqa: SLF001
                 at,
                 cwd,
                 tool_input,
@@ -530,7 +529,7 @@ class _ToolReportTally:
 
     def _record_removals(
         self,
-        call: _ShellCall,
+        call: shell_calls._ShellCall,
         at: float,
         cwd: str,
         call_id: str,
@@ -567,7 +566,7 @@ class _ToolReportTally:
 
     def _add_runs(
         self,
-        call: _ShellCall,
+        call: shell_calls._ShellCall,
         call_id: str,
         result: dict[str, Any] | None,
         text: str,
@@ -744,7 +743,7 @@ class _ToolReportTally:
     # [DEC-29](docs/design-reading-a-session.md#dec-29-a-commands-result-is-evidence-by-tier-and-a-command-that-cannot-fail-never-passes)  # noqa: E501
     def _add_commands(
         self,
-        call: _ShellCall,
+        call: shell_calls._ShellCall,
         call_id: str,
         result: dict[str, Any] | None,
         text: str,
