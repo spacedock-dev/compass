@@ -197,6 +197,7 @@ PLATFORM_PATHS = (
     # (0.80 s, 1.20 s and 0.31 s, #745) and the footer's stalled-read deadline (0.352 s, #787).
     "compass/skills/compass/compass_runtime/records.py",
     "compass/skills/compass/compass_runtime/terminal_client.py",
+    "compass/skills/compass/compass_runtime/terminal_footer.py",
     "compass/skills/compass/tests/test_records.py",
     "compass/skills/compass/tests/test_footer.py",
     # The shared test config takes sys.platform, so the macOS legs run every default test as darwin.

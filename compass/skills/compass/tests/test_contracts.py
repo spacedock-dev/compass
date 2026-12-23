@@ -1318,6 +1318,8 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.notifications",
             "compass_runtime.observation",
             "compass_runtime.state",
+            # `cli.build_parser` registers the client's options from the dispatch tables.
+            "compass_runtime.terminal_dispatch",
             # The version the CLI prints and publishes is the client's.
             "compass_runtime.terminal_client",
             "compass_runtime.unasked",
@@ -1327,8 +1329,8 @@ class RuntimeImportGraphTest(unittest.TestCase):
         # must not load it (R-1). The walk counts that edge, so it is listed.
         "compass_runtime.entry": {
             "compass_runtime.cli",
-            "compass_runtime.terminal_client",
             "compass_runtime.terminal_monitor",
+            "compass_runtime.terminal_dispatch",
         },
         # Standard library only, so a short command answers before any collector is imported.
         # `--sessions` prints through `terminal_sessions`, which is the one rule for what waits on the
@@ -1350,6 +1352,14 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.terminal_monitor",
             "compass_runtime.terminal_drift",
             "compass_runtime.terminal_sessions",
+        },
+        "compass_runtime.terminal_footer": {
+            "compass_runtime.terminal_client",
+            "compass_runtime.terminal_sessions",
+        },
+        "compass_runtime.terminal_dispatch": {
+            "compass_runtime.terminal_client",
+            "compass_runtime.terminal_footer",
         },
         "compass_runtime.terminal_summary": {
             "compass_runtime.terminal_client",

@@ -517,6 +517,8 @@ COMPASS_RUNTIME_FILES = (
     # `cli` only for everything else. Both ship or `server.py` cannot start at all.
     "skills/compass/compass_runtime/entry.py",
     "skills/compass/compass_runtime/terminal_client.py",
+    "skills/compass/compass_runtime/terminal_dispatch.py",
+    "skills/compass/compass_runtime/terminal_footer.py",
     "skills/compass/compass_runtime/loopback_transport.py",
     # `io.py` and `plan/sources.py` both read Git config through it.
     "skills/compass/compass_runtime/git_config.py",

@@ -23,7 +23,7 @@ import unittest
 from typing import Any
 from unittest import mock
 
-from compass_runtime import cli, entry, quota, terminal_client
+from compass_runtime import cli, entry, quota, terminal_client, terminal_dispatch, terminal_footer
 
 from .support import SERVER_PATH, RuntimeTestCase, build_app, make_server, poll_fast
 from .test_terminal_client import FakeDashboard, HomeCase
@@ -67,7 +67,7 @@ class ForwardedWindowsTest(unittest.TestCase):
     """What the forwarder lifts out of a payload, before anything is sent."""
 
     def test_the_forwarder_extracts_only_the_two_windows(self) -> None:
-        windows = terminal_client.forwarded_windows(both_windows(), NOW)
+        windows = terminal_footer.forwarded_windows(both_windows(), NOW)
 
         self.assertEqual(
             {
@@ -84,27 +84,27 @@ class ForwardedWindowsTest(unittest.TestCase):
 
         self.assertEqual(
             {"five_hour": {"used_percentage": 10, "resets_at": FIVE_RESET}},
-            terminal_client.forwarded_windows(body, NOW),
+            terminal_footer.forwarded_windows(body, NOW),
         )
 
     def test_a_figure_that_is_not_a_percentage_withholds_its_window(self) -> None:
         for used in (None, "42", True, -1, 100.5, math.nan, math.inf, 10**400):
             with self.subTest(used=used):
                 body = payload(five_hour={"used_percentage": used, "resets_at": FIVE_RESET})
-                self.assertEqual({}, terminal_client.forwarded_windows(body, NOW))
+                self.assertEqual({}, terminal_footer.forwarded_windows(body, NOW))
 
     def test_a_reset_that_cannot_be_read_or_has_passed_withholds_its_window(self) -> None:
         for resets_at in (None, True, "soon", "2026-11-24", NOW - 1, NOW, 0, -5, NOW * 1000):
             with self.subTest(resets_at=resets_at):
                 body = payload(five_hour={"used_percentage": 10, "resets_at": resets_at})
-                self.assertEqual({}, terminal_client.forwarded_windows(body, NOW))
+                self.assertEqual({}, terminal_footer.forwarded_windows(body, NOW))
 
     def test_an_iso_reset_is_sent_as_whole_epoch_seconds(self) -> None:
         body = payload(five_hour={"used_percentage": 10, "resets_at": "2023-11-14T23:13:20.75Z"})
 
         self.assertEqual(
             {"five_hour": {"used_percentage": 10, "resets_at": 1_700_003_600}},
-            terminal_client.forwarded_windows(body, NOW),
+            terminal_footer.forwarded_windows(body, NOW),
         )
 
     def test_one_window_alone_is_forwarded(self) -> None:
@@ -112,7 +112,7 @@ class ForwardedWindowsTest(unittest.TestCase):
 
         self.assertEqual(
             {"seven_day": {"used_percentage": 3, "resets_at": WEEK_RESET}},
-            terminal_client.forwarded_windows(body, NOW),
+            terminal_footer.forwarded_windows(body, NOW),
         )
 
     def test_a_payload_without_rate_limits_forwards_nothing(self) -> None:
@@ -125,7 +125,7 @@ class ForwardedWindowsTest(unittest.TestCase):
         )
         for body in bodies:
             with self.subTest(body=body):
-                self.assertEqual({}, terminal_client.forwarded_windows(body, NOW))
+                self.assertEqual({}, terminal_footer.forwarded_windows(body, NOW))
 
 
 class ForwardUsageCommandTest(HomeCase):
@@ -134,7 +134,7 @@ class ForwardUsageCommandTest(HomeCase):
     def forward(self, stdin: str, port: int | None = None) -> tuple[int, str, str]:
         out, err = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-            code = terminal_client.run_forward_usage(
+            code = terminal_footer.run_forward_usage(
                 io.StringIO(stdin), environ={"COMPASS_HOME": self.home}, port=port, now=NOW
             )
         return code, out.getvalue(), err.getvalue()
@@ -219,7 +219,7 @@ class ForwardUsageCommandTest(HomeCase):
             spent = time.monotonic() - started
 
         self.assertEqual((0, "", ""), (code, out, err))
-        self.assertLess(spent, terminal_client.FORWARD_BUDGET_SEC + 0.75)
+        self.assertLess(spent, terminal_footer.FORWARD_BUDGET_SEC + 0.75)
 
     def test_a_raising_step_is_swallowed(self) -> None:
         with mock.patch.object(terminal_client, "candidate_ports", side_effect=RuntimeError("x")):
@@ -245,9 +245,9 @@ class ForwardUsageCommandTest(HomeCase):
 
 class ForwardUsageDispatchTest(unittest.TestCase):
     def test_a_lone_forward_usage_is_answered_without_the_cli(self) -> None:
-        self.assertTrue(terminal_client.handles(["--forward-usage"]))
+        self.assertTrue(terminal_dispatch.handles(["--forward-usage"]))
         with (
-            mock.patch.object(terminal_client, "run_forward_usage", return_value=0) as forward,
+            mock.patch.object(terminal_footer, "run_forward_usage", return_value=0) as forward,
             mock.patch("compass_runtime.cli.main") as main,
         ):
             self.assertEqual(0, entry.main(["--forward-usage"]))
@@ -261,7 +261,7 @@ class ForwardUsageDispatchTest(unittest.TestCase):
             ["--forward-usage", "--footer"],
         ):
             with self.subTest(argv=argv):
-                self.assertFalse(terminal_client.handles(argv))
+                self.assertFalse(terminal_dispatch.handles(argv))
 
     def test_forward_usage_beside_another_option_is_a_usage_error_before_anything_acts(
         self,
@@ -288,7 +288,7 @@ class ForwardUsageLightPathTest(unittest.TestCase):
     def test_the_command_loads_neither_the_cli_nor_the_server(self) -> None:
         # The subprocess finds dashboards the real way, and the default port is where a person's
         # own board listens. Every window here reset in 2023, so the command sends nothing to it.
-        self.assertEqual({}, terminal_client.forwarded_windows(both_windows(), time.time()))
+        self.assertEqual({}, terminal_footer.forwarded_windows(both_windows(), time.time()))
         with tempfile.TemporaryDirectory() as home:
             done = subprocess.run(
                 [sys.executable, "-X", "importtime", str(SERVER_PATH), "--forward-usage"],
@@ -333,7 +333,7 @@ class ForwardUsageEndToEndTest(RuntimeTestCase):
         )
         try:
             with contextlib.redirect_stdout(io.StringIO()) as out:
-                code = terminal_client.run_forward_usage(
+                code = terminal_footer.run_forward_usage(
                     io.StringIO(json.dumps(body)), environ={}, port=httpd.server_port
                 )
         finally:

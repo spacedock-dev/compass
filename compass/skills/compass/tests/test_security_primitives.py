@@ -274,7 +274,7 @@ RAW_FILES: dict[tuple[str, str], tuple[int, str]] = {
         2,
         "_git_checkout: Repository gitdir/commondir marker reads, not Compass state.",
     ),
-    ("compass_runtime/terminal_client.py", "read_line"): (
+    ("compass_runtime/terminal_footer.py", "read_line"): (
         1,
         "read_line: Nonblocking regular-file read helper for external harness status.",
     ),

@@ -38,6 +38,7 @@ from compass_runtime import (
     reading_policy,
     summary_store,
     terminal_client,
+    terminal_dispatch,
     unasked,
     update_check,
 )
@@ -423,7 +424,7 @@ def build_parser() -> argparse.ArgumentParser:
     # `--frontend-dev-manifest`, and a habit from the retired renderer switch (`--frontend react`)
     # would otherwise be read as a development ticket path instead of an unknown option.
     parser = argparse.ArgumentParser(description=DESCRIPTION, allow_abbrev=False)
-    for operation in (*terminal_client.OPERATIONS, *terminal_client.SWITCHES):
+    for operation in (*terminal_dispatch.OPERATIONS, *terminal_dispatch.SWITCHES):
         if operation.flag == "--set-group":
             parser.add_argument("--set-group", metavar="LABEL", default=None, help=operation.help)
         elif operation.flag == "--goal":
@@ -442,7 +443,7 @@ def build_parser() -> argparse.ArgumentParser:
             )
         else:
             parser.add_argument(operation.flag, action="store_true", help=operation.help)
-    for option in terminal_client.OPTIONS:
+    for option in terminal_dispatch.OPTIONS:
         parser.add_argument(option.flag, metavar=option.metavar, default=None, help=option.help)
     parser.add_argument(
         "--internal",

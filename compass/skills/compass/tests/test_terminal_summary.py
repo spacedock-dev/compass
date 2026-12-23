@@ -11,7 +11,7 @@ import unittest
 from typing import Any
 from unittest import mock
 
-from compass_runtime import terminal_client, terminal_drift, terminal_summary
+from compass_runtime import terminal_client, terminal_dispatch, terminal_drift, terminal_summary
 
 from .support import SERVER_PATH
 from .test_claude_checks import SHORT, SID
@@ -530,7 +530,7 @@ class APersonReadsASummary(unittest.TestCase):
             ["--summary", "--again"],
             ["--summaries", "off"],
         ):
-            self.assertTrue(terminal_client.handles(args), args)
+            self.assertTrue(terminal_dispatch.handles(args), args)
         for args in (
             ["--summary", "--update", "--again"],
             ["--update"],

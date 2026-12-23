@@ -47,6 +47,8 @@ compass/                           # plugin root: Claude Code, Codex, Antigravit
         │   ├── entry.py            # what server.py runs: terminal_client's short operations, else cli.main
         │   ├── declared_parent_store.py # private bounded launcher claims and visibility-aware expiry
         │   ├── terminal_client.py  # stdlib-only client for the loopback API and terminal operations
+        │   ├── terminal_dispatch.py # which argument lists the client owns, and what each runs
+        │   ├── terminal_footer.py  # stdlib-only: the status line's footer and quota forwarding
         │   ├── loopback_transport.py # whole-exchange deadlines for client and lifecycle probes
         │   ├── git_config.py       # Git config grammar shared by Work map's checkout and include reads
         │   ├── reftable.py         # Git's reftable format, read as far as a checkout's HEAD for Work map

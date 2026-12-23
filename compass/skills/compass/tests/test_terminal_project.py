@@ -13,7 +13,13 @@ from pathlib import Path
 from typing import Any
 from unittest import mock
 
-from compass_runtime import entry, terminal_client, terminal_project, terminal_sessions
+from compass_runtime import (
+    entry,
+    terminal_client,
+    terminal_dispatch,
+    terminal_project,
+    terminal_sessions,
+)
 from compass_runtime.terminal_sessions import _owner
 
 from .support import SERVER_PATH
@@ -980,6 +986,6 @@ class ProjectCommandTest(unittest.TestCase):
 
     def test_a_person_uses_the_light_dispatch_with_an_explicit_session(self) -> None:
         with mock.patch.object(terminal_client, "run_project", return_value=7) as run:
-            self.assertTrue(terminal_client.handles(["--project", "--session", "claude:abc"]))
-            self.assertEqual(7, terminal_client.run(["--project", "--session", "claude:abc"]))
+            self.assertTrue(terminal_dispatch.handles(["--project", "--session", "claude:abc"]))
+            self.assertEqual(7, terminal_dispatch.run(["--project", "--session", "claude:abc"]))
         run.assert_called_once_with(session="claude:abc")

@@ -27,6 +27,8 @@ from compass_runtime import (
     lifecycle,
     live_lease,
     terminal_client,
+    terminal_dispatch,
+    terminal_footer,
 )
 
 from .support import SERVER_PATH
@@ -407,7 +409,7 @@ class ResolveSessionFromPayloadTest(unittest.TestCase):
 
 class TightestWindowTest(unittest.TestCase):
     def test_the_window_with_the_higher_percent_used_wins(self) -> None:
-        got = terminal_client.tightest_window(pro_payload(), NOW)
+        got = terminal_footer.tightest_window(pro_payload(), NOW)
 
         assert got is not None
         self.assertEqual(("5h", 82.4), (got.label, got.used))
@@ -420,7 +422,7 @@ class TightestWindowTest(unittest.TestCase):
             }
         )
 
-        got = terminal_client.tightest_window(payload, NOW)
+        got = terminal_footer.tightest_window(payload, NOW)
 
         assert got is not None
         self.assertEqual("7d", got.label)
@@ -433,7 +435,7 @@ class TightestWindowTest(unittest.TestCase):
             }
         )
 
-        got = terminal_client.tightest_window(payload, NOW)
+        got = terminal_footer.tightest_window(payload, NOW)
 
         assert got is not None
         self.assertEqual("7d", got.label)
@@ -447,7 +449,7 @@ class TightestWindowTest(unittest.TestCase):
         )
         for payload in cases:
             with self.subTest(payload=payload):
-                self.assertIsNone(terminal_client.tightest_window(payload, NOW))
+                self.assertIsNone(terminal_footer.tightest_window(payload, NOW))
 
     def test_a_window_that_has_already_reset_is_dropped_and_the_other_is_used(self) -> None:
         payload = pro_payload(
@@ -457,7 +459,7 @@ class TightestWindowTest(unittest.TestCase):
             }
         )
 
-        got = terminal_client.tightest_window(payload, NOW)
+        got = terminal_footer.tightest_window(payload, NOW)
 
         assert got is not None
         self.assertEqual("7d", got.label)
@@ -469,7 +471,7 @@ class TightestWindowTest(unittest.TestCase):
                 payload = {
                     "rate_limits": {"five_hour": {"used_percentage": value, "resets_at": NOW + 60}}
                 }
-                self.assertIsNone(terminal_client.tightest_window(payload, NOW))
+                self.assertIsNone(terminal_footer.tightest_window(payload, NOW))
 
     def test_a_bad_window_does_not_hide_the_good_one(self) -> None:
         payload = {
@@ -479,7 +481,7 @@ class TightestWindowTest(unittest.TestCase):
             }
         }
 
-        got = terminal_client.tightest_window(payload, NOW)
+        got = terminal_footer.tightest_window(payload, NOW)
 
         assert got is not None
         self.assertEqual("7d", got.label)
@@ -491,7 +493,7 @@ class TightestWindowTest(unittest.TestCase):
             }
         }
         base = 1_799_740_800.0  # 2027-01-12T08:00:00Z, so the reset is 20 minutes later
-        got = terminal_client.tightest_window(payload, base)
+        got = terminal_footer.tightest_window(payload, base)
 
         assert got is not None
         self.assertEqual(base + 20 * 60, got.resets_at)
@@ -503,7 +505,7 @@ class TightestWindowTest(unittest.TestCase):
                     "rate_limits": {"five_hour": {"used_percentage": 40, "resets_at": reset}}
                 }
 
-                got = terminal_client.tightest_window(payload, NOW)
+                got = terminal_footer.tightest_window(payload, NOW)
 
                 assert got is not None
                 self.assertIsNone(got.resets_at)
@@ -513,7 +515,7 @@ class TightestWindowTest(unittest.TestCase):
             "rate_limits": {"five_hour": {"used_percentage": 40, "resets_at": (NOW + 600) * 1000}}
         }
 
-        got = terminal_client.tightest_window(payload, NOW)
+        got = terminal_footer.tightest_window(payload, NOW)
 
         assert got is not None
         self.assertIsNone(got.resets_at)
@@ -521,8 +523,8 @@ class TightestWindowTest(unittest.TestCase):
 
 class FormatWindowTest(unittest.TestCase):
     def fmt(self, label: str, used: float, ahead: float | None) -> str:
-        window = terminal_client.Window(label, used, None if ahead is None else NOW + ahead)
-        return terminal_client.format_window(window, NOW)
+        window = terminal_footer.Window(label, used, None if ahead is None else NOW + ahead)
+        return terminal_footer.format_window(window, NOW)
 
     def test_a_reset_is_said_relative_to_now(self) -> None:
         self.assertEqual("5h 82% resets in 2h 10m", self.fmt("5h", 82.4, 2 * 3600 + 10 * 60 + 5))
@@ -546,7 +548,7 @@ class FormatWindowTest(unittest.TestCase):
 
 
 def line_file(home: str, harness: str, sid: str, body: object, *, mode: int = 0o600) -> str:
-    path = os.path.join(home, "footer", terminal_client.line_name(harness, sid))
+    path = os.path.join(home, "footer", terminal_footer.line_name(harness, sid))
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "w", encoding="utf-8") as handle:
         handle.write(body if isinstance(body, str) else json.dumps(body))
@@ -573,13 +575,13 @@ class LineNameTest(unittest.TestCase):
         for harness, sid in (("claude", "abc"), ("codex", "a/b/../c"), ("claude", "x" * 200)):
             with self.subTest(sid=sid):
                 self.assertEqual(
-                    footer_lines.line_name(harness, sid), terminal_client.line_name(harness, sid)
+                    footer_lines.line_name(harness, sid), terminal_footer.line_name(harness, sid)
                 )
 
     def test_an_outside_id_never_reaches_a_path(self) -> None:
         for sid in ("../../etc/passwd", "a/b", "a\\b", "a?b#c%d", "x" * 200, "ünï"):
             with self.subTest(sid=sid):
-                name = terminal_client.line_name("claude", sid)
+                name = terminal_footer.line_name("claude", sid)
 
                 self.assertRegex(name, r"\Aclaude-[0-9a-f]{32}\.json\Z")
 
@@ -591,8 +593,8 @@ class ReadLineTest(unittest.TestCase):
         self.home = tmp.name
         self.session = terminal_client.Session("claude", "sess-1", "status line")
 
-    def read(self) -> terminal_client.Line | None:
-        return terminal_client.read_line(self.home, self.session, NOW)
+    def read(self) -> terminal_footer.Line | None:
+        return terminal_footer.read_line(self.home, self.session, NOW)
 
     def test_a_person_sees_pause_without_a_monitor_and_keeps_waiting_and_quota(self) -> None:
         payload = {"rate_limits": {"five_hour": {"used_percentage": 60}}}
@@ -605,12 +607,12 @@ class ReadLineTest(unittest.TestCase):
         ):
             with self.subTest(value=value):
                 line_file(self.home, "claude", "sess-1", good_line(model_calls_paused=value))
-                text = terminal_client.compose_footer(payload, self.read(), NOW)
+                text = terminal_footer.compose_footer(payload, self.read(), NOW)
                 self.assertEqual(expected, "AI use paused" in text)
                 self.assertIn("2 waiting", text)
                 self.assertIn("5h 60%", text)
         line_file(self.home, "claude", "sess-1", good_line(model_calls_paused=True, at=NOW - 10000))
-        self.assertNotIn("AI use paused", terminal_client.compose_footer(payload, self.read(), NOW))
+        self.assertNotIn("AI use paused", terminal_footer.compose_footer(payload, self.read(), NOW))
 
     def test_a_person_sees_model_calls_paused_once_when_their_monitor_ended_for_it(self) -> None:
         line_file(
@@ -621,7 +623,7 @@ class ReadLineTest(unittest.TestCase):
                 model_calls_paused=True, monitor=False, last_end={"reason": "paused", "at": NOW}
             ),
         )
-        text = terminal_client.compose_footer(None, self.read(), NOW)
+        text = terminal_footer.compose_footer(None, self.read(), NOW)
         self.assertEqual("AI use paused · monitor off · 2 waiting", text)
         self.assertEqual(1, text.count("AI use paused"))
         self.assertNotIn("monitor off:", text)
@@ -635,7 +637,7 @@ class ReadLineTest(unittest.TestCase):
                 model_calls_paused=False, monitor=False, last_end={"reason": "paused", "at": NOW}
             ),
         )
-        text = terminal_client.compose_footer(None, self.read(), NOW)
+        text = terminal_footer.compose_footer(None, self.read(), NOW)
         self.assertNotIn("AI use paused", text)
         self.assertIn("2 waiting", text)
 
@@ -653,7 +655,7 @@ class ReadLineTest(unittest.TestCase):
             "array": "[1]",
             "wrong version": good_line(v=2),
             "no version": {k: v for k, v in good_line().items() if k != "v"},
-            "stale": good_line(at=NOW - terminal_client.LINE_STALE_SEC - 1),
+            "stale": good_line(at=NOW - terminal_footer.LINE_STALE_SEC - 1),
             "future": good_line(at=NOW + 60),
             "no time": good_line(at="now"),
             "boolean time": good_line(at=True),
@@ -667,7 +669,7 @@ class ReadLineTest(unittest.TestCase):
 
     def test_a_missing_file_a_directory_and_a_symlink_leave_it_out(self) -> None:
         self.assertIsNone(self.read())
-        path = os.path.join(self.home, "footer", terminal_client.line_name("claude", "sess-1"))
+        path = os.path.join(self.home, "footer", terminal_footer.line_name("claude", "sess-1"))
         os.makedirs(path)
         self.assertIsNone(self.read())
         os.rmdir(path)
@@ -708,8 +710,8 @@ class ReadLineTest(unittest.TestCase):
 class MonitorFooterTest(ReadLineTest):
     def footer(self, *, now: float = NOW, **fields: object) -> str:
         line_file(self.home, "claude", "sess-1", good_line(waiting=0, **fields))
-        line = terminal_client.read_line(self.home, self.session, now)
-        return terminal_client.compose_footer(None, line, now)
+        line = terminal_footer.read_line(self.home, self.session, now)
+        return terminal_footer.compose_footer(None, line, now)
 
     def test_a_person_with_the_monitor_off_sees_only_the_existing_blind_segment(self) -> None:
         self.assertEqual(
@@ -745,8 +747,8 @@ class MonitorFooterTest(ReadLineTest):
     def test_a_codex_footer_cannot_name_even_a_published_departure(self) -> None:
         line_file(self.home, "codex", "sess-1", good_line(waiting=1, stored_progress="high"))
         session = terminal_client.Session("codex", "sess-1", "status line")
-        line = terminal_client.read_line(self.home, session, NOW)
-        self.assertEqual("1 waiting", terminal_client.compose_footer(None, line, NOW))
+        line = terminal_footer.read_line(self.home, session, NOW)
+        self.assertEqual("1 waiting", terminal_footer.compose_footer(None, line, NOW))
 
     def test_a_persons_unknown_live_level_never_revives_an_old_end_note(self) -> None:
         self.assertEqual(
@@ -817,27 +819,27 @@ class MonitorFooterTest(ReadLineTest):
                 line = self.read()
                 self.assertEqual(
                     "5h 82% resets in 2h 10m",
-                    terminal_client.compose_footer(pro_payload(), line, NOW),
+                    terminal_footer.compose_footer(pro_payload(), line, NOW),
                 )
 
     def test_the_persons_level_and_end_vocabularies_agree_with_the_producers(self) -> None:
         self.assertEqual(
-            set(levels.DRIFT_SCALE) - {"none_or_low"}, set(terminal_client.FOOTER_LEVELS)
+            set(levels.DRIFT_SCALE) - {"none_or_low"}, set(terminal_footer.FOOTER_LEVELS)
         )
-        self.assertEqual(set(live_lease.END_REASONS), set(terminal_client.MONITOR_END_NOTES))
+        self.assertEqual(set(live_lease.END_REASONS), set(terminal_footer.MONITOR_END_NOTES))
 
 
 class ComposeFooterTest(unittest.TestCase):
-    def compose(self, payload: dict[str, object] | None, line: terminal_client.Line | None) -> str:
-        return terminal_client.compose_footer(payload, line, NOW)
+    def compose(self, payload: dict[str, object] | None, line: terminal_footer.Line | None) -> str:
+        return terminal_footer.compose_footer(payload, line, NOW)
 
     def test_a_count_and_the_tightest_window_are_printed_together(self) -> None:
-        line = terminal_client.Line(2, ())
+        line = terminal_footer.Line(2, ())
 
         self.assertEqual("2 waiting · 5h 82% resets in 2h 10m", self.compose(pro_payload(), line))
 
     def test_no_rate_limits_prints_no_quota(self) -> None:
-        got = self.compose(pro_payload(rate_limits=None), terminal_client.Line(1, ()))
+        got = self.compose(pro_payload(rate_limits=None), terminal_footer.Line(1, ()))
 
         self.assertEqual("1 waiting", got)
 
@@ -845,27 +847,27 @@ class ComposeFooterTest(unittest.TestCase):
         self.assertEqual("5h 82% resets in 2h 10m", self.compose(pro_payload(), None))
 
     def test_a_steady_board_with_no_quota_prints_nothing(self) -> None:
-        self.assertEqual("", self.compose({}, terminal_client.Line(0, ())))
+        self.assertEqual("", self.compose({}, terminal_footer.Line(0, ())))
         self.assertEqual("", self.compose(None, None))
-        self.assertEqual("", self.compose({}, terminal_client.Line(None, ())))
+        self.assertEqual("", self.compose({}, terminal_footer.Line(None, ())))
 
     def test_zero_waiting_is_not_printed_beside_a_quota(self) -> None:
-        got = self.compose(pro_payload(), terminal_client.Line(0, ()))
+        got = self.compose(pro_payload(), terminal_footer.Line(0, ()))
 
         self.assertEqual("5h 82% resets in 2h 10m", got)
 
     def test_harnesses_that_cannot_report_a_wait_are_named_by_their_board_labels(self) -> None:
-        got = self.compose({}, terminal_client.Line(0, ("Cursor", "Droid")))
+        got = self.compose({}, terminal_footer.Line(0, ("Cursor", "Droid")))
 
         self.assertEqual("waits not reported for Cursor, Droid", got)
 
     def test_an_unmeasured_wait_beside_blind_harnesses_names_them_and_counts_nothing(self) -> None:
-        got = self.compose({}, terminal_client.Line(None, ("Cursor",)))
+        got = self.compose({}, terminal_footer.Line(None, ("Cursor",)))
 
         self.assertEqual("waits not reported for Cursor", got)
 
     def test_the_segments_run_waiting_then_blind_then_quota(self) -> None:
-        got = self.compose(pro_payload(), terminal_client.Line(3, ("Cursor",)))
+        got = self.compose(pro_payload(), terminal_footer.Line(3, ("Cursor",)))
 
         self.assertEqual("3 waiting · waits not reported for Cursor · 5h 82% resets in 2h 10m", got)
 
@@ -880,8 +882,8 @@ class ParseFooterArgsTest(unittest.TestCase):
             (["--session=claude:abc", "--footer"], "claude:abc"),
         ):
             with self.subTest(argv=argv):
-                self.assertTrue(terminal_client.handles(argv))
-                self.assertEqual((True, flag), terminal_client.parse_footer_args(argv))
+                self.assertTrue(terminal_dispatch.handles(argv))
+                self.assertEqual((True, flag), terminal_footer.parse_footer_args(argv))
 
     def test_anything_beside_it_goes_to_the_cli(self) -> None:
         for argv in (
@@ -894,7 +896,7 @@ class ParseFooterArgsTest(unittest.TestCase):
             ["--footer", "extra"],
         ):
             with self.subTest(argv=argv):
-                self.assertFalse(terminal_client.handles(argv))
+                self.assertFalse(terminal_dispatch.handles(argv))
 
 
 class RunFooterTest(unittest.TestCase):
@@ -913,7 +915,7 @@ class RunFooterTest(unittest.TestCase):
     ) -> tuple[int, str, str]:
         out, err = io.StringIO(), io.StringIO()
         with contextlib.redirect_stderr(err):
-            code = terminal_client.run_footer(
+            code = terminal_footer.run_footer(
                 argv,
                 self.env if env is None else env,
                 io.StringIO(stdin_text),
@@ -1003,7 +1005,7 @@ class RunFooterTest(unittest.TestCase):
                 self.assertTrue(out.startswith("2 waiting"), out)
 
     def test_nothing_it_does_can_raise_into_the_status_bar(self) -> None:
-        with mock.patch.object(terminal_client, "compose_footer", side_effect=RuntimeError("x")):
+        with mock.patch.object(terminal_footer, "compose_footer", side_effect=RuntimeError("x")):
             code, out, err = self.run_footer(["--footer"], json.dumps(pro_payload()))
 
         self.assertEqual((0, "", ""), (code, out, err))
@@ -1013,7 +1015,7 @@ class RunFooterTest(unittest.TestCase):
             def write(self, _s: str) -> int:
                 raise BrokenPipeError
 
-        code = terminal_client.run_footer(
+        code = terminal_footer.run_footer(
             ["--footer"], self.env, io.StringIO(json.dumps(pro_payload())), Broken(), now=NOW
         )
 
@@ -1220,16 +1222,18 @@ class FooterDocumentationTest(unittest.TestCase):
 class LineStaleCeilingTest(unittest.TestCase):
     def test_the_ceiling_outlasts_the_writers_refresh_with_room_for_a_missed_one(self) -> None:
         self.assertGreaterEqual(
-            terminal_client.LINE_STALE_SEC, 2 * footer_lines.REFRESH_SEC + footer_lines.REFRESH_SEC
+            terminal_footer.LINE_STALE_SEC, 2 * footer_lines.REFRESH_SEC + footer_lines.REFRESH_SEC
         )
-        self.assertTrue(math.isfinite(terminal_client.LINE_STALE_SEC))
+        self.assertTrue(math.isfinite(terminal_footer.LINE_STALE_SEC))
 
 
 class NothingElseImportsTheWriterTest(unittest.TestCase):
     def test_the_client_does_not_import_the_writer(self) -> None:
-        source = Path(terminal_client.__file__).read_text(encoding="utf-8")
+        for module in (terminal_client, terminal_dispatch, terminal_footer):
+            with self.subTest(module=module.__name__):
+                source = Path(str(module.__file__)).read_text(encoding="utf-8")
 
-        self.assertNotIn("footer_lines", source)
+                self.assertNotIn("footer_lines", source)
 
 
 if __name__ == "__main__":

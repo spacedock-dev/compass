@@ -29,7 +29,9 @@ from compass_runtime import (
     reading,
     semantic_history,
     terminal_client,
+    terminal_dispatch,
     terminal_drift,
+    terminal_footer,
     terminal_sessions,
 )
 from compass_runtime import config as runtime_config
@@ -677,7 +679,7 @@ class TerminalActionsMatchTheClientTest(unittest.TestCase):
             with self.subTest(action=action):
                 self.assertTrue(command.startswith(self.LAUNCHER + " "), command)
                 argv = shlex.split(command[len(self.LAUNCHER) :])
-                self.assertTrue(terminal_client.handles(argv), command)
+                self.assertTrue(terminal_dispatch.handles(argv), command)
                 expected = {
                     "monitor on": ["--monitor"],
                     "monitor off": ["--monitor", "--off"],
@@ -692,7 +694,7 @@ class TerminalActionsMatchTheClientTest(unittest.TestCase):
     def test_every_question_the_client_answers_has_an_action_unless_it_is_not_one(self) -> None:
         offered = {command[len(self.LAUNCHER) :].strip() for _, command in self.rows()}
         expected = {"--monitor --off", "--summary --update", "--summary --again"}
-        for operation in terminal_client.OPERATIONS:
+        for operation in terminal_dispatch.OPERATIONS:
             if operation.flag in self.NOT_ACTIONS:
                 continue
             if operation.flag != "--summaries":
@@ -721,7 +723,7 @@ class TerminalActionsMatchTheClientTest(unittest.TestCase):
         self.assertEqual(rules, expected)
 
     def test_every_exemption_is_an_operation_the_client_still_answers(self) -> None:
-        self.assertLessEqual(set(self.NOT_ACTIONS), {o.flag for o in terminal_client.OPERATIONS})
+        self.assertLessEqual(set(self.NOT_ACTIONS), {o.flag for o in terminal_dispatch.OPERATIONS})
 
     def test_each_action_is_named_where_security_lists_what_reaches_a_session(self) -> None:
         security = security_text("SECURITY.md")
@@ -756,7 +758,7 @@ class TerminalGuideTest(unittest.TestCase):
         output = [
             *((fixtures / f"{name}.json").read_text(encoding="utf-8") for name in names),
             *terminal_client.SENTENCES.values(),
-            *terminal_client.FOOTER_LEVELS.values(),
+            *terminal_footer.FOOTER_LEVELS.values(),
             *terminal_drift.LEVEL_NAMES.values(),
         ]
         with tempfile.TemporaryDirectory(prefix="compass-terminal-output-") as directory:
@@ -842,7 +844,7 @@ class TerminalGuideTest(unittest.TestCase):
             assert citation is not None
             self.assertRegex(out, rf"entries .*{re.escape(citation[1])}(?![\d.])")
         quota = {"rate_limits": {"five_hour": {"used_percentage": 82, "resets_at": 7741}}}
-        footer = terminal_client.compose_footer(quota, terminal_client.Line(2, ("Droid",), True), 1)
+        footer = terminal_footer.compose_footer(quota, terminal_footer.Line(2, ("Droid",), True), 1)
         self.assertIn(f"`{footer}`", guide)
 
 
@@ -3045,8 +3047,8 @@ class ClaudeAllowanceSourceDocumentationTest(unittest.TestCase):
                     self.assertIn(phrase, flat)
 
     def test_the_route_the_documents_name_is_the_one_the_forwarder_posts_to(self) -> None:
-        self.assertEqual("/api/usage/claude", terminal_client.FORWARD_ROUTE)
-        self.assertIn(terminal_client.FORWARD_ROUTE, self.flat("SECURITY.md"))
+        self.assertEqual("/api/usage/claude", terminal_footer.FORWARD_ROUTE)
+        self.assertIn(terminal_footer.FORWARD_ROUTE, self.flat("SECURITY.md"))
 
 
 class LightHarnessUsageContractDocumentationTest(unittest.TestCase):
@@ -4755,8 +4757,8 @@ CHECK_WORDS: dict[str, tuple[tuple[str, str, tuple[str, ...]], ...]] = {
         ("--no-usage", "", ()),
     ),
     "docs/how-to/20-status-line.md": (
-        ("1 waiting", RUNTIME + "terminal_client.py", (" waiting",)),
-        ("waits not reported for", RUNTIME + "terminal_client.py", ()),
+        ("1 waiting", RUNTIME + "terminal_footer.py", (" waiting",)),
+        ("waits not reported for", RUNTIME + "terminal_footer.py", ()),
         ('{"ok":true,"usage":1}', RUNTIME + "quota.py", ('"ok": True, "usage"',)),
         ('"usage":0', RUNTIME + "quota.py", ('"usage": 0',)),
         ("--no-usage", "", ()),

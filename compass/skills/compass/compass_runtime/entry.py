@@ -9,7 +9,7 @@ from __future__ import annotations
 import sys
 from typing import TYPE_CHECKING
 
-from compass_runtime import terminal_client
+from compass_runtime import terminal_dispatch
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -30,8 +30,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         from compass_runtime import terminal_monitor  # noqa: PLC0415
 
         return terminal_monitor.sidecar(args[1], args[2]) if len(args) == 3 else 2
-    if terminal_client.handles(args):
-        return terminal_client.run(args)
+    if terminal_dispatch.handles(args):
+        return terminal_dispatch.run(args)
     from compass_runtime import cli  # noqa: PLC0415
 
     return cli.main(args)

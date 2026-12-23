@@ -46,6 +46,7 @@ from compass_runtime import (
     semantic_history,
     terminal_client,
     terminal_drift,
+    terminal_footer,
 )
 from compass_runtime import annotations as annotation_store
 from compass_runtime import io as runtime_io
@@ -766,7 +767,7 @@ class RowProgressFollowsThePageTest(_RowProgress):
             app.warm_row_progress = None
             self.assertEqual(levels.MEDIUM, self.page(port)["pill"]["level"])
             self.assertEqual(levels.MEDIUM, self.poll(port))
-            first = terminal_client.read_line(self.config.state_home, session, self.now)
+            first = terminal_footer.read_line(self.config.state_home, session, self.now)
             assert first is not None
             self.assertEqual(levels.MEDIUM, first.stored_progress)
             before = self.path.stat()
@@ -782,7 +783,7 @@ class RowProgressFollowsThePageTest(_RowProgress):
             self.assertEqual((before.st_size, before.st_ino), (after.st_size, after.st_ino))
             self.assertNotEqual(before.st_ctime_ns, after.st_ctime_ns)
             lines.touch(self.now)
-            refreshed = terminal_client.read_line(self.config.state_home, session, self.now)
+            refreshed = terminal_footer.read_line(self.config.state_home, session, self.now)
             assert refreshed is not None
             self.assertIsNone(refreshed.stored_progress)
             self.assertIsNone(self.poll(port))
@@ -803,19 +804,19 @@ class RowProgressFollowsThePageTest(_RowProgress):
             expires_at = self.now + row_progress.MAX_AGE_SEC
             self.now += row_progress.MAX_AGE_SEC / 2
             lines.touch(self.now)
-            refreshed = terminal_client.read_line(home, session, self.now)
+            refreshed = terminal_footer.read_line(home, session, self.now)
             self.assertIn(
-                "Slightly off course", terminal_client.compose_footer(None, refreshed, self.now)
+                "Slightly off course", terminal_footer.compose_footer(None, refreshed, self.now)
             )
             self.assertEqual(levels.MEDIUM, self.poll(port))
             self.now = expires_at
             lines.touch(self.now)
-            last = terminal_client.read_line(home, session, self.now)
+            last = terminal_footer.read_line(home, session, self.now)
             self.assertIsNotNone(last)
             assert last is not None
             self.assertIsNone(last.stored_progress)
             self.assertNotIn(
-                "Slightly off course", terminal_client.compose_footer(None, last, self.now)
+                "Slightly off course", terminal_footer.compose_footer(None, last, self.now)
             )
             self.assertIsNone(self.poll(port))
 

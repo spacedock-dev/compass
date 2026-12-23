@@ -30,6 +30,7 @@ from compass_runtime import (
     lifecycle,
     loopback_transport,
     terminal_client,
+    terminal_dispatch,
     terminal_drift,
     terminal_sessions,
 )
@@ -253,18 +254,18 @@ class OperationTableTest(unittest.TestCase):
             for option in action.option_strings
         }
 
-        for operation in terminal_client.OPERATIONS:
+        for operation in terminal_dispatch.OPERATIONS:
             with self.subTest(flag=operation.flag):
                 self.assertEqual(operation.help, actions[operation.flag].help)
 
     def test_the_client_claims_only_flags_it_owns(self) -> None:
-        flags = {operation.flag for operation in terminal_client.OPERATIONS}
+        flags = {operation.flag for operation in terminal_dispatch.OPERATIONS}
 
         for flag in flags:
-            self.assertEqual(flag != "--summaries", terminal_client.handles([flag]), flag)
-        self.assertTrue(terminal_client.handles(["--summaries", "off"]))
-        self.assertFalse(terminal_client.handles(["--summaries", "on"]))
-        self.assertFalse(terminal_client.handles(["--stop"]))
+            self.assertEqual(flag != "--summaries", terminal_dispatch.handles([flag]), flag)
+        self.assertTrue(terminal_dispatch.handles(["--summaries", "off"]))
+        self.assertFalse(terminal_dispatch.handles(["--summaries", "on"]))
+        self.assertFalse(terminal_dispatch.handles(["--stop"]))
 
 
 class SessionsOperationTest(unittest.TestCase):
@@ -284,7 +285,7 @@ class SessionsOperationTest(unittest.TestCase):
     ) -> None:
         for argv in (["--sessions"], ["--sessions", "waiting"], ["--sessions=waiting"]):
             with self.subTest(argv=argv):
-                self.assertTrue(terminal_client.handles(argv))
+                self.assertTrue(terminal_dispatch.handles(argv))
         for argv in (
             ["--sessions", "bogus"],
             ["--sessions=bogus"],
@@ -293,7 +294,7 @@ class SessionsOperationTest(unittest.TestCase):
             ["--sessions", "--sessions"],
         ):
             with self.subTest(argv=argv):
-                self.assertFalse(terminal_client.handles(argv))
+                self.assertFalse(terminal_dispatch.handles(argv))
 
 
 class ReleaseVersionTest(unittest.TestCase):
@@ -1129,7 +1130,7 @@ class PauseCommandTest(HomeCase):
                 self.assertEqual(1, len(fake.posts()))
 
     def test_a_person_can_choose_a_pause_port_but_cannot_mix_other_operations(self) -> None:
-        self.assertTrue(terminal_client.handles(["--pause-model-calls"]))
+        self.assertTrue(terminal_dispatch.handles(["--pause-model-calls"]))
         for extra in (["--session", "claude:s1"], ["--daemon"], ["--version"], ["--sessions"]):
             with self.subTest(extra=extra), contextlib.redirect_stderr(io.StringIO()):
                 with self.assertRaises(SystemExit) as raised:
@@ -1638,7 +1639,7 @@ class DriftOperationTest(unittest.TestCase):
         ):
             with self.subTest(argv=argv):
                 self.assertEqual(expected, terminal_client.parse_drift_args(argv))
-                self.assertTrue(terminal_client.handles(argv))
+                self.assertTrue(terminal_dispatch.handles(argv))
         for argv in (
             ["--drift", "bogus"],
             ["--drift", "--drift"],
@@ -1650,7 +1651,7 @@ class DriftOperationTest(unittest.TestCase):
         ):
             with self.subTest(argv=argv):
                 self.assertFalse(terminal_client.parse_drift_args(argv)[0])
-                self.assertFalse(terminal_client.handles(argv))
+                self.assertFalse(terminal_dispatch.handles(argv))
 
     def test_a_typed_port_reaches_drift_through_the_cli_with_its_session(self) -> None:
         with mock.patch.object(terminal_client, "run_drift", return_value=0) as run:

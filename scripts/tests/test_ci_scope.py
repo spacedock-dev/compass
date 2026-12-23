@@ -418,6 +418,7 @@ class PlatformSensitiveChangesRunTheMacosLegsTest(unittest.TestCase):
             # Timing bounds that failed only on the slower macOS runners (#745, #787).
             "compass/skills/compass/compass_runtime/records.py",
             "compass/skills/compass/compass_runtime/terminal_client.py",
+            "compass/skills/compass/compass_runtime/terminal_footer.py",
             "compass/skills/compass/tests/test_records.py",
             "compass/skills/compass/tests/test_footer.py",
             # The shared test config takes sys.platform, so the macOS legs run every test as darwin.

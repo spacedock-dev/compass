@@ -24,6 +24,7 @@ from compass_runtime import (
     footer_lines,
     reading,
     terminal_client,
+    terminal_dispatch,
     terminal_drift,
     terminal_goal,
 )
@@ -67,7 +68,7 @@ class APersonUsesTheirGoal(LeaseRoute):
             contextlib.redirect_stdout(out),
             contextlib.redirect_stderr(err),
         ):
-            code = terminal_client.run(list(args))
+            code = terminal_dispatch.run(list(args))
         return code, out.getvalue(), err.getvalue()
 
     def entry(self) -> Any:
@@ -93,7 +94,7 @@ class APersonUsesTheirGoal(LeaseRoute):
             contextlib.redirect_stdout(out),
             contextlib.redirect_stderr(err),
         ):
-            code = terminal_client.run(["--goal", "--session", "claude:" + SID])
+            code = terminal_dispatch.run(["--goal", "--session", "claude:" + SID])
         out.flush()
         self.assertEqual((0, ""), (code, err.getvalue()))
         self.assertIn("Goal: Ship parser ? caf?", buffer.getvalue().decode("ascii"))
@@ -286,7 +287,7 @@ class APersonUsesTheirGoal(LeaseRoute):
                 ):
                     out, err = Terminal() if tty else io.StringIO(), io.StringIO()
                     with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-                        code = terminal_client.run([*mode, *extra])
+                        code = terminal_dispatch.run([*mode, *extra])
                     self.assertEqual(1, code)
                     self.assertIn("explicit --session and terminal stdout", err.getvalue())
                     post.assert_not_called()
@@ -770,7 +771,7 @@ class APersonChoosesOneGoalOperation(unittest.TestCase):
         ):
             with self.subTest(argv=argv):
                 self.assertIsNotNone(terminal_client.parse_goal_args(argv))
-                self.assertTrue(terminal_client.handles(argv))
+                self.assertTrue(terminal_dispatch.handles(argv))
         for argv in (
             ["--goal", "--goal"],
             ["--goal", "Ship", "more"],
