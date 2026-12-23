@@ -3431,6 +3431,7 @@ class IrreversibleActionsContractDocumentationTest(unittest.TestCase):
                 "compass_turns.py": 2,
                 "declared_scripts.py": 1,
                 "reading_ci_acquire.py": 2,
+                "session_goals.py": 1,
                 "session_source.py": 2,
                 # The `command` of a call `_ShellCall` reads, on Claude Code and Codex.
                 "shell_calls.py": 1,

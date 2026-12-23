@@ -17,10 +17,10 @@ from typing import TYPE_CHECKING, Any
 # Absolute on the canonical top-level package: a sub-package cannot use
 # parent-relative imports without tripping the repository's own TID252 rule.
 from compass_runtime import (
-    claude_data,
     codex_transcripts,
     prompt_words,
     records,
+    session_goals,
     sessions,
     spacedock,
     store_coverage,
@@ -886,7 +886,7 @@ def collect(
         # the rollout was not read for publishes none. Read before the clear, which comes from
         # the same cache entry.
         # Completion reaches only Codex's goal file, so the verdict is read there, for this goal.
-        goal = claude_data.codex_session_goal(config, state, fp, sid) if info else None
+        goal = session_goals.codex_session_goal(config, state, fp, sid) if info else None
         s = sessions.base_session(
             "codex",
             sid,
@@ -916,7 +916,7 @@ def collect(
                 **_published_prompts(config, state, fp, sid, asked, read_opening=bool(info)),
                 "session_goal": goal,
                 "session_goal_cleared": (
-                    claude_data.session_goal_cleared(state, fp, sid=sid) if info else None
+                    session_goals.session_goal_cleared(state, fp, sid=sid) if info else None
                 ),
                 "last_prompt": asked["last_prompt"],
                 "instruction": asked["instruction"],

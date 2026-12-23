@@ -1538,7 +1538,7 @@ this foreground wait.
 
 For a measured headless session (`headless is True`) only, the collector also reuses
 `press_checks.delegated_work_status`'s cached completion pairing. It reads the entrypoint from
-`claude_data.session_entrypoint` after the existing `session_goal` read populates the shared cache,
+`session_goals.session_entrypoint` after the existing `session_goal` read populates the shared cache,
 before deriving the lease, without another file read. Interactive (`False`) and unknown (`None`)
 entrypoints retain the usual background activity and Stop rules. Only outstanding parent
 Agent/Task launches and explicit Bash launches with `run_in_background: true`, a successful launch

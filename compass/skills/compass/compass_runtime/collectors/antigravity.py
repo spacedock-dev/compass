@@ -18,15 +18,15 @@ import os
 import re
 from typing import TYPE_CHECKING, Any
 
+from compass_runtime import config as runtime_config
 from compass_runtime import (
-    claude_data,
     harness_prompts,
+    session_goals,
     sessions,
     store_coverage,
     transcripts,
     turns,
 )
-from compass_runtime import config as runtime_config
 from compass_runtime import io as runtime_io
 from compass_runtime import quota as runtime_quota
 from compass_runtime.redaction import rows as redaction_rows
@@ -779,7 +779,7 @@ def collect(
         session.update(
             {
                 "session_goal": (
-                    claude_data.session_goal(config, state, full, "antigravity") if full else None
+                    session_goals.session_goal(config, state, full, "antigravity") if full else None
                 ),
                 # `provider` stays None: the only vendor-adjacent fields in the
                 # blob are per-generation booleans (`used_claude=false`) and an

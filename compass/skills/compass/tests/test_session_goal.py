@@ -21,7 +21,13 @@ from typing import Any, ClassVar
 from unittest import mock
 
 from compass_runtime import annotations as annotation_store
-from compass_runtime import claude_data, frozen_facts, history, reading_records
+from compass_runtime import (
+    claude_data,
+    frozen_facts,
+    history,
+    reading_records,
+    session_goals,
+)
 from compass_runtime import sessions as runtime_sessions
 from compass_runtime.redaction import rows
 
@@ -124,7 +130,7 @@ def read_goal(records: list[dict[str, Any]]) -> dict[str, Any] | None:
         config, state = make_runtime()
         path = Path(home, "claude.jsonl")
         _jsonl(path, records, T0)
-        return claude_data.session_goal(config, state, str(path))
+        return session_goals.session_goal(config, state, str(path))
 
 
 class TheGoalReadFromTheRecordTest(unittest.TestCase):
@@ -266,7 +272,7 @@ class TheGoalReadFromTheRecordTest(unittest.TestCase):
         goal = read_goal([*set_goal(T0 + 5), verdict(T0 + 30, reason="word " * 400)])
         assert goal is not None
         self.assertLessEqual(
-            len(goal["verdict"]["reason"]), claude_data.VERDICT_REASON_CAP_CHARS + 1
+            len(goal["verdict"]["reason"]), session_goals.VERDICT_REASON_CAP_CHARS + 1
         )
         self.assertTrue(goal["verdict"]["reason"].endswith("…"))
 
@@ -363,14 +369,14 @@ class TheGoalIsReadOnAppendTest(unittest.TestCase):
             path = Path(home, "claude.jsonl")
             _jsonl(path, set_goal(T0 + 5, "first goal"), T0)
             self.assertEqual(
-                claude_data.session_goal(config, state, str(path)),
+                session_goals.session_goal(config, state, str(path)),
                 {"text": "first goal", "at": T0 + 5},
             )
             stat = path.stat()
             _jsonl(path, set_goal(T0 + 5, "other goal"), T0 + 1)
             self.assertEqual((path.stat().st_ino, path.stat().st_size), (stat.st_ino, stat.st_size))
             self.assertEqual(
-                claude_data.session_goal(config, state, str(path)),
+                session_goals.session_goal(config, state, str(path)),
                 {"text": "other goal", "at": T0 + 5},
             )
 
@@ -380,22 +386,22 @@ class TheGoalIsReadOnAppendTest(unittest.TestCase):
                 config, state = make_runtime()
                 path = Path(home, "claude.jsonl")
                 _jsonl(path, [*set_goal(T0 + 5), clear_sentinel(T0 + 10)], T0)
-                claude_data.session_goal(config, state, str(path))
-                self.assertIsNotNone(claude_data.session_goal_cleared(state, str(path)))
-                self.assertTrue(claude_data.goal_history_known(state, str(path)))
+                session_goals.session_goal(config, state, str(path))
+                self.assertIsNotNone(session_goals.session_goal_cleared(state, str(path)))
+                self.assertTrue(session_goals.goal_history_known(state, str(path)))
                 with path.open("a") as source:
                     source.write(json.dumps(prompt(T0 + 20)) + "\n")
                 target = (
-                    "compass_runtime.claude_data.os.stat"
+                    "compass_runtime.session_goals.os.stat"
                     if failure == "stat"
-                    else "compass_runtime.claude_data.runtime_io.open_harness"
+                    else "compass_runtime.session_goals.runtime_io.open_harness"
                 )
                 with mock.patch(target, side_effect=PermissionError("cannot read transcript")):
-                    self.assertIsNone(claude_data.session_goal(config, state, str(path)))
-                self.assertIsNone(claude_data.session_goal_cleared(state, str(path)))
-                self.assertFalse(claude_data.goal_history_known(state, str(path)))
-                claude_data.session_goal(config, state, str(path))
-                self.assertIsNotNone(claude_data.session_goal_cleared(state, str(path)))
+                    self.assertIsNone(session_goals.session_goal(config, state, str(path)))
+                self.assertIsNone(session_goals.session_goal_cleared(state, str(path)))
+                self.assertFalse(session_goals.goal_history_known(state, str(path)))
+                session_goals.session_goal(config, state, str(path))
+                self.assertIsNotNone(session_goals.session_goal_cleared(state, str(path)))
 
     def test_a_goal_appended_after_a_read_is_read_without_a_rescan_from_the_top(self) -> None:
         with tempfile.TemporaryDirectory() as home:
@@ -403,12 +409,12 @@ class TheGoalIsReadOnAppendTest(unittest.TestCase):
             path = Path(home, "claude.jsonl")
             _jsonl(path, [prompt(T0), *set_goal(T0 + 5)], T0)
             self.assertEqual(
-                CONDITION, (claude_data.session_goal(config, state, str(path)) or {})["text"]
+                CONDITION, (session_goals.session_goal(config, state, str(path)) or {})["text"]
             )
             with path.open("a", encoding="utf-8") as handle:
                 for record in set_goal(T0 + 50, LATER_CONDITION):
                     handle.write(json.dumps(record) + "\n")
-            goal = claude_data.session_goal(config, state, str(path))
+            goal = session_goals.session_goal(config, state, str(path))
         self.assertEqual(
             {"text": LATER_CONDITION, "at": T0 + 50, "earlier": {"how": "replaced", "at": T0 + 50}},
             goal,
@@ -419,10 +425,10 @@ class TheGoalIsReadOnAppendTest(unittest.TestCase):
             config, state = make_runtime()
             path = Path(home, "claude.jsonl")
             _jsonl(path, set_goal(T0 + 5), T0)
-            claude_data.session_goal(config, state, str(path))
+            session_goals.session_goal(config, state, str(path))
             with path.open("a", encoding="utf-8") as handle:
                 handle.write(json.dumps(verdict(T0 + 30)) + "\n")
-            goal = claude_data.session_goal(config, state, str(path))
+            goal = session_goals.session_goal(config, state, str(path))
         self.assertEqual({"text": CONDITION, "at": T0 + 5, "verdict": MET}, goal)
 
     def test_a_half_written_last_line_is_read_once_it_completes(self) -> None:
@@ -431,9 +437,9 @@ class TheGoalIsReadOnAppendTest(unittest.TestCase):
             path = Path(home, "claude.jsonl")
             whole = json.dumps(set_goal(T0 + 5)[0])
             path.write_text(whole[:40], encoding="utf-8")
-            self.assertIsNone(claude_data.session_goal(config, state, str(path)))
+            self.assertIsNone(session_goals.session_goal(config, state, str(path)))
             path.write_text(whole + "\n", encoding="utf-8")
-            goal = claude_data.session_goal(config, state, str(path))
+            goal = session_goals.session_goal(config, state, str(path))
         self.assertEqual({"text": CONDITION, "at": T0 + 5}, goal)
 
     def test_a_replaced_file_is_read_afresh(self) -> None:
@@ -441,13 +447,13 @@ class TheGoalIsReadOnAppendTest(unittest.TestCase):
             config, state = make_runtime()
             path = Path(home, "claude.jsonl")
             _jsonl(path, [prompt(T0), prompt(T0 + 1), *set_goal(T0 + 5)], T0)
-            claude_data.session_goal(config, state, str(path))
+            session_goals.session_goal(config, state, str(path))
             _jsonl(path, [prompt(T0)], T0 + 1)
-            self.assertIsNone(claude_data.session_goal(config, state, str(path)))
+            self.assertIsNone(session_goals.session_goal(config, state, str(path)))
 
     def test_a_missing_file_publishes_none(self) -> None:
         config, state = make_runtime()
-        self.assertIsNone(claude_data.session_goal(config, state, "/nonexistent/claude.jsonl"))
+        self.assertIsNone(session_goals.session_goal(config, state, "/nonexistent/claude.jsonl"))
 
 
 def _store(records: list[dict[str, Any]]) -> Any:
@@ -534,7 +540,7 @@ class AGoalSessionIsNamedByTheGoalItHoldsTest(HarnessContractTestCase):
             path = Path(home, "claude.jsonl")
             _jsonl(path, records, T0)
             self.assertGreater(path.stat().st_size, config.turn_scan_max_bytes)
-            self.assertIsNone(claude_data.session_goal(config, state, str(path)))
+            self.assertIsNone(session_goals.session_goal(config, state, str(path)))
             title = claude_data.session_title(config, state, str(path))
         self.assertFalse((title or "").startswith("/goal"))
 
@@ -549,7 +555,7 @@ class AGoalSessionIsNamedByTheGoalItHoldsTest(HarnessContractTestCase):
             path = Path(home, "claude.jsonl")
             _jsonl(path, records, T0)
             self.assertGreater(path.stat().st_size, config.turn_scan_max_bytes)
-            self.assertIsNone(claude_data.session_goal(config, state, str(path)))
+            self.assertIsNone(session_goals.session_goal(config, state, str(path)))
             title = claude_data.session_title(config, state, str(path))
         self.assertTrue((title or "").startswith("/goal"))
 
@@ -568,11 +574,11 @@ def read_all(
         config, state = make_runtime()
         path = Path(home, "claude.jsonl")
         _jsonl(path, records, T0)
-        goal = claude_data.session_goal(config, state, str(path))
+        goal = session_goals.session_goal(config, state, str(path))
         return (
             goal,
-            claude_data.session_goal_cleared(state, str(path)),
-            claude_data.session_goal_gave_up(state, str(path)),
+            session_goals.session_goal_cleared(state, str(path)),
+            session_goals.session_goal_gave_up(state, str(path)),
         )
 
 
@@ -608,7 +614,7 @@ class AGoalThatEndedIsSaidToHaveEndedTest(unittest.TestCase):
         record["attachment"]["reason"] = "word " * 400
         _goal, _cleared, gave_up = read_all([*set_goal(T0 + 5), record])
         assert gave_up is not None
-        self.assertLessEqual(len(gave_up["reason"]), claude_data.VERDICT_REASON_CAP_CHARS + 1)
+        self.assertLessEqual(len(gave_up["reason"]), session_goals.VERDICT_REASON_CAP_CHARS + 1)
         self.assertTrue(gave_up["reason"].endswith("…"))
 
     def test_a_reason_that_is_not_text_is_an_empty_one_and_the_give_up_stands(self) -> None:
@@ -718,12 +724,12 @@ class AGoalThatEndedIsSaidToHaveEndedTest(unittest.TestCase):
             config, state = make_runtime()
             path = Path(home, "claude.jsonl")
             _jsonl(path, [*set_goal(T0 + 5), impossible(T0 + 30)], T0)
-            claude_data.session_goal(config, state, str(path))
+            session_goals.session_goal(config, state, str(path))
             with path.open("a", encoding="utf-8") as handle:
                 for record in set_goal(T0 + 60, LATER_CONDITION):
                     handle.write(json.dumps(record) + "\n")
-            goal = claude_data.session_goal(config, state, str(path))
-            gave_up = claude_data.session_goal_gave_up(state, str(path))
+            goal = session_goals.session_goal(config, state, str(path))
+            gave_up = session_goals.session_goal_gave_up(state, str(path))
         assert goal is not None
         self.assertEqual({"how": "gave-up", "at": T0 + 30}, goal["earlier"])
         self.assertIsNone(gave_up)
@@ -737,9 +743,9 @@ class AGoalThatEndedIsSaidToHaveEndedTest(unittest.TestCase):
             path = Path(home, "claude.jsonl")
             _jsonl(path, records, T0)
             self.assertGreater(path.stat().st_size, config.turn_scan_max_bytes)
-            self.assertIsNone(claude_data.session_goal(config, state, str(path)))
-            self.assertIsNone(claude_data.session_goal_cleared(state, str(path)))
-            self.assertIsNone(claude_data.session_goal_gave_up(state, str(path)))
+            self.assertIsNone(session_goals.session_goal(config, state, str(path)))
+            self.assertIsNone(session_goals.session_goal_cleared(state, str(path)))
+            self.assertIsNone(session_goals.session_goal_gave_up(state, str(path)))
 
     def test_a_subagents_give_up_or_clear_is_not_the_sessions(self) -> None:
         sub = impossible(T0 + 30)

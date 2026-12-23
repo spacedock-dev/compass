@@ -1526,6 +1526,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.redaction",
             "compass_runtime.press_checks",
             "compass_runtime.harness_prompts",
+            "compass_runtime.session_goals",
         },
         # `records` and `config` arrived with the AIU usage tile: the store
         # timestamps need SQL-shaped parsing, and the session-store database
@@ -1577,10 +1578,9 @@ class RuntimeImportGraphTest(unittest.TestCase):
         # `quota` arrived with the status-line usage provider: Antigravity's
         # quota is pushed in and cached there, so the collector reads it back
         # rather than parsing anything of its own.
-        # `claude_data` for `session_goal`, as for Codex: an Antigravity `/goal` advances the same state.
+        # `session_goals` for `session_goal`, as for Codex: an Antigravity `/goal` advances the same state.
         "compass_runtime.collectors.antigravity": {
             "compass_runtime.store_coverage",
-            "compass_runtime.claude_data",
             "compass_runtime.config",
             "compass_runtime.io",
             "compass_runtime.quota",
@@ -1591,6 +1591,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.turns",
             "compass_runtime.redaction",
             "compass_runtime.harness_prompts",
+            "compass_runtime.session_goals",
         },
         "compass_runtime.collectors.gemini": {
             "compass_runtime.store_coverage",
@@ -2315,12 +2316,19 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.redaction",
             "compass_runtime.harness_prompts",
             "compass_runtime.prompt_words",
+            "compass_runtime.session_goals",
         },
-        # `claude_data` for `session_goal`: a Codex `/goal` advances the same goal state the
+        "compass_runtime.session_goals": {
+            "compass_runtime.config",
+            "compass_runtime.io",
+            "compass_runtime.records",
+            "compass_runtime.redaction",
+            "compass_runtime.state",
+        },
+        # `session_goals` for `session_goal`: a Codex `/goal` advances the same goal state the
         # Claude reader keeps, read by a Codex record reader beside it.
         "compass_runtime.collectors.codex": {
             "compass_runtime.store_coverage",
-            "compass_runtime.claude_data",
             "compass_runtime.spacedock",
             "compass_runtime.config",
             "compass_runtime.io",
@@ -2332,6 +2340,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.redaction",
             "compass_runtime.codex_transcripts",
             "compass_runtime.prompt_words",
+            "compass_runtime.session_goals",
         },
         # Immutable development identity is typed by the stdlib-only leaf.
         "compass_runtime.config": {"compass_runtime.io", "compass_runtime.frontend_dev"},

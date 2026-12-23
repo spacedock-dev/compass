@@ -29,7 +29,6 @@ from urllib.parse import urlencode, urlparse
 from compass_runtime import (
     aggregate,
     analyze_diagnostics,
-    claude_data,
     claude_settings,
     cli,
     codex_reading,
@@ -50,6 +49,7 @@ from compass_runtime import (
     reading_slot,
     reading_wording,
     semantic_history,
+    session_goals,
     session_outline,
     session_source,
     session_summary,
@@ -9952,13 +9952,13 @@ class AnnotateRouteTest(unittest.TestCase):
         app, root = self._legacy_codex_note(("abc",))
         path = next(root.rglob("rollout-0.jsonl"))
         fixtures._jsonl(path, self._codex_words("abc", "Old"), app.clock())
-        read = claude_data.codex_session_goal
+        read = session_goals.codex_session_goal
 
         def replace(*args: Any) -> Any:
             fixtures._jsonl(path, [*self._codex_words("xyz", "New"), {}], app.clock())
             return read(*args)
 
-        with mock.patch.object(claude_data, "codex_session_goal", replace):
+        with mock.patch.object(session_goals, "codex_session_goal", replace):
             self.assertEqual([], app.collect(show_all=True)["sessions"])
         (fresh,) = app.collect(show_all=True)["sessions"]
         self.assertEqual(("xyz", "New goal"), (fresh["sid"], fresh["session_goal"]["text"]))

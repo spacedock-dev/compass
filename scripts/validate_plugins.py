@@ -587,6 +587,7 @@ COMPASS_RUNTIME_FILES = (
     "skills/compass/compass_runtime/ci_read.py",
     "skills/compass/compass_runtime/history.py",
     "skills/compass/compass_runtime/claude_data.py",
+    "skills/compass/compass_runtime/session_goals.py",
     "skills/compass/compass_runtime/deliveries.py",
     "skills/compass/compass_runtime/departures.py",
     "skills/compass/compass_runtime/ends.py",

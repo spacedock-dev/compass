@@ -64,7 +64,6 @@ from compass_runtime import annotations as annotation_store  # noqa: E402 - skil
 from compass_runtime import board_explanations as runtime_board_explanations  # noqa: E402
 from compass_runtime import board_rows as runtime_board_rows  # noqa: E402
 from compass_runtime import ci_read as runtime_ci_read  # noqa: E402 - skill runtime path
-from compass_runtime import claude_data as runtime_claude_data  # noqa: E402 - runtime path
 from compass_runtime import claude_settings as runtime_claude_settings  # noqa: E402 - runtime path
 from compass_runtime import codex_holds as runtime_codex_holds  # noqa: E402 - runtime path
 from compass_runtime import copied_corrections as runtime_copied_corrections  # noqa: E402
@@ -75,6 +74,7 @@ from compass_runtime import (  # noqa: E402 - runtime path
     goal_verdict,
     reading_records,
     reading_wording,
+    session_goals,
     tool_entries,
     transcript_words,
 )
@@ -2790,7 +2790,7 @@ def generate_terminal_goals() -> list[dict[str, Any]]:
                 transcript_path = (
                     rig.dir / "projects" / "-work-alpha-app" / f"{row['sid']}-full.jsonl"
                 )
-                row["session_goal"] = runtime_claude_data.session_goal(
+                row["session_goal"] = session_goals.session_goal(
                     rig.config, rig.state, str(transcript_path)
                 )
                 rig.republish()

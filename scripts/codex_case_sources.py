@@ -108,6 +108,7 @@ def parser_digest() -> str:
             "entry_numbers.py",
             "git_status.py",
             "claude_data.py",
+            "session_goals.py",
             "semantic_history.py",
         )
     ]

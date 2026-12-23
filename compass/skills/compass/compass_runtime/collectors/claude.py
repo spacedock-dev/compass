@@ -17,6 +17,7 @@ from compass_runtime import (
     harness_prompts,
     notifications,
     press_checks,
+    session_goals,
     store_coverage,
 )
 from compass_runtime import io as runtime_io
@@ -1202,10 +1203,10 @@ def collect(
             else None
         )
         session_goal = (
-            claude_data.session_goal(config, state, transcript) if info and transcript else None
+            session_goals.session_goal(config, state, transcript) if info and transcript else None
         )
         entrypoint = (
-            claude_data.session_entrypoint(state, transcript).published()
+            session_goals.session_entrypoint(state, transcript).published()
             if info and transcript
             else {}
         )
@@ -1445,12 +1446,12 @@ def collect(
                 # Keys of their own, never the goal's: the goal stays None after either, and
                 # None here is "not seen", which is not "did not happen".
                 "session_goal_cleared": (
-                    claude_data.session_goal_cleared(state, transcript)
+                    session_goals.session_goal_cleared(state, transcript)
                     if info and transcript
                     else None
                 ),
                 "session_goal_gave_up": (
-                    claude_data.session_goal_gave_up(state, transcript)
+                    session_goals.session_goal_gave_up(state, transcript)
                     if info and transcript
                     else None
                 ),

@@ -20,7 +20,10 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import Any
 
-from compass_runtime import claude_data, harness_prompts
+from compass_runtime import (
+    harness_prompts,
+    session_goals,
+)
 from compass_runtime import io as runtime_io
 
 from .fixtures import _iso, _jsonl, _sqlite
@@ -82,7 +85,7 @@ def set_goal(when: float, objective: str = OBJECTIVE) -> list[dict[str, Any]]:
     ]
 
 
-CLEARED = claude_data.CODEX_GOAL_CLEARED
+CLEARED = session_goals.CODEX_GOAL_CLEARED
 
 
 def read(rollout: list[dict[str, Any]]) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
@@ -90,8 +93,8 @@ def read(rollout: list[dict[str, Any]]) -> tuple[dict[str, Any] | None, dict[str
         config, state = make_runtime()
         path = Path(home, "rollout.jsonl")
         _jsonl(path, rollout, T0)
-        goal = claude_data.session_goal(config, state, str(path), "codex")
-        return goal, claude_data.session_goal_cleared(state, str(path))
+        goal = session_goals.session_goal(config, state, str(path), "codex")
+        return goal, session_goals.session_goal_cleared(state, str(path))
 
 
 class TheCodexGoalReadFromTheRolloutTest(unittest.TestCase):
@@ -100,11 +103,13 @@ class TheCodexGoalReadFromTheRolloutTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as home:
             path = Path(home, "rollout.jsonl")
             _jsonl(path, set_goal(T0), T0)
-            self.assertIsNotNone(claude_data.codex_session_goal(config, state, str(path), "first"))
+            self.assertIsNotNone(
+                session_goals.codex_session_goal(config, state, str(path), "first")
+            )
             _jsonl(path, [*set_goal(T0, EDITED), {}], T0)
             self.assertEqual(
                 EDITED,
-                (claude_data.codex_session_goal(config, state, str(path), "other") or {})["text"],
+                (session_goals.codex_session_goal(config, state, str(path), "other") or {})["text"],
             )
 
     def test_codex_clear_cannot_follow_a_replaced_rollout(self) -> None:
@@ -112,13 +117,13 @@ class TheCodexGoalReadFromTheRolloutTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as home:
             path = Path(home, "rollout.jsonl")
             _jsonl(path, [*set_goal(T0), goal_line(T0 + 30, CLEARED)], T0)
-            claude_data.codex_session_goal(config, state, str(path), "first")
-            self.assertIsNotNone(claude_data.session_goal_cleared(state, str(path), sid="first"))
-            self.assertIsNone(claude_data.session_goal_cleared(state, str(path), sid="second"))
+            session_goals.codex_session_goal(config, state, str(path), "first")
+            self.assertIsNotNone(session_goals.session_goal_cleared(state, str(path), sid="first"))
+            self.assertIsNone(session_goals.session_goal_cleared(state, str(path), sid="second"))
             new = path.with_suffix(".new")
             _jsonl(new, set_goal(T0), T0)
             new.replace(path)
-            self.assertIsNone(claude_data.session_goal_cleared(state, str(path), sid="first"))
+            self.assertIsNone(session_goals.session_goal_cleared(state, str(path), sid="first"))
 
     def test_a_set_publishes_the_objective_at_the_moment_it_was_set(self) -> None:
         self.assertEqual(({"text": OBJECTIVE, "at": T0 + 5}, None), read(set_goal(T0 + 5)))
@@ -166,7 +171,7 @@ class TheCodexGoalReadFromTheRolloutTest(unittest.TestCase):
         self.assertEqual((None, None), read([created]))
 
     def test_the_pointer_to_a_long_objective_is_not_a_goal(self) -> None:
-        pointer = f"{claude_data.CODEX_GOAL_FILE_POINTER}/placeholder/goal-objective.md before continuing."
+        pointer = f"{session_goals.CODEX_GOAL_FILE_POINTER}/placeholder/goal-objective.md before continuing."
         goal, _ = read([goal_event(T0 + 5, T0 + 5, pointer)])
         self.assertIsNone(goal)
 
@@ -245,7 +250,7 @@ def goals_file(
 ) -> None:
     """Codex's goal file as 0.164.0 writes it: `(thread, objective, status, set, updated)` in seconds."""
     _sqlite(
-        codex_home / claude_data.CODEX_GOALS_DB,
+        codex_home / session_goals.CODEX_GOALS_DB,
         [
             (GOALS_SCHEMA, ()),
             *(
@@ -279,7 +284,7 @@ class TheCodexVerdictIsReadFromItsGoalFileTest(unittest.TestCase):
             config, state = make_runtime()
             roots = {**config.store_roots, "codex.sessions": (str(codex / "sessions"),)}
             config = dataclasses.replace(config, store_roots=MappingProxyType(roots))
-            return claude_data.codex_goal_verdict(
+            return session_goals.codex_goal_verdict(
                 config, state, "thread", self.GOAL if goal is None else goal
             )
 
@@ -304,19 +309,19 @@ class TheCodexVerdictIsReadFromItsGoalFileTest(unittest.TestCase):
     def test_a_row_with_no_goal_reads_nothing(self) -> None:
         with tempfile.TemporaryDirectory() as home:
             config, state = make_runtime()
-            self.assertIsNone(claude_data.codex_goal_verdict(config, state, "thread", None))
-            self.assertFalse(Path(home, claude_data.CODEX_GOALS_DB).exists())
+            self.assertIsNone(session_goals.codex_goal_verdict(config, state, "thread", None))
+            self.assertFalse(Path(home, session_goals.CODEX_GOALS_DB).exists())
 
     def test_a_file_that_will_not_read_is_no_verdict_and_a_store_error(self) -> None:
         with tempfile.TemporaryDirectory() as home:
             codex = Path(home)
             (codex / "sessions").mkdir()
-            (codex / claude_data.CODEX_GOALS_DB).write_bytes(b"not a database")
+            (codex / session_goals.CODEX_GOALS_DB).write_bytes(b"not a database")
             config, state = make_runtime()
             roots = {**config.store_roots, "codex.sessions": (str(codex / "sessions"),)}
             config = dataclasses.replace(config, store_roots=MappingProxyType(roots))
-            self.assertIsNone(claude_data.codex_goal_verdict(config, state, "thread", self.GOAL))
-            self.assertIn(str(codex / claude_data.CODEX_GOALS_DB), state.store_errors)
+            self.assertIsNone(session_goals.codex_goal_verdict(config, state, "thread", self.GOAL))
+            self.assertIn(str(codex / session_goals.CODEX_GOALS_DB), state.store_errors)
 
 
 class TheCodexGoalFileIsReadAsCodexLeavesItTest(unittest.TestCase):
@@ -333,18 +338,18 @@ class TheCodexGoalFileIsReadAsCodexLeavesItTest(unittest.TestCase):
 
     def test_a_wal_file_closed_by_its_last_writer_still_gives_the_verdict(self) -> None:
         goals_file(self.home, [("thread", OBJECTIVE, "complete", T0 + 5, T0 + 40)])
-        con = sqlite3.connect(str(self.home / claude_data.CODEX_GOALS_DB))
+        con = sqlite3.connect(str(self.home / session_goals.CODEX_GOALS_DB))
         con.execute("PRAGMA journal_mode=WAL")
         con.close()
-        self.assertFalse((self.home / f"{claude_data.CODEX_GOALS_DB}-shm").exists())
-        verdict = claude_data.codex_goal_verdict(
+        self.assertFalse((self.home / f"{session_goals.CODEX_GOALS_DB}-shm").exists())
+        verdict = session_goals.codex_goal_verdict(
             self.config, self.state, "thread", {"text": OBJECTIVE, "at": T0 + 5}
         )
         self.assertEqual({"met": True, "at": T0 + 40, "reason": ""}, verdict)
         self.assertEqual({}, self.state.store_errors)
 
     def test_a_failed_read_is_tried_once_per_change_not_once_per_row(self) -> None:
-        (self.home / claude_data.CODEX_GOALS_DB).write_bytes(b"not a database")
+        (self.home / session_goals.CODEX_GOALS_DB).write_bytes(b"not a database")
         opened: list[str] = []
         real = runtime_io.sqlite_module.connect
 
@@ -354,14 +359,14 @@ class TheCodexGoalFileIsReadAsCodexLeavesItTest(unittest.TestCase):
 
         with unittest.mock.patch.object(runtime_io.sqlite_module, "connect", counting):
             for _ in range(5):
-                claude_data.codex_goal_verdict(
+                session_goals.codex_goal_verdict(
                     self.config, self.state, "thread", {"text": OBJECTIVE, "at": T0 + 5}
                 )
         self.assertLessEqual(len(opened), 2)  # the read-only open and its immutable retry, once
 
     def test_an_objective_over_the_goal_bound_is_not_read(self) -> None:
         goals_file(self.home, [("thread", "x" * 4001, "complete", T0 + 5, T0 + 40)])
-        self.assertEqual({}, dict(claude_data._codex_completed_goals(self.config, self.state)))
+        self.assertEqual({}, dict(session_goals._codex_completed_goals(self.config, self.state)))
 
 
 class TheCodexCollectorPublishesTheVerdictTest(HarnessContractTestCase):
