@@ -951,7 +951,8 @@ Compass masks values after flags such as `--password`, `--passwd`, `--token`, `-
 Compounds like `--client-secret`
 and `--private-key` count. Switches starting with `no-`, `ask-` or `prompt-` and options ending in
 `-file` or `-stdin` alone leave the next word visible. Compass checks `sshpass -p`,
-`docker login -p`, attached `mysql -p` passwords and `-a` on `redis-cli` or HTTPie.
+`docker login -p`, attached `mysql -p` passwords and `-a` on `redis-cli` or HTTPie,
+also after a prompt, path or `sudo`.
 The page shows `docker run -p` ports. Complex shell syntax can hide commands.
 
 Compass also looks for cues in wide letters and through up to two layers of percent escapes,

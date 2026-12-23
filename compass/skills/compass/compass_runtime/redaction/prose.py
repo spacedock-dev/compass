@@ -9,6 +9,7 @@ from bisect import bisect_right
 from typing import TYPE_CHECKING, Final
 
 from .direction import (
+    _direction_logins,
     _direction_masks,
     _direction_paths,
 )
@@ -296,19 +297,37 @@ def mask_prose(
     # joins. An invisible join can disappear entirely in the model view.
     prior = _direction_prior(context, found) if direction else ""
     found.extend(wraps)
-    earlier = found.copy() if prior else []
-    _prose_joins(
-        results, original if results.prior else source, original, invisible, removed, found
-    )
-    rendered = " ".join(_write_marked(context, found).split())
+
+    def joined(form: str, results: Redactions) -> str:
+        spans = found.copy()
+        _prose_joins(results, form, original, invisible, removed, spans)
+        return " ".join(_write_marked(context, spans).split())
+
+    rendered = joined(original if results.prior else source, results)
     if prior and results.prior:
         return _direction_masks(prior, rendered, results) if prior != rendered else prior
     if prior:
-        _prose_joins(results.earlier, original, original, invisible, removed, earlier)
-        old = " ".join(_write_marked(context, earlier).split())
-        rendered = _direction_paths(prior, old, rendered, results)
+        rendered = _direction_rendering(prior, rendered, (source, original), joined, results)
     if preserve_layout_if_unmasked and rendered and rendered == " ".join(context.split()):
         return _FLAG_INVISIBLE.sub(r"\1 ", source) if original != source else original
+    return rendered
+
+
+def _direction_rendering(
+    prior: str,
+    rendered: str,
+    forms: tuple[str, str],
+    joined: Callable[[str, Redactions], str],
+    results: Redactions,
+) -> str:
+    """The review's text, with every mask an earlier reading of the source or
+    of its original spelling put there."""
+    source, original = forms
+    old = joined(original, results.earlier)
+    rendered = _direction_paths(prior, old, rendered, results)
+    if any(results.read(form).counted is not results.read(form) for form in (original, prior)):
+        narrow = joined(source, results.counted)
+        rendered = _direction_logins(prior, old, narrow, rendered, results.counted)
     return rendered
 
 

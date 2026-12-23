@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 from .flags import _additional_matches
 from .patterns import _SECRET_MARKER
 from .recognition import Redactions
@@ -20,6 +22,9 @@ from .spans import (
     _withhold_markup,
     _write_marked,
 )
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable
 
 
 def _wrapped_key(text: str) -> bool:
@@ -56,6 +61,11 @@ def redact_output(
     if shown == _SECRET_MARKER or (text == scrubbed == old and tail_limit is None):
         return shown
     prior = _output(text, old, results.earlier, expanded)
+    cuts = (
+        _counted_cuts(text, dict.fromkeys((scrubbed, old)), results, tail_limit)
+        if expanded and tail_limit is not None
+        else []
+    )
     if (
         tail_limit is not None
         and len(text) > tail_limit
@@ -65,12 +75,44 @@ def redact_output(
         # Both scans can shorten a wrapped header. Keep the source
         # boundary even when the two renderings agree.
         cut = _secret_span(0, len(text) - tail_limit, _SECRET_MARKER)
+        cuts.append(cut)
         if prior == shown and text == scrubbed:
-            return _write_marked(text, [cut, *results.read(text).bodies(expanded=expanded)])
-        shown = _write_marked(text, [cut, *_mask_intervals(text, shown)])
+            return _write_marked(text, [*cuts, *results.read(text).bodies(expanded=expanded)])
+        shown = _write_marked(text, [*cuts, *_mask_intervals(text, shown)])
     elif prior != shown and text == scrubbed == old and tail_limit is not None:
-        return _source_tail(text, results, expanded, shown, prior, tail_limit)
+        shown = _source_tail(text, results, expanded, shown, prior, tail_limit)
+        return _cut_tail(text, cuts, shown)
+    elif cuts:
+        shown = _cut_tail(text, cuts, shown)
     return _merge_tails(text, prior, shown, tail_limit)
+
+
+def _cut_tail(text: str, cuts: list[_SecretSpan], shown: str) -> str:
+    if not cuts or shown == _SECRET_MARKER:
+        return shown
+    # Without a mask there is nothing to project back onto the source.
+    masks = _mask_intervals(text, shown) if shown != text else []
+    return _write_marked(text, [*cuts, *masks])
+
+
+def _counted_cuts(
+    text: str, sources: Iterable[str], results: Redactions, tail_limit: int
+) -> list[_SecretSpan]:
+    """The source each earlier rendering of a pasted login left out of the
+    tail. A wider login mask is shorter, and would bring some of it back."""
+    result = results.read(text)
+    if result.counted is result:
+        return []
+    cuts = []
+    for source in sources:
+        spans = result.counted.bodies()
+        if source != text:
+            marked = _write_marked(source, results.read(source).counted.bodies())
+            spans = [*spans, *(_mask_intervals(text, marked) if marked != text else ())]
+        shown, _, interval = _marked_view(text, spans)
+        if len(shown) > tail_limit:
+            cuts.append(_secret_span(0, interval(0, len(shown) - tail_limit)[1], _SECRET_MARKER))
+    return cuts
 
 
 def _merge_tails(text: str, prior: str, shown: str, tail_limit: int | None) -> str:

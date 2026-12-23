@@ -134,8 +134,11 @@ def _command_masks(
     pytest: bool = False,
     expanded: bool = True,
     echo: bool = False,
+    launched: bool = True,
 ) -> tuple[list[str], list[tuple[str, str]]]:
     result = (results or Redactions()).read(" ".join(words))
+    if not launched:
+        result = result.counted
     # Word boundaries need their own key. An armoured argument hides
     # public metadata on display but registers only body runs for echo.
     key = (tuple(words), pytest, echo and "-----BEGIN " in result.text)
@@ -157,7 +160,7 @@ def _command_masks(
             and words[:3] == ["grep", "redis-cli", "-a"]
             and re.fullmatch(r"[A-Z]{2,12}\.[a-z]{1,4}", words[3])
         ):
-            additional.extend(_pasted_logins(result.text, split=True))
+            additional.extend(_pasted_logins(result.text, split=True, launched=result.launched))
         if additional:
             _project_words(result.text, words, masked, inner, additional)
         _add_word_masks(words, masked, inner)
@@ -458,6 +461,9 @@ def _word_bodies(
     return added
 
 
+_ROUTE_PART = re.compile(r"[\w-]++", re.ASCII)
+
+
 def _pasted_echoes(value: str, *, earlier: bool) -> Iterable[tuple[str, str]]:
     if "\\" in value:
         decoded = value
@@ -494,6 +500,11 @@ def _pasted_echoes(value: str, *, earlier: bool) -> Iterable[tuple[str, str]]:
             else re.split("/webhooks/", path, maxsplit=1, flags=re.IGNORECASE)[-1].split("/")
         )
         components.extend(field.partition("=")[2] for field in query.split("&"))
+        if not earlier:
+            # Any closing mark can follow the route. Its own parts are plain
+            # words, which can themselves end in a hyphen or underscore.
+            parts = [run[0] for part in components if (run := _ROUTE_PART.match(part))]
+            components += parts + [part.rstrip("_-") for part in parts]
         yield from ((part, _SECRET_MARKER) for part in components if len(part) >= 6)
 
 
@@ -534,6 +545,17 @@ def _pasted_words(
         found.extend(span for span in _redaction_spans(text, joined_words=True) if span.contextual)
     found.extend(added)
     _project_words(text, words, masked, inner, found, echo=echo, earlier=result.is_earlier)
+
+
+_OWED = re.compile(r"(?:-[^\s=,]*+)?(?:,?=|=,)")
+
+
+def _owed_argument(words: list[str], i: int, left: int) -> bool:
+    """Whether a mask at this offset covers the start of a flag's argument, so
+    a line break in the word is still inside the quotes a shell removed."""
+    if left:
+        return words[i].startswith(("--", "-p"))
+    return i > 0 and _OWED.fullmatch(words[i - 1]) is not None
 
 
 def _pasted_matches(text: str) -> Iterable[_SecretSpan]:
@@ -597,10 +619,8 @@ def _project_words(
                         words[i][right] in " \t"
                         or (
                             not earlier
-                            and not left
-                            and words[i][right] in "\r\n"
-                            and i
-                            and words[i - 1] in (",=", "=")
+                            and _MASK_PROSE_LINE_BREAK.match(words[i], right)
+                            and _owed_argument(words, i, left)
                         )
                     )
                     and (not left or words[i].startswith(("--", "-p", ",", "=")))
@@ -706,16 +726,28 @@ def masked_values(words: list[str], *, results: Redactions | None = None) -> Ech
     results = results or Redactions()
     values = _echo_values(words, results)
     result = results.read(" ".join(words))
+    earlier = []
+    if result.counted is not result:
+        # A value shorter than the marker lengthens the output it is hidden in.
+        # The cutoff still counts that when a wider mask now covers the value.
+        wider = set(values).difference(_echo_values(words, results, launched=False))
+        earlier = [
+            value
+            for value in values
+            if value not in wider
+            and len(value) < len(_SECRET_MARKER)
+            and any(value in longer for longer in wider)
+        ]
     if (
         result.earlier
         or any(word.endswith("=") for word in words)
         or ("-" in result.text and _LOGIN_START.search(result.text))
     ):
-        return EchoValues(values, _echo_values(words, results.earlier))
+        return EchoValues(values, _echo_values(words, results.earlier) + earlier)
     return EchoValues(values, values)
 
 
-def _echo_values(words: list[str], results: Redactions) -> list[str]:
+def _echo_values(words: list[str], results: Redactions, *, launched: bool = True) -> list[str]:
     """The raw text `mask_words` replaced in each word, so a caller can remove
     the same values from output that echoes the command.
 
@@ -723,7 +755,7 @@ def _echo_values(words: list[str], results: Redactions) -> list[str]:
     each `=`, because an agent quotes the bare secret and not the pair.
     """
     found = []
-    shown, inner = _command_masks(words, results, echo=True)
+    shown, inner = _command_masks(words, results, echo=True, launched=launched)
     for word, masked in itertools.chain(zip(words, shown, strict=True), inner):
         if word == masked:
             continue

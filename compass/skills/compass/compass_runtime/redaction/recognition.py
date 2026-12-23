@@ -8,6 +8,7 @@ from functools import cached_property
 from typing import TYPE_CHECKING
 
 from .flags import (
+    _LOGIN_START,
     _additional_matches,
     _flag_fallbacks,
 )
@@ -23,6 +24,7 @@ from .lexer import (
     _assignment_runs,
     _join_echoes,
     _lex,
+    _view_logins,
 )
 from .patterns import (
     _AUTH_BASIC,
@@ -114,6 +116,8 @@ def _cue_matches(
     joined: list[_SecretSpan] | None = None,
     aliases: list[tuple[str, str]] | None = None,
     commands: list[_SecretSpan] | None = None,
+    logins: list[_SecretSpan] | None = None,
+    launched: bool = True,
 ) -> list[_SecretSpan]:
     encoded = ("%" in text or "\\" in text or "&" in text) and _CUE_ENCODED.search(text)
     transformed = encoded or (not text.isascii() and _CUE_TRIGGER.search(text))
@@ -146,7 +150,7 @@ def _cue_matches(
             if len(text) > _CUT_MATCH_CHARS and r"\n" in text and ('"' in text or "'" in text):
                 _assignment_runs(_CueView(text), joined, aliases)
         if lex:
-            command_spans = _lex(view, aliases)
+            command_spans = _lex(view, aliases, logins, launched=launched)
             joined.extend(command_spans)
             if commands is not None:
                 commands.extend(command_spans)
@@ -158,6 +162,8 @@ def _cue_matches(
     for first, last in view.events():
         if text[first] == "<":
             attribute = _cue_view(text[first:last], tags=False)
+            if joined is not None and launched:
+                joined.extend(_view_logins(attribute, aliases, logins, offset=first))
             found.extend(
                 _secret_span(
                     first + s.body_first, first + s.body_last, _SECRET_MARKER, contextual=True
@@ -280,7 +286,7 @@ def _discover_cues(
         plain = "".join(chars)
     if mixed_form or _new_cue(view) or "aws_secret_access_key" in plain.lower():
         matches = _secret_matches(plain, source_slice=view) if _needs_secret_scan(plain) else []
-        matches.extend(_additional_matches(plain))
+        matches.extend(_additional_matches(plain, launched=False))
         matches.extend(_curl_secret_matches(plain, source_slice=view))
     else:
         matches = list(_decoded_requests(plain))
@@ -517,18 +523,26 @@ def _long_markup_matches(text: str) -> list[_SecretSpan]:
 
 
 class _Recognition:
-    def __init__(self, text: str, *, earlier: bool = False) -> None:
+    def __init__(self, text: str, *, earlier: bool = False, launched: bool = True) -> None:
         self.text = text
         self.is_earlier = earlier
+        self.launched = launched
         self.inner: list[tuple[str, str]] = []
         self.mapped: list[_SecretSpan] = []
         self.commands: list[_SecretSpan] = []
         self.earlier: _Recognition | None = None
+        self.logins: list[_SecretSpan] = []
         if not earlier:
             joined: list[_SecretSpan] = []
             aliases: list[tuple[str, str]] = []
             mapped = _cue_matches(
-                text, inner=self.inner, joined=joined, aliases=aliases, commands=self.commands
+                text,
+                inner=self.inner,
+                joined=joined,
+                aliases=aliases,
+                commands=self.commands,
+                logins=self.logins,
+                launched=launched,
             )
             # A new mask can erase the next cue. Keep independent word and
             # row caches only where the two paths can actually diverge.
@@ -540,7 +554,7 @@ class _Recognition:
                     or ("://" in text and "hooks" in text.lower())
                 )
             ):
-                self.earlier = _Recognition(text, earlier=True)
+                self.earlier = _Recognition(text, earlier=True, launched=False)
                 self.earlier.mapped = mapped
                 self.earlier.inner = self.inner
             self.mapped = joined + mapped
@@ -564,7 +578,15 @@ class _Recognition:
 
     @cached_property
     def additional(self) -> list[_SecretSpan]:
-        return list(_additional_matches(self.text))
+        return list(_additional_matches(self.text, launched=self.launched))
+
+    @cached_property
+    def counted(self) -> _Recognition:
+        """The reading the output cutoff has always counted. A newer login can
+        hide more of a line behind one marker, which shortens the output."""
+        if not self.launched or not (self.logins or _LOGIN_START.search(self.text)):
+            return self
+        return _Recognition(self.text, launched=False)
 
     def bodies(self, *, expanded: bool = True) -> list[_SecretSpan]:
         return [*self.core, *self.display, *(self.additional if expanded else ())]
@@ -577,8 +599,9 @@ def _recognize(text: str) -> _Recognition:
 class Redactions:
     """One request only. Raw words, offsets and echo forms never enter a shared cache."""
 
-    def __init__(self, parent: Redactions | None = None) -> None:
+    def __init__(self, parent: Redactions | None = None, *, launched: bool = True) -> None:
         self.inputs: dict[str, _Recognition] = {} if parent is None else parent.inputs
+        self.launched = launched
         self.prior = parent is not None
         self.has_joins = False
 
@@ -586,15 +609,22 @@ class Redactions:
     def earlier(self) -> Redactions:
         return Redactions(self)
 
+    @cached_property
+    def counted(self) -> Redactions:
+        """Every text as it was read before the wider logins."""
+        return Redactions(launched=False)
+
     def read(self, text: str) -> _Recognition:
         if text not in self.inputs:
-            self.inputs[text] = _recognize(text)
+            self.inputs[text] = (
+                _recognize(text) if self.launched else _Recognition(text, launched=False)
+            )
         result = self.inputs[text]
         if result.earlier is not None:
             self.has_joins = True
             if self.prior:
                 return result.earlier
-        return result
+        return result.counted if self.prior else result
 
 
 # An ASCII line without command, markup or escape syntax has only

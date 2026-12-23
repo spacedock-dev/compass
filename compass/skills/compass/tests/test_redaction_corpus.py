@@ -488,6 +488,373 @@ def pasted_examples() -> list[tuple[str, str]]:
     return examples
 
 
+LAUNCHERS = (
+    "sudo -E ",
+    "sudo -u root ",
+    "sudo --user root ",
+    "sudo -Eu root -- ",
+    "doas -u root ",
+    "env ",
+    "env -i A=b ",
+    "env NAME='two words' ",
+    "/usr/bin/env ",
+    "docker exec -it c ",
+    "docker exec --user root:root -i -t c ",
+    "docker run --rm -it c ",
+    "docker compose -f x.yml exec c ",
+    "docker-compose exec c ",
+    "podman exec -it c ",
+    "kubectl -n ns exec -it c -- ",
+    "sudo docker exec -it c env A=b ",
+    "timeout 5 ",
+    "nice -n 5 ",
+    "ssh -t host ",
+    "uv run ",
+    "pnpm exec ",
+    "NAME=x ",
+)
+CLIENT_PATHS = ("./", "../", "~/", "~/bin/", "$HOME/bin/", "bin/", ".venv/bin/", "C:\\bin\\")
+PROMPTS = (
+    "% ",
+    "> ",
+    "# ",
+    ">> ",
+    "\u276f ",
+    "(venv) % ",
+    "me@host:~$ ",
+    "me@host ~ % ",
+    "[me@host ~]# ",
+    "root@c:/app# ",
+    "bash-5.1$ ",
+    "PS C:\\Users\\me> ",
+    "\u279c  src git:(main) \u2717 ",
+    "\u279c  ~ ",
+    "%",
+    "#",
+    ">",
+    "Try `% ",
+    "Try `# ",
+)
+
+
+def launcher_examples() -> list[tuple[str, str]]:
+    """A pasted login behind each prompt, launcher and client path."""
+    _, value, _ = spelling("b00000")
+    client = "redis-cli -a " + value
+    starts = [
+        lead + launcher
+        for lead in ("- ", "% ", "1. ", "Then run ", "Connect:\r\n")
+        for launcher in LAUNCHERS
+    ]
+    starts.extend(
+        lead + launcher + path
+        for lead, launcher in (("- ", ""), ("# ", ""), ("- ", "sudo -E "), ("$ ", "env "))
+        for path in CLIENT_PATHS
+    )
+    starts.extend(prompt + launcher for prompt in PROMPTS for launcher in ("", "sudo -E "))
+    # Long options before the client must not push the prompt out of reach.
+    starts.extend(("1) ", "a \u2013 ", "- sudo \\\n -E ", '"Run sudo -E ', "(Use env "))
+    starts.append("- docker exec " + "--env LONG_SETTING_NAME=some-value " * 5 + "-it c ")
+    # An encoded prompt, blank or path.
+    starts.extend(
+        ("&gt; ", "%25 ", "&#35; ", "- sudo&#32;-E ", "- env%20", "- %2E/", "- env\u200b ")
+    )
+    examples = [(start + client, value) for start in starts]
+    examples.extend(
+        (start + "mysql -p" + value, value)
+        for start in ("% ", "- env ", "- podman exec -it c ", "- ./")
+    )
+    # The output can repeat the decoded value.
+    encoded = f"%{ord(value[0]):02X}" + value[1:]
+    examples.append(("- sudo&#32;-E redis-cli -a " + encoded, value))
+    # The quotes of a nested shell are escaped.
+    examples.extend(
+        (start + ' redis-cli -a \\"' + value + '\\"' + end, value)
+        for start, end in (("- env", ""), ('bash -c "env', '"'), ('x "sudo -E', ' --raw"'))
+    )
+    examples.append(('bash -c "docker exec -it c mysql -p\\"' + value + '\\""', value))
+    examples.append(('<a title="sudo&#32;-E ' + client + '">x</a>', value))
+    # A host or another option can itself name a client.
+    examples.extend(
+        ("- redis-cli " + option + "http -a " + value, value)
+        for option in (
+            "--host=",
+            "--host = ",
+            "-h=",
+            "--user=mysql --host=",
+            "--hostname=",
+            "--uri=redis://",
+            "-H ",
+            "--host&#61;",
+            "--host%3D",
+        )
+    )
+    return examples
+
+
+# Each client named as its own host or user, just before its password.
+NESTED_LOGINS = (
+    ("redis-cli", "redis-cli -h redis-cli -a {}"),
+    ("mysql", "mysql -u root -h mysql -p{}"),
+    ("docker", "docker login -u docker -p {}"),
+    ("http", "http --user http -a joe:{}"),
+    ("https", "https -h https -a joe:{}"),
+    ("xh", "xh --host xh -a joe:{}"),
+    ("sshpass", "sshpass -p {} ssh sshpass"),
+)
+NESTED_SHELLS = {
+    "redis-cli": "redis-cli -x ",
+    "mysql": "mysql -e ",
+    "docker": "docker exec -it c sh -c ",
+    "http": "http -v ",
+    "https": "https --body ",
+    "xh": "xh -b ",
+    "sshpass": "sshpass -e ssh host ",
+}
+
+
+def nested_quote(inner: str, style: str) -> str:
+    """One more quoted argument around a command, as a shell would need it."""
+    if style == "single":
+        return "'" + inner.replace("'", "'\\''") + "'"
+    if style == "percent":
+        return "%22" + inner.replace("%", "%25").replace(" ", "%20") + "%22"
+    text = '"' + inner.replace("\\", "\\\\").replace('"', '\\"') + '"'
+    return text.replace('"', '\\"') if style == "escaped" else text
+
+
+def nested_examples() -> list[tuple[str, str]]:
+    """Every client inside every other client's quoted argument, one to three
+    levels deep, on either side of another command."""
+    choose = random.Random(1937)
+    alphabets = (
+        "abcdefghijklmnopqrstuvwxyz",
+        "0123456789",
+        "0123456789abcdef",
+        "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789",
+    )
+    examples = []
+    places = itertools.cycle(itertools.product((" && ", " | ", "; ", "\n"), (False, True)))
+    for (outer, shell), (inner, login), levels in itertools.product(
+        NESTED_SHELLS.items(), NESTED_LOGINS, (1, 2, 3)
+    ):
+        for style in ("double", "single", "escaped", "percent"):
+            if style == "percent" and levels == 3:
+                # Compass reads two layers of percent escapes.
+                continue
+            alphabet = choose.choice(alphabets)
+            value = "q" + "".join(choose.choices(alphabet, k=choose.randint(7, 24)))
+            raw = login.format(value)
+            for level in range(levels):
+                kind = style if style == "percent" or level + 1 < levels else "double"
+                if style == "single":
+                    kind = "double" if level % 2 else "single"
+                if style == "escaped" and levels == 1:
+                    kind = "escaped"
+                wrapper = shell if level + 1 == levels else NESTED_SHELLS[inner]
+                raw = wrapper + nested_quote(raw, kind)
+            between, after = next(places)
+            other = choose.choice(("docker ps", "http :80", "echo ready"))
+            raw = other + between + raw if after else raw + between + other
+            examples.append((("" if outer == "docker" else "$ ") + raw, value))
+    return examples
+
+
+def launched_chain_examples() -> list[tuple[str, str]]:
+    """Logins after another command, or a client an option names by accident."""
+    _, value, _ = spelling("b00000")
+    login = "mysql -h mysql -p" + value
+    examples = [
+        (start + login, value)
+        for start in (
+            "$ docker compose up -d\n$ sudo -E ",
+            "- docker ps\n- sudo -E ",
+            "$ docker compose up -d && sudo -E ",
+            "$ docker ps; env -i ",
+            "$ http :80 | sudo -E ",
+            "- docker exec -it c sudo -E ",
+            "- docker exec -it c sudo -u mysql ",
+            "- docker exec -it c sudo -u mysql -E ",
+            "- docker compose exec db env -i ",
+            # A launcher starts the text, or sits far before the client. The
+            # word after an unknown option can be the container.
+            "sudo -E ",
+            "watch -d ",
+            "ssh host ",
+            # An option's own value, before a container or a host.
+            "$ docker run -it -v /a:/b c ",
+            "$ ssh -i k host ",
+            "- docker exec " + "--env LONG_SETTING_NAME=some-value " * 6 + "-it c ",
+            "$ docker compose exec -T db ",
+        )
+    ]
+    examples.extend(
+        (raw + value, value)
+        for raw in (
+            "- mysql -D mysql -u root -p",
+            '- redis-cli -n "a;b" --host=http -a ',
+            "docker exec c sh -c 'mysql --host=mysql -p",
+            "docker exec c sh -c 'cd /x; mysql --host=mysql -h mysql -p",
+            "$ docker run --rm --network=host -it redis redis-cli --host=http -a ",
+            # A quote that never closes, and steps that end at another command.
+            '"mysql -e \\"http -n docker -p\'',
+            "$ docker ps; sudo -h mysql --host=mysql -p",
+            "- docker exec -it c sudo -E mysql --host=mysql -p",
+        )
+    )
+    # The decoded reading keeps the chain the plain one always had.
+    examples.extend(
+        (raw.replace("{}", value), value)
+        for raw in (
+            "$%20mysql%20-h%20mysql%20-p$'ab%20{}'",
+            'docker exec c sh -c "mysql%20-h%20mysql%20-p{}"',
+        )
+    )
+    return examples
+
+
+def decoded_mark_examples() -> list[tuple[str, str]]:
+    """An encoded mark inside a value. Only the whole decoded value is
+    registered for an echo, not the half after the mark."""
+    _, value, _ = spelling("b00000")
+    return [
+        (raw + value, value)
+        for raw in (
+            "- mysql -h&#32;mysql -pab&amp;",
+            "- mysql -h&#32;mysql -pab&#59;",
+            "$ redis-cli&nbsp;-h&nbsp;http&nbsp;-a&nbsp;ab%26",
+        )
+    ]
+
+
+def unclosed_chain_examples() -> list[tuple[str, str]]:
+    """An unclosed quote on a client that names another, then more lines."""
+    _, value, _ = spelling("b00000")
+    return [
+        (start + client + option + "http " + flag + between + value, value)
+        for start, (client, flag), option, between in itertools.product(
+            ("'", '"', '\\"', ">'"),
+            (("redis-cli", "-a"), ("docker login", "-p")),
+            (" -h ", " -u ", " --host "),
+            (" ' \"secret\\n", " secret\\n"),
+        )
+    ]
+
+
+def swallowed_label_examples() -> list[str]:
+    """A label or flag in the rest of a line an unclosed quote hides, with the
+    value it announces on the next line."""
+    lines = [
+        start + client + q + word + 'Api-Key:\nO\\" '
+        for start, client, q, word in itertools.product(
+            ("\\", "'", '"', ">"), ("mysql -p", "docker login -p"), ("'", '"'), ("g ", "i ")
+        )
+    ]
+    lines.extend(
+        start + "redis-cli -a" + q + word + "-a\n"
+        for start, q, word in itertools.product(("'", '"'), ("'", '"'), ("g ", "i "))
+    )
+    lines.extend(start + "redis-cli -a'redis-cli -a \"Y\n" for start in ("'", ">", "\\"))
+    lines.extend(
+        start + "redis-cli " + option + " http -a\nkey\\n"
+        for start, option in itertools.product(("'", '"', '\\"', ">'"), ("-h", "-u", "--host"))
+    )
+    return lines
+
+
+def ordinary_login_neighbours() -> list[tuple[str, str]]:
+    """Words beside a client that are not its password."""
+    examples = [
+        (start + "mysql -p48213:3306 mysql:8", "48213")
+        for start in (
+            "$ docker run -d --name ",
+            "$ docker run -d -e A=b --name ",
+            "$ docker run -v /d:/var --name ",
+            "$ docker run -d -e A=b -v /d:/var --network ",
+            "$ docker run --env A=b --volume /d:/var --hostname ",
+            "$ podman run --label a=b -u me --name ",
+        )
+    ]
+    examples.extend(
+        (start + "mysql -p48213", "48213")
+        for start in (
+            "$ ssh -i k ",
+            "$ ssh -o A=b ",
+            "$ ssh -L 1:h:2 -i k ",
+            # The client is a host or a container here, whoever runs it.
+            "$ sudo -u deploy ssh ",
+            "$ sudo -u deploy docker run ",
+            "$ ssh host -l ",
+        )
+    )
+    for client in ("mysql -p", "docker login -p", "redis-cli -a"):
+        examples.append(("- " + client + "'s prompt is safer than history", "history"))
+        examples.append(("- env " + client + "'s\nprompt keeps history", "history"))
+    # The option after an inner quoted argument belongs to the client there.
+    examples.append(('- docker login -e \\"http x\\" redis-cli -p 48213', "48213"))
+    for quote_char in ('"', '\\"'):
+        for launcher in ("env ", "sudo -E ", "docker exec -it c "):
+            fields = ("cmd", launcher + "redis-cli -a demovalue", "next", "history")
+            cmd, run, key, word = (quote_char + field + quote_char for field in fields)
+            examples.append(("{" + cmd + ":" + run + "," + key + ":" + word + "}", "history"))
+            examples.append(("[" + cmd + "," + run + "," + word + "]", "history"))
+    return examples
+
+
+def unclosed_examples() -> list[tuple[str, str]]:
+    """A quote that opens on a client name, or on the flag, and never closes."""
+    _, value, _ = spelling("b00000")
+    return [
+        (start + q + word + value + end, value)
+        for start, q, word, end in itertools.product(
+            ("- redis-cli -a ", "- redis-cli -a=", "- mysql -p", "- docker login -p "),
+            ("'", '"'),
+            ("http ", "http mysql ", "one "),
+            ("", "`", ";", ")"),
+        )
+    ]
+
+
+def colour_pair_examples() -> list[tuple[str, str]]:
+    _, value, _ = spelling("b00000")
+    escapes = ("\x1b", "%1B", "%1b", "&#27;", "&#x1b;", "\\u001b", "%251B", "&amp;#27;")
+    examples = [
+        ("--service-key" + first + "[1m" + second + "[39m" + gap + value, value)
+        for first, second, gap in itertools.product(escapes, escapes, (" ", ""))
+    ]
+    examples.extend(
+        ("--token" + "".join(escape + "[1m" for escape in run) + " " + value, value)
+        for run in (("%1B",) * 3, ("&#27;", "%1B", "\\u001b", "\x1b"))
+    )
+    examples.extend(
+        ("--token%1B[1m" + gap + "%1B[39m " + value, value)
+        for gap in ("\u200b", "&#8203;", "<b>", " ")
+    )
+    examples.extend(("--token%1B[0m" + gap + "%1B[39m" + value, value) for gap in ("", " "))
+    return examples
+
+
+def webhook_examples() -> list[tuple[str, str]]:
+    """Closing marks around a webhook, with the bare value echoed."""
+    _, value, _ = spelling("b00000")
+    examples = [
+        (lead + "https://" + host + value + end, value)
+        for lead, host, end in itertools.product(
+            ("(", "[("),
+            ("hooks.slack.com/services/T/B/", "discord.com/api/webhooks/123/"),
+            (")]", ");", "):", ")!", ")?", ")}", ")**", ")_", ")\u3002", "]", ";", ":"),
+        )
+    ]
+    examples.extend(
+        ("(https://hooks.slack.com/services/T/B/" + value + end, value)
+        for end in ("%29%5D", "&#41;&#93;", "%29%3B", "\u200b)]", ");then", ")],[x](y)")
+    )
+    examples.append(("(https://discord.com/api/webhooks/123/" + value + "_-)]", value + "_-"))
+    examples.append(("(https://hooks.slack.com/services/T/B/" + value + "-)]", value))
+    examples.append(("(https://hooks.slack.com/services/T/B/x?key=" + value + ")]", value))
+    return examples
+
+
 def public_shape_examples() -> list[tuple[str, str, bool]]:
     """A public shape beside a key, and whether a reader may see it. The
     header can fold, wrap or stay quoted around it, so only a shape at the
@@ -586,6 +953,53 @@ def readable_neighbours() -> list[tuple[str, str]]:
     return examples
 
 
+def ordinary_launchers() -> list[tuple[str, str]]:
+    """Text around a client that no prompt or launcher starts."""
+    examples = [
+        (lead + " redis-cli -a history", "history")
+        for lead in (
+            "- docker",
+            "$ kubectl",
+            "<br />",
+            "5 %",
+            "cost$",
+            "100%",
+            "- the env",
+            "- env vars for",
+            "- docker image",
+            "- docker exec",
+            "- docker pull",
+            "$ man",
+            "$ sudo -E man",
+            "$ sudo -u root apt install",
+            "- docker exec -it c which",
+            "$ ssh -t host man",
+            "x sudo -E",
+            "see x</b>",
+            "grep -e Run sudo",
+        )
+    ]
+    examples.extend((lead + "redis-cli -a history", "history") for lead in ("- x=", "- env,"))
+    # Text masked earlier can have lost its closing quote.
+    examples.append(('- mysql -p"' + records.SECRET_MARKER + " history", "history"))
+    examples.extend(
+        ("grep -e " + q + pattern + q + " -a README.md", "README.md")
+        for q, pattern in itertools.product(
+            ("'", '"'),
+            (
+                "% redis-cli usage",
+                "# redis-cli usage",
+                "$ redis-cli usage",
+                "env redis-cli usage",
+                "sudo -E redis-cli usage",
+                "docker exec -it c redis-cli usage",
+                "./redis-cli usage",
+            ),
+        )
+    )
+    return examples
+
+
 def check_header_readings() -> None:
     for raw, shape, public in public_shape_examples():
         for surface, shown in render(raw, shape).items():
@@ -607,6 +1021,10 @@ def check_header_neighbours() -> None:
         for surface, shown in render(raw, word).items():
             if word not in shown:
                 raise AssertionError(f"ordinary word hidden on {surface}")
+    for raw, word in ordinary_launchers():
+        for surface, shown in render_text(raw, 4096).items():
+            if word not in shown:
+                raise AssertionError(f"ordinary launcher word hidden on {surface}")
 
 
 class CommandReaders(unittest.TestCase):
@@ -787,6 +1205,14 @@ class CommandReaders(unittest.TestCase):
                 ("AccountKey=demo " + long + "== Authorization: header", long + "=="),
                 ("AccountKey=demo " + long + "== Authorization: header", " " + long + "=="),
                 ("--token\u200b\x1b[31m " + long, long),
+                ("--token%1B[1m%1B[39m " + long, long),
+                ("- sudo -E redis-cli -a " + long, long),
+                ("% redis-cli -a " + long, long),
+                ("- redis-cli --host=http -a " + long, long),
+                ("- redis-cli -a 'http " + long, long),
+                ("(https://hooks.slack.com/services/T/B/" + long + ")]", long),
+                ("-&#32;$HOME/bin/sshpass&#32;-p " + long, long),
+                ("%&#32;redis-cli&#32;-a 'http " + long, long),
             )
         ):
             with self.subTest(case=i):
@@ -933,11 +1359,162 @@ class CommandReaders(unittest.TestCase):
             with self.subTest(words=words):
                 self.assertTrue("Never" in " ".join(records.mask_words(words)))
 
-    def test_readers_keep_a_client_with_an_unclosed_quoted_host_readable_after_it(self) -> None:
-        for raw in ('- redis-cli -a "http history', "- redis-cli -a 'http history"):
+    def test_readers_keep_a_login_private_behind_any_prompt_launcher_or_path(self) -> None:
+        _, _, parts = spelling("b00000")
+        for raw, echo in launcher_examples():
+            with self.subTest(raw=raw):
+                self.check_command(raw, echo, parts)
+
+    def test_readers_keep_a_login_private_inside_another_clients_quotes(self) -> None:
+        for raw, value in nested_examples():
+            for surface, shown in render(raw, value).items():
+                with self.subTest(raw=raw.replace(value, "{}"), surface=surface):
+                    self.assertTrue(value not in shown and records.SECRET_MARKER in shown)
+
+    def test_readers_keep_a_login_private_after_another_command_or_a_client_option(self) -> None:
+        _, value, parts = spelling("b00000")
+        for raw, echo in launched_chain_examples():
+            for surface, shown in render(raw, echo).items():
+                with self.subTest(raw=raw.replace(value, "{}"), surface=surface):
+                    self.assertTrue(hidden(shown, parts))
+        for raw, echo in decoded_mark_examples():
+            for surface, shown in render(raw, echo).items():
+                with self.subTest(raw=raw.replace(value, "{}"), surface=surface):
+                    self.assertTrue(surface == "echo" or hidden(shown, parts))
+
+    def test_readers_keep_the_line_after_an_unclosed_login_private(self) -> None:
+        _, value, parts = spelling("b00000")
+        for raw, echo in unclosed_chain_examples():
+            for surface, shown in render(raw, echo).items():
+                with self.subTest(raw=raw.replace(value, "{}"), surface=surface):
+                    self.assertTrue(hidden(shown, parts))
+        # Hiding the rest of a line must not take the label of the next value.
+        # A direction review joins the lines, so it is the reader that shows it.
+        plant = "".join(random.Random(1937).choices("bcdfghjklmnpqrstvwxz", k=16))
+        for line in swallowed_label_examples():
+            shown = render_text(line + plant, 4096)["direction"]
+            with self.subTest(line=line):
+                self.assertTrue(plant not in shown)
+
+    def test_readers_keep_ports_possessives_and_the_next_field_beside_a_login(self) -> None:
+        for raw, word in ordinary_login_neighbours():
+            for surface in ("page", "clip", "row", "output"):
+                with self.subTest(raw=raw, surface=surface):
+                    self.assertTrue(word in render_text(raw, 4096)[surface])
+
+    def test_readers_see_one_marker_and_no_stray_escape_for_a_login(self) -> None:
+        marker = records.SECRET_MARKER
+        for raw, shown in (
+            ("- redis-cli -a ... history", "- redis-cli -a " + marker + " history"),
+            ('Run \\"redis-cli -a demo\\" now', 'Run \\"redis-cli -a ' + marker + '" now'),
+        ):
+            for surface in ("page", "clip", "row", "output"):
+                with self.subTest(raw=raw, surface=surface):
+                    self.assertEqual(shown, render_text(raw, 4096)[surface])
+
+    def test_readers_never_see_older_output_when_a_short_login_is_hidden(self) -> None:
+        # A short value grows into the marker, which pushes the oldest words
+        # out. Hiding more of the line must not pull them back. Characters
+        # pushed out before the wider reading, for 1, 2, 3 and 5 characters,
+        # without and with the command's own words.
+        glued = ((8, 7, 6, 4), (8, 7, 5, 3))
+        limit = project_context.TOOL_REPORT_TAIL_CHARS
+        older = "".join(f"a{i:04d}" for i in range(60))
+        for command, pushed in (
+            ('- docker login -p"{} && river', glued),
+            ('- mysql -p"{} && river', glued),
+            ('- redis-cli -a"{} river', glued),
+            ('$ env redis-cli -a {} && - mysql -p"{} river', glued),
+            ('- sudo -E redis-cli -a \\"{}\\"', ((0, 0, 0, 0), (5, 4, 3, 1))),
+            ('- redis-cli --host=http -a "{} river', ((0, 0, 0, 0), (0, 0, 0, 0))),
+            ("- env redis-cli -a {}", ((0, 0, 0, 0), (0, 0, 0, 4))),
+            ('"mysql -p\\"{} http', ((6, 5, 4, 2), (6, 5, 4, 2))),
+            ('\'docker login -e \\"docker -p\\"{})', ((8, 8, 8, 8), (5, 4, 3, 1))),
+            ('Run "redis-cli -a {}\\" river"', ((7, 6, 5, 3), (7, 5, 4, 2))),
+        ):
+            for argv, (at, size), pad in itertools.product(
+                (False, True), enumerate((1, 2, 3, 5)), (0, 9, 70)
+            ):
+                line = command.replace("{}", "zqjxk"[:size])
+                aliases = records.masked_values(line.split() if argv else [])
+                text = older + "\n" + line + "\n" + "x" * pad
+                shown = project_context._scrubbed_tail(text, aliases)
+                # The cut can fall inside a marker.
+                kept = len(shown.partition("\n")[0].rpartition("D")[2])
+                with self.subTest(command=command, size=size, pad=pad, argv=argv):
+                    self.assertLessEqual(kept, limit - len(line) - pad - 2 - pushed[argv][at])
+
+    def test_readers_keep_ordinary_words_beside_a_client_nothing_starts(self) -> None:
+        for raw, word in ordinary_launchers():
+            for surface, shown in render_text(raw, 4096).items():
+                with self.subTest(raw=raw, surface=surface):
+                    self.assertTrue(word in shown)
+
+    def test_readers_keep_a_quoted_launcher_private_past_its_quote_in_command_words(self) -> None:
+        # Words after a quoted launcher were already hidden here. Reading the
+        # launcher in text must not take that away.
+        _, value, parts = spelling("b00000")
+        for start in ("env", "sudo -E", "%", "./"):
+            raw = 'x "' + start + ' redis-cli usage" -a ' + value
+            words = raw.replace("./ ", "./").split()
+            with self.subTest(start=start):
+                self.assertTrue(hidden(" ".join(records.mask_words(words)), parts))
+                shown = records.scrub_values(value, records.masked_values(words))
+                self.assertTrue(hidden(shown, parts))
+
+    def test_readers_keep_an_unclosed_quoted_login_private_to_the_line_end(self) -> None:
+        _, _, parts = spelling("b00000")
+        for raw, echo in unclosed_examples():
+            with self.subTest(raw=raw):
+                self.check_command(raw, echo, parts, unfinished=True)
+
+    def test_readers_can_echo_short_words_from_an_unclosed_quoted_login(self) -> None:
+        _, value, parts = spelling("b00000")
+        aliases = records.masked_values(["redis-cli", "-a", "http river, " + value + ". done"])
+        aliases += records.masked_values(('- env redis-cli -a"http river, ' + value + ".").split())
+        self.assertTrue(hidden(records.scrub_values(value, aliases), parts))
+        self.assertTrue("river then" in records.scrub_values("river then", aliases))
+
+    def test_readers_keep_words_after_a_quoted_login_in_brackets(self) -> None:
+        _, value, parts = spelling("b00000")
+        for start, flag, close in itertools.product(
+            ("x && env redis-cli", "x && % ./redis-cli", "* uv run redis-cli --host=http"),
+            (" -a ", " -a"),
+            (")", "`"),
+        ):
+            raw = start + flag + '"river ' + value + ' stone"' + close + " history"
             for surface, shown in render(raw, "history").items():
                 with self.subTest(raw=raw, surface=surface):
+                    self.assertTrue(not any(part in shown for part in parts))
                     self.assertTrue("history" in shown)
+
+    def test_readers_keep_words_after_an_empty_quoted_password(self) -> None:
+        _, value, parts = spelling("b00000")
+        for q in ("'", '"'):
+            for shown in render_text("- mysql -p" + q * 2 + value + " history", 4096).values():
+                self.assertTrue(hidden(shown, parts))
+                self.assertTrue("history" in shown)
+
+    def test_readers_keep_a_value_private_after_several_encoded_colours(self) -> None:
+        _, _, parts = spelling("b00000")
+        for raw, echo in colour_pair_examples():
+            with self.subTest(raw=raw):
+                self.check_command(raw, echo, parts)
+        for escape, gap in itertools.product(("%1B", "&#27;"), ("\r\n", "\n")):
+            raw = "--service-key" + escape + "[0m" + escape + "[39m" + gap + "Never deploy."
+            for surface, shown in render(raw, "Never").items():
+                with self.subTest(escape=escape, surface=surface):
+                    self.assertTrue("Never" in shown)
+        for flag in ("--service-key", "--token"):
+            for surface, shown in render(flag + "%1B[0m %1B[39m Never deploy.", "Never").items():
+                with self.subTest(flag=flag, surface=surface):
+                    self.assertTrue("Never" in shown)
+
+    def test_readers_can_echo_a_webhook_from_inside_any_closing_marks(self) -> None:
+        _, _, parts = spelling("b00000")
+        for raw, echo in webhook_examples():
+            with self.subTest(raw=raw):
+                self.check_command(raw, echo, parts)
 
     def test_readers_keep_a_login_private_after_a_search_with_more_operands(self) -> None:
         _, value, parts = spelling("b00000")
@@ -960,7 +1537,7 @@ class CommandReaders(unittest.TestCase):
     def test_readers_get_each_client_named_host_checked_once(self) -> None:
         _, value, _ = spelling("b00000")
         original = flag_masks._login_values
-        for count in (32, 64, 128):
+        for host, count in itertools.product(("-h http ", "--host=http "), (32, 64, 128)):
             sizes: list[int] = []
 
             def observe(words: list[str], sizes: list[int] = sizes) -> Iterator[tuple[int, int]]:
@@ -968,13 +1545,12 @@ class CommandReaders(unittest.TestCase):
                 return original(words)
 
             with patch.object(flag_masks, "_login_values", observe):
-                records.masked_values(
-                    ("cmd redis-cli " + "-h http " * count + "-a " + value).split()
-                )
-            with self.subTest(count=count):
-                # Measured at 336, 656 and 1,296 words. Rereading the chain
-                # from every client grows with its square instead.
-                self.assertLessEqual(sum(sizes), 11 * count + 16)
+                records.masked_values(("cmd redis-cli " + host * count + "-a " + value).split())
+            with self.subTest(host=host, count=count):
+                # Measured at 604, 1,180 and 2,332 words: the output cutoff
+                # reads the command once more. Rereading the chain from every
+                # client grows with its square instead.
+                self.assertLessEqual(sum(sizes), 19 * count + 16)
 
     def test_readers_keep_intermediate_values_private_and_public_neighbours_visible(self) -> None:
         check_command_boundaries()
@@ -1193,6 +1769,15 @@ class CommandReaders(unittest.TestCase):
             "--token\u200b\x1b[0m\x1b[39m demo ",
             "Account<wbr>Key=example ",
             "--token ,= x ",
+            "- docker exec -it c env A=b sudo -E redis-cli -a demo ",
+            "- env - env - env x redis-cli -a demo ",
+            "me@host:~/a/b/c$ ./bin/redis-cli -a demo ",
+            "- redis-cli --host=http -a 'http demo ",
+            '- redis-cli -h "http" -h http -a "http demo" ',
+            '"http -a x" ',
+            '- env redis-cli -a \'http \\\\"mysql -p"demo ',
+            "--token%1B[1m%1B[39m demo ",
+            "(https://hooks.slack.com/services/T/B/demo-route)]; ",
         ):
             times = []
             for size in (100_000, 200_000):
@@ -2666,7 +3251,7 @@ class CorpusTest(unittest.TestCase):
         with patch(f"{__name__}.summary") as report:
             check_corpus()
         self.assertEqual(10, report.call_count)
-        self.assertEqual("Command cases 92, visible 0", report.call_args_list[-1].args[0])
+        self.assertEqual("Command cases 672, visible 0", report.call_args_list[-1].args[0])
         self.assertIn("cases 512,", report.call_args_list[0].args[0])
 
     def test_readers_get_every_spelling_axis_on_each_run(self) -> None:
@@ -2843,14 +3428,16 @@ def joined_operand(gap: str, value: str) -> str:
 
 def check_shell_arguments() -> None:
     _, _, parts = spelling("b00000")
-    for gap in ("\n", "\r\n"):
-        for join in (" ,= ", " , = "):
+    for gap in ("\n", "\r\n", "\u2028", "\u2029", "\x85", "\v", "\f", "\x1c", "\n\n"):
+        for flag, join in itertools.product(
+            ("--token", "--service-key"), (" ,= ", " , = ", " = ", ",= ", " ,=", ",=", ",", "=, ")
+        ):
             body = gap.join(parts)
-            command = "pytest --token" + join + shlex.quote(body) + " -q"
+            command = "pytest " + flag + join + shlex.quote(body) + " -q"
             call = project_context._ShellCall(1.0, "/w", {"command": command})
             part = call.parts[0]
             words = list(part.raw)
-            if body not in words:
+            if not any(word.endswith(body) for word in words):
                 raise AssertionError("Shell split a quoted argument")
             for shown in (
                 " ".join(records.mask_words(words)),
@@ -2966,7 +3553,16 @@ def check_commands() -> None:
         ("password%3D" + start + comma + value, value)
         for start, comma in itertools.product(("", "null"), ("%2C", "%252C", "&#44;"))
     )
-    commands.extend(pasted_examples())
+    for group in (
+        pasted_examples,
+        launcher_examples,
+        unclosed_examples,
+        launched_chain_examples,
+        unclosed_chain_examples,
+        colour_pair_examples,
+        webhook_examples,
+    ):
+        commands.extend(group())
     for index, (text, echo) in enumerate(commands):
         for surface, shown in render(text, echo).items():
             if not hidden(shown, parts):
