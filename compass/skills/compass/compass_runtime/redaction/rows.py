@@ -267,23 +267,131 @@ def _separated_values(
                 yield span.body_first, span.body_last
 
 
+def _value_end(text: str, at: int, *, folded: bool = False) -> int:
+    """The end of the line a value is on, past every line that still owes one."""
+    owed = True
+    while (stop := text.find("\n", at)) >= 0:
+        line = text[at:stop].strip(" \t\"'`")
+        owed = line[-1] in ":=;" if line else owed
+        if not owed and not (folded and line and text[stop + 1 : stop + 2] in (" ", "\t")):
+            return stop
+        at = stop + 1
+    return len(text)
+
+
+def _cued_values(view: _CueView, cue: str, first: int, last: int) -> Iterator[tuple[int, int]]:
+    """What the shared reader masks after `cue` when the value is on the same line."""
+    shift = first - len(cue)
+    for span in Redactions().read(cue + view.text[first:last].replace("\n", " ")).bodies():
+        if span.body_last + shift > first:
+            end = min(span.body_last + shift, last)
+            yield max(span.body_first + shift, first), _project_value_end(view, end, {}, [])
+
+
 # Labels saved before markup was filtered kept their last two dash-separated
 # parts, so one can open with the end of a comment that split a value or its cue.
-# No cue is left to read. Only words, versions and years stay on that line.
+# Only words, versions and years stay on that line, or on the next one when that
+# line holds no value.
 _CLIPPED_COMMENT = re.compile(r"-?!?>")
-_CLIPPED_RUN = re.compile(r"""[^\s"'\x60,;&=:<>]{7,}[^\s"'\x60,;&=:<>.]""")
+_CLIPPED_RUN = re.compile(r"""[^\s"'\x60,;&=:<>]{6,}[^\s"'\x60,;&=:<>.]""")
+_CLIPPED_TOKEN = re.compile(r"""[^\s"'\x60;<>]{7,}""")
+# Each piece alone passes for a short code. Two in one value do not.
+_CLIPPED_PIECE = re.compile(
+    r"(?<![^\W_])(?=[^\W_]{3,5}(?![^\W_]))"
+    r"(?:(?=[^\W_]*[a-z])(?=[^\W_]*[A-Z])[a-zA-Z]+[0-9]+[a-zA-Z]|[a-zA-Z]+[0-9]+[a-zA-Z]+[0-9])"
+)
+# The end of a cue still says what follows. One cue of each kind is enough.
+_CLIPPED_NAME = re.compile(r"""\s*+["'\x60]?([\w-]*+)["'\x60]?\s*+([:=])[\s"'\x60]*+""")
+_CLIPPED_CUES = (
+    ("password", "passwd", "token", "secret", "api_key", "x-api-key"),
+    ("cookie", "cookie: id", "cookie: sid", "cookie: session"),
+    ("authorization",),
+)
+
+
+def _clipped_cues(view: _CueView, at: int) -> Iterator[tuple[int, int]]:
+    cut = _CLIPPED_NAME.match(view.text, at)
+    if cut is None:
+        return
+    name = cut[1].lower()
+    last = _value_end(view.text, cut.end())
+    for cues in _CLIPPED_CUES:
+        cue = next((cue for cue in cues if cue.endswith(name)), None)
+        if cue is not None:
+            join = ": " if cut[2] == ":" else "="
+            yield from _cued_values(view, cue + join, cut.end(), last)
+
+
+def _clipped_values(view: _CueView, first: int, last: int) -> Iterator[tuple[int, int]]:
+    for run in _CLIPPED_RUN.finditer(view.text, first, last):
+        # A number of seven digits is as likely a ticket or an order.
+        if not _project_words(run[0]) and not (len(run[0]) == 7 and run[0].isdigit()):
+            yield run.span()
+    for token in _CLIPPED_TOKEN.finditer(view.text, first, last):
+        if len(_CLIPPED_PIECE.findall(token[0])) > 1:
+            yield token.span()
 
 
 def _clipped_label(view: _CueView) -> Iterator[_SecretSpan]:
     comment = _CLIPPED_COMMENT.match(view.text)
     if comment is None:
         return
-    stop = view.text.find("\n")
-    for run in _CLIPPED_RUN.finditer(
-        view.text, comment.end(), len(view.text) if stop < 0 else stop
-    ):
-        if not _project_words(run[0]):
-            yield _secret_span(*view.interval(*run.span()), _SECRET_MARKER)
+    at = comment.end()
+    values = list(_clipped_cues(view, at))
+    for _ in range(2):
+        if at > len(view.text):
+            break
+        last = _value_end(view.text, at)
+        found = list(_clipped_values(view, at, last))
+        values += found
+        if values or _SECRET_MARKER in view(at, last):
+            break
+        at = last + 1
+    for first, end in values:
+        yield _secret_span(*view.interval(first, end), _SECRET_MARKER)
+
+
+# An unmatched session selector is only request text, so a cookie in one can be
+# read more widely than in a label: with no pair, over line breaks, or with
+# another separator. Only the header form hides a pair whose value is a word.
+_SELECTOR_COOKIE = re.compile(
+    r"""(?:(?<![^\W_])(?P<header>(?:set-)?cookie)["'\x60]?\s*+:|cookies?["'\x60]?\s*+[:=,])"""
+    r"""[\s"'\x60]*+""",
+    re.IGNORECASE,
+)
+_SELECTOR_RUN = re.compile(r"""[^\s"'\x60;]+""")
+
+
+def _selector_cookies(view: _CueView) -> Iterator[tuple[int, int]]:
+    at = 0
+    while cue := _SELECTOR_COOKIE.search(view.text, at):
+        first = cue.end()
+        at = _value_end(view.text, first, folded=True)
+        pairs = list(_cued_values(view, cue["header"] + ": ", first, at)) if cue["header"] else []
+        yield from pairs
+        read = {first for first, _end in pairs}
+        for run in _SELECTOR_RUN.finditer(view.text, first, at):
+            name = run[0].partition("=")[0]
+            # A pair read above keeps its name, as it does in a label.
+            if run.start() + len(name) + 1 in read and _project_words(name):
+                continue
+            end = run.start() + len(run[0].rstrip(".,"))
+            end = _project_value_end(view, end, {}, [])
+            if not _project_words(view.text[run.start() : end]):
+                yield run.start(), end
+
+
+def _selector_spans(before: str, text: str, after: str) -> Iterator[_SecretSpan]:
+    whole = before + text + after
+    views = [_cue_view(whole, tags=False)]
+    if "<" in views[0].text:
+        views.append(_cue_view(whole))
+    for view in views:
+        for bounds in _selector_cookies(view):
+            first, last = view.interval(*bounds)
+            first, last = max(first - len(before), 0), min(last - len(before), len(text))
+            if first < last:
+                yield _secret_span(first, last, _SECRET_MARKER)
 
 
 class _LabelRead(NamedTuple):
@@ -292,12 +400,19 @@ class _LabelRead(NamedTuple):
     spans: list[_SecretSpan]
 
 
-def redact_project_label(text: str, *, clipped: bool = True, name: bool = False) -> str:
+def redact_project_label(
+    text: str,
+    *,
+    clipped: bool = True,
+    name: bool = False,
+    selector: tuple[str, str] | None = None,
+) -> str:
     """Treat each dash in a possibly encoded path as a potential word boundary.
 
     `clipped` allows for a label an older version cut inside a comment; a folder
     read from disk was never cut. `name` is a folder's own short name, which keeps
-    ordinary words after a dashed header so two folders stay apart.
+    ordinary words after a dashed header so two folders stay apart. `selector` holds
+    the text before and after this part of a session selector no session matched.
     """
     # A marker can expose the next header. The published key has to survive
     # the same filter on lookup, even for a chain of adjacent headers.
@@ -310,6 +425,8 @@ def redact_project_label(text: str, *, clipped: bool = True, name: bool = False)
         added = [span for view, values in read.headers for span in _project_headers(view, values)]
         if clipped:
             added.extend(_clipped_label(read.decoded))
+        if selector is not None:
+            added.extend(_selector_spans(selector[0], text, selector[1]))
         shown = _write_marked(text, settled + added)
         if shown == text:
             return shown

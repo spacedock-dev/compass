@@ -174,9 +174,31 @@ label, and add the longer masks to them. An addition can then only hide more. A 
 changes on the third reading is withheld whole.
 
 Older versions cut a label at its last two dashes before reading markup. The saved label can open
-with the end of a comment and have no cue left. Keep only ordinary words on that line. A folder on
-disk was never cut, so a name that starts with an arrow is left alone, and the project page accepts
-it while the board shows it. Saved history cannot tell the two apart and masks both.
+with the end of a comment, and the comment may have split a value or its cue. Keep only ordinary
+words on that line, or on the next one when that line holds no value. Seven characters are enough
+for a value, unless all seven are digits. Two short codes in one unbroken run, such as `a1b2.c3d4`,
+count as a value too.
+
+What is left of the cue is evidence as well. When the text before a colon or equals sign is the end
+of a cue's name, as `rd=` is the end of `password=`, read the rest as if the whole cue were there.
+That hides a value made of ordinary words. It also hides the words in a saved name such as
+`->key=notes`, because `key` ends `api_key`. A value made of words, such as `hunter2`, stays
+visible when nothing is left of its cue, because it looks like any other name.
+
+A folder on disk was never cut, so a name that starts with an arrow is left alone, and the project
+page accepts it while the board shows it. Saved history cannot tell the two apart and masks both.
+
+## Unmatched session selectors
+
+The project page and the session record repeat the selector they were asked for. When no session
+matches it, it is only request text, and no project or history is looked up by it. A cookie there
+can be read more widely than in a label: with no pair, over line breaks, or after an equals sign or
+a comma. Read the harness and the session id with the whole selector around them, because the colon
+between them can be the cookie's own.
+
+A bare value has to be something other than ordinary words, so `Cookie: notes` stays readable. In a
+`Cookie:` header a pair's value is always hidden, as it is on one line. Matching a session runs
+before any of this and reads the selector as it was sent.
 
 ## Which scans remain
 
