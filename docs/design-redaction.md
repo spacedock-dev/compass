@@ -139,6 +139,45 @@ offsets for the separate echoes. Otherwise a line of nested flags would
 copy a suffix per flag. The reader tests double commas, tags, quotes and
 nested flags and check elapsed CPU, total echo length and the final echo.
 
+## Project labels
+
+A saved folder path joins its parts with dashes, so a label can put a header, a Bearer value or
+a flag straight after a dash. Read a dash there as a boundary in an equal-length copy, and map
+the masks back to the label. Quotes, spaces, line breaks and underscores can sit between the two.
+
+A dash also joins ordinary words, and the project page looks a project up by the label the board
+shows. Two folders that share one masked label lose their page and their history. A header, Bearer
+value or flag found only through these extra spellings therefore needs a value that is not made of
+ordinary words. These count as words in any alphabet: names, versions, dates, ticket numbers such
+as `PROJ-12345`, and short codes such as `k8s`. A short password made the same way, such as a word
+and a year, stays visible there, as it did before these readings existed.
+
+Some ordinary names are still hidden after such a cue, because nothing tells them from a value. Two
+folders that differ only in one of these share a label:
+
+- a number of five digits or more that is not a date, a version or a ticket
+- a code of more than eight characters with digits in several places, or a commit hash
+- a word with an `@` in it, a word of more than 40 letters, or 16 capitals in a row
+
+A folder's short name was not filtered before. It keeps words after a dashed header, even where the
+label hides them, so that two folders with one label can still be told apart. A named assignment
+such as `password=` is masked in both.
+
+A value can hold an escaped delimiter, or a dash followed by a header name. Take the rest of the
+value too, unless the rest is only words. When that header has a value of its own, leave the header
+in place, so the reader still sees which header it was.
+
+One mask can be the cue for the next: a value folded onto the line after a header is found once the
+header's own value is masked. A longer mask can swallow that header and leave the folded value in
+view. So follow the reading without these additions to its end first, map its masks back to the
+label, and add the longer masks to them. An addition can then only hide more. A label that still
+changes on the third reading is withheld whole.
+
+Older versions cut a label at its last two dashes before reading markup. The saved label can open
+with the end of a comment and have no cue left. Keep only ordinary words on that line. A folder on
+disk was never cut, so a name that starts with an arrow is left alone, and the project page accepts
+it while the board shows it. Saved history cannot tell the two apart and masks both.
+
 ## Which scans remain
 
 On 2026-12-22 the full spelling product against 3cc92b197 had 1,440

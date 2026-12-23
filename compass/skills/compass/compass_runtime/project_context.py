@@ -15125,13 +15125,15 @@ def collect(  # noqa: PLR0913, PLR0915 - the press's window rides beside the foc
     history_project, aliases = _history_identity(sessions, project)
     # A stale selector can also appear in the history mark. Match exactly
     # before masking and leave unsafe requests read-only, even on deferred saves.
-    published = records.redact_project_label(requested)
+    # A label the board shows now came from a folder, so nothing cut it short.
+    known = any(requested in (row.get("project"), row.get("project_key")) for row in sessions)
+    published = records.redact_project_label(requested, clipped=not known)
     safe_identity = (
         selected is not None
         and published == requested
         and (
             history_project == requested
-            or records.redact_project_label(history_project) == history_project
+            or records.redact_project_label(history_project, clipped=False) == history_project
         )
     )
     sources = {

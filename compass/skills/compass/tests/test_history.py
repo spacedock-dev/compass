@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import contextlib
 import io as std_io
+import itertools
 import json
 import os
 import subprocess
@@ -25,7 +26,7 @@ from typing import TYPE_CHECKING, Any, ClassVar
 from unittest import mock
 from urllib.parse import urlencode
 
-from compass_runtime import history, notifications, records, terminal_client
+from compass_runtime import history, notifications, observer, records, terminal_client
 from compass_runtime import io as runtime_io
 from compass_runtime import sessions as runtime_sessions
 from compass_runtime.config import COMPASS_HOME_ENV, STORE_ENV_VARS
@@ -2332,10 +2333,420 @@ class ProjectLabelTimingTest(unittest.TestCase):
             self.assertLess(elapsed[1], 3 * elapsed[0] + 0.1)
             self.assertLess(elapsed[1], 4.0)
 
+    def test_a_reader_can_double_wrapped_project_values_in_linear_time(self) -> None:
+        value = "violet" + str(742815)
+        unit = (
+            "team-_Cookie: id=indigo%20" + value + "\r\nteam---token " + value + "\r\n"
+            "team-Cookie: id=\r\n " + value + "\r\nteam-X-API-Key: a-Authorization=" + value + " "
+        )
+        elapsed = []
+        for size in (100_000, 200_000):
+            raw = unit * (size // len(unit))
+            start = time.process_time()
+            shown = records.redact_project_label(raw)
+            elapsed.append(time.process_time() - start)
+            self.assertFalse(value in shown)
+        if sys.gettrace() is None and "coverage" not in sys.modules:
+            self.assertLess(elapsed[1], 3 * elapsed[0] + 0.1)
+            self.assertLess(elapsed[1], 5.0)
+
+    def test_a_reader_can_double_a_label_of_uncued_dashes_in_linear_time(self) -> None:
+        for unit in (
+            "-Authorization=x",
+            "-Cookie: id=a%20",
+            "-Cookie:id=a%20",
+            "- _\n",
+            "a1b2c3d4e5f6 ",
+        ):
+            elapsed = []
+            for size in (100_000, 200_000):
+                raw = "->" + unit * (size // len(unit))
+                start = time.process_time()
+                records.redact_project_label(raw)
+                elapsed.append(time.process_time() - start)
+            if sys.gettrace() is None and "coverage" not in sys.modules:
+                self.assertLess(elapsed[1], 3 * elapsed[0] + 0.1)
+                self.assertLess(elapsed[1], 5.0)
+
 
 class RedactedHistoryTest(HistoryStoreTestCase):
     body = "Q" * 36
     marker = "gh" + "p_" + body
+
+    def test_a_reader_sees_no_tail_after_a_partial_project_mask(self) -> None:
+        value = "violet" + str(742815)
+        for index, prefix in enumerate(
+            (
+                "team-Cookie: id=indigo%20",
+                "team%2DCookie%3A%20id%3Dindigo%2520",
+                "team-Cookie: id=indigo&#32;",
+                "team-Cookie: id=" + records.SECRET_MARKER + "%20",
+                "team-X-API-Key: indigo%3B",
+                "team-Cookie: id=indigo-Cookie=",
+                "team-Cookie: id=indigo-Authorization=",
+                "team-Cookie: id=indigo-Cookie:",
+                "team-Cookie: id=indigo-Cookie:a-Cookie:",
+                "team-Cookie: id=\r\n ",
+                "team-Set-Cookie: id=%0D%0A ",
+            )
+        ):
+            with self.subTest(shape=index):
+                shown = records.redact_project_label(prefix + value + "\r\nNext sentence.")
+                self.assertTrue(value not in shown and "indigo" not in shown)
+                self.assertTrue(shown.endswith("Next sentence."))
+                self.assertTrue(records.redact_project_label(shown) == shown)
+
+    def test_a_reader_sees_no_wrapped_value_after_a_chain_of_project_headers(self) -> None:
+        # The first value ends at a dash. Taking the next header with it would
+        # leave the line wrapped under that header without a cue.
+        first, second, last = (
+            "violet" + str(number) + "Indigo" for number in (742815, 639204, 851739)
+        )
+        for start in ("team-Cookie: id=", "team---token ", "repo/team-X-API-Key: "):
+            for dash in ("-", "%2D", "K-", "-Proxy-"):
+                for header in ("Authorization=", "Authorization%3A+Bearer+"):
+                    with self.subTest(start=start, dash=dash, header=header):
+                        shown = records.redact_project_label(
+                            start + first + dash + header + second + "Cookie: \r\n" + last
+                        )
+                        self.assertTrue(all(value not in shown for value in (first, second, last)))
+                        self.assertTrue(records.redact_project_label(shown) == shown)
+
+    def test_a_reader_sees_no_value_folded_under_a_header_behind_an_escape(self) -> None:
+        # The first value runs past an escaped delimiter and takes the next
+        # header with it. The line folded under that header still needs a mask.
+        first, second, last = (
+            "violet" + str(742815) + "Kappa",
+            "falcon" + str(851739) + "Sigma",
+            "walrus" + str(306192) + "Theta",
+        )
+        for start, escape, header, fold in itertools.product(
+            ("team---token ", "team---password ", "team-X-API-Key: "),
+            ("%3B", "%20", "%2C", "&#59;", "&#32;", "%3Bindigo742"),
+            (
+                "-Authorization=",
+                "-Authorization: ",
+                "-Authorization%3A+Bearer+",
+                "-Proxy-Authorization=",
+            ),
+            ("=\r\n ", "=\r\n"),
+        ):
+            with self.subTest(start=start, escape=escape, header=header, fold=fold):
+                shown = records.redact_project_label(
+                    start + first + escape + header + second + fold + last + "\r\nNext sentence."
+                )
+                self.assertFalse(any(value in shown for value in (first, second, last)))
+                self.assertTrue(shown.endswith("Next sentence."))
+                self.assertTrue(records.redact_project_label(shown) == shown)
+        # Reading the first two values together must not release the third.
+        for start, dash, line, blank in itertools.product(
+            ("", "repo/", "team "),
+            ("-", "%2D"),
+            ("\r\n", "\n"),
+            ("%0D%0A", "%0A", "&#10;", "%250A"),
+        ):
+            with self.subTest(start=start, dash=dash, line=line, blank=blank):
+                shown = records.redact_project_label(
+                    f"{start}Authorization={first}{dash}Bearer {second}{line}{blank} {last}"
+                )
+                self.assertTrue(shown == records.SECRET_MARKER)
+
+    def test_a_reader_sees_no_tail_when_another_project_header_follows(self) -> None:
+        value, other = ("violet" + str(number) + "Indigo" for number in (742815, 639204))
+        for start in (
+            "team-Cookie: id=indigo-Cookie:" + value + " and-Authorization: Bearer ",
+            "team-Cookie: id=indigo%20" + value + "-Authorization=",
+        ):
+            with self.subTest(start=start):
+                shown = records.redact_project_label(start + other)
+                self.assertTrue(value not in shown and other not in shown)
+                self.assertTrue(records.redact_project_label(shown) == shown)
+
+    def test_a_reader_keeps_the_sentence_after_a_dashed_project_cue(self) -> None:
+        value = "violet" + str(742815) + "Indigo"
+        for index, start in enumerate(
+            (
+                "%2DBearer ",
+                "%252DBearer ",
+                r"\u002dBearer ",
+                "&#45;Be\u200barer ",
+                "-_Cookie: id=",
+                "-_X-API-Key: ",
+                "-_Authorization: Bearer ",
+                "- Cookie:\r\n id=",
+                "-\tX-API-Key:\r\n ",
+                '-"Cookie:\r\n id=',
+                "-\r\n\r\nAuthorization:\r\n Bearer ",
+                "-Authorization,",
+                "-Authorization, ",
+                "---token ",
+                "%2D--token ",
+                "---password ",
+            )
+        ):
+            for variant, (prefix, quote, after) in enumerate(
+                (
+                    ("", "", ""),
+                    ("team", '"', "\r\nNext sentence."),
+                    ("repo/team", "", ". Next sentence."),
+                )
+            ):
+                with self.subTest(shape=index, variant=variant):
+                    shown = records.redact_project_label(
+                        prefix + start + quote + value + quote + after
+                    )
+                    self.assertTrue(value not in shown and records.SECRET_MARKER in shown)
+                    if after:
+                        self.assertTrue(shown.endswith("Next sentence."))
+                    self.assertTrue(records.redact_project_label(shown) == shown)
+
+    def test_a_reader_sees_a_masked_short_name_for_existing_and_inferred_folders(self) -> None:
+        config = self.config(home=self.state_home)
+        for i, cue in enumerate(("Cookie: id=", "X-API-Key: ", "sk<b>_test_")):
+            folder = Path(self.state_home, "repos", "team-" + cue + self.body)
+            (folder / ".git").mkdir(parents=True)
+            for inferred, cwd in enumerate((folder, folder / ".claude/worktrees/gone")):
+                with self.subTest(shape=i, inferred=inferred):
+                    label = runtime_sessions.project_from_cwd(config, str(cwd))
+                    row = runtime_sessions.base_session("claude", "sid", label)
+                    runtime_sessions.apply_project_identity(config, row, str(cwd))
+                    published = stub_application(config, [row], []).collect(show_all=True)[
+                        "sessions"
+                    ][0]
+                    self.assertTrue(published["project_key"].startswith("git:"))
+                    self.assertTrue(records.SECRET_MARKER in published["project_name"])
+                    self.assertFalse("Q" * 6 in json.dumps(published))
+
+    def test_a_reader_keeps_two_ordinary_projects_apart_beside_a_dashed_cue(self) -> None:
+        config = self.config()
+        for start in (
+            "team-authorization,",
+            "team-authorization, ",
+            "team%2Dauthorization, ",
+            "team-_authorization: ",
+            "team-_api-key: ",
+            "team-_cookie: flavour=",
+            "team- cookie:\n flavour=",
+            "team-cookie: flavour=\n ",
+            "team%2DBearer ",
+            "team---token ",
+            "team---secret ",
+            "->",
+            "-%3E",
+        ):
+            for pair in (
+                ("roles", "scopes"),
+                ("roles and permissions", "roles and policies"),
+                ("PowerShell", "JavaScript"),
+                ("version 2", "version 3"),
+                ("Release2025", "Release2026"),
+                ("OAuth2", "SAML2"),
+                ("notes.md", "main.py"),
+                ("internationalization", "internationalisation"),
+                ("docs%20guide", "docs%20notes"),
+                ("IPv4", "IPv6"),
+                ("résumé", "naïve"),
+                ("accessibilité", "intégration"),
+                ("東京", "大阪"),
+                ("開發、測試", "開發、部署"),
+                ("log4j", "k8s"),
+                ("e2e", "i18n"),
+                ("3d-viewer", "3d-printer"),
+                ("OAuth2Client", "COVID19tracker"),
+                ("MySQL", "PyTorchLightning"),
+                ("PROJ-12345", "PROJ-12346"),
+                ("20261130", "20261201"),
+                ("2026-11-30", "2026-12-01"),
+                ("2024-2025", "2025-2026"),
+                ("version-2026.12.23.1", "version-2026.12.23.2"),
+                ("1.10.0rc1", "1.10.0rc2"),
+                ("translations[en]", "translations[fr]"),
+                ("internationalization-guide", "internationalization-notes"),
+            ):
+                with self.subTest(start=start, pair=pair):
+                    labels = [
+                        runtime_sessions.project_from_cwd(config, "/docs/" + start + end)
+                        for end in pair
+                    ]
+                    self.assertEqual(["docs/" + start + end for end in pair], labels)
+                    for end in pair:
+                        shown = records.redact_project_label(start + end)
+                        self.assertEqual(start + end, shown)
+        for pair in (("blue%20guide", "blue%20notes"), ("blue-authorization=on", "blue-cookie=on")):
+            labels = [
+                runtime_sessions.project_from_cwd(config, "/docs/team-Cookie: id=" + end)
+                for end in pair
+            ]
+            self.assertEqual(2, len(set(labels)))
+
+    def test_a_reader_opens_each_of_two_ordinary_projects_with_its_own_history(self) -> None:
+        cue = "team-authorization, "
+        for folder, pair, labels in (
+            ("docs/" + cue, ("IPv4", "IPv6"), 2),
+            ("docs/" + cue, ("PROJ-12345", "PROJ-12346"), 2),
+            ("docs/team---token ", ("開發", "測試"), 2),
+            ("->", ("accessibilité", "intégration"), 2),
+            ("docs/>", ("accessibilité", "intégration"), 2),
+            # A folder on disk was never cut, so its arrow is only an arrow.
+            ("docs/->", ("a1b2c3d4e5f6", "f6e5d4c3b2a1"), 2),
+            ("->", ("a1b2c3d4e5f6", "f6e5d4c3b2a1"), 2),
+            # These labels already shared one mask. The short names did not.
+            ("docs/" + cue, ("IPv4 migration", "IPv6 migration"), 1),
+        ):
+            with (
+                self.subTest(folder=folder, pair=pair),
+                tempfile.TemporaryDirectory() as home,
+                mock.patch.object(observer, "resolve_transcript", return_value=None),
+            ):
+                config = self.config(home=home, state_home=home, state_dir=Path(home))
+                rows = []
+                for index, word in enumerate(pair):
+                    path = Path(home, folder + word)
+                    (path / ".git").mkdir(parents=True)
+                    label = runtime_sessions.project_from_cwd(config, str(path))
+                    row = runtime_sessions.base_session("claude", f"sid{index}", label)
+                    row.update(active=True, state="working", last_activity=4900, own_activity=4900)
+                    runtime_sessions.apply_project_identity(config, row, str(path))
+                    rows.append(row)
+                server = make_server(application=stub_application(config, rows, []))
+                thread = serve_until_closed(server)
+                try:
+                    board = terminal_client.get(server.server_port, "/api/data").data["sessions"]
+                    self.assertEqual(2, len({row["project_name"] for row in board}))
+                    self.assertEqual(labels, len({row["project"] for row in board}))
+                    for row in board if labels == 2 else ():
+                        page = terminal_client.get(
+                            server.server_port,
+                            "/api/project-context?" + urlencode({"project": row["project"]}),
+                        ).data
+                        self.assertEqual(row["project"], page["project"])
+                        self.assertEqual(
+                            [row["sid"]],
+                            [seen["sid"] for seen in page["sources"]["observer"]["unavailable"]],
+                        )
+                finally:
+                    server.shutdown()
+                    thread.join()
+
+    def test_a_reader_keeps_two_saved_project_names_apart_after_a_reload(self) -> None:
+        config = self.config()
+        entry = dict(history.observation(loaded_row()) or {})
+        names = [
+            start + word
+            for start in ("docs/team-authorization, ", "docs/team---token ", "->", ">")
+            for word in ("IPv4", "IPv6", "東京", "大阪", "v2026.12.23.1", "v2026.12.23.2", "k8s")
+        ]
+        entries = [dict(entry, sid=str(i), project=name) for i, name in enumerate(names)]
+        saved = json.dumps({"v": 4, "entries": entries}).encode()
+        path = Path(history.store_path(config))
+        path.write_bytes(saved)
+        loaded, reset = history.load(config, now=5000)
+        self.assertIsNone(reset)
+        self.assertEqual(names, [row["project"] for row in loaded])
+        self.assertEqual(saved, path.read_bytes())
+
+    def test_a_reader_sees_words_but_no_value_in_a_short_project_name(self) -> None:
+        config = self.config(home=self.state_home)
+        value = "violet" + str(742815)
+        for index, (folder, expected) in enumerate(
+            (
+                ("team-Cookie: id=flavour", None),
+                ("team-X-API-Key: release notes", None),
+                ("team-Cookie: id=indigo%20" + value, "team-Cookie: id=" + records.SECRET_MARKER),
+                ("team-Authorization, " + value, "team-Authorization, " + records.SECRET_MARKER),
+                ("team-password=" + value, "team-password=" + records.SECRET_MARKER),
+            )
+        ):
+            path = Path(self.state_home, "repos", folder)
+            (path / ".git").mkdir(parents=True)
+            row = runtime_sessions.base_session("claude", "sid", "repos/x")
+            runtime_sessions.apply_project_identity(config, row, str(path))
+            with self.subTest(shape=index):
+                self.assertTrue(row["project_name"] == (expected or folder))
+
+    def test_a_reader_never_sees_a_value_that_only_resembles_a_project_word(self) -> None:
+        for start in ("team-_X-API-Key: ", "team-_Cookie: id=", "->"):
+            for value in (
+                "AB-" + str(482913774),
+                "hunter" + str(7424) + "Falcon",
+                "x" + "KqPzRtWbNc",
+                "Qua" + "TyuIopAsdFghJklZxc",
+                "555" + ".867.5309",
+                "k3v9" + "x2m7",
+                "2026" + "1399",
+            ):
+                with self.subTest(start=start, value=value[:2]):
+                    self.assertFalse(value in records.redact_project_label(start + value))
+
+    def test_a_reader_gets_a_mask_for_an_old_clipped_label_no_folder_shows(self) -> None:
+        config = self.config()
+        server = make_server(application=stub_application(config, [], []))
+        thread = serve_until_closed(server)
+        self.addCleanup(thread.join)
+        self.addCleanup(server.shutdown)
+        page = terminal_client.get(
+            server.server_port, "/api/project-context?" + urlencode({"project": "->_x" + self.body})
+        )
+        self.assertEqual(200, page.status)
+        self.assertFalse("Q" * 6 in json.dumps(page.data))
+        self.assertTrue("REDACTED" in page.data["project"])
+
+    def test_a_reader_keeps_the_text_around_a_masked_project_value(self) -> None:
+        value = "violet" + str(742815)
+        build = "build a1b2c3d4e5f6"
+        mark = records.SECRET_MARKER
+        for start, end in (
+            # The second header's name is not part of the first value.
+            (
+                "team-Cookie: id=" + value + "-Authorization: Bearer " + value,
+                "team-Cookie: id=" + mark + "-Authorization: Bearer " + mark,
+            ),
+            (
+                "team-Cookie: id=" + value + "-Authorization=" + value,
+                "team-Cookie: id=" + mark + "-Authorization=" + mark,
+            ),
+            # Only a cookie pair continues on the next line.
+            (
+                "team-X-API-Key: " + value + "\r\nsize=\r\n a1b2c3d4e5f6",
+                "team-X-API-Key: " + mark + "\r\nsize=\r\n a1b2c3d4e5f6",
+            ),
+            ("->_test_" + value + "\r\n" + build, "->" + mark + "\r\n" + build),
+            ("->a1b2c3d4.", "->" + mark + "."),
+            # A plain word stays hidden where a header after a slash hides it.
+            ("team-X-API-Key: hunterpassword", "team-X-API-Key: " + mark),
+            ("team-Cookie: id=hunter", "team-Cookie: id=" + mark),
+            ("team---token 4000-1234-5678-9010", "team---token " + mark),
+        ):
+            with self.subTest(shown=end):
+                self.assertTrue(records.redact_project_label(start) == end)
+
+    def test_a_reader_can_reopen_a_project_whose_label_was_cut_inside_a_comment(self) -> None:
+        # The page reads saved history only for a label its filter leaves alone.
+        raw = "team-<!--note-->" + "ATATT" + "3xFfGF0" + "Zq7wR4xT9" * 4
+        label = runtime_sessions.bounded_project_label(self.config(), raw)
+        self.assertTrue(records.SECRET_MARKER in label)
+        self.assertTrue(records.redact_project_label(label) == label)
+
+    def test_a_reader_sees_no_value_behind_a_clipped_comment(self) -> None:
+        body = "Zq7wR4xT9" * 4
+        config = self.config()
+        for cue, comment, close in itertools.product(
+            ("s" + "k_test_", "g" + "hp_", "Cookie: id=", "X-API-Key: ", "password="),
+            ("<!--note-->", "<!--note--!>", "%3C!--note--%3E", "&lt;!--note--&gt;"),
+            ("", "\r\nNext sentence."),
+        ):
+            whole = cue + body
+            for at in range(1, len(cue) + 3):
+                full = "team-" + whole[:at] + comment + whole[at:] + close
+                # An older version cut before it filtered, and saved this.
+                saved = "-".join(full.split("-")[-2:])
+                for label in (
+                    history._text(saved, project=True),
+                    runtime_sessions.bounded_project_label(config, full),
+                ):
+                    self.assertFalse(any(body[i : i + 6] in label for i in range(9)))
+                    self.assertTrue(records.redact_project_label(label) == label)
+                self.assertTrue(records.redact_project_label(saved).endswith(close))
 
     def test_a_reader_keeps_the_sentence_after_a_disguised_project_value(self) -> None:
         body = "Q" * 20
@@ -2456,6 +2867,10 @@ class RedactedHistoryTest(HistoryStoreTestCase):
         labels = (
             "team-" + self.marker,
             "team-gh<!--a-->p_" + self.body,
+            "->_test_" + self.body,
+            "-%3E_test_" + self.body,
+            "-&gt;p_" + self.body,
+            "-%253E\u200b_test_" + self.body,
             "team%2DCookie: id=" + self.body,
             "team-X-API-Key: " + self.body,
             "team-Authorization: Bearer " + self.body,
@@ -2643,6 +3058,14 @@ class RedactedHistoryTest(HistoryStoreTestCase):
                 ("team-Cookie: id=", body),
                 ("team-X-API-Key: ", body),
                 ("team%2DAuthorization: Bearer ", body),
+                ("team-Cookie: id=indigo%20", body),
+                ("team-X-API-Key: indigo%3B", body),
+                ("team-Cookie: id=\r\n ", body),
+                ("team-_Cookie: id=", body),
+                ("team- Cookie:\r\n id=", body),
+                ("team%252DBearer ", "Q" * 20),
+                ("team-Authorization,", "Q" * 20),
+                ("team---token ", "Q" * 20),
             )
         ):
             with self.subTest(shape=i), tempfile.TemporaryDirectory() as home:
@@ -2686,12 +3109,14 @@ class RedactedHistoryTest(HistoryStoreTestCase):
         with contextlib.redirect_stdout(output):
             self.assertEqual(0, terminal_client.run_sessions(port=port, environ={}))
         self.assertFalse(body.encode() in self.store_bytes(config))
-        for shown in (
+        for surface in (
             popup.call_args.args[1],
             output.getvalue(),
             json.loads(self.store_bytes(config))["entries"][0]["project"],
         ):
-            self.assertTrue(label in shown and body not in shown)
+            # The terminal and a popup turn a wrapped label's breaks into spaces.
+            shown = " ".join(surface.split())
+            self.assertTrue(" ".join(label.split()) in shown and body not in shown)
 
     def test_reader_gets_masked_labels_even_when_encoded_dashes_are_ambiguous(self) -> None:
         config = self.config()
