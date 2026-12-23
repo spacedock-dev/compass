@@ -24,7 +24,15 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from unittest import mock
 
-from compass_runtime import cli, http_api, lifecycle, reading_jobs, update_check
+from compass_runtime import (
+    cli,
+    daemon_log,
+    daemon_start,
+    http_api,
+    lifecycle,
+    reading_jobs,
+    update_check,
+)
 from compass_runtime import io as runtime_io
 
 from . import support
@@ -249,7 +257,7 @@ class InstalledContractCharacterizationTest(unittest.TestCase):
             log_file = str(Path(tmp) / "compass.log")
             with mock.patch.object(subprocess, "Popen") as popen:
                 popen.return_value = mock.Mock(pid=1)
-                lifecycle.spawn_detached(cfg(), args, log_file)
+                daemon_start.spawn_detached(cfg(), args, log_file)
         self.assertEqual(str(SERVER_PATH), popen.call_args.args[0][1])
 
     def test_copied_plugin_launches_without_repository_imports(self) -> None:  # noqa: PLR0915
@@ -424,7 +432,7 @@ print(json.dumps({{
             mock.patch.object(subprocess, "Popen") as popen,
         ):
             popen.return_value = mock.Mock(pid=1)
-            lifecycle.spawn_detached(config, args, str(Path(tmp) / "compass.log"))
+            daemon_start.spawn_detached(config, args, str(Path(tmp) / "compass.log"))
         self.assertEqual(
             [
                 sys.executable,
@@ -457,8 +465,8 @@ print(json.dumps({{
                     "--daemon",
                 ],
             ),
-            mock.patch.object(lifecycle, "spawn_detached", return_value=spawned) as spawn,
-            mock.patch.object(lifecycle, "await_spawned", return_value=("started", 0)),
+            mock.patch.object(daemon_start, "spawn_detached", return_value=spawned) as spawn,
+            mock.patch.object(daemon_start, "await_spawned", return_value=("started", 0)),
             mock.patch.object(runtime_io, "diag"),
         ):
             code = cli.main()
@@ -477,14 +485,16 @@ print(json.dumps({{
                 "7.5",
                 "--no-spacedock",
             ],
-            lifecycle.spawn_argv(spawned_config, spawned_args),
+            daemon_start.spawn_argv(spawned_config, spawned_args),
         )
         with (
             tempfile.TemporaryDirectory() as tmp,
             mock.patch.object(subprocess, "Popen") as popen,
         ):
             popen.return_value = spawned
-            lifecycle.spawn_detached(spawned_config, spawned_args, str(Path(tmp) / "compass.log"))
+            daemon_start.spawn_detached(
+                spawned_config, spawned_args, str(Path(tmp) / "compass.log")
+            )
         # The whole argv reaches Popen, interpreter and launcher included.
         self.assertEqual(
             [
@@ -638,7 +648,7 @@ class CompassServerTest(support.RuntimeTestCase):
             with (
                 mock.patch.dict(os.environ, {"COMPASS_HOME": blocker}),
                 self.assertRaisesRegex(
-                    lifecycle.StateOwnershipError, "NotADirectoryError"
+                    daemon_log.StateOwnershipError, "NotADirectoryError"
                 ) as caught,
             ):
                 lifecycle.write_state(cfg(), 4553, started=SERVER_STARTED)
@@ -1169,8 +1179,8 @@ class CompassServerTest(support.RuntimeTestCase):
                     mock.patch.object(sys, "argv", ["server.py", "--port", "4553", "--daemon"]),
                     mock.patch.object(runtime_io, "diag") as diag,
                     mock.patch.object(http_api, "CompassHTTPServer") as bind,
-                    mock.patch.object(lifecycle, "fork_daemon") as fork,
-                    mock.patch.object(lifecycle, "spawn_detached") as spawn,
+                    mock.patch.object(daemon_start, "fork_daemon") as fork,
+                    mock.patch.object(daemon_start, "spawn_detached") as spawn,
                 ):
                     code = cli.main()
             finally:
@@ -1203,9 +1213,11 @@ class CompassServerTest(support.RuntimeTestCase):
                 "CompassHTTPServer",
                 side_effect=AssertionError("the daemon parent must not bind"),
             ) as bind,
-            mock.patch.object(lifecycle, "spawn_detached", return_value=spawned) as spawn,
-            mock.patch.object(lifecycle, "await_spawned", return_value=("started", 0)) as awaited,
-            mock.patch.object(lifecycle, "fork_daemon") as fork,
+            mock.patch.object(daemon_start, "spawn_detached", return_value=spawned) as spawn,
+            mock.patch.object(
+                daemon_start, "await_spawned", return_value=("started", 0)
+            ) as awaited,
+            mock.patch.object(daemon_start, "fork_daemon") as fork,
             mock.patch.object(runtime_io, "diag"),
         ):
             code = cli.main()
@@ -1265,7 +1277,7 @@ class CompassServerTest(support.RuntimeTestCase):
             calls.append("setsid")
             return 0
 
-        role, fd = lifecycle.fork_daemon(fork=fake_fork, setsid=fake_setsid)
+        role, fd = daemon_start.fork_daemon(fork=fake_fork, setsid=fake_setsid)
         os.close(fd)
         self.assertEqual("parent", role)
         self.assertEqual(["fork"], calls)
@@ -1282,7 +1294,7 @@ class CompassServerTest(support.RuntimeTestCase):
             calls.append("setsid")
             return 0
 
-        role, fd = lifecycle.fork_daemon(
+        role, fd = daemon_start.fork_daemon(
             fork=fake_fork, setsid=fake_setsid, exit_intermediate=exited.append
         )
         os.close(fd)
@@ -1295,7 +1307,7 @@ class CompassServerTest(support.RuntimeTestCase):
     def test_fork_daemon_exits_the_intermediate_child(self) -> None:
         forks = iter([0, 9999])  # child, then parent-of-grandchild
         exited: list[int] = []
-        role, fd = lifecycle.fork_daemon(
+        role, fd = daemon_start.fork_daemon(
             fork=lambda: next(forks),
             setsid=lambda: 0,
             exit_intermediate=exited.append,
@@ -1313,7 +1325,7 @@ class CompassServerTest(support.RuntimeTestCase):
             os.write(write_fd, b"31337\n")
         finally:
             os.close(write_fd)
-        message, code = lifecycle.await_daemon(cfg(), read_fd, 4553, "/tmp/c.log", timeout=2)
+        message, code = daemon_start.await_daemon(cfg(), read_fd, 4553, "/tmp/c.log", timeout=2)
         self.assertEqual(0, code)
         self.assertIn("pid 31337", message)
         self.assertIn("http://127.0.0.1:4553/", message)
@@ -1323,7 +1335,7 @@ class CompassServerTest(support.RuntimeTestCase):
     def test_await_daemon_reports_failure_when_the_daemon_says_nothing(self) -> None:
         read_fd, write_fd = os.pipe()
         os.close(write_fd)  # daemon died before announcing
-        message, code = lifecycle.await_daemon(cfg(), read_fd, 4553, "/tmp/c.log", timeout=1)
+        message, code = daemon_start.await_daemon(cfg(), read_fd, 4553, "/tmp/c.log", timeout=1)
         self.assertEqual(1, code)
         self.assertIn("/tmp/c.log", message)
 
@@ -1336,7 +1348,9 @@ class CompassServerTest(support.RuntimeTestCase):
             "select",
             side_effect=OSError(errno.EBADF, os.strerror(errno.EBADF)),
         ):
-            message, code = lifecycle.await_daemon(cfg(), read_fd, 4553, "/tmp/c.log", timeout=10)
+            message, code = daemon_start.await_daemon(
+                cfg(), read_fd, 4553, "/tmp/c.log", timeout=10
+            )
         self.assertEqual(1, code)
         self.assertIn("readiness pipe", message)
         self.assertIn("/tmp/c.log", message)
@@ -1367,7 +1381,7 @@ class CompassServerTest(support.RuntimeTestCase):
                 mock.patch.object(runtime_io, "diag") as diag,
                 # A traceback here would escape before either of these is used.
                 mock.patch.object(http_api, "CompassHTTPServer") as bind,
-                mock.patch.object(lifecycle, "fork_daemon") as fork,
+                mock.patch.object(daemon_start, "fork_daemon") as fork,
             ):
                 code = cli.main()
         self.assertEqual(1, code)
@@ -1399,7 +1413,7 @@ class CompassServerTest(support.RuntimeTestCase):
             history_max_bytes=1_048_576,
             daemon=True,
         )
-        argv = lifecycle.spawn_argv(config, args)
+        argv = daemon_start.spawn_argv(config, args)
         self.assertEqual(
             [
                 sys.executable,
@@ -1416,7 +1430,7 @@ class CompassServerTest(support.RuntimeTestCase):
         # run that happens to own no console. Forwarding it would re-spawn
         # forever.
         self.assertNotIn("--daemon", argv)
-        plain = lifecycle.spawn_argv(
+        plain = daemon_start.spawn_argv(
             config,
             argparse.Namespace(
                 port=1,
@@ -1456,7 +1470,7 @@ class CompassServerTest(support.RuntimeTestCase):
         # daemon user. That happened once already, to --no-usage in Phase 0, so
         # this asserts the whole set rather than one flag at a time.
         config = cfg()
-        argv = lifecycle.spawn_argv(
+        argv = daemon_start.spawn_argv(
             config,
             argparse.Namespace(
                 port=4553,
@@ -1500,13 +1514,15 @@ sys.exit(1)
 """
                 with (
                     mock.patch.object(
-                        lifecycle, "spawn_argv", return_value=[sys.executable, "-c", script]
+                        daemon_start, "spawn_argv", return_value=[sys.executable, "-c", script]
                     ),
                     mock.patch.object(lifecycle, "probe_port", return_value=("closed", None)),
-                    lifecycle.spawn_detached(cfg(), argparse.Namespace(), str(log)) as proc,
+                    daemon_start.spawn_detached(cfg(), argparse.Namespace(), str(log)) as proc,
                 ):
                     proc.wait(timeout=10)
-                    message, code = lifecycle.await_spawned(cfg(), proc, 4837, str(log), timeout=2)
+                    message, code = daemon_start.await_spawned(
+                        cfg(), proc, 4837, str(log), timeout=2
+                    )
                 self.assertEqual(code, 1)
                 self.assertFalse("previous run" in message)
                 if noisy:
@@ -1538,7 +1554,7 @@ sys.exit(1)
             log_file = os.path.join(tmp, "c.log")
             with mock.patch.object(subprocess, "Popen") as popen:
                 popen.return_value = mock.Mock(pid=321, stdout=None)
-                lifecycle.spawn_detached(cfg(), args, log_file)
+                daemon_start.spawn_detached(cfg(), args, log_file)
         argv = popen.call_args.args[0]
         self.assertEqual(sys.executable, argv[0])
         self.assertTrue(argv[1].endswith("server.py"))
@@ -1554,7 +1570,7 @@ sys.exit(1)
         proc = mock.Mock(returncode=None, pid=777)
         proc.poll.return_value = None
         with mock.patch.object(lifecycle, "probe_port", return_value=("compass", health)):
-            message, code = lifecycle.await_spawned(cfg(), proc, 4553, "/tmp/c.log", timeout=2)
+            message, code = daemon_start.await_spawned(cfg(), proc, 4553, "/tmp/c.log", timeout=2)
         self.assertEqual(0, code)
         self.assertIn("pid 777", message)
         self.assertIn("http://127.0.0.1:4553/", message)
@@ -1574,7 +1590,7 @@ sys.exit(1)
             proc.startup_output = result
             proc.poll.return_value = 1
             with mock.patch.object(lifecycle, "probe_port", return_value=("compass", health)):
-                message, code = lifecycle.await_spawned(cfg(), proc, 4553, log_file, timeout=2)
+                message, code = daemon_start.await_spawned(cfg(), proc, 4553, log_file, timeout=2)
         self.assertEqual(1, code)
         self.assertNotIn("pid 999", message)
         self.assertIn("already in use", message)
@@ -1587,7 +1603,7 @@ sys.exit(1)
         proc = mock.Mock(returncode=None, pid=777)
         proc.poll.return_value = None
         with mock.patch.object(lifecycle, "probe_port", return_value=("compass", health)):
-            message, code = lifecycle.await_spawned(cfg(), proc, 4553, "/tmp/c.log", timeout=0.3)
+            message, code = daemon_start.await_spawned(cfg(), proc, 4553, "/tmp/c.log", timeout=0.3)
         self.assertEqual(1, code)
         self.assertNotIn("pid 999", message)
 
@@ -1602,7 +1618,7 @@ sys.exit(1)
             proc.startup_output = result
             proc.poll.return_value = 1
             with mock.patch.object(lifecycle, "probe_port", return_value=("closed", None)):
-                message, code = lifecycle.await_spawned(cfg(), proc, 4553, log_file, timeout=2)
+                message, code = daemon_start.await_spawned(cfg(), proc, 4553, log_file, timeout=2)
         self.assertEqual(1, code)
         self.assertIn("already in use", message)
 
@@ -1610,7 +1626,7 @@ sys.exit(1)
         proc = mock.Mock(returncode=None)
         proc.poll.return_value = None
         with mock.patch.object(lifecycle, "probe_port", return_value=("closed", None)):
-            message, code = lifecycle.await_spawned(cfg(), proc, 4553, "/tmp/c.log", timeout=0.3)
+            message, code = daemon_start.await_spawned(cfg(), proc, 4553, "/tmp/c.log", timeout=0.3)
         self.assertEqual(1, code)
         self.assertIn("/tmp/c.log", message)
 
@@ -1618,12 +1634,12 @@ sys.exit(1)
         with tempfile.TemporaryDirectory() as tmp:
             log_file = os.path.join(tmp, "c.log")
             Path(log_file).write_bytes(b"x" * 3000 + b"LAST LINE")
-            tail = lifecycle.log_tail(log_file, limit=200)
+            tail = daemon_log.log_tail(log_file, limit=200)
             self.assertIn("LAST LINE", tail)
             self.assertLessEqual(len(tail), 200)
-            self.assertIn("could not read", lifecycle.log_tail(os.path.join(tmp, "nope.log")))
+            self.assertIn("could not read", daemon_log.log_tail(os.path.join(tmp, "nope.log")))
             Path(log_file).write_bytes(b"")
-            self.assertIn("empty", lifecycle.log_tail(log_file))
+            self.assertIn("empty", daemon_log.log_tail(log_file))
 
 
 class DaemonLifecycleTest(unittest.TestCase):
@@ -1752,8 +1768,8 @@ class DaemonLifecycleTest(unittest.TestCase):
         """DRC-4556: Detached daemon stdout/stderr is line-buffered while alive."""
         code = (
             "import sys, time\n"
-            "from compass_runtime import lifecycle\n"
-            "lifecycle.daemon_redirect_stdio(sys.argv[1])\n"
+            "from compass_runtime import daemon_log\n"
+            "daemon_log.daemon_redirect_stdio(sys.argv[1])\n"
             "print('DIAGNOSTIC_LINE_WRITTEN', flush=False)\n"
             "time.sleep(60)\n"
         )
@@ -1948,12 +1964,12 @@ class SpawnArgvOptOutTest(unittest.TestCase):
 
     def test_no_usage_is_forwarded(self) -> None:
         config = cfg()
-        argv = lifecycle.spawn_argv(config, self._args(no_usage=True))
+        argv = daemon_start.spawn_argv(config, self._args(no_usage=True))
         self.assertIn("--no-usage", argv)
 
     def test_no_usage_is_absent_when_not_requested(self) -> None:
         config = cfg()
-        argv = lifecycle.spawn_argv(config, self._args(no_usage=False))
+        argv = daemon_start.spawn_argv(config, self._args(no_usage=False))
         self.assertNotIn("--no-usage", argv)
 
     def test_no_git_is_forwarded(self) -> None:
@@ -1962,12 +1978,12 @@ class SpawnArgvOptOutTest(unittest.TestCase):
         # failure this class exists for — and a probe re-enabled by a restart is
         # a security regression rather than a cosmetic one.
         config = cfg()
-        argv = lifecycle.spawn_argv(config, self._args(no_git=True))
+        argv = daemon_start.spawn_argv(config, self._args(no_git=True))
         self.assertIn("--no-git", argv)
 
     def test_no_git_is_absent_when_not_requested(self) -> None:
         config = cfg()
-        argv = lifecycle.spawn_argv(config, self._args(no_git=False))
+        argv = daemon_start.spawn_argv(config, self._args(no_git=False))
         self.assertNotIn("--no-git", argv)
 
     def test_no_focus_is_forwarded(self) -> None:
@@ -1977,12 +1993,12 @@ class SpawnArgvOptOutTest(unittest.TestCase):
         # AttributeError rather than quietly passing — which is the mechanism
         # that forces the branch to exist at all.
         config = cfg()
-        argv = lifecycle.spawn_argv(config, self._args(no_focus=True))
+        argv = daemon_start.spawn_argv(config, self._args(no_focus=True))
         self.assertIn("--no-focus", argv)
 
     def test_no_focus_is_absent_when_not_requested(self) -> None:
         config = cfg()
-        argv = lifecycle.spawn_argv(config, self._args(no_focus=False))
+        argv = daemon_start.spawn_argv(config, self._args(no_focus=False))
         self.assertNotIn("--no-focus", argv)
 
     def test_no_history_is_forwarded(self) -> None:
@@ -1994,12 +2010,12 @@ class SpawnArgvOptOutTest(unittest.TestCase):
         # reads `args.no_history` directly, so the seven hand-written
         # namespaces raise AttributeError rather than quietly passing.
         config = cfg()
-        argv = lifecycle.spawn_argv(config, self._args(no_history=True))
+        argv = daemon_start.spawn_argv(config, self._args(no_history=True))
         self.assertIn("--no-history", argv)
 
     def test_no_history_is_absent_when_not_requested(self) -> None:
         config = cfg()
-        argv = lifecycle.spawn_argv(config, self._args(no_history=False))
+        argv = daemon_start.spawn_argv(config, self._args(no_history=False))
         self.assertNotIn("--no-history", argv)
 
     def test_a_narrowed_retention_window_is_forwarded(self) -> None:
@@ -2008,77 +2024,77 @@ class SpawnArgvOptOutTest(unittest.TestCase):
         # tightened — the same class of failure as re-enabling a store they
         # turned off, since what falls outside the window is gone from the file.
         config = cfg()
-        argv = lifecycle.spawn_argv(config, self._args(history_days=2.0))
+        argv = daemon_start.spawn_argv(config, self._args(history_days=2.0))
         self.assertIn("--history-days", argv)
         self.assertEqual("2.0", argv[argv.index("--history-days") + 1])
 
     def test_the_retention_window_is_absent_when_it_is_the_default(self) -> None:
         config = cfg()
-        argv = lifecycle.spawn_argv(config, self._args(history_days=14.0))
+        argv = daemon_start.spawn_argv(config, self._args(history_days=14.0))
         self.assertNotIn("--history-days", argv)
 
     def test_a_moved_size_cap_is_forwarded(self) -> None:
         config = cfg()
-        argv = lifecycle.spawn_argv(config, self._args(history_max_bytes=4_096))
+        argv = daemon_start.spawn_argv(config, self._args(history_max_bytes=4_096))
         self.assertIn("--history-max-bytes", argv)
         self.assertEqual("4096", argv[argv.index("--history-max-bytes") + 1])
 
     def test_the_size_cap_is_absent_when_it_is_the_default(self) -> None:
         config = cfg()
-        argv = lifecycle.spawn_argv(config, self._args(history_max_bytes=1_048_576))
+        argv = daemon_start.spawn_argv(config, self._args(history_max_bytes=1_048_576))
         self.assertNotIn("--history-max-bytes", argv)
 
     def test_no_ask_is_forwarded(self) -> None:
         config = cfg()
-        argv = lifecycle.spawn_argv(config, self._args(no_ask=True))
+        argv = daemon_start.spawn_argv(config, self._args(no_ask=True))
         self.assertIn("--no-ask", argv)
 
     def test_no_ask_is_absent_when_not_requested(self) -> None:
         config = cfg()
-        argv = lifecycle.spawn_argv(config, self._args(no_ask=False))
+        argv = daemon_start.spawn_argv(config, self._args(no_ask=False))
         self.assertNotIn("--no-ask", argv)
 
     def test_no_reach_is_forwarded(self) -> None:
         config = cfg()
-        argv = lifecycle.spawn_argv(config, self._args(no_reach=True))
+        argv = daemon_start.spawn_argv(config, self._args(no_reach=True))
         self.assertIn("--no-reach", argv)
 
     def test_no_reach_is_absent_when_not_requested(self) -> None:
         config = cfg()
-        argv = lifecycle.spawn_argv(config, self._args(no_reach=False))
+        argv = daemon_start.spawn_argv(config, self._args(no_reach=False))
         self.assertNotIn("--no-reach", argv)
 
     def test_reach_url_is_forwarded(self) -> None:
         config = cfg()
-        argv = lifecycle.spawn_argv(config, self._args(reach_url="https://example.com/webhook"))
+        argv = daemon_start.spawn_argv(config, self._args(reach_url="https://example.com/webhook"))
         self.assertIn("--reach-url", argv)
         self.assertIn("https://example.com/webhook", argv)
 
     def test_no_quiet_hours_is_forwarded_when_requested(self) -> None:
         config = cfg()
-        argv = lifecycle.spawn_argv(config, self._args(no_quiet_hours=True))
+        argv = daemon_start.spawn_argv(config, self._args(no_quiet_hours=True))
         self.assertIn("--no-quiet-hours", argv)
 
     def test_no_quiet_hours_is_absent_when_not_requested(self) -> None:
         config = cfg()
-        argv = lifecycle.spawn_argv(config, self._args(no_quiet_hours=False))
+        argv = daemon_start.spawn_argv(config, self._args(no_quiet_hours=False))
         self.assertNotIn("--no-quiet-hours", argv)
 
     def test_quiet_hours_is_forwarded(self) -> None:
         config = cfg()
-        argv = lifecycle.spawn_argv(config, self._args(quiet_hours="22:00-08:00"))
+        argv = daemon_start.spawn_argv(config, self._args(quiet_hours="22:00-08:00"))
         self.assertIn("--quiet-hours", argv)
         self.assertIn("22:00-08:00", argv)
 
     def test_quiet_hours_is_absent_when_not_requested(self) -> None:
         config = cfg()
-        argv = lifecycle.spawn_argv(config, self._args())
+        argv = daemon_start.spawn_argv(config, self._args())
         self.assertNotIn("--quiet-hours", argv)
 
     def test_daemon_is_never_forwarded(self) -> None:
         """Forwarding --daemon would respawn forever."""
         config = cfg()
-        argv = lifecycle.spawn_argv(config, self._args(no_usage=True))
+        argv = daemon_start.spawn_argv(config, self._args(no_usage=True))
         self.assertNotIn("--daemon", argv)
 
     def test_host_is_forwarded_when_non_default(self) -> None:
@@ -2086,13 +2102,13 @@ class SpawnArgvOptOutTest(unittest.TestCase):
         # parent requested. Deleting the --host append from spawn_argv makes
         # this assertion fail.
         config = cfg()
-        argv = lifecycle.spawn_argv(config, self._args(host="0.0.0.0"))
+        argv = daemon_start.spawn_argv(config, self._args(host="0.0.0.0"))
         self.assertIn("--host", argv)
         self.assertIn("0.0.0.0", argv)
 
     def test_host_is_absent_when_default(self) -> None:
         config = cfg()
-        argv = lifecycle.spawn_argv(config, self._args())
+        argv = daemon_start.spawn_argv(config, self._args())
         self.assertNotIn("--host", argv)
 
     def test_allow_hosts_survive_windows_daemon_respawn(self) -> None:
@@ -2114,7 +2130,7 @@ class SpawnArgvOptOutTest(unittest.TestCase):
         )
         config, _ = cli.build_runtime(args, started=1.0)
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(subprocess, "Popen") as popen:
-            lifecycle.spawn_detached(config, args, str(Path(tmp) / "compass.log"))
+            daemon_start.spawn_detached(config, args, str(Path(tmp) / "compass.log"))
         self.assertEqual(
             [
                 sys.executable,
@@ -2153,8 +2169,8 @@ class SpawnArgvOptOutTest(unittest.TestCase):
             tempfile.TemporaryDirectory() as tmp,
             mock.patch.dict(os.environ, {"COMPASS_HOME": tmp}),
             mock.patch.object(cli, "build_server", side_effect=build),
-            mock.patch.object(lifecycle, "fork_daemon", return_value=("daemon", 123)),
-            mock.patch.object(lifecycle, "daemon_redirect_stdio"),
+            mock.patch.object(daemon_start, "fork_daemon", return_value=("daemon", 123)),
+            mock.patch.object(daemon_log, "daemon_redirect_stdio"),
             mock.patch.object(lifecycle, "serve"),
         ):
             self.assertEqual(
@@ -2676,7 +2692,7 @@ class EveryOptOutReachesTheWindowsChildTest(unittest.TestCase):
         self, args: argparse.Namespace, parser: argparse.ArgumentParser | None = None
     ) -> argparse.Namespace:
         parser = parser or cli.build_parser()
-        argv = lifecycle.spawn_argv(self._config(args), args)
+        argv = daemon_start.spawn_argv(self._config(args), args)
         return parser.parse_args(argv[2:])
 
     @staticmethod

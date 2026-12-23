@@ -1610,6 +1610,7 @@ class ForgetPreservesStoresWhoseDashboardMayBeElsewhereTest(HistoryStoreTestCase
         from compass_runtime import (  # noqa: PLC0415
             annotations,
             copied_corrections,
+            daemon_log,
             declared_parent_store,
             ends,
             lifecycle,
@@ -1625,7 +1626,7 @@ class ForgetPreservesStoresWhoseDashboardMayBeElsewhereTest(HistoryStoreTestCase
 
             def attempt(config: RuntimeConfig, **kwargs: Any) -> Any:
                 attempts.append(module.__name__)
-                with self.assertRaisesRegex(lifecycle.StateOwnershipError, "cleanup|lifecycle"):
+                with self.assertRaisesRegex(daemon_log.StateOwnershipError, "cleanup|lifecycle"):
                     lifecycle.write_state(config, 9554, started=2.0)
                 self.assertFalse(Path(self.state_home, "compass-9554.json").exists())
                 return original(config, **kwargs)
@@ -1724,7 +1725,7 @@ class ForgetPreservesStoresWhoseDashboardMayBeElsewhereTest(HistoryStoreTestCase
         self.assertTrue(path.exists(), "a successful interaction startup still records history")
 
     def test_a_killed_cleanup_cannot_leave_a_lock_that_prevents_dashboard_startup(self) -> None:
-        from compass_runtime import lifecycle  # noqa: PLC0415
+        from compass_runtime import daemon_log, lifecycle  # noqa: PLC0415
 
         lock = Path(self.state_home, "compass-lifecycle.lock")
         script = (
@@ -1745,7 +1746,7 @@ class ForgetPreservesStoresWhoseDashboardMayBeElsewhereTest(HistoryStoreTestCase
         try:
             assert child.stdout is not None
             self.assertEqual("deleting", child.stdout.readline().strip())
-            with self.assertRaisesRegex(lifecycle.StateOwnershipError, "cleanup|lifecycle"):
+            with self.assertRaisesRegex(daemon_log.StateOwnershipError, "cleanup|lifecycle"):
                 lifecycle.write_state(self.config(), 9554, started=2.0)
         finally:
             child.kill()

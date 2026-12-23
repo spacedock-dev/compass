@@ -517,6 +517,8 @@ COMPASS_RUNTIME_FILES = (
     # `cli` only for everything else. Both ship or `server.py` cannot start at all.
     "skills/compass/compass_runtime/entry.py",
     "skills/compass/compass_runtime/terminal_client.py",
+    "skills/compass/compass_runtime/terminal_dispatch.py",
+    "skills/compass/compass_runtime/terminal_footer.py",
     "skills/compass/compass_runtime/loopback_transport.py",
     # `io.py` and `plan/sources.py` both read Git config through it.
     "skills/compass/compass_runtime/git_config.py",
@@ -524,8 +526,10 @@ COMPASS_RUNTIME_FILES = (
     "skills/compass/compass_runtime/reftable.py",
     "skills/compass/compass_runtime/terminal_monitor.py",
     "skills/compass/compass_runtime/monitor_store.py",
-    # `--drift`, which `terminal_client` imports at the top, so a missing copy breaks every command.
+    # `--drift`: the drift, goal and summary commands need these three.
     "skills/compass/compass_runtime/terminal_drift.py",
+    "skills/compass/compass_runtime/terminal_intent.py",
+    "skills/compass/compass_runtime/terminal_reading.py",
     # The status line's per-session files, written by the dashboard and read by `--footer`.
     "skills/compass/compass_runtime/footer_lines.py",
     "skills/compass/compass_runtime/terminal_sessions.py",
@@ -600,6 +604,8 @@ COMPASS_RUNTIME_FILES = (
     "skills/compass/compass_runtime/diagnostics.py",
     "skills/compass/compass_runtime/lifecycle.py",
     "skills/compass/compass_runtime/focused_context.py",
+    "skills/compass/compass_runtime/daemon_log.py",
+    "skills/compass/compass_runtime/daemon_start.py",
     "skills/compass/compass_runtime/http_api.py",
     "skills/compass/compass_runtime/observer.py",
     "skills/compass/compass_runtime/claude_settings.py",

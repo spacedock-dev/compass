@@ -26,7 +26,7 @@ from compass_runtime import (
     reading,
     record_pages,
     row_progress,
-    terminal_drift,
+    terminal_reading,
 )
 from compass_runtime.config import build_runtime_config
 
@@ -302,7 +302,7 @@ class TheServedViewWithholdsWhatThePageWithholdsTest(unittest.TestCase):
 
     def drawn(self, case: dict[str, Any]) -> tuple[Any, Any]:
         shown = view(case)
-        return shown["pill"], terminal_drift.adapt(shown).level
+        return shown["pill"], terminal_reading.adapt(shown).level
 
     def test_the_reader_sees_no_work_for_a_stored_issue_lookup(self) -> None:
         session = {"harness": "claude", "sid": "s"}
@@ -567,10 +567,10 @@ class TheServedViewWithholdsWhatThePageWithholdsTest(unittest.TestCase):
                 self.assertEqual(example["cites"] == ["m1"], bool(shown.get("goal_messages_only")))
                 if example["step"] == "nameResult" and example["cites"]:
                     output = "\n".join(
-                        terminal_drift.render(
+                        terminal_reading.render(
                             case["session"],
                             case["payload"],
-                            terminal_drift.adapt(shown),
+                            terminal_reading.adapt(shown),
                             adopted=None,
                             again_hint="",
                         )
@@ -742,10 +742,10 @@ class TheServedViewWithholdsWhatThePageWithholdsTest(unittest.TestCase):
                     *row_progress.derive_inputs(session, case["payload"]), case["context"]
                 )
                 output = "\n".join(
-                    terminal_drift.render(
+                    terminal_reading.render(
                         session,
                         case["payload"],
-                        terminal_drift.adapt(shown),
+                        terminal_reading.adapt(shown),
                         adopted=None,
                         again_hint="",
                     )
@@ -764,10 +764,10 @@ class TheServedViewWithholdsWhatThePageWithholdsTest(unittest.TestCase):
 
         def printed() -> str:
             return "\n".join(
-                terminal_drift.render(
+                terminal_reading.render(
                     case["session"],
                     case["payload"],
-                    terminal_drift.adapt(view(case)),
+                    terminal_reading.adapt(view(case)),
                     adopted=None,
                     again_hint="",
                 )

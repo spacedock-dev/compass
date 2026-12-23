@@ -11,7 +11,7 @@ import unittest
 from typing import Any
 from unittest import mock
 
-from compass_runtime import terminal_client, terminal_drift, terminal_summary
+from compass_runtime import terminal_client, terminal_dispatch, terminal_intent, terminal_summary
 
 from .support import SERVER_PATH
 from .test_claude_checks import SHORT, SID
@@ -82,10 +82,10 @@ class APersonReadsASummary(unittest.TestCase):
         )["summary"]
         for case in expected["notes"]:
             self.assertEqual(case["expected"], terminal_summary._notes(case["input"]))
-        with mock.patch.object(terminal_drift, "clock_text", return_value="03:04"):
+        with mock.patch.object(terminal_intent, "clock_text", return_value="03:04"):
             for case in expected["freshness"]:
                 self.assertEqual([case["expected"]], terminal_summary._freshness(case["input"]))
-        with mock.patch.object(terminal_drift, "clock_text", return_value="03:04"):
+        with mock.patch.object(terminal_intent, "clock_text", return_value="03:04"):
             for case in expected["stamps"]:
                 self.assertEqual(case["expected"], terminal_summary._stamp(case["input"]))
         self.assertEqual(expected["ledeReasons"], terminal_summary.LEDE_REASONS)
@@ -174,7 +174,7 @@ class APersonReadsASummary(unittest.TestCase):
             with self.subTest(kind=kind, count=count):
                 summary = recorded()
                 summary["out_of_date"] = {"kind": kind, "action": "update", "new_entries": count}
-                with mock.patch.object(terminal_drift, "clock_text", return_value="05:28"):
+                with mock.patch.object(terminal_intent, "clock_text", return_value="05:28"):
                     _, out, _ = self.run_command(Board(summary))
                 self.assertIn(expected, out)
                 if kind != "unchanged":
@@ -530,7 +530,7 @@ class APersonReadsASummary(unittest.TestCase):
             ["--summary", "--again"],
             ["--summaries", "off"],
         ):
-            self.assertTrue(terminal_client.handles(args), args)
+            self.assertTrue(terminal_dispatch.handles(args), args)
         for args in (
             ["--summary", "--update", "--again"],
             ["--update"],

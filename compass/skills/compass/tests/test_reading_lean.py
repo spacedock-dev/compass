@@ -28,7 +28,7 @@ from compass_runtime import (
     reading,
     reading_evidence,
     reading_reconcile_packet,
-    terminal_drift,
+    terminal_reading,
     terminal_sessions,
 )
 
@@ -457,18 +457,18 @@ class ALeanNeverReachesTheLiveMonitor(unittest.TestCase):
 
 class TheTerminalPrintsTheLeanUnderItsLineOnly(unittest.TestCase):
     def test_the_words_are_the_pages_and_never_a_level(self) -> None:
-        self.assertEqual({"departure": AWAY, "consistent": TOWARD}, terminal_drift.LEAN_WORDS)
-        for words in terminal_drift.LEAN_WORDS.values():
-            self.assertNotIn(words, terminal_drift.LEVEL_NAMES.values())
+        self.assertEqual({"departure": AWAY, "consistent": TOWARD}, terminal_reading.LEAN_WORDS)
+        for words in terminal_reading.LEAN_WORDS.values():
+            self.assertNotIn(words, terminal_reading.LEVEL_NAMES.values())
 
     def test_a_lean_beside_a_verdict_makes_the_view_unreadable(self) -> None:
         view = {
             "lines": [{"key": "goal", "state": "departs", "lean": "departure"}],
             "departures": ["goal"],
         }
-        self.assertEqual("unknown", terminal_drift.adapt(view).malformed)
+        self.assertEqual("unknown", terminal_reading.adapt(view).malformed)
         good = {"lines": [{"key": "goal", "state": "cant-tell", "lean": "departure"}]}
-        self.assertEqual("departure", terminal_drift.adapt(good).lines[0].lean)
+        self.assertEqual("departure", terminal_reading.adapt(good).lines[0].lean)
 
 
 class ALeanNeverReachesSessionsOrTheFooter(unittest.TestCase):

@@ -229,6 +229,22 @@ class CampaignFixtureIsolation(unittest.TestCase):
                         fixture.doCleanups()
 
 
+class RuntimeSourceBound(unittest.TestCase):
+    def test_a_person_can_still_run_the_campaign_over_a_runtime_of_many_modules(self) -> None:
+        # The bound stops runaway input. It is not a limit on how many modules the runtime has.
+        module = importlib.import_module("analyze_campaign")
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            for number in range(512):
+                (root / f"module{number:03}.py").write_text("")
+
+            self.assertRegex(module.runtime_source_digest(root), r"\A[0-9a-f]{64}\Z")
+
+            (root / "module512.py").write_text("")
+            with self.assertRaisesRegex(ledger.LedgerError, "source inventory is unavailable"):
+                module.runtime_source_digest(root)
+
+
 class CampaignReservations(unittest.TestCase):
     def setUp(self) -> None:
         try:

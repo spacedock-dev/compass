@@ -1313,9 +1313,13 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.interaction_prototype",
             "compass_runtime.io",
             "compass_runtime.lifecycle",
+            "compass_runtime.daemon_log",
+            "compass_runtime.daemon_start",
             "compass_runtime.notifications",
             "compass_runtime.observation",
             "compass_runtime.state",
+            # `cli.build_parser` registers the client's options from the dispatch tables.
+            "compass_runtime.terminal_dispatch",
             # The version the CLI prints and publishes is the client's.
             "compass_runtime.terminal_client",
             "compass_runtime.unasked",
@@ -1325,13 +1329,13 @@ class RuntimeImportGraphTest(unittest.TestCase):
         # must not load it (R-1). The walk counts that edge, so it is listed.
         "compass_runtime.entry": {
             "compass_runtime.cli",
-            "compass_runtime.terminal_client",
             "compass_runtime.terminal_monitor",
+            "compass_runtime.terminal_dispatch",
         },
         # Standard library only, so a short command answers before any collector is imported.
         # `--sessions` prints through `terminal_sessions`, which is the one rule for what waits on the
         # reader and imports nothing from the runtime either. `--drift` runs through
-        # `terminal_drift`, over the leaves `terminal_sessions` and `drift_steps`.
+        # `terminal_drift`, over `terminal_reading`, `terminal_intent` and `terminal_sessions`.
         "compass_runtime.loopback_transport": set(),
         "compass_runtime.monitor_store": {"compass_runtime.io"},
         "compass_runtime.terminal_monitor": {
@@ -1349,10 +1353,19 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.terminal_drift",
             "compass_runtime.terminal_sessions",
         },
+        "compass_runtime.terminal_footer": {
+            "compass_runtime.terminal_client",
+            "compass_runtime.terminal_sessions",
+        },
+        "compass_runtime.terminal_dispatch": {
+            "compass_runtime.terminal_client",
+            "compass_runtime.terminal_footer",
+        },
         "compass_runtime.terminal_summary": {
             "compass_runtime.terminal_client",
             "compass_runtime.terminal_drift",
             "compass_runtime.terminal_sessions",
+            "compass_runtime.terminal_intent",
         },
         "compass_runtime.terminal_project": {"compass_runtime.terminal_sessions"},
         "compass_runtime.terminal_goal": {
@@ -1360,10 +1373,20 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.terminal_client",
             "compass_runtime.terminal_drift",
             "compass_runtime.terminal_sessions",
+            "compass_runtime.terminal_intent",
         },
         "compass_runtime.terminal_drift": {
             "compass_runtime.terminal_sessions",
+            "compass_runtime.terminal_intent",
+            "compass_runtime.terminal_reading",
+        },
+        "compass_runtime.terminal_intent": {
+            "compass_runtime.terminal_sessions",
+        },
+        "compass_runtime.terminal_reading": {
             "compass_runtime.drift_steps",
+            "compass_runtime.terminal_intent",
+            "compass_runtime.terminal_sessions",
         },
         "compass_runtime.terminal_sessions": set(),
         "compass_runtime.board_explanations": set(),
@@ -2339,8 +2362,23 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.state",
             "compass_runtime.summary_jobs",
             "compass_runtime.supervise",
+            # The lower layer: publication confirms the log and raises its refusal type.
+            "compass_runtime.daemon_log",
+        },
+        "compass_runtime.daemon_log": {
+            "compass_runtime.io",
             # Legacy logs need masking before the startup tail cut.
             "compass_runtime.redaction",
+            "compass_runtime.terminal_client",
+            "compass_runtime.terminal_sessions",
+        },
+        "compass_runtime.daemon_start": {
+            "compass_runtime.config",
+            "compass_runtime.daemon_log",
+            "compass_runtime.io",
+            "compass_runtime.lifecycle",
+            "compass_runtime.redaction",
+            "compass_runtime.terminal_sessions",
         },
         # Registration publications share strict state I/O and diagnostic primitives; CLI,
         # lifecycle and HTTP integrations stay above the read-only terminal substrate.

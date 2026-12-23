@@ -33,6 +33,7 @@ from compass_runtime import (
     sessions,
     summary_source,
     terminal_client,
+    terminal_dispatch,
     terminal_sessions,
 )
 from compass_runtime import annotations as annotation_store
@@ -791,7 +792,7 @@ class GroupWrites(LeaseRoute):
             contextlib.redirect_stdout(out),
             contextlib.redirect_stderr(err),
         ):
-            code = terminal_client.run(list(args))
+            code = terminal_dispatch.run(list(args))
         return code, out.getvalue(), err.getvalue()
 
     def entry(self) -> Any:

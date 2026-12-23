@@ -15,6 +15,7 @@ from compass_runtime import annotations as annotation_store
 from compass_runtime import (
     cli,
     copied_corrections,
+    daemon_log,
     declared_parent_store,
     ends,
     frontend_dev,
@@ -192,7 +193,7 @@ class ForgetOutputTest(unittest.TestCase):
                             mock.patch.object(
                                 lifecycle,
                                 "state_folder_lock",
-                                side_effect=lifecycle.StateOwnershipError(ATTACK + FORGED),
+                                side_effect=daemon_log.StateOwnershipError(ATTACK + FORGED),
                             )
                         )
                     self.assertEqual(1, cli._forget(config, 4553))

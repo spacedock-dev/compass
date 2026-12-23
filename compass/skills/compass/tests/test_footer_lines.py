@@ -31,6 +31,7 @@ from compass_runtime import (
     reading_policy,
     row_progress,
     terminal_client,
+    terminal_footer,
     terminal_sessions,
 )
 from compass_runtime import annotations as annotation_store
@@ -385,7 +386,7 @@ class LinesTest(unittest.TestCase):
         self.lines.update(board([row("claude", "a")]), NOW)
         self.lines.touch(NOW - 12)
         session = terminal_client.Session("claude", "a", "status line")
-        self.assertIsNotNone(terminal_client.read_line(self.home, session, NOW - 12))
+        self.assertIsNotNone(terminal_footer.read_line(self.home, session, NOW - 12))
         self.assertEqual(NOW - 12, self.body("a")["at"])
 
     def test_an_older_touch_leaves_the_newer_collections_footer_readable(self) -> None:
@@ -410,7 +411,7 @@ class LinesTest(unittest.TestCase):
             worker.join(30)
         self.assertFalse(worker.is_alive())
         session = terminal_client.Session("claude", "a", "status line")
-        self.assertIsNotNone(terminal_client.read_line(self.home, session, NOW + 70))
+        self.assertIsNotNone(terminal_footer.read_line(self.home, session, NOW + 70))
         self.assertEqual(NOW + 70, self.body("a")["at"])
 
     def test_an_older_collection_uses_the_newer_idle_touch_stamp(self) -> None:
@@ -437,7 +438,7 @@ class LinesTest(unittest.TestCase):
             release.set()
             worker.join(30)
         self.assertFalse(worker.is_alive())
-        line = terminal_client.read_line(self.home, session, NOW + 70)
+        line = terminal_footer.read_line(self.home, session, NOW + 70)
         assert line is not None
         self.assertEqual(1, line.waiting)
         self.assertEqual(NOW + 70, self.body("a")["at"])

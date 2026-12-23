@@ -12,7 +12,7 @@ import signal
 import time
 from typing import TYPE_CHECKING, Any, Protocol
 
-from compass_runtime import terminal_drift
+from compass_runtime import terminal_drift, terminal_intent
 from compass_runtime.terminal_sessions import names, printable
 
 if TYPE_CHECKING:
@@ -186,7 +186,7 @@ def _freshness(summary: Mapping[str, Any]) -> list[str]:
     elif report.get("action") == "update":
         count = report.get("new_entries", 0)
         at = summary.get("made_at")
-        since = f" since {terminal_drift.clock_text(at)}" if at else ""
+        since = f" since {terminal_intent.clock_text(at)}" if at else ""
         lines.append(
             "Some message text remains unsummarized. "
             "Update summary continues from where it stopped."
@@ -348,7 +348,7 @@ def _stamp(summary: Mapping[str, Any]) -> str:
     if isinstance(made, (int, float)):
         try:
             stamp += " · updated " if running else " · summarized at "
-            stamp += terminal_drift.clock_text(made)
+            stamp += terminal_intent.clock_text(made)
         except (ValueError, OverflowError, OSError):
             stamp += " · write time unavailable"
     else:

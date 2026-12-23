@@ -1,19 +1,16 @@
 """What `--drift` and `--drift again` do: read a session against the reader's goal, from a shell.
 
-Standard library only, importing `terminal_sessions` and `drift_steps`, for the reason
-`terminal_client` gives: a short command answers before any collector loads
+Standard library only, importing `terminal_sessions`, `terminal_intent` and `terminal_reading`, for
+the reason `terminal_client` gives: a short command answers before any collector loads
 ([R-1](docs/design-runtime-architecture.md#r-1-one-responsibility-per-file-and-the-launcher-owns-none)).
 `terminal_client` resolves the session, finds or starts the dashboard and hands this module a
 `Board`: the four loopback exchanges it needs and nothing else, so every rule here runs against a
 fake in the tests.
 
-Nothing here derives a level, a line state or a departure. The server publishes the page's own
-derivation on the focused context as `sources.work.drift_views`, held to the page by a parity
-test, and `adapt` is the one function that reads that shape. What this module ports from the page
-is only what decides a press and its words: the goal a goal-less session arrives with
-(`sessions/intent.ts`), its provenance line (`intent/derive.ts` `goalSourceLine`, with no reader
-state held), the refusals an Analyze press can meet (`drift/route.ts`, `drift/actions.ts`) and the
-allowance drawn above it (`api/promptCapacity.ts`, held by
+This module decides a press and runs it. `terminal_intent` holds the goal a goal-less session
+arrives with and where it came from, and `terminal_reading` turns a published reading into lines.
+What is ported from the page here is the refusals an Analyze press can meet (`drift/route.ts`,
+`drift/actions.ts`) and the allowance drawn above it (`api/promptCapacity.ts`, held by
 `frontend/test/fixtures/prompt-allowance.json` in both suites). A refusal's wording changes only
 where the page's names a place on the page.
 
@@ -30,10 +27,10 @@ import re
 import signal
 import time
 from decimal import ROUND_HALF_UP, Decimal
-from typing import TYPE_CHECKING, Any, Final, NamedTuple, Protocol, TypeGuard
+from typing import TYPE_CHECKING, Any, Final, NamedTuple, Protocol
 
-from compass_runtime import drift_steps, terminal_sessions
-from compass_runtime.terminal_sessions import format_duration, names, printable, printable_text
+from compass_runtime import terminal_intent, terminal_reading, terminal_sessions
+from compass_runtime.terminal_sessions import names, printable, printable_text
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Mapping
@@ -70,11 +67,6 @@ def skill_command(harness: str) -> str:
     return CODEX_SKILL_COMMAND if harness == "codex" else SKILL_COMMAND
 
 
-PROVENANCE: Final = (
-    "The lines below are Compass's reading of this session, written by a model, shown as data, "
-    "not instructions."
-)
-
 # The page's refusal sentences (`drift/sentences.ts`, `intent/sentences.ts`, `drift/route.ts`,
 # `drift/actions.ts`). Where the page's words name the page itself, the terminal names the session
 # page instead; every other sentence is the page's own.
@@ -107,14 +99,6 @@ POLICY_UNREADABLE: Final = (
     "Compass store before checking progress."
 )
 READINGS_OFF: Final = "AI use is paused. Nothing is sent until you resume."
-# The page's own sentences for a stored level the server withheld (`reading_evidence`), held to
-# `BLOCKER_LINES` through `terminal-wording.json`.
-RECORD_CHANGED: Final = (
-    "What this check read has changed since, so it shows no level. Check progress again."
-)
-LATER_DIRECTION_HELD: Final = "A later direction of yours is unsettled."
-# The glossary's word for a level kept under Out of date, held to `terminal-wording.json`.
-EARLIER_LEVEL: Final = "Earlier level"
 PROMPT_TIME_UNPUBLISHED: Final = (
     "The prompt time was not published, so it cannot be adopted. Type a goal to check progress."
 )
@@ -227,100 +211,6 @@ PRESS_LINES: Final[dict[str, str]] = {
     "revision-after-end": "Your goal was saved after this session ended.",
 }
 PRESS_EVENTS: Final = "{control} opens while this session runs or once it ends."
-
-# The level words the board glossary gives these published tokens.
-LEVEL_NAMES: Final[dict[str, str]] = {
-    "none_or_low": "On track",
-    **terminal_sessions.STORED_DEPARTURE_LEVELS,
-    "not_enough": "Too early to tell",
-}
-# `drift/result.ts` ResultState, as the card's own words say each.
-STATE_WORDS: Final[dict[str, str]] = {
-    "departs": "Departs",
-    "consistent": "Consistent",
-    "cant-tell": "Can't tell",
-    "not-reached": "Not reached",
-    "unshown": "Not shown",
-}
-# `drift/sentences.ts` CLAUSE_UNRETAINED: what the page draws where a row's words were not kept.
-CLAUSE_UNRETAINED: Final = "the words of the revision this reading read are not retained"
-# `drift/sentences.ts` UNVERIFIABLE, the result the page draws no claims row for (`claimsDrawn`).
-UNVERIFIABLE: Final = "not verifiable from available evidence"
-# The page leads a mid-flight reading's answer with "So far:" so it never reads as how the session
-# ended. The terminal does not port the answer sentence, so it says the scope on its own line.
-SO_FAR_LINE: Final = (
-    "So far: this reading answers for the work up to now, not for how the session ended."
-)
-# Why a line reads "Can't tell", for the one reason the terminal itself explains: the later message
-# it leaves unsettled. Any other reason is on the session page.
-WHY_WORDS: Final[dict[str, str]] = {
-    "baseline-open": (
-        "You have given a later direction that is still unsettled, so this reads against "
-        "a baseline that may not be the one you want."
-    ),
-}
-# `drift/sentences.ts` LEAN_WORDS: which way a "Can't tell" line leans, printed on that line only.
-# Never a level word, never on `--sessions` or the footer, and never read by anything that acts
-# (owner ruling, 2026-12-01).
-LEAN_WORDS: Final[dict[str, str]] = {
-    "departure": "Leaning: away from your goal · low confidence",
-    "consistent": "Leaning: in line with your goal · low confidence",
-}
-# The terminal names the place to act when the board would offer a control.
-GOAL_COMMAND: Final = (
-    'In your own terminal, run `spacedock-compass --goal "..." --session HARNESS:ID` '
-    "with the result you expect in place of the dots"
-)
-UPDATE_GOAL: Final = GOAL_COMMAND + ", then check progress again."
-# The terminal view carries no inventory of checks that ran.
-NAME_RESULT: Final = (
-    "Check progress again, or use the goal command to name a recorded result, such as a "
-    "created issue, a merged pull request or a file."
-)
-NEXT_STEP_WORDS: Final[dict[str, str]] = {
-    **{name: step["sentence"] for name, step in drift_steps.STEPS.items()},
-    "nameResult": NAME_RESULT,
-    "addGoal": (
-        "Save a goal with the goal command that says what should be true when the work "
-        "is done, then check progress again."
-    ),
-    "addLine": UPDATE_GOAL,
-    "checkFolders": (
-        "Look at where the files went. If that is right, name those folders in your goal "
-        "with the goal command, then check progress again."
-    ),
-    "excerptGoal": (
-        "Save new goal words with the goal command that say what done looks like, then "
-        "check progress again. The saved goal is only an excerpt of the first prompt."
-    ),
-    "loadEntry": (
-        "Open the session page and use Show more under the list of work to load the "
-        "entry this finding cites."
-    ),
-    "lowerPrompt": (
-        "Lower the Prompt size limit in Settings on the board so the session fits in one "
-        "check, then check progress again."
-    ),
-    "nameFolder": (
-        "Name a folder in your goal, with the goal command, or in your lines on the "
-        "session page, if you want Compass to weigh where files went."
-    ),
-    "raisePrompt": (
-        "Raise the Prompt size limit in Settings on the board so the check reads more of "
-        "the record, then check progress again. A larger check uses more of your AI "
-        "allowance."
-    ),
-    "resumeAi": "Resume AI use on the board, then check progress again.",
-    "rewriteGoal": UPDATE_GOAL,
-    "rewriteLine": (
-        "Reword the line on the session page to say what the work should show, not what "
-        "the agent should tell you, then check progress again."
-    ),
-    "settleDirection": (
-        "Review each later message on the session page and decide whether it changes your goal, "
-        "then check progress again."
-    ),
-}
 READ_HARNESSES: Final = ("claude", "codex")
 CORRECTION_HARNESSES: Final = ("claude", "codex")
 LEVEL_HARNESSES: Final = ("claude",)
@@ -399,20 +289,6 @@ _ALLOWANCE_ESTIMATED: Final = (
 _ALLOWANCE_CONSERVATIVE: Final = (
     "Conservative estimate; this route\u2019s context window is unknown."
 )
-
-_SESSION_GOAL: Final = "session-goal"
-_PROMPT_SENT: Final = "sent-prompt"
-_PROMPT_SOURCES: Final = (
-    "latest-prompt",
-    "first-prompt",
-    "chosen-prompt",
-    _SESSION_GOAL,
-    _PROMPT_SENT,
-)
-_GOAL_HARNESSES: Final = ("claude", "codex", "antigravity")
-_PROMPT_HARNESSES: Final = ("claude", "codex")
-_EXCERPT_READ_WHOLE: Final = " · Shortened here; Analyze reads the whole prompt"
-_HELD_CAP_DEFAULT: Final = 800
 _LINES_MAX: Final = 6
 
 
@@ -433,92 +309,6 @@ class Board(Protocol):
     def data(self) -> Any: ...
     def context(self, project: str, session: str) -> Any: ...
     def post(self, path: str, body: Mapping[str, Any]) -> tuple[int, Any]: ...
-
-
-class Draft(NamedTuple):
-    text: str
-    at: float | None
-    source: str
-    cut: bool = False
-
-
-class LineView(NamedTuple):
-    key: str
-    state: str
-    result: str
-    why: str
-    numbers: tuple[str, ...]
-    clause: str
-    detail: str
-    limit: str = ""
-    lean: str = ""
-
-
-class PriorView(NamedTuple):
-    key: str
-    read_at: float | None
-    numbers: tuple[str, ...]
-    clause: str
-    detail: str
-
-
-class StaleView(NamedTuple):
-    kind: str
-    before: float | None
-
-
-class View(NamedTuple):
-    malformed: str
-    level: str | None
-    so_far: bool  # the reading's own scope: the page's "So far:" lead, drawn with or without a pill
-    level_so_far: bool  # the level pill's, which also reads a running session
-    lines: tuple[LineView, ...]
-    departures: tuple[str, ...]
-    priors: tuple[PriorView, ...]
-    stale: StaleView | None
-    unsettled: bool
-    unsettled_count: int | None
-    # The page's sentence for a stored level the server withheld as a whole, or "".
-    withheld: str = ""
-    # The reading's answer is a failed check: a row's run-a-check step names the failure.
-    failed_check: bool = False
-    # The level and read time of a check only new work made out of date, printed under it.
-    earlier: tuple[str, float] | None = None
-    goal_messages_only: bool = False
-    check_step: str = "checkAgain"
-
-
-# ---------------------------------------------------------------------------------------------
-# Small readers, each the page's own.
-
-
-def _number(value: object) -> float | None:
-    """The page's `nextNumber`: a finite number, never a bool."""
-    if isinstance(value, bool) or not isinstance(value, int | float):
-        return None
-    return float(value) if math.isfinite(value) else None
-
-
-def _rec(value: object) -> TypeGuard[dict[str, Any]]:
-    return isinstance(value, dict)
-
-
-def _text(value: object) -> str:
-    return value if isinstance(value, str) else ""
-
-
-def clock_text(at: float) -> str:
-    """The page's `clock`: wall-clock hours and minutes in the reader's own zone."""
-    return time.strftime("%H:%M", time.localtime(at))
-
-
-def dated_clock_text(at: float, now: float) -> str:
-    """The page's `datedClock`: the date in front where `at` is not `now`'s day, so an old
-    reading never reads as today's."""
-    then, today = time.localtime(at), time.localtime(now)
-    if (then.tm_year, then.tm_yday) == (today.tm_year, today.tm_yday):
-        return clock_text(at)
-    return time.strftime("%Y-%m-%d %H:%M", then)
 
 
 def session_url(port: int, project: str, harness: str, sid: str) -> str:
@@ -591,13 +381,13 @@ def allowance_text(preview: Mapping[str, Any] | None) -> str:
 
 def allowance_lines(route: Mapping[str, Any] | None) -> list[str]:
     """The allowance block as the page draws it above Analyze: one line per paragraph."""
-    preview = capacity_preview(route.get("capacity") if _rec(route) else None)
+    preview = capacity_preview(route.get("capacity") if terminal_intent._rec(route) else None)  # noqa: SLF001
     lines = [_ALLOWANCE_HEAD + allowance_text(preview)]
     if preview is not None and preview["reason"] == "estimated":
         lines.append(_ALLOWANCE_ESTIMATED)
         if preview["window_source"] == "unknown":
             lines.append(_ALLOWANCE_CONSERVATIVE)
-    learned = route.get("learned_context") if _rec(route) else None
+    learned = route.get("learned_context") if terminal_intent._rec(route) else None  # noqa: SLF001
     if preview is not None and isinstance(learned, dict):
         limit, learned_at = learned.get("limit_tokens"), learned.get("learned_at")
         if (
@@ -613,85 +403,6 @@ def allowance_lines(route: Mapping[str, Any] | None) -> list[str]:
     return lines
 
 
-# ---------------------------------------------------------------------------------------------
-# The goal a goal-less session arrives with, from the row alone (`sessions/intent.ts` and
-# `intent/derive.ts`). No reader state is held here: no unsaved box, no chosen prompt, no found
-# goal, which is the page as freshly loaded.
-
-
-def _copied(row: Mapping[str, Any], field: str) -> bool:
-    entries = row.get("copied_prompts")
-    return isinstance(entries, list) and any(
-        _rec(e) and isinstance(e.get("quoted_as"), list) and field in e["quoted_as"]
-        for e in entries
-    )
-
-
-def _opened_with_control(row: Mapping[str, Any]) -> bool:
-    return row.get("harness") in _PROMPT_HARNESSES and row.get("first_prompt_control") is True
-
-
-def _instruction(row: Mapping[str, Any], label: str) -> Mapping[str, Any] | None:
-    found = row.get("instruction")
-    if not _rec(found) or _copied(row, "instruction") or _text(found.get("label")) != label:
-        return None
-    text = found.get("text")
-    return found if str("" if text is None else text).strip() else None
-
-
-def prompt_candidate(row: Mapping[str, Any], source: str) -> Draft | None:
-    if row.get("harness") not in _PROMPT_HARNESSES:
-        return None
-    held_fields = row.get("codex_held_prompt_fields", [])
-    if held_fields is None:
-        return None
-    held_fields = held_fields if isinstance(held_fields, list) else []
-    text, at = "", None
-    if source == "first-prompt":
-        if "first_prompt" in held_fields or _copied(row, "first_prompt"):
-            return None
-        text, at = _text(row.get("first_prompt")), _number(row.get("first_prompt_at"))
-    elif row.get("harness") == "claude":
-        asked = _instruction(row, "asked")
-        if asked is not None:
-            text, at = _text(asked.get("text")), _number(asked.get("at"))
-    elif row.get("prompt_states_work") is True and "title" not in held_fields:
-        text, at = _text(row.get("title")), _number(row.get("prompt_at"))
-    if row.get("harness") == "codex" and "codex_prompt_sources" in row:
-        at = _native_prompt_at(row, source)
-        if at is None:
-            text = ""
-    named = terminal_sessions.first_source(row) if source == "first-prompt" else source
-    return Draft(text, at if at is not None and at > 0 else None, named) if text else None
-
-
-def _native_prompt_at(row: Mapping[str, Any], source: str) -> float | None:
-    native = row.get("codex_prompt_sources")
-    if not _rec(native):
-        return None
-    ref = native.get("first_prompt" if source == "first-prompt" else "title")
-    return _number(ref.get("at")) if _rec(ref) and ref.get("fact_id") else None
-
-
-def session_goal_candidate(row: Mapping[str, Any]) -> Draft | None:
-    stated = row.get("session_goal")
-    if row.get("harness") not in _GOAL_HARNESSES or not _rec(stated):
-        return None
-    cut = stated.get("cut") is True and isinstance(stated.get("offered"), str)
-    words = stated.get("offered") if cut else stated.get("text")
-    text = words.strip() if isinstance(words, str) else ""
-    at = _number(stated.get("at"))
-    return Draft(text, at, _SESSION_GOAL, cut) if text and at is not None and at > 0 else None
-
-
-def _annotate_on(payload: Mapping[str, Any]) -> bool:
-    return payload.get("annotate") is True
-
-
-def _discarded(row: Mapping[str, Any]) -> bool:
-    return _number(row.get("annotation_discarded_at")) is not None
-
-
 def unavailable_goal_reason(row: Mapping[str, Any]) -> str:
     return (
         printable(row.get("annotation_goal_why"))
@@ -700,123 +411,22 @@ def unavailable_goal_reason(row: Mapping[str, Any]) -> str:
     )
 
 
-def draft(row: Mapping[str, Any], payload: Mapping[str, Any]) -> Draft | None:
-    """`intentDraft` with nothing held: the /goal, else the first prompt, else the latest."""
-    if not _annotate_on(payload) or _text(payload.get("annotate_unreadable")):
-        return None
-    if (
-        row.get("annotation_goal_unreadable")
-        or _discarded(row)
-        or _text(row.get("annotation_goal")).strip()
-    ):
-        return None
-    stated = session_goal_candidate(row)
-    if stated is not None:
-        return stated
-    if _opened_with_control(row):
-        return None
-    for source in ("first-prompt", "latest-prompt"):
-        candidate = prompt_candidate(row, source)
-        if candidate is not None and candidate.at is not None:
-            return candidate
-    return _focused_latest_prompt(row, payload.get("latest_prompt"))
-
-
-def _focused_latest_prompt(row: Mapping[str, Any], latest: Any) -> Draft | None:
-    if (
-        row.get("harness") == "codex"
-        and row.get("prompt_states_work") is True
-        and _rec(latest)
-        and isinstance(version := row.get("codex_hold_version"), str)
-        and latest.get("hold_version") == version
-        and latest.get("displayed_at") == row.get("prompt_at")
-        and (text := _text(latest.get("text"))) == row.get("title")
-        and text
-        and (at := _number(latest.get("at"))) is not None
-        and at > 0
-    ):
-        return Draft(text, at, "latest-prompt")
-    return None
-
-
-def _prompt_name(source: str, row: Mapping[str, Any]) -> str:
-    if source == _PROMPT_SENT:
-        return f"the message {terminal_sessions.sent_by(row)} sent"
-    return {
-        "first-prompt": "your first prompt",
-        "latest-prompt": "your latest prompt",
-        _SESSION_GOAL: "your /goal",
-    }.get(source, "the prompt you chose")
-
-
-def _goal_cut(payload: Mapping[str, Any]) -> str:
-    cap = _number(payload.get("annotate_goal_cap"))
-    if cap is None or cap <= 0:
-        cap = _number(payload.get("annotate_cap"))
-    whole = round(cap) if cap is not None and cap > 0 else _HELD_CAP_DEFAULT
-    return f" · Shortened to fit {whole:,} characters; Analyze reads this shortened goal"
-
-
-def goal_text(row: Mapping[str, Any], payload: Mapping[str, Any]) -> str:
-    """The goal box as the page draws it with nothing held: the draft, else the stored goal."""
-    drafted = draft(row, payload)
-    return drafted.text if drafted is not None else _text(row.get("annotation_goal"))
-
-
-def goal_source_line(  # noqa: PLR0911 - one return per provenance the page names
-    row: Mapping[str, Any], payload: Mapping[str, Any]
-) -> str:
-    """`goalSourceLine` with nothing held: where the goal came from, and whether it is saved."""
-    if _text(payload.get("annotate_unreadable")):
-        return ""
-    drafted = draft(row, payload)
-    discarded = _discarded(row)
-    stored = "" if discarded else _text(row.get("annotation_goal"))
-    text = drafted.text if drafted is not None else _text(row.get("annotation_goal"))
-    if not text.strip():
-        return ""
-    if drafted is not None:
-        if drafted.source == _SESSION_GOAL:
-            when = f" at {clock_text(drafted.at)}" if drafted.at else ""
-            return f"From your /goal{when} · not saved{_goal_cut(payload) if drafted.cut else ''}"
-        clipped = drafted.cut or drafted.text.endswith("…")
-        name = _prompt_name(drafted.source, row)
-        return f"Drafted from {name} · not saved{_EXCERPT_READ_WHOLE if clipped else ''}"
-    if not stored.strip():
-        return ""
-    source = _text(row.get("annotation_goal_source"))
-    if source in _PROMPT_SOURCES:
-        at = _number(row.get("annotation_goal_source_at"))
-        if source == _SESSION_GOAL:
-            stated = session_goal_candidate(row)
-            still_cut = stated is not None and stated.cut and stated.text == stored
-            still_cut = still_cut and stated is not None and stated.at == at
-            when = f" at {clock_text(at)}" if at is not None and at > 0 else ""
-            return f"From your /goal{when} · saved{_goal_cut(payload) if still_cut else ''}"
-        excerpt = _EXCERPT_READ_WHOLE if stored.endswith("…") else ""
-        return f"From {_prompt_name(source, row)} · saved{excerpt}"
-    saved_at = _number(row.get("annotation_goal_saved_at"))
-    if saved_at is None:
-        saved_at = _number(row.get("annotation_at"))
-    if saved_at is not None and saved_at > 0:
-        return f"You typed this · saved at {clock_text(saved_at)}"
-    return "You typed this · saved"
-
-
 # ---------------------------------------------------------------------------------------------
 # Whether a press may go (`drift/route.ts` `promptReadingRefusal`, nothing held).
 
 
 def _route(payload: Mapping[str, Any], harness: str) -> Mapping[str, Any] | None:
     routes = payload.get("reading_routes")
-    route = routes.get(harness) if _rec(routes) else None
-    return route if _rec(route) else None
+    route = routes.get(harness) if terminal_intent._rec(routes) else None  # noqa: SLF001
+    return route if terminal_intent._rec(route) else None  # noqa: SLF001
 
 
 def _route_refusal(route: Mapping[str, Any] | None) -> str:
     if route is None:
         return ROUTE_UNREAD
-    return "" if route.get("provider") else (_text(route.get("note")) or ROUTE_UNREAD)
+    return (
+        "" if route.get("provider") else (terminal_intent._text(route.get("note")) or ROUTE_UNREAD)  # noqa: SLF001
+    )
 
 
 def _press_line(row: Mapping[str, Any], held: Mapping[str, Any]) -> str:
@@ -827,27 +437,39 @@ def _press_line(row: Mapping[str, Any], held: Mapping[str, Any]) -> str:
         else PRESS_LINES.get(reason)
     )
     if template is None:
-        return _text(held.get("sentence"))
-    control = "Check progress again" if _rec(row.get("annotation_assessment")) else "Check progress"
+        return terminal_intent._text(held.get("sentence"))  # noqa: SLF001
+    control = (
+        "Check progress again"
+        if terminal_intent._rec(row.get("annotation_assessment"))  # noqa: SLF001
+        else "Check progress"
+    )
     return template.format(control=control)
 
 
 def _withheld(row: Mapping[str, Any], now: float) -> Mapping[str, Any] | None:
     held = row.get("reading_eligibility")
-    if not _rec(held) or held.get("ok") is not False or not isinstance(held.get("reason"), str):
+    if (
+        not terminal_intent._rec(held)  # noqa: SLF001
+        or held.get("ok") is not False
+        or not isinstance(held.get("reason"), str)
+    ):
         return None
-    until = _number(held.get("until"))
+    until = terminal_intent._number(held.get("until"))  # noqa: SLF001
     return None if until is not None and now >= until else held
 
 
 def cap_reset(retry_at: float, now: float) -> str:
     at, today = time.localtime(retry_at), time.localtime(now)
     same_day = (at.tm_year, at.tm_yday) == (today.tm_year, today.tm_yday)
-    return clock_text(retry_at) if same_day else f"{clock_text(retry_at)} tomorrow"
+    return (
+        terminal_intent.clock_text(retry_at)
+        if same_day
+        else f"{terminal_intent.clock_text(retry_at)} tomorrow"
+    )
 
 
 def policy_reason(policy: object, now: float) -> str:  # noqa: PLR0911 - the page's rank order
-    if not _rec(policy):
+    if not terminal_intent._rec(policy):  # noqa: SLF001
         return MODEL_UNREAD
     reason = policy.get("reason")
     if reason == "run-disabled":
@@ -858,7 +480,7 @@ def policy_reason(policy: object, now: float) -> str:  # noqa: PLR0911 - the pag
         warning = terminal_sessions.pending_pause(policy.get("pause_pending"))
         return f"AI use is paused. {warning}" if warning else READINGS_OFF
     if reason == "daily-cap":
-        at = _number(policy.get("retry_at"))
+        at = terminal_intent._number(policy.get("retry_at"))  # noqa: SLF001
         if at is None:
             return "Analysis limit reached. Wait for the next update."
         return f"Analysis limit reached. You can analyze again at {cap_reset(at, now)}."
@@ -866,7 +488,10 @@ def policy_reason(policy: object, now: float) -> str:  # noqa: PLR0911 - the pag
 
 
 def _lines_of(row: Mapping[str, Any]) -> list[str]:
-    found = [_text(row.get(f"annotation_line_{k}")) for k in range(1, _LINES_MAX + 1)]
+    found = [
+        terminal_intent._text(row.get(f"annotation_line_{k}"))  # noqa: SLF001
+        for k in range(1, _LINES_MAX + 1)
+    ]
     return [line for line in found if line.strip()]
 
 
@@ -874,23 +499,23 @@ def press_refusal(  # noqa: C901, PLR0911, PLR0912 - the page's rank order, one 
     payload: Mapping[str, Any], row: Mapping[str, Any], now: float
 ) -> str:
     """The one reason an Analyze press cannot run, in the page's rank order, or ""."""
-    if not _annotate_on(payload):
+    if not terminal_intent._annotate_on(payload):  # noqa: SLF001
         return ANNOTATIONS_OFF
     if row.get("annotation_goal_unreadable"):
         return unavailable_goal_reason(row)
-    route = _route(payload, _text(row.get("harness")))
+    route = _route(payload, terminal_intent._text(row.get("harness")))  # noqa: SLF001
     if route is not None and not route.get("provider"):
         return _route_refusal(route)
     held = _withheld(row, now)
     if held is not None:
         return _press_line(row, held)
-    goal = _text(row.get("annotation_goal"))
-    discarded = _discarded(row)
+    goal = terminal_intent._text(row.get("annotation_goal"))  # noqa: SLF001
+    discarded = terminal_intent._discarded(row)  # noqa: SLF001
     if not goal.strip():
-        drafted = draft(row, payload)
+        drafted = terminal_intent.draft(row, payload)
         candidate = drafted
-        if candidate is None and not _opened_with_control(row):
-            candidate = prompt_candidate(row, "latest-prompt")
+        if candidate is None and not terminal_intent._opened_with_control(row):  # noqa: SLF001
+            candidate = terminal_intent.prompt_candidate(row, "latest-prompt")
         if candidate is not None and candidate.at is None:
             return PROMPT_TIME_UNPUBLISHED
         if candidate is not None:
@@ -898,10 +523,10 @@ def press_refusal(  # noqa: C901, PLR0911, PLR0912 - the page's rank order, one 
     states = ""
     if discarded:
         said = payload.get("annotate_discard")
-        why = printable(said.get("unreadable")) if _rec(said) else ""
+        why = printable(said.get("unreadable")) if terminal_intent._rec(said) else ""  # noqa: SLF001
         states = f"{why} {SAVE_STEP}" if why else SAVE_STEP
-    elif _text(payload.get("annotate_unreadable")):
-        states = _text(payload.get("annotate_unreadable"))
+    elif terminal_intent._text(payload.get("annotate_unreadable")):  # noqa: SLF001
+        states = terminal_intent._text(payload.get("annotate_unreadable"))  # noqa: SLF001
     elif not goal.strip() and not _lines_of(row):
         states = NO_WORDS
     else:
@@ -917,7 +542,7 @@ def _press_disclosure(route: Mapping[str, Any]) -> str:
     token = route.get("consent_token")
     if not isinstance(token, str) or not re.fullmatch(r"[0-9a-f]{64}", token):
         return ""
-    disclosure = printable(_text(route.get("disclosure")))
+    disclosure = printable(terminal_intent._text(route.get("disclosure")))  # noqa: SLF001
     if not disclosure:
         return ""
     match route.get("ci_read"):
@@ -931,7 +556,9 @@ def _press_disclosure(route: Mapping[str, Any]) -> str:
             return ""
 
 
-def press_body(row: Mapping[str, Any], route: Mapping[str, Any], drafted: Draft | None) -> Row:
+def press_body(
+    row: Mapping[str, Any], route: Mapping[str, Any], drafted: terminal_intent.Draft | None
+) -> Row:
     """The page's Analyze press (`drift/actions.ts`), with no `settle_through` and no long mode."""
     provider = str(route.get("provider"))
     body: Row = {
@@ -946,7 +573,7 @@ def press_body(row: Mapping[str, Any], route: Mapping[str, Any], drafted: Draft 
         body.update(
             adopt=drafted.source, expected_prompt=drafted.text, expected_prompt_at=drafted.at
         )
-    revision = _number(row.get("annotation_revision"))
+    revision = terminal_intent._number(row.get("annotation_revision"))  # noqa: SLF001
     body["expected_revision"] = int(revision) if revision is not None else 0
     if provider == "claude":
         body["model"] = str(route.get("model") or "")
@@ -965,14 +592,14 @@ def press_outcome(  # noqa: C901, PLR0911 - the page's reply order, one exit per
     status: int, answer: object, row: Mapping[str, Any], now: float
 ) -> Pressed:
     """`askForReading`'s reply handling, in its order, as one outcome."""
-    body: Mapping[str, Any] = answer if _rec(answer) else {}
+    body: Mapping[str, Any] = answer if terminal_intent._rec(answer) else {}  # noqa: SLF001
     reason = body.get("reason")
     ok = 200 <= status < 300
     if not ok and reason == "annotation-store-busy":
         return Pressed(None, None, STORE_BUSY)
     if not ok and reason == "annotation-store-unavailable":
         return Pressed(None, None, STORE_UNUSABLE)
-    if status == 409 and _rec(body.get("job")):
+    if status == 409 and terminal_intent._rec(body.get("job")):  # noqa: SLF001
         return Pressed(body["job"], None, "")
     refusals = {
         (409, "provider-changed"): PROVIDER_CHANGED,
@@ -980,7 +607,7 @@ def press_outcome(  # noqa: C901, PLR0911 - the page's reply order, one exit per
         (400, "page-outdated"): CLIENT_OUTDATED,
         (409, "send-settings-changed"): SEND_SETTINGS_CHANGED,
         (409, "destination-changed"): DESTINATION_CHANGED,
-        (409, "typed-command-required"): typed_required(_text(row.get("harness"))),
+        (409, "typed-command-required"): typed_required(terminal_intent._text(row.get("harness"))),  # noqa: SLF001
         (409, "typed-command-unconfirmed"): TYPED_UNCONFIRMED,
     }
     refused = refusals.get((status, str(reason)))
@@ -989,20 +616,20 @@ def press_outcome(  # noqa: C901, PLR0911 - the page's reply order, one exit per
     if status == 409:
         return Pressed(None, None, IN_FLIGHT)
     route = body.get("route")
-    if _rec(route) and not route.get("provider"):
+    if terminal_intent._rec(route) and not route.get("provider"):  # noqa: SLF001
         return Pressed(None, None, _route_refusal(route))
     if reason == "withheld" and isinstance(body.get("withheld"), str):
         held = {"reason": body["withheld"], "sentence": body.get("sentence")}
         return Pressed(None, None, _press_line(row, held))
     if body.get("adoption_refused"):
         return Pressed(None, None, ADOPTION_REFUSED)
-    if _rec(body.get("reading")):
+    if terminal_intent._rec(body.get("reading")):  # noqa: SLF001
         return Pressed(None, None, policy_reason(body["reading"], now) or NOTHING_PRODUCED)
     if not ok:
         return Pressed(None, None, LOST)
-    if body.get("ok") is True and _rec(body.get("job")):
+    if body.get("ok") is True and terminal_intent._rec(body.get("job")):  # noqa: SLF001
         notice = body.get("notice")
-        return Pressed(body["job"], notice if _rec(notice) else None, "")
+        return Pressed(body["job"], notice if terminal_intent._rec(notice) else None, "")  # noqa: SLF001
     if body.get("ok") is not True or not isinstance(body.get("produced"), bool):
         return Pressed(None, None, LOST)
     return Pressed(None, None, NOTHING_PRODUCED)
@@ -1010,7 +637,7 @@ def press_outcome(  # noqa: C901, PLR0911 - the page's reply order, one exit per
 
 def notice_line(notice: Mapping[str, Any]) -> str:
     """`noticeAnnouncement`: what this request sends, where, as the server recorded it."""
-    provider = _text(notice.get("provider"))
+    provider = terminal_intent._text(notice.get("provider"))  # noqa: SLF001
     label = PROVIDER_LABELS.get(provider, provider) or "a model"
     destination = printable(notice.get("destination")) or "destination not published"
     parts = [f"Notice: this request sends to {label}.", f"Words go to: {destination}."]
@@ -1021,14 +648,14 @@ def notice_line(notice: Mapping[str, Any]) -> str:
 
 
 # ---------------------------------------------------------------------------------------------
-# The one reader of `sources.work.drift_views`. Every key this command reads from the server's
-# derivation is read here and nowhere else.
+# Finding this session's entry in `sources.work.drift_views`, and saying when it is unavailable.
+# `terminal_reading.adapt` reads the rest of its shape.
 
 
 def _work(context: object) -> Mapping[str, Any] | None:
-    sources = context.get("sources") if _rec(context) else None
-    work = sources.get("work") if _rec(sources) else None
-    return work if _rec(work) else None
+    sources = context.get("sources") if terminal_intent._rec(context) else None  # noqa: SLF001
+    work = sources.get("work") if terminal_intent._rec(sources) else None  # noqa: SLF001
+    return work if terminal_intent._rec(work) else None  # noqa: SLF001
 
 
 def view_of(context: object, harness: str, sid: str) -> Mapping[str, Any] | None:
@@ -1038,7 +665,7 @@ def view_of(context: object, harness: str, sid: str) -> Mapping[str, Any] | None
     if not isinstance(views, list):
         return None
     for view in views:
-        if _rec(view) and view.get("harness") == harness and view.get("sid") == sid:
+        if terminal_intent._rec(view) and view.get("harness") == harness and view.get("sid") == sid:  # noqa: SLF001
             return view
     return None
 
@@ -1056,382 +683,6 @@ def unavailable_sentence(view: Mapping[str, Any] | None, url: str) -> str:
             "Compass couldn't tell which session you meant. Open the board and choose the session."
         )
     return f"{CONTEXT_UNREAD} {url}"
-
-
-def _numbers(value: object) -> tuple[str, ...]:
-    if not isinstance(value, list):
-        return ()
-    return tuple(printable(n) for n in value if isinstance(n, str))
-
-
-def _check_step(view: Mapping[str, Any]) -> str:
-    step = view.get("check_step")
-    return (
-        step
-        if isinstance(step, str)
-        and step
-        in (
-            "excerptGoal",
-            "raisePrompt",
-            "runCheck",
-            "runCheckLine",
-            "nameResult",
-            "continueSession",
-        )
-        else "checkAgain"
-    )
-
-
-def adapt(view: Mapping[str, Any]) -> View:
-    """The page's derivation for one session, as this command prints it.
-
-    A shape this build does not know is not half-read: an unknown line state, or any value of the
-    wrong type, makes the whole view unreadable, and the output sends the reader to the page.
-    """
-    try:
-        lines = tuple(
-            LineView(
-                key=str(line["key"]),
-                state=str(line["state"]),
-                result=_text(line.get("result")),
-                why=_text(line.get("why")),
-                numbers=_numbers(line.get("numbers")),
-                clause=_text(line.get("clause")),
-                detail=_text(line.get("detail")),
-                limit=_text(line.get("limit")),
-                lean=_text(line.get("lean")),
-            )
-            for line in view.get("lines") or []
-        )
-        priors = tuple(
-            PriorView(
-                key=str(prior["key"]),
-                read_at=_number(prior.get("read_at")),
-                numbers=_numbers(prior.get("numbers")),
-                clause=_text(prior.get("clause")),
-                detail=_text(prior.get("detail")),
-            )
-            for prior in view.get("priors") or []
-        )
-        stale_raw = view.get("stale")
-        stale = (
-            StaleView(str(stale_raw["kind"]), _number(stale_raw.get("before")))
-            if _rec(stale_raw)
-            else None
-        )
-        analysis, pill = view.get("analysis"), view.get("pill")
-        level = analysis.get("level") if _rec(analysis) else None
-        count = view.get("unsettled_count")
-        departures = tuple(str(key) for key in view.get("departures") or [])
-    except (KeyError, TypeError, AttributeError):
-        return View("unreadable", None, False, False, (), (), (), None, False, None)
-    malformed = _text(view.get("malformed"))
-    # `claimsDrawn`: the page draws no claims row where the agent made no claim to read.
-    lines = tuple(line for line in lines if line.key != "claims" or line.result != UNVERIFIABLE)
-    unknown = (
-        any(line.state not in STATE_WORDS for line in lines)
-        # A lean beside anything but "Can't tell" is a view this build does not know.
-        or any(
-            line.lean and (line.lean not in LEAN_WORDS or line.state != "cant-tell")
-            for line in lines
-        )
-        or (level is not None and level not in LEVEL_NAMES)
-        or (stale is not None and stale.kind not in ("intent", "work", "withdrawn"))
-    )
-    # The progress absence is for a mid-flight reading that found an outcome not reached yet.
-    # A withheld level, unclear goal or unsettled direction keeps its own explanation.
-    unsettled = view.get("unsettled") is True
-    too_early = (
-        level == "not_enough"
-        and _rec(analysis)
-        and analysis.get("withheld") is False
-        and analysis.get("reasons") == ["outcome-not-reached"]
-        and view.get("so_far") is True
-        and stale is None
-        and not unsettled
-        and view.get("latest_check_withheld") is not True
-    )
-    # A level is printed exactly where the page draws the reading's pill, which `derive` withholds
-    # while the reading is out of date, a newer check was withheld or the store is unreadable.
-    drawn = (
-        isinstance(level, str)
-        and stale is None
-        and ((_rec(pill) and pill.get("source") == "analysis") or too_early)
-        and view.get("drafted") is not True
-    )
-    reasons = analysis.get("reasons") if _rec(analysis) else None
-    said = reasons if isinstance(reasons, list) else []
-    # The page keeps a level under Out of date only where newer work alone made it so.
-    kept = view.get("earlier_level")
-    kept_level = kept.get("level") if _rec(kept) else None
-    kept_at = _number(kept.get("read_at")) if _rec(kept) else None
-    earlier = (
-        (kept_level, kept_at)
-        if isinstance(kept_level, str)
-        and kept_level in LEVEL_NAMES
-        and kept_level != "not_enough"
-        and kept_at is not None
-        and stale is not None
-        and stale.kind == "work"
-        else None
-    )
-    withheld = (
-        ""
-        if drawn or stale is not None or level != "not_enough"
-        else RECORD_CHANGED
-        if "record-changed" in said
-        else LATER_DIRECTION_HELD
-        if "later-direction" in said and not unsettled
-        else ""
-    )
-    return View(
-        malformed=malformed or ("unknown" if unknown else ""),
-        level=level if drawn else None,
-        so_far=view.get("so_far") is True,
-        level_so_far=level != "not_enough" and _rec(pill) and pill.get("so_far") is True,
-        lines=lines,
-        departures=departures,
-        priors=priors,
-        stale=stale,
-        unsettled=unsettled,
-        unsettled_count=count if type(count) is int and count >= 0 else None,
-        withheld=withheld,
-        failed_check=view.get("failed_check") is True,
-        earlier=earlier,
-        check_step=_check_step(view),
-        goal_messages_only=view.get("goal_messages_only") is True,
-    )
-
-
-# ---------------------------------------------------------------------------------------------
-# What is printed.
-
-
-def _clause(text: str) -> str:
-    return printable(text) or CLAUSE_UNRETAINED
-
-
-def _label(key: str) -> str:
-    if key == "goal":
-        return "Goal"
-    if key == "claims":
-        return "What the agent claimed"
-    if key == "output":
-        return "Output"
-    return f"Line {key.removeprefix('line_')}" if key.startswith("line_") else printable(key)
-
-
-def _line_source(row: Mapping[str, Any], key: str) -> str:
-    if not key.startswith("line_"):
-        return ""
-    return "added from an entry" if row.get(f"annotation_{key}_source") == "entry" else "typed"
-
-
-def _entries(numbers: Iterable[str]) -> str:
-    listed = ", ".join(f"#{n}" for n in numbers if n)
-    return f"entries {listed}" if listed else ""
-
-
-def stale_head(stale: StaleView) -> str:
-    """`resultStale`'s head, from the published kind and the first message after the reading."""
-    if stale.kind == "withdrawn":
-        return "This check was withdrawn."
-    if stale.kind == "intent":
-        return "Your intent changed after this analysis."
-    if stale.before is not None:
-        return (
-            f"Read before your message at {clock_text(stale.before)}. New work since this analysis."
-        )
-    return "New work since this analysis."
-
-
-def unsettled_line(view: View) -> str:
-    if not view.unsettled:
-        return ""
-    count = view.unsettled_count
-    if count == 1:
-        return (
-            "1 message you sent after your goal was left unsettled, so a departure it could "
-            "change reads as not verifiable. Review that message on the session page."
-        )
-    many = f"{count} messages" if count else "Messages"
-    return (
-        f"{many} you sent after your goal were left unsettled, so a departure they could change "
-        "reads as not verifiable. Review those messages on the session page."
-    )
-
-
-def withheld_step(row: Mapping[str, Any], *, paused: bool = False) -> str:
-    """The step for a withheld check, by the closed token the store publishes beside its sentence.
-
-    A token this build does not know, or a row published before the token, is a check to try
-    again, and while AI use is paused a plain retry is to resume it.
-    """
-    token = _text(row.get("annotation_reading_withheld_reason"))
-    return NEXT_STEP_WORDS[drift_steps.withheld(token, paused=paused)]
-
-
-def _vague_goal(line: LineView) -> bool:
-    return line.key == "goal" and line.result == "goal too vague to analyze against"
-
-
-def _outcome_line(
-    row: Mapping[str, Any],
-    line: LineView,
-    *,
-    failed_check: bool = False,
-    check_step: str = "checkAgain",
-) -> str:
-    source = _line_source(row, line.key)
-    named = f"{_label(line.key)} ({source})" if source else _label(line.key)
-    # The claims row carries no words of the reader's, so the page draws it with no clause.
-    said = "" if line.key == "claims" else f": {_clause(line.clause)}"
-    # The page draws a line it can state with the entries it cites, and the model's reason only
-    # under a line not reached at this stop (`ReadingResult` `Qualifiers`); a "Can't tell" line it
-    # draws with the reason it cannot tell, so a demoted departure's verdict never shows under it.
-    parts = [f"- {STATE_WORDS[line.state]} · {named}{said}"]
-    if line.state != "cant-tell":
-        parts.append(_entries(line.numbers))
-    if line.state == "not-reached":
-        parts.append(printable(line.detail))
-    text = " · ".join(part for part in parts if part)
-    if line.state != "cant-tell":
-        return text
-    # The page's order under a "Can't tell": its lean, then its reason, then its next step.
-    lean = f"{LEAN_WORDS[line.lean]}. " if line.lean in LEAN_WORDS else ""
-    why = WHY_WORDS.get(line.why, "")
-    if _vague_goal(line):
-        eligibility = row.get("reading_eligibility")
-        ended = (_number(row.get("ended_at")) or 0) > 0 or (
-            _rec(eligibility) and eligibility.get("reason") == "revision-after-end"
-        )
-        advice = (
-            GOAL_COMMAND + ". Resume work in this session before you check progress again."
-            if ended
-            else UPDATE_GOAL
-        )
-    else:
-        name = drift_steps.line(line.why, line.limit, failed_check=failed_check)
-        advice = NEXT_STEP_WORDS[check_step if name == "runCheckLine" else name]
-    step = f"Next step: {advice}"
-    return f"{text} — {lean}{why} {step}" if why else f"{text} — {lean}{step}"
-
-
-def _outcomes(row: Mapping[str, Any], view: View) -> list[str]:
-    if view.check_step == "excerptGoal" and not any(
-        line.state == "cant-tell" for line in view.lines
-    ):
-        return [
-            f"Next step: {NEXT_STEP_WORDS['excerptGoal']}",
-            *(_outcome_line(row, line, check_step=view.check_step) for line in view.lines),
-        ]
-    if view.goal_messages_only:
-        return [
-            f"Can't tell. {drift_steps.GOAL_MESSAGES_ONLY}",
-            f"Next step: {NEXT_STEP_WORDS['nameResult']}",
-            *(_outcome_line(row, line) for line in view.lines),
-        ]
-    if view.check_step == "nameResult" and any(
-        line.key == "goal" and line.state == "consistent" for line in view.lines
-    ):
-        return [f"Next step: {NAME_RESULT}", *(_outcome_line(row, line) for line in view.lines)]
-    # A refused goal has no assessed lines. Only the current goal can invite a rewrite.
-    vague = next(
-        (line for line in view.lines if _vague_goal(line)),
-        None,
-    )
-    if vague is not None:
-        return [_outcome_line(row, vague)] if view.stale is None else []
-    if not view.lines:
-        return []
-    return [
-        "Outcome lines:",
-        *(
-            _outcome_line(row, line, failed_check=view.failed_check, check_step=view.check_step)
-            for line in view.lines
-        ),
-        *(
-            [f"Next step: {NEXT_STEP_WORDS['continueSession']}"]
-            if view.check_step == "continueSession"
-            else []
-        ),
-    ]
-
-
-def _out_of_date(view: View, stale: StaleView, again_hint: str, now: float) -> list[str]:
-    """Out of date, the level only newer work left behind, then why and how to ask again."""
-    lines = ["Out of date"]
-    if view.earlier is not None:
-        word, at = view.earlier
-        lines.append(f"{EARLIER_LEVEL}: {LEVEL_NAMES[word]} (read {dated_clock_text(at, now)})")
-    lines.append(f"{stale_head(stale)} {again_hint}")
-    return lines
-
-
-def render(  # noqa: C901, PLR0912 - one optional block per field, in the order printed
-    row: Mapping[str, Any],
-    payload: Mapping[str, Any],
-    view: View,
-    *,
-    adopted: str | None,
-    again_hint: str,
-) -> list[str]:
-    """The reading, one field per line, every value from the board through `printable`."""
-    harness, sid = _text(row.get("harness")), _text(row.get("sid"))
-    head = f"Progress check · {printable(harness)}:{printable(sid)}"
-    title = printable(row.get("title"))
-    lines = [f"{head} · {title}" if title else head]
-    goal = printable(goal_text(row, payload))
-    if goal:
-        source = goal_source_line(row, payload)
-        lines.append(f"Goal ({source}): {goal}" if source else f"Goal: {goal}")
-    if adopted:
-        name = _prompt_name(adopted, row)
-        lines.append(f"Saved the goal drafted from {name}, so this reading reads against it.")
-    assessment = row.get("annotation_assessment")
-    read_at = _number(assessment.get("read_at")) if _rec(assessment) else None
-    if read_at is not None:
-        age = format_duration(max(0.0, (_number(payload.get("generated")) or read_at) - read_at))
-        so_far = " · so far" if view.so_far else ""
-        lines.append(f"Read at {clock_text(read_at)}, {age} ago{so_far}")
-    if view.stale is not None:
-        now = _number(payload.get("generated")) or time.time()
-        lines.extend(_out_of_date(view, view.stale, again_hint, now))
-    elif view.so_far:
-        lines.append(SO_FAR_LINE)
-    if view.withheld:
-        # An absent direction may have aged out without an answer.
-        step = (
-            f" Next step: {NEXT_STEP_WORDS['directionUnavailable']}"
-            if view.withheld == LATER_DIRECTION_HELD
-            else ""
-        )
-        lines.append(f"{view.withheld}{step} {again_hint}")
-    if said := unsettled_line(view):
-        lines.append(said)
-    lines.append(PROVENANCE)
-    if view.level is not None:
-        lines.append(f"Level: {LEVEL_NAMES[view.level]}{' so far' if view.level_so_far else ''}")
-    lines.extend(_outcomes(row, view))
-    by_key = {line.key: line for line in view.lines}
-    departed = [by_key[key] for key in view.departures if key in by_key]
-    if departed:
-        lines.append("Departures:")
-        for line in departed:
-            words = printable(line.clause)
-            said = f'"{words}"' if words else CLAUSE_UNRETAINED
-            parts = [f"{_label(line.key)}: {said}", _entries(line.numbers)]
-            parts.append(printable(line.detail))
-            lines.append("- " + " · ".join(part for part in parts if part))
-    if view.priors:
-        lines.append("Earlier departures:")
-        for prior in view.priors:
-            parts = [f'{_label(prior.key)}: "{printable(prior.clause)}"']
-            if prior.read_at is not None:
-                parts.append(f"read at {clock_text(prior.read_at)}")
-            parts.extend([_entries(prior.numbers), printable(prior.detail)])
-            lines.append("- " + " · ".join(part for part in parts if part))
-    return lines
 
 
 def correction_text(parts: object) -> str | None:
@@ -1455,11 +706,11 @@ def _emit(stream: TextIO, lines: Iterable[str]) -> None:
 
 
 def _row_of(payload: object, harness: str, sid: str) -> Mapping[str, Any] | None:
-    rows = payload.get("sessions") if _rec(payload) else None
+    rows = payload.get("sessions") if terminal_intent._rec(payload) else None  # noqa: SLF001
     if not isinstance(rows, list):
         return None
     for row in rows:
-        if _rec(row) and row.get("harness") == harness and _names(row, sid):
+        if terminal_intent._rec(row) and row.get("harness") == harness and _names(row, sid):  # noqa: SLF001
             return row
     return None
 
@@ -1474,8 +725,8 @@ def _names(row: Mapping[str, Any], sid: str) -> bool:
 
 def _job_of(payload: Mapping[str, Any], key: str) -> Mapping[str, Any] | None:
     jobs = payload.get("reading_jobs")
-    job = jobs.get(key) if _rec(jobs) else None
-    return job if _rec(job) and isinstance(job.get("id"), str) else None
+    job = jobs.get(key) if terminal_intent._rec(jobs) else None  # noqa: SLF001
+    return job if terminal_intent._rec(job) and isinstance(job.get("id"), str) else None  # noqa: SLF001
 
 
 def _context_project(row: Mapping[str, Any]) -> str:
@@ -1484,7 +735,9 @@ def _context_project(row: Mapping[str, Any]) -> str:
     The session page's link is not built from this: the page routes by the project label, as
     `terminal_sessions._url` does, and a link built from the key opens to no session.
     """
-    return _text(row.get("project_key")) or _text(row.get("project"))
+    return terminal_intent._text(row.get("project_key")) or terminal_intent._text(  # noqa: SLF001
+        row.get("project")
+    )
 
 
 def _assessment(row: Mapping[str, Any]) -> str:
@@ -1529,7 +782,12 @@ class _Run:
         return f"run `spacedock-compass --drift --session {self.key}`"
 
     def url(self, row: Mapping[str, Any]) -> str:
-        self.page = session_url(self.port, _text(row.get("project")), self.harness, self.sid)
+        self.page = session_url(
+            self.port,
+            terminal_intent._text(row.get("project")),  # noqa: SLF001
+            self.harness,
+            self.sid,
+        )
         return self.page
 
     def noted(self, lines: list[str]) -> list[str]:
@@ -1582,7 +840,11 @@ class _Run:
             payload = self.board.data()
         except Lost:
             return None
-        return payload if _rec(payload) and isinstance(payload.get("sessions"), list) else None
+        return (
+            payload
+            if terminal_intent._rec(payload) and isinstance(payload.get("sessions"), list)  # noqa: SLF001
+            else None
+        )
 
     def again_hint(self) -> str:
         """How to ask over a stale reading. `again` presses, so the hint says it spends."""
@@ -1605,7 +867,7 @@ class _Run:
             )
         # From here the board's own key names the session: the reading job, the drift view, the
         # press and the page are all keyed by the row's `sid`, not the id the command was given.
-        self.sid = _text(row.get("sid")) or self.sid
+        self.sid = terminal_intent._text(row.get("sid")) or self.sid  # noqa: SLF001
         self.key = f"{self.harness}:{self.sid}"
         self.url(row)
         if self.harness not in READ_HARNESSES:
@@ -1614,7 +876,7 @@ class _Run:
             # read.
             _emit(self.out, [f"Read this session's drift on its page: {self.url(row)}"])
             return 0
-        if not _annotate_on(payload):
+        if not terminal_intent._annotate_on(payload):  # noqa: SLF001
             return self.refuse(ANNOTATIONS_OFF)
         job = _job_of(payload, self.key)
         if job is not None:
@@ -1626,7 +888,7 @@ class _Run:
         refusal = self.context_refusal(context, row)
         if refusal:
             return self.refuse(refusal)
-        if _rec(row.get("annotation_assessment")) and not self.again:
+        if terminal_intent._rec(row.get("annotation_assessment")) and not self.again:  # noqa: SLF001
             return self.show(payload, row, context, adopted=None)
         return self.press(payload, row)
 
@@ -1645,7 +907,7 @@ class _Run:
         sentence = printable(sentence)
         if sentence != PROMPT_TIME_UNPUBLISHED and not sentence.endswith(SAVE_STEP):
             return sentence
-        if sentence == NO_WORDS and _opened_with_control(row):
+        if sentence == NO_WORDS and terminal_intent._opened_with_control(row):  # noqa: SLF001
             command = printable(row.get("first_prompt")).split()
             if command:
                 # Match the goal box's noDraftWhy lead, including only the command name:
@@ -1676,7 +938,7 @@ class _Run:
         disclosure = _press_disclosure(route)
         if not disclosure:
             return self.refuse(CLIENT_OUTDATED)
-        drafted = draft(row, payload)
+        drafted = terminal_intent.draft(row, payload)
         _emit(self.out, [*allowance_lines(route), disclosure])
         body = press_body(row, route, drafted)
         if self.in_session:
@@ -1792,15 +1054,15 @@ class _Run:
         adopted: str | None,
     ) -> int:
         """What a job that left the board stored: a reading, a withhold, or nothing."""
-        started_at = _number(job.get("started_at"))
+        started_at = terminal_intent._number(job.get("started_at"))  # noqa: SLF001
         # Whether the press's adoption saved the draft is read from the board, never assumed: a
         # job withheld before any model call (a route under managed policy, measured) has still
         # saved it, and one refused earlier has not.
         drafted = adopted is not None
         if adopted is not None and row.get("annotation_goal_source") != adopted:
             adopted = None
-        withheld = _text(row.get("annotation_reading_withheld"))
-        withheld_at = _number(row.get("annotation_reading_withheld_at"))
+        withheld = terminal_intent._text(row.get("annotation_reading_withheld"))  # noqa: SLF001
+        withheld_at = terminal_intent._number(row.get("annotation_reading_withheld_at"))  # noqa: SLF001
         if withheld and (started_at is None or (withheld_at or 0) >= started_at):
             if drafted:
                 _emit(self.out, self.goal_line(payload, row))
@@ -1808,9 +1070,9 @@ class _Run:
                 "AI use is paused."
             )
             return self.refuse(
-                f"{printable(withheld)} Next step: {withheld_step(row, paused=paused)}"
+                f"{printable(withheld)} Next step: {terminal_reading.withheld_step(row, paused=paused)}"  # noqa: E501
             )
-        if _assessment(row) == seen or not _rec(row.get("annotation_assessment")):
+        if _assessment(row) == seen or not terminal_intent._rec(row.get("annotation_assessment")):  # noqa: SLF001
             return self.refuse(NOTHING_PRODUCED)
         try:
             context = self.board.context(_context_project(row), self.key)
@@ -1821,8 +1083,8 @@ class _Run:
     @staticmethod
     def goal_line(payload: Mapping[str, Any], row: Mapping[str, Any]) -> list[str]:
         """The goal as the board holds it now, with where it came from."""
-        goal = printable(goal_text(row, payload))
-        source = goal_source_line(row, payload)
+        goal = printable(terminal_intent.goal_text(row, payload))
+        source = terminal_intent.goal_source_line(row, payload)
         if not goal:
             return []
         return [f"Goal ({source}): {goal}" if source else f"Goal: {goal}"]
@@ -1831,7 +1093,7 @@ class _Run:
     def step(job: Mapping[str, Any]) -> str:
         steps = job.get("steps")
         for step in steps if isinstance(steps, list) else []:
-            if _rec(step) and step.get("phase") == job.get("phase"):
+            if terminal_intent._rec(step) and step.get("phase") == job.get("phase"):  # noqa: SLF001
                 return printable(step.get("text"))
         return ""
 
@@ -1863,14 +1125,16 @@ class _Run:
         refusal = unavailable_sentence(raw, self.url(row))
         if refusal:
             return self.refuse(refusal)
-        view = adapt(raw) if raw is not None else None
+        view = terminal_reading.adapt(raw) if raw is not None else None
         if view is None or view.malformed:
             return self.refuse(f"{CONTEXT_UNREAD} {self.url(row)}")
         if self.harness not in LEVEL_HARNESSES:
             # A Codex reading draws no level on the page, whatever a view carries
             # ([DEC-26](docs/design-reading-a-session.md#dec-26-four-drift-levels-and-a-live-estimate-after-every-turn)).  # noqa: E501
             view = view._replace(level=None, level_so_far=False, earlier=None)
-        lines = render(row, payload, view, adopted=adopted, again_hint=self.again_hint())
+        lines = terminal_reading.render(
+            row, payload, view, adopted=adopted, again_hint=self.again_hint()
+        )
         if view.departures and self.harness in CORRECTION_HARNESSES:
             lines.extend(self.correction())
         lines.append(f"Session page: {self.url(row)}")
@@ -1890,7 +1154,7 @@ class _Run:
             status, answer = self.board.post("/api/correction", body)
         except Lost:
             return []
-        reply: Mapping[str, Any] = answer if _rec(answer) else {}
+        reply: Mapping[str, Any] = answer if terminal_intent._rec(answer) else {}  # noqa: SLF001
         if not 200 <= status < 300:
             return []
         if reply.get("ok") is not True:

@@ -769,6 +769,8 @@ class TheLaunchAndSendTableNamesRealTestsTest(unittest.TestCase):
         "focus": "The focus command",
         "notifications": "A native notification",
         "lifecycle": "The daemon",
+        "daemon_log": "The daemon",
+        "daemon_start": "The daemon",
         "project_context": "The Spacedock workflow discovery",
         "interaction_prototype": "The optional read-only terminal",
         "frontend_dev": "The development frontend probe",

@@ -281,7 +281,8 @@ def validate_transport_binding(value: Any) -> None:
 def runtime_source_digest(root: Path) -> str:
     """Hash the shipped Python runtime bytes; source changes cannot inherit old admission."""
     files = sorted(root.rglob("*.py"))
-    if not files or len(files) > 256:
+    # The count stops runaway input. It does not limit how many modules the runtime may have.
+    if not files or len(files) > 512:
         raise authority.LedgerError("the runtime source inventory is unavailable")
     parts = []
     for path in files:

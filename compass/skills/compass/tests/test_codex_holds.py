@@ -30,8 +30,8 @@ from compass_runtime import (
     reading_goal_proof,
     reading_source_words,
     terminal_client,
-    terminal_drift,
     terminal_goal,
+    terminal_intent,
     unasked,
 )
 from compass_runtime import annotations as annotation_store
@@ -865,7 +865,7 @@ class CodexHoldTest(unittest.TestCase):
         )
         self.write_rollout()
         row = self.row()
-        candidate = terminal_drift.prompt_candidate(row, "latest-prompt")
+        candidate = terminal_intent.prompt_candidate(row, "latest-prompt")
         self.assertIsNotNone(candidate)
         self.assertEqual(self.fact_at(START + 6), row["codex_prompt_sources"]["title"]["fact_id"])
         _, reply = self.request(
@@ -1318,8 +1318,8 @@ class CodexHoldTest(unittest.TestCase):
         self.assertTrue(codex_holds.register(self.config, SID, START))
         codex_holds.close_locked(self.config, {SID: ("check", START + 3)})
         row = self.row()
-        self.assertIsNone(terminal_drift.prompt_candidate(row, "first-prompt"))
-        self.assertIsNone(terminal_drift.prompt_candidate(row, "latest-prompt"))
+        self.assertIsNone(terminal_intent.prompt_candidate(row, "first-prompt"))
+        self.assertIsNone(terminal_intent.prompt_candidate(row, "latest-prompt"))
         context = self.context(port, prompts=True)
         self.assertEqual(at, context.get("latest_prompt", {}).get("at"))
         board = terminal_client.LoopbackBoard(port)
@@ -1617,7 +1617,7 @@ class CodexHoldTest(unittest.TestCase):
         context = self.context(port, prompts=True)
         self.assertEqual([FIRST], [choice["text"] for choice in context["prompt_choices"]])
         self.assertTrue(context["prompt_scan"].get("ambiguous"), context["prompt_scan"])
-        latest = terminal_drift.prompt_candidate(self.row(), "latest-prompt")
+        latest = terminal_intent.prompt_candidate(self.row(), "latest-prompt")
         self.assertIsNotNone(latest)
         assert latest is not None
         for source in ("latest-prompt", "chosen-prompt"):
@@ -1885,7 +1885,7 @@ class CodexHoldTest(unittest.TestCase):
             }
         )
         self.write_rollout()
-        self.assertIsNone(terminal_drift.prompt_candidate(self.row(), "latest-prompt"))
+        self.assertIsNone(terminal_intent.prompt_candidate(self.row(), "latest-prompt"))
 
     def test_the_same_native_message_is_refused_across_its_later_mirror(self) -> None:
         port = self.start_server()
@@ -1912,7 +1912,7 @@ class CodexHoldTest(unittest.TestCase):
         self.assertNotIn(
             OTHER, [p["text"] for p in self.context(port, prompts=True)["prompt_choices"]]
         )
-        self.assertIsNone(terminal_drift.prompt_candidate(row, "latest-prompt"))
+        self.assertIsNone(terminal_intent.prompt_candidate(row, "latest-prompt"))
         _, reply = self.request(
             port,
             "/api/annotate",
@@ -1969,10 +1969,10 @@ class CodexHoldTest(unittest.TestCase):
         self.copy(port)
         self.message(OTHER, START + 6)
         row = self.row()
-        self.assertIsNone(terminal_drift.prompt_candidate(row, "latest-prompt"))
-        self.assertIsNotNone(terminal_drift.prompt_candidate(row, "first-prompt"))
+        self.assertIsNone(terminal_intent.prompt_candidate(row, "latest-prompt"))
+        self.assertIsNotNone(terminal_intent.prompt_candidate(row, "first-prompt"))
         self.assertIsNone(
-            terminal_drift.prompt_candidate(
+            terminal_intent.prompt_candidate(
                 {**row, "codex_held_prompt_fields": None}, "first-prompt"
             )
         )

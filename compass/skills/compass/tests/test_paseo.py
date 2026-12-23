@@ -36,6 +36,7 @@ from compass_runtime import (
     semantic_history,
     sessions,
     terminal_drift,
+    terminal_reading,
     transcripts,
     turns,
     unasked,
@@ -1163,10 +1164,10 @@ class PaseoTest(RuntimeTestCase):
                 for step in body["line_steps"].values():
                     self.assertNotEqual(expected["sentence"], step["sentence"])
                 self.assertEqual(expected_lines, body["line_steps"])
-                said = terminal_drift.render(
+                said = terminal_reading.render(
                     row,
                     board,
-                    terminal_drift.adapt(context["sources"]["work"]["drift_views"][0]),
+                    terminal_reading.adapt(context["sources"]["work"]["drift_views"][0]),
                     adopted=None,
                     again_hint="",
                 )
@@ -1247,10 +1248,10 @@ class PaseoTest(RuntimeTestCase):
                 said = [body["next_step"]["sentence"]]
                 said.extend(step["sentence"] for step in body["line_steps"].values())
                 self.assertTrue(all("failing check" in sentence for sentence in said), said)
-                printed = terminal_drift.render(
+                printed = terminal_reading.render(
                     row,
                     board,
-                    terminal_drift.adapt(context["sources"]["work"]["drift_views"][0]),
+                    terminal_reading.adapt(context["sources"]["work"]["drift_views"][0]),
                     adopted=None,
                     again_hint="",
                 )
@@ -1356,10 +1357,10 @@ class PaseoTest(RuntimeTestCase):
         # The terminal takes only a true flag: a string is no failure.
         row, board, context = failed()
         view = drift_view.derive(*row_progress.derive_inputs(row, board), context, [])
-        said = terminal_drift.render(
+        said = terminal_reading.render(
             row,
             board,
-            terminal_drift.adapt({**view, "failed_check": "false"}),
+            terminal_reading.adapt({**view, "failed_check": "false"}),
             adopted=None,
             again_hint="",
         )
@@ -1398,8 +1399,8 @@ class PaseoTest(RuntimeTestCase):
                 continue
             with self.subTest(reading=case["name"]):
                 view = context["sources"]["work"]["drift_views"][0]
-                said = terminal_drift.render(
-                    row, board, terminal_drift.adapt(view), adopted=None, again_hint="Check again"
+                said = terminal_reading.render(
+                    row, board, terminal_reading.adapt(view), adopted=None, again_hint="Check again"
                 )
                 if case["name"] == "vague":
                     self.assertEqual(1, sum("Next step:" in line for line in said))
@@ -1442,8 +1443,8 @@ class PaseoTest(RuntimeTestCase):
                 if expected["control"] == "check-progress":
                     expected["control"] = None
                 self.assertEqual({"line_1": expected}, panel()["line_steps"])
-                said = terminal_drift.render(
-                    row, self.data, terminal_drift.adapt(view), adopted=None, again_hint=""
+                said = terminal_reading.render(
+                    row, self.data, terminal_reading.adapt(view), adopted=None, again_hint=""
                 )
                 self.assertIn("Next step: " + words["steps"][name], "\n".join(said))
         for token, name in words["level"].items():
@@ -1486,7 +1487,7 @@ class PaseoTest(RuntimeTestCase):
                         expected["control"] = None
                     self.assertEqual(expected, panel()["next_step"])
                     self.assertEqual(
-                        words["steps"][name], terminal_drift.withheld_step(row, paused=paused)
+                        words["steps"][name], terminal_reading.withheld_step(row, paused=paused)
                     )
 
     def expect_step(self, view: dict[str, Any], kind: str | None) -> None:
@@ -1627,8 +1628,8 @@ class PaseoTest(RuntimeTestCase):
         self.assertEqual(words["panel"][name], body["next_step"])
         self.assertEqual({}, body["line_steps"])
         self.assertEqual("goal-editor", body["next_step"]["control"])
-        said = terminal_drift.render(
-            row, self.data, terminal_drift.adapt(body["drift_view"]), adopted=None, again_hint=""
+        said = terminal_reading.render(
+            row, self.data, terminal_reading.adapt(body["drift_view"]), adopted=None, again_hint=""
         )
         self.assertIn("Next step: " + words["steps"][name], "\n".join(said))
 

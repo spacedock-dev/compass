@@ -178,6 +178,8 @@ PLATFORM_PATHS = (
     # The exit watch (kqueue on 3.12, waitid on 3.13+) and process-group kills.
     "compass/skills/compass/compass_runtime/supervise.py",
     # The daemon's fork and setsid, and signal handling.
+    "compass/skills/compass/compass_runtime/daemon_log.py",
+    "compass/skills/compass/compass_runtime/daemon_start.py",
     "compass/skills/compass/compass_runtime/lifecycle.py",
     # File locks.
     "compass/skills/compass/compass_runtime/io.py",
@@ -195,6 +197,7 @@ PLATFORM_PATHS = (
     # (0.80 s, 1.20 s and 0.31 s, #745) and the footer's stalled-read deadline (0.352 s, #787).
     "compass/skills/compass/compass_runtime/records.py",
     "compass/skills/compass/compass_runtime/terminal_client.py",
+    "compass/skills/compass/compass_runtime/terminal_footer.py",
     "compass/skills/compass/tests/test_records.py",
     "compass/skills/compass/tests/test_footer.py",
     # The shared test config takes sys.platform, so the macOS legs run every default test as darwin.

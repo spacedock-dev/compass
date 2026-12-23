@@ -47,13 +47,17 @@ compass/                           # plugin root: Claude Code, Codex, Antigravit
         │   ├── entry.py            # what server.py runs: terminal_client's short operations, else cli.main
         │   ├── declared_parent_store.py # private bounded launcher claims and visibility-aware expiry
         │   ├── terminal_client.py  # stdlib-only client for the loopback API and terminal operations
+        │   ├── terminal_dispatch.py # which argument lists the client owns, and what each runs
+        │   ├── terminal_footer.py  # stdlib-only: the status line's footer and quota forwarding
         │   ├── loopback_transport.py # whole-exchange deadlines for client and lifecycle probes
         │   ├── git_config.py       # Git config grammar shared by Work map's checkout and include reads
         │   ├── reftable.py         # Git's reftable format, read as far as a checkout's HEAD for Work map
         │   ├── terminal_monitor.py # detached per-session terminal lease holder
         │   ├── monitor_store.py    # private control records and persistent OS lock paths
         │   ├── context_windows.py # private Claude Code context limits shared by progress checks
-        │   ├── terminal_drift.py   # stdlib-only: --drift, rendered from the server's drift_views, and its press
+        │   ├── terminal_drift.py   # stdlib-only: what --drift refuses, presses and waits for
+        │   ├── terminal_reading.py # stdlib-only: a published drift view as terminal lines
+        │   ├── terminal_intent.py  # stdlib-only: the goal a reading is held to, and where it came from
 │   ├── codex_holds.py      # durable Copy message windows and native message admission
 │   ├── codex_reading.py    # applies the hold rule to Codex readings
         │   ├── board_explanations.py # stdlib-only full-board sentence tokens and client resolution

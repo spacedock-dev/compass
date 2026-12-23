@@ -37,6 +37,7 @@ from compass_runtime import (
     state,
     summary_jobs,
     supervise,
+    terminal_dispatch,
     terminal_drift,
     terminal_monitor,
 )
@@ -401,12 +402,14 @@ class RedactionCanaryTest(unittest.TestCase):
             ["--summaries", "off"],
             ["--pause-model-calls"],
         ]
-        self.assertEqual({op.flag for op in client.OPERATIONS}, {args[0] for args in cases})
         self.assertEqual(
-            {op.flag for op in client.SWITCHES},
+            {op.flag for op in terminal_dispatch.OPERATIONS}, {args[0] for args in cases}
+        )
+        self.assertEqual(
+            {op.flag for op in terminal_dispatch.SWITCHES},
             {args[1] for args in cases if len(args) > 1 and args[1].startswith("--")},
         )
-        for op in client.OPERATIONS:
+        for op in terminal_dispatch.OPERATIONS:
             for choice in op.choices:
                 self.assertIn([op.flag, choice], cases)
         status = json.dumps(
@@ -440,14 +443,14 @@ class RedactionCanaryTest(unittest.TestCase):
                         "--footer",
                     }:
                         args.extend(["--session", session])
-                    self.assertTrue(client.handles(args))
+                    self.assertTrue(terminal_dispatch.handles(args))
                     out, err = io.StringIO(), io.StringIO()
                     with (
                         contextlib.redirect_stdout(out),
                         contextlib.redirect_stderr(err),
                         mock.patch.object(sys, "stdin", io.StringIO(status)),
                     ):
-                        code = client.run(args)
+                        code = terminal_dispatch.run(args)
                     self.scan(label + " stdout", out.getvalue())
                     self.scan(label + " stderr", err.getvalue())
                     self.assertEqual(0, code, label)

@@ -9,8 +9,9 @@ Behavioral detail lives in [`COMPATIBILITY.md`](../COMPATIBILITY.md) (the per-OS
 paths and the `/api/shutdown` exposure are owned by [`SECURITY.md`](../SECURITY.md), and the
 user-facing contract is the skill body. This file explains *why*, not *what*.
 
-The code behind all of it is `compass_runtime/lifecycle.py` (state file, port probes, status, stop,
-fork and re-spawn) driven by `compass_runtime/cli.py`, which owns the three serve branches.
+The code behind all of it is `compass_runtime/lifecycle.py` (state file, port probes, status, stop),
+`daemon_start.py` (fork and re-spawn) and `daemon_log.py` (the daemon's log), driven by
+`compass_runtime/cli.py`, which owns the three serve branches.
 `server.py` is a seven-line launcher and holds none of it. Which file owns what, and why the three
 branches stay distinct rather than collapsing into one rule, is owned by
 [`design-runtime-architecture.md`](design-runtime-architecture.md).
@@ -97,7 +98,7 @@ Every opt-out the parent was given reaches the child, and the set is read from t
 listed. `spawn_argv` forwards each `no_*` destination the parsed namespace holds as True, which is
 every `--no-*` switch `cli.build_parser` defines under its canonical spelling, so
 `--no-harness-usage` arrives as `--no-observer-model`. It reads the namespace rather than the parser
-because `cli` imports `lifecycle`, and the reverse edge would break the inward-only import rule. A hand-kept list
+because `cli` imports `daemon_start`, and the reverse edge would break the inward-only import rule. A hand-kept list
 was tried first and dropped `--no-annotations` and `--no-tripwires` (DRC-4655), so a Windows daemon
 turned both stores back on. The test parses the respawn argv back through the CLI and compares the
 child's config with the parent's for every switch, and a second test holds the convention the

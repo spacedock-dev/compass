@@ -49,11 +49,11 @@ PROCESSES = {
         ("[self._executable, '-f', '/dev/null', '-S', self._socket, *arguments]",),
         "Same constructor-resolved tmux; child PATH is scrubbed.",
     ),
-    ("compass_runtime/lifecycle.py", "_start_log_writer"): (
+    ("compass_runtime/daemon_log.py", "_start_log_writer"): (
         ("terminal_client.launch_argv()",),
         "The absolute launcher inherits the validated log and a separate readiness pipe.",
     ),
-    ("compass_runtime/lifecycle.py", "spawn_detached"): (
+    ("compass_runtime/daemon_start.py", "spawn_detached"): (
         ("spawn_argv(config, args)",),
         "spawn_argv binds sys.executable, never a PATH binary.",
     ),
@@ -214,7 +214,7 @@ RAW_FILES: dict[tuple[str, str], tuple[int, str]] = {
         1,
         "_identity_text: Fixed OS identity paths; nonblocking nofollow regular descriptor, root/user owner, 1024-byte cap.",
     ),
-    ("compass_runtime/lifecycle.py", "daemon_redirect_stdio"): (
+    ("compass_runtime/daemon_log.py", "daemon_redirect_stdio"): (
         1,
         "daemon_redirect_stdio: OS null device for detached process stdin.",
     ),
@@ -274,7 +274,7 @@ RAW_FILES: dict[tuple[str, str], tuple[int, str]] = {
         2,
         "_git_checkout: Repository gitdir/commondir marker reads, not Compass state.",
     ),
-    ("compass_runtime/terminal_client.py", "read_line"): (
+    ("compass_runtime/terminal_footer.py", "read_line"): (
         1,
         "read_line: Nonblocking regular-file read helper for external harness status.",
     ),
