@@ -42,7 +42,12 @@ if TYPE_CHECKING:
     from collections.abc import Mapping
 
 MANIFEST = SERVER_PATH.parents[2] / ".claude-plugin" / "plugin.json"
-HEAVY = ("compass_runtime.cli", "compass_runtime.http_api", "compass_runtime.aggregate")
+HEAVY = (
+    "compass_runtime.cli",
+    "compass_runtime.http_api",
+    "compass_runtime.focused_context",
+    "compass_runtime.aggregate",
+)
 
 
 class FakeDashboard:
@@ -1595,7 +1600,7 @@ class SessionsCommandTest(HomeCase):
             f"terminal_client.DEFAULT_PORT = {closed_port()}\n"
             "code = entry.main(['--sessions'])\n"
             "print(code, [m for m in sys.modules if m in "
-            "('compass_runtime.cli', 'compass_runtime.http_api', 'compass_runtime.aggregate')])\n"
+            f"{HEAVY!r}])\n"
         )
         with tempfile.TemporaryDirectory() as home:
             done = subprocess.run(

@@ -23,8 +23,8 @@ from unittest import mock
 from compass_runtime import (
     aggregate,
     cli,
+    focused_context,
     footer_lines,
-    http_api,
     observation,
     project_context,
     reading_evidence,
@@ -1709,14 +1709,16 @@ class FooterRowProgressTest(_RowProgress):
 class FooterProviderTest(unittest.TestCase):
     def test_a_person_with_no_lease_table_causes_no_context_or_record_read(self) -> None:
         app = cli.build_application(*support.make_runtime(), clock=lambda: NOW)
-        source = http_api.FooterMonitorSource(app)
+        source = focused_context.FooterMonitorSource(app)
         with (
             tempfile.TemporaryDirectory() as home,
             mock.patch.object(
                 project_context, "collect", side_effect=AssertionError("unexpected context read")
             ),
             mock.patch.object(
-                http_api, "_record_page", side_effect=AssertionError("unexpected record read")
+                focused_context,
+                "_record_page",
+                side_effect=AssertionError("unexpected record read"),
             ),
         ):
             self.assertIs(source.state(row("claude", "short"))["on"], False)
@@ -1730,7 +1732,7 @@ class FooterProviderTest(unittest.TestCase):
         leases = mock.Mock()
         leases.state.return_value = {"on": False, "last_end": {"reason": "ended", "at": NOW}}
         app = SimpleNamespace(live_leases=leases)
-        source = http_api.FooterMonitorSource(app)
+        source = focused_context.FooterMonitorSource(app)
         session = row("claude", "short-id") | {"resume_id": "short-id-full", "ended_at": NOW}
         self.assertEqual("ended", source.state(session)["last_end"]["reason"])
         leases.state.assert_called_once_with("claude", "short-id", ended=True)

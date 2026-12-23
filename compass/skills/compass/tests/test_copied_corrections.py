@@ -28,7 +28,14 @@ from pathlib import Path
 from typing import Any
 from unittest import mock
 
-from compass_runtime import aggregate, http_api, observer, project_context, record_pages
+from compass_runtime import (
+    aggregate,
+    focused_context,
+    http_api,
+    observer,
+    project_context,
+    record_pages,
+)
 from compass_runtime import annotations as annotation_store
 from compass_runtime import copied_corrections as copies
 from compass_runtime import io as runtime_io
@@ -315,7 +322,7 @@ class MatchingTest(_Store):
                     diagnostic_sink=lambda _m: None,
                     clock=lambda: NOW,
                 )
-                facts = http_api._prompt_facts(app, row, [])
+                facts = focused_context._prompt_facts(app, row, [])
                 self.assertFalse(any(fact["at"] == pasted_at for fact in facts))
 
     """The collector half: each user message's digest from its raw text, before any clipping."""
@@ -469,7 +476,7 @@ class TreatedAsCompassAssistedTest(_App):
         pasted_at, own_at = self.pasted()
         application = self.app()
         row = application.collect(show_all=True)["sessions"][0]
-        facts = http_api._facts_of(http_api._session_context(application, row))
+        facts = focused_context._facts_of(focused_context._session_context(application, row))
         authors = {
             float(fact["at"]): runtime_reading.author_of(fact)
             for fact in facts
@@ -482,7 +489,7 @@ class TreatedAsCompassAssistedTest(_App):
         pasted_at, own_at = self.pasted()
         application = self.app()
         row = application.collect(show_all=True)["sessions"][0]
-        facts = http_api._facts_of(http_api._session_context(application, row))
+        facts = focused_context._facts_of(focused_context._session_context(application, row))
         # Saved between the paste and the reader's own message: the window opens at the reader's
         # previous message, never at the paste.
         start = runtime_reading.typed_window_start(facts, "claude", SHORT, pasted_at + 1)

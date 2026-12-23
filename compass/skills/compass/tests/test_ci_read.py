@@ -23,6 +23,7 @@ from unittest import mock
 
 from compass_runtime import (
     ci_read,
+    focused_context,
     git_status,
     http_api,
     levels,
@@ -929,7 +930,7 @@ class NoCommandRunsWithoutAPressABindingAndTheSwitchOn(_PressCase):
             mock.patch.object(project_context, "session_folder", return_value="/x"),
             mock.patch.object(ci_read, "probe_session", return_value=ELSEWHERE_HEAD),
         ):
-            return http_api._read_ci(
+            return focused_context._read_ci(
                 cast("Any", self.application),
                 row,
                 cast("Any", entry),
@@ -1008,11 +1009,13 @@ class NoCommandRunsWithoutAPressABindingAndTheSwitchOn(_PressCase):
         session = self.press_row()
         entry = {"revisions": [{"n": 1, "at": 50.0, "goal": GOAL_TEXT}]}
         with (
-            mock.patch.object(http_api, "_read_ci", side_effect=lambda *_a: launched.append(1)),
+            mock.patch.object(
+                focused_context, "_read_ci", side_effect=lambda *_a: launched.append(1)
+            ),
             mock.patch.object(reading, "produce", side_effect=produce),
             mock.patch.object(observer, "resolve_transcript", return_value=str(self.transcript)),
-            mock.patch.object(http_api, "_session_context", return_value={}),
-            mock.patch.object(http_api, "_facts_of", return_value=[]),
+            mock.patch.object(focused_context, "_session_context", return_value={}),
+            mock.patch.object(focused_context, "_facts_of", return_value=[]),
             self.boom(),
         ):
             self.hooks.phase = lambda *_a: None
@@ -1070,12 +1073,12 @@ class NoCommandRunsWithoutAPressABindingAndTheSwitchOn(_PressCase):
         session = self.press_row()
         entry = {"revisions": [{"n": 1, "at": 50.0, "goal": GOAL_TEXT}]}
         with (
-            mock.patch.object(http_api, "_read_ci", return_value={"number": 7}),
+            mock.patch.object(focused_context, "_read_ci", return_value={"number": 7}),
             mock.patch.object(ci_read, "facts", return_value=[green]),
             mock.patch.object(reading, "produce", side_effect=produce),
             mock.patch.object(observer, "resolve_transcript", return_value=str(self.transcript)),
-            mock.patch.object(http_api, "_session_context", return_value={}),
-            mock.patch.object(http_api, "_facts_of", return_value=[passed, said]),
+            mock.patch.object(focused_context, "_session_context", return_value={}),
+            mock.patch.object(focused_context, "_facts_of", return_value=[passed, said]),
             self.boom(),
         ):
             self.hooks.phase = lambda *_a: None
@@ -1233,7 +1236,7 @@ class ThePressTimeIdentityReadsTheFolder(unittest.TestCase):
             "CI_STUB_DIR": str(stub.folder),
         }
         with mock.patch.dict(os.environ, environ, clear=True):
-            return http_api._read_ci(
+            return focused_context._read_ci(
                 cast("Any", application),
                 row,
                 cast("Any", entry),
@@ -1547,7 +1550,7 @@ class NoGhIsLaunchedForASessionWithNoFolder(_PressCase):
     def press(self, harness: str, transcript: str) -> dict[str, Any] | None:
         row = {"harness": harness, "sid": "s1", "session_goal": {"text": GOAL_TEXT, "at": 1.0}}
         entry = {"revisions": [{"n": 1, "goal": GOAL_TEXT}]}
-        return http_api._read_ci(
+        return focused_context._read_ci(
             cast("Any", self.application),
             row,
             cast("Any", entry),
@@ -1595,7 +1598,7 @@ class NoGhIsLaunchedForASessionWithNoFolder(_PressCase):
         row = {"harness": "gemini", "sid": "s1", "session_goal": {"text": "tidy", "at": 1.0}}
         entry = {"revisions": [{"n": 1, "goal": "tidy"}]}
         with self.boom():
-            record = http_api._read_ci(
+            record = focused_context._read_ci(
                 cast("Any", self.application),
                 row,
                 cast("Any", entry),

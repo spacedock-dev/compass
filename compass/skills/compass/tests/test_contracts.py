@@ -1304,6 +1304,8 @@ class RuntimeImportGraphTest(unittest.TestCase):
             # The serving path attaches the status line's file writer; `aggregate` reaches it
             # through a protocol, so the edge runs from the assembly point alone.
             "compass_runtime.footer_lines",
+            # The footer writer's Live monitor source.
+            "compass_runtime.focused_context",
             # --plan-slice previews the SessionStart context from the board projection.
             "compass_runtime.plan",
             "compass_runtime.history",
@@ -2175,6 +2177,34 @@ class RuntimeImportGraphTest(unittest.TestCase):
         # Immutable development identity is typed by the stdlib-only leaf.
         "compass_runtime.config": {"compass_runtime.io", "compass_runtime.frontend_dev"},
         "compass_runtime.frontend_dev": set(),
+        # One focused session's context as the server assembles it. `http_api` and `cli` import
+        # it, and it imports neither.
+        "compass_runtime.focused_context": {
+            "compass_runtime.annotations",
+            "compass_runtime.board_explanations",
+            "compass_runtime.ci_read",
+            "compass_runtime.codex_goal_sources",
+            "compass_runtime.codex_holds",
+            # The `compass_turn` mark on the facts a reading and the Live monitor read.
+            "compass_runtime.compass_turns",
+            "compass_runtime.copied_corrections",
+            "compass_runtime.drift_view",
+            "compass_runtime.focused_reading",
+            "compass_runtime.git_status",
+            "compass_runtime.io",
+            # The focused project context's live drift estimate (DRC-4696).
+            "compass_runtime.live_estimate",
+            "compass_runtime.live_lease",
+            "compass_runtime.observer",
+            "compass_runtime.project_context",
+            "compass_runtime.reading",
+            "compass_runtime.reading_jobs",
+            "compass_runtime.reading_policy",
+            "compass_runtime.record_pages",
+            "compass_runtime.records",
+            "compass_runtime.row_progress",
+            "compass_runtime.state",
+        },
         # `observation` is here for typing only: the server carries the
         # coordinator so `serve` can start it, and the ingress route reaches it
         # through that attribute rather than through a module global. `events`
@@ -2225,7 +2255,6 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.entry_numbers",
             "compass_runtime.record_pages",
             # `POST /api/goal/find`: the reader's prompts read for a goal on a press.
-            "compass_runtime.git_status",
             "compass_runtime.goal_find",
             # Find goal checks for a pause under the supervised runner's spawn lock.
             "compass_runtime.supervise",
@@ -2240,8 +2269,6 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.copied_corrections",
             # `POST /api/correction`, Steer back's correction (DRC-4681).
             "compass_runtime.correction",
-            # The focused project context's live drift estimate (DRC-4696).
-            "compass_runtime.live_estimate",
             # Shared record paging and stored-reading evidence for focused and board reads.
             "compass_runtime.focused_reading",
             # Resolves the one provider a press may reach (DRC-4650).
@@ -2273,8 +2300,8 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.snapshot",
             "compass_runtime.stream",
             "compass_runtime.ci_read",
-            # The `compass_turn` mark on the facts a reading and the Live monitor read.
-            "compass_runtime.compass_turns",
+            # The focused answer, its lease and the facts a press reads.
+            "compass_runtime.focused_context",
             "compass_runtime.codex_reading",
             "compass_runtime.redaction",
         },

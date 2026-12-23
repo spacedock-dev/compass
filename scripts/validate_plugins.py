@@ -599,6 +599,7 @@ COMPASS_RUNTIME_FILES = (
     "skills/compass/compass_runtime/observation.py",
     "skills/compass/compass_runtime/diagnostics.py",
     "skills/compass/compass_runtime/lifecycle.py",
+    "skills/compass/compass_runtime/focused_context.py",
     "skills/compass/compass_runtime/http_api.py",
     "skills/compass/compass_runtime/observer.py",
     "skills/compass/compass_runtime/claude_settings.py",

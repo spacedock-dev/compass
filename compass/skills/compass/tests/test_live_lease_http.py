@@ -21,7 +21,7 @@ from unittest import mock
 
 from compass_runtime import annotations as annotation_store
 from compass_runtime import (
-    http_api,
+    focused_context,
     live_lease,
     live_monitor,
     reading,
@@ -443,7 +443,7 @@ class ATerminalReaderStartsWithTheirIntent(LeaseRoute):
 
         def ticker(_leases: Any) -> None:
             seen.append(self.saved())
-            row = http_api._lease_row(self.application, "claude", SHORT)
+            row = focused_context._lease_row(self.application, "claude", SHORT)
             assert row is not None
             self.assertEqual(self.saved()["revisions"][-1]["goal"], row["annotation_goal"])
 
@@ -523,9 +523,9 @@ class ATerminalReaderStartsWithTheirIntent(LeaseRoute):
         with self.serving() as port:
             _, answer = self.lease(port, "start", holder_kind="terminal")
             self.lease(port, "start", tab_id="browser")
-            row = http_api._lease_row(self.application, "claude", SHORT)
+            row = focused_context._lease_row(self.application, "claude", SHORT)
             assert row is not None
-            inputs = http_api._lease_inputs(self.application, "claude", SHORT, row)
+            inputs = focused_context._lease_inputs(self.application, "claude", SHORT, row)
         self.assertEqual("existing", answer["terminal"]["goal_status"])
         self.assertEqual("", self.saved()["revisions"][-1]["goal"])
         assert inputs is not None
@@ -617,7 +617,7 @@ class AReaderChoosesTheHolderKind(LeaseRoute):
     def test_a_reader_sending_a_malformed_kind_is_refused_before_collection_or_a_lease(
         self,
     ) -> None:
-        with self.serving() as port, mock.patch.object(http_api, "_lease_row") as collect:
+        with self.serving() as port, mock.patch.object(focused_context, "_lease_row") as collect:
             kinds: tuple[Any, ...] = (None, "", "Terminal", "other", 1, True, [], {})
             for kind in kinds:
                 with self.subTest(kind=kind):
@@ -642,7 +642,7 @@ class AServerThatClosedBuildsNoTicker(LeaseRoute):
         with self.serving(application):
             pass
         self.assertTrue(application.live_leases_closed)
-        leases = http_api._live_leases(application)
+        leases = focused_context._live_leases(application)
         leases.start("claude", SHORT, "tab-a")
         self.assertFalse(leases.running())
         leases.close()
@@ -654,9 +654,9 @@ class ATwiceListedSessionIsAmbiguousNotGone(LeaseRoute):
         row = {"harness": "claude", "sid": SHORT}
         body = json.dumps({"sessions": [row, dict(row)]}).encode()
         application.collect_json = lambda **_: (1, body)  # type: ignore[method-assign,assignment]
-        found = http_api._lease_row(application, "claude", SHORT)
+        found = focused_context._lease_row(application, "claude", SHORT)
         self.assertEqual(True, (found or {}).get("ambiguous"))
-        self.assertIsNone(http_api._lease_row(application, "claude", "nobody"))
+        self.assertIsNone(focused_context._lease_row(application, "claude", "nobody"))
 
 
 class TheRouteIsGuardedLikeAPress(LeaseRoute):

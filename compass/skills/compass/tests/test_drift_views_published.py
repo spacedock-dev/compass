@@ -20,7 +20,7 @@ from typing import TYPE_CHECKING, Any
 from unittest import mock
 from urllib.parse import urlencode
 
-from compass_runtime import aggregate, drift_view, http_api, terminal_drift
+from compass_runtime import aggregate, drift_view, focused_context, terminal_drift
 
 from .support import SERVER_PATH
 from .test_claude_checks import SHORT, START
@@ -105,7 +105,7 @@ class WhereTheViewRidesTest(unittest.TestCase):
             first_prompt="Ship it",
             first_prompt_at=100,
         )
-        attached = http_api._with_drift_view(
+        attached = focused_context._with_drift_view(
             _application(), _context("codex", sid), _payload(row), ("codex", sid), "p", b"k"
         )
         (view,) = attached["sources"]["work"]["drift_views"]
@@ -115,7 +115,7 @@ class WhereTheViewRidesTest(unittest.TestCase):
         row = _row("codex")
         context = _context("codex")
 
-        attached = http_api._with_drift_view(
+        attached = focused_context._with_drift_view(
             _application(), context, _payload(row), ("codex", "s1"), "p", b"k"
         )
 
@@ -131,8 +131,8 @@ class WhereTheViewRidesTest(unittest.TestCase):
         row = _row("codex")
         context = _context("codex")
 
-        leveled = http_api._with_levels(_application(), context, [row], ("codex", "s1"), "p")
-        attached = http_api._with_drift_view(
+        leveled = focused_context._with_levels(_application(), context, [row], ("codex", "s1"), "p")
+        attached = focused_context._with_drift_view(
             _application(), leveled, _payload(row), ("codex", "s1"), "p", b"k"
         )
 
@@ -153,8 +153,8 @@ class WhereTheViewRidesTest(unittest.TestCase):
         older = {**_context("claude")["semantic"]["facts"][0], "fact_id": "m0", "at": 120}
         page = {"state": "ok", "entries": [older]}
 
-        with mock.patch.object(http_api, "_record_page", return_value=page) as read:
-            attached = http_api._with_drift_view(
+        with mock.patch.object(focused_context, "_record_page", return_value=page) as read:
+            attached = focused_context._with_drift_view(
                 _application(), _context("claude"), _payload(row), ("claude", "s1"), "p", b"k"
             )
 
@@ -172,9 +172,9 @@ class WhereTheViewRidesTest(unittest.TestCase):
         older = {**_context("claude")["semantic"]["facts"][0], "fact_id": "m0", "at": 120}
 
         with mock.patch.object(
-            http_api, "_record_page", return_value={"state": "stale", "entries": [older]}
+            focused_context, "_record_page", return_value={"state": "stale", "entries": [older]}
         ):
-            attached = http_api._with_drift_view(
+            attached = focused_context._with_drift_view(
                 _application(), _context("claude"), _payload(row), ("claude", "s1"), "p", b"k"
             )
 
@@ -184,8 +184,8 @@ class WhereTheViewRidesTest(unittest.TestCase):
     def test_a_record_read_that_fails_leaves_the_view_built_from_the_context(self) -> None:
         row = _row("claude")
 
-        with mock.patch.object(http_api, "_record_page", side_effect=OSError("gone")):
-            attached = http_api._with_drift_view(
+        with mock.patch.object(focused_context, "_record_page", side_effect=OSError("gone")):
+            attached = focused_context._with_drift_view(
                 _application(), _context("claude"), _payload(row), ("claude", "s1"), "p", b"k"
             )
 
@@ -196,7 +196,7 @@ class WhereTheViewRidesTest(unittest.TestCase):
         row = _row("claude")
         context = _context("claude")
 
-        attached = http_api._with_drift_view(
+        attached = focused_context._with_drift_view(
             _application(), context, _payload(row), ("claude", "s1"), "p", b"k"
         )
 
@@ -207,7 +207,7 @@ class WhereTheViewRidesTest(unittest.TestCase):
         row = _row("claude")
         context = _context("claude")
 
-        attached = http_api._with_drift_view(
+        attached = focused_context._with_drift_view(
             _application(), context, _payload(row, dict(row)), ("claude", "s1"), "p", b"k"
         )
 
@@ -216,7 +216,7 @@ class WhereTheViewRidesTest(unittest.TestCase):
     def test_a_session_under_another_project_is_not_given_one(self) -> None:
         row = _row("claude", project="other")
 
-        attached = http_api._with_drift_view(
+        attached = focused_context._with_drift_view(
             _application(), _context("claude"), _payload(row), ("claude", "s1"), "p", b"k"
         )
 
@@ -231,7 +231,7 @@ class WhereTheViewRidesTest(unittest.TestCase):
 
         drift_view.derive = broken  # type: ignore[assignment]
         try:
-            attached = http_api._with_drift_view(
+            attached = focused_context._with_drift_view(
                 _application(), _context("claude"), _payload(row), ("claude", "s1"), "p", b"k"
             )
         finally:
@@ -268,11 +268,13 @@ class APersonReusesTheFocusedReading(unittest.TestCase):
         project = row.get("project_key") or row["project"]
         app = _application()
         with mock.patch.object(
-            http_api, "_record_page", return_value={"state": "ok", "entries": []}
+            focused_context, "_record_page", return_value={"state": "ok", "entries": []}
         ):
             for count, expected in ((0, "nameResult"), (1, "runCheck"), (0, "nameResult")):
                 scan.update(check_runs=count, passed=count, more=count)
-                attached = http_api._with_drift_view(app, context, payload, focus, project, b"k")
+                attached = focused_context._with_drift_view(
+                    app, context, payload, focus, project, b"k"
+                )
                 (view,) = attached["sources"]["work"]["drift_views"]
                 self.assertEqual(expected, view.get("check_step"))
 
@@ -288,7 +290,7 @@ class APersonReusesTheFocusedReading(unittest.TestCase):
         app = _application()
         with (
             mock.patch.object(
-                http_api,
+                focused_context,
                 "_record_page",
                 side_effect=lambda *_args, **_kwargs: {"state": "ok", "entries": record},
             ),
@@ -296,7 +298,7 @@ class APersonReusesTheFocusedReading(unittest.TestCase):
         ):
 
             def fetch() -> Any:
-                return http_api._with_drift_view(app, context, payload, focus, project, b"k")
+                return focused_context._with_drift_view(app, context, payload, focus, project, b"k")
 
             first = fetch()
             self.assertEqual(first, fetch())
@@ -338,7 +340,7 @@ class OverARealServerTest(LeaseRoute):
                 self._unavailable(reason)
 
     def _unavailable(self, reason: str) -> None:
-        original = http_api._with_drift_view
+        original = focused_context._with_drift_view
 
         def attach(app: Any, context: Any, payload: Any, *args: Any, **kwargs: Any) -> Any:
             if reason == "identity-not-unique":
@@ -346,7 +348,7 @@ class OverARealServerTest(LeaseRoute):
             return original(app, context, payload, *args, **kwargs)
 
         with (
-            mock.patch.object(http_api, "_with_drift_view", side_effect=attach),
+            mock.patch.object(focused_context, "_with_drift_view", side_effect=attach),
             mock.patch.object(drift_view, "derive", side_effect=ValueError("private failure"))
             if reason == "derivation-failed"
             else mock.patch.object(drift_view, "derive", wraps=drift_view.derive),
@@ -395,7 +397,7 @@ class OverARealServerTest(LeaseRoute):
             self.assertEqual(reason, context["sources"]["work"]["drift_views"][0]["reason"])
 
     def test_a_person_reads_a_focused_view_when_optional_context_is_not_a_dictionary(self) -> None:
-        original = http_api._with_drift_view
+        original = focused_context._with_drift_view
         for key in ("sources", "semantic", "work"):
             for value in (None, ["not a dictionary"]):
                 with self.subTest(key=key, value=value):
@@ -416,7 +418,7 @@ class OverARealServerTest(LeaseRoute):
                         return original(app, context, *args, **kwargs)
 
                     with (
-                        mock.patch.object(http_api, "_with_drift_view", side_effect=attach),
+                        mock.patch.object(focused_context, "_with_drift_view", side_effect=attach),
                         self.serving() as port,
                     ):
                         status, context = self.call(
@@ -433,7 +435,7 @@ class OverARealServerTest(LeaseRoute):
     def test_a_person_is_told_when_projecting_the_focused_view_fails(self) -> None:
         with (
             mock.patch.object(
-                http_api,
+                focused_context,
                 "hashlib",
                 mock.Mock(sha256=mock.Mock(side_effect=ValueError("private failure"))),
             ),

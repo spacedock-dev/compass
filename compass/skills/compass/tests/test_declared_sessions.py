@@ -23,7 +23,7 @@ from compass_runtime import (
     dismissals,
     drift_view,
     events,
-    http_api,
+    focused_context,
     live_monitor,
     observation,
     project_context,
@@ -177,7 +177,7 @@ class ParentDeclarations(unittest.TestCase):
             with tempfile.TemporaryDirectory() as home:
                 config, state = make_runtime(state_home=home, state_dir=Path(home))
                 app = SimpleNamespace(config=config, state=state, clock=lambda: NOW)
-                context = http_api._session_context(app, current)
+                context = focused_context._session_context(app, current)
                 facts.append(context["semantic"]["facts"])
         self.assertTrue(any(f["type"] == "result" for f in facts[0]))
         self.assertEqual(facts[0], facts[1])
@@ -215,10 +215,10 @@ class ParentDeclarations(unittest.TestCase):
         self.assertEqual(before, drift_view.derive(held, payload, context))
         app = SimpleNamespace(config=self.config, state=self.state, diagnostic_sink=lambda _: None)
         with mock.patch.object(
-            http_api, "_record_page", return_value={"state": "ok", "entries": []}
+            focused_context, "_record_page", return_value={"state": "ok", "entries": []}
         ):
             views = [
-                http_api._with_drift_view(
+                focused_context._with_drift_view(
                     app,
                     context,
                     {**payload, "sessions": [current]},
@@ -898,8 +898,8 @@ class GroupWrites(LeaseRoute):
         )
         held = json.loads(json.dumps(held))
         self.assertIsNotNone(held["waiting_on_child"])
-        before = http_api._lease_inputs(application, "claude", REAL_SHORT, native)
-        after = http_api._lease_inputs(application, "claude", REAL_SHORT, held)
+        before = focused_context._lease_inputs(application, "claude", REAL_SHORT, native)
+        after = focused_context._lease_inputs(application, "claude", REAL_SHORT, held)
         self.assertIsNotNone(before)
         self.assertEqual(before, after)
         prompts: list[str] = []
@@ -967,7 +967,7 @@ class GroupWrites(LeaseRoute):
         )
         self.assertTrue(replies.prompts)
         self.assertTrue(all(marker not in prompt for prompt in replies.prompts))
-        facts = http_api._facts_of(http_api._session_context(application, found))
+        facts = focused_context._facts_of(focused_context._session_context(application, found))
         key = "claude:" + REAL_SHORT
         now = application.clock()
         live_monitor.begin_window(self.config, key, now=now)

@@ -13,9 +13,9 @@ is the one the published record gives and "Rose from <level> at #<n>" comes from
 The replay is held in this process's memory, keyed by the parent and delegated transcript
 inventory and the saved words. Nothing is written, and no model or process is started.
 
-The route publishes the answer on the focused session's project context only (`http_api`), never
-on a Sessions row, in history, or in the reading route's own context, which is what the unasked
-lane reads (items 3 and 5). Whether the reader has the switch on is never sent to the server
+The route publishes the answer on the focused session's project context only (`focused_context`),
+never on a Sessions row, in history, or in the reading route's own context, which is what the
+unasked lane reads (items 3 and 5). Whether the reader has the switch on is never sent to the server
 (item 4), so this runs for the focused session whenever it has a saved intent.
 
 It reads the same private check scan, result pairing and call order as `project_context`'s

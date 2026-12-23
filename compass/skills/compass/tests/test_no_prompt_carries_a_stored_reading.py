@@ -366,7 +366,7 @@ class WhenTheLiveMonitorChecksAStoredReading(live.Case):
         _check_seed(self, self.entry, self.row)
 
     def test_the_live_monitor_sends_neither(self) -> None:
-        # Built the way `http_api._lease_inputs` builds the intent from the published row.
+        # Built the way `focused_context._lease_inputs` builds the intent from the published row.
         saved = live_estimate.saved_intent(self.row)
         intent = " ".join(part for part in (saved.goal, *saved.lines) if part.strip())
         self.begin()

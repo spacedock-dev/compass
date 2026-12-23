@@ -1138,6 +1138,7 @@ class FooterLightPathTest(unittest.TestCase):
             for name in (
                 "compass_runtime.cli",
                 "compass_runtime.http_api",
+                "compass_runtime.focused_context",
                 "compass_runtime.aggregate",
                 "http.client",
                 "socket",

@@ -21,7 +21,7 @@ import unittest
 from typing import TYPE_CHECKING, Any, cast
 from unittest import mock
 
-from compass_runtime import ci_read, http_api, project_context, reading, supervise
+from compass_runtime import ci_read, focused_context, project_context, reading, supervise
 from compass_runtime import io as runtime_io
 
 from . import test_reading as base
@@ -969,7 +969,7 @@ class APressOnAnUnconfiguredHostStartsNothing(unittest.TestCase):
             mock.patch.object(project_context, "session_folder", return_value="/x"),
             mock.patch.object(ci_read, "probe_session", return_value=ELSEWHERE_HEAD),
         ):
-            return http_api._read_ci(
+            return focused_context._read_ci(
                 cast("Any", self.application),
                 row,
                 cast("Any", entry),

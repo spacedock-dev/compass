@@ -34,6 +34,7 @@ from unittest import mock
 from compass_runtime import (
     aggregate,
     config,
+    focused_context,
     http_api,
     observer,
     project_context,
@@ -490,8 +491,8 @@ class EveryServerSideConsumerGetsTheWordsTest(_Collected):
 
     def test_the_reading_routes_context_carries_the_words(self) -> None:
         with mock.patch.object(observer.CodexGoalModel, "__call__", return_value=None):
-            context = http_api._session_context(self.application(), _row())
-        ledger = reading.build_ledger(http_api._facts_of(context), "claude", SHORT)
+            context = focused_context._session_context(self.application(), _row())
+        ledger = reading.build_ledger(focused_context._facts_of(context), "claude", SHORT)
         self.assertTrue(any(POINT in row.get("words", "") for row in ledger))
 
     def test_the_frozen_packet_carries_the_words(self) -> None:

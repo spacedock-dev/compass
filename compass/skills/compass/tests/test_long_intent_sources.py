@@ -13,7 +13,14 @@ from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 from unittest import mock
 
-from compass_runtime import http_api, observer, project_context, reading, record_pages
+from compass_runtime import (
+    focused_context,
+    http_api,
+    observer,
+    project_context,
+    reading,
+    record_pages,
+)
 from compass_runtime.config import RuntimeConfig, build_runtime_config
 from compass_runtime.state import build_runtime_state
 
@@ -231,7 +238,7 @@ class LongIntentSourcesTest(_LongIntentSourcesCase):
         )
         self.assertEqual(self.facts[-1]["fact_id"], facts[0]["fact_id"])
         with mock.patch.object(observer, "resolve_transcript", return_value=str(self.path)):
-            context = http_api._with_prompt_choices(
+            context = focused_context._with_prompt_choices(
                 self.app,
                 {"semantic": {"facts": self.facts}},
                 [self.row],
@@ -246,7 +253,7 @@ class LongIntentSourcesTest(_LongIntentSourcesCase):
         self,
     ) -> None:
         with mock.patch.object(observer, "resolve_transcript", return_value=str(self.path)):
-            context = http_api._with_prompt_choices(
+            context = focused_context._with_prompt_choices(
                 self.app, {"semantic": {"facts": []}}, [self.row], ("claude", "long"), "synthetic"
             )
         self.assertEqual(3, len(context["prompt_choices"]))
@@ -329,7 +336,7 @@ class LongIntentSourcesTest(_LongIntentSourcesCase):
             unreachable = project_context.direction_lookup(
                 config, self.state, "claude", "long", self.facts[0]["fact_id"]
             )
-            context = http_api._with_prompt_choices(
+            context = focused_context._with_prompt_choices(
                 app,
                 {"semantic": {"facts": self.facts}},
                 [self.row],
@@ -463,7 +470,7 @@ class LongIntentSourcesTest(_LongIntentSourcesCase):
             words = project_context.direction_text(
                 self.config, self.state, "claude", "long", self.facts[-1]["fact_id"]
             )
-            menu = http_api._prompt_facts(self.app, self.row, [])
+            menu = focused_context._prompt_facts(self.app, self.row, [])
         self.assertEqual("", words.text)
         self.assertFalse(any(fact.get("reader_words") for fact in menu))
 

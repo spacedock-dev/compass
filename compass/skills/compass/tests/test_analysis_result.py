@@ -31,6 +31,7 @@ from unittest.mock import patch
 
 from compass_runtime import (
     aggregate,
+    focused_context,
     footer_lines,
     history,
     http_api,
@@ -301,7 +302,7 @@ class NotAccurateIsATokenAndNothingElseTest(_Result):
         _rev, body = app.collect_json(show_all=True)
         row = json.loads(body)["sessions"][0]
         self.assertIs(True, row["annotation_not_accurate"])
-        context = http_api._session_context(app, row)
+        context = focused_context._session_context(app, row)
         self.assertNotIn("not_accurate", json.dumps(context))
 
     def test_a_planted_token_that_is_not_the_token_reads_back_as_none(self) -> None:
@@ -554,7 +555,7 @@ class TheAnalysisLevelIsRecomputedOnRenderTest(_Result):
         app = self.app()
         _rev, body = app.collect_json(show_all=True)
         row = json.loads(body)["sessions"][0]
-        self.assertNotIn("analysis_levels", json.dumps(http_api._session_context(app, row)))
+        self.assertNotIn("analysis_levels", json.dumps(focused_context._session_context(app, row)))
 
 
 class _RowProgress(_Result):
@@ -835,7 +836,7 @@ class RowProgressFollowsThePageTest(_RowProgress):
         rows = self.seed_projects(held=4, on_track=True)
         app = self.projects_app(rows)
         observed_levels = []
-        assemble = http_api.assemble_project_drift
+        assemble = focused_context.assemble_project_drift
 
         def observe(*args: Any, **kwargs: Any) -> Any:
             context = assemble(*args, **kwargs)
@@ -845,7 +846,9 @@ class RowProgressFollowsThePageTest(_RowProgress):
 
         with (
             make_server(application=app) as server,
-            patch.object(http_api, "assemble_project_drift", side_effect=observe) as assembled,
+            patch.object(
+                focused_context, "assemble_project_drift", side_effect=observe
+            ) as assembled,
             patch.object(app.snapshot, "clear", wraps=app.snapshot.clear) as clear,
             patch.object(live_estimate, "for_session", wraps=live_estimate.for_session) as estimate,
         ):
@@ -872,7 +875,9 @@ class RowProgressFollowsThePageTest(_RowProgress):
             # Give each poll four rows regardless of machine load. The join stays on real time.
             patch.object(http_api, "time", monotonic=app.clock),
             patch.object(
-                http_api, "assemble_project_drift", wraps=http_api.assemble_project_drift
+                focused_context,
+                "assemble_project_drift",
+                wraps=focused_context.assemble_project_drift,
             ) as assemble,
         ):
             for _ in range(6):
@@ -893,7 +898,7 @@ class RowProgressFollowsThePageTest(_RowProgress):
             board = json.loads(app.collect_json(show_all=False)[1])
             (row,) = [row for row in board["sessions"] if row["sid"] == owner[1]]
             self.assertEqual(levels.MEDIUM, row["stored_progress"])
-            page = http_api.assemble_project_drift(
+            page = focused_context.assemble_project_drift(
                 app, board, first["project"], owner, server.record_cursor_key
             )
             (view,) = page["sources"]["work"]["drift_views"]
@@ -1179,7 +1184,7 @@ class RowProgressGuardsTest(_RowProgress):
             patch.object(app, "collect", side_effect=collect_on_poll),
             patch.object(observer, "analyze", side_effect=AssertionError("warmer refreshed")),
             patch.object(
-                http_api, "_live_leases", side_effect=AssertionError("warmer took a lease")
+                focused_context, "_live_leases", side_effect=AssertionError("warmer took a lease")
             ),
             self.serving(app) as port,
         ):
@@ -1213,7 +1218,7 @@ class RowProgressGuardsTest(_RowProgress):
         app = self.cold()
         entered = threading.Event()
         release = threading.Event()
-        derive = http_api.assemble_project_drift
+        derive = focused_context.assemble_project_drift
 
         def hold_warmer(*args: Any, **kwargs: Any) -> Any:
             if kwargs.get("with_lease") is False:
@@ -1225,7 +1230,7 @@ class RowProgressGuardsTest(_RowProgress):
             return derive(*args, **kwargs)
 
         with (
-            patch.object(http_api, "assemble_project_drift", side_effect=hold_warmer),
+            patch.object(focused_context, "assemble_project_drift", side_effect=hold_warmer),
             self.serving(app) as port,
             concurrent.futures.ThreadPoolExecutor(12) as pool,
         ):
@@ -1999,7 +2004,9 @@ class APressKeepsTheRecordOfWhatItReadTest(_Result):
                     through=keep_through,
                     reviewed=[
                         [f["fact_id"], f["at"]]
-                        for f in http_api._facts_of(http_api._session_context(app, row))
+                        for f in focused_context._facts_of(
+                            focused_context._session_context(app, row)
+                        )
                         if f.get("type") == "user_message" and f.get("at") == keep_through
                     ],
                     now=self.now,
@@ -2023,7 +2030,7 @@ class APressKeepsTheRecordOfWhatItReadTest(_Result):
                     patch.object(runtime_reading, "produce", return_value=(assessment, "", True))
                 )
                 for name, value in patches.items():
-                    stack.enter_context(patch.object(http_api, name, value))
+                    stack.enter_context(patch.object(focused_context, name, value))
                 compose_reading: Any = http_api._RequestHandler._compose_reading
                 return compose_reading(handler, row, entry, press_route(), hooks)
 
@@ -2082,7 +2089,7 @@ class APressKeepsTheRecordOfWhatItReadTest(_Result):
         self,
     ) -> None:
         self.save_goal(lines=())
-        context = http_api._session_context
+        context = focused_context._session_context
 
         def without_mark(*args: Any) -> dict[str, Any]:
             result = context(*args)
@@ -2236,7 +2243,7 @@ class APressKeepsTheRecordOfWhatItReadTest(_Result):
         self.save_goal(lines=())
         answer = self.departure()
         self.press(answer)
-        facts = http_api._facts_of
+        facts = focused_context._facts_of
 
         def foreign(context: Any) -> list[Any]:
             return [
@@ -2290,7 +2297,7 @@ class APressKeepsTheRecordOfWhatItReadTest(_Result):
         self.session.save(self.path)
         (direction,) = [
             f
-            for f in http_api._facts_of(http_api._session_context(self.app(), _row()))
+            for f in focused_context._facts_of(focused_context._session_context(self.app(), _row()))
             if f.get("type") == "user_message" and "unrelated change" in str(f.get("summary"))
         ]
         self.press(self.departure())

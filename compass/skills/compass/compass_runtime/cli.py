@@ -23,6 +23,7 @@ from compass_runtime import (
     deliveries,
     diagnostics,
     ends,
+    focused_context,
     footer_lines,
     frontend_dev,
     history,
@@ -296,7 +297,7 @@ def attach_footer_lines(application: aggregate.Application, config: RuntimeConfi
 
     application.footer_lines = footer_lines.Lines(
         config.state_home,
-        monitor=http_api.FooterMonitorSource(application),
+        monitor=focused_context.FooterMonitorSource(application),
         model_calls_paused=paused,
         diagnostic_sink=print,
     )

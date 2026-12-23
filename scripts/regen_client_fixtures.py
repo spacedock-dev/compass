@@ -70,7 +70,7 @@ from compass_runtime import codex_holds as runtime_codex_holds  # noqa: E402 - r
 from compass_runtime import copied_corrections as runtime_copied_corrections  # noqa: E402
 from compass_runtime import deliveries as runtime_deliveries  # noqa: E402
 from compass_runtime import departures as runtime_departures  # noqa: E402 - runtime path
-from compass_runtime import http_api as runtime_http_api  # noqa: E402 - skill runtime path
+from compass_runtime import focused_context  # noqa: E402 - skill runtime path
 from compass_runtime import levels as runtime_levels  # noqa: E402 - skill runtime path
 from compass_runtime import notifications as runtime_notifications  # noqa: E402 - runtime path
 from compass_runtime import observation as observation_module  # noqa: E402 - skill runtime path
@@ -2469,14 +2469,14 @@ def _press_record(rig: Rig, row: dict[str, Any], assessment: Any) -> Any:
         rig.config, rig.state, str(row["harness"]), str(row["sid"])
     )
     stamp = runtime_project_context.transcript_stamp(transcript or "")
-    context = runtime_http_api._session_context(rig.application, row)  # noqa: SLF001
+    context = focused_context._session_context(rig.application, row)  # noqa: SLF001
     history = context["semantic"].get("history") or {}
     entry = annotation_store.find(
         annotation_store.load(rig.config), str(row["harness"]), str(row["sid"])
     )
     record = runtime_reading_evidence.capture(
         row,
-        runtime_http_api._facts_of(context),  # noqa: SLF001 - the facts the press reads
+        focused_context._facts_of(context),  # noqa: SLF001 - the facts the press reads
         assessment,
         floor=annotation_store.direction_floor(entry, row),
         transcript_bytes=stamp[2] if stamp else None,

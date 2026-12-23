@@ -19,8 +19,8 @@ from compass_runtime import (
     drift_steps,
     drift_view,
     events,
+    focused_context,
     focused_reading,
-    http_api,
     levels,
     live_lease,
     observation,
@@ -215,11 +215,11 @@ class PaseoTest(RuntimeTestCase):
             )
         )
         self.record = self.enterContext(
-            mock.patch.object(http_api, "_record_page", side_effect=self.page)
+            mock.patch.object(focused_context, "_record_page", side_effect=self.page)
         )
         self.enterContext(mock.patch.object(observer, "resolve_transcript", return_value=None))
         self.enterContext(
-            mock.patch.object(http_api, "_live_leases")
+            mock.patch.object(focused_context, "_live_leases")
         ).return_value.state.return_value = {"on": True}
         self.stored_work = self.enterContext(
             mock.patch.object(
@@ -388,7 +388,7 @@ class PaseoTest(RuntimeTestCase):
                 "fallback": "high",
                 "fallback_reasons": ["failed-check"],
             }
-            with mock.patch.object(http_api, "_live_leases") as leases:
+            with mock.patch.object(focused_context, "_live_leases") as leases:
                 leases.return_value.state.return_value = {"on": True, "level": monitor}
                 self.app.state.drift_view_cache.clear()
                 body = self.get(PANEL + SHORT)[1]
@@ -414,7 +414,7 @@ class PaseoTest(RuntimeTestCase):
         paused = {"reason": "model-calls-paused"}
         capped = {"reason": "daily-cap", "retry_at": 2000}
         for monitor in (None, {"level": "high", "floor_applied": False}):
-            with mock.patch.object(http_api, "_live_leases") as leases:
+            with mock.patch.object(focused_context, "_live_leases") as leases:
                 leases.return_value.state.return_value = {"on": bool(monitor), "level": monitor}
                 for provider, policy, eligibility, kind, sentence in (
                     (None, paused, held, None, words["noReader"]["sentence"]),
@@ -520,7 +520,7 @@ class PaseoTest(RuntimeTestCase):
                 "floor_applied": card == "fallback",
                 "fallback_reasons": ["reading-malformed"],
             }
-            with mock.patch.object(http_api, "_live_leases") as leases:
+            with mock.patch.object(focused_context, "_live_leases") as leases:
                 leases.return_value.state.return_value = {"on": card != "stored", "level": monitor}
                 for until, gate in (
                     (999, "passed"),
@@ -3155,7 +3155,7 @@ class PaseoTranscriptTest(LeaseRoute):
                 return {"state": "ok", "entries": []}
 
             with mock.patch.object(
-                http_api, "_record_page", side_effect=replace_during_read
+                focused_context, "_record_page", side_effect=replace_during_read
             ) as record:
                 self.assertEqual(refused, self.call(port, "GET", PANEL + SID))
                 record.assert_called_once()
@@ -3217,7 +3217,9 @@ class PaseoTranscriptTest(LeaseRoute):
             if replacement != path:
                 replacement.replace(path)
             with mock.patch.object(
-                http_api, "assemble_project_drift", wraps=http_api.assemble_project_drift
+                focused_context,
+                "assemble_project_drift",
+                wraps=focused_context.assemble_project_drift,
             ) as assemble:
                 status, answer = self.call(port, "GET", url)
                 self.assertEqual((409, "changed"), (status, answer.get("reason")))
@@ -3585,12 +3587,12 @@ class PanelKeepTest(_CodexPanel):
             self.assertIn("keep_goal", panel)
             messages = panel["keep_goal"]["messages"]
             self.assertEqual(["Check the build as well."], [m["text"] for m in messages])
-            read = http_api._record_page
+            read = focused_context._record_page
 
             def stale(*args: Any, **kwargs: Any) -> dict[str, Any]:
                 return read(*args, **kwargs) | {"hold_version": codex_holds.version(())}
 
-            with mock.patch.object(http_api, "_record_page", side_effect=stale):
+            with mock.patch.object(focused_context, "_record_page", side_effect=stale):
                 self.assertNotIn("keep_goal", self.call(port, "GET", url)[1])
 
         rollout.rows.append(rollout.rows[-2])
@@ -4619,7 +4621,7 @@ class SettledCheckTest(_CodexPanel):
         (row,) = self.call(port, "GET", "/api/data")[1]["sessions"]
         stop = reading.observed_stop(row)
         assert stop is not None, row
-        facts = http_api._facts_of(http_api._session_context(app, dict(row)))
+        facts = focused_context._facts_of(focused_context._session_context(app, dict(row)))
         self.assertEqual(
             "stored",
             annotation_store.annotate(
@@ -4672,12 +4674,12 @@ class SettledCheckTest(_CodexPanel):
             self.assertIsNotNone(panel.get("keep_goal"))
             keep = panel["keep_goal"]
             self.assertEqual(["Check the build as well."], [m["text"] for m in keep["messages"]])
-            read = http_api._record_page
+            read = focused_context._record_page
 
             def unverified(*args: Any, **kwargs: Any) -> dict[str, Any]:
                 return read(*args, **kwargs) | {"hold_version": None}
 
-            with mock.patch.object(http_api, "_record_page", side_effect=unverified):
+            with mock.patch.object(focused_context, "_record_page", side_effect=unverified):
                 self.assertNotIn("keep_goal", self.call(port, "GET", url)[1])
             with mock.patch.object(codex_holds, "before_save", return_value=None):
                 self.assertFalse(
@@ -4765,7 +4767,7 @@ class SettledCheckTest(_CodexPanel):
             app.snapshot.clear()
             app.state.drift_view_cache.clear()
             (row,) = self.call(port, "GET", "/api/data")[1]["sessions"]
-            facts = http_api._facts_of(http_api._session_context(app, dict(row)))
+            facts = focused_context._facts_of(focused_context._session_context(app, dict(row)))
             panel = self.call(port, "GET", f"/api/paseo/session?harness=codex&sid={FULL}")[1]
         answers = sorted(
             (fact["at"], fact["summary"]) for fact in facts if fact["type"] == "result"

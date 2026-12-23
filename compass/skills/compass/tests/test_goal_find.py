@@ -28,6 +28,7 @@ from urllib.parse import urlencode
 
 from compass_runtime import (
     aggregate,
+    focused_context,
     goal_find,
     http_api,
     live_monitor,
@@ -414,8 +415,8 @@ class FindGoalRouteTest(unittest.TestCase):
                 lambda name, **_: f"/usr/local/bin/{name}" if name == "claude" else None,
             ),
             mock.patch.object(runtime_reading_route, "destination", lambda *_a, **_k: ""),
-            mock.patch.object(http_api, "_prompt_facts", lambda *_a, **_k: sent),
-            mock.patch.object(http_api, "_session_context", lambda *_a, **_k: {}),
+            mock.patch.object(focused_context, "_prompt_facts", lambda *_a, **_k: sent),
+            mock.patch.object(focused_context, "_session_context", lambda *_a, **_k: {}),
         ):
             yield calls
 
@@ -717,7 +718,7 @@ class FindGoalRouteTest(unittest.TestCase):
     def test_a_reader_who_resumes_during_prompt_collection_must_press_find_again(self) -> None:
         config, state = self._runtime()
         with self._model() as calls, self._serving(self._app(config, state)) as port:
-            with self._pause_at(port, http_api, "_prompt_facts", resume=True) as pool:
+            with self._pause_at(port, focused_context, "_prompt_facts", resume=True) as pool:
                 pending = pool.submit(self._post, port, self._press())
             self._assert_stopped(pending.result())
             self.assertEqual((0, 0), (len(calls), self._used(config)))

@@ -17,7 +17,7 @@ from compass_runtime import annotations as annotation_store
 from compass_runtime import (
     ci_read,
     drift_view,
-    http_api,
+    focused_context,
     levels,
     observer,
     reading,
@@ -708,8 +708,8 @@ class CompleteReadingSourceTest(CompleteReadingSourceFixture):
         row["project"] = "sample"
         payload = {**inputs, "sessions": [row]}
         with (
-            mock.patch.object(http_api, "_record_page", return_value={}),
-            mock.patch.object(http_api, "_remember_progress"),
+            mock.patch.object(focused_context, "_record_page", return_value={}),
+            mock.patch.object(focused_context, "_remember_progress"),
             mock.patch.object(observer, "resolve_transcript", return_value=str(path)),
             mock.patch.object(
                 observer,
@@ -719,7 +719,7 @@ class CompleteReadingSourceTest(CompleteReadingSourceFixture):
         ):
 
             def replay() -> Any:
-                return http_api._with_drift_view(
+                return focused_context._with_drift_view(
                     app, semantic, payload, (harness, "sample"), "sample", b"key"
                 )
 

@@ -16,6 +16,7 @@ from unittest import mock
 
 from compass_runtime import (
     aggregate,
+    focused_context,
     http_api,
     levels,
     project_context,
@@ -356,7 +357,7 @@ class AListedDirectionReachesItsSource(_ClaudeSession):
         fact.pop("reader_words", None)
         app = SimpleNamespace(config=self.config, state=self.state)
         context = {"semantic": {"facts": [fact]}}
-        got = http_api._with_prompt_choices(
+        got = focused_context._with_prompt_choices(
             app,
             context,
             [{"harness": "claude", "sid": SHORT, "project": "billing"}],
@@ -372,7 +373,7 @@ class AListedDirectionReachesItsSource(_ClaudeSession):
         fact["fact_id"] = "fact:child"
         fact["source_session"] = {"harness": "claude", "sid": "other"}
         app = SimpleNamespace(config=self.config, state=self.state)
-        got = http_api._with_prompt_choices(
+        got = focused_context._with_prompt_choices(
             app,
             {"semantic": {"facts": [fact]}},
             [{"harness": "claude", "sid": SHORT, "project": "billing"}],
@@ -431,7 +432,7 @@ class AListedDirectionReachesItsSource(_ClaudeSession):
         self.session.rows.append(altered)
         self.session.save(self.path)
         app = SimpleNamespace(config=self.config, state=self.state)
-        choices = http_api._prompt_facts(app, _row(), [fact])
+        choices = focused_context._prompt_facts(app, _row(), [fact])
         self.assertFalse(
             any(
                 choice["fact_id"] == fact["fact_id"]
@@ -467,7 +468,7 @@ class AListedDirectionReachesItsSource(_ClaudeSession):
         with mock.patch(
             "compass_runtime.record_pages.runtime_io.open_harness", side_effect=PermissionError
         ):
-            restored = http_api._prompt_facts(app, _row(), [fact])
+            restored = focused_context._prompt_facts(app, _row(), [fact])
             self.assertEqual([], annotation_store.prompt_choices(_row(), restored, 240))
 
     def test_a_command_cut_before_folding_stays_an_excerpt_in_every_choice(self) -> None:
@@ -482,7 +483,7 @@ class AListedDirectionReachesItsSource(_ClaudeSession):
         )
         app = SimpleNamespace(config=self.config, state=self.state)
         choices = annotation_store.prompt_choices(
-            _row(), http_api._prompt_facts(app, _row(), [fact]), 240
+            _row(), focused_context._prompt_facts(app, _row(), [fact]), 240
         )
         raw = project_context.direction_text(
             self.config, self.state, "claude", SHORT, str(fact["fact_id"])
@@ -526,7 +527,7 @@ class AListedDirectionReachesItsSource(_ClaudeSession):
             self.assertEqual(cap, len(source))
             app = SimpleNamespace(config=config, state=self.state)
             choices = annotation_store.prompt_choices(
-                _row(), http_api._prompt_facts(app, _row(), [fact]), 240
+                _row(), focused_context._prompt_facts(app, _row(), [fact]), 240
             )
         self.assertFalse(any(choice["fact_id"] == fact["fact_id"] for choice in choices))
 

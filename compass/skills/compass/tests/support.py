@@ -37,6 +37,7 @@ from compass_runtime import (
     claude_settings,
     cli,
     diagnostics,
+    focused_context,
     http_api,
     notifications,
     observer,
@@ -386,12 +387,12 @@ def captured_evidence(application: Any, harness: str, sid: str, assessment: Any)
     ]
     transcript = observer.resolve_transcript(application.config, application.state, harness, sid)
     stamp = project_context.transcript_stamp(transcript or "")
-    context = http_api._session_context(application, row)
+    context = focused_context._session_context(application, row)
     entry = annotation_store.find(annotation_store.load(application.config), harness, sid)
     history = context["semantic"].get("history") or {}
     return reading_evidence.capture(
         row,
-        http_api._facts_of(context),
+        focused_context._facts_of(context),
         assessment,
         floor=annotation_store.direction_floor(entry, row),
         transcript_bytes=stamp[2] if stamp else None,

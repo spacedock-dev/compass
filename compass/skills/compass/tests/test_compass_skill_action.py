@@ -37,7 +37,7 @@ from compass_runtime import (
     compass_turns,
     correction,
     departures,
-    http_api,
+    focused_context,
     levels,
     live_estimate,
     live_monitor,
@@ -351,7 +351,9 @@ class _Case(unittest.TestCase):
     def read_facts(self) -> list[dict[str, Any]]:
         """The facts a reading and the Live monitor read, the way `/api/reading` gets them."""
         self.save()
-        return http_api._facts_of(http_api._session_context(self.application(), _row()))
+        return focused_context._facts_of(
+            focused_context._session_context(self.application(), _row())
+        )
 
     def page(self) -> session_source.SourcePage:
         return session_source.read(self.config, self.save(), "claude", SHORT)

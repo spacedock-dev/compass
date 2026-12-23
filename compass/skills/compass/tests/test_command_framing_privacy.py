@@ -13,6 +13,7 @@ from unittest import mock
 from compass_runtime import annotations as annotation_store
 from compass_runtime import (
     copied_corrections,
+    focused_context,
     http_api,
     observer,
     project_context,
@@ -389,7 +390,9 @@ class RestoredCommandsKeepTheirOriginalFraming(window_cases.ThePressRecoversOnly
                 )
                 with (
                     mock.patch.object(
-                        http_api, "_session_context", return_value={"semantic": {"facts": facts}}
+                        focused_context,
+                        "_session_context",
+                        return_value={"semantic": {"facts": facts}},
                     ),
                     mock.patch.object(observer, "resolve_transcript", return_value=str(self.path)),
                 ):

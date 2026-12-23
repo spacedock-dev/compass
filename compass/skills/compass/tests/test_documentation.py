@@ -3992,7 +3992,11 @@ class FocusCommandContractDocumentationTest(unittest.TestCase):
         routes = len(re.findall(r'"(/api/[a-z/-]+)":', table)) + int(
             'path.startswith("/api/events/")' in do_post
         )
-        gated = len(re.findall(r"\bcoordinator\.(?:focus_)?authorized\(", source))
+        # A gate asked for from the focused assembly is a gate all the same.
+        focused = (SERVER_PATH.parent / "compass_runtime" / "focused_context.py").read_text(
+            encoding="utf-8"
+        )
+        gated = len(re.findall(r"\bcoordinator\.(?:focus_)?authorized\(", source + focused))
         self.assertEqual(25, routes)
         self.assertEqual(2, gated)
         self.assertIn("Writing is the twenty-five POST routes", self.KEPT_FLAT)
@@ -4043,6 +4047,11 @@ class FocusCommandContractDocumentationTest(unittest.TestCase):
             encoding="utf-8"
         )
         methods = handler_methods(source)
+        # The focused assembly is handed no response to compose, so the inventory below is whole.
+        focused = (SERVER_PATH.parent / "compass_runtime" / "focused_context.py").read_text(
+            encoding="utf-8"
+        )
+        self.assertNotIn("send_response(", focused)
         # Header values are exercised over HTTP in test_http_api. This inventory
         # keeps the documented exceptions tied to every independent header writer.
         csp = '"Content-Security-Policy"'
