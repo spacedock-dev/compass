@@ -272,7 +272,6 @@ def read_module(name: str, path: str, source: bytes) -> Module:
     module = Module(name, path, name if is_package else name.rpartition(".")[0])
     statements = list(leaves(tree.body))
     defined = {found for statement, _ in statements for found in bound_names(statement.node)}
-    defined.discard("__all__")
     for node in tree.body:
         own = list(leaves([node]))
         binds = any(
@@ -294,7 +293,7 @@ def read_module(name: str, path: str, source: bytes) -> Module:
 
 
 def scope_names(body: Iterable[ast.AST]) -> tuple[set[str], set[str]]:
-    """The names a function or class body binds for itself, and those it declares global."""
+    """The names a function or class body binds, and those it declares global instead."""
     names: set[str] = set()
     declared: set[str] = set()
     pending = list(body)
@@ -322,7 +321,7 @@ def scope_names(body: Iterable[ast.AST]) -> tuple[set[str], set[str]]:
             case ast.MatchMapping() if node.rest:
                 names.add(node.rest)
         pending.extend(ast.iter_child_nodes(node))
-    return names - declared, declared
+    return names, declared
 
 
 @dataclass(frozen=True)

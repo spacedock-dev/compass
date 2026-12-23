@@ -563,6 +563,17 @@ class ScopeTest(unittest.TestCase):
         code, output = self.moved_apart(caller)
         self.assertEqual(1, code, output)
 
+    def test_a_reader_sees_a_global_declared_past_an_outer_local_read_as_the_modules(
+        self,
+    ) -> None:
+        caller = (
+            "def caller():\n    shared = 1\n\n    def inner():\n        global shared\n"
+            "        return shared\n\n    return inner, shared\n"
+        )
+        code, output = self.moved_apart(caller)
+        self.assertEqual(1, code, output)
+        self.assertIn("`shared` now means nothing", section(output, "Changed"))
+
     def test_a_reader_sees_every_outside_position_of_a_definition_checked(self) -> None:
         positions = {
             "a decorator": "@shared\ndef caller():\n    pass\n",
@@ -607,6 +618,25 @@ class ConditionTest(unittest.TestCase):
                 code, output = repo.check()
                 self.assertEqual(0, code, output)
                 repo.write({"lexer.py": "X = 1\n"})
+                code, output = repo.check()
+                self.assertEqual(1, code, output)
+                self.assertIn("X:", section(output, "Changed"))
+
+    def test_a_reader_sees_a_definition_that_changed_branch_fail(self) -> None:
+        into_first_branch = {
+            "else": "if FLAG:\n    X = 1\nelse:\n    pass\n",
+            "try else": "try:\n    X = 1\nexcept OSError:\n    pass\nelse:\n    pass\n",
+            "finally": "try:\n    X = 1\nfinally:\n    pass\n",
+            "for else": "for item in ITEMS:\n    X = 1\nelse:\n    pass\n",
+            "while else": "while FLAG:\n    X = 1\nelse:\n    pass\n",
+        }
+        cases = {block: (self.BLOCKS[block], after) for block, after in into_first_branch.items()}
+        cases["another context"] = (self.BLOCKS["with"], "with OTHER:\n    X = 1\n")
+        cases["no guard"] = (self.BLOCKS["guard"], self.BLOCKS["match"])
+        for name, (before, after) in cases.items():
+            with self.subTest(move=name):
+                repo = Repository(self, {"records.py": before})
+                repo.write({"records.py": "", "lexer.py": after})
                 code, output = repo.check()
                 self.assertEqual(1, code, output)
                 self.assertIn("X:", section(output, "Changed"))
@@ -945,6 +975,27 @@ class ResolutionTest(unittest.TestCase):
         self.assertEqual(0, code, output)
         self.assertIn("f: inner.deep.CAP -> deep.CAP", section(output, "Requalified"))
 
+    def test_a_reader_sees_a_body_moved_into_a_package_resolve_from_the_package(self) -> None:
+        body = "def f():\n    from .config import CAP\n\n    return CAP\n"
+        code, output = self.moved(
+            {"records.py": body, "config.py": "CAP = 1\n"},
+            {"inner/__init__.py": body.replace(".config", "..config")},
+        )
+        self.assertEqual(0, code, output)
+        self.assertIn("moved, requalified: 1", output)
+
+    def test_a_reader_sees_a_line_that_rebinds_a_name_to_another_as_a_change(self) -> None:
+        code, output = self.moved(
+            {"records.py": "CAP = 1\n"},
+            {
+                "records.py": "from . import lexer\n\nCAP = lexer.OTHER\n",
+                "lexer.py": "OTHER = 2\n",
+            },
+        )
+        self.assertEqual(1, code, output)
+        self.assertIn("\nchanged: 1\n", output)
+        self.assertIn("\nleftover re-exports: 0\n", output)
+
     def test_a_reader_sees_a_module_imported_under_another_name(self) -> None:
         code, output = self.moved(
             {
@@ -1131,7 +1182,7 @@ class ResolutionTest(unittest.TestCase):
         )
         code, output = repo.check()
         self.assertEqual(1, code, output)
-        self.assertIn("changed: 0", output)
+        self.assertIn("\nchanged: 0\n", output)
         self.assertIn("leftover re-exports: 1", output)
 
     def test_a_reader_sees_a_forwarding_line_that_is_then_changed_kept_as_a_definition(
