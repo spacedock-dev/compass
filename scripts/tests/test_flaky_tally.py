@@ -291,6 +291,26 @@ class TallyTest(unittest.TestCase):
         self.assertEqual(1, code)
         self.assertIn("authentication required", err.getvalue())
 
+    def test_a_run_gh_cannot_give_whole_is_read_from_the_jobs_that_ran(self) -> None:
+        refusals = ("log not found: 2", "too many API requests needed to fetch logs; try narrowing")
+        for refusal in refusals:
+            with self.subTest(refusal=refusal):
+                self._reads_by_job(refusal)
+
+    def _reads_by_job(self, refusal: str) -> None:
+        def answer(args: list[str]) -> str:
+            if "--json" in args:
+                jobs = [(1, "success"), (2, "cancelled"), (3, "failure")]
+                return json.dumps(
+                    {"jobs": [{"databaseId": n, "conclusion": end} for n, end in jobs]}
+                )
+            if "--job" in args:
+                return f"job {args[args.index('--job') + 1]}\n"
+            raise flaky_tally.GhError(refusal)
+
+        self.assertEqual("job 1\njob 3\n", flaky_tally.read_log(answer, 9, 1, "--log", None))
+        self.assertEqual("job 3\n", flaky_tally.read_log(answer, 9, 1, "--log-failed", None))
+
     def _flaky_gh(self, failures: list[str]) -> tuple[FakeGh, list[float]]:
         """A gh whose first calls fail with the given messages, then answer from the fixtures."""
         inner = FakeGh()

@@ -342,6 +342,17 @@ class ReviewerTest(TempDirTest):
         self.assertEqual(records["x:wild"], {"caught": 0, "missed": 0})
 
 
+class HandBackTest(TempDirTest):
+    def test_a_review_with_its_verdict_recorded_is_not_waiting_to_be_read(self) -> None:
+        ended = {"state": "exited"}
+        jobs = {
+            "arb": {**ended, "kind": "arbiter"},
+            "build": {**ended, "kind": "build"},
+            "read": {**lens("g1", "m", "GO"), **ended},
+        }
+        self.assertEqual(checkpoint.unread_handbacks({"jobs": jobs}), ["arb", "build"])
+
+
 class FinishTest(TempDirTest):
     def test_a_run_is_not_finished_until_nothing_is_left(self) -> None:
         run_dir = approved_run(self.root, {"g1": [1], "g2": [2]})

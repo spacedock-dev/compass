@@ -28,7 +28,8 @@ Recheck packet impact on each fix before pushing.
 
 ## Arbitrate
 
-Read every lens report yourself. Then:
+Read every lens report yourself. A lens or fix that ended without its report leaves the review open:
+rerun its probes on the final head, and have someone who did not write the last commits read them.
 
 - A blocking finding is reproduced before it buys a fix round: an arbiter job
   ([template](../templates/arbiter.md), `dispatch.py launch --kind arbiter --group <g> --label arb-<g>

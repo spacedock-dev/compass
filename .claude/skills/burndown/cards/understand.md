@@ -3,8 +3,7 @@
 ## Prerequisites
 
 Before the first group: `gh stack --version` is 0.3.0 or later, the same in every worktree, and
-browser automation is available for the walks. When a capability an operation needs is missing,
-stop before that operation; a walk that cannot run is reported by name, never skipped silently.
+browser automation is available for the walks. Report a walk that cannot run by name.
 
 ## Deep dive
 
@@ -39,13 +38,12 @@ instruction and part of the plan.
 - Read the files the section names before any markup and before the Mode 1 walk. Run its dated
   staleness check rather than trusting the paths.
 - Hand the fenced prompt verbatim to whoever writes the code, yourself included.
-- The section's own precedence rule governs. Do not invent one.
+- The section's own precedence rule governs.
 - A difference between today's surface and the design is the work, not a defect to file; tell
-  Mode 1 so. Something the design does not address is still a defect.
+  Mode 1 so.
 - A design defect the issue does not take up is filed. An issue with no reference has none: never
   borrow a sibling's. A section missing its file list, precedence rule or staleness check is
   incomplete: name the gap and hand it back.
-- A refused design read after approval is a stop.
 - `visual-review-and-fix` is never handed the reference: carry the design's copy and states into the
   Mode 2 walk yourself. A string the design specifies and the build paraphrases is a finding.
 
@@ -57,6 +55,6 @@ instruction and part of the plan.
   words with the ruling. Record the ruling with `run_state.py ruling <run-dir> "<text>" --issue <issue>`.
 - **Research issue** (it finds something out and names no change). Dispatch the research at the build
   stage's setting, verify its main claim yourself, and close it on a findings comment whose receipt
-  says there was no PR. File what the findings call for as new issues.
+  says there was no PR. What the findings call for goes to the owner as proposed issues.
 
 Then `run_state.py set <run-dir> groups.<g>.stage BUILD`.

@@ -94,6 +94,18 @@ def pending(state: dict[str, Any], now: float | None) -> list[str]:
     return [k for k in keys if not guards.superseded(state, k)]
 
 
+def unread_handbacks(state: dict[str, Any]) -> list[str]:
+    """Ended jobs nobody has read: a review until its verdict is recorded, others until checked."""
+    return [
+        job_id
+        for job_id, job in sorted(state.get("jobs", {}).items())
+        if job.get("state") == "exited"
+        and not job.get("handback_checked")
+        and not job.get("verdict")
+        and job.get("reason") != "stopped"
+    ]
+
+
 def scope_alarm(state: dict[str, Any]) -> list[dict[str, Any]]:
     """Alarm once per scope point when filing into scope outpaces closing over the window."""
     history = state.get("scope", {}).get("history", [])
@@ -190,11 +202,7 @@ def status_text(state: dict[str, Any], run_dir: Path, now: float) -> str:
             f"Machine: free {last.get('free_pct')}%, swap {last.get('swap_used_mb')} MB, "
             f"load {last.get('load1')} on {last.get('cores')} cores"
         )
-    waiting = [
-        j
-        for j, job in jobs.items()
-        if job.get("state") == "exited" and not job.get("handback_checked")
-    ]
+    waiting = unread_handbacks(state)
     lines.append(f"Waiting on the coordinator (unread hand-backs): {', '.join(waiting) or 'none'}")
     ready = [
         n

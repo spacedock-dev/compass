@@ -312,8 +312,8 @@ claude plugin validate ./compass --strict
 agy plugin validate ./compass
 ```
 
-<!-- Reconciled 760a99f3a..ec1476f22 across saved notes and Codex session verification,
-     Pause all AI use stopping pending launches, credential spellings and diagnose labels,
-     closed pull requests and CI reads in Steer back and progress checks, OpenCode sessions,
-     the Droid marketplace, Paseo progress checks, study approval tooling and burndown tooling. -->
-<!-- docs-synced-through: ec1476f22 (2026-12-20) -->
+<!-- Reconciled ec1476f22..26a58398e across the credential redaction engine moving out of
+     `records.py` into the `redaction` package, new masking rules for commands, headers, flags,
+     cookies, project labels and unmatched session selectors, masking on more routes, the macOS
+     runner-shortage warning without a retry, and burndown tooling. -->
+<!-- docs-synced-through: 26a58398e (2026-12-23) -->

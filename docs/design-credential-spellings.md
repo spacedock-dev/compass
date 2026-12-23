@@ -20,7 +20,7 @@ offsets. The original admission rules below remain independent.
 | Kelvin sign, U+212A | `k` |
 
 `(?i:...)` in a pattern already matches these four. Lowercasing a string does not: it handles the
-Kelvin sign and misses the other three. `records._credential_name_lower` applies all four before a
+Kelvin sign and misses the other three. `redaction.headers._credential_name_lower` applies all four before a
 comparison, and a pattern that names letters must use `(?i:[a-z]...)` and never a bare `[A-Za-z]`.
 
 ## Where it applies

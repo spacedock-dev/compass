@@ -25,6 +25,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / ".claude/skills/bur
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import bdlib
+import checkpoint
 import dispatch
 import run_state
 import supervise
@@ -345,7 +346,9 @@ class LaunchFixture(TempDirTest):
 
 class LaunchTest(LaunchFixture):
     def test_a_job_runs_capped_with_its_prompt_on_stdin_and_leaves_an_exit_record(self) -> None:
-        job = dispatch.launch(self.run_dir, self.args("echo", "cat"), PROFILE)
+        # `cat` alone can end before `ps` reads its start time, which then has none to give.
+        args = self.args("echo", "sh", "-c", "cat; sleep 2")
+        job = dispatch.launch(self.run_dir, args, PROFILE)
         record = wait_for(Path(job["exit_file"]))
         self.assertEqual(record["status"], 0)
         self.assertEqual(record["reason"], "exit")
@@ -594,7 +597,7 @@ class StopAndRelaunchTest(LaunchFixture):
             run_state.watch(self.run_dir, "test", max_seconds=0, poll=0)
         self.assertIn("stopped", watched.getvalue())
         self.assertIn("cause F refuted on the board", watched.getvalue())
-        self.assertNotIn("build-g1", run_state.unread_handbacks(bdlib.read_state(self.run_dir)))
+        self.assertNotIn("build-g1", checkpoint.unread_handbacks(bdlib.read_state(self.run_dir)))
 
     def test_stop_needs_a_reason_and_a_running_job(self) -> None:
         job = dispatch.launch(self.run_dir, self.args("done", "true"), PROFILE)

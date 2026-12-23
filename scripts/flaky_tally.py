@@ -293,6 +293,30 @@ def _repo(repo: str | None) -> list[str]:
     return ["--repo", repo] if repo else []
 
 
+# A job cancelled before it got a runner has no log, and `gh` then refuses the whole run's log. It
+# also refuses a run with many jobs it can only fetch one at a time.
+BY_JOB = re.compile(r"^(?:log not found: \d+$|too many API requests needed to fetch logs)")
+
+
+def read_log(gh: Gh, run: int, attempt: int, flag: str, repo: str | None) -> str:
+    """One attempt's log, read job by job when `gh` cannot give it whole."""
+    view = ["run", "view", str(run)]
+    if flag == "--log-failed":
+        view += ["--attempt", str(attempt)]
+    try:
+        return gh([*view, flag, *_repo(repo)])
+    except GhError as error:
+        if not BY_JOB.match(str(error)):
+            raise
+    jobs = json.loads(gh([*view, "--json", "jobs", *_repo(repo)]))["jobs"]
+    ran = {"--log": ("success", "failure"), "--log-failed": ("failure",)}[flag]
+    return "".join(
+        gh(["run", "view", "--job", str(job["databaseId"]), flag, *_repo(repo)])
+        for job in jobs
+        if job["conclusion"] in ran
+    )
+
+
 def tally(
     gh: Gh, since: str, limit: int, repo: str | None, workers: int = 8
 ) -> tuple[list[Sighting], int]:
@@ -304,15 +328,12 @@ def tally(
 
     def read(item: tuple[Run, int, str]) -> set[Sighting]:
         run, attempt, kind = item
-        if kind == "retry":
-            args = ["run", "view", str(run.id), "--log"]
-        else:
-            args = ["run", "view", str(run.id), "--attempt", str(attempt), "--log-failed"]
+        text = read_log(gh, run.id, attempt, "--log" if kind == "retry" else "--log-failed", repo)
         # A retry line counts from either read. A FAIL line counts only from a candidate attempt,
         # because a failure on code that never passed is not evidence of a flake.
         return {
             Sighting(test, found, run.id, attempt, job, run.event, run.date)
-            for found, job, test in parse_log(gh(args + _repo(repo)))
+            for found, job, test in parse_log(text)
             if found in {kind, "retry"}
         }
 

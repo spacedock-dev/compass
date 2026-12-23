@@ -3,18 +3,21 @@
 ## After each landing
 
 Only once the merge is on `origin/main`, reconcile each finished issue in dependency order with the
-adapter's **Reconcile** section, and read every write back. A partly delivered issue stays open.
-Reconcile a slice that landed together in one pass.
+adapter's **Reconcile** section, and read every write back. Compare each case the issue names with the
+hand-back's `Not fixed` list: an undelivered case keeps the issue open, or moves to a linked issue on
+the owner's yes.
 
 Then:
 
-1. Scope counts itself from the groups. Name an issue a group only part finished:
+1. Read the push run on `main` for the merge. A failed test stops the next landing. A leg that got no
+   runner is not a pass: name it until a later run passes it.
+2. Scope counts itself from the groups. Name an issue a group only part finished:
    `run_state.py group <run-dir> <g> partial=12`. On `scope_alarm` tell the owner the numbers.
-2. Tear down what the landing finished with `wt.py remove` (it refuses unsafe removals). Keep a
+3. Tear down what the landing finished with `wt.py remove` (it refuses unsafe removals). Keep a
    stack's worktree until the whole stack merges.
-3. Refetch the scope (issues move outside the session) and recompute the plan.
-4. `run_state.py set <run-dir> groups.<g>.stage RECONCILED` for each group reconciled.
-5. Read `checkpoint.py status`: what can start now, what waits, what collides. When a landings (every
+4. Refetch the scope (issues move outside the session) and recompute the plan.
+5. `run_state.py set <run-dir> groups.<g>.stage RECONCILED` for each group reconciled.
+6. Read `checkpoint.py status`: what can start now, what waits, what collides. When a landings (every
    third, and builds wait for its answer), midpoint or event checkpoint is due,
    `checkpoint.py render <run-dir> <kind> --reason …` and give the file to a
    fresh subagent. Apply its apply-now items; record its skill changes with `checkpoint.py propose`.
@@ -37,9 +40,8 @@ An owner-gated one goes to the owner, not walked.
 
 Delegated real-session verification gets the [verify task](../templates/verify.md).
 
-The final check on real sessions confirms what the group replays showed: before the stage, replay
-`origin/main` against the last group's baseline yourself and give the verify task only its result
-without session content, then spend its few model calls on what a replay cannot show.
+Before the stage, replay `origin/main` against the last group's baseline yourself. Give the verify
+task its result without session content, and spend its model calls on what a replay cannot show.
 
 ## Finish
 
@@ -67,4 +69,4 @@ For a multi-issue scope, from `main`, run `sync-docs` once to advance `COMPATIBI
 5. `run_state.py finish <run-dir>` lists what is left. Never call the run finished, closed or burned
    down before it prints `finished`.
 6. Report: issues closed, PRs, what is still open and why, and each delegated job's CLI, model,
-   effort and wall clock (`status.html`). Say that delegated token spend is not on this meter.
+   effort and wall clock (`status.html`).
