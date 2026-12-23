@@ -728,6 +728,9 @@ request.
 The ruling also covers the redaction engine, which left `records.py` earlier (#1891). `records.py`
 still re-exports the names its callers used, and #1902 moves those callers and removes them.
 
+Prove a split with `python3 scripts/check_module_split.py --base <commit before it> <module>...`:
+it fails on a definition that changed, went missing, was duplicated or is new, and on a re-export.
+
 ### Hard line-count enforcement
 
 A numeric gate rewards artificial fragmentation and wrapper files. Responsibility and dependency
