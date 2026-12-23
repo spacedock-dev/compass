@@ -2232,6 +2232,10 @@ class RuntimeImportGraphTest(unittest.TestCase):
         # One focused session's context as the server assembles it. `http_api` and `cli` import
         # it, and it imports neither.
         "compass_runtime.focused_context": {
+            "compass_runtime.transcript_words",
+            "compass_runtime.press_checks",
+            "compass_runtime.message_events",
+            "compass_runtime.claude_checks",
             "compass_runtime.annotations",
             "compass_runtime.board_explanations",
             "compass_runtime.ci_read",
@@ -2971,12 +2975,13 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.session_source",
         },
         "compass_runtime.outline_streams": {
+            "compass_runtime.declared_scripts",
+            "compass_runtime.claude_checks",
             "compass_runtime.check_results",
             "compass_runtime.compass_turns",
             "compass_runtime.config",
             "compass_runtime.io",
             "compass_runtime.outline_scan",
-            "compass_runtime.project_context",
             "compass_runtime.record_pages",
             "compass_runtime.session_source",
         },
