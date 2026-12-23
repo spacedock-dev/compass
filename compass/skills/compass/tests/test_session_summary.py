@@ -12,7 +12,7 @@ import unittest
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from compass_runtime import session_source
+from compass_runtime import completion_claims, session_source
 from compass_runtime.config import build_runtime_config
 from compass_runtime.reading_policy import RefusedError
 
@@ -828,7 +828,7 @@ class SessionSummaryTest(unittest.TestCase):
             for kind in ("did", "failed", None):
                 text = f"Inspected the logs; {verb} the decoder is fixed"
                 with self.subTest(text=text, kind=kind):
-                    self.assertFalse(self.summary.completion_claim(text, kind=kind))
+                    self.assertFalse(completion_claims.completion_claim(text, kind=kind))
 
     def test_clipping_drops_new_postposed_attribution_and_activity_objects(self) -> None:
         for text, cap, title in [
@@ -1250,13 +1250,13 @@ class SessionSummaryTest(unittest.TestCase):
         ]
         for text in texts:
             with self.subTest(text=text):
-                self.assertIsNotNone(self.summary._COMPLETION.search(text))
+                self.assertIsNotNone(completion_claims._COMPLETION.search(text))
                 self.assert_completion_verdict(text, "kept", "did")
 
     def test_an_underscore_inside_a_name_still_makes_an_identifier(self) -> None:
         for text in ("Edited test_passes_when_ok", "Ran fix_parser_bug.py"):
             with self.subTest(text=text):
-                self.assertFalse(self.summary.completion_claim(text, kind="did"))
+                self.assertFalse(completion_claims.completion_claim(text, kind="did"))
 
     def test_clipping_rechecks_attribution_and_names_in_the_surviving_prefix(self) -> None:
         for condition, text, cap in [
@@ -2005,7 +2005,7 @@ class SummaryPromptTest(unittest.TestCase):
             ):
                 with self.subTest(verb=verb, result=result):
                     sentence = f"The agent {verb}{result}"
-                    self.assertTrue(self.summary.completion_claim(sentence, kind="did"))
+                    self.assertTrue(completion_claims.completion_claim(sentence, kind="did"))
 
     def test_both_prompts_name_every_completion_word_and_ask_for_attributed_outcomes(
         self,
@@ -2042,7 +2042,7 @@ class SummaryPromptTest(unittest.TestCase):
     def test_every_root_the_check_refuses_is_one_the_prompt_names(self) -> None:
         # The other direction of the stem test: a word added to the check alone would leave the
         # model untaught and its lines withheld.
-        body = self.summary._COMPLETION.pattern.split("(?:", 1)[1].rsplit(")(?!", 1)[0]
+        body = completion_claims._COMPLETION.pattern.split("(?:", 1)[1].rsplit(")(?!", 1)[0]
         roots = []
         depth = 0
         start = 0
@@ -2067,7 +2067,7 @@ class SummaryPromptTest(unittest.TestCase):
         # a word the check refuses but the prompt omits is the measured failure.
         for stem in self.COMPLETION_STEMS:
             with self.subTest(stem=stem):
-                self.assertTrue(self.summary.completion_claim(stem))
+                self.assertTrue(completion_claims.completion_claim(stem))
 
     def test_window_prompt_asks_for_headings_and_what_a_returning_reader_needs(self) -> None:
         text = self.instructions(self.window)
@@ -2109,7 +2109,9 @@ class SummaryPromptTest(unittest.TestCase):
             self.assertIn("15 words or fewer", text)
             self.assertIn('make the agent its subject: "The agent edited parser.py."', text)
         # The taught clause is one the check shows, and the speaker label the page once added is not taught.
-        self.assertFalse(self.summary.completion_claim("The agent edited parser.py.", kind="did"))
+        self.assertFalse(
+            completion_claims.completion_claim("The agent edited parser.py.", kind="did")
+        )
         for prompt in (self.window, self.lede):
             self.assertNotIn("Said:", self.instructions(prompt))
 
@@ -2136,16 +2138,16 @@ class SummaryPromptTest(unittest.TestCase):
             for text, taught in lines:
                 with self.subTest(text=text, lede=prompt is self.lede):
                     self.assertIn(taught, self.instructions(prompt))
-                    self.assertFalse(self.summary.completion_claim(text, kind="did"))
-                    self.assertFalse(self.summary.completion_claim(text))
+                    self.assertFalse(completion_claims.completion_claim(text, kind="did"))
+                    self.assertFalse(completion_claims.completion_claim(text))
         for text in titles:
             with self.subTest(title=text):
                 self.assertIn(f'"{text}"', self.window)
-                self.assertFalse(self.summary.completion_claim(text, title=True))
+                self.assertFalse(completion_claims.completion_claim(text, title=True))
         # The forms the title rule now names as ones to avoid, as the check withholds them.
         for text in ("Working on the parser", "Passing the intent prop"):
             with self.subTest(avoided=text):
-                self.assertTrue(self.summary.completion_claim(text, title=True))
+                self.assertTrue(completion_claims.completion_claim(text, title=True))
 
     def test_the_record_stays_delimited_as_data_after_the_rules(self) -> None:
         for prompt in (self.window, self.lede):

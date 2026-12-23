@@ -26,6 +26,7 @@ from compass_runtime import (
     diagnostics,
     git_status,
     live_estimate,
+    outline_scan,
     project_context,
     project_scripts,
     session_source,
@@ -114,7 +115,7 @@ class ADeclaredScriptReadsAsACheck(ProjectScriptTestCase):
                 claude_data, "head_start", side_effect=AssertionError("extra head read")
             ),
         ):
-            page, checkpoint = session_source._read_outline_parent(
+            page, checkpoint = outline_scan._read_outline_parent(
                 config,
                 str(self.path),
                 "claude",

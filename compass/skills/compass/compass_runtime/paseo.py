@@ -14,6 +14,7 @@ from . import (
     analyze_diagnostics,
     board_explanations,
     codex_holds,
+    drift_evidence,
     drift_steps,
     drift_view,
     levels,
@@ -129,7 +130,7 @@ def matches(app: Application, board: Row, pairs: list[Pair]) -> dict[Pair, Row |
     return result
 
 
-def citations(row: Row, view: Row, entries: list[drift_view.Entry]) -> list[Row]:
+def citations(row: Row, view: Row, entries: list[drift_evidence.Entry]) -> list[Row]:
     labels = {
         fact_id: number or None
         for section in ("lines", "priors")
@@ -137,7 +138,7 @@ def citations(row: Row, view: Row, entries: list[drift_view.Entry]) -> list[Row]
         for fact_id, number in zip(line["cites"], line["numbers"], strict=True)
     }
     assessment = row.get("annotation_assessment") or {}
-    entries.extend(drift_view.ci_entries(drift_view.reading_ci(assessment.get("ci"))))
+    entries.extend(drift_evidence.ci_entries(drift_evidence.reading_ci(assessment.get("ci"))))
     return [
         {
             "fact_id": fact.id,
@@ -327,7 +328,7 @@ def _boundary(
         or evidence["project"] != reading_evidence.project_digest(reading_evidence.project_key(row))
         or not page.get("reached_start")
         or page.get("bound")
-        or drift_view.source_state([], context, row) == "partial"
+        or drift_evidence.source_state([], context, row) == "partial"
         or scan.get("reads_from") is not None
         or scan.get("subagent_transcripts_unread")
     ):
@@ -435,7 +436,7 @@ def _entries_since(  # noqa: C901, PLR0912 - one bounded pass proves both answer
 
 
 def _timing_step(
-    session: Row, view: Row, analysis: Row, answer: str, entries: list[drift_view.Entry]
+    session: Row, view: Row, analysis: Row, answer: str, entries: list[drift_evidence.Entry]
 ) -> str | None:
     assessment = session.get("annotation_assessment") or {}
     scope = assessment.get("scope")
@@ -464,7 +465,7 @@ def _reading_step(  # noqa: PLR0911 - DriftLevelView orders the reasons for a mi
     view: Row,
     session: Row,
     has_lines: bool,
-    entries: list[drift_view.Entry],
+    entries: list[drift_evidence.Entry],
     answer: str,
     analysis: Row,
 ) -> str | None:
@@ -506,7 +507,7 @@ def _goal_step(name: str, *, has_lines: bool) -> str:
     return "runCheck" if name == "runCheckLine" and not has_lines else name
 
 
-def _early(view: Row, assessment: Row, coverage: Row, entries: list[drift_view.Entry]) -> bool:
+def _early(view: Row, assessment: Row, coverage: Row, entries: list[drift_evidence.Entry]) -> bool:
     # Match earlyReadingSeconds on the board. Only a complete tail can establish a short window.
     through = reading.valid_prompt_time(assessment.get("evidence_through"))
     if through is None or coverage.get("tail_truncated") is not False:
@@ -531,7 +532,7 @@ def _level_step(pill: Row, view: Row) -> str | None:
 def _next_step(
     row: Row,
     view: Row,
-    entries: list[drift_view.Entry],
+    entries: list[drift_evidence.Entry],
     answer: str,
     published: Row,
     *,
@@ -573,7 +574,7 @@ def _has_lines(row: Row) -> bool:
 
 
 def _unchecked_step(row: Row, view: Row, has_lines: bool) -> str:
-    if not drift_view.annotation_of(row):
+    if not drift_evidence.annotation_of(row):
         return drift_steps.ABSENCE["goal-state-unknown"]
     if row.get("annotation_reading_refused"):
         return drift_steps.ABSENCE["check-unreadable"]
@@ -735,7 +736,7 @@ def first_prompt_choice(app: Application, row: Row) -> annotation_store.PromptCh
 def _whole_draft(app: Application, session: Row, draft: Row) -> Row:
     """The draft as the panel offers it, with `cut` true unless its words are shown whole."""
     if draft["source"] == reading.SESSION_GOAL:
-        # The session goal carries its own excerpt flag (`drift_view._session_goal`).
+        # The session goal carries its own excerpt flag (`drift_evidence._session_goal`).
         return {**draft, "cut": draft.get("cut") is True}
     if draft["source"] != records.first_prompt_source(session):
         # A latest prompt is the row's own excerpt of it, which nothing here can show whole.
@@ -800,7 +801,7 @@ def _review_messages(
     app: Application,
     row: Row,
     transcript: row_progress.Transcript,
-    pending: list[drift_view.Entry],
+    pending: list[drift_evidence.Entry],
     floor: float,
     hold_version: str | None,
 ) -> list[Row] | None:
@@ -853,7 +854,7 @@ def _keep_goal(
     entry: annotation_store.Annotation,
     transcript: row_progress.Transcript,
     page: Row,
-    pending: list[drift_view.Entry],
+    pending: list[drift_evidence.Entry],
 ) -> Row | None:
     harness, sid = row_progress.identity(row)
     floor = annotation_store.direction_floor(entry, row)
@@ -932,7 +933,7 @@ def _panel_steps(
     board: Row,
     row: Row,
     view: Row,
-    entries: list[drift_view.Entry],
+    entries: list[drift_evidence.Entry],
     scan: Row,
     answer: str,
     check: Row,
@@ -945,7 +946,7 @@ def _panel_steps(
         selected = view.get("check_step")
         if not selected:
             parts = drift_view._Parts(  # noqa: SLF001 - reuse the board scan selector
-                True, drift_view.annotation_of(row), entries, None, False, row["harness"]
+                True, drift_evidence.annotation_of(row), entries, None, False, row["harness"]
             )
             selected = drift_view._check_step(  # noqa: SLF001
                 parts, row.get("annotation_assessment") or {}, scan
@@ -1031,9 +1032,9 @@ def panel(
         else None
     )
     view = _panel_view(context, session)
-    merged = drift_view.merged_facts(context.get("semantic") or {}, page.get("entries"))
-    entries = drift_view.work_entries(session, merged)
-    numbers = drift_view.entry_numbering(session, entries, inputs)
+    merged = drift_evidence.merged_facts(context.get("semantic") or {}, page.get("entries"))
+    entries = drift_evidence.work_entries(session, merged)
+    numbers = drift_evidence.entry_numbering(session, entries, inputs)
     job = board.get("reading_jobs", {}).get(f"{harness}:{sid}")
     available = readable and view.get("state") != "unavailable"
     route = board.get("reading_routes", {}).get(harness)
@@ -1075,7 +1076,7 @@ def panel(
         and f.get("source_session") == {"harness": harness, "sid": sid}
     }
     draft = (
-        drift_view.intent_draft(inputs, session, drift_view.annotation_of(session))
+        drift_evidence.intent_draft(inputs, session, drift_evidence.annotation_of(session))
         if readable
         else None
     )
@@ -1113,8 +1114,8 @@ def panel(
     history = _history(entry, row) if readable else None
     keep = None
     if available and entry and history is not None and transcript and view.get("unsettled"):
-        pending = drift_view.conflict_candidates(
-            drift_view.annotation_of(session), entries, session, draft
+        pending = drift_evidence.conflict_candidates(
+            drift_evidence.annotation_of(session), entries, session, draft
         )
         if len(pending) == view.get("unsettled_count"):
             keep = _keep_goal(app, row, entry, transcript, page, pending)
@@ -1177,7 +1178,7 @@ def _absence(row: Row, assessment: Row) -> str | None:
     if row.get("stored_progress") == row_progress.OUT_OF_DATE:
         return "work"
     withheld = row.get("annotation_not_accurate") or drift_view.latest_check_withheld(
-        drift_view.annotation_of(row)
+        drift_evidence.annotation_of(row)
     )
     return "withheld" if withheld else None
 

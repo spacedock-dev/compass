@@ -49,6 +49,11 @@ HOLD_SEC = 2 * WAIT_SEC
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
+# Loaded by name, as each test loads `session_source`. A static import would type every private
+# helper, and these tests narrow none of their optional results.
+outline_scan = importlib.import_module("compass_runtime.outline_scan")
+outline_streams = importlib.import_module("compass_runtime.outline_streams")
+
 
 class OutlineFactBoundsTest(unittest.TestCase):
     def setUp(self) -> None:
@@ -354,7 +359,7 @@ class SessionOutlineTest(unittest.TestCase):
                 mock.patch.object(
                     self.outline.observer, "resolve_transcript", return_value=str(self.path)
                 ),
-                mock.patch.object(self.source, "_outline_stamps", side_effect=error),
+                mock.patch.object(outline_streams, "_outline_stamps", side_effect=error),
             ):
                 answer, _ = self.outline.for_session_with_plan(
                     self.config, self.state, "claude", "root"
@@ -701,7 +706,7 @@ class SessionOutlineTest(unittest.TestCase):
         with (
             mock.patch.object(observer, "resolve_transcript", return_value=str(self.path)),
             mock.patch.object(
-                self.source, "_read_outline", wraps=self.source._read_outline
+                outline_streams, "_read_outline", wraps=outline_streams._read_outline
             ) as read,
         ):
             result, _plan = self.outline.for_session_with_plan(
@@ -733,7 +738,7 @@ class SessionOutlineTest(unittest.TestCase):
         with mock.patch.object(observer, "resolve_transcript", return_value=str(self.path)):
             first = self.outline.for_session(self.config, self.state, "claude", "root")
             with mock.patch.object(
-                self.source, "_read_outline", side_effect=AssertionError("cache must stat only")
+                outline_streams, "_read_outline", side_effect=AssertionError("cache must stat only")
             ):
                 self.assertIs(
                     first, self.outline.for_session(self.config, self.state, "claude", "root")
@@ -838,7 +843,7 @@ class SessionOutlineTest(unittest.TestCase):
                         handle.write(b"{}\n")
                 else:
                     with mock.patch.object(
-                        self.source, "_outline_reconcile", side_effect=ValueError(refusal)
+                        outline_streams, "_outline_reconcile", side_effect=ValueError(refusal)
                     ):
                         rejected = self.outline.for_session(self.config, state, "claude", "root")
                     replacement = path.with_suffix(".replacement")
@@ -969,7 +974,7 @@ class SessionOutlineTest(unittest.TestCase):
             mock.patch.object(observer, "resolve_transcript", return_value=str(self.path)),
             mock.patch.object(self.outline, "_FACT_LIMITS", self.outline._FactLimits(bytes=1)),
             mock.patch.object(
-                self.source, "_read_outline", wraps=self.source._read_outline
+                outline_streams, "_read_outline", wraps=outline_streams._read_outline
             ) as read,
         ):
             for _poll in range(3):
@@ -1000,7 +1005,7 @@ class SessionOutlineTest(unittest.TestCase):
                 self.assertIs(before, retained.extras.checkpoint)
                 self.assertIsNotNone(self.outline._measure_facts(retained, limits))
                 with mock.patch.object(
-                    self.source,
+                    outline_streams,
                     "_read_outline",
                     side_effect=AssertionError("unchanged refusal must not read"),
                 ):
@@ -1257,7 +1262,7 @@ class SessionOutlineTest(unittest.TestCase):
         transcript.save(self.path)
         with (
             mock.patch.object(observer, "resolve_transcript", return_value=str(self.path)),
-            mock.patch.object(self.source, "_OUTLINE_DEPENDENCY_LIMIT", 0),
+            mock.patch.object(outline_scan, "_OUTLINE_DEPENDENCY_LIMIT", 0),
         ):
             answer, _ = self.outline.for_session_with_plan(
                 self.config, self.state, "claude", "root"
@@ -1268,7 +1273,7 @@ class SessionOutlineTest(unittest.TestCase):
             )
             self.assertEqual({"parent"}, {gap["stream"] for gap in answer["coverage"]["unread"]})
             with mock.patch.object(
-                self.source,
+                outline_streams,
                 "_read_outline",
                 side_effect=AssertionError("terminal refusal must not reread"),
             ):
@@ -1337,7 +1342,7 @@ class SessionOutlineTest(unittest.TestCase):
     def _blocked_poll(self, config: Any = None) -> Iterator[tuple[Any, Any, list[str]]]:
         entered, release = threading.Event(), threading.Event()
         calls: list[str] = []
-        real = self.source._read_outline
+        real = outline_streams._read_outline
 
         def blocked(*args: Any, **kwargs: Any) -> Any:
             calls.append(args[3])
@@ -1350,7 +1355,7 @@ class SessionOutlineTest(unittest.TestCase):
 
         with (
             mock.patch.object(observer, "resolve_transcript", return_value=str(self.path)),
-            mock.patch.object(self.source, "_read_outline", side_effect=blocked),
+            mock.patch.object(outline_streams, "_read_outline", side_effect=blocked),
             ThreadPoolExecutor(max_workers=2) as pool,
         ):
             first = pool.submit(
@@ -1492,7 +1497,9 @@ class SessionOutlineTest(unittest.TestCase):
         with mock.patch.object(observer, "resolve_transcript", return_value=str(self.path)):
             with (
                 mock.patch.object(
-                    self.source, "_read_outline", side_effect=OSError("owned fixture read failure")
+                    outline_streams,
+                    "_read_outline",
+                    side_effect=OSError("owned fixture read failure"),
                 ),
                 self.assertRaisesRegex(OSError, "owned fixture"),
             ):
@@ -1516,8 +1523,8 @@ class SessionOutlineTest(unittest.TestCase):
             return real(*args, **kwargs)
 
         owners = [
-            (self.source, "_outline_stamps"),
-            (self.source, "_read_outline"),
+            (outline_streams, "_outline_stamps"),
+            (outline_streams, "_read_outline"),
             (self.outline, "_plan"),
             (self.outline, "_project_parent"),
             (self.outline, "_measure_facts"),
@@ -1688,7 +1695,7 @@ class SessionOutlineTest(unittest.TestCase):
             self.state = build_runtime_state(self.config, started=1)
             now = [100.0]
             calls = [0]
-            real = self.source._outline_stamps
+            real = outline_streams._outline_stamps
 
             def stamps(
                 *args: Any,
@@ -1726,7 +1733,7 @@ class SessionOutlineTest(unittest.TestCase):
                 mock.patch.object(
                     self.outline.time, "monotonic", side_effect=lambda now=now: now[0]
                 ),
-                mock.patch.object(self.source, "_outline_stamps", side_effect=stamps),
+                mock.patch.object(outline_streams, "_outline_stamps", side_effect=stamps),
                 mock.patch.object(self.source, "_message", side_effect=overrun),
             ):
                 answer, _ = self.outline.for_session_with_plan(
@@ -1766,9 +1773,9 @@ class SessionOutlineTest(unittest.TestCase):
         self._large(2)
         now = [100.0]
         deadlines = []
-        real = self.source._read_outline
+        real = outline_streams._read_outline
 
-        stamps = self.source._outline_stamps
+        stamps = outline_streams._outline_stamps
 
         def inventory(*args: Any, **kwargs: Any) -> Any:
             now[0] = 109.0
@@ -1782,8 +1789,8 @@ class SessionOutlineTest(unittest.TestCase):
         with (
             mock.patch.object(observer, "resolve_transcript", return_value=str(self.path)),
             mock.patch.object(self.outline.time, "monotonic", side_effect=lambda: now[0]),
-            mock.patch.object(self.source, "_outline_stamps", side_effect=inventory),
-            mock.patch.object(self.source, "_read_outline", side_effect=read),
+            mock.patch.object(outline_streams, "_outline_stamps", side_effect=inventory),
+            mock.patch.object(outline_streams, "_read_outline", side_effect=read),
         ):
             self.outline.for_session_with_plan(config, self.state, "claude", "root")
         self.assertEqual([110.0], deadlines)
@@ -1791,7 +1798,7 @@ class SessionOutlineTest(unittest.TestCase):
     def test_a_finish_recheck_that_runs_out_of_time_keeps_the_finished_read(self) -> None:
         self._large()
         config = dataclasses.replace(self.config, session_outline_max_bytes=6000)
-        real = self.source._read_outline
+        real = outline_streams._read_outline
         afters: list[Any] = []
 
         def spy(*args: Any, **kwargs: Any) -> Any:
@@ -1800,9 +1807,9 @@ class SessionOutlineTest(unittest.TestCase):
 
         with (
             mock.patch.object(observer, "resolve_transcript", return_value=str(self.path)),
-            mock.patch.object(self.source, "_read_outline", side_effect=spy),
+            mock.patch.object(outline_streams, "_read_outline", side_effect=spy),
         ):
-            real_finish = self.source._outline_finish_stamps
+            real_finish = outline_streams._outline_finish_stamps
 
             def outline_recheck_times_out(*args: Any, **kwargs: Any) -> Any:
                 # Only the poll's own re-check; the source's inner one has no `remaining`.
@@ -1811,7 +1818,7 @@ class SessionOutlineTest(unittest.TestCase):
                 return real_finish(*args, **kwargs)
 
             with mock.patch.object(
-                self.source, "_outline_finish_stamps", side_effect=outline_recheck_times_out
+                outline_streams, "_outline_finish_stamps", side_effect=outline_recheck_times_out
             ):
                 first, _ = self.outline.for_session_with_plan(config, self.state, "claude", "root")
             self.assertEqual(("unavailable", "time"), (first["state"], first["reason"]))
@@ -1824,7 +1831,7 @@ class SessionOutlineTest(unittest.TestCase):
     def test_a_kept_read_is_resumed_unconfirmed_once_the_record_has_grown(self) -> None:
         self._large()
         config = dataclasses.replace(self.config, session_outline_max_bytes=6000)
-        real = self.source._read_outline
+        real = outline_streams._read_outline
         afters: list[Any] = []
 
         def spy(*args: Any, **kwargs: Any) -> Any:
@@ -1833,9 +1840,9 @@ class SessionOutlineTest(unittest.TestCase):
 
         with (
             mock.patch.object(observer, "resolve_transcript", return_value=str(self.path)),
-            mock.patch.object(self.source, "_read_outline", side_effect=spy),
+            mock.patch.object(outline_streams, "_read_outline", side_effect=spy),
         ):
-            real_finish = self.source._outline_finish_stamps
+            real_finish = outline_streams._outline_finish_stamps
 
             def outline_recheck_times_out(*args: Any, **kwargs: Any) -> Any:
                 if "remaining" in kwargs:
@@ -1843,7 +1850,7 @@ class SessionOutlineTest(unittest.TestCase):
                 return real_finish(*args, **kwargs)
 
             with mock.patch.object(
-                self.source, "_outline_finish_stamps", side_effect=outline_recheck_times_out
+                outline_streams, "_outline_finish_stamps", side_effect=outline_recheck_times_out
             ):
                 self.outline.for_session_with_plan(config, self.state, "claude", "root")
             kept = next(iter(self.state.session_outlines.values())).extras.checkpoint
@@ -1863,7 +1870,7 @@ class SessionOutlineTest(unittest.TestCase):
     def test_the_finish_recheck_gets_the_polls_remaining_time_with_a_floor(self) -> None:
         self._large(2)
         budgets: list[float] = []
-        real = self.source._outline_stamps
+        real = outline_streams._outline_stamps
         now = [100.0]
 
         def spy(path: str, harness: str, *, deadline: float) -> Any:
@@ -1880,13 +1887,13 @@ class SessionOutlineTest(unittest.TestCase):
                 now[0] = _clock
                 return result
 
-            self.source_read = self.source._read_outline
+            self.source_read = outline_streams._read_outline
             with (
                 mock.patch.object(observer, "resolve_transcript", return_value=str(self.path)),
                 mock.patch.object(self.outline.time, "monotonic", side_effect=lambda: now[0]),
                 mock.patch.object(self.source.time, "monotonic", side_effect=lambda: now[0]),
-                mock.patch.object(self.source, "_outline_stamps", side_effect=spy),
-                mock.patch.object(self.source, "_read_outline", side_effect=read_then_advance),
+                mock.patch.object(outline_streams, "_outline_stamps", side_effect=spy),
+                mock.patch.object(outline_streams, "_read_outline", side_effect=read_then_advance),
             ):
                 now[0] = 100.0
                 self.outline.for_session_with_plan(config, state, "claude", "root")
@@ -1896,7 +1903,7 @@ class SessionOutlineTest(unittest.TestCase):
         self._large(2)
         now = [100.0]
         stamp_deadlines: list[float] = []
-        real = self.source._outline_stamps
+        real = outline_streams._outline_stamps
 
         def resolve(*_args: Any) -> str:
             now[0] = 109.0
@@ -1910,7 +1917,7 @@ class SessionOutlineTest(unittest.TestCase):
         with (
             mock.patch.object(observer, "resolve_transcript", side_effect=resolve),
             mock.patch.object(self.outline.time, "monotonic", side_effect=lambda: now[0]),
-            mock.patch.object(self.source, "_outline_stamps", side_effect=spy),
+            mock.patch.object(outline_streams, "_outline_stamps", side_effect=spy),
         ):
             self.outline.for_session_with_plan(config, self.state, "claude", "root")
         self.assertEqual(119.0, stamp_deadlines[0])
@@ -1920,7 +1927,7 @@ class SessionOutlineTest(unittest.TestCase):
         other = self.root / "other.jsonl"
         other.write_bytes(self.path.read_bytes())
         entered, release = threading.Event(), threading.Event()
-        real = self.source._read_outline
+        real = outline_streams._read_outline
 
         def blocked(*args: Any, **kwargs: Any) -> Any:
             result = real(*args, **kwargs)
@@ -1936,7 +1943,7 @@ class SessionOutlineTest(unittest.TestCase):
                 "resolve_transcript",
                 side_effect=lambda _c, _s, _h, sid: str(self.path if sid == "root" else other),
             ),
-            mock.patch.object(self.source, "_read_outline", side_effect=blocked),
+            mock.patch.object(outline_streams, "_read_outline", side_effect=blocked),
             ThreadPoolExecutor(max_workers=2) as pool,
         ):
             first = pool.submit(
@@ -2068,7 +2075,7 @@ class SessionOutlineTest(unittest.TestCase):
         )
         with mock.patch.object(observer, "resolve_transcript", return_value=str(self.path)):
             with mock.patch.object(
-                self.source, "_read_outline", wraps=self.source._read_outline
+                outline_streams, "_read_outline", wraps=outline_streams._read_outline
             ) as read:
                 outline, plan = self.outline.for_session_with_plan(
                     config, self.state, "claude", "root"
@@ -2196,7 +2203,7 @@ class SessionOutlineTest(unittest.TestCase):
             with self.subTest(width=width):
                 self.state = build_runtime_state(self.config, started=1)
                 self._check_child_polls(Path("x" * width))
-        with mock.patch.object(self.source, "_OUTLINE_DEPENDENCY_LIMIT", 0):
+        with mock.patch.object(outline_scan, "_OUTLINE_DEPENDENCY_LIMIT", 0):
             self.state = build_runtime_state(self.config, started=1)
             self._check_child_polls(Path("x" * 16))
 
@@ -2291,7 +2298,7 @@ class SessionOutlineTest(unittest.TestCase):
                 "source_stamps",
                 side_effect=AssertionError("unbounded inventory must not run"),
             ),
-            mock.patch.object(self.source, "_OUTLINE_STREAM_LIMIT", 1),
+            mock.patch.object(outline_scan, "_OUTLINE_STREAM_LIMIT", 1),
         ):
             result, plan = self.outline.for_session_with_plan(
                 self.config, self.state, "claude", "root"
@@ -2305,7 +2312,7 @@ class SessionOutlineTest(unittest.TestCase):
 
     def test_a_reader_distinguishes_the_record_limit_at_finish_from_before_reading(self) -> None:
         self._large(1)
-        finish = self.source._outline_finish_stamps
+        finish = outline_streams._outline_finish_stamps
         for fail_at in (1, 2):
             calls = 0
 
@@ -2319,7 +2326,7 @@ class SessionOutlineTest(unittest.TestCase):
             with (
                 self.subTest(fail_at=fail_at),
                 mock.patch.object(observer, "resolve_transcript", return_value=str(self.path)),
-                mock.patch.object(self.source, "_outline_finish_stamps", too_many_helpers),
+                mock.patch.object(outline_streams, "_outline_finish_stamps", too_many_helpers),
             ):
                 state = build_runtime_state(self.config, started=1)
                 answer = self.outline.for_session(self.config, state, "claude", "root")
@@ -2339,7 +2346,7 @@ class SessionOutlineTest(unittest.TestCase):
         with mock.patch.object(observer, "resolve_transcript", return_value=str(self.path)):
             first, _ = self.outline.for_session_with_plan(self.config, self.state, "claude", "root")
             checkpoint = next(iter(self.state.session_outlines.values())).extras.checkpoint
-            real = self.source._outline_stamps
+            real = outline_streams._outline_stamps
             calls = [0]
 
             def cut_once(*args: Any, **kwargs: Any) -> Any:
@@ -2348,7 +2355,7 @@ class SessionOutlineTest(unittest.TestCase):
                     raise ValueError("time")
                 return real(*args, **kwargs)
 
-            with mock.patch.object(self.source, "_outline_stamps", side_effect=cut_once):
+            with mock.patch.object(outline_streams, "_outline_stamps", side_effect=cut_once):
                 clipped, _ = self.outline.for_session_with_plan(
                     self.config, self.state, "claude", "root"
                 )
@@ -2357,7 +2364,7 @@ class SessionOutlineTest(unittest.TestCase):
             gaps = clipped["coverage"]["unread"]
             for _retry in range(2):
                 calls[0] = 0
-                with mock.patch.object(self.source, "_outline_stamps", side_effect=cut_once):
+                with mock.patch.object(outline_streams, "_outline_stamps", side_effect=cut_once):
                     repeated, _ = self.outline.for_session_with_plan(
                         self.config, self.state, "claude", "root"
                     )
@@ -2396,7 +2403,7 @@ class SessionOutlineTest(unittest.TestCase):
                 [(gap["stream"], gap["reason"]) for gap in answer["coverage"]["unread"]],
             )
             with mock.patch.object(
-                self.source,
+                outline_streams,
                 "_read_outline",
                 side_effect=AssertionError("partial EOF must be stat-only"),
             ):
@@ -2410,7 +2417,7 @@ class SessionOutlineTest(unittest.TestCase):
         for fail_at in (1, 4):
             self.state = build_runtime_state(self.config, started=1)
             calls = [0]
-            real = self.source._outline_stamps
+            real = outline_streams._outline_stamps
 
             def deadline(
                 *args: Any,
@@ -2427,7 +2434,7 @@ class SessionOutlineTest(unittest.TestCase):
             with (
                 self.subTest(fail_at=fail_at),
                 mock.patch.object(observer, "resolve_transcript", return_value=str(self.path)),
-                mock.patch.object(self.source, "_outline_stamps", side_effect=deadline),
+                mock.patch.object(outline_streams, "_outline_stamps", side_effect=deadline),
             ):
                 answer, _ = self.outline.for_session_with_plan(
                     self.config, self.state, "claude", "root"
@@ -2462,7 +2469,7 @@ class SessionOutlineTest(unittest.TestCase):
             self.assertTrue(checkpoint.children[0][1].stopped)
             self.assertTrue(checkpoint.children[1][1].parent_complete)
             with mock.patch.object(
-                self.source,
+                outline_streams,
                 "_read_outline",
                 side_effect=AssertionError("settled gap must not spin"),
             ):
@@ -2513,7 +2520,7 @@ class SessionOutlineTest(unittest.TestCase):
         with mock.patch.object(observer, "resolve_transcript", return_value=str(self.path)):
             first, _ = self.outline.for_session_with_plan(self.config, self.state, "claude", "root")
             previous = next(iter(self.state.session_outlines.values())).extras.checkpoint
-            with mock.patch.object(self.source, "_OUTLINE_CHECKPOINT_BYTES", 1):
+            with mock.patch.object(outline_scan, "_OUTLINE_CHECKPOINT_BYTES", 1):
                 limited, _ = self.outline.for_session_with_plan(
                     self.config, self.state, "claude", "root"
                 )
@@ -2523,7 +2530,7 @@ class SessionOutlineTest(unittest.TestCase):
                 previous, next(iter(self.state.session_outlines.values())).extras.checkpoint
             )
             with mock.patch.object(
-                self.source,
+                outline_streams,
                 "_read_outline",
                 side_effect=AssertionError("source refusal must not repeat"),
             ):
@@ -2616,7 +2623,7 @@ class SessionOutlineTest(unittest.TestCase):
                 ) as codex,
             ):
                 with mock.patch.object(
-                    self.source, "_read_outline", wraps=self.source._read_outline
+                    outline_streams, "_read_outline", wraps=outline_streams._read_outline
                 ) as source_read:
                     result = self.request(
                         handler, f"/api/project-context?project=synthetic&session={harness}:root"
@@ -2856,7 +2863,7 @@ class OutlineResumeTest(unittest.TestCase):
         self.observe(True)
         self.wait_for_outline()
         with mock.patch.object(
-            self.source, "_read_outline", wraps=self.source._read_outline
+            outline_streams, "_read_outline", wraps=outline_streams._read_outline
         ) as reads:
             self.assertTrue(self.poll(self.small)["coverage"]["complete"])
             reads.assert_not_called()
@@ -2874,7 +2881,7 @@ class OutlineResumeTest(unittest.TestCase):
                 self.assertFalse(self.focus(ended=not ended)["coverage"]["complete"])
             self.wait_for_outline(timeout=WAIT_SEC if ended else 5)
             with mock.patch.object(
-                self.source, "_read_outline", wraps=self.source._read_outline
+                outline_streams, "_read_outline", wraps=outline_streams._read_outline
             ) as reads:
                 self.assertEqual(ended, self.poll(self.small)["coverage"]["complete"])
                 self.assertEqual(int(not ended), reads.call_count)
@@ -2895,14 +2902,14 @@ class OutlineResumeTest(unittest.TestCase):
         self.outline.observe_ends(self.small, self.state, rows())
         self.wait_for_outline()
         with mock.patch.object(
-            self.source, "_read_outline", wraps=self.source._read_outline
+            outline_streams, "_read_outline", wraps=outline_streams._read_outline
         ) as reads:
             self.assertTrue(self.poll(self.small)["coverage"]["complete"])
             reads.assert_not_called()
 
     def test_a_reader_gets_a_confirmed_outline_after_the_last_check_times_out(self) -> None:
         self.large(1)
-        finish = self.source._outline_finish_stamps
+        finish = outline_streams._outline_finish_stamps
         checks = 0
 
         def timeout_once(*args: Any, **kwargs: Any) -> Any:
@@ -2913,7 +2920,7 @@ class OutlineResumeTest(unittest.TestCase):
                     raise ValueError("time")
             return finish(*args, **kwargs)
 
-        with mock.patch.object(self.source, "_outline_finish_stamps", side_effect=timeout_once):
+        with mock.patch.object(outline_streams, "_outline_finish_stamps", side_effect=timeout_once):
             self.assertEqual("time", self.focus(ended=True)["reason"])
             self.wait_for_outline()
             self.assertEqual(2, checks)
@@ -2940,7 +2947,7 @@ class OutlineResumeTest(unittest.TestCase):
             self.wait_for_outline()
         self.assertTrue(appended)
         with mock.patch.object(
-            self.source, "_read_outline", wraps=self.source._read_outline
+            outline_streams, "_read_outline", wraps=outline_streams._read_outline
         ) as reads:
             answer = self.poll(self.small)
             reads.assert_not_called()
@@ -2977,7 +2984,7 @@ class OutlineResumeTest(unittest.TestCase):
                     self.assertIsNone(self.state.session_outline_worker)
                     app.snapshot.clear()
                     with mock.patch.object(
-                        self.source, "_read_outline", wraps=self.source._read_outline
+                        outline_streams, "_read_outline", wraps=outline_streams._read_outline
                     ) as reads:
                         app.collect_json(show_all=False)
                         self.wait_for_outline()
@@ -3046,7 +3053,7 @@ class OutlineResumeTest(unittest.TestCase):
             return str(self.path)
 
         with mock.patch.object(
-            self.source, "_read_outline", wraps=self.source._read_outline
+            outline_streams, "_read_outline", wraps=outline_streams._read_outline
         ) as reads:
             with mock.patch.object(observer, "resolve_transcript", side_effect=resume):
                 self.focus(ended=True)
@@ -3081,7 +3088,7 @@ class OutlineResumeTest(unittest.TestCase):
         self.focus(ended=False)
         current = slot.focus
         with mock.patch.object(
-            self.source, "_read_outline", wraps=self.source._read_outline
+            outline_streams, "_read_outline", wraps=outline_streams._read_outline
         ) as reads:
             # A lookup started before the page reopened cannot claim its replacement.
             self.outline.for_session_with_plan(
@@ -3126,7 +3133,7 @@ class OutlineResumeTest(unittest.TestCase):
         with (
             mock.patch.object(observer, "resolve_transcript", side_effect=resolve),
             mock.patch.object(
-                self.source, "_read_outline", wraps=self.source._read_outline
+                outline_streams, "_read_outline", wraps=outline_streams._read_outline
             ) as reads,
         ):
             self.focus(ended=True, stop=stop)
@@ -3181,7 +3188,7 @@ class OutlineResumeTest(unittest.TestCase):
             self.observe(True)
             self.wait_for_outline()
         with mock.patch.object(
-            self.source, "_read_outline", wraps=self.source._read_outline
+            outline_streams, "_read_outline", wraps=outline_streams._read_outline
         ) as reads:
             self.assertTrue(self.poll(self.small)["coverage"]["complete"])
             reads.assert_not_called()
@@ -3191,7 +3198,7 @@ class OutlineResumeTest(unittest.TestCase):
         with (
             mock.patch.object(self.outline, "_FINISH_PASSES", 2),
             mock.patch.object(
-                self.source, "_read_outline", wraps=self.source._read_outline
+                outline_streams, "_read_outline", wraps=outline_streams._read_outline
             ) as reads,
         ):
             self.focus(ended=True)
@@ -3256,7 +3263,7 @@ class OutlineResumeTest(unittest.TestCase):
         self,
     ) -> None:
         transcript = self.large()
-        with mock.patch.object(self.source, "_OUTLINE_VERIFY_BYTES", 4000):
+        with mock.patch.object(outline_streams, "_OUTLINE_VERIFY_BYTES", 4000):
             for n in range(30):
                 result = self.poll(self.small)
                 self.check(result, self.small)
@@ -3570,7 +3577,7 @@ class OutlineResumeTest(unittest.TestCase):
         self.large(30)
         now = [100.0]
         stops = []
-        real = self.source._read_outline
+        real = outline_streams._read_outline
 
         def read(*args: Any, **kwargs: Any) -> Any:
             stops.append(kwargs["deadline"] - now[0])
@@ -3579,7 +3586,7 @@ class OutlineResumeTest(unittest.TestCase):
         with (
             mock.patch.object(self.outline.time, "monotonic", lambda: now[0]),
             mock.patch.object(self.source.time, "monotonic", lambda: now[0]),
-            mock.patch.object(self.source, "_read_outline", read),
+            mock.patch.object(outline_streams, "_read_outline", read),
         ):
             self.poll(self.small)
         self.assertEqual(1, len(stops))
@@ -3663,8 +3670,8 @@ class OutlineResumeTest(unittest.TestCase):
                 before = len(transcript.rows)
                 transcript.prompt(f"Another request, {where}.")
                 self.append(transcript, before)
-                real_confirm = self.source._outline_confirm
-                real_finish = self.source._outline_finish_stamps
+                real_confirm = outline_streams._outline_confirm
+                real_finish = outline_streams._outline_finish_stamps
 
                 def touch() -> None:
                     row = dict(transcript.rows[0])
@@ -3688,10 +3695,12 @@ class OutlineResumeTest(unittest.TestCase):
                     return real_finish(*args, **kwargs)  # noqa: B023 - the patch is applied inside the same iteration
 
                 patched = (
-                    mock.patch.object(self.source, "_outline_confirm", rewrites_after_confirming)
+                    mock.patch.object(
+                        outline_streams, "_outline_confirm", rewrites_after_confirming
+                    )
                     if where == "confirm"
                     else mock.patch.object(
-                        self.source, "_outline_finish_stamps", rewrites_before_the_last_check
+                        outline_streams, "_outline_finish_stamps", rewrites_before_the_last_check
                     )
                 )
                 with patched:
@@ -3713,7 +3722,7 @@ class OutlineResumeTest(unittest.TestCase):
         transcript.prompt("Another request.")
         self.append(transcript, before)
         expected = self.oracle(self.small)
-        real = self.source._outline_confirm
+        real = outline_streams._outline_confirm
 
         def rewrites_in_place(*args: Any, **kwargs: Any) -> Any:
             confirmed = real(*args, **kwargs)
@@ -3724,7 +3733,7 @@ class OutlineResumeTest(unittest.TestCase):
             os.utime(self.path, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
             return confirmed
 
-        with mock.patch.object(self.source, "_outline_confirm", rewrites_in_place):
+        with mock.patch.object(outline_streams, "_outline_confirm", rewrites_in_place):
             seen = self.poll(self.small)
         # The stamp did not move, which is all today's reader can see too.
         self.assertTrue(seen["coverage"]["complete"])
@@ -3787,7 +3796,7 @@ class OutlineResumeTest(unittest.TestCase):
         before = len(transcript.rows)
         transcript.prompt("Another request.")
         self.append(transcript, before)
-        real = self.source._outline_confirm_stream
+        real = outline_streams._outline_confirm_stream
         cuts = [3]
 
         def times_out(path: str, checkpoint: Any, budget: Any, left: list[int]) -> Any:
@@ -3803,8 +3812,8 @@ class OutlineResumeTest(unittest.TestCase):
         offsets = []
         facts = []
         with (
-            mock.patch.object(self.source, "_OUTLINE_VERIFY_CHUNK", 500),
-            mock.patch.object(self.source, "_outline_confirm_stream", times_out),
+            mock.patch.object(outline_streams, "_OUTLINE_VERIFY_CHUNK", 500),
+            mock.patch.object(outline_streams, "_outline_confirm_stream", times_out),
         ):
             for _ in range(3):
                 result = self.poll(self.small)
@@ -3821,8 +3830,8 @@ class OutlineResumeTest(unittest.TestCase):
         transcript.prompt("Yet another request.")
         self.append(transcript, before)
         with (
-            mock.patch.object(self.source, "_OUTLINE_VERIFY_CHUNK", 500),
-            mock.patch.object(self.source, "_outline_confirm_stream", times_out),
+            mock.patch.object(outline_streams, "_OUTLINE_VERIFY_CHUNK", 500),
+            mock.patch.object(outline_streams, "_outline_confirm_stream", times_out),
         ):
             self.poll(self.small)
         self.assertEqual(offsets[0], self.kept().verify.offset)
@@ -3845,8 +3854,8 @@ class OutlineResumeTest(unittest.TestCase):
         self.append(transcript, before)
         final = self.settle(config, polls=80)
         self.assertNotIn("outline_state_limit", self.reasons(final))
-        size = len(json.dumps(self.source._outline_metadata(self.kept())).encode())
-        self.assertLess(size, self.source._OUTLINE_CHECKPOINT_BYTES)
+        size = len(json.dumps(outline_scan._outline_metadata(self.kept())).encode())
+        self.assertLess(size, outline_scan._OUTLINE_CHECKPOINT_BYTES)
 
     def test_a_helper_added_to_a_session_is_read_from_zero_beside_the_kept_main_record(
         self,
@@ -3888,7 +3897,7 @@ class OutlineResumeTest(unittest.TestCase):
         before = len(transcript.rows)
         transcript.prompt("Another request.")
         self.append(transcript, before)
-        with mock.patch.object(self.source, "_OUTLINE_VERIFY_BYTES", 0):
+        with mock.patch.object(outline_streams, "_OUTLINE_VERIFY_BYTES", 0):
             result = self.poll(self.small)
         self.assertFalse(result["coverage"]["complete"])
         self.assertIn("unconfirmed", self.reasons(result))
@@ -4078,10 +4087,10 @@ class OutlineResumeTest(unittest.TestCase):
         transcript.save(self.path)
         boundary = len(self.path.read_bytes().splitlines(keepends=True)[0])
         deadline = self.source.time.monotonic() + 30
-        _page, opened = self.source._read_outline_parent(
+        _page, opened = outline_scan._read_outline_parent(
             self.config, str(self.path), "claude", "root", max_bytes=boundary, deadline=deadline
         )
-        _page, stopped = self.source._read_outline_parent(
+        _page, stopped = outline_scan._read_outline_parent(
             self.config,
             str(self.path),
             "claude",
@@ -4097,12 +4106,12 @@ class OutlineResumeTest(unittest.TestCase):
         helper.write_text("")
         inventory = ((str(self.path), stamp), (str(helper), self.source._stamp(helper.stat())))
         root = dataclasses.replace(stopped, inventory=inventory[:1])
-        resumed, _drops = self.source.resume_outline(
+        resumed, _drops = outline_streams.resume_outline(
             root, inventory, "claude", "root", str(self.path)
         )
         budget = self.source._Budget(10_000, deadline, deadline)
-        confirmed = self.source._outline_confirm(str(self.path), resumed, budget)
-        reasons = [region.reason for region in self.source._outline_unread(confirmed, "bytes")]
+        confirmed = outline_streams._outline_confirm(str(self.path), resumed, budget)
+        reasons = [region.reason for region in outline_streams._outline_unread(confirmed, "bytes")]
         self.assertIn("outline_boundary_limit", reasons)
         self.assertNotIn("unconfirmed", reasons)
 
@@ -4119,7 +4128,7 @@ class OutlineResumeTest(unittest.TestCase):
         before = len(transcript.rows)
         transcript.prompt("Another request.")
         self.append(transcript, before)
-        with mock.patch.object(self.source, "_OUTLINE_VERIFY_BYTES", 0):
+        with mock.patch.object(outline_streams, "_OUTLINE_VERIFY_BYTES", 0):
             result = self.poll(self.small)
         self.assertEqual(["unconfirmed"], sorted(set(self.reasons(result))))
         self.assertEqual(
@@ -4337,9 +4346,9 @@ class OutlineResumeTest(unittest.TestCase):
                 first = transcript.rows[1]
                 call = first["message"]["content"][0]["id"]
                 with mock.patch.object(
-                    self.source,
+                    outline_scan,
                     "_OUTLINE_RESOLVED_LIMIT",
-                    1 if change == "missing" else self.source._OUTLINE_RESOLVED_LIMIT,
+                    1 if change == "missing" else outline_scan._OUTLINE_RESOLVED_LIMIT,
                 ):
                     initial = self.settle(self.small)
                 if change == "no evidence":

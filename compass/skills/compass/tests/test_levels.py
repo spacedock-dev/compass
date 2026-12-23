@@ -14,7 +14,15 @@ from typing import TYPE_CHECKING, Any
 from unittest import mock
 from uuid import uuid4
 
-from compass_runtime import drift_view, levels, project_context, project_scripts, reading, records
+from compass_runtime import (
+    drift_evidence,
+    drift_view,
+    levels,
+    project_context,
+    project_scripts,
+    reading,
+    records,
+)
 from compass_runtime.redaction import words as redaction_words
 
 if TYPE_CHECKING:
@@ -1588,7 +1596,9 @@ class RecordedCreationTest(unittest.TestCase):
                             levels.NOT_ENOUGH, analyze(row, evidence([fact], scan())).level
                         )
                     self.assertTrue(project_context.for_page(fact)["read_only"])
-                    (entry,) = drift_view.work_entries(fact["source_session"], {"facts": [fact]})
+                    (entry,) = drift_evidence.work_entries(
+                        fact["source_session"], {"facts": [fact]}
+                    )
                     self.assertFalse(entry.work)
                     self.assertFalse(
                         drift_view.check_supports(entry, reading.RESULT_CONSISTENT, SAVE)
@@ -1643,7 +1653,7 @@ class RecordedCreationTest(unittest.TestCase):
                                     levels.NOT_ENOUGH, analyze(row, evidence([fact], scan())).level
                                 )
                             self.assertTrue(project_context.for_page(fact)["read_only"])
-                            (terminal,) = drift_view.work_entries(
+                            (terminal,) = drift_evidence.work_entries(
                                 fact["source_session"], {"facts": [fact]}
                             )
                             self.assertFalse(terminal.work)
@@ -1674,7 +1684,9 @@ class RecordedCreationTest(unittest.TestCase):
                 with self.subTest(cmd=fact["summary"], codex=codex):
                     self.assertIs(project_context.for_page(fact)["read_only"], False)
                     self.assertTrue(reading.check_supports(fact, reading.RESULT_CONSISTENT, SAVE))
-                    (terminal,) = drift_view.work_entries(fact["source_session"], {"facts": [fact]})
+                    (terminal,) = drift_evidence.work_entries(
+                        fact["source_session"], {"facts": [fact]}
+                    )
                     self.assertTrue(
                         drift_view.check_supports(terminal, reading.RESULT_CONSISTENT, SAVE)
                     )
@@ -1694,7 +1706,9 @@ class RecordedCreationTest(unittest.TestCase):
                     if cmd.startswith("bazel"):
                         self.assertTrue(fact["listed_by_reader"])
                     self.assertTrue(reading.check_supports(fact, reading.RESULT_CONSISTENT, SAVE))
-                    (terminal,) = drift_view.work_entries(fact["source_session"], {"facts": [fact]})
+                    (terminal,) = drift_evidence.work_entries(
+                        fact["source_session"], {"facts": [fact]}
+                    )
                     self.assertTrue(
                         drift_view.check_supports(terminal, reading.RESULT_CONSISTENT, SAVE)
                     )
@@ -1762,7 +1776,9 @@ class RecordedCreationTest(unittest.TestCase):
                     self.assertTrue(prior["changed_after"])
                     self.assertEqual(("command", "not-recorded"), (run["subject"], run["result"]))
                     saved = dict(run, result="passed")
-                    (entry,) = drift_view.work_entries(run["source_session"], {"facts": [saved]})
+                    (entry,) = drift_evidence.work_entries(
+                        run["source_session"], {"facts": [saved]}
+                    )
                     self.assertTrue(entry.work)
                     self.assertFalse(
                         drift_view.check_supports(entry, reading.RESULT_CONSISTENT, SAVE)
@@ -1914,7 +1930,7 @@ class RecordedCreationTest(unittest.TestCase):
                         result="passed",
                         summary=f"command env env env {inner}",
                     )
-                    (terminal,) = drift_view.work_entries(
+                    (terminal,) = drift_evidence.work_entries(
                         {"harness": harness, "sid": "s"}, {"facts": [saved]}
                     )
                     (entry,) = reading.build_ledger([saved], harness, "s", tool_output={})

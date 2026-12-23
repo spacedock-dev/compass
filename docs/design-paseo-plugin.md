@@ -97,10 +97,10 @@ publish a missing answer. The names below identify today's producers in the
 | Panel value | Availability and producer |
 |---|---|
 | Identity and session state | Exists. `sessions.base_session` declares `harness`, `sid`, `resume_id`, `state`, `state_detail` and `ended_at`. Collectors and overlays fill them. Claude's full resume id can map to an eight-character board key. Show `annotation_binding_why` from `aggregate._attach_annotations` with the goal whenever supplied. Two session ids can share that prefix. No saved goal or known collision is required. |
-| Goal, source, time and revision | Exists. `annotations.published` through `aggregate._attach_annotations` gives `annotation_goal`, `annotation_goal_source`, `annotation_goal_source_at`, `annotation_goal_saved_at`, `annotation_at` and `annotation_revision`. Distinguish an unreadable goal from an empty one. `drift_view.intent_draft` derives a possible draft. New in #1424 is the combined answer that distinguishes a draft from saved words. |
+| Goal, source, time and revision | Exists. `annotations.published` through `aggregate._attach_annotations` gives `annotation_goal`, `annotation_goal_source`, `annotation_goal_source_at`, `annotation_goal_saved_at`, `annotation_at` and `annotation_revision`. Distinguish an unreadable goal from an empty one. `drift_evidence.intent_draft` derives a possible draft. New in #1424 is the combined answer that distinguishes a draft from saved words. |
 | Goal history | New in #1424. The annotation store keeps bounded `revisions` with goal, time and source. `annotations.published` exposes the latest and `revision_count`. A count alone cannot fill the earlier-goals list. |
 | Check result and why | Exists. `focused_context._with_drift_view` publishes `sources.work.drift_views` from `drift_view.derive`. Use the page's `analysis` and reasons, `pill`, `estimate`, `so_far`, `stale`, `latest_check_withheld` and `failed_check`. Keep a live estimate separate from a stored check. Preserve unavailable and withheld answers. |
-| Departures and evidence | Exists. The view gives `departures`, `priors` and lines with `why`, `detail`, `cites` and `numbers`. `drift_view.work_entries` reads semantic facts by `fact_id` with time, subject and result. The panel joins each available quote to its number, time and transcript identity. A citation alone cannot recover missing text. |
+| Departures and evidence | Exists. The view gives `departures`, `priors` and lines with `why`, `detail`, `cites` and `numbers`. `drift_evidence.work_entries` reads semantic facts by `fact_id` with time, subject and result. The panel joins each available quote to its number, time and transcript identity. A citation alone cannot recover missing text. |
 | One next step | `next_step` gives the card's action or null. `line_steps` maps each visible Can't tell line's key to its own action. Both keep `{sentence, control}`. The optional `next_step.kind` identifies the action. A first-check invitation alone does not mean the press is available. |
 | Goal supported only by messages | When `drift_view.goal_messages_only` is true, the session answer also carries `goal_messages_only: true` and `explanation`, the board's sentence about what the reader could verify. Otherwise both are absent. |
 | Checked at and revision checked | Exists. `reading.Assessment` supplies `read_at` and `revision_read` in `annotation_assessment`. Older readings can lack a usable time. |
@@ -204,7 +204,7 @@ time. A tool quote points to the Claude call or the Codex completed item. A stor
 an ambiguous match or a missing source has a null identity. Only a UUID in the standard
 hyphenated form can cross from a Claude record.
 
-`entries_since` counts the work entries the board numbers in `drift_view.entry_numbering`
+`entries_since` counts the work entries the board numbers in `drift_evidence.entry_numbering`
 whose records start at or beyond the byte size the check saved in
 `reading_evidence.transcript_bytes`. An entry written while the check ran counts even
 if its timestamp precedes `checked_at`. A Claude prompt, reported check and reply add

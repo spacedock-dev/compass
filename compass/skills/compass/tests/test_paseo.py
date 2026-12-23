@@ -16,6 +16,7 @@ from compass_runtime import (
     aggregate,
     analyze_capacity,
     codex_holds,
+    drift_evidence,
     drift_steps,
     drift_view,
     events,
@@ -3719,7 +3720,7 @@ class PanelKeepTest(_CodexPanel):
         self.assertNotIn("keep_goal", self.panel())
 
     def test_a_reader_cannot_keep_if_the_panel_skips_or_adds_a_message(self) -> None:
-        candidates = drift_view.conflict_candidates
+        candidates = drift_evidence.conflict_candidates
 
         def different(*args: Any, **kwargs: Any) -> Any:
             pending = candidates(*args, **kwargs)
@@ -3737,7 +3738,7 @@ class PanelKeepTest(_CodexPanel):
             self.application.state.drift_view_cache.clear()
             with (
                 self.subTest(case=case),
-                mock.patch.object(drift_view, "conflict_candidates", side_effect=different),
+                mock.patch.object(drift_evidence, "conflict_candidates", side_effect=different),
             ):
                 self.assertNotIn("keep_goal", self.panel())
 

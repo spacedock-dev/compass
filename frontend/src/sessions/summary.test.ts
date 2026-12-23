@@ -300,7 +300,7 @@ describe('the parsers', () => {
     expect(phase?.bullets[0]?.text).toEqual({ withheld: 'completion_claim' });
   });
   it('withholds every tick the server withholds', () => {
-    // The server's set, session_summary._CHECK_GLYPH; a copy here that drifts lets a stored tick through.
+    // The server's set, completion_claims._CHECK_GLYPH; a copy here that drifts lets a stored tick through.
     const ticks = [
       '\u221a',
       '\u2611',

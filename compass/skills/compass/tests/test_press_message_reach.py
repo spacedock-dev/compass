@@ -17,6 +17,7 @@ from unittest import mock
 
 from compass_runtime import (
     aggregate,
+    drift_evidence,
     drift_view,
     focused_context,
     http_api,
@@ -297,7 +298,7 @@ class EndedSessionTest(PressReachTestCase):
         assert raw is not None
         self.assertEqual(reading.SCOPE_FINAL, raw["scope"])
         self.assertEqual(self.window + 15, raw["evidence_through"])
-        entries = drift_view.work_entries(self.row, semantic)
+        entries = drift_evidence.work_entries(self.row, semantic)
         shape = drift_view.reading_shape(
             raw, None, entries, limit=False, unsettled=False, line_requests={}
         )
@@ -662,7 +663,7 @@ class TheHttpPressAsksForItsOwnWindow(PressReachTestCase):
                         self.session.seconds = 20
                         self.session.result(cid, "Exit code 1\n1 failed", is_error=True)
                     raw, _ = self.press(self.collect(reach=self.window_at(), config=self.config))
-                    entries = drift_view.work_entries(
+                    entries = drift_evidence.work_entries(
                         row, self.collect(config=self.config)["semantic"]
                     )
                     shape = drift_view.reading_shape(
@@ -677,7 +678,7 @@ class TheHttpPressAsksForItsOwnWindow(PressReachTestCase):
                     if not resolved:
                         self.session.seconds = 3700
                         self.session.result(cid, "Exit code 1\n1 failed", is_error=True)
-                        later = drift_view.work_entries(
+                        later = drift_evidence.work_entries(
                             row, self.collect(config=self.config)["semantic"]
                         )
                         for saved in (raw, legacy):
@@ -692,7 +693,7 @@ class TheHttpPressAsksForItsOwnWindow(PressReachTestCase):
         page = self.collect(config=self.config)
         context = self.collect(reach=self.window_at(), config=self.config)
         row = {"harness": "claude", "sid": checks.SHORT}
-        entries = drift_view.work_entries(row, page["semantic"])
+        entries = drift_evidence.work_entries(row, page["semantic"])
         raw, _ = self.press(context)
         self.assertTrue(raw["coverage"]["tail_truncated"])
         self.assertLess(raw["evidence_through"], entries[-1].at)
@@ -704,7 +705,7 @@ class TheHttpPressAsksForItsOwnWindow(PressReachTestCase):
         self.assertIsNotNone(drift_view.result_stale(shape, old, None, entries))
         self.assertIsNone(drift_view.result_stale(shape, raw, None, entries))
         self.say("New work")
-        later = drift_view.work_entries(row, self.collect(config=self.config)["semantic"])
+        later = drift_evidence.work_entries(row, self.collect(config=self.config)["semantic"])
         self.assertIsNotNone(drift_view.result_stale(shape, raw, None, later))
 
     def test_the_window_is_the_revision_being_read_and_carries_the_stamp(self) -> None:
