@@ -240,6 +240,7 @@ Run these from the repository root; the output is what the docs MUST match.
 ```bash
 S=compass/skills/compass/server.py
 A=compass/skills/compass/compass_runtime/aggregate.py
+HR=compass/skills/compass/compass_runtime/harness_registry.py
 C=compass/skills/compass/compass_runtime/config.py
 R=compass/skills/compass/compass_runtime/state.py
 W=compass/skills/compass/compass_runtime/web
@@ -284,7 +285,7 @@ grep -E -A4 'add_argument\(' "$I" | grep -E '"--|default='
 # The launcher contract: one import of cli.main and nothing else.
 cat "$S"
 # The harness registry: one row per supported harness, in the order the page
-# renders its chips. Read it from `aggregate.default_harnesses` rather than by
+# renders its chips. Read it from `harness_registry.default_harnesses` rather than by
 # matching source text, because the rows are multi-line. The third column is
 # each callback's defining module. Every row must resolve under
 # `compass_runtime.collectors`, with no exception: Claude's used to be a
@@ -294,15 +295,15 @@ python3 - "$A" <<'PY'
 import pathlib, sys
 
 sys.path.insert(0, str(pathlib.Path(sys.argv[1]).parents[1]))
-from compass_runtime import aggregate
+from compass_runtime import harness_registry
 
-for spec in aggregate.default_harnesses():
+for spec in harness_registry.default_harnesses():
     print(f"{spec.key:10} {spec.label:10} {spec.collect.__module__}")
 PY
 # Lifecycle operations, and the one respawn contract --daemon uses on Windows
 grep -nE '^def (tcp_port|compass_home|state_path|log_path|write_state|read_state|probe_port|port_released|await_release|instance_status|render_status|stop_instance|fork_daemon|await_daemon|spawn_argv|spawn_detached|await_spawned|prepare_daemon_home|serve)' "$L" "$DS"
 # The application boundary and the registry contract it consumes
-grep -nE '^(class Application|class HarnessSpec)|^def default_harnesses|^    def collect' "$A"
+grep -nE '^(class Application|class HarnessSpec)|^def default_harnesses|^    def collect' "$A" "$HR"
 grep -nE '^HARNESSES|^def (_legacy_application|_bound_popup_notifier)' "$S"
 # What --diagnose reports, and the pinned order it reports stores in
 grep -nE '^(_REPORT_KEY_ORDER|def (store_primaries|candidate_report|diagnose|render_diagnosis))' "$G"

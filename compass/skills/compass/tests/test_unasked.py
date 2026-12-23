@@ -17,9 +17,9 @@ from typing import TYPE_CHECKING, Any, ClassVar
 from unittest import mock
 
 from compass_runtime import (
-    aggregate,
     departures,
     diagnostics,
+    harness_registry,
     reading,
     reading_policy,
     reading_records,
@@ -288,13 +288,13 @@ class TheSwitchIsTheWholeGateTest(unittest.TestCase):
             "antigravity",
         )
 
-        def spec(harness: str) -> aggregate.HarnessSpec:
+        def spec(harness: str) -> harness_registry.HarnessSpec:
             def collect(*_args: Any) -> list[Any]:
                 row = sessions.base_session(harness, "s1", "proj")
                 row.update(state="working", active=True, last_activity=1_700_000_000.0)
                 return [row]
 
-            return aggregate.HarnessSpec(
+            return harness_registry.HarnessSpec(
                 key=harness, label=harness.title(), discover=lambda *_: True, collect=collect
             )
 

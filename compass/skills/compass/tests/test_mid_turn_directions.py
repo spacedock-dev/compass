@@ -27,6 +27,7 @@ from typing import Any
 from compass_runtime import (
     aggregate,
     correction,
+    harness_registry,
     message_events,
     observer,
     reading_evidence,
@@ -586,7 +587,7 @@ class AnAnswerIsNotALaterDirectionTest(_Case):
             self.config,
             self.state,
             (
-                aggregate.HarnessSpec(
+                harness_registry.HarnessSpec(
                     key="claude",
                     label="Claude",
                     discover=lambda *_: True,

@@ -34,7 +34,7 @@ sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parent / "e2e" / "support"))
 
 import console_backend as board  # noqa: E402
-from compass_runtime import aggregate, cli, project_context, state  # noqa: E402
+from compass_runtime import aggregate, cli, harness_registry, project_context, state  # noqa: E402
 
 DISCLOSURE = (
     "Send redacted transcript excerpts to the fixture reader for a goal summary? "
@@ -123,10 +123,10 @@ def quota(_config: Any, _state: Any, now: float, _window_hours: float) -> list[d
     ]
 
 
-def fixture_harnesses(**_kwargs: Any) -> tuple[aggregate.HarnessSpec, ...]:
+def fixture_harnesses(**_kwargs: Any) -> tuple[harness_registry.HarnessSpec, ...]:
     # The claude provider raises `usage_fetch` as a real credential-fetching one does.
     return (
-        aggregate.HarnessSpec(
+        harness_registry.HarnessSpec(
             "claude",
             "Claude Code",
             lambda *_: True,
@@ -136,7 +136,7 @@ def fixture_harnesses(**_kwargs: Any) -> tuple[aggregate.HarnessSpec, ...]:
             usage=quota,
             usage_is_fetch=True,
         ),
-        aggregate.HarnessSpec(
+        harness_registry.HarnessSpec(
             "codex",
             "Codex",
             lambda *_: True,
@@ -212,7 +212,7 @@ def build_seeded(config: Any, *, started: float) -> state.RuntimeState:
 
 
 if __name__ == "__main__":
-    cli.aggregate.default_harnesses = fixture_harnesses
+    cli.harness_registry.default_harnesses = fixture_harnesses
     cli.validate_frontend_args = board.lift_opt_outs
     cli.observation.Observation = board.InertObservation
     cli.runtime_state.build_runtime_state = build_seeded

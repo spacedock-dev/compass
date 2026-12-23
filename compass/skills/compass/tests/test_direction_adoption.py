@@ -29,6 +29,7 @@ from compass_runtime import (
     aggregate,
     copied_corrections,
     drift_view,
+    harness_registry,
     history,
     http_api,
     message_events,
@@ -1611,7 +1612,7 @@ class DirectionRouteTest(_ClaudeSession):
             del config, state, now, window_hours, show_all
             return [_row(**row)]
 
-        spec = aggregate.HarnessSpec(
+        spec = harness_registry.HarnessSpec(
             key="claude", label="Claude", discover=lambda *_: True, collect=collect
         )
         return aggregate.Application(

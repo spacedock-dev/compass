@@ -645,7 +645,7 @@ def redact_secrets(text: str, *, results: Redactions | None = None) -> str:
     The hand-built row fields are the exception and do not reach `safe_text` at
     all; the collectors slice `title`, `last_prompt`, `state_detail` and a
     subagent name straight out of the transcript. Those are caught by
-    `aggregate._redact_published_text`, which calls this directly over the
+    `board_rows._redact_published_text`, which calls this directly over the
     assembled rows and owns the list of them.
     """
     # Stop before the per-role lookbacks. Keep the full scan in secret_values:

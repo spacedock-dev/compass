@@ -24,6 +24,7 @@ from compass_runtime import (
     aggregate,
     drift_view,
     focused_context,
+    harness_registry,
     terminal_drift,
     terminal_reading,
 )
@@ -468,7 +469,7 @@ class OverARealServerTest(LeaseRoute):
         app = aggregate.Application(
             self.config,
             self.state,
-            (aggregate.default_harnesses(usage_fetch_enabled=False)[0],),
+            (harness_registry.default_harnesses(usage_fetch_enabled=False)[0],),
             native_notifier=lambda _payload: "",
             popup_notifier=lambda _title, _body: None,
             diagnostic_sink=lambda _message: None,

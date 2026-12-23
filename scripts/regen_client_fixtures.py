@@ -59,10 +59,10 @@ FIXTURES = REPO / "frontend" / "test" / "fixtures" / "client-contract"
 VOCABULARY = FIXTURES.parent / "vocabulary.json"
 TERMINAL_GOALS = FIXTURES.parent / "terminal-goal.json"
 sys.path.insert(0, str(SKILL))
-from compass_runtime import aggregate as runtime_aggregate  # noqa: E402 - skill runtime path
 from compass_runtime import analyze_diagnostics as runtime_analyze_diagnostics  # noqa: E402
 from compass_runtime import annotations as annotation_store  # noqa: E402 - skill runtime path
 from compass_runtime import board_explanations as runtime_board_explanations  # noqa: E402
+from compass_runtime import board_rows as runtime_board_rows  # noqa: E402
 from compass_runtime import ci_read as runtime_ci_read  # noqa: E402 - skill runtime path
 from compass_runtime import claude_data as runtime_claude_data  # noqa: E402 - runtime path
 from compass_runtime import claude_settings as runtime_claude_settings  # noqa: E402 - runtime path
@@ -89,9 +89,10 @@ from compass_runtime import reading_route as runtime_reading_route  # noqa: E402
 from compass_runtime import semantic_history as runtime_semantic_history  # noqa: E402
 from compass_runtime import tripwires as runtime_tripwires  # noqa: E402 - runtime path
 from compass_runtime import unasked as runtime_unasked  # noqa: E402 - runtime path
-from compass_runtime.aggregate import Application, HarnessSpec  # noqa: E402 - skill runtime path
+from compass_runtime.aggregate import Application  # noqa: E402 - skill runtime path
 from compass_runtime.asks import PendingAsk  # noqa: E402 - skill runtime path
 from compass_runtime.config import build_runtime_config  # noqa: E402 - skill runtime path
+from compass_runtime.harness_registry import HarnessSpec  # noqa: E402 - skill runtime path
 from compass_runtime.http_api import CompassHTTPServer  # noqa: E402 - skill runtime path
 from compass_runtime.redaction import patterns  # noqa: E402 - skill runtime path
 from compass_runtime.sessions import base_session  # noqa: E402 - skill runtime path
@@ -2947,7 +2948,7 @@ def vocabulary() -> dict[str, Any]:
             "asking": {label: runtime_notifications.asking_title(label) for label in labels},
         },
         "waitBodies": [
-            {**case, "body": runtime_aggregate._wait_popup_body(case)}  # noqa: SLF001
+            {**case, "body": runtime_board_rows._wait_popup_body(case)}  # noqa: SLF001
             for case in wait_bodies
         ],
         "askDetails": [

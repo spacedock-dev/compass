@@ -16,7 +16,7 @@ from typing import Any
 from unittest import mock
 
 from compass_runtime import (
-    aggregate,
+    board_rows,
     drift_evidence,
     drift_view,
     focused_context,
@@ -121,7 +121,7 @@ class EndedSessionTest(PressReachTestCase):
             "ended_at": 650.0,
             "acquisition": None,
         }
-        aggregate._settle_stopped_session(self.row)
+        board_rows._settle_stopped_session(self.row)
         self.assertFalse(self.row["active"])
 
     def test_the_reader_keeps_only_the_ended_session_they_opened(self) -> None:

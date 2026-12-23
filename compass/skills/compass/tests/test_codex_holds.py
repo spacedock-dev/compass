@@ -23,6 +23,7 @@ from compass_runtime import (
     correction,
     departures,
     focused_context,
+    harness_registry,
     http_api,
     reading,
     reading_final_call,
@@ -90,7 +91,7 @@ class CodexHoldTest(unittest.TestCase):
         self.app = aggregate.Application(
             self.config,
             self.state,
-            (aggregate.HarnessSpec("codex", "Codex", lambda *_: True, codex.collect),),
+            (harness_registry.HarnessSpec("codex", "Codex", lambda *_: True, codex.collect),),
             native_notifier=lambda _path: "",
             popup_notifier=lambda _title, _body: None,
             diagnostic_sink=lambda _message: None,

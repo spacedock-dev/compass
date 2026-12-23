@@ -29,6 +29,7 @@ from compass_runtime import (
     footer_lines,
     frontend_dev,
     frozen_facts,
+    harness_registry,
     history,
     http_api,
     lifecycle,
@@ -810,7 +811,7 @@ def build_application(
     application = aggregate.Application(
         config,
         state,
-        aggregate.default_harnesses(usage_fetch_enabled=config.usage_fetch_enabled),
+        harness_registry.default_harnesses(usage_fetch_enabled=config.usage_fetch_enabled),
         native_notifier=(lambda _: "")
         if config.frontend_dev is not None
         else notifications.native_notifier,

@@ -39,8 +39,9 @@ from .test_project_script_checks import GIT, git
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
 
-    from compass_runtime.aggregate import Application, Collector, HarnessSpec
+    from compass_runtime.aggregate import Application
     from compass_runtime.config import RuntimeConfig
+    from compass_runtime.harness_registry import Collector, HarnessSpec
     from compass_runtime.state import RuntimeState
 
 CREDENTIAL = "ghp_" + "Q" * 36

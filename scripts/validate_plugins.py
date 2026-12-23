@@ -606,6 +606,9 @@ COMPASS_RUNTIME_FILES = (
     # The bounded HTTPS exchange `quota` and `update_check` both open requests through.
     "skills/compass/compass_runtime/https_transport.py",
     "skills/compass/compass_runtime/aggregate.py",
+    "skills/compass/compass_runtime/board_rows.py",
+    "skills/compass/compass_runtime/collection_lanes.py",
+    "skills/compass/compass_runtime/harness_registry.py",
     "skills/compass/compass_runtime/annotations.py",
     "skills/compass/compass_runtime/observation.py",
     "skills/compass/compass_runtime/diagnostics.py",

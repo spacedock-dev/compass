@@ -35,6 +35,7 @@ from compass_runtime import (
     codex_reading,
     departures,
     focused_context,
+    harness_registry,
     http_api,
     lifecycle,
     live_monitor,
@@ -457,7 +458,7 @@ class CompassServerTest(RuntimeTestCase):
         # report the window it was asked for, not the configured default.
         # Mutation-checked: dropping build_app()'s window override, so every
         # request silently used the configured window, passed the suite.
-        with mock.patch.object(aggregate, "default_harnesses", lambda **_kw: ()):
+        with mock.patch.object(harness_registry, "default_harnesses", lambda **_kw: ()):
             requested = json.loads(collect_json(6, False))
             default = json.loads(collect_json(24, False))
 
@@ -471,9 +472,11 @@ class CompassServerTest(RuntimeTestCase):
         def fail(*_args: object) -> list[dict[str, Any]]:
             raise RuntimeError("broken store")
 
-        harnesses = (aggregate.HarnessSpec("test", "Test", lambda _config, _state: True, fail),)
+        harnesses = (
+            harness_registry.HarnessSpec("test", "Test", lambda _config, _state: True, fail),
+        )
         with (
-            mock.patch.object(aggregate, "default_harnesses", lambda **_kw: harnesses),
+            mock.patch.object(harness_registry, "default_harnesses", lambda **_kw: harnesses),
             contextlib.redirect_stdout(io.StringIO()),
         ):
             result = collect(24, False)
@@ -1881,7 +1884,7 @@ class AskEndpointTest(RuntimeTestCase):
         application = aggregate.Application(
             config,
             state,
-            aggregate.default_harnesses(),
+            harness_registry.default_harnesses(),
             native_notifier=notifications.native_notifier,
             popup_notifier=boom,
             diagnostic_sink=lambda _line: None,
@@ -6000,7 +6003,7 @@ class ReadingRouteTest(unittest.TestCase):
             row.update(row_over)
             return [row]
 
-        return aggregate.HarnessSpec(
+        return harness_registry.HarnessSpec(
             key=harness, label=harness.title(), discover=lambda *_: True, collect=collect
         )
 

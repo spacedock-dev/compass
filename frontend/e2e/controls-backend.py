@@ -22,7 +22,7 @@ import fixture_backend as board  # noqa: E402
 from compass_runtime import cli  # noqa: E402
 
 if __name__ == "__main__":
-    cli.aggregate.default_harnesses = board.fixture_harnesses
+    cli.harness_registry.default_harnesses = board.fixture_harnesses
     cli.validate_frontend_args = capability.fixture_capabilities
     cli.observation.Observation = capability.InertObservation
     raise SystemExit(cli.main())

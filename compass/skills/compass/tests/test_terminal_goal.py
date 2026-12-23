@@ -17,8 +17,9 @@ from pathlib import Path
 from typing import Any
 from unittest import mock
 
+from compass_runtime import annotations as annotation_store
 from compass_runtime import (
-    aggregate,
+    board_rows,
     claude_data,
     focused_context,
     footer_lines,
@@ -29,7 +30,6 @@ from compass_runtime import (
     terminal_goal,
     terminal_intent,
 )
-from compass_runtime import annotations as annotation_store
 
 from .support import SERVER_PATH
 from .test_claude_checks import SHORT, SID, START
@@ -350,7 +350,7 @@ class APersonUsesTheirGoal(LeaseRoute):
 
     def test_a_reader_hears_the_goal_reason_before_a_generic_prefix_note(self) -> None:
         rows: list[Any] = [{"harness": "pi", "sid": "short"}, {"harness": "claude", "sid": SHORT}]
-        aggregate._attach_annotations(
+        board_rows._attach_annotations(
             rows,
             (),
             held=frozenset({("pi", "short"), ("claude", SHORT)}),
@@ -795,6 +795,9 @@ with mock.patch.object(terminal_client, 'ensure_dashboard', return_value=termina
 assert 'compass_runtime.cli' not in sys.modules
 assert 'compass_runtime.focused_context' not in sys.modules
 assert 'compass_runtime.aggregate' not in sys.modules
+assert 'compass_runtime.board_rows' not in sys.modules
+assert 'compass_runtime.collection_lanes' not in sys.modules
+assert 'compass_runtime.harness_registry' not in sys.modules
 """
         result = subprocess.run(
             [sys.executable, "-c", code], capture_output=True, text=True, check=False

@@ -26,6 +26,7 @@ from compass_runtime import (
     aggregate,
     ci_read,
     claude_settings,
+    harness_registry,
     message_events,
     observer,
     reading_records,
@@ -466,7 +467,7 @@ class ThePagePublishesARoutePerHarnessNotOneDisclosure(unittest.TestCase):
                 row.update({"state": "working", "active": True, "last_activity": 1_700_000_000.0})
                 return [row]
 
-            return aggregate.HarnessSpec(
+            return harness_registry.HarnessSpec(
                 key=harness, label=harness.title(), discover=lambda *_: True, collect=collect
             )
 

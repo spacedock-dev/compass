@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 import unittest
 
-from compass_runtime import aggregate, cli
+from compass_runtime import cli, harness_registry
 
 from .support import SERVER_PATH
 
@@ -52,7 +52,9 @@ class TroubleshootingGuideTest(unittest.TestCase):
             for line in section("No notifications").splitlines()
             if line.startswith("|")
         }
-        reporting = {spec.key for spec in aggregate.default_harnesses() if spec.reports_needs_input}
+        reporting = {
+            spec.key for spec in harness_registry.default_harnesses() if spec.reports_needs_input
+        }
         self.assertEqual(set(LABELS), reporting, "A harness now reports waits: add its row")
         for key in reporting:
             with self.subTest(harness=key):
@@ -60,7 +62,9 @@ class TroubleshootingGuideTest(unittest.TestCase):
 
     def test_a_reader_is_told_which_harnesses_report_no_wait_and_so_raise_no_alert(self) -> None:
         silent = [
-            spec.label for spec in aggregate.default_harnesses() if not spec.reports_needs_input
+            spec.label
+            for spec in harness_registry.default_harnesses()
+            if not spec.reports_needs_input
         ]
         intro = section("No notifications").split("\n|", 1)[0]
         for label in silent:

@@ -23,6 +23,7 @@ from unittest import mock
 
 from compass_runtime import (
     aggregate,
+    board_rows,
     cli,
     correction,
     departures,
@@ -158,7 +159,7 @@ class AnnotationStoreTest(unittest.TestCase):
             harness, sid = record["harness"], record["sid"]
             with self.subTest(harness=harness):
                 row: dict[str, Any] = {"harness": harness, "sid": str(sid)}
-                aggregate._attach_annotations([row], entries)
+                board_rows._attach_annotations([row], entries)
                 self.assertEqual(("", None), (row["annotation_goal"], row["group"]))
             with self.subTest(writer=harness):
                 result = annotation_store.set_group(
@@ -228,7 +229,7 @@ class AnnotationStoreTest(unittest.TestCase):
         restarted = build_runtime_state(self.config, started=self.NOW + 10)
         for state in (self.state, restarted):
             rows: list[Any] = [{"harness": "codex", "sid": sid} for sid in (short, *unsafe)]
-            aggregate._attach_annotations(rows, annotation_store.active(self.config, state))
+            board_rows._attach_annotations(rows, annotation_store.active(self.config, state))
             self.assertEqual(("Mine", "Work"), (rows[0]["annotation_goal"], rows[0]["group"]))
             for row in rows[1:]:
                 self.assertEqual("", row["annotation_goal"])
@@ -258,7 +259,7 @@ class AnnotationStoreTest(unittest.TestCase):
         ):
             with self.subTest(advice=advice):
                 row: Any = {"harness": "codex", "sid": "abc"}
-                aggregate._attach_annotations(
+                board_rows._attach_annotations(
                     [row],
                     entries,
                     codex_unverified=frozenset({"abc"}),
@@ -555,7 +556,7 @@ class AnnotationStoreTest(unittest.TestCase):
                 "last_activity": self.NOW + 1_000_000,
             }
         ]
-        aggregate._attach_annotations(rows, entries)
+        board_rows._attach_annotations(rows, entries)
 
         self.assertEqual("Ship the cockpit", rows[0]["annotation_goal"])
         self.assertEqual("", rows[0]["annotation_goal_why"])
@@ -662,7 +663,7 @@ class AnnotationStoreTest(unittest.TestCase):
             },
             {"harness": "pi", "sid": "full-identity", "resume_id": None, "state": "x"},
         ]
-        aggregate._attach_annotations(rows, ())
+        board_rows._attach_annotations(rows, ())
         self.assertTrue(rows[0]["annotation_binding_why"], "a truncated identity said nothing")
         self.assertEqual("", rows[1]["annotation_binding_why"])
 
@@ -678,7 +679,7 @@ class AnnotationStoreTest(unittest.TestCase):
         rows: list[Any] = [
             {"harness": "claude", "session": "77aa41c2", "sid": "77aa41c2", "resume_id": None},
         ]
-        aggregate._attach_annotations(rows, ())
+        board_rows._attach_annotations(rows, ())
         self.assertTrue(
             rows[0]["annotation_binding_why"],
             "a display-length identity with no resume id claimed exact binding",
@@ -1858,7 +1859,7 @@ class ADiscardLeavesARecordThatSaysWhenTest(unittest.TestCase):
             {"harness": "pi", "sid": "never", "state": "working"},
         ]
 
-        aggregate._attach_annotations(rows, annotation_store.load(self.config))
+        board_rows._attach_annotations(rows, annotation_store.load(self.config))
 
         discarded = {k: v for k, v in rows[0].items() if k.startswith("annotation_")}
         absent = {k: v for k, v in rows[1].items() if k.startswith("annotation_")}
@@ -2201,7 +2202,7 @@ class AnnotationOnTheRowTest(unittest.TestCase):
                 "revisions": ({"n": 2, "at": 5.0, "goal": "Ship it", "lines": ()},),
             },
         )
-        aggregate._attach_annotations(rows, entries)
+        board_rows._attach_annotations(rows, entries)
 
         self.assertEqual("Ship it", rows[0]["annotation_goal"])
         self.assertEqual(2, rows[0]["annotation_revision"])
@@ -2224,7 +2225,7 @@ class AnnotationOnTheRowTest(unittest.TestCase):
             {"harness": "pi", "sid": "held", "state": "working"},
             {"harness": "pi", "sid": "untouched", "state": "working"},
         ]
-        aggregate._attach_annotations(rows, (), held=frozenset({("pi", "held")}))
+        board_rows._attach_annotations(rows, (), held=frozenset({("pi", "held")}))
 
         self.assertIs(True, rows[0]["annotation_goal_unreadable"])
         self.assertEqual("", rows[0]["annotation_goal"])
@@ -2248,7 +2249,7 @@ class AnnotationOnTheRowTest(unittest.TestCase):
             }
             for harness in ("pi", "codex")
         ]
-        aggregate._attach_annotations(rows, entries)
+        board_rows._attach_annotations(rows, entries)
         for row in rows:
             self.assertEqual("", row["annotation_goal"])
             self.assertIsNone(row["group"])
@@ -2271,7 +2272,7 @@ class AnnotationOnTheRowTest(unittest.TestCase):
                 "revisions": ({"n": 1, "at": 1.0, "goal": "Not yours", "lines": ()},),
             },
         )
-        aggregate._attach_annotations(rows, entries)
+        board_rows._attach_annotations(rows, entries)
         self.assertEqual("", rows[0]["annotation_goal"])
         self.assertTrue(rows[0]["annotation_goal_why"])
 
@@ -3194,7 +3195,7 @@ class AFinalReadingRetractsItselfWhenTheEndStopsBeingPublishedTest(unittest.Test
         # ever writes this field. It runs BEFORE the attach, which is the
         # ordering under test.
         rows[0]["ended_at"] = ended_at
-        aggregate._attach_annotations(rows, annotation_store.load(config))
+        board_rows._attach_annotations(rows, annotation_store.load(config))
         return rows[0]["annotation_assessment"]
 
     def test_a_reading_of_a_transcript_stop_keeps_its_own_sentence_when_read_back(self) -> None:
@@ -3280,20 +3281,15 @@ class AFinalReadingRetractsItselfWhenTheEndStopsBeingPublishedTest(unittest.Test
             for node in ast.walk(ast.parse(source))
             if isinstance(node, ast.FunctionDef) and node.name == "collect"
         )
-        calls = {
-            node.func.id: node.lineno
-            for node in ast.walk(collect)
-            if isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
-        }
         attrs = {
             node.func.attr: node.lineno
             for node in ast.walk(collect)
             if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
         }
-        self.assertIn("_attach_annotations", calls, "the annotation pass is not called")
+        self.assertIn("_attach_annotations", attrs, "the annotation pass is not called")
         self.assertIn("_apply_overlays", attrs, "the overlay pass moved or was renamed")
         self.assertGreater(
-            calls["_attach_annotations"],
+            attrs["_attach_annotations"],
             attrs["_apply_overlays"],
             "the retraction reads `ended_at` before anything writes it, so every final "
             "reading is retracted with a sentence that is false",
@@ -3302,11 +3298,11 @@ class AFinalReadingRetractsItselfWhenTheEndStopsBeingPublishedTest(unittest.Test
     def test_the_retraction_lives_in_the_pass_the_ordering_assertion_guards(self) -> None:
         # Otherwise the assertion above guards a pass that no longer does the
         # thing the ordering exists for, and goes on passing while it does not.
-        source = (SERVER_PATH.parent / "compass_runtime" / "aggregate.py").read_text(
+        source = (SERVER_PATH.parent / "compass_runtime" / "board_rows.py").read_text(
             encoding="utf-8"
         )
         body = source[
-            source.index("def _attach_annotations(") : source.index("def _hide_unmeasured")
+            source.index("def _attach_annotations(") : source.index("def _settle_stopped_session")
         ]
         self.assertIn("_withdraw_stale_finality", body)
 

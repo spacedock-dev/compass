@@ -40,6 +40,7 @@ from compass_runtime import (
     departures,
     focused_context,
     harness_prompts,
+    harness_registry,
     levels,
     live_estimate,
     live_monitor,
@@ -315,7 +316,7 @@ class _Case(unittest.TestCase):
         def collect(*_: Any) -> list[dict[str, Any]]:
             return [_row()]
 
-        spec = aggregate.HarnessSpec(
+        spec = harness_registry.HarnessSpec(
             key="claude", label="Claude", discover=lambda *_: True, collect=collect
         )
         return aggregate.Application(

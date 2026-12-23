@@ -30,6 +30,7 @@ from compass_runtime import (
     aggregate,
     focused_context,
     goal_find,
+    harness_registry,
     http_api,
     live_monitor,
     message_events,
@@ -349,7 +350,7 @@ class FindGoalRouteTest(unittest.TestCase):
             )
             return [row]
 
-        return aggregate.HarnessSpec(
+        return harness_registry.HarnessSpec(
             key=harness, label=harness.title(), discover=lambda *_: True, collect=collect
         )
 

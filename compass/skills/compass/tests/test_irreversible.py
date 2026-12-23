@@ -26,6 +26,7 @@ from compass_runtime import (
     aggregate,
     cli,
     daemon_start,
+    harness_registry,
     irreversible,
     lifecycle,
     observation,
@@ -178,7 +179,7 @@ class CommandSocketTest(unittest.TestCase):
             focus_enabled=False,
             git_probe_enabled=False,
         )
-        spec = aggregate.HarnessSpec(
+        spec = harness_registry.HarnessSpec(
             "claude",
             "Claude",
             lambda *_: True,

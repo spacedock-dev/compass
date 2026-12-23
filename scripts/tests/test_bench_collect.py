@@ -29,7 +29,7 @@ COLLECT_SLEEP = 0.002
 class FakeSpec:
     """HarnessSpec's identity field is `key`, not `name`.
 
-    Verified against aggregate.HarnessSpec, whose fields are: collect, discover,
+    Verified against harness_registry.HarnessSpec, whose fields are: collect, discover,
     key, label, usage, usage_is_fetch. Frozen for the same reason the real one
     is, which is what forces measure to rebuild the registry with
     dataclasses.replace rather than assigning over spec.collect.

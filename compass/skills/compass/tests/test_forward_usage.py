@@ -308,6 +308,9 @@ class ForwardUsageLightPathTest(unittest.TestCase):
                 "compass_runtime.http_api",
                 "compass_runtime.focused_context",
                 "compass_runtime.aggregate",
+                "compass_runtime.board_rows",
+                "compass_runtime.collection_lanes",
+                "compass_runtime.harness_registry",
             )
             if f" {name}\n" in done.stderr
         ]

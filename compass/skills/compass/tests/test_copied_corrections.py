@@ -31,6 +31,7 @@ from unittest import mock
 from compass_runtime import (
     aggregate,
     focused_context,
+    harness_registry,
     http_api,
     message_events,
     observer,
@@ -443,7 +444,7 @@ class _App(_Store):
             del config, state, now, window_hours, show_all
             return [_row(**row)]
 
-        spec = aggregate.HarnessSpec(
+        spec = harness_registry.HarnessSpec(
             key="claude", label="Claude", discover=lambda *_: True, collect=collect
         )
         return aggregate.Application(

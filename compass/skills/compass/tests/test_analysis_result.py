@@ -34,6 +34,7 @@ from compass_runtime import (
     claude_checks,
     focused_context,
     footer_lines,
+    harness_registry,
     history,
     http_api,
     levels,
@@ -433,7 +434,7 @@ class TheAnalysisLevelIsRecomputedOnRenderTest(_Result):
         app = self.app()
         app.harnesses = tuple(
             spec
-            for spec in aggregate.default_harnesses(usage_fetch_enabled=False)
+            for spec in harness_registry.default_harnesses(usage_fetch_enabled=False)
             if spec.key == "claude"
         )
         app.state.annotations = None
@@ -727,7 +728,7 @@ class RowProgressFollowsThePageTest(_RowProgress):
         app = self.cold()
         app.harnesses = tuple(
             spec
-            for spec in aggregate.default_harnesses(usage_fetch_enabled=False)
+            for spec in harness_registry.default_harnesses(usage_fetch_enabled=False)
             if spec.key == "claude"
         )
         (row,) = app.collect(show_all=False)["sessions"]
@@ -1857,7 +1858,7 @@ class StoredLevelNeedsCurrentEvidenceTest(_Result):
         def shared() -> aggregate.Application:
             self.state = build_runtime_state(self.config, started=self.now)
             rows = [_row(project_key="key-one"), _row(sid="b" * 36, project_key="key-two")]
-            spec = aggregate.HarnessSpec(
+            spec = harness_registry.HarnessSpec(
                 key="claude", label="Claude", discover=lambda *_: True, collect=lambda *_a: rows
             )
             return aggregate.Application(

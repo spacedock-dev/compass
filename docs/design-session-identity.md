@@ -5,10 +5,11 @@ were reported together in DRC-3962 and DRC-3963, because together they made dist
 sessions render as one. D-5 adds a third question to the same file, "and whose quota is it
 spending?", which only one harness cannot answer with its own name.
 
-The code is `compass_runtime/sessions.py` (identity, shape, freshness, display ids) and
-`compass_runtime/aggregate.py` (dedup, ordering, the per-harness failure boundary). Collectors
-produce rows; neither of those two files knows which harness a row came from, which is what keeps
-identity one rule rather than ten. See
+The code is `compass_runtime/sessions.py` (identity, shape, freshness, display ids),
+`compass_runtime/aggregate.py` (the call to dedup, the per-harness failure boundary) and
+`compass_runtime/board_rows.py` (the row order). Collectors produce rows; neither `sessions.py` nor
+`aggregate.py` knows which harness a row came from, which is what keeps identity one rule rather
+than ten. See
 [`design-runtime-architecture.md`](design-runtime-architecture.md).
 
 ## The reported symptom

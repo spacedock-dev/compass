@@ -15,6 +15,7 @@ from unittest import mock
 from compass_runtime import (
     aggregate,
     analyze_capacity,
+    board_rows,
     codex_holds,
     drift_evidence,
     drift_steps,
@@ -22,6 +23,7 @@ from compass_runtime import (
     events,
     focused_context,
     focused_reading,
+    harness_registry,
     levels,
     live_lease,
     message_events,
@@ -2760,7 +2762,7 @@ class PaseoProgressTest(_RowProgress):
             },
         )
         app.harnesses += (
-            aggregate.HarnessSpec(
+            harness_registry.HarnessSpec(
                 key="codex",
                 label="Codex",
                 discover=lambda *_: True,
@@ -3115,7 +3117,7 @@ class PaseoTranscriptTest(LeaseRoute):
                 row.update(state="idle", last_activity=scenario.now)
                 app = scenario.app()
                 app.harnesses = (
-                    aggregate.HarnessSpec(
+                    harness_registry.HarnessSpec(
                         key="claude",
                         label="Claude",
                         discover=lambda *_: True,
@@ -3200,7 +3202,7 @@ class PaseoTranscriptTest(LeaseRoute):
             app.config, store_roots={**app.config.store_roots, "codex.sessions": (str(root),)}
         )
         app.harnesses = (
-            aggregate.HarnessSpec(
+            harness_registry.HarnessSpec(
                 key="codex", label="Codex", discover=lambda *_: True, collect=codex.collect
             ),
         )
@@ -3289,7 +3291,7 @@ class PaseoTranscriptTest(LeaseRoute):
             ),
         }
         self.assertTrue(annotation_store.save(config, (), raw=[legacy]))
-        spec = aggregate.HarnessSpec(
+        spec = harness_registry.HarnessSpec(
             key="codex", label="Codex", discover=lambda *_: True, collect=codex.collect
         )
         app = aggregate.Application(
@@ -3363,7 +3365,7 @@ class PaseoTranscriptTest(LeaseRoute):
             app.config, store_roots={**app.config.store_roots, "codex.sessions": (str(root),)}
         )
         app.harnesses = (
-            aggregate.HarnessSpec(
+            harness_registry.HarnessSpec(
                 key="codex", label="Codex", discover=lambda *_: True, collect=codex.collect
             ),
         )
@@ -3429,7 +3431,7 @@ class _CodexPanel(LeaseRoute):
             app.config, store_roots={**app.config.store_roots, "codex.sessions": (str(root),)}
         )
         app.harnesses = (
-            aggregate.HarnessSpec(
+            harness_registry.HarnessSpec(
                 key="codex", label="Codex", discover=lambda *_: True, collect=codex.collect
             ),
         )
@@ -4032,7 +4034,7 @@ class ReusedPrefixAfterChurnTest(LeaseRoute):
                 owner = (
                     None if case == "missing path" else str(self.path.with_name(native + ".jsonl"))
                 )
-                aggregate._attach_annotations([row], (cached,), claude_owners={SID[:8]: owner})
+                board_rows._attach_annotations([row], (cached,), claude_owners={SID[:8]: owner})
                 self.assertEqual("", row["annotation_goal"])
                 self.assertTrue(row["annotation_goal_unreadable"])
                 self.assertIn("Keep a copy", row["annotation_binding_why"])
@@ -4363,7 +4365,7 @@ class FirstMessageDraftTest(LeaseRoute):
             app.config, store_roots={**app.config.store_roots, "codex.sessions": (str(root),)}
         )
         app.harnesses = (
-            aggregate.HarnessSpec(
+            harness_registry.HarnessSpec(
                 key="codex", label="Codex", discover=lambda *_: True, collect=codex.collect
             ),
         )

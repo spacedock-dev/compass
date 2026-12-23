@@ -36,6 +36,7 @@ from compass_runtime import (
     config,
     focused_context,
     frozen_facts,
+    harness_registry,
     http_api,
     message_events,
     observer,
@@ -405,7 +406,7 @@ class _Collected(_Config):
         def collect(*_: Any) -> list[dict[str, Any]]:
             return [_row()]
 
-        spec = aggregate.HarnessSpec(
+        spec = harness_registry.HarnessSpec(
             key="claude", label="Claude", discover=lambda *_: True, collect=collect
         )
         return aggregate.Application(

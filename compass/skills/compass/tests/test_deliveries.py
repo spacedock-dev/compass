@@ -23,7 +23,7 @@ from unittest import mock
 if TYPE_CHECKING:
     from compass_runtime.deliveries import Delivery
 
-from compass_runtime import aggregate, deliveries, notifications, unasked
+from compass_runtime import aggregate, deliveries, harness_registry, notifications, unasked
 from compass_runtime import sessions as runtime_sessions
 from compass_runtime.config import build_runtime_config
 from compass_runtime.state import build_runtime_state
@@ -678,7 +678,9 @@ def _spec(key: str, rows: list[dict[str, Any]]) -> Any:
             out.append(session)
         return out
 
-    return aggregate.HarnessSpec(key=key, label=key.title(), discover=discover, collect=collect)
+    return harness_registry.HarnessSpec(
+        key=key, label=key.title(), discover=discover, collect=collect
+    )
 
 
 class ThePublishedPayloadCarriesTheSentencesTest(unittest.TestCase):

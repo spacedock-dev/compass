@@ -18,6 +18,7 @@ from compass_runtime import (
     claude_data,
     events,
     harness_prompts,
+    harness_registry,
     notifications,
     records,
     spacedock,
@@ -2218,7 +2219,7 @@ class SubagentListingCacheTest(RuntimeTestCase):
                     config,
                     state,
                     (
-                        aggregate.HarnessSpec(
+                        harness_registry.HarnessSpec(
                             "claude", "Claude", claude_collector.discover, claude_collector.collect
                         ),
                     ),

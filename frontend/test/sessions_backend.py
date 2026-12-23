@@ -34,7 +34,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parents[1] / "compass/skills/compass"))
 sys.path.insert(0, str(HERE))
 
-from compass_runtime import aggregate, asks, cli, observation, sessions, state  # noqa: E402
+from compass_runtime import asks, cli, harness_registry, observation, sessions, state  # noqa: E402
 
 STARTED = time.time()
 ENDED = STARTED - 90
@@ -243,9 +243,9 @@ def unreadable(*_args: Any, **_kwargs: Any) -> list[sessions.Session]:
     raise OSError("the store is not readable")
 
 
-def fixture_harnesses(**_kwargs: Any) -> tuple[aggregate.HarnessSpec, ...]:
+def fixture_harnesses(**_kwargs: Any) -> tuple[harness_registry.HarnessSpec, ...]:
     return (
-        aggregate.HarnessSpec(
+        harness_registry.HarnessSpec(
             "claude",
             "Claude Code",
             lambda *_: True,
@@ -253,14 +253,14 @@ def fixture_harnesses(**_kwargs: Any) -> tuple[aggregate.HarnessSpec, ...]:
             reports_needs_input=True,
             reports_rate=True,
         ),
-        aggregate.HarnessSpec(
+        harness_registry.HarnessSpec(
             "codex",
             "Codex",
             lambda *_: True,
             collect("codex", CODEX_ROWS),
             reports_needs_input=True,
         ),
-        aggregate.HarnessSpec("pi", "Pi", lambda *_: True, unreadable),
+        harness_registry.HarnessSpec("pi", "Pi", lambda *_: True, unreadable),
     )
 
 
@@ -318,7 +318,7 @@ def build_with_asks(config: Any, *, started: float) -> state.RuntimeState:
 
 
 if __name__ == "__main__":
-    cli.aggregate.default_harnesses = fixture_harnesses
+    cli.harness_registry.default_harnesses = fixture_harnesses
     cli.validate_frontend_args = lift_opt_outs
     cli.observation.Observation = InertObservation
     cli.runtime_state.build_runtime_state = build_with_asks

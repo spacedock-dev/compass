@@ -17,7 +17,7 @@ import unittest
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from compass_runtime import aggregate, cli, dismissals
+from compass_runtime import aggregate, cli, dismissals, harness_registry
 from compass_runtime import sessions as runtime_sessions
 
 from .support import make_config
@@ -28,7 +28,7 @@ if TYPE_CHECKING:
     from compass_runtime.state import RuntimeState
 
 
-def _spec(key: str, rows: list[dict[str, Any]]) -> aggregate.HarnessSpec:
+def _spec(key: str, rows: list[dict[str, Any]]) -> harness_registry.HarnessSpec:
     """A stub harness that publishes exactly the rows it was handed."""
 
     def discover(config: RuntimeConfig, state: RuntimeState) -> bool:
@@ -50,7 +50,9 @@ def _spec(key: str, rows: list[dict[str, Any]]) -> aggregate.HarnessSpec:
             out.append(session)
         return out
 
-    return aggregate.HarnessSpec(key=key, label=key.title(), discover=discover, collect=collect)
+    return harness_registry.HarnessSpec(
+        key=key, label=key.title(), discover=discover, collect=collect
+    )
 
 
 class DismissalStoreTestCase(unittest.TestCase):
@@ -77,7 +79,7 @@ class DismissalStoreTestCase(unittest.TestCase):
 
     def application(
         self,
-        harnesses: tuple[aggregate.HarnessSpec, ...],
+        harnesses: tuple[harness_registry.HarnessSpec, ...],
         *,
         clock: float = 5_000.0,
         config: RuntimeConfig | None = None,

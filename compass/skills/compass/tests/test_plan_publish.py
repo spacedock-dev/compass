@@ -4592,7 +4592,7 @@ class PlanPublicationTest(PlanRepoTestCase):
     def test_a_running_session_s_edited_folders_reach_the_lane_join_only_while_the_plan_is_on(
         self,
     ) -> None:
-        from compass_runtime import aggregate  # noqa: PLC0415
+        from compass_runtime import harness_registry  # noqa: PLC0415
 
         def collect(*_: Any) -> list[dict[str, Any]]:
             rows = []
@@ -4606,7 +4606,7 @@ class PlanPublicationTest(PlanRepoTestCase):
         def captured(enabled: bool) -> Any:
             app = self.application(plan_enabled=enabled)
             app.harnesses = (
-                aggregate.HarnessSpec(
+                harness_registry.HarnessSpec(
                     key="claude", label="Claude", discover=lambda *_: True, collect=collect
                 ),
             )
@@ -4648,7 +4648,7 @@ class PlanPublicationTest(PlanRepoTestCase):
     def test_a_person_s_ended_session_is_marked_ended_from_what_only_the_overlay_pass_knows(
         self,
     ) -> None:
-        from compass_runtime import aggregate  # noqa: PLC0415
+        from compass_runtime import harness_registry  # noqa: PLC0415
 
         hull = str(self.hull)
 
@@ -4663,7 +4663,7 @@ class PlanPublicationTest(PlanRepoTestCase):
         def captured(source: EndsSource | None) -> Any:
             app = self.application(plan_enabled=True)
             app.harnesses = (
-                aggregate.HarnessSpec(
+                harness_registry.HarnessSpec(
                     key="claude", label="Claude", discover=lambda *_: True, collect=collect
                 ),
             )
