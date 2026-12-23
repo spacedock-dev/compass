@@ -15,8 +15,8 @@ from compass_runtime import history as runtime_history
 from compass_runtime import (
     levels,
     live_monitor,
-    project_context,
     reading,
+    semantic_facts,
     semantic_history,
 )
 
@@ -194,9 +194,7 @@ class NoCommandReachesARowOrTheHistory(ClaudeChecksTestCase):
         self.session.bash("gh pr checks 1", "Exit code 1\nfailing", is_error=True)
         entries, _scan = self.read()
         facts = [
-            project_context._semantic_fact_from_event(
-                dict(row), str(row["kind"]), "tool_report", ""
-            )
+            semantic_facts._semantic_fact_from_event(dict(row), str(row["kind"]), "tool_report", "")
             for row in entries
         ]
         self.assertTrue(facts)

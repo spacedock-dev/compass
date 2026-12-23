@@ -13,8 +13,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, BinaryIO, Self
 from unittest import mock
 
+from compass_runtime import claude_checks, frozen_facts
 from compass_runtime import io as runtime_io
-from compass_runtime import project_context
 
 from .test_claude_checks import SHORT, SID, START
 from .test_subagent_checks import SubagentChecksTestCase
@@ -86,7 +86,7 @@ class DelegatedEvidenceBudget(SubagentChecksTestCase):
         self.config = dataclasses.replace(self.config, turn_scan_max_bytes=cap)
         reads: list[tuple[str, int]] = []
         with self._trace(reads):
-            _events, scan = project_context.claude_tool_reports(self.config, str(self.path), SHORT)
+            _events, scan = claude_checks.claude_tool_reports(self.config, str(self.path), SHORT)
         self.assertEqual(cap, sum(count for _path, count in reads))
         self.assertEqual(str(self.path), reads[0][0])
         self.assertEqual(
@@ -103,7 +103,7 @@ class DelegatedEvidenceBudget(SubagentChecksTestCase):
         self.save_all()
         reads: list[tuple[str, int]] = []
         with self._trace(reads):
-            events, scan = project_context.claude_tool_reports(
+            events, scan = claude_checks.claude_tool_reports(
                 self.config, str(self.path), SHORT, max_bytes=0
             )
         self.assertEqual([], reads)
@@ -123,7 +123,7 @@ class DelegatedEvidenceBudget(SubagentChecksTestCase):
             return real_open(path, follow_links=follow_links)
 
         with mock.patch.object(runtime_io, "_open_scan_binary", side_effect=refuse_parent):
-            events, _scan = project_context.claude_tool_reports(self.config, str(self.path), SHORT)
+            events, _scan = claude_checks.claude_tool_reports(self.config, str(self.path), SHORT)
         check = next(e for e in events if e["subject"] == "check")
         self.assertEqual("passed", check["result"])
         self.assertTrue(check["read_incomplete"])
@@ -138,7 +138,7 @@ class DelegatedEvidenceBudget(SubagentChecksTestCase):
         self.config = dataclasses.replace(self.config, turn_scan_max_bytes=cap)
         reads: list[tuple[str, int]] = []
         with self._trace(reads):
-            _events, scan = project_context.claude_tool_reports(
+            _events, scan = claude_checks.claude_tool_reports(
                 self.config, str(self.path), SHORT, max_bytes=cap * 2
             )
         self.assertEqual(cap, sum(n for _path, n in reads))
@@ -152,9 +152,9 @@ class DelegatedEvidenceBudget(SubagentChecksTestCase):
         reads: list[tuple[str, int]] = []
         with (
             self._trace(reads),
-            self.assertRaises(project_context.FrozenCheckCutoffUnreachableError),
+            self.assertRaises(frozen_facts.FrozenCheckCutoffUnreachableError),
         ):
-            project_context.frozen_claude_checks(
+            frozen_facts.frozen_claude_checks(
                 self.config, str(self.path), SID, until=START.timestamp() + 3600
             )
         self.assertEqual(cap, sum(n for _path, n in reads))
@@ -178,7 +178,7 @@ class DelegatedEvidenceBudget(SubagentChecksTestCase):
         os.utime(b_path, (stamp + 100, stamp + 100))
         reads: list[tuple[str, int]] = []
         with self._trace(reads):
-            facts, _press = project_context.frozen_claude_checks(
+            facts, _press = frozen_facts.frozen_claude_checks(
                 self.config, str(self.path), SID, until=START.timestamp() + 3600
             )
         self.assertIn(str(a_path), {path for path, _n in reads})
@@ -197,7 +197,7 @@ class DelegatedEvidenceBudget(SubagentChecksTestCase):
         self.config = dataclasses.replace(self.config, turn_scan_max_bytes=cap)
         reads: list[tuple[str, int]] = []
         with self._trace(reads):
-            facts, press = project_context.frozen_claude_checks(
+            facts, press = frozen_facts.frozen_claude_checks(
                 self.config, str(self.path), SID, until=START.timestamp() + 3600
             )
         check = next(f for f in facts if f.get("subject") == "check")
@@ -219,7 +219,7 @@ class DelegatedEvidenceBudget(SubagentChecksTestCase):
         self.config = dataclasses.replace(self.config, turn_scan_max_bytes=cap)
         reads: list[tuple[str, int]] = []
         with self._trace(reads):
-            facts, _press = project_context.frozen_claude_checks(
+            facts, _press = frozen_facts.frozen_claude_checks(
                 self.config, str(self.path), SID, until=until
             )
         checks = [f for f in facts if f.get("subject") == "check"]
@@ -375,7 +375,7 @@ class SeparateFrozenReadClasses(SubagentChecksTestCase):
         self.save_all()
         parent_size = self.path.stat().st_size
         child_size = self.subagents[0][1].stat().st_size
-        scan = project_context._frozen_check_scan(
+        scan = frozen_facts._frozen_check_scan(
             self.config, str(self.path), START.timestamp() + 3600
         )
         check_bytes = scan.budget.spent
@@ -390,12 +390,12 @@ class SeparateFrozenReadClasses(SubagentChecksTestCase):
             lambda: mark_abstention._transcript_is_the_session(str(self.path), SID)
         )
         activity = self._measure_transcript_reads(
-            lambda: project_context.claude_activity_between(
+            lambda: frozen_facts.claude_activity_between(
                 str(self.path), START.timestamp() + 7200, START.timestamp() + 7300
             )
         )
         messages = self._measure_transcript_reads(
-            lambda: project_context.frozen_claude_user_messages(
+            lambda: frozen_facts.frozen_claude_user_messages(
                 self.config,
                 str(self.path),
                 SID,

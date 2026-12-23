@@ -688,29 +688,29 @@ The operator-cockpit prototype also reads dispatch evidence:
   [Cockpit dispatch and terminal reads](integrations.md#cockpit-dispatch-and-terminal-reads), for the entity,
   stage and workflow directory, and uses the artifact's title as the assignment when the
   transcript tail holds no readable message for that child.
-- `project_context._tool_call_events` and `project_context._tool_support` read Pi `bash` and
+- `work_evidence._tool_call_events` and `work_evidence._tool_support` read Pi `bash` and
   `subagent` arguments for dispatch events, assignment summaries, and counts. The first reads
-  through `project_context._call_arguments`, which the Pi check reader shares, so the check
-  results add no expression. That reader is two named reads. `project_context._pi_bash_check_runs`
+  through `work_evidence._call_arguments`, which the Pi check reader shares, so the check
+  results add no expression. That reader is two named reads. `work_evidence._pi_bash_check_runs`
   parses a `bash` command to find the runner, and keeps the runner and result under DEC-23's rules,
   publishing a title Compass writes ("2 validation checks failed"), never the command or its
   output. It reads the last 180 characters of the result text, redacted first, and the error flag,
-  and nothing of that tail reaches a prompt. `project_context._pi_changes` reads the name of every
+  and nothing of that tail reaches a prompt. `work_evidence._pi_changes` reads the name of every
   Pi tool call and parses every `bash` command, check or not, against DEC-23's read-only list; what
   it keeps is only whether a change followed a check.
-- `project_context.codex_dispatch_events` reads `spawn_agent` arguments to join a task name to
+- `project_timeline.codex_dispatch_events` reads `spawn_agent` arguments to join a task name to
   a readable dispatch artifact. Its backward scan is capped at 32 MiB by default; project event
   output is capped at 100 rows and semantic lines at 112 characters.
-- `project_context.claude_tool_reports` reads Claude Code and subagent `Bash` calls,
+- `claude_checks.claude_tool_reports` reads Claude Code and subagent `Bash` calls,
   plus paths (`file_path` or `notebook_path`) and result error flags for `Write`, `Edit`,
-  `MultiEdit` and `NotebookEdit`. For helpers, `project_context._HelperStream` reads the
+  `MultiEdit` and `NotebookEdit`. For helpers, `claude_checks._HelperStream` reads the
   TaskOutput id, launch and return ids and statuses, directory, isolation, name and
   SendMessage target. It matches the prompt locally.
   The scan also reads the `skill` name of a `Skill` call (never its arguments), and for a pull request
   `toolUseResult.gitOperation.pr` (`number`, `url`, `action`), never the command or its output. Both
   require a recognized shape. [Tool output in a Claude
   Code reading](readings.md#tool-output-in-a-claude-code-reading) states its bounds and where the result may go.
-- `project_context.codex_tool_reports` reads a Codex session's rollout and each of its subagents'
+- `codex_checks.codex_tool_reports` reads a Codex session's rollout and each of its subagents'
   rollouts, codex-cli 0.149 and later: of each finished `CommandExecution` item its `command` (the
   script it ran), `exit_code`, `cwd` and the end of its `aggregated_output`, never its `stdout`,
   `stderr` or `formatted_output`, and of each `FileChange` the paths it names and each change's

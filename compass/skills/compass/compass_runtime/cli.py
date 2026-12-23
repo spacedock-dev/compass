@@ -28,13 +28,13 @@ from compass_runtime import (
     focused_context,
     footer_lines,
     frontend_dev,
+    frozen_facts,
     history,
     http_api,
     lifecycle,
     notifications,
     observation,
     observer,
-    project_context,
     reading_policy,
     summary_store,
     terminal_client,
@@ -149,7 +149,7 @@ def prepare_serving(
     config = application.config
     observer.sweep_claude_scratch(config)
     observer.sweep_reading_workdirs(config)
-    project_context.sweep_codex_cuts(config)
+    frozen_facts.sweep_codex_cuts(config)
     if args.interaction_origin_session is not None:
         prepare_interaction(
             server,

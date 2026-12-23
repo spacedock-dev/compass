@@ -14,7 +14,7 @@ import unittest
 from typing import Any, ClassVar, cast
 
 from compass_runtime import annotations as annotation_store
-from compass_runtime import check_results, project_context, reading
+from compass_runtime import check_results, claude_checks, press_checks, reading, semantic_facts
 
 from . import test_reading as base
 from .test_ci_read import GOAL_URL, GREEN, record_with
@@ -28,7 +28,7 @@ OUTPUT = "Ran 412 tests in 3.1s"
 class TheAttributedOutputOfARecordedCheckIsHeldForThePress(ClaudeChecksTestCase):
     def quotable(self) -> dict[tuple[str, str], str]:
         self.session.save(self.path)
-        return dict(project_context.claude_check_press(self.config, str(self.path)).quotable)
+        return dict(press_checks.claude_check_press(self.config, str(self.path)).quotable)
 
     def test_a_single_unpiped_check_is_held_under_its_call_and_line(self) -> None:
         call = self.session.bash("pytest", f"{OUTPUT}\n412 passed")
@@ -84,15 +84,15 @@ class TheAttributedOutputOfARecordedCheckIsHeldForThePress(ClaudeChecksTestCase)
     def test_the_press_output_reaches_a_verdict_through_the_real_facts(self) -> None:
         call = self.session.bash("pytest -q", f"{OUTPUT}\n412 passed")
         self.session.save(self.path)
-        events, _ = project_context.claude_tool_reports(self.config, str(self.path), SHORT)
+        events, _ = claude_checks.claude_tool_reports(self.config, str(self.path), SHORT)
         facts = []
         for event in events:
-            fact = project_context._semantic_fact_from_event(
-                event, event["kind"], project_context._SEMANTIC_FACT_TYPES[event["kind"]], ""
+            fact = semantic_facts._semantic_fact_from_event(
+                event, event["kind"], semantic_facts._SEMANTIC_FACT_TYPES[event["kind"]], ""
             )
             fact["source_session"] = {"harness": "claude", "sid": SHORT}
             facts.append(fact)
-        press = project_context.claude_check_press(self.config, str(self.path))
+        press = press_checks.claude_check_press(self.config, str(self.path))
         self.assertEqual({(call, "pytest -q")}, set(press.quotable))
         recorded = reading.recorded_from(
             facts,

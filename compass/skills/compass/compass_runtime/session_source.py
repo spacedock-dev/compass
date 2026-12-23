@@ -18,17 +18,20 @@ from typing import TYPE_CHECKING, Any
 
 from . import (
     check_results,
+    claude_checks,
     compass_turns,
+    declared_scripts,
+    message_events,
     observer,
     project_scripts,
     record_pages,
     record_text,
     records,
+    semantic_facts,
     tool_tally,
     transcripts,
 )
 from . import io as runtime_io
-from . import project_context as context
 from .redaction import prose
 from .redaction import rows as redaction_rows
 
@@ -244,7 +247,7 @@ def _stamp(info: os.stat_result) -> Stamp:
 def source_stamps(path: str, harness: str) -> tuple[tuple[str, Stamp | None], ...]:
     """A child can gain results without a parent append, so its stamp belongs in the cache key."""
     paths = (
-        [path, *sorted(context._admitted_subagent_paths(path, None))]  # noqa: SLF001
+        [path, *sorted(claude_checks._admitted_subagent_paths(path, None))]  # noqa: SLF001
         if harness == "claude"
         else [path]
     )
@@ -363,7 +366,7 @@ def _message(
     if fact is None:
         return _relayed(raw, record, harness, sid)
     # The pages' ids remain canonical, but their reading-specific word caps are not a source cap.
-    words = context.whole_message_words(config, record, harness, len(raw))
+    words = message_events.whole_message_words(config, record, harness, len(raw))
     title = str(fact["summary"])
     kind = "person" if fact["type"] == "user_message" else "agent"
     return SourceEntry(
@@ -415,7 +418,7 @@ def _relayed(raw: bytes, record: dict[str, Any], harness: str, sid: str) -> Sour
     event: dict[str, Any] = {"at": at, "title": RELAYED_TITLE, "harness": harness, "sid": sid}
     if isinstance(record.get("uuid"), str) and record["uuid"]:
         event["record_id"] = record["uuid"]
-    fact = context._semantic_fact_from_event(event, "relayed", "relayed_text", "")  # noqa: SLF001
+    fact = semantic_facts._semantic_fact_from_event(event, "relayed", "relayed_text", "")  # noqa: SLF001
     return SourceEntry(
         str(fact["fact_id"]),
         _digest(RELAYED_TITLE, words),
@@ -453,7 +456,7 @@ def _take(
     # Codex puts its content in payload rather than message. Count text before calling a masker.
     payload = record.get("payload")
     shape = {"message": payload} if harness == "codex" and isinstance(payload, dict) else record
-    if context._message_text_chars(shape) > context.PRESS_TEXT_MAX_CHARS:  # noqa: SLF001
+    if message_events._message_text_chars(shape) > message_events.PRESS_TEXT_MAX_CHARS:  # noqa: SLF001
         read.unread.append(
             UnreadRegion(
                 read.cursor.line_start, read.cursor.end_offset, "oversized_line", read.cursor.stream
@@ -710,7 +713,7 @@ def _classify(
         entry = tally._check_entry([run])  # noqa: SLF001
         if segment not in kept:
             entry["record_id"] = f"{call.call_id}:segment:{segment}"
-        fact = context._semantic_fact_from_event(  # noqa: SLF001
+        fact = semantic_facts._semantic_fact_from_event(  # noqa: SLF001
             {**entry, "harness": "claude", "sid": sid}, "check_run", "tool_report", ""
         )
         fact_id = str(fact["fact_id"])
@@ -742,7 +745,7 @@ def _classify(
         if display in titles:
             event["record_id"] = f"{call.call_id}:write:{number}"
         titles.add(display)
-        fact = context._semantic_fact_from_event(  # noqa: SLF001
+        fact = semantic_facts._semantic_fact_from_event(  # noqa: SLF001
             {**event, "harness": "claude", "sid": sid}, "path_written", "tool_report", ""
         )
         fact_id = str(fact["fact_id"])
@@ -1287,7 +1290,7 @@ def read(  # noqa: PLR0913 - existing reader inputs plus opt-in summary classifi
         return SourcePage("stale", harness, sid)
     try:
         admitted_children = (
-            context._admitted_subagent_paths(path, None)  # noqa: SLF001
+            claude_checks._admitted_subagent_paths(path, None)  # noqa: SLF001
             if after and observed_writes is None and harness == "claude"
             else None
         )
@@ -1367,7 +1370,7 @@ def _read_children(  # noqa: PLR0913 - stream context and shared inventory
     unread: list[UnreadRegion] = []
     children = (
         (
-            admitted if admitted is not None else context._admitted_subagent_paths(path, None)  # noqa: SLF001
+            admitted if admitted is not None else claude_checks._admitted_subagent_paths(path, None)  # noqa: SLF001
         )
         if harness == "claude"
         else []
@@ -1426,12 +1429,12 @@ def _finish(  # noqa: PLR0913 - existing reader inputs plus opt-in outline track
     known_head = parent.known_head
     identity = record_pages._identity(path, harness, sid)  # noqa: SLF001
     # The transcript head's directory, as the published tool report resolves written paths, since
-    # a newest window may begin after a `cd`. `project_context._session_directory` cites the ruling.
+    # a newest window may begin after a `cd`. `claude_checks._session_directory` cites the ruling.
     session_dir = after.session_dir if after else ""
     if known_head is not None:
         session_dir = known_head[0]
     elif not session_dir and harness == "claude":
-        session_dir = context._session_directory(config, path, parent.rows)  # noqa: SLF001
+        session_dir = claude_checks._session_directory(config, path, parent.rows)  # noqa: SLF001
     pending: list[PendingCall] = []
     groups = []
     regions: list[UnreadRegion] = []
@@ -1440,7 +1443,7 @@ def _finish(  # noqa: PLR0913 - existing reader inputs plus opt-in outline track
     if outline:
         observed_writes = set()
     declared = (
-        context._declared_scripts(  # noqa: SLF001
+        declared_scripts._declared_scripts(  # noqa: SLF001
             config,
             path,
             session_dir,

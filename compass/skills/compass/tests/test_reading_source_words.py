@@ -7,8 +7,7 @@ from dataclasses import replace
 from typing import Any
 from unittest import mock
 
-from compass_runtime import project_context as context
-from compass_runtime import reading, reading_source
+from compass_runtime import message_events, reading, reading_source, transcript_words
 from compass_runtime import reading_source_collect as collector
 from compass_runtime import reading_source_inventory as inventory_source
 
@@ -43,14 +42,14 @@ class VerifiedOrdinaryWordsTest(source_tests.CompleteReadingSourceFixture):
 
     def oracle(self, result: collector.Collection) -> list[dict[str, Any]]:
         assert result.evidence is not None
-        return context.transcript_message_words(
+        return transcript_words.transcript_message_words(
             self.config,
             str(self.path),
             "claude",
             SHORT,
             reading.build_ledger(result.evidence.facts, "claude", SHORT, read_agent_words=True),
             max_bytes=32 * 1024 * 1024,
-            expected_stamp=context.transcript_stamp(str(self.path)),
+            expected_stamp=transcript_words.transcript_stamp(str(self.path)),
         )
 
     @staticmethod
@@ -78,7 +77,7 @@ class VerifiedOrdinaryWordsTest(source_tests.CompleteReadingSourceFixture):
         self.parent.bash("pytest tests/check.py", "1 passed")
         self.parent.prompt("The final short direction.")
         with mock.patch.object(
-            context, "transcript_message_words", side_effect=AssertionError("no rescan")
+            transcript_words, "transcript_message_words", side_effect=AssertionError("no rescan")
         ):
             result = self.collect(page_bytes=512)
         self.assertEqual("", result.reason)
@@ -116,12 +115,14 @@ class VerifiedOrdinaryWordsTest(source_tests.CompleteReadingSourceFixture):
         other["message"]["content"][0]["text"] = other["message"]["content"][0]["text"].replace(
             "FIRST_SECRET", "SECOND_SECRET"
         )
-        left = context.whole_message_words(self.config, self.parent.rows[0], "claude", 10000)
-        right = context.whole_message_words(self.config, other, "claude", 10000)
+        left = message_events.whole_message_words(self.config, self.parent.rows[0], "claude", 10000)
+        right = message_events.whole_message_words(self.config, other, "claude", 10000)
         self.assertEqual(left, right)
         self.parent.rows.append(other)
         with mock.patch.object(
-            context, "whole_message_words", side_effect=AssertionError("conflict before words")
+            message_events,
+            "whole_message_words",
+            side_effect=AssertionError("conflict before words"),
         ):
             result = self.collect()
         self.assertEqual([], self.oracle(result))
@@ -166,12 +167,12 @@ class VerifiedOrdinaryWordsTest(source_tests.CompleteReadingSourceFixture):
             bounded.evidence.facts, "claude", SHORT, read_agent_words=True
         )
         oversized = copy.deepcopy(short)
-        oversized["attachment"]["prompt"] += "x" * context.PRESS_TEXT_MAX_CHARS
+        oversized["attachment"]["prompt"] += "x" * message_events.PRESS_TEXT_MAX_CHARS
         for rows in ([short, oversized], [oversized, short]):
             with self.subTest(short_first=rows[0] is short):
                 self.parent.rows = rows
                 with mock.patch.object(
-                    context,
+                    message_events,
                     "whole_message_words",
                     side_effect=AssertionError("admission before words"),
                 ):
@@ -184,14 +185,14 @@ class VerifiedOrdinaryWordsTest(source_tests.CompleteReadingSourceFixture):
                 # Legacy G2 still refuses the duplicate at its original typing time.
                 self.assertEqual(
                     [],
-                    context.transcript_message_words(
+                    transcript_words.transcript_message_words(
                         self.config,
                         str(self.path),
                         "claude",
                         SHORT,
                         wanted,
                         max_bytes=32 * 1024 * 1024,
-                        expected_stamp=context.transcript_stamp(str(self.path)),
+                        expected_stamp=transcript_words.transcript_stamp(str(self.path)),
                     ),
                 )
 
@@ -229,8 +230,8 @@ class VerifiedOrdinaryWordsTest(source_tests.CompleteReadingSourceFixture):
         assert full.words is not None
         assert full.words[-1].words is not None
         allowance = full.usage.retained_bytes - len(full.words[-1].words) // 2
-        original = context.whole_message_words
-        with mock.patch.object(context, "whole_message_words", wraps=original) as whole:
+        original = message_events.whole_message_words
+        with mock.patch.object(message_events, "whole_message_words", wraps=original) as whole:
             limited = self.collect(limits=replace(collector.Limits(), retained_bytes=allowance))
         self.assertTrue(whole.called)
         self.assertEqual("retained_bytes", limited.reason)
@@ -245,7 +246,7 @@ class VerifiedOrdinaryWordsTest(source_tests.CompleteReadingSourceFixture):
             stopped = True
             return words
 
-        with mock.patch.object(context, "whole_message_words", side_effect=cancel):
+        with mock.patch.object(message_events, "whole_message_words", side_effect=cancel):
             cancelled = self.collect(cancelled=lambda: stopped)
         self.assertEqual("cancelled", cancelled.reason)
         self.assertIsNone(cancelled.words)
@@ -270,7 +271,9 @@ class VerifiedOrdinaryWordsTest(source_tests.CompleteReadingSourceFixture):
                 self.subTest(field=field),
                 mock.patch.object(reading_source, "from_complete_scan", side_effect=project),
                 mock.patch.object(
-                    context, "whole_message_words", side_effect=AssertionError("no exact join")
+                    message_events,
+                    "whole_message_words",
+                    side_effect=AssertionError("no exact join"),
                 ),
             ):
                 result = self.collect()

@@ -35,7 +35,9 @@ from compass_runtime import (
     aggregate,
     config,
     focused_context,
+    frozen_facts,
     http_api,
+    message_events,
     observer,
     project_context,
     reading,
@@ -43,8 +45,10 @@ from compass_runtime import (
     reading_policy,
     reading_route,
     record_text,
+    semantic_facts,
     semantic_history,
     summary_store,
+    transcript_words,
     unasked,
 )
 from compass_runtime import annotations as annotation_store
@@ -100,7 +104,7 @@ class _Config(unittest.TestCase):
         self.session: Session = self.board.session
 
     def event(self, record: dict[str, Any], harness: str) -> dict[str, Any]:
-        event = project_context._instruction_event(self.config, record, harness, "s1")
+        event = message_events._instruction_event(self.config, record, harness, "s1")
         assert event is not None
         return event
 
@@ -139,7 +143,7 @@ class EveryUserRoleSteerCarriesTheWholeMessageTest(_Config):
         args = f"1287 {' '.join(f'step{n:03d}' for n in range(37))} {POINT}"
         self.session.skill("pr-review-response", args)
         self.session.save(self.board.path)
-        events = project_context.instruction_events(
+        events = message_events.instruction_events(
             self.config, str(self.board.path), "claude", SHORT
         )
         (command,) = [e for e in events if str(e["title"]).startswith("/pr-")]
@@ -158,9 +162,9 @@ class EveryUserRoleSteerCarriesTheWholeMessageTest(_Config):
 
     def test_the_fact_carries_the_words_and_keeps_its_id(self) -> None:
         event = self.event(claude_record(CORRECTION), "claude")
-        steer = project_context._SEMANTIC_FACT_TYPES["steer"]
-        fact = project_context._semantic_fact_from_event(event, "steer", steer, "")
-        bare = project_context._semantic_fact_from_event(
+        steer = semantic_facts._SEMANTIC_FACT_TYPES["steer"]
+        fact = semantic_facts._semantic_fact_from_event(event, "steer", steer, "")
+        bare = semantic_facts._semantic_fact_from_event(
             {k: v for k, v in event.items() if k != FIELD}, "steer", steer, ""
         )
         self.assertEqual(event[FIELD], fact[FIELD])
@@ -497,7 +501,7 @@ class EveryServerSideConsumerGetsTheWordsTest(_Collected):
         self.assertTrue(any(POINT in row.get("words", "") for row in ledger))
 
     def test_the_frozen_packet_carries_the_words(self) -> None:
-        whole, tail = project_context.frozen_claude_user_messages(
+        whole, tail = frozen_facts.frozen_claude_user_messages(
             self.config, str(self.board.path), SHORT, until=NOW
         )
         for facts in (whole, tail):
@@ -670,7 +674,7 @@ class EveryPageRouteDropsTheWordsTest(_Collected):
         with (
             mock.patch.object(project_context, "collect", self.context),
             mock.patch.object(
-                project_context,
+                transcript_words,
                 "transcript_user_facts",
                 return_value=self.context()["semantic"]["facts"],
             ),
@@ -747,7 +751,7 @@ class EveryPageRouteDropsTheWordsTest(_Collected):
         with (
             mock.patch.object(project_context, "collect", context),
             mock.patch.object(
-                project_context,
+                transcript_words,
                 "transcript_user_facts",
                 return_value=context()["semantic"]["facts"],
             ),
@@ -766,10 +770,11 @@ class EveryPageRouteDropsTheWordsTest(_Collected):
         ids = [facts[0]["fact_id"], "missing"]
         with (
             mock.patch.object(
-                project_context,
+                transcript_words,
                 "direction_lookups",
                 return_value=[
-                    project_context.DirectionLookup(project_context.DirectionText("")) for _ in ids
+                    transcript_words.DirectionLookup(transcript_words.DirectionText(""))
+                    for _ in ids
                 ],
             ),
             mock.patch.object(

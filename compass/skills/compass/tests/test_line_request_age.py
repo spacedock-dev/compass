@@ -21,10 +21,11 @@ from compass_runtime import (
     http_api,
     levels,
     live_estimate,
-    project_context,
+    message_events,
     reading,
     record_pages,
     records,
+    transcript_words,
 )
 from compass_runtime import observer as runtime_observer
 
@@ -481,13 +482,13 @@ class SourceContinuityIncludesWordsOutsideTheVisibleClip(unittest.TestCase):
     def test_an_incomplete_extraction_never_certifies_a_complete_line(self) -> None:
         self.assertEqual(
             "",
-            project_context._complete_request_digest(
-                project_context.DirectionText("Write JSON", True)
+            transcript_words._complete_request_digest(
+                transcript_words.DirectionText("Write JSON", True)
             ),
         )
         self.assertEqual(
             reading._request_digest("Write JSON"),
-            project_context._complete_request_digest(project_context.DirectionText("Write JSON")),
+            transcript_words._complete_request_digest(transcript_words.DirectionText("Write JSON")),
         )
 
     def test_one_cached_source_read_serves_page_and_level_then_invalidates_on_change(self) -> None:
@@ -495,7 +496,7 @@ class SourceContinuityIncludesWordsOutsideTheVisibleClip(unittest.TestCase):
             config, state = make_runtime(state_home=home, state_dir=Path(home))
             path = Path(home) / "parent.jsonl"
             path.write_bytes(self._short_raw("A"))
-            sources = project_context.transcript_user_facts(
+            sources = transcript_words.transcript_user_facts(
                 config, state, str(path), "claude", "parent"
             )
             source = sources[0]
@@ -550,7 +551,7 @@ class SourceContinuityIncludesWordsOutsideTheVisibleClip(unittest.TestCase):
             config = replace(config, annotations_enabled=True)
             path = Path(home) / "parent.jsonl"
             path.write_bytes(self._short_raw("A"))
-            sources = project_context.transcript_user_facts(
+            sources = transcript_words.transcript_user_facts(
                 config, state, str(path), "claude", "parent"
             )
             source = sources[0]
@@ -643,8 +644,8 @@ class SourceContinuityIncludesWordsOutsideTheVisibleClip(unittest.TestCase):
             config, _state = make_runtime(state_home=home, state_dir=Path(home))
             first = self._raw("A")
             later = first.replace(b"00:02:00", b"00:03:00")
-            with mock.patch.object(project_context, "TRANSCRIPT_USER_FACTS_MAX", 2):
-                facts = project_context._transcript_user_scan(
+            with mock.patch.object(transcript_words, "TRANSCRIPT_USER_FACTS_MAX", 2):
+                facts = transcript_words._transcript_user_scan(
                     config, first + later + first, "claude", "parent"
                 )
             self.assertEqual(2, len(facts))
@@ -655,8 +656,8 @@ class SourceContinuityIncludesWordsOutsideTheVisibleClip(unittest.TestCase):
             config, _state = make_runtime(state_home=home, state_dir=Path(home))
             first = self._raw("A")
             later = first.replace(b"00:02:00", b"00:03:00")
-            with mock.patch.object(project_context, "TRANSCRIPT_USER_FACTS_MAX", 2):
-                facts = project_context._transcript_user_scan(
+            with mock.patch.object(transcript_words, "TRANSCRIPT_USER_FACTS_MAX", 2):
+                facts = transcript_words._transcript_user_scan(
                     config,
                     first + later + self._raw("B").replace(b"Write JSON", b"Use XML"),
                     "claude",
@@ -688,11 +689,11 @@ class SourceContinuityIncludesWordsOutsideTheVisibleClip(unittest.TestCase):
             config, state = make_runtime(state_home=home, state_dir=Path(home))
             path = Path(home) / "parent.jsonl"
             path.write_bytes(self._raw("A"))
-            first = project_context.transcript_user_facts(
+            first = transcript_words.transcript_user_facts(
                 config, state, str(path), "claude", "parent"
             )
             path.write_bytes(self._raw("B"))
-            second = project_context.transcript_user_facts(
+            second = transcript_words.transcript_user_facts(
                 config, state, str(path), "claude", "parent"
             )
             self.assertEqual(first[0]["fact_id"], second[0]["fact_id"])
@@ -726,14 +727,14 @@ class SourceContinuityIncludesWordsOutsideTheVisibleClip(unittest.TestCase):
             path = Path(home) / "parent.jsonl"
             path.write_bytes(self._raw("A"))
             stamp = path.stat()
-            first = project_context.transcript_user_facts(
+            first = transcript_words.transcript_user_facts(
                 config, state, str(path), "claude", "parent"
             )
             replacement = Path(home) / "replacement.jsonl"
             replacement.write_bytes(self._raw("B"))
             os.utime(replacement, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
             replacement.replace(path)
-            second = project_context.transcript_user_facts(
+            second = transcript_words.transcript_user_facts(
                 config, state, str(path), "claude", "parent"
             )
             self.assertNotEqual(
@@ -742,7 +743,7 @@ class SourceContinuityIncludesWordsOutsideTheVisibleClip(unittest.TestCase):
 
     def test_private_source_proofs_never_reach_the_page(self) -> None:
         body = {"semantic": {"facts": [{**_request(), "request_source_stamp": [1, 2, 3, 4]}]}}
-        published = project_context.for_page(body)
+        published = message_events.for_page(body)
         fact = published["semantic"]["facts"][0]
         self.assertNotIn("request_source_digest", fact)
         self.assertNotIn("request_source_stamp", fact)

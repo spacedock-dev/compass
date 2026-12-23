@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from compass_runtime import project_context
+from compass_runtime import message_events, project_context
 
 from .test_claude_checks import SHORT, Transcript
 from .test_copied_corrections import NOW, _row, _Store
@@ -28,11 +28,11 @@ class FocusedEvidenceCapTest(_Store):
             self.config, self.state, rows, "billing", now=NOW, focus=("claude", SHORT)
         )
 
-        self.assertEqual(project_context.MAX_PROJECT_EVENTS, len(project["events"]))
+        self.assertEqual(message_events.MAX_PROJECT_EVENTS, len(project["events"]))
         self.assertFalse(
             any(fact.get("subject") == "check" for fact in project["semantic"]["facts"])
         )
-        self.assertLessEqual(len(focused["events"]), project_context.MAX_PROJECT_EVENTS)
+        self.assertLessEqual(len(focused["events"]), message_events.MAX_PROJECT_EVENTS)
         self.assertTrue(
             any(
                 fact.get("subject") == "check"

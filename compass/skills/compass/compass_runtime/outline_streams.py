@@ -8,9 +8,16 @@ import time
 from dataclasses import replace
 from typing import TYPE_CHECKING
 
-from . import check_results, compass_turns, outline_scan, record_pages, session_source
+from . import (
+    check_results,
+    claude_checks,
+    compass_turns,
+    declared_scripts,
+    outline_scan,
+    record_pages,
+    session_source,
+)
 from . import io as runtime_io
-from . import project_context as context
 from .outline_scan import _OutlineVerify
 from .session_source import (
     _CODEX_NOTES,
@@ -72,7 +79,7 @@ def _outline_stamps(
             raise ValueError("time")
         if count > _OUTLINE_INVENTORY_ENTRIES:
             raise ValueError("outline_stream_limit")
-        if not context._admitted_subagent_paths(path, (candidate,)):  # noqa: SLF001
+        if not claude_checks._admitted_subagent_paths(path, (candidate,)):  # noqa: SLF001
             continue
         if len(inventory) >= outline_scan._OUTLINE_STREAM_LIMIT:  # noqa: SLF001
             raise ValueError("outline_stream_limit")
@@ -228,7 +235,7 @@ def _outline_replay(
     if call is None:
         raise _SourceChangedError
     call = replace(call, position=held.position, fact_ids=held.fact_ids)
-    declared = context._declared_scripts(  # noqa: SLF001
+    declared = declared_scripts._declared_scripts(  # noqa: SLF001
         config,
         path,
         checkpoint.head[0],

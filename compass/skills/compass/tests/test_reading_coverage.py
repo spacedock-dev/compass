@@ -18,9 +18,11 @@ from compass_runtime import (
     focused_context,
     http_api,
     observer,
-    project_context,
+    press_checks,
     reading,
     records,
+    semantic_facts,
+    transcript_words,
 )
 from compass_runtime import io as runtime_io
 
@@ -35,7 +37,7 @@ class ThePressMeasuresTheMessageTail(checks.ClaudeChecksTestCase):
         self.session.bash("publish item", "done")
         events, scan = self.read()
         facts = [
-            project_context._semantic_fact_from_event(e, e["kind"], "tool_report", "")
+            semantic_facts._semantic_fact_from_event(e, e["kind"], "tool_report", "")
             for e in events
         ]
         self.assertEqual(1, scan["shell_calls"])
@@ -59,7 +61,7 @@ class ThePressMeasuresTheMessageTail(checks.ClaudeChecksTestCase):
         expected = (before.st_dev, before.st_ino, before.st_size, before.st_mtime_ns)
         with self.path.open("a") as handle:
             handle.write("\n")
-        got = project_context.transcript_tail_coverage(
+        got = transcript_words.transcript_tail_coverage(
             self.config, str(self.path), expected_stamp=expected
         )
         self.assertIsNone(got["tail_truncated"])
@@ -176,7 +178,7 @@ class ThePressMeasuresTheMessageTail(checks.ClaudeChecksTestCase):
         self.session.seconds = 90_000
         self.session.prompt("Continue the same task.")
         self.session.save(self.path)
-        got = project_context.transcript_tail_coverage(self.config, str(self.path))
+        got = transcript_words.transcript_tail_coverage(self.config, str(self.path))
         self.assertIs(got["tail_truncated"], False)
         self.assertEqual(checks.START.timestamp() + 5, got["tail_start"])
 
@@ -185,12 +187,12 @@ class ThePressMeasuresTheMessageTail(checks.ClaudeChecksTestCase):
         self.session.prompt("Keep the retry in scope.")
         self.session.save(self.path)
         config = replace(self.config, tail_bytes=600)
-        got = project_context.transcript_tail_coverage(config, str(self.path))
+        got = transcript_words.transcript_tail_coverage(config, str(self.path))
         self.assertIs(got["tail_truncated"], True)
         self.assertEqual(checks.START.timestamp() + 15, got["tail_start"])
 
     def test_a_missing_file_is_unknown_rather_than_a_complete_empty_read(self) -> None:
-        got = project_context.transcript_tail_coverage(self.config, str(self.path))
+        got = transcript_words.transcript_tail_coverage(self.config, str(self.path))
         self.assertIsNone(got["tail_truncated"])
         self.assertIsNone(got["tail_start"])
 
@@ -205,7 +207,7 @@ class ThePressMeasuresTheMessageTail(checks.ClaudeChecksTestCase):
             return lines
 
         with mock.patch.object(runtime_io, "read_tail", side_effect=changed):
-            got = project_context.transcript_tail_coverage(self.config, str(self.path))
+            got = transcript_words.transcript_tail_coverage(self.config, str(self.path))
         self.assertIsNone(got["tail_truncated"])
 
     def test_a_replacement_with_the_same_size_and_time_is_not_the_file_that_was_read(self) -> None:
@@ -222,7 +224,7 @@ class ThePressMeasuresTheMessageTail(checks.ClaudeChecksTestCase):
             return lines
 
         with mock.patch.object(runtime_io, "read_tail", side_effect=replaced):
-            got = project_context.transcript_tail_coverage(self.config, str(self.path))
+            got = transcript_words.transcript_tail_coverage(self.config, str(self.path))
         self.assertIsNone(got["tail_truncated"])
 
 
@@ -626,7 +628,7 @@ class TheCutoffCountsTheCommandsItNeverSaw(producer.AClaudeCodeReadingProducer):
         }
         source = {"sources": {"work": {"tool_reports": [scan]}}}
         expected = {"other_commands": 1, "read_only_commands": 1, "commands_floor": True}
-        self.assertEqual(expected, project_context.command_counts_of(source, "claude", "s1"))
+        self.assertEqual(expected, press_checks.command_counts_of(source, "claude", "s1"))
         self.assertEqual(expected, reading._counted(lambda: dict(scan, commands_floor=True)))
         self.assertEqual(
             {},

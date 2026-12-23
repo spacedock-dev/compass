@@ -28,7 +28,16 @@ from compass_runtime.config import (
     remove_state_file,
 )
 
-from . import codex_holds, observer, project_context, reading, records, transcripts
+from . import (
+    codex_holds,
+    message_events,
+    observer,
+    reading,
+    records,
+    semantic_facts,
+    transcript_words,
+    transcripts,
+)
 from . import io as runtime_io
 from . import state as runtime_state
 from .redaction import rows
@@ -64,7 +73,7 @@ MATCHES_PER_SESSION = 32
 _MESSAGE_READ_CAP = 4 * CORRECTION_CAP_CHARS + 1
 # The newest bytes of a transcript read for a match: the bound the semantic history store's
 # backfill reads a source to, so a message that store publishes is one this can recognise.
-_OPENING_SCAN_CAP_BYTES = project_context.SEMANTIC_BACKFILL_MAX_BYTES
+_OPENING_SCAN_CAP_BYTES = transcript_words.SEMANTIC_BACKFILL_MAX_BYTES
 # A store past this reads back as nothing, un-marking every recognised paste at once, so it sits
 # well above the full bound. Measured: a copy is about 150 bytes on disk and a match about 93, and
 # at their widest (a 64-character sid, 17-digit times, 64-bit inode and offset) 173 and 97, so 256
@@ -460,7 +469,7 @@ def _scan(
 ) -> tuple[list[_Message], int]:
     """Each user message whose record begins in `[start, end)`, and where the scan stopped.
 
-    The fact id is recomputed exactly as `project_context.direction_text` recomputes it. The
+    The fact id is recomputed exactly as `transcript_words.direction_text` recomputes it. The
     digest is taken from the record's raw content, before the redaction and the clipping every
     published copy of it goes through, and is None for a message too long to be any correction.
     A record `start` falls inside was being written before it, so it is skipped; a last line with
@@ -468,7 +477,7 @@ def _scan(
     """
     out: list[_Message] = []
     # The collector's own spelling, frozen.
-    steer = project_context._SEMANTIC_FACT_TYPES["steer"]  # noqa: SLF001
+    steer = semantic_facts._SEMANTIC_FACT_TYPES["steer"]  # noqa: SLF001
     with os.fdopen(runtime_io.open_harness(path), "rb") as handle:
         position = start
         if start > 0:
@@ -481,7 +490,7 @@ def _scan(
             if not raw.endswith(b"\n"):
                 break
             here, position = position, position + len(raw)
-            if not raw.lstrip().startswith(b"{") or not project_context._could_be_instruction(  # noqa: SLF001
+            if not raw.lstrip().startswith(b"{") or not message_events._could_be_instruction(  # noqa: SLF001
                 raw, "claude"
             ):
                 continue
@@ -489,10 +498,10 @@ def _scan(
                 record = json.loads(raw)
             except (ValueError, RecursionError):
                 continue
-            event = project_context._instruction_event(config, record, "claude", sid)  # noqa: SLF001
+            event = message_events._instruction_event(config, record, "claude", sid)  # noqa: SLF001
             if event is None:
                 continue
-            fact = project_context._semantic_fact_from_event(event, "steer", steer, "")  # noqa: SLF001
+            fact = semantic_facts._semantic_fact_from_event(event, "steer", steer, "")  # noqa: SLF001
             text = records.extract_text(
                 records.message_dict(record).get("content"), cap=_MESSAGE_READ_CAP
             )
@@ -609,7 +618,7 @@ def _resolve_saved(
     wanted = {match["fact_id"] for match in held.matches}
     wanted.update(pair[0] for pair in row.get("annotation_settled_facts") or ())
     wanted.update(reading.saved_citations(row))
-    aliases = project_context.legacy_directions(config, path, sid, wanted)
+    aliases = transcript_words.legacy_directions(config, path, sid, wanted)
     if not aliases:
         return held
     reading.resolve_reviews(row, aliases)

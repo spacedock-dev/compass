@@ -27,13 +27,15 @@ from unittest import mock
 from compass_runtime import annotations as annotation_store
 from compass_runtime import (
     ci_read,
+    claude_checks,
     focused_context,
+    frozen_facts,
     git_status,
     levels,
     live_estimate,
     observer,
-    project_context,
     reading,
+    semantic_facts,
     supervise,
     tool_tally,
 )
@@ -99,9 +101,9 @@ class _Replay(_App):
 
     def facts_now(self) -> list[dict[str, Any]]:
         self.session.save(self.path)
-        rows, _scan = project_context.claude_tool_reports(self.config, str(self.path), SHORT)
+        rows, _scan = claude_checks.claude_tool_reports(self.config, str(self.path), SHORT)
         return [
-            project_context._semantic_fact_from_event(row, row["kind"], "tool_report", "")
+            semantic_facts._semantic_fact_from_event(row, row["kind"], "tool_report", "")
             for row in rows
         ]
 
@@ -201,7 +203,7 @@ class TheLiveEstimateTest(_Replay):
                 self.subTest(row=row),
                 # Over a draft nothing is read at all, not merely no level drawn.
                 mock.patch.object(
-                    project_context, "_live_check_scan", side_effect=AssertionError("read")
+                    claude_checks, "_live_check_scan", side_effect=AssertionError("read")
                 ),
                 mock.patch.object(
                     live_estimate, "_live_signature", side_effect=AssertionError("stat")
@@ -320,9 +322,9 @@ class TheLiveEstimateTest(_Replay):
         # The replay's last step and `levels.live_level` over the published record agree.
         self.session.write(self.session.cwd + "/b.py")
         self.session.save(self.path)
-        rows, scan = project_context.claude_tool_reports(self.config, str(self.path), SHORT)
+        rows, scan = claude_checks.claude_tool_reports(self.config, str(self.path), SHORT)
         facts = [
-            project_context._semantic_fact_from_event(row, row["kind"], "tool_report", "")
+            semantic_facts._semantic_fact_from_event(row, row["kind"], "tool_report", "")
             for row in rows
         ]
         direct = levels.live_level(
@@ -372,11 +374,11 @@ class ACiPollMovesTheLiveLevelOnlyWhenTheSessionIsBoundToIt(_Replay):
         row = saved_row(session_goal={"text": f"Land {self.OWN_PR}", "at": 1.0})
         self.assertEqual(levels.HIGH, self.estimate(row)["level"])
         self.session.save(self.path)
-        events, scan = project_context.claude_tool_reports(
+        events, scan = claude_checks.claude_tool_reports(
             self.config,
             str(self.path),
             SHORT,
-            goal_texts=project_context.goal_texts_of(row),
+            goal_texts=frozen_facts.goal_texts_of(row),
         )
         self.assertEqual(1, scan["ci_failed"])
         self.assertEqual(
@@ -403,7 +405,7 @@ class ACiPollMovesTheLiveLevelOnlyWhenTheSessionIsBoundToIt(_Replay):
     def test_a_frozen_read_counts_a_poll_only_by_the_sessions_own_records(self) -> None:
         def polls() -> list[str]:
             self.session.save(self.path)
-            facts, _press = project_context.frozen_claude_checks(
+            facts, _press = frozen_facts.frozen_claude_checks(
                 self.config, str(self.path), SID, until=START.timestamp() + 1e6
             )
             return [f["subject"] for f in facts if f.get("subject") in ("command", "ci_command")]
@@ -455,7 +457,7 @@ class TheReplayIsBoundedTest(_Replay):
         self.session.bash("pytest", "1 failed", is_error=True)
         first = self.estimate()
         with mock.patch.object(
-            project_context, "_live_check_scan", side_effect=AssertionError("replayed")
+            claude_checks, "_live_check_scan", side_effect=AssertionError("replayed")
         ):
             again = live_estimate.for_session(
                 self.config, saved_row(), str(self.path), [], floor=None, now=99999.0
@@ -473,7 +475,7 @@ class TheReplayIsBoundedTest(_Replay):
         }
         self.estimate()
         with mock.patch.object(
-            project_context, "_live_check_scan", wraps=project_context._live_check_scan
+            claude_checks, "_live_check_scan", wraps=claude_checks._live_check_scan
         ) as reads:
             self.assertEqual(2, self.estimate(saved_row(annotation_revision=2))["revision"])
             self.assertEqual(levels.NOT_ENOUGH, self.estimate(facts=[later], floor=10.0)["level"])
@@ -671,7 +673,7 @@ class TheReplayIsBoundedTest(_Replay):
     def assert_reads_the_last_call(self, case: str) -> None:
         cached = self.estimate()
         facts = tuple(self.facts_now())
-        _rows, scan = project_context.claude_tool_reports(self.config, str(self.path), SHORT)
+        _rows, scan = claude_checks.claude_tool_reports(self.config, str(self.path), SHORT)
         intent = live_estimate.saved_intent(saved_row())
         evidence = levels.Evidence(facts, scan, 0, str(self.session.cwd))
         frozen = levels.live_level(evidence, intent).level
@@ -729,7 +731,7 @@ class TheReplayIsBoundedTest(_Replay):
         records, lives = [], []
         for _ in range(3):
             started = time.perf_counter()
-            project_context.claude_tool_reports(self.config, str(self.path), SHORT)
+            claude_checks.claude_tool_reports(self.config, str(self.path), SHORT)
             records.append(time.perf_counter() - started)
             live_estimate._cache.clear()
             started = time.perf_counter()
@@ -779,9 +781,9 @@ class TheReplayMatchesTheRecordTest(_Replay):
 
     def published(self) -> tuple[tuple[dict[str, Any], ...], dict[str, Any]]:
         self.session.save(self.path)
-        rows, scan = project_context.claude_tool_reports(self.config, str(self.path), SHORT)
+        rows, scan = claude_checks.claude_tool_reports(self.config, str(self.path), SHORT)
         facts = tuple(
-            project_context._semantic_fact_from_event(r, r["kind"], "tool_report", "") for r in rows
+            semantic_facts._semantic_fact_from_event(r, r["kind"], "tool_report", "") for r in rows
         )
         return facts, scan
 

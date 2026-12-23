@@ -305,7 +305,7 @@ def _strict_final(originals: Sequence[Original], proof: Mapping[str, Any] | None
         raise ValueError("Strict final identity differs from original")
     if outcome == "whole" and (
         not isinstance(proof["words"], str)
-        # Mirrors project_context.FINAL_WORDS_MAX_CHARS; no collector import into planning.
+        # Mirrors transcript_words.FINAL_WORDS_MAX_CHARS; no collector import into planning.
         or not 0 < len(proof["words"]) <= 16_384
         or proof["words"] != original.words
     ):

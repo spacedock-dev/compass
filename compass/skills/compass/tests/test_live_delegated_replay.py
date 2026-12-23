@@ -8,7 +8,14 @@ import unittest
 from typing import Any
 from unittest import mock
 
-from compass_runtime import check_results, levels, live_estimate, project_context, tool_tally
+from compass_runtime import (
+    check_results,
+    claude_checks,
+    levels,
+    live_estimate,
+    semantic_facts,
+    tool_tally,
+)
 
 from .test_claude_checks import SHORT
 from .test_live_estimate import saved_row
@@ -95,7 +102,7 @@ class DelegatedLiveReplayTest(SubagentChecksTestCase):
         self.returns(sub)
         self.session.save(self.path)
 
-        rows, scan = project_context.claude_tool_reports(self.config, str(self.path), SHORT)
+        rows, scan = claude_checks.claude_tool_reports(self.config, str(self.path), SHORT)
         self.assertTrue(next(r for r in rows if r["subject"] == "check")["read_incomplete"])
         self.assertEqual(1, scan["subagent_transcripts_unread"])
         live = live_estimate.for_session(
@@ -112,9 +119,7 @@ class DelegatedLiveReplayTest(SubagentChecksTestCase):
 
         rows, _scan = self.read()
         failure = next(r for r in rows if r.get("result") == "failed")
-        fact = project_context._semantic_fact_from_event(
-            failure, failure["kind"], "tool_report", ""
-        )
+        fact = semantic_facts._semantic_fact_from_event(failure, failure["kind"], "tool_report", "")
         live = self.estimate()
         self.assertEqual(levels.HIGH, live["level"])
         self.assertEqual(fact["fact_id"], live["rose_at"])
@@ -174,7 +179,7 @@ class DelegatedLiveReplayTest(SubagentChecksTestCase):
         rows, _scan = self.read()
         check = next(row for row in rows if row["subject"] == "check")
         self.assertEqual(("failed", child_id), (check["result"], check["record_id"]))
-        fact = project_context._semantic_fact_from_event(check, check["kind"], "tool_report", "")
+        fact = semantic_facts._semantic_fact_from_event(check, check["kind"], "tool_report", "")
         live = self.estimate()
         self.assertEqual(levels.HIGH, live["level"])
         self.assertEqual(fact["fact_id"], live["rose_at"])
@@ -187,7 +192,7 @@ class DelegatedLiveReplayTest(SubagentChecksTestCase):
         second_lookup = threading.Event()
         release = threading.Event()
         calls = 0
-        real = project_context._live_check_scan
+        real = claude_checks._live_check_scan
 
         class Flights(dict[object, object]):
             lookups = 0
@@ -215,7 +220,7 @@ class DelegatedLiveReplayTest(SubagentChecksTestCase):
         try:
             with (
                 mock.patch.object(live_estimate, "_flights", Flights()),
-                mock.patch.object(project_context, "_live_check_scan", side_effect=slow),
+                mock.patch.object(claude_checks, "_live_check_scan", side_effect=slow),
                 concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool,
             ):
                 first = pool.submit(request)
@@ -236,7 +241,7 @@ class DelegatedLiveReplayTest(SubagentChecksTestCase):
         second_lookup = threading.Event()
         release = threading.Event()
         calls = 0
-        real = project_context._live_check_scan
+        real = claude_checks._live_check_scan
 
         class Flights(dict[object, object]):
             lookups = 0
@@ -265,7 +270,7 @@ class DelegatedLiveReplayTest(SubagentChecksTestCase):
         try:
             with (
                 mock.patch.object(live_estimate, "_flights", Flights()),
-                mock.patch.object(project_context, "_live_check_scan", side_effect=first_fails),
+                mock.patch.object(claude_checks, "_live_check_scan", side_effect=first_fails),
                 concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool,
             ):
                 first = pool.submit(request)

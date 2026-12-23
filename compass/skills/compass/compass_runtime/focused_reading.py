@@ -15,12 +15,13 @@ from . import (
     correction,
     entry_numbers,
     levels,
+    press_checks,
     reading_evidence,
     record_pages,
     semantic_history,
+    transcript_words,
 )
 from . import observer as runtime_observer
-from . import project_context as runtime_project_context
 from . import reading as runtime_reading
 
 if TYPE_CHECKING:
@@ -149,7 +150,7 @@ def analysis_levels(
     # The CI checks this reading stored, as the facts the press numbered them as, so a citation
     # of one resolves here and a head that has since moved does not unsettle what was read.
     mine = (*mine, *ci_read.facts(assessment.get("ci"), harness, sid))
-    scan = runtime_project_context.scan_of(context, harness, sid)
+    scan = press_checks.scan_of(context, harness, sid)
     evidence = levels.Evidence(
         mine,
         scan,
@@ -197,7 +198,7 @@ def request_sources(
     harness, sid = str(row.get("harness") or ""), str(row.get("sid") or "")
     path = runtime_observer.resolve_transcript(application.config, application.state, harness, sid)
     recovered = (
-        runtime_project_context.transcript_user_facts(
+        transcript_words.transcript_user_facts(
             application.config, application.state, path, harness, sid
         )
         if path

@@ -1537,7 +1537,7 @@ can therefore read Idle while its process is still alive. A validated Stop or in
 this foreground wait.
 
 For a measured headless session (`headless is True`) only, the collector also reuses
-`project_context.delegated_work_status`'s cached completion pairing. It reads the entrypoint from
+`press_checks.delegated_work_status`'s cached completion pairing. It reads the entrypoint from
 `claude_data.session_entrypoint` after the existing `session_goal` read populates the shared cache,
 before deriving the lease, without another file read. Interactive (`False`) and unknown (`None`)
 entrypoints retain the usual background activity and Stop rules. Only outstanding parent

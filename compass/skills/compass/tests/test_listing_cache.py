@@ -15,8 +15,14 @@ from pathlib import Path
 from typing import Any
 from unittest import mock
 
-from compass_runtime import check_results, ci_read, live_estimate, tool_entries, tool_tally
-from compass_runtime import project_context as pc
+from compass_runtime import (
+    check_results,
+    ci_read,
+    claude_checks,
+    live_estimate,
+    tool_entries,
+    tool_tally,
+)
 
 from .test_claude_checks import Transcript
 
@@ -336,7 +342,7 @@ class TheListingRebuildsOnlyWhatChangedTest(unittest.TestCase):
         session.rows[-1]["timestamp"] = session.rows[-2]["timestamp"]
         session.result(later, "Created", is_error=False)
         session.result(earlier, "Created", is_error=False)
-        tally = pc._tally_of(session.rows, [], 0, session_dir=SESSION_DIR)
+        tally = claude_checks._tally_of(session.rows, [], 0, session_dir=SESSION_DIR)
         saved = live_estimate._checkpoint(tally)
         rows = saved.entries(SID, mock.Mock(anchor=lambda _at: 1))
         self.assertEqual(

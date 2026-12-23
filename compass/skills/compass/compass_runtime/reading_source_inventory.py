@@ -14,7 +14,7 @@ import time
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Literal
 
-from . import project_context, reading_source_stream
+from . import claude_checks, reading_source_stream
 from .config import SESSION_SOURCE_PAGE_MAX_SECONDS
 
 if TYPE_CHECKING:
@@ -108,7 +108,7 @@ class _Discovery:
                 self.check_time()
 
     def admit(self, path: str) -> None:
-        if not project_context._admitted_subagent_path(self.parent.frozen.path, path):  # noqa: SLF001
+        if not claude_checks._admitted_subagent_path(self.parent.frozen.path, path):  # noqa: SLF001
             return
         if len(self.children) + 1 >= self.max_streams:
             raise _DiscoveryStoppedError("streams")

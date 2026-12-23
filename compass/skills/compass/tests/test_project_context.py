@@ -15,13 +15,19 @@ from typing import Any
 from unittest import mock
 
 from compass_runtime import (
+    message_events,
     observer,
     project_context,
+    project_gates,
+    project_timeline,
     reading_route,
     record_text,
+    semantic_facts,
+    semantic_graph,
     semantic_history,
     sessions,
     spacedock,
+    work_evidence,
 )
 from compass_runtime.collectors import pi
 from compass_runtime.config import build_runtime_config
@@ -97,7 +103,7 @@ class ProjectContextTest(unittest.TestCase):
                 )
 
         # Seed the original writer's coverage marker against the unchanged UUID transcript.
-        with mock.patch.object(project_context, "_set_instruction_identity"):
+        with mock.patch.object(message_events, "_set_instruction_identity"):
             seed = restart(self.NOW)
         self.assertEqual(2, len(seed["projections"]["operator_intents"]))
         for step in ("read only", "restart", "again", "append", "expired"):
@@ -1061,33 +1067,33 @@ class ProjectContextTest(unittest.TestCase):
         limit = min(record_text.MAX_SEMANTIC_LINE, self.config.observer_goal_cap_chars)
         for length in (limit - 1, limit, limit + 1, limit + 80):
             text = "Build the parser " + "x" * (length - len("Build the parser "))
-            event = project_context._instruction_event(
+            event = message_events._instruction_event(
                 self.config, codex_message(text, "2026-08-24T20:10:00Z"), "codex", self.SID
             )
             assert event is not None
-            fact = project_context._semantic_fact_from_event(event, "steer", "user_message", "")
+            fact = semantic_facts._semantic_fact_from_event(event, "steer", "user_message", "")
             self.assertEqual(
                 redaction_rows.safe_text(text, limit) + ("…" if length > limit else ""),
                 fact["summary"],
             )
             legacy = {key: value for key, value in event.items() if key != "title_truncated"}
             self.assertEqual(
-                project_context._semantic_fact_from_event(legacy, "steer", "user_message", "")[
+                semantic_facts._semantic_fact_from_event(legacy, "steer", "user_message", "")[
                     "fact_id"
                 ],
                 fact["fact_id"],
             )
         secret = "Build " + "sk-abcdefghijklmnopqrstuvwxyz123456" + " parser " * 40
-        event = project_context._instruction_event(
+        event = message_events._instruction_event(
             self.config, codex_message(secret, "2026-08-24T20:10:00Z"), "codex", self.SID
         )
         assert event is not None
-        fact = project_context._semantic_fact_from_event(event, "steer", "user_message", "")
+        fact = semantic_facts._semantic_fact_from_event(event, "steer", "user_message", "")
         self.assertNotIn("abcdefghijklmnopqrstuvwxyz", fact["summary"])
         self.assertTrue(fact["summary"].endswith("…"))
 
     def test_codex_response_item_is_a_timestamped_instruction(self) -> None:
-        event = project_context._instruction_event(
+        event = message_events._instruction_event(
             self.config,
             codex_message("Captain changed the shape", "2026-08-24T20:10:00Z"),
             "codex",
@@ -1110,7 +1116,7 @@ class ProjectContextTest(unittest.TestCase):
         )
 
         # When: extract the instruction event.
-        event = project_context._instruction_event(
+        event = message_events._instruction_event(
             self.config,
             record,
             "codex",
@@ -1196,7 +1202,7 @@ class ProjectContextTest(unittest.TestCase):
         )
 
         # When: read normalized work events.
-        events = project_context.work_events(self.config, str(self.transcript), "pi", self.SID)
+        events = work_evidence.work_events(self.config, str(self.transcript), "pi", self.SID)
 
         # Then
         self.assertEqual(
@@ -1262,7 +1268,7 @@ class ProjectContextTest(unittest.TestCase):
         ]
 
         # When: build the semantic model.
-        model = project_context._semantic_model(events, [])
+        model = semantic_graph._semantic_model(events, [])
         shared = next(
             item
             for item in model["work_items"]
@@ -1318,7 +1324,7 @@ class ProjectContextTest(unittest.TestCase):
         events = [{**common, "at": float(at)} for at in (1, 2, 3)]
 
         # When: build the semantic model.
-        model = project_context._semantic_model(events, [])
+        model = semantic_graph._semantic_model(events, [])
         work_item = model["work_items"][0]
         work_item_id = work_item["work_item_id"]
         relations = model["relations"]
@@ -1357,7 +1363,7 @@ class ProjectContextTest(unittest.TestCase):
         }
 
         # When: derive its trail head.
-        heads = project_context._semantic_trail_heads(
+        heads = semantic_graph._semantic_trail_heads(
             facts_by_task,
             [],
         )
@@ -1381,7 +1387,7 @@ class ProjectContextTest(unittest.TestCase):
         ]
 
         # When: build the semantic model.
-        model = project_context._semantic_model(
+        model = semantic_graph._semantic_model(
             events,
             [],
         )
@@ -1396,7 +1402,7 @@ class ProjectContextTest(unittest.TestCase):
         )
 
     def test_only_explicitly_eligible_directive_promotes_and_links_a_reaction(self) -> None:
-        model = project_context._semantic_model(
+        model = semantic_graph._semantic_model(
             [
                 {
                     "at": 1.0,
@@ -1522,12 +1528,12 @@ class ProjectContextTest(unittest.TestCase):
             "\n".join(json.dumps(row) for row in rows) + "\n", encoding="utf-8"
         )
 
-        instructions = project_context.instruction_events(
+        instructions = message_events.instruction_events(
             self.config, str(self.transcript), "pi", self.SID
         )
 
         # When: read the work evidence for that transcript.
-        work, _stats = project_context._work_evidence(
+        work, _stats = work_evidence._work_evidence(
             self.config, str(self.transcript), "pi", self.SID
         )
 
@@ -1552,7 +1558,7 @@ class ProjectContextTest(unittest.TestCase):
         ]
 
         # When: build the semantic model at collection time.
-        model = project_context._semantic_model(
+        model = semantic_graph._semantic_model(
             events,
             [],
             now=self.NOW,
@@ -1564,7 +1570,7 @@ class ProjectContextTest(unittest.TestCase):
         self.assertEqual([], activity["nodes"])
         self.assertEqual(1, activity["historical_unresolved"])
         self.assertEqual(
-            self.NOW - project_context.SEMANTIC_CURRENT_HORIZON_SEC, activity["current_after"]
+            self.NOW - semantic_graph.SEMANTIC_CURRENT_HORIZON_SEC, activity["current_after"]
         )
 
     def test_primary_activity_collapses_dispatch_burst_and_old_retry(self) -> None:
@@ -1612,7 +1618,7 @@ class ProjectContextTest(unittest.TestCase):
         )
 
         # When: derive current activity from the semantic model.
-        activity = project_context._semantic_model(events, [])["projections"]["activity"]
+        activity = semantic_graph._semantic_model(events, [])["projections"]["activity"]
 
         # Then
         self.assertEqual(1, len(activity["nodes"]))
@@ -1631,9 +1637,9 @@ class ProjectContextTest(unittest.TestCase):
 
         for text in rejected:
             with self.subTest(text=text):
-                self.assertFalse(project_context._intent_promotable(text, text))
+                self.assertFalse(message_events._intent_promotable(text, text))
         self.assertTrue(
-            project_context._intent_promotable(
+            message_events._intent_promotable(
                 "redispatch the causal bug fix worker",
                 "redispatch the causal bug fix worker",
             )
@@ -1650,7 +1656,7 @@ class ProjectContextTest(unittest.TestCase):
         ]
 
         # When: select recent steering nodes.
-        steering = project_context._recent_steering_nodes(intents)
+        steering = semantic_graph._recent_steering_nodes(intents)
 
         # Then
         self.assertEqual(
@@ -1668,7 +1674,7 @@ class ProjectContextTest(unittest.TestCase):
             {"at": 3.0, "summary": "where is the attention head shipped?"},
         ]
 
-        steering = project_context._recent_steering_nodes(intents)
+        steering = semantic_graph._recent_steering_nodes(intents)
 
         self.assertEqual([], steering)
 
@@ -1682,7 +1688,7 @@ class ProjectContextTest(unittest.TestCase):
                         with self.subTest(
                             directory=directory, name=name, stage=stage_option, entity=entity_option
                         ):
-                            prepared = project_context._dispatch_events(
+                            prepared = work_evidence._dispatch_events(
                                 "spacedock dispatch build --workflow-dir /probe "
                                 + entity_option
                                 + stage_option
@@ -1693,7 +1699,7 @@ class ProjectContextTest(unittest.TestCase):
                                 sid="first-officer",
                             )
                             self.assertEqual(1, len(prepared))
-                            events = project_context._bind_dispatch_artifacts(
+                            events = project_gates._bind_dispatch_artifacts(
                                 [
                                     *prepared,
                                     {
@@ -1713,7 +1719,7 @@ class ProjectContextTest(unittest.TestCase):
         # Captured from Spacedock 0.28 dispatch build --host codex --advance.
         for stage_option in (" --stage validation", ""):
             with self.subTest(stage=stage_option):
-                prepared = project_context._dispatch_events(
+                prepared = work_evidence._dispatch_events(
                     "spacedock dispatch build --workflow-dir /probe"
                     " --entity-path /probe/entities/task-1.md"
                     + stage_option
@@ -1723,7 +1729,7 @@ class ProjectContextTest(unittest.TestCase):
                     harness="pi",
                     sid="first-officer",
                 )
-                events = project_context._bind_dispatch_artifacts(
+                events = project_gates._bind_dispatch_artifacts(
                     [
                         *prepared,
                         {
@@ -1747,7 +1753,7 @@ class ProjectContextTest(unittest.TestCase):
             " && spacedock dispatch build --workflow-dir /probe task-2 --stage validation --advance",
         ):
             with self.subTest(tail=tail):
-                prepared = project_context._dispatch_events(
+                prepared = work_evidence._dispatch_events(
                     "spacedock dispatch build --workflow-dir /probe task-1 --stage validation"
                     + tail,
                     at=1.0,
@@ -1755,7 +1761,7 @@ class ProjectContextTest(unittest.TestCase):
                     harness="pi",
                     sid="first-officer",
                 )
-                events = project_context._bind_dispatch_artifacts(
+                events = project_gates._bind_dispatch_artifacts(
                     [
                         *prepared,
                         {
@@ -1778,7 +1784,7 @@ class ProjectContextTest(unittest.TestCase):
             with self.subTest(assignment=assignment):
                 self.assertEqual(
                     ("/probe", "task-1", "validation"),
-                    project_context._dispatch_identity(
+                    work_evidence._dispatch_identity(
                         "spacedock dispatch build --workflow-dir /probe "
                         + assignment
                         + " --checklist-file /probe/checklist.txt --host codex"
@@ -1787,7 +1793,7 @@ class ProjectContextTest(unittest.TestCase):
 
     def test_a_worker_with_one_character_names_binds_to_its_prepared_assignment(self) -> None:
         # The installed producer emits name x-s and dispatch_file_path x-s.md.
-        prepared = project_context._dispatch_events(
+        prepared = work_evidence._dispatch_events(
             "spacedock dispatch build --workflow-dir /probe --entity-path /probe/entities/x.md"
             " --stage s --checklist-file /probe/checklist.txt --host codex",
             at=1.0,
@@ -1795,7 +1801,7 @@ class ProjectContextTest(unittest.TestCase):
             harness="pi",
             sid="first-officer",
         )
-        events = project_context._bind_dispatch_artifacts(
+        events = project_gates._bind_dispatch_artifacts(
             [
                 *prepared,
                 {
@@ -1845,7 +1851,7 @@ class ProjectContextTest(unittest.TestCase):
         ]
 
         # When: build the semantic model.
-        model = project_context._semantic_model(
+        model = semantic_graph._semantic_model(
             events,
             [],
         )
@@ -1897,7 +1903,7 @@ class ProjectContextTest(unittest.TestCase):
         )
 
         # When: build the semantic model.
-        model = project_context._semantic_model(events, [])
+        model = semantic_graph._semantic_model(events, [])
 
         # Then
         self.assertEqual(4, len(model["work_items"]))
@@ -1910,7 +1916,7 @@ class ProjectContextTest(unittest.TestCase):
             "Async: worker [...] The async run is detached and running in the background.",
             "1 completed, 1 failed",
         ):
-            events = project_context._subagent_events(
+            events = work_evidence._subagent_events(
                 {"tasks": [{"task": "review"}, {"task": "file issue"}]},
                 call_key="batch",
                 at=2.0,
@@ -1922,13 +1928,13 @@ class ProjectContextTest(unittest.TestCase):
             self.assertFalse(
                 any(
                     fact.get("subject") == "helper"
-                    for fact in project_context._semantic_model(events, [])["facts"]
+                    for fact in semantic_graph._semantic_model(events, [])["facts"]
                 )
             )
 
     def test_async_dispatch_ack_is_birth_only_and_artifact_supplies_identity(self) -> None:
         artifact = "/tmp/spacedock-dispatch/spacedock-ensign-search-review.md"
-        events = project_context._subagent_events(
+        events = work_evidence._subagent_events(
             {"task": f"Read {artifact} and treat its content as your assignment."},
             call_key="chatcmpl-tool-b27704648c9029bc",
             at=2.0,
@@ -1942,7 +1948,7 @@ class ProjectContextTest(unittest.TestCase):
         )
 
         self.assertEqual(["task_started"], [event["kind"] for event in events])
-        model = project_context._semantic_model(events, [])
+        model = semantic_graph._semantic_model(events, [])
         work_item = model["work_items"][0]
         self.assertEqual("workflow_item", work_item["kind"])
         self.assertEqual("search · review", work_item["label"])
@@ -1966,10 +1972,10 @@ class ProjectContextTest(unittest.TestCase):
         )
         artifact.chmod(0o600)
         with mock.patch.dict(os.environ, {"XDG_RUNTIME_DIR": str(self.root)}):
-            assignment = project_context._dispatch_file_assignment(str(artifact))
+            assignment = work_evidence._dispatch_file_assignment(str(artifact))
 
         self.assertEqual("Review the search release evidence", assignment)
-        self.assertEqual("", project_context._dispatch_file_assignment("/tmp/unrelated.md"))
+        self.assertEqual("", work_evidence._dispatch_file_assignment("/tmp/unrelated.md"))
 
     def test_codex_backfill_keeps_exact_spacedock_spawn_and_omits_followup(self) -> None:
         rows = [
@@ -2004,29 +2010,29 @@ class ProjectContextTest(unittest.TestCase):
         artifact = "/tmp/spacedock-dispatch/spacedock-ensign-project-cockpit-shaping.md"
         with (
             mock.patch.object(
-                project_context,
+                project_timeline,
                 "_codex_dispatch_artifact",
                 return_value=(artifact, "/repo/.spacedock/explore", "project-cockpit", "shaping"),
             ),
             mock.patch.object(
-                project_context,
+                work_evidence,
                 "_dispatch_file_assignment",
                 return_value="Project cockpit and remembered goal",
             ),
         ):
-            events = project_context.codex_dispatch_events(
+            events = project_timeline.codex_dispatch_events(
                 self.config,
                 str(self.transcript),
                 "codex",
                 self.SID,
-                since=1_800_000_000.0 - project_context.SEMANTIC_HISTORY_HORIZON_SEC,
+                since=1_800_000_000.0 - project_timeline.SEMANTIC_HISTORY_HORIZON_SEC,
             )
 
         self.assertEqual(1, len(events))
         self.assertEqual("prepared_dispatch", events[0]["kind"])
         self.assertEqual("spawn-call", events[0]["record_id"])
         self.assertEqual("/repo/.spacedock/explore", events[0]["workflow_binding"])
-        model = project_context._semantic_model(events, [])
+        model = semantic_graph._semantic_model(events, [])
         self.assertEqual("binds_to", model["relations"][0]["type"])
 
     def test_active_child_assignment_uses_refreshable_snapshot_or_unavailable(self) -> None:
@@ -2123,37 +2129,37 @@ class ProjectContextTest(unittest.TestCase):
 
         self.assertEqual(
             "Implementation pass completed",
-            project_context._subagent_result_title(
+            work_evidence._subagent_result_title(
                 ["Implement the reviewed design after reading its corrections."], succeeded
             ),
         )
         self.assertEqual(
             "Review call returned",
-            project_context._subagent_result_title(
+            work_evidence._subagent_result_title(
                 ["Review the implementation for correctness."], succeeded
             ),
         )
         self.assertEqual(
             "Review call returned",
-            project_context._subagent_result_title(
+            work_evidence._subagent_result_title(
                 ["Review the implementation for correctness."], empty_review
             ),
         )
         self.assertEqual(
             "Review call returned",
-            project_context._subagent_result_title(
+            work_evidence._subagent_result_title(
                 ["Review the implementation for correctness."], contributor_count_only
             ),
         )
         self.assertEqual(
             "Implementation review completed",
-            project_context._subagent_result_title(
+            work_evidence._subagent_result_title(
                 ["Review the implementation for correctness."], substantive_review
             ),
         )
         self.assertEqual(
             "",
-            project_context._subagent_result_title(
+            work_evidence._subagent_result_title(
                 ["Review the implementation for correctness."], unavailable
             ),
         )
@@ -2168,7 +2174,7 @@ class ProjectContextTest(unittest.TestCase):
         ]
         events = []
         for index, (text, expected) in enumerate(rows):
-            event = project_context._instruction_event(
+            event = message_events._instruction_event(
                 self.config,
                 codex_message(text, f"2026-08-24T20:1{index}:00Z"),
                 "codex",
@@ -2179,7 +2185,7 @@ class ProjectContextTest(unittest.TestCase):
             self.assertIs(expected, event["intent_promotable"])
             events.append(event)
 
-        model = project_context._semantic_model(events, [])
+        model = semantic_graph._semantic_model(events, [])
 
         self.assertEqual(
             5, len([fact for fact in model["facts"] if fact["type"] == "user_message"])
@@ -2222,7 +2228,7 @@ class ProjectContextTest(unittest.TestCase):
             "intent_promotable": False,
         }
         state = build_runtime_state(self.config, started=1)
-        model = project_context._semantic_model([human, rejected, collaboration], [])
+        model = semantic_graph._semantic_model([human, rejected, collaboration], [])
         persisted = semantic_history.update(
             self.config,
             state,
@@ -2233,8 +2239,8 @@ class ProjectContextTest(unittest.TestCase):
         )
 
         # When: reload and merge history into an empty semantic model.
-        replay = project_context._merge_semantic_history(
-            project_context._semantic_model([], []),
+        replay = semantic_graph._merge_semantic_history(
+            semantic_graph._semantic_model([], []),
             semantic_history.read(
                 self.config, build_runtime_state(self.config, started=2), "git:project"
             ),
@@ -2272,10 +2278,10 @@ class ProjectContextTest(unittest.TestCase):
             "entity": "shared",
             "decision": "revise",
         }
-        model = project_context._semantic_model([first, second], [])
+        model = semantic_graph._semantic_model([first, second], [])
 
         # When: rebuild after reordering the gates and adding an earlier steer.
-        reordered = project_context._semantic_model(
+        reordered = semantic_graph._semantic_model(
             [second, {"at": 1.0, "kind": "steer", "title": "Earlier", "source": "row"}, first],
             [],
         )
@@ -2315,9 +2321,9 @@ class ProjectContextTest(unittest.TestCase):
         }
         first = {**base, "record_id": "rec-a"}
         second = {**base, "record_id": "rec-b"}
-        self.assertEqual(2, len(project_context._dedupe_project_events([first, second])))
+        self.assertEqual(2, len(project_timeline._dedupe_project_events([first, second])))
 
-        model = project_context._semantic_model([first, second], [])
+        model = semantic_graph._semantic_model([first, second], [])
 
         self.assertEqual(2, len(model["facts"]))
         self.assertEqual(2, len({fact["fact_id"] for fact in model["facts"]}))
@@ -2338,7 +2344,7 @@ class ProjectContextTest(unittest.TestCase):
             "harness": "claude",
             "sid": "s1",
         }
-        model = project_context._semantic_model([event], [])
+        model = semantic_graph._semantic_model([event], [])
         self.assertEqual(["fact:6e475aaa4bbb3580"], [fact["fact_id"] for fact in model["facts"]])
 
     def test_transcript_facts_keep_source_session_without_branch_records(self) -> None:
@@ -2356,7 +2362,7 @@ class ProjectContextTest(unittest.TestCase):
         ]
 
         # When: build the semantic model.
-        model = project_context._semantic_model(
+        model = semantic_graph._semantic_model(
             events,
             [],
         )
@@ -2395,10 +2401,10 @@ class ProjectContextTest(unittest.TestCase):
                 ]
 
                 # When: parse the gate and build its semantic publication.
-                events, _ = project_context.gate_events(
+                events, _ = project_gates.gate_events(
                     self.config, lines, "synthetic", "/workflow", "codex", self.SID
                 )
-                model = project_context._semantic_model(events, [], now=105)
+                model = semantic_graph._semantic_model(events, [], now=105)
 
                 # Then
                 self.assertEqual(1, len(model["facts"]))
@@ -2419,7 +2425,7 @@ class ProjectContextTest(unittest.TestCase):
             "    state: applied",
             "    target-stage: shaping",
         ]
-        events, _briefings = project_context.gate_events(
+        events, _briefings = project_gates.gate_events(
             self.config,
             lines,
             "project-cockpit",
@@ -2428,7 +2434,7 @@ class ProjectContextTest(unittest.TestCase):
             self.SID,
             workflow_binding="/repo/.spacedock/explore",
         )
-        fact = project_context._semantic_model(events, [])["facts"][0]
+        fact = semantic_graph._semantic_model(events, [])["facts"][0]
 
         self.assertEqual("project", fact["scope"])
         self.assertEqual("person:captain", fact["by"])
@@ -2449,7 +2455,7 @@ class ProjectContextTest(unittest.TestCase):
             "entity": "abcdefghjk",
             "stage": "shaping",
         }
-        combined = project_context._semantic_model([*events, dispatch], [])
+        combined = semantic_graph._semantic_model([*events, dispatch], [])
         self.assertEqual(1, len(combined["work_items"]))
         self.assertEqual("Project cockpit", combined["work_items"][0]["label"])
 
@@ -2480,7 +2486,7 @@ class ProjectContextTest(unittest.TestCase):
         }
 
         # When: build the semantic model.
-        model = project_context._semantic_model([gate, started], [])
+        model = semantic_graph._semantic_model([gate, started], [])
 
         # Then
         self.assertEqual(1, len(model["work_items"]))
@@ -2519,7 +2525,7 @@ class ProjectContextTest(unittest.TestCase):
         }
 
         # When: filter history to the exact session and bound work.
-        focused = project_context._focused_semantic_history(
+        focused = semantic_graph._focused_semantic_history(
             history,
             ("codex", "root"),
             {"workflow:kept"},
@@ -2555,7 +2561,7 @@ class ProjectContextTest(unittest.TestCase):
         }
 
         # When: filter history to the selected work binding.
-        focused = project_context._focused_semantic_history(
+        focused = semantic_graph._focused_semantic_history(
             history,
             ("codex", "root"),
             {"workflow:kept"},
@@ -2634,7 +2640,7 @@ class ProjectContextTest(unittest.TestCase):
         }
 
         # When: focus the graph on the root and its child binding.
-        focused = project_context._focused_semantic_graph(
+        focused = semantic_graph._focused_semantic_graph(
             semantic,
             ("codex", self.SID),
             [
@@ -2717,7 +2723,7 @@ class ProjectContextTest(unittest.TestCase):
         }
 
         # When: derive the trail heads.
-        trails = project_context._semantic_trail_heads(
+        trails = semantic_graph._semantic_trail_heads(
             {work_item_id: [dispatch, result]}, [dispatch, result]
         )
 
@@ -2786,7 +2792,7 @@ class ProjectContextTest(unittest.TestCase):
         ]
 
         # When: select gates for the exact focused session.
-        kept, work_items = project_context._focused_gate_events(
+        kept, work_items = project_gates._focused_gate_events(
             transcript,
             gates,
             children,
@@ -2821,10 +2827,10 @@ class ProjectContextTest(unittest.TestCase):
         gate = {"kind": "gate", "scope": "project", "title": "task · review · approve"}
         with (
             mock.patch.object(observer, "resolve_transcript", return_value="/tmp/peer.jsonl"),
-            mock.patch.object(project_context, "_gate_context", return_value=([gate], 2)) as read,
+            mock.patch.object(project_gates, "_gate_context", return_value=([gate], 2)) as read,
         ):
             # When: read peer gate context for the focused root.
-            rows, briefings = project_context._project_peer_gate_context(
+            rows, briefings = project_gates._project_peer_gate_context(
                 self.config,
                 mock.Mock(),
                 [focused, peer],
@@ -2845,7 +2851,7 @@ class ProjectContextTest(unittest.TestCase):
         )
 
         # When: attempt to extract an instruction event.
-        event = project_context._instruction_event(
+        event = message_events._instruction_event(
             self.config,
             record,
             "codex",
@@ -2958,9 +2964,9 @@ class DispatchSecurityTest(unittest.TestCase):
 
     def test_private_runtime_directory_is_preferred_and_readable(self) -> None:
         self.assertEqual(
-            "Safe assignment", project_context._dispatch_file_assignment(str(self.artifact))
+            "Safe assignment", work_evidence._dispatch_file_assignment(str(self.artifact))
         )
-        self.assertEqual(str(self.artifact), project_context._dispatch_artifact(str(self.artifact)))
+        self.assertEqual(str(self.artifact), work_evidence._dispatch_artifact(str(self.artifact)))
 
     def test_a_semantic_dispatch_places_the_project_worker_and_names_its_assignment(self) -> None:
         # Captured from spacedock dispatch build --host codex, including --advance.
@@ -2978,12 +2984,12 @@ class DispatchSecurityTest(unittest.TestCase):
                     spacedock.dispatch_artifact_identity(str(artifact)),
                 )
                 self.assertEqual(
-                    str(artifact), project_context._dispatch_artifact("Read " + str(artifact))
+                    str(artifact), work_evidence._dispatch_artifact("Read " + str(artifact))
                 )
                 for task in (name[:-3], name[:-3].replace("-", "_")):
                     self.assertEqual(
                         (str(artifact), "/repo/.spacedock/explore", "task-1", "implementation"),
-                        project_context._codex_dispatch_artifact(task),
+                        project_timeline._codex_dispatch_artifact(task),
                     )
                 artifact.unlink()
 
@@ -2991,7 +2997,7 @@ class DispatchSecurityTest(unittest.TestCase):
         artifact = str(self.directory / "task-1-implementation.md")
         self.assertEqual(
             artifact,
-            project_context._dispatch_artifact(f"See {self.directory}/notes.md then {artifact}"),
+            work_evidence._dispatch_artifact(f"See {self.directory}/notes.md then {artifact}"),
         )
 
     def test_real_symlink_cannot_redirect_the_read(self) -> None:
@@ -2999,19 +3005,19 @@ class DispatchSecurityTest(unittest.TestCase):
         self.artifact.replace(target)
         self.artifact.symlink_to(target)
         self.assertTrue(self.artifact.is_symlink())
-        self.assertEqual("", project_context._dispatch_file_assignment(str(self.artifact)))
+        self.assertEqual("", work_evidence._dispatch_file_assignment(str(self.artifact)))
 
     def test_symlinked_dispatch_directory_is_refused(self) -> None:
         target = self.root / "elsewhere"
         self.directory.rename(target)
         self.directory.symlink_to(target, target_is_directory=True)
-        self.assertEqual("", project_context._dispatch_file_assignment(str(self.artifact)))
+        self.assertEqual("", work_evidence._dispatch_file_assignment(str(self.artifact)))
 
     def test_group_and_world_writable_files_are_refused(self) -> None:
         for mode in (0o620, 0o602, 0o666):
             with self.subTest(mode=mode):
                 self.artifact.chmod(mode)
-                self.assertEqual("", project_context._dispatch_file_assignment(str(self.artifact)))
+                self.assertEqual("", work_evidence._dispatch_file_assignment(str(self.artifact)))
 
     def test_wrong_uid_is_refused(self) -> None:
         fstat = os.fstat
@@ -3025,14 +3031,14 @@ class DispatchSecurityTest(unittest.TestCase):
             return info
 
         with mock.patch.object(os, "fstat", side_effect=foreign_file):
-            self.assertEqual("", project_context._dispatch_file_assignment(str(self.artifact)))
+            self.assertEqual("", work_evidence._dispatch_file_assignment(str(self.artifact)))
 
     def test_symlink_inside_directory_is_refused_by_no_follow(self) -> None:
         target = self.directory / "another.md"
         self.artifact.replace(target)
         self.artifact.symlink_to(target)
         self.assertEqual(self.directory.resolve(), self.artifact.resolve().parent)
-        self.assertEqual("", project_context._dispatch_file_assignment(str(self.artifact)))
+        self.assertEqual("", work_evidence._dispatch_file_assignment(str(self.artifact)))
 
     def test_symlink_swap_after_realpath_is_refused(self) -> None:
         target = self.directory / "another.md"
@@ -3047,7 +3053,7 @@ class DispatchSecurityTest(unittest.TestCase):
             return open_file(path, flags, *args, **kwargs)
 
         with mock.patch.object(os, "open", side_effect=swap):
-            self.assertEqual("", project_context._dispatch_file_assignment(str(self.artifact)))
+            self.assertEqual("", work_evidence._dispatch_file_assignment(str(self.artifact)))
         self.assertTrue(self.artifact.is_symlink())
 
     def test_checked_fallback_works_without_xdg_runtime_directory(self) -> None:
@@ -3056,10 +3062,10 @@ class DispatchSecurityTest(unittest.TestCase):
             mock.patch.object(spacedock, "DISPATCH_DIRECTORY", str(self.directory)),
         ):
             self.assertEqual(
-                "Safe assignment", project_context._dispatch_file_assignment(str(self.artifact))
+                "Safe assignment", work_evidence._dispatch_file_assignment(str(self.artifact))
             )
             self.artifact.chmod(0o666)
-            self.assertEqual("", project_context._dispatch_file_assignment(str(self.artifact)))
+            self.assertEqual("", work_evidence._dispatch_file_assignment(str(self.artifact)))
 
     def test_growth_after_stat_cannot_exceed_read_cap(self) -> None:
         with self.artifact.open("a", encoding="utf-8") as handle:
@@ -3073,7 +3079,7 @@ class DispatchSecurityTest(unittest.TestCase):
             return os.stat_result(fields)
 
         with mock.patch.object(os, "fstat", side_effect=small_stat):
-            self.assertEqual("", project_context._dispatch_file_assignment(str(self.artifact)))
+            self.assertEqual("", work_evidence._dispatch_file_assignment(str(self.artifact)))
 
     def test_realpath_escape_is_refused_before_open(self) -> None:
         realpath = os.path.realpath
@@ -3084,17 +3090,17 @@ class DispatchSecurityTest(unittest.TestCase):
             )
 
         with mock.patch.object(os.path, "realpath", side_effect=resolve):
-            self.assertEqual("", project_context._dispatch_file_assignment(str(self.artifact)))
+            self.assertEqual("", work_evidence._dispatch_file_assignment(str(self.artifact)))
 
     def test_oversized_dispatch_is_refused_even_with_title_at_start(self) -> None:
         with self.artifact.open("a", encoding="utf-8") as handle:
             handle.write("x" * 65536)
-        self.assertEqual("", project_context._dispatch_file_assignment(str(self.artifact)))
+        self.assertEqual("", work_evidence._dispatch_file_assignment(str(self.artifact)))
 
     def test_fifo_is_refused_without_blocking(self) -> None:
         self.artifact.unlink()
         os.mkfifo(self.artifact, 0o600)
-        self.assertEqual("", project_context._dispatch_file_assignment(str(self.artifact)))
+        self.assertEqual("", work_evidence._dispatch_file_assignment(str(self.artifact)))
 
 
 class SpacedockExecutableSecurityTest(unittest.TestCase):

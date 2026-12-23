@@ -24,10 +24,12 @@ from unittest import mock
 from compass_runtime import (
     analyze_capacity,
     ci_read,
+    claude_checks,
     claude_settings,
     cli,
+    message_events,
     observer,
-    project_context,
+    press_checks,
     reading,
     reading_route,
     settings,
@@ -57,7 +59,7 @@ class StoreTest(unittest.TestCase):
             settings.DEFAULTS.analyze_prompt_bytes, observer.OBSERVER_MODEL_MAX_PROMPT_BYTES
         )
         self.assertGreater(
-            settings.DEFAULTS.analyze_record_events, project_context.MAX_PROJECT_EVENTS
+            settings.DEFAULTS.analyze_record_events, message_events.MAX_PROJECT_EVENTS
         )
         self.assertGreater(
             settings.DEFAULTS.analyze_listed_checks, tool_entries.TOOL_REPORT_MAX_ENTRIES
@@ -69,7 +71,7 @@ class StoreTest(unittest.TestCase):
         self.assertEqual(
             {
                 "analyze_prompt_bytes": observer.OBSERVER_MODEL_MAX_PROMPT_BYTES,
-                "analyze_record_events": project_context.MAX_PROJECT_EVENTS,
+                "analyze_record_events": message_events.MAX_PROJECT_EVENTS,
                 "analyze_listed_checks": tool_entries.TOOL_REPORT_MAX_ENTRIES,
                 # The board's `turn_scan_max_bytes`, in MiB.
                 "analyze_scan_megabytes": 8,
@@ -469,13 +471,13 @@ class ThePressReadsTheSettings(reach_tests.TheHttpPressAsksForItsOwnWindow):
 
 class TheCapsFollowThePress(reach_tests.PressReachTestCase):
     def test_a_press_cap_above_the_projects_keeps_the_whole_window(self) -> None:
-        for index in range(project_context.MAX_PROJECT_EVENTS + 20):
+        for index in range(message_events.MAX_PROJECT_EVENTS + 20):
             self.say(f"Step {index}.")
-        window = self.window_at()._replace(cap=project_context.MAX_PROJECT_EVENTS * 3)
+        window = self.window_at()._replace(cap=message_events.MAX_PROJECT_EVENTS * 3)
         context = self.collect(reach=window)
         self.assertIs(context["sources"]["message_reach"]["tail_truncated"], False)
         self.assertEqual(
-            project_context.MAX_PROJECT_EVENTS + 20, len(self.facts(context, "agent_message"))
+            message_events.MAX_PROJECT_EVENTS + 20, len(self.facts(context, "agent_message"))
         )
 
     def test_a_press_listing_cap_lists_more_checks_and_the_page_keeps_twelve(self) -> None:
@@ -497,12 +499,12 @@ class OnePressBuildsOneTally(reach_tests.PressReachTestCase):
         self.session.save(self.path)
         path = str(self.path)
         with mock.patch.object(
-            project_context, "_built_tally", wraps=project_context._built_tally
+            claude_checks, "_built_tally", wraps=claude_checks._built_tally
         ) as built:
-            with project_context.shared_tallies():
-                first = project_context._claude_tally(self.config, path)
-                second = project_context._claude_tally(self.config, path)
-            third = project_context._claude_tally(self.config, path)
+            with claude_checks.shared_tallies():
+                first = claude_checks._claude_tally(self.config, path)
+                second = claude_checks._claude_tally(self.config, path)
+            third = claude_checks._claude_tally(self.config, path)
         self.assertIs(first, second)
         self.assertIsNot(first, third)
         self.assertEqual(2, built.call_count)
@@ -513,9 +515,9 @@ class OnePressBuildsOneTally(reach_tests.PressReachTestCase):
         state = SimpleNamespace(ci_remotes=None)
         with (
             mock.patch.object(observer, "resolve_transcript", return_value=str(self.path)),
-            mock.patch.object(project_context, "claude_check_press") as press,
+            mock.patch.object(press_checks, "claude_check_press") as press,
         ):
-            project_context.press_checks(
+            press_checks.press_checks(
                 self.config, cast("Any", state), "claude", "s", scan_bytes=64 * 1024 * 1024
             )
         self.assertEqual(64 * 1024 * 1024, press.call_args.args[0].turn_scan_max_bytes)

@@ -41,10 +41,10 @@ from compass_runtime import (
     http_api,
     notifications,
     observer,
-    project_context,
     reading_evidence,
     reading_route,
     terminal_client,
+    transcript_words,
     update_check,
 )
 from compass_runtime import annotations as annotation_store
@@ -386,7 +386,7 @@ def captured_evidence(application: Any, harness: str, sid: str, assessment: Any)
         if (r.get("harness"), r.get("sid")) == (harness, sid)
     ]
     transcript = observer.resolve_transcript(application.config, application.state, harness, sid)
-    stamp = project_context.transcript_stamp(transcript or "")
+    stamp = transcript_words.transcript_stamp(transcript or "")
     context = focused_context._session_context(application, row)
     entry = annotation_store.find(annotation_store.load(application.config), harness, sid)
     history = context["semantic"].get("history") or {}

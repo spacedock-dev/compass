@@ -804,7 +804,7 @@ producer before this ruling. They were not re-scored against it, and
 [DEC-18](#dec-18-an-unasked-reading-is-permitted-and-gated-on-delivery-first)'s precondition 3
 rests on them, so that precondition is owed a re-score of this producer before the unasked default
 changes. The abstention packets do not yet carry the agent's messages:
-`project_context.frozen_claude_agent_messages` exists for an offline replay, and wiring it into
+`frozen_facts.frozen_claude_agent_messages` exists for an offline replay, and wiring it into
 `scripts/mark_abstention.py`'s frozen ledger would change the packet format, so it is a follow-up.
 Codex sessions are unchanged for now: reading a Codex session's assistant messages as
 `agent_message` is a follow-up too. Two more follow-ups, recorded rather than built: a Claude Code
@@ -3289,7 +3289,7 @@ text record of the parent session carries `message.stop_reason` equal to `end_tu
 timestamp and the parent session id, and is not meta, sidechain, a child agent's or the CLI's
 `<synthetic>` notice. Text with no tool block, a quiet session, an idle state, adjacency to a
 check and a newer timestamp each describe a mid-turn message as well, so none is evidence of
-finality. `project_context._agent_message_event` is unchanged and still admits non-final text;
+finality. `message_events._agent_message_event` is unchanged and still admits non-final text;
 only the lookup tests the stop reason.
 
 Where it is read: After the producer has applied the reading window and the observed stop and
@@ -3454,7 +3454,7 @@ demonstrates work. The Claude transcript does record every tool call and its res
 `records.tool_outcome` already joins a call to its result by id and keeps the name only. DEC-5 let
 the after-tool hook post a shape identifier and a tool name and nothing more. Pi, the one harness
 whose record shows work, published only a derived count of validation checks passed, with no
-command or output (`project_context._work_evidence`).
+command or output (`work_evidence._work_evidence`).
 
 Pi's results now follow items 1, 2 and 8 as well (owner, 2026-09-27, DRC-4690). The count
 grepped from any output read a failure as a pass, `0 passed` as a pass and `echo '5 passed'` as a
@@ -4933,7 +4933,7 @@ item 8 named Codex next among the harnesses whose record carries commands and th
 This is the build, and what it decided. A Codex session's observed record now lists the checks it
 ran, its other commands and the files it patched, as the same `tool_report` fact a Claude Code
 session's carries, under the same closed lists, masking, 12-entry listing, 120-character line,
-180-character tail and redaction. `project_context.codex_tool_reports` is the reader.
+180-character tail and redaction. `codex_checks.codex_tool_reports` is the reader.
 
 - The carrier is an `event_msg` row of type `item_completed` whose `item` is a `CommandExecution`,
   codex-cli 0.149 and later, as [the capture](captures/codex/tool-calls-0.149-0.164-macos.jsonl)
@@ -6785,7 +6785,7 @@ and checks and writes read backward under their own 8 MiB budget. The history st
 agent message, so the tail was its only source.
 
 A press reads the focused Claude Code session even after it ends. It reads the person's and the
-agent's messages backward from the end of the file (`project_context.press_message_events`)
+agent's messages backward from the end of the file (`message_events.press_message_events`)
 until it has read sixteen timestamped records in a row older than the window.
 (It first stopped as well once it held more than 100 messages, which is
 more than the project cap can keep; the amendment below that follows removed that stop.) One older record does not stop it, because a resumed transcript can rewrite earlier records
@@ -9595,7 +9595,7 @@ what the record shows it waiting on, when work is going on after the latest of t
 going on in two ways:
 
 - A call is still in flight, in a Claude Code session only. A call has no entry until its result
-  arrives, so the press reads the transcript itself for the newest call it has no result for (`project_context.claude_open_call_at`)
+  arrives, so the press reads the transcript itself for the newest call it has no result for (`claude_checks.claude_open_call_at`)
   and passes its time to `resolve`. A question put to the reader is not work going on, and a message
   the reader sent after a call closes it: an interrupted call is never answered, and nothing is
   running then. Nothing is stored; the call is read at press time and used once.

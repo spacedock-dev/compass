@@ -11,7 +11,17 @@ from types import SimpleNamespace
 from typing import Any
 from unittest import mock
 
-from compass_runtime import focused_context, http_api, observer, project_context, reading, records
+from compass_runtime import (
+    focused_context,
+    http_api,
+    message_events,
+    observer,
+    project_context,
+    reading,
+    records,
+    semantic_facts,
+    transcript_words,
+)
 from compass_runtime import io as runtime_io
 from compass_runtime.redaction import patterns, prose
 from compass_runtime.redaction import rows as redaction_rows
@@ -36,7 +46,7 @@ class ThePressRecoversOnlyListedWindowWords(unittest.TestCase):
             },
         }
         self.write([self.source])
-        self.facts = project_context.transcript_user_facts(
+        self.facts = transcript_words.transcript_user_facts(
             self.config, self.state, str(self.path), "claude", "s1"
         )
         self.listed = reading.build_ledger(self.facts, "claude", "s1")
@@ -45,7 +55,7 @@ class ThePressRecoversOnlyListedWindowWords(unittest.TestCase):
         self.path.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
 
     def lookup(self, wanted: Any = None, **kwargs: Any) -> Any:
-        return project_context.transcript_window_words(
+        return transcript_words.transcript_window_words(
             self.config,
             str(self.path),
             "claude",
@@ -82,7 +92,7 @@ class ThePressRecoversOnlyListedWindowWords(unittest.TestCase):
         self.assertEqual([], self.lookup())
 
     def test_a_changed_or_replaced_source_is_not_recovered(self) -> None:
-        before = project_context.transcript_stamp(str(self.path))
+        before = transcript_words.transcript_stamp(str(self.path))
         self.write([self.source, {"padding": "changed"}])
         self.assertEqual([], self.lookup(expected_stamp=before))
         real = runtime_io.reverse_lines
@@ -97,7 +107,7 @@ class ThePressRecoversOnlyListedWindowWords(unittest.TestCase):
             self.assertEqual([], self.lookup())
 
     def test_a_missing_partial_or_unreadable_source_is_not_a_match(self) -> None:
-        with mock.patch.object(project_context, "SEMANTIC_BACKFILL_MAX_BYTES", 40):
+        with mock.patch.object(transcript_words, "SEMANTIC_BACKFILL_MAX_BYTES", 40):
             self.assertEqual([], self.lookup())
         with mock.patch.object(runtime_io, "reverse_lines", side_effect=OSError):
             self.assertEqual([], self.lookup())
@@ -124,21 +134,21 @@ class ThePressRecoversOnlyListedWindowWords(unittest.TestCase):
 
     def test_the_bound_reads_recent_sources_rather_than_only_the_prefix(self) -> None:
         self.write([{"padding": "x" * 3_000}, self.source])
-        with mock.patch.object(project_context, "SEMANTIC_BACKFILL_MAX_BYTES", 1_000):
+        with mock.patch.object(transcript_words, "SEMANTIC_BACKFILL_MAX_BYTES", 1_000):
             self.assertEqual(1, len(self.lookup()))
 
     def test_recovery_neither_caches_nor_publishes_words(self) -> None:
         before = copy.deepcopy(self.state.transcript_user_cache)
         found = self.lookup()
         self.assertEqual(before, self.state.transcript_user_cache)
-        self.assertNotIn("reader_words", json.dumps(project_context.for_page({"nested": found})))
+        self.assertNotIn("reader_words", json.dumps(message_events.for_page({"nested": found})))
 
     def test_command_arguments_are_masked_before_the_command_parser_folds_them(self) -> None:
         self.source["message"]["content"] = prompt_command(
             "review", "Check the queue. password: fake-secret\nPreserve every fixture."
         )
         self.write([self.source])
-        facts = project_context.transcript_user_facts(
+        facts = transcript_words.transcript_user_facts(
             self.config, self.state, str(self.path), "claude", "s1"
         )
         (source,) = self.lookup(reading.build_ledger(facts, "claude", "s1"))
@@ -338,8 +348,8 @@ class ReplyExcerptsCarryMeasuredSizes(unittest.TestCase):
             "message": {"role": "assistant", "content": text},
         }
         self.path.write_text(json.dumps(record) + "\n", encoding="utf-8")
-        (event,) = project_context.agent_message_events(self.config, str(self.path), "claude", "s1")
-        return project_context._semantic_fact_from_event(event, "agent_say", "agent_message", "")
+        (event,) = message_events.agent_message_events(self.config, str(self.path), "claude", "s1")
+        return semantic_facts._semantic_fact_from_event(event, "agent_say", "agent_message", "")
 
     def test_the_total_is_the_full_masked_folded_reply_not_the_parser_prefix(self) -> None:
         text = "I checked the placeholder queue. " + "漢" * 3_100
@@ -349,7 +359,7 @@ class ReplyExcerptsCarryMeasuredSizes(unittest.TestCase):
         ledger = reading.build_ledger([fact], "claude", "s1", read_agent_words=True)
         prompt, _ = reading.build_prompt(ledger, goal="Check the queue", max_bytes=BUDGET)
         self.assertIn(f"first 1,000 of {len(text):,}", prompt)
-        self.assertNotIn("agent_words_total", json.dumps(project_context.for_page(fact)))
+        self.assertNotIn("agent_words_total", json.dumps(message_events.for_page(fact)))
 
     def test_short_complete_and_legacy_unknown_replies_are_not_called_cropped(self) -> None:
         for fact in (self.fact("I checked the queue."), _agent("legacy", 100, "x" * 1_000)):

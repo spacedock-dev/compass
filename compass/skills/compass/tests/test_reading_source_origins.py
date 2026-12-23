@@ -8,8 +8,7 @@ from dataclasses import replace
 from typing import Any
 from unittest import mock
 
-from compass_runtime import project_context as context
-from compass_runtime import reading_source
+from compass_runtime import claude_checks, reading_source
 from compass_runtime import reading_source_collect as collector
 from compass_runtime import reading_source_inventory as inventory
 
@@ -78,9 +77,14 @@ class PhysicalOriginsTest(sources.CompleteReadingSourceFixture):
         self.parent.rows[2]["timestamp"] = self.parent.rows[1]["timestamp"]
         self.parent.save(self.path)
         expected = reading_source.from_complete_scan(
-            self.config, context._live_check_scan(self.config, str(self.path)), "claude", SHORT
+            self.config,
+            claude_checks._live_check_scan(self.config, str(self.path)),
+            "claude",
+            SHORT,
         )
-        with mock.patch.object(context, "_live_check_scan", side_effect=AssertionError("rescan")):
+        with mock.patch.object(
+            claude_checks, "_live_check_scan", side_effect=AssertionError("rescan")
+        ):
             result = self.collect(page_bytes=97)
         self.assertEqual(expected, result.evidence)
         placed = self.placed(result)

@@ -33,8 +33,8 @@ from compass_runtime import (
     departures,
     ends,
     entry_numbers,
+    frozen_facts,
     observer,
-    project_context,
     reading_policy,
     reading_source_stream,
     record_pages,
@@ -148,7 +148,7 @@ class OwnerIoTest(unittest.TestCase):
             "compass_turns": lambda: compass_turns._advance(
                 path, compass_turns._Read((0, 0), 0, (), None)
             ),
-            "codex_prefix": lambda: project_context.codex_source_prefix(
+            "codex_prefix": lambda: frozen_facts.codex_source_prefix(
                 self.config, path, time.time()
             ),
             "session": lambda: session_source.read(self.config, path, "claude", UUID),
@@ -179,7 +179,7 @@ class OwnerIoTest(unittest.TestCase):
         def run() -> None:
             try:
                 results.append(call())
-            except (OSError, project_context.FrozenCheckCutoffUnreachableError):
+            except (OSError, frozen_facts.FrozenCheckCutoffUnreachableError):
                 results.append(None)
             except BaseException as exc:  # noqa: BLE001 - propagate worker failures
                 errors.append(exc)
@@ -264,7 +264,7 @@ class OwnerIoTest(unittest.TestCase):
                 self.assertTrue(index.keys)
                 self.assertEqual(
                     target.read_bytes(),
-                    project_context.codex_source_prefix(self.config, str(path), time.time()),
+                    frozen_facts.codex_source_prefix(self.config, str(path), time.time()),
                 )
                 frozen = reading_source_stream.freeze(str(path), "claude", UUID)
                 self.assertEqual(target.stat().st_size, frozen.frozen.end_offset)

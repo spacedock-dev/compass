@@ -117,7 +117,7 @@ class MessageIndex:
         return False
 
     def _take(self, config: RuntimeConfig, raw: bytes) -> None:
-        # record_pages imports project_context, which imports this module.
+        # Local since the cycle through project_context. None runs through it now.
         from . import record_pages  # noqa: PLC0415
 
         # The record pages' own message reader, so the two cannot disagree about what a message is.

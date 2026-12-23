@@ -11,13 +11,13 @@ from unittest import mock
 
 from compass_runtime import (
     ci_read,
+    claude_checks,
     claude_data,
     project_scripts,
     reader_checks,
     reading_source,
     record_text,
 )
-from compass_runtime import project_context as context
 from compass_runtime import reading_source_collect as collector
 from compass_runtime import reading_source_inventory as inventory
 
@@ -59,7 +59,7 @@ class CollectedDeclarationTest(source_tests.CompleteReadingSourceFixture):
         )
 
     def test_real_declarations_and_listing_match_oracle_without_source_rereads(self) -> None:
-        scan = context._live_check_scan(self.config, str(self.path))
+        scan = claude_checks._live_check_scan(self.config, str(self.path))
         expected = reading_source.from_complete_scan(self.config, scan, "claude", SHORT)
         project_scripts.reset()
         with (
@@ -69,7 +69,9 @@ class CollectedDeclarationTest(source_tests.CompleteReadingSourceFixture):
             mock.patch.object(
                 claude_data, "head_start", side_effect=AssertionError("head time reread")
             ),
-            mock.patch.object(context, "_live_check_scan", side_effect=AssertionError("live scan")),
+            mock.patch.object(
+                claude_checks, "_live_check_scan", side_effect=AssertionError("live scan")
+            ),
             mock.patch.object(ci_read, "scan_records", side_effect=AssertionError("CI reread")),
             mock.patch.object(ci_read, "folder_remote", side_effect=AssertionError("lazy remote")),
             mock.patch.object(project_scripts, "load", wraps=project_scripts.load) as project,

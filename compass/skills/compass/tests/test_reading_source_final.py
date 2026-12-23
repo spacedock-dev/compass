@@ -7,8 +7,7 @@ import json
 from typing import Any
 from unittest import mock
 
-from compass_runtime import project_context as context
-from compass_runtime import reading
+from compass_runtime import message_events, reading, transcript_words
 from compass_runtime import reading_source_collect as collector
 from compass_runtime import reading_source_inventory as inventory_source
 
@@ -50,20 +49,22 @@ class RetainedStrictFinalTest(source_tests.CompleteReadingSourceFixture):
     def oracle(self, result: collector.Collection) -> dict[str, Any]:
         assert result.evidence is not None
         wanted = reading.build_ledger(result.evidence.facts, "claude", SHORT, read_agent_words=True)
-        return context.transcript_newest_final_words(
+        return transcript_words.transcript_newest_final_words(
             self.config,
             str(self.path),
             "claude",
             SHORT,
             wanted,
-            expected_stamp=context.transcript_stamp(str(self.path)),
+            expected_stamp=transcript_words.transcript_stamp(str(self.path)),
         )
 
     def test_small_corpus_matches_strict_oracle_without_a_content_rescan(self) -> None:
         self.say("Finished. " + "evidence " * 300 + "WHOLE_FINAL_END")
         self.say("Now using another tool.", "tool_use")
         with mock.patch.object(
-            context, "transcript_newest_final_words", side_effect=AssertionError("no rescan")
+            transcript_words,
+            "transcript_newest_final_words",
+            side_effect=AssertionError("no rescan"),
         ):
             result = self.collect(page_bytes=193)
         self.assertEqual(self.oracle(result), result.final)
@@ -105,8 +106,8 @@ class RetainedStrictFinalTest(source_tests.CompleteReadingSourceFixture):
                 self.assertNotIn("words", result.final)
 
     def test_named_unfit_final_is_blocked_before_ordinary_whole_extraction(self) -> None:
-        self.say("Finished. " + "x" * context.FINAL_WORDS_MAX_CHARS + "UNFIT_TAIL")
-        original = context.whole_message_words
+        self.say("Finished. " + "x" * transcript_words.FINAL_WORDS_MAX_CHARS + "UNFIT_TAIL")
+        original = message_events.whole_message_words
 
         def only_person(config: Any, record: Any, harness: str, cap: int) -> str:
             self.assertNotEqual(
@@ -114,7 +115,7 @@ class RetainedStrictFinalTest(source_tests.CompleteReadingSourceFixture):
             )
             return original(config, record, harness, cap)
 
-        with mock.patch.object(context, "whole_message_words", side_effect=only_person):
+        with mock.patch.object(message_events, "whole_message_words", side_effect=only_person):
             result = self.collect()
         self.assertEqual(self.oracle(result), result.final)
         assert result.final is not None
@@ -135,7 +136,7 @@ class RetainedStrictFinalTest(source_tests.CompleteReadingSourceFixture):
             "FINAL_WORDS_SCAN_MAX_BYTES",
             "FINAL_WORDS_UUIDS_MAX",
         ):
-            with self.subTest(bound=bound), mock.patch.object(context, bound, 0):
+            with self.subTest(bound=bound), mock.patch.object(transcript_words, bound, 0):
                 result = self.collect()
                 self.assertEqual(self.oracle(result), result.final)
                 assert result.final is not None
@@ -143,7 +144,7 @@ class RetainedStrictFinalTest(source_tests.CompleteReadingSourceFixture):
                     "oversized" if "RECORD" in bound else "scan-limit", result.final["outcome"]
                 )
                 self.assertNotIn("words", result.final)
-        self.parent.rows[-1]["padding"] = "x" * context.FINAL_WORDS_RECORD_MAX_BYTES
+        self.parent.rows[-1]["padding"] = "x" * transcript_words.FINAL_WORDS_RECORD_MAX_BYTES
         result = self.collect()
         self.assertEqual(self.oracle(result), result.final)
         assert result.final is not None
@@ -170,7 +171,7 @@ class RetainedStrictFinalTest(source_tests.CompleteReadingSourceFixture):
 
     def test_movement_during_proof_refuses_without_reading_new_content(self) -> None:
         self.say("Finished the frozen work.")
-        original = context._agent_whole_words
+        original = transcript_words._agent_whole_words
 
         def changed(record: Any, size: int) -> Any:
             result = original(record, size)
@@ -179,15 +180,15 @@ class RetainedStrictFinalTest(source_tests.CompleteReadingSourceFixture):
             replacement.replace(self.path)
             return result
 
-        with mock.patch.object(context, "_agent_whole_words", side_effect=changed):
+        with mock.patch.object(transcript_words, "_agent_whole_words", side_effect=changed):
             result = self.collect()
         self.assertEqual({"outcome": "source-moved"}, result.final)
         self.assertTrue(result.source_verified)
 
     def test_proof_does_not_depend_on_prompt_json_serialization_size(self) -> None:
         words = "Finished. " + '界🙂"\\' * 2000
-        self.assertLess(len(words), context.FINAL_WORDS_MAX_CHARS)
-        self.assertGreater(len(json.dumps(words).encode()), context.FINAL_WORDS_MAX_CHARS)
+        self.assertLess(len(words), transcript_words.FINAL_WORDS_MAX_CHARS)
+        self.assertGreater(len(json.dumps(words).encode()), transcript_words.FINAL_WORDS_MAX_CHARS)
         self.say(words)
         result = self.collect()
         self.assertEqual(self.oracle(result), result.final)
@@ -197,7 +198,7 @@ class RetainedStrictFinalTest(source_tests.CompleteReadingSourceFixture):
 
     def test_cancellation_and_deadline_after_proof_work_publish_no_partial_result(self) -> None:
         self.say("Finished the frozen work.")
-        original = context._agent_whole_words
+        original = transcript_words._agent_whole_words
         stopped, now = False, 0.0
 
         def clock() -> float:
@@ -220,7 +221,7 @@ class RetainedStrictFinalTest(source_tests.CompleteReadingSourceFixture):
 
             with (
                 self.subTest(mode=mode),
-                mock.patch.object(context, "_agent_whole_words", side_effect=stop),
+                mock.patch.object(transcript_words, "_agent_whole_words", side_effect=stop),
             ):
                 result = self.collect(clock=clock, cancelled=cancelled)
             self.assertEqual(mode, result.reason)
@@ -231,7 +232,7 @@ class RetainedStrictFinalTest(source_tests.CompleteReadingSourceFixture):
 
     def test_append_after_proof_during_word_join_withdraws_the_final(self) -> None:
         self.say("Finished the frozen work.")
-        original = context.whole_message_words
+        original = message_events.whole_message_words
         appended = False
 
         def append(config: Any, record: Any, harness: str, cap: int) -> str:
@@ -243,7 +244,7 @@ class RetainedStrictFinalTest(source_tests.CompleteReadingSourceFixture):
                 appended = True
             return words
 
-        with mock.patch.object(context, "whole_message_words", side_effect=append):
+        with mock.patch.object(message_events, "whole_message_words", side_effect=append):
             result = self.collect()
         self.assertEqual({"outcome": "source-moved"}, result.final)
         self.assertTrue(result.source_verified)

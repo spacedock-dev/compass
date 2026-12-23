@@ -19,10 +19,11 @@ from compass_runtime import (
     focused_context,
     http_api,
     levels,
-    project_context,
+    message_events,
     reading,
     record_pages,
     records,
+    transcript_words,
 )
 from compass_runtime import annotations as annotation_store
 from compass_runtime.redaction import prose
@@ -244,7 +245,7 @@ class AListedDirectionReachesItsSource(_ClaudeSession):
         ):
             harness = "codex" if "payload" in record else "claude"
             with self.subTest(kind=record["type"]):
-                facts = project_context._transcript_user_scan(
+                facts = transcript_words._transcript_user_scan(
                     self.config, json.dumps(record).encode(), harness, SHORT, goal_choices=True
                 )
                 (choice,) = annotation_store.prompt_choices(
@@ -256,7 +257,7 @@ class AListedDirectionReachesItsSource(_ClaudeSession):
 
     def test_the_reader_cannot_credit_a_shortened_request_as_the_whole_message(self) -> None:
         self.session.prompt("Check --token\u202ex Z")
-        (fact,) = project_context._transcript_user_scan(
+        (fact,) = transcript_words._transcript_user_scan(
             self.config, json.dumps(self.session.rows[-1]).encode(), "claude", SHORT
         )
         self.assertEqual(
@@ -293,7 +294,7 @@ class AListedDirectionReachesItsSource(_ClaudeSession):
             }
             for harness, record in (("claude", self.session.rows[-1]), ("codex", codex)):
                 with self.subTest(harness=harness, size=len(words), cut=cut):
-                    facts = project_context._transcript_user_scan(
+                    facts = transcript_words._transcript_user_scan(
                         self.config, json.dumps(record).encode(), harness, SHORT, goal_choices=True
                     )
                     # Let the menu's own bound decide, even when the goal has room.
@@ -313,7 +314,7 @@ class AListedDirectionReachesItsSource(_ClaudeSession):
         ):
             self.session.prompt(raw)
             with mock.patch.object(prose, "mask_prose", return_value=masked):
-                facts = project_context._transcript_user_scan(
+                facts = transcript_words._transcript_user_scan(
                     self.config,
                     json.dumps(self.session.rows[-1]).encode(),
                     "claude",
@@ -337,7 +338,7 @@ class AListedDirectionReachesItsSource(_ClaudeSession):
             ):
                 self.assertEqual(
                     "",
-                    project_context.direction_text(
+                    transcript_words.direction_text(
                         self.config, self.state, "claude", SHORT, fact_id
                     ).text,
                 )
@@ -349,7 +350,7 @@ class AListedDirectionReachesItsSource(_ClaudeSession):
         self.session.save(self.path)
         narrow = dataclasses.replace(self.config, tail_bytes=4096)
         self.assertEqual(
-            LONG, project_context.direction_text(narrow, self.state, "claude", SHORT, fact_id).text
+            LONG, transcript_words.direction_text(narrow, self.state, "claude", SHORT, fact_id).text
         )
 
     def test_the_goal_menu_resolves_a_history_message_without_words(self) -> None:
@@ -391,7 +392,7 @@ class AListedDirectionReachesItsSource(_ClaudeSession):
         ):
             self.assertEqual(
                 "",
-                project_context.direction_text(
+                transcript_words.direction_text(
                     self.config, self.state, "claude", SHORT, fact_id
                 ).text,
             )
@@ -409,7 +410,7 @@ class AListedDirectionReachesItsSource(_ClaudeSession):
         with mock.patch.object(record_pages, "scan_source", moving):
             self.assertEqual(
                 "",
-                project_context.direction_text(
+                transcript_words.direction_text(
                     self.config, self.state, "claude", SHORT, fact_id
                 ).text,
             )
@@ -422,7 +423,7 @@ class AListedDirectionReachesItsSource(_ClaudeSession):
         self.session.save(self.path)
         self.assertEqual(
             "",
-            project_context.direction_text(self.config, self.state, "claude", SHORT, fact_id).text,
+            transcript_words.direction_text(self.config, self.state, "claude", SHORT, fact_id).text,
         )
 
     def test_a_menu_refuses_ambiguous_raw_words_before_they_are_folded(self) -> None:
@@ -443,19 +444,19 @@ class AListedDirectionReachesItsSource(_ClaudeSession):
     def test_goal_menu_masking_does_not_change_or_poison_analyze_words(self) -> None:
         self.session.prompt("Keep retry. AKIAIOSFODNN7\nEXAMPLE")
         self.session.save(self.path)
-        before = project_context.transcript_user_facts(
+        before = transcript_words.transcript_user_facts(
             self.config, self.state, str(self.path), "claude", SHORT
         )
-        menu = project_context.transcript_user_facts(
+        menu = transcript_words.transcript_user_facts(
             self.config, self.state, str(self.path), "claude", SHORT, goal_choices=True
         )
-        after = project_context.transcript_user_facts(
+        after = transcript_words.transcript_user_facts(
             self.config, self.state, str(self.path), "claude", SHORT
         )
         self.assertEqual(before, after)
         self.assertNotEqual(before[-1]["reader_words"], menu[-1]["reader_words"])
         self.assertNotIn(records.GOAL_SOURCE_CUT_FIELD, before[-1])
-        self.assertNotIn(records.GOAL_SOURCE_CUT_FIELD, project_context.for_page(menu[-1]))
+        self.assertNotIn(records.GOAL_SOURCE_CUT_FIELD, message_events.for_page(menu[-1]))
 
     def test_missing_raw_source_never_offers_folded_words_as_a_goal(self) -> None:
         self.session.prompt("Keep retry. AKIAIOSFODNN7\nEXAMPLE")
@@ -485,7 +486,7 @@ class AListedDirectionReachesItsSource(_ClaudeSession):
         choices = annotation_store.prompt_choices(
             _row(), focused_context._prompt_facts(app, _row(), [fact]), 240
         )
-        raw = project_context.direction_text(
+        raw = transcript_words.direction_text(
             self.config, self.state, "claude", SHORT, str(fact["fact_id"])
         )
         self.assertTrue(raw.cut)
@@ -511,17 +512,17 @@ class AListedDirectionReachesItsSource(_ClaudeSession):
         # The cap is lowered rather than filled: 4,096 prompts cost 1.9 s to write and read, and
         # the behaviour is the same at any cap the read can reach.
         cap = 128
-        self.assertEqual(4096, project_context.TRANSCRIPT_USER_FACTS_MAX, "the production cap")
+        self.assertEqual(4096, transcript_words.TRANSCRIPT_USER_FACTS_MAX, "the production cap")
         for k in range(cap):
             self.session.prompt(f"Use fixture {k} to check the boundary.")
         self.session.rows.append(duplicate)
         self.session.save(self.path)
-        self.assertLess(self.path.stat().st_size, project_context.SEMANTIC_BACKFILL_MAX_BYTES)
+        self.assertLess(self.path.stat().st_size, transcript_words.SEMANTIC_BACKFILL_MAX_BYTES)
         # The fact cap is what this test measures, so the wall-clock allowance must not end the read first:
         # under coverage tracing the default two seconds stopped it at 1,281 facts on CI.
         config = dataclasses.replace(self.config, direction_scan_max_seconds=600.0)
-        with mock.patch.object(project_context, "TRANSCRIPT_USER_FACTS_MAX", cap):
-            source = project_context.transcript_user_facts(
+        with mock.patch.object(transcript_words, "TRANSCRIPT_USER_FACTS_MAX", cap):
+            source = transcript_words.transcript_user_facts(
                 config, self.state, str(self.path), "claude", SHORT, goal_choices=True
             )
             self.assertEqual(cap, len(source))

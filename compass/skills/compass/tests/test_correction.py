@@ -30,7 +30,7 @@ from compass_runtime import (
     focused_context,
     http_api,
     observer,
-    project_context,
+    press_checks,
     reading_route,
     records,
 )
@@ -1188,7 +1188,7 @@ class CorrectionRouteTest(_App):
                 "resolve",
                 return_value={"provider": "claude", "destination": "test"},
             ),
-            mock.patch.object(project_context, "local_helpers") as join,
+            mock.patch.object(press_checks, "local_helpers") as join,
         ):
             for key in ("line_1", "line_2", ""):
                 with self.subTest(key=key):

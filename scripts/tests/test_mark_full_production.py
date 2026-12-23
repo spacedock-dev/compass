@@ -35,7 +35,7 @@ else:
 
 mark_abstention._reading()
 from compass_runtime import annotations as annotation_store  # noqa: E402
-from compass_runtime import project_context, reading  # noqa: E402
+from compass_runtime import reading, transcript_words  # noqa: E402
 from compass_runtime.config import build_runtime_config  # noqa: E402
 
 
@@ -369,7 +369,7 @@ class FullProductionFreezeTest(unittest.TestCase):
 
     def test_source_size_bound_refuses_before_unbounded_prefix_copy(self) -> None:
         with (
-            mock.patch.object(project_context, "FINAL_WORDS_SCAN_MAX_BYTES", 1),
+            mock.patch.object(transcript_words, "FINAL_WORDS_SCAN_MAX_BYTES", 1),
             self.assertRaisesRegex(mark_abstention.FreezeError, "production-source-too-large"),
         ):
             self.freeze()
@@ -505,7 +505,7 @@ class FullProductionFreezeTest(unittest.TestCase):
             case, config=self.config, index={"syntheti": str(self.path)}
         )
         assert lookup is not None
-        real_stamp = project_context.transcript_stamp
+        real_stamp = transcript_words.transcript_stamp
         calls = 0
 
         def moved(path: str) -> tuple[int, int, int, int] | None:
@@ -516,7 +516,7 @@ class FullProductionFreezeTest(unittest.TestCase):
             return real_stamp(path)
 
         with (
-            mock.patch.object(project_context, "transcript_stamp", side_effect=moved),
+            mock.patch.object(transcript_words, "transcript_stamp", side_effect=moved),
             self.assertRaisesRegex(mark_abstention.FreezeError, "production-source-moved"),
         ):
             lookup(case["production_reading"]["final_wanted"])
@@ -596,7 +596,7 @@ class FullProductionFreezeTest(unittest.TestCase):
         current = (json.dumps(self.rows[0]) + "\n").encode()
         future = (json.dumps(self.record("assistant", 40, "Future")) + "\n").encode()
         source = io.BytesIO(
-            current + future + b"x" * (project_context.FINAL_WORDS_RECORD_MAX_BYTES + 1)
+            current + future + b"x" * (transcript_words.FINAL_WORDS_RECORD_MAX_BYTES + 1)
         )
         cut = mark_abstention._bounded_source_cut(source, self.start + 30, len(current))
         self.assertEqual(len(current), cut)
@@ -605,7 +605,7 @@ class FullProductionFreezeTest(unittest.TestCase):
     def test_bounded_cut_rejects_oversized_record_without_reading_all_of_it(self) -> None:
         source = io.BytesIO(b"x" * 10000)
         with (
-            mock.patch.object(project_context, "FINAL_WORDS_RECORD_MAX_BYTES", 128),
+            mock.patch.object(transcript_words, "FINAL_WORDS_RECORD_MAX_BYTES", 128),
             self.assertRaisesRegex(
                 mark_abstention.FreezeError, "production-source-record-too-large"
             ),

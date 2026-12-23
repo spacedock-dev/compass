@@ -49,11 +49,14 @@ from . import (
     codex_reading,
     compass_turns,
     departures,
+    frozen_facts,
     notifications,
+    press_checks,
     reading_policy,
     reading_route,
     supervise,
     tool_entries,
+    transcript_words,
 )
 from . import io as runtime_io
 from . import observer as runtime_observer
@@ -151,7 +154,7 @@ class Lane:
         # function that decides for itself whether to run one.
         self.produce = produce or codex_reading.produce
         self.facts_for = facts_for or self._facts
-        self.press_for = press_for or runtime_project_context.press_checks
+        self.press_for = press_for or press_checks.press_checks
         # The same two measurements a pressed reading carries, so the cutoff counts the other
         # commands and the record's reach instead of saying neither was recorded.
         self.command_counts_for = command_counts_for or self._command_counts
@@ -320,7 +323,7 @@ class Lane:
     ) -> Sequence[Mapping[str, Any]]:
         """The observed record this reading reads, the way `/api/reading` gets it."""
         key = (str(row.get("harness") or ""), str(row.get("sid") or ""))
-        self._stamps[key] = runtime_project_context.transcript_stamp(
+        self._stamps[key] = transcript_words.transcript_stamp(
             runtime_observer.resolve_transcript(self.config, state, *key) or ""
         )
         context = runtime_project_context.collect(
@@ -334,8 +337,8 @@ class Lane:
             model_consent=False,
         )
         # Kept from the collection the facts came from, so the counts cost no second scan.
-        self._counts[key] = runtime_project_context.command_counts_of(context, *key)
-        self._helpers[key] = runtime_project_context.helper_counts_of(context, *key)
+        self._counts[key] = press_checks.command_counts_of(context, *key)
+        self._helpers[key] = press_checks.helper_counts_of(context, *key)
         if isinstance(context, dict):
             context = compass_turns.mark(self.config, state, context, [row])
         semantic = context.get("semantic") if isinstance(context, dict) else None
@@ -355,9 +358,7 @@ class Lane:
         stamp = self._stamps.get(key)
         if stamp is None:
             return {"tail_truncated": None, "tail_start": None}
-        return runtime_project_context.session_tail_coverage(
-            self.config, state, *key, expected_stamp=stamp
-        )
+        return press_checks.session_tail_coverage(self.config, state, *key, expected_stamp=stamp)
 
     def _run(
         self,
@@ -543,9 +544,7 @@ class Lane:
         if not reading_route.unasked_sends_failures(route):
             return None
         harness, sid = str(row.get("harness") or ""), str(row.get("sid") or "")
-        press = self.press_for(
-            self.config, state, harness, sid, runtime_project_context.goal_texts_of(row)
-        )
+        press = self.press_for(self.config, state, harness, sid, frozen_facts.goal_texts_of(row))
         return runtime_reading.ToolOutput(
             destination=route["destination"],
             label=route["label"],

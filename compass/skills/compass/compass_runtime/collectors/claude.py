@@ -12,7 +12,7 @@ from functools import partial
 from itertools import chain
 from typing import TYPE_CHECKING, Any
 
-from compass_runtime import claude_data, notifications, project_context, records, store_coverage
+from compass_runtime import claude_data, notifications, press_checks, records, store_coverage
 from compass_runtime import io as runtime_io
 from compass_runtime import quota as runtime_quota
 from compass_runtime import sessions as runtime_sessions
@@ -1203,7 +1203,7 @@ def collect(
             if info and transcript
             else {}
         )
-        delegated, newest_unpaired, waiting_count = project_context.delegated_work_status(
+        delegated, newest_unpaired, waiting_count = press_checks.delegated_work_status(
             config,
             transcript if active else None,
             own_activity=(info or {}).get("last_conversation_ts") or 0,

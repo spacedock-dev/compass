@@ -17,7 +17,7 @@ from types import SimpleNamespace
 from typing import Any
 from unittest import mock
 
-from compass_runtime import events, http_api, observer, project_context, reading
+from compass_runtime import events, http_api, observer, project_context, project_gates, reading
 from compass_runtime.config import build_runtime_config
 from compass_runtime.state import build_runtime_state
 
@@ -179,7 +179,7 @@ class EveryProjectContextGateKeepsTheStoppedSessionTest(_StoppedSessionCase):
 
         state = build_runtime_state(self.config, started=NOW)
         with mock.patch.object(observer, "resolve_transcript", resolve):
-            project_context._project_peer_gate_context(
+            project_gates._project_peer_gate_context(
                 self.config,
                 state,
                 [self.stopped_row(), self.row(NEIGHBOUR[:8])],

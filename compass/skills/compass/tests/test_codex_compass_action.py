@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from compass_runtime import annotations as annotation_store
-from compass_runtime import observer, project_context, records, transcripts
+from compass_runtime import message_events, observer, records, transcripts
 
 from . import test_transcripts
 from .support import make_runtime
@@ -126,7 +126,7 @@ class APersonsCodexCompassActionTest(unittest.TestCase):
             "$compass sessions waiting", second=20
         )
         path = self.save(rows)
-        events = project_context.instruction_events(self.config, path, "codex", "placeholder")
+        events = message_events.instruction_events(self.config, path, "codex", "placeholder")
         self.assertEqual([FIRST], [event["title"] for event in events])
         self.assertEqual(
             FIRST,
@@ -181,7 +181,7 @@ class APersonsCodexCompassActionTest(unittest.TestCase):
         rows = captured_messages(MENTION, command=False)
         self.assertEqual({"role": "user", "text": MENTION}, observer.parse_message_record(rows[0]))
         row = self.candidates(rows)
-        events = project_context.instruction_events(
+        events = message_events.instruction_events(
             self.config, str(self.path), "codex", "placeholder"
         )
         self.assertEqual([MENTION], [event["title"] for event in events])
@@ -282,7 +282,7 @@ class APersonsCodexCompassActionTest(unittest.TestCase):
                 self.assertIsNone(row["instruction"])
                 self.assertEqual(
                     [],
-                    project_context.instruction_events(self.config, str(self.path), "codex", "p"),
+                    message_events.instruction_events(self.config, str(self.path), "codex", "p"),
                 )
                 for source in ("first-prompt", "latest-prompt"):
                     self.assertEqual(("", None), annotation_store.prompt_candidate(row, source))
@@ -326,7 +326,7 @@ class APersonsCodexCompassActionTest(unittest.TestCase):
                         [FIRST],
                         [
                             e["title"]
-                            for e in project_context.instruction_events(
+                            for e in message_events.instruction_events(
                                 self.config, str(self.path), "codex", "p"
                             )
                         ],
@@ -346,7 +346,7 @@ class APersonsCodexCompassActionTest(unittest.TestCase):
                     self.assert_image_direction(record, text)
                     if record["type"] == "response_item":
                         self.assertTrue(
-                            project_context.instruction_events(
+                            message_events.instruction_events(
                                 self.config, str(self.path), "codex", "p"
                             )
                         )

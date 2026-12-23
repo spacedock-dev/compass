@@ -33,6 +33,7 @@ from unittest import mock
 
 from compass_runtime import (
     aggregate,
+    claude_checks,
     claude_data,
     compass_turns,
     correction,
@@ -41,10 +42,13 @@ from compass_runtime import (
     levels,
     live_estimate,
     live_monitor,
+    message_events,
     observer,
+    press_checks,
     project_context,
     reading,
     records,
+    semantic_facts,
     session_outline,
     session_source,
     transcripts,
@@ -416,7 +420,7 @@ class TheRecogniserTest(unittest.TestCase):
 class TheTypedCommandIsNotTheReadersMessageTest(_Case):
     def test_a_persons_project_action_is_left_out_of_later_instructions(self) -> None:
         self.session.compass("project")
-        events = project_context.instruction_events(self.config, self.save(), "claude", SHORT)
+        events = message_events.instruction_events(self.config, self.save(), "claude", SHORT)
         self.assertEqual([FIRST], [event["title"] for event in events])
 
     def setUp(self) -> None:
@@ -426,7 +430,7 @@ class TheTypedCommandIsNotTheReadersMessageTest(_Case):
 
     def test_the_observed_record_publishes_no_entry_for_the_command(self) -> None:
         self.session.compass()
-        events = project_context.instruction_events(self.config, self.save(), "claude", SHORT)
+        events = message_events.instruction_events(self.config, self.save(), "claude", SHORT)
         self.assertEqual([FIRST], [event["title"] for event in events])
 
     def test_it_is_not_a_later_direction_after_a_saved_goal(self) -> None:
@@ -462,7 +466,7 @@ class TheTypedCommandIsNotTheReadersMessageTest(_Case):
         path = self.save()
         info = claude_data.analyze_transcript(self.config, self.state, path)
         self.assertEqual(FIRST, info["last_prompt"])
-        events = project_context.instruction_events(self.config, path, "claude", SHORT)
+        events = message_events.instruction_events(self.config, path, "claude", SHORT)
         self.assertEqual([FIRST], [event["title"] for event in events])
         line = claude_data.session_instruction(self.config, self.state, path)
         assert line is not None
@@ -968,16 +972,16 @@ class APersonAskingCompassKeepsTheirPassingCheckTest(_Case):
         self.assertEqual(levels.NONE_OR_LOW, before["level"])
         self.session.compass(command=LAUNCH)
         self.save()
-        press = project_context.press_checks(self.config, self.state, "claude", SHORT)
+        press = press_checks.press_checks(self.config, self.state, "claude", SHORT)
         self.assertFalse(press.changed_after)
-        rows, scan = project_context.claude_tool_reports(self.config, self.save(), SHORT)
+        rows, scan = claude_checks.claude_tool_reports(self.config, self.save(), SHORT)
         self.assertIsNone(scan["last_changing_command_at"])
         self.assertEqual(before["level"], self.estimate()["level"])
         # A cold replay must agree with the warm incremental one.
         live_estimate._cache.clear()
         self.assertEqual(before["level"], self.estimate()["level"])
         passed = next(row for row in rows if row.get("result") == "passed")
-        fact = project_context._semantic_fact_from_event(passed, passed["kind"], "tool_report", "")
+        fact = semantic_facts._semantic_fact_from_event(passed, passed["kind"], "tool_report", "")
         stored = {
             "read_at": NOW,
             "window_start": START.timestamp(),
@@ -1007,7 +1011,7 @@ class APersonAskingCompassKeepsTheirPassingCheckTest(_Case):
         self.save()
         self.assertNotEqual(levels.NONE_OR_LOW, self.estimate()["level"])
         self.assertTrue(
-            project_context.press_checks(self.config, self.state, "claude", SHORT).changed_after
+            press_checks.press_checks(self.config, self.state, "claude", SHORT).changed_after
         )
 
     def test_a_person_without_a_published_skill_directory_has_their_command_counted(self) -> None:
@@ -1018,7 +1022,7 @@ class APersonAskingCompassKeepsTheirPassingCheckTest(_Case):
         self.save()
         self.assertNotEqual(levels.NONE_OR_LOW, self.estimate()["level"])
         self.assertTrue(
-            project_context.press_checks(self.config, self.state, "claude", SHORT).changed_after
+            press_checks.press_checks(self.config, self.state, "claude", SHORT).changed_after
         )
 
     def test_a_persons_nested_skill_cannot_exempt_another_directorys_launcher(self) -> None:
@@ -1040,14 +1044,14 @@ class APersonAskingCompassKeepsTheirPassingCheckTest(_Case):
         self.save()
         self.assertNotEqual(levels.NONE_OR_LOW, self.estimate()["level"])
         self.assertTrue(
-            project_context.press_checks(self.config, self.state, "claude", SHORT).changed_after
+            press_checks.press_checks(self.config, self.state, "claude", SHORT).changed_after
         )
 
     def test_a_persons_ordinary_command_in_the_same_turn_still_ages_the_pass(self) -> None:
         self.session.compass(stop=False, command=LAUNCH + " && touch retry.py")
         self.save()
         self.assertTrue(
-            project_context.press_checks(self.config, self.state, "claude", SHORT).changed_after
+            press_checks.press_checks(self.config, self.state, "claude", SHORT).changed_after
         )
         self.assertNotEqual(levels.NONE_OR_LOW, self.estimate()["level"])
 
@@ -1055,7 +1059,7 @@ class APersonAskingCompassKeepsTheirPassingCheckTest(_Case):
         self.session.bash(LAUNCH, PRINTED)
         self.save()
         self.assertTrue(
-            project_context.press_checks(self.config, self.state, "claude", SHORT).changed_after
+            press_checks.press_checks(self.config, self.state, "claude", SHORT).changed_after
         )
 
     def test_a_persons_other_command_inside_the_compass_turn_still_ages_the_pass(self) -> None:
@@ -1063,7 +1067,7 @@ class APersonAskingCompassKeepsTheirPassingCheckTest(_Case):
         self.session.bash("touch retry.py")
         self.save()
         self.assertTrue(
-            project_context.press_checks(self.config, self.state, "claude", SHORT).changed_after
+            press_checks.press_checks(self.config, self.state, "claude", SHORT).changed_after
         )
 
     def test_a_persons_action_in_the_319_captured_command_shapes_keeps_the_pass_fresh(self) -> None:
@@ -1089,7 +1093,7 @@ class APersonAskingCompassKeepsTheirPassingCheckTest(_Case):
                     command.clear()
                     command.update(captured)
                     self.save()
-                    press = project_context.press_checks(self.config, self.state, "claude", SHORT)
+                    press = press_checks.press_checks(self.config, self.state, "claude", SHORT)
                     self.assertFalse(press.changed_after)
                     self.assertEqual(levels.NONE_OR_LOW, self.estimate()["level"])
 

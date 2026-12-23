@@ -26,16 +26,22 @@ from unittest import mock
 from compass_runtime import (
     check_results,
     ci_read,
+    claude_checks,
     drift_view,
+    frozen_facts,
     git_status,
     levels,
     observer,
+    press_checks,
     project_context,
+    project_timeline,
     reading,
     records,
+    semantic_facts,
     semantic_history,
     shell_checks,
     tool_entries,
+    work_evidence,
 )
 from compass_runtime.config import build_runtime_config
 from compass_runtime.redaction import patterns
@@ -222,7 +228,7 @@ class ClaudeChecksTestCase(unittest.TestCase):
 
     def read(self) -> tuple[list[dict[str, Any]], dict[str, Any]]:
         self.session.save(self.path)
-        return project_context.claude_tool_reports(
+        return claude_checks.claude_tool_reports(
             self.config, str(self.path), SHORT, goal_texts=self.goal_texts
         )
 
@@ -281,7 +287,7 @@ class ProjectCreationOutput(ClaudeChecksTestCase):
 class WindowedWrittenPathCount(ClaudeChecksTestCase):
     def read_window(self, cutoff: float | None) -> tuple[list[dict[str, Any]], dict[str, Any]]:
         self.session.save(self.path)
-        return project_context.claude_tool_reports(
+        return claude_checks.claude_tool_reports(
             self.config, str(self.path), SHORT, window_start=cutoff
         )
 
@@ -830,7 +836,7 @@ class WhatAReaderSeesOfTheFilesASessionWrote(ClaudeChecksTestCase):
         self.session.edit(str(Path(moved) / "Panel.tsx"))
         self.session.save(self.path)
         tail = sum(len(line) + 1 for line in self.path.read_bytes().splitlines()[-2:])
-        events, scan = project_context.claude_tool_reports(
+        events, scan = claude_checks.claude_tool_reports(
             self.config, str(self.path), SHORT, max_bytes=tail + 8
         )
         self.assertEqual(["web/src/Panel.tsx"], [event["title"] for event in events])
@@ -989,7 +995,7 @@ class WhereTheChecksGoOnceCollected(ClaudeChecksTestCase):
         self.session.bash("pytest", "5 passed", is_error=False)
         self.session.write(self.file("src/retry.py"))
         self.session.save(self.path)
-        events = project_context._semantic_history_source_events(
+        events = project_timeline._semantic_history_source_events(
             self.config, str(self.path), "claude", SHORT, since=0.0, max_bytes=1 << 20
         )
         self.assertTrue(events)
@@ -1017,7 +1023,7 @@ class WhatAReadingMayCarryOfACheckAtThePress(WhereTheChecksGoOnceCollected):
         )
         self.session.write(self.file("src/retry.py"))
         self.session.save(self.path)
-        tails = project_context.claude_check_tails(self.config, str(self.path))
+        tails = press_checks.claude_check_tails(self.config, str(self.path))
         self.assertEqual([last], list(tails))
         self.assertLessEqual(len(tails[last]), check_results.TOOL_REPORT_TAIL_CHARS)
         self.assertTrue(tails[last].endswith("5 passed"))
@@ -1027,7 +1033,7 @@ class WhatAReadingMayCarryOfACheckAtThePress(WhereTheChecksGoOnceCollected):
         call = self.session.bash("pytest", "5 passed", is_error=False)
         facts = [f for f in self.collect()["semantic"]["facts"] if f.get("subject") == "check"]
         self.assertEqual([call], [fact["branch"]["record_id"] for fact in facts])
-        self.assertIn(call, project_context.claude_check_tails(self.config, str(self.path)))
+        self.assertIn(call, press_checks.claude_check_tails(self.config, str(self.path)))
 
     def test_the_output_never_reaches_the_published_record(self) -> None:
         self.session.bash("pytest", "UNIQUE_OUTPUT_MARKER 5 passed", is_error=False)
@@ -1038,7 +1044,7 @@ class WhatAReadingMayCarryOfACheckAtThePress(WhereTheChecksGoOnceCollected):
             "pytest", "Command running in background with ID: b1", run_in_background=True
         )
         self.session.save(self.path)
-        self.assertEqual({}, project_context.claude_check_tails(self.config, str(self.path)))
+        self.assertEqual({}, press_checks.claude_check_tails(self.config, str(self.path)))
 
 
 class WhichPassesALaterCommandMayHaveChanged(ClaudeChecksTestCase):
@@ -1048,7 +1054,7 @@ class WhichPassesALaterCommandMayHaveChanged(ClaudeChecksTestCase):
 
     def changed(self) -> frozenset[tuple[str, str]]:
         self.session.save(self.path)
-        return project_context.claude_check_press(self.config, str(self.path)).changed_after
+        return press_checks.claude_check_press(self.config, str(self.path)).changed_after
 
     def test_a_touch_after_the_pass_in_the_same_call_changes_it(self) -> None:
         call = self.session.bash("pytest && touch changed.py", "5 passed", is_error=False)
@@ -1073,7 +1079,7 @@ class WhichPassesALaterCommandMayHaveChanged(ClaudeChecksTestCase):
     def test_the_press_carries_the_tails_it_always_did(self) -> None:
         call = self.session.bash("pytest", "5 passed", is_error=False)
         self.session.save(self.path)
-        press = project_context.claude_check_press(self.config, str(self.path))
+        press = press_checks.claude_check_press(self.config, str(self.path))
         self.assertEqual({call: "5 passed"}, press.tails)
 
 
@@ -1490,7 +1496,7 @@ class WhichFilesAShellCallRemoved(ClaudeChecksTestCase):
 
     def removals(self) -> tuple[tuple[str, float, str], ...]:
         self.session.save(self.path)
-        return project_context.claude_check_press(self.config, str(self.path)).removals
+        return press_checks.claude_check_press(self.config, str(self.path)).removals
 
     def test_rm_records_the_file_it_deleted(self) -> None:
         self.session.bash(
@@ -1540,7 +1546,7 @@ class WhichOrderTheEntriesAreKeptIn(ClaudeChecksTestCase):
     def left_out(self, events: list[dict[str, Any]]) -> tuple[float, ...]:
         """What the reading counts as not carried, when the prompt carried every listed event."""
         self.session.save(self.path)
-        press = project_context.claude_check_press(self.config, str(self.path))
+        press = press_checks.claude_check_press(self.config, str(self.path))
         facts = [
             {"fact_id": f"f{i}", "summary": e["title"], "branch": {"record_id": e["record_id"]}}
             for i, e in enumerate(events)
@@ -1570,7 +1576,7 @@ class WhichOrderTheEntriesAreKeptIn(ClaudeChecksTestCase):
         listed = [e for e in events if e["subject"] == "check" and e.get("result") == "passed"]
         self.assertEqual(1, len(listed))
         self.session.save(self.path)
-        press = project_context.claude_check_press(self.config, str(self.path))
+        press = press_checks.claude_check_press(self.config, str(self.path))
         write = [p for p in press.passes_and_writes if p[0] == listed[0]["record_id"]]
         self.assertEqual(2, len(write))
         self.assertEqual(1, len(self.left_out(events)))
@@ -1897,7 +1903,7 @@ class ThePressCarriesTheValuesACallMasked(ClaudeChecksTestCase):
 
     def press(self) -> tool_entries.PressChecks:
         self.session.save(self.path)
-        return project_context.claude_check_press(self.config, str(self.path))
+        return press_checks.claude_check_press(self.config, str(self.path))
 
     def test_a_curl_password_and_a_cookie_reach_the_press(self) -> None:
         self.session.bash(
@@ -2094,7 +2100,7 @@ class AChangeAfterAPassIsPublishedPerCheck(ClaudeChecksTestCase):
     def test_the_flag_reaches_the_published_fact(self) -> None:
         self.session.bash("pytest tests && rm -rf src", "5 passed", is_error=False)
         entry = self.only_check()
-        fact = project_context._semantic_fact_from_event(entry, entry["kind"], "tool_report", "")
+        fact = semantic_facts._semantic_fact_from_event(entry, entry["kind"], "tool_report", "")
         self.assertIs(True, fact["changed_after"])
 
 
@@ -2110,7 +2116,7 @@ class ACheckFrozenAtAMomentIsTheCheckAsItStoodThen(ClaudeChecksTestCase):
     def freeze(self, seconds: int) -> tuple[list[dict[str, Any]], tool_entries.PressChecks]:
         self.session.save(self.path)
         until = (START + dt.timedelta(seconds=seconds)).timestamp()
-        return project_context.frozen_claude_checks(self.config, str(self.path), SID, until=until)
+        return frozen_facts.frozen_claude_checks(self.config, str(self.path), SID, until=until)
 
     def test_a_later_run_does_not_reach_back_into_the_frozen_moment(self) -> None:
         passed = self.session.bash("pytest", "5 passed", is_error=False)  # 10 s, result 15 s
@@ -2162,7 +2168,7 @@ class ACheckWritesTheFileItsOutputIsRedirectedInto(ClaudeChecksTestCase):
     def facts(self) -> tuple[list[dict[str, Any]], dict[str, Any]]:
         events, scan = self.read()
         return [
-            project_context._semantic_fact_from_event(e, e["kind"], "tool_report", "")
+            semantic_facts._semantic_fact_from_event(e, e["kind"], "tool_report", "")
             for e in events
         ], scan
 
@@ -2393,7 +2399,7 @@ class ACheckCarriesTheTimeItsResultArrived(ClaudeChecksTestCase):
         self.session.bash("pytest", "5 passed", is_error=False)
         check = self.only_check()
         self.assertEqual(check["at"] + 5, check["result_at"])
-        fact = project_context._semantic_fact_from_event(check, check["kind"], "tool_report", "")
+        fact = semantic_facts._semantic_fact_from_event(check, check["kind"], "tool_report", "")
         self.assertEqual(check["result_at"], fact["result_at"])
 
     def test_the_fact_id_does_not_move_when_the_result_arrives(self) -> None:
@@ -2401,10 +2407,10 @@ class ACheckCarriesTheTimeItsResultArrived(ClaudeChecksTestCase):
         check = self.only_check()
         unrecorded = {k: v for k, v in check.items() if k != "result_at"}
         self.assertEqual(
-            project_context._semantic_fact_from_event(unrecorded, "check_run", "tool_report", "")[
+            semantic_facts._semantic_fact_from_event(unrecorded, "check_run", "tool_report", "")[
                 "fact_id"
             ],
-            project_context._semantic_fact_from_event(check, "check_run", "tool_report", "")[
+            semantic_facts._semantic_fact_from_event(check, "check_run", "tool_report", "")[
                 "fact_id"
             ],
         )
@@ -2448,7 +2454,7 @@ class ACheckCarriesTheTimeItsResultArrived(ClaudeChecksTestCase):
         # Window lens, M17.
         first, _second = self.out_of_order("5 passed", False, "Exit code 1\n1 failed", True)
         check = self.only_check()
-        press = project_context.claude_check_press(self.config, str(self.path))
+        press = press_checks.claude_check_press(self.config, str(self.path))
         self.assertEqual(first, check["record_id"])
         self.assertEqual({check["record_id"]}, set(press.tails))
 
@@ -2460,7 +2466,7 @@ class ACheckCarriesTheTimeItsResultArrived(ClaudeChecksTestCase):
         self.session.bash("touch changed.py", "", is_error=False)
         self.session.result(first, "5 passed", is_error=False)
         check = self.only_check()
-        press = project_context.claude_check_press(self.config, str(self.path))
+        press = press_checks.claude_check_press(self.config, str(self.path))
         self.assertEqual(first, check["record_id"])
         self.assertIn((first, "pytest"), press.changed_after)
 
@@ -2477,12 +2483,12 @@ class ACheckCarriesTheTimeItsResultArrived(ClaudeChecksTestCase):
         self.session.bash("pytest", "5 passed", is_error=False)  # call 10 s, result 15 s
         self.session.save(self.path)
         until = (START + dt.timedelta(seconds=12)).timestamp()
-        facts, _press = project_context.frozen_claude_checks(
+        facts, _press = frozen_facts.frozen_claude_checks(
             self.config, str(self.path), SID, until=until
         )
         self.assertNotIn("result_at", facts[0])
         until = (START + dt.timedelta(seconds=16)).timestamp()
-        facts, _press = project_context.frozen_claude_checks(
+        facts, _press = frozen_facts.frozen_claude_checks(
             self.config, str(self.path), SID, until=until
         )
         self.assertEqual(START.timestamp() + 15, facts[0]["result_at"])
@@ -2532,7 +2538,7 @@ class WhyACheckHasNoRecordedResult(ClaudeChecksTestCase):
             self.assertNotIn("result_reason", check)
 
     def test_the_pi_collector_publishes_the_same_reason(self) -> None:
-        runs = project_context._pi_check_runs(
+        runs = work_evidence._pi_check_runs(
             "echo start && pytest -q 2>&1 | tail -3",
             call_key="pi-call-1",
             at=1.0,
@@ -2557,7 +2563,7 @@ class WhyACheckHasNoRecordedResult(ClaudeChecksTestCase):
             ({"status": "exited", "is_error": True}, "x\n3 failed in 1s", "failed"),
         ):
             with self.subTest(result=result, tail=tail):
-                runs = project_context._pi_check_runs(
+                runs = work_evidence._pi_check_runs(
                     "echo a; pytest -q | tail -3",
                     call_key="pi-call-1",
                     at=1.0,
@@ -2826,7 +2832,7 @@ class WhatClaudeCodeAppendsToACommandsOutput(ClaudeChecksTestCase):
             "14 passed in 1.97s\nShell cwd was reset to /x",
         )
         self.session.save(self.path)
-        press = project_context.claude_check_press(self.config, str(self.path))
+        press = press_checks.claude_check_press(self.config, str(self.path))
         self.assertEqual(["14 passed in 1.97s"], list(press.tails.values()))
 
     def test_unittest_ok_with_a_count_is_a_pass_and_failed_with_counts_a_failure(self) -> None:
@@ -3046,7 +3052,7 @@ class PublishedCredentials(ClaudeChecksTestCase):
                         command, name + sep + value + "\necho " + echo, is_error=False
                     )
                     self.session.save(self.path)
-                    press = project_context.claude_check_press(
+                    press = press_checks.claude_check_press(
                         self.config, str(self.path), goal_texts=self.goal_texts
                     )
                     tails = list(dict(press.tails).values())

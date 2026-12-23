@@ -1360,7 +1360,7 @@ The outline checkpoint and the summary collector retain their separate reconcili
 The other production caller, stored-summary freshness, reads one page and holds no generic cursor.
 
 Message ids come from `record_pages._fact`, including its title normalization and redaction.
-Check and file ids use `project_context._semantic_fact_from_event` on the same tally events the
+Check and file ids use `semantic_facts._semantic_fact_from_event` on the same tally events the
 project context publishes for Full activity: `_check_entry` for a run and `_write_entry` for a
 path. There is no separate tool-id hash in the source, so the two cannot drift. Result changes
 move fingerprints, not ids. The published report lists one entry per check, its newest run, and

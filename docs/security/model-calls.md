@@ -426,7 +426,7 @@ unchanged because the kind of thing sent is. A pasted image in such a message is
 its text. The queue these messages arrive through also holds background-task notifications, and
 only a record whose `origin.kind` is `human` is taken.
 A Claude Code press also reads the focused session's person and agent messages back to the reading's
-window start instead of from the 400,000-byte tail (2026-10-13, `project_context.press_message_events`,
+window start instead of from the 400,000-byte tail (2026-10-13, `message_events.press_message_events`,
 [the amendment](../design-reading-a-session.md#amended-2026-10-13-a-press-reads-the-message-record-back-to-the-window-start)).
 The read is backward and memory-only, under the same allowance as the adopted-source lookup: the newest
 64 MiB under one two-second clock, a stamp check that refuses a file changed since the press began, and
@@ -441,7 +441,7 @@ and nothing is stored or retained after the press. Ordinary collection and every
 tail, and `CONTENT_VERSION` is unchanged.
 The field holding the whole message (`reader_words`) is held in memory for the reading and is
 neither stored nor published: the history stores' field allowlists do not name it, and
-`/api/project-context` drops it (`project_context.for_page`), so the page still shows the first
+`/api/project-context` drops it (`message_events.for_page`), so the page still shows the first
 sentence and `/api/data` never carried it. One bounded copy is the exception, by the owner's ruling
 of 2026-10-01: the focused project context's `prompt_choices` offers up to five of the reader's own
 messages for adoption as the goal, each the field clipped to the goal's 1,000 characters, and the
@@ -484,7 +484,7 @@ On a Claude Code session each top-level assistant text message in the bounded tr
 an entry of its own; sidechain and meta records, thinking and tool call blocks, and the CLI's own
 `<synthetic>` records are not. Its first sentence is the entry's title, and the whole message,
 masked as raw prose before it is collapsed to one line, then redacted by `rows.safe_text` and
-cut at 1,000 characters (`project_context.AGENT_WORDS_CAP_CHARS`), replaces the title inside a quarter of the
+cut at 1,000 characters (`message_events.AGENT_WORDS_CAP_CHARS`), replaces the title inside a quarter of the
 prompt bound (`reading.AGENT_WORDS_SHARE_DIVISOR`), newest first, after the reader's own messages have had
 their half. Amended 2026-10-04 by the owner: additional selected agent excerpts may use room left
 after those passes, without dropping an entry or exceeding the prompt bound. Complete bounded
@@ -642,7 +642,7 @@ allowed. Redaction catches credential shapes and, since 2026-10-03, the value af
 `PGPASSWORD` or `OPENAI_API_KEY` ([Published text](local-state.md#published-text-credential-redaction)); a password or token with neither a shape
 nor a cue can go verbatim. The field holding the whole message (`agent_words`) is treated as
 `reader_words` is: held in memory for the reading and the live project context, never in either
-history store, and dropped from every page route by `project_context.for_page`, so the page shows
+history store, and dropped from every page route by `message_events.for_page`, so the page shows
 only the message's title. The title is its first line cut at sentence punctuation followed by a
 space (`record_text._semantic_line`) and at 112 characters, so text with no such break, CJK
 prose among it, publishes up to 112 characters that can span several sentences. The agent's

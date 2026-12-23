@@ -11,7 +11,15 @@ from typing import TYPE_CHECKING, Any
 if TYPE_CHECKING:
     from pathlib import Path
 
-from compass_runtime import levels, live_estimate, project_context, reading, records
+from compass_runtime import (
+    claude_checks,
+    levels,
+    live_estimate,
+    press_checks,
+    reading,
+    records,
+    semantic_facts,
+)
 from compass_runtime.state import build_runtime_state
 
 from .test_claude_checks import START, ClaudeChecksTestCase
@@ -78,7 +86,7 @@ class DelegatedWorkLaunchFacts(ClaudeChecksTestCase):
     def test_launch_summary_has_absence_and_quiet_threshold(self) -> None:
         self.session.bash("worker &")
         self.session.save(self.path)
-        result = project_context.delegated_work_published(
+        result = press_checks.delegated_work_published(
             self.config, str(self.path), own_activity=0, now=10**10
         )
         self.assertEqual(1, result["delegated_unpaired"])
@@ -133,10 +141,10 @@ class DelegatedWorkLaunchFacts(ClaudeChecksTestCase):
 
     def test_summary_is_measured_zero_only_when_a_transcript_was_read(self) -> None:
         self.session.save(self.path)
-        measured = project_context.delegated_work_published(
+        measured = press_checks.delegated_work_published(
             self.config, str(self.path), own_activity=0, now=10**10
         )
-        absent = project_context.delegated_work_published(
+        absent = press_checks.delegated_work_published(
             self.config, None, own_activity=0, now=10**10
         )
         self.assertEqual(0, measured["delegated_launches"])
@@ -147,10 +155,10 @@ class DelegatedWorkLaunchFacts(ClaudeChecksTestCase):
         self.session.save(self.path)
         state = build_runtime_state(self.config, started=0)
         activity = self.launches()[0]["at"] + 10
-        before = project_context.delegated_work_published(
+        before = press_checks.delegated_work_published(
             self.config, str(self.path), own_activity=activity, now=activity + 1799, state=state
         )
-        after = project_context.delegated_work_published(
+        after = press_checks.delegated_work_published(
             self.config, str(self.path), own_activity=activity, now=activity + 1800, state=state
         )
         self.assertIsNone(before["delegated_quiet_since"])
@@ -161,13 +169,13 @@ class DelegatedWorkLaunchFacts(ClaudeChecksTestCase):
         self.session.bash("worker &")
         self.session.prompt("Start a separate task.")
         self.session.save(self.path)
-        row = project_context.delegated_work_published(
+        row = press_checks.delegated_work_published(
             self.config, str(self.path), own_activity=0, now=10**10
         )
         self.assertIsNone(row["delegated_quiet_since"])
 
     def test_failed_read_does_not_publish_a_measured_zero(self) -> None:
-        row = project_context.delegated_work_published(
+        row = press_checks.delegated_work_published(
             self.config, str(self.path), own_activity=0, now=10**10
         )
         self.assertIsNone(row["delegated_launches"])
@@ -190,7 +198,7 @@ class DelegatedWorkLaunchFacts(ClaudeChecksTestCase):
     def test_semantic_fact_keeps_launch_times_and_count(self) -> None:
         self.session.bash("worker &")
         source = self.launches()[0]
-        fact = project_context._semantic_fact_from_event(
+        fact = semantic_facts._semantic_fact_from_event(
             source, "background_launch", "tool_report", ""
         )
         self.assertEqual("tool_report", fact["type"])
@@ -200,7 +208,7 @@ class DelegatedWorkLaunchFacts(ClaudeChecksTestCase):
     def test_launch_is_never_sent_as_model_evidence_of_work(self) -> None:
         self.session.bash("worker &")
         source = self.launches()[0]
-        fact = project_context._semantic_fact_from_event(
+        fact = semantic_facts._semantic_fact_from_event(
             source, "background_launch", "tool_report", ""
         )
         self.assertEqual(
@@ -245,7 +253,7 @@ class DelegatedWorkLaunchFacts(ClaudeChecksTestCase):
             + "\n"
         )
         state = build_runtime_state(self.config, started=0)
-        row = project_context.delegated_work_published(
+        row = press_checks.delegated_work_published(
             self.config, str(self.path), own_activity=0, now=at.timestamp() + 60, state=state
         )
         self.assertEqual(at.timestamp(), row["delegated_last_activity_at"])
@@ -303,7 +311,7 @@ class DelegatedWorkLaunchFacts(ClaudeChecksTestCase):
         self.session.save(self.path)
         copied = dict(self.session.rows[1], isSidechain=True)
         child = self.child_rows("agent-acompact-example.jsonl", [copied])
-        row = project_context.delegated_work_published(
+        row = press_checks.delegated_work_published(
             self.config, str(self.path), own_activity=0, now=10**10, child_paths=[str(child)]
         )
         self.assertEqual(1, row["delegated_launches"])
@@ -315,7 +323,7 @@ class DelegatedWorkLaunchFacts(ClaudeChecksTestCase):
         self.session.save(self.path)
         copied = dict(self.session.rows[1], isSidechain=True)
         self.child_rows("agent-acde.jsonl", [copied, self.notification(call, sidechain=True)])
-        tally = project_context._claude_tally(self.config, str(self.path))
+        tally = claude_checks._claude_tally(self.config, str(self.path))
         self.assertEqual(2, len(tally.launches))
         self.assertEqual(1, tally.scan["background_unpaired"])
         self.assertIsNone(tally.launches[call]["completed_at"])
@@ -327,7 +335,7 @@ class DelegatedWorkLaunchFacts(ClaudeChecksTestCase):
         self.session.save(self.path)
         self.child_rows("agent-acde.jsonl", [copied, self.notification(call, sidechain=True)])
         self.child_rows("agent-bcde.jsonl", [copied])
-        tally = project_context._claude_tally(self.config, str(self.path))
+        tally = claude_checks._claude_tally(self.config, str(self.path))
         self.assertEqual(2, len(tally.launches))
         self.assertEqual(1, tally.scan["background_unpaired"])
 
@@ -339,7 +347,7 @@ class DelegatedWorkLaunchFacts(ClaudeChecksTestCase):
         self.session.rows = self.session.rows[:2]
         self.session.save(self.path)
         self.child_rows("agent-acde.jsonl", [copied, rejected])
-        tally = project_context._claude_tally(self.config, str(self.path))
+        tally = claude_checks._claude_tally(self.config, str(self.path))
         self.assertEqual(1, len(tally.launches))
         self.assertIn(call, tally.launches)
 

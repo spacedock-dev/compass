@@ -22,7 +22,14 @@ import time
 from typing import TYPE_CHECKING, Any
 from unittest import mock
 
-from compass_runtime import project_context, reading, shell_calls, shell_checks, shell_lexer
+from compass_runtime import (
+    press_checks,
+    reading,
+    semantic_facts,
+    shell_calls,
+    shell_checks,
+    shell_lexer,
+)
 from compass_runtime.redaction import patterns
 
 from .test_claude_checks import SHORT, ClaudeChecksTestCase, Transcript
@@ -107,10 +114,10 @@ class CheckLineTestCase(ClaudeChecksTestCase):
         """The published facts and the prompt rows a granted reading would send."""
         events, scan = self.read()
         facts = [
-            project_context._semantic_fact_from_event(event, event["kind"], "tool_report", "")
+            semantic_facts._semantic_fact_from_event(event, event["kind"], "tool_report", "")
             for event in events
         ]
-        press = project_context.claude_check_press(self.config, str(self.path))
+        press = press_checks.claude_check_press(self.config, str(self.path))
         ledger = reading.build_ledger(
             facts,
             "claude",
@@ -946,7 +953,7 @@ class ACdOrAnEmptyCommandWithAFileRedirectWritesAFile(CheckLineTestCase):
                 self.session.bash("pytest -q", "5 passed", is_error=False)
                 self.session.bash(later, "", is_error=False)
                 self.assertIs(True, self.only_check()["changed_after"])
-                press = project_context.claude_check_press(self.config, str(self.path))
+                press = press_checks.claude_check_press(self.config, str(self.path))
                 self.assertEqual(1, len(press.changed_after))
 
     def test_a_cd_after_the_check_in_the_same_call_ages_it(self) -> None:

@@ -22,10 +22,13 @@ from compass_runtime import (
     focused_context,
     http_api,
     levels,
+    message_events,
     observer,
+    press_checks,
     project_context,
     reading,
     record_text,
+    transcript_words,
 )
 from compass_runtime.state import build_runtime_state
 
@@ -57,12 +60,12 @@ class PressReachTestCase(checks.ClaudeChecksTestCase):
 
     def stamp(self) -> tuple[int, int, int, int] | None:
         self.session.save(self.path)
-        return project_context.transcript_stamp(str(self.path))
+        return transcript_words.transcript_stamp(str(self.path))
 
     def collect(
         self,
         *,
-        reach: project_context.PressWindow | None = None,
+        reach: message_events.PressWindow | None = None,
         config: Any = None,
     ) -> dict[str, Any]:
         # A press stamps the file before it reads, so a reach saved here must not touch it again.
@@ -89,8 +92,8 @@ class PressReachTestCase(checks.ClaudeChecksTestCase):
             message_reach=reach,
         )
 
-    def window_at(self, start: float | None = None) -> project_context.PressWindow:
-        return project_context.PressWindow(self.window if start is None else start, self.stamp())
+    def window_at(self, start: float | None = None) -> message_events.PressWindow:
+        return message_events.PressWindow(self.window if start is None else start, self.stamp())
 
     @staticmethod
     def facts(context: dict[str, Any], kind: str) -> list[dict[str, Any]]:
@@ -149,7 +152,7 @@ class EndedSessionTest(PressReachTestCase):
         )
         row = dict(self.row, sid=checks.SHORT, resume_id=checks.SID, ended_at=self.window + 60)
         other = self.path.with_name(checks.SHORT + "-eeee-4aaa-8888-000000000002.jsonl")
-        stamp = project_context.transcript_stamp
+        stamp = transcript_words.transcript_stamp
 
         def swap(path: str) -> Any:
             value = stamp(path)
@@ -176,7 +179,7 @@ class EndedSessionTest(PressReachTestCase):
                 )
                 compose: Any = http_api._RequestHandler._compose_reading
                 with mock.patch.object(
-                    project_context,
+                    transcript_words,
                     "transcript_stamp",
                     side_effect=swap if case == "after" else stamp,
                 ) as stamped:
@@ -326,9 +329,7 @@ class EndedSessionTest(PressReachTestCase):
                     "line_1": {"result": reading.RESULT_CONSISTENT, "cites": [message["fact_id"]]}
                 },
             },
-            levels.Evidence(
-                tuple(facts), project_context.scan_of(context, "claude", checks.SHORT), 0
-            ),
+            levels.Evidence(tuple(facts), press_checks.scan_of(context, "claude", checks.SHORT), 0),
             outcome_lines=1,
         )
         self.assertEqual((levels.NONE_OR_LOW, tuple(created)), (result.level, result.cites))
@@ -352,9 +353,9 @@ class ThePressReadsBackToTheWindow(PressReachTestCase):
     def test_the_press_stops_after_a_run_of_records_older_than_the_window(self) -> None:
         self.long_session(turns=3)
         later = checks.START.timestamp() + 600
-        for _ in range(project_context.PRESS_OLDER_RUN + 2):
+        for _ in range(message_events.PRESS_OLDER_RUN + 2):
             self.session.prompt("Before the window.")
-        for row in self.session.rows[-(project_context.PRESS_OLDER_RUN + 2) :]:
+        for row in self.session.rows[-(message_events.PRESS_OLDER_RUN + 2) :]:
             row["timestamp"] = "2026-09-24T02:00:00Z"
         self.say("After the run.")
         self.session.rows[-1]["timestamp"] = checks.START.isoformat().replace("+00:00", "Z")
@@ -396,7 +397,7 @@ class TheReadIsBounded(PressReachTestCase):
         with self.path.open("a") as handle:
             handle.write("\n")
         self.assertIsNone(
-            project_context.press_message_events(
+            message_events.press_message_events(
                 self.config, str(self.path), "claude", checks.SHORT, window
             )
         )
@@ -404,7 +405,7 @@ class TheReadIsBounded(PressReachTestCase):
         self.assertNotIn("message_reach", context["sources"])
 
     def test_more_messages_than_the_project_keeps_leave_the_window_unread(self) -> None:
-        for index in range(project_context.MAX_PROJECT_EVENTS + 20):
+        for index in range(message_events.MAX_PROJECT_EVENTS + 20):
             self.say(f"Step {index}.")
         context = self.collect(reach=self.window_at())
         reach = context["sources"]["message_reach"]
@@ -439,7 +440,7 @@ class CoverageReadsWhatTheCapKept(PressReachTestCase):
         self.assertIn("The message tail starts", text)
 
     def test_a_window_of_exactly_the_cap_read_to_its_start_is_complete(self) -> None:
-        for index in range(project_context.MAX_PROJECT_EVENTS - 1):
+        for index in range(message_events.MAX_PROJECT_EVENTS - 1):
             self.say(f"Step {index}.")
         reach = self.collect(reach=self.window_at())["sources"]["message_reach"]
         self.assertIs(reach["tail_truncated"], False)
@@ -448,7 +449,7 @@ class CoverageReadsWhatTheCapKept(PressReachTestCase):
 class AnUnreadRegionInTheWindowIsNotHidden(PressReachTestCase):
     def test_a_message_too_long_to_redact_marks_the_window_unread_from_where_it_sat(self) -> None:
         self.say(EARLY)
-        self.say("x" * (project_context.PRESS_TEXT_MAX_CHARS + 1000))
+        self.say("x" * (message_events.PRESS_TEXT_MAX_CHARS + 1000))
         self.say("Later one.")
         self.say("Later two.")
         context = self.collect(reach=self.window_at())
@@ -496,7 +497,7 @@ class AnUnreadRegionInTheWindowIsNotHidden(PressReachTestCase):
         big = json.loads(json.dumps(self.session.rows[0]))
         small["uuid"], small["timestamp"] = "old-small", "2026-09-24T02:00:00Z"
         big["uuid"], big["timestamp"] = "old-big", "2026-09-24T01:00:00Z"
-        big["message"]["content"][0]["text"] = "z" * (project_context.PRESS_TEXT_MAX_CHARS + 1000)
+        big["message"]["content"][0]["text"] = "z" * (message_events.PRESS_TEXT_MAX_CHARS + 1000)
         self.session.rows[:0] = [big, small]
         self.say(EARLY)
         reach = self.collect(reach=self.window_at())["sources"]["message_reach"]
@@ -534,7 +535,7 @@ class OnlyAUsableWindowReadsBack(PressReachTestCase):
     def test_a_harness_without_agent_messages_is_not_read_back(self) -> None:
         self.long_session(turns=2)
         self.assertIsNone(
-            project_context.press_message_events(
+            message_events.press_message_events(
                 self.config, str(self.path), "codex", checks.SHORT, self.window_at()
             )
         )
@@ -547,15 +548,15 @@ class TheReadMatchesTheTailsParsing(PressReachTestCase):
         rows = self.path.read_bytes().rstrip(b"\n").split(b"\n")
         rows[-1] = rows[-1].replace(b"placeholder", b"caf\xe9 works")
         self.path.write_bytes(b"\n".join(rows) + b"\n")
-        stamp = project_context.transcript_stamp(str(self.path))
-        pressed = project_context.press_message_events(
+        stamp = transcript_words.transcript_stamp(str(self.path))
+        pressed = message_events.press_message_events(
             self.config,
             str(self.path),
             "claude",
             checks.SHORT,
-            project_context.PressWindow(self.window, stamp),
+            message_events.PressWindow(self.window, stamp),
         )
-        tail = project_context.agent_message_events(
+        tail = message_events.agent_message_events(
             self.config, str(self.path), "claude", checks.SHORT
         )
         assert pressed is not None
@@ -566,7 +567,7 @@ class TheReadMatchesTheTailsParsing(PressReachTestCase):
     def test_nothing_the_press_reads_gains_a_field_a_page_could_publish(self) -> None:
         self.long_session(turns=3)
         context = self.collect(reach=self.window_at())
-        published = project_context.for_page(context)
+        published = message_events.for_page(context)
         self.assertNotIn(record_text.AGENT_WORDS_FIELD, json.dumps(published))
 
 
@@ -713,7 +714,7 @@ class TheHttpPressAsksForItsOwnWindow(PressReachTestCase):
         _got, asked = self.press(self.context())
         self.assertEqual(1, len(asked))
         self.assertEqual(50.0, asked[0].start)
-        self.assertEqual(project_context.transcript_stamp(str(self.path)), asked[0].stamp)
+        self.assertEqual(transcript_words.transcript_stamp(str(self.path)), asked[0].stamp)
 
     def test_coverage_is_what_the_context_says_was_kept_when_it_read_back(self) -> None:
         context = {

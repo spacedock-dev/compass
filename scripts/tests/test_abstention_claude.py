@@ -2298,14 +2298,14 @@ def _board_facts(config: Any, rows: list[dict[str, Any]], sid: str) -> list[dict
     1b4a141f and a2364dbf: every non-check fact a Claude Code case carries is
     a `steer` user message, and this rebuild matched the board's ledger rows.
     """
-    from compass_runtime import project_context  # noqa: PLC0415
+    from compass_runtime import message_events, semantic_facts  # noqa: PLC0415
 
     facts = []
     for row in rows:
-        event = project_context._instruction_event(config, row, "claude", sid)
+        event = message_events._instruction_event(config, row, "claude", sid)
         if event is not None:
             facts.append(
-                project_context._semantic_fact_from_event(event, "steer", "user_message", "")
+                semantic_facts._semantic_fact_from_event(event, "steer", "user_message", "")
             )
     return facts
 

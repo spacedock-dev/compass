@@ -16,8 +16,8 @@ import time
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, Literal
 
+from . import claude_checks, record_pages
 from . import io as runtime_io
-from . import project_context, record_pages
 from .config import (
     SESSION_SOURCE_LINE_MAX_BYTES,
     SESSION_SOURCE_PAGE_MAX_BYTES,
@@ -140,7 +140,7 @@ def freeze_child(parent: Cursor, path: str) -> Cursor:
     """Freeze an admitted native child without following its final link."""
     frozen = parent.frozen
     path = os.path.abspath(path)
-    if frozen.parent_path is not None or not project_context._admitted_subagent_path(  # noqa: SLF001
+    if frozen.parent_path is not None or not claude_checks._admitted_subagent_path(  # noqa: SLF001
         frozen.path, path
     ):
         raise ValueError("source is not an admitted native child")
@@ -150,7 +150,7 @@ def freeze_child(parent: Cursor, path: str) -> Cursor:
 
 
 def _check_admission(frozen: FrozenParent) -> None:
-    if frozen.parent_path is not None and not project_context._admitted_subagent_path(  # noqa: SLF001
+    if frozen.parent_path is not None and not claude_checks._admitted_subagent_path(  # noqa: SLF001
         frozen.parent_path, frozen.path
     ):
         raise OSError("native child path is no longer admitted")

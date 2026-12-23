@@ -17,11 +17,13 @@ from typing import TYPE_CHECKING, Any
 from unittest import mock
 
 from compass_runtime import (
+    claude_checks,
     claude_data,
-    project_context,
+    message_events,
     project_scripts,
     reader_checks,
     record_pages,
+    semantic_facts,
     tool_entries,
     tool_tally,
 )
@@ -107,7 +109,7 @@ class SessionSourceTest(unittest.TestCase):
                 self.assertIn((previous.entries[0].fact_id, reason), change.changed)
 
     def test_complete_source_exceeds_reading_retention_and_agrees_with_page_ids(self) -> None:
-        count = project_context.MAX_PROJECT_EVENTS + project_context.PRESS_ANCHORS + 20
+        count = message_events.MAX_PROJECT_EVENTS + message_events.PRESS_ANCHORS + 20
         rows = [test_record_pages.RecordPagesTest.record(i) for i in range(count)]
         self.path.write_text("".join(json.dumps(row) + "\n" for row in rows))
         page = self.read()
@@ -132,9 +134,9 @@ class SessionSourceTest(unittest.TestCase):
         for row in child.rows:
             row["isSidechain"] = True
         child.save(self.path.with_suffix("") / "subagents" / "agent-ab12.jsonl")
-        events, _ = project_context.claude_tool_reports(self.config, str(self.path), "root")
+        events, _ = claude_checks.claude_tool_reports(self.config, str(self.path), "root")
         facts = [
-            project_context._semantic_fact_from_event(event, event["kind"], "tool_report", "")
+            semantic_facts._semantic_fact_from_event(event, event["kind"], "tool_report", "")
             for event in events
         ]
         entries = self.read().entries
@@ -151,14 +153,14 @@ class SessionSourceTest(unittest.TestCase):
         entries = self.read().entries
         self.assertEqual(2, len(entries))
         self.assertNotEqual(entries[0].fact_id, entries[1].fact_id)
-        events, _ = project_context.claude_tool_reports(self.config, str(self.path), "root")
-        fact = project_context._semantic_fact_from_event(events[0], "check_run", "tool_report", "")
+        events, _ = claude_checks.claude_tool_reports(self.config, str(self.path), "root")
+        fact = semantic_facts._semantic_fact_from_event(events[0], "check_run", "tool_report", "")
         self.assertEqual(fact["fact_id"], entries[-1].fact_id)
 
     def published_ids(self, kind: str) -> list[str]:
-        events, _ = project_context.claude_tool_reports(self.config, str(self.path), "root")
+        events, _ = claude_checks.claude_tool_reports(self.config, str(self.path), "root")
         return [
-            project_context._semantic_fact_from_event(event, event["kind"], "tool_report", "")[
+            semantic_facts._semantic_fact_from_event(event, event["kind"], "tool_report", "")[
                 "fact_id"
             ]
             for event in events
@@ -2516,7 +2518,7 @@ class SessionSourceTest(unittest.TestCase):
         self.path.write_text(
             json.dumps(
                 test_record_pages.RecordPagesTest.record(
-                    1, text="x" * (project_context.PRESS_TEXT_MAX_CHARS + 1)
+                    1, text="x" * (message_events.PRESS_TEXT_MAX_CHARS + 1)
                 )
             )
             + "\n"
@@ -2787,9 +2789,9 @@ class SessionSourceTest(unittest.TestCase):
         initial = self.read()
         with self.path.open("ab") as output:
             output.write(b"{}\n")
-        inventory = self.source.context._admitted_subagent_paths
+        inventory = claude_checks._admitted_subagent_paths
         with mock.patch.object(
-            self.source.context, "_admitted_subagent_paths", wraps=inventory
+            claude_checks, "_admitted_subagent_paths", wraps=inventory
         ) as measured:
             page = self.read(after=initial.snapshot.cursor)
         self.assertEqual("ok", page.state)
@@ -2974,9 +2976,7 @@ class SessionSourceTest(unittest.TestCase):
         link = self.path.with_suffix("") / "subagents" / "agent-ab12.jsonl"
         link.parent.mkdir(parents=True)
         link.symlink_to(target)
-        with mock.patch.object(
-            project_context, "_admitted_subagent_paths", return_value=[str(link)]
-        ):
+        with mock.patch.object(claude_checks, "_admitted_subagent_paths", return_value=[str(link)]):
             page = self.read()
         self.assertEqual(["person"], [e.kind for e in page.entries])
         self.assertIn(

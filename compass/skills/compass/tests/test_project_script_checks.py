@@ -23,11 +23,12 @@ from unittest import mock
 
 from compass_runtime import (
     claude_data,
+    declared_scripts,
     diagnostics,
     git_status,
     live_estimate,
     outline_scan,
-    project_context,
+    press_checks,
     project_scripts,
     session_source,
     shell_calls,
@@ -125,7 +126,7 @@ class ADeclaredScriptReadsAsACheck(ProjectScriptTestCase):
                 max_bytes=10000,
                 deadline=time.monotonic() + 30,
             )
-            unknown = project_context._declared_scripts(
+            unknown = declared_scripts._declared_scripts(
                 config, str(self.path), str(self.cwd), self.session.rows, [], known_start=(None,)
             )
         assert checkpoint is not None
@@ -1080,7 +1081,7 @@ class AnUnreadableDeclaringFileAddsNothingAndIsReported(ProjectScriptTestCase):
 class ADeclaredCheckStillAgesEarlierPasses(ProjectScriptTestCase):
     def press(self) -> Any:
         self.session.save(self.path)
-        return project_context.claude_check_press(self.config, str(self.path))
+        return press_checks.claude_check_press(self.config, str(self.path))
 
     def test_a_declared_script_after_a_pass_marks_it_as_changed_since(self) -> None:
         self.commit({"package.json": package(typecheck="tsc --noEmit")})

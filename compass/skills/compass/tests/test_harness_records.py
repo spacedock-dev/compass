@@ -28,12 +28,16 @@ from unittest import mock
 from compass_runtime import (
     http_api,
     levels,
+    message_events,
     observer,
     project_context,
     reading,
+    semantic_facts,
     semantic_history,
     sessions,
+    transcript_words,
     transcripts,
+    work_evidence,
 )
 from compass_runtime import io as runtime_io
 from compass_runtime.collectors import antigravity
@@ -126,7 +130,7 @@ class PiRecord(unittest.TestCase):
         self.path.write_text(
             "\n".join(json.dumps(record) for record in self.records) + "\n", encoding="utf-8"
         )
-        events, _stats = project_context._work_evidence(self.config, str(self.path), "pi", self.SID)
+        events, _stats = work_evidence._work_evidence(self.config, str(self.path), "pi", self.SID)
         return [event for event in events if event.get("kind") == "outcome"]
 
     def one(self) -> dict[str, Any]:
@@ -187,7 +191,7 @@ class APiValidationRunIsReadUnderDec23(PiRecord):
 
     def test_the_published_fact_carries_subject_and_result(self) -> None:
         self.bash("pytest -q", is_error=True, text=exited("2 failed, 3 passed in 0.12s", 1))
-        fact = project_context._semantic_fact_from_event(self.one(), "outcome", "result", "")
+        fact = semantic_facts._semantic_fact_from_event(self.one(), "outcome", "result", "")
         self.assertEqual("check", fact["subject"])
         self.assertEqual("failed", fact["result"])
         self.assertIn("changed_after", fact)
@@ -270,7 +274,7 @@ class APiCheckReachesTheLevelsAndTheReadingRules(PiRecord):
     def _facts(self) -> list[dict[str, Any]]:
         facts = []
         for event in self.checks():
-            fact = project_context._semantic_fact_from_event(event, "outcome", "result", "")
+            fact = semantic_facts._semantic_fact_from_event(event, "outcome", "result", "")
             fact["source_session"] = {"harness": "pi", "sid": self.SID}
             facts.append(fact)
         return facts
@@ -435,7 +439,7 @@ class EachPiReadingRuleIsPinned(PiRecord):
     def test_a_check_before_since_is_left_out(self) -> None:
         self.bash("pytest -q", is_error=False, text="4 passed in 1s")
         self.checks()
-        events, _stats = project_context._work_evidence(
+        events, _stats = work_evidence._work_evidence(
             self.config, str(self.path), "pi", self.SID, since=_epoch("2026-08-24T20:30:00Z")
         )
         self.assertEqual([], [e for e in events if e.get("kind") == "outcome"])
@@ -445,7 +449,7 @@ class APiCheckCarriesItsFieldsIntoTheLedger(PiRecord):
     def _ledger(self) -> tuple[reading.LedgerEntry, ...]:
         facts = []
         for event in self.checks():
-            fact = project_context._semantic_fact_from_event(event, "outcome", "result", "")
+            fact = semantic_facts._semantic_fact_from_event(event, "outcome", "result", "")
             fact["source_session"] = {"harness": "pi", "sid": self.SID}
             facts.append(fact)
         return reading.build_ledger(facts, "pi", self.SID)
@@ -807,7 +811,7 @@ class AntigravityDirectionsAreRead(AntigravityHome):
             "USER_EXPLICIT",
         )
         self.write(DIRECTION, *WORK, typed_by_someone_else, planner_marked_explicit)
-        events = project_context.instruction_events(
+        events = message_events.instruction_events(
             self.config, str(self.transcript), "antigravity", AGY_SID
         )
         self.assertEqual(["steer"], [event["kind"] for event in events])
@@ -851,25 +855,25 @@ class AntigravityDirectionsAreRead(AntigravityHome):
         self.assertFalse(any(fact.get("subject") for fact in facts))
         self.assertEqual([], [e for e in context["events"] if e.get("kind") == "gate"])
         self.assertEqual(
-            [], project_context.work_events(self.config, str(self.transcript), "antigravity", "x")
+            [], work_evidence.work_events(self.config, str(self.transcript), "antigravity", "x")
         )
 
     def test_the_whole_direction_is_returned_and_a_truncated_one_is_refused(self) -> None:
         self.write(DIRECTION)
-        (event,) = project_context.instruction_events(
+        (event,) = message_events.instruction_events(
             self.config, str(self.transcript), "antigravity", AGY_SID
         )
-        fact = project_context._semantic_fact_from_event(event, "steer", "user_message", "")
+        fact = semantic_facts._semantic_fact_from_event(event, "steer", "user_message", "")
         self.assertEqual(
             DIRECTION["content"],
-            project_context.direction_text(
+            transcript_words.direction_text(
                 self.config, self.state, "antigravity", AGY_SID, fact["fact_id"]
             ).text,
         )
         self.write({**DIRECTION, "truncated_fields": ["content"]})
         self.assertEqual(
             "",
-            project_context.direction_text(
+            transcript_words.direction_text(
                 self.config, self.state, "antigravity", AGY_SID, fact["fact_id"]
             ).text,
         )
@@ -952,10 +956,10 @@ class AntigravityRefusesALinkAnywhereUnderBrain(AntigravityHome):
         self.transcript.unlink()
         self.transcript.symlink_to(outside)
         self.assertEqual(
-            [], project_context.instruction_events(self.config, path, "antigravity", AGY_SID)
+            [], message_events.instruction_events(self.config, path, "antigravity", AGY_SID)
         )
         self.assertEqual("", transcripts.antigravity_newest_direction(self.config, path))
-        backfill = project_context.instruction_events(
+        backfill = message_events.instruction_events(
             self.config, path, "antigravity", AGY_SID, max_bytes=1 << 20
         )
         self.assertEqual([], backfill)
@@ -965,10 +969,10 @@ class AntigravityRefusesALinkAnywhereUnderBrain(AntigravityHome):
         outside = self._outside() / ".system_generated" / "logs" / "transcript.jsonl"
         outside.write_text("", encoding="utf-8")
         readers: tuple[Callable[[], Any], ...] = (
-            lambda: project_context.instruction_events(
+            lambda: message_events.instruction_events(
                 self.config, str(self.transcript), "antigravity", AGY_SID
             ),
-            lambda: project_context.instruction_events(
+            lambda: message_events.instruction_events(
                 self.config, str(self.transcript), "antigravity", AGY_SID, max_bytes=1 << 20
             ),
             lambda: transcripts.antigravity_newest_direction(self.config, str(self.transcript)),

@@ -16,10 +16,12 @@ from unittest import mock
 from compass_runtime import (
     focused_context,
     http_api,
+    message_events,
     observer,
-    project_context,
     reading,
     record_pages,
+    semantic_facts,
+    transcript_words,
 )
 from compass_runtime.config import RuntimeConfig, build_runtime_config
 from compass_runtime.state import build_runtime_state
@@ -100,8 +102,8 @@ class _LongIntentSourcesCase(unittest.TestCase):
         self.app = SimpleNamespace(config=self.config, state=self.state)
         self.row = {"harness": "claude", "sid": "long", "project": "synthetic"}
         self.facts = [
-            project_context._semantic_fact_from_event(
-                project_context._instruction_event(self.config, row, "claude", "long") or {},
+            semantic_facts._semantic_fact_from_event(
+                message_events._instruction_event(self.config, row, "claude", "long") or {},
                 "steer",
                 "user_message",
                 "",
@@ -115,7 +117,7 @@ class LongIntentSourcesTest(_LongIntentSourcesCase):
         self,
     ) -> None:
         with mock.patch.object(observer, "resolve_transcript", return_value=str(self.path)):
-            words = project_context.direction_text(
+            words = transcript_words.direction_text(
                 self.config, self.state, "claude", "long", self.facts[-1]["fact_id"]
             )
         self.assertEqual("Build synthetic step 3. Keep the tests.", words.text)
@@ -137,7 +139,7 @@ class LongIntentSourcesTest(_LongIntentSourcesCase):
             "missing",
         ]
         with mock.patch.object(observer, "resolve_transcript", return_value=str(path)):
-            results = project_context.direction_lookups(
+            results = transcript_words.direction_lookups(
                 self.config, self.state, "claude", "long", ids
             )
         self.assertEqual(
@@ -159,7 +161,7 @@ class LongIntentSourcesTest(_LongIntentSourcesCase):
     ) -> None:
         config = dataclasses.replace(self.config, direction_scan_max_seconds=0)
         with mock.patch.object(observer, "resolve_transcript", return_value=str(self.path)):
-            results = project_context.direction_lookups(
+            results = transcript_words.direction_lookups(
                 config, self.state, "claude", "long", [fact["fact_id"] for fact in self.facts]
             )
         self.assertEqual(["out_of_reach"] * 3, [result.reason for result in results])
@@ -182,7 +184,7 @@ class LongIntentSourcesTest(_LongIntentSourcesCase):
             mock.patch.object(observer, "resolve_transcript", return_value=str(path)),
             mock.patch.object(record_pages, "scan_source", side_effect=append),
         ):
-            results = project_context.direction_lookups(
+            results = transcript_words.direction_lookups(
                 self.config, self.state, "claude", "long", [fact["fact_id"] for fact in self.facts]
             )
         self.assertEqual(["changed"] * 3, [result.reason for result in results])
@@ -209,7 +211,7 @@ class LongIntentSourcesTest(_LongIntentSourcesCase):
             mock.patch.object(observer, "resolve_transcript", return_value=str(path)),
             mock.patch.object(record_pages, "scan_source", side_effect=write_once),
         ):
-            results = project_context.direction_lookups(
+            results = transcript_words.direction_lookups(
                 self.config, self.state, "claude", "long", [fact["fact_id"] for fact in self.facts]
             )
         self.assertEqual(2, scans)
@@ -222,15 +224,15 @@ class LongIntentSourcesTest(_LongIntentSourcesCase):
         # Ambiguity keeps its old answer; only a file that moved under every try is `changed`.
         self.assertEqual(
             "not_found",
-            project_context._direction_result(None, True, True, False, 0).reason,
+            transcript_words._direction_result(None, True, True, False, 0).reason,
         )
         self.assertEqual(
             "changed",
-            project_context._direction_result(None, False, False, False, 0, changed=True).reason,
+            transcript_words._direction_result(None, False, False, False, 0, changed=True).reason,
         )
 
     def test_a_reader_can_choose_recent_prompts_as_well_as_an_adopted_opening_prompt(self) -> None:
-        facts = project_context.transcript_user_facts(
+        facts = transcript_words.transcript_user_facts(
             self.config, self.state, str(self.path), "claude", "long", goal_choices=True
         )
         self.assertEqual(
@@ -261,7 +263,7 @@ class LongIntentSourcesTest(_LongIntentSourcesCase):
     def test_a_reader_is_told_when_the_search_stops_before_an_older_direction(self) -> None:
         config = dataclasses.replace(self.config, direction_scan_max_bytes=2 * 1024 * 1024)
         with mock.patch.object(observer, "resolve_transcript", return_value=str(self.path)):
-            result = project_context.direction_lookup(
+            result = transcript_words.direction_lookup(
                 config, self.state, "claude", "long", self.facts[0]["fact_id"]
             )
         self.assertEqual("out_of_reach", result.reason)
@@ -272,7 +274,7 @@ class LongIntentSourcesTest(_LongIntentSourcesCase):
         path = self.root / "short.jsonl"
         path.write_text(json.dumps(self.rows[-1]) + "\n")
         with mock.patch.object(observer, "resolve_transcript", return_value=str(path)):
-            result = project_context.direction_lookup(
+            result = transcript_words.direction_lookup(
                 self.config, self.state, "claude", "long", "fact:missing"
             )
         self.assertEqual("not_found", result.reason)
@@ -285,7 +287,7 @@ class LongIntentSourcesTest(_LongIntentSourcesCase):
         with mock.patch.object(observer, "resolve_transcript", return_value=str(path)):
             self.assertEqual(
                 "",
-                project_context.direction_text(
+                transcript_words.direction_text(
                     self.config, self.state, "claude", "long", self.facts[-1]["fact_id"]
                 ).text,
             )
@@ -295,8 +297,8 @@ class LongIntentSourcesTest(_LongIntentSourcesCase):
     ) -> None:
         path = self.root / "many-prompts.jsonl"
         path.write_text("".join(json.dumps(self.record(n)) + "\n" for n in range(1, 6)))
-        with mock.patch.object(project_context, "TRANSCRIPT_USER_FACTS_MAX", 2):
-            facts = project_context.transcript_user_facts(
+        with mock.patch.object(transcript_words, "TRANSCRIPT_USER_FACTS_MAX", 2):
+            facts = transcript_words.transcript_user_facts(
                 self.config, self.state, str(path), "claude", "long"
             )
         self.assertEqual(
@@ -330,10 +332,10 @@ class LongIntentSourcesTest(_LongIntentSourcesCase):
         config = dataclasses.replace(self.config, direction_scan_max_seconds=600)
         app = SimpleNamespace(config=config, state=self.state)
         with mock.patch.object(observer, "resolve_transcript", return_value=str(path)):
-            recent = project_context.direction_lookup(
+            recent = transcript_words.direction_lookup(
                 config, self.state, "claude", "long", self.facts[-1]["fact_id"]
             )
-            unreachable = project_context.direction_lookup(
+            unreachable = transcript_words.direction_lookup(
                 config, self.state, "claude", "long", self.facts[0]["fact_id"]
             )
             context = focused_context._with_prompt_choices(
@@ -357,7 +359,7 @@ class LongIntentSourcesTest(_LongIntentSourcesCase):
     def test_a_reader_is_told_when_the_search_clock_ends_before_reading_the_source(self) -> None:
         config = dataclasses.replace(self.config, direction_scan_max_seconds=0)
         with mock.patch.object(observer, "resolve_transcript", return_value=str(self.path)):
-            result = project_context.direction_lookup(
+            result = transcript_words.direction_lookup(
                 config, self.state, "claude", "long", self.facts[-1]["fact_id"]
             )
         self.assertEqual("out_of_reach", result.reason)
@@ -378,11 +380,11 @@ class LongIntentSourcesTest(_LongIntentSourcesCase):
             json.dumps(record).replace('"role"', '"\\u0072ole"').replace('"user"', '"\\u0075ser"')
             + "\n"
         )
-        event = project_context._instruction_event(self.config, record, "codex", "long")
+        event = message_events._instruction_event(self.config, record, "codex", "long")
         assert event is not None
-        fact = project_context._semantic_fact_from_event(event, "steer", "user_message", "")
+        fact = semantic_facts._semantic_fact_from_event(event, "steer", "user_message", "")
         with mock.patch.object(observer, "resolve_transcript", return_value=str(path)):
-            words = project_context.direction_text(
+            words = transcript_words.direction_text(
                 self.config, self.state, "codex", "long", fact["fact_id"]
             )
         self.assertEqual("Build a synthetic Codex fixture.", words.text)
@@ -392,7 +394,7 @@ class LongIntentSourcesTest(_LongIntentSourcesCase):
         path.write_text('{"type":"system"}' + " " * 495 + "\n")
         self.assertEqual(
             [],
-            project_context.transcript_user_facts(
+            transcript_words.transcript_user_facts(
                 self.config, self.state, str(path), "claude", "long"
             ),
         )
@@ -402,7 +404,7 @@ class LongIntentSourcesTest(_LongIntentSourcesCase):
         replacement.write_text(raw + " " * (before.st_size - len(raw) - 1) + "\n")
         os.utime(replacement, ns=(before.st_atime_ns, before.st_mtime_ns))
         replacement.replace(path)
-        found = project_context.transcript_user_facts(
+        found = transcript_words.transcript_user_facts(
             self.config, self.state, str(path), "claude", "long"
         )
         self.assertEqual(1, len(found))
@@ -417,8 +419,8 @@ class LongIntentSourcesTest(_LongIntentSourcesCase):
             for row in rows:
                 visit(json.dumps(row).encode())
 
-        with mock.patch.object(project_context, "TRANSCRIPT_USER_FACTS_MAX", 2):
-            facts = project_context._transcript_user_scan(
+        with mock.patch.object(transcript_words, "TRANSCRIPT_USER_FACTS_MAX", 2):
+            facts = transcript_words._transcript_user_scan(
                 self.config, b"", "claude", "long", read=read
             )
         source = min(facts, key=lambda fact: fact["at"])
@@ -436,7 +438,7 @@ class LongIntentSourcesTest(_LongIntentSourcesCase):
     def test_a_reader_sees_a_failed_prompt_read_when_the_source_moves_after_the_scan(self) -> None:
         path = self.root / "late-append.jsonl"
         path.write_text(json.dumps(self.rows[0]) + "\n")
-        original = project_context._read_user_sources
+        original = transcript_words._read_user_sources
 
         def moving(*args: Any, **kwargs: Any) -> list[dict[str, Any]] | None:
             facts = original(*args, **kwargs)
@@ -445,10 +447,10 @@ class LongIntentSourcesTest(_LongIntentSourcesCase):
             return facts
 
         coverage: dict[str, Any] = {}
-        with mock.patch.object(project_context, "_read_user_sources", moving):
+        with mock.patch.object(transcript_words, "_read_user_sources", moving):
             self.assertEqual(
                 [],
-                project_context.transcript_user_facts(
+                transcript_words.transcript_user_facts(
                     self.config,
                     self.state,
                     str(path),
@@ -467,7 +469,7 @@ class LongIntentSourcesTest(_LongIntentSourcesCase):
         second["message"]["content"][0]["text"] += " x" * 1400 + " second ending."
         path.write_text(json.dumps(first) + "\n" + json.dumps(second) + "\n")
         with mock.patch.object(observer, "resolve_transcript", return_value=str(path)):
-            words = project_context.direction_text(
+            words = transcript_words.direction_text(
                 self.config, self.state, "claude", "long", self.facts[-1]["fact_id"]
             )
             menu = focused_context._prompt_facts(self.app, self.row, [])
@@ -493,7 +495,7 @@ class LongIntentBatchTimeTest(_LongIntentSourcesCase):
         facts = [
             next(
                 iter(
-                    project_context._instruction_facts(
+                    transcript_words._instruction_facts(
                         self.config, json.dumps(row).encode(), "claude", "long"
                     )
                 )
@@ -504,7 +506,7 @@ class LongIntentBatchTimeTest(_LongIntentSourcesCase):
         with mock.patch.object(observer, "resolve_transcript", return_value=str(path)):
             # This thread's CPU, so another process's load cannot land on one side of the ratio.
             start = time.thread_time()
-            single = project_context.direction_lookup(
+            single = transcript_words.direction_lookup(
                 self.config, self.state, "claude", "long", ids[0]
             )
             single_cost = time.thread_time() - start
@@ -512,7 +514,7 @@ class LongIntentBatchTimeTest(_LongIntentSourcesCase):
             with mock.patch.object(
                 record_pages, "scan_source", wraps=record_pages.scan_source
             ) as scan:
-                batch = project_context.direction_lookups(
+                batch = transcript_words.direction_lookups(
                     self.config, self.state, "claude", "long", ids
                 )
             batch_cost = time.thread_time() - start

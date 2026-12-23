@@ -66,7 +66,7 @@ def sent_by(row: Mapping[str, Any]) -> str:
 
 # Present, and True, beside a stored reading's other-command counts when the scan that counted them
 # began after the start of the session, so both are lower bounds. Spelt here because
-# `project_context` sets it and may not import `reading`.
+# `press_checks` sets it and may not import `reading`.
 COMMANDS_FLOOR_KEY: Final = "commands_floor"
 CUTOFF_CAP_CHARS: Final = 1_800
 
@@ -2053,7 +2053,7 @@ _PROMPT_LEADING_TAG_RE = re.compile(r"^</?([A-Za-z][A-Za-z0-9_-]*)[\s>/]")
 # every one was rejected, which left 213 of 3,100 collector-gated sessions with
 # no recoverable operator intent at all.
 #
-# The observed record's event builder (`project_context._instruction_event`)
+# The observed record's event builder (`message_events._instruction_event`)
 # reads them through `transcripts.command_direction`, which renders with
 # `prompt_title` and refuses a local command and a `harness_control` name, so a
 # skill command is a later direction and a person entry while `/clear` is

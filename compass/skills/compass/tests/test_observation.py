@@ -23,12 +23,12 @@ from compass_runtime import (
     cli,
     ends,
     events,
+    frozen_facts,
     git_status,
     http_api,
     lifecycle,
     observation,
     probe,
-    project_context,
     reading,
 )
 from compass_runtime import asks as runtime_asks
@@ -2367,7 +2367,7 @@ class ClaudeStopSurvivesBookkeepingTest(support.RuntimeTestCase):
     stops. Read as transcript mtime, that append retired the stop through the
     overlay reducer's activity guard, so a reading was withheld `idle-unknown`
     on nearly every hooked session. The guard now reads the newest conversation
-    record, the definition `project_context.claude_activity_between` already
+    record, the definition `frozen_facts.claude_activity_between` already
     uses, while a subagent writing still retires the stop (DRC-4101).
     """
 
@@ -2405,7 +2405,7 @@ class ClaudeStopSurvivesBookkeepingTest(support.RuntimeTestCase):
                 rows = [s for s in collection["sessions"] if s["sid"] == PREFIX]
                 self.assertEqual(1, len(rows), "the seeded session was not collected")
                 # The other definition, read over the same file at the same moment.
-                resumed = project_context.claude_activity_between(
+                resumed = frozen_facts.claude_activity_between(
                     str(transcript),
                     stopped + config.overlay_wait_activity_grace_sec,
                     support.SERVER_STARTED,

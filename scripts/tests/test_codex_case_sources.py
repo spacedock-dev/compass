@@ -55,12 +55,14 @@ import score_abstention as scorer
 from compass_runtime import annotations as annotation_store
 from compass_runtime import (
     focused_context,
+    frozen_facts,
     http_api,
     reading_policy,
     reading_route,
     record_text,
     settings,
     state,
+    transcript_words,
 )
 from compass_runtime import (
     project_context as context,
@@ -650,7 +652,7 @@ class CodexQualificationSourceTest(unittest.TestCase):
         with (
             mock.patch.object(settings, "load", return_value=limits),
             self.assertRaisesRegex(
-                context.FrozenCheckCutoffUnreachableError, "codex cutoff exceeds byte budget"
+                frozen_facts.FrozenCheckCutoffUnreachableError, "codex cutoff exceeds byte budget"
             ),
         ):
             sources.freeze_case(self.config, entry(root, path))
@@ -668,7 +670,7 @@ class CodexQualificationSourceTest(unittest.TestCase):
         write(path, rows[:3])
         row = self.analyze_row(spec)
         with (
-            mock.patch.object(context, "SEMANTIC_BACKFILL_MAX_BYTES", 4_096),
+            mock.patch.object(transcript_words, "SEMANTIC_BACKFILL_MAX_BYTES", 4_096),
             mock.patch.object(settings, "load", return_value=limits),
         ):
             context.collect(self.config, warm, [row], "synthetic", now=AT + 1, focus=("codex", SID))
@@ -789,7 +791,8 @@ class CodexQualificationSourceTest(unittest.TestCase):
                     self.assertIn(instruction, self.analyze_prompt(spec))
 
                 with self.assertRaisesRegex(
-                    context.FrozenCheckCutoffUnreachableError, "codex cutoff exceeds byte budget"
+                    frozen_facts.FrozenCheckCutoffUnreachableError,
+                    "codex cutoff exceeds byte budget",
                 ):
                     sources.freeze_case(self.config, spec)
 
@@ -812,7 +815,7 @@ class CodexQualificationSourceTest(unittest.TestCase):
         spec = entry(root, path)
         spec["intent"].update(at=AT + 4.5, window_start=AT + 2)
         self.config = replace(self.config, tail_bytes=2048)
-        with mock.patch.object(context, "SEMANTIC_BACKFILL_MAX_BYTES", 4_096):
+        with mock.patch.object(transcript_words, "SEMANTIC_BACKFILL_MAX_BYTES", 4_096):
             _, production, frozen = self.analyze_and_freeze(spec)
         self.assertNotIn(earlier, production)
         self.assertIn(current, production)
@@ -844,7 +847,7 @@ class CodexQualificationSourceTest(unittest.TestCase):
                 settings, "load", return_value=settings.DEFAULTS._replace(analyze_scan_megabytes=1)
             ),
             self.assertRaisesRegex(
-                context.FrozenCheckCutoffUnreachableError, "codex cutoff exceeds byte budget"
+                frozen_facts.FrozenCheckCutoffUnreachableError, "codex cutoff exceeds byte budget"
             ),
         ):
             sources.freeze_case(self.config, spec)
@@ -1115,10 +1118,12 @@ class FrozenCodexRuntimeTest(unittest.TestCase):
         self.config = config(self.home)
 
     def test_a_person_gets_the_checks_that_existed_before_a_later_failure(self) -> None:
-        before, _ = context.frozen_codex_checks(self.config, str(self.path), SID, until=AT + 10)
+        before, _ = frozen_facts.frozen_codex_checks(
+            self.config, str(self.path), SID, until=AT + 10
+        )
         with self.path.open("a") as f:
             f.write(json.dumps(command(30, 1)) + "\n")
-        after, _ = context.frozen_codex_checks(self.config, str(self.path), SID, until=AT + 10)
+        after, _ = frozen_facts.frozen_codex_checks(self.config, str(self.path), SID, until=AT + 10)
         self.assertTrue(before)
         self.assertEqual(before, after)
 
@@ -1126,7 +1131,7 @@ class FrozenCodexRuntimeTest(unittest.TestCase):
         for tagged in (True, False):
             with self.subTest(tagged=tagged):
                 self.path = rollout(self.home / "sessions", tagged=tagged)
-                whole, tail = context.frozen_codex_user_messages(
+                whole, tail = frozen_facts.frozen_codex_user_messages(
                     self.config, str(self.path), SID, until=AT + 10
                 )
                 self.assertEqual(len(whole), 1)
@@ -1142,7 +1147,7 @@ class FrozenCodexRuntimeTest(unittest.TestCase):
             ),
         )
         write(self.path, rows)
-        whole, _ = context.frozen_codex_user_messages(
+        whole, _ = frozen_facts.frozen_codex_user_messages(
             self.config, str(self.path), SID, until=AT + 10
         )
         self.assertEqual(len(whole), 1)
@@ -1154,7 +1159,7 @@ class FrozenCodexRuntimeTest(unittest.TestCase):
         ]["type"] = "agents_md"
         with self.path.open("a") as f:
             f.write(json.dumps(row) + "\n")
-        whole, _ = context.frozen_codex_user_messages(
+        whole, _ = frozen_facts.frozen_codex_user_messages(
             self.config, str(self.path), SID, until=AT + 10
         )
         self.assertEqual(len(whole), 1)
@@ -1165,14 +1170,14 @@ class FrozenCodexRuntimeTest(unittest.TestCase):
             with self.subTest(shape=content):
                 row = message(tagged=False)
                 row["payload"]["content"] = content
-                self.assertFalse(context.codex_person_record(row))
+                self.assertFalse(frozen_facts.codex_person_record(row))
 
     def test_a_person_keeps_explicit_provenance_for_multiple_text_items_and_markup(self) -> None:
         row = message("<user_instructions>person text</user_instructions>")
-        self.assertTrue(context.codex_person_record(row))
+        self.assertTrue(frozen_facts.codex_person_record(row))
         row["payload"]["content"].append({"type": "input_text", "text": "second person item"})
         row["payload"]["internal_chat_message_metadata_passthrough"]["content_item_metadata"] *= 2
-        self.assertTrue(context.codex_person_record(row))
+        self.assertTrue(frozen_facts.codex_person_record(row))
 
     def test_a_person_gets_redaction_before_message_clipping(self) -> None:
         from compass_runtime import observer  # noqa: PLC0415
@@ -1188,14 +1193,14 @@ class FrozenCodexRuntimeTest(unittest.TestCase):
             rows = [json.loads(line) for line in self.path.read_text().splitlines()]
             rows[2] = row
             write(self.path, rows)
-            whole, _ = context.frozen_codex_user_messages(
+            whole, _ = frozen_facts.frozen_codex_user_messages(
                 self.config, str(self.path), SID, until=AT + 10
             )
             self.assertNotIn(secret[:-2], json.dumps(whole))
 
     def test_a_person_cannot_freeze_an_unreachable_cutoff(self) -> None:
-        with self.assertRaises(context.FrozenCheckCutoffUnreachableError):
-            context.frozen_codex_checks(
+        with self.assertRaises(frozen_facts.FrozenCheckCutoffUnreachableError):
+            frozen_facts.frozen_codex_checks(
                 replace(self.config, turn_scan_max_bytes=64), str(self.path), SID, until=AT + 10
             )
 
@@ -1206,18 +1211,20 @@ class FrozenCodexRuntimeTest(unittest.TestCase):
                 json.dumps({"type": "event_msg", "payload": {"type": "thread_settings_applied"}})
                 + "\n"
             )
-        self.assertFalse(context.codex_activity_between(str(self.path), AT + 6, AT + 10))
+        self.assertFalse(frozen_facts.codex_activity_between(str(self.path), AT + 6, AT + 10))
         with self.path.open("a") as f:
             f.write(json.dumps(event("task_started", 9, turn_id="turn-b")) + "\n")
-        self.assertTrue(context.codex_activity_between(str(self.path), AT + 6, AT + 10))
+        self.assertTrue(frozen_facts.codex_activity_between(str(self.path), AT + 6, AT + 10))
 
     def test_a_person_cannot_treat_an_unreadable_command_as_an_empty_check_history(self) -> None:
         rows = [json.loads(line) for line in self.path.read_text().splitlines()]
         rows[3]["payload"]["item"]["command"] = ["unrecognized-shell"]
         write(self.path, rows)
-        with self.assertRaises(context.FrozenCheckCutoffUnreachableError):
-            context.frozen_codex_checks(self.config, str(self.path), SID, until=AT + 10)
-        with self.assertRaisesRegex(context.FrozenCheckCutoffUnreachableError, "checks incomplete"):
+        with self.assertRaises(frozen_facts.FrozenCheckCutoffUnreachableError):
+            frozen_facts.frozen_codex_checks(self.config, str(self.path), SID, until=AT + 10)
+        with self.assertRaisesRegex(
+            frozen_facts.FrozenCheckCutoffUnreachableError, "checks incomplete"
+        ):
             sources.freeze_case(self.config, entry(self.path.parent, self.path))
 
     def test_a_person_cannot_lose_a_named_worker_when_its_rollout_is_missing(self) -> None:
@@ -1236,13 +1243,15 @@ class FrozenCodexRuntimeTest(unittest.TestCase):
             },
         )
         write(self.path, rows)
-        with self.assertRaises(context.FrozenCheckCutoffUnreachableError):
-            context.frozen_codex_checks(self.config, str(self.path), SID, until=AT + 10)
-        with self.assertRaisesRegex(context.FrozenCheckCutoffUnreachableError, "checks incomplete"):
+        with self.assertRaises(frozen_facts.FrozenCheckCutoffUnreachableError):
+            frozen_facts.frozen_codex_checks(self.config, str(self.path), SID, until=AT + 10)
+        with self.assertRaisesRegex(
+            frozen_facts.FrozenCheckCutoffUnreachableError, "checks incomplete"
+        ):
             sources.freeze_case(self.config, entry(self.path.parent, self.path))
 
     def test_a_person_keeps_changed_after_as_it_was_before_a_later_write(self) -> None:
-        _, press = context.frozen_codex_checks(self.config, str(self.path), SID, until=AT + 10)
+        _, press = frozen_facts.frozen_codex_checks(self.config, str(self.path), SID, until=AT + 10)
         late = event(
             "item_completed",
             30,
@@ -1264,8 +1273,10 @@ class FrozenCodexRuntimeTest(unittest.TestCase):
         )
         with self.path.open("a") as f:
             f.write(json.dumps(late) + "\n")
-        _, before = context.frozen_codex_checks(self.config, str(self.path), SID, until=AT + 10)
-        _, after = context.frozen_codex_checks(self.config, str(self.path), SID, until=AT + 40)
+        _, before = frozen_facts.frozen_codex_checks(
+            self.config, str(self.path), SID, until=AT + 10
+        )
+        _, after = frozen_facts.frozen_codex_checks(self.config, str(self.path), SID, until=AT + 40)
         self.assertEqual(before.changed_after, press.changed_after)
         self.assertNotEqual(before.changed_after, after.changed_after)
 
@@ -1274,7 +1285,10 @@ class FrozenCodexRuntimeTest(unittest.TestCase):
 
         with (
             self.assertRaisesRegex(ValueError, "synthetic refusal"),
-            context.frozen_codex_sources(self.config, str(self.path), until=AT + 10) as (cut, _),
+            frozen_facts.frozen_codex_sources(self.config, str(self.path), until=AT + 10) as (
+                cut,
+                _,
+            ),
         ):
             self.assertEqual(os.stat(cut).st_mode & 0o777, 0o600)
             self.assertEqual(os.stat(Path(cut).parent).st_mode & 0o777, 0o700)

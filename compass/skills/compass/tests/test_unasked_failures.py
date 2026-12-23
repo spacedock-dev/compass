@@ -409,7 +409,7 @@ class TheLaneIsHandedFailuresAndNothingElse(unittest.TestCase):
         self.assertIn("AssertionError", prompt)
 
     def _press_of(self, command: str, output: str, *, is_error: bool = True) -> PressChecks:
-        from compass_runtime import project_context  # noqa: PLC0415
+        from compass_runtime import press_checks  # noqa: PLC0415
 
         lines = [
             {
@@ -450,7 +450,7 @@ class TheLaneIsHandedFailuresAndNothingElse(unittest.TestCase):
                 os_name="posix",
                 launcher_path=Path(root) / "server.py",
             )
-            return project_context.claude_check_press(config, str(path))
+            return press_checks.claude_check_press(config, str(path))
 
     def _sent_tails(self, command: str, output: str) -> dict[str, str]:
         press = self._press_of(command, output)

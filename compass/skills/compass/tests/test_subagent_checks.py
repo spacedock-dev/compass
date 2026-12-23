@@ -20,7 +20,16 @@ from pathlib import Path
 from typing import Any, cast
 from unittest import mock
 
-from compass_runtime import http_api, levels, observer, project_context, reading
+from compass_runtime import (
+    claude_checks,
+    frozen_facts,
+    http_api,
+    levels,
+    observer,
+    press_checks,
+    project_context,
+    reading,
+)
 from compass_runtime import io as runtime_io
 from compass_runtime.state import build_runtime_state
 
@@ -104,7 +113,7 @@ class SubagentChecksTestCase(ClaudeChecksTestCase):
 
     def read(self) -> tuple[list[dict[str, Any]], dict[str, Any]]:
         self.save_all()
-        return project_context.claude_tool_reports(self.config, str(self.path), SHORT)
+        return claude_checks.claude_tool_reports(self.config, str(self.path), SHORT)
 
     def collect(self) -> dict[str, Any]:
         """`collect` for the focused parent session, as `WhereTheChecksGoOnceCollected` runs it."""
@@ -209,7 +218,7 @@ class FinishedHelpers(SubagentChecksTestCase):
 
         def counted() -> list[str]:
             self.save_all()
-            tally = project_context._built_tally(self.config, str(self.path))
+            tally = claude_checks._built_tally(self.config, str(self.path))
             return [row["record_id"] for row in tally.helpers]
 
         (existing,) = counted()
@@ -287,7 +296,7 @@ class FinishedHelpers(SubagentChecksTestCase):
             self.assertEqual(
                 [],
                 list(
-                    project_context._helper_blocks(
+                    claude_checks._helper_blocks(
                         {"type": "assistant", "message": {"content": content}}
                     )
                 ),
@@ -355,15 +364,13 @@ class FinishedHelpers(SubagentChecksTestCase):
             (envelope["origin"], "producer"),
         ):
             with self.subTest(field=value), mock.patch.dict(field, {value: "other"}):
-                self.assertIsNone(project_context._helper_notice(row))
+                self.assertIsNone(claude_checks._helper_notice(row))
         for name in ("summary", "result"):
             prompt = text.replace("result", name).replace(
                 "PRIVATE REPORT", "<status>failed</status>"
             )
             with mock.patch.dict(envelope, prompt=prompt):
-                self.assertEqual(
-                    (call, "a1234567", "completed"), project_context._helper_notice(row)
-                )
+                self.assertEqual((call, "a1234567", "completed"), claude_checks._helper_notice(row))
         for invalid in (
             None,
             text.replace("<result>", "<result><task-notification>"),
@@ -376,7 +383,7 @@ class FinishedHelpers(SubagentChecksTestCase):
             text.replace("<status>completed</status>", ""),
         ):
             with self.subTest(invalid=invalid), mock.patch.dict(envelope, prompt=invalid):
-                self.assertIsNone(project_context._helper_notice(row))
+                self.assertIsNone(claude_checks._helper_notice(row))
 
     def test_a_reader_rejects_nested_or_batched_notification_fields(self) -> None:
         for case in (
@@ -506,7 +513,7 @@ class FinishedHelpers(SubagentChecksTestCase):
         self.launch("completed")
         self.notice(first)
         self.save_all()
-        listed, counts = project_context.claude_tool_reports(
+        listed, counts = claude_checks.claude_tool_reports(
             self.config, str(self.path), SHORT, listed_cap=1
         )
         self.assertEqual(2, counts["helpers_finished"])
@@ -517,7 +524,7 @@ class FinishedHelpers(SubagentChecksTestCase):
         self.launch("completed")
         self.launch("completed")
         self.save_all()
-        events, scan = project_context.claude_tool_reports(
+        events, scan = claude_checks.claude_tool_reports(
             self.config, str(self.path), SHORT, listed_cap=1
         )
         self.assertEqual(
@@ -526,7 +533,7 @@ class FinishedHelpers(SubagentChecksTestCase):
         self.assertEqual(START.timestamp() + 25, events[0]["result_at"])
         raw = self.path.read_bytes()
         cap = len(raw) - raw.index(json.dumps(self.session.rows[-1]).encode()) + 1
-        clipped, _ = project_context.claude_tool_reports(
+        clipped, _ = claude_checks.claude_tool_reports(
             self.config, str(self.path), SHORT, max_bytes=cap
         )
         self.assertFalse(any(row["subject"] == "helper" for row in clipped))
@@ -534,11 +541,11 @@ class FinishedHelpers(SubagentChecksTestCase):
     def test_a_reader_sees_only_completed_members_of_a_mixed_batch(self) -> None:
         self.launch("completed")
         self.save_all()
-        scan = project_context._live_check_scan(self.config, str(self.path))
-        self.assertFalse(list(project_context._claude_helpers(scan._replace(parent_failed=True))))
-        (original,) = project_context._claude_helpers(scan)
+        scan = claude_checks._live_check_scan(self.config, str(self.path))
+        self.assertFalse(list(claude_checks._claude_helpers(scan._replace(parent_failed=True))))
+        (original,) = claude_checks._claude_helpers(scan)
         foreign = [{**row, "sessionId": "other"} for row in scan.parent]
-        (other,) = project_context._claude_helpers(
+        (other,) = claude_checks._claude_helpers(
             scan._replace(parent=foreign, source_reads=(("other.jsonl", None),))
         )
         self.assertNotEqual(original["record_id"], other["record_id"])
@@ -562,11 +569,11 @@ class ASubagentsCheckIsTheParents(SubagentChecksTestCase):
         cap = len(raw) - raw.index(result) + 1
         self.config = dataclasses.replace(self.config, turn_scan_max_bytes=cap)
 
-        events, scan = project_context.claude_tool_reports(self.config, str(self.path), SHORT)
+        events, scan = claude_checks.claude_tool_reports(self.config, str(self.path), SHORT)
         check = next(row for row in events if row["subject"] == "check")
         self.assertEqual(0, scan["subagent_transcripts_unread"])
         self.assertTrue(check["read_incomplete"])
-        press = project_context.claude_check_press(self.config, str(self.path))
+        press = press_checks.claude_check_press(self.config, str(self.path))
         self.assertIn((check["record_id"], check["title"]), press.read_incomplete)
         self.assertEqual(levels.NOT_ENOUGH, self.live().level)
 
@@ -591,12 +598,12 @@ class ASubagentsCheckIsTheParents(SubagentChecksTestCase):
         self.returns(missing)
         self.session.bash("ruff check .", "All checks passed!", is_error=False)
         self.session.save(self.path)
-        events, scan = project_context.claude_tool_reports(self.config, str(self.path), SHORT)
+        events, scan = claude_checks.claude_tool_reports(self.config, str(self.path), SHORT)
         passes = [e for e in events if e["subject"] == "check"]
         self.assertEqual(1, scan["subagent_transcripts_unread"])
         self.assertEqual(2, len(passes))
         self.assertTrue(all(e["read_incomplete"] for e in passes))
-        press = project_context.claude_check_press(self.config, str(self.path))
+        press = press_checks.claude_check_press(self.config, str(self.path))
         self.assertEqual({e["record_id"] for e in passes}, {i for i, _ in press.read_incomplete})
         self.save_all = lambda: None  # type: ignore[method-assign]
         self.assertEqual(levels.NOT_ENOUGH, self.live().level)
@@ -606,7 +613,7 @@ class ASubagentsCheckIsTheParents(SubagentChecksTestCase):
         self.session.bash("ls -la", "", is_error=False)
         self.returns(self.delegate())
         self.session.save(self.path)
-        _events, scan = project_context.claude_tool_reports(self.config, str(self.path), SHORT)
+        _events, scan = claude_checks.claude_tool_reports(self.config, str(self.path), SHORT)
         self.assertEqual(1, scan["subagent_transcripts_unread"])
         # The scan read its whole transcript, so nothing marks it as cut; the child's own commands
         # are what it could not count, which makes the counts a lower bound all the same.
@@ -672,7 +679,7 @@ class ASubagentsCheckIsTheParents(SubagentChecksTestCase):
             ("failed", sub_id, "subagent"),
             (check["result"], check["record_id"], check["worker_kind"]),
         )
-        press = project_context.claude_check_press(self.config, str(self.path))
+        press = press_checks.claude_check_press(self.config, str(self.path))
         self.assertIn(sub_id, press.tails)
         self.assertNotIn(parent_id, press.tails)
         merge = heapq.merge
@@ -894,7 +901,7 @@ class ASubagentsWritesAreTheParents(SubagentChecksTestCase):
         sub.bash("touch src/new.py", "", is_error=False)
         self.returns(sub)
         self.save_all()
-        press = project_context.claude_check_press(self.config, str(self.path))
+        press = press_checks.claude_check_press(self.config, str(self.path))
         self.assertEqual({passed, mine}, set(press.tails))
         self.assertEqual(
             frozenset({(passed, "pytest"), (mine, "ruff check .")}), press.changed_after
@@ -915,7 +922,7 @@ class TheFrozenMomentReadsSubagentsToo(SubagentChecksTestCase):
     def freeze(self, seconds: int) -> list[dict[str, Any]]:
         self.save_all()
         until = (START + dt.timedelta(seconds=seconds)).timestamp()
-        facts, _press = project_context.frozen_claude_checks(
+        facts, _press = frozen_facts.frozen_claude_checks(
             self.config, str(self.path), SID, until=until
         )
         return facts
@@ -950,7 +957,7 @@ class SubagentTranscriptsShareOneBound(SubagentChecksTestCase):
         self.config = dataclasses.replace(
             self.config, turn_scan_max_bytes=self.path.stat().st_size + new_path.stat().st_size
         )
-        events, scan = project_context.claude_tool_reports(self.config, str(self.path), SHORT)
+        events, scan = claude_checks.claude_tool_reports(self.config, str(self.path), SHORT)
         self.assertEqual(["pytest"], [e["title"] for e in events if e["subject"] == "check"])
         self.assertEqual(1, scan["subagent_transcripts"])
         self.assertEqual(1, scan["subagent_transcripts_unread"])
@@ -1075,13 +1082,13 @@ class APassTheBoundCannotVouchForIsNotCurrent(SubagentChecksTestCase):
     def test_the_press_carries_the_same_withheld_pass(self) -> None:
         self.older_pass_with_the_parents_write_cut()
         self.save_all()
-        press = project_context.claude_check_press(self.config, str(self.path))
+        press = press_checks.claude_check_press(self.config, str(self.path))
         self.assertEqual(["pytest"], [title for _id, title in press.read_incomplete])
 
     def test_the_frozen_moment_withholds_it_too(self) -> None:
         self.older_pass_with_the_parents_write_cut()
         self.save_all()
-        facts, press = project_context.frozen_claude_checks(
+        facts, press = frozen_facts.frozen_claude_checks(
             self.config, str(self.path), SID, until=self.NOW
         )
         check = next(f for f in facts if f.get("subject") == "check")
@@ -1123,7 +1130,7 @@ class APassTheBoundCannotVouchForIsNotCurrent(SubagentChecksTestCase):
         self.config = dataclasses.replace(
             self.config, turn_scan_max_bytes=self.path.stat().st_size + new_path.stat().st_size
         )
-        events, scan = project_context.claude_tool_reports(self.config, str(self.path), SHORT)
+        events, scan = claude_checks.claude_tool_reports(self.config, str(self.path), SHORT)
         self.assertEqual(1, scan["subagent_transcripts_unread"])
         self.assertEqual(old_path.stat().st_mtime, scan["reads_from"])
         check = next(e for e in events if e["title"] == "pytest")
@@ -1151,7 +1158,7 @@ class APassTheBoundCannotVouchForIsNotCurrent(SubagentChecksTestCase):
             return real(config, path, budget, **kw)
 
         with mock.patch.object(runtime_io, "scan_reverse_lines", side_effect=grows_first):
-            events, scan = project_context.claude_tool_reports(self.config, str(self.path), SHORT)
+            events, scan = claude_checks.claude_tool_reports(self.config, str(self.path), SHORT)
         self.assertEqual(0, scan["written_paths"])
         self.assertIs(True, next(e for e in events if e["title"] == "pytest")["read_incomplete"])
 
@@ -1174,7 +1181,7 @@ class ATranscriptThatYieldsNothingWasNotRead(SubagentChecksTestCase):
             return real(path, **kw)
 
         with mock.patch.object(runtime_io, "_open_scan_binary", side_effect=refuse):
-            events, scan = project_context.claude_tool_reports(self.config, str(self.path), SHORT)
+            events, scan = claude_checks.claude_tool_reports(self.config, str(self.path), SHORT)
         self.assertEqual(
             (0, 1), (scan["subagent_transcripts"], scan["subagent_transcripts_unread"])
         )
@@ -1192,7 +1199,7 @@ class ATranscriptThatYieldsNothingWasNotRead(SubagentChecksTestCase):
         # sits below the newest line: nothing complete fits.
         self.config = dataclasses.replace(self.config, turn_scan_max_bytes=10_000)
         self.assertGreater(sub_path.stat().st_size, 10_000)
-        _events, scan = project_context.claude_tool_reports(self.config, str(self.path), SHORT)
+        _events, scan = claude_checks.claude_tool_reports(self.config, str(self.path), SHORT)
         self.assertEqual(
             (0, 1), (scan["subagent_transcripts"], scan["subagent_transcripts_unread"])
         )
@@ -1207,7 +1214,7 @@ class ATranscriptThatYieldsNothingWasNotRead(SubagentChecksTestCase):
             return real(path, **kw)
 
         with mock.patch.object(runtime_io, "_open_scan_binary", side_effect=refuse):
-            facts, _press = project_context.frozen_claude_checks(
+            facts, _press = frozen_facts.frozen_claude_checks(
                 self.config, str(self.path), SID, until=self.NOW
             )
         check = next(f for f in facts if f.get("subject") == "check")
@@ -1224,7 +1231,7 @@ class ALinkOutOfTheSessionDirectoryIsNotASubagent(SubagentChecksTestCase):
 
     def titles(self) -> list[str]:
         self.session.save(self.path)
-        events, _scan = project_context.claude_tool_reports(self.config, str(self.path), SHORT)
+        events, _scan = claude_checks.claude_tool_reports(self.config, str(self.path), SHORT)
         return [e["title"] for e in events if e["subject"] == "check"]
 
     def test_a_linked_subagents_directory_is_not_read(self) -> None:
@@ -1399,7 +1406,7 @@ class ATeammateIsAHelperWhoseRecordWasNotRead(SubagentChecksTestCase):
         passes = [e for e in events if e["subject"] == "check"]
         self.assertEqual(2, len(passes))
         self.assertTrue(all(e["read_incomplete"] for e in passes))
-        press = project_context.claude_check_press(self.config, str(self.path))
+        press = press_checks.claude_check_press(self.config, str(self.path))
         self.assertLessEqual(
             {e["record_id"] for e in passes}, {i for i, _ in press.read_incomplete}
         )
@@ -1451,7 +1458,7 @@ class ATeammateIsAHelperWhoseRecordWasNotRead(SubagentChecksTestCase):
         # the bounded tail, while its result and the passing check remain.
         cap = len(raw) - raw.index(result) + 1
         self.config = dataclasses.replace(self.config, turn_scan_max_bytes=cap)
-        events, scan = project_context.claude_tool_reports(self.config, str(self.path), SHORT)
+        events, scan = claude_checks.claude_tool_reports(self.config, str(self.path), SHORT)
         self.assertEqual(0, scan["subagent_transcripts_unread"])
         self.assertTrue(next(e for e in events if e["subject"] == "check")["read_incomplete"])
 
@@ -1467,14 +1474,14 @@ class ATeammateIsAHelperWhoseRecordWasNotRead(SubagentChecksTestCase):
         self.spawn(PANE, "reviewer")  # call 20 s, result 25 s
         self.save_all()
         until = (START + dt.timedelta(seconds=27)).timestamp()
-        facts, press = project_context.frozen_claude_checks(
+        facts, press = frozen_facts.frozen_claude_checks(
             self.config, str(self.path), SID, until=until
         )
         check = next(f for f in facts if f.get("subject") == "check")
         self.assertTrue(check["read_incomplete"])
         self.assertTrue(press.read_incomplete)
         before = (START + dt.timedelta(seconds=17)).timestamp()
-        facts, _press = project_context.frozen_claude_checks(
+        facts, _press = frozen_facts.frozen_claude_checks(
             self.config, str(self.path), SID, until=before
         )
         self.assertFalse(next(f for f in facts if f.get("subject") == "check")["read_incomplete"])

@@ -146,12 +146,12 @@ NO_TOKEN = "no token"  # noqa: S105 - a label for a blank reason, not a credenti
 
 
 def _runtime() -> tuple[Any, Any]:
-    """(config, project_context), imported late: `scripts` is a package to tests, a path to mypy."""
+    """(config, claude_checks), imported late: `scripts` is a package to tests, a path to mypy."""
     if _SKILL not in sys.path:
         sys.path.insert(0, _SKILL)
-    from compass_runtime import config, project_context  # noqa: PLC0415
+    from compass_runtime import claude_checks, config  # noqa: PLC0415
 
-    return config, project_context
+    return config, claude_checks
 
 
 def _shell() -> tuple[Any, Any, Any]:
@@ -163,7 +163,7 @@ def _shell() -> tuple[Any, Any, Any]:
 
 
 def _config() -> Any:
-    config_mod, _project_context = _runtime()
+    config_mod, _claude_checks = _runtime()
     return config_mod.build_runtime_config(
         environ=os.environ,
         platform_name=sys.platform,
@@ -317,9 +317,9 @@ def _count_heads(call: Any, heads: collections.Counter[str]) -> bool:
     return polls
 
 
-def _tally(path: str, cfg: Any, project_context: Any) -> dict[str, Any] | None:
+def _tally(path: str, cfg: Any, claude_checks: Any) -> dict[str, Any] | None:
     try:
-        tally = project_context._claude_tally(cfg, path)  # noqa: SLF001
+        tally = claude_checks._claude_tally(cfg, path)  # noqa: SLF001
     except Exception:  # noqa: BLE001 - one unreadable transcript must not stop the survey
         return None
     runs: collections.Counter[str] = collections.Counter()
@@ -341,7 +341,7 @@ def _tally(path: str, cfg: Any, project_context: Any) -> dict[str, Any] | None:
 
 def measure(paths: list[str]) -> dict[str, Any]:
     """The coverage figures over these transcripts. Counts and heads only."""
-    _config_mod, project_context = _runtime()
+    _config_mod, claude_checks = _runtime()
     cfg = _config()
     sessions: collections.Counter[str] = collections.Counter()
     runs: collections.Counter[str] = collections.Counter()
@@ -358,7 +358,7 @@ def measure(paths: list[str]) -> dict[str, Any]:
         if scanned.get("hook_rewrites"):
             sessions["with_rewriting_hook"] += 1
             hook_records += scanned["hook_rewrites"]
-        tallied = _tally(path, cfg, project_context)
+        tallied = _tally(path, cfg, claude_checks)
         if tallied is None:
             sessions["unreadable"] += 1
             continue

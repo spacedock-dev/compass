@@ -7,8 +7,7 @@ import stat
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
 
-from . import project_context as context
-from . import reading
+from . import message_events, reading, transcript_words
 from . import reading_source_stream as raw_source
 
 if TYPE_CHECKING:
@@ -31,7 +30,7 @@ def _current(parent: raw_source.FrozenParent, stamp: raw_source.Stamp | None) ->
 class Proof:
     result: dict[str, Any]
     # Retain and charge all proof indices/words until collection relinquishes them.
-    scratch: context._FinalWordRead | None = None
+    scratch: transcript_words._FinalWordRead | None = None
     stamp: raw_source.Stamp | None = None
 
     @property
@@ -96,21 +95,21 @@ def build(  # noqa: PLR0911 - explicit strict-bound and current-version refusals
         and fact.get("source_session") == {"harness": parent.harness, "sid": parent.sid}
         and fact.get(reading.COMPASS_TURN_FLAG) is not True
     ]
-    selected = context._final_word_rows(wanted)  # noqa: SLF001
-    if parent.harness not in context.AGENT_MESSAGE_HARNESSES or not selected:
+    selected = transcript_words._final_word_rows(wanted)  # noqa: SLF001
+    if parent.harness not in message_events.AGENT_MESSAGE_HARNESSES or not selected:
         return Proof({"outcome": "none"})
     if not _current(parent, stamp):
         return Proof({"outcome": "source-moved"})
-    if parent.end_offset > context.FINAL_WORDS_SCAN_MAX_BYTES:
+    if parent.end_offset > transcript_words.FINAL_WORDS_SCAN_MAX_BYTES:
         return Proof({"outcome": "scan-limit"}, stamp=stamp)
-    scratch = context._FinalWordRead(  # noqa: SLF001
+    scratch = transcript_words._FinalWordRead(  # noqa: SLF001
         selected,
         parent.harness,
         parent.sid,
-        context._final_source_sid(parent.path, parent.harness, parent.sid),  # noqa: SLF001
+        transcript_words._final_source_sid(parent.path, parent.harness, parent.sid),  # noqa: SLF001
     )
     try:
-        scratch = context._read_final_word_proof(  # noqa: SLF001
+        scratch = transcript_words._read_final_word_proof(  # noqa: SLF001
             config, scratch, _lines(rows, parent.end_offset, checkpoint)
         )
     except _IncompleteError:
@@ -122,6 +121,6 @@ def build(  # noqa: PLR0911 - explicit strict-bound and current-version refusals
         return Proof({"outcome": scratch.failure}, scratch, stamp)
     if scratch.scanned_bytes != parent.end_offset + 1:
         return Proof({"outcome": "unproven"}, scratch, stamp)
-    result = context._final_word_outcome(scratch)  # noqa: SLF001
+    result = transcript_words._final_word_outcome(scratch)  # noqa: SLF001
     checkpoint()
     return Proof(result, scratch, stamp)

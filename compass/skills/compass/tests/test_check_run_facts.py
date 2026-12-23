@@ -17,7 +17,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from compass_runtime import project_context, reading, tool_entries
+from compass_runtime import reading, semantic_facts, tool_entries
 
 from . import test_claude_checks
 from . import test_reading as base
@@ -66,7 +66,7 @@ class TheRecordSaysHowEachRunOfACheckRan(test_claude_checks.ClaudeChecksTestCase
     def test_the_runs_reach_the_published_fact(self) -> None:
         self.session.bash("node --test tests/game.test.js", COUNTS)
         event = self.only_check()
-        fact = project_context._semantic_fact_from_event(event, event["kind"], "tool_report", "")
+        fact = semantic_facts._semantic_fact_from_event(event, event["kind"], "tool_report", "")
         self.assertEqual(event["runs"], fact["runs"])
 
 

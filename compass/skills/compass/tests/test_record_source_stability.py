@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any
 from unittest import mock
 
-from compass_runtime import project_context, record_pages
+from compass_runtime import message_events, record_pages, semantic_facts, transcript_words
 from compass_runtime.state import build_runtime_state
 
 from .support import make_config
@@ -29,11 +29,11 @@ class RecordSourceStabilityTest(unittest.TestCase):
             "message": {"role": "user", "content": "Build the synthetic fixture."},
         }
         self.raw = json.dumps(self.row).encode() + b"\n"
-        event = project_context._instruction_event(self.config, self.row, "claude", "root")
+        event = message_events._instruction_event(self.config, self.row, "claude", "root")
         assert event is not None
-        self.fact_id = project_context._semantic_fact_from_event(
-            event, "steer", "user_message", ""
-        )["fact_id"]
+        self.fact_id = semantic_facts._semantic_fact_from_event(event, "steer", "user_message", "")[
+            "fact_id"
+        ]
 
     def read(self, reader: str) -> tuple[str, list[str]]:
         if reader == "page":
@@ -42,7 +42,7 @@ class RecordSourceStabilityTest(unittest.TestCase):
             )
             return page["state"], [entry["fact_id"] for entry in page["entries"]]
         coverage: dict[str, Any] = {}
-        facts = project_context.transcript_user_facts(
+        facts = transcript_words.transcript_user_facts(
             self.config,
             build_runtime_state(self.config, started=0),
             str(self.path),

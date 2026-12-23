@@ -19,7 +19,15 @@ from typing import Any, ClassVar, cast
 from unittest import mock
 
 from compass_runtime import copied_corrections as copies
-from compass_runtime import correction, project_context, reading, records
+from compass_runtime import (
+    correction,
+    message_events,
+    project_context,
+    reading,
+    records,
+    semantic_facts,
+    transcript_words,
+)
 
 from .test_claims_and_adopted_goal import SID, _agent, _person, _Producer
 from .test_claude_checks import SHORT, START
@@ -145,7 +153,7 @@ class WhatThePageIsShownIsTheCorrectionNotTheWrapperTest(_App):
         at = _paste(self.session, wrapped(OWN, before="Also:"))
         self.session.save(self.path)
         fact_row = next(f for f in self.user_facts() if float(f["at"]) == at)
-        opened = project_context.direction_text(
+        opened = transcript_words.direction_text(
             self.config, self.state, "claude", SHORT, str(fact_row["fact_id"])
         )
         self.assertIn(OWN, opened.text)
@@ -186,12 +194,12 @@ class AWrappedPastesFactIdIsTheOneItAlreadyHadTest(_App):
         the old one there would leave both standing and hide the move this guards.
         """
         with mock.patch.object(records, "strip_paste_wrapper", side_effect=lambda text: text):
-            event = project_context._instruction_event(
+            event = message_events._instruction_event(
                 self.config, self.session.rows[-1], "claude", SHORT
             )
         assert event is not None
         return str(
-            project_context._semantic_fact_from_event(event, "steer", "user_message", "")["fact_id"]
+            semantic_facts._semantic_fact_from_event(event, "steer", "user_message", "")["fact_id"]
         )
 
     def paste(self, text: str) -> float:
@@ -240,7 +248,7 @@ class AWrappedPastesFactIdIsTheOneItAlreadyHadTest(_App):
         )
         # The tag is in the context for the server's own use, and in nothing a page route sends.
         self.assertIn("pasted_content", json.dumps(context))
-        self.assertNotIn("pasted_content", json.dumps(project_context.for_page(context)))
+        self.assertNotIn("pasted_content", json.dumps(message_events.for_page(context)))
 
     def test_a_stored_departure_resting_on_the_wrapped_paste_keeps_it(self) -> None:
         self.paste(INLINE)

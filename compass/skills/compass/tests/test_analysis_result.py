@@ -31,6 +31,7 @@ from unittest.mock import patch
 
 from compass_runtime import (
     aggregate,
+    claude_checks,
     focused_context,
     footer_lines,
     history,
@@ -38,16 +39,17 @@ from compass_runtime import (
     levels,
     live_estimate,
     observer,
-    project_context,
     reading_evidence,
     reading_jobs,
     reading_route,
     row_progress,
+    semantic_facts,
     semantic_history,
     terminal_client,
     terminal_footer,
     terminal_intent,
     terminal_reading,
+    transcript_words,
 )
 from compass_runtime import annotations as annotation_store
 from compass_runtime import io as runtime_io
@@ -612,7 +614,7 @@ class _RowProgress(_Result):
                     self.config, self.state, "claude", sid, goal=GOAL, lines=[], now=through - 6
                 ),
             )
-            facts, _ = project_context.claude_tool_reports(self.config, str(path), sid)
+            facts, _ = claude_checks.claude_tool_reports(self.config, str(path), sid)
             (fact,) = facts
             reading = _reading(
                 {
@@ -621,7 +623,7 @@ class _RowProgress(_Result):
                         if on_track
                         else runtime_reading.RESULT_DEPARTURE,
                         "cites": [
-                            project_context._semantic_fact_from_event(
+                            semantic_facts._semantic_fact_from_event(
                                 fact, fact["kind"], "tool_report", ""
                             )["fact_id"]
                         ],
@@ -2405,7 +2407,7 @@ class TheRowGateReadsMetadataTest(_RowProgress):
             with (
                 patch.object(reading_evidence, "held", wraps=reading_evidence.held) as held,
                 patch.object(semantic_history, "mark_for", wraps=semantic_history.mark_for) as mark,
-                patch.object(project_context, "transcript_stamp", side_effect=boom),
+                patch.object(transcript_words, "transcript_stamp", side_effect=boom),
                 patch.object(observer, "resolve_transcript", side_effect=boom),
                 patch.object(builtins, "open", wraps=builtins.open) as opened,
             ):

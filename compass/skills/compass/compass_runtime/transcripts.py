@@ -823,12 +823,12 @@ def _codex_prompt_ref(
     record: dict[str, Any] | None,
     sid: str,
 ) -> dict[str, Any] | None:
-    from . import codex_holds, project_context  # noqa: PLC0415 - the parser reads transcripts
+    from . import codex_holds, transcript_words  # noqa: PLC0415 - the parser reads transcripts
 
     if record is None:
         return None
     if record.get("type") == "response_item":
-        fact = project_context._ordinary_word_fact(config, record, "codex", sid)  # noqa: SLF001
+        fact = transcript_words._ordinary_word_fact(config, record, "codex", sid)  # noqa: SLF001
     else:
         fact = _codex_mirror_source(config, state, path, record, sid)
     reference = codex_holds.fact_reference(fact, sid)
@@ -838,13 +838,13 @@ def _codex_prompt_ref(
 def _codex_mirror_source(
     config: RuntimeConfig, state: RuntimeState, path: str, record: dict[str, Any], sid: str
 ) -> dict[str, Any] | None:
-    from . import project_context, record_text  # noqa: PLC0415 - the parser reads transcripts
+    from . import record_text, transcript_words  # noqa: PLC0415 - the parser reads transcripts
 
     _, text, displayed_at = _codex_scan_record(record)
     if not displayed_at or not 0 < len(text) < records.EXTRACT_TEXT_CAP_CHARS:
         return None
     coverage: dict[str, Any] = {}
-    sources = project_context.transcript_user_facts(
+    sources = transcript_words.transcript_user_facts(
         config, state, path, "codex", sid, goal_choices=True, coverage=coverage
     )
     if coverage.get("state") != "ok" or coverage.get("bound") is not None:
@@ -1733,7 +1733,7 @@ def first_prompt_record(
     it came from and that record's length in bytes, or None.
 
     The record is never cached here: one line can be the whole 2 MiB scan. Only the Paseo
-    panel's first-message words ask (`project_context.first_prompt_words`), which keeps its
+    panel's first-message words ask (`transcript_words.first_prompt_words`), which keeps its
     bounded, masked result instead.
     """
     found = _scan_first_prompt(config, state, path, harness, sid, refs=True)

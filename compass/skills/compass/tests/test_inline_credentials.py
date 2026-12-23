@@ -13,9 +13,10 @@ from typing import Any
 
 from compass_runtime import (
     claude_data,
-    project_context,
+    message_events,
     reading,
     record_text,
+    semantic_facts,
     semantic_history,
     transcripts,
 )
@@ -106,7 +107,7 @@ class InlineCredentialsStayMasked(unittest.TestCase):
         self.assertNotIn(KEY, re.sub(r"\s|<[^>]*>", "", value))
 
     def event(self, text: str) -> dict[str, Any]:
-        event = project_context._instruction_event(
+        event = message_events._instruction_event(
             self.config,
             {
                 "type": "user",
@@ -189,7 +190,7 @@ class InlineCredentialsStayMasked(unittest.TestCase):
                 ):
                     self.assertTrue(shown.startswith(opening))
                 self.assertTrue(rows.redact_secrets(text).endswith(" Done."))
-        event = project_context._agent_message_event(
+        event = message_events._agent_message_event(
             self.config,
             {
                 "type": "assistant",
@@ -206,7 +207,7 @@ class InlineCredentialsStayMasked(unittest.TestCase):
         )
         assert event is not None
         self.assertTrue(event[record_text.AGENT_WORDS_FIELD].startswith(opening))
-        page = project_context.for_page({"events": [event]})["events"][0]
+        page = message_events.for_page({"events": [event]})["events"][0]
         self.assertNotIn(record_text.AGENT_WORDS_FIELD, page)
         self.assertTrue(page["title"].startswith(opening))
 
@@ -290,10 +291,10 @@ class InlineCredentialsStayMasked(unittest.TestCase):
                     event = self.event(command(words) if wrapped else words)
                     self.assert_masked(event["title"])
                     self.assert_masked(event["reader_words"])
-                    fact = project_context._semantic_fact_from_event(
+                    fact = semantic_facts._semantic_fact_from_event(
                         event, "steer", "user_message", ""
                     )
-                    page = project_context.for_page(
+                    page = message_events.for_page(
                         {"events": [event], "semantic": {"facts": [fact]}}
                     )
                     self.assert_masked(json.dumps(page, ensure_ascii=False))
@@ -332,7 +333,7 @@ class InlineCredentialsStayMasked(unittest.TestCase):
                 event = self.event(raw)
                 self.assert_masked(event["title"])
                 self.assert_masked(event["reader_words"])
-                fact = project_context._semantic_fact_from_event(event, "steer", "user_message", "")
+                fact = semantic_facts._semantic_fact_from_event(event, "steer", "user_message", "")
                 ledger = reading.build_ledger([fact], "claude", "owned-session")
                 prompt, selection = reading.build_prompt(
                     ledger, goal="Rotate credentials", max_bytes=16384
