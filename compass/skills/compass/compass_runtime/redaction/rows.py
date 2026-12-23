@@ -303,9 +303,10 @@ _CLIPPED_PIECE = re.compile(
     r"(?:(?=[^\W_]*[a-z])(?=[^\W_]*[A-Z])[a-zA-Z]+[0-9]+[a-zA-Z]|[a-zA-Z]+[0-9]+[a-zA-Z]+[0-9])"
 )
 # The end of a cue still says what follows. One cue of each kind is enough.
+# `x-api-key` is only a cue before a colon, so `api_key` is needed for an equals sign.
 _CLIPPED_NAME = re.compile(r"""\s*+["'\x60]?([\w-]*+)["'\x60]?\s*+([:=])[\s"'\x60]*+""")
 _CLIPPED_CUES = (
-    ("password", "passwd", "passphrase", "token", "secret", "x-api-key"),
+    ("password", "passwd", "passphrase", "token", "secret", "api_key", "x-api-key"),
     ("cookie", "cookie: sid", "cookie: session"),
     ("authorization",),
 )

@@ -2783,6 +2783,7 @@ class RedactedHistoryTest(HistoryStoreTestCase):
             (
                 "pass" + "word=",
                 "api_key: ",
+                "api_" + "key=",
                 "X-API-Key: ",
                 "X-API-Key:\r\n ",
                 "Cookie: id=",
