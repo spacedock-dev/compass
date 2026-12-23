@@ -1574,7 +1574,7 @@ of the recorded card and skip its text and buttons; each asserts the page's own 
 the Drift stories hold the states. The activity panel labels an agent message "said" beside its speaker
 (`WorkListView.test.tsx`), so the new-work state skips the panel and asserts its count line. With annotations
 off the server still publishes the session's observed record (only the analysis levels are gated in
-`http_api.py`), so the page reads it: a read record with no entry naming the session, where the retired page
+`focused_context.py`), so the page reads it: a read record with no entry naming the session, where the retired page
 said the record had not been read. That sentence and the meta line's entry count are restated for that state
 alone, and the step asserts the page's sentence.
 

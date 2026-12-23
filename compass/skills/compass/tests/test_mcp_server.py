@@ -24,7 +24,7 @@ from unittest import mock
 
 import mcp_server
 import notify_hook
-from compass_runtime import http_api, loopback_transport
+from compass_runtime import http_asks, loopback_transport
 from compass_runtime.config import build_runtime_config
 
 _LOGGED: list[str] = []
@@ -181,7 +181,7 @@ def _config() -> Any:
 
 @dataclasses.dataclass(frozen=True)
 class _Echo:
-    """Register as the real route does: `http_api.ask_text` on the body, then
+    """Register as the real route does: `http_asks.ask_text` on the body, then
     the id with the card's question and options, or a 400 if it refuses.
 
     Calling the route's own normaliser rather than restating it is the point: a
@@ -263,7 +263,7 @@ class _FakeDashboard:
         if answer is None:
             return None
         if isinstance(answer, _Echo):
-            text = http_api.ask_text(sent, _config())
+            text = http_asks.ask_text(sent, _config())
             if text is None:
                 return 400, b""
             card = {"question": text.question, "options": list(text.options)}

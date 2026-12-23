@@ -650,7 +650,7 @@ export const JOB = {
 };
 
 /* The analysis level the server derives from the stored reading and publishes beside it
-   (`http_api._analysis_levels`): it is the level the card draws over a result. */
+   (`focused_reading.analysis_levels`): it is the level the card draws over a result. */
 export const analysisRow = (harness: Harness, level = 'high') => ({
   harness,
   sid: 's1',

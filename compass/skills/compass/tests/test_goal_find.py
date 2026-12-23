@@ -32,6 +32,7 @@ from compass_runtime import (
     goal_find,
     harness_registry,
     http_api,
+    http_goal_find,
     lane_permission,
     live_monitor,
     message_events,
@@ -2172,8 +2173,8 @@ class FindGoalRouteTest(unittest.TestCase):
         send = http_api._RequestHandler._send
 
         def spy(handler: Any, *args: Any, **kwargs: Any) -> None:
-            with http_api._GOAL_FINDING_LOCK:
-                held_at_send.append(len(http_api._GOAL_FINDING))
+            with http_goal_find._GOAL_FINDING_LOCK:
+                held_at_send.append(len(http_goal_find._GOAL_FINDING))
             send(handler, *args, **kwargs)
 
         config, state = self._runtime()

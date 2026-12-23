@@ -26,6 +26,7 @@ from compass_runtime import (
     diagnostics,
     entry,
     http_api,
+    http_server,
     lifecycle,
     notifications,
     terminal_client,
@@ -1880,8 +1881,8 @@ class OperatingSystemExpectationTest(unittest.TestCase):
     def test_port_sharing_policy_per_platform(self) -> None:
         # POSIX: SO_REUSEADDR only bypasses TIME_WAIT, so restarts work.
         # Windows: it lets another process bind an already-bound port.
-        self.assertTrue(http_api.reuse_address_allowed("posix"))
-        self.assertFalse(http_api.reuse_address_allowed("nt"))
+        self.assertTrue(http_server.reuse_address_allowed("posix"))
+        self.assertFalse(http_server.reuse_address_allowed("nt"))
 
     def test_the_listener_takes_its_reuse_policy_from_the_config(self) -> None:
         # The helper above is pure, but the server has to actually ask it with

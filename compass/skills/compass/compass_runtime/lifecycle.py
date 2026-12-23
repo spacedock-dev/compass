@@ -27,6 +27,7 @@ from compass_runtime import config as runtime_config
 from compass_runtime import (
     daemon_log,
     http_api,
+    http_server,
     reading_jobs,
     reading_long_recovery,
     summary_jobs,
@@ -610,7 +611,7 @@ def port_released(config: RuntimeConfig, port: int) -> bool:
     windows = config.os_name == "nt"
     try:
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
-            if http_api.reuse_address_allowed(config.os_name):
+            if http_server.reuse_address_allowed(config.os_name):
                 sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
             # Windows-only, and the same option CompassHTTPServer.server_bind
             # sets. Without it the probe is more permissive than the listener it
@@ -618,7 +619,7 @@ def port_released(config: RuntimeConfig, port: int) -> bool:
             # admits a plain bind but not an exclusive one, so the probe would
             # report a port released that the real listener cannot take.
             exclusive = getattr(socket, "SO_EXCLUSIVEADDRUSE", None)
-            if exclusive is not None and not http_api.reuse_address_allowed(config.os_name):
+            if exclusive is not None and not http_server.reuse_address_allowed(config.os_name):
                 sock.setsockopt(socket.SOL_SOCKET, exclusive, 1)
             sock.bind(("127.0.0.1", port))
     except OSError as exc:

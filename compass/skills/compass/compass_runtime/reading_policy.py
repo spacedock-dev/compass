@@ -798,14 +798,14 @@ def _change_permissions(
             # earlier wider Allow that still covers this destination.
             version = max(content, previous[0])
         # An Allow clears the global off switch and grants the provider it names, the
-        # unasked lane included. No reader press writes one (`http_api._reading_permission`
+        # unasked lane included. No reader press writes one (`http_readings._reading_permission`
         # reads the stored answer only); Resume model calls clears the pause alone.
         if operation == "allow":
             _clear_off(db)
         _write(db, provider, True)
         allowed[provider] = True
         # Bound to the destination the Allow's disclosure named, which
-        # the press has checked is today's (`http_api._reading_route`).
+        # the press has checked is today's (`http_readings._reading_route`).
         db.execute("INSERT OR REPLACE INTO permission_destination VALUES (?, ?)", (provider, where))
         db.execute(
             "INSERT OR REPLACE INTO permission_disclosure VALUES (?, ?, ?)",

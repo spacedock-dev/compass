@@ -39,7 +39,13 @@ from compass_runtime.config import COMPASS_HOME_ENV, STORE_ENV_VARS
 from compass_runtime.redaction import patterns
 from compass_runtime.redaction import rows as redaction_rows
 
-from .support import SERVER_PATH, make_config, make_server, serve_until_closed
+from .support import (
+    SERVER_PATH,
+    handler_sources,
+    make_config,
+    make_server,
+    serve_until_closed,
+)
 from .support import os_name as support_os_name
 
 if TYPE_CHECKING:
@@ -1042,12 +1048,13 @@ class ForgetIsACommandAndNotARouteTest(HistoryStoreTestCase):
     def test_no_get_route_serves_the_history_file(self) -> None:
         from pathlib import Path  # noqa: PLC0415
 
-        from compass_runtime import focused_context, http_api  # noqa: PLC0415
+        from compass_runtime import focused_context  # noqa: PLC0415
 
-        # The server, and the file that assembles what its focused route answers with.
-        for module in (http_api, focused_context):
-            with self.subTest(module=module.__name__):
-                source = Path(str(module.__file__)).read_text(encoding="utf-8")
+        # Every file the request handler is made of, and the one that assembles what its focused
+        # route answers with.
+        assembly = Path(str(focused_context.__file__)).read_text(encoding="utf-8")
+        for name, source in {**handler_sources(), "focused_context.py": assembly}.items():
+            with self.subTest(file=name):
                 self.assertNotIn(history.STORE_FILENAME, source)
                 self.assertNotIn("/api/history", source)
 

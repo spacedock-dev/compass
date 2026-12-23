@@ -764,7 +764,7 @@ def warm_bench_rows(server: Any, collection: dict[str, Any], count: int) -> None
 
 def measure_row_progress(app: Any, *, mode: str, repeat: int, during: bool) -> dict[str, Any]:
     """A fresh collect_json per sample, excluding fixture setup, decode and wait time."""
-    from compass_runtime import http_api  # noqa: PLC0415
+    from compass_runtime import http_api, http_server  # noqa: PLC0415
 
     if repeat < 1:
         raise ValueError("repeat must be at least 1")
@@ -790,7 +790,7 @@ def measure_row_progress(app: Any, *, mode: str, repeat: int, during: bool) -> d
             if during and has_warmer:
                 worker = threading.Thread(
                     target=server._warm_row_progress_pass,  # noqa: SLF001 - time the actual server pass
-                    args=(initial, rows[: http_api.ROW_PROGRESS_PASS_ROWS]),
+                    args=(initial, rows[: http_server.ROW_PROGRESS_PASS_ROWS]),
                 )
                 worker.start()
             try:

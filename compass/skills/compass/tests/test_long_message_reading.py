@@ -10,7 +10,7 @@ import unittest
 from pathlib import Path
 
 from compass_runtime import (
-    http_api,
+    http_press,
     message_events,
     reading_ledger,
     reading_policy,
@@ -463,7 +463,7 @@ class RequestedMessageTextTest(SummaryMessageTextTest):
                     {"codex": "OpenAI"},
                     {"codex": "OpenAI"},
                     {"codex": (previous, "OpenAI")},
-                    content=http_api._press_content(harness),
+                    content=http_press._press_content(harness),
                 )
                 self.assertFalse(covered["codex"])
 

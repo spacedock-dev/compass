@@ -18,7 +18,7 @@ from compass_runtime import (
     correction,
     focused_context,
     focused_reading,
-    http_api,
+    http_intent,
     levels,
     live_estimate,
     message_events,
@@ -385,7 +385,7 @@ class TheCurrentPageReceivesOnlyVerifiedRequestAges(unittest.TestCase):
                     "lines": {"line_1": {"at": REQUEST_AT, "source_id": "request-1"}},
                 }
             ],
-            http_api._line_requests(entry, [_request()], PARENT),
+            focused_reading.line_requests(entry, [_request()], PARENT),
         )
         for facts in (
             [],
@@ -393,7 +393,7 @@ class TheCurrentPageReceivesOnlyVerifiedRequestAges(unittest.TestCase):
             [_request(source_session={**PARENT, "sid": "other"})],
         ):
             with self.subTest(facts=facts):
-                self.assertEqual([], http_api._line_requests(entry, facts, PARENT))
+                self.assertEqual([], focused_reading.line_requests(entry, facts, PARENT))
 
     def test_analysis_does_not_raise_medium_from_a_before_request_agent_message(self) -> None:
         fact = {
@@ -561,12 +561,12 @@ class SourceContinuityIncludesWordsOutsideTheVisibleClip(unittest.TestCase):
                     wraps=record_pages.scan_source,
                 ) as reads,
             ):
-                verified = http_api._request_sources(app, PARENT, listed, entry)
-                self.assertTrue(http_api._line_requests(entry, verified, PARENT))
+                verified = http_intent._request_sources(app, PARENT, listed, entry)
+                self.assertTrue(focused_reading.line_requests(entry, verified, PARENT))
                 self.assertEqual(0, reads.call_count)
                 path.write_bytes(self._short_raw("B"))
-                changed = http_api._request_sources(app, PARENT, listed, entry)
-                self.assertEqual([], http_api._line_requests(entry, changed, PARENT))
+                changed = http_intent._request_sources(app, PARENT, listed, entry)
+                self.assertEqual([], focused_reading.line_requests(entry, changed, PARENT))
                 self.assertEqual(1, reads.call_count)
 
     def test_page_publication_and_analysis_share_the_same_verified_source(self) -> None:
@@ -657,8 +657,8 @@ class SourceContinuityIncludesWordsOutsideTheVisibleClip(unittest.TestCase):
                     },
                 )
             )
-            self.assertEqual([], http_api._line_requests(entry, sources, row))
-            historical = http_api._analysis_levels(
+            self.assertEqual([], focused_reading.line_requests(entry, sources, row))
+            historical = focused_reading.analysis_levels(
                 app, context, row, entry, saved_at, request_sources=sources
             )
             self.assertEqual(levels.MEDIUM, historical[0]["level"])

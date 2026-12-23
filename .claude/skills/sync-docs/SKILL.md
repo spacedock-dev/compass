@@ -246,6 +246,7 @@ R=compass/skills/compass/compass_runtime/state.py
 W=compass/skills/compass/compass_runtime/web
 G=compass/skills/compass/compass_runtime/diagnostics.py
 H=compass/skills/compass/compass_runtime/http_api.py
+HS=compass/skills/compass/compass_runtime/http_server.py
 L=compass/skills/compass/compass_runtime/lifecycle.py
 DS=compass/skills/compass/compass_runtime/daemon_start.py
 I=compass/skills/compass/compass_runtime/cli.py
@@ -278,7 +279,9 @@ for method, routes in found.items():
     for route in sorted(routes):
         print("   ", route)
 ROUTES
-grep -nE '^(class CompassHTTPServer|class _RequestHandler)|^def (normalize_host|reuse_address_allowed|bind_error_message)' "$H"
+grep -nE '^(class CompassHTTPServer|class _RequestHandler|class BoardServer)|^def (normalize_host|reuse_address_allowed|bind_error_message)' "$H" "$HS"
+# The route groups the handler inherits, one file each. The dispatch above names their methods.
+grep -nE '^class [A-Za-z]+Routes' compass/skills/compass/compass_runtime/http_*.py
 # CLI flags and their defaults. These live in cli.build_parser now, not in the
 # launcher: `server.py` is seven lines and greps of it silently find nothing.
 grep -E -A4 'add_argument\(' "$I" | grep -E '"--|default='

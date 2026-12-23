@@ -166,7 +166,7 @@ BACKEND = (
 # Reviewed 2026-11-06 from a grep of the runtime, launchers and scripts for sys.platform, os.name,
 # kqueue, waitid, osascript, darwin, signals and process groups, and from the macOS-only failures
 # on record. Left out on purpose: `os.name` and `win32` branches (no CI runner takes them), and
-# modules that take the platform as an argument (`config.platform_name` in http_api, aggregate,
+# modules that take the platform as an argument (`config.platform_name` in http_asks, aggregate,
 # quota and observation; `platform.system()` defaults in claude_settings and reading_route), whose
 # tests pass "darwin" explicitly on Linux ([D-4](docs/design-cross-platform.md#d-4)). The nightly
 # run catches what this list misses.

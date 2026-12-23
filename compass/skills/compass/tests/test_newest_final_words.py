@@ -22,6 +22,7 @@ from unittest import mock
 from compass_runtime import (
     focused_context,
     http_api,
+    http_press,
     message_events,
     observer,
     reading,
@@ -1193,7 +1194,7 @@ class TheDisclosureNamesTheWholeFinalReply(unittest.TestCase):
     def test_wider_message_consent_renews_and_unasked_reads_stay_at_one(self) -> None:
         self.assertEqual(6, reading_policy.CONTENT_VERSION)
         self.assertEqual(1, reading_policy.WORDS_CONTENT_VERSION)
-        self.assertEqual(reading_policy.CONTENT_VERSION, http_api._press_content("claude"))
+        self.assertEqual(reading_policy.CONTENT_VERSION, http_press._press_content("claude"))
 
     def test_the_claude_route_says_the_newest_final_reply_goes_whole(self) -> None:
         text = " ".join(reading_route._base_parts("claude", harness="claude"))

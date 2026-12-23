@@ -21,6 +21,7 @@ from unittest import mock
 from compass_runtime import (
     focused_context,
     http_api,
+    http_model_lanes,
     observer,
     reading_long_preview,
     reading_route,
@@ -846,7 +847,10 @@ class MonitorRouteTest(TypedPressCase):
             mock.patch.object(observer, "resolve_transcript", return_value=str(self.path)),
             mock.patch.object(focused_context, "_live_leases"),
             mock.patch.object(
-                http_api, "_lease_answer", return_value={"ok": accepted}, side_effect=failure
+                http_model_lanes,
+                "_lease_answer",
+                return_value={"ok": accepted},
+                side_effect=failure,
             ) as start,
         ):
             handler._live_monitor()

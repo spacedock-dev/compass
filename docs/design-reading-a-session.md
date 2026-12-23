@@ -9621,7 +9621,7 @@ Everything the 2026-10-04 amendment says unfinished work does not excuse stands:
   session.
 
 What it cannot see. The in-flight half is Claude Code's alone: the press passes `produce` the lookup
-only for a Claude Code row with a transcript (`http_api`), and every other harness is held by the recorded
+only for a Claude Code row with a transcript (`http_press`), and every other harness is held by the recorded
 half. Extending it was not done: each harness records an unanswered call differently or not at all, and a
 lookup that reads one wrongly would excuse a real departure. A call in flight is read from the tail of the transcript the press reads, so a
 call older than that tail, or one a subagent runs in a transcript of its own, is not seen; the

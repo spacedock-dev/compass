@@ -1349,6 +1349,8 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.plan",
             "compass_runtime.history",
             "compass_runtime.http_api",
+            # The sentence a failed bind prints.
+            "compass_runtime.http_server",
             "compass_runtime.interaction_prototype",
             "compass_runtime.io",
             "compass_runtime.lifecycle",
@@ -2382,103 +2384,167 @@ class RuntimeImportGraphTest(unittest.TestCase):
             # Per-application focused views use the state owner's bounded cache insertion.
             "compass_runtime.state",
         },
-        # `observation` is here for typing only: the server carries the
-        # coordinator so `serve` can start it, and the ingress route reaches it
-        # through that attribute rather than through a module global. `events`
-        # arrived with that route, which reads the registered-harness set to
+        # Admission, framing and dispatch. It imports every route group and no group imports it.
+        # `events` arrived with the ingress route, which reads the registered-harness set to
         # decide whether `/api/events/<harness>` exists at all.
-        # `asks` and the text bound (`rows.safe_text`) arrived together with the ask
-        # lane, and for one reason: `asks` imports nothing, so it cannot bound the
-        # untrusted question and option text it stores. The register route builds
-        # the `PendingAsk` and is therefore the one place that bounding can happen.
         "compass_runtime.http_api": {
-            # Session lookup shares one rollout scan with the board it reads.
-            "compass_runtime.collectors",
-            "compass_runtime.paseo",
-            "compass_runtime.context_windows",
-            "compass_runtime.codex_goal_sources",
-            "compass_runtime.codex_holds",
-            "compass_runtime.plan.publish",
-            "compass_runtime.reading_evidence",
-            "compass_runtime.reading_goal_proof",
-            # One derivation keeps the page and the Sessions progress memo in agreement.
-            "compass_runtime.row_progress",
-            "compass_runtime.board_explanations",
-            # The record of row-progress attempts uses the state owner's bounded insertion.
-            "compass_runtime.state",
-            # Single-row lookup shares the terminal native-id predicate, a stdlib-only leaf.
-            "compass_runtime.terminal_sessions",
-            "compass_runtime.reading_long_admission",
-            "compass_runtime.reading_long_coordinator",
-            # Read-only history and explicit, attributed terminal marker discard.
-            "compass_runtime.reading_long_history",
-            "compass_runtime.reading_long_markers",
-            "compass_runtime.reading_long_recovery",
-            "compass_runtime.reading_long_preview",
-            "compass_runtime.analyze_capacity",
-            # A press after a reported context limit is sized from the stored closed record.
-            "compass_runtime.analyze_diagnostics",
             "compass_runtime.config",
-            # Deterministic grouping belongs only to the focused context answer.
-            "compass_runtime.session_outline",
-            # Stored summaries on the focused answer, and `POST /api/summary/delete`.
-            "compass_runtime.summary_store",
-            # Summary consent, start, cancel and delete routes, and the job on the focused answer.
-            "compass_runtime.summary_jobs",
-            "compass_runtime.settings",
-            # Each message's fixed number on the record pages and the focused context (DRC-4897).
-            "compass_runtime.entry_numbers",
-            "compass_runtime.record_pages",
-            # `POST /api/goal/find`: the reader's prompts read for a goal on a press.
-            "compass_runtime.goal_find",
-            # Find goal checks for a pause under the supervised runner's spawn lock.
-            "compass_runtime.supervise",
-            # Pause model calls and an Analyze press cancel a Live monitor check in flight.
-            "compass_runtime.live_monitor",
-            # `POST /api/live-monitor`, and the lease published on the focused context.
-            "compass_runtime.live_lease",
+            "compass_runtime.events",
             # The immutable admitted identity selects stricter dev authority.
             "compass_runtime.frontend_dev",
+            "compass_runtime.http_asks",
+            "compass_runtime.http_board",
+            "compass_runtime.http_goal_find",
+            "compass_runtime.http_intent",
+            "compass_runtime.http_model_lanes",
+            "compass_runtime.http_press",
+            "compass_runtime.http_readings",
+            "compass_runtime.http_server",
+            "compass_runtime.http_settings",
+            "compass_runtime.interaction_prototype",
+        },
+        # The listening server and what a route group may use of a request. `observation` is here for
+        # typing only: the server carries the coordinator so `serve` can start it, and the ingress
+        # route reaches it through that attribute rather than through a module global. `codex_holds`,
+        # `paseo`, `reading_policy` and `reading_route` type the declared steps and nothing else.
+        "compass_runtime.http_server": {
+            "compass_runtime.aggregate",
+            "compass_runtime.annotations",
+            "compass_runtime.codex_holds",
+            "compass_runtime.config",
+            "compass_runtime.focused_context",
+            "compass_runtime.focused_reading",
+            "compass_runtime.interaction_prototype",
+            "compass_runtime.io",
+            "compass_runtime.live_lease",
+            "compass_runtime.observation",
+            "compass_runtime.paseo",
+            "compass_runtime.project_context",
+            "compass_runtime.reading_evidence",
             "compass_runtime.reading_policy",
+            "compass_runtime.reading_route",
+            # One derivation keeps the page and the Sessions progress memo in agreement.
+            "compass_runtime.row_progress",
+            # The record of row-progress attempts uses the state owner's bounded insertion.
+            "compass_runtime.state",
+        },
+        "compass_runtime.http_board": {
+            "compass_runtime.annotations",
+            "compass_runtime.board_explanations",
+            "compass_runtime.codex_holds",
+            # Session lookup shares one rollout scan with the board it reads.
+            "compass_runtime.collectors",
+            "compass_runtime.dismissals",
+            # Each message's fixed number on the record pages and the focused context (DRC-4897).
+            "compass_runtime.entry_numbers",
+            # The focused answer and its lease.
+            "compass_runtime.focused_context",
+            "compass_runtime.http_server",
+            "compass_runtime.observer",
+            "compass_runtime.paseo",
+            "compass_runtime.plan.publish",
+            "compass_runtime.project_context",
+            "compass_runtime.reading",
+            "compass_runtime.reading_policy",
+            "compass_runtime.record_pages",
+            "compass_runtime.row_progress",
+            # Deterministic grouping belongs only to the focused context answer.
+            "compass_runtime.session_outline",
+            "compass_runtime.snapshot",
+            "compass_runtime.stream",
+            "compass_runtime.summary_jobs",
+            # Stored summaries, and the summary job, on the focused answer.
+            "compass_runtime.summary_store",
+            # Single-row lookup shares the terminal native-id predicate, a stdlib-only leaf.
+            "compass_runtime.terminal_sessions",
+        },
+        "compass_runtime.http_intent": {
+            "compass_runtime.aggregate",
+            "compass_runtime.annotations",
+            "compass_runtime.board_explanations",
+            "compass_runtime.codex_goal_sources",
+            "compass_runtime.codex_holds",
+            "compass_runtime.collectors",
+            "compass_runtime.config",
             # `POST /api/correction/copied`, and the `copied` mark on facts (DRC-4678).
             "compass_runtime.copied_corrections",
             # `POST /api/correction`, Steer back's correction (DRC-4681).
             "compass_runtime.correction",
-            # Shared record paging and stored-reading evidence for focused and board reads.
-            "compass_runtime.focused_reading",
-            # Resolves the one provider a press may reach (DRC-4650).
-            "compass_runtime.reading_route",
-            "compass_runtime.tripwires",
-            # A drift press from inside a session needs the person's typed command (owner,
-            # 2026-11-06).
-            "compass_runtime.typed_press",
-            "compass_runtime.annotations",
-            "compass_runtime.aggregate",
-            "compass_runtime.asks",
             # The Intent log's route serves sessions that have left the board,
             # so it reads the departure store directly rather than through the
             # payload. `departures` is a leaf, so this stays inward.
             "compass_runtime.departures",
             "compass_runtime.dismissals",
-            "compass_runtime.events",
-            "compass_runtime.interaction_prototype",
-            "compass_runtime.io",
-            "compass_runtime.notifications",
-            "compass_runtime.observation",
+            "compass_runtime.focused_context",
+            # Stored-reading evidence for the direction and correction routes.
+            "compass_runtime.focused_reading",
+            "compass_runtime.goal_find",
+            "compass_runtime.http_server",
+            "compass_runtime.observer",
+            "compass_runtime.paseo",
+            "compass_runtime.project_context",
+            "compass_runtime.reading",
+            "compass_runtime.reading_goal_proof",
+            "compass_runtime.reading_long_coordinator",
+            "compass_runtime.reading_route",
+            "compass_runtime.records",
+            "compass_runtime.summary_jobs",
+        },
+        "compass_runtime.http_readings": {
+            "compass_runtime.annotations",
+            "compass_runtime.ci_read",
+            "compass_runtime.http_server",
+            "compass_runtime.live_lease",
+            # Pause model calls cancels a Live monitor check in flight.
+            "compass_runtime.live_monitor",
+            "compass_runtime.reading",
+            "compass_runtime.reading_jobs",
+            "compass_runtime.reading_long_coordinator",
+            # Read-only history and explicit, attributed terminal marker discard.
+            "compass_runtime.reading_long_history",
+            "compass_runtime.reading_long_markers",
+            "compass_runtime.reading_long_preview",
+            "compass_runtime.reading_long_recovery",
+            "compass_runtime.reading_policy",
+            # Resolves the one provider a press may reach (DRC-4650).
+            "compass_runtime.reading_route",
+            "compass_runtime.snapshot",
+            "compass_runtime.summary_jobs",
+            "compass_runtime.supervise",
+        },
+        "compass_runtime.http_press": {
+            "compass_runtime.analyze_capacity",
+            # A press after a reported context limit is sized from the stored closed record.
+            "compass_runtime.analyze_diagnostics",
+            "compass_runtime.annotations",
+            "compass_runtime.board_explanations",
+            "compass_runtime.ci_read",
+            "compass_runtime.codex_reading",
+            "compass_runtime.focused_context",
+            # The reason an older page draws as "reload".
+            "compass_runtime.http_readings",
+            "compass_runtime.http_server",
+            # An Analyze press cancels a Live monitor check in flight.
+            "compass_runtime.live_monitor",
             "compass_runtime.observer",
             "compass_runtime.project_context",
-            "compass_runtime.quota",
             "compass_runtime.reading",
+            "compass_runtime.reading_evidence",
             # A press starts a reading job and answers with it (DRC-4686).
             "compass_runtime.reading_jobs",
-            "compass_runtime.records",
-            "compass_runtime.snapshot",
-            "compass_runtime.stream",
-            "compass_runtime.ci_read",
-            # The focused answer, its lease and the facts a press reads.
-            "compass_runtime.focused_context",
-            "compass_runtime.codex_reading",
+            "compass_runtime.reading_long_admission",
+            "compass_runtime.reading_long_coordinator",
+            "compass_runtime.reading_policy",
+            "compass_runtime.reading_route",
             "compass_runtime.redaction",
+            "compass_runtime.settings",
+            "compass_runtime.supervise",
+            # A drift press from inside a session needs the person's typed command (owner,
+            # 2026-11-06).
+            "compass_runtime.typed_press",
+        },
+        "compass_runtime.http_model_lanes": {
+            "compass_runtime.annotations",
             # The Intent draft the terminal monitor's goal starts from.
             "compass_runtime.drift_evidence",
             "compass_runtime.claude_checks",
@@ -2495,6 +2561,61 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.harness_prompts",
             "compass_runtime.guarded_model",
             "compass_runtime.lane_permission",
+            "compass_runtime.focused_context",
+            "compass_runtime.http_server",
+            # `POST /api/live-monitor`.
+            "compass_runtime.live_lease",
+            "compass_runtime.live_monitor",
+            "compass_runtime.observer",
+            "compass_runtime.reading_policy",
+            "compass_runtime.records",
+            # Summary consent, start, cancel and delete routes.
+            "compass_runtime.summary_jobs",
+            "compass_runtime.summary_store",
+            "compass_runtime.terminal_sessions",
+            # A terminal monitor started from inside a session needs the person's typed command.
+            "compass_runtime.typed_press",
+        },
+        "compass_runtime.http_goal_find": {
+            "compass_runtime.annotations",
+            "compass_runtime.codex_holds",
+            "compass_runtime.entry_numbers",
+            "compass_runtime.focused_context",
+            # `POST /api/goal/find`: the reader's prompts read for a goal on a press.
+            "compass_runtime.goal_find",
+            "compass_runtime.http_server",
+            "compass_runtime.observer",
+            "compass_runtime.reading",
+            "compass_runtime.reading_policy",
+            "compass_runtime.reading_route",
+            # Find goal checks for a pause under the supervised runner's spawn lock.
+            "compass_runtime.supervise",
+        },
+        # `asks` and the text bound (`rows.safe_text`) arrived together with the ask
+        # lane, and for one reason: `asks` imports nothing, so it cannot bound the
+        # untrusted question and option text it stores. The register route builds
+        # the `PendingAsk` and is therefore the one place that bounding can happen.
+        "compass_runtime.http_asks": {
+            "compass_runtime.asks",
+            "compass_runtime.config",
+            "compass_runtime.events",
+            "compass_runtime.http_server",
+            "compass_runtime.notifications",
+            "compass_runtime.records",
+            "compass_runtime.redaction",
+        },
+        "compass_runtime.http_settings": {
+            "compass_runtime.analyze_capacity",
+            "compass_runtime.config",
+            "compass_runtime.context_windows",
+            "compass_runtime.dismissals",
+            "compass_runtime.http_server",
+            "compass_runtime.notifications",
+            "compass_runtime.observer",
+            "compass_runtime.quota",
+            "compass_runtime.reading_route",
+            "compass_runtime.settings",
+            "compass_runtime.tripwires",
         },
         # Above aggregate, events and probe, and the module that starts the
         # runtime's standing threads (a reading job's thread is `reading_jobs`'). Nothing imports it except the assembly point and the
@@ -2519,6 +2640,8 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.loopback_transport",
             "compass_runtime.config",
             "compass_runtime.http_api",
+            # The port probe reuses the listener's address rule.
+            "compass_runtime.http_server",
             "compass_runtime.interaction_prototype",
             "compass_runtime.io",
             # Serving records what a stopped dashboard left spent, and shutdown

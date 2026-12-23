@@ -32,6 +32,7 @@ from compass_runtime import (
     harness_registry,
     history,
     http_api,
+    http_server,
     lane_permission,
     lifecycle,
     notifications,
@@ -1513,7 +1514,7 @@ def main(argv: Sequence[str] | None = None) -> int:  # noqa: PLR0912, PLR0915 â€
             coordinator,
         )
     except OSError as exc:
-        runtime_io.diag(http_api.bind_error_message(exc, args.port, args.host), print)
+        runtime_io.diag(http_server.bind_error_message(exc, args.port, args.host), print)
         return 1
 
     announce_fd: int | None = None
@@ -1544,6 +1545,6 @@ def main(argv: Sequence[str] | None = None) -> int:  # noqa: PLR0912, PLR0915 â€
         runtime_io.diag(runtime_io.value(exc), print)
         return 1
     except OSError as exc:
-        runtime_io.diag(http_api.bind_error_message(exc, args.port, args.host), print)
+        runtime_io.diag(http_server.bind_error_message(exc, args.port, args.host), print)
         return 1
     return 0

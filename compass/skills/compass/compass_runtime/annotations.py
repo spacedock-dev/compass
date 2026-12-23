@@ -182,7 +182,7 @@ DIRECTION_UNAVAILABLE = (
 #
 # Here rather than in the page's own cue table, which every other control on
 # this block reads, because these claim something about the DEPARTURE store:
-# `clear` drops the entry and `http_api._withdraw_raises` blanks the rows that
+# `clear` drops the entry and `http_intent._withdraw_raises` blanks the rows that
 # quoted it, and the page never reads that store. A sentence about it cannot be
 # checked where it is written, so it is written where it can be. The precedent
 # is the reading route's disclosure, published for the same reason.
@@ -304,7 +304,7 @@ STORE_UNREADABLE = (
 )
 # The half-landed case, and the reason DISCARD_STORED cannot simply be worded
 # more carefully. A discard is one act over two stores: `clear` drops the
-# entry, then `http_api._withdraw_raises` blanks the rows that quoted it, and
+# entry, then `http_intent._withdraw_raises` blanks the rows that quoted it, and
 # the second half can fail on its own -- `departures.withdraw` answers False on
 # a store it could not write. The annotation is gone by then and cannot be put
 # back, so this is not a failure of the act; it is the act with one effect

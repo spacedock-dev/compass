@@ -184,7 +184,7 @@ class EveryClaudeLaneRefusesSettingsThatMoveTheCall(unittest.TestCase):
         self.assertEqual([], self.runner.calls)
 
     def test_goal_find_refuses_before_the_charge_with_a_reason_of_its_own(self) -> None:
-        # Goal find builds this model with `analyze` off (`http_api._goal_find_session`), behind
+        # Goal find builds this model with `analyze` off (`http_goal_find._goal_find_session`), behind
         # a GuardedModel whose preflight asks the settings check before anything is charged.
         self.settings({"forceLoginGatewayUrl": "https://gateway.invalid"})
         model = self.reading_model(analyze=False)

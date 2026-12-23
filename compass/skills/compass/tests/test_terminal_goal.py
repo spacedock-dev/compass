@@ -31,7 +31,7 @@ from compass_runtime import (
     terminal_intent,
 )
 
-from .support import SERVER_PATH
+from .support import HANDLER_MODULES, SERVER_PATH
 from .test_claude_checks import SHORT, SID, START
 from .test_live_lease_http import LeaseRoute
 from .test_session_goal import CONDITION, set_goal
@@ -794,6 +794,7 @@ with mock.patch.object(terminal_client, 'ensure_dashboard', return_value=termina
     assert entry.main(['--goal', '--session', 'claude:abc']) == 1
 assert 'compass_runtime.cli' not in sys.modules
 assert 'compass_runtime.focused_context' not in sys.modules
+assert not set({HANDLER_MODULES!r}) & set(sys.modules)
 assert 'compass_runtime.aggregate' not in sys.modules
 assert 'compass_runtime.board_rows' not in sys.modules
 assert 'compass_runtime.collection_lanes' not in sys.modules

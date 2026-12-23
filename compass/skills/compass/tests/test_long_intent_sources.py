@@ -15,7 +15,7 @@ from unittest import mock
 
 from compass_runtime import (
     focused_context,
-    http_api,
+    http_intent,
     message_events,
     observer,
     reading_ledger,
@@ -247,7 +247,7 @@ class LongIntentSourcesTest(_LongIntentSourcesCase):
                 ("claude", "long"),
                 "synthetic",
             )
-            sources = http_api._request_sources(self.app, self.row, self.facts)
+            sources = http_intent._request_sources(self.app, self.row, self.facts)
         self.assertEqual(3, len(context["prompt_choices"]))
         self.assertEqual(3, len(sources))
 
@@ -345,7 +345,7 @@ class LongIntentSourcesTest(_LongIntentSourcesCase):
                 ("claude", "long"),
                 "synthetic",
             )
-            requests = http_api._request_sources(app, self.row, [self.facts[0], self.facts[-1]])
+            requests = http_intent._request_sources(app, self.row, [self.facts[0], self.facts[-1]])
         self.assertEqual("Build synthetic step 3. Keep the tests.", recent.words.text)
         self.assertEqual("out_of_reach", unreachable.reason)
         self.assertEqual(config.direction_scan_max_bytes, recent.scanned_bytes)

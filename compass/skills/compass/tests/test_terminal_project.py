@@ -22,7 +22,7 @@ from compass_runtime import (
 )
 from compass_runtime.terminal_sessions import _owner
 
-from .support import SERVER_PATH
+from .support import HANDLER_MODULES, SERVER_PATH
 from .test_terminal_client import ClockedDashboard, FakeDashboard
 
 FIXTURES = Path(__file__).resolve().parents[4] / "frontend/test/fixtures"
@@ -980,6 +980,7 @@ class ProjectCommandTest(unittest.TestCase):
                 "compass_runtime.cli",
                 "compass_runtime.http_api",
                 "compass_runtime.focused_context",
+                *HANDLER_MODULES,
                 "compass_runtime.aggregate",
                 "compass_runtime.board_rows",
                 "compass_runtime.collection_lanes",

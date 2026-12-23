@@ -349,7 +349,7 @@ until a later change adds their record they say they cannot be summarized.
 | The summary drawn in that card, its controls, its notice and the departure marks | `frontend/src/sessions/SummaryParts.tsx`, `summary.ts`, `summaryState.ts`, `summaryActions.ts`, `summaryHeld.ts` and `summaryMarks.ts`, parsing `sources.summary` and the board's `summaries` block in `frontend/src/api/summary.ts` |
 | The summary producer and its closed-shape parser | `session_summary.py` |
 | The multi-part job, its ceilings and its own rolling cap | `summary_jobs.py`, `session_summary.py`, `lane_permission.py`, `reading_policy.py` and `config.py` |
-| The summary store, Delete summary and `--forget` | `summary_store.py`, `summary_jobs.py`, `http_api.py` and `cli.py` |
+| The summary store, Delete summary and `--forget` | `summary_store.py`, `summary_jobs.py`, `http_model_lanes.py` and `cli.py` |
 | The one-column page and the retired More | `frontend/src/sessions/SessionDetail.tsx` |
 | The ceilings' numbers | The measurement of a model summary against a deterministic outline |
 

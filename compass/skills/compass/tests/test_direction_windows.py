@@ -17,8 +17,8 @@ from unittest import mock
 from compass_runtime import (
     aggregate,
     focused_context,
+    focused_reading,
     harness_registry,
-    http_api,
     levels,
     message_events,
     reading_ledger,
@@ -590,7 +590,7 @@ class AReadingKeepsTheBaselineItRead(unittest.TestCase):
             "sources": {"work": {"tool_reports": [scan_for(NO_FAILURE)]}},
         }
         app = SimpleNamespace(clock=lambda: 150)
-        got = http_api._analysis_levels(app, context, row, entry, 103)[0]["level"]
+        got = focused_reading.analysis_levels(app, context, row, entry, 103)[0]["level"]
         expected = server_level(value, NO_FAILURE)
         self.assertEqual(expected, got)
 
