@@ -2178,7 +2178,6 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.recorded_departures",
             "compass_runtime.reading_prompt",
             "compass_runtime.reading_verdict",
-            "compass_runtime.message_records",
             "compass_runtime.model_runners",
             "compass_runtime.transcript_lookup",
         },
@@ -2220,8 +2219,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.analyze_diagnostics",
             "compass_runtime.annotations",
             "compass_runtime.config",
-            "compass_runtime.io",
-            "compass_runtime.observer",  # The suite-only prompt assertion.
+            "compass_runtime.io",  # The suite-only prompt assertion.
             "compass_runtime.reading_policy",
             "compass_runtime.state",
             # Whether the runner is shut, so a stop records `interrupted`.
@@ -2260,11 +2258,8 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.spacedock",
             "compass_runtime.state",
             "compass_runtime.supervise",
-            "compass_runtime.transcripts",
             "compass_runtime.redaction",
-            "compass_runtime.harness_prompts",
             "compass_runtime.lane_permission",
-            "compass_runtime.codex_transcripts",
             "compass_runtime.prompt_words",
             "compass_runtime.message_records",
             "compass_runtime.model_runners",
@@ -2433,6 +2428,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.state",
         },
         "compass_runtime.http_board": {
+            "compass_runtime.transcript_lookup",
             "compass_runtime.semantic_facts",
             "compass_runtime.reading_records",
             "compass_runtime.message_events",
@@ -2466,6 +2462,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.terminal_sessions",
         },
         "compass_runtime.http_intent": {
+            "compass_runtime.transcript_lookup",
             "compass_runtime.transcript_words",
             "compass_runtime.reading_records",
             "compass_runtime.reading_ledger",
@@ -2493,7 +2490,6 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.focused_reading",
             "compass_runtime.goal_find",
             "compass_runtime.http_server",
-            "compass_runtime.observer",
             "compass_runtime.paseo",
             "compass_runtime.reading_goal_proof",
             "compass_runtime.reading_long_coordinator",
@@ -2524,6 +2520,8 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.supervise",
         },
         "compass_runtime.http_press": {
+            "compass_runtime.transcript_lookup",
+            "compass_runtime.model_runners",
             "compass_runtime.transcript_words",
             "compass_runtime.reading_wording",
             "compass_runtime.reading_slot",
@@ -2549,7 +2547,6 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.http_server",
             # An Analyze press cancels a Live monitor check in flight.
             "compass_runtime.live_monitor",
-            "compass_runtime.observer",
             "compass_runtime.project_context",
             "compass_runtime.reading",
             "compass_runtime.reading_evidence",
@@ -2567,6 +2564,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.typed_press",
         },
         "compass_runtime.http_model_lanes": {
+            "compass_runtime.transcript_lookup",
             "compass_runtime.annotations",
             # The Intent draft the terminal monitor's goal starts from.
             "compass_runtime.drift_evidence",
@@ -2576,7 +2574,6 @@ class RuntimeImportGraphTest(unittest.TestCase):
             # `POST /api/live-monitor`.
             "compass_runtime.live_lease",
             "compass_runtime.live_monitor",
-            "compass_runtime.observer",
             "compass_runtime.reading_policy",
             "compass_runtime.records",
             # Summary consent, start, cancel and delete routes.
@@ -2587,6 +2584,8 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.typed_press",
         },
         "compass_runtime.http_goal_find": {
+            "compass_runtime.transcript_lookup",
+            "compass_runtime.model_runners",
             "compass_runtime.lane_permission",
             "compass_runtime.guarded_model",
             "compass_runtime.annotations",
@@ -2596,7 +2595,6 @@ class RuntimeImportGraphTest(unittest.TestCase):
             # `POST /api/goal/find`: the reader's prompts read for a goal on a press.
             "compass_runtime.goal_find",
             "compass_runtime.http_server",
-            "compass_runtime.observer",
             "compass_runtime.reading",
             "compass_runtime.reading_policy",
             "compass_runtime.reading_route",
@@ -2617,13 +2615,13 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.redaction",
         },
         "compass_runtime.http_settings": {
+            "compass_runtime.model_runners",
             "compass_runtime.analyze_capacity",
             "compass_runtime.config",
             "compass_runtime.context_windows",
             "compass_runtime.dismissals",
             "compass_runtime.http_server",
             "compass_runtime.notifications",
-            "compass_runtime.observer",
             "compass_runtime.quota",
             "compass_runtime.reading_route",
             "compass_runtime.settings",
@@ -2729,7 +2727,6 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.project_timeline",
             "compass_runtime.semantic_graph",
             "compass_runtime.codex_transcripts",
-            "compass_runtime.message_records",
             "compass_runtime.model_runners",
             "compass_runtime.transcript_lookup",
         },
@@ -2762,6 +2759,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
         # use, the guarded model seam and its own ledger. It never imports the unasked lane or
         # notifications; `test_live_monitor` holds that.
         "compass_runtime.live_monitor": {
+            "compass_runtime.model_runners",
             "compass_runtime.lane_permission",
             "compass_runtime.guarded_model",
             "compass_runtime.config",
@@ -3311,9 +3309,9 @@ class RuntimeImportGraphTest(unittest.TestCase):
         },
         "compass_runtime.completion_claims": set(),
         "compass_runtime.record_text": {
+            "compass_runtime.message_records",
             "compass_runtime.prompt_words",
             "compass_runtime.config",
-            "compass_runtime.observer",
             "compass_runtime.records",
             "compass_runtime.redaction",
         },
@@ -3367,12 +3365,13 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.tool_entries",
         },
         "compass_runtime.message_events": {
+            "compass_runtime.transcript_lookup",
+            "compass_runtime.message_records",
             "compass_runtime.prompt_words",
             "compass_runtime.command_reads",
             "compass_runtime.claude_data",
             "compass_runtime.config",
             "compass_runtime.io",
-            "compass_runtime.observer",
             "compass_runtime.record_pages",
             "compass_runtime.record_text",
             "compass_runtime.records",
@@ -3380,12 +3379,14 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.transcripts",
         },
         "compass_runtime.semantic_facts": {
-            "compass_runtime.observer",
+            "compass_runtime.message_records",
             "compass_runtime.record_text",
             "compass_runtime.redaction",
             "compass_runtime.semantic_history",
         },
         "compass_runtime.transcript_words": {
+            "compass_runtime.transcript_lookup",
+            "compass_runtime.message_records",
             "compass_runtime.prompt_words",
             "compass_runtime.codex_transcripts",
             "compass_runtime.harness_prompts",
@@ -3394,7 +3395,6 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.events",
             "compass_runtime.io",
             "compass_runtime.message_events",
-            "compass_runtime.observer",
             "compass_runtime.record_pages",
             "compass_runtime.record_text",
             "compass_runtime.records",
@@ -3430,6 +3430,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.tool_entries",
         },
         "compass_runtime.claude_checks": {
+            "compass_runtime.message_records",
             "compass_runtime.harness_prompts",
             "compass_runtime.check_results",
             "compass_runtime.claude_data",
@@ -3439,7 +3440,6 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.declared_scripts",
             "compass_runtime.git_status",
             "compass_runtime.io",
-            "compass_runtime.observer",
             "compass_runtime.project_scripts",
             "compass_runtime.record_text",
             "compass_runtime.records",
@@ -3464,6 +3464,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.tool_tally",
         },
         "compass_runtime.frozen_facts": {
+            "compass_runtime.message_records",
             "compass_runtime.codex_transcripts",
             "compass_runtime.claude_checks",
             "compass_runtime.codex_checks",
@@ -3473,7 +3474,6 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.entry_numbers",
             "compass_runtime.io",
             "compass_runtime.message_events",
-            "compass_runtime.observer",
             "compass_runtime.record_text",
             "compass_runtime.records",
             "compass_runtime.semantic_facts",
@@ -3484,12 +3484,12 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.transcript_words",
         },
         "compass_runtime.press_checks": {
+            "compass_runtime.transcript_lookup",
             "compass_runtime.claude_checks",
             "compass_runtime.codex_checks",
             "compass_runtime.config",
             "compass_runtime.frozen_facts",
             "compass_runtime.git_status",
-            "compass_runtime.observer",
             "compass_runtime.records",
             "compass_runtime.sessions",
             "compass_runtime.state",
@@ -3515,8 +3515,8 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.work_evidence",
         },
         "compass_runtime.project_gates": {
+            "compass_runtime.transcript_lookup",
             "compass_runtime.config",
-            "compass_runtime.observer",
             "compass_runtime.records",
             "compass_runtime.redaction",
             "compass_runtime.semantic_facts",
@@ -3534,12 +3534,12 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.transcript_words",
         },
         "compass_runtime.reading_wording": {
-            "compass_runtime.observer",
+            "compass_runtime.model_runners",
         },
         "compass_runtime.reading_records": {
+            "compass_runtime.message_records",
             "compass_runtime.command_reads",
             "compass_runtime.ci_read",
-            "compass_runtime.observer",
             "compass_runtime.reading_wording",
             "compass_runtime.records",
             "compass_runtime.redaction",
@@ -3666,13 +3666,15 @@ class RuntimeImportGraphTest(unittest.TestCase):
         },
         # One transcript record read as a message; the head and tail lines it is read from.
         "compass_runtime.message_records": {
+            "compass_runtime.prompt_words",
+            "compass_runtime.harness_prompts",
             "compass_runtime.config",
             "compass_runtime.io",
             "compass_runtime.records",
-            "compass_runtime.transcripts",
         },
         # A session id resolved to its transcript file, under each harness's store roots.
         "compass_runtime.transcript_lookup": {
+            "compass_runtime.codex_transcripts",
             # A press must select the same Pi copy as the board when two stores share an ID.
             "compass_runtime.collectors",
             "compass_runtime.config",

@@ -290,7 +290,7 @@ class CodexGoalModel:
 def _is_generic_opener(text: str) -> bool:
     """Whether a user message is a generic skill-load directive, not a goal.
 
-    One concept with ``records.injected_prompt`` and two disjoint lists: both ask
+    One concept with ``harness_prompts.injected_prompt`` and two disjoint lists: both ask
     "is this the harness talking". They are kept apart because this is a *goal*
     rule and that is a *record* rule — a generic opener is a real user message
     that states nothing, so no other reader should be made to drop it — but a
@@ -361,7 +361,7 @@ def _user_directives(config: RuntimeConfig, messages: list[dict[str, str]]) -> l
     """Concrete user directives, newest last, openers and controls dropped.
 
     Two rejections. `_is_generic_opener` reads the raw text, and
-    `transcripts.harness_control_prompt` reads the raw text for the tag a
+    `prompt_words.harness_control_prompt` reads the raw text for the tag a
     command opens with and what `prompt_title` will publish for the name list,
     the rule the instruction line and the observed record share. Filtering here rather than at the
     point of publication is what lets a `/clear` fall back to the objective
@@ -401,15 +401,15 @@ def _derive_goal_deterministic(
         # goal is unknown, not fabricated.
         return NO_GOAL, None
     # Shared command rendering rather than `split("\n")[0]`, for the one
-    # shape `records.injected_prompt` deliberately admits. A slash command is
+    # shape `harness_prompts.injected_prompt` deliberately admits. A slash command is
     # the operator's intent spelled in the harness's markup, so it is not
     # rejected as machinery (the harness's own controls are, but by
-    # `records.harness_control` above, on the rendered name) — but published raw
+    # `harness_prompts.harness_control` above, on the rendered name) — but published raw
     # it reads as `<command-message>…`, which was 60 of 400 Claude sessions and
     # 5 of 457 Codex rollouts. `command_direction` preserves a source cut,
     # and `prompt_title` owns ordinary rendering (`/review 1287 — with fresh eyes`), and
     # strips the wrapper tags off everything else. It also collapses a long
-    # absolute path to its basename (`transcripts.shorten_paths`), so a goal
+    # absolute path to its basename (`prompt_words.shorten_paths`), so a goal
     # naming a temp file reads as the file rather than as the path to it.
     command = prompt_words.command_direction(config, directives[-1])
     goal = (
@@ -419,8 +419,8 @@ def _derive_goal_deterministic(
     )
     if not goal:
         return NO_GOAL, None
-    # Cap plus one, for the reason `records.instruction_line` carries the same
-    # `+ 1`: `transcripts.clip` appends its ellipsis AFTER cutting to the cap, so
+    # Cap plus one, for the reason `harness_prompts.instruction_line` carries the same
+    # `+ 1`: `prompt_words.clip` appends its ellipsis AFTER cutting to the cap, so
     # a clipped goal is cap + 1 characters and a scrub at the cap took the `…`
     # straight back off — an unmarked mid-token cut on 8 of the 1,295 goals the
     # local Claude corpus publishes (269 of which clip at all). `safe_text` only

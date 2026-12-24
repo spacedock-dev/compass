@@ -251,7 +251,7 @@ def _prompt_names_session(prompt: str) -> bool:
     Harness text names nothing, as for the first prompt and the instruction: a finished task's
     notice is a plain user record, and its task ID became a title. A `<teammate-message>` is
     harness text for intent, but it is what a worker was dispatched to do, and
-    `transcripts.prompt_title` strips its envelope to name the worker by it.
+    `prompt_words.prompt_title` strips its envelope to name the worker by it.
     """
     if not harness_prompts.injected_prompt(prompt, "claude"):
         return True

@@ -50,7 +50,7 @@ def _session_work_evidence(  # noqa: PLR0913 - each is one keyword its caller na
     codex_cache: runtime_state.ExpiringCache | None = None,
 ) -> dict[str, int]:
     """Pi's demonstrated results and Claude Code's and Codex's checks, appended for `collect`.
-    `child_paths` are a Codex session's child rollouts (`observer.codex_child_rollouts`).
+    `child_paths` are a Codex session's child rollouts (`transcript_lookup.codex_child_rollouts`).
 
     Not for the history source: `_semantic_history_source_events` calls
     `_work_evidence` alone, which is what keeps the checks out of the store.

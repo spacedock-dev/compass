@@ -3485,7 +3485,7 @@ class IrreversibleActionsContractDocumentationTest(unittest.TestCase):
                 "check_results.py": 1,
                 "ci_read.py": 3,
                 "claude_checks.py": 3,
-                "observer.py": 1,
+                "message_records.py": 1,
                 "tool_tally.py": 3,
             },
             found,

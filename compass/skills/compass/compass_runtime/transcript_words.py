@@ -48,7 +48,7 @@ FINAL_WORDS_SCAN_MAX_BYTES = SEMANTIC_BACKFILL_MAX_BYTES
 FINAL_WORDS_RECORD_MAX_BYTES = 1024 * 1024
 FINAL_WORDS_STOP_REASON = "end_turn"
 # The most a candidate's whole words may hold in memory: the reading's prompt cap
-# (`observer.OBSERVER_MODEL_MAX_PROMPT_BYTES`) counts bytes and a character is at least one,
+# (`model_runners.OBSERVER_MODEL_MAX_PROMPT_BYTES`) counts bytes and a character is at least one,
 # so a reply past it could never fit. It is named apart so a candidate that long is recognised
 # without being kept. And the most assistant UUIDs one scan tracks for conflicting duplicates.
 FINAL_WORDS_MAX_CHARS = 16_384

@@ -195,7 +195,7 @@ COVERAGE_CONTROL = "control"
 COVERAGE_REQUIRED = "required"
 # What a rubric entry's `harness` may say. Three values rather than the
 # runtime's registry: the two the floor requires, and Pi, whose record
-# publishes demonstrated work results (`project_context._work_evidence`), the
+# publishes demonstrated work results (`work_evidence._work_evidence`), the
 # only other harness this check has a reason to speak about. Anything else is refused
 # rather than copied, because the field lands in a committed file and the
 # rubric is hand-typed. Add a name here when a case is written for one.

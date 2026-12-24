@@ -187,7 +187,7 @@ def _agent_message_event(
 ) -> dict[str, Any] | None:
     """One timestamped top-level assistant text message, as what the agent said.
 
-    `observer.parse_message_record` already refuses sidechain and meta records and yields
+    `message_records.parse_message_record` already refuses sidechain and meta records and yields
     no text for a thinking or a tool_use block. A record Claude Code wrote itself rather
     than the model (`claude_data.SYNTHETIC_MODEL`: a cancellation notice, an error banner)
     is not the agent speaking, so it stays out, by value as `model_reported` tests it.

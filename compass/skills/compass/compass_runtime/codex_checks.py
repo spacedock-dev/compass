@@ -998,7 +998,7 @@ def _codex_tally(
     """The tally of a Codex rollout's own calls and its subagents', or None where its commands
     cannot be read.
 
-    `child_paths` are the session's child rollouts (`observer.codex_child_rollouts`), every
+    `child_paths` are the session's child rollouts (`transcript_lookup.codex_child_rollouts`), every
     descendant the store holds for it, wherever in the session it was spawned. None is a caller
     that did not look, and then every pass in a session whose read names a subagent is incomplete,
     as an unread Claude Code subagent's is: a child's write after a pass could otherwise leave the

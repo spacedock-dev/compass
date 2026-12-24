@@ -33,10 +33,10 @@ _META_USER_PREFIXES = (
 # deliberately takes no harness parameter (the shapes below are disjoint across
 # the whole local corpus, so the union needs no gate). That leaves the shared
 # shape with no single name to hand the injected-tag lookup, which is exactly
-# the case `records.injected_prompt` documents: a harness it has no measured
+# the case `harness_prompts.injected_prompt` documents: a harness it has no measured
 # vocabulary for gets the union of every measured set.
 #
-# So this value is deliberately NOT a key of `records._INJECTED_TAGS`, and the
+# So this value is deliberately NOT a key of `harness_prompts._INJECTED_TAGS`, and the
 # dict miss is the mechanism rather than an accident. The Droid half of the name
 # is aspirational: `resolve_transcript` answers for claude, codex and pi only, so
 # no Droid transcript reaches this module today.
@@ -102,7 +102,7 @@ def _message_from(
     there is a silent sentinel today, which is the worse of the two failures.
 
     `paste_tags` keeps the harness's paste tags in the words, for the one reader that needs the
-    text as it was before they were taken off (`project_context._instruction_event`'s fact id).
+    text as it was before they were taken off (`message_events._instruction_event`'s fact id).
 
     `cap` is `observer_model_context_chars` and not `extract_text`'s own default,
     because the block half scans this text for an indicator ANYWHERE in it rather

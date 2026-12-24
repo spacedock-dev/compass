@@ -149,7 +149,7 @@ _CODEX_DEVELOPER_TAGS = frozenset(
 #
 # Four of these nine — 1,917 of the 5,393 occurrences — sit on records
 # `_turn_signal` already refuses, so they earn their place only on the readers
-# that do not go through it (`observer._message_from` is the one that matters).
+# that do not go through it (`message_records._message_from` is the one that matters).
 # The overlap is marked per entry rather than pruned: the two predicates answer
 # different questions, and a name dropped here because one caller happens to
 # reject it would silently un-reject it for the other.
