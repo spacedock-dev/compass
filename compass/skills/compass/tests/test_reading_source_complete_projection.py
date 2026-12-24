@@ -8,7 +8,7 @@ from typing import Any
 from unittest import mock
 
 from compass_runtime import project_context as context
-from compass_runtime import reading, reading_source, reading_source_final
+from compass_runtime import reading, reading_source, reading_source_final, tool_entries
 from compass_runtime import reading_source_collect as collector
 from compass_runtime import reading_source_inventory as inventory_source
 
@@ -133,9 +133,10 @@ class CompleteCanonicalProjectionTest(source_tests.CompleteReadingSourceFixture)
 
     def test_complete_projection_refuses_a_small_allowance_before_ranked_drops(self) -> None:
         self.assertTrue(
-            hasattr(context, "ToolReportLimitError"), "complete projection cap refusal is missing"
+            hasattr(tool_entries, "ToolReportLimitError"),
+            "complete projection cap refusal is missing",
         )
-        with self.assertRaises(context.ToolReportLimitError) as raised:
+        with self.assertRaises(tool_entries.ToolReportLimitError) as raised:
             reading_source.from_complete_scan(
                 self.config,
                 self.scan,

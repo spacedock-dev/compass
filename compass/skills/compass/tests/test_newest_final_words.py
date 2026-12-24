@@ -27,6 +27,7 @@ from compass_runtime import (
     reading,
     reading_policy,
     reading_route,
+    record_text,
     records,
 )
 from compass_runtime import io as runtime_io
@@ -631,7 +632,7 @@ class TheClaudeCollectorKeyBindsTheWholeSource(_Source):
             json.dumps(oversized).replace('"assistant"', '"\\u0061ssistant"'),
             json.dumps(oversized).replace('"type"', '"t\\u0079pe"'),
         )
-        decode = project_context._json_dict
+        decode = record_text._json_dict
 
         def bounded_decode(raw: bytes) -> Any:
             if len(raw) > limit:
@@ -641,7 +642,7 @@ class TheClaudeCollectorKeyBindsTheWholeSource(_Source):
         for encoded in candidates:
             with self.subTest(escaped_type_key="t\\u0079pe" in encoded):
                 self.path.write_text(encoded + "\n" + json.dumps(native) + "\n", encoding="utf-8")
-                with mock.patch.object(project_context, "_json_dict", side_effect=bounded_decode):
+                with mock.patch.object(record_text, "_json_dict", side_effect=bounded_decode):
                     self.assertEqual("oversized", self.look(wanted)["outcome"])
 
     def test_an_ordinary_oversized_tool_artifact_still_needs_no_json_decode(self) -> None:
@@ -651,14 +652,14 @@ class TheClaudeCollectorKeyBindsTheWholeSource(_Source):
         limit = project_context.FINAL_WORDS_RECORD_MAX_BYTES
         artifact = json.dumps({"type": "tool_result", "content": "x" * limit})
         self.path.write_text(artifact + "\n" + json.dumps(native) + "\n", encoding="utf-8")
-        decode = project_context._json_dict
+        decode = record_text._json_dict
 
         def bounded_decode(raw: bytes) -> Any:
             if len(raw) > limit:
                 raise AssertionError("An ordinary oversized artifact reached JSON decoding")
             return decode(raw)
 
-        with mock.patch.object(project_context, "_json_dict", side_effect=bounded_decode):
+        with mock.patch.object(record_text, "_json_dict", side_effect=bounded_decode):
             self.assertEqual("whole", self.look(wanted)["outcome"])
 
 

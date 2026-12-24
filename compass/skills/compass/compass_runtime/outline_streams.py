@@ -8,7 +8,7 @@ import time
 from dataclasses import replace
 from typing import TYPE_CHECKING
 
-from . import compass_turns, outline_scan, record_pages, session_source
+from . import check_results, compass_turns, outline_scan, record_pages, session_source
 from . import io as runtime_io
 from . import project_context as context
 from .outline_scan import _OutlineVerify
@@ -244,7 +244,7 @@ def _outline_replay(
         session_source._classify(  # noqa: SLF001
             read,
             call,
-            context._tool_result_blocks(rows, sidechain=stream != "parent"),  # noqa: SLF001
+            check_results._tool_result_blocks(rows, sidechain=stream != "parent"),  # noqa: SLF001
             -1,
             sid,
             checkpoint.head[0],

@@ -11,9 +11,8 @@ from bisect import bisect_right
 from dataclasses import asdict, dataclass, field, replace
 from typing import TYPE_CHECKING, Any
 
+from . import check_results, record_pages, records, session_source, tool_entries
 from . import io as runtime_io
-from . import project_context as context
-from . import record_pages, records, session_source
 from .session_source import (
     _CODEX_NOTES,
     _Budget,
@@ -263,7 +262,7 @@ def _outline_call_history(
             calls[key] = held
         elif (
             call is not None
-            and (call.name == "Bash" or call.name in context._CLAUDE_EDGES.write_tools)  # noqa: SLF001
+            and (call.name == "Bash" or call.name in tool_entries._CLAUDE_EDGES.write_tools)  # noqa: SLF001
         ):
             # Keep all locators through forward EOF for preview reconciliation.
             # Only recent calls need to survive for the next append.
@@ -415,12 +414,12 @@ def _outline_call_ids(rows: list[dict[str, Any]], sidechain: bool) -> set[str]:
     for row in rows:
         ids.update(
             call_id
-            for _at, _cwd, call_id, _name, _input, _worker in context._claude_tool_uses(  # noqa: SLF001
+            for _at, _cwd, call_id, _name, _input, _worker in check_results._claude_tool_uses(  # noqa: SLF001
                 [row], sidechain=sidechain
             )
         )
-        ids.update(context._tool_result_blocks([row], sidechain=sidechain))  # noqa: SLF001
-        ids.update(context._hook_rewritten_commands([row]))  # noqa: SLF001
+        ids.update(check_results._tool_result_blocks([row], sidechain=sidechain))  # noqa: SLF001
+        ids.update(check_results._hook_rewritten_commands([row]))  # noqa: SLF001
     return ids
 
 
@@ -433,7 +432,7 @@ def _outline_guard(guard: _CallGuard, checkpoint: OutlineCheckpoint, read: _Stre
     held = {call.call_id for call in (*checkpoint.calls, *checkpoint.dependencies)}
     resolved = {call.call_id: call for call in checkpoint.resolved}
     calls = {call.call_id: call for call in session_source._pending_calls(read.rows, stream)}  # noqa: SLF001
-    rewrites = context._hook_rewritten_commands(read.rows)  # noqa: SLF001
+    rewrites = check_results._hook_rewritten_commands(read.rows)  # noqa: SLF001
     for key in ids - held:
         if not _filter_has(guard.before, stream, key):
             continue

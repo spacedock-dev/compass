@@ -9,7 +9,7 @@ import time
 import unittest
 from unittest import mock
 
-from compass_runtime import project_context, records
+from compass_runtime import records, shell_lexer
 from compass_runtime.redaction import patterns, prose, recognition, rows
 from compass_runtime.redaction import words as redaction_words
 
@@ -446,7 +446,7 @@ class PastedTest(unittest.TestCase):
         ):
             words = ["pytest", *args]
             self.assertFalse(value in " ".join(redaction_words.mask_words(words)))
-            self.assertFalse(value in project_context._check_line(words))
+            self.assertFalse(value in shell_lexer._check_line(words))
 
     def test_readers_keep_response_attributes_and_no_cookie_values(self) -> None:
         second = plant().lower()

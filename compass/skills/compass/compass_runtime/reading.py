@@ -458,7 +458,7 @@ CHECK_RESULT_WORDS = {
     "failed summary": "failed, per its summary line",
     "passed summary": "passed, per its summary line",
     "failed marker": "failed, per a failure line in its output",
-    # `project_context._chain_passes`: a later check in its `&&` chain is shown to have run.
+    # `shell_calls._chain_passes`: a later check in its `&&` chain is shown to have run.
     "passed chain": "passed, since a later check in its && chain ran",
 }
 CHECK_NOT_RECORDED = "ran, result not recorded"
@@ -1380,7 +1380,7 @@ def _negated(words: list[str], targets: frozenset[str], reach: int) -> bool:
 # crowds out entries that would otherwise fit.
 LEDGER_SUMMARY_CAP_CHARS = 180
 # A person's message is the request itself rather than a handle, so it is read whole up to
-# `project_context.READER_WORDS_CAP_CHARS`: its first sentence dropped the point of a measured
+# `record_text.READER_WORDS_CAP_CHARS`: its first sentence dropped the point of a measured
 # correction. Its amendment, in the reading design doc:
 # docs/design-reading-a-session.md#amended-2026-10-01-a-reading-sees-the-readers-whole-message
 LEDGER_WORDS_CAP_CHARS = 1_000
@@ -2535,7 +2535,7 @@ def _command_words(
     return words
 
 
-# `project_context.MAX_PUBLISHED_RUNS`, spelled again rather than imported: this module does not
+# `tool_entries.MAX_PUBLISHED_RUNS`, spelled again rather than imported: this module does not
 # depend on the collector. `test_check_run_facts` holds the two equal.
 RUNS_LISTED_CAP = 16
 
@@ -6664,7 +6664,7 @@ GOAL_VERDICT_QUOTED_KEYS = ("quoted",)
 # folded: a shorter span ("ok", "4 passed") matches the output of nearly any check.
 MAX_QUOTED_SPANS = 8
 MIN_QUOTED_SPAN_CHARS = 12
-# The output searched is only the last `project_context.TOOL_REPORT_TAIL_CHARS` characters, so a
+# The output searched is only the last `check_results.TOOL_REPORT_TAIL_CHARS` characters, so a
 # longer span could never match.
 MAX_QUOTED_SPAN_CHARS = 180
 # A file name the evaluator's prose names: a stem of at least two characters and a lettered

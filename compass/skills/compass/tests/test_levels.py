@@ -22,6 +22,7 @@ from compass_runtime import (
     project_scripts,
     reading,
     records,
+    shell_checks,
 )
 from compass_runtime.redaction import words as redaction_words
 
@@ -1010,13 +1011,20 @@ class RecordedCreationTest(unittest.TestCase):
         remote: tuple[str, str] | None = None,
         operation: dict[str, Any] | None = None,
     ) -> list[dict[str, Any]]:
+        from compass_runtime import (  # noqa: PLC0415
+            check_results,
+            shell_calls,
+            shell_checks,
+            tool_entries,
+            tool_tally,
+        )
         from compass_runtime import project_context as context  # noqa: PLC0415
 
-        binding = mock.Mock(spec=context._CiBinding) if bound_poll or remote else None
+        binding = mock.Mock(spec=shell_calls._CiBinding) if bound_poll or remote else None
         if binding is not None:
             binding.bound.return_value = True
             binding._remote.return_value = remote or ("", "")
-        tally = context._ToolReportTally(
+        tally = tool_tally._ToolReportTally(
             {},
             "/repo",
             ci_binding=binding,
@@ -1027,25 +1035,25 @@ class RecordedCreationTest(unittest.TestCase):
                 {},
                 {},
                 listed=frozenset(
-                    context._listed_words(cmd)
+                    shell_checks._listed_words(cmd)
                     for cmd in listed
-                    if not context.listed_entry_refusal(cmd)[0]
+                    if not shell_checks.listed_entry_refusal(cmd)[0]
                 ),
             )
             if listed
             else None,
-            edges=context._CODEX_EDGES if codex else context._CLAUDE_EDGES,
+            edges=tool_entries._CODEX_EDGES if codex else tool_entries._CLAUDE_EDGES,
         )
         for i, (command, output) in enumerate(calls):
             at = SAVE + 2 * i + 1
-            tally.results[str(i)] = context._Result(
+            tally.results[str(i)] = check_results._Result(
                 {"is_error": i + 1 == failed_call, "content": output},
                 at + 1,
                 {"gitOperation": operation} if operation and i == 0 else None,
             )
             tally.add(at, "/repo", str(i), "Bash", {"command": command})
         if write:
-            tally.results["edit"] = context._Result({"is_error": False}, SAVE + 6)
+            tally.results["edit"] = check_results._Result({"is_error": False}, SAVE + 6)
             tally.add(
                 SAVE + 5,
                 "/repo",
@@ -1510,7 +1518,7 @@ class RecordedCreationTest(unittest.TestCase):
                     self.assertFalse(test.get("changed_after"))
                     self.assertEqual(
                         "only reads, so it is never a check",
-                        project_context.listed_entry_refusal(cmd)[0],
+                        shell_checks.listed_entry_refusal(cmd)[0],
                     )
         for codex in (True, False):
             test, deletion = self.commands(
@@ -1520,8 +1528,8 @@ class RecordedCreationTest(unittest.TestCase):
             self.assertEqual("passed", deletion["result"])
 
     def test_the_reader_cannot_list_a_literal_sed_print_as_a_test(self) -> None:
-        reason = project_context.listed_entry_refusal("sed 1p f")[0]
-        self.assertEqual(reason, project_context.listed_entry_refusal("/bin/sed 1p f")[0])
+        reason = shell_checks.listed_entry_refusal("sed 1p f")[0]
+        self.assertEqual(reason, shell_checks.listed_entry_refusal("/bin/sed 1p f")[0])
         self.assertNotIn("only reads", reason)
         self.assertIn("list the test command", reason)
         for codex in (False, True):
@@ -1547,7 +1555,7 @@ class RecordedCreationTest(unittest.TestCase):
                     self.assertEqual(
                         ("command", "not-recorded"), (other["subject"], other["result"])
                     )
-                    reason = project_context.listed_entry_refusal(cmd)[0]
+                    reason = shell_checks.listed_entry_refusal(cmd)[0]
                     self.assertIn("unrecognized option", reason)
                     self.assertIn("list the test command", reason)
 
@@ -1811,7 +1819,7 @@ class RecordedCreationTest(unittest.TestCase):
                 self.assertEqual(("command", actual), (run["subject"], run["summary"]))
 
     def test_the_reader_cannot_list_a_forced_zero_or_a_fourth_launcher(self) -> None:
-        reason = project_context.listed_entry_refusal
+        reason = shell_checks.listed_entry_refusal
         self.assertEqual(reason("true")[0], reason("env nice true")[0])
         self.assertIn("cannot fail", reason("env nice true")[0])
         self.assertEqual("", reason("env env nice pytest")[0])

@@ -20,8 +20,8 @@ from unittest import mock
 from compass_runtime import cli, departures, reading, reading_route, unasked
 from compass_runtime import observer as runtime_observer
 from compass_runtime.config import build_runtime_config
-from compass_runtime.project_context import PressChecks
 from compass_runtime.state import build_runtime_state
+from compass_runtime.tool_entries import PressChecks
 
 from .test_subject_consumers import ALL_SUBJECTS, fact
 

@@ -11,7 +11,7 @@ import unittest
 from unittest import mock
 from urllib.parse import quote as percent_escape
 
-from compass_runtime import project_context, records
+from compass_runtime import check_results, records, shell_calls
 from compass_runtime.annotations import direction_review
 from compass_runtime.redaction import flags, headers, patterns, recognition, recognizers, rows
 from compass_runtime.redaction import prose as redaction_prose
@@ -184,10 +184,10 @@ class APersonSharingAuthorization(unittest.TestCase):
     def test_a_reader_sees_no_echo_of_a_split_header_in_a_check_path_or_tail(self) -> None:
         value = "zq7Wv9Kp"
         command = f"curl -H Authorization: \u0392asic -p{value} https://example.test; pytest > out-{value}.log"
-        call = project_context._ShellCall(0.0, "/work", {"command": command})
+        call = shell_calls._ShellCall(0.0, "/work", {"command": command})
         [(_, target, at)] = call.redirect_writes
         self.assertIsNone(call.written_path(target, at, "/work", "/work"))
-        tail = project_context._scrubbed_tail(f"connecting with {value}", call.masked_values)
+        tail = check_results._scrubbed_tail(f"connecting with {value}", call.masked_values)
         self.assertEqual("connecting with …REDACTED", tail)
 
     def test_a_reader_can_discuss_an_unknown_ascii_scheme_or_a_standalone_word(self) -> None:
@@ -1618,7 +1618,7 @@ class AReaderSharingCopiedCommands(unittest.TestCase):
             for shown in (
                 rows.redact_secrets(raw),
                 rows.redact_clip(raw, 400),
-                project_context._scrubbed_tail(raw, []),
+                check_results._scrubbed_tail(raw, []),
             ):
                 with self.subTest(sep=sep):
                     self.assertNotIn("SynthQ1w2e3r4", shown)
@@ -1868,7 +1868,7 @@ class AReaderSharingCopiedCommands(unittest.TestCase):
                     rows.safe_text(raw, 400),
                     redaction_prose.mask_prose(raw),
                     direction_review(raw, 400)[0],
-                    project_context._scrubbed_tail(raw, []),
+                    check_results._scrubbed_tail(raw, []),
                 ):
                     with self.subTest(raw=raw, shown=shown):
                         self.assertTrue(shown.endswith(sentence))
@@ -2003,7 +2003,7 @@ class AReaderSharingCopiedCommands(unittest.TestCase):
                     ),
                 )
         command = "curl -H Authorization: Digest realm=staging, nonce=SynthNonce"
-        call = project_context._ShellCall(0.0, "/w", {"command": command})
+        call = shell_calls._ShellCall(0.0, "/w", {"command": command})
         self.assertEqual("staging-report.txt", call.written_path("staging-report.txt", 0, "/w"))
         self.assertIsNone(call.written_path("SynthNonce-report.txt", 0, "/w"))
 
@@ -2055,7 +2055,7 @@ class AReaderSharingCopiedCommands(unittest.TestCase):
                 with self.subTest(raw=raw):
                     self.assertEqual(expected, rows.redact_secrets(raw))
                     self.assertEqual(expected, rows.redact_clip(raw, 400))
-                    self.assertEqual(expected, project_context._scrubbed_tail(raw, []))
+                    self.assertEqual(expected, check_results._scrubbed_tail(raw, []))
                     self.assertEqual(expected.replace("\n", " "), redaction_prose.mask_prose(raw))
 
     def test_a_reader_keeps_a_wrapped_value_private_before_a_period(self) -> None:
@@ -2075,7 +2075,7 @@ class AReaderSharingCopiedCommands(unittest.TestCase):
             for shown in (
                 rows.redact_secrets(raw),
                 rows.redact_clip(raw, 400),
-                project_context._scrubbed_tail(raw, []),
+                check_results._scrubbed_tail(raw, []),
                 rows.safe_text(raw, 400),
                 redaction_prose.mask_prose(raw),
                 direction_review(raw, 400)[0],
@@ -2282,7 +2282,7 @@ class AReaderSharingCopiedCommands(unittest.TestCase):
                 rows.redact_clip(raw, 400),
                 redaction_prose.mask_prose(raw),
                 direction_review(raw, 400)[0],
-                project_context._scrubbed_tail(raw, []),
+                check_results._scrubbed_tail(raw, []),
             ):
                 with self.subTest(word=word, shown=shown):
                     self.assertIn(tail, shown)
@@ -2299,7 +2299,7 @@ class AReaderSharingCopiedCommands(unittest.TestCase):
         for shown in (
             rows.redact_secrets(raw),
             rows.redact_clip(raw, 400),
-            project_context._scrubbed_tail(raw, []),
+            check_results._scrubbed_tail(raw, []),
         ):
             with self.subTest(raw=raw, shown=shown):
                 self.assertEqual(raw, shown)

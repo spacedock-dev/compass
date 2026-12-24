@@ -10,7 +10,7 @@ from collections import Counter
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
-from . import codex_holds, project_context, record_pages, records, transcripts
+from . import codex_holds, project_context, record_pages, record_text, records, transcripts
 from .redaction import prose, rows
 
 if TYPE_CHECKING:
@@ -182,7 +182,7 @@ def _words(record: dict[str, Any]) -> tuple[str, bytes] | None:
     words = " ".join(records.strip_prompt_wrappers(records.strip_paste_wrapper(text)).split())
     if not words:
         return None
-    excerpt = project_context.READER_WORDS_CAP_CHARS
+    excerpt = record_text.READER_WORDS_CAP_CHARS
     # The suffix still distinguishes two messages that share the whole reader-facing excerpt.
     suffix = hashlib.sha256(words[excerpt:].encode("utf-8", "surrogatepass")).digest()
     return words[:excerpt], suffix
@@ -470,7 +470,7 @@ def prompt_facts(
     if review is not None:
         facts = [fact for fact in facts if codex_holds.fact_reference(fact, sid) == review]
     elif measured.get("bound") is None and all(fact.get("request_source_digest") for fact in facts):
-        return [fact for fact in facts if fact.get(project_context.READER_WORDS_FIELD)]
+        return [fact for fact in facts if fact.get(record_text.READER_WORDS_FIELD)]
     checked = _checked(config, path, sid, facts, _key(review) if review is not None else None)
     if checked is None:
         measured.update(state="unavailable", bound=None)
@@ -498,7 +498,7 @@ def _checked(
     audit.needs_words = {
         _key(ref)
         for fact in facts
-        if not fact.get(project_context.READER_WORDS_FIELD)
+        if not fact.get(record_text.READER_WORDS_FIELD)
         and (ref := codex_holds.fact_reference(fact, sid)) is not None
     }
     if not _scan(path, audit, stamp):
@@ -511,10 +511,10 @@ def _checked(
             continue
         key = _key(ref)
         if audit.ambiguous(key):
-            words = fact.get(project_context.READER_WORDS_FIELD) or audit.words.get(key)
+            words = fact.get(record_text.READER_WORDS_FIELD) or audit.words.get(key)
             if words:
-                ambiguous.append({**fact, project_context.READER_WORDS_FIELD: words})
-        elif audit.counts[key] == 1 and fact.get(project_context.READER_WORDS_FIELD):
+                ambiguous.append({**fact, record_text.READER_WORDS_FIELD: words})
+        elif audit.counts[key] == 1 and fact.get(record_text.READER_WORDS_FIELD):
             digest = audit.digests[key]
             if fact.get("request_source_digest") in {"", digest}:
                 verified.append(

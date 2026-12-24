@@ -28,10 +28,10 @@ from compass_runtime import (
     aggregate,
     http_api,
     observer,
-    project_context,
     project_scripts,
     reader_checks,
     summary_store,
+    tool_tally,
 )
 from compass_runtime.config import build_runtime_config
 from compass_runtime.state import build_runtime_state
@@ -3378,7 +3378,7 @@ class OutlineResumeTest(unittest.TestCase):
 
     def poll_until_first_classification(self, config: Any) -> dict[str, Any]:
         now = [0.0]
-        original = project_context._ToolReportTally.add
+        original = tool_tally._ToolReportTally.add
 
         def slow(tally: Any, *args: Any, **kwargs: Any) -> None:
             original(tally, *args, **kwargs)
@@ -3387,7 +3387,7 @@ class OutlineResumeTest(unittest.TestCase):
         with (
             mock.patch.object(self.source.time, "monotonic", side_effect=lambda: now[0]),
             mock.patch.object(self.outline.time, "monotonic", side_effect=lambda: now[0]),
-            mock.patch.object(project_context._ToolReportTally, "add", slow),
+            mock.patch.object(tool_tally._ToolReportTally, "add", slow),
         ):
             return self.poll(config)
 
@@ -3523,7 +3523,7 @@ class OutlineResumeTest(unittest.TestCase):
         transcript.result(call, "Exit code 1\n1 failed", is_error=True)
         self.append(transcript, before)
         now = [0.0]
-        original = project_context._ToolReportTally.add
+        original = tool_tally._ToolReportTally.add
 
         def slow(tally: Any, *args: Any, **kwargs: Any) -> None:
             original(tally, *args, **kwargs)
@@ -3534,7 +3534,7 @@ class OutlineResumeTest(unittest.TestCase):
             self.assertLogs("compass_runtime.session_outline", level="WARNING") as logs,
             mock.patch.object(self.source.time, "monotonic", side_effect=lambda: now[0]),
             mock.patch.object(self.outline.time, "monotonic", side_effect=lambda: now[0]),
-            mock.patch.object(project_context._ToolReportTally, "add", slow),
+            mock.patch.object(tool_tally._ToolReportTally, "add", slow),
         ):
             for n in range(6):
                 self.poll(self.small)
@@ -3605,7 +3605,7 @@ class OutlineResumeTest(unittest.TestCase):
         transcript.save(self.path)
         roomy = dataclasses.replace(self.config, session_outline_max_bytes=12_000)
         now = [0.0]
-        original = project_context._ToolReportTally.add
+        original = tool_tally._ToolReportTally.add
 
         def slow(tally: Any, *args: Any, **kwargs: Any) -> None:
             original(tally, *args, **kwargs)
@@ -3615,7 +3615,7 @@ class OutlineResumeTest(unittest.TestCase):
         with (
             mock.patch.object(self.source.time, "monotonic", side_effect=lambda: now[0]),
             mock.patch.object(self.outline.time, "monotonic", side_effect=lambda: now[0]),
-            mock.patch.object(project_context._ToolReportTally, "add", slow),
+            mock.patch.object(tool_tally._ToolReportTally, "add", slow),
         ):
             for n in range(12):
                 self.poll(roomy)

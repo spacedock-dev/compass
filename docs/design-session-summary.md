@@ -343,7 +343,7 @@ until a later change adds their record they say they cannot be summarized.
 | Part | Where |
 | -- | -- |
 | The notice, the default-on grants and the off switches for every reader-started call | `reading_policy.py`, `reading_route.py` and the session page's "What is sent" popover |
-| The in-order, paged read with fact ids and fingerprints | `session_source.py`, reusing `record_pages.py` message facts and `project_context.py` tool classification |
+| The in-order, paged read with fact ids and fingerprints | `session_source.py`, reusing `record_pages.py` message facts and the tool classification in `check_results.py` and `tool_tally.py` |
 | The deterministic outline | `session_outline.py`, served on `/api/project-context` as `sources.outline` for a focused session only |
 | The What the session has done card and the outline drawn in it | `frontend/src/sessions/WhatItDid.tsx` and `outline.ts`, parsing `sources.outline` in `frontend/src/api/outline.ts` |
 | The summary drawn in that card, its controls, its notice and the departure marks | `frontend/src/sessions/SummaryParts.tsx`, `summary.ts`, `summaryState.ts`, `summaryActions.ts`, `summaryHeld.ts` and `summaryMarks.ts`, parsing `sources.summary` and the board's `summaries` block in `frontend/src/api/summary.ts` |

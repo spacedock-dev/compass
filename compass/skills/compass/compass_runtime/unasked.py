@@ -53,6 +53,7 @@ from . import (
     reading_policy,
     reading_route,
     supervise,
+    tool_entries,
 )
 from . import io as runtime_io
 from . import observer as runtime_observer
@@ -130,7 +131,7 @@ class Lane:
         harness_label: Callable[[str], str] | None = None,
         produce: Callable[..., tuple[runtime_reading.Assessment | None, str, bool]] | None = None,
         facts_for: Callable[..., Sequence[Mapping[str, Any]]] | None = None,
-        press_for: Callable[..., runtime_project_context.PressChecks] | None = None,
+        press_for: Callable[..., tool_entries.PressChecks] | None = None,
         command_counts_for: Callable[..., Mapping[str, Any]] | None = None,
         record_coverage_for: Callable[..., Mapping[str, Any]] | None = None,
         helper_counts_for: Callable[..., Mapping[str, Any]] | None = None,

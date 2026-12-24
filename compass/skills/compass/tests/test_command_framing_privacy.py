@@ -18,6 +18,7 @@ from compass_runtime import (
     observer,
     project_context,
     reading,
+    record_text,
     records,
     semantic_history,
     transcripts,
@@ -341,7 +342,7 @@ class RestoredCommandsKeepTheirOriginalFraming(window_cases.ThePressRecoversOnly
     def test_restored_command_is_redacted_before_the_existing_word_bound(self) -> None:
         self.command_source(prompt_command("review", "--token " + "x" * 500 + " " + "word " * 4000))
         (source,) = self.lookup()
-        self.assertLessEqual(len(source["reader_words"]), project_context.READER_WORDS_CAP_CHARS)
+        self.assertLessEqual(len(source["reader_words"]), record_text.READER_WORDS_CAP_CHARS)
         self.assertNotIn("x" * 50, source["reader_words"])
         self.assertIn("REDACTED", source["reader_words"])
 

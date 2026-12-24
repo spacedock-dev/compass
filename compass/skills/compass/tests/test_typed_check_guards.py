@@ -6,7 +6,7 @@ The shell examples are parsed rather than executed, and no text comes from an op
 
 from __future__ import annotations
 
-from compass_runtime import project_context
+from compass_runtime import shell_checks
 
 from .test_claude_checks import ClaudeChecksTestCase, Transcript
 
@@ -191,13 +191,13 @@ class ATypedRunThatRunsNothingIsAnOrdinaryCommand(TypedCheckGuardCase):
 
     def test_every_closed_list_runner_decides_its_run_nothing_flags(self) -> None:
         names = {
-            *project_context._CHECK_WORDS,
-            *(pair[0] for pair in project_context._CHECK_PAIRS),
-            *(triple[0] for triple in project_context._CHECK_TRIPLES),
-            *(flagged[0] for flagged in project_context._CHECK_FLAGGED),
+            *shell_checks._CHECK_WORDS,
+            *(pair[0] for pair in shell_checks._CHECK_PAIRS),
+            *(triple[0] for triple in shell_checks._CHECK_TRIPLES),
+            *(flagged[0] for flagged in shell_checks._CHECK_FLAGGED),
         }
-        decided = set(project_context._RUN_NOTHING_FLAGS) | project_context._NO_RUN_NOTHING_FLAGS
-        undecided = {name for name in names if project_context._runner_key([name]) not in decided}
+        decided = set(shell_checks._RUN_NOTHING_FLAGS) | shell_checks._NO_RUN_NOTHING_FLAGS
+        undecided = {name for name in names if shell_checks._runner_key([name]) not in decided}
         self.assertEqual(set(), undecided)
 
 
@@ -270,8 +270,8 @@ class AnAssignedEnvironmentVariableMakesATypedCheckAnOrdinaryCommand(TypedCheckG
     def test_a_declared_script_meets_the_same_refusal(self) -> None:
         for assignment in ("PATH=x", "NODE_OPTIONS=x", "BASH_ENV=x", "PYTEST_ADDOPTS=--co"):
             with self.subTest(assignment=assignment):
-                self.assertTrue(project_context._steers_a_script((assignment, "pnpm", "lint")))
-        self.assertFalse(project_context._steers_a_script(("echo", "PATH=x", "pnpm", "lint")))
+                self.assertTrue(shell_checks._steers_a_script((assignment, "pnpm", "lint")))
+        self.assertFalse(shell_checks._steers_a_script(("echo", "PATH=x", "pnpm", "lint")))
 
 
 class ASteeringVariableRefusesOnlyTheRunnersItCanReach(TypedCheckGuardCase):

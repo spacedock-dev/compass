@@ -16,7 +16,17 @@ from dataclasses import asdict, dataclass, field, replace
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any
 
-from . import compass_turns, observer, project_scripts, record_pages, records, transcripts
+from . import (
+    check_results,
+    compass_turns,
+    observer,
+    project_scripts,
+    record_pages,
+    record_text,
+    records,
+    tool_tally,
+    transcripts,
+)
 from . import io as runtime_io
 from . import project_context as context
 from .redaction import prose
@@ -363,7 +373,7 @@ def _message(
         "parent",
         "parent",
         float(fact["at"]),
-        _whole_words(title, min(context.MAX_SEMANTIC_LINE, config.observer_goal_cap_chars))
+        _whole_words(title, min(record_text.MAX_SEMANTIC_LINE, config.observer_goal_cap_chars))
         if kind == "person"
         else title,
         words=words,
@@ -610,7 +620,7 @@ def _pending_calls(rows: list[dict[str, Any]], stream: str) -> list[PendingCall]
                 }
             ),
         )
-        for at, cwd, call_id, name, tool_input, _worker in context._claude_tool_uses(  # noqa: SLF001
+        for at, cwd, call_id, name, tool_input, _worker in check_results._claude_tool_uses(  # noqa: SLF001
             rows, sidechain=stream != "parent"
         )
     ]
@@ -624,15 +634,18 @@ def _rows_of(
     results: dict[str, int] = {}
     rewrites: dict[str, int] = {}
     for index, row in enumerate(rows):
-        for _at, _cwd, call_id, _name, _input, _worker in context._claude_tool_uses(  # noqa: SLF001
+        for _at, _cwd, call_id, _name, _input, _worker in check_results._claude_tool_uses(  # noqa: SLF001
             [row], sidechain=sidechain
         ):
             if latest or call_id not in calls:
                 calls[call_id] = index
-        for call_id in context._tool_result_blocks([row], sidechain=sidechain):  # noqa: SLF001
+        for call_id in check_results._tool_result_blocks([row], sidechain=sidechain):  # noqa: SLF001
             if latest or call_id not in results:
                 results[call_id] = index
-        rewrites.update((call_id, index) for call_id in context._hook_rewritten_commands([row]))  # noqa: SLF001
+        rewrites.update(
+            (call_id, index)
+            for call_id in check_results._hook_rewritten_commands([row])  # noqa: SLF001
+        )
     return calls, results, rewrites
 
 
@@ -659,7 +672,7 @@ def _classify(
     declared: project_scripts.Declarations | None = None,
 ) -> list[SourceEntry]:
     stream = read.cursor.stream
-    tally = context._ToolReportTally(results, session_dir, declared)  # noqa: SLF001
+    tally = tool_tally._ToolReportTally(results, session_dir, declared)  # noqa: SLF001
     tally.add(
         call.at,
         call.cwd,
@@ -717,7 +730,7 @@ def _classify(
                 call.at,
                 str(entry["title"]),
                 result=str(entry["result"]),
-                subject=context._semantic_id("check", identity),  # noqa: SLF001
+                subject=record_text._semantic_id("check", identity),  # noqa: SLF001
             )
         )
     # Two paths written in one call whose clipped titles match derive one published fact id; the
@@ -745,7 +758,7 @@ def _classify(
                 display,
                 path=display,
                 folder=os.path.dirname(display) or ".",
-                subject=context._semantic_id("file", path),  # noqa: SLF001
+                subject=record_text._semantic_id("file", path),  # noqa: SLF001
             )
         )
     return entries
@@ -836,11 +849,11 @@ def _tools(
 ) -> tuple[list[SourceEntry], list[PendingCall]]:
     stream = read.cursor.stream
     sidechain = stream != "parent"
-    results = context._tool_result_blocks(read.rows, sidechain=sidechain)  # noqa: SLF001
+    results = check_results._tool_result_blocks(read.rows, sidechain=sidechain)  # noqa: SLF001
     calls = {call.call_id: call for call in previous if call.stream == stream}
     carried = dict(calls)
     # A hook's rewrite arrives after the call it rewrites, so on a later page than a carried call.
-    rewrites = context._hook_rewritten_commands(read.rows)  # noqa: SLF001
+    rewrites = check_results._hook_rewritten_commands(read.rows)  # noqa: SLF001
     # The carried call's facts were published from the typed command, and a rewrite can change the
     # check's title and so its fact id. The whole-file read has only the rewritten fact, so a call
     # whose command changed here is reported with the resolved calls, which makes `compare` name its
@@ -851,7 +864,7 @@ def _tools(
     result_offsets = {
         call_id: read.row_cursors[index].line_start
         for index, row in enumerate(read.rows)
-        for call_id in context._tool_result_blocks([row], sidechain=sidechain)  # noqa: SLF001
+        for call_id in check_results._tool_result_blocks([row], sidechain=sidechain)  # noqa: SLF001
     }
     for call_id, call in calls.items():
         if call.name == "Bash" and call_id in rewrites:
@@ -1550,7 +1563,7 @@ def _finish(  # noqa: PLR0913 - existing reader inputs plus opt-in outline track
         ),
         head_fallback=(
             next((row["cwd"] for row in parent.rows if isinstance(row.get("cwd"), str)), None),
-            context._oldest_at(parent.rows),  # noqa: SLF001
+            record_text._oldest_at(parent.rows),  # noqa: SLF001
         )
         if observed_writes is not None and not outline
         else (None, None),

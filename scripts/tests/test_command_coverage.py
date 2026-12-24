@@ -164,7 +164,7 @@ class WhatTheReportNeverHolds(unittest.TestCase):
     def test_a_runner_argument_stripped_by_the_runtime_is_never_the_head(self) -> None:
         import collections  # noqa: PLC0415
 
-        _config, pc = command_coverage._runtime()
+        shell_calls, _checks, _lexer = command_coverage._shell()
         for command, expected in (
             ("npx supersecrettoken", "npx"),
             ("uv run hunter2", "uv run"),
@@ -174,8 +174,8 @@ class WhatTheReportNeverHolds(unittest.TestCase):
             ("rtk git commit -m x", "git commit"),
         ):
             heads: collections.Counter[str] = collections.Counter()
-            call = pc._ShellCall(0.0, "/", {"command": command})
-            command_coverage._count_heads(call, pc, heads)
+            call = shell_calls._ShellCall(0.0, "/", {"command": command})
+            command_coverage._count_heads(call, heads)
             self.assertEqual({expected}, set(heads), command)
 
     def test_prose_that_names_a_ci_command_is_not_a_poll(self) -> None:

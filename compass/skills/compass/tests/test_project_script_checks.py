@@ -30,6 +30,8 @@ from compass_runtime import (
     project_context,
     project_scripts,
     session_source,
+    shell_calls,
+    shell_checks,
     supervise,
 )
 
@@ -474,7 +476,7 @@ class ANameOrABodyThatIsNotACheckNeverCounts(ProjectScriptTestCase):
         self.assertEqual(["pnpm lint"], self.titles())
 
     def test_an_exit_zero_flag_in_a_reader_listed_command_never_counts(self) -> None:
-        reason, _program = project_context.listed_entry_refusal("ruff check . --exit-zero")
+        reason, _program = shell_checks.listed_entry_refusal("ruff check . --exit-zero")
         self.assertTrue(reason)
 
     def test_an_argument_forwarded_after_a_double_dash_still_counts(self) -> None:
@@ -900,12 +902,12 @@ class AnExitZeroFlagIsRefusedWhereverItIsWritten(ProjectScriptTestCase):
         self.assertEqual([], self.titles())
 
     def test_a_listed_command_that_runs_nothing_is_refused(self) -> None:
-        reason, _program = project_context.listed_entry_refusal("pytest --collect-only")
+        reason, _program = shell_checks.listed_entry_refusal("pytest --collect-only")
         self.assertTrue(reason)
-        self.assertEqual("", project_context.listed_entry_refusal("pytest -x")[0])
+        self.assertEqual("", shell_checks.listed_entry_refusal("pytest -x")[0])
 
     def test_a_listed_ruff_short_flag_is_refused(self) -> None:
-        reason, _program = project_context.listed_entry_refusal("ruff check -e .")
+        reason, _program = shell_checks.listed_entry_refusal("ruff check -e .")
         self.assertTrue(reason)
 
 
@@ -1432,7 +1434,7 @@ class TheDeclarationParsers(unittest.TestCase):
             ("format", ("prettier --check .",), False),
         ):
             with self.subTest(name=name, lines=lines):
-                self.assertIs(expected, project_context._script_name_ok(name, lines))
+                self.assertIs(expected, shell_checks._script_name_ok(name, lines))
 
     def test_a_script_name_needs_a_check_verb_and_no_fixing_word(self) -> None:
         for name, expected in (
@@ -1448,10 +1450,10 @@ class TheDeclarationParsers(unittest.TestCase):
             ("lint:fix", False),
         ):
             with self.subTest(name=name):
-                self.assertIs(expected, project_context._script_name_ok(name))
+                self.assertIs(expected, shell_checks._script_name_ok(name))
 
     def test_a_tally_made_without_declarations_reads_a_declared_script_as_a_command(self) -> None:
-        call = project_context._ShellCall(0.0, "/w", {"command": "pnpm typecheck"})
+        call = shell_calls._ShellCall(0.0, "/w", {"command": "pnpm typecheck"})
         self.assertEqual([], call.checks)
 
 

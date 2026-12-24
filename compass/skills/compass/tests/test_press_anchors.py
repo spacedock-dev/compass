@@ -15,7 +15,7 @@ from dataclasses import replace
 from typing import Any
 from unittest import mock
 
-from compass_runtime import project_context, reading, semantic_history
+from compass_runtime import project_context, reading, record_text, semantic_history
 
 from . import test_claude_checks as checks
 from .test_agent_words import BUDGET, _agent, _person
@@ -264,7 +264,7 @@ class ThePressKeepsTheClosings(PressReachTestCase):
             self.say(f"Step {index}.")
         context = self.collect(reach=self.window_at())
         reach = context["sources"]["message_reach"]
-        gap = project_context._record_timestamp({"timestamp": big})
+        gap = record_text._record_timestamp({"timestamp": big})
         self.assertIsNotNone(gap)
         self.assertGreater(reach["tail_start"], gap)
 

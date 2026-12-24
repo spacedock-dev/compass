@@ -6,7 +6,7 @@ import os
 import subprocess
 from pathlib import Path
 
-from compass_runtime import project_context, records
+from compass_runtime import check_results, records
 from compass_runtime.annotations import direction_review
 from compass_runtime.redaction import prose, rows
 from compass_runtime.redaction import words as redaction_words
@@ -22,7 +22,7 @@ def render_text(raw: str, limit: int) -> dict[str, str]:
         "row": rows.safe_text(raw, limit),
         "model": prose.mask_prose(raw),
         "direction": direction_review(raw, 4096)[0],
-        "output": project_context._scrubbed_tail(raw, []),
+        "output": check_results._scrubbed_tail(raw, []),
     }
 
 

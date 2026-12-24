@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from . import project_context as context
+from . import tool_entries, tool_tally
 
 if TYPE_CHECKING:
     from .config import RuntimeConfig
@@ -19,7 +20,7 @@ if TYPE_CHECKING:
 @dataclass(frozen=True)
 class CanonicalEvidence:
     facts: tuple[dict[str, Any], ...]
-    press: context.PressChecks
+    press: tool_entries.PressChecks
     scan: dict[str, Any] = field(default_factory=dict)
 
 
@@ -30,7 +31,7 @@ def from_complete_scan(
     sid: str,
     *,
     index: Any = None,
-    listed_cap: int = context.TOOL_REPORT_MAX_ENTRIES,
+    listed_cap: int = tool_entries.TOOL_REPORT_MAX_ENTRIES,
     require_complete: bool = False,
 ) -> CanonicalEvidence:
     """Project a caller-owned native scan; reject a known incomplete read.
@@ -77,6 +78,6 @@ def from_complete_scan(
     # Neither may share mutable state with another projection or its native input.
     return CanonicalEvidence(
         tuple(copy.deepcopy(facts)),
-        copy.deepcopy(context._press(tally)),  # noqa: SLF001
+        copy.deepcopy(tool_tally._press(tally)),  # noqa: SLF001
         copy.deepcopy(tally.report_scan()),
     )

@@ -13,6 +13,7 @@ from urllib.parse import parse_qs
 from . import (
     analyze_diagnostics,
     board_explanations,
+    check_results,
     codex_holds,
     drift_evidence,
     drift_steps,
@@ -24,6 +25,7 @@ from . import (
     reading_evidence,
     reading_long_preview,
     record_pages,
+    record_text,
     records,
     row_progress,
     terminal_drift,
@@ -389,7 +391,7 @@ def _entries_since(  # noqa: C901, PLR0912 - one bounded pass proves both answer
                 uuids.add(uuid.lower())
             else:
                 uuid = None
-            at = project_context._record_timestamp(record)  # noqa: SLF001
+            at = record_text._record_timestamp(record)  # noqa: SLF001
             if at is not None:
                 dated = True
             elif (
@@ -403,7 +405,7 @@ def _entries_since(  # noqa: C901, PLR0912 - one bounded pass proves both answer
                 events = (
                     project_context.codex_calls([record]).calls
                     if harness == "codex"
-                    else project_context._claude_tool_uses([record])  # noqa: SLF001
+                    else check_results._claude_tool_uses([record])  # noqa: SLF001
                 )
                 for start, _, call_id, *_ in events:
                     ids.update(calls.get((call_id, start), ()))

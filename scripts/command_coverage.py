@@ -154,6 +154,14 @@ def _runtime() -> tuple[Any, Any]:
     return config, project_context
 
 
+def _shell() -> tuple[Any, Any, Any]:
+    """(shell_calls, shell_checks, shell_lexer), imported late for `_runtime`'s reason."""
+    _runtime()
+    from compass_runtime import shell_calls, shell_checks, shell_lexer  # noqa: PLC0415
+
+    return shell_calls, shell_checks, shell_lexer
+
+
 def _config() -> Any:
     config_mod, _project_context = _runtime()
     return config_mod.build_runtime_config(
@@ -199,7 +207,7 @@ def _head(words: list[str]) -> str | None:
     return first
 
 
-def _unwrapped_head_words(call: Any, index: int, words: list[str], pc: Any) -> list[str]:
+def _unwrapped_head_words(call: Any, index: int, words: list[str]) -> list[str]:
     """The words a head is read from.
 
     The runtime strips `npx`, `uv run`, `rtk` and `pnpm exec` before a rule reads a
@@ -209,8 +217,9 @@ def _unwrapped_head_words(call: Any, index: int, words: list[str], pc: Any) -> l
     """
     if words[0] in SUBCOMMANDS:
         return words
+    _calls, _checks, shell_lexer = _shell()
     raw = list(getattr(call.parts[index], "raw", ()) or ())
-    while raw and pc._ASSIGNMENT_RE.match(raw[0]):  # noqa: SLF001
+    while raw and shell_lexer._ASSIGNMENT_RE.match(raw[0]):  # noqa: SLF001
         raw = raw[1:]
     return raw or words
 
@@ -252,8 +261,9 @@ def _is_rewriting_hook(record: dict[str, Any]) -> bool:
     )
 
 
-def _scan_file(path: str, project_context: Any, heads: collections.Counter[str]) -> dict[str, int]:
+def _scan_file(path: str, heads: collections.Counter[str]) -> dict[str, int]:
     """Per-session counts from the transcript's own lines: Bash calls, checks, CI polls, hooks."""
+    shell_calls, _checks, _lexer = _shell()
     out: collections.Counter[str] = collections.Counter()
     try:
         handle = open(path, encoding="utf-8", errors="replace")  # noqa: SIM115
@@ -273,32 +283,35 @@ def _scan_file(path: str, project_context: Any, heads: collections.Counter[str])
             for command in _bash_commands(record):
                 out["bash_calls"] += 1
                 try:
-                    call = project_context._ShellCall(0.0, "/", {"command": command})  # noqa: SLF001
+                    call = shell_calls._ShellCall(0.0, "/", {"command": command})  # noqa: SLF001
                 except Exception:  # noqa: BLE001 - a command the parser refuses is not a head
                     out["unparsed"] += 1
                     continue
                 out["checks"] += bool(call.checks)
-                out["ci_polls"] += _count_heads(call, project_context, heads)
+                out["ci_polls"] += _count_heads(call, heads)
     return dict(out)
 
 
-def _count_heads(call: Any, project_context: Any, heads: collections.Counter[str]) -> bool:
+def _count_heads(call: Any, heads: collections.Counter[str]) -> bool:
     """Count the unclassified heads of one command; True when any of its parts polls CI."""
-    pc = project_context
+    _calls, shell_checks, shell_lexer = _shell()
     polls = False
     for index in call.meaningful:
         words = call.words[index][0]
         if not words:
             continue
-        words = pc._runner_words(words)  # noqa: SLF001
+        words = shell_checks._runner_words(words)  # noqa: SLF001
         polls = polls or _polls_ci(words)
         if index in call.checks:
             continue
-        if words[0] in pc._READ_ONLY_WORDS or " ".join(words[:2]) in pc._READ_ONLY_PAIRS:  # noqa: SLF001
+        if (
+            words[0] in shell_lexer._READ_ONLY_WORDS  # noqa: SLF001
+            or " ".join(words[:2]) in shell_lexer._READ_ONLY_PAIRS  # noqa: SLF001
+        ):
             continue
         if words[0] in SHELL_WORDS:
             continue
-        head = _head(_unwrapped_head_words(call, index, words, pc))
+        head = _head(_unwrapped_head_words(call, index, words))
         if head is not None:
             heads[head] += 1
     return polls
@@ -337,7 +350,7 @@ def measure(paths: list[str]) -> dict[str, Any]:
     hook_records = 0
     for path in paths:
         sessions["transcripts"] += 1
-        scanned = _scan_file(path, project_context, heads)
+        scanned = _scan_file(path, heads)
         if scanned.get("bash_calls"):
             sessions["with_bash"] += 1
             sessions["with_closed_list_check"] += bool(scanned.get("checks"))

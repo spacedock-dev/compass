@@ -1029,7 +1029,7 @@ class ReadTest(CaseToolTestCase):
         session.save(self.transcript_path)
         case_id = self.marked("h", "h")
         self.model = self._reply_detail(f"It used {value}.")
-        with unittest.mock.patch.object(_runtime_module("project_context"), "MASKED_VALUES_MAX", 0):
+        with unittest.mock.patch.object(_runtime_module("tool_entries"), "MASKED_VALUES_MAX", 0):
             self.assertEqual(0, self.read(case_id), self.out)
         self.assertEqual(_runtime_module("reading").SCRUB_WITHHELD_DETAIL, self._detail(case_id))
 
@@ -2365,7 +2365,7 @@ class CodexReplayTest(CodexReplayTestCase):
                 }
             )
         )
-        with unittest.mock.patch.object(_runtime_module("project_context"), "MASKED_VALUES_MAX", 0):
+        with unittest.mock.patch.object(_runtime_module("tool_entries"), "MASKED_VALUES_MAX", 0):
             self.assertEqual(0, self.read(case_id), self.out)
         detail = self.replayed()["readings"][case_id]["criteria"]["goal"]["detail"]
         self.assertEqual(_runtime_module("reading").SCRUB_WITHHELD_DETAIL, detail)

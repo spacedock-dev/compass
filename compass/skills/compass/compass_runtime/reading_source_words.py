@@ -10,7 +10,7 @@ import hashlib
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, Literal
 
-from . import events, records
+from . import events, record_text, records
 from . import project_context as context
 from . import reading_source_stream as raw_source
 
@@ -111,7 +111,9 @@ class Join:
         if context._message_text_chars(record) > context.PRESS_TEXT_MAX_CHARS:  # noqa: SLF001
             # Match G2's typing-time refusal for an oversized queued duplicate:
             # its exact identity cannot be recovered safely under admission.
-            at = records.parse_ts(context._reader_stamp(record) or record.get("timestamp") or "")  # noqa: SLF001
+            at = records.parse_ts(
+                record_text._reader_stamp(record) or record.get("timestamp") or ""  # noqa: SLF001
+            )
             return replace(
                 self,
                 refused={

@@ -34,7 +34,7 @@ from typing import TYPE_CHECKING, Any
 
 from compass_runtime import declared_sessions
 
-from . import correction, levels
+from . import check_results, correction, levels, tool_entries, tool_tally
 from . import project_context as pc
 
 if TYPE_CHECKING:
@@ -46,7 +46,7 @@ if TYPE_CHECKING:
 HARNESSES = frozenset({"claude"})
 # The calls whose arrival can move the level: a write, or a shell command. A
 # read or a search never changes the tally; delegated launches now block its floor.
-_MOVING_TOOLS = frozenset({*pc._WRITE_TOOLS, "Bash", "Agent", "Task", "Monitor"})  # noqa: SLF001
+_MOVING_TOOLS = frozenset({*tool_entries._WRITE_TOOLS, "Bash", "Agent", "Task", "Monitor"})  # noqa: SLF001
 # How many of the latest moving calls the level is asked after. Each ask
 # re-derives the entries from the whole tally, so an unbounded replay grew
 # about cubically: 24 s for a 3,000-call transcript of targeted checks, and
@@ -81,9 +81,9 @@ class _Replayed:
     # A normalized tally before the last 64 moving calls. It holds no raw
     # paired results or output tails; a shifted scan can delete safe old head
     # calls from it and replay only the current window.
-    checkpoint: pc._ToolReportTally | None = None
+    checkpoint: tool_tally._ToolReportTally | None = None
     safe_head: list[tuple[str, int] | None] = dataclasses.field(default_factory=list)
-    final_tally: pc._ToolReportTally | None = None
+    final_tally: tool_tally._ToolReportTally | None = None
     scanned_bytes: int = 0
 
 
@@ -109,7 +109,7 @@ def saved_intent(row: Mapping[str, Any]) -> levels.Intent:
 
 
 def _published(
-    tally: pc._ToolReportTally,
+    tally: tool_tally._ToolReportTally,
     sid: str,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """The tally's entries and scan as `claude_tool_reports` would publish them now.
@@ -269,9 +269,9 @@ def _reusable(previous: _Replayed | None, marks: list[bytes]) -> int:
     return valid
 
 
-def _checkpoint(tally: pc._ToolReportTally) -> pc._ToolReportTally:
+def _checkpoint(tally: tool_tally._ToolReportTally) -> tool_tally._ToolReportTally:
     """Copy only normalized check state; never retain raw results or tails."""
-    saved = pc._ToolReportTally(  # noqa: SLF001
+    saved = tool_tally._ToolReportTally(  # noqa: SLF001
         {}, tally.session_dir, tally.declared, tally.ci_binding
     )
     saved._hash_identities = True  # noqa: SLF001
@@ -326,13 +326,13 @@ def _checkpoint(tally: pc._ToolReportTally) -> pc._ToolReportTally:
     return saved
 
 
-def _cached_identity(identity: str, tally: pc._ToolReportTally) -> str:
+def _cached_identity(identity: str, tally: tool_tally._ToolReportTally) -> str:
     if tally._hash_identities:  # noqa: SLF001
         return identity
     return hashlib.sha256(identity.encode("utf-8", "replace")).hexdigest()
 
 
-def _cached_key(key: str, tally: pc._ToolReportTally) -> str:
+def _cached_key(key: str, tally: tool_tally._ToolReportTally) -> str:
     """A check's identity, or a command's under the `command:` prefix the tally keys it by."""
     if key.startswith("command:"):
         return "command:" + _cached_identity(key.removeprefix("command:"), tally)
@@ -340,7 +340,7 @@ def _cached_key(key: str, tally: pc._ToolReportTally) -> str:
 
 
 def _safe_head_effect(
-    tally: pc._ToolReportTally,
+    tally: tool_tally._ToolReportTally,
     before: tuple[dict[str, Any], int, int, int],
     name: str,
 ) -> tuple[str, int] | None:
@@ -372,7 +372,7 @@ def _safe_head_effect(
     return _cached_identity(identity, tally), run["seq"]
 
 
-def _head_state(tally: pc._ToolReportTally) -> tuple[dict[str, Any], int, int, int]:
+def _head_state(tally: tool_tally._ToolReportTally) -> tuple[dict[str, Any], int, int, int]:
     return (dict(tally.scan), len(tally.writes), len(tally.write_calls), len(tally.changing_seqs))
 
 
@@ -388,7 +388,9 @@ def _suffix_offset(old: list[bytes], new: list[bytes]) -> int | None:
     return matches[0] if len(matches) == 1 else None
 
 
-def _drop_safe_head(tally: pc._ToolReportTally, effects: list[tuple[str, int] | None]) -> bool:
+def _drop_safe_head(
+    tally: tool_tally._ToolReportTally, effects: list[tuple[str, int] | None]
+) -> bool:
     for effect in effects:
         if effect is None:
             return False
@@ -417,7 +419,7 @@ def _shifted_checkpoint(
     results: dict[str, Any],
     *,
     unread: int,
-) -> tuple[pc._ToolReportTally, int, list[tuple[str, int] | None]] | None:
+) -> tuple[tool_tally._ToolReportTally, int, list[tuple[str, int] | None]] | None:
     """Reuse a checkpoint only for an exact old suffix plus a new tail."""
     if previous is None or previous.checkpoint is None or not marks:
         return None
@@ -469,7 +471,7 @@ def _found_from_steps(
             for row in rows
             if row.get("record_id") == call[2]
             and row.get("at") == call[0]
-            and row.get("worker_kind", "") == (pc.SUBAGENT_WORKER if call[5] else "")
+            and row.get("worker_kind", "") == (check_results.SUBAGENT_WORKER if call[5] else "")
             and row.get("subject") == subject
         ]
         if len(mine) == 1:
@@ -540,8 +542,8 @@ def _prefix_replay(  # noqa: PLR0913, PLR0917
 
 def _new_tally(
     scan: pc._CheckScan, results: dict[str, Any], *, force_incomplete: bool
-) -> pc._ToolReportTally:
-    tally = pc._ToolReportTally(  # noqa: SLF001
+) -> tool_tally._ToolReportTally:
+    tally = tool_tally._ToolReportTally(  # noqa: SLF001
         results, scan.session_dir, scan.declared, scan.ci_binding
     )
     tally.completed_launch_calls = pc._stream_completed_background_calls(scan.parent, scan.children)  # noqa: SLF001
@@ -567,7 +569,7 @@ def _replay_seed(
     first: int,
     *,
     force_incomplete: bool,
-) -> tuple[pc._ToolReportTally, int, list[tuple[str, int] | None], bool]:
+) -> tuple[tool_tally._ToolReportTally, int, list[tuple[str, int] | None], bool]:
     shifted = _shifted_checkpoint(previous, marks, context, results, unread=scan.unread)
     if shifted is not None and shifted[1] <= first:
         tally, start, safe_head = shifted
@@ -625,7 +627,7 @@ def _replay(  # noqa: PLR0913
     found_results = [
         (
             results.get(call[2]),
-            results.get(pc._launch_record_id(call[2], call[5] or "parent")),  # noqa: SLF001
+            results.get(tool_entries._launch_record_id(call[2], call[5] or "parent")),  # noqa: SLF001
         )
         for call in calls
     ]

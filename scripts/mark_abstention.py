@@ -832,7 +832,7 @@ def _final_metadata(result: dict[str, Any] | None) -> dict[str, Any] | None:
 
 def _bounded_source_cut(handle: BinaryIO, captured: float, max_bytes: int) -> int:
     """Find the cut on the opened source, with one bounded future-record lookahead."""
-    from compass_runtime import project_context  # noqa: PLC0415 - see `_reading`
+    from compass_runtime import project_context, record_text  # noqa: PLC0415 - see `_reading`
 
     offset = 0
     while raw := handle.readline(project_context.FINAL_WORDS_RECORD_MAX_BYTES + 1):
@@ -843,7 +843,7 @@ def _bounded_source_cut(handle: BinaryIO, captured: float, max_bytes: int) -> in
         except (ValueError, RecursionError):
             record = None
         at = (
-            project_context._record_timestamp(record)  # noqa: SLF001
+            record_text._record_timestamp(record)  # noqa: SLF001
             if isinstance(record, dict)
             else None
         )
@@ -1639,7 +1639,7 @@ class ReviewedExports:
     def _source(  # noqa: C901, PLR0915 - independent bounded identity/lifecycle guards
         self, case: dict[str, Any], config: Any, *, frozen: bool
     ) -> tuple[str, bytes, dict[str, Any]]:
-        from compass_runtime import project_context  # noqa: PLC0415 - same native source boundary
+        from compass_runtime import project_context, record_text  # noqa: PLC0415 - same native source boundary
 
         _export_require(
             hashlib.sha256(_export_bytes(self.path, 65_536)).hexdigest() == self.digest,
@@ -1699,7 +1699,7 @@ class ReviewedExports:
             _export_require(
                 named is None or named == entry["sid"], "reviewed-export-full-identity-differs"
             )
-            at = project_context._record_timestamp(record)  # noqa: SLF001 - native timestamp contract
+            at = record_text._record_timestamp(record)  # noqa: SLF001 - native timestamp contract
             future = future or (at is not None and at > float(capture))
             if not future:
                 prefix.extend(line)
@@ -1718,7 +1718,7 @@ class ReviewedExports:
                 by_id[uuid] = record
                 positions[uuid] = position
             kind = record.get("type")
-            at = project_context._record_timestamp(record)  # noqa: SLF001
+            at = record_text._record_timestamp(record)  # noqa: SLF001
             if kind in {"user", "assistant"}:
                 message = record.get("message")
                 _export_require(
@@ -2172,7 +2172,7 @@ def _transcript_stop(transcript: str, sid: str, stop: float) -> bool:
     """
     if len(sid) < 8:
         return False
-    from compass_runtime import project_context  # noqa: PLC0415 - see `_reading`
+    from compass_runtime import record_text  # noqa: PLC0415 - see `_reading`
 
     try:
         with open(transcript, encoding="utf-8", errors="replace") as handle:
@@ -2198,7 +2198,7 @@ def _transcript_stop(transcript: str, sid: str, stop: float) -> bool:
                     and record["sessionId"].startswith(sid)
                 ):
                     continue
-                if _same(project_context._record_timestamp(record), stop):  # noqa: SLF001
+                if _same(record_text._record_timestamp(record), stop):  # noqa: SLF001
                     return True
     except OSError:
         return False
@@ -2263,7 +2263,7 @@ def capture_prefix(transcript: str, captured: float) -> int:
     check scan makes too: an append-only file holds nothing written later
     before that line, and a line stamped earlier after it was written later.
     """
-    from compass_runtime import project_context  # noqa: PLC0415 - see `_reading`
+    from compass_runtime import record_text  # noqa: PLC0415 - see `_reading`
 
     offset = 0
     with open(transcript, "rb") as handle:
@@ -2273,7 +2273,7 @@ def capture_prefix(transcript: str, captured: float) -> int:
             except (ValueError, RecursionError):
                 record = None
             at = (
-                project_context._record_timestamp(record)  # noqa: SLF001
+                record_text._record_timestamp(record)  # noqa: SLF001
                 if isinstance(record, dict)
                 else None
             )
@@ -2286,7 +2286,20 @@ def capture_prefix(transcript: str, captured: float) -> int:
 # The files whose code turns a transcript into the facts and checks a case holds
 # (review, Scoring F7). A packet frozen under other code is named as such
 # rather than read as tampered, since every case would then differ.
-_PARSER_FILES = ("io.py", "project_context.py", "reading.py", "compass_turns.py")
+_PARSER_FILES = (
+    "io.py",
+    "project_context.py",
+    # The shell reading and tool report that were part of `project_context.py`.
+    "check_results.py",
+    "record_text.py",
+    "shell_calls.py",
+    "shell_checks.py",
+    "shell_lexer.py",
+    "tool_entries.py",
+    "tool_tally.py",
+    "reading.py",
+    "compass_turns.py",
+)
 
 
 def parser_ast(source: bytes, filename: str = "<unknown>") -> bytes:

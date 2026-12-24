@@ -8,7 +8,7 @@ import unittest
 from typing import Any
 from unittest import mock
 
-from compass_runtime import levels, live_estimate, project_context
+from compass_runtime import check_results, levels, live_estimate, project_context, tool_tally
 
 from .test_claude_checks import SHORT
 from .test_live_estimate import saved_row
@@ -38,7 +38,7 @@ class RiseFactResolutionTest(unittest.TestCase):
         self.assertEqual("write", found["rose_at"])
 
     def test_a_shifted_head_repeated_later_requires_fresh_listing_order(self) -> None:
-        tally = project_context._ToolReportTally({}, "/repo")
+        tally = tool_tally._ToolReportTally({}, "/repo")
         tally.runs = {
             "A": [{"seq": 1}, {"seq": 3}],
             "B": [{"seq": 2}],
@@ -48,8 +48,8 @@ class RiseFactResolutionTest(unittest.TestCase):
         self.assertFalse(live_estimate._drop_safe_head(tally, [("A", 1)]))
 
     def test_a_redirected_pass_is_not_a_removable_head(self) -> None:
-        tally = project_context._ToolReportTally(
-            {"one": project_context._Result({"content": "5 passed", "is_error": False}, 2.0)},
+        tally = tool_tally._ToolReportTally(
+            {"one": check_results._Result({"content": "5 passed", "is_error": False}, 2.0)},
             "/repo",
         )
         before = live_estimate._head_state(tally)

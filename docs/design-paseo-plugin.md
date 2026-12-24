@@ -313,7 +313,7 @@ is valid. If neither span is available, including on an older board, show
 Files changed counts distinct workspace paths this session's tools reported writing,
 including subagent writes. A deletion alone adds no path. Shell edits count only
 when Compass records a write through output redirection.
-`project_context._ToolReportTally.listing` counts the paths before it limits the
+`tool_tally._ToolReportTally.listing` counts the paths before it limits the
 visible list. A second write to the same path counts once.
 
 Zero means the scan found no such writes. A missing scan, a failed parent read

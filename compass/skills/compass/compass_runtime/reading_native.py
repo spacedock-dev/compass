@@ -27,11 +27,11 @@ if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
     from .config import RuntimeConfig
-    from .project_context import PressChecks
     from .reading_ci_acquire import Result as CiResult
     from .reading_map_series import Series
     from .reading_pass_context import Frozen
     from .reading_source_collect import AncillaryInfo, Collection, Usage
+    from .tool_entries import PressChecks
 
 
 @dataclass(frozen=True)

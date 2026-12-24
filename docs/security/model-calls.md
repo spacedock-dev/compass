@@ -375,7 +375,7 @@ rather than reusing the observer's.
 The evidence includes the reader's own messages in the session's record, and since 2026-10-01 each
 is sent whole rather than as its first sentence where the prompt has room (the newest first,
 within half the prompt; the rest go by their first sentence): collapsed to one line, redacted by
-`rows.safe_text`, and cut at 1,000 characters (`project_context.READER_WORDS_CAP_CHARS`, held
+`rows.safe_text`, and cut at 1,000 characters (`record_text.READER_WORDS_CAP_CHARS`, held
 again by the ledger's `reading.LEDGER_WORDS_CAP_CHARS`), inside the press's prompt bound (below). That
 sends more of what the reader typed than the first sentence did, including any private prose in a
 later sentence that redaction does not recognize. The owner accepted that, because a first sentence
@@ -644,7 +644,7 @@ nor a cue can go verbatim. The field holding the whole message (`agent_words`) i
 `reader_words` is: held in memory for the reading and the live project context, never in either
 history store, and dropped from every page route by `project_context.for_page`, so the page shows
 only the message's title. The title is its first line cut at sentence punctuation followed by a
-space (`project_context._semantic_line`) and at 112 characters, so text with no such break, CJK
+space (`record_text._semantic_line`) and at 112 characters, so text with no such break, CJK
 prose among it, publishes up to 112 characters that can span several sentences. The agent's
 messages are not written into the session history store at all, live or whole. The route's "What
 is sent" list names them, and the first press shows a notice naming their content tier and

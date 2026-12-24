@@ -16,7 +16,7 @@ import json
 import unittest
 from typing import Any, cast
 
-from compass_runtime import project_context, reading
+from compass_runtime import project_context, reading, tool_entries
 
 from . import test_reading as base
 from .test_claude_checks import START, ClaudeChecksTestCase
@@ -505,7 +505,7 @@ class ARunWithNoResultIsSettledByAReRunOfTheSameCommand(ClaudeChecksTestCase):
 
 class TheLostRunTimesAreReadAsDefensivelyAsTheyAreBounded(unittest.TestCase):
     def test_the_reader_and_the_publisher_keep_the_same_number(self) -> None:
-        self.assertEqual(project_context.MAX_UNRECORDED_TIMES, reading.MAX_UNRECORDED_TIMES)
+        self.assertEqual(tool_entries.MAX_UNRECORDED_TIMES, reading.MAX_UNRECORDED_TIMES)
 
     def test_a_malformed_list_on_a_fact_is_read_as_no_lost_runs(self) -> None:
         passed = {

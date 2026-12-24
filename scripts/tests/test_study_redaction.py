@@ -33,7 +33,7 @@ import levels_cases as levels
 import mark_abstention as marker
 import score_abstention as scorer
 from compass_runtime import annotations as annotation_store
-from compass_runtime import project_context
+from compass_runtime import tool_entries
 from compass_runtime.redaction import patterns
 from compass_runtime.redaction import prose as redaction_prose
 from compass_runtime.redaction import rows as redaction_rows
@@ -193,7 +193,7 @@ class StudyRedactionTest(unittest.TestCase):
         )
 
     def test_scored_explanation_is_withheld_when_the_check_scrub_is_partial(self) -> None:
-        with mock.patch.object(project_context, "MASKED_VALUES_MAX", 0):
+        with mock.patch.object(tool_entries, "MASKED_VALUES_MAX", 0):
             detail = self.score_explanation()["criteria"]["goal"]["detail"]
         self.assertEqual(marker._reading().SCRUB_WITHHELD_DETAIL, detail)
 

@@ -11,7 +11,7 @@ withdraws the listing for that session (`project_context`).
 
 Read as the other Compass stores are: to a cap, and a file that will not parse is discarded and
 never repaired, since it is the reader's. Which entries may count is decided by the command
-reader in `project_context`, handed in as `refuse`, so this module holds no rule about commands.
+rules in `shell_checks`, handed in as `refuse`, so this module holds no rule about commands.
 """
 
 from __future__ import annotations

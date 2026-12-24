@@ -25,6 +25,7 @@ from compass_runtime import (
     observer,
     project_context,
     reading,
+    record_text,
 )
 from compass_runtime.state import build_runtime_state
 
@@ -566,7 +567,7 @@ class TheReadMatchesTheTailsParsing(PressReachTestCase):
         self.long_session(turns=3)
         context = self.collect(reach=self.window_at())
         published = project_context.for_page(context)
-        self.assertNotIn(project_context.AGENT_WORDS_FIELD, json.dumps(published))
+        self.assertNotIn(record_text.AGENT_WORDS_FIELD, json.dumps(published))
 
 
 class TheHttpPressAsksForItsOwnWindow(PressReachTestCase):

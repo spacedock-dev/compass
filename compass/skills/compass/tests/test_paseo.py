@@ -38,6 +38,7 @@ from compass_runtime import (
     sessions,
     terminal_drift,
     terminal_reading,
+    tool_entries,
     transcripts,
     turns,
     unasked,
@@ -3364,7 +3365,7 @@ class PaseoTranscriptTest(LeaseRoute):
     ) -> None:
         paths = [
             str(Path(self.session.cwd) / f"private-{i}.py")
-            for i in range(project_context.TOOL_REPORT_MAX_ENTRIES + 1)
+            for i in range(tool_entries.TOOL_REPORT_MAX_ENTRIES + 1)
         ]
         for path in paths:
             self.session.write(path)

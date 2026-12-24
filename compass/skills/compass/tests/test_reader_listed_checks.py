@@ -25,6 +25,7 @@ from compass_runtime import (
     reading,
     session_source,
     sessions,
+    shell_checks,
 )
 
 from .test_claude_checks import ClaudeChecksTestCase
@@ -46,7 +47,7 @@ class ReaderChecksTestCase(ClaudeChecksTestCase):
         return [e["title"] for e in self.read()[0] if e["subject"] == subject]
 
     def report(self) -> dict[str, Any]:
-        return reader_checks.report(self.config, project_context.listed_entry_refusal)
+        return reader_checks.report(self.config, shell_checks.listed_entry_refusal)
 
 
 class ACommandTheReaderListedIsATier2Check(ReaderChecksTestCase):
@@ -156,8 +157,8 @@ class WhatCannotBeACheckIsIgnoredAndDiagnoseSaysSo(ReaderChecksTestCase):
         )
 
     def test_the_reader_cannot_list_a_bare_launcher_or_an_overflow(self) -> None:
-        self.assertTrue(project_context.listed_entry_refusal("nice")[0])
-        self.assertEqual((), project_context._listed_words("env env env env make verify"))
+        self.assertTrue(shell_checks.listed_entry_refusal("nice")[0])
+        self.assertEqual((), shell_checks._listed_words("env env env env make verify"))
 
     def test_the_reader_cannot_list_a_check_behind_four_wrappers(self) -> None:
         entries = [
@@ -186,13 +187,13 @@ class WhatCannotBeACheckIsIgnoredAndDiagnoseSaysSo(ReaderChecksTestCase):
         self.assertEqual([], self.titles())
 
     def test_every_shell_builtin_is_refused_bare_and_with_an_argument(self) -> None:
-        for name in sorted(project_context._LISTED_BUILTINS):
+        for name in sorted(shell_checks._LISTED_BUILTINS):
             for entry in (name, f"{name} x"):
                 with self.subTest(entry=entry):
-                    reason, _program = project_context.listed_entry_refusal(entry)
+                    reason, _program = shell_checks.listed_entry_refusal(entry)
                     self.assertNotEqual("", reason)
         for name in ("shopt", "bind", "typeset", "exec", "compgen", "history", "exit", "kill"):
-            self.assertIn(name, project_context._LISTED_BUILTINS)
+            self.assertIn(name, shell_checks._LISTED_BUILTINS)
 
     def test_a_fixer_is_ignored(self) -> None:
         self.list_checks({str(self.cwd): ["ruff check --fix ."]})
@@ -523,36 +524,36 @@ class ACallIsParsedOnceWhenAScriptIsListed(ReaderChecksTestCase):
         commands = [f"echo {i} && ls" for i in range(6)] + ["cat check.sh", "cd . && ./check.sh"]
         for command in commands:
             self.session.bash(command, "ok")
-        project_context._call_parts_memo.cache_clear()
-        real = project_context._call_parts
+        shell_checks._call_parts_memo.cache_clear()
+        real = shell_checks._call_parts
         seen: list[str] = []
 
         def counting(text: str, depth: int = 0) -> Any:
             seen.append(text)
             return real(text, depth)
 
-        with mock.patch.object(project_context, "_call_parts", side_effect=counting):
+        with mock.patch.object(shell_checks, "_call_parts", side_effect=counting):
             self.read()
         # The call parts of one call are the same text, so they are parsed once for every
         # reader of it; before, the script-name scan parsed each call a second time.
         self.assertEqual(sorted(commands), sorted(c for c in seen if c in commands))
 
     def test_a_long_call_is_not_held_in_the_process_wide_memo(self) -> None:
-        long_command = "echo " + "x" * (project_context._MEMO_MAX_CHARS + 1)
+        long_command = "echo " + "x" * (shell_checks._MEMO_MAX_CHARS + 1)
         short_command = "echo short"
-        project_context._call_parts_memo.cache_clear()
-        real = project_context._call_parts
+        shell_checks._call_parts_memo.cache_clear()
+        real = shell_checks._call_parts
         seen: list[str] = []
 
         def counting(text: str, depth: int = 0) -> Any:
             seen.append(text)
             return real(text, depth)
 
-        with mock.patch.object(project_context, "_call_parts", side_effect=counting):
+        with mock.patch.object(shell_checks, "_call_parts", side_effect=counting):
             for command in (long_command, long_command, short_command, short_command):
-                project_context._call_parts_once(command)
+                shell_checks._call_parts_once(command)
         self.assertEqual([long_command, long_command, short_command], seen)
-        self.assertEqual(1, project_context._call_parts_memo.cache_info().currsize)
+        self.assertEqual(1, shell_checks._call_parts_memo.cache_info().currsize)
 
 
 class APagedReadKeepsAnEarlierPagesListingWrite(ReaderChecksTestCase):

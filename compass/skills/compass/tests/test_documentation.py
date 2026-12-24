@@ -19,20 +19,22 @@ from unittest import mock
 
 from compass_runtime import (
     aggregate,
+    check_results,
     claude_data,
     cli,
     ends,
     focus,
     git_status,
     history,
-    project_context,
     reading,
     semantic_history,
+    shell_lexer,
     terminal_client,
     terminal_dispatch,
     terminal_footer,
     terminal_reading,
     terminal_sessions,
+    tool_entries,
 )
 from compass_runtime import config as runtime_config
 from compass_runtime import events as runtime_events
@@ -3359,12 +3361,14 @@ class IrreversibleActionsContractDocumentationTest(unittest.TestCase):
                 "analyze_capacity.py": 1,
                 # The third reads the stored measurement a press after a context limit is sized from.
                 "analyze_diagnostics.py": 3,
+                # Each Claude Code call's `input`, for the scans `claude_tool_reports` runs.
+                "check_results.py": 1,
                 # The second is the path a write or edit call names, for the Work map join.
                 "claude_data.py": 2,
                 "codex.py": 1,
                 "compass_turns.py": 2,
                 # Includes the local Codex dispatch match for a helper citation.
-                "project_context.py": 8,
+                "project_context.py": 7,
                 "reading_long_coordinator.py": 1,
                 "reading_long_diagnostics.py": 3,
                 "reading_long_reconcile.py": 4,
@@ -3414,11 +3418,15 @@ class IrreversibleActionsContractDocumentationTest(unittest.TestCase):
         # rechecks the collected command. SECURITY.md names both reads and their narrow purpose.
         self.assertEqual(
             {
+                # A PreToolUse hook's `stdout` and the command it rewrote.
+                "check_results.py": 2,
                 "claude_data.py": 1,
                 "compass_turns.py": 2,
-                "project_context.py": 12,
+                "project_context.py": 9,
                 "reading_ci_acquire.py": 2,
                 "session_source.py": 2,
+                # The `command` of a call `_ShellCall` reads, on Claude Code and Codex.
+                "shell_calls.py": 1,
                 "spacedock.py": 5,
             },
             self.counted(self.CODEX_READS),
@@ -3477,14 +3485,23 @@ class IrreversibleActionsContractDocumentationTest(unittest.TestCase):
             for path in sorted(self.RUNTIME.rglob("*.py"))
             if (text := path.read_text(encoding="utf-8")) and re.search(pattern, text)
         }
-        # `observer.py` reads the question tool's own result and `project_context.py` three others
-        # besides the pull request read; each is another place a result's structured field is read.
-        # The sixth of `project_context.py`'s is the command listing's exemption for a call that
-        # carries the record.
+        # `observer.py` reads the question tool's own result. `tool_tally.py` reads a created pull
+        # request's `gitOperation`, a `Skill` call's name, and the record that exempts a command from
+        # the command listing. `check_results.py` pairs a result with its `toolUseResult`, and
+        # `project_context.py` reads three more; each is another place a result's structured field
+        # is read, the helper status and id paired with its launch among them.
         # `ci_read.py` reads a `pr-link` row's fields, `toolUseResult` and `gitOperation.push` for a
         # pushed branch name, and SECURITY.md's Pull request CI reads section says so.
-        # The seventh pairs the helper status and id with its launch.
-        self.assertEqual({"ci_read.py": 3, "observer.py": 1, "project_context.py": 7}, found)
+        self.assertEqual(
+            {
+                "check_results.py": 1,
+                "ci_read.py": 3,
+                "observer.py": 1,
+                "project_context.py": 3,
+                "tool_tally.py": 3,
+            },
+            found,
+        )
         self.assertIn("`toolUseResult.gitOperation.push` (`branch`)", self.READINGS_FLAT)
         for phrase in (
             "the `skill` name of a `Skill` call",
@@ -3497,9 +3514,9 @@ class IrreversibleActionsContractDocumentationTest(unittest.TestCase):
     def test_the_claude_check_read_is_bounded_to_the_caps_the_section_states(self) -> None:
         # DEC-23 item 5's bounds, read out of the module rather than restated.
         for phrase in (
-            f"clipped to {project_context.TOOL_REPORT_LINE_CHARS} characters",
-            f"the last {project_context.TOOL_REPORT_TAIL_CHARS} characters of output",
-            f"At most {project_context.TOOL_REPORT_MAX_ENTRIES} entries are listed",
+            f"clipped to {shell_lexer.TOOL_REPORT_LINE_CHARS} characters",
+            f"the last {check_results.TOOL_REPORT_TAIL_CHARS} characters of output",
+            f"At most {tool_entries.TOOL_REPORT_MAX_ENTRIES} entries are listed",
         ):
             with self.subTest(phrase=phrase):
                 self.assertIn(phrase, self.READINGS_FLAT)
