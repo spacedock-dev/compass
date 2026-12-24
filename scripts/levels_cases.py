@@ -433,9 +433,12 @@ def _claude_evidence(
     ]
     captured = until
     if captured is None:
-        reading, _, _ = _read_runtime()
+        _read_runtime()
+        from compass_runtime import reading_records  # noqa: PLC0415
+
         captured = max(
-            (at for row in rows if (at := reading.evidence_at(row)) is not None), default=None
+            (at for row in rows if (at := reading_records.evidence_at(row)) is not None),
+            default=None,
         )
     cwd = next((str(row["cwd"]) for row in _records(path) if isinstance(row.get("cwd"), str)), "")
     if (
@@ -2411,20 +2414,30 @@ def _numbered(prompt: str) -> list[int]:
     """The entry numbers the prompt's menu lists, which are all a reply may cite."""
     import re  # noqa: PLC0415
 
-    reading, _policy, _route = _read_runtime()
-    _head, _sep, menu = prompt.partition(reading.MENU_HEADING)
+    _read_runtime()
+    from compass_runtime import reading_ledger  # noqa: PLC0415
+
+    _head, _sep, menu = prompt.partition(reading_ledger.MENU_HEADING)
     return sorted({int(n) for n in re.findall(r"^\[(\d+)\] ", menu, re.MULTILINE)})
 
 
 def _questions(case: Mapping[str, Any]) -> list[str]:
     """The keys a reply answers: the Goal when the producer asks it, and each outcome line."""
-    reading, _policy, _route = _read_runtime()
+    _read_runtime()
+    from compass_runtime import reading_records  # noqa: PLC0415
+
     intent = case.get("intent") or {}
     frozen = case.get("production_reading")
     if case.get("harness") == "codex" and isinstance(frozen, dict):
         return [str(name) for name in frozen.get("constraints") or ()]
-    asked = [reading.CONSTRAINT_GOAL] if reading.asks_goal(str(intent.get("goal") or "")) else []
-    return asked + [reading.outcome_line(k) for k in range(1, len(intent.get("lines") or ()) + 1)]
+    asked = (
+        [reading_records.CONSTRAINT_GOAL]
+        if reading_records.asks_goal(str(intent.get("goal") or ""))
+        else []
+    )
+    return asked + [
+        reading_records.outcome_line(k) for k in range(1, len(intent.get("lines") or ()) + 1)
+    ]
 
 
 def _produce(
@@ -2853,19 +2866,21 @@ class _Press:
         `read_cases` refuses without one. The cases froze no output tails, so no
         check's output is sent: its line, result and times are.
         """
-        reading, _policy, reading_route = _read_runtime()
+        _reading, _policy, reading_route = _read_runtime()
+        from compass_runtime import reading_records  # noqa: PLC0415
+
         if case.get("harness") == "codex":
             tails, changed, incomplete = _marker().case_checks(
                 {"v": _marker().FORMAT_CODEX}, dict(case)
             )
-            return reading.ToolOutput(
+            return reading_records.ToolOutput(
                 destination=self.where,
                 label=reading_route.LABELS[READ_PROVIDER],
                 tails=tails or {},
                 changed_after=changed,
                 read_incomplete=incomplete,
             )
-        return reading.ToolOutput(
+        return reading_records.ToolOutput(
             destination=self.where,
             label=reading_route.LABELS[READ_PROVIDER],
             tails={},
@@ -2910,8 +2925,11 @@ class _Press:
 
 
 def _screen_reading(config: Any, assessment: dict[str, Any], output: Any) -> dict[str, Any]:
-    reading, _policy, _route = _read_runtime()
-    from compass_runtime import records  # noqa: PLC0415 - same runtime as the producer
+    _read_runtime()
+    from compass_runtime import (  # noqa: PLC0415 - same runtime as the producer
+        reading_verdict,
+        records,
+    )
 
     criteria = {}
     values = records.explanation_values(output.masked_values)
@@ -2923,7 +2941,7 @@ def _screen_reading(config: Any, assessment: dict[str, Any], output: Any) -> dic
             continue
         scrub = records.scrub(detail, values, prose=True)
         safe = (
-            reading.SCRUB_WITHHELD_DETAIL
+            reading_verdict.SCRUB_WITHHELD_DETAIL
             if output.masked_values_partial or not scrub.complete
             else _marker().screen_bounded_field(scrub.text, cap)
         )

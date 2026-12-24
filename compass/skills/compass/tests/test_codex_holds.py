@@ -27,7 +27,10 @@ from compass_runtime import (
     reading,
     reading_final_call,
     reading_goal_proof,
+    reading_ledger,
+    reading_records,
     reading_source_words,
+    reading_wording,
     terminal_client,
     terminal_goal,
     terminal_intent,
@@ -234,18 +237,18 @@ class CodexHoldTest(unittest.TestCase):
                     "window_start": START + 2,
                     "evidence_through": None,
                     "read_at": at if started is None else started,
-                    "scope": reading.SCOPE_MID_FLIGHT,
-                    "scope_text": reading.SCOPE_TEXT[reading.SCOPE_MID_FLIGHT],
+                    "scope": reading_wording.SCOPE_MID_FLIGHT,
+                    "scope_text": reading_wording.SCOPE_TEXT[reading_wording.SCOPE_MID_FLIGHT],
                     "ended_at_read": None,
                     "stamp": "test",
                     "cutoff": "Checked the record",
                     "criteria": {
-                        reading.CONSTRAINT_GOAL: {
-                            "result": reading.RESULT_UNVERIFIABLE,
+                        reading_records.CONSTRAINT_GOAL: {
+                            "result": reading_wording.RESULT_UNVERIFIABLE,
                             "cites": (),
                             "detail": "",
                             "clause": FIRST,
-                            "why": reading.WHY_CHECK_DOES_NOT_SHOW_IT,
+                            "why": reading_wording.WHY_CHECK_DOES_NOT_SHOW_IT,
                         }
                     },
                 },
@@ -350,7 +353,7 @@ class CodexHoldTest(unittest.TestCase):
             held = [fact for fact in facts if fact.get("codex_held")]
             self.assertEqual({CORRECTION, OTHER}, {fact["summary"] for fact in held})
             for fact in held:
-                self.assertEqual(reading.AUTHOR_PERSON, reading.author_of(fact))
+                self.assertEqual(reading_records.AUTHOR_PERSON, reading_records.author_of(fact))
                 self.assertNotIn("copied", fact)
         self.assertEqual([], self.row()["copied_prompts"])
 
@@ -512,7 +515,7 @@ class CodexHoldTest(unittest.TestCase):
         context = focused_context._session_context(self.app, self.row())
         fact = next(fact for fact in context["semantic"]["facts"] if fact.get("summary") == OTHER)
         self.assertTrue(fact["codex_held"])
-        self.assertEqual(reading.AUTHOR_PERSON, reading.author_of(fact))
+        self.assertEqual(reading_records.AUTHOR_PERSON, reading_records.author_of(fact))
 
     def test_an_unasked_reading_cannot_raise_a_departure_on_held_words_alone(self) -> None:
         self.save_goal()
@@ -590,8 +593,8 @@ class CodexHoldTest(unittest.TestCase):
         now = START + 208
         independent = self.fact_at(START + 3)
         for cites, result, ids in (
-            ([2], reading.RESULT_UNVERIFIABLE, ()),
-            ([1, 2], reading.RESULT_DEPARTURE, (independent,)),
+            ([2], reading_wording.RESULT_UNVERIFIABLE, ()),
+            ([1, 2], reading_wording.RESULT_DEPARTURE, (independent,)),
         ):
             with self.subTest(citations=cites):
                 raw = json.dumps(
@@ -625,12 +628,12 @@ class CodexHoldTest(unittest.TestCase):
                 inputs = reading_final_call.Inputs(
                     row=row, revision=revision, facts=tuple(facts), tool_output=None
                 )
-                selected = reading_final_call.scope_floor(inputs, scope=reading.SCOPE_FINAL)
+                selected = reading_final_call.scope_floor(inputs, scope=reading_wording.SCOPE_FINAL)
                 final, why = reading_final_call._resolve(
                     raw,
                     SimpleNamespace(selection=selected),  # type: ignore[arg-type]
                     inputs,
-                    {"window": {"scope": reading.SCOPE_FINAL, "open_call_at": None}},
+                    {"window": {"scope": reading_wording.SCOPE_FINAL, "open_call_at": None}},
                     240,
                     1000,
                     800,
@@ -1675,7 +1678,7 @@ class CodexHoldTest(unittest.TestCase):
         eligible = self.context(port, prompts=True)
         self.assertEqual([FIRST], [choice["text"] for choice in eligible["prompt_choices"]])
         self.assertIs(eligible["prompt_scan"]["ambiguous"], True)
-        marked = {"fact_id": copied, "source_session": IDENTITY, reading.COPIED_FLAG: True}
+        marked = {"fact_id": copied, "source_session": IDENTITY, reading_records.COPIED_FLAG: True}
         coverage: dict[str, Any] = {}
         facts = focused_context._prompt_facts(self.app, self.row(), [marked], coverage)
         self.assertEqual(
@@ -2120,7 +2123,7 @@ class CodexHoldTest(unittest.TestCase):
             {
                 f["summary"]
                 for f in context["semantic"]["facts"]
-                if reading.author_of(f) == "person"
+                if reading_records.author_of(f) == "person"
             },
         )
         _, latest = self.request(
@@ -2209,7 +2212,7 @@ class CodexHoldTest(unittest.TestCase):
             self.config,
             self.state,
             self.row(),
-            source=reading.PROMPT_CHOSEN,
+            source=reading_records.PROMPT_CHOSEN,
             expected_text=OTHER,
             expected_at=at,
             now=self.now,
@@ -2228,7 +2231,7 @@ class HoldRulesTest(unittest.TestCase):
             "codex_held": True,
             "summary": OTHER,
         }
-        self.assertEqual(reading.AUTHOR_PERSON, reading.author_of(fact))
+        self.assertEqual(reading_records.AUTHOR_PERSON, reading_records.author_of(fact))
         self.assertEqual(
             frozenset({"held"}),
             codex_reading.uncitable_reader_words(
@@ -2237,7 +2240,9 @@ class HoldRulesTest(unittest.TestCase):
         )
         self.assertEqual(
             START + 8,
-            reading.typed_window_start(codex_holds.eligible_facts([fact]), "codex", SID, START + 8),
+            reading_records.typed_window_start(
+                codex_holds.eligible_facts([fact]), "codex", SID, START + 8
+            ),
         )
 
     def test_a_held_message_cannot_bind_an_outcome_request(self) -> None:
@@ -2248,11 +2253,11 @@ class HoldRulesTest(unittest.TestCase):
             "source_session": IDENTITY,
             "summary": OTHER,
             "request_source_digest": "a" * 64,
-            "request_words_digest": reading._request_digest(OTHER),
+            "request_words_digest": reading_ledger._request_digest(OTHER),
         }
 
-        def binding(source: dict[str, Any]) -> reading.LineRequest | None:
-            return reading.line_request_binding(
+        def binding(source: dict[str, Any]) -> reading_ledger.LineRequest | None:
+            return reading_ledger.line_request_binding(
                 codex_holds.eligible_facts([source]),
                 source_id="source",
                 text=OTHER,
@@ -2262,11 +2267,11 @@ class HoldRulesTest(unittest.TestCase):
             )
 
         self.assertIsNotNone(binding(fact))
-        self.assertEqual([fact], reading.listed_request_sources([fact], [fact]))
+        self.assertEqual([fact], reading_ledger.listed_request_sources([fact], [fact]))
         held = {**fact, "codex_held": True}
         self.assertIsNone(binding(held))
         self.assertEqual(
-            [], reading.listed_request_sources([fact], codex_holds.eligible_facts([held]))
+            [], reading_ledger.listed_request_sources([fact], codex_holds.eligible_facts([held]))
         )
 
     def test_a_saved_goal_cannot_reread_a_held_prompt_as_its_source(self) -> None:
@@ -2275,7 +2280,7 @@ class HoldRulesTest(unittest.TestCase):
             "fact_id": "source",
             "at": START + 6,
             "source_session": IDENTITY,
-            reading.WORDS_FIELD: OTHER,
+            reading_records.WORDS_FIELD: OTHER,
         }
         revision = {"goal_source": "chosen-prompt", "goal_source_at": START + 6, "goal": OTHER}
         self.assertEqual(("source", OTHER), reading.adopted_prompt(revision, [fact], "codex", SID))

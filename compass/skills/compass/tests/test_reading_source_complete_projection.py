@@ -9,9 +9,10 @@ from unittest import mock
 
 from compass_runtime import (
     claude_checks,
-    reading,
+    reading_ledger,
     reading_source,
     reading_source_final,
+    recorded_departures,
     tool_entries,
 )
 from compass_runtime import reading_source_collect as collector
@@ -128,12 +129,16 @@ class CompleteCanonicalProjectionTest(source_tests.CompleteReadingSourceFixture)
             "read_agent_words": True,
         }
         self.assertEqual(
-            reading.build_ledger(full.facts, "claude", SHORT, **options),
-            reading.build_ledger(result.evidence.facts, "claude", SHORT, **options),
+            reading_ledger.build_ledger(full.facts, "claude", SHORT, **options),
+            reading_ledger.build_ledger(result.evidence.facts, "claude", SHORT, **options),
         )
         self.assertEqual(
-            reading.recorded_from(full.facts, "claude", SHORT, tool_output=expected_output),
-            reading.recorded_from(result.evidence.facts, "claude", SHORT, tool_output=output),
+            recorded_departures.recorded_from(
+                full.facts, "claude", SHORT, tool_output=expected_output
+            ),
+            recorded_departures.recorded_from(
+                result.evidence.facts, "claude", SHORT, tool_output=output
+            ),
         )
 
     def test_complete_projection_refuses_a_small_allowance_before_ranked_drops(self) -> None:

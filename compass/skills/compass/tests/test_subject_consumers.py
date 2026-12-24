@@ -1,7 +1,7 @@
 """Every fact subject through every consumer of a tool report.
 
 [DEC-29](docs/design-reading-a-session.md#dec-29-a-commands-result-is-evidence-by-tier-and-a-command-that-cannot-fail-never-passes)
-item 5: each consumer admits a subject from `reading.CONSUMER_SUBJECTS` and from nowhere else. This
+item 5: each consumer admits a subject from `reading_records.CONSUMER_SUBJECTS` and from nowhere else. This
 runs the real consumer over a fact of each subject and holds it to its row, so a subject added to
 the producer later fails here until someone chooses which consumers may read it.
 """
@@ -15,7 +15,11 @@ from compass_runtime import history as runtime_history
 from compass_runtime import (
     levels,
     live_monitor,
-    reading,
+    reading_ledger,
+    reading_records,
+    reading_rules,
+    reading_wording,
+    recorded_departures,
     semantic_facts,
     semantic_history,
 )
@@ -36,8 +40,8 @@ def fact(subject: str, result: str = "passed") -> dict[str, Any]:
         "type": "tool_report",
         "subject": subject,
         "summary": "make deploy",
-        "result": result if subject in reading.RESULT_SUBJECTS else "",
-        "result_source": "flag" if subject in reading.RESULT_SUBJECTS else "",
+        "result": result if subject in reading_records.RESULT_SUBJECTS else "",
+        "result_source": "flag" if subject in reading_records.RESULT_SUBJECTS else "",
         "at": lv.SAVE + 30,
         "before_last_change": False,
         "changed_after": False,
@@ -64,15 +68,17 @@ def fact(subject: str, result: str = "passed") -> dict[str, Any]:
 
 
 def work_floor(subject: str) -> bool:
-    rows = reading.build_ledger([fact(subject)], "claude", "s1", tool_output={})
+    rows = reading_ledger.build_ledger([fact(subject)], "claude", "s1", tool_output={})
     return any(row["work"] for row in rows)
 
 
 def check_supports(subject: str) -> bool:
-    rows = reading.build_ledger([fact(subject)], "claude", "s1", tool_output={})
+    rows = reading_ledger.build_ledger([fact(subject)], "claude", "s1", tool_output={})
     return any(
-        reading.check_supports(row, reading.RESULT_CONSISTENT, 0.0)
-        or reading.check_supports(row, reading.RESULT_DEPARTURE, 0.0, recorded_write=True)
+        reading_rules.check_supports(row, reading_wording.RESULT_CONSISTENT, 0.0)
+        or reading_rules.check_supports(
+            row, reading_wording.RESULT_DEPARTURE, 0.0, recorded_write=True
+        )
         for row in rows
     )
 
@@ -111,7 +117,7 @@ def monitor_turn(subject: str) -> bool:
 
 
 def goal_verdict(subject: str) -> bool:
-    recorded = reading.recorded_from([fact(subject)], "claude", "s1")
+    recorded = recorded_departures.recorded_from([fact(subject)], "claude", "s1")
     return bool(recorded.writes or recorded.checks or recorded.prs)
 
 
@@ -122,7 +128,7 @@ def history(subject: str) -> bool:
 def unasked_ledger(subject: str) -> bool:
     # The lane reads a failed result and never a pass, so the probe feeds it the failure.
     return bool(
-        reading.build_ledger(
+        reading_ledger.build_ledger(
             [fact(subject, "failed")], "claude", "s1", tool_output={}, failed_only=True
         )
     )
@@ -142,30 +148,33 @@ CONSUMERS: dict[str, Callable[[str], bool]] = {
 
 class EverySubjectThroughEveryConsumer(unittest.TestCase):
     def test_the_probes_cover_exactly_the_consumers_the_table_names(self) -> None:
-        self.assertEqual(set(reading.CONSUMER_SUBJECTS), set(CONSUMERS))
+        self.assertEqual(set(reading_records.CONSUMER_SUBJECTS), set(CONSUMERS))
 
     def test_each_consumer_reads_the_subjects_its_row_admits_and_no_other(self) -> None:
         for name, probe in CONSUMERS.items():
             for subject in ALL_SUBJECTS:
                 with self.subTest(consumer=name, subject=subject):
                     self.assertEqual(
-                        subject in reading.CONSUMER_SUBJECTS[name],
+                        subject in reading_records.CONSUMER_SUBJECTS[name],
                         probe(subject),
                         f"{name} and {subject} disagree with CONSUMER_SUBJECTS",
                     )
 
     def test_a_row_names_only_subjects_the_probe_list_knows(self) -> None:
-        for name, subjects in reading.CONSUMER_SUBJECTS.items():
+        for name, subjects in reading_records.CONSUMER_SUBJECTS.items():
             with self.subTest(consumer=name):
                 self.assertLessEqual(subjects, set(ALL_SUBJECTS))
 
     def test_a_command_that_cannot_fail_reaches_no_consumer(self) -> None:
         cannot = {**fact("command"), "summary": "echo done", "cannot_fail": True}
-        rows = reading.build_ledger([cannot], "claude", "s1", tool_output={})
+        rows = reading_ledger.build_ledger([cannot], "claude", "s1", tool_output={})
         self.assertFalse(any(row["work"] for row in rows))
         self.assertIsNone(live_monitor._turn_text(cannot))
         self.assertFalse(
-            any(reading.check_supports(r, reading.RESULT_CONSISTENT, 0.0) for r in rows)
+            any(
+                reading_rules.check_supports(r, reading_wording.RESULT_CONSISTENT, 0.0)
+                for r in rows
+            )
         )
 
 
@@ -198,7 +207,7 @@ class NoCommandReachesARowOrTheHistory(ClaudeChecksTestCase):
             for row in entries
         ]
         self.assertTrue(facts)
-        self.assertEqual((), reading.build_ledger(facts, "claude", SHORT))
+        self.assertEqual((), reading_ledger.build_ledger(facts, "claude", SHORT))
         for fact in facts:
             self.assertIsNone(semantic_history._event_from_fact(fact, {}))
 

@@ -418,7 +418,7 @@ qualification run; whether another account may use it is unmeasured.
 ### Tool output in a Claude Code reading
 
 Ruled 2026-09-24 by [DEC-23](../design-reading-a-session.md#dec-23-a-claude-code-sessions-record-of-its-checks-may-show-the-work). The record and its route to a model are both built:
-`claude_checks.claude_tool_reports` reads it into the observed record, and `reading.build_ledger`
+`claude_checks.claude_tool_reports` reads it into the observed record, and `reading_ledger.build_ledger`
 admits it by default to a reader-pressed reading for a named destination, disclosed in the notice.
 With no named destination it drops it, and unasked checks keep only a failed result ([the amendment](../design-reading-a-session.md#amended-2026-10-27-owner-the-unasked-lane-reads-failed-results)). The
 named read is listed under Irreversible actions.

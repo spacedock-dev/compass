@@ -7,7 +7,7 @@ import threading
 import time
 from typing import TYPE_CHECKING, Any, NoReturn
 
-from . import analyze_capacity, observer, reading, reading_route, supervise
+from . import analyze_capacity, observer, reading, reading_route, reading_slot, supervise
 from . import reading_long_context as context_gate
 from . import reading_long_jobs as jobs
 from . import reading_long_markers as markers
@@ -115,7 +115,7 @@ def guard(  # noqa: C901, PLR0913 - bounded per-slot callbacks share the fresh p
     entry_lock = threading.Lock()
 
     def cancelled() -> bool:
-        return not reading.commit_job(active.job)
+        return not reading_slot.commit_job(active.job)
 
     def reserve(prompt: str, cap: int) -> markers.Permit:
         nonlocal request, authorized
@@ -144,7 +144,7 @@ def guard(  # noqa: C901, PLR0913 - bounded per-slot callbacks share the fresh p
 
     def spawned(group: supervise.Group) -> None:
         active.job.launch.on_spawn(group)
-        if reading.hand_over(active.job, group):
+        if reading_slot.hand_over(active.job, group):
             group.cancel()
         elif on_spawn is not None:
             on_spawn()

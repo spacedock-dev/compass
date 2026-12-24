@@ -15,7 +15,7 @@ from typing import Any
 from unittest import mock
 
 from compass_runtime import annotations as store
-from compass_runtime import reading
+from compass_runtime import reading_wording
 from compass_runtime.state import build_runtime_state
 
 from .support import make_runtime
@@ -53,12 +53,12 @@ class LongTargetTest(unittest.TestCase):
             "read_at": at,
             "stamp": "read now",
             "cutoff": "Read 1 entry",
-            "scope": reading.SCOPE_FINAL,
-            "scope_text": reading.SCOPE_TEXT[reading.SCOPE_FINAL],
+            "scope": reading_wording.SCOPE_FINAL,
+            "scope_text": reading_wording.SCOPE_TEXT[reading_wording.SCOPE_FINAL],
             "ended_at_read": 99.0,
             "criteria": {
                 "goal": {
-                    "result": reading.RESULT_UNVERIFIABLE,
+                    "result": reading_wording.RESULT_UNVERIFIABLE,
                     "cites": (),
                     "detail": "",
                     "clause": "",
@@ -82,7 +82,7 @@ class LongTargetTest(unittest.TestCase):
             self.state,
             "claude",
             "s1",
-            reason=next(iter(reading.WITHHELD)),
+            reason=next(iter(reading_wording.WITHHELD)),
             spent=True,
             long_target=token,
             **extra,
@@ -129,7 +129,7 @@ class LongTargetTest(unittest.TestCase):
                 self.state,
                 "claude",
                 "s1",
-                reason=next(iter(reading.WITHHELD)),
+                reason=next(iter(reading_wording.WITHHELD)),
                 spent=False,
             ),
         )
@@ -212,7 +212,7 @@ class LongTargetTest(unittest.TestCase):
                 self.state,
                 "claude",
                 "s2",
-                reason=next(iter(reading.WITHHELD)),
+                reason=next(iter(reading_wording.WITHHELD)),
                 spent=True,
                 long_target=token,
             ),

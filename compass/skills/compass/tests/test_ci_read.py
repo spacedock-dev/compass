@@ -25,11 +25,16 @@ from compass_runtime import (
     ci_read,
     focused_context,
     git_status,
+    goal_verdict,
     http_api,
     levels,
     observer,
     project_context,
     reading,
+    reading_ledger,
+    reading_records,
+    reading_slot,
+    reading_wording,
     supervise,
 )
 
@@ -657,7 +662,7 @@ class ACheckTheModelCitesCanSettleALine(base.AClaudeCodeReadingProducer):
 
     def cite(self, record: dict[str, Any]) -> list[int]:
         facts = [base.WORDS_FACT, *ci_read.facts(record, "claude", "s1")]
-        ledger = reading.build_ledger(facts, "claude", "s1")
+        ledger = reading_ledger.build_ledger(facts, "claude", "s1")
         return [i + 1 for i, row in enumerate(ledger) if row["type"] == ci_read.FACT_TYPE]
 
     def consistent(self, record: dict[str, Any]) -> dict[str, Any]:
@@ -677,7 +682,7 @@ class ACheckTheModelCitesCanSettleALine(base.AClaudeCodeReadingProducer):
             },
         )
         row = assessment["criteria"]["line_1"]
-        self.assertEqual(reading.RESULT_CONSISTENT, row["result"])
+        self.assertEqual(reading_wording.RESULT_CONSISTENT, row["result"])
         self.assertTrue(row["cites"])
         self.assertTrue(all(c.startswith("ci:12:") for c in row["cites"]))
         self.assertEqual(record_with(*GREEN), assessment["ci"])
@@ -686,20 +691,20 @@ class ACheckTheModelCitesCanSettleALine(base.AClaudeCodeReadingProducer):
 
     def test_pending_checks_cannot_carry_a_consistent(self) -> None:
         row = self.consistent(record_with(check("lint", "pass"), check("e2e", "pending")))
-        self.assertEqual(reading.RESULT_UNVERIFIABLE, row["result"])
+        self.assertEqual(reading_wording.RESULT_UNVERIFIABLE, row["result"])
 
     def test_a_head_past_the_sessions_commit_cannot_carry_a_consistent(self) -> None:
         row = self.consistent(record_with(*GREEN, head_matches=False))
-        self.assertEqual(reading.RESULT_UNVERIFIABLE, row["result"])
+        self.assertEqual(reading_wording.RESULT_UNVERIFIABLE, row["result"])
 
     def test_skipped_checks_alone_cannot_carry_a_consistent(self) -> None:
         row = self.consistent(record_with(check("docs", "skipping")))
-        self.assertEqual(reading.RESULT_UNVERIFIABLE, row["result"])
+        self.assertEqual(reading_wording.RESULT_UNVERIFIABLE, row["result"])
 
     def test_a_workflow_edit_adds_a_caution_the_model_reads_and_still_settles(self) -> None:
         record = record_with(*GREEN, caution=True)
         row = self.consistent(record)
-        self.assertEqual(reading.RESULT_CONSISTENT, row["result"])
+        self.assertEqual(reading_wording.RESULT_CONSISTENT, row["result"])
         self.assertIn(ci_read.CAUTION_TEXT, self.prompts[0])
 
     def test_a_failure_on_the_sessions_commit_carries_a_departure(self) -> None:
@@ -710,7 +715,7 @@ class ACheckTheModelCitesCanSettleALine(base.AClaudeCodeReadingProducer):
                 self.cite(record),
                 [
                     r
-                    for r in reading.build_ledger(
+                    for r in reading_ledger.build_ledger(
                         [base.WORDS_FACT, *ci_read.facts(record, "claude", "s1")], "claude", "s1"
                     )
                     if r["type"] == ci_read.FACT_TYPE
@@ -721,7 +726,7 @@ class ACheckTheModelCitesCanSettleALine(base.AClaudeCodeReadingProducer):
         ]
         answer = {"line_1": {"result": "departure", "cites": failed, "detail": "e2e failed."}}
         row = self._read(record, answer)["criteria"]["line_1"]
-        self.assertEqual(reading.RESULT_DEPARTURE, row["result"])
+        self.assertEqual(reading_wording.RESULT_DEPARTURE, row["result"])
 
     def test_a_read_does_not_stand_in_for_a_session_that_did_nothing_since_the_words(self) -> None:
         # The words came at 300, the session's only entry is from before them, and the read is at
@@ -740,7 +745,7 @@ class ACheckTheModelCitesCanSettleALine(base.AClaudeCodeReadingProducer):
             ci=record,
         )
         self.assertIsNone(assessment)
-        self.assertEqual(reading.WITHHELD_WINDOW_EMPTY, why)
+        self.assertEqual(reading_wording.WITHHELD_WINDOW_EMPTY, why)
         self.assertFalse(spent)
         self.assertEqual([], self.prompts)
 
@@ -750,7 +755,7 @@ class ACheckTheModelCitesCanSettleALine(base.AClaudeCodeReadingProducer):
 
     def test_the_ci_facts_reach_the_ledger_with_no_tool_output_grant(self) -> None:
         facts = [base.WORDS_FACT, *ci_read.facts(record_with(*GREEN), "claude", "s1")]
-        rows = reading.build_ledger(facts, "claude", "s1")
+        rows = reading_ledger.build_ledger(facts, "claude", "s1")
         self.assertEqual(3, len([r for r in rows if r["type"] == ci_read.FACT_TYPE]))
         self.assertTrue(all(r.get("work") is True for r in rows if r["type"] == ci_read.FACT_TYPE))
 
@@ -760,20 +765,20 @@ class TheLevelRestsOnAStoredCiRead(base.AClaudeCodeReadingProducer):
 
     def level(self, record: dict[str, Any]) -> levels.Level:
         facts = [base.WORDS_FACT, *ci_read.facts(record, "claude", "s1")]
-        ledger = reading.build_ledger(facts, "claude", "s1")
+        ledger = reading_ledger.build_ledger(facts, "claude", "s1")
         cites = [r["id"] for r in ledger if r["type"] == ci_read.FACT_TYPE]
         stored = {
             "revision_read": 1,
             "read_at": 200.0,
-            "scope": reading.SCOPE_FINAL,
+            "scope": reading_wording.SCOPE_FINAL,
             "window_start": 50.0,
             "criteria": {
-                reading.CONSTRAINT_GOAL: {
-                    "result": reading.RESULT_CONSISTENT,
+                reading_records.CONSTRAINT_GOAL: {
+                    "result": reading_wording.RESULT_CONSISTENT,
                     "cites": cites,
                     "detail": "",
                     "clause": GOAL_TEXT,
-                    "why": reading.WHY_STANDS,
+                    "why": reading_wording.WHY_STANDS,
                 }
             },
         }
@@ -814,13 +819,13 @@ class TheHarnessVerdictIsTestedAgainstTheChecks(base.AClaudeCodeReadingProducer)
 
     def test_green_checks_on_the_named_pull_request_agree(self) -> None:
         verdict = self.checked(record_with(*GREEN))
-        self.assertEqual(reading.GOAL_VERDICT_AGREES, verdict["check"])
-        self.assertEqual(reading.GOAL_VERDICT_CI, verdict["why"])
+        self.assertEqual(goal_verdict.GOAL_VERDICT_AGREES, verdict["check"])
+        self.assertEqual(goal_verdict.GOAL_VERDICT_CI, verdict["why"])
         self.assertTrue(verdict["cites"])
 
     def test_a_failing_check_disputes_it(self) -> None:
         verdict = self.checked(record_with(check("lint", "pass"), check("e2e", "fail")))
-        self.assertEqual(reading.GOAL_VERDICT_DISPUTED, verdict["check"])
+        self.assertEqual(goal_verdict.GOAL_VERDICT_DISPUTED, verdict["check"])
 
     def test_pending_a_moved_head_or_no_read_leave_it_unconfirmed(self) -> None:
         for record in (
@@ -829,11 +834,13 @@ class TheHarnessVerdictIsTestedAgainstTheChecks(base.AClaudeCodeReadingProducer)
             None,
         ):
             with self.subTest():
-                self.assertEqual(reading.GOAL_VERDICT_UNCONFIRMED, self.checked(record)["check"])
+                self.assertEqual(
+                    goal_verdict.GOAL_VERDICT_UNCONFIRMED, self.checked(record)["check"]
+                )
 
     def test_checks_of_a_pull_request_the_goal_does_not_name_do_not_agree(self) -> None:
         other = {**record_with(*GREEN), "number": 13}
-        self.assertEqual(reading.GOAL_VERDICT_UNCONFIRMED, self.checked(other)["check"])
+        self.assertEqual(goal_verdict.GOAL_VERDICT_UNCONFIRMED, self.checked(other)["check"])
 
 
 class TheTranscriptRecordsAreScanned(unittest.TestCase):
@@ -1002,7 +1009,7 @@ class NoCommandRunsWithoutAPressABindingAndTheSwitchOn(_PressCase):
 
         def produce(*_args: Any, **kwargs: Any) -> tuple[None, str, bool]:
             seen.update(kwargs)
-            return None, reading.WITHHELD_WINDOW_EMPTY, False
+            return None, reading_wording.WITHHELD_WINDOW_EMPTY, False
 
         route = press_route()
         route["ci_read"] = ci_read.SETTING_ON
@@ -1027,7 +1034,7 @@ class NoCommandRunsWithoutAPressABindingAndTheSwitchOn(_PressCase):
                 route,
                 cast("Any", self.hooks),
             )
-            self.assertEqual(reading.WITHHELD_WINDOW_EMPTY, result[1])
+            self.assertEqual(reading_wording.WITHHELD_WINDOW_EMPTY, result[1])
             self.assertTrue(callable(seen["ci"]))
             self.assertEqual([], launched)
             seen["ci"]()
@@ -1047,18 +1054,18 @@ class NoCommandRunsWithoutAPressABindingAndTheSwitchOn(_PressCase):
             "result": "passed",
             "at": 120.0,
         }
-        said = {"fact_id": "m1", "type": reading.AGENT_MESSAGE_TYPE, "at": 125.0}
+        said = {"fact_id": "m1", "type": reading_records.AGENT_MESSAGE_TYPE, "at": 125.0}
         green = {
             "fact_id": "ci:7:0",
-            "type": reading.CI_CHECK_TYPE,
-            "result": reading.CI_RESULT_PASSED,
+            "type": reading_records.CI_CHECK_TYPE,
+            "result": reading_records.CI_RESULT_PASSED,
             "ci_counts": True,
             "at": 130.0,
         }
 
         def row(cite: str) -> dict[str, Any]:
             return {
-                "result": reading.RESULT_CONSISTENT,
+                "result": reading_wording.RESULT_CONSISTENT,
                 "cites": (cite,),
                 "detail": "",
                 "clause": "x",
@@ -1391,9 +1398,11 @@ class TheLaunchWaitsForTheDecisionToRead(base.AClaudeCodeReadingProducer):
             calls.append(1)
             return record_with(*GREEN)
 
-        assessment, why, spent = self.produce(lazy, record_withheld=reading.WITHHELD_WINDOW_EMPTY)
+        assessment, why, spent = self.produce(
+            lazy, record_withheld=reading_wording.WITHHELD_WINDOW_EMPTY
+        )
         self.assertIsNone(assessment)
-        self.assertEqual(reading.WITHHELD_WINDOW_EMPTY, why)
+        self.assertEqual(reading_wording.WITHHELD_WINDOW_EMPTY, why)
         self.assertFalse(spent)
         self.assertEqual([], calls)
 
@@ -1412,12 +1421,12 @@ class TheLaunchWaitsForTheDecisionToRead(base.AClaudeCodeReadingProducer):
     def test_a_press_with_nothing_since_the_words_launches_nothing(self) -> None:
         early = {**base.WORDS_FACT, "at": 10.0}
         why, calls = self._counted([early])
-        self.assertEqual(reading.WITHHELD_WINDOW_EMPTY, why)
+        self.assertEqual(reading_wording.WITHHELD_WINDOW_EMPTY, why)
         self.assertEqual([], calls)
 
     def test_a_press_with_no_facts_launches_nothing(self) -> None:
         why, calls = self._counted([])
-        self.assertEqual(reading.WITHHELD_LEDGER_EMPTY, why)
+        self.assertEqual(reading_wording.WITHHELD_LEDGER_EMPTY, why)
         self.assertEqual([], calls)
 
     def test_a_press_with_nothing_inside_the_stop_launches_nothing(self) -> None:
@@ -1430,7 +1439,7 @@ class TheLaunchWaitsForTheDecisionToRead(base.AClaudeCodeReadingProducer):
             "ended_at": None,
         }
         why, calls = self._counted([base.WORDS_FACT], row=row, admit_turn_stop=True)
-        self.assertEqual(reading.WITHHELD_AFTER_STOP, why)
+        self.assertEqual(reading_wording.WITHHELD_AFTER_STOP, why)
         self.assertEqual([], calls)
 
     def test_a_press_that_reads_calls_it_once_and_stores_what_it_returned(self) -> None:
@@ -1489,13 +1498,13 @@ class ACancelKillsACallAlreadyInFlight(unittest.TestCase):
     def test_the_job_hands_each_call_group_to_a_cancel_that_already_came(self) -> None:
         from compass_runtime import reading_jobs  # noqa: PLC0415 - only this test needs it
 
-        job = reading.Job(
+        job = reading_slot.Job(
             id="j1",
             harness="claude",
             sid="s1",
             provider="claude",
             label="Claude Code",
-            phase=reading.PHASE_PREPARING,
+            phase=reading_slot.PHASE_PREPARING,
             started_at=1.0,
             phase_at=1.0,
         )
@@ -1679,8 +1688,8 @@ class AReasonThatNamesOnlyCiJobsReachesTheCiFacts(base.AClaudeCodeReadingProduce
 
     def test_a_named_job_that_passed_on_the_bound_pull_request_agrees(self) -> None:
         verdict = self.checked("The unit-tests job passed.", record_with(*GREEN))
-        self.assertEqual(reading.GOAL_VERDICT_AGREES, verdict["check"])
-        self.assertEqual(reading.GOAL_VERDICT_CI, verdict["why"])
+        self.assertEqual(goal_verdict.GOAL_VERDICT_AGREES, verdict["check"])
+        self.assertEqual(goal_verdict.GOAL_VERDICT_CI, verdict["why"])
         # Only the job it named is cited, not its siblings.
         self.assertEqual(["ci:12:1"], list(verdict["cites"]))
 
@@ -1691,54 +1700,54 @@ class AReasonThatNamesOnlyCiJobsReachesTheCiFacts(base.AClaudeCodeReadingProduce
         for reason in ("The unit-tests job passed.", "Pull request #12 is green."):
             with self.subTest(reason=reason):
                 verdict = self.checked(reason, record_with(*GREEN, caution=True))
-                self.assertEqual(reading.GOAL_VERDICT_AGREES, verdict["check"])
-                self.assertEqual(reading.GOAL_VERDICT_CI_CAUTION, verdict["why"])
+                self.assertEqual(goal_verdict.GOAL_VERDICT_AGREES, verdict["check"])
+                self.assertEqual(goal_verdict.GOAL_VERDICT_CI_CAUTION, verdict["why"])
                 plain = self.checked(reason, record_with(*GREEN))
-                self.assertEqual(reading.GOAL_VERDICT_CI, plain["why"])
+                self.assertEqual(goal_verdict.GOAL_VERDICT_CI, plain["why"])
 
     def test_a_failure_on_a_session_that_changed_its_ci_configuration_still_disputes(self) -> None:
         record = record_with(check("lint", "pass"), check("e2e-suite", "fail"), caution=True)
         verdict = self.checked("Both lint and the e2e-suite job are green.", record)
-        self.assertEqual(reading.GOAL_VERDICT_DISPUTED, verdict["check"])
+        self.assertEqual(goal_verdict.GOAL_VERDICT_DISPUTED, verdict["check"])
 
     def test_a_named_job_that_failed_disputes_it(self) -> None:
         record = record_with(check("lint", "pass"), check("e2e-suite", "fail"))
         verdict = self.checked("Both lint and the e2e-suite job are green.", record)
-        self.assertEqual(reading.GOAL_VERDICT_DISPUTED, verdict["check"])
+        self.assertEqual(goal_verdict.GOAL_VERDICT_DISPUTED, verdict["check"])
 
     def test_the_press_read_none_so_nothing_reaches_the_facts(self) -> None:
         verdict = self.checked("The unit-tests job passed.", None)
-        self.assertEqual(reading.GOAL_VERDICT_UNCONFIRMED, verdict["check"])
-        self.assertEqual(reading.GOAL_VERDICT_NOTHING_CHECKABLE, verdict["why"])
+        self.assertEqual(goal_verdict.GOAL_VERDICT_UNCONFIRMED, verdict["check"])
+        self.assertEqual(goal_verdict.GOAL_VERDICT_NOTHING_CHECKABLE, verdict["why"])
 
     def test_a_job_the_press_did_not_list_agrees_with_nothing(self) -> None:
         verdict = self.checked("The deploy-staging job passed.", record_with(*GREEN))
-        self.assertEqual(reading.GOAL_VERDICT_UNCONFIRMED, verdict["check"])
+        self.assertEqual(goal_verdict.GOAL_VERDICT_UNCONFIRMED, verdict["check"])
 
     def test_a_head_that_moved_settles_nothing(self) -> None:
         verdict = self.checked(
             "The unit-tests job passed.", record_with(*GREEN, head_matches=False)
         )
-        self.assertEqual(reading.GOAL_VERDICT_UNCONFIRMED, verdict["check"])
+        self.assertEqual(goal_verdict.GOAL_VERDICT_UNCONFIRMED, verdict["check"])
 
     def test_a_one_word_job_name_must_be_quoted_to_be_named(self) -> None:
         record = record_with(check("lint", "pass"), check("unit-tests", "pass"))
         plain = self.checked("The lint run is clean and nothing else changed.", record)
-        self.assertNotEqual(reading.GOAL_VERDICT_CI, plain["why"])
+        self.assertNotEqual(goal_verdict.GOAL_VERDICT_CI, plain["why"])
         quoted = self.checked("The `lint` job passed.", record)
-        self.assertEqual(reading.GOAL_VERDICT_CI, quoted["why"])
+        self.assertEqual(goal_verdict.GOAL_VERDICT_CI, quoted["why"])
 
     def test_a_plain_word_claims_a_result_only_beside_a_quoted_mention_of_the_job(self) -> None:
         record = record_with(check("lint", "pass"), check("unit-tests", "pass"))
         # The unquoted `lint` is an ordinary word, so a quote elsewhere does not make it the job.
         apart = self.checked("The `lint` job exists. The lint is clean.", record)
-        self.assertEqual(reading.GOAL_VERDICT_UNCONFIRMED, apart["check"])
+        self.assertEqual(goal_verdict.GOAL_VERDICT_UNCONFIRMED, apart["check"])
         beside = self.checked("The `lint` job is clean.", record)
-        self.assertEqual(reading.GOAL_VERDICT_AGREES, beside["check"])
+        self.assertEqual(goal_verdict.GOAL_VERDICT_AGREES, beside["check"])
         self.assertEqual(["ci:12:0"], list(beside["cites"]))
         # A joined name is not an ordinary word and needs no quote in its own clause.
         joined = self.checked("The `lint` job exists. The unit-tests job passed.", record)
-        self.assertEqual(reading.GOAL_VERDICT_AGREES, joined["check"])
+        self.assertEqual(goal_verdict.GOAL_VERDICT_AGREES, joined["check"])
         self.assertEqual(["ci:12:1"], list(joined["cites"]))
 
     def test_a_requirement_a_doubt_or_a_question_is_no_claim_of_a_result(self) -> None:
@@ -1751,8 +1760,8 @@ class AReasonThatNamesOnlyCiJobsReachesTheCiFacts(base.AClaudeCodeReadingProduce
         ):
             with self.subTest(reason=reason):
                 verdict = self.checked(reason, record_with(*GREEN))
-                self.assertEqual(reading.GOAL_VERDICT_UNCONFIRMED, verdict["check"])
-                self.assertNotEqual(reading.GOAL_VERDICT_CI, verdict["why"])
+                self.assertEqual(goal_verdict.GOAL_VERDICT_UNCONFIRMED, verdict["check"])
+                self.assertNotEqual(goal_verdict.GOAL_VERDICT_CI, verdict["why"])
 
     def test_a_mention_that_claims_no_result_agrees_with_nothing(self) -> None:
         for reason in (
@@ -1763,8 +1772,8 @@ class AReasonThatNamesOnlyCiJobsReachesTheCiFacts(base.AClaudeCodeReadingProduce
         ):
             with self.subTest(reason=reason):
                 verdict = self.checked(reason, record_with(*GREEN))
-                self.assertEqual(reading.GOAL_VERDICT_UNCONFIRMED, verdict["check"])
-                self.assertNotEqual(reading.GOAL_VERDICT_CI, verdict["why"])
+                self.assertEqual(goal_verdict.GOAL_VERDICT_UNCONFIRMED, verdict["check"])
+                self.assertNotEqual(goal_verdict.GOAL_VERDICT_CI, verdict["why"])
 
     def test_a_pass_stated_as_local_is_no_claim_about_the_ci_job(self) -> None:
         for reason in (
@@ -1774,9 +1783,11 @@ class AReasonThatNamesOnlyCiJobsReachesTheCiFacts(base.AClaudeCodeReadingProduce
         ):
             with self.subTest(reason=reason):
                 verdict = self.checked(reason, record_with(*GREEN))
-                self.assertEqual(reading.GOAL_VERDICT_UNCONFIRMED, verdict["check"])
-                self.assertNotEqual(reading.GOAL_VERDICT_CI, verdict["why"])
-        self.assertFalse(reading._job_claimed("the `lint` job passes locally but CI fails", "lint"))
+                self.assertEqual(goal_verdict.GOAL_VERDICT_UNCONFIRMED, verdict["check"])
+                self.assertNotEqual(goal_verdict.GOAL_VERDICT_CI, verdict["why"])
+        self.assertFalse(
+            goal_verdict._job_claimed("the `lint` job passes locally but CI fails", "lint")
+        )
 
     def test_an_affirmed_failure_agrees_with_no_passing_job(self) -> None:
         for reason in (
@@ -1788,19 +1799,19 @@ class AReasonThatNamesOnlyCiJobsReachesTheCiFacts(base.AClaudeCodeReadingProduce
         ):
             with self.subTest(reason=reason):
                 verdict = self.checked(reason, record_with(*GREEN))
-                self.assertEqual(reading.GOAL_VERDICT_UNCONFIRMED, verdict["check"])
-                self.assertNotEqual(reading.GOAL_VERDICT_CI, verdict["why"])
+                self.assertEqual(goal_verdict.GOAL_VERDICT_UNCONFIRMED, verdict["check"])
+                self.assertNotEqual(goal_verdict.GOAL_VERDICT_CI, verdict["why"])
 
     def test_a_failure_word_still_names_a_job_the_record_shows_failed(self) -> None:
         record = record_with(check("lint", "pass"), check("unit-tests", "fail"))
         verdict = self.checked("The unit-tests job failed.", record)
-        self.assertEqual(reading.GOAL_VERDICT_DISPUTED, verdict["check"])
+        self.assertEqual(goal_verdict.GOAL_VERDICT_DISPUTED, verdict["check"])
 
     def test_a_job_that_passes_in_its_own_clause_still_agrees(self) -> None:
         verdict = self.checked(
             "The server-unittest job passes.", record_with(check("server-unittest", "pass"))
         )
-        self.assertEqual(reading.GOAL_VERDICT_AGREES, verdict["check"])
+        self.assertEqual(goal_verdict.GOAL_VERDICT_AGREES, verdict["check"])
 
 
 if __name__ == "__main__":

@@ -497,7 +497,7 @@ def freeze_case(config: Any, entry: dict[str, Any]) -> dict[str, Any]:
             ):
                 raise marker.FreezeError("codex-child-active")
         facts, press, timeline_people = _focused_facts(config, cut, child_cuts, sid, captured)
-        window_start = marker._reading().window_start(
+        window_start = marker._reading("reading_records").window_start(
             marker.case_revision({"harness": "codex", "intent": saved_intent})
         )
         refusals = _refusals(

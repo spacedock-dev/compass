@@ -22,7 +22,7 @@ from unittest import mock
 
 from compass_runtime import (
     drift_steps,
-    reading,
+    reading_ledger,
     terminal_client,
     terminal_drift,
     terminal_intent,
@@ -523,7 +523,7 @@ class ANextStepUnderEveryReasonTest(unittest.TestCase):
                 self.assertNotIn("Add a line", out)
 
     def test_a_reader_rewriting_a_vague_goal_resumes_an_ended_session_first(self) -> None:
-        retry = reading.press_eligibility(
+        retry = reading_ledger.press_eligibility(
             {"harness": "claude", "ended_at": NOW - 100},
             [{"at": NOW, "goal_source": "typed"}],
             now=NOW,

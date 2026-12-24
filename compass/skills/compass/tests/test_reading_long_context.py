@@ -17,8 +17,8 @@ from compass_runtime import annotations as annotation_store
 from compass_runtime import (
     claude_settings,
     observer,
-    reading,
     reading_route,
+    reading_slot,
     settings,
     supervise,
 )
@@ -55,7 +55,7 @@ class ActiveContextTest(unittest.TestCase):
         self.assertEqual(
             "permission-changed", self.module.check_after_call(self.config, self.context)
         )
-        reading.end_job(self.config, self.key)
+        reading_slot.end_job(self.config, self.key)
         self.assertEqual("context-changed", self.module.check_after_call(self.config, self.context))
 
     def setUp(self) -> None:
@@ -126,7 +126,7 @@ class ActiveContextTest(unittest.TestCase):
         )
         assert active is not None
         self.active = active
-        self.addCleanup(reading.end_job, self.config, self.key)
+        self.addCleanup(reading_slot.end_job, self.config, self.key)
         self.context = self.module.Context(self.active, self.route, self.scope)
 
     def check(self, **changes: Any) -> str:
@@ -232,7 +232,7 @@ class ActiveContextTest(unittest.TestCase):
             self.clock[0] = 0.3
             self.assertTrue(checkpoint())
             self.assertEqual("permission-changed", checkpoint.reason)
-            self.assertFalse(reading.job_cancelled(self.active.job))
+            self.assertFalse(reading_slot.job_cancelled(self.active.job))
             self.assertTrue(checkpoint())
             self.assertEqual(2, checked.call_count)
 
@@ -244,7 +244,7 @@ class ActiveContextTest(unittest.TestCase):
         assert callable(checkpoint_type)
         checkpoint = checkpoint_type(self.config, self.context)
         self.assertFalse(checkpoint())
-        reading.cancel_job(self.config, self.key, self.active.job.id, now=100)
+        reading_slot.cancel_job(self.config, self.key, self.active.job.id, now=100)
         self.assertTrue(checkpoint())
         self.assertEqual("cancelled", checkpoint.reason)
 
@@ -257,8 +257,10 @@ class ActiveContextTest(unittest.TestCase):
         )
         markers.seal(self.config, self.active.owner, state="cancelled", now=100)
         self.assertEqual("context-changed", self.check())
-        reading.end_job(self.config, self.key)
-        reading.start_job(self.config, self.key, provider="claude", label="Claude Code", now=100)
+        reading_slot.end_job(self.config, self.key)
+        reading_slot.start_job(
+            self.config, self.key, provider="claude", label="Claude Code", now=100
+        )
         self.assertEqual("context-changed", self.check())
 
     def test_cancel_shutdown_and_run_disabled_close_current_context(self) -> None:
@@ -269,7 +271,7 @@ class ActiveContextTest(unittest.TestCase):
         supervise._SHUTDOWN.set()
         self.assertEqual("closed", self.check())
         supervise._SHUTDOWN.clear()
-        reading.cancel_job(self.config, self.key, self.active.job.id, now=101)
+        reading_slot.cancel_job(self.config, self.key, self.active.job.id, now=101)
         self.assertEqual("cancelled", self.check())
 
     def test_a_failing_probe_closes_the_checkpoint_as_a_fault_not_a_context_change(self) -> None:
@@ -308,7 +310,7 @@ class ActiveContextTest(unittest.TestCase):
             )
 
     def test_sealed_ui_job_is_no_longer_an_execution_context(self) -> None:
-        reading.seal_job(self.active.job)
+        reading_slot.seal_job(self.active.job)
         self.assertEqual("context-changed", self.check())
 
     def test_scope_and_full_configured_timeout_are_bound(self) -> None:

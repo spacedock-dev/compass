@@ -27,7 +27,11 @@ from compass_runtime import (
     live_monitor,
     reading,
     reading_evidence,
+    reading_prompt,
     reading_reconcile_packet,
+    reading_records,
+    reading_verdict,
+    reading_wording,
     terminal_reading,
     terminal_sessions,
 )
@@ -37,7 +41,7 @@ from .support import make_config
 from .test_levels import PASSING, a_reading, analyze, criterion
 from .test_reading import entry, person_entry
 
-UNVERIFIABLE = reading.RESULT_UNVERIFIABLE
+UNVERIFIABLE = reading_wording.RESULT_UNVERIFIABLE
 AWAY = "Leaning: away from your goal · low confidence"
 TOWARD = "Leaning: in line with your goal · low confidence"
 
@@ -50,11 +54,11 @@ def answer(token: str, lean: str | None = None, cites: tuple[int, ...] = ()) -> 
     return row
 
 
-def resolve(parsed: dict[str, Any], **over: Any) -> dict[str, reading.Criterion]:
-    selection = over.pop("selection", None) or reading.Selection(
+def resolve(parsed: dict[str, Any], **over: Any) -> dict[str, reading_records.Criterion]:
+    selection = over.pop("selection", None) or reading_records.Selection(
         (person_entry(), entry()), asked_output=True, asked_claims=True
     )
-    return reading.resolve(
+    return reading_verdict.resolve(
         parsed,
         selection,
         goal="ship the parser",
@@ -69,41 +73,42 @@ class TheReplyMayCarryALean(unittest.TestCase):
     def test_a_lean_is_kept_casefolded_and_only_from_its_two_tokens(self) -> None:
         for raw, kept in (("departure", "departure"), (" Consistent ", "consistent")):
             with self.subTest(raw=raw):
-                parsed = reading.parse_reply(
+                parsed = reading_verdict.parse_reply(
                     json.dumps({"goal": {"result": "unverifiable", "cites": [], "lean": raw}})
                 )
                 self.assertEqual(kept, parsed["goal"]["lean"])
         refused: tuple[object, ...] = ("", "up", "not_reached", 1, None, ["departure"], {"x": 1})
         for bad in refused:
             with self.subTest(raw=bad):
-                parsed = reading.parse_reply(
+                parsed = reading_verdict.parse_reply(
                     json.dumps({"goal": {"result": "unverifiable", "cites": [], "lean": bad}})
                 )
                 self.assertNotIn("lean", parsed["goal"])
 
     def test_a_reply_without_a_lean_parses_exactly_as_before(self) -> None:
-        parsed = reading.parse_reply('{"goal": {"result": "unverifiable", "cites": []}}')
+        parsed = reading_verdict.parse_reply('{"goal": {"result": "unverifiable", "cites": []}}')
         self.assertEqual(["cites", "detail", "token"], sorted(parsed["goal"]))
 
     def test_the_header_asks_for_a_lean_once_and_the_unasked_lane_never_does(self) -> None:
-        asked = reading._header("ship it", ["a CSV"], tool_note=False)
-        self.assertEqual(1, asked.count(reading.LEAN_RULE))
+        asked = reading_prompt._header("ship it", ["a CSV"], tool_note=False)
+        self.assertEqual(1, asked.count(reading_prompt.LEAN_RULE))
         self.assertNotIn(
-            reading.LEAN_RULE, reading._header("ship it", ["a"], tool_note=False, lean=False)
+            reading_prompt.LEAN_RULE,
+            reading_prompt._header("ship it", ["a"], tool_note=False, lean=False),
         )
-        prompt, _ = reading.build_prompt(
+        prompt, _ = reading_prompt.build_prompt(
             (person_entry(),), goal="ship it", max_bytes=20_000, lean=False
         )
         self.assertNotIn('"lean"', prompt)
 
     def test_the_rule_asks_for_a_lean_from_cited_entries_only(self) -> None:
-        self.assertIn("if cited entries tilt that way", reading.LEAN_RULE)
+        self.assertIn("if cited entries tilt that way", reading_prompt.LEAN_RULE)
 
     def test_the_long_path_asks_for_it_in_the_same_words(self) -> None:
-        for scope in (reading.SCOPE_FINAL, reading.SCOPE_LAST_TURN):
+        for scope in (reading_wording.SCOPE_FINAL, reading_wording.SCOPE_LAST_TURN):
             with self.subTest(scope=scope):
                 text = reading_reconcile_packet._protocol(("a CSV",), claims=True, scope=scope)
-                self.assertEqual(1, text.count(reading.LEAN_RULE))
+                self.assertEqual(1, text.count(reading_prompt.LEAN_RULE))
 
 
 class ALeanStandsOnlyBesideTheModelsOwnCantTell(unittest.TestCase):
@@ -141,12 +146,12 @@ class ALeanStandsOnlyBesideTheModelsOwnCantTell(unittest.TestCase):
         for name in ("goal", "line_1"):
             with self.subTest(name=name):
                 self.assertEqual(UNVERIFIABLE, out[name]["result"])
-                self.assertNotEqual(reading.WHY_STANDS, out[name]["why"])
+                self.assertNotEqual(reading_wording.WHY_STANDS, out[name]["why"])
                 self.assertNotIn("lean", out[name])
 
     def test_a_standing_verdict_keeps_no_lean(self) -> None:
         out = resolve({"goal": answer("departure", "consistent", cites=(1,))}, lines=[])
-        self.assertEqual(reading.RESULT_DEPARTURE, out["goal"]["result"])
+        self.assertEqual(reading_wording.RESULT_DEPARTURE, out["goal"]["result"])
         self.assertNotIn("lean", out["goal"])
 
     def test_claims_not_reached_and_a_refused_goal_keep_no_lean(self) -> None:
@@ -156,18 +161,20 @@ class ALeanStandsOnlyBesideTheModelsOwnCantTell(unittest.TestCase):
                 "line_1": answer("not_reached", "departure", cites=(2,)),
                 "claims": answer("unverifiable", "departure"),
             },
-            scope=reading.SCOPE_LAST_TURN,
+            scope=reading_wording.SCOPE_LAST_TURN,
         )
         self.assertNotIn("lean", out["claims"])
         self.assertNotIn("lean", out["line_1"])
         refused = resolve({"goal": answer("goal_unclear", "departure")})
-        self.assertEqual(reading.RESULT_GOAL_UNCLEAR, refused["goal"]["result"])
+        self.assertEqual(reading_wording.RESULT_GOAL_UNCLEAR, refused["goal"]["result"])
         self.assertTrue(all("lean" not in row for row in refused.values()))
 
     def test_a_line_the_prompt_never_posed_keeps_no_lean(self) -> None:
-        selection = reading.Selection((person_entry(),), asked_output=False, lines_no_room=True)
+        selection = reading_records.Selection(
+            (person_entry(),), asked_output=False, lines_no_room=True
+        )
         out = resolve({"line_1": answer("unverifiable", "departure")}, selection=selection)
-        self.assertEqual(reading.WHY_LINES_NO_ROOM, out["line_1"]["why"])
+        self.assertEqual(reading_wording.WHY_LINES_NO_ROOM, out["line_1"]["why"])
         self.assertNotIn("lean", out["line_1"])
 
     def test_the_unasked_lane_keeps_none_it_volunteers(self) -> None:
@@ -181,11 +188,11 @@ class ALeanStandsOnlyBesideTheModelsOwnCantTell(unittest.TestCase):
         # must not keep its lean even if a future demotion forgot to name itself in `why`.
         by_index = {1: person_entry(), 2: entry()}
         with mock.patch.object(
-            reading, "_lean_kept", side_effect=lambda criterion, _name: criterion
+            reading_verdict, "_lean_kept", side_effect=lambda criterion, _name: criterion
         ):
             for token in ("departure", "consistent", "not_reached"):
                 with self.subTest(token=token):
-                    row = reading._resolve_one(
+                    row = reading_verdict._resolve_one(
                         answer(token, "departure"),
                         by_index,
                         name="goal",
@@ -194,7 +201,7 @@ class ALeanStandsOnlyBesideTheModelsOwnCantTell(unittest.TestCase):
                     )
                     self.assertEqual(UNVERIFIABLE, row.get("result", UNVERIFIABLE))
                     self.assertNotIn("lean", row)
-            kept = reading._resolve_one(
+            kept = reading_verdict._resolve_one(
                 answer("unverifiable", "departure"),
                 by_index,
                 name="goal",
@@ -204,15 +211,15 @@ class ALeanStandsOnlyBesideTheModelsOwnCantTell(unittest.TestCase):
             self.assertEqual("departure", kept["lean"])
 
     def test_the_final_pass_drops_a_lean_a_later_guard_moved_off_its_row(self) -> None:
-        moved: reading.Criterion = {
-            "result": reading.RESULT_DEPARTURE,
+        moved: reading_records.Criterion = {
+            "result": reading_wording.RESULT_DEPARTURE,
             "cites": ("f1",),
             "detail": "",
             "clause": "",
-            "why": reading.WHY_RECORDED_WRITE,
+            "why": reading_wording.WHY_RECORDED_WRITE,
             "lean": "departure",
         }
-        self.assertNotIn("lean", reading._lean_kept(moved, "line_1"))
+        self.assertNotIn("lean", reading_verdict._lean_kept(moved, "line_1"))
 
 
 class AProducedReadingCarriesTheLeanOnEveryRoute(unittest.TestCase):
@@ -256,7 +263,7 @@ class AProducedReadingCarriesTheLeanOnEveryRoute(unittest.TestCase):
         )
         self.assertEqual("", why)
         (prompt,) = prompts
-        self.assertIn(reading.LEAN_RULE, prompt)
+        self.assertIn(reading_prompt.LEAN_RULE, prompt)
         return assessment, prompt
 
     def test_a_claude_code_reading_stores_the_goals_lean(self) -> None:
@@ -287,12 +294,15 @@ class TheStoreRefusesALeanItCouldNotHaveKept(unittest.TestCase):
 
     def test_a_lean_beside_anything_else_refuses_the_row(self) -> None:
         for name, value in (
-            ("departure", stored(result=reading.RESULT_DEPARTURE, cites=["f1"], lean="departure")),
+            (
+                "departure",
+                stored(result=reading_wording.RESULT_DEPARTURE, cites=["f1"], lean="departure"),
+            ),
             (
                 "consistent",
-                stored(result=reading.RESULT_CONSISTENT, cites=["f1"], lean="consistent"),
+                stored(result=reading_wording.RESULT_CONSISTENT, cites=["f1"], lean="consistent"),
             ),
-            ("not reached", stored(result=reading.RESULT_NOT_REACHED, lean="departure")),
+            ("not reached", stored(result=reading_wording.RESULT_NOT_REACHED, lean="departure")),
             ("no result", stored(lean="departure")),
             ("a stored reason", stored(result=UNVERIFIABLE, why="uncited", lean="departure")),
             ("an unknown token", stored(result=UNVERIFIABLE, cites=["f1"], lean="sideways")),
@@ -393,11 +403,12 @@ class ALeanNeverSetsALevel(unittest.TestCase):
         for lean in ("departure", "consistent"):
             with self.subTest(lean=lean):
                 plain = a_reading(
-                    goal=criterion(UNVERIFIABLE), line_1=criterion(reading.RESULT_CONSISTENT, "c1")
+                    goal=criterion(UNVERIFIABLE),
+                    line_1=criterion(reading_wording.RESULT_CONSISTENT, "c1"),
                 )
                 leaning = a_reading(
                     goal=leaned(criterion(UNVERIFIABLE), lean),
-                    line_1=criterion(reading.RESULT_CONSISTENT, "c1"),
+                    line_1=criterion(reading_wording.RESULT_CONSISTENT, "c1"),
                 )
                 self.assertEqual(analyze(plain, PASSING), analyze(leaning, PASSING))
 

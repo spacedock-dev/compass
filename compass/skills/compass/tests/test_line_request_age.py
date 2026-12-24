@@ -23,6 +23,10 @@ from compass_runtime import (
     live_estimate,
     message_events,
     reading,
+    reading_ledger,
+    reading_records,
+    reading_verdict,
+    reading_wording,
     record_pages,
     records,
     transcript_words,
@@ -45,13 +49,13 @@ def _request(**over: Any) -> dict[str, Any]:
         "summary": "Write the result as JSON",
         "evidence": {"source": "transcript", "confidence": "exact"},
         "request_source_digest": "a" * 64,
-        "request_words_digest": reading._request_digest("Write the result as JSON"),
+        "request_words_digest": reading_ledger._request_digest("Write the result as JSON"),
         **over,
     }
 
 
 def _binding(facts: list[dict[str, Any]] | None = None) -> Any:
-    return reading.line_request_binding(
+    return reading_ledger.line_request_binding(
         facts if facts is not None else [_request()],
         source_id="request-1",
         text="Write the result as JSON",
@@ -83,7 +87,7 @@ class ALineNeedsItsActualParentRequest(unittest.TestCase):
             (
                 [
                     _request(
-                        request_words_digest=reading._request_digest(
+                        request_words_digest=reading_ledger._request_digest(
                             "Write the result as JSON and then run all tests"
                         )
                     )
@@ -93,7 +97,7 @@ class ALineNeedsItsActualParentRequest(unittest.TestCase):
         ):
             with self.subTest(facts=facts, text=text):
                 self.assertIsNone(
-                    reading.line_request_binding(
+                    reading_ledger.line_request_binding(
                         facts,
                         source_id="request-1",
                         text=text,
@@ -104,23 +108,31 @@ class ALineNeedsItsActualParentRequest(unittest.TestCase):
                 )
 
     def test_source_proof_does_not_bypass_the_listed_parent_identity(self) -> None:
-        self.assertEqual([], reading.listed_request_sources([], [_request()]))
-        self.assertEqual([], reading.listed_request_sources([_request(at=121.0)], [_request()]))
+        self.assertEqual([], reading_ledger.listed_request_sources([], [_request()]))
+        self.assertEqual(
+            [], reading_ledger.listed_request_sources([_request(at=121.0)], [_request()])
+        )
         self.assertEqual(
             [],
-            reading.listed_request_sources(
+            reading_ledger.listed_request_sources(
                 [_request(source_session={**PARENT, "sid": "child"})], [_request()]
             ),
         )
         self.assertEqual(
             [],
-            reading.listed_request_sources([_request(**{reading.COPIED_FLAG: True})], [_request()]),
+            reading_ledger.listed_request_sources(
+                [_request(**{reading_records.COPIED_FLAG: True})], [_request()]
+            ),
         )
-        self.assertEqual([], reading.listed_request_sources([_request(), _request()], [_request()]))
-        self.assertEqual([_request()], reading.listed_request_sources([_request()], [_request()]))
+        self.assertEqual(
+            [], reading_ledger.listed_request_sources([_request(), _request()], [_request()])
+        )
+        self.assertEqual(
+            [_request()], reading_ledger.listed_request_sources([_request()], [_request()])
+        )
         self.assertEqual(
             [],
-            reading.listed_request_sources(
+            reading_ledger.listed_request_sources(
                 [_request()], [_request(), _request(fact_id="unlisted-request")]
             ),
         )
@@ -137,7 +149,7 @@ class ALineNeedsItsActualParentRequest(unittest.TestCase):
         for over in (
             {"source_session": {"harness": "claude", "sid": "child"}},
             {"type": "agent_message"},
-            {reading.COPIED_FLAG: True},
+            {reading_records.COPIED_FLAG: True},
             {"at": SAVE_AT},
             {"at": SAVE_AT + 1},
             {"at": float("nan")},
@@ -156,7 +168,9 @@ class ALineNeedsItsActualParentRequest(unittest.TestCase):
     def test_line_floor_is_revalidated_against_the_actual_current_record(self) -> None:
         self.assertEqual(
             REQUEST_AT,
-            reading.line_request_at(_line(), [_request()], "claude", "parent", until=SAVE_AT),
+            reading_ledger.line_request_at(
+                _line(), [_request()], "claude", "parent", until=SAVE_AT
+            ),
         )
         for facts in (
             [],
@@ -166,7 +180,9 @@ class ALineNeedsItsActualParentRequest(unittest.TestCase):
         ):
             with self.subTest(facts=facts):
                 self.assertIsNone(
-                    reading.line_request_at(_line(), facts, "claude", "parent", until=SAVE_AT)
+                    reading_ledger.line_request_at(
+                        _line(), facts, "claude", "parent", until=SAVE_AT
+                    )
                 )
 
     def test_edits_typed_and_legacy_lines_have_unknown_request_age(self) -> None:
@@ -177,7 +193,9 @@ class ALineNeedsItsActualParentRequest(unittest.TestCase):
         ):
             with self.subTest(line=line):
                 self.assertIsNone(
-                    reading.line_request_at(line, [_request()], "claude", "parent", until=SAVE_AT)
+                    reading_ledger.line_request_at(
+                        line, [_request()], "claude", "parent", until=SAVE_AT
+                    )
                 )
 
     def test_rewritten_binding_is_not_a_new_request_time(self) -> None:
@@ -192,22 +210,24 @@ class ALineNeedsItsActualParentRequest(unittest.TestCase):
             line["request"][key] = value
             with self.subTest(key=key):
                 self.assertIsNone(
-                    reading.line_request_at(line, [_request()], "claude", "parent", until=SAVE_AT)
+                    reading_ledger.line_request_at(
+                        line, [_request()], "claude", "parent", until=SAVE_AT
+                    )
                 )
 
     def test_floor_map_is_empty_for_other_session_and_newer_than_save_sources(self) -> None:
         self.assertEqual(
-            {}, reading.line_request_floors(_revision(), [_request()], "claude", "other")
+            {}, reading_ledger.line_request_floors(_revision(), [_request()], "claude", "other")
         )
         self.assertEqual(
             {},
-            reading.line_request_floors(
+            reading_ledger.line_request_floors(
                 {**_revision(), "at": 110.0}, [_request()], "claude", "parent"
             ),
         )
         self.assertEqual(
             {"line_1": REQUEST_AT},
-            reading.line_request_floors(_revision(), [_request()], "claude", "parent"),
+            reading_ledger.line_request_floors(_revision(), [_request()], "claude", "parent"),
         )
 
 
@@ -277,7 +297,7 @@ class RequestAgeSurvivesOnlyUnchangedStoredWords(unittest.TestCase):
             assert entry is not None
             self.assertEqual(
                 {"line_1": REQUEST_AT},
-                reading.line_request_floors(
+                reading_ledger.line_request_floors(
                     entry["revisions"][-1], [_request()], "claude", "parent"
                 ),
             )
@@ -287,11 +307,11 @@ class EarlierWorkCannotAnswerALaterLine(unittest.TestCase):
     def _resolve(
         self, action_at: float, *, requested: bool = True, result_at: float | None = None
     ) -> Any:
-        fact: reading.LedgerEntry = {
+        fact: reading_records.LedgerEntry = {
             "id": "agent-1",
-            "type": reading.AGENT_MESSAGE_TYPE,
+            "type": reading_records.AGENT_MESSAGE_TYPE,
             "by": "agent",
-            "author": reading.AUTHOR_AGENT,
+            "author": reading_records.AUTHOR_AGENT,
             "summary": "I wrote CSV",
             "source": "transcript",
             "at": action_at,
@@ -307,10 +327,10 @@ class EarlierWorkCannotAnswerALaterLine(unittest.TestCase):
                     "work": True,
                 }
             )
-        selection = reading.Selection(
+        selection = reading_records.Selection(
             (fact,), lines=("Write the result as JSON",), asked_output=True
         )
-        return reading.resolve(
+        return reading_verdict.resolve(
             {
                 "goal": {"token": "unverifiable", "cites": ()},
                 "line_1": {
@@ -333,19 +353,23 @@ class EarlierWorkCannotAnswerALaterLine(unittest.TestCase):
         for at in (110.0, REQUEST_AT):
             with self.subTest(at=at):
                 self.assertEqual(
-                    reading.RESULT_UNVERIFIABLE, self._resolve(at, result_at=at)["result"]
+                    reading_wording.RESULT_UNVERIFIABLE, self._resolve(at, result_at=at)["result"]
                 )
-        self.assertEqual(reading.RESULT_DEPARTURE, self._resolve(130.0, result_at=130.0)["result"])
+        self.assertEqual(
+            reading_wording.RESULT_DEPARTURE, self._resolve(130.0, result_at=130.0)["result"]
+        )
 
     def test_delayed_result_is_not_proof_the_action_followed_the_request(self) -> None:
         self.assertEqual(
-            reading.RESULT_UNVERIFIABLE, self._resolve(110.0, result_at=130.0)["result"]
+            reading_wording.RESULT_UNVERIFIABLE, self._resolve(110.0, result_at=130.0)["result"]
         )
-        self.assertEqual(reading.RESULT_DEPARTURE, self._resolve(130.0, result_at=140.0)["result"])
+        self.assertEqual(
+            reading_wording.RESULT_DEPARTURE, self._resolve(130.0, result_at=140.0)["result"]
+        )
 
     def test_typed_request_age_remains_unknown_even_when_annotated_later(self) -> None:
         self.assertEqual(
-            reading.RESULT_DEPARTURE,
+            reading_wording.RESULT_DEPARTURE,
             self._resolve(110.0, requested=False, result_at=110.0)["result"],
         )
 
@@ -383,16 +407,16 @@ class TheCurrentPageReceivesOnlyVerifiedRequestAges(unittest.TestCase):
         assessment = {
             "read_at": 210.0,
             "window_start": 100.0,
-            "scope": reading.SCOPE_LAST_TURN,
+            "scope": reading_wording.SCOPE_LAST_TURN,
             "criteria": {
                 "goal": {
-                    "result": reading.RESULT_UNVERIFIABLE,
+                    "result": reading_wording.RESULT_UNVERIFIABLE,
                     "cites": (),
                     "detail": "",
                     "clause": "",
                 },
                 "line_1": {
-                    "result": reading.RESULT_DEPARTURE,
+                    "result": reading_wording.RESULT_DEPARTURE,
                     "cites": ("agent-1",),
                     "detail": "",
                     "clause": "Write the result as JSON",
@@ -430,7 +454,7 @@ class AProducedReadingUsesItsVerifiedLineRequest(unittest.TestCase):
                 "branch": {**PARENT, "record_id": "call-1"},
                 "evidence": {"source": "Claude Bash call and paired result", "confidence": "exact"},
             }
-            granted = reading.ToolOutput(destination="Anthropic", label="Claude Code")
+            granted = reading_records.ToolOutput(destination="Anthropic", label="Claude Code")
             answer = json.dumps(
                 {
                     "goal": {"result": "unverifiable", "cites": []},
@@ -443,9 +467,9 @@ class AProducedReadingUsesItsVerifiedLineRequest(unittest.TestCase):
             )
             prompts = []
             for recovered, expected in (
-                ([_request()], reading.RESULT_UNVERIFIABLE),
-                (None, reading.RESULT_DEPARTURE),
-                ([_request(request_source_digest="b" * 64)], reading.RESULT_DEPARTURE),
+                ([_request()], reading_wording.RESULT_UNVERIFIABLE),
+                (None, reading_wording.RESULT_DEPARTURE),
+                ([_request(request_source_digest="b" * 64)], reading_wording.RESULT_DEPARTURE),
             ):
                 with self.subTest(recovered=recovered):
                     lookup = mock.Mock(return_value=recovered) if recovered is not None else None
@@ -487,7 +511,7 @@ class SourceContinuityIncludesWordsOutsideTheVisibleClip(unittest.TestCase):
             ),
         )
         self.assertEqual(
-            reading._request_digest("Write JSON"),
+            reading_ledger._request_digest("Write JSON"),
             transcript_words._complete_request_digest(transcript_words.DirectionText("Write JSON")),
         )
 
@@ -505,7 +529,7 @@ class SourceContinuityIncludesWordsOutsideTheVisibleClip(unittest.TestCase):
                 "text": "Write JSON",
                 "source": "entry",
                 "source_id": source["fact_id"],
-                "request": reading.line_request_binding(
+                "request": reading_ledger.line_request_binding(
                     sources,
                     source_id=source["fact_id"],
                     text="Write JSON",
@@ -561,7 +585,7 @@ class SourceContinuityIncludesWordsOutsideTheVisibleClip(unittest.TestCase):
                 "text": "Write JSON",
                 "source": "entry",
                 "source_id": source["fact_id"],
-                "request": reading.line_request_binding(
+                "request": reading_ledger.line_request_binding(
                     sources,
                     source_id=source["fact_id"],
                     text="Write JSON",
@@ -574,10 +598,10 @@ class SourceContinuityIncludesWordsOutsideTheVisibleClip(unittest.TestCase):
                 "revision_read": 1,
                 "read_at": saved_at + 10,
                 "window_start": requested_at - 10,
-                "scope": reading.SCOPE_LAST_TURN,
+                "scope": reading_wording.SCOPE_LAST_TURN,
                 "criteria": {
                     "line_1": {
-                        "result": reading.RESULT_DEPARTURE,
+                        "result": reading_wording.RESULT_DEPARTURE,
                         "cites": ["agent-1"],
                         "detail": "",
                         "clause": "",
@@ -697,7 +721,9 @@ class SourceContinuityIncludesWordsOutsideTheVisibleClip(unittest.TestCase):
                 config, state, str(path), "claude", "parent"
             )
             self.assertEqual(first[0]["fact_id"], second[0]["fact_id"])
-            self.assertEqual(first[0][reading.WORDS_FIELD], second[0][reading.WORDS_FIELD])
+            self.assertEqual(
+                first[0][reading_records.WORDS_FIELD], second[0][reading_records.WORDS_FIELD]
+            )
             self.assertNotEqual(
                 first[0]["request_source_digest"], second[0]["request_source_digest"]
             )
@@ -707,7 +733,7 @@ class SourceContinuityIncludesWordsOutsideTheVisibleClip(unittest.TestCase):
                 "text": "Write JSON",
                 "source": "entry",
                 "source_id": source["fact_id"],
-                "request": reading.line_request_binding(
+                "request": reading_ledger.line_request_binding(
                     first,
                     source_id=source["fact_id"],
                     text="Write JSON",
@@ -718,7 +744,7 @@ class SourceContinuityIncludesWordsOutsideTheVisibleClip(unittest.TestCase):
             }
             self.assertIsNone(line["request"])
             self.assertIsNone(
-                reading.line_request_at(line, second, "claude", "parent", until=at + 10)
+                reading_ledger.line_request_at(line, second, "claude", "parent", until=at + 10)
             )
 
     def test_inode_replacement_cannot_reuse_a_source_fingerprint(self) -> None:
@@ -756,10 +782,10 @@ class ACorrectionUsesActionTimeForTheLine(unittest.TestCase):
             "revision_read": 1,
             "read_at": 210.0,
             "window_start": 100.0,
-            "scope": reading.SCOPE_LAST_TURN,
+            "scope": reading_wording.SCOPE_LAST_TURN,
             "criteria": {
                 "line_1": {
-                    "result": reading.RESULT_DEPARTURE,
+                    "result": reading_wording.RESULT_DEPARTURE,
                     "cites": ["agent-1"],
                     "detail": "",
                     "clause": "",
@@ -802,7 +828,7 @@ class ACorrectionUsesActionTimeForTheLine(unittest.TestCase):
     def test_delayed_check_result_does_not_make_its_call_follow_the_request(self) -> None:
         criteria = {
             "line_1": {
-                "result": reading.RESULT_DEPARTURE,
+                "result": reading_wording.RESULT_DEPARTURE,
                 "cites": ["check"],
                 "detail": "",
                 "clause": "",

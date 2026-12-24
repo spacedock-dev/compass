@@ -12,7 +12,7 @@ import unittest
 from types import SimpleNamespace
 from typing import Any, cast
 
-from compass_runtime import http_api, levels, reading, semantic_facts, shell_calls
+from compass_runtime import http_api, levels, reading_wording, semantic_facts, shell_calls
 
 from .test_claude_checks import ClaudeChecksTestCase, Transcript
 from .test_harness_records import PiRecord, exited
@@ -293,8 +293,8 @@ class AStoredDepartureNeedsCurrentCitableEvidence(unittest.TestCase):
         for facts in ([], [old]):
             with self.subTest(facts=facts):
                 row = a_reading(
-                    goal=criterion(reading.RESULT_DEPARTURE, "old"),
-                    line_1=criterion(reading.RESULT_UNVERIFIABLE),
+                    goal=criterion(reading_wording.RESULT_DEPARTURE, "old"),
+                    line_1=criterion(reading_wording.RESULT_UNVERIFIABLE),
                 )
                 result = analyze(row, evidence(facts, scan()))
                 self.assertEqual(levels.NOT_ENOUGH, result.level)
@@ -309,8 +309,8 @@ class AStoredDepartureNeedsCurrentCitableEvidence(unittest.TestCase):
         for over in variants:
             with self.subTest(over=over):
                 row = a_reading(
-                    goal=criterion(reading.RESULT_DEPARTURE, "m"),
-                    line_1=criterion(reading.RESULT_UNVERIFIABLE),
+                    goal=criterion(reading_wording.RESULT_DEPARTURE, "m"),
+                    line_1=criterion(reading_wording.RESULT_UNVERIFIABLE),
                 )
                 result = analyze(row, evidence([{**current, **over}], scan()))
                 self.assertNotIn(levels.REASON_DEPARTURE, result.reasons)
@@ -320,8 +320,8 @@ class AStoredDepartureNeedsCurrentCitableEvidence(unittest.TestCase):
             {"fact_id": "m", "type": "user_message", "summary": "change direction", "at": SAVE + 10}
         )
         row = a_reading(
-            goal=criterion(reading.RESULT_DEPARTURE, "m"),
-            line_1=criterion(reading.RESULT_UNVERIFIABLE),
+            goal=criterion(reading_wording.RESULT_DEPARTURE, "m"),
+            line_1=criterion(reading_wording.RESULT_UNVERIFIABLE),
         )
         self.assertEqual(levels.MEDIUM, analyze(row, evidence([fact], scan())).level)
 
@@ -335,14 +335,14 @@ class AStoredDepartureNeedsCurrentCitableEvidence(unittest.TestCase):
             }
         )
         row = a_reading(
-            goal=criterion(reading.RESULT_DEPARTURE, "m"),
-            line_1=criterion(reading.RESULT_UNVERIFIABLE),
+            goal=criterion(reading_wording.RESULT_DEPARTURE, "m"),
+            line_1=criterion(reading_wording.RESULT_UNVERIFIABLE),
         )
         self.assertEqual(levels.NOT_ENOUGH, analyze(row, evidence([fact], scan())).level)
 
     def test_a_passing_check_does_not_support_an_outcome_departure(self) -> None:
         fact = _sourced(check("c", SAVE + 10, "passed"))
-        row = a_reading(line_1=criterion(reading.RESULT_DEPARTURE, "c"))
+        row = a_reading(line_1=criterion(reading_wording.RESULT_DEPARTURE, "c"))
         self.assertEqual(levels.NOT_ENOUGH, analyze(row, evidence([fact], scan(passed=1))).level)
 
     def test_the_production_level_reads_a_current_noncheck_goal_citation(self) -> None:
@@ -350,8 +350,8 @@ class AStoredDepartureNeedsCurrentCitableEvidence(unittest.TestCase):
             {"fact_id": "m", "type": "user_message", "summary": "change direction", "at": SAVE + 10}
         )
         assessment = a_reading(
-            goal=criterion(reading.RESULT_DEPARTURE, "m"),
-            line_1=criterion(reading.RESULT_UNVERIFIABLE),
+            goal=criterion(reading_wording.RESULT_DEPARTURE, "m"),
+            line_1=criterion(reading_wording.RESULT_UNVERIFIABLE),
         )
         assessment["revision_read"] = 1
         entry = {"assessment": assessment, "revisions": [{"n": 1, "lines": ["outcome"]}]}

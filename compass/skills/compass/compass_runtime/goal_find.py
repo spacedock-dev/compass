@@ -8,8 +8,8 @@ shows a goal only when the model can tie it to words the reader wrote. Three rul
 - each quote must appear verbatim in the prompt it names, in the text Compass sent, or the whole
   goal is dropped (a paraphrase is the model's words, not the reader's);
 - the model must call the goal clear, or it is not shown. The prompt carries the same end-state
-  wording as a reading's `reading.GOAL_UNCLEAR_RULE` but does not import it; the shared phrase
-  is held together by a test in test_goal_find.py, not by code.
+  wording as a reading's `reading_prompt.GOAL_UNCLEAR_RULE` but does not import it; the shared
+  phrase is held together by a test in test_goal_find.py, not by code.
 
 Nothing here reads the agent's messages, tool output or a pasted correction: `prompts_from_facts`
 admits a person's own messages and nothing else. A found goal is an answer to one press and is
@@ -24,7 +24,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, NamedTuple, Protocol, TypedDict
 
 from . import annotations as annotation_store
-from . import reading, records
+from . import reading_records, records
 from .redaction import rows
 
 if TYPE_CHECKING:
@@ -108,10 +108,13 @@ def prompts_from_facts(
     """
     found: dict[str, tuple[float, str]] = {}
     for fact in facts:
-        if fact.get("type") != "user_message" or reading.author_of(fact) != reading.AUTHOR_PERSON:
+        if (
+            fact.get("type") != "user_message"
+            or reading_records.author_of(fact) != reading_records.AUTHOR_PERSON
+        ):
             continue
-        fact_id, words = fact.get("fact_id"), fact.get(reading.WORDS_FIELD)
-        at = reading.valid_prompt_time(fact.get("at"))
+        fact_id, words = fact.get("fact_id"), fact.get(reading_records.WORDS_FIELD)
+        at = reading_records.valid_prompt_time(fact.get("at"))
         if not isinstance(fact_id, str) or not fact_id or not isinstance(words, str) or at is None:
             continue
         text, _clipped, _fits = annotation_store.direction_review(

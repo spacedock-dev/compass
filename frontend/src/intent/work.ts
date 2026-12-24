@@ -17,7 +17,7 @@ export const WORK_BY_HARNESS: Readonly<Record<string, readonly string[]>> = {
   codex: ['tool_report'],
 };
 
-/* Per harness, as `reading.WORK_EVIDENCE_BY_HARNESS` says: `result` is Pi's work result and, on Codex, the
+/* Per harness, as `reading_records.WORK_EVIDENCE_BY_HARNESS` says: `result` is Pi's work result and, on Codex, the
    agent's own final answer, which is self-report. */
 export function workOn(harness: unknown, type: unknown): boolean {
   const types = Object.hasOwn(WORK_BY_HARNESS, String(harness || ''))
@@ -666,7 +666,7 @@ export function baselineAt(
    after the revision last saved. A settled one stays flagged, because settling records that the baseline
    still applies, not that the reader never said it. NOT DETECTED: whether it conflicts. Deciding that a
    later instruction contradicts a typed goal is a reading of two prose strings, which the reader settles.
-   An answer to the agent's own question is the reader's words and no direction, as `reading.unsettled_direction`
+   An answer to the agent's own question is the reader's words and no direction, as `reading_records.unsettled_direction`
    rules on the server (docs/design-reading-a-session.md#amended-2026-12-14-owner-an-answer-to-the-agents-question-is-not-a-later-direction). */
 export function laterDirections(
   annotation: Annotation | null | undefined,

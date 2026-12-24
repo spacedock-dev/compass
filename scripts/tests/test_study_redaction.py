@@ -172,7 +172,7 @@ class StudyRedactionTest(unittest.TestCase):
         self.assertNotIn(value, redaction_prose.mask_prose(prose))
         record = self.score_explanation(prose)
         criterion = record["criteria"]["goal"]
-        self.assertEqual(marker._reading().RESULT_DEPARTURE, criterion["result"])
+        self.assertEqual(marker._reading("reading_wording").RESULT_DEPARTURE, criterion["result"])
         self.assertNotIn(value, criterion["detail"])
         self.assertIn(patterns.SECRET_MARKER, criterion["detail"])
 
@@ -195,7 +195,7 @@ class StudyRedactionTest(unittest.TestCase):
     def test_scored_explanation_is_withheld_when_the_check_scrub_is_partial(self) -> None:
         with mock.patch.object(tool_entries, "MASKED_VALUES_MAX", 0):
             detail = self.score_explanation()["criteria"]["goal"]["detail"]
-        self.assertEqual(marker._reading().SCRUB_WITHHELD_DETAIL, detail)
+        self.assertEqual(marker._reading("reading_verdict").SCRUB_WITHHELD_DETAIL, detail)
 
     def test_hand_typed_goal_and_both_line_forms_are_masked(self) -> None:
         self.use_authored_source()

@@ -7,11 +7,11 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from . import (
-    reading,
     reading_long_inspection,
     reading_long_jobs,
     reading_long_markers,
     reading_policy,
+    reading_slot,
 )
 
 if TYPE_CHECKING:
@@ -20,7 +20,7 @@ if TYPE_CHECKING:
 
 @dataclass(frozen=True)
 class Active:
-    job: reading.Job
+    job: reading_slot.Job
     owner: reading_long_markers.MarkerOwner
 
 
@@ -52,7 +52,7 @@ def admit(
     publication = header.get("publication")
     if publication is not None and session_key != f"{publication['harness']}:{publication['sid']}":
         return None
-    ui_job = reading._start_long_job(  # noqa: SLF001 - only long admission sets long mode
+    ui_job = reading_slot._start_long_job(  # noqa: SLF001 - only long admission sets long mode
         config,
         session_key,
         provider=provider,
@@ -70,7 +70,7 @@ def admit(
         return Active(ui_job, owner) if owner is not None else None
     finally:
         if owner is None:
-            reading.end_job(config, session_key, expected_job=ui_job)
+            reading_slot.end_job(config, session_key, expected_job=ui_job)
 
 
 def publish_progress(
@@ -129,7 +129,7 @@ def publish_progress(
         if totals is not None
         else None,
     }
-    return reading.update_long_progress(
+    return reading_slot.update_long_progress(
         config,
         f"{active.job.harness}:{active.job.sid}",
         active.job,

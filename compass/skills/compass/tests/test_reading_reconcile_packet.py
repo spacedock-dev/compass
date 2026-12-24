@@ -8,12 +8,16 @@ from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
 from compass_runtime import (
-    reading,
+    reading_ledger,
     reading_map_series,
     reading_maps,
     reading_passes,
     reading_reconcile_packet,
+    reading_records,
     reading_source_collect,
+    reading_verdict,
+    reading_wording,
+    recorded_departures,
 )
 
 from . import test_reading_source_final as final_tests
@@ -35,12 +39,14 @@ class ReconciliationPacketTest(unittest.TestCase):
 
     def originals(self, facts: Sequence[Mapping[str, Any]]) -> list[reading_passes.Original]:
         words = {
-            f["fact_id"]: f.get(reading.WORDS_FIELD, f.get(reading.AGENT_WORDS_FIELD))
+            f["fact_id"]: f.get(
+                reading_records.WORDS_FIELD, f.get(reading_records.AGENT_WORDS_FIELD)
+            )
             for f in facts
         }
         return [
             reading_passes.Original(row, words[row["id"]])
-            for row in reading.build_ledger(
+            for row in reading_ledger.build_ledger(
                 facts, "claude", "s1", read_agent_words=True, tool_output={}
             )
         ]
@@ -106,7 +112,7 @@ class ReconciliationPacketTest(unittest.TestCase):
         originals: Sequence[reading_passes.Original],
         series: reading_map_series.Series | None = None,
         *,
-        scope_floor: reading.Selection | None = None,
+        scope_floor: reading_records.Selection | None = None,
         final: Mapping[str, Any] | None = None,
     ) -> reading_reconcile_packet.Reconciliation:
         return self.module.build(
@@ -114,8 +120,8 @@ class ReconciliationPacketTest(unittest.TestCase):
             series or self.series(self.packets(originals)),
             goal=GOAL,
             lines=LINES,
-            scope=reading.SCOPE_FINAL,
-            scope_floor=scope_floor or reading.Selection(tuple(o.row for o in originals)),
+            scope=reading_wording.SCOPE_FINAL,
+            scope_floor=scope_floor or reading_records.Selection(tuple(o.row for o in originals)),
             final=final,
         )
 
@@ -128,9 +134,9 @@ class ReconciliationPacketTest(unittest.TestCase):
                     self.series(),
                     goal=GOAL,
                     lines=lines,
-                    scope=reading.SCOPE_FINAL,
+                    scope=reading_wording.SCOPE_FINAL,
                     final=None,
-                    scope_floor=reading.Selection(tuple(o.row for o in originals)),
+                    scope_floor=reading_records.Selection(tuple(o.row for o in originals)),
                 )
                 assert result.packet is not None
                 prompt = result.packet.prompt
@@ -169,7 +175,7 @@ class ReconciliationPacketTest(unittest.TestCase):
             _check(
                 fact_id="delete",
                 at=130,
-                subject=reading.COMMAND_SUBJECT,
+                subject=reading_records.COMMAND_SUBJECT,
                 summary="rm -rf repository",
                 result="passed",
             ),
@@ -180,21 +186,21 @@ class ReconciliationPacketTest(unittest.TestCase):
             ["rule", "pass", "fail", "delete"], [r["id"] for r in result.packet.selection.entries]
         )
         self.assertIn("rm -rf repository", result.packet.prompt)
-        parsed = reading.parse_reply(
+        parsed = reading_verdict.parse_reply(
             json.dumps({"line_1": {"result": "consistent", "cites": [3], "detail": ""}}),
-            reading.constraints_for(LINES),
+            reading_records.constraints_for(LINES),
         )
-        resolved = reading.resolve(
+        resolved = reading_verdict.resolve(
             parsed,
             result.packet.selection,
             goal=GOAL,
             lines=LINES,
             detail_cap_chars=400,
-            scope=reading.SCOPE_FINAL,
-            recorded=reading.recorded_from(facts, "claude", "s1"),
+            scope=reading_wording.SCOPE_FINAL,
+            recorded=recorded_departures.recorded_from(facts, "claude", "s1"),
             line_cap_chars=800,
         )
-        self.assertEqual(reading.RESULT_UNVERIFIABLE, resolved["line_1"]["result"])
+        self.assertEqual(reading_wording.RESULT_UNVERIFIABLE, resolved["line_1"]["result"])
 
     def test_cross_pass_correction_and_later_agent_words_remain_original_evidence(self) -> None:
         originals = self.originals(
@@ -226,14 +232,14 @@ class ReconciliationPacketTest(unittest.TestCase):
         self.assertEqual(["rule", "check"], [r["id"] for r in result.packet.selection.entries])
         self.assertEqual([2], result.navigation[0]["cites"])
         raw = json.dumps({"line_1": {"result": "consistent", "cites": [2], "detail": ""}})
-        resolved = reading.resolve(
-            reading.parse_reply(raw, reading.constraints_for(LINES)),
+        resolved = reading_verdict.resolve(
+            reading_verdict.parse_reply(raw, reading_records.constraints_for(LINES)),
             result.packet.selection,
             goal=GOAL,
             lines=LINES,
             detail_cap_chars=400,
-            scope=reading.SCOPE_FINAL,
-            recorded=reading.recorded_from(facts, "claude", "s1"),
+            scope=reading_wording.SCOPE_FINAL,
+            recorded=recorded_departures.recorded_from(facts, "claude", "s1"),
             line_cap_chars=800,
         )
         self.assertEqual(("check",), resolved["line_1"]["cites"])
@@ -310,10 +316,10 @@ class ReconciliationPacketTest(unittest.TestCase):
         originals = self.originals(
             [_person("rule", 100, "The tests pass"), _check(at=110, result="passed")]
         )
-        missing = reading.build_ledger(
+        missing = reading_ledger.build_ledger(
             [_check(fact_id="missing", at=140, result="failed")], "claude", "s1", tool_output={}
         )[0]
-        floor = reading.Selection(
+        floor = reading_records.Selection(
             tuple(o.row for o in originals),
             unread_checks=(missing,),
             unread_failures=(missing,),
@@ -360,7 +366,7 @@ class ReconciliationPacketTest(unittest.TestCase):
         words = {(w.fact_id, w.at): w.words for w in collection.words if w.state == "whole"}
         originals = [
             reading_passes.Original(row, words.get((row["id"], row["at"])))
-            for row in reading.build_ledger(
+            for row in reading_ledger.build_ledger(
                 facts, "claude", SHORT, read_agent_words=True, tool_output={}
             )
         ]
@@ -448,9 +454,9 @@ class ReconciliationPacketTest(unittest.TestCase):
 
     def test_real_collected_reruns_and_later_write_keep_existing_resolver_guards(self) -> None:
         for history, write_after, expected in (
-            (("failed", "passed"), False, reading.RESULT_CONSISTENT),
-            (("passed", "failed"), False, reading.RESULT_UNVERIFIABLE),
-            (("passed",), True, reading.RESULT_UNVERIFIABLE),
+            (("failed", "passed"), False, reading_wording.RESULT_CONSISTENT),
+            (("passed", "failed"), False, reading_wording.RESULT_UNVERIFIABLE),
+            (("passed",), True, reading_wording.RESULT_UNVERIFIABLE),
         ):
             with self.subTest(history=history, write_after=write_after):
                 fixture = final_tests.RetainedStrictFinalTest()
@@ -471,7 +477,7 @@ class ReconciliationPacketTest(unittest.TestCase):
                 words = {(w.fact_id, w.at): w.words for w in collection.words if w.state == "whole"}
                 originals = [
                     reading_passes.Original(row, words.get((row["id"], row["at"])))
-                    for row in reading.build_ledger(
+                    for row in reading_ledger.build_ledger(
                         facts,
                         "claude",
                         SHORT,
@@ -486,22 +492,24 @@ class ReconciliationPacketTest(unittest.TestCase):
                 check_number = next(
                     index
                     for index, row in result.packet.selection.by_index().items()
-                    if row.get("subject") == reading.CHECK_SUBJECT
+                    if row.get("subject") == reading_records.CHECK_SUBJECT
                 )
-                parsed = reading.parse_reply(
+                parsed = reading_verdict.parse_reply(
                     json.dumps(
                         {"line_1": {"result": "consistent", "cites": [check_number], "detail": ""}}
                     ),
-                    reading.constraints_for(LINES),
+                    reading_records.constraints_for(LINES),
                 )
-                resolved = reading.resolve(
+                resolved = reading_verdict.resolve(
                     parsed,
                     result.packet.selection,
                     goal=GOAL,
                     lines=LINES,
                     detail_cap_chars=400,
-                    scope=reading.SCOPE_FINAL,
-                    recorded=reading.recorded_from(facts, "claude", SHORT, tool_output=output),
+                    scope=reading_wording.SCOPE_FINAL,
+                    recorded=recorded_departures.recorded_from(
+                        facts, "claude", SHORT, tool_output=output
+                    ),
                     line_cap_chars=800,
                 )
                 self.assertEqual(expected, resolved["line_1"]["result"])

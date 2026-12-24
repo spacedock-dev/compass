@@ -1,4 +1,4 @@
-/* Literal outputs of reading.cutoff_text for a complete message tail: two selected entries with
+/* Literal outputs of reading_prompt.cutoff_text for a complete message tail: two selected entries with
    1,800/4,000 characters of the agent message, then one of four eligible checks fitting the prompt.
    Listing omissions remain a separate producer measurement; neither is a source-tail gap. */
 const COVERAGE = {

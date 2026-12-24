@@ -42,7 +42,19 @@ import zoneinfo
 from collections import Counter
 from typing import TYPE_CHECKING, Any
 
-from . import ci_read, codex_holds, codex_reading, copied_corrections, reading, records
+from . import (
+    ci_read,
+    codex_holds,
+    codex_reading,
+    copied_corrections,
+    reading,
+    reading_ledger,
+    reading_records,
+    reading_rules,
+    reading_verdict,
+    reading_wording,
+    records,
+)
 from .redaction import headers, patterns
 from .redaction import rows as redaction_rows
 
@@ -73,7 +85,7 @@ EXPLANATION_LABEL = "\n  Why Compass reads this as drift: "
 EXPLANATION_TEXT_CHARS = 240
 EXPLANATION_MAX_CHARS = len(EXPLANATION_LABEL) + EXPLANATION_TEXT_CHARS + 1
 # What can carry one: the goal, every outcome line and a contradicted claim.
-EXPLANATIONS_MAX = 2 + reading.MAX_OUTCOME_LINES
+EXPLANATIONS_MAX = 2 + reading_records.MAX_OUTCOME_LINES
 # The agent's own words where a departure is cited at its message (owner, 2026-10-20): the
 # message's published title, the first sentence the activity list shows, at that title's own bound
 # and one "…". The third budget, on the same terms as the explanations': the lines are measured
@@ -81,9 +93,9 @@ EXPLANATIONS_MAX = 2 + reading.MAX_OUTCOME_LINES
 # room. The claim line quotes its title already, and a consistent line stands on a tool's report,
 # so only the goal and the outcome lines can carry one.
 QUOTE_LABEL = ', where you said "'
-QUOTE_TEXT_CHARS = reading.CLAIM_TITLE_CAP_CHARS
+QUOTE_TEXT_CHARS = reading_records.CLAIM_TITLE_CAP_CHARS
 QUOTE_MAX_CHARS = len(QUOTE_LABEL) + QUOTE_TEXT_CHARS + 1 + len('"')
-QUOTES_MAX = 1 + reading.MAX_OUTCOME_LINES
+QUOTES_MAX = 1 + reading_records.MAX_OUTCOME_LINES
 # The reader's zone as the page sends it, minutes east of UTC. Bounded to the offsets civil time
 # uses (UTC-12 to UTC+14), with a margin, so a request cannot ask for a date the clock cannot draw.
 UTC_OFFSET_MAX_MINUTES = 16 * 60
@@ -298,10 +310,11 @@ def request_clock(payload: Mapping[str, Any]) -> Callable[[float], str] | None:
     return clock_text if zone is None else zone_clock(zone)
 
 
-# The words of `reading.CLAIMS_RULE` and `reading.NONFINAL_CLAIMS_RULE`, "passing" read as its three
-# forms. The resolver cannot tell a claim's kind, so the correction quotes the cited message that
-# holds one of them, as the page's claims row does (`frontend/src/drift/claimWords.ts`). A test
-# reads both rules and fails when this list and they drift.
+# The words of `reading_prompt.CLAIMS_RULE` and `reading_prompt.NONFINAL_CLAIMS_RULE`, "passing"
+# read as its three forms. The resolver cannot tell a claim's kind, so the correction quotes the
+# cited message that holds one of them, as the page's claims row does
+# (`frontend/src/drift/claimWords.ts`). A test reads both rules and fails when this list and they
+# drift.
 CLAIM_WORDS = (
     "running",
     "done",
@@ -333,7 +346,7 @@ def _quote(fact: Mapping[str, Any]) -> list[Part]:
     the text names it: its name is in the closed character set `ci_read` keeps, and the result is
     the producer's word for it. Any other entry gives nothing.
     """
-    if fact.get("type") == reading.CI_CHECK_TYPE:
+    if fact.get("type") == reading_records.CI_CHECK_TYPE:
         name = neutralised(ci_read.check_name(fact), ci_read.NAME_CAP_CHARS)
         result = str(fact.get("result") or "")
         # The provider's own word for the request, as the fact's own summary says it.
@@ -343,7 +356,7 @@ def _quote(fact: Mapping[str, Any]) -> list[Part]:
             if name and result in {"failed", "passed"}
             else []
         )
-    if fact.get("type") != reading.AGENT_MESSAGE_TYPE:
+    if fact.get("type") != reading_records.AGENT_MESSAGE_TYPE:
         return []
     # Its closing stop dropped, as the claim line drops it: the sentence around it keeps its own.
     text = neutralised(fact.get("summary"), QUOTE_TEXT_CHARS).translate(_QUOTE_SWAPS)
@@ -361,13 +374,14 @@ def _own(row: Mapping[str, Any], facts: Iterable[Any]) -> list[dict[str, Any]]:
         if isinstance(f, dict) and f.get("fact_id") and f.get("source_session") == who
     ]
     return sorted(
-        own, key=lambda f: (reading.valid_prompt_time(f.get("at")) or 0.0, str(f["fact_id"]))
+        own,
+        key=lambda f: (reading_records.valid_prompt_time(f.get("at")) or 0.0, str(f["fact_id"])),
     )
 
 
 def _historical_creation(line: str) -> bool:
     # Pull requests can be closed but are outside GitHub's deletion grammar.
-    return not reading.creation_undone("deleted", line) or bool(
+    return not reading_rules.creation_undone("deleted", line) or bool(
         re.fullmatch(
             r"(?:(?:the|a) )?(?:PR|pull request)(?: [\w./#-]+)? (?:was|has been) created[.!]?",
             line,
@@ -377,13 +391,13 @@ def _historical_creation(line: str) -> bool:
 
 
 def _as_evidence(fact: Mapping[str, Any], harness: str) -> dict[str, Any]:
-    """A published fact in the names `reading.check_supports` and `demonstrates_work` read."""
-    work = reading.WORK_EVIDENCE_BY_HARNESS.get(harness, frozenset())
+    """A published fact in the names `reading_rules.check_supports` and `demonstrates_work` read."""
+    work = reading_records.WORK_EVIDENCE_BY_HARNESS.get(harness, frozenset())
     return {
         **fact,
         "stale": fact.get("before_last_change") is True,
         "work": str(fact.get("type") or "") in work
-        or str(fact.get("type") or "") == reading.CI_CHECK_TYPE,
+        or str(fact.get("type") or "") == reading_records.CI_CHECK_TYPE,
     }
 
 
@@ -393,14 +407,16 @@ def unsettled_direction_facts(
     """The same open directions the Drift card reads, in the session's record order."""
     who = {"harness": row.get("harness"), "sid": row.get("sid")}
     own = [f for f in facts if isinstance(f, dict) and f.get("source_session") == who]
-    own.sort(key=lambda f: (reading.valid_prompt_time(f.get("at")) or 0, str(f.get("fact_id"))))
+    own.sort(
+        key=lambda f: (reading_records.valid_prompt_time(f.get("at")) or 0, str(f.get("fact_id")))
+    )
     counts = Counter(str(f.get("fact_id")) for f in own)
-    receipt = reading.settlement(row)
+    receipt = reading_records.settlement(row)
     return [
         fact
         for fact in own
         if not codex_holds.marked_held(fact)
-        and reading.unsettled_direction(
+        and reading_records.unsettled_direction(
             fact,
             floor=floor,
             settled=receipt if counts[str(fact.get("fact_id"))] == 1 else None,
@@ -421,21 +437,22 @@ def _failed_checks(
 ) -> list[dict[str, Any]]:
     """One boundary with the levels: after the person's last recorded message."""
     return [
-        dict(f) for f in reading.failed_checks_after_person(facts, anchor=person_at, floor=window)
+        dict(f)
+        for f in reading_rules.failed_checks_after_person(facts, anchor=person_at, floor=window)
     ]
 
 
 def _reading_window(assessment: Mapping[str, Any]) -> float:
     """Where the reading's window opened, as `nextCockpitReadingShape` derived it."""
-    stored = reading.valid_prompt_time(assessment.get("window_start"))
+    stored = reading_records.valid_prompt_time(assessment.get("window_start"))
     if stored is not None:
         return stored
     field = (
         "goal_source_at"
-        if assessment.get("goal_source") in reading.PROMPT_SOURCES
+        if assessment.get("goal_source") in reading_records.PROMPT_SOURCES
         else "revision_read_at"
     )
-    return reading.valid_prompt_time(assessment.get(field)) or 0.0
+    return reading_records.valid_prompt_time(assessment.get(field)) or 0.0
 
 
 class _Rows:
@@ -479,16 +496,16 @@ class _Rows:
         if (
             self.unsettled
             or not isinstance(row, dict)
-            or set(row) - set(reading.CRITERION_KEYS)
+            or set(row) - set(reading_records.CRITERION_KEYS)
             # A lean stands only beside a Can't tell, which steers from nothing; beside a verdict it
             # is a row the store refuses, so it is never a departure to steer from either.
             or "lean" in row
-            or (why and (not isinstance(why, str) or why not in reading.WHY_TOKENS))
+            or (why and (not isinstance(why, str) or why not in reading_wording.WHY_TOKENS))
             or row.get("result")
             not in {
-                reading.RESULT_DEPARTURE,
-                reading.RESULT_CONSISTENT,
-                reading.RESULT_NOT_REACHED,
+                reading_wording.RESULT_DEPARTURE,
+                reading_wording.RESULT_CONSISTENT,
+                reading_wording.RESULT_NOT_REACHED,
             }
         ):
             return _NOT_SHOWN, None
@@ -504,46 +521,48 @@ class _Rows:
         cites = [
             f
             for f in cites
-            if (at := reading.evidence_at(f) or 0.0) >= self.window
+            if (at := reading_records.evidence_at(f) or 0.0) >= self.window
             and not (self.window > 0 and at <= 0)
-            and reading.after_line_request(f, self.line_requests.get(name))
+            and reading_ledger.after_line_request(f, self.line_requests.get(name))
         ]
-        if result == reading.RESULT_DEPARTURE:
+        if result == reading_wording.RESULT_DEPARTURE:
             # What a steer dated the departure to was the steer itself (DRC-4920): a departure
             # is dated by what the agent did, and the reader's own words settled nothing.
             cites = [f for f in cites if str(f["fact_id"]) not in self.settled]
-        if not cites or {reading.author_of(f) for f in cites} == {reading.AUTHOR_DERIVED}:
+        if not cites or {reading_records.author_of(f) for f in cites} == {
+            reading_records.AUTHOR_DERIVED
+        }:
             return _NOT_SHOWN, None
-        line = reading.is_outcome_line(name) or name == reading.CONSTRAINT_OUTPUT
+        line = reading_records.is_outcome_line(name) or name == reading_records.CONSTRAINT_OUTPUT
         if line and not self.lines_judged:
             return _NOT_SHOWN, None
-        timed = [f for f in cites if reading.valid_prompt_time(f.get("at")) is not None]
-        if result == reading.RESULT_NOT_REACHED:
+        timed = [f for f in cites if reading_records.valid_prompt_time(f.get("at")) is not None]
+        if result == reading_wording.RESULT_NOT_REACHED:
             standing = [
                 f
                 for f in timed
-                if reading.check_supports(f, result, self.window)
-                and (not line or reading.bears_on_output(f))
+                if reading_rules.check_supports(f, result, self.window)
+                and (not line or reading_records.bears_on_output(f))
             ]
             return (
-                (reading.RESULT_NOT_REACHED, standing[0])
-                if reading.result_in_scope(result, self.scope) and standing
+                (reading_wording.RESULT_NOT_REACHED, standing[0])
+                if reading_records.result_in_scope(result, self.scope) and standing
                 else (_NOT_SHOWN, None)
             )
-        if result == reading.RESULT_DEPARTURE:
+        if result == reading_wording.RESULT_DEPARTURE:
             # On a line a departure stands on work or on one of the agent's own messages,
             # which are evidence of what it said (owner ruling, 2026-10-03), as the page's
             # rule 7 lets it. A consistent below keeps the tool's report alone. A departure
             # the record settled stands on the write it cites, which no check carries.
-            recorded = why == reading.WHY_RECORDED_WRITE
-            ran = why == reading.WHY_RECORDED_COMMAND
+            recorded = why == reading_wording.WHY_RECORDED_WRITE
+            ran = why == reading_wording.WHY_RECORDED_COMMAND
             standing = [
                 f
                 for f in timed
-                if reading.check_supports(
+                if reading_rules.check_supports(
                     f, result, self.window, recorded_write=recorded, recorded_command=ran
                 )
-                and (not line or reading.bears_on_output(f))
+                and (not line or reading_records.bears_on_output(f))
             ]
             return (_DEPARTED, _headline(standing)) if standing else (_NOT_SHOWN, None)
         # "As the tool reported" is the only consistent form the template has, and on an
@@ -556,20 +575,22 @@ class _Rows:
         reported = [
             f
             for f in timed
-            if f.get("type") == reading.TOOL_REPORT_TYPE
-            and reading.check_supports(
-                {**f, "changed_after": False} if historical and reading.recorded_creation(f) else f,
+            if f.get("type") == reading_records.TOOL_REPORT_TYPE
+            and reading_rules.check_supports(
+                {**f, "changed_after": False}
+                if historical and reading_ledger.recorded_creation(f)
+                else f,
                 result,
                 self.window,
                 clause=clause or saved,
             )
-            and reading.demonstrates_work(f)
+            and reading_records.demonstrates_work(f)
         ]
         said = [
             f
             for f in timed
-            if f.get("type") == reading.AGENT_MESSAGE_TYPE
-            and reading.check_supports(f, result, self.window)
+            if f.get("type") == reading_records.AGENT_MESSAGE_TYPE
+            and reading_rules.check_supports(f, result, self.window)
         ]
         state = (_SAID, said[0]) if said and line else (_NOT_SHOWN, None)
         return (_CONSISTENT, reported[0]) if reported and line else state
@@ -594,50 +615,51 @@ class _Rows:
         intent (review, PR C). Held back where the route cannot carry checks, as
         the page's limit holds the row.
         """
-        row = self.criteria.get(reading.CONSTRAINT_CLAIMS)
+        row = self.criteria.get(reading_records.CONSTRAINT_CLAIMS)
         why = row.get("why") if isinstance(row, dict) else None
         if (
             not self.lines_judged
             or not isinstance(row, dict)
-            or set(row) - set(reading.CRITERION_KEYS)
+            or set(row) - set(reading_records.CRITERION_KEYS)
             or "lean" in row
-            or (why and (not isinstance(why, str) or why not in reading.WHY_TOKENS))
-            or row.get("result") not in {reading.RESULT_DEPARTURE, reading.RESULT_UNSUPPORTED}
+            or (why and (not isinstance(why, str) or why not in reading_wording.WHY_TOKENS))
+            or row.get("result")
+            not in {reading_wording.RESULT_DEPARTURE, reading_wording.RESULT_UNSUPPORTED}
         ):
             return None
         raw = row.get("cites")
         # Each fact paired with the entry the ledger makes of it, so a lookup by
         # the entry's own (cleaned) id never misses its fact.
         wanted = {c for c in (raw if isinstance(raw, list) else []) if isinstance(c, str)}
-        pairs: list[tuple[reading.LedgerEntry, dict[str, Any]]] = []
+        pairs: list[tuple[reading_records.LedgerEntry, dict[str, Any]]] = []
         for fact in self.facts.values():
-            for entry in reading.build_ledger(
+            for entry in reading_ledger.build_ledger(
                 [fact], self.harness, self.sid, tool_output={}, read_agent_words=True
             ):
                 if entry["id"] in wanted:
                     entry["changed_after"] = fact.get("changed_after") is True
                     pairs.append((entry, fact))
         pairs.sort(key=lambda pair: pair[0]["at"])
-        resolved = reading._resolve_one(  # noqa: SLF001 - the resolver's own rules, re-applied
+        resolved = reading_verdict._resolve_one(  # noqa: SLF001 - the resolver's own rules, re-applied
             {
-                "token": reading.token_for(row.get("result")),
+                "token": reading_records.token_for(row.get("result")),
                 "cites": list(range(1, len(pairs) + 1)),
                 "detail": "",
             },
             {k: entry for k, (entry, _fact) in enumerate(pairs, 1)},
-            name=reading.CONSTRAINT_CLAIMS,
+            name=reading_records.CONSTRAINT_CLAIMS,
             clause="",
             detail_cap_chars=0,
             window_start=self.window,
         )
         result = resolved.get("result")
-        if result not in {reading.RESULT_DEPARTURE, reading.RESULT_UNSUPPORTED}:
+        if result not in {reading_wording.RESULT_DEPARTURE, reading_wording.RESULT_UNSUPPORTED}:
             return None
         kept = {str(c) for c in resolved["cites"]}
         standing = [
             (entry, fact)
             for entry, fact in pairs
-            if entry["id"] in kept and reading.valid_prompt_time(fact.get("at")) is not None
+            if entry["id"] in kept and reading_records.valid_prompt_time(fact.get("at")) is not None
         ]
         # The page quotes the first message in the row's stored cite order, not in time order,
         # so the claiming message is chosen from that order too.
@@ -650,12 +672,15 @@ class _Rows:
             for entry, fact in sorted(
                 standing, key=lambda pair: position.get(pair[0]["id"], len(position))
             )
-            if fact.get("type") == reading.AGENT_MESSAGE_TYPE and reading.claim_title(fact)
+            if fact.get("type") == reading_records.AGENT_MESSAGE_TYPE
+            and reading_records.claim_title(fact)
         ]
         if not said:
             return None
-        record = [f for _entry, f in standing if f.get("type") != reading.AGENT_MESSAGE_TYPE]
-        checks = [f for f in record if f.get("subject") == reading.CHECK_SUBJECT]
+        record = [
+            f for _entry, f in standing if f.get("type") != reading_records.AGENT_MESSAGE_TYPE
+        ]
+        checks = [f for f in record if f.get("subject") == reading_records.CHECK_SUBJECT]
         found = checks or record
         # The claiming message, as the page's claims row quotes it: the first cited that holds a
         # claim word, else the first cited, so the offered question names the sentence shown.
@@ -665,7 +690,7 @@ class _Rows:
 
 def _saved_lines(row: Mapping[str, Any]) -> list[tuple[int, str]]:
     lines = []
-    for k in range(1, reading.MAX_OUTCOME_LINES + 1):
+    for k in range(1, reading_records.MAX_OUTCOME_LINES + 1):
         text = str(row.get(f"annotation_line_{k}") or "")
         if text.strip():
             lines.append((k, text))
@@ -686,7 +711,7 @@ def _current_rows(
     assessment = row.get("annotation_assessment")
     if row.get("annotation_not_accurate") is True:
         return None
-    if not isinstance(assessment, dict) or set(assessment) - set(reading.ASSESSMENT_KEYS):
+    if not isinstance(assessment, dict) or set(assessment) - set(reading_records.ASSESSMENT_KEYS):
         return None
     read, current = assessment.get("revision_read"), row.get("annotation_revision")
     if isinstance(read, bool) or not isinstance(read, int) or read != current:
@@ -703,14 +728,14 @@ def _current_rows(
             f["fact_id"]: key
             for f in facts
             if (key := (helper_lines or {}).get(f["fact_id"]))
-            and reading.replayed_helper(row, key, f.get("result_at"))
+            and reading_records.replayed_helper(row, key, f.get("result_at"))
         },
         settled=codex_reading.uncitable_reader_words(
             facts,
             str(row.get("harness") or ""),
             str(row.get("sid") or ""),
             floor=floor,
-            settled_through=reading.settlement(row),
+            settled_through=reading_records.settlement(row),
         ),
     )
 
@@ -722,10 +747,10 @@ def _headline(standing: list[dict[str, Any]]) -> dict[str, Any]:
     message, which only reports on one, and takes the first cited otherwise. Taking the first cite
     here dated the correction by a message while the card said the check.
     """
-    for kind in (None, reading.AGENT_MESSAGE_TYPE):
+    for kind in (None, reading_records.AGENT_MESSAGE_TYPE):
         for f in standing:
             if (
-                f.get("subject") in {reading.CHECK_SUBJECT, reading.WRITE_SUBJECT}
+                f.get("subject") in {reading_records.CHECK_SUBJECT, reading_records.WRITE_SUBJECT}
                 if kind is None
                 else f.get("type") == kind
             ):
@@ -777,9 +802,9 @@ def _body(
     first_departure = None
     for k, saved in lines:
         text = _label(saved)
-        name = reading.outcome_line(k)
+        name = reading_records.outcome_line(k)
         if rows is not None and name not in rows.criteria and len(lines) == 1:
-            name = reading.CONSTRAINT_OUTPUT
+            name = reading_records.CONSTRAINT_OUTPUT
         state, cited = rows.state(name, saved) if rows is not None else (_NOT_SHOWN, None)
         if state == _DEPARTED and cited is not None and rows is not None:
             if first_departure is None:
@@ -797,7 +822,7 @@ def _body(
                 ", as the tool reported",
             ]
             body.append((state, said, ""))
-        elif state == reading.RESULT_NOT_REACHED:
+        elif state == reading_wording.RESULT_NOT_REACHED:
             body.append((state, [f"- {text}: not reached at this stop"], ""))
         elif state == _SAID:
             body.append(
@@ -828,11 +853,11 @@ def _claim_line(
     sentence's own clause.
     """
     result, fact, record = claim
-    title = reading.claim_title(fact).translate(_QUOTE_SWAPS).rstrip(".").strip()
+    title = reading_records.claim_title(fact).translate(_QUOTE_SWAPS).rstrip(".").strip()
     quoted = len(title.split()) > 2 and not title.startswith(("http://", "https://"))
     label = f'You said "{title}"' if quoted else "Your claim"
     said: list[Part] = [f"{label} at {at(fact)}", _placeholder(fact)]
-    if result == reading.RESULT_DEPARTURE and record is not None:
+    if result == reading_wording.RESULT_DEPARTURE and record is not None:
         return [*said, f"; the record shows otherwise at {at(record)}", _placeholder(record), "."]
     quotation = f'"{title}"' if quoted else "what you said"
     return [f"Can you show evidence for {quotation} at {at(fact)}", _placeholder(fact), "?"]
@@ -841,12 +866,15 @@ def _claim_line(
 def _latest_result(failed: list[dict[str, Any]]) -> dict[str, Any]:
     """The failed check whose result arrived last, as `nextDriftAnswer` picked it.
 
-    By `reading.evidence_at`, so a check called first and returned last wins. `failed` is in the
-    page's order (call time, then id) and a tie keeps the later entry, which the page's `>=` does.
+    By `reading_records.evidence_at`, so a check called first and returned last wins. `failed` is in
+    the page's order (call time, then id) and a tie keeps the later entry, which the page's `>=`
+    does.
     """
     latest = failed[0]
     for fact in failed[1:]:
-        if (reading.evidence_at(fact) or 0.0) >= (reading.evidence_at(latest) or 0.0):
+        if (reading_records.evidence_at(fact) or 0.0) >= (
+            reading_records.evidence_at(latest) or 0.0
+        ):
             latest = fact
     return latest
 
@@ -862,7 +890,7 @@ def _tail(
     tail: list[list[Part]] = []
     if failed:
         latest = _latest_result(failed)
-        when = clock(reading.evidence_at(latest) or 0.0)
+        when = clock(reading_records.evidence_at(latest) or 0.0)
         tail.append([f"A check failed at {when}", _placeholder(latest), "."])
     tail.append(["Please continue from here."])
     return tail
@@ -905,7 +933,7 @@ def _goal_head(
     row: Mapping[str, Any], own: list[Any], goal: str, bound_goal_fact: str | None
 ) -> list[Part]:
     """The "Back to my goal" line, citing the message an adopted goal was taken from."""
-    if row.get("annotation_goal_source") not in reading.PROMPT_SOURCES:
+    if row.get("annotation_goal_source") not in reading_records.PROMPT_SOURCES:
         return [f"Back to my goal: {goal}"]
     if fact_id := _adopted_entry(row, own, goal, bound_goal_fact):
         return [f"Back to my goal: {goal}", {"entry": fact_id}]
@@ -960,7 +988,7 @@ def compose(  # noqa: PLR0913 - replay needs the current helper matches alongsid
         return {"ok": False, "reason": REASON_NOTHING}
     read_at = assessment.get("read_at") if isinstance(assessment, dict) else None
     unsettled = unsettled_directions(row, own, floor=floor, until=read_at) > 0
-    window = reading.valid_prompt_time(row.get("annotation_window_start")) or 0.0
+    window = reading_records.valid_prompt_time(row.get("annotation_window_start")) or 0.0
     failed = _failed_checks(own, window, person_at)
     rows = _current_rows(
         row,
@@ -973,12 +1001,12 @@ def compose(  # noqa: PLR0913 - replay needs the current helper matches alongsid
     )
 
     def at(fact: Mapping[str, Any]) -> str:
-        return clock(reading.valid_prompt_time(fact.get("at")) or 0.0)
+        return clock(reading_records.valid_prompt_time(fact.get("at")) or 0.0)
 
     body, first_departure = _body(lines, rows, at)
     claim = rows.claim() if rows is not None else None
     departed = any(state == _DEPARTED for state, _, _ in body) or (
-        rows is not None and rows.state(reading.CONSTRAINT_GOAL)[0] == _DEPARTED
+        rows is not None and rows.state(reading_records.CONSTRAINT_GOAL)[0] == _DEPARTED
     )
     if not departed and claim is None and not failed:
         return {"ok": False, "reason": REASON_NOTHING}
@@ -989,8 +1017,8 @@ def compose(  # noqa: PLR0913 - replay needs the current helper matches alongsid
         [
             (
                 _claim_line(claim, at),
-                rows.why(reading.CONSTRAINT_CLAIMS)
-                if rows is not None and claim[0] == reading.RESULT_DEPARTURE and claim[2]
+                rows.why(reading_records.CONSTRAINT_CLAIMS)
+                if rows is not None and claim[0] == reading_wording.RESULT_DEPARTURE and claim[2]
                 else "",
             )
         ]
@@ -998,7 +1026,9 @@ def compose(  # noqa: PLR0913 - replay needs the current helper matches alongsid
         else []
     )
     tail = _tail(failed, clock)
-    goal_gap = rows.state(reading.CONSTRAINT_GOAL) if rows is not None else (_NOT_SHOWN, None)
+    goal_gap = (
+        rows.state(reading_records.CONSTRAINT_GOAL) if rows is not None else (_NOT_SHOWN, None)
+    )
     goal_line: list[tuple[list[Part], str]] = (
         [
             (
@@ -1008,7 +1038,7 @@ def compose(  # noqa: PLR0913 - replay needs the current helper matches alongsid
                     *_quote(goal_gap[1]),
                     ".",
                 ],
-                rows.why(reading.CONSTRAINT_GOAL) if rows is not None else "",
+                rows.why(reading_records.CONSTRAINT_GOAL) if rows is not None else "",
             )
         ]
         if goal_gap[0] == _DEPARTED and goal_gap[1]

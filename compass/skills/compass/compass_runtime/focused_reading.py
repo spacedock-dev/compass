@@ -17,12 +17,14 @@ from . import (
     levels,
     press_checks,
     reading_evidence,
+    reading_ledger,
+    reading_records,
+    reading_wording,
     record_pages,
     semantic_history,
     transcript_words,
 )
 from . import observer as runtime_observer
-from . import reading as runtime_reading
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -92,7 +94,7 @@ def line_requests(
     latest = entry["revisions"][-1]
     harness, sid = str(row.get("harness") or ""), str(row.get("sid") or "")
     own = [fact for fact in facts if isinstance(fact, dict)]
-    floors = runtime_reading.line_request_floors(latest, own, harness, sid)
+    floors = reading_ledger.line_request_floors(latest, own, harness, sid)
     lines = {
         name: {"at": at, "source_id": latest["lines"][int(name.split("_")[1]) - 1]["source_id"]}
         for name, at in floors.items()
@@ -128,7 +130,7 @@ def analysis_levels(
         or entry.get("not_accurate") is True
         or (
             isinstance(published, dict)
-            and published.get("scope") == runtime_reading.SCOPE_WITHDRAWN
+            and published.get("scope") == reading_wording.SCOPE_WITHDRAWN
         )
     ):
         return []
@@ -165,8 +167,8 @@ def analysis_levels(
         assessment,
         evidence,
         outcome_lines=len(read["lines"]),
-        lines=runtime_reading.outcome_lines(read),
-        line_requests=runtime_reading.line_request_floors(read, request_sources, harness, sid)
+        lines=reading_records.outcome_lines(read),
+        line_requests=reading_ledger.line_request_floors(read, request_sources, harness, sid)
         if read["n"] == entry["revisions"][-1]["n"]
         else {},
     )
@@ -192,7 +194,7 @@ def request_sources(
 ) -> list[Mapping[str, Any]]:
     """One version-checked newest and opening read, shared by this operation's consumers."""
     if entry is not None and (
-        not entry["revisions"] or not runtime_reading.has_line_requests(entry["revisions"][-1])
+        not entry["revisions"] or not reading_ledger.has_line_requests(entry["revisions"][-1])
     ):
         return []
     harness, sid = str(row.get("harness") or ""), str(row.get("sid") or "")
@@ -204,7 +206,7 @@ def request_sources(
         if path
         else []
     )
-    return runtime_reading.listed_request_sources(
+    return reading_ledger.listed_request_sources(
         codex_holds.eligible_facts(fact for fact in facts if isinstance(fact, dict)),
         codex_holds.eligible_facts(codex_holds.mark_facts(application.config, recovered)),
     )

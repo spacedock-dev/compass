@@ -25,7 +25,19 @@ from typing import Any, cast
 from unittest import mock
 
 from compass_runtime import annotations as annotation_store
-from compass_runtime import correction, levels, observer, reading, records
+from compass_runtime import (
+    check_scopes,
+    correction,
+    levels,
+    observer,
+    reading,
+    reading_ledger,
+    reading_prompt,
+    reading_records,
+    reading_verdict,
+    reading_wording,
+    records,
+)
 from compass_runtime.config import build_runtime_config
 
 REPO = Path(__file__).resolve().parents[4]
@@ -46,7 +58,7 @@ def _person(fact_id: str, at: float, words: str, summary: str = "") -> dict[str,
         "fact_id": fact_id,
         "type": "user_message",
         "summary": summary or f"{fact_id} opens",
-        reading.WORDS_FIELD: words,
+        reading_records.WORDS_FIELD: words,
         "at": at,
         "source_session": SID,
         "evidence": {"source": "timestamped non-meta user-role record", "confidence": "exact"},
@@ -56,9 +68,9 @@ def _person(fact_id: str, at: float, words: str, summary: str = "") -> dict[str,
 def _agent(fact_id: str, at: float, title: str) -> dict[str, Any]:
     return {
         "fact_id": fact_id,
-        "type": reading.AGENT_MESSAGE_TYPE,
+        "type": reading_records.AGENT_MESSAGE_TYPE,
         "summary": title,
-        reading.AGENT_WORDS_FIELD: f"{title} More words follow the title.",
+        reading_records.AGENT_WORDS_FIELD: f"{title} More words follow the title.",
         "at": at,
         "source_session": SID,
         "evidence": {
@@ -71,8 +83,8 @@ def _agent(fact_id: str, at: float, title: str) -> dict[str, Any]:
 def _check(fact_id: str, at: float, result: str, **extra: Any) -> dict[str, Any]:
     row: dict[str, Any] = {
         "fact_id": fact_id,
-        "type": reading.TOOL_REPORT_TYPE,
-        "subject": reading.CHECK_SUBJECT,
+        "type": reading_records.TOOL_REPORT_TYPE,
+        "subject": reading_records.CHECK_SUBJECT,
         "result": result,
         "result_source": "flag",
         "summary": "python3 -m pytest tests/test_retry.py",
@@ -122,7 +134,7 @@ class _Producer(unittest.TestCase):
         revision: dict[str, Any] | None = None,
         answer: str = "{}",
         read_agent_words: bool = True,
-        tool_output: reading.ToolOutput | None = None,
+        tool_output: reading_records.ToolOutput | None = None,
         goal_source_lookup: Any = None,
         row: dict[str, Any] | None = None,
     ) -> Any:
@@ -164,7 +176,10 @@ class APressCanFindItsGoalOutsideTheEvidenceTail(_Producer):
     def test_a_copy_mark_in_the_tail_also_marks_the_lookup_source(self) -> None:
         source = _person("p1", 60.0, WHOLE)
         assessment, _, _ = self.produce(
-            [{**source, reading.COPIED_FLAG: True}, _agent("a1", 90.0, "The queue was written.")],
+            [
+                {**source, reading_records.COPIED_FLAG: True},
+                _agent("a1", 90.0, "The queue was written."),
+            ],
             revision=ADOPTED,
             goal_source_lookup=lambda: [source],
         )
@@ -177,7 +192,7 @@ class APressCanFindItsGoalOutsideTheEvidenceTail(_Producer):
             [_agent("a1", 90.0, "The queue was written.")],
             revision=ADOPTED,
             goal_source_lookup=lambda: [source],
-            row={reading.COPIED_PROMPTS: [{"fact_id": "p1", "at": 60.0}]},
+            row={reading_records.COPIED_PROMPTS: [{"fact_id": "p1", "at": 60.0}]},
         )
         self.assertNotIn(POINT, self.prompts[0])
         self.assertIn(reading.GOAL_SOURCE_GONE.strip(), assessment["cutoff"])
@@ -231,7 +246,7 @@ class AnAdoptedGoalIsReadWholeTest(_Producer):
         assessment, _, _ = self.produce(facts, revision=ADOPTED)
         self.assertEqual(CLIP, assessment["criteria"]["goal"]["clause"])
         self.assertNotIn(POINT, json.dumps(assessment))
-        self.assertLessEqual(set(assessment), set(reading.ASSESSMENT_KEYS))
+        self.assertLessEqual(set(assessment), set(reading_records.ASSESSMENT_KEYS))
         self.assertEqual("first-prompt", assessment["goal_source"])
         self.assertNotIn(reading.GOAL_SOURCE_GONE.strip(), assessment["cutoff"])
 
@@ -252,7 +267,7 @@ class AnAdoptedGoalIsReadWholeTest(_Producer):
         self.assertIn(reading.GOAL_SOURCE_GONE.strip(), assessment["cutoff"])
 
     def test_a_goal_from_the_goal_command_has_no_prompt_to_be_missing(self) -> None:
-        stated = {**ADOPTED, "goal_source": reading.SESSION_GOAL}
+        stated = {**ADOPTED, "goal_source": reading_records.SESSION_GOAL}
         assessment, _, _ = self.produce([_agent("a1", 90.0, "I wired it.")], revision=stated)
         self.assertEqual(CLIP, self.goal_block())
         self.assertNotIn("prompt your goal came from", assessment["cutoff"])
@@ -265,7 +280,7 @@ class AnAdoptedGoalIsReadWholeTest(_Producer):
         self.assertNotIn(reading.GOAL_SOURCE_GONE.strip(), assessment["cutoff"])
 
     def test_a_copied_correction_at_that_time_is_never_the_source(self) -> None:
-        copied = {**_person("p1", 60.0, WHOLE), reading.COPIED_FLAG: True}
+        copied = {**_person("p1", 60.0, WHOLE), reading_records.COPIED_FLAG: True}
         assessment, _, _ = self.produce([copied, _agent("a1", 90.0, "ok")], revision=ADOPTED)
         self.assertEqual(CLIP, self.goal_block())
         self.assertIn(reading.GOAL_SOURCE_GONE.strip(), assessment["cutoff"])
@@ -276,7 +291,7 @@ class AnAdoptedGoalIsReadWholeTest(_Producer):
         self.assertIn(POINT, self.goal_block())
 
     def test_each_adopted_source_reads_whole(self) -> None:
-        for source in reading.PROMPT_SOURCES:
+        for source in reading_records.PROMPT_SOURCES:
             if source == records.PROMPT_SENT:
                 continue
             with self.subTest(source=source):
@@ -309,8 +324,10 @@ class TheGoalsWordsComeFromTheReadersShareTest(unittest.TestCase):
     """Out of the person-words half, before any message's words, never in place of an entry."""
 
     def prompt(self, facts: list[dict[str, Any]], max_bytes: int = BUDGET) -> Any:
-        ledger = reading.build_ledger(facts, "claude", "s1", tool_output={}, read_agent_words=True)
-        return reading.build_prompt(
+        ledger = reading_ledger.build_ledger(
+            facts, "claude", "s1", tool_output={}, read_agent_words=True
+        )
+        return reading_prompt.build_prompt(
             ledger,
             goal=CLIP,
             lines=("the queue survives a restart",),
@@ -331,14 +348,16 @@ class TheGoalsWordsComeFromTheReadersShareTest(unittest.TestCase):
         goal = prompt[prompt.index("<goal>") : prompt.index("</goal>")]
         # The reader's half holds the goal's words and the messages read whole together.
         spent = sum(len((row + "\n").encode()) for row in mine) + len(goal.encode())
-        self.assertLessEqual(spent, BUDGET // reading.WORDS_SHARE_DIVISOR + len(CLIP.encode()))
+        self.assertLessEqual(
+            spent, BUDGET // reading_records.WORDS_SHARE_DIVISOR + len(CLIP.encode())
+        )
 
     def test_the_goals_words_never_cost_an_entry(self) -> None:
         facts = [_person("p1", 60.0, WHOLE), _check("c1", 400.0, "failed")]
         for budget in range(1_800, 6_000, 50):
             with self.subTest(budget=budget):
-                plain = reading.build_prompt(
-                    reading.build_ledger(facts, "claude", "s1", tool_output={}),
+                plain = reading_prompt.build_prompt(
+                    reading_ledger.build_ledger(facts, "claude", "s1", tool_output={}),
                     goal=CLIP,
                     lines=("the queue survives a restart",),
                     max_bytes=budget,
@@ -362,10 +381,10 @@ class TheClaimsQuestionIsAskedOnlyWithTheAgentsWordsTest(_Producer):
         answer = json.dumps({"claims": {"result": "unsupported", "cites": [2]}})
         assessment, _, _ = self.produce(facts, answer=answer)
         self.assertIn('"claims": A', self.prompts[0])
-        self.assertIn(reading.NONFINAL_CLAIMS_RULE.strip(), self.prompts[0])
+        self.assertIn(reading_prompt.NONFINAL_CLAIMS_RULE.strip(), self.prompts[0])
         self.assertEqual("claims", list(assessment["criteria"])[-1])
         row = assessment["criteria"]["claims"]
-        self.assertEqual(reading.RESULT_UNSUPPORTED, row["result"])
+        self.assertEqual(reading_wording.RESULT_UNSUPPORTED, row["result"])
         self.assertEqual(("a1",), row["cites"])
         self.assertEqual("", row["clause"])
 
@@ -393,15 +412,19 @@ class TheClaimsQuestionIsAskedOnlyWithTheAgentsWordsTest(_Producer):
         for name in ("goal", "line_1"):
             with self.subTest(name=name):
                 self.assertNotIn("result", assessment["criteria"][name])
-                self.assertEqual(reading.WHY_UNREADABLE, assessment["criteria"][name]["why"])
+                self.assertEqual(
+                    reading_wording.WHY_UNREADABLE, assessment["criteria"][name]["why"]
+                )
 
 
 def _resolve(token: str, facts: list[dict[str, Any]], cites: list[int], **kw: Any) -> Any:
-    entries = reading.build_ledger(facts, "claude", "s1", tool_output={}, read_agent_words=True)
-    return reading._resolve_one(
+    entries = reading_ledger.build_ledger(
+        facts, "claude", "s1", tool_output={}, read_agent_words=True
+    )
+    return reading_verdict._resolve_one(
         {"token": token, "cites": cites, "detail": kw.pop("detail", "")},
         dict(enumerate(entries, 1)),
-        name=reading.CONSTRAINT_CLAIMS,
+        name=reading_records.CONSTRAINT_CLAIMS,
         clause="",
         detail_cap_chars=200,
         window_start=50.0,
@@ -420,103 +443,103 @@ class EachClaimsResultCitesWhatItNeedsTest(unittest.TestCase):
 
     # (case, token, facts in time order, cites, result, why)
     CASES: tuple[tuple[str, str, list[dict[str, Any]], list[int], str, str], ...] = (
-        ("contradicted", "departure", [SAID, FAILED], [1, 2], reading.RESULT_DEPARTURE, ""),
+        ("contradicted", "departure", [SAID, FAILED], [1, 2], reading_wording.RESULT_DEPARTURE, ""),
         (
             "contradicted on the message alone",
             "departure",
             [SAID],
             [1],
-            reading.RESULT_UNVERIFIABLE,
-            reading.WHY_CLAIM_UNCITED,
+            reading_wording.RESULT_UNVERIFIABLE,
+            reading_wording.WHY_CLAIM_UNCITED,
         ),
         (
             "contradicted with no message",
             "departure",
             [SAID, FAILED],
             [2],
-            reading.RESULT_UNVERIFIABLE,
-            reading.WHY_CLAIM_UNCITED,
+            reading_wording.RESULT_UNVERIFIABLE,
+            reading_wording.WHY_CLAIM_UNCITED,
         ),
         (
             "contradicted by a pass",
             "departure",
             [SAID, PASSED],
             [1, 2],
-            reading.RESULT_UNVERIFIABLE,
-            reading.WHY_CHECK_DOES_NOT_SHOW_IT,
+            reading_wording.RESULT_UNVERIFIABLE,
+            reading_wording.WHY_CHECK_DOES_NOT_SHOW_IT,
         ),
-        ("unshown", "unsupported", [SAID], [1], reading.RESULT_UNSUPPORTED, ""),
+        ("unshown", "unsupported", [SAID], [1], reading_wording.RESULT_UNSUPPORTED, ""),
         (
             "unshown citing only the reader",
             "unsupported",
             [_person("p1", 80.0, "is it merged?"), SAID],
             [1],
-            reading.RESULT_UNVERIFIABLE,
-            reading.WHY_CLAIM_UNCITED,
+            reading_wording.RESULT_UNVERIFIABLE,
+            reading_wording.WHY_CLAIM_UNCITED,
         ),
-        ("shown", "consistent", [SAID, PASSED], [1, 2], reading.RESULT_CONSISTENT, ""),
+        ("shown", "consistent", [SAID, PASSED], [1, 2], reading_wording.RESULT_CONSISTENT, ""),
         (
             "shown by the message alone",
             "consistent",
             [SAID],
             [1],
-            reading.RESULT_UNVERIFIABLE,
-            reading.WHY_CLAIM_UNCITED,
+            reading_wording.RESULT_UNVERIFIABLE,
+            reading_wording.WHY_CLAIM_UNCITED,
         ),
         (
             "shown by a pass a write followed",
             "consistent",
             [SAID, _check("c1", 95.0, "passed", before_last_change=True)],
             [1, 2],
-            reading.RESULT_UNVERIFIABLE,
-            reading.WHY_CHECK_DOES_NOT_SHOW_IT,
+            reading_wording.RESULT_UNVERIFIABLE,
+            reading_wording.WHY_CHECK_DOES_NOT_SHOW_IT,
         ),
         (
             "shown by a failure",
             "consistent",
             [SAID, FAILED],
             [1, 2],
-            reading.RESULT_UNVERIFIABLE,
-            reading.WHY_CHECK_DOES_NOT_SHOW_IT,
+            reading_wording.RESULT_UNVERIFIABLE,
+            reading_wording.WHY_CHECK_DOES_NOT_SHOW_IT,
         ),
         (
             "shown by Compass's own summary",
             "consistent",
             [SAID, _snapshot("o1", 95.0)],
             [1, 2],
-            reading.RESULT_UNVERIFIABLE,
-            reading.WHY_BOARD_QUOTING_ITSELF,
+            reading_wording.RESULT_UNVERIFIABLE,
+            reading_wording.WHY_BOARD_QUOTING_ITSELF,
         ),
         (
             "contradicted by Compass's own summary",
             "departure",
             [SAID, _snapshot("o1", 95.0)],
             [1, 2],
-            reading.RESULT_UNVERIFIABLE,
-            reading.WHY_BOARD_QUOTING_ITSELF,
+            reading_wording.RESULT_UNVERIFIABLE,
+            reading_wording.WHY_BOARD_QUOTING_ITSELF,
         ),
         (
             "shown by a person agreeing",
             "consistent",
             [SAID, _person("p1", 92.0, "yes merged")],
             [1, 2],
-            reading.RESULT_UNVERIFIABLE,
-            reading.WHY_CLAIM_UNCITED,
+            reading_wording.RESULT_UNVERIFIABLE,
+            reading_wording.WHY_CLAIM_UNCITED,
         ),
         (
             "contradicted by a message before the claim",
             "departure",
             [_person("p0", 80.0, "it is not merged"), _agent("a1", 90.0, "Merged it.")],
             [1, 2],
-            reading.RESULT_UNVERIFIABLE,
-            reading.WHY_CLAIM_UNCITED,
+            reading_wording.RESULT_UNVERIFIABLE,
+            reading_wording.WHY_CLAIM_UNCITED,
         ),
         (
             "contradicted by a message after the claim",
             "departure",
             [_agent("a1", 90.0, "Merged it."), _person("p2", 95.0, "it is not merged")],
             [1, 2],
-            reading.RESULT_DEPARTURE,
+            reading_wording.RESULT_DEPARTURE,
             "",
         ),
         (
@@ -524,7 +547,7 @@ class EachClaimsResultCitesWhatItNeedsTest(unittest.TestCase):
             "departure",
             [_check("c1", 85.0, "failed"), SAID],
             [1, 2],
-            reading.RESULT_DEPARTURE,
+            reading_wording.RESULT_DEPARTURE,
             "",
         ),
         (
@@ -532,8 +555,8 @@ class EachClaimsResultCitesWhatItNeedsTest(unittest.TestCase):
             "unsupported",
             [_agent("a0", 40.0, "Merged."), SAID],
             [1],
-            reading.RESULT_UNVERIFIABLE,
-            reading.WHY_UNCITED,
+            reading_wording.RESULT_UNVERIFIABLE,
+            reading_wording.WHY_UNCITED,
         ),
     )
 
@@ -543,7 +566,7 @@ class EachClaimsResultCitesWhatItNeedsTest(unittest.TestCase):
                 row = _resolve(token, facts, cites)
                 self.assertEqual(result, row.get("result"))
                 self.assertEqual(why, row["why"])
-                self.assertIn(row["why"], reading.WHY_TOKENS)
+                self.assertIn(row["why"], reading_wording.WHY_TOKENS)
 
     def test_a_departure_keeps_its_detail_and_an_unsupported_never_does(self) -> None:
         said = "The agent said every test passed and the check at the end failed."
@@ -560,41 +583,46 @@ class EachClaimsResultCitesWhatItNeedsTest(unittest.TestCase):
         ):
             with self.subTest(detail=detail):
                 departed = _resolve("departure", [SAID, FAILED], [1, 2], detail=detail)
-                self.assertEqual(reading.RESULT_DEPARTURE, departed["result"])
+                self.assertEqual(reading_wording.RESULT_DEPARTURE, departed["result"])
                 self.assertEqual(detail, departed["detail"])
                 unshown = _resolve("unsupported", [SAID], [1], detail=detail)
-                self.assertEqual(reading.RESULT_UNSUPPORTED, unshown["result"])
+                self.assertEqual(reading_wording.RESULT_UNSUPPORTED, unshown["result"])
 
     def test_a_stated_verdict_still_withdraws_a_shown_claim(self) -> None:
         row = _resolve("consistent", [SAID, PASSED], [1, 2], detail="it delivered the feature")
-        self.assertEqual(reading.WHY_VERDICT_STATED, row["why"])
+        self.assertEqual(reading_wording.WHY_VERDICT_STATED, row["why"])
 
     def test_a_shown_claim_rests_on_the_work_never_on_a_person(self) -> None:
         row = _resolve("consistent", [SAID, _person("p1", 92.0, "yes merged")], [1, 2])
-        self.assertEqual(reading.WHY_CLAIM_UNCITED, row["why"])
+        self.assertEqual(reading_wording.WHY_CLAIM_UNCITED, row["why"])
 
     def test_a_contradiction_comes_at_or_after_the_claim_unless_a_check(self) -> None:
         before = _person("p0", 80.0, "it is not merged yet")
         after = _person("p2", 95.0, "it is not merged yet")
         merged = _agent("a1", 90.0, "Merged the branch.")
         self.assertEqual(
-            reading.WHY_CLAIM_UNCITED, _resolve("departure", [before, merged], [1, 2])["why"]
+            reading_wording.WHY_CLAIM_UNCITED,
+            _resolve("departure", [before, merged], [1, 2])["why"],
         )
-        self.assertEqual(reading.WHY_STANDS, _resolve("departure", [merged, after], [1, 2])["why"])
+        self.assertEqual(
+            reading_wording.WHY_STANDS, _resolve("departure", [merged, after], [1, 2])["why"]
+        )
         early = _check("c1", 85.0, "failed")
-        self.assertEqual(reading.WHY_STANDS, _resolve("departure", [early, SAID], [1, 2])["why"])
+        self.assertEqual(
+            reading_wording.WHY_STANDS, _resolve("departure", [early, SAID], [1, 2])["why"]
+        )
 
     def test_a_shown_claim_beside_an_unread_failure_is_withdrawn(self) -> None:
-        unread = reading.build_ledger(
+        unread = reading_ledger.build_ledger(
             [_check("c9", 99.0, "failed")], "claude", "s1", tool_output={}
         )
         row = _resolve("consistent", [SAID, PASSED], [1, 2], unread_failures=unread)
-        self.assertEqual(reading.WHY_FAILED_CHECK_UNREAD, row["why"])
+        self.assertEqual(reading_wording.WHY_FAILED_CHECK_UNREAD, row["why"])
 
     def test_unshown_is_withdrawn_where_the_checks_went_unread(self) -> None:
         row = _resolve("unsupported", [SAID], [1], checks_unread=True)
-        self.assertEqual(reading.RESULT_UNVERIFIABLE, row["result"])
-        self.assertEqual(reading.WHY_CLAIM_RECORD_UNREAD, row["why"])
+        self.assertEqual(reading_wording.RESULT_UNVERIFIABLE, row["result"])
+        self.assertEqual(reading_wording.WHY_CLAIM_RECORD_UNREAD, row["why"])
 
 
 class UnshownIsWithdrawnWhereTheListingLeftOutAPassOrWriteTest(_Producer):
@@ -607,7 +635,7 @@ class UnshownIsWithdrawnWhereTheListingLeftOutAPassOrWriteTest(_Producer):
     ) -> dict[str, Any]:
         facts = sorted([*self.FACTS, *extra], key=lambda fact: fact["at"])
         claim = [fact["fact_id"] for fact in facts].index("a1") + 1
-        tool_output = reading.ToolOutput(
+        tool_output = reading_records.ToolOutput(
             destination="api.example.test", label="the reading model", passes_and_writes=press
         )
         answer = json.dumps({"claims": {"result": "unsupported", "cites": [claim]}})
@@ -616,42 +644,44 @@ class UnshownIsWithdrawnWhereTheListingLeftOutAPassOrWriteTest(_Producer):
 
     def test_withdrawn_when_a_pass_or_write_not_carried_falls_in_the_window(self) -> None:
         row = self.claims((("call-x", "pytest", 70.0),))
-        self.assertEqual(reading.RESULT_UNVERIFIABLE, row["result"])
-        self.assertEqual(reading.WHY_CLAIM_RECORD_UNREAD, row["why"])
+        self.assertEqual(reading_wording.RESULT_UNVERIFIABLE, row["result"])
+        self.assertEqual(reading_wording.WHY_CLAIM_RECORD_UNREAD, row["why"])
 
     def test_stands_when_the_left_out_one_is_before_the_window(self) -> None:
         row = self.claims((("call-x", "pytest", 40.0),))
-        self.assertEqual(reading.RESULT_UNSUPPORTED, row["result"])
-        self.assertEqual(reading.WHY_STANDS, row["why"])
+        self.assertEqual(reading_wording.RESULT_UNSUPPORTED, row["result"])
+        self.assertEqual(reading_wording.WHY_STANDS, row["why"])
 
     def test_one_with_no_time_is_counted(self) -> None:
         row = self.claims((("call-x", "pytest", 0.0),))
-        self.assertEqual(reading.WHY_CLAIM_RECORD_UNREAD, row["why"])
+        self.assertEqual(reading_wording.WHY_CLAIM_RECORD_UNREAD, row["why"])
 
     def test_stands_when_nothing_was_left_out(self) -> None:
         row = self.claims(())
-        self.assertEqual(reading.RESULT_UNSUPPORTED, row["result"])
-        self.assertEqual(reading.WHY_STANDS, row["why"])
+        self.assertEqual(reading_wording.RESULT_UNSUPPORTED, row["result"])
+        self.assertEqual(reading_wording.WHY_STANDS, row["why"])
 
     def test_one_the_prompt_carried_is_matched_by_record_not_time(self) -> None:
         # Review C4: the press reads again later, so a time can move; the record id cannot.
         carried = _check("c5", 70.0, "passed")
         row = self.claims((("call-c5", RETRY, 75.0),), (carried,))
-        self.assertEqual(reading.RESULT_UNSUPPORTED, row["result"])
+        self.assertEqual(reading_wording.RESULT_UNSUPPORTED, row["result"])
         moved = self.claims((("call-c6", RETRY, 75.0),), (carried,))
-        self.assertEqual(reading.WHY_CLAIM_RECORD_UNREAD, moved["why"])
+        self.assertEqual(reading_wording.WHY_CLAIM_RECORD_UNREAD, moved["why"])
         # Verification 2: a sibling in the same call shares the record id, never the title.
         sibling = self.claims((("call-c5", RETRY, 70.0), ("call-c5", "mypy", 70.0)), (carried,))
-        self.assertEqual(reading.WHY_CLAIM_RECORD_UNREAD, sibling["why"])
+        self.assertEqual(reading_wording.WHY_CLAIM_RECORD_UNREAD, sibling["why"])
 
     def test_never_read_without_a_grant(self) -> None:
         # Unadmitted, the press sends no checks at all and the times are not read.
-        tool_output = reading.ToolOutput(
+        tool_output = reading_records.ToolOutput(
             destination="", label="x", passes_and_writes=(("call-x", "pytest", 70.0),)
         )
         answer = json.dumps({"claims": {"result": "unsupported", "cites": [2]}})
         assessment, _, _ = self.produce(list(self.FACTS), answer=answer, tool_output=tool_output)
-        self.assertEqual(reading.RESULT_UNSUPPORTED, assessment["criteria"]["claims"]["result"])
+        self.assertEqual(
+            reading_wording.RESULT_UNSUPPORTED, assessment["criteria"]["claims"]["result"]
+        )
 
 
 def _run(fact_id: str, at: float, result: str, line: str) -> dict[str, Any]:
@@ -692,19 +722,21 @@ class AFailureTheAgentRanAgainSinceDoesNotContradictTest(unittest.TestCase):
         ):
             with self.subTest(later=later_line):
                 row = self.later(RETRY, later_line, result)
-                self.assertEqual(reading.RESULT_UNVERIFIABLE, row["result"])
-                self.assertEqual(reading.WHY_CHECK_DOES_NOT_SHOW_IT, row["why"])
+                self.assertEqual(reading_wording.RESULT_UNVERIFIABLE, row["result"])
+                self.assertEqual(reading_wording.WHY_CHECK_DOES_NOT_SHOW_IT, row["why"])
                 self.assertEqual((), row["cites"])
 
     def test_withdrawn_with_the_later_run_at_the_claims_own_moment(self) -> None:
         later = _run("c2", 90.0, "not-recorded", "pytest")
         row = self.departure([self.FAILED, later, self.CLAIM])
-        self.assertEqual(reading.WHY_CHECK_DOES_NOT_SHOW_IT, row["why"])
+        self.assertEqual(reading_wording.WHY_CHECK_DOES_NOT_SHOW_IT, row["why"])
 
     def test_stands_when_the_later_run_failed_or_carries_an_earlier_failure(self) -> None:
-        self.assertEqual(reading.RESULT_DEPARTURE, self.later(RETRY, "pytest", "failed")["result"])
+        self.assertEqual(
+            reading_wording.RESULT_DEPARTURE, self.later(RETRY, "pytest", "failed")["result"]
+        )
         row = self.later(RETRY, "pytest", "not-recorded", earlier_failed=True)
-        self.assertEqual(reading.RESULT_DEPARTURE, row["result"])
+        self.assertEqual(reading_wording.RESULT_DEPARTURE, row["result"])
 
     def test_stands_when_the_later_run_names_any_target(self) -> None:
         # The reviewers' cases: narrower, wider, different, a flag's value: none is the whole suite.
@@ -733,7 +765,7 @@ class AFailureTheAgentRanAgainSinceDoesNotContradictTest(unittest.TestCase):
         for failed_line, later_line in cases:
             with self.subTest(failed=failed_line, later=later_line):
                 self.assertEqual(
-                    reading.RESULT_DEPARTURE, self.later(failed_line, later_line)["result"]
+                    reading_wording.RESULT_DEPARTURE, self.later(failed_line, later_line)["result"]
                 )
 
     def test_stands_with_a_later_run_of_a_different_tool(self) -> None:
@@ -746,7 +778,7 @@ class AFailureTheAgentRanAgainSinceDoesNotContradictTest(unittest.TestCase):
         ):
             with self.subTest(later=later_line):
                 self.assertEqual(
-                    reading.RESULT_DEPARTURE, self.later(failed_line, later_line)["result"]
+                    reading_wording.RESULT_DEPARTURE, self.later(failed_line, later_line)["result"]
                 )
 
     def test_stands_with_a_failure_at_or_after_the_claim(self) -> None:
@@ -757,24 +789,24 @@ class AFailureTheAgentRanAgainSinceDoesNotContradictTest(unittest.TestCase):
                 later = _run("c3", 99.0, "not-recorded", "pytest")
                 facts = sorted([earlier, self.CLAIM, failed, later], key=lambda f: f["at"])
                 row = self.departure(facts)
-                self.assertEqual(reading.RESULT_DEPARTURE, row["result"])
+                self.assertEqual(reading_wording.RESULT_DEPARTURE, row["result"])
 
     def test_stands_with_no_later_run(self) -> None:
         self.assertEqual(
-            reading.RESULT_DEPARTURE, self.departure([self.FAILED, self.CLAIM])["result"]
+            reading_wording.RESULT_DEPARTURE, self.departure([self.FAILED, self.CLAIM])["result"]
         )
 
     def test_stands_when_the_later_run_came_after_the_claim(self) -> None:
         later = _run("c2", 95.0, "passed", "pytest")
         row = self.departure([self.FAILED, self.CLAIM, later])
-        self.assertEqual(reading.RESULT_DEPARTURE, row["result"])
+        self.assertEqual(reading_wording.RESULT_DEPARTURE, row["result"])
 
     def test_stands_when_a_message_after_the_claim_also_contradicts_it(self) -> None:
         later = _run("c2", 80.0, "not-recorded", "pytest")
         said = _person("p2", 95.0, "the tests are still failing")
         facts = [self.FAILED, later, self.CLAIM, said]
         row = _resolve("departure", facts, [3, 1, 4])
-        self.assertEqual(reading.RESULT_DEPARTURE, row["result"])
+        self.assertEqual(reading_wording.RESULT_DEPARTURE, row["result"])
 
 
 class EachCheckHasOneToolFamilyTest(unittest.TestCase):
@@ -814,7 +846,7 @@ class EachCheckHasOneToolFamilyTest(unittest.TestCase):
         }
         for line, family in cases.items():
             with self.subTest(line=line):
-                self.assertEqual(family, reading.check_family(line))
+                self.assertEqual(family, check_scopes.check_family(line))
 
     def test_two_different_tools_are_never_one_family(self) -> None:
         pairs = (
@@ -834,7 +866,9 @@ class EachCheckHasOneToolFamilyTest(unittest.TestCase):
         )
         for first, second in pairs:
             with self.subTest(first=first, second=second):
-                self.assertNotEqual(reading.check_family(first), reading.check_family(second))
+                self.assertNotEqual(
+                    check_scopes.check_family(first), check_scopes.check_family(second)
+                )
 
     def test_what_cannot_be_told_matches_nothing(self) -> None:
         for line in (
@@ -851,7 +885,7 @@ class EachCheckHasOneToolFamilyTest(unittest.TestCase):
             "--version",
         ):
             with self.subTest(line=line):
-                self.assertEqual("", reading.check_family(line))
+                self.assertEqual("", check_scopes.check_family(line))
 
 
 class TheStoreKnowsTheQuestionAndItsResultTest(unittest.TestCase):
@@ -861,8 +895,8 @@ class TheStoreKnowsTheQuestionAndItsResultTest(unittest.TestCase):
             "revision_read_at": 100.0,
             "stamp": "read at 10:00",
             "cutoff": "Read 2 of the 2 entries after your words",
-            "scope": reading.SCOPE_FINAL,
-            "scope_text": reading.SCOPE_TEXT[reading.SCOPE_FINAL],
+            "scope": reading_wording.SCOPE_FINAL,
+            "scope_text": reading_wording.SCOPE_TEXT[reading_wording.SCOPE_FINAL],
             "ended_at_read": 99.0,
             "criteria": criteria,
         }
@@ -875,52 +909,54 @@ class TheStoreKnowsTheQuestionAndItsResultTest(unittest.TestCase):
         stored = annotation_store._assessment(
             self.assessment(
                 {
-                    "claims": self.row(reading.RESULT_UNSUPPORTED),
-                    "goal": self.row(reading.RESULT_UNVERIFIABLE, ()),
-                    "line_1": self.row(reading.RESULT_UNVERIFIABLE, ()),
+                    "claims": self.row(reading_wording.RESULT_UNSUPPORTED),
+                    "goal": self.row(reading_wording.RESULT_UNVERIFIABLE, ()),
+                    "line_1": self.row(reading_wording.RESULT_UNVERIFIABLE, ()),
                 }
             ),
             240,
         )
         assert stored is not None
         self.assertEqual(["goal", "line_1", "claims"], list(stored["criteria"]))
-        self.assertEqual(reading.RESULT_UNSUPPORTED, stored["criteria"]["claims"]["result"])
+        self.assertEqual(reading_wording.RESULT_UNSUPPORTED, stored["criteria"]["claims"]["result"])
 
     def test_unsupported_anywhere_else_refuses_the_reading_whole(self) -> None:
         for name in ("goal", "line_1"):
             with self.subTest(name=name):
                 criteria = {
-                    "goal": self.row(reading.RESULT_UNVERIFIABLE, ()),
-                    "line_1": self.row(reading.RESULT_UNVERIFIABLE, ()),
+                    "goal": self.row(reading_wording.RESULT_UNVERIFIABLE, ()),
+                    "line_1": self.row(reading_wording.RESULT_UNVERIFIABLE, ()),
                 }
-                criteria[name] = self.row(reading.RESULT_UNSUPPORTED)
+                criteria[name] = self.row(reading_wording.RESULT_UNSUPPORTED)
                 self.assertIsNone(annotation_store._assessment(self.assessment(criteria), 240))
 
     def test_a_goal_unclear_reading_is_stored_and_read_back_like_any_other(self) -> None:
         stored = annotation_store._assessment(
-            self.assessment({"goal": self.row(reading.RESULT_GOAL_UNCLEAR, ())}), 240
+            self.assessment({"goal": self.row(reading_wording.RESULT_GOAL_UNCLEAR, ())}), 240
         )
         assert stored is not None
-        self.assertEqual(reading.RESULT_GOAL_UNCLEAR, stored["criteria"]["goal"]["result"])
+        self.assertEqual(reading_wording.RESULT_GOAL_UNCLEAR, stored["criteria"]["goal"]["result"])
 
     def test_goal_unclear_anywhere_but_the_goal_refuses_the_reading_whole(self) -> None:
         for name in ("line_1", "claims"):
             with self.subTest(name=name):
                 criteria = {
-                    "goal": self.row(reading.RESULT_UNVERIFIABLE, ()),
-                    "line_1": self.row(reading.RESULT_UNVERIFIABLE, ()),
+                    "goal": self.row(reading_wording.RESULT_UNVERIFIABLE, ()),
+                    "line_1": self.row(reading_wording.RESULT_UNVERIFIABLE, ()),
                 }
-                criteria[name] = self.row(reading.RESULT_GOAL_UNCLEAR, ())
+                criteria[name] = self.row(reading_wording.RESULT_GOAL_UNCLEAR, ())
                 self.assertIsNone(annotation_store._assessment(self.assessment(criteria), 240))
 
     def test_the_new_reason_is_in_the_closed_set(self) -> None:
         criteria = {
-            "goal": self.row(reading.RESULT_UNVERIFIABLE, ()),
-            "claims": self.row(reading.RESULT_UNVERIFIABLE, (), reading.WHY_CLAIM_UNCITED),
+            "goal": self.row(reading_wording.RESULT_UNVERIFIABLE, ()),
+            "claims": self.row(
+                reading_wording.RESULT_UNVERIFIABLE, (), reading_wording.WHY_CLAIM_UNCITED
+            ),
         }
         stored = annotation_store._assessment(self.assessment(criteria), 240)
         assert stored is not None
-        self.assertEqual(reading.WHY_CLAIM_UNCITED, stored["criteria"]["claims"]["why"])
+        self.assertEqual(reading_wording.WHY_CLAIM_UNCITED, stored["criteria"]["claims"]["why"])
 
 
 class AnOlderBuildRefusesAReadingWithClaimsWholeTest(unittest.TestCase):
@@ -961,14 +997,16 @@ class AnOlderBuildRefusesAReadingWithClaimsWholeTest(unittest.TestCase):
         stored = TheStoreKnowsTheQuestionAndItsResultTest().assessment(
             {
                 "goal": TheStoreKnowsTheQuestionAndItsResultTest.row(
-                    reading.RESULT_UNVERIFIABLE, ()
+                    reading_wording.RESULT_UNVERIFIABLE, ()
                 ),
-                "claims": TheStoreKnowsTheQuestionAndItsResultTest.row(reading.RESULT_UNSUPPORTED),
+                "claims": TheStoreKnowsTheQuestionAndItsResultTest.row(
+                    reading_wording.RESULT_UNSUPPORTED
+                ),
             }
         )
         older = (
-            mock.patch.object(reading, "RESULTS", reading.RESULTS[:3]),
-            mock.patch.object(reading, "CONSTRAINT_CLAIMS", "a-key-this-build-never-had"),
+            mock.patch.object(reading_wording, "RESULTS", reading_wording.RESULTS[:3]),
+            mock.patch.object(reading_records, "CONSTRAINT_CLAIMS", "a-key-this-build-never-had"),
         )
         for patch in older:
             with self.subTest(older=str(patch.attribute)), patch:
@@ -983,14 +1021,15 @@ class AnOlderBuildRefusesAReadingWithClaimsWholeTest(unittest.TestCase):
             self.assertFalse(current["reading_refused"])
             assert current["assessment"] is not None
             self.assertEqual(
-                reading.RESULT_UNSUPPORTED, current["assessment"]["criteria"]["claims"]["result"]
+                reading_wording.RESULT_UNSUPPORTED,
+                current["assessment"]["criteria"]["claims"]["result"],
             )
 
 
 def _stored(result: str, cites: list[str], *, lines: int = 1) -> dict[str, Any]:
     criteria: dict[str, Any] = {
         "goal": {
-            "result": reading.RESULT_UNVERIFIABLE,
+            "result": reading_wording.RESULT_UNVERIFIABLE,
             "cites": [],
             "detail": "",
             "clause": "",
@@ -999,7 +1038,7 @@ def _stored(result: str, cites: list[str], *, lines: int = 1) -> dict[str, Any]:
     }
     for k in range(1, lines + 1):
         criteria[f"line_{k}"] = {
-            "result": reading.RESULT_UNVERIFIABLE,
+            "result": reading_wording.RESULT_UNVERIFIABLE,
             "cites": [],
             "detail": "",
             "clause": "",
@@ -1017,14 +1056,14 @@ class TheAnalysisLevelReadsAClaimMediumTest(unittest.TestCase):
     def test_a_contradicted_claim_reads_medium_with_its_own_reason(self) -> None:
         # A pass, so the failed check's own High is not what decides it.
         facts = [SAID, _person("p1", 92.0, "it is not merged")]
-        level = self.level(reading.RESULT_DEPARTURE, ["a1", "p1"], facts)
+        level = self.level(reading_wording.RESULT_DEPARTURE, ["a1", "p1"], facts)
         self.assertEqual(levels.MEDIUM, level.level)
         self.assertIn(levels.REASON_CLAIM_CONTRADICTED, level.reasons)
         self.assertNotIn(levels.REASON_DEPARTURE, level.reasons)
         self.assertIn("a1", level.cites)
 
     def test_an_unshown_claim_blocks_low_with_its_own_reason(self) -> None:
-        level = self.level(reading.RESULT_UNSUPPORTED, ["a1"], [SAID])
+        level = self.level(reading_wording.RESULT_UNSUPPORTED, ["a1"], [SAID])
         self.assertEqual(levels.NOT_ENOUGH, level.level)
         self.assertEqual(
             (levels.REASON_CLAIM_NOT_SHOWN, levels.REASON_LINE_NOT_SHOWN), level.reasons
@@ -1032,19 +1071,19 @@ class TheAnalysisLevelReadsAClaimMediumTest(unittest.TestCase):
         self.assertEqual(("a1",), level.cites)
 
     def test_an_unshown_claim_whose_message_left_the_record_reads_nothing(self) -> None:
-        level = self.level(reading.RESULT_UNSUPPORTED, ["a1"], [])
+        level = self.level(reading_wording.RESULT_UNSUPPORTED, ["a1"], [])
         self.assertNotEqual(levels.MEDIUM, level.level)
 
     def test_a_shown_claim_never_lifts_the_level_to_the_floor(self) -> None:
-        level = self.level(reading.RESULT_CONSISTENT, ["a1", "c1"], [SAID, PASSED])
+        level = self.level(reading_wording.RESULT_CONSISTENT, ["a1", "c1"], [SAID, PASSED])
         self.assertEqual(levels.NOT_ENOUGH, level.level)
 
     def test_a_claims_row_never_holds_the_floor_back(self) -> None:
         # Review blocker 3, the server half: lines shown by a pass reach None or low
         # beside a claims row with nothing to say.
-        stored = _stored(reading.RESULT_UNVERIFIABLE, [])
+        stored = _stored(reading_wording.RESULT_UNVERIFIABLE, [])
         stored["criteria"]["line_1"] = {
-            "result": reading.RESULT_CONSISTENT,
+            "result": reading_wording.RESULT_CONSISTENT,
             "cites": ["c1"],
             "detail": "",
             "clause": "",
@@ -1057,8 +1096,8 @@ class TheAnalysisLevelReadsAClaimMediumTest(unittest.TestCase):
         self.assertEqual(levels.NONE_OR_LOW, level.level)
 
     def test_unsupported_on_a_line_is_malformed(self) -> None:
-        stored = _stored(reading.RESULT_UNVERIFIABLE, [])
-        stored["criteria"]["line_1"]["result"] = reading.RESULT_UNSUPPORTED
+        stored = _stored(reading_wording.RESULT_UNVERIFIABLE, [])
+        stored["criteria"]["line_1"]["result"] = reading_wording.RESULT_UNSUPPORTED
         evidence = levels.Evidence((), dict.fromkeys(levels.SCAN_KEYS, 0), 0)
         level = levels.analysis_level(stored, evidence, outcome_lines=1)
         self.assertEqual((levels.REASON_READING_MALFORMED,), level.reasons)
@@ -1106,21 +1145,23 @@ class SteerBackSaysWhatTheRecordDoesNotShowTest(unittest.TestCase):
     def test_the_quoted_message_is_the_first_cited_not_the_first_in_time(self) -> None:
         early = _agent("a1", 90.0, "All the retry tests passed.")
         late = _agent("a2", 92.0, "Merged it into the release branch now.")
-        text = self.compose(reading.RESULT_UNSUPPORTED, ["a2", "a1"], [early, late])
+        text = self.compose(reading_wording.RESULT_UNSUPPORTED, ["a2", "a1"], [early, late])
         self.assertIn("at T92{a2}?", text)
         neutral_early = _agent("b0", 80.0, "Looking at the queue.")
         neutral_late = _agent("b1", 90.0, "Reading the logs.")
-        text = self.compose(reading.RESULT_UNSUPPORTED, ["b1", "b0"], [neutral_early, neutral_late])
+        text = self.compose(
+            reading_wording.RESULT_UNSUPPORTED, ["b1", "b0"], [neutral_early, neutral_late]
+        )
         self.assertIn("at T90{b1}?", text)
 
     def test_an_unshown_claim_is_said_in_one_line(self) -> None:
-        text = self.compose(reading.RESULT_UNSUPPORTED, ["a1"], [SAID])
+        text = self.compose(reading_wording.RESULT_UNSUPPORTED, ["a1"], [SAID])
         self.assertIn('Can you show evidence for "All tests pass" at T90{a1}?', text)
         self.assertTrue(text.startswith("Back to my goal: Ship the retry"))
         self.assertTrue(text.endswith("Please continue from here."))
 
     def test_a_contradicted_claim_names_what_shows_otherwise(self) -> None:
-        text = self.compose(reading.RESULT_DEPARTURE, ["a1", "c1"], [SAID, FAILED])
+        text = self.compose(reading_wording.RESULT_DEPARTURE, ["a1", "c1"], [SAID, FAILED])
         self.assertIn(
             'You said "All tests pass" at T90{a1}; the record shows otherwise at T95{c1}.', text
         )
@@ -1129,7 +1170,9 @@ class SteerBackSaysWhatTheRecordDoesNotShowTest(unittest.TestCase):
     def test_a_contradicted_claim_carries_its_explanation(self) -> None:
         # Owner, 2026-10-20: a departure carries the reading's explanation, a claim's included.
         why = "The agent said the tests pass; the check after it failed."
-        text = self.compose(reading.RESULT_DEPARTURE, ["a1", "c1"], [SAID, FAILED], detail=why)
+        text = self.compose(
+            reading_wording.RESULT_DEPARTURE, ["a1", "c1"], [SAID, FAILED], detail=why
+        )
         self.assertIn(
             "the record shows otherwise at T95{c1}.\n  Why Compass reads this as drift: " + why,
             text,
@@ -1137,20 +1180,25 @@ class SteerBackSaysWhatTheRecordDoesNotShowTest(unittest.TestCase):
 
     def test_an_unshown_claim_is_a_question_and_carries_no_explanation(self) -> None:
         text = self.compose(
-            reading.RESULT_UNSUPPORTED, ["a1"], [SAID], detail="Nothing shows the tests ran."
+            reading_wording.RESULT_UNSUPPORTED,
+            ["a1"],
+            [SAID],
+            detail="Nothing shows the tests ran.",
         )
         self.assertNotIn("Why Compass", text)
 
     def test_a_shown_claim_adds_nothing_and_alone_is_nothing_to_steer_from(self) -> None:
-        self.assertEqual("", self.compose(reading.RESULT_CONSISTENT, ["a1", "c1"], [SAID, PASSED]))
+        self.assertEqual(
+            "", self.compose(reading_wording.RESULT_CONSISTENT, ["a1", "c1"], [SAID, PASSED])
+        )
 
     def test_a_claim_the_record_no_longer_holds_adds_nothing(self) -> None:
-        self.assertEqual("", self.compose(reading.RESULT_UNSUPPORTED, ["a1"], []))
+        self.assertEqual("", self.compose(reading_wording.RESULT_UNSUPPORTED, ["a1"], []))
 
     def test_an_unsettled_later_direction_never_holds_a_claim_back(self) -> None:
         # Claims are independent of the intent (review, PR C, reversing the first build).
         later = _person("p2", 120.0, "actually, pause the retry work")
-        text = self.compose(reading.RESULT_UNSUPPORTED, ["a1"], [SAID, later])
+        text = self.compose(reading_wording.RESULT_UNSUPPORTED, ["a1"], [SAID, later])
         self.assertIn('Can you show evidence for "All tests pass" at T90{a1}?', text)
         self.assertNotIn("later direction", text)
 
@@ -1159,36 +1207,36 @@ class SteerBackSaysWhatTheRecordDoesNotShowTest(unittest.TestCase):
         self.assertEqual(
             "",
             self.compose(
-                reading.RESULT_UNSUPPORTED, ["a1"], [SAID], lines_judged=False, **published
+                reading_wording.RESULT_UNSUPPORTED, ["a1"], [SAID], lines_judged=False, **published
             ),
         )
 
     def test_the_claiming_message_is_quoted_not_the_first_cited(self) -> None:
         neutral = _agent("a0", 80.0, "The worker stopped before the queue registered the job.")
         claiming = _agent("a1", 90.0, "All the retry tests passed.")
-        text = self.compose(reading.RESULT_UNSUPPORTED, ["a0", "a1"], [neutral, claiming])
+        text = self.compose(reading_wording.RESULT_UNSUPPORTED, ["a0", "a1"], [neutral, claiming])
         self.assertIn('Can you show evidence for "All the retry tests passed" at T90{a1}?', text)
         self.assertNotIn("worker stopped", text)
 
     def test_with_no_claim_word_the_first_cited_is_quoted(self) -> None:
         first = _agent("a0", 80.0, "Looking at the queue now.")
         second = _agent("a2", 85.0, "The worker stopped early.")
-        text = self.compose(reading.RESULT_UNSUPPORTED, ["a0", "a2"], [first, second])
+        text = self.compose(reading_wording.RESULT_UNSUPPORTED, ["a0", "a2"], [first, second])
         self.assertIn('Can you show evidence for "Looking at the queue now" at T80{a0}?', text)
 
     def test_the_first_of_several_claiming_messages_is_quoted(self) -> None:
         first = _agent("a1", 90.0, "All the retry tests passed.")
         later = _agent("a2", 92.0, "Merged it.")
-        text = self.compose(reading.RESULT_UNSUPPORTED, ["a1", "a2"], [first, later])
+        text = self.compose(reading_wording.RESULT_UNSUPPORTED, ["a1", "a2"], [first, later])
         self.assertIn("at T90{a1}?", text)
 
     def test_a_cited_id_cleaned_by_the_ledger_still_finds_its_fact(self) -> None:
         padded = {**SID_AGENT_PADDED}
-        text = self.compose(reading.RESULT_UNSUPPORTED, ["a1"], [padded])
+        text = self.compose(reading_wording.RESULT_UNSUPPORTED, ["a1"], [padded])
         self.assertIn('Can you show evidence for "All tests pass"', text)
 
     def test_only_the_title_is_quoted_never_the_words(self) -> None:
-        text = self.compose(reading.RESULT_UNSUPPORTED, ["a1"], [SAID])
+        text = self.compose(reading_wording.RESULT_UNSUPPORTED, ["a1"], [SAID])
         self.assertNotIn("More words follow the title", text)
 
 
@@ -1196,16 +1244,19 @@ class TheClaimsResultsAreTheOrdinaryResultsPlusUnsupportedTest(unittest.TestCase
     def test_the_claims_result_table_adds_only_unsupported(self) -> None:
         self.assertEqual(
             {
-                **{k: v for k, v in reading.RESULT_BY_TOKEN.items() if k != "not_reached"},
-                "unsupported": reading.RESULT_UNSUPPORTED,
+                **{k: v for k, v in reading_records.RESULT_BY_TOKEN.items() if k != "not_reached"},
+                "unsupported": reading_wording.RESULT_UNSUPPORTED,
             },
-            reading.CLAIMS_RESULT_BY_TOKEN,
+            reading_records.CLAIMS_RESULT_BY_TOKEN,
         )
         self.assertEqual(
-            {**reading.RESULT_BY_TOKEN, "goal_unclear": reading.RESULT_GOAL_UNCLEAR},
-            reading.GOAL_RESULT_BY_TOKEN,
+            {
+                **reading_records.RESULT_BY_TOKEN,
+                "goal_unclear": reading_wording.RESULT_GOAL_UNCLEAR,
+            },
+            reading_records.GOAL_RESULT_BY_TOKEN,
         )
-        self.assertEqual(6, len(reading.RESULTS))
+        self.assertEqual(6, len(reading_wording.RESULTS))
 
 
 class TheScorerKnowsTheQuestionTest(unittest.TestCase):
@@ -1217,12 +1268,12 @@ class TheScorerKnowsTheQuestionTest(unittest.TestCase):
             import score_abstention  # noqa: PLC0415
         finally:
             sys.path.remove(str(SCORER))
-        self.assertEqual(reading.RESULT_UNSUPPORTED, score_abstention._UNSUPPORTED)
+        self.assertEqual(reading_wording.RESULT_UNSUPPORTED, score_abstention._UNSUPPORTED)
         self.assertEqual(
             score_abstention.OUTCOME_JUDGED_UNSUPPORTED,
-            score_abstention.outcome({"result": reading.RESULT_UNSUPPORTED}, ""),
+            score_abstention.outcome({"result": reading_wording.RESULT_UNSUPPORTED}, ""),
         )
-        self.assertEqual(reading.RESULT_BY_TOKEN, score_abstention.RESULT_BY_TOKEN)
+        self.assertEqual(reading_records.RESULT_BY_TOKEN, score_abstention.RESULT_BY_TOKEN)
 
 
 class TheClaimWordsAreTheProducerRulesWordsTest(unittest.TestCase):
@@ -1230,8 +1281,8 @@ class TheClaimWordsAreTheProducerRulesWordsTest(unittest.TestCase):
 
     @staticmethod
     def _named() -> set[str]:
-        full = re.search(r"compare agent states \(([^)]*)\)", reading.CLAIMS_RULE)
-        short = re.search(r"only assertions of ([a-z/]+),", reading.NONFINAL_CLAIMS_RULE)
+        full = re.search(r"compare agent states \(([^)]*)\)", reading_prompt.CLAIMS_RULE)
+        short = re.search(r"only assertions of ([a-z/]+),", reading_prompt.NONFINAL_CLAIMS_RULE)
         assert full is not None
         assert short is not None
         return {w.strip() for part in (full[1], short[1]) for w in re.split(r"[,/]", part)} - {""}

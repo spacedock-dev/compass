@@ -44,7 +44,7 @@ from .test_live_lease_http import LeaseRoute
 from .test_subagent_checks import Subagent
 
 if TYPE_CHECKING:
-    from compass_runtime.reading import Assessment
+    from compass_runtime.reading_records import Assessment
 
 NOW = 1_800_000_000.0
 NAME = re.compile(r"claude-[0-9a-f]{32}\.json")

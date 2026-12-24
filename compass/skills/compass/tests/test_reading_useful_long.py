@@ -11,13 +11,15 @@ from typing import TYPE_CHECKING, Any
 
 from compass_runtime import (
     analyze_capacity,
-    reading,
     reading_final_call,
+    reading_ledger,
     reading_long_markers,
     reading_map_series,
     reading_passes,
     reading_policy,
+    reading_records,
     reading_source_collect,
+    reading_wording,
 )
 
 from . import test_reading_map_series as series_tests
@@ -102,9 +104,9 @@ class UsefulLongReconciliationTest(unittest.TestCase):
             output,
             message_words=collection.words,
         )
-        self.floor = reading_final_call.scope_floor(self.inputs, scope=reading.SCOPE_FINAL)
+        self.floor = reading_final_call.scope_floor(self.inputs, scope=reading_wording.SCOPE_FINAL)
         self.context = reading_final_call.freeze_context(
-            self.inputs, self.floor, scope=reading.SCOPE_FINAL, source_complete=True
+            self.inputs, self.floor, scope=reading_wording.SCOPE_FINAL, source_complete=True
         )
         words = {(w.fact_id, w.at): w.words for w in collection.words if w.state == "whole"}
         # Fixture oracle only: generated native timestamps uniquely identify physical rows.
@@ -126,7 +128,9 @@ class UsefulLongReconciliationTest(unittest.TestCase):
         )
         self.final = collection.final
         self.middle = next(
-            o.row["id"] for o in self.originals if o.row.get("subject") == reading.CHECK_SUBJECT
+            o.row["id"]
+            for o in self.originals
+            if o.row.get("subject") == reading_records.CHECK_SUBJECT
         )
 
     def model_for(self, ordinal: int) -> reading_policy.GuardedModel:
@@ -198,7 +202,7 @@ class UsefulLongReconciliationTest(unittest.TestCase):
         return reading_map_series.run(
             self.originals,
             goal=self.inputs.revision["goal"],
-            lines=reading.outcome_lines(self.inputs.revision),
+            lines=reading_records.outcome_lines(self.inputs.revision),
             clauses=("goal", "line_1", "line_2"),
             plan=self.marker.declared,
             model_for=self.model_for,
@@ -234,7 +238,7 @@ class UsefulLongReconciliationTest(unittest.TestCase):
             self.assertLessEqual(len(packet.prompt.encode()), 512 * 1024)
             self.assertEqual(self.context, packet.frozen_context)
             self.assertIn(self.inputs.revision["goal"], packet.prompt)
-            for line in reading.outcome_lines(self.inputs.revision):
+            for line in reading_records.outcome_lines(self.inputs.revision):
                 self.assertIn(line, packet.prompt)
             self.assertNotIn("STORED_READING_CANARY", packet.prompt)
         final_spans = [
@@ -248,13 +252,13 @@ class UsefulLongReconciliationTest(unittest.TestCase):
         result = self.invoke(series)
         self.assertEqual("partial", result.state)
         assert result.criteria is not None
-        self.assertEqual(reading.RESULT_DEPARTURE, result.criteria["line_1"]["result"])
+        self.assertEqual(reading_wording.RESULT_DEPARTURE, result.criteria["line_1"]["result"])
         self.assertEqual((self.middle,), result.criteria["line_1"]["cites"])
         assert result.packet is not None
         self.assertFalse(result.packet.selection.agent_words_whole)
         self.assertNotIn("STORED_READING_CANARY", result.packet.prompt)
         for name in ("goal", "line_2", "claims"):
-            self.assertEqual(reading.RESULT_UNVERIFIABLE, result.criteria[name]["result"])
+            self.assertEqual(reading_wording.RESULT_UNVERIFIABLE, result.criteria[name]["result"])
             self.assertEqual("long-reconciliation-coverage", result.criteria[name]["why"])
             self.assertEqual((), result.criteria[name]["cites"])
         self.assertEqual(len(series.passes) + 1, self.marker.fixture.spends())
@@ -286,14 +290,14 @@ class UsefulLongReconciliationTest(unittest.TestCase):
             any(
                 row.get("stale")
                 for row in result.packet.selection.entries
-                if row.get("subject") == reading.CHECK_SUBJECT
+                if row.get("subject") == reading_records.CHECK_SUBJECT
             )
         )
         assert result.criteria is not None
-        self.assertEqual(reading.RESULT_UNVERIFIABLE, result.criteria["line_1"]["result"])
+        self.assertEqual(reading_wording.RESULT_UNVERIFIABLE, result.criteria["line_1"]["result"])
         self.assertEqual((), result.criteria["line_1"]["cites"])
         self.assertTrue(
-            all(c["result"] != reading.RESULT_CONSISTENT for c in result.criteria.values())
+            all(c["result"] != reading_wording.RESULT_CONSISTENT for c in result.criteria.values())
         )
 
     def test_agent_hypothesis_requires_unfit_later_original_retraction_context(self) -> None:
@@ -317,7 +321,7 @@ class UsefulLongReconciliationTest(unittest.TestCase):
         proof = collection.final
         row = next(
             row
-            for row in reading.build_ledger(
+            for row in reading_ledger.build_ledger(
                 collection.evidence.facts, "claude", SHORT, read_agent_words=True
             )
             if row["id"] == proof["fact_id"]

@@ -52,8 +52,12 @@ from . import (
     frozen_facts,
     notifications,
     press_checks,
+    reading_ledger,
     reading_policy,
+    reading_records,
     reading_route,
+    reading_slot,
+    reading_wording,
     supervise,
     tool_entries,
     transcript_words,
@@ -132,7 +136,7 @@ class Lane:
         diagnostic_sink: Callable[[str], None] = print,
         clock: Callable[[], float] = time.time,
         harness_label: Callable[[str], str] | None = None,
-        produce: Callable[..., tuple[runtime_reading.Assessment | None, str, bool]] | None = None,
+        produce: Callable[..., tuple[reading_records.Assessment | None, str, bool]] | None = None,
         facts_for: Callable[..., Sequence[Mapping[str, Any]]] | None = None,
         press_for: Callable[..., tool_entries.PressChecks] | None = None,
         command_counts_for: Callable[..., Mapping[str, Any]] | None = None,
@@ -217,7 +221,7 @@ class Lane:
             latest = entry["revisions"][-1]
             # A typed goal alone makes a session a candidate. Outcome lines
             # never do, and the lane never reads one: item 12 of the ruling
-            # `reading.MAX_OUTCOME_LINES` cites.
+            # `reading_records.MAX_OUTCOME_LINES` cites.
             if (
                 latest.get("goal_source", "typed") != "typed"
                 or not str(latest.get("goal") or "").strip()
@@ -307,7 +311,7 @@ class Lane:
         # while an unasked one runs starts a second subprocess on one session,
         # which is the thing that slot exists to refuse. Taken outside the lock
         # because it is a different lock.
-        if not runtime_reading.claim(self.config, key):
+        if not reading_slot.claim(self.config, key):
             self._release(state, key)
             return False
         return True
@@ -316,7 +320,7 @@ class Lane:
         """Give both slots back. Called on every exit path the claim reached."""
         with state.unasked_lock:
             state.unasked_inflight.discard(key)
-        runtime_reading.release(self.config, key)
+        reading_slot.release(self.config, key)
 
     def _facts(
         self, state: RuntimeState, row: Mapping[str, Any], now: float
@@ -421,7 +425,7 @@ class Lane:
             if row.get("harness") == "claude"
             else ""
         )
-        ledger = runtime_reading.build_ledger(
+        ledger = reading_ledger.build_ledger(
             compass_turns.accounting_facts(path or "", facts),
             str(row.get("harness") or ""),
             str(row.get("sid") or ""),
@@ -531,7 +535,7 @@ class Lane:
 
     def _failed_results(
         self, state: RuntimeState, row: Mapping[str, Any], route: reading_route.Route
-    ) -> runtime_reading.ToolOutput | None:
+    ) -> reading_records.ToolOutput | None:
         """What the lane may carry of a session's checks, or nothing.
 
         The press reads every output tail, and `build_ledger` under `failed_only` lists only the
@@ -545,7 +549,7 @@ class Lane:
             return None
         harness, sid = str(row.get("harness") or ""), str(row.get("sid") or "")
         press = self.press_for(self.config, state, harness, sid, frozen_facts.goal_texts_of(row))
-        return runtime_reading.ToolOutput(
+        return reading_records.ToolOutput(
             destination=route["destination"],
             label=route["label"],
             tails={
@@ -643,7 +647,7 @@ class Lane:
 
     def _departures(
         self,
-        assessment: runtime_reading.Assessment,
+        assessment: reading_records.Assessment,
         row: Mapping[str, Any],
         now: float,
     ) -> list[departures.Check]:
@@ -655,7 +659,7 @@ class Lane:
         """
         out: list[departures.Check] = []
         for name, criterion in assessment["criteria"].items():
-            if criterion.get("result") != runtime_reading.RESULT_DEPARTURE:
+            if criterion.get("result") != reading_wording.RESULT_DEPARTURE:
                 continue
             out.append(
                 {

@@ -27,6 +27,10 @@ from compass_runtime import (
     press_checks,
     project_context,
     reading,
+    reading_ledger,
+    reading_prompt,
+    reading_records,
+    reading_wording,
     record_text,
     transcript_words,
 )
@@ -174,7 +178,9 @@ class EndedSessionTest(PressReachTestCase):
                         "model": model,
                         "now": NOW,
                         "stamp_text": "now",
-                        "tool_output": reading.ToolOutput(destination="OpenAI", label="Codex"),
+                        "tool_output": reading_records.ToolOutput(
+                            destination="OpenAI", label="Codex"
+                        ),
                     },
                 )
                 compose: Any = http_api._RequestHandler._compose_reading
@@ -197,7 +203,7 @@ class EndedSessionTest(PressReachTestCase):
                     self.assertIn("Billing reply", model.call_args.args[0])
                 else:
                     model.assert_not_called()
-                    self.assertEqual((None, reading.WITHHELD_RECORD_UNREAD, False), result)
+                    self.assertEqual((None, reading_wording.WITHHELD_RECORD_UNREAD, False), result)
                     if case != "after":
                         stamped.assert_not_called()
 
@@ -250,9 +256,9 @@ class EndedSessionTest(PressReachTestCase):
                     now=NOW,
                     stamp_text="now",
                     model=model,
-                    tool_output=reading.ToolOutput(destination=destination, label="Codex"),
+                    tool_output=reading_records.ToolOutput(destination=destination, label="Codex"),
                 )
-                self.assertEqual((None, reading.WITHHELD_MODEL_FAILED, False), result)
+                self.assertEqual((None, reading_wording.WITHHELD_MODEL_FAILED, False), result)
                 model.assert_not_called()
 
     def test_a_resumed_turn_prevents_a_final_reading(self) -> None:
@@ -280,9 +286,9 @@ class EndedSessionTest(PressReachTestCase):
             stamp_text="now",
             model=model,
             read_agent_words=True,
-            tool_output=reading.ToolOutput(destination="OpenAI", label="Codex"),
+            tool_output=reading_records.ToolOutput(destination="OpenAI", label="Codex"),
         )
-        self.assertEqual((None, reading.WITHHELD_MODEL_FAILED, False), result)
+        self.assertEqual((None, reading_wording.WITHHELD_MODEL_FAILED, False), result)
         model.assert_not_called()
 
     def test_the_reader_gets_a_current_final_reading_after_the_session_ends(self) -> None:
@@ -296,11 +302,11 @@ class EndedSessionTest(PressReachTestCase):
             stamp_text="now",
             model=mock.Mock(return_value=("{}", "ok")),
             read_agent_words=True,
-            tool_output=reading.ToolOutput(destination="OpenAI", label="Codex"),
+            tool_output=reading_records.ToolOutput(destination="OpenAI", label="Codex"),
         )
         self.assertEqual("", why)
         assert raw is not None
-        self.assertEqual(reading.SCOPE_FINAL, raw["scope"])
+        self.assertEqual(reading_wording.SCOPE_FINAL, raw["scope"])
         self.assertEqual(self.window + 15, raw["evidence_through"])
         entries = drift_evidence.work_entries(self.row, semantic)
         shape = drift_view.reading_shape(
@@ -313,7 +319,7 @@ class EndedSessionTest(PressReachTestCase):
     def test_the_reader_can_count_a_project_created_before_the_session_ended(self) -> None:
         context = self.press(json_output=True)
         facts = context["semantic"]["facts"]
-        ledger = reading.build_ledger(facts, "claude", checks.SHORT, tool_output={})
+        ledger = reading_ledger.build_ledger(facts, "claude", checks.SHORT, tool_output={})
         created = [
             entry["id"]
             for entry in ledger
@@ -326,7 +332,10 @@ class EndedSessionTest(PressReachTestCase):
                 "window_start": self.window,
                 "read_at": NOW,
                 "criteria": {
-                    "line_1": {"result": reading.RESULT_CONSISTENT, "cites": [message["fact_id"]]}
+                    "line_1": {
+                        "result": reading_wording.RESULT_CONSISTENT,
+                        "cites": [message["fact_id"]],
+                    }
                 },
             },
             levels.Evidence(tuple(facts), press_checks.scan_of(context, "claude", checks.SHORT), 0),
@@ -436,7 +445,7 @@ class CoverageReadsWhatTheCapKept(PressReachTestCase):
         for index in range(12):
             self.session.write(self.file(f"src/f{index}.py"))
         reach = self.collect(reach=self.window_at())["sources"]["message_reach"]
-        text = reading.cutoff_text([], 0, NOW, window_start=self.window, coverage=reach)
+        text = reading_prompt.cutoff_text([], 0, NOW, window_start=self.window, coverage=reach)
         self.assertIn("The message tail starts", text)
 
     def test_a_window_of_exactly_the_cap_read_to_its_start_is_complete(self) -> None:
@@ -519,7 +528,7 @@ class AnUnreadRegionInTheWindowIsNotHidden(PressReachTestCase):
         reach = self.collect(reach=self.window_at(), config=config)["sources"]["message_reach"]
         self.assertIs(reach["tail_truncated"], True)
         self.assertIsNone(reach["tail_start"])
-        text = reading.cutoff_text([], 0, NOW, window_start=self.window, coverage=reach)
+        text = reading_prompt.cutoff_text([], 0, NOW, window_start=self.window, coverage=reach)
         self.assertIn("its start time was not recorded", text)
 
 

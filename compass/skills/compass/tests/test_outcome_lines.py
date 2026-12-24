@@ -33,7 +33,12 @@ from compass_runtime import (
     http_api,
     observer,
     reading,
+    reading_ledger,
+    reading_prompt,
+    reading_records,
     reading_route,
+    reading_verdict,
+    reading_wording,
     unasked,
 )
 from compass_runtime import sessions as runtime_sessions
@@ -545,11 +550,11 @@ class AnOlderStoreStillReadsTest(_StoreCase):
             "stamp": "read at 10:00",
             "cutoff": "Read 1 of the 1 entry after your words.",
             "scope": "mid-flight",
-            "scope_text": reading.SCOPE_TEXT["mid-flight"],
+            "scope_text": reading_wording.SCOPE_TEXT["mid-flight"],
             "ended_at_read": None,
             "criteria": {
                 "goal": {
-                    "result": reading.RESULT_UNVERIFIABLE,
+                    "result": reading_wording.RESULT_UNVERIFIABLE,
                     "cites": [],
                     "detail": "",
                     "clause": "G",
@@ -580,7 +585,7 @@ class AnOlderStoreStillReadsTest(_StoreCase):
     ) -> None:
         self.seed_reading(
             {
-                "result": reading.RESULT_DEPARTURE,
+                "result": reading_wording.RESULT_DEPARTURE,
                 "cites": ["f1"],
                 "detail": "no CSV was written",
                 "clause": "a CSV export",
@@ -599,11 +604,11 @@ class AnOlderStoreStillReadsTest(_StoreCase):
     def test_a_legacy_output_nobody_typed_is_dropped_rather_than_shown_as_a_line(self) -> None:
         # Stored with its reason, and stored before `why` existed, which is the same field with
         # the reason missing.
-        for reason in ({"why": reading.WHY_NOT_ASKED}, {}):
+        for reason in ({"why": reading_wording.WHY_NOT_ASKED}, {}):
             with self.subTest(reason=reason):
                 self.seed_reading(
                     {
-                        "result": reading.RESULT_UNVERIFIABLE,
+                        "result": reading_wording.RESULT_UNVERIFIABLE,
                         "cites": [],
                         "detail": "",
                         "clause": "",
@@ -615,7 +620,7 @@ class AnOlderStoreStillReadsTest(_StoreCase):
 
     def test_a_reading_with_a_gap_in_its_lines_is_refused_whole(self) -> None:
         criterion = {
-            "result": reading.RESULT_UNVERIFIABLE,
+            "result": reading_wording.RESULT_UNVERIFIABLE,
             "cites": [],
             "detail": "",
             "clause": "x",
@@ -643,7 +648,7 @@ class AnOlderStoreStillReadsTest(_StoreCase):
 
     def test_a_reading_keeps_the_time_its_evidence_ran_through(self) -> None:
         criterion = {
-            "result": reading.RESULT_UNVERIFIABLE,
+            "result": reading_wording.RESULT_UNVERIFIABLE,
             "cites": [],
             "detail": "",
             "clause": "x",
@@ -679,7 +684,7 @@ class TheStoreNeverOutgrowsItsReadLimitTest(_StoreCase):
     def full_entry(self, index: int, char: str) -> annotation_store.Annotation:
         text = char * self.config.annotation_line_cap_chars
         criterion = {
-            "result": reading.RESULT_DEPARTURE,
+            "result": reading_wording.RESULT_DEPARTURE,
             "cites": tuple(
                 f"{index:04d}".ljust(annotation_store.KEY_CAP_CHARS, "k") for _ in range(12)
             ),
@@ -709,7 +714,7 @@ class TheStoreNeverOutgrowsItsReadLimitTest(_StoreCase):
                     "stamp": "s",
                     "cutoff": "c",
                     "scope": "mid-flight",
-                    "scope_text": reading.SCOPE_TEXT["mid-flight"],
+                    "scope_text": reading_wording.SCOPE_TEXT["mid-flight"],
                     "ended_at_read": None,
                     "evidence_through": NOW,
                     "criteria": {
@@ -814,9 +819,9 @@ class TheEntryBeingWrittenIsNeverTheOneTrimmedTest(_StoreCase):
         size = os.path.getsize(annotation_store.store_path(self.config))
         return dataclasses.replace(self.config, annotation_read_cap_bytes=size + 40)
 
-    def assessment(self, char: str) -> reading.Assessment:
-        criterion: reading.Criterion = {
-            "result": reading.RESULT_UNVERIFIABLE,
+    def assessment(self, char: str) -> reading_records.Assessment:
+        criterion: reading_records.Criterion = {
+            "result": reading_wording.RESULT_UNVERIFIABLE,
             "cites": (),
             "detail": "",
             "clause": char * 200,
@@ -830,10 +835,13 @@ class TheEntryBeingWrittenIsNeverTheOneTrimmedTest(_StoreCase):
             "stamp": "s",
             "cutoff": "c",
             "scope": "mid-flight",
-            "scope_text": reading.SCOPE_TEXT["mid-flight"],
+            "scope_text": reading_wording.SCOPE_TEXT["mid-flight"],
             "ended_at_read": None,
             "evidence_through": None,
-            "criteria": {"goal": criterion, "line_1": cast("reading.Criterion", dict(criterion))},
+            "criteria": {
+                "goal": criterion,
+                "line_1": cast("reading_records.Criterion", dict(criterion)),
+            },
         }
 
     def test_a_settle_on_the_oldest_entry_keeps_it_and_drops_the_next_oldest(self) -> None:
@@ -864,7 +872,7 @@ class TheEntryBeingWrittenIsNeverTheOneTrimmedTest(_StoreCase):
                             self.state,
                             "claude",
                             "s-0",
-                            reason=reading.WITHHELD_MODEL_FAILED,
+                            reason=reading_wording.WITHHELD_MODEL_FAILED,
                             spent=True,
                         )
                     else:
@@ -956,7 +964,7 @@ class AStoreThatCannotBeReadIsNeverOverwrittenTest(_StoreCase):
                 self.state,
                 "claude",
                 "s-1",
-                reason=reading.WITHHELD_MODEL_FAILED,
+                reason=reading_wording.WITHHELD_MODEL_FAILED,
                 spent=True,
             ),
         }
@@ -1470,7 +1478,9 @@ class EachLineIsAskedOnItsOwnTest(_ProducerCase):
             list(assessment["criteria"]),
         )
         self.assertEqual(SIX[3], assessment["criteria"]["line_4"]["clause"])
-        self.assertEqual(reading.RESULT_CONSISTENT, assessment["criteria"]["line_4"]["result"])
+        self.assertEqual(
+            reading_wording.RESULT_CONSISTENT, assessment["criteria"]["line_4"]["result"]
+        )
 
     def test_an_old_single_expected_output_is_read_as_line_one(self) -> None:
         assessment, _why, _spent = reading.produce(
@@ -1502,9 +1512,13 @@ class EachLineIsAskedOnItsOwnTest(_ProducerCase):
         assessment, _why, _spent = self.produce(raw, lines=SIX[:2], facts=facts)
 
         assert assessment is not None
-        self.assertEqual(reading.WHY_NO_WORK_SHOWN, assessment["criteria"]["line_1"]["why"])
-        self.assertEqual(reading.RESULT_UNVERIFIABLE, assessment["criteria"]["line_1"]["result"])
-        self.assertEqual(reading.RESULT_CONSISTENT, assessment["criteria"]["line_2"]["result"])
+        self.assertEqual(reading_wording.WHY_NO_WORK_SHOWN, assessment["criteria"]["line_1"]["why"])
+        self.assertEqual(
+            reading_wording.RESULT_UNVERIFIABLE, assessment["criteria"]["line_1"]["result"]
+        )
+        self.assertEqual(
+            reading_wording.RESULT_CONSISTENT, assessment["criteria"]["line_2"]["result"]
+        )
 
     def test_a_line_resting_only_on_the_agents_narration_is_not_verifiable_while_another_stands(
         self,
@@ -1522,28 +1536,32 @@ class EachLineIsAskedOnItsOwnTest(_ProducerCase):
         assessment, _why, _spent = self.produce(raw, lines=SIX[:2], facts=facts)
 
         assert assessment is not None
-        self.assertEqual(reading.WHY_NO_WORK_SHOWN, assessment["criteria"]["line_1"]["why"])
-        self.assertEqual(reading.RESULT_UNVERIFIABLE, assessment["criteria"]["line_1"]["result"])
-        self.assertEqual(reading.RESULT_CONSISTENT, assessment["criteria"]["line_2"]["result"])
+        self.assertEqual(reading_wording.WHY_NO_WORK_SHOWN, assessment["criteria"]["line_1"]["why"])
+        self.assertEqual(
+            reading_wording.RESULT_UNVERIFIABLE, assessment["criteria"]["line_1"]["result"]
+        )
+        self.assertEqual(
+            reading_wording.RESULT_CONSISTENT, assessment["criteria"]["line_2"]["result"]
+        )
 
     def test_a_check_that_does_not_show_a_lines_verdict_withdraws_only_that_line(self) -> None:
         passed = {
-            "type": reading.TOOL_REPORT_TYPE,
-            "subject": reading.CHECK_SUBJECT,
+            "type": reading_records.TOOL_REPORT_TYPE,
+            "subject": reading_records.CHECK_SUBJECT,
             "result": "passed",
         }
         ledger = (
             {**_ledger_entry("c1", 100.0), **passed},
             {**_ledger_entry("c2", 110.0), **passed},
         )
-        selection = reading.Selection(cast("Any", ledger))
+        selection = reading_records.Selection(cast("Any", ledger))
         parsed: dict[str, dict[str, Any]] = {
             "goal": {"token": "", "cites": (), "detail": ""},
             "line_1": {"token": "departure", "cites": (1,), "detail": "the retry loop is missing"},
             "line_2": {"token": "consistent", "cites": (2,), "detail": ""},
         }
 
-        criteria = reading.resolve(
+        criteria = reading_verdict.resolve(
             parsed,
             selection,
             goal="",
@@ -1553,8 +1571,8 @@ class EachLineIsAskedOnItsOwnTest(_ProducerCase):
             line_cap_chars=800,
         )
 
-        self.assertEqual(reading.WHY_CHECK_DOES_NOT_SHOW_IT, criteria["line_1"]["why"])
-        self.assertEqual(reading.RESULT_CONSISTENT, criteria["line_2"]["result"])
+        self.assertEqual(reading_wording.WHY_CHECK_DOES_NOT_SHOW_IT, criteria["line_1"]["why"])
+        self.assertEqual(reading_wording.RESULT_CONSISTENT, criteria["line_2"]["result"])
 
     def test_with_no_work_in_the_record_no_line_is_asked_and_the_goal_still_is(self) -> None:
         person = {
@@ -1570,8 +1588,10 @@ class EachLineIsAskedOnItsOwnTest(_ProducerCase):
         self.assertIn("<goal>", self.prompts[0])
         for k in range(1, 7):
             with self.subTest(line=k):
-                self.assertEqual(reading.WHY_NOT_ASKED, assessment["criteria"][f"line_{k}"]["why"])
-        self.assertNotEqual(reading.WHY_NOT_ASKED, assessment["criteria"]["goal"]["why"])
+                self.assertEqual(
+                    reading_wording.WHY_NOT_ASKED, assessment["criteria"][f"line_{k}"]["why"]
+                )
+        self.assertNotEqual(reading_wording.WHY_NOT_ASKED, assessment["criteria"]["goal"]["why"])
 
 
 def _ledger_entry(fact_id: str, at: float) -> dict[str, Any]:
@@ -1581,7 +1601,7 @@ def _ledger_entry(fact_id: str, at: float) -> dict[str, Any]:
         "by": "agent",
         "summary": "wrote it",
         "at": at,
-        "author": reading.AUTHOR_AGENT,
+        "author": reading_records.AUTHOR_AGENT,
         "source": "transcript \u00b7 high",
         "work": True,
     }
@@ -1599,18 +1619,18 @@ class TheReplyAndThePromptHaveRoomForSevenTest(_ProducerCase):
     def test_the_reply_cap_is_8192_bytes(self) -> None:
         self.produce(_reply(["goal", "line_1"]))
 
-        self.assertEqual([reading.REPLY_CAP_BYTES], self.caps)
-        self.assertEqual(8_192, reading.REPLY_CAP_BYTES)
+        self.assertEqual([reading_records.REPLY_CAP_BYTES], self.caps)
+        self.assertEqual(8_192, reading_records.REPLY_CAP_BYTES)
 
     def test_a_reply_exactly_at_the_cap_keeps_all_seven_answers(self) -> None:
         raw = self.worst_reply()
         size = len(raw.encode("utf-8"))
-        self.assertLess(size, reading.REPLY_CAP_BYTES)
-        raw = raw[:-1] + " " * (reading.REPLY_CAP_BYTES - size) + "}"
-        self.assertEqual(reading.REPLY_CAP_BYTES, len(raw.encode("utf-8")))
+        self.assertLess(size, reading_records.REPLY_CAP_BYTES)
+        raw = raw[:-1] + " " * (reading_records.REPLY_CAP_BYTES - size) + "}"
+        self.assertEqual(reading_records.REPLY_CAP_BYTES, len(raw.encode("utf-8")))
         names = ["goal", *(f"line_{k}" for k in range(1, 7))]
 
-        parsed = reading.parse_reply(raw, names)
+        parsed = reading_verdict.parse_reply(raw, names)
 
         self.assertEqual(["departure"] * 7, [parsed[name]["token"] for name in names])
 
@@ -1619,7 +1639,7 @@ class TheReplyAndThePromptHaveRoomForSevenTest(_ProducerCase):
         cut = raw[: raw.index('"line_5"') + 40]
         names = ["goal", *(f"line_{k}" for k in range(1, 7))]
 
-        parsed = reading.parse_reply(cut, names, salvage=True)
+        parsed = reading_verdict.parse_reply(cut, names, salvage=True)
 
         self.assertEqual(["departure"] * 5 + ["", ""], [parsed[name]["token"] for name in names])
 
@@ -1633,9 +1653,11 @@ class TheReplyAndThePromptHaveRoomForSevenTest(_ProducerCase):
         assessment, _why, _spent = self.produce(raw)
 
         assert assessment is not None
-        self.assertEqual(reading.RESULT_CONSISTENT, assessment["criteria"]["line_1"]["result"])
+        self.assertEqual(
+            reading_wording.RESULT_CONSISTENT, assessment["criteria"]["line_1"]["result"]
+        )
         self.assertNotIn("result", assessment["criteria"]["line_6"])
-        self.assertEqual(reading.WHY_UNREADABLE, assessment["criteria"]["line_6"]["why"])
+        self.assertEqual(reading_wording.WHY_UNREADABLE, assessment["criteria"]["line_6"]["why"])
 
     def test_the_worst_intent_fits_its_share_and_leaves_room_for_the_record(self) -> None:
         astral = "\U0001f600" * 240
@@ -1643,23 +1665,23 @@ class TheReplyAndThePromptHaveRoomForSevenTest(_ProducerCase):
         goal = "\U0001f600" * make_config().annotation_goal_cap_chars
         # With the claims question too (owner, 2026-10-04): it took its room
         # from the answer shape, spelt once, and not from the record.
-        header = reading._header(goal, (astral,) * 6, tool_note=True, claims=True)
+        header = reading_prompt._header(goal, (astral,) * 6, tool_note=True, claims=True)
 
         size = len(header.encode("utf-8"))
-        self.assertLessEqual(size, reading.INTENT_SHARE_BYTES)
-        self.assertEqual(12_800, reading.INTENT_SHARE_BYTES)
+        self.assertLessEqual(size, reading_records.INTENT_SHARE_BYTES)
+        self.assertEqual(12_800, reading_records.INTENT_SHARE_BYTES)
         self.assertGreaterEqual(observer.OBSERVER_MODEL_MAX_PROMPT_BYTES - size, 3_584)
 
     def test_an_intent_between_its_share_and_the_budget_still_drops_every_line(self) -> None:
         # Past 9,728 bytes and under 16,384, so only the share can be what refuses it.
         wide = "\U0001f600" * 500
-        ledger = reading.build_ledger([_pi_fact("f1", 100.0)], "pi", "p1")
-        header = reading._header("G", (wide,) * 6, tool_note=False)
+        ledger = reading_ledger.build_ledger([_pi_fact("f1", 100.0)], "pi", "p1")
+        header = reading_prompt._header("G", (wide,) * 6, tool_note=False)
         size = len(header.encode("utf-8"))
-        self.assertGreater(size, reading.INTENT_SHARE_BYTES)
+        self.assertGreater(size, reading_records.INTENT_SHARE_BYTES)
         self.assertLess(size, observer.OBSERVER_MODEL_MAX_PROMPT_BYTES)
 
-        prompt, selection = reading.build_prompt(
+        prompt, selection = reading_prompt.build_prompt(
             ledger, goal="G", lines=(wide,) * 6, max_bytes=observer.OBSERVER_MODEL_MAX_PROMPT_BYTES
         )
 
@@ -1668,9 +1690,9 @@ class TheReplyAndThePromptHaveRoomForSevenTest(_ProducerCase):
 
     def test_an_intent_over_its_share_drops_every_line_together(self) -> None:
         huge = "\U0001f600" * 2_000
-        ledger = reading.build_ledger([_pi_fact("f1", 100.0)], "pi", "p1")
+        ledger = reading_ledger.build_ledger([_pi_fact("f1", 100.0)], "pi", "p1")
 
-        prompt, selection = reading.build_prompt(
+        prompt, selection = reading_prompt.build_prompt(
             ledger, goal="G", lines=(huge,) * 6, max_bytes=observer.OBSERVER_MODEL_MAX_PROMPT_BYTES
         )
 
@@ -1713,8 +1735,8 @@ class AReadingSaysHowFarItsEvidenceRanTest(_ProducerCase):
             },
             {
                 "fact_id": "c9",
-                "type": reading.TOOL_REPORT_TYPE,
-                "subject": reading.CHECK_SUBJECT,
+                "type": reading_records.TOOL_REPORT_TYPE,
+                "subject": reading_records.CHECK_SUBJECT,
                 "result": "failed",
                 "by": "agent",
                 "summary": "pytest",
@@ -1745,7 +1767,7 @@ class AReadingSaysHowFarItsEvidenceRanTest(_ProducerCase):
         assessment, why, spent = self.produce(_reply(["goal"]), facts=[_pi_fact("f1", 0.0)])
 
         self.assertIsNone(assessment)
-        self.assertEqual(reading.WITHHELD_WINDOW_EMPTY, why)
+        self.assertEqual(reading_wording.WITHHELD_WINDOW_EMPTY, why)
         self.assertFalse(spent)
 
 
@@ -2603,8 +2625,8 @@ class OnlyACutReplyIsSalvagedTest(unittest.TestCase):
         final = '{"goal": {"result": "consistent", "cites": [1]}, "line_2": {"result": "departure", "cites": [1]}}'
         for raw in (f"Sure: {final}", f"Draft: {draft}\nFinal: {final}", f"{final} trailing words"):
             with self.subTest(raw=raw[:20]):
-                parsed = reading.parse_reply(
-                    raw, self.NAMES, salvage=len(raw) >= reading.REPLY_CAP_BYTES
+                parsed = reading_verdict.parse_reply(
+                    raw, self.NAMES, salvage=len(raw) >= reading_records.REPLY_CAP_BYTES
                 )
 
                 self.assertEqual(["", "", ""], [parsed[name]["token"] for name in self.NAMES])
@@ -2662,10 +2684,10 @@ class TheRulingStatesEveryFigureTest(unittest.TestCase):
         config = make_config()
         item = self.item_three()
         figures = {
-            "lines": f"{reading.MAX_OUTCOME_LINES} lines",
+            "lines": f"{reading_records.MAX_OUTCOME_LINES} lines",
             "line cap": f"{config.annotation_line_cap_chars} characters",
-            "prompt share": f"larger of {reading.INTENT_SHARE_BYTES:,} bytes and a quarter of the prompt budget",
-            "reply cap": f"{reading.REPLY_CAP_BYTES:,} bytes",
+            "prompt share": f"larger of {reading_records.INTENT_SHARE_BYTES:,} bytes and a quarter of the prompt budget",
+            "reply cap": f"{reading_records.REPLY_CAP_BYTES:,} bytes",
             "body cap": f"{config.annotation_body_cap_bytes:,} bytes",
             "read limit": f"{config.annotation_read_cap_bytes // (1024 * 1024)} MiB",
             "history": f"{history.FIELD_CAP_CHARS} characters",

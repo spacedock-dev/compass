@@ -11,7 +11,6 @@ from typing import TYPE_CHECKING, Any
 
 from . import annotations as annotation_store
 from . import (
-    reading,
     reading_ci_acquire,
     reading_long_context,
     reading_long_control,
@@ -24,7 +23,10 @@ from . import (
     reading_native,
     reading_policy,
     reading_preparation,
+    reading_records,
+    reading_slot,
     reading_source_collect,
+    reading_wording,
     supervise,
 )
 
@@ -132,7 +134,7 @@ class _Passes:
             and measured["outcome"] in ("error", "timeout")
         ):
             token = self.current_model.failure_reason()
-            if token in reading.WITHHELD:
+            if token in reading_wording.WITHHELD:
                 self.withheld_reason = token
 
     def uncertain_cleanup(self, observation: dict[str, Any]) -> bool:
@@ -147,7 +149,7 @@ class _Passes:
             self.config, self.context.active.owner, observation=observation, now=self.clock()
         )
         job = self.context.active.job
-        reading.block_long_job(self.config, f"{job.harness}:{job.sid}", job)
+        reading_slot.block_long_job(self.config, f"{job.harness}:{job.sid}", job)
         return True
 
     def close_post(self) -> None:
@@ -169,7 +171,7 @@ class _Passes:
         inspected = reading_long_inspection.inspect(
             self.config, self.context.active.job.id, now=self.clock()
         )
-        if reading.job_cancelled(self.context.active.job):
+        if reading_slot.job_cancelled(self.context.active.job):
             # The UI owner deliberately freezes cancelled-job progress. This does
             # not prevent settling the already charged pass's real observation.
             return True
@@ -179,7 +181,7 @@ class _Passes:
             self.reason = "persistence-unresolved"
             return False
         self.progress = deepcopy(
-            reading.published_jobs(self.config)[
+            reading_slot.published_jobs(self.config)[
                 f"{self.context.active.job.harness}:{self.context.active.job.sid}"
             ]["progress"]
         )
@@ -252,9 +254,12 @@ class _Passes:
 
         def spawned() -> None:
             job = self.context.active.job
-            if job.phase == reading.PHASE_PREPARING:
-                reading.advance_job(
-                    self.config, f"{job.harness}:{job.sid}", reading.PHASE_WAITING, now=self.clock()
+            if job.phase == reading_slot.PHASE_PREPARING:
+                reading_slot.advance_job(
+                    self.config,
+                    f"{job.harness}:{job.sid}",
+                    reading_slot.PHASE_WAITING,
+                    now=self.clock(),
                 )
 
         self.current_model = reading_long_execution.guard(
@@ -271,7 +276,7 @@ class _Passes:
         return self.current_model
 
     def stop(self) -> str | None:
-        if reading.job_cancelled(self.context.active.job):
+        if reading_slot.job_cancelled(self.context.active.job):
             return "cancelled"
         if reading_long_jobs.deadline_reason(
             self.context.active.owner.live, self.budget.plan["limits"]["job_ms"]
@@ -294,7 +299,7 @@ class _Passes:
                     return False
                 return accepted and published
 
-            lines = reading.outcome_lines(prepared.inputs.revision)
+            lines = reading_records.outcome_lines(prepared.inputs.revision)
             try:
                 result = reading_map_series.run(
                     prepared.originals,
@@ -424,7 +429,7 @@ def run_maps(  # noqa: C901, PLR0912, PLR0913, PLR0915 - ordered fail-closed wor
         )
 
     def ci_spawn(group: supervise.Group) -> None:
-        if reading.hand_over(context.active.job, group):
+        if reading_slot.hand_over(context.active.job, group):
             group.cancel()
 
     try:
@@ -439,7 +444,7 @@ def run_maps(  # noqa: C901, PLR0912, PLR0913, PLR0915 - ordered fail-closed wor
                 collection,
                 budget,
                 current=source.current,
-                cancelled=lambda: reading.job_cancelled(context.active.job),
+                cancelled=lambda: reading_slot.job_cancelled(context.active.job),
                 remaining_seconds=remaining,
                 on_spawn=ci_spawn,
                 now=clock(),

@@ -1117,24 +1117,24 @@ class RubricTokensMirrorTheProducerTest(unittest.TestCase):
 
     def test_the_two_mappings_are_equal(self) -> None:
         sys.path.insert(0, str(SKILL))
-        from compass_runtime import reading  # noqa: PLC0415
+        from compass_runtime import reading_records  # noqa: PLC0415
 
-        self.assertEqual(reading.RESULT_BY_TOKEN, score_abstention.RESULT_BY_TOKEN)
+        self.assertEqual(reading_records.RESULT_BY_TOKEN, score_abstention.RESULT_BY_TOKEN)
 
     def test_the_goal_refusal_sentence_matches_the_producer(self) -> None:
         sys.path.insert(0, str(SKILL))
-        from compass_runtime import reading  # noqa: PLC0415
+        from compass_runtime import reading_wording  # noqa: PLC0415
 
         self.assertEqual(
-            reading.RESULT_GOAL_UNCLEAR, getattr(score_abstention, "_GOAL_UNCLEAR", None)
+            reading_wording.RESULT_GOAL_UNCLEAR, getattr(score_abstention, "_GOAL_UNCLEAR", None)
         )
 
     def test_claims_tokens_match_the_native_closed_set(self) -> None:
         sys.path.insert(0, str(SKILL))
-        from compass_runtime import reading  # noqa: PLC0415
+        from compass_runtime import reading_records  # noqa: PLC0415
 
         self.assertEqual(
-            reading.CLAIMS_RESULT_BY_TOKEN,
+            reading_records.CLAIMS_RESULT_BY_TOKEN,
             getattr(score_abstention, "CLAIMS_RESULT_BY_TOKEN", {}),
         )
 
@@ -1319,12 +1319,12 @@ class SynthesisedTextGoesThroughSafeText(unittest.TestCase):
 
     def test_a_control_character_is_gone_and_the_summary_is_clipped(self) -> None:
         sys.path.insert(0, str(SKILL))
-        from compass_runtime import reading  # noqa: PLC0415
+        from compass_runtime import reading_records  # noqa: PLC0415
 
         row, facts = score_abstention._synthesised(self.ENTRY)
         self.assertEqual({"harness": "codex", "sid": "syn-1"}, facts[0]["source_session"])
         self.assertNotIn("\x07", facts[0]["summary"])
-        self.assertLessEqual(len(facts[0]["summary"]), reading.LEDGER_SUMMARY_CAP_CHARS)
+        self.assertLessEqual(len(facts[0]["summary"]), reading_records.LEDGER_SUMMARY_CAP_CHARS)
         self.assertEqual("codex", row["harness"])
 
     def test_authored_rubric_fields_are_screened_before_the_request(self) -> None:

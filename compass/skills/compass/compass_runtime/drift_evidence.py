@@ -8,7 +8,7 @@ import math
 from collections import Counter
 from typing import Any, TypeGuard
 
-from . import ci_read, codex_holds, reading, records
+from . import ci_read, codex_holds, reading_ledger, reading_records, records
 
 # The fields a row publishes under `annotation_`, in the order the page reads them
 # (`ANNOTATION_FIELDS` in `frontend/src/intent/annotation.ts`). A field missing here is one the page
@@ -19,7 +19,7 @@ _ANNOTATION_FIELDS = (
     "lines_why",
     *(
         name
-        for k in range(1, reading.MAX_OUTCOME_LINES + 1)
+        for k in range(1, reading_records.MAX_OUTCOME_LINES + 1)
         for name in (f"line_{k}", f"line_{k}_source", f"line_{k}_source_id")
     ),
     "revision",
@@ -46,7 +46,7 @@ _ANNOTATION_FIELDS = (
     "discarded_why",
 )
 _UNIX_MAX = 253402300799
-_OUTCOME_LINES_MAX = reading.MAX_OUTCOME_LINES
+_OUTCOME_LINES_MAX = reading_records.MAX_OUTCOME_LINES
 
 Json = Any
 
@@ -199,7 +199,7 @@ def _order(left: dict[str, Json], right: dict[str, Json]) -> int:
 
 
 def _work_on(harness: Json, kind: Json) -> bool:
-    types = reading.WORK_EVIDENCE_BY_HARNESS.get(_text(harness))
+    types = reading_records.WORK_EVIDENCE_BY_HARNESS.get(_text(harness))
     return types is not None and _text(kind) in types
 
 
@@ -279,31 +279,32 @@ def work_entries(session: dict[str, Json], semantic: Json) -> list[Entry]:
             result_at=fact.get("result_at"),
             check_id=_text(fact.get("check_id")),
             subject=_text(fact.get("subject")),
-            summary=_text(fact.get("summary"))[: reading.LEDGER_SUMMARY_CAP_CHARS],
+            summary=_text(fact.get("summary"))[: reading_records.LEDGER_SUMMARY_CAP_CHARS],
             copied=fact.get("copied") is True,
             codex_held=fact.get(codex_holds.HELD_FLAG) is True
             or (
                 fact.get("type") == "user_message"
                 and session.get(codex_holds.PROMPT_FIELDS, []) is None
             ),
-            read_only=(read_only := reading.read_only_report(fact)),
+            read_only=(read_only := reading_records.read_only_report(fact)),
             work=not read_only
             and not (fact.get("subject") == "check" and fact.get("cannot_fail") is True)
             and fact.get("subject") != "helper"
             and _work_on(session.get("harness"), fact.get("type")),
             result=_text(fact.get("result")),
             earlier_failed=fact.get("earlier_failed") is True,
-            created_artifact=reading.recorded_creation(fact),
+            created_artifact=reading_ledger.recorded_creation(fact),
             creation_reversal=_text(fact.get("creation_reversal")),
             before_last_change=fact.get("before_last_change") is True,
-            changed_after=fact.get("changed_after") is True and not reading.recorded_creation(fact),
+            changed_after=fact.get("changed_after") is True
+            and not reading_ledger.recorded_creation(fact),
             read_incomplete=fact.get("read_incomplete") is True,
             cannot_fail=fact.get("cannot_fail") is True,
             ordinal=_position(fact.get("ordinal")),
             ordinal_sub=_position(fact.get("ordinal_sub")),
             source=_evidence_source(fact),
             compass_turn=fact.get("compass_turn") is True,
-            answer=reading.answers_agent_question(fact),
+            answer=reading_records.answers_agent_question(fact),
         )
         for fact in mine
     ]
@@ -427,7 +428,7 @@ def _session_goal(session: dict[str, Json]) -> dict[str, Json] | None:
     text = _strip(words) if isinstance(words, str) else ""
     at = _number(stated.get("at"))
     return (
-        {"text": text, "at": at, "source": reading.SESSION_GOAL, "cut": cut}
+        {"text": text, "at": at, "source": reading_records.SESSION_GOAL, "cut": cut}
         if text and at is not None and at > 0
         else None
     )
@@ -481,7 +482,7 @@ def _direction_fact(entry: Entry) -> dict[str, Json]:
 
 def person_authored(entry: Entry) -> bool:
     """The shared evidence authorship rule, including copied Compass corrections."""
-    return reading.author_of(_direction_fact(entry)) == reading.AUTHOR_PERSON
+    return reading_records.author_of(_direction_fact(entry)) == reading_records.AUTHOR_PERSON
 
 
 def baseline_at(
@@ -512,7 +513,7 @@ def later_directions(
         for entry in entries
         if not entry.codex_held
         and not entry.answer
-        and reading.unsettled_direction(_direction_fact(entry), floor=floor)
+        and reading_records.unsettled_direction(_direction_fact(entry), floor=floor)
     ]
 
 
@@ -526,14 +527,14 @@ def conflict_candidates(
 ) -> list[Entry]:
     """The shared open set, using the existing draft-aware baseline."""
     counts = Counter(entry.id for entry in entries)
-    receipt = reading.settlement(annotation or {}, prefix="")
+    receipt = reading_records.settlement(annotation or {}, prefix="")
     floor = baseline_at(annotation, session, draft)
     return [
         entry
         for entry in entries
         if not entry.codex_held
         and not entry.answer
-        and reading.unsettled_direction(
+        and reading_records.unsettled_direction(
             _direction_fact(entry),
             floor=floor,
             settled=receipt if counts[entry.id] == 1 else None,
@@ -832,7 +833,7 @@ def ci_entries(ci: dict[str, Json] | None) -> list[Entry]:
             at=ci["read_at"],
             result_at=None,
             subject="ci",
-            summary=check["name"][: reading.LEDGER_SUMMARY_CAP_CHARS],
+            summary=check["name"][: reading_records.LEDGER_SUMMARY_CAP_CHARS],
             copied=False,
             work=True,
             result=_CI_RESULT.get(check["bucket"], ""),

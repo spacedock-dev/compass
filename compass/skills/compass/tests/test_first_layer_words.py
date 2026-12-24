@@ -17,7 +17,8 @@ from compass_runtime import (
     live_monitor,
     notifications,
     project_context,
-    reading,
+    reading_ledger,
+    reading_wording,
     summary_jobs,
 )
 from compass_runtime import annotations as annotation_store
@@ -120,10 +121,10 @@ def _sentences() -> dict[str, str]:
     _, state = make_runtime()
     state.annotations_trusted = False
     return {
-        **reading.WITHHELD,
+        **reading_wording.WITHHELD,
         **aggregate._BOARD_EXPLANATIONS,
-        "idle without events": reading.withheld_sentence(
-            reading.WITHHELD_IDLE_UNKNOWN, {"harness": "claude", "acquisition": "poll"}
+        "idle without events": reading_ledger.withheld_sentence(
+            reading_wording.WITHHELD_IDLE_UNKNOWN, {"harness": "claude", "acquisition": "poll"}
         ),
         **{f"discard {key}": text for key, text in annotation_store.DISCARD_SENTENCES.items()},
         "annotation store unreadable": annotation_store.store_notice(state),
@@ -150,8 +151,8 @@ def _binary_units(text: str) -> bool:
 
 
 def _first_layer_sizes() -> dict[str, str]:
-    reason = reading.WITHHELD_CONTEXT_LIMIT
-    return {**_disclosures(), reason: reading.WITHHELD[reason]}
+    reason = reading_wording.WITHHELD_CONTEXT_LIMIT
+    return {**_disclosures(), reason: reading_wording.WITHHELD[reason]}
 
 
 class FirstLayerWordsTest(unittest.TestCase):
@@ -202,9 +203,9 @@ class FirstLayerWordsTest(unittest.TestCase):
             self.assertTrue(_binary_units(_disclosures()["summary"]))
 
     def test_a_binary_unit_planted_in_the_context_limit_refusal_is_caught(self) -> None:
-        reason = reading.WITHHELD_CONTEXT_LIMIT
-        planted = reading.WITHHELD[reason] + " Lower it below 16 KiB."
-        with mock.patch.dict(reading.WITHHELD, {reason: planted}):
+        reason = reading_wording.WITHHELD_CONTEXT_LIMIT
+        planted = reading_wording.WITHHELD[reason] + " Lower it below 16 KiB."
+        with mock.patch.dict(reading_wording.WITHHELD, {reason: planted}):
             self.assertTrue(_binary_units(_first_layer_sizes().get(reason, "")))
 
     def test_dec_26_quotes_the_current_analysis_source(self) -> None:

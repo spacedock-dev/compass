@@ -13,7 +13,7 @@ import {
 import { readingShape } from './shape';
 
 /* A goal the model found no end state in is refused in place of a level, and a goal with no outcome line
-   is read for its own end state. The producer's words for both are `reading.RESULT_GOAL_UNCLEAR` and
+   is read for its own end state. The producer's words for both are `reading_wording.RESULT_GOAL_UNCLEAR` and
    `levels.REASON_GOAL_UNCLEAR`, and `api/vocabulary.test.ts` holds the spellings to the producer's.
    [DEC-26](../../../docs/design-reading-a-session.md#amended-2026-10-22-a-goal-alone-is-read-or-refused) */
 

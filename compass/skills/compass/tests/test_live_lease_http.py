@@ -24,10 +24,10 @@ from compass_runtime import (
     focused_context,
     live_lease,
     live_monitor,
-    reading,
     reading_jobs,
     reading_policy,
     reading_route,
+    reading_slot,
     terminal_client,
     typed_press,
 )
@@ -792,7 +792,7 @@ class PauseAndShutdown(LeaseRoute):
                 )
                 assert job is not None
                 group = mock.Mock()
-                reading.hand_over(job, group)
+                reading_slot.hand_over(job, group)
                 try:
                     if source == "page":
                         status, _ = self.call(
@@ -805,7 +805,7 @@ class PauseAndShutdown(LeaseRoute):
                     else:
                         with contextlib.redirect_stdout(io.StringIO()):
                             self.assertEqual(0, terminal_client.run_pause_model_calls(port=port))
-                    self.assertTrue(reading.job_cancelled(job))
+                    self.assertTrue(reading_slot.job_cancelled(job))
                     group.cancel.assert_called_once()
                     context = self.focused(port)
                     lease = context["sources"]["work"]["live_monitor"]
@@ -813,7 +813,7 @@ class PauseAndShutdown(LeaseRoute):
                     _, board = self.call(port, "GET", "/api/data")
                     self.assertIs(board["reading"]["off"], True)
                 finally:
-                    reading.end_job(self.config, "codex:ordinary")
+                    reading_slot.end_job(self.config, "codex:ordinary")
 
     def test_pause_ends_every_lease_paused(self) -> None:
         with self.serving() as port:

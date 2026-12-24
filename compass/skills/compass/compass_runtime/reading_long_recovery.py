@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from . import annotations as annotation_store
-from . import reading, reading_long_cleanup, reading_long_diagnostics
+from . import reading_long_cleanup, reading_long_diagnostics, reading_slot, reading_wording
 from . import reading_long_inspection as inspection
 from . import reading_long_markers as markers
 from .reading_long_finalize import Finalized
@@ -67,7 +67,7 @@ def _snapshot(config: RuntimeConfig, job_id: str) -> dict[str, Any] | None:
 
 
 def _current(config: RuntimeConfig, job_id: str) -> bool:
-    return any(job["id"] == job_id for job in reading.published_jobs(config).values())
+    return any(job["id"] == job_id for job in reading_slot.published_jobs(config).values())
 
 
 def _owner(
@@ -207,9 +207,13 @@ def _publish_withheld(
         outcome="cancelled" if cancelled else "interrupted",
     )
     reason = (
-        (reading.WITHHELD_CANCELLED if totals.calls else reading.WITHHELD_CANCELLED_UNSENT)
+        (
+            reading_wording.WITHHELD_CANCELLED
+            if totals.calls
+            else reading_wording.WITHHELD_CANCELLED_UNSENT
+        )
         if cancelled
-        else reading.WITHHELD_LONG_INTERRUPTED
+        else reading_wording.WITHHELD_LONG_INTERRUPTED
     )
     return annotation_store.record_withheld(
         config,

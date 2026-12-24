@@ -55,6 +55,7 @@ from compass_runtime import (
     quota,
     reading_evidence,
     reading_goal_proof,
+    reading_ledger,
     reading_long_admission,
     reading_long_coordinator,
     reading_long_history,
@@ -62,6 +63,10 @@ from compass_runtime import (
     reading_long_preview,
     reading_long_recovery,
     reading_policy,
+    reading_records,
+    reading_rules,
+    reading_slot,
+    reading_wording,
     record_pages,
     records,
     row_progress,
@@ -2310,7 +2315,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
         """An opening draft needs the same unique native source as its Save."""
         if (
             row.get("annotation_goal")
-            or annotation_store.prompt_candidate(row, runtime_reading.SESSION_GOAL)[1] is not None
+            or annotation_store.prompt_candidate(row, reading_records.SESSION_GOAL)[1] is not None
             or annotation_store.prompt_candidate(row, "first-prompt")[1] is None
         ):
             return row
@@ -3020,7 +3025,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
             set(payload) != {"harness", "sid", "expected_revision", "settle_through", "paseo_keep"}
             or payload.get("harness") not in ("claude", "codex")
             or type(payload.get("expected_revision")) is not int
-            or runtime_reading.valid_prompt_time(payload.get("settle_through")) is None
+            or reading_records.valid_prompt_time(payload.get("settle_through")) is None
             or not isinstance(payload.get("paseo_keep"), str)
             or not re.fullmatch("[0-9a-f]{64}", payload["paseo_keep"])
         )
@@ -3364,7 +3369,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
             facts = self._session_facts(row)
         except Exception:  # noqa: BLE001 (an unreadable record costs the window, never the save)
             return None
-        return runtime_reading.typed_window_start(
+        return reading_records.typed_window_start(
             codex_holds.eligible_facts(facts), harness, sid, saved_at
         )
 
@@ -3998,7 +4003,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
             self._reject(400)
             return
         key = f"{harness}:{sid}"
-        running = runtime_reading.published_jobs(config).get(key, {})
+        running = reading_slot.published_jobs(config).get(key, {})
         cancel = (
             reading_long_coordinator.cancel
             if running.get("mode") == "long"
@@ -4679,7 +4684,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
         admitted = reading_long_admission.admit(application, row, payload, on_rejected=rejected)
         if admitted.started is None:
             key = f"{payload['harness']}:{payload['sid']}"
-            running = runtime_reading.published_jobs(application.config).get(key)
+            running = reading_slot.published_jobs(application.config).get(key)
             self._send(
                 self._reading_json(
                     {
@@ -4710,7 +4715,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
             self._reading_permission_reply(error.answer)
             return
         job.notice = notice
-        published = runtime_reading.published_jobs(application.config)[f"{job.harness}:{job.sid}"]
+        published = reading_slot.published_jobs(application.config)[f"{job.harness}:{job.sid}"]
         try:
             reading_long_coordinator.launch(application, started)
         except RuntimeError:
@@ -4806,7 +4811,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
             else None,
             chosen=(
                 self._chosen_prompt(rows[0], payload.get("prompt_fact"))
-                if source == runtime_reading.PROMPT_CHOSEN
+                if source == reading_records.PROMPT_CHOSEN
                 else None
             ),
         )
@@ -4904,7 +4909,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
                 ),
                 None,
             )
-            listed_at = runtime_reading.valid_prompt_time(listed.get("at")) if listed else None
+            listed_at = reading_records.valid_prompt_time(listed.get("at")) if listed else None
             if (
                 refusal is not None
                 and listed is not None
@@ -4920,11 +4925,11 @@ class _RequestHandler(BaseHTTPRequestHandler):
         if (
             fact.get("type") != "user_message"
             or fact.get("source_session") != {"harness": harness, "sid": sid}
-            or fact.get(runtime_reading.COPIED_FLAG) is True
+            or fact.get(reading_records.COPIED_FLAG) is True
             or fact.get("at") != lookup.at
         ):
             return None
-        at = runtime_reading.valid_prompt_time(fact.get("at"))
+        at = reading_records.valid_prompt_time(fact.get("at"))
         if at is None or at <= floor:
             return None
         windows = codex_holds.for_session(application.config, sid) if harness == "codex" else None
@@ -5168,7 +5173,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
                     latest,
                     focused_context._facts_of(context),  # noqa: SLF001
                 ),
-                line_requests=runtime_reading.line_request_floors(
+                line_requests=reading_ledger.line_request_floors(
                     latest, request_sources, str(harness), str(sid)
                 )
                 if latest
@@ -5420,7 +5425,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
             # One in flight per session, and no retry: a second press starts
             # nothing and is handed the running job to show. A slot the unasked
             # lane holds has no job, and none is invented for it.
-            running = runtime_reading.published_jobs(config).get(key)
+            running = reading_slot.published_jobs(config).get(key)
             self._send(
                 self._reading_json(
                     {
@@ -5438,7 +5443,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
 
     def _launch_reading(
         self,
-        job: runtime_reading.Job,
+        job: reading_slot.Job,
         route: runtime_reading_route.Route,
         row: dict[str, Any],
         entry: annotation_store.Annotation,
@@ -5457,12 +5462,12 @@ class _RequestHandler(BaseHTTPRequestHandler):
                 now=application.clock(),
             )
         except reading_policy.RefusedError as exc:
-            runtime_reading.end_job(config, key)
+            reading_slot.end_job(config, key)
             self._reading_permission_reply(exc.answer, route=route)
             return
         job.notice = notice
         # Taken before the thread starts, which may finish before this reply.
-        started = runtime_reading.published_jobs(config)[key]
+        started = reading_slot.published_jobs(config)[key]
         try:
             runtime_reading_jobs.launch(
                 application, job, lambda hooks: self._compose_reading(row, entry, route, hooks)
@@ -5496,7 +5501,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
     def _press_withheld(self, row: dict[str, Any], entry: annotation_store.Annotation) -> bool:
         """Answer a press the board already says cannot read, before any job, and say so.
 
-        The same `reading.press_eligibility` the collection publishes as
+        The same `reading_ledger.press_eligibility` the collection publishes as
         `reading_eligibility` and the job's own `eligibility` call reads, so the
         page, this check and the job cannot disagree (DRC-4758 slice A2). 200
         and not 202: nothing started, nothing was spent, and no attempt is
@@ -5505,7 +5510,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
         the job withheld this later.
         """
         application = self.server.application
-        answer = runtime_reading.press_eligibility(
+        answer = reading_ledger.press_eligibility(
             row,
             entry["revisions"],
             now=application.clock(),
@@ -5576,7 +5581,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
         entry: annotation_store.Annotation,
         route: runtime_reading_route.Route,
         hooks: runtime_reading_jobs.Hooks,
-    ) -> tuple[runtime_reading.Assessment | None, str, bool]:
+    ) -> tuple[reading_records.Assessment | None, str, bool]:
         """The model lane, with the observed record it reads.
 
         The route resolved before consent is the route that runs: one model,
@@ -5617,14 +5622,14 @@ class _RequestHandler(BaseHTTPRequestHandler):
                 or ""
             )
             if not transcript and row.get("harness") in {"claude", "pi"}:
-                return None, runtime_reading.WITHHELD_RECORD_UNREAD, False
+                return None, reading_wording.WITHHELD_RECORD_UNREAD, False
             press_stamp = transcript_words.transcript_stamp(transcript)
             # The window of the revision being read, not the previous reading's: a first press has
             # no stored one, and an edited Goal has moved it.
             revisions = entry["revisions"]
             reach = (
                 message_events.PressWindow(
-                    runtime_reading.window_start(revisions[-1]),
+                    reading_records.window_start(revisions[-1]),
                     press_stamp,
                     limits.analyze_record_events,
                     limits.analyze_listed_checks,
@@ -5669,7 +5674,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
                     application.state,
                     row,
                     facts,
-                    runtime_reading.outcome_lines(revisions[-1]) if revisions else (),
+                    reading_records.outcome_lines(revisions[-1]) if revisions else (),
                     path=transcript,
                     scan_bytes=limits.analyze_scan_megabytes * 1024 * 1024,
                 ),
@@ -5754,16 +5759,16 @@ class _RequestHandler(BaseHTTPRequestHandler):
                 ),
                 # The one caller that reads the outcome lines: the reader pressed
                 # for this reading (item 12 of the ruling
-                # `reading.MAX_OUTCOME_LINES` cites keeps them from
+                # `reading_records.MAX_OUTCOME_LINES` cites keeps them from
                 # every other).
                 read_lines=True,
                 # And the one that sends what the agent said: the unasked lane
                 # keeps the default and sends none of it (review, 2026-10-03).
                 read_agent_words=True,
                 # And the one that may read a turn stop, on the harnesses the
-                # ruling `reading.TURN_STOP_HARNESSES` cites names; the unasked
+                # ruling `reading_wording.TURN_STOP_HARNESSES` cites names; the unasked
                 # lane keeps the closed default.
-                admit_turn_stop=str(row.get("harness")) in runtime_reading.TURN_STOP_HARNESSES,
+                admit_turn_stop=str(row.get("harness")) in reading_wording.TURN_STOP_HARNESSES,
                 # The job's phases, each told where it really begins (DRC-4686).
                 on_phase=hooks.phase,
                 max_prompt_bytes=budget,
@@ -5783,8 +5788,8 @@ class _RequestHandler(BaseHTTPRequestHandler):
                 # that boundary separate from the facts the reading used.
                 snapshot = (reached or {}).get("snapshot_through")
                 stop = (
-                    runtime_reading.observed_stop(row)
-                    if assessment.get("scope") == runtime_reading.SCOPE_LAST_TURN
+                    reading_ledger.observed_stop(row)
+                    if assessment.get("scope") == reading_wording.SCOPE_LAST_TURN
                     else None
                 )
                 if (
@@ -5799,7 +5804,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
                 read = list(facts)
                 for record in read_ci:
                     read.extend(ci_read.facts(record, harness, sid))
-                hooks.on_a_check = runtime_reading.lines_on_a_check(assessment, read)
+                hooks.on_a_check = reading_rules.lines_on_a_check(assessment, read)
                 # What this check read, from the facts and the history update it read them with,
                 # so its level stands only while that still holds (`reading_evidence`).
                 semantic = context.get("semantic")
@@ -5858,7 +5863,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
                 scan_bytes,
                 bound_path=bound_path,
             )
-            tool_output = runtime_reading.ToolOutput(
+            tool_output = reading_records.ToolOutput(
                 destination="",
                 label=route["label"],
                 removals=press.removals,
@@ -5879,7 +5884,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
             tails = runtime_reading_route.tails_for(
                 route["provider"], harness, press.tails, press.tier3_calls
             )
-            tool_output = runtime_reading.ToolOutput(
+            tool_output = reading_records.ToolOutput(
                 destination=where,
                 label=route["label"],
                 tails=tails,

@@ -770,7 +770,7 @@ def base_session(harness: str, sid: Any, project: str) -> Session:
         # `stop_hook_summary`), set by the Claude collector only from that
         # record and only while nothing has come after it (owner, 2026-10-02).
         # It is the transcript's recorded stop and never an observation:
-        # `finished_at` above stays hook-only, and `reading.observed_stop` is
+        # `finished_at` above stays hook-only, and `reading_ledger.observed_stop` is
         # the one place the two are read together. None means no such record
         # stands, never "did not finish".
         "turn_end_at": None,
@@ -818,7 +818,7 @@ def base_session(harness: str, sid: Any, project: str) -> Session:
         # is unproven, only `annotation_binding_why` can explain the refusal.
         "annotation_goal_unreadable": False,
         # The expected outcome's lines, one flat triple per slot, all six
-        # declared (item 3 of the ruling `reading.MAX_OUTCOME_LINES` cites), and
+        # declared (item 3 of the ruling `reading_records.MAX_OUTCOME_LINES` cites), and
         # the absence sentence for the list.
         "annotation_lines_why": "",
         "annotation_line_1": "",
@@ -874,7 +874,7 @@ def base_session(harness: str, sid: Any, project: str) -> Session:
         "annotation_reading_withheld_at": None,
         "annotation_reading_refused": False,
         # Whether a press could start a reading now, `{ok, reason, until}`
-        # from `reading.press_eligibility`, filled by
+        # from `reading_ledger.press_eligibility`, filled by
         # `aggregate._attach_annotations`. None is not computed (annotations
         # off), which is a different reading from `{"ok": False}`. Nested, and
         # never in session history, for the reason `delivery_departure` gives.

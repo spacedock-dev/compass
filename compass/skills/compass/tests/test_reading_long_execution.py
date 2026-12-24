@@ -22,6 +22,7 @@ from compass_runtime import (
     observer,
     reading,
     reading_route,
+    reading_slot,
     settings,
     supervise,
 )
@@ -118,45 +119,45 @@ class LongExecutionTest(unittest.TestCase):
         guard = self.guard()
         job = self.active.job
         uncertain = object()
-        self.assertFalse(reading.hand_over(job, uncertain))
-        self.assertTrue(reading.block_long_job(self.config, self.fixture.key, job))
-        self.assertEqual("unstopped", reading.long_stop_reason(job))
-        self.assertFalse(reading.commit_job(job))
-        self.assertTrue(reading.hand_over(job, object()))
+        self.assertFalse(reading_slot.hand_over(job, uncertain))
+        self.assertTrue(reading_slot.block_long_job(self.config, self.fixture.key, job))
+        self.assertEqual("unstopped", reading_slot.long_stop_reason(job))
+        self.assertFalse(reading_slot.commit_job(job))
+        self.assertTrue(reading_slot.hand_over(job, object()))
         self.assertIs(uncertain, job.group)
-        self.assertFalse(reading.job_cancelled(job))
+        self.assertFalse(reading_slot.job_cancelled(job))
         with mock.patch.object(markers, "reserve", side_effect=AssertionError):
             with self.assertRaises(policy.RefusedError):
                 self.guard()
             self.assertEqual(("", "cancelled"), self.call(guard))
-        self.assertEqual("unstopped", reading.long_stop_reason(job))
+        self.assertEqual("unstopped", reading_slot.long_stop_reason(job))
         self.proof(0, invoked=False)
         self.assertEqual([], self.calls)
         self.assertIs(uncertain, job.group)
 
     def test_cleanup_warning_survives_unknown_or_malformed_long_progress(self) -> None:
         job = self.active.job
-        self.assertTrue(reading.block_long_job(self.config, self.fixture.key, job))
+        self.assertTrue(reading_slot.block_long_job(self.config, self.fixture.key, job))
         for progress in (None, "{}", "not-json"):
             job._long_progress = progress
-            value = reading.published_jobs(self.config)[self.fixture.key]
+            value = reading_slot.published_jobs(self.config)[self.fixture.key]
             self.assertEqual("cleanup-unresolved", value["blocked_reason"])
             self.assertIsNone(value["progress"])
-            self.assertFalse(reading.commit_job(job))
+            self.assertFalse(reading_slot.commit_job(job))
 
     def test_old_or_ordinary_owner_cannot_publish_blocked_metadata(self) -> None:
         old = self.active.job
         key = self.fixture.key
-        reading.end_job(self.config, key, expected_job=old)
-        replacement = reading.start_job(
+        reading_slot.end_job(self.config, key, expected_job=old)
+        replacement = reading_slot.start_job(
             self.config, key, provider="claude", label="Claude", now=100
         )
         assert replacement is not None
-        before = reading.published_jobs(self.config)
-        self.assertFalse(reading.block_long_job(self.config, key, old))
-        self.assertFalse(reading.block_long_job(self.config, key, replacement))
-        self.assertEqual(before, reading.published_jobs(self.config))
-        self.assertTrue(reading.commit_job(replacement))
+        before = reading_slot.published_jobs(self.config)
+        self.assertFalse(reading_slot.block_long_job(self.config, key, old))
+        self.assertFalse(reading_slot.block_long_job(self.config, key, replacement))
+        self.assertEqual(before, reading_slot.published_jobs(self.config))
+        self.assertTrue(reading_slot.commit_job(replacement))
 
     def test_exact_unchanged_prompt_cap_model_timeout_and_replay(self) -> None:
         guard = self.guard()
@@ -214,7 +215,7 @@ class LongExecutionTest(unittest.TestCase):
             clock=lambda: self.fixture.clock[0],
         )
         assert prepared is not None
-        reading.end_job(self.config, self.fixture.key)
+        reading_slot.end_job(self.config, self.fixture.key)
         active = control.admit(
             self.config,
             self.fixture.key,
@@ -333,7 +334,7 @@ class LongExecutionTest(unittest.TestCase):
     def test_cancel_after_charge_retains_attempt_without_adapter(self) -> None:
         def reserved() -> None:
             self.reserved.append(True)
-            reading.cancel_job(self.config, self.fixture.key, self.active.job.id, now=101)
+            reading_slot.cancel_job(self.config, self.fixture.key, self.active.job.id, now=101)
 
         self.assertEqual(("", "cancelled"), self.call(self.guard(on_reserved=reserved)))
         self.proof(1, invoked=False)
@@ -363,7 +364,9 @@ class LongExecutionTest(unittest.TestCase):
                 self.assertTrue(entered.wait(WAIT_SEC))
                 self.assertEqual(
                     (True, None),
-                    reading.cancel_job(self.config, self.fixture.key, self.active.job.id, now=101),
+                    reading_slot.cancel_job(
+                        self.config, self.fixture.key, self.active.job.id, now=101
+                    ),
                 )
             with self.assertRaises(policy.RefusedError):
                 pending.result(timeout=WAIT_SEC)
@@ -422,7 +425,7 @@ class LongExecutionTest(unittest.TestCase):
             self.assertEqual(
                 os.fstat(spawned[0]["stdout"].fileno()).st_ino, Path(group._limit[0]).stat().st_ino
             )
-            reading.cancel_job(self.config, self.fixture.key, self.active.job.id, now=101)
+            reading_slot.cancel_job(self.config, self.fixture.key, self.active.job.id, now=101)
             on_spawn(group)
             spawned[0]["stdout"].write(b"reply")
             return 0

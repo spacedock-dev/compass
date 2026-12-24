@@ -22,8 +22,7 @@ from typing import Any, ClassVar
 
 from compass_runtime import annotations as annotation_store
 from compass_runtime import copied_corrections as copies
-from compass_runtime import history, project_context
-from compass_runtime import reading as runtime_reading
+from compass_runtime import history, project_context, reading_records
 from compass_runtime.redaction import rows
 
 from . import test_copied_corrections as copied_tests
@@ -50,7 +49,7 @@ def _fact(n: int, words: str, **over: Any) -> dict[str, Any]:
         "type": "user_message",
         "at": 1_700_000_000.0 + n,
         "summary": words[:40],
-        runtime_reading.WORDS_FIELD: words,
+        reading_records.WORDS_FIELD: words,
         "source_session": {"harness": "claude", "sid": "s1"},
     }
     fact.update(over)
@@ -105,7 +104,7 @@ class WhichPromptsAreOffered(unittest.TestCase):
 
     def test_a_message_with_no_whole_words_or_no_time_is_never_offered(self) -> None:
         bare = _fact(1, "summary only")
-        del bare[runtime_reading.WORDS_FIELD]
+        del bare[reading_records.WORDS_FIELD]
         facts = [bare, _fact(2, "no time", at=None), _fact(3, "   "), _fact(4, "kept")]
         self.assertEqual(["kept"], self._texts(facts))
 
@@ -156,7 +155,7 @@ class AChosenPromptIsAdoptedOnlyAsTheServerFoundIt(unittest.TestCase):
 
     def _adopt(self, **over: Any) -> str:
         arguments: dict[str, Any] = {
-            "source": runtime_reading.PROMPT_CHOSEN,
+            "source": reading_records.PROMPT_CHOSEN,
             "expected_text": "Build the parser",
             "expected_at": 10.0,
             "now": 30.0,
@@ -171,12 +170,12 @@ class AChosenPromptIsAdoptedOnlyAsTheServerFoundIt(unittest.TestCase):
         assert entry is not None
         revision = entry["revisions"][-1]
         self.assertEqual("Build the parser", revision["goal"])
-        self.assertEqual(runtime_reading.PROMPT_CHOSEN, revision["goal_source"])
+        self.assertEqual(reading_records.PROMPT_CHOSEN, revision["goal_source"])
         self.assertEqual(10.0, revision["goal_source_at"])
         # Adopted words open the evidence at their own time, as the other two do.
-        self.assertEqual(10.0, runtime_reading.baseline_at(revision))
+        self.assertEqual(10.0, reading_records.baseline_at(revision))
         published = annotation_store.published(entry)
-        self.assertEqual(runtime_reading.PROMPT_CHOSEN, published["goal_source"])
+        self.assertEqual(reading_records.PROMPT_CHOSEN, published["goal_source"])
 
     def test_without_the_servers_own_choice_nothing_is_adopted(self) -> None:
         self.assertEqual(annotation_store.OUTCOME_REFUSED, self._adopt(chosen=None))
@@ -195,12 +194,12 @@ class AChosenPromptIsAdoptedOnlyAsTheServerFoundIt(unittest.TestCase):
             "state": "working",
             "last_activity": 30.0,
             "annotation_goal": "Build the parser",
-            "annotation_goal_source": runtime_reading.PROMPT_CHOSEN,
+            "annotation_goal_source": reading_records.PROMPT_CHOSEN,
             "annotation_goal_source_at": 10.0,
         }
         observed = history.observation(row)
         assert observed is not None
-        self.assertEqual(runtime_reading.PROMPT_CHOSEN, observed["annotation_goal_source"])
+        self.assertEqual(reading_records.PROMPT_CHOSEN, observed["annotation_goal_source"])
 
     def test_the_choices_themselves_never_enter_session_history(self) -> None:
         self.assertNotIn("prompt_choices", history.OBSERVATION_FIELDS)
@@ -241,14 +240,14 @@ class TheMenuOverARealSocket(_App):
         context = self._request(
             port, "GET", f"/api/project-context?project=billing&session=claude:{SHORT}&prompts=1"
         )
-        self.assertNotIn(runtime_reading.WORDS_FIELD, json.dumps(context))
+        self.assertNotIn(reading_records.WORDS_FIELD, json.dumps(context))
         return context["prompt_choices"]
 
     def _adopt(self, port: int, choice: dict[str, Any], **over: Any) -> Any:
         payload = {
             "harness": "claude",
             "sid": SHORT,
-            "adopt": runtime_reading.PROMPT_CHOSEN,
+            "adopt": reading_records.PROMPT_CHOSEN,
             "prompt_fact": choice["fact_id"],
             "expected_prompt": choice["text"],
             "expected_prompt_at": choice["at"],
@@ -290,7 +289,7 @@ class TheMenuOverARealSocket(_App):
         assert entry is not None
         revision = entry["revisions"][-1]
         self.assertEqual(OWN, revision["goal"])
-        self.assertEqual(runtime_reading.PROMPT_CHOSEN, revision["goal_source"])
+        self.assertEqual(reading_records.PROMPT_CHOSEN, revision["goal_source"])
         self.assertEqual(latest["at"], revision["goal_source_at"])
 
     def test_a_pasted_correction_cannot_be_adopted_by_its_fact_id(self) -> None:

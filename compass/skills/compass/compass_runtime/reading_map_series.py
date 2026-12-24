@@ -8,13 +8,13 @@ from typing import TYPE_CHECKING, Any
 
 from . import (
     analyze_diagnostics,
-    reading,
     reading_map_call,
     reading_maps,
     reading_pass_context,
     reading_pass_types,
     reading_passes,
     reading_policy,
+    reading_records,
 )
 
 if TYPE_CHECKING:
@@ -190,7 +190,7 @@ def run(  # noqa: PLR0913 - immutable declaration, original inputs and caller-ow
     acceptance is required when supplied; refusal/exception leaves all ranges unassigned.
     """
     declared = reading_pass_types.validate_plan(plan)
-    if declared is None or declared["limits"]["reply_bytes"] != reading.REPLY_CAP_BYTES:
+    if declared is None or declared["limits"]["reply_bytes"] != reading_records.REPLY_CAP_BYTES:
         raise ValueError("A frozen long plan with the map reply allocation is required")
     measurements = _Measurements(declared, on_observation)
     measurements.prepare(1, None)

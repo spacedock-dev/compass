@@ -29,7 +29,7 @@ from compass_runtime import (
     lifecycle,
     observation,
     probe,
-    reading,
+    reading_ledger,
 )
 from compass_runtime import asks as runtime_asks
 from compass_runtime import io as runtime_io
@@ -2440,7 +2440,7 @@ class ClaudeStopSurvivesBookkeepingTest(support.RuntimeTestCase):
         )
         self.assertEqual("idle", row["state"])
         self.assertEqual(t + 1, row["finished_at"])
-        self.assertEqual("turn-stop", reading.end_kind(row))
+        self.assertEqual("turn-stop", reading_ledger.end_kind(row))
         self.assertEqual("parked", resumed, "the two definitions of resumed disagree")
 
     def test_an_away_summary_inside_the_working_window_keeps_the_stop(self) -> None:
@@ -2452,7 +2452,7 @@ class ClaudeStopSurvivesBookkeepingTest(support.RuntimeTestCase):
         )
         self.assertEqual("idle", row["state"])
         self.assertEqual(t + 1, row["finished_at"])
-        self.assertEqual("turn-stop", reading.end_kind(row))
+        self.assertEqual("turn-stop", reading_ledger.end_kind(row))
         self.assertEqual("parked", resumed)
 
     def test_an_assistant_record_after_the_stop_still_retires_it(self) -> None:
@@ -2465,14 +2465,14 @@ class ClaudeStopSurvivesBookkeepingTest(support.RuntimeTestCase):
         }
         row, resumed = self._collect([*self._turn(t), later], mtime=t + 180, stopped=t + 1)
         self.assertIsNone(row["finished_at"], "DRC-4101: a resumed session is not stopped")
-        self.assertNotEqual("turn-stop", reading.end_kind(row))
+        self.assertNotEqual("turn-stop", reading_ledger.end_kind(row))
         self.assertEqual("resumed", resumed, "the two definitions of resumed disagree")
 
     def test_a_subagent_writing_after_the_stop_still_retires_it(self) -> None:
         t = support.SERVER_STARTED - 400
         row, _resumed = self._collect(self._turn(t), mtime=t, stopped=t + 1, subagent_mtime=t + 180)
         self.assertIsNone(row["finished_at"])
-        self.assertNotEqual("turn-stop", reading.end_kind(row))
+        self.assertNotEqual("turn-stop", reading_ledger.end_kind(row))
 
     def test_the_row_publishes_the_activity_the_guard_read(self) -> None:
         t = support.SERVER_STARTED - 400

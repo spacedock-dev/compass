@@ -27,9 +27,10 @@ from compass_runtime import (
     claude_settings,
     live_estimate,
     live_monitor,
-    reading,
     reading_policy,
+    reading_records,
     reading_route,
+    reading_slot,
     supervise,
 )
 
@@ -47,9 +48,9 @@ def facts(*extra: dict[str, Any], sid: str = "one") -> list[dict[str, Any]]:
         {"fact_id": "u1", "type": "user_message", "at": NOW - 90, "reader_words": GOAL},
         {
             "fact_id": "a1",
-            "type": reading.AGENT_MESSAGE_TYPE,
+            "type": reading_records.AGENT_MESSAGE_TYPE,
             "at": NOW - 60,
-            reading.AGENT_WORDS_FIELD: "I changed the tokenizer.",
+            reading_records.AGENT_WORDS_FIELD: "I changed the tokenizer.",
         },
         {
             "fact_id": "c1",
@@ -527,8 +528,8 @@ class SpacingAndTheReadingSlot(Case):
 
     def test_no_check_starts_while_an_analyze_reading_holds_the_slot(self) -> None:
         self.begin()
-        self.assertTrue(reading.claim(self.config, KEY))
-        self.addCleanup(reading.release, self.config, KEY)
+        self.assertTrue(reading_slot.claim(self.config, KEY))
+        self.addCleanup(reading_slot.release, self.config, KEY)
         held = self.tick(NOW)
         self.assertEqual(("refused", "busy"), (held.status, held.reason))
         self.assertEqual([], self.runner.calls)
@@ -537,8 +538,8 @@ class SpacingAndTheReadingSlot(Case):
     def test_the_slot_is_given_back_after_a_check(self) -> None:
         self.begin()
         self.tick(NOW)
-        self.assertTrue(reading.claim(self.config, KEY))
-        reading.release(self.config, KEY)
+        self.assertTrue(reading_slot.claim(self.config, KEY))
+        reading_slot.release(self.config, KEY)
 
     def test_an_analyze_press_cancels_a_tick_that_holds_the_slot_and_takes_it(self) -> None:
         self.begin()
@@ -549,8 +550,8 @@ class SpacingAndTheReadingSlot(Case):
         self.assertTrue(runner.started.wait(timeout=10))
         self.assertTrue(live_monitor.preempt(self.config, KEY, wait_sec=10.0))
         # The press can now take the slot, because the tick has let go of it.
-        self.assertTrue(reading.claim(self.config, KEY))
-        reading.release(self.config, KEY)
+        self.assertTrue(reading_slot.claim(self.config, KEY))
+        reading_slot.release(self.config, KEY)
         thread.join(timeout=10)
         self.assertEqual(("cancelled", "analyze"), (results[0].status, results[0].reason))
         self.assertIsNone(results[0].level)
@@ -560,9 +561,9 @@ class SpacingAndTheReadingSlot(Case):
     def test_preempt_does_nothing_when_no_tick_holds_the_slot(self) -> None:
         self.begin()
         self.assertFalse(live_monitor.preempt(self.config, KEY, wait_sec=0.1))
-        self.assertTrue(reading.claim(self.config, KEY))
+        self.assertTrue(reading_slot.claim(self.config, KEY))
         self.assertFalse(live_monitor.preempt(self.config, KEY, wait_sec=0.1))
-        reading.release(self.config, KEY)
+        reading_slot.release(self.config, KEY)
 
     def test_the_board_runs_one_check_at_a_time(self) -> None:
         self.begin()
@@ -812,8 +813,8 @@ class RefusalsPrecedeEverything(Case):
         )
         self.assertIsNone(live_monitor.published(self.config, KEY))
         # Released, so the next press or tick can take the slot.
-        self.assertTrue(reading.claim(self.config, KEY))
-        reading.release(self.config, KEY)
+        self.assertTrue(reading_slot.claim(self.config, KEY))
+        reading_slot.release(self.config, KEY)
 
 
 class OnlyThisSessionsFactsAreSent(Case):
@@ -917,8 +918,8 @@ class TheLeaseInterface(Case):
         self.assertEqual(("refused", "not-monitored"), (result.status, result.reason))
         self.assertEqual([], self.runner.calls)
         self.assertEqual(0, reading_policy.monitor_status(self.config, now=NOW + 1)["used"])
-        self.assertTrue(reading.claim(self.config, KEY))
-        reading.release(self.config, KEY)
+        self.assertTrue(reading_slot.claim(self.config, KEY))
+        reading_slot.release(self.config, KEY)
 
 
 class AnAnalyzePressIsNeverRefusedBecauseOfATick(Case):
@@ -950,7 +951,7 @@ class AnAnalyzePressIsNeverRefusedBecauseOfATick(Case):
         attempts: list[bool] = []
 
         def start() -> str | None:
-            taken = reading.claim(self.config, KEY)
+            taken = reading_slot.claim(self.config, KEY)
             attempts.append(taken)
             return "job" if taken else None
 
@@ -959,7 +960,7 @@ class AnAnalyzePressIsNeverRefusedBecauseOfATick(Case):
         thread.join(timeout=10)
         self.assertEqual("job", job)
         self.assertEqual([False, True], attempts)
-        reading.release(self.config, KEY)
+        reading_slot.release(self.config, KEY)
 
     def test_with_no_tick_the_start_is_tried_once(self) -> None:
         calls: list[int] = []
@@ -1355,7 +1356,7 @@ class TheMonitorNeverTouchesTheUnaskedLaneOrNotifications(Case):
         thread.start()
         self.assertTrue(runner.started.wait(timeout=10))
         # The lane's `claim` is refused while a tick holds the slot, so a tick can never feed it.
-        self.assertFalse(reading.claim(self.config, KEY))
+        self.assertFalse(reading_slot.claim(self.config, KEY))
         live_monitor.cancel_all(self.config, "model-calls-paused")
         thread.join(timeout=10)
 

@@ -128,7 +128,7 @@ export function resultStatus(
 
 /* The words of the claims row's heading, from the design's form: `What the agent claimed · "<claim>" is not
    shown by the record`. The claim is the title of the agent's message the row cites, the way
-   `reading.claim_title` quotes it into a correction (the first sentence, its closing stop dropped). The tail is
+   `reading_records.claim_title` quotes it into a correction (the first sentence, its closing stop dropped). The tail is
    `claimStatus`'s own ruled wording by the list's numbers, so the two cannot say different things. Null where
    the row cites no message the page holds: there is nothing to quote, and `claimStatus` says what it can. */
 export interface ClaimHeading {
@@ -196,7 +196,7 @@ export function leanSummary(shape: Shape): string {
 }
 
 /* The kinds of check a claim can speak of, and the words of a check's own command that say which kind it is:
-   the page's copy of `reading._LINE_KINDS` and `_CHECK_WORDS`, kept small for the same reason. */
+   the page's copy of `verdict_words._LINE_KINDS` and `_CHECK_WORDS`, kept small for the same reason. */
 type CheckKind = 'test' | 'lint' | 'type' | 'build';
 const CHECK_KINDS: readonly CheckKind[] = ['test', 'lint', 'type', 'build'];
 const CLAIM_WORDS: Readonly<Record<CheckKind, RegExp>> = {
@@ -334,7 +334,7 @@ function fixedFailures(entries: readonly WorkEntry[]): ReadonlySet<WorkEntry> {
 }
 
 /* The failed checks after the words, by the server's rule (`_failed_checks`): one person-message boundary for
-   the answer and the correction, mirroring reading.py, less a red test a later run fixed. The server's list is
+   the answer and the correction, mirroring reading_rules.py, less a red test a later run fixed. The server's list is
    one run per check, so it never holds the fixed one. */
 export function failedChecksAfterPerson(
   entries: readonly WorkEntry[],

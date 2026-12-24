@@ -49,10 +49,15 @@ from compass_runtime import (
     ci_read,
     codex_holds,
     dismissals,
+    goal_verdict,
     levels,
     reading,
     reading_evidence,
+    reading_ledger,
     reading_long_diagnostics,
+    reading_records,
+    reading_wording,
+    recorded_departures,
     records,
     sessions,
 )
@@ -414,7 +419,7 @@ DISCARD_SENTENCES: Final[dict[str, str]] = {
     "already": DISCARD_ALREADY,
     # The reading route's own refusal, so the block on the tab and the route
     # behind its button cannot word one state two ways.
-    "unreadable": reading.WITHHELD[reading.WITHHELD_DISCARDED],
+    "unreadable": reading_wording.WITHHELD[reading_wording.WITHHELD_DISCARDED],
 }
 
 # What one call to a mutator did, as a closed vocabulary rather than a bool
@@ -535,13 +540,13 @@ class OutcomeLine(TypedDict):
     `source_id` is the fact id of the entry an `entry` line came from, never a
     number: the activity list numbers entries afresh, so a stored number would
     point at a different entry later (item 11 of the ruling
-    `reading.MAX_OUTCOME_LINES` cites).
+    `reading_records.MAX_OUTCOME_LINES` cites).
     """
 
     text: str
     source: str
     source_id: NotRequired[str]
-    request: NotRequired[reading.LineRequest]
+    request: NotRequired[reading_ledger.LineRequest]
 
 
 class Revision(TypedDict):
@@ -558,8 +563,8 @@ class Revision(TypedDict):
     goal_source_fact_id: NotRequired[str]
     goal_source_digest: NotRequired[str]
     # Where this revision's evidence window opens, beside the save (item 13 of
-    # the ruling `reading.TURN_STOP_HARNESSES` cites). Absent on a revision an
-    # older build saved, which then opens at `reading.baseline_at`.
+    # the ruling `reading_wording.TURN_STOP_HARNESSES` cites). Absent on a revision an
+    # older build saved, which then opens at `reading_records.baseline_at`.
     window_start: NotRequired[float]
     # When a typed goal's current words were saved, carried unchanged by a
     # save that leaves them alone: a lines-only save and an added direction
@@ -605,8 +610,8 @@ class Settlement(TypedDict):
 class PriorDeparture(TypedDict):
     """A departure an earlier reading found on one line that the reading after it did not.
 
-    Beside the reading and never inside it, so `reading.ASSESSMENT_KEYS` is unchanged and an older
-    build reading the file keeps the reading and drops this. `read_at` and `revision_read` are
+    Beside the reading and never inside it, so `reading_records.ASSESSMENT_KEYS` is unchanged and an
+    older build reading the file keeps the reading and drops this. `read_at` and `revision_read` are
     the earlier reading's; the page names it by that time. Kept, dropped and bounded by the
     amendment of
     [2026-10-30](docs/design-reading-a-session.md#amended-2026-10-30-owner-an-earlier-departure-stays-listed).
@@ -615,7 +620,7 @@ class PriorDeparture(TypedDict):
     key: str
     read_at: float
     revision_read: int
-    criterion: reading.Criterion
+    criterion: reading_records.Criterion
 
 
 PRIOR_DEPARTURE_KEYS = ("key", "read_at", "revision_read", "criterion")
@@ -630,21 +635,21 @@ class CheckAttempt(TypedDict):
 # Preflight refusals also have withheld tokens, but cannot describe a charged failure.
 _CHARGED_FAILURES = frozenset(
     (
-        *reading.CLAUDE_FAILURES.values(),
-        reading.WITHHELD_MODEL_FAILED,
-        reading.WITHHELD_CLAUDE_FAILED,
-        reading.WITHHELD_CODEX_FAILED,
-        reading.WITHHELD_CONTEXT_LIMIT,
-        reading.WITHHELD_CONTEXT_LIMIT_SIZED,
-        reading.WITHHELD_CONTEXT_CHANGED,
-        reading.WITHHELD_INTERRUPTED,
-        reading.WITHHELD_UNSTOPPED,
-        reading.WITHHELD_OVERSIZED,
-        reading.WITHHELD_LONG_INTERRUPTED,
-        reading.WITHHELD_LONG_INCOMPLETE,
-        reading.WITHHELD_LONG_CONTEXT_CHANGED,
-        reading.WITHHELD_LONG_SETTINGS_REFUSED,
-        reading.WITHHELD_LONG_FAULT,
+        *reading_wording.CLAUDE_FAILURES.values(),
+        reading_wording.WITHHELD_MODEL_FAILED,
+        reading_wording.WITHHELD_CLAUDE_FAILED,
+        reading_wording.WITHHELD_CODEX_FAILED,
+        reading_wording.WITHHELD_CONTEXT_LIMIT,
+        reading_wording.WITHHELD_CONTEXT_LIMIT_SIZED,
+        reading_wording.WITHHELD_CONTEXT_CHANGED,
+        reading_wording.WITHHELD_INTERRUPTED,
+        reading_wording.WITHHELD_UNSTOPPED,
+        reading_wording.WITHHELD_OVERSIZED,
+        reading_wording.WITHHELD_LONG_INTERRUPTED,
+        reading_wording.WITHHELD_LONG_INCOMPLETE,
+        reading_wording.WITHHELD_LONG_CONTEXT_CHANGED,
+        reading_wording.WITHHELD_LONG_SETTINGS_REFUSED,
+        reading_wording.WITHHELD_LONG_FAULT,
     )
 )
 
@@ -664,7 +669,7 @@ def _check_attempts(value: Any) -> list[CheckAttempt]:
             {"at", "outcome", "reason"},
         ):
             continue
-        at = reading.valid_prompt_time(item["at"])
+        at = reading_records.valid_prompt_time(item["at"])
         if at is None or item["outcome"] not in _CHECK_OUTCOMES:
             continue
         attempt: CheckAttempt = {"at": at, "outcome": item["outcome"]}
@@ -711,7 +716,7 @@ class Annotation(TypedDict):
     # write had landed) counts once. Ids only, bounded by `RECORDED_JOBS_CAP`.
     jobs: NotRequired[list[str]]
     settled: NotRequired[Settlement]
-    assessment: NotRequired[reading.Assessment]
+    assessment: NotRequired[reading_records.Assessment]
     reading_completed_at: NotRequired[float]
     reading_generation: NotRequired[str]
     # Latest kept outcome, which can be a refusal beside an older assessment.
@@ -1043,7 +1048,7 @@ def _line(value: Any, cap: int) -> OutcomeLine | None:
         if not fact:
             return None
         line["source_id"] = fact
-        request = reading.valid_line_request(value.get("request"), line["text"])
+        request = reading_ledger.valid_line_request(value.get("request"), line["text"])
         if request is not None:
             line["request"] = request
     return line
@@ -1064,7 +1069,7 @@ def _lines(
         output = value.get("output")
         text = redaction_rows.safe_text(output, cap) if isinstance(output, str) else ""
         return ({"text": text, "source": LINE_TYPED},) if text.strip() else ()
-    if not isinstance(raw, list) or len(raw) > reading.MAX_OUTCOME_LINES:
+    if not isinstance(raw, list) or len(raw) > reading_records.MAX_OUTCOME_LINES:
         return None
     parsed = [_line(item, cap) for item in raw]
     if any(line is None for line in parsed):
@@ -1122,7 +1127,9 @@ def _revision(value: Any, cap: int, goal_cap: int | None = None) -> Revision | N
     }
 
 
-def _criterion(value: Any, cap: int, clause_cap: int | None = None) -> reading.Criterion | None:
+def _criterion(
+    value: Any, cap: int, clause_cap: int | None = None
+) -> reading_records.Criterion | None:
     """One untrusted criterion of a stored reading, or nothing.
 
     `result` absent and `result` present are both legal and they mean
@@ -1136,33 +1143,33 @@ def _criterion(value: Any, cap: int, clause_cap: int | None = None) -> reading.C
     one of its own sentences and a token invented by a rewrite of the file
     would otherwise render as the board's own words.
 
-    `lean` absent is a row with no lean. Present, it must be one of `reading.LEAN_TOKENS` beside
-    a `not verifiable` result standing as the model gave it and citing at least one entry, or the
-    reading is refused whole: a lean anywhere else would read as a verdict the producer never kept
-    (owner rulings, 2026-12-01 and 2026-12-02):
+    `lean` absent is a row with no lean. Present, it must be one of `reading_records.LEAN_TOKENS`
+    beside a `not verifiable` result standing as the model gave it and citing at least one entry, or
+    the reading is refused whole: a lean anywhere else would read as a verdict the producer never
+    kept (owner rulings, 2026-12-01 and 2026-12-02):
     docs/design-reading-a-session.md#owner-ruling-2026-12-01-a-tentative-lean-beside-cant-tell
     `_criteria` refuses one on any row but the goal or an outcome line.
     """
-    if not isinstance(value, dict) or set(value) - set(reading.CRITERION_KEYS):
+    if not isinstance(value, dict) or set(value) - set(reading_records.CRITERION_KEYS):
         return None
     result = value.get("result")
-    if result is not None and result not in reading.RESULTS:
+    if result is not None and result not in reading_wording.RESULTS:
         return None
     cites = value.get("cites")
     if not isinstance(cites, (list, tuple)) or not all(isinstance(c, str) for c in cites):
         return None
-    why = value.get("why", reading.WHY_STANDS)
-    if not isinstance(why, str) or why not in reading.WHY_TOKENS:
+    why = value.get("why", reading_wording.WHY_STANDS)
+    if not isinstance(why, str) or why not in reading_wording.WHY_TOKENS:
         return None
     lean = value.get("lean")
     if "lean" in value and (
-        lean not in reading.LEAN_TOKENS
-        or result != reading.RESULT_UNVERIFIABLE
-        or why != reading.WHY_STANDS
+        lean not in reading_records.LEAN_TOKENS
+        or result != reading_wording.RESULT_UNVERIFIABLE
+        or why != reading_wording.WHY_STANDS
         or not cites
     ):
         return None
-    criterion: reading.Criterion = {
+    criterion: reading_records.Criterion = {
         "cites": tuple(redaction_rows.safe_text(c, KEY_CAP_CHARS) for c in cites),
         # One over the cap: the producer marks a cut detail by appending "…" to `cap` characters,
         # and loading at `cap` dropped that mark, so a cut sentence reloaded as a whole one.
@@ -1174,7 +1181,7 @@ def _criterion(value: Any, cap: int, clause_cap: int | None = None) -> reading.C
     }
     if result is not None:
         criterion["result"] = result
-    if isinstance(lean, str) and lean in reading.LEAN_TOKENS:
+    if isinstance(lean, str) and lean in reading_records.LEAN_TOKENS:
         criterion["lean"] = lean
     return criterion
 
@@ -1183,7 +1190,7 @@ class _VerdictKey(TypedDict, total=False):
     """Optional fields of a stored reading outside its provenance."""
 
     snapshot_through: float
-    goal_verdict: reading.GoalVerdictCheck
+    goal_verdict: reading_records.GoalVerdictCheck
     ci: dict[str, Any]
 
 
@@ -1193,17 +1200,17 @@ def _verdict_extras_whole(value: dict[str, Any]) -> bool:
     The file and the moment a removal dispute names come together, and only with a removal token.
     The count of quoted spans comes alone, and only with its own token, which never lacks it.
     """
-    extra = set(value) - set(reading.GOAL_VERDICT_KEYS)
-    removal = extra & set(reading.GOAL_VERDICT_REMOVAL_KEYS)
-    quoted = extra & set(reading.GOAL_VERDICT_QUOTED_KEYS)
-    if set(reading.GOAL_VERDICT_KEYS) - set(value) or extra - removal - quoted:
+    extra = set(value) - set(goal_verdict.GOAL_VERDICT_KEYS)
+    removal = extra & set(goal_verdict.GOAL_VERDICT_REMOVAL_KEYS)
+    quoted = extra & set(goal_verdict.GOAL_VERDICT_QUOTED_KEYS)
+    if set(goal_verdict.GOAL_VERDICT_KEYS) - set(value) or extra - removal - quoted:
         return False
     if removal and quoted:
         return False
     if removal:
         return (
-            removal == set(reading.GOAL_VERDICT_REMOVAL_KEYS)
-            and value["why"] in reading.GOAL_VERDICT_REMOVAL_WHYS
+            removal == set(goal_verdict.GOAL_VERDICT_REMOVAL_KEYS)
+            and value["why"] in goal_verdict.GOAL_VERDICT_REMOVAL_WHYS
             and isinstance(value["path"], str)
             and bool(value["path"].strip())
             and not isinstance(value["changed_at"], bool)
@@ -1212,25 +1219,25 @@ def _verdict_extras_whole(value: dict[str, Any]) -> bool:
         )
     if quoted:
         return (
-            value["why"] == reading.GOAL_VERDICT_QUOTED
+            value["why"] == goal_verdict.GOAL_VERDICT_QUOTED
             and type(value["quoted"]) is int
-            and 0 < value["quoted"] <= reading.MAX_QUOTED_SPANS
+            and 0 < value["quoted"] <= goal_verdict.MAX_QUOTED_SPANS
         )
-    return bool(value["why"] != reading.GOAL_VERDICT_QUOTED)
+    return bool(value["why"] != goal_verdict.GOAL_VERDICT_QUOTED)
 
 
-def _goal_verdict(value: Any) -> reading.GoalVerdictCheck | None:
+def _goal_verdict(value: Any) -> reading_records.GoalVerdictCheck | None:
     """One stored test of the harness's goal verdict, or nothing.
 
     Closed tokens only, as a criterion's `why` is: the page maps a token to its own sentence. The
-    pair has to be one the producer emits (`reading.GOAL_VERDICT_PAIRS`) with the cites it always
-    gives, so a sidecar rewritten to say something else is dropped and the reading renders without
-    a verdict, which the card already says is unchecked, rather than speaking for Compass.
+    pair has to be one the producer emits (`goal_verdict.GOAL_VERDICT_PAIRS`) with the cites it
+    always gives, so a sidecar rewritten to say something else is dropped and the reading renders
+    without a verdict, which the card already says is unchecked, rather than speaking for Compass.
     """
     if not isinstance(value, dict):
         return None
-    removal = set(value) & set(reading.GOAL_VERDICT_REMOVAL_KEYS)
-    quoted = set(value) & set(reading.GOAL_VERDICT_QUOTED_KEYS)
+    removal = set(value) & set(goal_verdict.GOAL_VERDICT_REMOVAL_KEYS)
+    quoted = set(value) & set(goal_verdict.GOAL_VERDICT_QUOTED_KEYS)
     if not _verdict_extras_whole(value):
         return None
     at, cites = value["at"], value["cites"]
@@ -1239,23 +1246,25 @@ def _goal_verdict(value: Any) -> reading.GoalVerdictCheck | None:
         or isinstance(at, bool)
         or not isinstance(at, (int, float))
         or at <= 0
-        or value["why"] not in reading.GOAL_VERDICT_PAIRS
+        or value["why"] not in goal_verdict.GOAL_VERDICT_PAIRS
         or not isinstance(cites, (list, tuple))
-        or len(cites) > reading.MAX_RECORDED_CITES
+        or len(cites) > recorded_departures.MAX_RECORDED_CITES
         or not all(isinstance(cite, str) for cite in cites)
     ):
         return None
-    check, cited = reading.GOAL_VERDICT_PAIRS[value["why"]]
+    check, cited = goal_verdict.GOAL_VERDICT_PAIRS[value["why"]]
     if value["check"] != check or cited != bool(cites):
         return None
-    checked: reading.GoalVerdictCheck = {
+    checked: reading_records.GoalVerdictCheck = {
         "at": float(at),
         "check": value["check"],
         "why": value["why"],
         "cites": tuple(redaction_rows.safe_text(cite, KEY_CAP_CHARS) for cite in cites),
     }
     if removal:
-        checked["path"] = redaction_rows.safe_text(value["path"], reading.VERDICT_PATH_CAP_CHARS)
+        checked["path"] = redaction_rows.safe_text(
+            value["path"], goal_verdict.VERDICT_PATH_CAP_CHARS
+        )
         checked["changed_at"] = float(value["changed_at"])
     if quoted:
         checked["quoted"] = value["quoted"]
@@ -1264,7 +1273,7 @@ def _goal_verdict(value: Any) -> reading.GoalVerdictCheck | None:
 
 def _assessment(
     value: Any, cap: int, goal_cap: int | None = None, line_cap: int | None = None
-) -> reading.Assessment | None:
+) -> reading_records.Assessment | None:
     """One untrusted reading, or nothing at all.
 
     Dropped WHOLE on any failure, except that a malformed `goal_verdict` is
@@ -1278,7 +1287,7 @@ def _assessment(
     reason: any local process can rewrite this file, and a dict arriving here
     would publish its repr exactly as one arriving over the endpoint would.
     """
-    if not isinstance(value, dict) or set(value) - set(reading.ASSESSMENT_KEYS):
+    if not isinstance(value, dict) or set(value) - set(reading_records.ASSESSMENT_KEYS):
         return None
     revision = value.get("revision_read")
     scope = value.get("scope")
@@ -1286,18 +1295,21 @@ def _assessment(
         isinstance(revision, bool)
         or not isinstance(revision, int)
         or revision < 1
-        or scope not in reading.SCOPE_TEXT
+        or scope not in reading_wording.SCOPE_TEXT
     ):
         return None
     criteria = _criteria(value.get("criteria"), cap, goal_cap, line_cap)
-    coverage = reading.validate_coverage(value["coverage"]) if "coverage" in value else None
+    coverage = reading_records.validate_coverage(value["coverage"]) if "coverage" in value else None
     verdict = _goal_verdict(value["goal_verdict"]) if "goal_verdict" in value else None
     ci = ci_read.validate(value["ci"]) if "ci" in value else None
     if (
         criteria is None
         or ("ci" in value and ci is None)
         or (value.get("coverage") is not None and coverage is None)
-        or any(not reading.result_in_scope(row.get("result"), scope) for row in criteria.values())
+        or any(
+            not reading_records.result_in_scope(row.get("result"), scope)
+            for row in criteria.values()
+        )
     ):
         return None
     ended = value.get("ended_at_read")
@@ -1326,19 +1338,21 @@ def _assessment(
         and snapshot > records.norm_epoch(value.get("evidence_through"))
     ):
         extra["snapshot_through"] = snapshot
-    assessment: reading.Assessment = {
+    assessment: reading_records.Assessment = {
         **provenance,
         "revision_read": revision,
         "read_at": records.norm_epoch(value.get("read_at")) or None,
         "stamp": redaction_rows.safe_text(value.get("stamp"), cap),
-        "cutoff": redaction_rows.safe_text(value.get("cutoff"), max(cap, reading.CUTOFF_CAP_CHARS)),
+        "cutoff": redaction_rows.safe_text(
+            value.get("cutoff"), max(cap, reading_records.CUTOFF_CAP_CHARS)
+        ),
         "scope": scope,
         # The stored sentence only when it is one this scope may carry, so a
         # tampered sidecar cannot put words of its own here.
         "scope_text": (
             value["scope_text"]
-            if value.get("scope_text") in reading.scope_texts(scope)
-            else reading.SCOPE_TEXT[scope]
+            if value.get("scope_text") in reading_wording.scope_texts(scope)
+            else reading_wording.SCOPE_TEXT[scope]
         ),
         "ended_at_read": records.norm_epoch(ended) or None,
         # `.get`, so a reading stored before this field reads back as None and
@@ -1346,7 +1360,7 @@ def _assessment(
         "revision_read_at": records.norm_epoch(value.get("revision_read_at")) or None,
         "window_start": window,
         # `.get`, for the reason above: a reading stored before item 6 of the
-        # ruling `reading.MAX_OUTCOME_LINES` cites reads back as None, which
+        # ruling `reading_records.MAX_OUTCOME_LINES` cites reads back as None, which
         # says how far it read is unknown rather than claiming a time.
         "evidence_through": records.norm_epoch(value.get("evidence_through")) or None,
         "coverage": coverage,
@@ -1357,18 +1371,18 @@ def _assessment(
 
 
 def _goal_unclear_elsewhere(
-    parsed: Mapping[str, reading.Criterion], claims: reading.Criterion | None
+    parsed: Mapping[str, reading_records.Criterion], claims: reading_records.Criterion | None
 ) -> bool:
     """Whether `goal_unclear` sits anywhere but the Goal, as `unsupported` sits only on claims."""
-    rows = [row for name, row in parsed.items() if name != reading.CONSTRAINT_GOAL]
+    rows = [row for name, row in parsed.items() if name != reading_records.CONSTRAINT_GOAL]
     if claims is not None:
         rows.append(claims)
-    return any(row.get("result") == reading.RESULT_GOAL_UNCLEAR for row in rows)
+    return any(row.get("result") == reading_wording.RESULT_GOAL_UNCLEAR for row in rows)
 
 
 def _criteria(
     value: Any, cap: int, goal_cap: int | None = None, line_cap: int | None = None
-) -> dict[str, reading.Criterion] | None:
+) -> dict[str, reading_records.Criterion] | None:
     """A reading's criteria, keyed goal, each line in order, then any claims, or nothing.
 
     The keys are the goal and `line_1` to `line_N` with no gap, N at most six:
@@ -1381,53 +1395,60 @@ def _criteria(
     """
     if not isinstance(value, dict):
         return None
-    parsed: dict[str, reading.Criterion] = {}
+    parsed: dict[str, reading_records.Criterion] = {}
     for name, raw in value.items():
         criterion = _criterion(
             raw,
             cap,
             goal_cap
-            if name == reading.CONSTRAINT_GOAL
+            if name == reading_records.CONSTRAINT_GOAL
             else line_cap
-            if reading.is_outcome_line(str(name)) or name == reading.CONSTRAINT_OUTPUT
+            if reading_records.is_outcome_line(str(name))
+            or name == reading_records.CONSTRAINT_OUTPUT
             else None,
         )
         # A lean on the claims row or the legacy `output` (which reads back as `line_1`) is one the
-        # producer never kept (`reading._lean_kept`).
+        # producer never kept (`reading_verdict._lean_kept`).
         if criterion is None or (
             "lean" in criterion
-            and name != reading.CONSTRAINT_GOAL
-            and (name == reading.CONSTRAINT_OUTPUT or not reading.is_outcome_line(str(name)))
+            and name != reading_records.CONSTRAINT_GOAL
+            and (
+                name == reading_records.CONSTRAINT_OUTPUT
+                or not reading_records.is_outcome_line(str(name))
+            )
         ):
             return None
         parsed[str(name)] = criterion
     # The claims question is optional and comes last; `unsupported` is its
     # result alone, so a Goal or a line carrying it is refused whole
     # (owner, 2026-10-04).
-    claims = parsed.pop(reading.CONSTRAINT_CLAIMS, None)
-    if claims is not None and claims.get("result") == reading.RESULT_NOT_REACHED:
+    claims = parsed.pop(reading_records.CONSTRAINT_CLAIMS, None)
+    if claims is not None and claims.get("result") == reading_wording.RESULT_NOT_REACHED:
         return None
     if any(
-        row.get("result") == reading.RESULT_UNSUPPORTED for row in parsed.values()
+        row.get("result") == reading_wording.RESULT_UNSUPPORTED for row in parsed.values()
     ) or _goal_unclear_elsewhere(parsed, claims):
         return None
-    if set(parsed) == {reading.CONSTRAINT_GOAL, reading.CONSTRAINT_OUTPUT}:
-        output = parsed.pop(reading.CONSTRAINT_OUTPUT)
-        verdict = output.get("result") in (reading.RESULT_DEPARTURE, reading.RESULT_CONSISTENT)
+    if set(parsed) == {reading_records.CONSTRAINT_GOAL, reading_records.CONSTRAINT_OUTPUT}:
+        output = parsed.pop(reading_records.CONSTRAINT_OUTPUT)
+        verdict = output.get("result") in (
+            reading_wording.RESULT_DEPARTURE,
+            reading_wording.RESULT_CONSISTENT,
+        )
         if output["clause"].strip() or output["cites"] or verdict:
-            parsed[reading.outcome_line(1)] = output
-    names = reading.constraints_for(["line"] * (len(parsed) - 1))
-    if len(parsed) - 1 > reading.MAX_OUTCOME_LINES or set(parsed) != set(names):
+            parsed[reading_records.outcome_line(1)] = output
+    names = reading_records.constraints_for(["line"] * (len(parsed) - 1))
+    if len(parsed) - 1 > reading_records.MAX_OUTCOME_LINES or set(parsed) != set(names):
         return None
     ordered = {name: parsed[name] for name in names}
     if claims is not None:
-        ordered[reading.CONSTRAINT_CLAIMS] = claims
+        ordered[reading_records.CONSTRAINT_CLAIMS] = claims
     return ordered
 
 
 _PRIOR_ORDER = (
-    reading.CONSTRAINT_GOAL,
-    *(reading.outcome_line(k) for k in range(1, reading.MAX_OUTCOME_LINES + 1)),
+    reading_records.CONSTRAINT_GOAL,
+    *(reading_records.outcome_line(k) for k in range(1, reading_records.MAX_OUTCOME_LINES + 1)),
 )
 
 
@@ -1435,7 +1456,7 @@ def _words_by_key(revision: Revision | None) -> dict[str, str]:
     """The reader's words in this revision under each Goal and line key, stripped."""
     if revision is None:
         return {}
-    words = {reading.CONSTRAINT_GOAL: revision["goal"].strip()}
+    words = {reading_records.CONSTRAINT_GOAL: revision["goal"].strip()}
     for key, line in zip(_PRIOR_ORDER[1:], revision["lines"], strict=False):
         words[key] = line["text"].strip()
     return words
@@ -1468,7 +1489,7 @@ def _prior_departures(
             and words.get(item["key"]) == item["criterion"]["clause"].strip()
         ):
             placed[item["key"]] = item
-        elif item["key"] != reading.CONSTRAINT_GOAL:
+        elif item["key"] != reading_records.CONSTRAINT_GOAL:
             moved.append(item)
     for item in moved:
         clause = item["criterion"]["clause"].strip()
@@ -1510,9 +1531,9 @@ def _prior_departure(
     ):
         return None
     criterion = _criterion(
-        value["criterion"], cap, goal_cap if key == reading.CONSTRAINT_GOAL else line_cap
+        value["criterion"], cap, goal_cap if key == reading_records.CONSTRAINT_GOAL else line_cap
     )
-    if criterion is None or criterion.get("result") != reading.RESULT_DEPARTURE:
+    if criterion is None or criterion.get("result") != reading_wording.RESULT_DEPARTURE:
         return None
     return {
         "key": key,
@@ -1522,14 +1543,14 @@ def _prior_departure(
     }
 
 
-def _departs(rows: Mapping[str, reading.Criterion], key: str) -> bool:
+def _departs(rows: Mapping[str, reading_records.Criterion], key: str) -> bool:
     row = rows.get(key)
-    return row is not None and row.get("result") == reading.RESULT_DEPARTURE
+    return row is not None and row.get("result") == reading_wording.RESULT_DEPARTURE
 
 
 def _departures_cleared(
     existing: Annotation,
-    assessment: reading.Assessment,
+    assessment: reading_records.Assessment,
     revision: Revision,
     on_a_check: Collection[str] = frozenset(),
 ) -> tuple[PriorDeparture, ...]:
@@ -1574,7 +1595,7 @@ def _reviewed(value: Any, through: float) -> bool:
             or not key
             or key != redaction_rows.safe_text(key, 160).strip()
             or key in seen
-            or reading.valid_prompt_time(at) is None
+            or reading_records.valid_prompt_time(at) is None
             or at > through
         ):
             return False
@@ -1610,7 +1631,7 @@ def _settlement(value: Any) -> Settlement | None:
             return None
         result["facts"] = value["facts"]
         if "before" in value:
-            before = reading.valid_prompt_time(value["before"])
+            before = reading_records.valid_prompt_time(value["before"])
             if not before or before > through:
                 return None
             result["before"] = before
@@ -1626,7 +1647,7 @@ def _discard_record(value: dict[str, Any], harness: str, sid: str) -> Annotation
     process to hang a reading off a discard record reads back as a discard
     record with no reading.
     """
-    at = reading.valid_prompt_time(value.get("discarded"))
+    at = reading_records.valid_prompt_time(value.get("discarded"))
     if at is None:
         return None
     entry: Annotation = {"harness": harness, "sid": sid, "revisions": (), "discarded": at}
@@ -1713,7 +1734,7 @@ def _entry(
 
 def _read_assessment_metadata(entry: Annotation, value: dict[str, Any]) -> None:
     if "assessment" in entry:
-        completed = reading.valid_prompt_time(value.get("reading_completed_at"))
+        completed = reading_records.valid_prompt_time(value.get("reading_completed_at"))
         if completed is not None:
             entry["reading_completed_at"] = completed
             generation = value.get("reading_generation")
@@ -1740,7 +1761,7 @@ def _drop_unbound_request_ages(revisions: list[Revision], harness: str, sid: str
     for revision in revisions:
         for line in revision["lines"]:
             if (
-                reading.valid_line_request(
+                reading_ledger.valid_line_request(
                     line.get("request"),
                     line["text"],
                     session=(harness, sid),
@@ -1802,11 +1823,11 @@ def _withheld(value: Any) -> str:
     """A stored reason for no reading, in today's words, or nothing.
 
     A sentence this build no longer writes is mapped through
-    `reading.LEGACY_WITHHELD` rather than dropped, for that table's reason.
+    `reading_wording.LEGACY_WITHHELD` rather than dropped, for that table's reason.
     """
-    if isinstance(value, str) and value in reading.LEGACY_WITHHELD:
-        return reading.WITHHELD[reading.LEGACY_WITHHELD[value]]
-    return value if isinstance(value, str) and value in reading.WITHHELD.values() else ""
+    if isinstance(value, str) and value in reading_wording.LEGACY_WITHHELD:
+        return reading_wording.WITHHELD[reading_wording.LEGACY_WITHHELD[value]]
+    return value if isinstance(value, str) and value in reading_wording.WITHHELD.values() else ""
 
 
 def _published_withheld(entry: Annotation | None) -> str:
@@ -1840,15 +1861,15 @@ def _published_withheld(entry: Annotation | None) -> str:
 # reason separately so clients can render a long outcome, and choose the one plain next step
 # for a withheld check, without interpreting display copy. Every sentence is one token's
 # alone (a test holds it), so the inverse is exact.
-_WITHHELD_REASON = {sentence: reason for reason, sentence in reading.WITHHELD.items()}
+_WITHHELD_REASON = {sentence: reason for reason, sentence in reading_wording.WITHHELD.items()}
 _ENDED_BY_COMPASS = frozenset(
     {
-        reading.WITHHELD_CANCELLED,
-        reading.WITHHELD_CANCELLED_UNSENT,
-        reading.WITHHELD_INTERRUPTED,
-        reading.WITHHELD_STOPPING,
-        reading.WITHHELD_UNSTOPPED,
-        reading.WITHHELD_OVERSIZED,
+        reading_wording.WITHHELD_CANCELLED,
+        reading_wording.WITHHELD_CANCELLED_UNSENT,
+        reading_wording.WITHHELD_INTERRUPTED,
+        reading_wording.WITHHELD_STOPPING,
+        reading_wording.WITHHELD_UNSTOPPED,
+        reading_wording.WITHHELD_OVERSIZED,
     }
 )
 
@@ -3050,7 +3071,7 @@ def has_typed_words(entry: Annotation | None) -> bool:
     latest: Revision | None = entry["revisions"][-1] if entry and entry["revisions"] else None
     if latest is None:
         return False
-    return bool(str(latest.get("goal") or "").strip() or reading.outcome_lines(latest))
+    return bool(str(latest.get("goal") or "").strip() or reading_records.outcome_lines(latest))
 
 
 def has_typed_goal(entry: Annotation | None) -> bool:
@@ -3059,7 +3080,7 @@ def has_typed_goal(entry: Annotation | None) -> bool:
     The lane's own candidate test (`unasked.Lane.consider`), for the sentence
     that says what the lane checked: counting outcome lines here claimed a
     check of words it never reads (item 12 of the ruling
-    `reading.MAX_OUTCOME_LINES` cites).
+    `reading_records.MAX_OUTCOME_LINES` cites).
     """
     latest: Revision | None = entry["revisions"][-1] if entry and entry["revisions"] else None
     return bool(latest and str(latest.get("goal") or "").strip())
@@ -3160,7 +3181,7 @@ def published(
         ),
         # Where the evidence opens for these words, as the producer reads it:
         # the page labels the last turn by it and the live estimate reads from it.
-        "window_start": (reading.window_start(latest) or None) if latest else None,
+        "window_start": (reading_records.window_start(latest) or None) if latest else None,
         "binding_why": binding_why,
         "reading_refused": bool(entry.get("refused")) if entry else False,
         # Times and identities only. This stays outside DEC-15b's
@@ -3232,7 +3253,7 @@ def _published_lines(lines: tuple[OutcomeLine, ...]) -> dict[str, Any]:
     reach inside a list. An empty slot is `""` and `None`, never absent.
     """
     fields: dict[str, Any] = {}
-    for k in range(1, reading.MAX_OUTCOME_LINES + 1):
+    for k in range(1, reading_records.MAX_OUTCOME_LINES + 1):
         line = lines[k - 1] if k <= len(lines) else None
         fields[f"line_{k}"] = line["text"] if line else ""
         fields[f"line_{k}_source"] = line["source"] if line else None
@@ -3541,7 +3562,7 @@ def capture_long_target(
 
 
 def _long_target_matches(
-    value: Any, entry: Annotation, assessment: reading.Assessment | None
+    value: Any, entry: Annotation, assessment: reading_records.Assessment | None
 ) -> bool:
     return (
         isinstance(value, LongTarget)
@@ -3580,7 +3601,7 @@ def record_reading(  # noqa: PLR0913 (independent outcome fields at the shared w
     harness: Any,
     sid: Any,
     *,
-    assessment: reading.Assessment,
+    assessment: reading_records.Assessment,
     completed_at: float | None = None,
     check_level: str = levels.NOT_ENOUGH,
     diagnostic_sink: Callable[[str], None] = print,
@@ -3602,7 +3623,7 @@ def record_reading(  # noqa: PLR0913 (independent outcome fields at the shared w
     so the sentence saying why one did not is no longer true.
 
     `on_a_check` names the lines this reading answers on a check that passed
-    (`reading.lines_on_a_check`), which the store cannot tell from the fact ids
+    (`reading_rules.lines_on_a_check`), which the store cannot tell from the fact ids
     it keeps; an earlier departure on one of them goes for good.
 
     Supplying `long_target` opts into incarnation/revision validation under
@@ -3694,7 +3715,7 @@ def record_withheld(  # noqa: PLR0913 (independent outcome fields at the shared 
     smaller size follows `analyze_diagnostics.prompt_sizing_after` under the lock. Without it
     (a recovered marker, a long job) the stored size is kept as it is.
     """
-    if reason not in reading.WITHHELD:
+    if reason not in reading_wording.WITHHELD:
         return OUTCOME_REFUSED
     return _record(
         config,
@@ -3703,7 +3724,7 @@ def record_withheld(  # noqa: PLR0913 (independent outcome fields at the shared 
         sid,
         assessment=None,
         completed_at=completed_at,
-        withheld=reading.WITHHELD[reason],
+        withheld=reading_wording.WITHHELD[reason],
         spent=spent,
         charge_unknown=charge_unknown,
         diagnostic_sink=diagnostic_sink,
@@ -3730,7 +3751,7 @@ def _recorded_job(
 def _with_reading(
     updated: Annotation,
     existing: Annotation,
-    assessment: reading.Assessment,
+    assessment: reading_records.Assessment,
     on_a_check: Collection[str],
     evidence: reading_evidence.Record | None = None,
     completed_at: float | None = None,
@@ -3758,7 +3779,7 @@ def _with_reading(
             return False
     updated["assessment"] = assessment
     if existing["harness"] == "codex":
-        completion = reading.valid_prompt_time(
+        completion = reading_records.valid_prompt_time(
             assessment.get("read_at") if completed_at is None else completed_at
         )
         if completion is not None:
@@ -3785,11 +3806,11 @@ def _long_publish_allowed(guard: Callable[[Annotation], bool] | None, existing: 
 
 def _check_outcome(reason: str | None, level: str, *, stored: bool) -> str:
     if not stored or reason in (
-        reading.WITHHELD_CANCELLED,
-        reading.WITHHELD_DISCARDED,
-        reading.WITHHELD_UNSTORED,
-        reading.WITHHELD_LONG_INTENT_CHANGED,
-        reading.WITHHELD_LONG_PERMISSION_CHANGED,
+        reading_wording.WITHHELD_CANCELLED,
+        reading_wording.WITHHELD_DISCARDED,
+        reading_wording.WITHHELD_UNSTORED,
+        reading_wording.WITHHELD_LONG_INTENT_CHANGED,
+        reading_wording.WITHHELD_LONG_PERMISSION_CHANGED,
     ):
         return "discarded"
     if reason:
@@ -3814,7 +3835,7 @@ def _record(  # noqa: C901, PLR0913 (the shared publication guards and the two c
     harness: Any,
     sid: Any,
     *,
-    assessment: reading.Assessment | None,
+    assessment: reading_records.Assessment | None,
     completed_at: float | None = None,
     check_level: str = levels.NOT_ENOUGH,
     withheld: str,
@@ -3913,7 +3934,7 @@ def _record(  # noqa: C901, PLR0913 (the shared publication guards and the two c
             updated["prompt_sizing"] = analyze_diagnostics.prompt_sizing_after(
                 existing.get("prompt_sizing"),
                 None
-                if ended_by_compass and reason != reading.WITHHELD_CANCELLED
+                if ended_by_compass and reason != reading_wording.WITHHELD_CANCELLED
                 else checked_diagnostic,
                 *prompt_setting,
             )
@@ -3946,7 +3967,7 @@ def _record(  # noqa: C901, PLR0913 (the shared publication guards and the two c
         if spent:
             updated["readings"] = existing.get("readings", 0) + 1
             attempt: CheckAttempt = {
-                "at": reading.valid_prompt_time(completed_at) or written,
+                "at": reading_records.valid_prompt_time(completed_at) or written,
                 "outcome": outcome,
             }
             _append_check(existing, updated, attempt, reason)
@@ -3986,7 +4007,7 @@ def _group_record(
         return discarded
     entry: Annotation = discarded or {"harness": harness, "sid": sid, "revisions": ()}
     entry["group"] = group
-    if at := reading.valid_prompt_time(value.get("written")):
+    if at := reading_records.valid_prompt_time(value.get("written")):
         entry["written"] = at
     return entry
 
@@ -4110,7 +4131,7 @@ def annotate(  # noqa: PLR0913
     share text; the store checks the text, so it can only keep a source,
     never claim one.
 
-    `window_start` is the server's `reading.typed_window_start` for this save,
+    `window_start` is the server's `reading_records.typed_window_start` for this save,
     computed from the session's record at `now`; None, or anything that is not
     a moment at or before the save, opens the window at the save. It opens a
     window only for a first save, or when `read_from_now` asks for one: a later
@@ -4234,9 +4255,11 @@ def _typed_lines(
                 )
             return None
         texts.append(text)
-    if len(texts) > reading.MAX_OUTCOME_LINES:
+    if len(texts) > reading_records.MAX_OUTCOME_LINES:
         if reason is not None:
-            reason.update(code="too_many_lines", count=len(texts), max=reading.MAX_OUTCOME_LINES)
+            reason.update(
+                code="too_many_lines", count=len(texts), max=reading_records.MAX_OUTCOME_LINES
+            )
         return None
     return texts
 
@@ -4382,7 +4405,7 @@ def _with_entry(
     if line is None:
         return lines
     if replace is None:
-        added = (*lines, line) if len(lines) < reading.MAX_OUTCOME_LINES else None
+        added = (*lines, line) if len(lines) < reading_records.MAX_OUTCOME_LINES else None
     elif isinstance(replace, bool) or not isinstance(replace, int) or not 0 <= replace < len(lines):
         return None
     else:
@@ -4463,7 +4486,7 @@ def direction_floor(
         return float(latest.get("goal_source_at") or latest.get("goal_saved_at") or latest["at"])
     # The session's own /goal is the draft ahead of the prompts, and ahead of the control check:
     # a session that opened with `/goal` has no first prompt, and still has this goal.
-    text, at = prompt_candidate(dict(row), reading.SESSION_GOAL)
+    text, at = prompt_candidate(dict(row), reading_records.SESSION_GOAL)
     if text and at is not None:
         return at
     # A control-first session drafts nothing, so it has no draft time either (DRC-4766).
@@ -4479,7 +4502,7 @@ def direction_floor(
 def _direction_later(existing: Annotation | None, options: Mapping[str, Any]) -> bool:
     """Whether the entry being added is later than the words it joins, read under the lock."""
     floor = direction_floor(existing, options.get("row") or {}, options.get("goal_source"))
-    at = reading.valid_prompt_time(options.get("direction_at"))
+    at = reading_records.valid_prompt_time(options.get("direction_at"))
     return floor is not None and at is not None and at > floor
 
 
@@ -4553,7 +4576,7 @@ def _checked_adoption(
     ):
         return None
     options["native_sources"] = [reference]
-    if (displayed := reading.valid_prompt_time(options["displayed_prompt_at"])) is not None:
+    if (displayed := reading_records.valid_prompt_time(options["displayed_prompt_at"])) is not None:
         options["displayed_prompt_source"] = {**reference, "at": displayed}
     if "direction_at" not in options:
         options.pop("native_source_lookup", None)
@@ -5146,7 +5169,7 @@ def _sweep_fields(source: str, begin: int, row: dict[str, Any], receipt: ForgetR
         if has_history or "discarded" in row:
             receipt.repeated_fields = True
         return set()
-    if revisions == [] and reading.valid_prompt_time(row.get("discarded")) is not None:
+    if revisions == [] and reading_records.valid_prompt_time(row.get("discarded")) is not None:
         return {"check_attempts", "discarded", "discarded_revision"}
     if "discarded" in row:
         receipt.retained_markers = True
@@ -5260,9 +5283,9 @@ def _provenance(value: Mapping[str, Any]) -> Provenance | None:
     source = value.get("goal_source", "typed")
     if source == "typed":
         return {}
-    at = reading.valid_prompt_time(value.get("goal_source_at"))
-    saved = reading.valid_prompt_time(value.get("at"))
-    if source not in reading.PROMPT_SOURCES or at is None or saved is None or at > saved:
+    at = reading_records.valid_prompt_time(value.get("goal_source_at"))
+    saved = reading_records.valid_prompt_time(value.get("at"))
+    if source not in reading_records.PROMPT_SOURCES or at is None or saved is None or at > saved:
         return None
     return {"goal_source": source, "goal_source_at": at}
 
@@ -5296,8 +5319,8 @@ def _window(value: Mapping[str, Any]) -> Window | None:
     """
     if "window_start" not in value:
         return {}
-    at = reading.valid_prompt_time(value.get("window_start"))
-    saved = reading.valid_prompt_time(value.get("at"))
+    at = reading_records.valid_prompt_time(value.get("window_start"))
+    saved = reading_records.valid_prompt_time(value.get("at"))
     if at is None or saved is None or at > saved:
         return None
     return {"window_start": at}
@@ -5311,8 +5334,8 @@ def _goal_saved(value: Mapping[str, Any]) -> GoalSaved | None:
     """
     if "goal_saved_at" not in value:
         return {}
-    at = reading.valid_prompt_time(value.get("goal_saved_at"))
-    saved = reading.valid_prompt_time(value.get("at"))
+    at = reading_records.valid_prompt_time(value.get("goal_saved_at"))
+    saved = reading_records.valid_prompt_time(value.get("at"))
     if at is None or saved is None or at > saved:
         return None
     return {"goal_saved_at": at}
@@ -5353,8 +5376,8 @@ def _window_after(
     """
     if restart:
         return _opened(provenance, typed, stamp)
-    saved = reading.valid_prompt_time(stamp)
-    carried = reading.valid_prompt_time(last.get("window_start") or last["at"])
+    saved = reading_records.valid_prompt_time(stamp)
+    carried = reading_records.valid_prompt_time(last.get("window_start") or last["at"])
     if saved is None or carried is None:
         return {}
     return {"window_start": min(carried, saved)}
@@ -5368,11 +5391,11 @@ def _opened(provenance: Mapping[str, Any], typed: Any, stamp: float) -> Window:
     revision still reads back. Only a first save and Read from now reach this; a
     later save carries the start before it (`_window_after`).
     """
-    saved = reading.valid_prompt_time(stamp)
+    saved = reading_records.valid_prompt_time(stamp)
     if saved is None:
         return {}
     source_at = provenance.get("goal_source_at")
-    at = reading.valid_prompt_time(typed if source_at is None else source_at)
+    at = reading_records.valid_prompt_time(typed if source_at is None else source_at)
     return {"window_start": at if at is not None and at <= saved else saved}
 
 
@@ -5395,7 +5418,9 @@ def prompt_candidate(row: dict[str, Any], source: str) -> tuple[str, float | Non
     # Antigravity offers its `/goal` and nothing else: its prompts are not adopted.
     if (
         harness not in {"claude", "codex"}
-        and not (source == reading.SESSION_GOAL and harness in records.SESSION_GOAL_HARNESSES)
+        and not (
+            source == reading_records.SESSION_GOAL and harness in records.SESSION_GOAL_HARNESSES
+        )
     ) or codex_holds.prompt_held(row, source):
         return "", None
     if source in {"first-prompt", records.PROMPT_SENT}:
@@ -5407,7 +5432,7 @@ def prompt_candidate(row: dict[str, Any], source: str) -> tuple[str, float | Non
         text, at = instruction.get("text"), instruction.get("at")
     elif source == "latest-prompt" and row.get("prompt_states_work") is True:
         text, at = row.get("title"), row.get("prompt_at")
-    elif source == reading.SESSION_GOAL and harness in records.SESSION_GOAL_HARNESSES:
+    elif source == reading_records.SESSION_GOAL and harness in records.SESSION_GOAL_HARNESSES:
         goal = records.as_dict(row.get("session_goal"))
         # The excerpt where the goal is longer than the Goal field holds, so the words the page
         # offers, the words an adoption names and the words the store keeps are one string.
@@ -5421,7 +5446,7 @@ def prompt_candidate(row: dict[str, Any], source: str) -> tuple[str, float | Non
     ):
         reference = codex_holds.prompt_reference(row, source)
         at = reference["at"] if reference is not None else None
-    return (text if isinstance(text, str) else "", reading.valid_prompt_time(at))
+    return (text if isinstance(text, str) else "", reading_records.valid_prompt_time(at))
 
 
 # How many of the reader's own prompts "Use your prompt" may offer (owner, Q7,
@@ -5486,12 +5511,12 @@ def prompt_choices(
             not isinstance(fact, dict)
             or fact.get("type") != "user_message"
             or fact.get("source_session") != {"harness": harness, "sid": sid}
-            or reading.author_of(fact) != reading.AUTHOR_PERSON
+            or reading_records.author_of(fact) != reading_records.AUTHOR_PERSON
             or fact.get(codex_holds.HELD_FLAG) is True
         ):
             continue
-        at = reading.valid_prompt_time(fact.get("at"))
-        words = fact.get(reading.WORDS_FIELD)
+        at = reading_records.valid_prompt_time(fact.get("at"))
+        words = fact.get(reading_records.WORDS_FIELD)
         fact_id = fact.get("fact_id")
         if at is None or not isinstance(words, str) or not isinstance(fact_id, str) or not fact_id:
             continue
@@ -5658,8 +5683,8 @@ def _adoption(  # noqa: PLR0913 - one keyword per source an adoption may resolve
     )
     if verify_latest:
         text = row.get("title") if row.get("prompt_states_work") is True else ""
-        at = reading.valid_prompt_time(expected_at)
-    elif source == reading.PROMPT_CHOSEN:
+        at = reading_records.valid_prompt_time(expected_at)
+    elif source == reading_records.PROMPT_CHOSEN:
         text, at = (chosen["text"], chosen["at"]) if chosen else ("", None)
     else:
         if expected_fact is not None and source == records.first_prompt_source(row):
@@ -5685,7 +5710,7 @@ def _adoption(  # noqa: PLR0913 - one keyword per source an adoption may resolve
         or at is None
         or at > now
         or expected_text != text
-        or reading.valid_prompt_time(expected_at) != at
+        or reading_records.valid_prompt_time(expected_at) != at
     ):
         return None
     options: dict[str, Any] = {"goal": text, "goal_source": source, "goal_source_at": at}
@@ -5697,11 +5722,11 @@ def _adoption(  # noqa: PLR0913 - one keyword per source an adoption may resolve
         }
     if row.get("harness") == "codex" and source in {
         *codex_holds.SOURCE_FIELDS,
-        reading.PROMPT_CHOSEN,
+        reading_records.PROMPT_CHOSEN,
     }:
         reference = (
             codex_holds.native_reference(chosen)
-            if source == reading.PROMPT_CHOSEN
+            if source == reading_records.PROMPT_CHOSEN
             else codex_holds.prompt_reference(row, source)
         )
         options["native_sources"] = [reference]
@@ -5711,7 +5736,7 @@ def _adoption(  # noqa: PLR0913 - one keyword per source an adoption may resolve
 def _settle_moment_ok(value: Any) -> bool:
     """Absent, or a finite moment; a bool is refused for `_settlement`'s reason.
 
-    An integer too large for a float is refused, as `reading.valid_prompt_time`
+    An integer too large for a float is refused, as `reading_records.valid_prompt_time`
     refuses it, rather than raising out of the request.
     """
     if value is None:
@@ -5793,11 +5818,11 @@ def add_direction(  # noqa: PLR0913
         # A draft exists only over an empty goal, so an adoption here never
         # writes over saved words, whatever revision the page names.
         options = {**adopted, "empty_goal_only": True}
-    at = reading.valid_prompt_time(entry_at)
+    at = reading_records.valid_prompt_time(entry_at)
     if at is None or at > now:
         return OUTCOME_REFUSED
     line: OutcomeLine = {"text": texts[0], "source": LINE_ENTRY, "source_id": fact}
-    request = reading.line_request_binding(
+    request = reading_ledger.line_request_binding(
         codex_holds.eligible_facts(source_facts),
         source_id=fact,
         text=texts[0],

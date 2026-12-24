@@ -40,7 +40,7 @@ active row.
 ## What may be said, and what may not
 
 Four outcomes, one sentence each and never a shared one, which is
-`reading.WITHHELD`'s rule for the same reason: folding causes together makes the
+`reading_wording.WITHHELD`'s rule for the same reason: folding causes together makes the
 least true of them read as the most reassuring. A fifth sentence covers a raise
 this store has no record of, and it says so rather than saying undelivered.
 

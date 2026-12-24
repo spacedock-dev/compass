@@ -15,12 +15,13 @@ from unittest import mock
 from compass_runtime import annotations as store
 from compass_runtime import io as runtime_io
 from compass_runtime import (
-    reading,
     reading_long_cleanup,
     reading_long_control,
     reading_long_inspection,
     reading_long_jobs,
     reading_long_markers,
+    reading_slot,
+    reading_wording,
     supervise,
 )
 from compass_runtime import reading_policy as policy
@@ -76,7 +77,7 @@ class WithheldFinalizationTest(unittest.TestCase):
         )
         assert active is not None
         self.active = active
-        self.addCleanup(reading.end_job, self.config, self.key)
+        self.addCleanup(reading_slot.end_job, self.config, self.key)
         self.path = reading_long_markers.marker_path(self.config, active.job.id)
 
     def entry(self) -> Any:
@@ -92,7 +93,7 @@ class WithheldFinalizationTest(unittest.TestCase):
             self.state,
             **{
                 "active": self.active,
-                "reason": reading.WITHHELD_MODEL_FAILED,
+                "reason": reading_wording.WITHHELD_MODEL_FAILED,
                 "now": 100,
                 **changes,
             },
@@ -141,7 +142,7 @@ class WithheldFinalizationTest(unittest.TestCase):
         self.assertFalse(self.path.exists())
         self.assertNotIn("readings", self.entry())
         self.assertEqual([], self.entry()["long_receipts"])
-        self.assertIs(self.active.job, reading.job(self.config, self.key))
+        self.assertIs(self.active.job, reading_slot.job(self.config, self.key))
         before = self.fixture.path.read_bytes()
         self.assertFalse(self.finalize().acknowledged)
         self.assertEqual(before, self.fixture.path.read_bytes())
@@ -292,7 +293,7 @@ class WithheldFinalizationTest(unittest.TestCase):
             permission=self.permission, binding=binding(), call_timeout_ms=200, clock=lambda: 0.0
         )
         assert prepared is not None
-        reading.end_job(self.config, self.key)
+        reading_slot.end_job(self.config, self.key)
         active = reading_long_control.admit(
             self.config,
             self.key,

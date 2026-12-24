@@ -14,7 +14,7 @@ from typing import Any
 from unittest import mock
 
 from compass_runtime import annotations as store
-from compass_runtime import reading
+from compass_runtime import reading_wording
 
 from . import test_annotations_long_target as target_tests
 
@@ -40,7 +40,7 @@ class LongPublicationReceiptTest(unittest.TestCase):
         if kind == "reading":
             options["assessment"] = self.fixture.assessment()
         else:
-            options.update(reason=reading.WITHHELD_MODEL_FAILED, spent=spent)
+            options.update(reason=reading_wording.WITHHELD_MODEL_FAILED, spent=spent)
         return function(self.config, self.state, "claude", "s1", **options)
 
     def raw_receipts(self, value: Any) -> None:
@@ -61,7 +61,7 @@ class LongPublicationReceiptTest(unittest.TestCase):
                     self.state,
                     "claude",
                     "s1",
-                    reason=reading.WITHHELD_MODEL_FAILED,
+                    reason=reading_wording.WITHHELD_MODEL_FAILED,
                     spent=True,
                     job_id=f"{index:016x}",
                 ),
@@ -137,7 +137,7 @@ class LongPublicationReceiptTest(unittest.TestCase):
                         self.state,
                         "claude",
                         "s1",
-                        reason=reading.WITHHELD_MODEL_FAILED,
+                        reason=reading_wording.WITHHELD_MODEL_FAILED,
                         spent=False,
                     ),
                 )
@@ -250,6 +250,7 @@ from pathlib import Path
 from unittest import mock
 sys.path.insert(0, sys.argv[1])
 from compass_runtime import annotations as store, reading
+from compass_runtime import reading_wording
 from compass_runtime.config import build_runtime_config
 from compass_runtime.state import build_runtime_state
 config = build_runtime_config(environ={"HOME": sys.argv[2], "COMPASS_HOME": sys.argv[2]}, platform_name="linux", os_name="posix", launcher_path=Path(sys.argv[1]) / "server.py")
@@ -262,5 +263,5 @@ def paused(config):
     sys.stdin.readline()
     return result
 with mock.patch.object(store, "_read_store", paused):
-    print(store.record_withheld(config, state, "claude", "s1", reason=reading.WITHHELD_MODEL_FAILED, spent=True, job_id=sys.argv[5], long_target=target, long_publication=True), flush=True)
+    print(store.record_withheld(config, state, "claude", "s1", reason=reading_wording.WITHHELD_MODEL_FAILED, spent=True, job_id=sys.argv[5], long_target=target, long_publication=True), flush=True)
 """

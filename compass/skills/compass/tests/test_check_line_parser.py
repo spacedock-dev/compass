@@ -2,7 +2,7 @@
 
 DEC-23 (docs/design-reading-a-session.md) and its 2026-09-25 amendment are the
 ruling. The check line is the published fact's `summary` and the prompt row
-`reading.build_ledger` sends to a model, so every leak test below reads both.
+`reading_ledger.build_ledger` sends to a model, so every leak test below reads both.
 Every secret here is a placeholder: `EXAMPLEaa EXAMPLEbb`, `EXAMPLEpw` and the
 documented `AKIAIOSFODNN7EXAMPLE`.
 """
@@ -24,7 +24,8 @@ from unittest import mock
 
 from compass_runtime import (
     press_checks,
-    reading,
+    reading_ledger,
+    reading_records,
     semantic_facts,
     shell_calls,
     shell_checks,
@@ -118,7 +119,7 @@ class CheckLineTestCase(ClaudeChecksTestCase):
             for event in events
         ]
         press = press_checks.claude_check_press(self.config, str(self.path))
-        ledger = reading.build_ledger(
+        ledger = reading_ledger.build_ledger(
             facts,
             "claude",
             SHORT,
@@ -136,7 +137,7 @@ class CheckLineTestCase(ClaudeChecksTestCase):
         rows = [
             row
             for row in self.ledger
-            if row["type"] == reading.TOOL_REPORT_TYPE and row.get("subject") == "check"
+            if row["type"] == reading_records.TOOL_REPORT_TYPE and row.get("subject") == "check"
         ]
         self.assertEqual(len(checks), len(rows), rows)
         for check, row in zip(checks, rows, strict=True):

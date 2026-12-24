@@ -42,6 +42,10 @@ from compass_runtime import (
     outline_streams,
     press_checks,
     reading_policy,
+    reading_prompt,
+    reading_records,
+    reading_slot,
+    reading_wording,
     semantic_history,
     session_outline,
     session_source,
@@ -5092,11 +5096,11 @@ class ReadingRouteTest(unittest.TestCase):
         public = annotation_store.published(entry)
         self.assertIsNone(public["assessment"])
         self.assertEqual(
-            _charged(runtime_reading.WITHHELD[runtime_reading.WITHHELD_CONTEXT_LIMIT]),
+            _charged(reading_wording.WITHHELD[reading_wording.WITHHELD_CONTEXT_LIMIT]),
             public["reading_withheld"],
         )
         self.assertNotEqual(
-            runtime_reading.WITHHELD[runtime_reading.WITHHELD_CLAUDE_FAILED],
+            reading_wording.WITHHELD[reading_wording.WITHHELD_CLAUDE_FAILED],
             public["reading_withheld"],
         )
         self.assertEqual(1, public["reading_count"])
@@ -5170,7 +5174,7 @@ class ReadingRouteTest(unittest.TestCase):
         self.assertGreater(sent[0], 16_384)
         # The first refusal promises less, keeps the closed copy and no sizing of its own.
         self.assertEqual(
-            _charged(runtime_reading.WITHHELD[runtime_reading.WITHHELD_CONTEXT_LIMIT_SIZED]),
+            _charged(reading_wording.WITHHELD[reading_wording.WITHHELD_CONTEXT_LIMIT_SIZED]),
             first["reading_withheld"],
         )
         failure = first["reading_diagnostic"]["cli_failure"]
@@ -5462,9 +5466,7 @@ class ReadingRouteTest(unittest.TestCase):
                 self.assertEqual(202, self._post(port, {**press, "sid": "s2"}, settle=False)[0])
                 self.assertTrue(entered.wait(WAIT_SEC))
                 self.assertEqual(202, self._post(port, press, settle=False)[0])
-                self.assertTrue(
-                    self._until(lambda: runtime_reading.job(config, "claude:s1") is None)
-                )
+                self.assertTrue(self._until(lambda: reading_slot.job(config, "claude:s1") is None))
                 route = runtime_reading_route.resolve("claude", config=config)
                 self.assertEqual(20_000, route["capacity"]["window_tokens"])
             finally:
@@ -5507,7 +5509,7 @@ class ReadingRouteTest(unittest.TestCase):
                 state,
                 "claude",
                 "s1",
-                reason=runtime_reading.WITHHELD_CONTEXT_LIMIT_SIZED,
+                reason=reading_wording.WITHHELD_CONTEXT_LIMIT_SIZED,
                 spent=True,
                 analyze_diagnostic=stored,
                 prompt_setting=analyze_diagnostics.PressSetting(524_288, "claude"),
@@ -5517,7 +5519,7 @@ class ReadingRouteTest(unittest.TestCase):
         assert sized is not None
         self.assertEqual(279_069, (sized.get("prompt_sizing") or {}).get("sized_prompt_bytes"))
         annotation_store.record_withheld(
-            config, state, "claude", "s1", reason=runtime_reading.WITHHELD_STOPPING, spent=False
+            config, state, "claude", "s1", reason=reading_wording.WITHHELD_STOPPING, spent=False
         )
         with (
             self._counting_model(installed=("claude",), harness="claude"),
@@ -5666,7 +5668,7 @@ class ReadingRouteTest(unittest.TestCase):
                 state,
                 "pi",
                 "s1",
-                reason=runtime_reading.WITHHELD_CONTEXT_LIMIT_SIZED,
+                reason=reading_wording.WITHHELD_CONTEXT_LIMIT_SIZED,
                 spent=True,
                 analyze_diagnostic=overflow,
                 prompt_setting=analyze_diagnostics.PressSetting(524_288, "claude"),
@@ -5706,7 +5708,7 @@ class ReadingRouteTest(unittest.TestCase):
                     mock.patch.object(
                         runtime_reading,
                         "record_withheld",
-                        return_value=runtime_reading.WITHHELD_RECORD_UNREAD
+                        return_value=reading_wording.WITHHELD_RECORD_UNREAD
                         if case == "early"
                         else "",
                     ),
@@ -5815,7 +5817,7 @@ class ReadingRouteTest(unittest.TestCase):
                 ),
             ),
             mock.patch.object(
-                runtime_reading, "build_prompt", wraps=runtime_reading.build_prompt
+                reading_prompt, "build_prompt", wraps=reading_prompt.build_prompt
             ) as build,
             self._serving(self._app(config, state, "claude")) as port,
         ):
@@ -6146,9 +6148,9 @@ class ReadingRouteTest(unittest.TestCase):
                     return provider in found
 
                 unavailable_reason = (
-                    runtime_reading.WITHHELD_CLAUDE_UNAVAILABLE
+                    reading_wording.WITHHELD_CLAUDE_UNAVAILABLE
                     if provider == "claude"
-                    else runtime_reading.WITHHELD_MODEL_UNAVAILABLE
+                    else reading_wording.WITHHELD_MODEL_UNAVAILABLE
                 )
 
             return _Model
@@ -6322,8 +6324,8 @@ class ReadingRouteTest(unittest.TestCase):
         self.assertEqual(202, status)
         answer = self.outcomes[-1]
         self.assertFalse(answer["produced"])
-        self.assertEqual(runtime_reading.WITHHELD_DISCARDED, answer["reason"])
-        self.assertNotEqual(runtime_reading.WITHHELD_NOTHING_TYPED, answer["reason"])
+        self.assertEqual(reading_wording.WITHHELD_DISCARDED, answer["reason"])
+        self.assertNotEqual(reading_wording.WITHHELD_NOTHING_TYPED, answer["reason"])
         # Refused before the subprocess, like every other gate in this class.
         self.assertEqual([], calls, "the model ran against a discarded session")
         # And nothing was written onto the record: it stays text-free.
@@ -6348,7 +6350,7 @@ class ReadingRouteTest(unittest.TestCase):
         ):
             _status, _body = self._post(port, self._press())
 
-        self.assertEqual(runtime_reading.WITHHELD_NOTHING_TYPED, self.outcomes[-1]["reason"])
+        self.assertEqual(reading_wording.WITHHELD_NOTHING_TYPED, self.outcomes[-1]["reason"])
         self.assertEqual([], calls)
 
     def test_a_lured_request_cannot_spend_a_readers_capacity(self) -> None:
@@ -6708,7 +6710,7 @@ class ReadingRouteTest(unittest.TestCase):
         key = f"{harness}:s1"
 
         class _Delayed:
-            unavailable_reason = runtime_reading.WITHHELD_MODEL_UNAVAILABLE
+            unavailable_reason = reading_wording.WITHHELD_MODEL_UNAVAILABLE
 
             def __init__(self, _config: Any, *, on_spawn: Any = None, **_kw: Any) -> None:
                 self.on_spawn = on_spawn
@@ -6738,7 +6740,7 @@ class ReadingRouteTest(unittest.TestCase):
         publish = state.streams.publish
 
         def recorded(revision: Any) -> None:
-            job = runtime_reading.published_jobs(config).get(key)
+            job = reading_slot.published_jobs(config).get(key)
             published.append(job["phase"] if job else None)
             publish(revision)
 
@@ -6873,8 +6875,8 @@ class ReadingRouteTest(unittest.TestCase):
 
     def test_a_press_while_the_unasked_lane_reads_the_session_invents_no_job(self) -> None:
         config, state = self._runtime()
-        self.assertTrue(runtime_reading.claim(config, "pi:s1"))
-        self.addCleanup(runtime_reading.release, config, "pi:s1")
+        self.assertTrue(reading_slot.claim(config, "pi:s1"))
+        self.addCleanup(reading_slot.release, config, "pi:s1")
         with (
             mock.patch.object(
                 annotation_store, "ABSTENTION_CHECK", annotation_store.ABSTENTION_CHECK_PASSED
@@ -6935,7 +6937,7 @@ class ReadingRouteTest(unittest.TestCase):
         ):
             status, _ = self._post(port, self._press())
             self.assertEqual(503, status)
-            self.assertIsNone(runtime_reading.job(config, "pi:s1"))
+            self.assertIsNone(reading_slot.job(config, "pi:s1"))
             failing[0] = False
             status, _ = self._post(port, self._press())
         self.assertEqual(202, status)
@@ -7024,7 +7026,7 @@ class ReadingRouteTest(unittest.TestCase):
         self.assertFalse(payload["reading"]["consent"])
 
     def _phase(self, config: Any, harness: str) -> str | None:
-        job = runtime_reading.job(config, f"{harness}:s1")
+        job = reading_slot.job(config, f"{harness}:s1")
         return job.phase if job else None
 
     @staticmethod
@@ -7286,7 +7288,7 @@ class ReadingRouteTest(unittest.TestCase):
         self.assertEqual(1, len(calls))
         entry = annotation_store.find(annotation_store.load(config), "claude", "s1")
         assert entry is not None
-        self.assertEqual(runtime_reading.SCOPE_LAST_TURN, entry["assessment"]["scope"])
+        self.assertEqual(reading_wording.SCOPE_LAST_TURN, entry["assessment"]["scope"])
 
     def test_a_codex_reader_pressing_on_a_session_stopped_at_its_prompt_gets_its_last_turn(
         self,
@@ -7310,7 +7312,7 @@ class ReadingRouteTest(unittest.TestCase):
         self.assertEqual(1, len(calls))
         entry = annotation_store.find(annotation_store.load(config), "codex", "s1")
         assert entry is not None
-        self.assertEqual(runtime_reading.SCOPE_LAST_TURN, entry["assessment"]["scope"])
+        self.assertEqual(reading_wording.SCOPE_LAST_TURN, entry["assessment"]["scope"])
         self.assertIn("ship the parser please", calls[0])
         self.assertNotIn("a newer turn", calls[0])
 
@@ -7326,9 +7328,9 @@ class ReadingRouteTest(unittest.TestCase):
         self.assertEqual(1, len(calls))
         entry = annotation_store.find(annotation_store.load(config), "codex", "s1")
         assert entry is not None
-        self.assertEqual(runtime_reading.SCOPE_LAST_TURN, entry["assessment"]["scope"])
+        self.assertEqual(reading_wording.SCOPE_LAST_TURN, entry["assessment"]["scope"])
         self.assertEqual(
-            runtime_reading.SCOPE_TEXT_LAST_TURN_TRANSCRIPT_CODEX,
+            reading_wording.SCOPE_TEXT_LAST_TURN_TRANSCRIPT_CODEX,
             entry["assessment"]["scope_text"],
         )
 
@@ -7360,9 +7362,9 @@ class ReadingRouteTest(unittest.TestCase):
         self.assertEqual(1, len(calls))
         entry = annotation_store.find(annotation_store.load(config), "claude", "s1")
         assert entry is not None
-        self.assertEqual(runtime_reading.SCOPE_MID_FLIGHT, entry["assessment"]["scope"])
+        self.assertEqual(reading_wording.SCOPE_MID_FLIGHT, entry["assessment"]["scope"])
         self.assertEqual(
-            runtime_reading.SCOPE_TEXT_MID_FLIGHT_IDLE, entry["assessment"]["scope_text"]
+            reading_wording.SCOPE_TEXT_MID_FLIGHT_IDLE, entry["assessment"]["scope_text"]
         )
 
     def test_a_press_the_board_says_cannot_read_starts_no_job_and_counts_no_attempt(
@@ -7374,14 +7376,14 @@ class ReadingRouteTest(unittest.TestCase):
         reading_policy.set_consent(config, False, now=1_700_000_100.0)
         reading_policy.resume(config, now=1_700_000_100.0)
         started: list[str] = []
-        start_job = runtime_reading.start_job
+        start_job = reading_slot.start_job
 
         def counted(*args: Any, **kwargs: Any) -> Any:
             started.append(str(args[1]))
             return start_job(*args, **kwargs)
 
         with (
-            mock.patch.object(runtime_reading, "start_job", counted),
+            mock.patch.object(reading_slot, "start_job", counted),
             self._counting_model() as calls,
             self._serving(self._app(config, state, "pi", row=self.IDLE_UNKNOWN)) as port,
         ):
@@ -7389,20 +7391,20 @@ class ReadingRouteTest(unittest.TestCase):
             published = self._published_row(port, "pi")
         self.assertEqual(200, status, body)
         answer = json.loads(body)
-        self.assertEqual(runtime_reading.WITHHELD_IDLE_UNKNOWN, answer["withheld"])
+        self.assertEqual(reading_wording.WITHHELD_IDLE_UNKNOWN, answer["withheld"])
         self.assertIsNone(answer["until"])
         # The same answer the board published before the press.
         self.assertEqual(
             {
                 "ok": False,
-                "reason": runtime_reading.WITHHELD_IDLE_UNKNOWN,
+                "reason": reading_wording.WITHHELD_IDLE_UNKNOWN,
                 "until": None,
                 "sentence": answer["sentence"],
             },
             published["reading_eligibility"],
         )
         self.assertEqual([], started, "a reading job was registered")
-        self.assertEqual({}, runtime_reading.published_jobs(config))
+        self.assertEqual({}, reading_slot.published_jobs(config))
         self.assertEqual([], calls)
         self.assertEqual([], self.outcomes)
         entry = annotation_store.find(annotation_store.load(config), "pi", "s1")
@@ -7873,7 +7875,7 @@ class ReadingRouteTest(unittest.TestCase):
         self.assertEqual(202, status)
         answer = self.outcomes[-1]
         self.assertFalse(answer["produced"])
-        self.assertEqual(runtime_reading.WITHHELD_CLAUDE_UNAVAILABLE, answer["reason"])
+        self.assertEqual(reading_wording.WITHHELD_CLAUDE_UNAVAILABLE, answer["reason"])
         self.assertEqual([], calls, "a second provider was asked after the first was missing")
         self.assertEqual(0, reading_policy.status(config, now=1_700_000_100.0)["used"])
 
@@ -7887,7 +7889,7 @@ class ReadingRouteTest(unittest.TestCase):
         ):
             status, _body = self._post(port, self._claude_press(provider="claude"))
         self.assertEqual(202, status)
-        self.assertEqual(runtime_reading.WITHHELD_MODEL_FAILED, self.outcomes[-1]["reason"])
+        self.assertEqual(reading_wording.WITHHELD_MODEL_FAILED, self.outcomes[-1]["reason"])
         self.assertEqual(1, len(calls))
         self.assertEqual(["claude"], self.providers)
         self.assertEqual(1, reading_policy.status(config, now=1_700_000_100.0)["used"])
@@ -8260,7 +8262,7 @@ class ReadingRouteTest(unittest.TestCase):
         calls: list[str] = []
 
         class _Held:
-            unavailable_reason = runtime_reading.WITHHELD_MODEL_UNAVAILABLE
+            unavailable_reason = reading_wording.WITHHELD_MODEL_UNAVAILABLE
 
             def __init__(self, _config: Any, **_kw: Any) -> None:
                 pass
@@ -8337,7 +8339,7 @@ class ReadingRouteTest(unittest.TestCase):
             self.assertIsNone(self._board_job(port))
         self.assertEqual(1, len(calls))
         self.assertEqual(
-            [{"produced": False, "reason": runtime_reading.WITHHELD_CANCELLED, "spent": True}],
+            [{"produced": False, "reason": reading_wording.WITHHELD_CANCELLED, "spent": True}],
             self.outcomes,
         )
 
@@ -8360,7 +8362,7 @@ class ReadingRouteTest(unittest.TestCase):
             [
                 {
                     "produced": False,
-                    "reason": runtime_reading.WITHHELD_CANCELLED_UNSENT,
+                    "reason": reading_wording.WITHHELD_CANCELLED_UNSENT,
                     "spent": False,
                 }
             ],
@@ -8481,7 +8483,7 @@ class ReadingRouteTest(unittest.TestCase):
             canceller.start()
             release.set()
             self.assertTrue(
-                self._until(lambda: not runtime_reading.published_jobs(config)),
+                self._until(lambda: not reading_slot.published_jobs(config)),
                 "the job never ended",
             )
             resume.set()
@@ -8501,7 +8503,7 @@ class ReadingRouteTest(unittest.TestCase):
         self.assertEqual({}, published["reading_jobs"])
         self.assertEqual(1, row["annotation_reading_count"])
         self.assertEqual(
-            runtime_reading.WITHHELD[runtime_reading.WITHHELD_CANCELLED],
+            reading_wording.WITHHELD[reading_wording.WITHHELD_CANCELLED],
             row["annotation_reading_withheld"],
         )
 
@@ -9902,7 +9904,7 @@ class AnnotateRouteTest(unittest.TestCase):
                 save = {
                     "harness": "codex",
                     "sid": "xyz",
-                    "adopt": runtime_reading.SESSION_GOAL,
+                    "adopt": reading_records.SESSION_GOAL,
                     "expected_revision": 0,
                     "expected_prompt": row["session_goal"]["text"],
                     "expected_prompt_at": 1700000000,
@@ -9935,7 +9937,7 @@ class AnnotateRouteTest(unittest.TestCase):
             save = {
                 "harness": "codex",
                 "sid": "xyz",
-                "adopt": runtime_reading.SESSION_GOAL,
+                "adopt": reading_records.SESSION_GOAL,
                 "expected_revision": 0,
                 "expected_prompt": "Old goal",
                 "expected_prompt_at": 1700000000,

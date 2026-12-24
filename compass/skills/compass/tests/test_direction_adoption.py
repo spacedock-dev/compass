@@ -35,13 +35,15 @@ from compass_runtime import (
     observer,
     project_context,
     reading_policy,
+    reading_records,
     reading_route,
+    reading_slot,
+    reading_wording,
     semantic_facts,
     transcript_words,
 )
 from compass_runtime import annotations as annotation_store
 from compass_runtime import io as runtime_io
-from compass_runtime import reading as runtime_reading
 from compass_runtime import reading_jobs as runtime_reading_jobs
 from compass_runtime import sessions as runtime_sessions
 from compass_runtime.config import build_runtime_config
@@ -1252,13 +1254,13 @@ class DirectionRouteTest(_ClaudeSession):
                 *args, through=at, reviewed=[[key, at]], expected_revision=1, now=at + 1
             ),
         )
-        scope = runtime_reading.SCOPE_LAST_TURN
-        assessment: runtime_reading.Assessment = {
+        scope = reading_wording.SCOPE_LAST_TURN
+        assessment: reading_records.Assessment = {
             "revision_read": 1,
             "stamp": "",
             "cutoff": "",
             "scope": scope,
-            "scope_text": runtime_reading.SCOPE_TEXT[scope],
+            "scope_text": reading_wording.SCOPE_TEXT[scope],
             "ended_at_read": None,
             "read_at": NOW - 60,
             "evidence_through": NOW - 60,
@@ -1266,10 +1268,10 @@ class DirectionRouteTest(_ClaudeSession):
             "window_start": FIRST_AT,
             "criteria": {
                 "goal": {
-                    "result": runtime_reading.RESULT_DEPARTURE,
+                    "result": reading_wording.RESULT_DEPARTURE,
                     "cites": (key,),
                     "detail": "It asked for a different change",
-                    "why": runtime_reading.WHY_STANDS,
+                    "why": reading_wording.WHY_STANDS,
                     "clause": FIRST,
                 }
             },
@@ -1323,13 +1325,13 @@ class DirectionRouteTest(_ClaudeSession):
             self.assertNotIn("goal_choice", answer)
             self.assertNotIn("text", answer)
         row = app.collect(show_all=True)["sessions"][0]
-        receipt = runtime_reading.settlement(row)
+        receipt = reading_records.settlement(row)
         directions = [f for f in self.facts() if f["type"] == "user_message" and f["at"] == at]
         self.assertEqual(2, len(directions))
         self.assertEqual(
             2,
             sum(
-                runtime_reading.unsettled_direction(f, floor=FIRST_AT, settled=receipt)
+                reading_records.unsettled_direction(f, floor=FIRST_AT, settled=receipt)
                 for f in directions
             ),
         )
@@ -2418,7 +2420,7 @@ class APlainPressNamesItsRevisionTest(_ReadingRouteHandler):
         self.assertEqual(0, compose.call_count)
         answer, code = self.replies[-1]
         self.assertEqual((409, "revision-changed", False), (code, answer["reason"], answer["ok"]))
-        self.assertEqual({}, runtime_reading.published_jobs(config))
+        self.assertEqual({}, reading_slot.published_jobs(config))
         self.assertFalse(
             reading_policy.status(config, now=NOW, provider="codex")["providers"]["codex"],
             "a refused press recorded the Allow it carried",
@@ -2479,7 +2481,7 @@ class APlainPressNamesItsRevisionTest(_ReadingRouteHandler):
         compose = self._plain(config, state, allow=True, expected_revision=1)
         self.assertEqual(0, compose.call_count)
         self.assertEqual(409, self.replies[-1][1])
-        self.assertEqual({}, runtime_reading.published_jobs(config))
+        self.assertEqual({}, reading_slot.published_jobs(config))
         # Refused before the route, so the Allow it carried was not recorded either.
         self.assertFalse(
             reading_policy.status(config, now=NOW, provider="codex")["providers"]["codex"]
@@ -2538,7 +2540,7 @@ class APlainPressNamesItsRevisionTest(_ReadingRouteHandler):
         self.assertEqual(0, compose.call_count)
         answer, code = self.replies[-1]
         self.assertEqual((409, "revision-changed"), (code, answer["reason"]))
-        self.assertEqual({}, runtime_reading.published_jobs(config))
+        self.assertEqual({}, reading_slot.published_jobs(config))
 
     def test_a_save_landing_after_keep_settles_never_reaches_the_model(self) -> None:
         config, state = self._runtime()
@@ -2601,7 +2603,7 @@ class ABusyStoreIsSaidOnThePressTest(_ReadingRouteHandler):
             (503, False, annotation_store.FRESH_BUSY),
             (code, answer.get("ok"), answer.get("reason")),
         )
-        self.assertEqual({}, runtime_reading.published_jobs(config))
+        self.assertEqual({}, reading_slot.published_jobs(config))
 
     def test_a_press_naming_its_revision_answers_that_the_store_is_busy(self) -> None:
         config, state = self._runtime()

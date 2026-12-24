@@ -14,9 +14,10 @@ from unittest import mock
 
 from compass_runtime import (
     claude_checks,
-    reading,
     reading_final_call,
+    reading_ledger,
     reading_native,
+    reading_records,
     reading_source,
     record_pages,
     transcript_words,
@@ -165,9 +166,11 @@ class RecoveredRequestSourcesTest(unittest.TestCase):
         assert result.evidence is not None
         assert result.words is not None
         source = result.recovered_sources[0]
-        available = reading.listed_request_sources(result.evidence.facts, result.recovered_sources)
+        available = reading_ledger.listed_request_sources(
+            result.evidence.facts, result.recovered_sources
+        )
         self.assertEqual([source], available)
-        binding = reading.line_request_binding(
+        binding = reading_ledger.line_request_binding(
             available,
             source_id=source["fact_id"],
             text="Write JSON",
@@ -189,24 +192,28 @@ class RecoveredRequestSourcesTest(unittest.TestCase):
         }
         self.assertEqual(
             {"line_1": source["at"]},
-            reading.line_request_floors(revision, available, "claude", SHORT),
+            reading_ledger.line_request_floors(revision, available, "claude", SHORT),
         )
         for patch in (
             {"request_source_digest": ""},
             {"request_words_digest": "0" * 64},
             {"source_session": {"harness": "claude", "sid": "foreign"}},
-            {reading.COPIED_FLAG: True},
+            {reading_records.COPIED_FLAG: True},
         ):
             with self.subTest(patch=patch):
                 self.assertEqual(
                     {},
-                    reading.line_request_floors(revision, [{**source, **patch}], "claude", SHORT),
+                    reading_ledger.line_request_floors(
+                        revision, [{**source, **patch}], "claude", SHORT
+                    ),
                 )
-        copied = [{**fact, reading.COPIED_FLAG: True} for fact in result.evidence.facts]
-        self.assertEqual([], reading.listed_request_sources(copied, result.recovered_sources))
+        copied = [{**fact, reading_records.COPIED_FLAG: True} for fact in result.evidence.facts]
+        self.assertEqual(
+            [], reading_ledger.listed_request_sources(copied, result.recovered_sources)
+        )
         self.assertEqual(
             [],
-            reading.listed_request_sources(
+            reading_ledger.listed_request_sources(
                 result.evidence.facts, (*result.recovered_sources, *result.recovered_sources)
             ),
         )
@@ -229,7 +236,7 @@ class RecoveredRequestSourcesTest(unittest.TestCase):
         self.assertEqual(before["fact_id"], after["fact_id"])
         self.assertEqual(before["request_words_digest"], after["request_words_digest"])
         self.assertNotEqual(before["request_source_digest"], after["request_source_digest"])
-        binding = reading.line_request_binding(
+        binding = reading_ledger.line_request_binding(
             first.recovered_sources,
             source_id=before["fact_id"],
             text="Write JSON",
@@ -244,7 +251,7 @@ class RecoveredRequestSourcesTest(unittest.TestCase):
             "request": binding,
         }
         self.assertIsNone(
-            reading.line_request_at(
+            reading_ledger.line_request_at(
                 line, second.recovered_sources, "claude", SHORT, until=before["at"] + 10
             )
         )
@@ -281,7 +288,7 @@ class RecoveredRequestSourcesTest(unittest.TestCase):
         source = result.recovered_sources[0]
         self.assertEqual("", source["request_words_digest"])
         self.assertIsNone(
-            reading.line_request_binding(
+            reading_ledger.line_request_binding(
                 result.recovered_sources,
                 source_id=source["fact_id"],
                 text=result.words[0].words,
@@ -381,7 +388,7 @@ class RecoveredRequestSourcesTest(unittest.TestCase):
         assert collection.recovered_sources is not None
         source = collection.recovered_sources[0]
         saved = source["at"] + 1
-        binding = reading.line_request_binding(
+        binding = reading_ledger.line_request_binding(
             collection.recovered_sources,
             source_id=source["fact_id"],
             text="Write JSON",

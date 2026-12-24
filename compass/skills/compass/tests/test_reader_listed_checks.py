@@ -22,7 +22,8 @@ from compass_runtime import (
     diagnostics,
     project_scripts,
     reader_checks,
-    reading,
+    reading_ledger,
+    reading_records,
     semantic_facts,
     session_source,
     sessions,
@@ -380,10 +381,10 @@ class TheModelAndThePublishedFactSayTheReaderListedIt(ReaderChecksTestCase):
             "result_source": "flag",
             "listed_by_reader": True,
         }
-        row = reading._tool_report_summary(fact, 200)
-        self.assertIn(reading.CHECK_LISTED_BY_READER, row)
-        plain = reading._tool_report_summary({**fact, "listed_by_reader": False}, 200)
-        self.assertNotIn(reading.CHECK_LISTED_BY_READER, plain)
+        row = reading_ledger._tool_report_summary(fact, 200)
+        self.assertIn(reading_records.CHECK_LISTED_BY_READER, row)
+        plain = reading_ledger._tool_report_summary({**fact, "listed_by_reader": False}, 200)
+        self.assertNotIn(reading_records.CHECK_LISTED_BY_READER, plain)
 
     def test_the_published_fact_keeps_the_mark_and_an_ordinary_check_has_none(self) -> None:
         event = {

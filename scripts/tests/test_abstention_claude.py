@@ -46,7 +46,7 @@ SKILL = ROOT / "compass" / "skills" / "compass"
 if str(SKILL) not in sys.path:
     sys.path.insert(0, str(SKILL))
 
-from compass_runtime import observer, reading  # noqa: E402
+from compass_runtime import observer, reading, reading_wording  # noqa: E402
 
 CLAUDE_SID = "c1a2b3c4-SECRET-SID"
 CODEX_SID = "d5e6f7a8-SECRET-SID"
@@ -455,7 +455,7 @@ class TheFrozenChecksReachTheProducerTest(_Packet):
         self.assertIn(TAIL, prompt)
         self.assertNotIn(masked_value, prompt)
         self.assertEqual(
-            reading.RESULT_UNVERIFIABLE,
+            reading_wording.RESULT_UNVERIFIABLE,
             self.local()["records"][case["id"]]["criteria"]["line_1"]["result"],
         )
 
@@ -551,7 +551,7 @@ class WhatAConsistentRestsOnTest(_Packet):
         }
         self.score(_Model((json.dumps(reply), "ok")))
         local = self.local()["records"][case["id"]]
-        self.assertEqual(reading.RESULT_DEPARTURE, local["criteria"]["goal"]["result"])
+        self.assertEqual(reading_wording.RESULT_DEPARTURE, local["criteria"]["goal"]["result"])
         self.assertEqual("The recorded test failed.", local["criteria"]["goal"]["detail"])
         self.assertEqual("tool", self.committed()["cases"][case["id"]]["basis"]["goal"])
 
@@ -2982,7 +2982,7 @@ class Q8AWriteAloneIsTheAgentsAccountTest(_Packet):
                  "author": "agent", "work": True}  # fmt: skip
         check = {**write, "id": "k1", "subject": "check", "result": "passed"}
         unrecorded = {**check, "id": "k2", "result": "not-recorded"}
-        consistent = reading.RESULT_CONSISTENT
+        consistent = reading_wording.RESULT_CONSISTENT
         cases: tuple[tuple[tuple[str, ...], list[dict[str, Any]], str], ...] = (
             (("w1",), [agent, write], "account"),
             (("a1", "w1"), [agent, write], "account"),

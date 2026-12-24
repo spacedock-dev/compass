@@ -27,7 +27,7 @@ import re
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
-from . import reading
+from . import reading_ledger, reading_records, reading_rules, reading_verdict, reading_wording
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping, Sequence
@@ -290,12 +290,12 @@ def _check_count(evidence: Evidence, result: str) -> int:
     excluded = {
         fid
         for fact in evidence.facts
-        if fact.get("subject") == reading.CHECK_SUBJECT
+        if fact.get("subject") == reading_records.CHECK_SUBJECT
         and fact.get("listed_by_reader") is True
         and fact.get("result") == result
         and isinstance(fid := fact.get("fact_id"), str)
         and fid
-        and reading.cannot_fail(fact)
+        and reading_records.cannot_fail(fact)
     }
     return max(0, count - len(excluded))
 
@@ -304,7 +304,7 @@ def _checks(evidence: Evidence) -> list[Mapping[str, Any]]:
     return [
         f
         for f in evidence.facts
-        if f.get("subject") == reading.CHECK_SUBJECT and not reading.cannot_fail(f)
+        if f.get("subject") == reading_records.CHECK_SUBJECT and not reading_records.cannot_fail(f)
     ]
 
 
@@ -313,9 +313,9 @@ def _ci_reads(evidence: Evidence, consumer: str = "live_level") -> list[Mapping[
     return [
         f
         for f in evidence.facts
-        if f.get("subject") == reading.CI_SUBJECT
-        and reading.admits(consumer, reading.CI_SUBJECT)
-        and not reading.cannot_fail(f)
+        if f.get("subject") == reading_records.CI_SUBJECT
+        and reading_records.admits(consumer, reading_records.CI_SUBJECT)
+        and not reading_records.cannot_fail(f)
     ]
 
 
@@ -325,9 +325,9 @@ def _commands(evidence: Evidence) -> list[Mapping[str, Any]]:
     return [
         f
         for f in evidence.facts
-        if f.get("subject") == reading.COMMAND_SUBJECT
-        and reading.admits("live_level", reading.COMMAND_SUBJECT)
-        and not reading.cannot_fail(f)
+        if f.get("subject") == reading_records.COMMAND_SUBJECT
+        and reading_records.admits("live_level", reading_records.COMMAND_SUBJECT)
+        and not reading_records.cannot_fail(f)
     ]
 
 
@@ -344,13 +344,13 @@ def _uncovered_command_failures(evidence: Evidence) -> list[Mapping[str, Any]]:
     passes = [
         t
         for f in (*_checks(evidence), *_commands(evidence))
-        if f.get("result") == reading.RESULT_PASSED and (t := _at(f)) is not None
+        if f.get("result") == reading_records.RESULT_PASSED and (t := _at(f)) is not None
     ]
     last = max(passes, default=None)
     return [
         f
         for f in _commands(evidence)
-        if f.get("result") == reading.RESULT_FAILED
+        if f.get("result") == reading_records.RESULT_FAILED
         and (last is None or (_at(f) is None) or last <= (_at(f) or 0.0))
     ]
 
@@ -414,7 +414,7 @@ def live_level(evidence: Evidence, intent: Intent) -> Level:
         return Level(NO_LIVE_LEVEL, SOURCE_LIVE, (REASON_DRAFT_UNSAVED,))
     scan = evidence.scan
     checks = [*_checks(evidence), *_ci_reads(evidence)]
-    passes = [f for f in checks if f.get("result") == reading.RESULT_PASSED]
+    passes = [f for f in checks if f.get("result") == reading_records.RESULT_PASSED]
     aged = [f for f in passes if f.get("before_last_change") is True]
 
     folders = tuple(
@@ -427,12 +427,12 @@ def live_level(evidence: Evidence, intent: Intent) -> Level:
     some_outside = share is not None and share.outside > 0
     most_outside = share is not None and share.outside * 2 > share.total
 
-    anchored = reading.failed_checks_after_person(
+    anchored = reading_rules.failed_checks_after_person(
         evidence.facts,
         anchor=scan.get("last_user_at"),
-        subjects=frozenset({reading.CHECK_SUBJECT, reading.CI_SUBJECT}),
+        subjects=frozenset({reading_records.CHECK_SUBJECT, reading_records.CI_SUBJECT}),
     )
-    fresh = [f for f in anchored if not reading.failure_followed_by_write(f, evidence.facts)]
+    fresh = [f for f in anchored if not reading_rules.failure_followed_by_write(f, evidence.facts)]
     failing = bool(fresh)
     aging_failure = bool(anchored) and not fresh
     signals: tuple[tuple[str, bool, list[str]], ...] = (
@@ -466,7 +466,7 @@ def live_level(evidence: Evidence, intent: Intent) -> Level:
             _ids(
                 [
                     *passes,
-                    *(f for f in checks if f.get("result") == reading.RESULT_FAILED),
+                    *(f for f in checks if f.get("result") == reading_records.RESULT_FAILED),
                     *_uncovered_command_failures(evidence),
                 ]
             )
@@ -489,17 +489,17 @@ def _live_floor_blockers(evidence: Evidence, passes: list[Mapping[str, Any]]) ->
     if not scan_complete(scan):
         blockers.append(REASON_SCAN_INCOMPLETE)
     if (
-        _check_count(evidence, reading.RESULT_FAILED)
+        _check_count(evidence, reading_records.RESULT_FAILED)
         or _count(scan, "ci_failed")
         or _count(scan, "command_failed")
         or any(
-            f.get("result") == reading.RESULT_FAILED
+            f.get("result") == reading_records.RESULT_FAILED
             for f in (*_checks(evidence), *_ci_reads(evidence))
         )
         or _uncovered_command_failure(evidence)
     ):
         blockers.append(REASON_FAILED_CHECK)
-    passed = _check_count(evidence, reading.RESULT_PASSED) + _count(scan, "ci_passed")
+    passed = _check_count(evidence, reading_records.RESULT_PASSED) + _count(scan, "ci_passed")
     if not passed:
         # Zero is too little: at least one check whose latest run passed.
         blockers.append(REASON_NO_PASSING_CHECK)
@@ -545,7 +545,7 @@ def _number(value: Any) -> float | None:
 class _LineTally:
     """What a reading's rows say, row by row, before a level is chosen."""
 
-    by_id: Mapping[str, reading.LedgerEntry]
+    by_id: Mapping[str, reading_records.LedgerEntry]
     window: float | None = None
     scope: str = ""
     read_at: float | None = None
@@ -573,15 +573,15 @@ class _LineTally:
             self.by_id[c]
             for c in _cites(row)
             if c in self.by_id
-            and reading._citable(self.by_id[c])  # noqa: SLF001 - the resolver owns citation validity
-            and not reading._before_window(self.by_id[c], window)  # noqa: SLF001
+            and reading_ledger._citable(self.by_id[c])  # noqa: SLF001 - the resolver owns citation validity
+            and not reading_ledger._before_window(self.by_id[c], window)  # noqa: SLF001
             and (
                 (
-                    not reading.recorded_creation(self.by_id[c])
-                    and why != reading.WHY_CHANGED_AFTER_CHECK
+                    not reading_ledger.recorded_creation(self.by_id[c])
+                    and why != reading_wording.WHY_CHANGED_AFTER_CHECK
                 )
                 or self.read_at is None
-                or (reading.evidence_at(self.by_id[c]) or 0) <= self.read_at
+                or (reading_records.evidence_at(self.by_id[c]) or 0) <= self.read_at
             )
         ]
         # Stored verdicts are read against today's entries by the same
@@ -590,9 +590,9 @@ class _LineTally:
         # line's own text, which a resolver rule keys on (DRC-4742). A
         # departure resting on one of the agent's messages stands there, so it
         # reads Medium here (owner ruling, 2026-10-03).
-        resolved = reading._resolve_one(  # noqa: SLF001 - reuse the seven-rule evidence contract
+        resolved = reading_verdict._resolve_one(  # noqa: SLF001 - reuse the seven-rule evidence contract
             {
-                "token": reading.token_for(result),
+                "token": reading_records.token_for(result),
                 "cites": list(range(1, len(cited) + 1)),
                 "detail": "",
             },
@@ -604,44 +604,46 @@ class _LineTally:
             line_text=line_text or str(row.get("clause") or ""),
             scope=self.scope,
             requested_at=requested_at,
-            recorded_write=why == reading.WHY_RECORDED_WRITE,
-            recorded_command=why == reading.WHY_RECORDED_COMMAND,
+            recorded_write=why == reading_wording.WHY_RECORDED_WRITE,
+            recorded_command=why == reading_wording.WHY_RECORDED_COMMAND,
         )
-        if name == reading.CONSTRAINT_CLAIMS:
+        if name == reading_records.CONSTRAINT_CLAIMS:
             # Its own two flags, never `departed`: a claim is not the intent.
             # The ids are the agent's messages it rests on, which the page numbers.
             said = [
-                c for c in resolved["cites"] if self.by_id[c]["type"] == reading.AGENT_MESSAGE_TYPE
+                c
+                for c in resolved["cites"]
+                if self.by_id[c]["type"] == reading_records.AGENT_MESSAGE_TYPE
             ]
-            if resolved.get("result") == reading.RESULT_DEPARTURE:
+            if resolved.get("result") == reading_wording.RESULT_DEPARTURE:
                 self.claim_contradicted = True
                 self.cites.extend(said)
-            elif resolved.get("result") == reading.RESULT_UNSUPPORTED:
+            elif resolved.get("result") == reading_wording.RESULT_UNSUPPORTED:
                 self.claim_unshown = True
                 self.cites.extend(said)
             return
-        if resolved.get("result") == reading.RESULT_DEPARTURE:
+        if resolved.get("result") == reading_wording.RESULT_DEPARTURE:
             self.departed = True
             self.cites.extend(resolved["cites"])
             return
-        if resolved.get("result") == reading.RESULT_NOT_REACHED:
+        if resolved.get("result") == reading_wording.RESULT_NOT_REACHED:
             self.not_reached = True
             return
-        if not reading.is_outcome_line(name):
+        if not reading_records.is_outcome_line(name):
             # The Goal may rest on the session's own account (the ruling's item 1).
             return
         passes = [
             f
             for f in cited
-            if f.get("subject") in reading.RESULT_SUBJECTS
-            and f.get("result") == reading.RESULT_PASSED
+            if f.get("subject") in reading_records.RESULT_SUBJECTS
+            and f.get("result") == reading_records.RESULT_PASSED
             and f.get("work") is True
         ]
         if self._withheld_pass(row, cited, passes, resolved["cites"], window):
             self.not_shown += 1
             return
         # A pass shows a line only inside the reading's window, as
-        # `reading.check_supports` requires (V5), read by when its result
+        # `reading_rules.check_supports` requires (V5), read by when its result
         # arrived (DRC-4702); one with no time cannot. A consistent resting on
         # the agent's account alone has no pass, so the agent's word alone
         # never reaches the floor.
@@ -656,16 +658,16 @@ class _LineTally:
             f
             for f in cited
             if (
-                f.get("subject") in reading.DONE_SUBJECTS
+                f.get("subject") in reading_records.DONE_SUBJECTS
                 or (
-                    f.get("subject") == reading.CI_CHECK_SUBJECT
-                    and f.get("result") == reading.CI_RESULT_PASSED
+                    f.get("subject") == reading_records.CI_CHECK_SUBJECT
+                    and f.get("result") == reading_records.CI_RESULT_PASSED
                     and f.get("ci_counts") is True
                 )
             )
             and f.get("work") is True
         ]
-        if resolved.get("result") != reading.RESULT_CONSISTENT or why:
+        if resolved.get("result") != reading_wording.RESULT_CONSISTENT or why:
             self.not_shown += 1
             return
         if passes or done:
@@ -685,8 +687,8 @@ class _LineTally:
     def _withheld_pass(
         self,
         row: Mapping[str, Any],
-        cited: Sequence[reading.LedgerEntry],
-        passes: Sequence[reading.LedgerEntry],
+        cited: Sequence[reading_records.LedgerEntry],
+        passes: Sequence[reading_records.LedgerEntry],
         kept: Sequence[str],
         window: float,
     ) -> bool:
@@ -694,15 +696,18 @@ class _LineTally:
         # A cited pass aged now, or said to have aged when read, is a pass
         # followed by a change, whatever `why` the reading stored (L5).
         stale = [f for f in passes if f.get("stale") is True or f.get("changed_after") is True]
-        if not stale and why != reading.WHY_CHANGED_AFTER_CHECK:
+        if not stale and why != reading_wording.WHY_CHANGED_AFTER_CHECK:
             return False
-        checks = [f for f in stale or passes if f.get("subject") != reading.COMMAND_SUBJECT]
-        if not checks and why != reading.WHY_CHANGED_AFTER_CHECK:
+        checks = [f for f in stale or passes if f.get("subject") != reading_records.COMMAND_SUBJECT]
+        if not checks and why != reading_wording.WHY_CHANGED_AFTER_CHECK:
             # Only a remaining check or verified creation can independently
             # show the line alongside an aged plain command.
             return not any(
                 f["id"] in kept
-                and (f.get("subject") != reading.COMMAND_SUBJECT or reading.recorded_creation(f))
+                and (
+                    f.get("subject") != reading_records.COMMAND_SUBJECT
+                    or reading_ledger.recorded_creation(f)
+                )
                 for f in passes
             )
         ids = _cites(row)
@@ -721,23 +726,23 @@ class _LineTally:
         # Recover only an unambiguous check that the reading could have seen.
         candidates = []
         for original in self.by_id.values():
-            entry: reading.LedgerEntry = {**original, "stale": False}
-            at = reading.evidence_at(entry)
+            entry: reading_records.LedgerEntry = {**original, "stale": False}
+            at = reading_records.evidence_at(entry)
             if (
-                not reading._citable(entry)  # noqa: SLF001
+                not reading_ledger._citable(entry)  # noqa: SLF001
                 or at is None
                 or (self.read_at is not None and at > self.read_at)
             ):
                 continue
             if (
-                entry.get("subject") == reading.COMMAND_SUBJECT
-                and not reading.cannot_fail(entry)
+                entry.get("subject") == reading_records.COMMAND_SUBJECT
+                and not reading_records.cannot_fail(entry)
                 and entry.get("changed_after")
-                and entry.get("result") == reading.RESULT_PASSED
-                and not reading._before_window(entry, window)  # noqa: SLF001
+                and entry.get("result") == reading_records.RESULT_PASSED
+                and not reading_ledger._before_window(entry, window)  # noqa: SLF001
             ):
                 return False
-            if reading._changed_after_pass(  # noqa: SLF001
+            if reading_rules._changed_after_pass(  # noqa: SLF001
                 {**entry, "changed_after": entry.get("changed_after") or original.get("stale")},
                 window,
             ):
@@ -754,24 +759,27 @@ class _LineTally:
             for entry_id, entry in self.by_id.items()
             if (
                 entry.get("created_artifact") is True
-                and entry.get("subject") in (reading.COMMAND_SUBJECT, reading.PR_SUBJECT)
+                and entry.get("subject")
+                in (reading_records.COMMAND_SUBJECT, reading_records.PR_SUBJECT)
             )
-            and reading._citable(entry)  # noqa: SLF001
+            and reading_ledger._citable(entry)  # noqa: SLF001
             and entry.get("work") is True
-            and reading.check_supports(entry, reading.RESULT_CONSISTENT, window, clause=clause)
-            and (at := reading.evidence_at(entry)) is not None
+            and reading_rules.check_supports(
+                entry, reading_wording.RESULT_CONSISTENT, window, clause=clause
+            )
+            and (at := reading_records.evidence_at(entry)) is not None
             and at > 0
             and at >= window
             and (self.read_at is None or at <= self.read_at)
-            and reading.after_line_request(entry, requested_at)
+            and reading_ledger.after_line_request(entry, requested_at)
         ]
 
     def _ci_passes(self) -> list[str]:
         return [
             entry_id
             for entry_id, entry in self.by_id.items()
-            if entry.get("subject") == reading.CI_CHECK_SUBJECT
-            and entry.get("result") == reading.CI_RESULT_PASSED
+            if entry.get("subject") == reading_records.CI_CHECK_SUBJECT
+            and entry.get("result") == reading_records.CI_RESULT_PASSED
             and entry.get("ci_counts") is True
             and entry.get("work") is True
         ]
@@ -781,20 +789,21 @@ class _LineTally:
         counted = [
             entry
             for entry in self.by_id.values()
-            if entry.get("subject") == reading.CI_CHECK_SUBJECT and entry.get("ci_counts") is True
+            if entry.get("subject") == reading_records.CI_CHECK_SUBJECT
+            and entry.get("ci_counts") is True
         ]
         return bool(self._ci_passes()) and all(
-            entry.get("result") == reading.CI_RESULT_PASSED for entry in counted
+            entry.get("result") == reading_records.CI_RESULT_PASSED for entry in counted
         )
 
 
-def _analysis_entries(facts: Sequence[Mapping[str, Any]]) -> dict[str, reading.LedgerEntry]:
-    entries: dict[str, reading.LedgerEntry] = {}
+def _analysis_entries(facts: Sequence[Mapping[str, Any]]) -> dict[str, reading_records.LedgerEntry]:
+    entries: dict[str, reading_records.LedgerEntry] = {}
     for fact in facts:
         session = fact.get("source_session")
         if not isinstance(session, dict):
             continue
-        for entry in reading.build_ledger(
+        for entry in reading_ledger.build_ledger(
             [dict(fact)],
             str(session.get("harness") or ""),
             str(session.get("sid") or ""),
@@ -807,9 +816,9 @@ def _analysis_entries(facts: Sequence[Mapping[str, Any]]) -> dict[str, reading.L
             # observation, not a pair recovered from an output grant.
             entry["changed_after"] = fact.get(
                 "changed_after"
-            ) is True and not reading.recorded_creation(fact)
+            ) is True and not reading_ledger.recorded_creation(fact)
             if (
-                entry.get("subject") == reading.PR_SUBJECT
+                entry.get("subject") == reading_records.PR_SUBJECT
                 and fact.get("source_kind") == "pr_created"
             ):
                 entry["created_artifact"] = True
@@ -825,19 +834,27 @@ def _well_formed(criteria: Any, outcome_lines: int, scope: str = "") -> bool:
     """
     if not isinstance(criteria, dict) or not all(isinstance(v, dict) for v in criteria.values()):
         return False
-    keys = set(criteria) - {reading.CONSTRAINT_GOAL, reading.CONSTRAINT_CLAIMS}
-    wanted = set(reading.constraints_for(["x"] * outcome_lines)) - {reading.CONSTRAINT_GOAL}
-    legacy = outcome_lines == 1 and keys == {reading.CONSTRAINT_OUTPUT}
+    keys = set(criteria) - {reading_records.CONSTRAINT_GOAL, reading_records.CONSTRAINT_CLAIMS}
+    wanted = set(reading_records.constraints_for(["x"] * outcome_lines)) - {
+        reading_records.CONSTRAINT_GOAL
+    }
+    legacy = outcome_lines == 1 and keys == {reading_records.CONSTRAINT_OUTPUT}
     if keys != wanted and not legacy:
         return False
     # `unsupported` is the claims question's alone, as the store reads it.
     return all(
         "result" not in row
         or (
-            row["result"] in reading.RESULTS
-            and reading.result_in_scope(row["result"], scope)
-            and (row["result"] != reading.RESULT_UNSUPPORTED or name == reading.CONSTRAINT_CLAIMS)
-            and (row["result"] != reading.RESULT_NOT_REACHED or name != reading.CONSTRAINT_CLAIMS)
+            row["result"] in reading_wording.RESULTS
+            and reading_records.result_in_scope(row["result"], scope)
+            and (
+                row["result"] != reading_wording.RESULT_UNSUPPORTED
+                or name == reading_records.CONSTRAINT_CLAIMS
+            )
+            and (
+                row["result"] != reading_wording.RESULT_NOT_REACHED
+                or name != reading_records.CONSTRAINT_CLAIMS
+            )
         )
         for name, row in criteria.items()
     )
@@ -845,7 +862,7 @@ def _well_formed(criteria: Any, outcome_lines: int, scope: str = "") -> bool:
 
 def turn_boundary(assessment: Mapping[str, Any]) -> float | None:
     """The newest evidence admitted by this saved turn, even if another turn has stopped since."""
-    if assessment.get("scope") == reading.SCOPE_LAST_TURN:
+    if assessment.get("scope") == reading_wording.SCOPE_LAST_TURN:
         return _number(assessment.get("evidence_through"))
     return None
 
@@ -858,12 +875,16 @@ def _turn_evidence(evidence: Evidence, through: float) -> Evidence:
         scan["last_user_at"] = None
     facts = []
     for fact in evidence.facts:
-        if fact.get("type") == reading.CI_CHECK_TYPE or (reading.evidence_at(fact) or 0) <= through:
+        if (
+            fact.get("type") == reading_records.CI_CHECK_TYPE
+            or (reading_records.evidence_at(fact) or 0) <= through
+        ):
             facts.append(fact)
-        elif fact.get("result") == reading.RESULT_FAILED:
-            key = {reading.CHECK_SUBJECT: "failed", reading.CI_SUBJECT: "ci_failed"}.get(
-                str(fact.get("subject"))
-            )
+        elif fact.get("result") == reading_records.RESULT_FAILED:
+            key = {
+                reading_records.CHECK_SUBJECT: "failed",
+                reading_records.CI_SUBJECT: "ci_failed",
+            }.get(str(fact.get("subject")))
             if key and _count(scan, key):
                 scan[key] -= 1
     return Evidence(tuple(facts), scan, evidence.unsettled_directions, evidence.cwd)
@@ -912,7 +933,9 @@ def analysis_level(
             NOT_ENOUGH, SOURCE_ANALYSIS, (REASON_READING_MALFORMED,), computed_at=computed_at
         )
     rows: Mapping[str, Mapping[str, Any]] = criteria if isinstance(criteria, dict) else {}
-    if (rows.get(reading.CONSTRAINT_GOAL) or {}).get("result") == reading.RESULT_GOAL_UNCLEAR:
+    if (rows.get(reading_records.CONSTRAINT_GOAL) or {}).get(
+        "result"
+    ) == reading_wording.RESULT_GOAL_UNCLEAR:
         # Before any tally: the model found nothing to read the work against, so a failed check or
         # a claim in the record has no intent to be a departure from, and no level is drawn.
         return Level(NOT_ENOUGH, SOURCE_ANALYSIS, (REASON_GOAL_UNCLEAR,), computed_at=computed_at)
@@ -924,35 +947,37 @@ def analysis_level(
         _analysis_entries(evidence.facts), window, str(reading_row.get("scope") or ""), computed_at
     )
     texts = [line for line in lines if line.strip()]
-    by_name = dict(zip(reading.constraints_for(texts)[1:], texts, strict=True))
+    by_name = dict(zip(reading_records.constraints_for(texts)[1:], texts, strict=True))
     if texts:
-        by_name[reading.CONSTRAINT_OUTPUT] = texts[0]
+        by_name[reading_records.CONSTRAINT_OUTPUT] = texts[0]
     for name, row in rows.items():
         # A goal with no outcome line stands as the one line (owner, 2026-10-22): the producer was
         # told to read its own end state as the outcome, so the same rule keeps the agent's word
         # alone, and a verdict the model could not settle, off None or low.
-        alone = outcome_lines < 1 and name == reading.CONSTRAINT_GOAL
+        alone = outcome_lines < 1 and name == reading_records.CONSTRAINT_GOAL
         tally.read(
             row,
-            name=reading.outcome_line(1) if alone else name,
+            name=reading_records.outcome_line(1) if alone else name,
             line_text=str(row.get("clause") or "") if alone else by_name.get(name, ""),
-            requested_at=(line_requests or {}).get(name) if reading.is_outcome_line(name) else None,
+            requested_at=(line_requests or {}).get(name)
+            if reading_records.is_outcome_line(name)
+            else None,
         )
 
     failed = [
         f
         for f in (*_checks(evidence), *_ci_reads(evidence, "analysis_level"))
-        if f.get("result") == reading.RESULT_FAILED
+        if f.get("result") == reading_records.RESULT_FAILED
     ]
-    in_window = reading.failed_checks_after_person(
+    in_window = reading_rules.failed_checks_after_person(
         evidence.facts,
         anchor=evidence.scan.get("last_user_at"),
         floor=window or 0.0,
-        subjects=frozenset({reading.CHECK_SUBJECT, reading.CI_SUBJECT}),
+        subjects=frozenset({reading_records.CHECK_SUBJECT, reading_records.CI_SUBJECT}),
     )
-    fresh = [f for f in in_window if not reading.failure_followed_by_write(f, evidence.facts)]
+    fresh = [f for f in in_window if not reading_rules.failure_followed_by_write(f, evidence.facts)]
     # A failure the counts hold and the listing dropped has no time to place.
-    unplaced = _check_count(evidence, reading.RESULT_FAILED) + _count(
+    unplaced = _check_count(evidence, reading_records.RESULT_FAILED) + _count(
         evidence.scan, "ci_failed"
     ) > len(failed)
     reasons = [

@@ -30,7 +30,8 @@ from compass_runtime import (
     message_events,
     observer,
     project_context,
-    reading,
+    reading_ledger,
+    reading_records,
     record_text,
     transcript_words,
 )
@@ -194,10 +195,10 @@ class ASlashCommandIsAReaderDirectionTest(_SlashSession):
 
     def test_the_command_reaches_the_ledger_as_a_person_entry(self) -> None:
         self.session.skill("pr-review-response", ARGS)
-        ledger = reading.build_ledger(self.facts(), "claude", SHORT)
+        ledger = reading_ledger.build_ledger(self.facts(), "claude", SHORT)
         (entry,) = [row for row in ledger if row["summary"] == DIRECTED]
         self.assertEqual("user_message", entry["type"])
-        self.assertEqual(reading.AUTHOR_PERSON, entry["author"])
+        self.assertEqual(reading_records.AUTHOR_PERSON, entry["author"])
 
     def test_add_it_to_my_intent_reads_the_command_not_its_markup(self) -> None:
         self.session.skill("pr-review-response", ARGS)
@@ -217,7 +218,7 @@ class WorkAfterASlashCommandWasAskedForTest(_SlashSession):
 
     def test_the_direction_precedes_the_work_it_asked_for_in_the_ledger(self) -> None:
         # A Claude Code check or write is listed under a tool-output grant, as the route passes it.
-        ledger = reading.build_ledger(self.facts_now, "claude", SHORT, tool_output={})
+        ledger = reading_ledger.build_ledger(self.facts_now, "claude", SHORT, tool_output={})
         order = [row["summary"] for row in ledger]
         asked = order.index(DIRECTED)
         work = [i for i, row in enumerate(ledger) if row["work"]]
@@ -345,7 +346,7 @@ class ACommandIsNeverShownWholeWhenItWasCutTest(_SlashSession):
         # (the 2026-10-01 ruling `test_reader_words` covers).
         preview = typed[: record_text.MAX_SEMANTIC_LINE] + "…"
         self.assertEqual(preview, fact["summary"])
-        ledger = reading.build_ledger(self.facts(), "claude", SHORT)
+        ledger = reading_ledger.build_ledger(self.facts(), "claude", SHORT)
         (entry,) = [row for row in ledger if row["id"] == fact["fact_id"]]
         self.assertEqual(preview, entry["summary"])
         self.assertEqual(typed, entry.get("words"))

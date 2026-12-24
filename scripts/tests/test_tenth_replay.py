@@ -79,8 +79,12 @@ class TheTenthRunsAnswersUnderTheCorrectedProducer(unittest.TestCase):
         )
 
     def _replay(self) -> tuple[Counter[str], list[tuple[str, int]], list[str], set[str]]:
-        config_mod, reading, _records = score._runtime()
-        from compass_runtime import reading_route  # noqa: PLC0415 - reached as `score` reaches it
+        config_mod, _reading, _records = score._runtime()
+        from compass_runtime import (  # noqa: PLC0415 - reached as `score` reaches it
+            reading_records,
+            reading_route,
+            reading_wording,
+        )
 
         config = config_mod.build_runtime_config(
             environ=os.environ,
@@ -105,9 +109,9 @@ class TheTenthRunsAnswersUnderTheCorrectedProducer(unittest.TestCase):
         prompts = json.loads((_PACKET / "prompts.json").read_bytes())
         destination = reading_route.destination("claude")
         label = score.reading_label("claude")
-        token = {v: k for k, v in reading.RESULT_BY_TOKEN.items()}
-        token.update({v: k for k, v in reading.CLAIMS_RESULT_BY_TOKEN.items()})
-        token[reading.RESULT_GOAL_UNCLEAR] = "goal_unclear"
+        token = {v: k for k, v in reading_records.RESULT_BY_TOKEN.items()}
+        token.update({v: k for k, v in reading_records.CLAIMS_RESULT_BY_TOKEN.items()})
+        token[reading_wording.RESULT_GOAL_UNCLEAR] = "goal_unclear"
         answers: dict[tuple[str, int], dict[str, Any]] = {}
         for batch in range(4):
             material = json.loads((_RUN / f"batch-{batch}-material.json").read_bytes())

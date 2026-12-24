@@ -14,6 +14,7 @@ from unittest import mock
 from compass_runtime import (
     reading,
     reading_final_call,
+    reading_ledger,
     reading_long_finalize,
     reading_map_call,
     reading_map_series,
@@ -21,8 +22,11 @@ from compass_runtime import (
     reading_pass_context,
     reading_passes,
     reading_policy,
+    reading_prompt,
     reading_reconcile_packet,
+    reading_records,
     reading_source_collect,
+    reading_wording,
     settings,
     transcript_words,
 )
@@ -76,7 +80,7 @@ class NativeProducerTest(unittest.TestCase):
                 for fact in facts
                 if fact["type"] == "user_message" and "push" in fact["summary"]
             )
-            self.row[reading.COPIED_PROMPTS] = [{"fact_id": self.copied_id}]
+            self.row[reading_records.COPIED_PROMPTS] = [{"fact_id": self.copied_id}]
         positions = {
             dt.datetime.fromisoformat(row["timestamp"]).timestamp(): i
             for i, row in enumerate(f.source.parent.rows)
@@ -108,7 +112,7 @@ class NativeProducerTest(unittest.TestCase):
         series = reading_map_series.run(
             prepared.originals,
             goal=prepared.inputs.revision["goal"],
-            lines=reading.outcome_lines(prepared.inputs.revision),
+            lines=reading_records.outcome_lines(prepared.inputs.revision),
             clauses=("goal", "line_1", "line_2"),
             plan=f.marker.declared,
             model_for=f.model_for,
@@ -150,7 +154,7 @@ class NativeProducerTest(unittest.TestCase):
         with (
             mock.patch.object(reading, "produce", side_effect=AssertionError("must not replay")),
             mock.patch.object(
-                reading, "build_prompt", side_effect=AssertionError("must not rebuild")
+                reading_prompt, "build_prompt", side_effect=AssertionError("must not rebuild")
             ),
         ):
             series, result = self.invoke(prepared)
@@ -166,7 +170,7 @@ class NativeProducerTest(unittest.TestCase):
         self.assertEqual("partial", result.state)
         self.assertEqual(result.criteria, assessment["criteria"])
         self.assertEqual(2, assessment["revision_read"])
-        self.assertEqual(reading.SCOPE_FINAL, assessment["scope"])
+        self.assertEqual(reading_wording.SCOPE_FINAL, assessment["scope"])
         self.assertIn("Native source", assessment["cutoff"])
         self.assertIn("Evidence prompts", assessment["cutoff"])
         self.assertIn("Final original packet", assessment["cutoff"])
@@ -191,7 +195,7 @@ class NativeProducerTest(unittest.TestCase):
                 goal = char * 1000
                 self.revision["goal"] = goal
                 self.revision["lines"] = [{"text": char * 800, "source": "typed"}] * 6
-                lines = reading.outcome_lines(self.revision)
+                lines = reading_records.outcome_lines(self.revision)
                 whole = self.call_prepare().prepared
                 assert whole is not None
                 self.assertEqual((), whole.inputs.unposed_lines)
@@ -215,7 +219,7 @@ class NativeProducerTest(unittest.TestCase):
                 prepared = self.call_prepare(prompt_bytes=smallest).prepared
                 assert prepared is not None
                 self.assertEqual(lines, prepared.inputs.unposed_lines)
-                self.assertEqual((), reading.outcome_lines(prepared.inputs.revision))
+                self.assertEqual((), reading_records.outcome_lines(prepared.inputs.revision))
                 self.assertEqual([], prepared.context.value()["provenance"]["lines"])
                 maps = reading_passes.plan_packets(
                     prepared.originals,
@@ -238,7 +242,9 @@ class NativeProducerTest(unittest.TestCase):
                     scope=prepared.scope,
                     scope_floor=prepared.floor,
                     final=prepared.final,
-                    slot=reading_map_series.FinalSlot(17, smallest, reading.REPLY_CAP_BYTES),
+                    slot=reading_map_series.FinalSlot(
+                        17, smallest, reading_records.REPLY_CAP_BYTES
+                    ),
                     frozen_context=prepared.context,
                 )
                 assert floor.packet is not None, floor.reason
@@ -257,8 +263,8 @@ class NativeProducerTest(unittest.TestCase):
                 assert criteria is not None
                 for n in range(1, 7):
                     row = criteria[f"line_{n}"]
-                    self.assertEqual(reading.WHY_LINES_NO_ROOM, row["why"])
-                    self.assertEqual(reading.RESULT_UNVERIFIABLE, row["result"])
+                    self.assertEqual(reading_wording.WHY_LINES_NO_ROOM, row["why"])
+                    self.assertEqual(reading_wording.RESULT_UNVERIFIABLE, row["result"])
                     self.assertEqual(char * 800, row["clause"])
                 # The store still holds the lines, and publication binds them to this job.
                 entry: Any = {"revisions": [deepcopy(self.revision)]}
@@ -284,7 +290,7 @@ class NativeProducerTest(unittest.TestCase):
         recovered = transcript_words._transcript_user_scan(
             f.source.config, f.source.path.read_bytes(), "claude", self.row["sid"]
         )
-        request = reading.line_request_binding(
+        request = reading_ledger.line_request_binding(
             recovered,
             source_id=requested["fact_id"],
             text=rule,
@@ -315,14 +321,14 @@ class NativeProducerTest(unittest.TestCase):
             scope=prepared.scope,
             scope_floor=prepared.floor,
             final=prepared.final,
-            slot=reading_map_series.FinalSlot(17, smallest, reading.REPLY_CAP_BYTES),
+            slot=reading_map_series.FinalSlot(17, smallest, reading_records.REPLY_CAP_BYTES),
             frozen_context=prepared.context,
         )
         packet = floor.packet
         assert packet is not None, floor.reason
         reply = json.dumps({"goal": {"result": "consistent", "cites": [], "detail": ""}})
 
-        def line_1(inputs: reading_final_call.Inputs) -> reading.Criterion:
+        def line_1(inputs: reading_final_call.Inputs) -> reading_records.Criterion:
             criteria, reason = reading_final_call._resolve(
                 reply, packet, inputs, prepared.context.value(), 240, 1_000, 800
             )
@@ -331,12 +337,12 @@ class NativeProducerTest(unittest.TestCase):
             return criteria["line_1"]
 
         kept = line_1(prepared.inputs)
-        self.assertEqual(reading.WHY_LINES_NO_ROOM, kept["why"])
-        self.assertEqual(reading.RESULT_UNVERIFIABLE, kept["result"])
+        self.assertEqual(reading_wording.WHY_LINES_NO_ROOM, kept["why"])
+        self.assertEqual(reading_wording.RESULT_UNVERIFIABLE, kept["result"])
         self.assertEqual((), tuple(kept["cites"]))
         # Without the request time the earlier write would decide the line.
         lost = line_1(replace(prepared.inputs, unposed_rows=()))
-        self.assertEqual(reading.RESULT_DEPARTURE, lost["result"])
+        self.assertEqual(reading_wording.RESULT_DEPARTURE, lost["result"])
 
     def test_lines_are_measured_with_the_context_a_packet_carries(self) -> None:
         # Lines that pass the measure before anything is frozen, and not once the frozen context
@@ -354,8 +360,10 @@ class NativeProducerTest(unittest.TestCase):
         assert prepared is not None
         # Before freezing, with the context, then the second preparation sets the lines aside.
         self.assertEqual([False, True], calls)
-        self.assertEqual(reading.outcome_lines(self.revision), prepared.inputs.unposed_lines)
-        self.assertEqual((), reading.outcome_lines(prepared.inputs.revision))
+        self.assertEqual(
+            reading_records.outcome_lines(self.revision), prepared.inputs.unposed_lines
+        )
+        self.assertEqual((), reading_records.outcome_lines(prepared.inputs.revision))
         self.assertEqual([], prepared.context.value()["provenance"]["lines"])
         goal = prepared.inputs.revision["goal"]
         self.assertTrue(fit(goal, (), 512 * 1024, prepared.context))
@@ -407,8 +415,12 @@ class NativeProducerTest(unittest.TestCase):
 
     def test_eligibility_and_incomplete_source_stop_before_any_calls(self) -> None:
         self.prepare()
-        self.assertEqual(reading.WITHHELD_DISCARDED, self.call_prepare(discarded=True).reason)
-        self.assertEqual(reading.WITHHELD_NOTHING_TYPED, self.call_prepare(revisions=[]).reason)
+        self.assertEqual(
+            reading_wording.WITHHELD_DISCARDED, self.call_prepare(discarded=True).reason
+        )
+        self.assertEqual(
+            reading_wording.WITHHELD_NOTHING_TYPED, self.call_prepare(revisions=[]).reason
+        )
         result = self.call_prepare(collection=replace(self.collection, source_verified=False))
         self.assertEqual("source-incomplete", result.reason)
         self.assertEqual(0, self.fixture.marker.fixture.spends())
@@ -417,7 +429,7 @@ class NativeProducerTest(unittest.TestCase):
         prepared = self.prepare(copied=True).prepared
         assert prepared is not None
         original = next(o for o in prepared.originals if o.row["id"] == self.copied_id)
-        self.assertEqual(reading.AUTHOR_DERIVED, original.row["author"])
+        self.assertEqual(reading_records.AUTHOR_DERIVED, original.row["author"])
         self.assertIn(self.copied_id, prepared.context.value()["settlement"]["uncitable"])
         original_factory = self.fixture.model_for
 
@@ -465,7 +477,7 @@ class NativeProducerTest(unittest.TestCase):
         series, result = self.invoke(prepared)
         self.assertTrue(
             any(
-                row["id"] == self.copied_id and row["author"] == reading.AUTHOR_DERIVED
+                row["id"] == self.copied_id and row["author"] == reading_records.AUTHOR_DERIVED
                 for packet in series.plan.packets
                 for row in packet.selection.entries
             )
@@ -473,7 +485,8 @@ class NativeProducerTest(unittest.TestCase):
         assert result.criteria is not None
         self.assertTrue(
             all(
-                c.get("result") not in {reading.RESULT_CONSISTENT, reading.RESULT_DEPARTURE}
+                c.get("result")
+                not in {reading_wording.RESULT_CONSISTENT, reading_wording.RESULT_DEPARTURE}
                 for c in result.criteria.values()
             )
         )
@@ -505,7 +518,7 @@ class NativeProducerTest(unittest.TestCase):
             "claude",
             self.row["sid"],
         )
-        request = reading.line_request_binding(
+        request = reading_ledger.line_request_binding(
             recovered,
             source_id=requested["fact_id"],
             text="Do not push to main.",
@@ -597,7 +610,7 @@ class NativeProducerTest(unittest.TestCase):
 
         def format_result(
             candidate: reading_final_call.Result, planned: reading_map_series.Series = series
-        ) -> reading.Assessment | None:
+        ) -> reading_records.Assessment | None:
             return reading_native.assessment(
                 prepared, planned, candidate, now=self.row["ended_at"] + 61, stamp_text="Fake"
             )
@@ -626,8 +639,12 @@ class NativeProducerTest(unittest.TestCase):
         self.route["destination"] = ""
         prepared = self.call_prepare().prepared
         assert prepared is not None
-        self.assertTrue(any(f["type"] == reading.TOOL_REPORT_TYPE for f in prepared.inputs.facts))
+        self.assertTrue(
+            any(f["type"] == reading_records.TOOL_REPORT_TYPE for f in prepared.inputs.facts)
+        )
         assert prepared.inputs.tool_output is not None
         self.assertFalse(prepared.inputs.tool_output.tails)
         self.assertTrue(prepared.floor.checks_unsent)
-        self.assertFalse(any(o.row["type"] == reading.TOOL_REPORT_TYPE for o in prepared.originals))
+        self.assertFalse(
+            any(o.row["type"] == reading_records.TOOL_REPORT_TYPE for o in prepared.originals)
+        )

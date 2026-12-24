@@ -12,7 +12,7 @@ from unittest import mock
 from compass_runtime import (
     analyze_capacity,
     analyze_diagnostics,
-    reading,
+    reading_ledger,
     reading_long_markers,
     reading_map_call,
     reading_pass_types,
@@ -99,7 +99,7 @@ class MapInvocationTest(unittest.TestCase):
         result = []
         for identity, at in (("second", 120.0), ("first", 110.0)):
             words = f"Original {identity} 界🙂. " * (300 if long else 1)
-            row = reading.build_ledger(
+            row = reading_ledger.build_ledger(
                 [_agent(identity, at, words)], "claude", "s1", read_agent_words=True
             )[0]
             result.append(reading_passes.Original(row, words))

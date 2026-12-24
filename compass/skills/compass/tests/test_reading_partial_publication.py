@@ -9,13 +9,15 @@ from typing import Any
 
 from compass_runtime import annotations as store
 from compass_runtime import (
-    reading,
     reading_final_call,
     reading_long_context,
     reading_long_control,
     reading_long_jobs,
     reading_long_markers,
     reading_policy,
+    reading_rules,
+    reading_slot,
+    reading_wording,
 )
 from compass_runtime import reading_long_diagnostics as diagnostics
 from compass_runtime import reading_long_finalize as finalize
@@ -39,7 +41,7 @@ class PartialPublicationTest(unittest.TestCase):
         self.producer.collect_large()
         self.sid = self.producer.inputs.row["sid"]
         self.key = "claude:" + self.sid
-        reading.end_job(self.config, self.base.key)
+        reading_slot.end_job(self.config, self.base.key)
         revision = self.producer.inputs.revision
         self.assertEqual(
             store.OUTCOME_STORED,
@@ -61,7 +63,7 @@ class PartialPublicationTest(unittest.TestCase):
         self.producer.context = reading_final_call.freeze_context(
             self.producer.inputs,
             self.producer.floor,
-            scope=reading.SCOPE_FINAL,
+            scope=reading_wording.SCOPE_FINAL,
             source_complete=True,
         )
         target = store.capture_long_target(self.config, self.state, "claude", self.sid)
@@ -98,7 +100,7 @@ class PartialPublicationTest(unittest.TestCase):
         )
         assert active is not None
         self.active = active
-        self.addCleanup(reading.end_job, self.config, self.key)
+        self.addCleanup(reading_slot.end_job, self.config, self.key)
         self.context = reading_long_context.Context(active, self.base.route, self.base.scope)
         self.producer.marker.fixture.config = self.config
         self.producer.marker.fixture.permission = self.base.permission
@@ -110,7 +112,7 @@ class PartialPublicationTest(unittest.TestCase):
         self.assertTrue(
             reading_long_markers.seal(self.config, active.owner, state="completed", now=201)
         )
-        reading.seal_job(active.job)
+        reading_slot.seal_job(active.job)
         self.inspected = inspection.inspect(self.config, active.job.id, now=201)
         window = self.frozen.value()["window"]
         self.assessment: Any = {
@@ -121,7 +123,7 @@ class PartialPublicationTest(unittest.TestCase):
             "stamp": "read now",
             "cutoff": "Original-supported local findings",
             "scope": window["scope"],
-            "scope_text": reading.SCOPE_TEXT[window["scope"]],
+            "scope_text": reading_wording.SCOPE_TEXT[window["scope"]],
             "ended_at_read": window["end"],
             "evidence_through": window["end"],
             "criteria": self.result.criteria,
@@ -146,12 +148,16 @@ class PartialPublicationTest(unittest.TestCase):
             "long_diagnostic": self.diagnostic(),
             "source_current": lambda: True,
             "now": 201,
-            "on_a_check": reading.lines_on_a_check(self.assessment, self.producer.inputs.facts),
+            "on_a_check": reading_rules.lines_on_a_check(
+                self.assessment, self.producer.inputs.facts
+            ),
         }
         return finalize.completed(self.config, self.state, **{**options, **changes})
 
     def test_actual_multi_map_partial_publishes_local_departure_and_counts_one_job(self) -> None:
-        self.assertFalse(reading.lines_on_a_check(self.assessment, self.producer.inputs.facts))
+        self.assertFalse(
+            reading_rules.lines_on_a_check(self.assessment, self.producer.inputs.facts)
+        )
         outcome = self.publish()
         self.assertTrue(outcome.acknowledged and outcome.retired and outcome.receipt_released)
         entry = store.find(store.load(self.config), "claude", self.sid)
@@ -165,7 +171,7 @@ class PartialPublicationTest(unittest.TestCase):
         self.assertEqual(self.result.criteria, entry["assessment"]["criteria"])
         for key in ("goal", "claims", "line_2"):
             self.assertEqual(
-                reading.WHY_LONG_RECONCILIATION_COVERAGE,
+                reading_wording.WHY_LONG_RECONCILIATION_COVERAGE,
                 entry["assessment"]["criteria"][key]["why"],
             )
 
@@ -192,9 +198,9 @@ class PartialPublicationTest(unittest.TestCase):
             dataclasses.replace(self.result, state="resolved", reason="ok"),
         ]
         for key, result in (
-            ("goal", reading.RESULT_CONSISTENT),
-            ("claims", reading.RESULT_DEPARTURE),
-            ("line_2", reading.RESULT_CONSISTENT),
+            ("goal", reading_wording.RESULT_CONSISTENT),
+            ("claims", reading_wording.RESULT_DEPARTURE),
+            ("line_2", reading_wording.RESULT_CONSISTENT),
         ):
             criteria = copy.deepcopy(self.result.criteria)
             criteria[key].update(result=result, cites=(self.producer.middle,))

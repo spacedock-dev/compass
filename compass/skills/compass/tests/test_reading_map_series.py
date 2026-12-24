@@ -13,7 +13,7 @@ from unittest import mock
 from compass_runtime import (
     analyze_capacity,
     analyze_diagnostics,
-    reading,
+    reading_ledger,
     reading_long_markers,
     reading_map_call,
     reading_map_series,
@@ -68,7 +68,7 @@ class MapSeriesTest(unittest.TestCase):
         originals = []
         for ordinal in range(1, count + 1):
             words = f"Evidence {ordinal:02} 界🙂. "
-            row = reading.build_ledger(
+            row = reading_ledger.build_ledger(
                 [_agent(f"a{ordinal:02}", 100.0 + ordinal, words)],
                 "claude",
                 "s1",

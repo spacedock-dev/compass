@@ -15,7 +15,15 @@ from dataclasses import replace
 from typing import Any
 from unittest import mock
 
-from compass_runtime import message_events, project_timeline, reading, record_text, semantic_history
+from compass_runtime import (
+    message_events,
+    project_timeline,
+    reading_ledger,
+    reading_prompt,
+    reading_records,
+    record_text,
+    semantic_history,
+)
 
 from . import test_claude_checks as checks
 from .test_agent_words import BUDGET, _agent, _person
@@ -24,8 +32,8 @@ from .test_press_message_reach import PressReachTestCase
 SENTENCE = "I did this step of the plan and here is a long-ish title sentence describing it."
 
 
-def person(index: int, at: float) -> reading.LedgerEntry:
-    return reading.build_ledger(
+def person(index: int, at: float) -> reading_records.LedgerEntry:
+    return reading_ledger.build_ledger(
         [_person(f"p{index:03d}", at, f"Please do part {index}.")], "claude", "s1"
     )[0]
 
@@ -46,8 +54,12 @@ def turns(count: int, steps: int) -> list[dict[str, Any]]:
 
 
 def prompt_ids(facts: list[dict[str, Any]], budget: int = BUDGET) -> set[str]:
-    ledger = reading.build_ledger(facts, "claude", "s1", tool_output={}, read_agent_words=True)
-    _prompt, chosen = reading.build_prompt(ledger, goal="ship it", lines=("x",), max_bytes=budget)
+    ledger = reading_ledger.build_ledger(
+        facts, "claude", "s1", tool_output={}, read_agent_words=True
+    )
+    _prompt, chosen = reading_prompt.build_prompt(
+        ledger, goal="ship it", lines=("x",), max_bytes=budget
+    )
     return {row["id"] for row in chosen.entries}
 
 
@@ -60,11 +72,11 @@ class TurnClosings(unittest.TestCase):
                 rows.append(person(index, at))
             else:
                 rows.extend(
-                    reading.build_ledger(
+                    reading_ledger.build_ledger(
                         [_agent(f"a{index}", at, "words")], "claude", "s1", read_agent_words=True
                     )
                 )
-        return reading._turn_closings(rows)
+        return reading_prompt._turn_closings(rows)
 
     def test_the_last_agent_message_before_a_reader_message_and_the_last_of_all_close_a_turn(
         self,
@@ -125,9 +137,9 @@ class ThePromptReservesTheClosings(unittest.TestCase):
 
 
 class TheCutoffSaysWhatTheAnchorsAre(unittest.TestCase):
-    def selected(self, *times: float) -> list[reading.LedgerEntry]:
+    def selected(self, *times: float) -> list[reading_records.LedgerEntry]:
         return list(
-            reading.build_ledger(
+            reading_ledger.build_ledger(
                 [_agent(f"a{index}", at, "words") for index, at in enumerate(times)],
                 "claude",
                 "s1",
@@ -135,9 +147,9 @@ class TheCutoffSaysWhatTheAnchorsAre(unittest.TestCase):
             )
         )
 
-    def text(self, rows: list[reading.LedgerEntry]) -> str:
+    def text(self, rows: list[reading_records.LedgerEntry]) -> str:
         coverage = {"tail_truncated": True, "tail_start": 1_700_003_000.0}
-        return reading.cutoff_text(
+        return reading_prompt.cutoff_text(
             rows, len(rows), 1_700_004_000.0, window_start=1_700_000_000.0, coverage=coverage
         )
 
@@ -232,10 +244,10 @@ class ThePressKeepsTheClosings(PressReachTestCase):
             ),
         ):
             context = self.collect(reach=self.window_at())
-        ledger = reading.build_ledger(
+        ledger = reading_ledger.build_ledger(
             context["semantic"]["facts"], "claude", checks.SHORT, read_agent_words=True
         )
-        closings = reading._turn_closings(ledger)
+        closings = reading_prompt._turn_closings(ledger)
         older = [
             index
             for index in closings

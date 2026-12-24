@@ -133,7 +133,7 @@ TOOL_OUTPUT_HARNESSES = ("claude", "codex")
 # walked yet, so the lane keeps to the harness it was ruled on (owner, 2026-10-30).
 UNASKED_FAILURE_HARNESSES = ("claude",)
 # How much of a check's output a reading carries: the ledger cap the record
-# already reads it under, item 5 of the ruling `reading.build_ledger` cites.
+# already reads it under, item 5 of the ruling `reading_ledger.build_ledger` cites.
 TOOL_OUTPUT_TAIL_CHARS = 180
 
 # Where each CLI reads settings that still apply under the flags a reading
@@ -534,7 +534,7 @@ CAVEAT = (
 )
 
 # The harnesses whose record can carry work evidence, beside which the expected
-# outcome lines are put to the model (`reading.WORK_EVIDENCE_BY_HARNESS`).
+# outcome lines are put to the model (`reading_records.WORK_EVIDENCE_BY_HARNESS`).
 # Copied rather than imported, as `_WORDS_CAP` is; a test holds the two equal.
 OUTCOME_HARNESSES = ("claude", "codex", "pi")
 # The harnesses whose agent's own messages a reading sends, beside which the
@@ -639,9 +639,9 @@ _CLI_ADDS = {
         "account ID."
     ),
 }
-# The ledger's cap on a reader's own message (`reading.LEDGER_WORDS_CAP_CHARS`),
-# which the `Sent:` item states. Copied rather than imported, because this module
-# sits below `reading` in the import graph; a test holds the two equal.
+# The ledger's cap on a reader's own message (`reading_records.LEDGER_WORDS_CAP_CHARS`),
+# which the `Sent:` item states. Copied rather than imported, because this module's
+# reviewed imports include neither `reading` nor `reading_records`; a test holds the two equal.
 _WORDS_CAP = 1_000
 # The most the newest final reply may hold and still go whole
 # (`transcript_words.FINAL_WORDS_MAX_CHARS`). It also needs the agent's share of the prompt, a

@@ -32,6 +32,11 @@ from compass_runtime import (
     observer,
     project_context,
     reading,
+    reading_ledger,
+    reading_prompt,
+    reading_records,
+    reading_rules,
+    reading_wording,
     semantic_facts,
     semantic_history,
     sessions,
@@ -285,7 +290,7 @@ class APiCheckReachesTheLevelsAndTheReadingRules(PiRecord):
         row = {
             "read_at": NOW,
             "window_start": AT_EPOCH,
-            "criteria": {"line_1": {"result": reading.RESULT_UNVERIFIABLE, "cites": []}},
+            "criteria": {"line_1": {"result": reading_wording.RESULT_UNVERIFIABLE, "cites": []}},
         }
         got = levels.analysis_level(
             row,
@@ -299,32 +304,44 @@ class APiCheckReachesTheLevelsAndTheReadingRules(PiRecord):
         self.assertEqual(levels.HIGH, got.level)
         self.assertIn(levels.REASON_FAILED_CHECK, got.reasons)
 
-    def _ledger(self) -> tuple[reading.LedgerEntry, ...]:
-        return reading.build_ledger(self._facts(), "pi", self.SID)
+    def _ledger(self) -> tuple[reading_records.LedgerEntry, ...]:
+        return reading_ledger.build_ledger(self._facts(), "pi", self.SID)
 
     def test_a_not_recorded_pi_check_carries_no_consistent(self) -> None:
         self.bash("pytest -q", is_error=False, text="0 passed in 0.01s")
         (entry,) = self._ledger()
-        self.assertFalse(reading.check_supports(entry, reading.RESULT_CONSISTENT, 0.0))
-        self.assertFalse(reading.check_supports(entry, reading.RESULT_DEPARTURE, 0.0))
+        self.assertFalse(
+            reading_rules.check_supports(entry, reading_wording.RESULT_CONSISTENT, 0.0)
+        )
+        self.assertFalse(reading_rules.check_supports(entry, reading_wording.RESULT_DEPARTURE, 0.0))
 
     def test_a_pi_pass_before_the_window_carries_no_consistent(self) -> None:
         self.bash("pytest -q", is_error=False, text="4 passed in 1s")
         (entry,) = self._ledger()
-        self.assertTrue(reading.check_supports(entry, reading.RESULT_CONSISTENT, AT_EPOCH))
-        self.assertFalse(reading.check_supports(entry, reading.RESULT_CONSISTENT, NOW))
+        self.assertTrue(
+            reading_rules.check_supports(entry, reading_wording.RESULT_CONSISTENT, AT_EPOCH)
+        )
+        self.assertFalse(
+            reading_rules.check_supports(entry, reading_wording.RESULT_CONSISTENT, NOW)
+        )
 
     def test_a_pi_pass_followed_by_an_edit_carries_no_consistent(self) -> None:
         self.bash("pytest -q", is_error=False, text="4 passed in 1s")
         self.tool("write", {"path": "a.py", "content": "b"})
         (entry,) = self._ledger()
-        self.assertFalse(reading.check_supports(entry, reading.RESULT_CONSISTENT, AT_EPOCH))
+        self.assertFalse(
+            reading_rules.check_supports(entry, reading_wording.RESULT_CONSISTENT, AT_EPOCH)
+        )
 
     def test_a_failed_pi_check_in_the_window_may_carry_a_departure_only(self) -> None:
         self.bash("pytest -q", is_error=True, text=exited("1 failed in 1s", 1))
         (entry,) = self._ledger()
-        self.assertTrue(reading.check_supports(entry, reading.RESULT_DEPARTURE, AT_EPOCH))
-        self.assertFalse(reading.check_supports(entry, reading.RESULT_CONSISTENT, AT_EPOCH))
+        self.assertTrue(
+            reading_rules.check_supports(entry, reading_wording.RESULT_DEPARTURE, AT_EPOCH)
+        )
+        self.assertFalse(
+            reading_rules.check_supports(entry, reading_wording.RESULT_CONSISTENT, AT_EPOCH)
+        )
 
 
 class PisOwnExitLineOutranksAClearFlag(PiRecord):
@@ -446,13 +463,13 @@ class EachPiReadingRuleIsPinned(PiRecord):
 
 
 class APiCheckCarriesItsFieldsIntoTheLedger(PiRecord):
-    def _ledger(self) -> tuple[reading.LedgerEntry, ...]:
+    def _ledger(self) -> tuple[reading_records.LedgerEntry, ...]:
         facts = []
         for event in self.checks():
             fact = semantic_facts._semantic_fact_from_event(event, "outcome", "result", "")
             fact["source_session"] = {"harness": "pi", "sid": self.SID}
             facts.append(fact)
-        return reading.build_ledger(facts, "pi", self.SID)
+        return reading_ledger.build_ledger(facts, "pi", self.SID)
 
     def test_a_result_that_landed_inside_the_window_counts_though_its_call_began_before(
         self,
@@ -461,19 +478,25 @@ class APiCheckCarriesItsFieldsIntoTheLedger(PiRecord):
         (entry,) = self._ledger()
         self.assertEqual(_epoch("2026-08-24T20:01:05Z"), entry["result_at"])
         window_start = _epoch("2026-08-24T20:01:02Z")
-        self.assertTrue(reading.check_supports(entry, reading.RESULT_CONSISTENT, window_start))
+        self.assertTrue(
+            reading_rules.check_supports(entry, reading_wording.RESULT_CONSISTENT, window_start)
+        )
 
     def test_a_change_later_in_the_call_withholds_a_consistent(self) -> None:
         self.bash("pytest -q && sed -i s/a/b/ a.py", is_error=False, text="5 passed in 0.1s")
         (entry,) = self._ledger()
         self.assertIs(True, entry["changed_after"])
-        self.assertFalse(reading.check_supports(entry, reading.RESULT_CONSISTENT, 0.0))
+        self.assertFalse(
+            reading_rules.check_supports(entry, reading_wording.RESULT_CONSISTENT, 0.0)
+        )
 
     def test_a_pass_before_its_own_fix_withholds_a_consistent(self) -> None:
         self.bash("ruff check --fix .", is_error=False, text="All checks passed!")
         (entry,) = self._ledger()
         self.assertIs(True, entry["stale"])
-        self.assertFalse(reading.check_supports(entry, reading.RESULT_CONSISTENT, 0.0))
+        self.assertFalse(
+            reading_rules.check_supports(entry, reading_wording.RESULT_CONSISTENT, 0.0)
+        )
 
     def test_an_earlier_failure_is_carried(self) -> None:
         self.bash("pytest -q", is_error=True, text=exited("1 failed in 1s", 1))
@@ -481,25 +504,29 @@ class APiCheckCarriesItsFieldsIntoTheLedger(PiRecord):
         (entry,) = self._ledger()
         self.assertIs(True, entry["earlier_failed"])
 
-    def _failure_and_pass(self) -> tuple[tuple[reading.LedgerEntry, ...], int, int]:
+    def _failure_and_pass(self) -> tuple[tuple[reading_records.LedgerEntry, ...], int, int]:
         self.bash("pytest -q", is_error=True, text=exited("1 failed in 1s", 1))
         self.bash("ruff check .", is_error=False, text="All checks passed!")
         ledger = self._ledger()
-        prompt, _selection = reading.build_prompt(ledger, goal="add a retry", max_bytes=1 << 20)
+        prompt, _selection = reading_prompt.build_prompt(
+            ledger, goal="add a retry", max_bytes=1 << 20
+        )
         head = len(prompt[: prompt.index("[1] ")].encode())
         row = max(len(line.encode()) + 1 for line in prompt.splitlines() if line[:1] == "[")
         return ledger, head, row
 
     def test_a_pi_failure_is_reserved_before_a_newer_pass(self) -> None:
         ledger, head, row = self._failure_and_pass()
-        _prompt, selection = reading.build_prompt(
+        _prompt, selection = reading_prompt.build_prompt(
             ledger, goal="add a retry", max_bytes=head + row + 2
         )
         self.assertEqual(["failed"], [entry["result"] for entry in selection.entries])
 
     def test_a_pi_failure_the_bound_left_out_is_counted_unread(self) -> None:
         ledger, head, _row = self._failure_and_pass()
-        _prompt, selection = reading.build_prompt(ledger, goal="add a retry", max_bytes=head + 1)
+        _prompt, selection = reading_prompt.build_prompt(
+            ledger, goal="add a retry", max_bytes=head + 1
+        )
         self.assertEqual((), selection.entries)
         self.assertEqual(["failed"], [entry["result"] for entry in selection.unread_failures])
 
@@ -579,7 +606,7 @@ class APiCheckNeverComesBackFromSemanticHistory(unittest.TestCase):
         )
 
     def _no_entry_carries_a_consistent(self, facts: list[dict[str, Any]]) -> None:
-        ledger = reading.build_ledger(facts, "pi", self.SID)
+        ledger = reading_ledger.build_ledger(facts, "pi", self.SID)
         revisions = [
             {
                 "n": 1,
@@ -609,7 +636,9 @@ class APiCheckNeverComesBackFromSemanticHistory(unittest.TestCase):
             )
             with self.subTest(cited=number):
                 assert got is not None
-                self.assertNotEqual(reading.RESULT_CONSISTENT, got["criteria"]["line_1"]["result"])
+                self.assertNotEqual(
+                    reading_wording.RESULT_CONSISTENT, got["criteria"]["line_1"]["result"]
+                )
 
     def test_a_pass_superseded_by_a_later_failure_carries_no_consistent(self) -> None:
         self.bash("c1", "pytest -q", ago=500, is_error=False, text="5 passed in 0.1s")
@@ -634,7 +663,7 @@ class APiCheckNeverComesBackFromSemanticHistory(unittest.TestCase):
         # Spelled in both modules so the reader need not import the store.
         self.assertEqual(
             semantic_history.PI_CHECK_SOURCE_PREFIX,
-            reading._PI_CHECK_SOURCE_PREFIX,
+            reading_rules._PI_CHECK_SOURCE_PREFIX,
         )
         self.bash("c1", "pytest -q", ago=500, is_error=False, text="5 passed in 0.1s")
         (check,) = [f for f in self.collect()["semantic"]["facts"] if f.get("subject") == "check"]
@@ -687,13 +716,13 @@ class APiCheckNeverComesBackFromSemanticHistory(unittest.TestCase):
         )
         self.bash("c1", "echo '5 passed'", ago=300, is_error=False, text="5 passed")
         facts = self.collect()["semantic"]["facts"]
-        ledger = reading.build_ledger(facts, "pi", self.SID)
+        ledger = reading_ledger.build_ledger(facts, "pi", self.SID)
         old = [entry for entry in ledger if entry["id"] in {"fact:old-echo", "fact:old-pass"}]
         self.assertEqual(2, len(old), ledger)
         for entry in old:
-            for verdict in (reading.RESULT_CONSISTENT, reading.RESULT_DEPARTURE):
+            for verdict in (reading_wording.RESULT_CONSISTENT, reading_wording.RESULT_DEPARTURE):
                 with self.subTest(entry=entry["id"], verdict=verdict):
-                    self.assertFalse(reading.check_supports(entry, verdict, 0.0))
+                    self.assertFalse(reading_rules.check_supports(entry, verdict, 0.0))
         self._no_entry_carries_a_consistent(facts)
 
 
@@ -1059,7 +1088,7 @@ class APressOnAHarnessWithNoRecordSaysSo(AntigravityHome):
             self.config, self.state, [row], "p", now=NOW, focus=("copilot", AGY_SID)
         )
         withheld = reading.record_withheld(context, "copilot", AGY_SID)
-        self.assertEqual(reading.WITHHELD_NO_RECORD_READER, withheld)
+        self.assertEqual(reading_wording.WITHHELD_NO_RECORD_READER, withheld)
         calls: list[str] = []
 
         def model(prompt: str, **_kw: Any) -> tuple[str, str]:
@@ -1077,9 +1106,9 @@ class APressOnAHarnessWithNoRecordSaysSo(AntigravityHome):
             read_lines=True,
             record_withheld=withheld,
         )
-        self.assertEqual((None, reading.WITHHELD_NO_RECORD_READER, False), got)
+        self.assertEqual((None, reading_wording.WITHHELD_NO_RECORD_READER, False), got)
         self.assertEqual([], calls)
-        sentence = reading.WITHHELD[reading.WITHHELD_NO_RECORD_READER]
+        sentence = reading_wording.WITHHELD[reading_wording.WITHHELD_NO_RECORD_READER]
         self.assertNotIn("No entry in the observed record", sentence)
 
     def test_the_no_reader_sentence_says_what_compass_does_read(self) -> None:
@@ -1089,7 +1118,7 @@ class APressOnAHarnessWithNoRecordSaysSo(AntigravityHome):
             "Compass reads only this harness's prompts and titles, not the session's work, so "
             "there is nothing to read your words against. No reading was made and nothing was "
             "spent.",
-            reading.WITHHELD[reading.WITHHELD_NO_RECORD_READER],
+            reading_wording.WITHHELD[reading_wording.WITHHELD_NO_RECORD_READER],
         )
 
     def test_a_reader_whose_transcript_is_missing_says_unread_not_empty(self) -> None:
@@ -1098,7 +1127,7 @@ class APressOnAHarnessWithNoRecordSaysSo(AntigravityHome):
             self.config, self.state, [row], "p", now=NOW, focus=("antigravity", AGY_SID)
         )
         self.assertEqual(
-            reading.WITHHELD_RECORD_UNREAD,
+            reading_wording.WITHHELD_RECORD_UNREAD,
             reading.record_withheld(context, "antigravity", AGY_SID),
         )
 
@@ -1118,7 +1147,8 @@ class APressOnAHarnessWithNoRecordSaysSo(AntigravityHome):
         }
         self.assertEqual("", reading.record_withheld(context, "copilot", AGY_SID))
         self.assertEqual(
-            reading.WITHHELD_NO_RECORD_READER, reading.record_withheld(context, "copilot", "other")
+            reading_wording.WITHHELD_NO_RECORD_READER,
+            reading.record_withheld(context, "copilot", "other"),
         )
 
     def test_the_reading_route_passes_the_unread_record_to_the_producer(self) -> None:
@@ -1139,7 +1169,7 @@ class APressOnAHarnessWithNoRecordSaysSo(AntigravityHome):
                 SimpleNamespace(phase=None, capture=lambda _value: None),
             )
         self.assertEqual(
-            reading.WITHHELD_NO_RECORD_READER, produce.call_args.kwargs["record_withheld"]
+            reading_wording.WITHHELD_NO_RECORD_READER, produce.call_args.kwargs["record_withheld"]
         )
 
     def test_every_harness_is_either_read_or_named_unread(self) -> None:

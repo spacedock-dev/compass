@@ -11,11 +11,11 @@ from typing import Any
 from unittest import mock
 
 from compass_runtime import annotations as store
-from compass_runtime import reading
 from compass_runtime import reading_long_inspection as inspection
 from compass_runtime import reading_long_markers as markers
 from compass_runtime import reading_long_recovery as recovery
 from compass_runtime import reading_policy as policy
+from compass_runtime import reading_slot, reading_wording
 
 from . import test_reading_long_finalize as fixtures
 
@@ -29,7 +29,7 @@ class RecoveredPublicationTest(unittest.TestCase):
         self.job_id, self.path = self.fixture.active.job.id, self.fixture.path
 
     def die(self) -> None:
-        reading.end_job(self.config, self.fixture.key)
+        reading_slot.end_job(self.config, self.fixture.key)
         value = json.loads(self.path.read_text())
         value["pid"] = 424242
         markers._write(self.path, value)
@@ -142,7 +142,7 @@ class RecoveredPublicationTest(unittest.TestCase):
         self.assertEqual(before, self.path.read_bytes())
 
         def new_job(_: int) -> bool:
-            reading.start_job(
+            reading_slot.start_job(
                 self.config,
                 self.fixture.key,
                 provider="claude",
@@ -161,7 +161,7 @@ class RecoveredPublicationTest(unittest.TestCase):
         value["pid"] = os.getpid()
         markers._write(self.path, value)
         self.assertFalse(self.publish().acknowledged)
-        reading.start_job(
+        reading_slot.start_job(
             self.config,
             self.fixture.key,
             provider="claude",
@@ -170,7 +170,7 @@ class RecoveredPublicationTest(unittest.TestCase):
             prepared_job_id=self.job_id,
         )
         self.assertFalse(self.publish(startup_before_jobs=True).acknowledged)
-        reading.end_job(self.config, self.fixture.key)
+        reading_slot.end_job(self.config, self.fixture.key)
         self.assertTrue(self.publish(startup_before_jobs=True).acknowledged)
 
     def test_two_publishers_count_once_and_crash_ack_replay_survives_newer_jobs(self) -> None:
@@ -187,7 +187,7 @@ class RecoveredPublicationTest(unittest.TestCase):
                 self.state,
                 "claude",
                 self.fixture.sid,
-                reason=reading.WITHHELD_MODEL_FAILED,
+                reason=reading_wording.WITHHELD_MODEL_FAILED,
                 spent=True,
                 job_id=f"{n:016x}",
             )

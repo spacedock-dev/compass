@@ -17,7 +17,19 @@ from pathlib import Path
 from typing import Any, cast
 from unittest import mock
 
-from compass_runtime import cli, departures, reading, reading_route, unasked
+from compass_runtime import (
+    cli,
+    departures,
+    reading,
+    reading_ledger,
+    reading_prompt,
+    reading_records,
+    reading_route,
+    reading_slot,
+    reading_verdict,
+    reading_wording,
+    unasked,
+)
 from compass_runtime import observer as runtime_observer
 from compass_runtime.config import build_runtime_config
 from compass_runtime.state import build_runtime_state
@@ -59,7 +71,9 @@ WORDS = {
 
 
 def _ledger(facts: list[dict[str, Any]], **kwargs: Any) -> tuple[Any, ...]:
-    return reading.build_ledger(facts, "claude", "s-1", tool_output={}, failed_only=True, **kwargs)
+    return reading_ledger.build_ledger(
+        facts, "claude", "s-1", tool_output={}, failed_only=True, **kwargs
+    )
 
 
 class OnlyAFailedResultReachesTheLedger(unittest.TestCase):
@@ -74,11 +88,13 @@ class OnlyAFailedResultReachesTheLedger(unittest.TestCase):
                     listed = bool(_ledger([row]))
                     self.assertEqual(
                         listed,
-                        result == "failed" and reading.admits("unasked_ledger", subject),
+                        result == "failed" and reading_records.admits("unasked_ledger", subject),
                     )
 
     def test_the_table_admits_exactly_the_three_subjects_that_carry_a_result(self) -> None:
-        self.assertEqual(reading.RESULT_SUBJECTS, reading.CONSUMER_SUBJECTS["unasked_ledger"])
+        self.assertEqual(
+            reading_records.RESULT_SUBJECTS, reading_records.CONSUMER_SUBJECTS["unasked_ledger"]
+        )
 
     def test_a_command_that_cannot_fail_is_not_listed_whatever_it_reported(self) -> None:
         row = {**fact("command", "failed"), "cannot_fail": True, "source_session": dict(SESSION)}
@@ -95,7 +111,7 @@ class OnlyAFailedResultReachesTheLedger(unittest.TestCase):
 
     def test_the_tail_of_a_failure_is_carried_and_the_tail_of_a_pass_is_not(self) -> None:
         facts = [_report("ok", "passed", 4_100.0), _report("bad", "failed", 4_200.0)]
-        rows = reading.build_ledger(
+        rows = reading_ledger.build_ledger(
             facts,
             "claude",
             "s-1",
@@ -107,13 +123,13 @@ class OnlyAFailedResultReachesTheLedger(unittest.TestCase):
         self.assertNotIn(PASS_TAIL, text)
 
     def test_without_tool_output_a_failure_is_still_not_listed(self) -> None:
-        rows = reading.build_ledger(
+        rows = reading_ledger.build_ledger(
             [_report("bad", "failed", 4_200.0)], "claude", "s-1", failed_only=True
         )
         self.assertEqual((), rows)
 
     def test_the_default_caller_is_unchanged(self) -> None:
-        rows = reading.build_ledger(
+        rows = reading_ledger.build_ledger(
             [_report("ok", "passed", 4_100.0)], "claude", "s-1", tool_output={}
         )
         self.assertEqual(["ok"], [row["id"] for row in rows])
@@ -163,8 +179,8 @@ class TheLaneIsHandedFailuresAndNothingElse(unittest.TestCase):
         for patcher in (
             mock.patch.object(shutil, "which", side_effect=lambda name, **_: f"/bin/{name}"),
             mock.patch.object(reading_route, "destination", return_value="api.anthropic.com"),
-            mock.patch.object(reading, "claim", return_value=True),
-            mock.patch.object(reading, "release"),
+            mock.patch.object(reading_slot, "claim", return_value=True),
+            mock.patch.object(reading_slot, "release"),
         ):
             patcher.start()
             self.addCleanup(patcher.stop)
@@ -364,9 +380,9 @@ class TheLaneIsHandedFailuresAndNothingElse(unittest.TestCase):
         lane = self._lane(facts, {"goal": {"result": "unverifiable", "cites": []}})
         self._consider(lane)
         (prompt,) = self.prompts
-        self.assertIn(reading.FAILURES_ONLY_RULE, prompt)
-        pressed, _ = reading.build_prompt(_ledger(facts), goal="add retry", max_bytes=20_000)
-        self.assertNotIn(reading.FAILURES_ONLY_RULE, pressed)
+        self.assertIn(reading_prompt.FAILURES_ONLY_RULE, prompt)
+        pressed, _ = reading_prompt.build_prompt(_ledger(facts), goal="add retry", max_bytes=20_000)
+        self.assertNotIn(reading_prompt.FAILURES_ONLY_RULE, pressed)
 
     def test_the_lane_never_asks_for_a_lean_and_acts_on_none_it_is_sent(self) -> None:
         # Owner ruling, 2026-12-01: a lean is never an unasked check, a departure or a notification.
@@ -386,7 +402,7 @@ class TheLaneIsHandedFailuresAndNothingElse(unittest.TestCase):
         self._consider(lane)
 
         (prompt,) = self.prompts
-        self.assertNotIn(reading.LEAN_RULE, prompt)
+        self.assertNotIn(reading_prompt.LEAN_RULE, prompt)
         self.assertNotIn('"lean"', prompt)
         self.assertTrue(seen)
         for assessment in seen:
@@ -613,14 +629,14 @@ class TheLaneIsHandedFailuresAndNothingElse(unittest.TestCase):
 
     def _unread_flags(self, facts: list[dict[str, Any]]) -> list[bool]:
         seen: list[bool] = []
-        real = reading._resolve_one
+        real = reading_verdict._resolve_one
 
         def spy(*args: Any, **kwargs: Any) -> Any:
             seen.append(kwargs["checks_unread"])
             return real(*args, **kwargs)
 
         lane = self._lane(facts, {"goal": {"result": "unverifiable", "cites": []}})
-        with mock.patch.object(reading, "_resolve_one", spy):
+        with mock.patch.object(reading_verdict, "_resolve_one", spy):
             self._consider(lane)
         return seen
 
@@ -646,13 +662,13 @@ class TheLaneIsHandedFailuresAndNothingElse(unittest.TestCase):
 
         self.assertIsNone(self.kwargs[0]["tool_output"])
         for prompt in self.prompts:
-            self.assertNotIn(reading.FAILURES_ONLY_RULE, prompt)
+            self.assertNotIn(reading_prompt.FAILURES_ONLY_RULE, prompt)
 
     def test_the_rule_is_added_where_the_lane_admitted_tool_reports(self) -> None:
         facts = [WORDS, _report("bad", "failed", 4_200.0)]
         lane = self._lane(facts, {"goal": {"result": "unverifiable", "cites": []}})
         self._consider(lane)
-        self.assertIn(reading.FAILURES_ONLY_RULE, self.prompts[0])
+        self.assertIn(reading_prompt.FAILURES_ONLY_RULE, self.prompts[0])
 
     def test_the_lane_hands_produce_both_lookups_and_the_reading_records_the_counts(self) -> None:
         facts = [WORDS, _report("bad", "failed", 4_200.0)]
@@ -725,11 +741,11 @@ class TheLaneIsHandedFailuresAndNothingElse(unittest.TestCase):
 
 class TheCutoffAndTheUnreadFlagSayWhatWasWithheld(unittest.TestCase):
     def _cutoff_and_unsent(self, facts: list[dict[str, Any]]) -> tuple[Any, ...]:
-        ledger, superseded = reading.failure_ledger(
+        ledger, superseded = reading_ledger.failure_ledger(
             facts,
             "claude",
             "s-1",
-            cap_chars=reading.LEDGER_SUMMARY_CAP_CHARS,
+            cap_chars=reading_records.LEDGER_SUMMARY_CAP_CHARS,
             tool_output={},
             changed_after=frozenset(),
             read_incomplete=frozenset(),
@@ -794,11 +810,11 @@ class TheCutoffAndTheUnreadFlagSayWhatWasWithheld(unittest.TestCase):
         self.assertFalse(unsent)
 
     def _window_note(self, facts: list[dict[str, Any]], stopped_at: float) -> str:
-        ledger, superseded = reading.failure_ledger(
+        ledger, superseded = reading_ledger.failure_ledger(
             facts,
             "claude",
             "s-1",
-            cap_chars=reading.LEDGER_SUMMARY_CAP_CHARS,
+            cap_chars=reading_records.LEDGER_SUMMARY_CAP_CHARS,
             tool_output={},
             changed_after=frozenset(),
             read_incomplete=frozenset(),
@@ -806,7 +822,7 @@ class TheCutoffAndTheUnreadFlagSayWhatWasWithheld(unittest.TestCase):
         )
         row = {"harness": "claude", "finished_at": stopped_at}
         kept, _stop, _left, withheld = reading._ledger_to_read(
-            ledger, row, reading.SCOPE_LAST_TURN, 4_000.0
+            ledger, row, reading_wording.SCOPE_LAST_TURN, 4_000.0
         )
         self.assertEqual("", withheld)
         return reading._unsent_checks_note(

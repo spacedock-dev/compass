@@ -23,9 +23,10 @@ from . import (
     message_events,
     observer,
     press_checks,
-    reading,
     reading_evidence,
     reading_long_preview,
+    reading_records,
+    reading_wording,
     record_pages,
     record_text,
     records,
@@ -190,15 +191,15 @@ def _history(entry: annotation_store.Annotation | None, row: Row) -> list[Row] |
 
 
 def _session_times(row: Row, board: Row, native_state: str | None) -> Row:
-    start = reading.valid_prompt_time(row.get("started_at"))
-    generated = reading.valid_prompt_time(board.get("generated"))
+    start = reading_records.valid_prompt_time(row.get("started_at"))
+    generated = reading_records.valid_prompt_time(board.get("generated"))
     # Idle can mean the session ended unseen, even if a linked child is still working.
     live = native_state == "working" or (
         native_state == "needs_input" and not row.get("wait_unconfirmed")
     )
     end = row.get("ended_at")
     quiet = native_state == "idle" and end is None
-    through = reading.valid_prompt_time(row.get("own_activity") if quiet else end)
+    through = reading_records.valid_prompt_time(row.get("own_activity") if quiet else end)
     if live and end is None:
         through = generated
     times: Row = {"running_for_seconds": None}
@@ -445,7 +446,7 @@ def _timing_step(
 ) -> str | None:
     assessment = session.get("annotation_assessment") or {}
     scope = assessment.get("scope")
-    if scope == reading.SCOPE_FINAL:
+    if scope == reading_wording.SCOPE_FINAL:
         return None
     reasons = analysis.get("reasons") or []
     if (
@@ -453,8 +454,12 @@ def _timing_step(
         and (view.get("analysis") or {}).get("level") == levels.NOT_ENOUGH
         and levels.REASON_OUTCOME_NOT_REACHED in reasons
     ):
-        if scope == reading.SCOPE_LAST_TURN and len(reasons) == 1 and answer != "failed-check":
-            if reading.valid_prompt_time(session.get("ended_at")) is not None:
+        if (
+            scope == reading_wording.SCOPE_LAST_TURN
+            and len(reasons) == 1
+            and answer != "failed-check"
+        ):
+            if reading_records.valid_prompt_time(session.get("ended_at")) is not None:
                 return "reviewResult"
             return {"needs_input": "answerSession", "idle": "continueSession"}.get(
                 session.get("state", ""), drift_steps.ABSENCE["too-early"]
@@ -514,12 +519,12 @@ def _goal_step(name: str, *, has_lines: bool) -> str:
 
 def _early(view: Row, assessment: Row, coverage: Row, entries: list[drift_evidence.Entry]) -> bool:
     # Match earlyReadingSeconds on the board. Only a complete tail can establish a short window.
-    through = reading.valid_prompt_time(assessment.get("evidence_through"))
+    through = reading_records.valid_prompt_time(assessment.get("evidence_through"))
     if through is None or coverage.get("tail_truncated") is not False:
         return False
-    if not any(reading.is_outcome_line(line["key"]) for line in view["lines"]):
+    if not any(reading_records.is_outcome_line(line["key"]) for line in view["lines"]):
         return False
-    times = (reading.valid_prompt_time(entry.at) for entry in entries)
+    times = (reading_records.valid_prompt_time(entry.at) for entry in entries)
     first = min((at for at in times if at is not None and at <= through), default=through)
     return 0 < through - first < 600
 
@@ -574,7 +579,7 @@ def _next_step(
 def _has_lines(row: Row) -> bool:
     return any(
         str(row.get(f"annotation_line_{k}") or "").strip()
-        for k in range(1, reading.MAX_OUTCOME_LINES + 1)
+        for k in range(1, reading_records.MAX_OUTCOME_LINES + 1)
     )
 
 
@@ -720,9 +725,11 @@ def first_prompt_choice(app: Application, row: Row) -> annotation_store.PromptCh
     if found is None:
         return None
     published, words, cut = found
-    if published.get("first_prompt") != row.get("first_prompt") or reading.valid_prompt_time(
+    if published.get("first_prompt") != row.get(
+        "first_prompt"
+    ) or reading_records.valid_prompt_time(
         published.get("first_prompt_at")
-    ) != reading.valid_prompt_time(row.get("first_prompt_at")):
+    ) != reading_records.valid_prompt_time(row.get("first_prompt_at")):
         return None
     fact_id = ""
     if harness == "codex":
@@ -740,7 +747,7 @@ def first_prompt_choice(app: Application, row: Row) -> annotation_store.PromptCh
 
 def _whole_draft(app: Application, session: Row, draft: Row) -> Row:
     """The draft as the panel offers it, with `cut` true unless its words are shown whole."""
-    if draft["source"] == reading.SESSION_GOAL:
+    if draft["source"] == reading_records.SESSION_GOAL:
         # The session goal carries its own excerpt flag (`drift_evidence._session_goal`).
         return {**draft, "cut": draft.get("cut") is True}
     if draft["source"] != records.first_prompt_source(session):
@@ -777,7 +784,7 @@ def _review_facts(
     windows = codex_holds.for_session(app.config, sid) if harness == "codex" else None
     if harness == "codex" and codex_holds.version(windows) != hold_version:
         raise ValueError
-    copied = {item.get("fact_id") for item in row.get(reading.COPIED_PROMPTS) or ()}
+    copied = {item.get("fact_id") for item in row.get(reading_records.COPIED_PROMPTS) or ()}
     seen: set[str] = set()
     for _, _, raw, record in _transcript_rows(app, row, transcript):
         if not observer.reader_record_candidate(record):
@@ -796,7 +803,7 @@ def _review_facts(
             raise ValueError
         seen.add(key)
         if harness == "claude" and key in copied:
-            fact[reading.COPIED_FLAG] = True
+            fact[reading_records.COPIED_FLAG] = True
         if harness == "codex" and codex_holds.held(windows, codex_holds.fact_reference(fact, sid)):
             continue
         yield fact, record, len(raw)
@@ -817,7 +824,9 @@ def _review_messages(
     reviewed: dict[str, Row] = {}
     try:
         for fact, record, size in _review_facts(app, row, transcript, hold_version):
-            if not reading.unsettled_direction(fact, floor=floor, settled=reading.settlement(row)):
+            if not reading_records.unsettled_direction(
+                fact, floor=floor, settled=reading_records.settlement(row)
+            ):
                 continue
             key = fact["fact_id"]
             if wanted.get(key) != fact["at"]:
@@ -993,7 +1002,9 @@ def _panel_steps(
         for line in view.get("lines", [])
         if answer != "goal-unclear"
         and line["state"] == "cant-tell"
-        and not (line["key"] == "claims" and line.get("result") == reading.RESULT_UNVERIFIABLE)
+        and not (
+            line["key"] == "claims" and line.get("result") == reading_wording.RESULT_UNVERIFIABLE
+        )
     }
     line_steps = {
         key: drift_steps.panel_step(name, press=False, paused=paused)
@@ -1026,7 +1037,7 @@ def panel(
         and not row.get("annotation_goal_unreadable")
     )
     assessment = row.get("annotation_assessment") or {}
-    checked_at = reading.valid_prompt_time(assessment.get("read_at"))
+    checked_at = reading_records.valid_prompt_time(assessment.get("read_at"))
     policy = board.get("reading") or {}
     diagnostic = analyze_diagnostics.validate(row.get("annotation_reading_diagnostic"))
     capacity = diagnostic.get("capacity") if diagnostic else None
@@ -1057,7 +1068,7 @@ def panel(
         and (view.get("analysis") or {}).get("withheld")
         and published.get("level") in (levels.MEDIUM, levels.HIGH, levels.EXTREME)
         and not any(
-            criterion.get("result") == reading.RESULT_DEPARTURE and criterion.get("cites")
+            criterion.get("result") == reading_wording.RESULT_DEPARTURE and criterion.get("cites")
             for criterion in assessment.get("criteria", {}).values()
         )
     )
@@ -1090,7 +1101,7 @@ def panel(
         or (board.get("generated") is not None and draft["at"] > board["generated"])
         or (
             harness == "codex"
-            and draft["source"] != reading.SESSION_GOAL
+            and draft["source"] != reading_records.SESSION_GOAL
             and not draft.get("fact_id")
         )
     ):
@@ -1175,7 +1186,7 @@ def _absence(row: Row, assessment: Row) -> str | None:
         return "not-checked"
     if row["harness"] == "codex":
         return "departure-only"
-    if assessment.get("scope") == reading.SCOPE_WITHDRAWN:
+    if assessment.get("scope") == reading_wording.SCOPE_WITHDRAWN:
         return "withdrawn"
     revision = assessment.get("revision_read")
     if revision is not None and revision != row.get("annotation_revision"):
@@ -1208,7 +1219,7 @@ def _check(board: Row, row: Row, progress_by_sid: dict[str, str]) -> Row:
         "status": "ok",
         "sid": row["sid"],
         "checked": bool(assessment),
-        "checked_at": reading.valid_prompt_time(assessment.get("read_at")),
+        "checked_at": reading_records.valid_prompt_time(assessment.get("read_at")),
         "level": level,
         "absence": absence,
         "out_of_date": absence in {"intent", "work", "withdrawn"},

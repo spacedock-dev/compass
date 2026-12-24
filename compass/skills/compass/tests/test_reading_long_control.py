@@ -11,8 +11,8 @@ from typing import Any
 from unittest import mock
 
 from compass_runtime import io as runtime_io
-from compass_runtime import reading
 from compass_runtime import reading_policy as policy
+from compass_runtime import reading_slot
 
 from . import test_reading_long_markers as marker_tests
 from .test_reading_long_jobs import binding
@@ -31,7 +31,7 @@ class RegisteredShellTest(unittest.TestCase):
         )
         assert self.prepared is not None
         self.key = "claude:shell"
-        self.addCleanup(reading.end_job, self.config, self.key)
+        self.addCleanup(reading_slot.end_job, self.config, self.key)
 
     def module(self) -> Any:
         self.assertIsNotNone(importlib.util.find_spec("compass_runtime.reading_long_control"))
@@ -48,8 +48,8 @@ class RegisteredShellTest(unittest.TestCase):
         }
         return self.module().admit(self.config, self.key, **options)
 
-    def ordinary(self) -> reading.Job | None:
-        return reading.start_job(
+    def ordinary(self) -> reading_slot.Job | None:
+        return reading_slot.start_job(
             self.config, self.key, provider="claude", label="Claude Code", now=100
         )
 
@@ -75,14 +75,14 @@ class RegisteredShellTest(unittest.TestCase):
         assert self.prepared is not None
         self.assertEqual(self.prepared.job_id, active.job.id)
         self.assertEqual(active.job.id, active.owner.live.prepared.job_id)
-        self.assertIs(active.job, reading.job(self.config, self.key))
-        shown = reading.published_jobs(self.config)[self.key]
+        self.assertIs(active.job, reading_slot.job(self.config, self.key))
+        shown = reading_slot.published_jobs(self.config)[self.key]
         self.assertEqual(active.job.id, shown["id"])
         stored = self.fixture.loaded(active.owner)
         self.assertEqual(active.job.id, stored["job_id"])
         self.assertEqual(active.owner.owner, stored["owner"])
         self.assertEqual(
-            (True, None), reading.cancel_job(self.config, self.key, shown["id"], now=101)
+            (True, None), reading_slot.cancel_job(self.config, self.key, shown["id"], now=101)
         )
         self.assertEqual(1, self.registrations())
         self.assertEqual(0, self.fixture.spends())
@@ -91,13 +91,13 @@ class RegisteredShellTest(unittest.TestCase):
     def test_ordinary_and_unasked_contention_never_register_or_replace_a_job(self) -> None:
         ordinary = self.ordinary()
         self.assertIsNone(self.admit())
-        self.assertIs(ordinary, reading.job(self.config, self.key))
+        self.assertIs(ordinary, reading_slot.job(self.config, self.key))
         self.assertEqual(0, self.registrations())
-        reading.end_job(self.config, self.key)
-        self.assertTrue(reading.claim(self.config, self.key))
+        reading_slot.end_job(self.config, self.key)
+        self.assertTrue(reading_slot.claim(self.config, self.key))
         self.assertIsNone(self.admit())
-        self.assertFalse(reading.claim(self.config, self.key))
-        self.assertEqual({}, reading.published_jobs(self.config))
+        self.assertFalse(reading_slot.claim(self.config, self.key))
+        self.assertEqual({}, reading_slot.published_jobs(self.config))
         self.assertEqual(0, self.registrations())
 
     def test_revoked_permission_frees_admission_slot_without_registration(self) -> None:
@@ -105,13 +105,13 @@ class RegisteredShellTest(unittest.TestCase):
         policy.resume(self.config, now=100)
         self.assertIsNone(self.admit())
         self.assertEqual(0, self.registrations())
-        self.assertIsNone(reading.job(self.config, self.key))
+        self.assertIsNone(reading_slot.job(self.config, self.key))
         self.assertIsNotNone(self.ordinary())
 
     def test_replay_frees_slot_and_does_not_mutate_original_marker(self) -> None:
         active = self.admit()
         before = self.fixture.path(active.owner).read_bytes()
-        reading.end_job(self.config, self.key)
+        reading_slot.end_job(self.config, self.key)
         self.assertIsNone(self.admit())
         self.assertEqual(before, self.fixture.path(active.owner).read_bytes())
         self.assertEqual(1, self.registrations())
@@ -121,7 +121,7 @@ class RegisteredShellTest(unittest.TestCase):
         with mock.patch.object(self.fixture.module(), "_write", side_effect=OSError):
             self.assertIsNone(self.admit())
         self.assertEqual(1, self.registrations())
-        self.assertIsNone(reading.job(self.config, self.key))
+        self.assertIsNone(reading_slot.job(self.config, self.key))
         self.assertIsNone(self.admit())
         self.assertIsNotNone(self.ordinary())
         self.assertEqual(0, self.fixture.spends())
@@ -136,9 +136,9 @@ class RegisteredShellTest(unittest.TestCase):
         ):
             with self.subTest(changes=changes):
                 self.assertIsNone(self.admit(**changes))
-                self.assertIsNone(reading.job(self.config, self.key))
-                self.assertTrue(reading.claim(self.config, self.key))
-                reading.release(self.config, self.key)
+                self.assertIsNone(reading_slot.job(self.config, self.key))
+                self.assertTrue(reading_slot.claim(self.config, self.key))
+                reading_slot.release(self.config, self.key)
         self.assertEqual(0, self.registrations())
 
     def test_failed_setup_cleans_own_slot_but_never_a_replacement(self) -> None:
@@ -147,17 +147,17 @@ class RegisteredShellTest(unittest.TestCase):
             self.assertRaises(RuntimeError),
         ):
             self.admit()
-        self.assertIsNone(reading.job(self.config, self.key))
-        replacement: list[reading.Job | None] = []
+        self.assertIsNone(reading_slot.job(self.config, self.key))
+        replacement: list[reading_slot.Job | None] = []
 
         def replaced(*_args: Any, **_kwargs: Any) -> None:
-            reading.end_job(self.config, self.key)
+            reading_slot.end_job(self.config, self.key)
             replacement.append(self.ordinary())
 
         with mock.patch.object(self.fixture.module(), "begin", side_effect=replaced):
             self.assertIsNone(self.admit())
-        self.assertIs(replacement[0], reading.job(self.config, self.key))
-        self.assertFalse(reading.claim(self.config, self.key))
+        self.assertIs(replacement[0], reading_slot.job(self.config, self.key))
+        self.assertFalse(reading_slot.claim(self.config, self.key))
 
     def test_publishing_reads_do_not_register_recapture_or_mutate_marker(self) -> None:
         active = self.admit()
@@ -168,7 +168,9 @@ class RegisteredShellTest(unittest.TestCase):
             mock.patch.object(self.fixture.module(), "begin", side_effect=AssertionError),
         ):
             for _ in range(3):
-                self.assertIs(active.job, reading.job(self.config, self.key))
-                self.assertEqual(active.job.id, reading.published_jobs(self.config)[self.key]["id"])
+                self.assertIs(active.job, reading_slot.job(self.config, self.key))
+                self.assertEqual(
+                    active.job.id, reading_slot.published_jobs(self.config)[self.key]["id"]
+                )
         self.assertEqual(before, self.fixture.path(active.owner).read_bytes())
         self.assertEqual(1, self.registrations())

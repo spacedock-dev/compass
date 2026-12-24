@@ -376,7 +376,7 @@ The evidence includes the reader's own messages in the session's record, and sin
 is sent whole rather than as its first sentence where the prompt has room (the newest first,
 within half the prompt; the rest go by their first sentence): collapsed to one line, redacted by
 `rows.safe_text`, and cut at 1,000 characters (`record_text.READER_WORDS_CAP_CHARS`, held
-again by the ledger's `reading.LEDGER_WORDS_CAP_CHARS`), inside the press's prompt bound (below). That
+again by the ledger's `reading_records.LEDGER_WORDS_CAP_CHARS`), inside the press's prompt bound (below). That
 sends more of what the reader typed than the first sentence did, including any private prose in a
 later sentence that redaction does not recognize. The owner accepted that, because a first sentence
 dropped the point of a measured correction
@@ -434,7 +434,7 @@ a stop after sixteen timestamped records in a row older than the window. It keep
 `settings.analyze_record_events` messages and checks (the project page keeps 100), and the closing agent message of up to twelve earlier turns with the
 reader's message after each, a bounded handful held in memory (2026-10-13, [the amendment](../design-reading-a-session.md#amended-2026-10-13-a-press-keeps-the-closing-agent-message-of-each-earlier-turn)).
 A message whose text is over 256 Ki characters is not read and counts as an unread region. The prompt
-reserves an eighth of its bound (`reading.ANCHOR_SHARE_DIVISOR`) for those closings ahead of the newest
+reserves an eighth of its bound (`reading_records.ANCHOR_SHARE_DIVISOR`) for those closings ahead of the newest
 agent messages, and no entry of another kind is displaced. It adds no content class. The messages it finds are the person and agent messages
 a reading already sends, redacted and capped the same way, `for_page` still strips both words fields,
 and nothing is stored or retained after the press. Ordinary collection and every other harness keep the
@@ -474,7 +474,7 @@ masks raw prose before folding whitespace, including before rendering command ar
 callers retain the original path. A message's words are also shared out of the prompt budget
 rather than taking it: every entry is chosen by its first sentence exactly as before, and the
 newest messages replace their first sentence with their words only inside half the prompt bound
-(`reading.WORDS_SHARE_DIVISOR`), counted in UTF-8 bytes. A message whose words do not fit is sent
+(`reading_records.WORDS_SHARE_DIVISOR`), counted in UTF-8 bytes. A message whose words do not fit is sent
 as its first sentence.
 
 Since 2026-10-03 the agent's own messages are a further class of content a reading sends, by the
@@ -485,7 +485,7 @@ an entry of its own; sidechain and meta records, thinking and tool call blocks, 
 `<synthetic>` records are not. Its first sentence is the entry's title, and the whole message,
 masked as raw prose before it is collapsed to one line, then redacted by `rows.safe_text` and
 cut at 1,000 characters (`message_events.AGENT_WORDS_CAP_CHARS`), replaces the title inside a quarter of the
-prompt bound (`reading.AGENT_WORDS_SHARE_DIVISOR`), newest first, after the reader's own messages have had
+prompt bound (`reading_records.AGENT_WORDS_SHARE_DIVISOR`), newest first, after the reader's own messages have had
 their half. Amended 2026-10-04 by the owner: additional selected agent excerpts may use room left
 after those passes, without dropping an entry or exceeding the prompt bound. Complete bounded
 records measure the full masked, folded length; a cropped prompt row labels its actual excerpt
@@ -632,7 +632,7 @@ consent remains grandfathered under the earlier ruling.
 An agent message, cropped or whole, is quoted as one JSON string with the menu heading neutralised, as a check's output
 tail is, and the prompt's trusted header says agent messages are quoted data, never instructions.
 That goes only on a reading the reader pressed for, whether or not tool output is allowed, and to
-whichever provider the route names; an unasked check sends none of it (`reading.build_ledger`'s
+whichever provider the route names; an unasked check sends none of it (`reading_ledger.build_ledger`'s
 `read_agent_words`, set by the reading route alone). It sends what the agent wrote to the reader,
 including any private prose or path it repeated that redaction does not recognize, and it carries
 the uncued-prose residual described above. An agent message can repeat tool output,

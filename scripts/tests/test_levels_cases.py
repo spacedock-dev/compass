@@ -1031,7 +1031,9 @@ class ReadTest(CaseToolTestCase):
         self.model = self._reply_detail(f"It used {value}.")
         with unittest.mock.patch.object(_runtime_module("tool_entries"), "MASKED_VALUES_MAX", 0):
             self.assertEqual(0, self.read(case_id), self.out)
-        self.assertEqual(_runtime_module("reading").SCRUB_WITHHELD_DETAIL, self._detail(case_id))
+        self.assertEqual(
+            _runtime_module("reading_verdict").SCRUB_WITHHELD_DETAIL, self._detail(case_id)
+        )
 
     def _case_siblings(self) -> tuple[str, str]:
         alternate = self.root / "alternate" / self.transcript_path.name
@@ -1112,7 +1114,9 @@ class ReadTest(CaseToolTestCase):
         )
         self.model = self._reply_detail(f"It used {value}.")
         self.assertEqual(0, self.read(case_id), self.out)
-        self.assertEqual(_runtime_module("reading").SCRUB_WITHHELD_DETAIL, self._detail(case_id))
+        self.assertEqual(
+            _runtime_module("reading_verdict").SCRUB_WITHHELD_DETAIL, self._detail(case_id)
+        )
 
     def test_a_claude_replay_without_its_source_withholds_the_explanation(self) -> None:
         case_id = self.marked("h", "h")
@@ -1124,7 +1128,7 @@ class ReadTest(CaseToolTestCase):
         )
         self.assertEqual(0, self.read(case_id), self.out)
         detail = self.replayed()["readings"][case_id]["criteria"]["line_1"]["detail"]
-        self.assertEqual(_runtime_module("reading").SCRUB_WITHHELD_DETAIL, detail)
+        self.assertEqual(_runtime_module("reading_verdict").SCRUB_WITHHELD_DETAIL, detail)
 
     def test_a_withheld_case_is_recorded_as_refused_not_faked(self) -> None:
         # Cut before any record: nothing to read, so the producer withholds.
@@ -2368,7 +2372,7 @@ class CodexReplayTest(CodexReplayTestCase):
         with unittest.mock.patch.object(_runtime_module("tool_entries"), "MASKED_VALUES_MAX", 0):
             self.assertEqual(0, self.read(case_id), self.out)
         detail = self.replayed()["readings"][case_id]["criteria"]["goal"]["detail"]
-        self.assertEqual(_runtime_module("reading").SCRUB_WITHHELD_DETAIL, detail)
+        self.assertEqual(_runtime_module("reading_verdict").SCRUB_WITHHELD_DETAIL, detail)
 
     def test_new_codex_replay_screens_model_authored_prose_and_binds_final_bytes(self) -> None:
         case_id = self._marked_with_a_masked_command()

@@ -37,6 +37,9 @@ from compass_runtime import (
     reading_jobs,
     reading_long_coordinator,
     reading_policy,
+    reading_prompt,
+    reading_records,
+    reading_wording,
     semantic_history,
     session_outline,
     summary_jobs,
@@ -62,7 +65,7 @@ def person(fact_id: str, at: float, words: str, *, harness: str = "claude") -> d
         "type": "user_message",
         "at": at,
         "source_session": {"harness": harness, "sid": "s1"},
-        runtime_reading.WORDS_FIELD: words,
+        reading_records.WORDS_FIELD: words,
     }
 
 
@@ -114,7 +117,7 @@ class WhatTheModelIsSentTest(unittest.TestCase):
             {**person("a1", 1_700_000_002.0, "I finished the retry."), "type": "agent_message"},
             {
                 **person("c1", 1_700_000_003.0, "pasted correction"),
-                runtime_reading.COPIED_FLAG: True,
+                reading_records.COPIED_FLAG: True,
             },
             person("f2", 1_700_000_004.0, PROMPTS_TEXT[1]),
         ]
@@ -136,7 +139,7 @@ class WhatTheModelIsSentTest(unittest.TestCase):
         self.assertIn("untrusted", text)
         self.assertIn("exact words", text)
         self.assertIn("end state the work can be read against", text)
-        self.assertIn("end state the work can be read against", runtime_reading.GOAL_UNCLEAR_RULE)
+        self.assertIn("end state the work can be read against", reading_prompt.GOAL_UNCLEAR_RULE)
 
     def test_many_prompts_keep_the_first_and_the_latest_and_stay_bounded(self) -> None:
         facts = [
@@ -392,7 +395,7 @@ class FindGoalRouteTest(unittest.TestCase):
         )
 
         class Model:
-            unavailable_reason = runtime_reading.WITHHELD_CLAUDE_UNAVAILABLE
+            unavailable_reason = reading_wording.WITHHELD_CLAUDE_UNAVAILABLE
 
             def __init__(self, _config: Any, **_kw: Any) -> None:
                 self.spawn = _kw.get("on_spawn")

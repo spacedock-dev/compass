@@ -31,6 +31,8 @@ from compass_runtime import (
     reading,
     reading_jobs,
     reading_policy,
+    reading_slot,
+    reading_wording,
     supervise,
 )
 from compass_runtime import annotations as annotation_store
@@ -106,7 +108,7 @@ class _Application:
 
     def collect_json(self, *, show_all: bool) -> tuple[Any, bytes]:
         del show_all
-        running = reading.published_jobs(self.config).get(KEY)
+        running = reading_slot.published_jobs(self.config).get(KEY)
         self.events.append(("publish", running["phase"] if running else None))
         return (0.0, 0), b"{}"
 
@@ -123,7 +125,7 @@ class ReadingJobTest(unittest.TestCase):
         )
         self.events: list[Any] = []
         self.application: Any = _Application(self.config, self.state, self.events)
-        self.addCleanup(reading.end_job, self.config, KEY)
+        self.addCleanup(reading_slot.end_job, self.config, KEY)
         # A dashboard's shutdown closes the runner for the life of its process,
         # and an earlier test that ran `serve` in this worker would leave it
         # closed: every outcome here would then read as a stop.
@@ -131,7 +133,7 @@ class ReadingJobTest(unittest.TestCase):
         patcher.start()
         self.addCleanup(patcher.stop)
 
-    def _run(self, compose: Any) -> reading.Job:
+    def _run(self, compose: Any) -> reading_slot.Job:
         job = reading_jobs.start_job(
             self.config, KEY, provider="claude", label="Claude Code", now=1_700_000_100.0
         )
@@ -147,10 +149,10 @@ class ReadingJobTest(unittest.TestCase):
 
             return spy
 
-        end_job = reading.end_job
+        end_job = reading_slot.end_job
 
         def ended(*args: Any) -> None:
-            self.events.append(("ended", reading.job(self.config, KEY) is not None))
+            self.events.append(("ended", reading_slot.job(self.config, KEY) is not None))
             end_job(*args)
 
         with (
@@ -158,7 +160,7 @@ class ReadingJobTest(unittest.TestCase):
             mock.patch.object(
                 annotation_store, "record_withheld", wrote("withheld", record_withheld)
             ),
-            mock.patch.object(reading, "end_job", ended),
+            mock.patch.object(reading_slot, "end_job", ended),
         ):
             thread = reading_jobs.launch(self.application, job, compose)
             thread.join(timeout=10)
@@ -172,10 +174,10 @@ class ReadingJobTest(unittest.TestCase):
         self,
     ) -> None:
         for reason, spent in (
-            (reading.WITHHELD_MODEL_FAILED, True),
-            (reading.WITHHELD_CANCELLED, True),
-            (reading.WITHHELD_UNSTORED, True),
-            (reading.WITHHELD_CANCELLED_UNSENT, False),
+            (reading_wording.WITHHELD_MODEL_FAILED, True),
+            (reading_wording.WITHHELD_CANCELLED, True),
+            (reading_wording.WITHHELD_UNSTORED, True),
+            (reading_wording.WITHHELD_CANCELLED_UNSENT, False),
         ):
             self._run(lambda _hooks, why=reason, paid=spent: (None, why, paid))
         (entry,) = annotation_store.load(self.config)
@@ -228,15 +230,17 @@ class ReadingJobTest(unittest.TestCase):
             hooks.prompt_setting = setting
             hooks.admission = admission
             hooks.capture(overflow)
-            job = reading.job(self.config, KEY)
+            job = reading_slot.job(self.config, KEY)
             assert job is not None
             self.assertTrue(reading_jobs.cancel(self.application, KEY, job.id))
-            return None, reading.WITHHELD_CONTEXT_LIMIT_SIZED, True
+            return None, reading_wording.WITHHELD_CONTEXT_LIMIT_SIZED, True
 
         self._run(compose)
         entry = annotation_store.find(annotation_store.load(self.config), "claude", "s1")
         assert entry is not None
-        self.assertEqual(reading.WITHHELD[reading.WITHHELD_CANCELLED], entry["withheld"])
+        self.assertEqual(
+            reading_wording.WITHHELD[reading_wording.WITHHELD_CANCELLED], entry["withheld"]
+        )
         self.assertEqual(1, entry["readings"])
         cancelled_diagnostic = entry["reading_diagnostic"]
         assert cancelled_diagnostic is not None
@@ -257,7 +261,7 @@ class ReadingJobTest(unittest.TestCase):
                 self.state,
                 "claude",
                 "s1",
-                reason=reading.WITHHELD_INTERRUPTED,
+                reason=reading_wording.WITHHELD_INTERRUPTED,
                 spent=True,
                 analyze_diagnostic=diagnostic,
                 prompt_setting=setting,
@@ -275,8 +279,8 @@ class ReadingJobTest(unittest.TestCase):
             hooks.before_reserve()
             hooks.reserved()
             hooks.spawned(object())
-            hooks.phase(reading.PHASE_CHECKING)
-            return None, reading.WITHHELD_MODEL_FAILED, True
+            hooks.phase(reading_slot.PHASE_CHECKING)
+            return None, reading_wording.WITHHELD_MODEL_FAILED, True
 
         self._run(compose)
         published = [phase for kind, phase, *_ in self.events if kind == "publish"]
@@ -305,9 +309,9 @@ class ReadingJobTest(unittest.TestCase):
         self.assertEqual(frozenset({"line_2"}), stored.get("on_a_check"))
 
     def test_the_store_is_written_before_the_job_leaves_and_one_revision_follows(self) -> None:
-        self._run(lambda _hooks: (None, reading.WITHHELD_LEDGER_EMPTY, False))
+        self._run(lambda _hooks: (None, reading_wording.WITHHELD_LEDGER_EMPTY, False))
         tail = self.events[-3:]
-        self.assertEqual(("withheld", reading.WITHHELD_LEDGER_EMPTY, False), tail[0])
+        self.assertEqual(("withheld", reading_wording.WITHHELD_LEDGER_EMPTY, False), tail[0])
         self.assertEqual(("ended", True), tail[1])
         self.assertEqual(("publish", None), tail[2])
 
@@ -317,9 +321,9 @@ class ReadingJobTest(unittest.TestCase):
 
         def compose(hooks: reading_jobs.Hooks) -> Any:
             hooks.spawned(group)
-            running = reading.job(self.config, KEY)
+            running = reading_slot.job(self.config, KEY)
             seen.append(running.group if running else None)
-            return None, reading.WITHHELD_MODEL_FAILED, True
+            return None, reading_wording.WITHHELD_MODEL_FAILED, True
 
         self._run(compose)
         self.assertEqual([group], seen)
@@ -336,14 +340,14 @@ class ReadingJobTest(unittest.TestCase):
                 output_cap_bytes=32,
                 binary_resolver=resolver,
             )
-            return None, reading.WITHHELD_MODEL_FAILED, False
+            return None, reading_wording.WITHHELD_MODEL_FAILED, False
 
         result = unittest.TestResult()
         unittest.FunctionTestCase(lambda: self._run(compose)).run(result)
         resolver.assert_not_called()
         self.assertEqual(len(result.failures), 1)
         self.assertTrue("unredacted model prompt" in result.failures[0][1])
-        self.assertIsNone(reading.job(self.config, KEY))
+        self.assertIsNone(reading_slot.job(self.config, KEY))
 
     def test_a_reader_testing_a_job_sees_the_prompt_assertion_and_can_retry(self) -> None:
         resolver = mock.Mock(return_value=None)
@@ -355,7 +359,7 @@ class ReadingJobTest(unittest.TestCase):
                 output_cap_bytes=32,
                 binary_resolver=resolver,
             )
-            return None, reading.WITHHELD_MODEL_FAILED, False
+            return None, reading_wording.WITHHELD_MODEL_FAILED, False
 
         job = reading_jobs.start_job(
             self.config, KEY, provider="codex", label="Codex", now=1_700_000_100.0
@@ -364,13 +368,13 @@ class ReadingJobTest(unittest.TestCase):
         with self.assertRaisesRegex(AssertionError, "unredacted model prompt"):
             reading_jobs._run(self.application, job, compose)
         resolver.assert_not_called()
-        self.assertIsNone(reading.job(self.config, KEY))
+        self.assertIsNone(reading_slot.job(self.config, KEY))
         with mock.patch.object(observer, "_CHECK_PROMPTS", False):
             self._run(compose)
             self.assertEqual(resolver.call_count, 1)
         self.events.clear()
         self._run(mock.Mock(side_effect=AssertionError("provider failed")))
-        self.assertIn(("withheld", reading.WITHHELD_MODEL_FAILED, False), self.events)
+        self.assertIn(("withheld", reading_wording.WITHHELD_MODEL_FAILED, False), self.events)
 
     def test_an_exception_in_the_job_still_frees_the_slot(self) -> None:
         for reserved in (False, True):
@@ -384,10 +388,12 @@ class ReadingJobTest(unittest.TestCase):
                     raise RuntimeError("the record could not be read")
 
                 self._run(compose)
-                self.assertIsNone(reading.job(self.config, KEY))
-                self.assertTrue(reading.claim(self.config, KEY))
-                reading.release(self.config, KEY)
-                self.assertIn(("withheld", reading.WITHHELD_MODEL_FAILED, reserved), self.events)
+                self.assertIsNone(reading_slot.job(self.config, KEY))
+                self.assertTrue(reading_slot.claim(self.config, KEY))
+                reading_slot.release(self.config, KEY)
+                self.assertIn(
+                    ("withheld", reading_wording.WITHHELD_MODEL_FAILED, reserved), self.events
+                )
                 self.assertEqual([], self._markers())
 
     def test_a_refusal_at_the_model_seam_writes_nothing(self) -> None:
@@ -398,7 +404,7 @@ class ReadingJobTest(unittest.TestCase):
 
         self._run(compose)
         self.assertEqual([], [e for e in self.events if e[0] in {"reading", "withheld"}])
-        self.assertIsNone(reading.job(self.config, KEY))
+        self.assertIsNone(reading_slot.job(self.config, KEY))
 
     def test_a_spent_attempt_leaves_a_marker_until_its_outcome_is_stored(self) -> None:
         during: list[list[dict[str, Any]]] = []
@@ -407,7 +413,7 @@ class ReadingJobTest(unittest.TestCase):
             hooks.before_reserve()
             hooks.reserved()
             during.append([json.loads(p.read_text()) for p in self._markers()])
-            return None, reading.WITHHELD_MODEL_FAILED, True
+            return None, reading_wording.WITHHELD_MODEL_FAILED, True
 
         job = self._run(compose)
         self.assertEqual(
@@ -421,7 +427,7 @@ class ReadingJobTest(unittest.TestCase):
 
         def compose(_hooks: reading_jobs.Hooks) -> Any:
             during.append(len(self._markers()))
-            return None, reading.WITHHELD_LEDGER_EMPTY, False
+            return None, reading_wording.WITHHELD_LEDGER_EMPTY, False
 
         self._run(compose)
         self.assertEqual([0], during)
@@ -436,11 +442,11 @@ class ReadingJobTest(unittest.TestCase):
             hooks.before_reserve()
             hooks.reserved()
             supervise._SHUTDOWN.set()
-            return None, reading.WITHHELD_MODEL_FAILED, True
+            return None, reading_wording.WITHHELD_MODEL_FAILED, True
 
         with mock.patch.object(supervise, "_SHUTDOWN", threading.Event()):
             self._run(compose)
-        self.assertIn(("withheld", reading.WITHHELD_INTERRUPTED, True), self.events)
+        self.assertIn(("withheld", reading_wording.WITHHELD_INTERRUPTED, True), self.events)
 
     def test_a_shutdown_keeps_the_unstopped_reason(self) -> None:
         """Verify N5: "may still be running" is the one sentence a stop must not hide."""
@@ -449,10 +455,10 @@ class ReadingJobTest(unittest.TestCase):
             hooks.before_reserve()
             hooks.reserved()
             supervise._SHUTDOWN.set()
-            return None, reading.WITHHELD_UNSTOPPED, True
+            return None, reading_wording.WITHHELD_UNSTOPPED, True
 
         self._run(compose)
-        self.assertIn(("withheld", reading.WITHHELD_UNSTOPPED, True), self.events)
+        self.assertIn(("withheld", reading_wording.WITHHELD_UNSTOPPED, True), self.events)
 
     def test_a_shutdown_after_a_flood_kill_keeps_oversized(self) -> None:
         """Review T5: the flood kill came first, so the stop does not rename it."""
@@ -461,10 +467,10 @@ class ReadingJobTest(unittest.TestCase):
             hooks.before_reserve()
             hooks.reserved()
             supervise._SHUTDOWN.set()
-            return None, reading.WITHHELD_OVERSIZED, True
+            return None, reading_wording.WITHHELD_OVERSIZED, True
 
         self._run(compose)
-        self.assertIn(("withheld", reading.WITHHELD_OVERSIZED, True), self.events)
+        self.assertIn(("withheld", reading_wording.WITHHELD_OVERSIZED, True), self.events)
 
     def test_a_kept_marker_recovers_as_a_refused_write_not_as_a_stop(self) -> None:
         """Verify N6: the analysis finished; the store refused its outcome."""
@@ -472,7 +478,7 @@ class ReadingJobTest(unittest.TestCase):
         def compose(hooks: reading_jobs.Hooks) -> Any:
             hooks.before_reserve()
             hooks.reserved()
-            return None, reading.WITHHELD_MODEL_FAILED, True
+            return None, reading_wording.WITHHELD_MODEL_FAILED, True
 
         with mock.patch.object(
             annotation_store, "_record", return_value=annotation_store.OUTCOME_UNWRITABLE
@@ -482,15 +488,17 @@ class ReadingJobTest(unittest.TestCase):
         reading_jobs.recover(self.application, alive=lambda _pid: False)
         entry = annotation_store.find(annotation_store.load(self.config), "claude", "s1")
         assert entry is not None
-        self.assertEqual(reading.WITHHELD[reading.WITHHELD_UNSTORED], entry.get("withheld"))
+        self.assertEqual(
+            reading_wording.WITHHELD[reading_wording.WITHHELD_UNSTORED], entry.get("withheld")
+        )
         self.assertEqual(1, entry.get("readings"))
 
     def test_a_kept_marker_keeps_a_stop_or_an_unconfirmed_kill_as_its_reason(self) -> None:
         """L3: a refused "interrupted", "unstopped" or "oversized" must not recover as "ran"."""
         for reason in (
-            reading.WITHHELD_INTERRUPTED,
-            reading.WITHHELD_UNSTOPPED,
-            reading.WITHHELD_OVERSIZED,
+            reading_wording.WITHHELD_INTERRUPTED,
+            reading_wording.WITHHELD_UNSTOPPED,
+            reading_wording.WITHHELD_OVERSIZED,
         ):
             with self.subTest(reason=reason):
                 annotation_store.annotate(
@@ -509,7 +517,7 @@ class ReadingJobTest(unittest.TestCase):
                 reading_jobs.recover(self.application, alive=lambda _pid: False)
                 entry = annotation_store.find(annotation_store.load(self.config), "claude", "s1")
                 assert entry is not None
-                self.assertEqual(reading.WITHHELD[reason], entry.get("withheld"))
+                self.assertEqual(reading_wording.WITHHELD[reason], entry.get("withheld"))
 
     def test_a_marker_that_cannot_be_written_stops_the_job_before_anything_is_spent(
         self,
@@ -520,12 +528,12 @@ class ReadingJobTest(unittest.TestCase):
         def compose(hooks: reading_jobs.Hooks) -> Any:
             hooks.before_reserve()
             spent.append(True)
-            return None, reading.WITHHELD_MODEL_FAILED, True
+            return None, reading_wording.WITHHELD_MODEL_FAILED, True
 
         with mock.patch.object(runtime_io, "atomic_write_owner_only", side_effect=OSError("full")):
             self._run(compose)
         self.assertEqual([], spent, "the job went on to spend with no marker")
-        self.assertIn(("withheld", reading.WITHHELD_JOB_UNRECORDED, False), self.events)
+        self.assertIn(("withheld", reading_wording.WITHHELD_JOB_UNRECORDED, False), self.events)
 
     def test_a_store_that_refuses_a_spent_outcome_keeps_the_marker(self) -> None:
         """Codex review: the marker is the only record of the spend until the store has it."""
@@ -535,7 +543,7 @@ class ReadingJobTest(unittest.TestCase):
                 def compose(hooks: reading_jobs.Hooks) -> Any:
                     hooks.before_reserve()
                     hooks.reserved()
-                    return None, reading.WITHHELD_MODEL_FAILED, True
+                    return None, reading_wording.WITHHELD_MODEL_FAILED, True
 
                 with mock.patch.object(annotation_store, "_record", return_value=outcome):
                     job = self._run(compose)
@@ -554,9 +562,9 @@ class ReadingJobTest(unittest.TestCase):
             self.assertRaises(RuntimeError),
         ):
             reading_jobs.launch(self.application, job, lambda _h: (None, "", False))
-        self.assertIsNone(reading.job(self.config, KEY))
-        self.assertTrue(reading.claim(self.config, KEY))
-        reading.release(self.config, KEY)
+        self.assertIsNone(reading_slot.job(self.config, KEY))
+        self.assertTrue(reading_slot.claim(self.config, KEY))
+        reading_slot.release(self.config, KEY)
 
 
 class ARestartRecordsTheAttemptItInterruptedTest(unittest.TestCase):
@@ -594,7 +602,9 @@ class ARestartRecordsTheAttemptItInterruptedTest(unittest.TestCase):
         self.assertEqual(1, recovered)
         entry = self._entry()
         self.assertEqual(1, entry.get("readings"))
-        self.assertEqual(reading.WITHHELD[reading.WITHHELD_INTERRUPTED], entry.get("withheld"))
+        self.assertEqual(
+            reading_wording.WITHHELD[reading_wording.WITHHELD_INTERRUPTED], entry.get("withheld")
+        )
         self.assertFalse(marker.exists())
 
     def test_a_reader_who_forgot_a_discard_gets_no_orphan_check_on_the_remaining_group(
@@ -642,7 +652,7 @@ class ARestartRecordsTheAttemptItInterruptedTest(unittest.TestCase):
             self.state,
             "claude",
             "s1",
-            reason=reading.WITHHELD_MODEL_FAILED,
+            reason=reading_wording.WITHHELD_MODEL_FAILED,
             spent=True,
             job_id="abc",
         )
@@ -660,7 +670,7 @@ class ARestartRecordsTheAttemptItInterruptedTest(unittest.TestCase):
                 self.state,
                 "claude",
                 "s1",
-                reason=reading.WITHHELD_MODEL_FAILED,
+                reason=reading_wording.WITHHELD_MODEL_FAILED,
                 spent=True,
                 job_id="abc",
             )
@@ -776,7 +786,9 @@ class ARestartRecordsTheAttemptItInterruptedTest(unittest.TestCase):
             annotation_store.published(entry)["reading_withheld"],
         )
         self.assertNotIn("readings", entry)
-        self.assertEqual(reading.WITHHELD[reading.WITHHELD_STOPPING], entry.get("withheld"))
+        self.assertEqual(
+            reading_wording.WITHHELD[reading_wording.WITHHELD_STOPPING], entry.get("withheld")
+        )
         self.assertEqual(1, self._used(), "recovery charged or refunded the budget")
 
     def test_a_marker_whose_charge_is_on_record_recovers_spent(self) -> None:
@@ -790,17 +802,22 @@ class ARestartRecordsTheAttemptItInterruptedTest(unittest.TestCase):
             annotation_store.published(entry)["reading_withheld"],
         )
         self.assertEqual(1, entry.get("readings"))
-        self.assertEqual(reading.WITHHELD[reading.WITHHELD_INTERRUPTED], entry.get("withheld"))
+        self.assertEqual(
+            reading_wording.WITHHELD[reading_wording.WITHHELD_INTERRUPTED], entry.get("withheld")
+        )
         self.assertEqual(1, self._used())
 
     def test_a_cancelled_marker_with_no_charge_recovers_cancelled_unsent(self) -> None:
         self._open_store()
         reading_policy.reserve(self.config, now=1_700_000_050.0, job_id="other")
-        self._ledgered("dead", reason=reading.WITHHELD_CANCELLED)
+        self._ledgered("dead", reason=reading_wording.WITHHELD_CANCELLED)
         reading_jobs.recover(self.application, alive=lambda _pid: False)
         entry = self._entry()
         self.assertNotIn("readings", entry)
-        self.assertEqual(reading.WITHHELD[reading.WITHHELD_CANCELLED_UNSENT], entry.get("withheld"))
+        self.assertEqual(
+            reading_wording.WITHHELD[reading_wording.WITHHELD_CANCELLED_UNSENT],
+            entry.get("withheld"),
+        )
 
     def test_a_ledger_that_cannot_answer_counts_the_attempt_spent(self) -> None:
         cases: list[tuple[str, Any, dict[str, Any]]] = [
@@ -830,7 +847,8 @@ class ARestartRecordsTheAttemptItInterruptedTest(unittest.TestCase):
                 )
                 self.assertEqual(count, entry.get("readings"))
                 self.assertEqual(
-                    reading.WITHHELD[reading.WITHHELD_INTERRUPTED], entry.get("withheld")
+                    reading_wording.WITHHELD[reading_wording.WITHHELD_INTERRUPTED],
+                    entry.get("withheld"),
                 )
 
     def test_a_marker_from_a_build_without_the_ledger_is_counted_spent(self) -> None:
@@ -847,7 +865,7 @@ class ARestartRecordsTheAttemptItInterruptedTest(unittest.TestCase):
         self.assertEqual(1, self._entry().get("readings"))
 
     def test_the_interrupted_sentence_says_the_attempt_counted(self) -> None:
-        sentence = reading.WITHHELD[reading.WITHHELD_INTERRUPTED]
+        sentence = reading_wording.WITHHELD[reading_wording.WITHHELD_INTERRUPTED]
         self.assertIn("stopped before it finished", sentence)
         self.assertIn("fresh press is the only retry", sentence)
 
@@ -906,7 +924,7 @@ class CancelAnAnalysisTest(unittest.TestCase):
         reading_policy.set_consent(self.config, True, now=NOW - 100.0)
         self.events: list[Any] = []
         self.application: Any = _Application(self.config, self.state, self.events)
-        self.addCleanup(reading.end_job, self.config, KEY)
+        self.addCleanup(reading_slot.end_job, self.config, KEY)
         patcher = mock.patch.object(supervise, "_SHUTDOWN", threading.Event())
         patcher.start()
         self.addCleanup(patcher.stop)
@@ -974,7 +992,7 @@ class CancelAnAnalysisTest(unittest.TestCase):
             on_phase=hooks.phase,
         )
 
-    def _start(self, compose: Any = None) -> tuple[reading.Job, threading.Thread]:
+    def _start(self, compose: Any = None) -> tuple[reading_slot.Job, threading.Thread]:
         job = reading_jobs.start_job(self.config, KEY, provider="codex", label="Codex", now=NOW)
         assert job is not None
         record_reading = annotation_store.record_reading
@@ -1016,7 +1034,7 @@ class CancelAnAnalysisTest(unittest.TestCase):
         for provider in ("claude", "codex"):
             with self.subTest(provider=provider):
                 self._pause_during_launch(provider)
-                reading.end_job(self.config, KEY)
+                reading_slot.end_job(self.config, KEY)
                 reading_policy.resume(self.config, now=NOW)
 
     def _pause_during_launch(self, provider: str) -> None:
@@ -1052,7 +1070,7 @@ class CancelAnAnalysisTest(unittest.TestCase):
             arguments["model"].model.runner(["stand-in"], on_spawn=hooks.spawned)
         retry.assert_not_called()
         self.assertEqual(["check"], pending)
-        self.assertTrue(reading.published_jobs(self.config)[KEY]["cancelling"])
+        self.assertTrue(reading_slot.published_jobs(self.config)[KEY]["cancelling"])
 
     def test_a_person_who_pauses_stops_a_running_reading_and_keeps_its_charge(self) -> None:
         _job, thread = self._start()
@@ -1063,7 +1081,7 @@ class CancelAnAnalysisTest(unittest.TestCase):
         self._finish(thread)
         self.assertNotIn("assessment", self._entry())
         self.assertEqual(1, self._used())
-        self.assertIn(("withheld", reading.WITHHELD_CANCELLED, True), self.events)
+        self.assertIn(("withheld", reading_wording.WITHHELD_CANCELLED, True), self.events)
 
     def test_a_person_who_resumes_and_starts_a_reading_is_not_cancelled_by_an_earlier_pause(
         self,
@@ -1076,7 +1094,7 @@ class CancelAnAnalysisTest(unittest.TestCase):
             return "", "error"
 
         for key in ("claude:older", "claude:current"):
-            self.addCleanup(reading.end_job, self.config, key)
+            self.addCleanup(reading_slot.end_job, self.config, key)
             reading_jobs.start_job(self.config, key, provider="codex", label="Codex", now=NOW)
             if key == "claude:older":
                 reading_policy.set_consent(self.config, False, now=NOW)
@@ -1089,7 +1107,7 @@ class CancelAnAnalysisTest(unittest.TestCase):
             # The earlier pause handler reaches its sweep only after Resume and Analyze.
             reading_jobs.pause_all(self.application, permission)
             self.assertFalse(reading_policy.status(self.config, now=NOW)["off"])
-            jobs = reading.published_jobs(self.config)
+            jobs = reading_slot.published_jobs(self.config)
             self.assertFalse(jobs[KEY]["cancelling"])
             self.assertTrue(jobs["claude:older"]["cancelling"])
             self.assertTrue(jobs["claude:current"]["cancelling"])
@@ -1098,21 +1116,21 @@ class CancelAnAnalysisTest(unittest.TestCase):
             self._finish(thread)
         self.assertEqual(1, self._used())
         self.assertNotIn("assessment", self._entry())
-        self.assertNotIn(("withheld", reading.WITHHELD_CANCELLED, True), self.events)
-        self.assertIn(("withheld", reading.WITHHELD_MODEL_FAILED, True), self.events)
+        self.assertNotIn(("withheld", reading_wording.WITHHELD_CANCELLED, True), self.events)
+        self.assertIn(("withheld", reading_wording.WITHHELD_MODEL_FAILED, True), self.events)
 
     def test_a_person_who_pauses_before_handover_stops_the_late_child_even_after_resume(
         self,
     ) -> None:
         entered, release = threading.Event(), threading.Event()
-        hand_over = reading.hand_over
+        hand_over = reading_slot.hand_over
 
-        def held(job: reading.Job, group: Any) -> bool:
+        def held(job: reading_slot.Job, group: Any) -> bool:
             entered.set()
             release.wait(30)
             return hand_over(job, group)
 
-        with mock.patch.object(reading, "hand_over", held):
+        with mock.patch.object(reading_slot, "hand_over", held):
             _job, thread = self._start()
             self.addCleanup(release.set)
             self.assertTrue(entered.wait(30))
@@ -1122,7 +1140,7 @@ class CancelAnAnalysisTest(unittest.TestCase):
             release.set()
             self._finish(thread)
         self.assertNotIn("assessment", self._entry())
-        self.assertIn(("withheld", reading.WITHHELD_CANCELLED, True), self.events)
+        self.assertIn(("withheld", reading_wording.WITHHELD_CANCELLED, True), self.events)
 
     def test_a_person_who_pauses_during_registration_prevents_the_missed_job_from_calling(
         self,
@@ -1241,20 +1259,22 @@ class CancelAnAnalysisTest(unittest.TestCase):
         marker = json.loads((self.home / reading_jobs.MARKER_DIR / f"{job.id}.json").read_text())
         self.assertEqual("cancelled", marker["reason"])
         reading_jobs.recover(self.application, alive=lambda _pid: False)
-        self.assertEqual(reading.WITHHELD[reading.WITHHELD_CANCELLED], self._entry()["withheld"])
+        self.assertEqual(
+            reading_wording.WITHHELD[reading_wording.WITHHELD_CANCELLED], self._entry()["withheld"]
+        )
         self.assertEqual(1, self._entry()["readings"])
 
     def test_a_person_who_pauses_after_a_reply_never_sees_the_old_assessment(self) -> None:
         self.mode = "reply"
         entered, release = threading.Event(), threading.Event()
-        seal = reading.seal_job
+        seal = reading_slot.seal_job
 
-        def held(job: reading.Job) -> bool:
+        def held(job: reading_slot.Job) -> bool:
             entered.set()
             release.wait(30)
             return seal(job)
 
-        with mock.patch.object(reading, "seal_job", held):
+        with mock.patch.object(reading_slot, "seal_job", held):
             _job, thread = self._start()
             self.addCleanup(release.set)
             self.assertTrue(entered.wait(30))
@@ -1274,15 +1294,17 @@ class CancelAnAnalysisTest(unittest.TestCase):
         self.assertTrue(reading_jobs.cancel(self.application, KEY, job.id))
         self._finish(thread)
         entry = self._entry()
-        self.assertEqual(reading.WITHHELD[reading.WITHHELD_CANCELLED], entry.get("withheld"))
+        self.assertEqual(
+            reading_wording.WITHHELD[reading_wording.WITHHELD_CANCELLED], entry.get("withheld")
+        )
         self.assertEqual(1, entry.get("readings"))
         self.assertEqual(1, self._used())
-        self.assertIn(("withheld", reading.WITHHELD_CANCELLED, True), self.events)
+        self.assertIn(("withheld", reading_wording.WITHHELD_CANCELLED, True), self.events)
         self.assertTrue(_wait_until(lambda: not process_alive(child)), "the CLI outlived Cancel")
         self.assertTrue(
             _wait_until(lambda: not process_alive(grandchild)), "its helper outlived Cancel"
         )
-        self.assertIsNone(reading.job(self.config, KEY))
+        self.assertIsNone(reading_slot.job(self.config, KEY))
 
     def test_a_reader_who_cancels_before_anything_is_reserved_spends_nothing(self) -> None:
         at_seam, go = threading.Event(), threading.Event()
@@ -1308,7 +1330,10 @@ class CancelAnAnalysisTest(unittest.TestCase):
             self._finish(thread)
         reserved.assert_not_called()
         entry = self._entry()
-        self.assertEqual(reading.WITHHELD[reading.WITHHELD_CANCELLED_UNSENT], entry.get("withheld"))
+        self.assertEqual(
+            reading_wording.WITHHELD[reading_wording.WITHHELD_CANCELLED_UNSENT],
+            entry.get("withheld"),
+        )
         self.assertNotIn("readings", entry)
         self.assertEqual(0, self._used())
         self.assertEqual([], sorted((self.home / reading_jobs.MARKER_DIR).glob("*.json*")))
@@ -1323,7 +1348,7 @@ class CancelAnAnalysisTest(unittest.TestCase):
             phase = hooks.phase
 
             def held(name: str) -> None:
-                if name == reading.PHASE_CHECKING:
+                if name == reading_slot.PHASE_CHECKING:
                     at_reply.set()
                     go.wait(10)
                 phase(name)
@@ -1337,10 +1362,10 @@ class CancelAnAnalysisTest(unittest.TestCase):
         go.set()
         self._finish(thread)
         self.assertNotIn("reading", [kind for kind, *_ in self.events])
-        self.assertIn(("withheld", reading.WITHHELD_CANCELLED, True), self.events)
+        self.assertIn(("withheld", reading_wording.WITHHELD_CANCELLED, True), self.events)
         self.assertNotIn("assessment", self._entry())
         published = [phase for kind, phase, *_ in self.events if kind == "publish"]
-        self.assertNotIn(reading.PHASE_CHECKING, published)
+        self.assertNotIn(reading_slot.PHASE_CHECKING, published)
 
     def test_a_cancel_that_meets_a_finished_reading_changes_nothing(self) -> None:
         """After the seal the result is being written: Cancel answers not-running."""
@@ -1357,7 +1382,7 @@ class CancelAnAnalysisTest(unittest.TestCase):
             job, thread = self._start()
             self.assertTrue(at_record.wait(10))
             self.assertFalse(reading_jobs.cancel(self.application, KEY, job.id))
-            self.assertFalse(reading.published_jobs(self.config)[KEY]["cancelling"])
+            self.assertFalse(reading_slot.published_jobs(self.config)[KEY]["cancelling"])
             go.set()
             self._finish(thread)
         self.assertIn("reading", [kind for kind, *_ in self.events])
@@ -1366,34 +1391,34 @@ class CancelAnAnalysisTest(unittest.TestCase):
     def test_a_cancel_just_before_the_seal_discards_the_finished_reading(self) -> None:
         self.mode = "reply"
         at_seal, go = threading.Event(), threading.Event()
-        seal = reading.seal_job
+        seal = reading_slot.seal_job
 
-        def held(job: reading.Job) -> bool:
+        def held(job: reading_slot.Job) -> bool:
             at_seal.set()
             go.wait(10)
             return seal(job)
 
-        with mock.patch.object(reading, "seal_job", held):
+        with mock.patch.object(reading_slot, "seal_job", held):
             job, thread = self._start()
             self.assertTrue(at_seal.wait(10))
             self.assertTrue(reading_jobs.cancel(self.application, KEY, job.id))
             go.set()
             self._finish(thread)
         self.assertNotIn("reading", [kind for kind, *_ in self.events])
-        self.assertIn(("withheld", reading.WITHHELD_CANCELLED, True), self.events)
+        self.assertIn(("withheld", reading_wording.WITHHELD_CANCELLED, True), self.events)
 
     def test_a_cancel_landing_between_spawn_and_handover_still_kills_the_cli(self) -> None:
         at_handover, go = threading.Event(), threading.Event()
-        hand_over = reading.hand_over
+        hand_over = reading_slot.hand_over
         groups: list[Any] = []
 
-        def held(job: reading.Job, group: Any) -> bool:
+        def held(job: reading_slot.Job, group: Any) -> bool:
             groups.append(group)
             at_handover.set()
             go.wait(10)
             return hand_over(job, group)
 
-        with mock.patch.object(reading, "hand_over", held):
+        with mock.patch.object(reading_slot, "hand_over", held):
             job, thread = self._start()
             self.assertTrue(at_handover.wait(10))
             # No group on the job yet: the cancel can only set the flag.
@@ -1405,7 +1430,7 @@ class CancelAnAnalysisTest(unittest.TestCase):
         # reaping the group is not read as a CLI that ran to its end.
         self.assertLess(time.monotonic() - started, 30)
         self.assertTrue(_wait_until(lambda: not process_alive(groups[0].pid)))
-        self.assertIn(("withheld", reading.WITHHELD_CANCELLED, True), self.events)
+        self.assertIn(("withheld", reading_wording.WITHHELD_CANCELLED, True), self.events)
 
     def test_a_cancel_whose_kill_is_unconfirmed_still_says_it_may_be_running(self) -> None:
         with (
@@ -1418,11 +1443,11 @@ class CancelAnAnalysisTest(unittest.TestCase):
             self.assertTrue(reading_jobs.cancel(self.application, KEY, job.id))
             self._finish(thread)
         self.assertLess(time.monotonic() - started, 30, "an unconfirmed kill held the slot")
-        self.assertIn(("withheld", reading.WITHHELD_UNSTOPPED, True), self.events)
+        self.assertIn(("withheld", reading_wording.WITHHELD_UNSTOPPED, True), self.events)
         self.assertIn("may still be running", self._entry().get("withheld"))
         # The slot is free anyway, as the timeout and shutdown paths free it.
-        self.assertTrue(reading.claim(self.config, KEY))
-        reading.release(self.config, KEY)
+        self.assertTrue(reading_slot.claim(self.config, KEY))
+        reading_slot.release(self.config, KEY)
 
     def test_a_cancelled_outcome_the_store_refused_is_recovered_as_cancelled_not_as_ran(
         self,
@@ -1438,7 +1463,9 @@ class CancelAnAnalysisTest(unittest.TestCase):
         self.assertEqual([f"{job.id}.json"], [path.name for path in markers])
         reading_jobs.recover(self.application, alive=lambda _pid: False)
         entry = self._entry()
-        self.assertEqual(reading.WITHHELD[reading.WITHHELD_CANCELLED], entry.get("withheld"))
+        self.assertEqual(
+            reading_wording.WITHHELD[reading_wording.WITHHELD_CANCELLED], entry.get("withheld")
+        )
         self.assertEqual(1, entry.get("readings"))
 
     def test_a_dashboard_that_died_after_a_cancel_records_the_cancel_at_next_start(
@@ -1462,7 +1489,7 @@ class CancelAnAnalysisTest(unittest.TestCase):
             left.append((self.home / reading_jobs.MARKER_DIR / f"{job.id}.json").read_text())
             go.set()
             self._finish(thread)
-        self.assertEqual(reading.WITHHELD_CANCELLED, json.loads(left[0]).get("reason"))
+        self.assertEqual(reading_wording.WITHHELD_CANCELLED, json.loads(left[0]).get("reason"))
         other = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, other, True)
         config, state = make_runtime(
@@ -1474,7 +1501,9 @@ class CancelAnAnalysisTest(unittest.TestCase):
         reading_jobs.recover(_Application(config, state, []), alive=lambda _pid: False)
         entry = annotation_store.find(annotation_store.load(config), "claude", "s1")
         assert entry is not None
-        self.assertEqual(reading.WITHHELD[reading.WITHHELD_CANCELLED], entry.get("withheld"))
+        self.assertEqual(
+            reading_wording.WITHHELD[reading_wording.WITHHELD_CANCELLED], entry.get("withheld")
+        )
 
     def test_the_slot_frees_only_after_the_cli_is_reaped_and_its_files_are_gone(self) -> None:
         reaped, go = threading.Event(), threading.Event()
@@ -1496,18 +1525,18 @@ class CancelAnAnalysisTest(unittest.TestCase):
             reading_jobs.start_job(self.config, KEY, provider="codex", label="Codex", now=NOW)
         )
         # A reload now draws the same box, with Cancel shown as finishing.
-        self.assertTrue(reading.published_jobs(self.config)[KEY]["cancelling"])
+        self.assertTrue(reading_slot.published_jobs(self.config)[KEY]["cancelling"])
         go.set()
         self._finish(thread)
         self.assertEqual([], list(self.home.glob("observer-model-*")))
-        self.assertNotIn(KEY, reading.published_jobs(self.config))
+        self.assertNotIn(KEY, reading_slot.published_jobs(self.config))
 
     def test_a_cancel_naming_another_job_or_none_stops_nothing(self) -> None:
         job, thread = self._start()
         child, _ = self._spawned()
         self.assertFalse(reading_jobs.cancel(self.application, KEY, "not-the-job"))
         self.assertFalse(reading_jobs.cancel(self.application, "claude:other", job.id))
-        self.assertFalse(reading.published_jobs(self.config)[KEY]["cancelling"])
+        self.assertFalse(reading_slot.published_jobs(self.config)[KEY]["cancelling"])
         self.assertTrue(process_alive(child))
         reading_jobs.cancel(self.application, KEY, job.id)
         self._finish(thread)
@@ -1516,11 +1545,11 @@ class CancelAnAnalysisTest(unittest.TestCase):
         """A default is not a measurement: the flag is checked on the boring job too."""
         job = reading_jobs.start_job(self.config, KEY, provider="codex", label="Codex", now=NOW)
         assert job is not None
-        self.assertIs(False, reading.published_jobs(self.config)[KEY]["cancelling"])
-        self.assertTrue(reading.cancel_job(self.config, KEY, job.id, now=NOW)[0])
-        self.assertIs(True, reading.published_jobs(self.config)[KEY]["cancelling"])
+        self.assertIs(False, reading_slot.published_jobs(self.config)[KEY]["cancelling"])
+        self.assertTrue(reading_slot.cancel_job(self.config, KEY, job.id, now=NOW)[0])
+        self.assertIs(True, reading_slot.published_jobs(self.config)[KEY]["cancelling"])
         # The handle is never published, cancelled or not.
-        self.assertNotIn("group", reading.published_jobs(self.config)[KEY])
+        self.assertNotIn("group", reading_slot.published_jobs(self.config)[KEY])
 
     def test_a_cancel_made_before_a_shutdown_is_not_retold_as_the_stop(self) -> None:
         job, thread = self._start()
@@ -1528,7 +1557,7 @@ class CancelAnAnalysisTest(unittest.TestCase):
         reading_jobs.cancel(self.application, KEY, job.id)
         supervise._SHUTDOWN.set()
         self._finish(thread)
-        self.assertIn(("withheld", reading.WITHHELD_CANCELLED, True), self.events)
+        self.assertIn(("withheld", reading_wording.WITHHELD_CANCELLED, True), self.events)
 
     # Correction round (S6 review).
 
@@ -1558,7 +1587,10 @@ class CancelAnAnalysisTest(unittest.TestCase):
         self.assertEqual(0, self._used())
         entry = self._entry()
         self.assertNotIn("readings", entry)
-        self.assertEqual(reading.WITHHELD[reading.WITHHELD_CANCELLED_UNSENT], entry.get("withheld"))
+        self.assertEqual(
+            reading_wording.WITHHELD[reading_wording.WITHHELD_CANCELLED_UNSENT],
+            entry.get("withheld"),
+        )
         self.assertEqual([], sorted((self.home / reading_jobs.MARKER_DIR).glob("*.json*")))
 
     def test_a_cancel_before_the_commit_point_is_not_reported_as_a_failed_job(self) -> None:
@@ -1578,7 +1610,7 @@ class CancelAnAnalysisTest(unittest.TestCase):
             self.assertTrue(reading_jobs.cancel(self.application, KEY, job.id))
             go.set()
             self._finish(thread)
-        self.assertIn(("withheld", reading.WITHHELD_CANCELLED_UNSENT, False), self.events)
+        self.assertIn(("withheld", reading_wording.WITHHELD_CANCELLED_UNSENT, False), self.events)
         self.assertEqual([], self.application.diagnostics)
 
     def test_a_cancel_after_the_commit_point_is_charged_and_its_marker_says_cancelled(
@@ -1603,21 +1635,21 @@ class CancelAnAnalysisTest(unittest.TestCase):
             mock.patch.object(reading_policy, "reserve", late),
             mock.patch.object(reading_jobs, "_record", held),
         ):
-            real_start = reading.start_job
+            real_start = reading_slot.start_job
 
             def start(*args: Any, **kwargs: Any) -> Any:
                 holder["job"] = real_start(*args, **kwargs)
                 return holder["job"]
 
-            with mock.patch.object(reading, "start_job", start):
+            with mock.patch.object(reading_slot, "start_job", start):
                 job, thread = self._start()
             self.assertTrue(at_record.wait(15))
             left.append((self.home / reading_jobs.MARKER_DIR / f"{job.id}.json").read_text())
             go.set()
             self._finish(thread)
-        self.assertEqual(reading.WITHHELD_CANCELLED, json.loads(left[0]).get("reason"))
+        self.assertEqual(reading_wording.WITHHELD_CANCELLED, json.loads(left[0]).get("reason"))
         self.assertEqual(1, self._used())
-        self.assertIn(("withheld", reading.WITHHELD_CANCELLED, True), self.events)
+        self.assertIn(("withheld", reading_wording.WITHHELD_CANCELLED, True), self.events)
 
     def test_a_cancel_after_the_stop_began_while_preparing_keeps_the_stops_word(self) -> None:
         """Spend F2: both are unspent, and the stop came first, so its sentence stands."""
@@ -1639,7 +1671,7 @@ class CancelAnAnalysisTest(unittest.TestCase):
         self.assertTrue(reading_jobs.cancel(self.application, KEY, job.id))
         go.set()
         self._finish(thread)
-        self.assertIn(("withheld", reading.WITHHELD_STOPPING, False), self.events)
+        self.assertIn(("withheld", reading_wording.WITHHELD_STOPPING, False), self.events)
         self.assertNotIn("readings", self._entry())
 
     def test_a_cancel_after_the_dashboard_began_stopping_keeps_the_stops_own_word(self) -> None:
@@ -1648,8 +1680,8 @@ class CancelAnAnalysisTest(unittest.TestCase):
         supervise._SHUTDOWN.set()
         self.assertTrue(reading_jobs.cancel(self.application, KEY, job.id))
         self._finish(thread)
-        self.assertIn(("withheld", reading.WITHHELD_INTERRUPTED, True), self.events)
-        self.assertNotIn(("withheld", reading.WITHHELD_CANCELLED, True), self.events)
+        self.assertIn(("withheld", reading_wording.WITHHELD_INTERRUPTED, True), self.events)
+        self.assertNotIn(("withheld", reading_wording.WITHHELD_CANCELLED, True), self.events)
 
     def test_a_second_cancel_after_the_stop_does_not_rewrite_who_came_first(self) -> None:
         job, thread = self._start()
@@ -1658,23 +1690,29 @@ class CancelAnAnalysisTest(unittest.TestCase):
         supervise._SHUTDOWN.set()
         reading_jobs.cancel(self.application, KEY, job.id)
         self._finish(thread)
-        self.assertIn(("withheld", reading.WITHHELD_CANCELLED, True), self.events)
+        self.assertIn(("withheld", reading_wording.WITHHELD_CANCELLED, True), self.events)
 
     def test_the_cancel_outcome_counts_exactly_what_was_charged(self) -> None:
         """Either witness of a charge makes the cancel spent; neither makes it unspent."""
         job = reading_jobs.start_job(self.config, KEY, provider="codex", label="Codex", now=NOW)
         assert job is not None
         self.assertEqual(
-            (None, reading.WITHHELD_CANCELLED, True),
-            reading_jobs._cancelled(job, (None, reading.WITHHELD_MODEL_FAILED, True), spent=False),
+            (None, reading_wording.WITHHELD_CANCELLED, True),
+            reading_jobs._cancelled(
+                job, (None, reading_wording.WITHHELD_MODEL_FAILED, True), spent=False
+            ),
         )
         self.assertEqual(
-            (None, reading.WITHHELD_CANCELLED, True),
-            reading_jobs._cancelled(job, (None, reading.WITHHELD_LEDGER_EMPTY, False), spent=True),
+            (None, reading_wording.WITHHELD_CANCELLED, True),
+            reading_jobs._cancelled(
+                job, (None, reading_wording.WITHHELD_LEDGER_EMPTY, False), spent=True
+            ),
         )
         self.assertEqual(
-            (None, reading.WITHHELD_CANCELLED_UNSENT, False),
-            reading_jobs._cancelled(job, (None, reading.WITHHELD_LEDGER_EMPTY, False), spent=False),
+            (None, reading_wording.WITHHELD_CANCELLED_UNSENT, False),
+            reading_jobs._cancelled(
+                job, (None, reading_wording.WITHHELD_LEDGER_EMPTY, False), spent=False
+            ),
         )
 
     def test_a_cancel_racing_the_stored_outcome_never_leaves_a_marker_behind(self) -> None:
@@ -1731,7 +1769,7 @@ class CancelAnAnalysisTest(unittest.TestCase):
             self._finish(thread)
         spawn.assert_not_called()
         self.assertEqual(0, self._used())
-        self.assertIn(("withheld", reading.WITHHELD_STOPPING, False), self.events)
+        self.assertIn(("withheld", reading_wording.WITHHELD_STOPPING, False), self.events)
         self.assertNotIn("readings", self._entry())
         self.assertEqual([], sorted((self.home / reading_jobs.MARKER_DIR).glob("*.json*")))
 
@@ -1745,14 +1783,14 @@ class CancelAnAnalysisTest(unittest.TestCase):
             self._finish(thread)
         spawn.assert_not_called()
         self.assertEqual(1, self._used())
-        self.assertIn(("withheld", reading.WITHHELD_INTERRUPTED, True), self.events)
+        self.assertIn(("withheld", reading_wording.WITHHELD_INTERRUPTED, True), self.events)
         self.assertEqual(1, self._entry().get("readings"))
 
     def _died_before_the_write(self) -> tuple[Any, list[str]]:
         """What a dashboard that died just before the outcome's write leaves: its marker."""
         left: list[str] = []
 
-        def record(_application: Any, job: reading.Job, _outcome: Any, **_kwargs: Any) -> bool:
+        def record(_application: Any, job: reading_slot.Job, _outcome: Any, **_kwargs: Any) -> bool:
             left.append((self.home / reading_jobs.MARKER_DIR / f"{job.id}.json").read_text())
             return True
 
@@ -1781,7 +1819,9 @@ class CancelAnAnalysisTest(unittest.TestCase):
         entry = self._restart_with(left[0])
         self.assertNotIn("readings", entry)
         self.assertEqual(0, self._used())
-        self.assertEqual(reading.WITHHELD[reading.WITHHELD_STOPPING], entry.get("withheld"))
+        self.assertEqual(
+            reading_wording.WITHHELD[reading_wording.WITHHELD_STOPPING], entry.get("withheld")
+        )
 
     def test_a_dashboard_killed_after_the_reservation_recovers_spent(self) -> None:
         self.mode = "reply"
@@ -1792,7 +1832,9 @@ class CancelAnAnalysisTest(unittest.TestCase):
         entry = self._restart_with(left[0])
         self.assertEqual(1, entry.get("readings"))
         self.assertEqual(1, self._used())
-        self.assertEqual(reading.WITHHELD[reading.WITHHELD_INTERRUPTED], entry.get("withheld"))
+        self.assertEqual(
+            reading_wording.WITHHELD[reading_wording.WITHHELD_INTERRUPTED], entry.get("withheld")
+        )
 
     def test_a_stop_at_the_reservation_then_a_death_before_the_write_recovers_unspent(
         self,
@@ -1808,11 +1850,13 @@ class CancelAnAnalysisTest(unittest.TestCase):
         entry = self._restart_with(left[0])
         self.assertNotIn("readings", entry)
         self.assertEqual(0, self._used())
-        self.assertEqual(reading.WITHHELD[reading.WITHHELD_STOPPING], entry.get("withheld"))
+        self.assertEqual(
+            reading_wording.WITHHELD[reading_wording.WITHHELD_STOPPING], entry.get("withheld")
+        )
 
     def test_the_cancel_sentences_say_what_the_reader_may_rely_on(self) -> None:
-        spent = reading.WITHHELD[reading.WITHHELD_CANCELLED]
-        unsent = reading.WITHHELD[reading.WITHHELD_CANCELLED_UNSENT]
+        spent = reading_wording.WITHHELD[reading_wording.WITHHELD_CANCELLED]
+        unsent = reading_wording.WITHHELD[reading_wording.WITHHELD_CANCELLED_UNSENT]
         with self.subTest(outcome="spent"):
             self.assertEqual(
                 "The progress check was cancelled before it finished. Nothing is shown from it, "
@@ -1841,7 +1885,9 @@ class TheThreadIsNamedForItsJobTest(unittest.TestCase):
         thread = reading_jobs.launch(
             application,
             job,
-            lambda _hooks: (release.wait(5), (None, reading.WITHHELD_LEDGER_EMPTY, False))[1],
+            lambda _hooks: (release.wait(5), (None, reading_wording.WITHHELD_LEDGER_EMPTY, False))[
+                1
+            ],
         )
         try:
             self.assertEqual(f"{reading_jobs.THREAD_PREFIX}{job.id}", thread.name)

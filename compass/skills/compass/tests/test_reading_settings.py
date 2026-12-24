@@ -32,6 +32,7 @@ from compass_runtime import (
     press_checks,
     reading,
     reading_route,
+    reading_wording,
     settings,
     tool_entries,
 )
@@ -373,11 +374,11 @@ class CapacityPreviewTest(unittest.TestCase):
 
     def test_a_reader_with_an_org_cache_that_overrides_models_is_refused_as_before(self) -> None:
         preview = self.preview_with_remote_cache({"modelOverrides": {"claude-sonnet-5-5": "x"}})
-        self.assertEqual(reading.WITHHELD_CONTEXT_DYNAMIC, preview["reason"])
+        self.assertEqual(reading_wording.WITHHELD_CONTEXT_DYNAMIC, preview["reason"])
         self.assertEqual(0, preview["maximum_prompt_bytes"])
         refusal, spent = reading._STATUS_FAILURES[preview["reason"]]
         self.assertFalse(spent)
-        self.assertIn("managed policy that can change at launch", reading.WITHHELD[refusal])
+        self.assertIn("managed policy that can change at launch", reading_wording.WITHHELD[refusal])
 
     def test_tiny_window_admits_small_actual_text_and_refuses_without_bad_setting_advice(
         self,
@@ -397,7 +398,7 @@ class CapacityPreviewTest(unittest.TestCase):
             status = admission("x" * 2000)
             self.assertEqual("context-small-window", status)
             assert status is not None
-            self.assertNotIn("Lower Prompt size", reading.WITHHELD[status])
+            self.assertNotIn("Lower Prompt size", reading_wording.WITHHELD[status])
 
     def test_selected_route_preview_uses_actual_provider_and_model(self) -> None:
         with mock.patch.object(

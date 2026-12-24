@@ -14,7 +14,14 @@ from pathlib import Path
 from typing import Any, ClassVar, cast
 
 from compass_runtime import annotations as annotation_store
-from compass_runtime import reading
+from compass_runtime import (
+    goal_verdict,
+    reading,
+    reading_records,
+    reading_wording,
+    recorded_departures,
+    verdict_words,
+)
 
 from . import test_reading as base
 from .test_reading_record_guards import write_fact
@@ -49,7 +56,7 @@ class AHarnessVerdictIsAClaimTheRecordTests(base.AClaudeCodeReadingProducer):
         facts: list[dict[str, Any]],
         row: dict[str, Any],
         answer: Any = None,
-        tool_output: reading.ToolOutput | None = None,
+        tool_output: reading_records.ToolOutput | None = None,
     ) -> dict[str, Any]:
         assessment, why, _spent = reading.produce(
             self.config,  # type: ignore[arg-type]
@@ -75,7 +82,9 @@ class AHarnessVerdictIsAClaimTheRecordTests(base.AClaudeCodeReadingProducer):
         **kw: Any,
     ) -> dict[str, Any]:
         output = (
-            reading.ToolOutput(destination="", label="x", removals=removals) if removals else None
+            reading_records.ToolOutput(destination="", label="x", removals=removals)
+            if removals
+            else None
         )
         read = self._read([base.WORDS_FACT, *facts], goal_row(reason, **kw), tool_output=output)
         return cast("dict[str, Any]", read["goal_verdict"])
@@ -90,8 +99,8 @@ class AHarnessVerdictIsAClaimTheRecordTests(base.AClaudeCodeReadingProducer):
         self.assertEqual(
             {
                 "at": VERDICT_AT,
-                "check": reading.GOAL_VERDICT_DISPUTED,
-                "why": reading.GOAL_VERDICT_DELETED_AFTER,
+                "check": goal_verdict.GOAL_VERDICT_DISPUTED,
+                "why": goal_verdict.GOAL_VERDICT_DELETED_AFTER,
                 "cites": (),
                 "path": "docs/e2e/notes.md",
                 "changed_at": 170.0,
@@ -120,7 +129,7 @@ class AHarnessVerdictIsAClaimTheRecordTests(base.AClaudeCodeReadingProducer):
             "findings.md was written",
             removals=(("findings.md", 170.0, "moved"),),
         )
-        self.assertEqual(reading.GOAL_VERDICT_MOVED_AFTER, checked["why"])
+        self.assertEqual(goal_verdict.GOAL_VERDICT_MOVED_AFTER, checked["why"])
         self.assertEqual("findings.md", checked["path"])
 
     def test_deleting_the_folder_that_holds_the_file_disputes_it(self) -> None:
@@ -129,7 +138,7 @@ class AHarnessVerdictIsAClaimTheRecordTests(base.AClaudeCodeReadingProducer):
             "docs/e2e/notes.md exists",
             removals=(("docs/e2e", 170.0, "deleted"),),
         )
-        self.assertEqual(reading.GOAL_VERDICT_DELETED_AFTER, checked["why"])
+        self.assertEqual(goal_verdict.GOAL_VERDICT_DELETED_AFTER, checked["why"])
         self.assertEqual("docs/e2e", checked["path"])
 
     def test_the_condition_naming_the_file_is_enough_when_the_reason_names_none(self) -> None:
@@ -137,8 +146,8 @@ class AHarnessVerdictIsAClaimTheRecordTests(base.AClaudeCodeReadingProducer):
         checked = self._checked(
             [], "the retry tests pass", removals=(("findings.md", 170.0, "deleted"),)
         )
-        self.assertEqual(reading.GOAL_VERDICT_DISPUTED, checked["check"])
-        self.assertEqual(reading.GOAL_VERDICT_DELETED_AFTER, checked["why"])
+        self.assertEqual(goal_verdict.GOAL_VERDICT_DISPUTED, checked["check"])
+        self.assertEqual(goal_verdict.GOAL_VERDICT_DELETED_AFTER, checked["why"])
 
     def test_a_removal_from_before_the_verdict_does_not_dispute_it(self) -> None:
         checked = self._checked(
@@ -146,7 +155,7 @@ class AHarnessVerdictIsAClaimTheRecordTests(base.AClaudeCodeReadingProducer):
             "findings.md was written",
             removals=(("findings.md", 100.0, "deleted"),),
         )
-        self.assertEqual(reading.GOAL_VERDICT_AGREES, checked["check"])
+        self.assertEqual(goal_verdict.GOAL_VERDICT_AGREES, checked["check"])
         self.assertNotIn("path", checked)
 
     def test_a_file_written_again_after_the_removal_is_written_after_not_deleted(self) -> None:
@@ -158,7 +167,7 @@ class AHarnessVerdictIsAClaimTheRecordTests(base.AClaudeCodeReadingProducer):
             "findings.md was written",
             removals=(("findings.md", 170.0, "deleted"),),
         )
-        self.assertEqual(reading.GOAL_VERDICT_WRITTEN_AFTER, checked["why"])
+        self.assertEqual(goal_verdict.GOAL_VERDICT_WRITTEN_AFTER, checked["why"])
 
     def test_a_removal_of_an_unrelated_file_leaves_the_verdict_alone(self) -> None:
         checked = self._checked(
@@ -166,19 +175,19 @@ class AHarnessVerdictIsAClaimTheRecordTests(base.AClaudeCodeReadingProducer):
             "findings.md was written",
             removals=(("scratch.txt", 170.0, "deleted"),),
         )
-        self.assertEqual(reading.GOAL_VERDICT_AGREES, checked["check"])
+        self.assertEqual(goal_verdict.GOAL_VERDICT_AGREES, checked["check"])
 
     def test_nothing_in_the_record_for_or_against_stays_unconfirmed(self) -> None:
         checked = self._checked([], "findings.md was written")
-        self.assertEqual(reading.GOAL_VERDICT_UNCONFIRMED, checked["check"])
+        self.assertEqual(goal_verdict.GOAL_VERDICT_UNCONFIRMED, checked["check"])
 
     def test_a_file_the_reason_cites_that_the_record_shows_written_agrees(self) -> None:
         checked = self._checked([write_fact("findings.md", at=120.0)], "findings.md was written")
         self.assertEqual(
             {
                 "at": VERDICT_AT,
-                "check": reading.GOAL_VERDICT_AGREES,
-                "why": reading.GOAL_VERDICT_WRITTEN,
+                "check": goal_verdict.GOAL_VERDICT_AGREES,
+                "why": goal_verdict.GOAL_VERDICT_WRITTEN,
                 "cites": ("write-1",),
             },
             checked,
@@ -192,34 +201,34 @@ class AHarnessVerdictIsAClaimTheRecordTests(base.AClaudeCodeReadingProducer):
             ],
             "findings.md was written",
         )
-        self.assertEqual(reading.GOAL_VERDICT_DISPUTED, checked["check"])
-        self.assertEqual(reading.GOAL_VERDICT_WRITTEN_AFTER, checked["why"])
+        self.assertEqual(goal_verdict.GOAL_VERDICT_DISPUTED, checked["check"])
+        self.assertEqual(goal_verdict.GOAL_VERDICT_WRITTEN_AFTER, checked["why"])
         self.assertEqual(("w2",), checked["cites"])
 
     def test_a_claim_with_no_reason_is_tested_against_what_the_goal_names(self) -> None:
         # Every Codex verdict has an empty reason. The goal names findings.md, so a write of it before
         # the verdict agrees, and no write of it is "not found" rather than "nothing checkable".
         checked = self._checked([write_fact("docs/findings.md", at=120.0)], "")
-        self.assertEqual(reading.GOAL_VERDICT_AGREES, checked["check"])
-        self.assertEqual(reading.GOAL_VERDICT_WRITTEN, checked["why"])
+        self.assertEqual(goal_verdict.GOAL_VERDICT_AGREES, checked["check"])
+        self.assertEqual(goal_verdict.GOAL_VERDICT_WRITTEN, checked["why"])
         missing = self._checked([], "")
-        self.assertEqual(reading.GOAL_VERDICT_UNCONFIRMED, missing["check"])
-        self.assertEqual(reading.GOAL_VERDICT_NOT_FOUND, missing["why"])
+        self.assertEqual(goal_verdict.GOAL_VERDICT_UNCONFIRMED, missing["check"])
+        self.assertEqual(goal_verdict.GOAL_VERDICT_NOT_FOUND, missing["why"])
 
     def test_a_file_named_by_its_folder_path_matches_a_write_of_it(self) -> None:
         checked = self._checked(
             [write_fact("docs/findings.md", at=120.0)], "findings.md was written"
         )
-        self.assertEqual(reading.GOAL_VERDICT_AGREES, checked["check"])
+        self.assertEqual(goal_verdict.GOAL_VERDICT_AGREES, checked["check"])
 
     def test_a_path_the_evaluator_elided_with_dots_matches_a_write_by_its_tail(self) -> None:
         reason = "File created successfully at: .../scratchpad/e2e/goal/docs/e2e/findings.md"
         self.assertEqual(
-            ("scratchpad/e2e/goal/docs/e2e/findings.md",), reading._verdict_files(reason)
+            ("scratchpad/e2e/goal/docs/e2e/findings.md",), goal_verdict._verdict_files(reason)
         )
         checked = self._checked([write_fact("docs/e2e/findings.md", at=120.0)], reason)
-        self.assertEqual(reading.GOAL_VERDICT_AGREES, checked["check"])
-        self.assertEqual(reading.GOAL_VERDICT_WRITTEN, checked["why"])
+        self.assertEqual(goal_verdict.GOAL_VERDICT_AGREES, checked["check"])
+        self.assertEqual(goal_verdict.GOAL_VERDICT_WRITTEN, checked["why"])
 
     def test_a_path_followed_by_a_closing_quote_bracket_or_period_is_still_named(self) -> None:
         for reason, expected in (
@@ -233,20 +242,20 @@ class AHarnessVerdictIsAClaimTheRecordTests(base.AClaudeCodeReadingProducer):
             ("file DRC-4754-b.md.", "DRC-4754-b.md"),
         ):
             with self.subTest(reason=reason):
-                self.assertEqual((expected,), reading._verdict_files(reason))
+                self.assertEqual((expected,), goal_verdict._verdict_files(reason))
 
     def test_an_elided_path_written_again_after_the_verdict_disputes_it(self) -> None:
         checked = self._checked(
             [write_fact("docs/e2e/findings.md", at=170.0)], "wrote .../e2e/docs/e2e/findings.md"
         )
-        self.assertEqual(reading.GOAL_VERDICT_DISPUTED, checked["check"])
+        self.assertEqual(goal_verdict.GOAL_VERDICT_DISPUTED, checked["check"])
 
     def test_a_passing_check_of_the_kind_the_reason_claims_agrees(self) -> None:
         checked = self._checked(
             [base.check_fact(result="passed", at=130.0)], "the retry tests pass"
         )
-        self.assertEqual(reading.GOAL_VERDICT_AGREES, checked["check"])
-        self.assertEqual(reading.GOAL_VERDICT_PASSED, checked["why"])
+        self.assertEqual(goal_verdict.GOAL_VERDICT_AGREES, checked["check"])
+        self.assertEqual(goal_verdict.GOAL_VERDICT_PASSED, checked["why"])
         self.assertEqual(("check-1",), checked["cites"])
 
     def test_a_ci_job_name_in_the_reason_does_not_agree_on_a_local_pytest_run(self) -> None:
@@ -279,7 +288,7 @@ class AHarnessVerdictIsAClaimTheRecordTests(base.AClaudeCodeReadingProducer):
         ):
             with self.subTest(reason=reason):
                 checked = self._checked(passing, reason)
-                self.assertEqual(reading.GOAL_VERDICT_UNCONFIRMED, checked["check"])
+                self.assertEqual(goal_verdict.GOAL_VERDICT_UNCONFIRMED, checked["check"])
 
     def test_a_digit_run_longer_than_the_interpreters_limit_names_no_request(self) -> None:
         digits = "9" * 10_000
@@ -292,18 +301,18 @@ class AHarnessVerdictIsAClaimTheRecordTests(base.AClaudeCodeReadingProducer):
             f"https://gitlab.example.com/acme/widgets/-/merge_requests/{digits}",
         ):
             with self.subTest(reason=reason[:30]):
-                self.assertEqual((), reading._verdict_prs(reason))
-        self.assertEqual((("", 7),), reading._verdict_prs("PR #7 and later " + digits))
+                self.assertEqual((), goal_verdict._verdict_prs(reason))
+        self.assertEqual((("", 7),), goal_verdict._verdict_prs("PR #7 and later " + digits))
 
     def test_a_ci_job_in_the_reason_claims_no_kind(self) -> None:
         self.assertEqual(
-            frozenset(), reading._verdict_check_kinds("ci/lint failed earlier, then passed")
+            frozenset(), goal_verdict._verdict_check_kinds("ci/lint failed earlier, then passed")
         )
 
     def test_a_hyphen_joined_job_name_holding_a_kind_word_claims_no_kind(self) -> None:
         for reason in ("server-unittest pass", "build-and-test passed", "ci/lint pass"):
             with self.subTest(reason=reason):
-                self.assertEqual(frozenset(), reading._verdict_check_kinds(reason))
+                self.assertEqual(frozenset(), goal_verdict._verdict_check_kinds(reason))
 
     def test_a_joined_list_of_kinds_is_a_local_claim(self) -> None:
         for reason, kinds in (
@@ -313,11 +322,13 @@ class AHarnessVerdictIsAClaimTheRecordTests(base.AClaudeCodeReadingProducer):
             ("pytest-ruff pass", {"test", "lint"}),
         ):
             with self.subTest(reason=reason):
-                self.assertEqual(frozenset(kinds), reading._verdict_check_kinds(reason))
+                self.assertEqual(frozenset(kinds), goal_verdict._verdict_check_kinds(reason))
 
     def test_outcome_line_coverage_ignores_remote_phrasing(self) -> None:
-        self.assertTrue(reading.covers_line("the tests pass in CI", "pytest -x"))
-        self.assertTrue(reading.covers_line("the tests pass in CI", "python3 -m pytest tests"))
+        self.assertTrue(verdict_words.covers_line("the tests pass in CI", "pytest -x"))
+        self.assertTrue(
+            verdict_words.covers_line("the tests pass in CI", "python3 -m pytest tests")
+        )
 
     def test_local_claims_that_look_like_job_names_keep_their_kind(self) -> None:
         for reason in (
@@ -331,7 +342,7 @@ class AHarnessVerdictIsAClaimTheRecordTests(base.AClaudeCodeReadingProducer):
             "the gitlab-client tests pass",
         ):
             with self.subTest(reason=reason):
-                self.assertEqual(frozenset({"test"}), reading._verdict_check_kinds(reason))
+                self.assertEqual(frozenset({"test"}), goal_verdict._verdict_check_kinds(reason))
 
     def test_all_the_local_tests_passing_still_agrees(self) -> None:
         for reason in ("All 14 tests pass", "pytest passes", "type-check passed"):
@@ -340,14 +351,14 @@ class AHarnessVerdictIsAClaimTheRecordTests(base.AClaudeCodeReadingProducer):
                 if reason.startswith("type"):
                     fact = base.check_fact(result="passed", at=130.0, summary="mypy")
                 checked = self._checked([fact], reason)
-                self.assertEqual(reading.GOAL_VERDICT_AGREES, checked["check"])
+                self.assertEqual(goal_verdict.GOAL_VERDICT_AGREES, checked["check"])
 
     def test_a_reason_mixing_a_local_claim_and_a_ci_job_agrees_on_the_local_one(self) -> None:
         checked = self._checked(
             [base.check_fact(result="passed", at=130.0)],
             "All 14 tests pass locally and the server-unittest check on the PR passed",
         )
-        self.assertEqual(reading.GOAL_VERDICT_AGREES, checked["check"])
+        self.assertEqual(goal_verdict.GOAL_VERDICT_AGREES, checked["check"])
         self.assertEqual(("check-1",), checked["cites"])
 
     def test_a_check_that_failed_after_the_verdict_disputes_a_claim_that_it_passed(self) -> None:
@@ -358,22 +369,22 @@ class AHarnessVerdictIsAClaimTheRecordTests(base.AClaudeCodeReadingProducer):
             ],
             "the retry tests pass",
         )
-        self.assertEqual(reading.GOAL_VERDICT_DISPUTED, checked["check"])
-        self.assertEqual(reading.GOAL_VERDICT_FAILED, checked["why"])
+        self.assertEqual(goal_verdict.GOAL_VERDICT_DISPUTED, checked["check"])
+        self.assertEqual(goal_verdict.GOAL_VERDICT_FAILED, checked["why"])
         self.assertEqual(("c2",), checked["cites"])
 
     def test_a_check_that_failed_before_the_verdict_and_never_passed_disputes_it(self) -> None:
         checked = self._checked(
             [base.check_fact(result="failed", at=130.0)], "the retry tests pass"
         )
-        self.assertEqual(reading.GOAL_VERDICT_DISPUTED, checked["check"])
+        self.assertEqual(goal_verdict.GOAL_VERDICT_DISPUTED, checked["check"])
 
     def test_a_check_of_another_kind_is_not_the_one_the_reason_claims(self) -> None:
         checked = self._checked(
             [base.check_fact(result="failed", at=160.0, summary="ruff check .")],
             "the retry tests pass",
         )
-        self.assertEqual(reading.GOAL_VERDICT_UNCONFIRMED, checked["check"])
+        self.assertEqual(goal_verdict.GOAL_VERDICT_UNCONFIRMED, checked["check"])
 
     def test_a_dispute_outweighs_what_agrees(self) -> None:
         checked = self._checked(
@@ -383,25 +394,25 @@ class AHarnessVerdictIsAClaimTheRecordTests(base.AClaudeCodeReadingProducer):
             ],
             "findings.md was written and the retry tests pass",
         )
-        self.assertEqual(reading.GOAL_VERDICT_DISPUTED, checked["check"])
+        self.assertEqual(goal_verdict.GOAL_VERDICT_DISPUTED, checked["check"])
 
     def test_a_cited_file_the_record_never_shows_is_unconfirmed_and_not_disputed(self) -> None:
         # Absence is not contradiction: the listing is capped and the file may have existed.
         checked = self._checked([], "findings.md was written")
-        self.assertEqual(reading.GOAL_VERDICT_UNCONFIRMED, checked["check"])
-        self.assertEqual(reading.GOAL_VERDICT_NOT_FOUND, checked["why"])
+        self.assertEqual(goal_verdict.GOAL_VERDICT_UNCONFIRMED, checked["check"])
+        self.assertEqual(goal_verdict.GOAL_VERDICT_NOT_FOUND, checked["why"])
         self.assertEqual((), checked["cites"])
 
     def test_a_reason_that_names_nothing_checkable_is_unconfirmed(self) -> None:
         checked = self._checked(
             [write_fact("findings.md", at=120.0)], "The goal looks done, e.g. 2.1"
         )
-        self.assertEqual(reading.GOAL_VERDICT_UNCONFIRMED, checked["check"])
-        self.assertEqual(reading.GOAL_VERDICT_NOTHING_CHECKABLE, checked["why"])
+        self.assertEqual(goal_verdict.GOAL_VERDICT_UNCONFIRMED, checked["check"])
+        self.assertEqual(goal_verdict.GOAL_VERDICT_NOTHING_CHECKABLE, checked["why"])
 
     def test_a_write_from_before_the_goal_was_set_is_outside_it(self) -> None:
         checked = self._checked([write_fact("findings.md", at=55.0)], "findings.md was written")
-        self.assertEqual(reading.GOAL_VERDICT_NOT_FOUND, checked["why"])
+        self.assertEqual(goal_verdict.GOAL_VERDICT_NOT_FOUND, checked["why"])
 
     def test_a_session_with_no_verdict_carries_no_check(self) -> None:
         assessment = self._read([base.WORDS_FACT], goal_row("", verdict=False))
@@ -434,11 +445,11 @@ class AHarnessVerdictIsAClaimTheRecordTests(base.AClaudeCodeReadingProducer):
         row = goal_row("findings.md was written")
         facts = [base.WORDS_FACT, write_fact("findings.md", at=120.0), base.AGENT_MESSAGE_FACT]
         assessment = self._read(facts, row, answer)
-        self.assertEqual(reading.RESULT_DEPARTURE, assessment["criteria"]["goal"]["result"])
-        self.assertEqual(reading.GOAL_VERDICT_AGREES, assessment["goal_verdict"]["check"])
+        self.assertEqual(reading_wording.RESULT_DEPARTURE, assessment["criteria"]["goal"]["result"])
+        self.assertEqual(goal_verdict.GOAL_VERDICT_AGREES, assessment["goal_verdict"]["check"])
 
     def test_the_verdict_is_not_a_check_the_record_holds(self) -> None:
-        recorded = reading.recorded_from([base.WORDS_FACT], "claude", "s1")
+        recorded = recorded_departures.recorded_from([base.WORDS_FACT], "claude", "s1")
         self.assertEqual((), recorded.checks)
 
 
@@ -529,14 +540,14 @@ class TheStoredCheckIsValidatedOnTheWayBackIn(base.AClaudeCodeReadingProducer):
     def _pair(self, check: str, why: str, cites: list[str]) -> dict[str, Any]:
         stored = self._stored()
         stored["goal_verdict"] = {"at": VERDICT_AT, "check": check, "why": why, "cites": cites}
-        if why in reading.GOAL_VERDICT_REMOVAL_WHYS:
+        if why in goal_verdict.GOAL_VERDICT_REMOVAL_WHYS:
             stored["goal_verdict"].update({"path": "a.md", "changed_at": 170.0})
-        if why == reading.GOAL_VERDICT_QUOTED:
+        if why == goal_verdict.GOAL_VERDICT_QUOTED:
             stored["goal_verdict"]["quoted"] = 1
         return stored
 
     def test_every_pair_the_producer_gives_is_accepted(self) -> None:
-        for why, (check, cited) in reading.GOAL_VERDICT_PAIRS.items():
+        for why, (check, cited) in goal_verdict.GOAL_VERDICT_PAIRS.items():
             with self.subTest(why=why):
                 back = annotation_store._assessment(
                     self._pair(check, why, ["write-1"] if cited else []), 240
@@ -548,11 +559,11 @@ class TheStoredCheckIsValidatedOnTheWayBackIn(base.AClaudeCodeReadingProducer):
         fixture = Path(__file__).resolve().parents[4] / "frontend/test/fixtures/vocabulary.json"
         self.assertEqual(
             json.loads(fixture.read_text(encoding="utf-8"))["goalVerdictWhys"],
-            list(reading.GOAL_VERDICT_PAIRS),
+            list(goal_verdict.GOAL_VERDICT_PAIRS),
         )
         self.assertEqual(
-            set(reading.GOAL_VERDICT_CHECKS),
-            {check for check, _ in reading.GOAL_VERDICT_PAIRS.values()},
+            set(goal_verdict.GOAL_VERDICT_CHECKS),
+            {check for check, _ in goal_verdict.GOAL_VERDICT_PAIRS.values()},
         )
 
     def test_a_pair_the_producer_cannot_emit_drops_the_check_and_keeps_the_reading(self) -> None:
@@ -583,7 +594,7 @@ class TheStoredCheckIsValidatedOnTheWayBackIn(base.AClaudeCodeReadingProducer):
     def test_a_pair_the_producer_always_cites_is_refused_without_cites(self) -> None:
         for why in ("ci-passed", "passed-before", "written-before", "written-after"):
             with self.subTest(why=why):
-                check, _ = reading.GOAL_VERDICT_PAIRS[why]
+                check, _ = goal_verdict.GOAL_VERDICT_PAIRS[why]
                 back = annotation_store._assessment(self._pair(check, why, []), 240)
                 assert back is not None
                 self.assertNotIn("goal_verdict", back)
@@ -591,13 +602,13 @@ class TheStoredCheckIsValidatedOnTheWayBackIn(base.AClaudeCodeReadingProducer):
     def test_a_pair_the_producer_never_cites_is_refused_with_cites(self) -> None:
         for why in ("not-found", "nothing-checkable", "deleted-after"):
             with self.subTest(why=why):
-                check, _ = reading.GOAL_VERDICT_PAIRS[why]
+                check, _ = goal_verdict.GOAL_VERDICT_PAIRS[why]
                 back = annotation_store._assessment(self._pair(check, why, ["write-1"]), 240)
                 assert back is not None
                 self.assertNotIn("goal_verdict", back)
 
     def test_the_key_is_one_the_assessment_declares(self) -> None:
-        self.assertIn("goal_verdict", reading.ASSESSMENT_KEYS)
+        self.assertIn("goal_verdict", reading_records.ASSESSMENT_KEYS)
 
 
 if __name__ == "__main__":

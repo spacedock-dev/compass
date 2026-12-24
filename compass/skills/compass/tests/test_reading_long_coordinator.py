@@ -22,8 +22,11 @@ from compass_runtime import (
     reading,
     reading_evidence,
     reading_final_call,
+    reading_records,
     reading_route,
+    reading_slot,
     reading_source_collect,
+    reading_wording,
     semantic_history,
     supervise,
 )
@@ -125,14 +128,14 @@ class LongCoordinatorTest(unittest.TestCase):
         policy.resume(self.config, now=self.app.clock())
         job = self.admitted().context.active.job
         coordinator.stop_all(self.app, revoked)
-        self.assertTrue(reading.commit_job(job))
-        self.assertEqual("", reading.long_stop_reason(job))
+        self.assertTrue(reading_slot.commit_job(job))
+        self.assertEqual("", reading_slot.long_stop_reason(job))
 
     def test_a_reader_keeps_a_long_check_from_a_new_store_after_an_old_pause(self) -> None:
         job = self.admitted().context.active.job
         coordinator.stop_all(self.app, policy.LongPermission("a" * 32, 100))
-        self.assertTrue(reading.commit_job(job))
-        self.assertEqual("", reading.long_stop_reason(job))
+        self.assertTrue(reading_slot.commit_job(job))
+        self.assertEqual("", reading_slot.long_stop_reason(job))
 
     def test_a_reader_pausing_before_a_long_check_gets_the_spawn_lock_sends_nothing(self) -> None:
         job = self.admitted().context.active.job
@@ -145,8 +148,8 @@ class LongCoordinatorTest(unittest.TestCase):
         ):
             supervise.run(["stand-in"], launch=job.launch)
         spawn.assert_not_called()
-        self.assertFalse(reading.commit_job(job))
-        self.assertEqual("permission-changed", reading.long_stop_reason(job))
+        self.assertFalse(reading_slot.commit_job(job))
+        self.assertEqual("permission-changed", reading_slot.long_stop_reason(job))
 
     def test_pause_then_resume_between_spawn_and_handover_does_not_reopen_job(self) -> None:
         self.parked_stop("pause")
@@ -160,10 +163,10 @@ class LongCoordinatorTest(unittest.TestCase):
         entered, release = threading.Event(), threading.Event()
         seen: list[supervise.Group] = []
         errors: list[BaseException] = []
-        handover = reading.hand_over
+        handover = reading_slot.hand_over
         popen = subprocess.Popen
 
-        def parked(current: reading.Job, group: supervise.Group) -> bool:
+        def parked(current: reading_slot.Job, group: supervise.Group) -> bool:
             seen.append(group)
             if action == "starting":
                 return handover(current, group)
@@ -202,7 +205,7 @@ class LongCoordinatorTest(unittest.TestCase):
             mock.patch.object(
                 observer, "reading_workdir_root", return_value=str(self.config.state_dir)
             ),
-            mock.patch.object(reading, "hand_over", side_effect=parked),
+            mock.patch.object(reading_slot, "hand_over", side_effect=parked),
             mock.patch.object(subprocess, "Popen", side_effect=spawn),
             self.fixture.fixture.fixture._serving(self.app) as port,
         ):
@@ -252,11 +255,11 @@ class LongCoordinatorTest(unittest.TestCase):
         self.assertFalse(thread.is_alive())
         self.assertTrue(seen[0].cleanup_complete(), errors)
         self.assertTrue(seen[0].cancelled())
-        self.assertFalse(reading.job_cancelled(job))
-        self.assertFalse(reading.commit_job(job), "Clear/Pause must latch before handover")
+        self.assertFalse(reading_slot.job_cancelled(job))
+        self.assertFalse(reading_slot.commit_job(job), "Clear/Pause must latch before handover")
         self.assertEqual(
             "intent-changed" if action == "clear" else "permission-changed",
-            reading.long_stop_reason(job),
+            reading_slot.long_stop_reason(job),
         )
         inspected = inspection.inspect(self.config, job.id, now=self.app.clock())
         assert inspected.exact is not None
@@ -264,19 +267,19 @@ class LongCoordinatorTest(unittest.TestCase):
         with mock.patch.object(seen[0], "cleanup_complete", return_value=False):
             result = self.module.finish_withheld(self.app, started, "cancelled")
         self.assertEqual("unstopped", result.reason)
-        self.assertIs(job, reading.job(self.config, self.fixture.key))
-        public = reading.published_jobs(self.config)[self.fixture.key]
+        self.assertIs(job, reading_slot.job(self.config, self.fixture.key))
+        public = reading_slot.published_jobs(self.config)[self.fixture.key]
         self.assertEqual("cleanup-unresolved", public.get("blocked_reason"))
         public["blocked_reason"] = "changed"
         self.assertEqual(
             "cleanup-unresolved",
-            reading.published_jobs(self.config)[self.fixture.key]["blocked_reason"],
+            reading_slot.published_jobs(self.config)[self.fixture.key]["blocked_reason"],
         )
         marker = markers.load(self.config, job.id)
         assert marker is not None
         self.assertEqual("active", marker["state"])
-        result = self.module.finish_withheld(self.app, started, reading.long_stop_reason(job))
-        self.assertIsNone(reading.job(self.config, self.fixture.key))
+        result = self.module.finish_withheld(self.app, started, reading_slot.long_stop_reason(job))
+        self.assertIsNone(reading_slot.job(self.config, self.fixture.key))
         self.assertEqual(action != "clear", result.acknowledged)
         if action != "clear":
             self.assertIsNone(markers.load(self.config, job.id))
@@ -318,10 +321,10 @@ class LongCoordinatorTest(unittest.TestCase):
             thread = self.module.launch(self.app, started)
             thread.join(timeout=30)
         self.assertFalse(thread.is_alive())
-        self.assertIsNone(reading.job(self.config, self.fixture.key))
+        self.assertIsNone(reading_slot.job(self.config, self.fixture.key))
         self.assertIsNone(markers.load(self.config, started.context.active.job.id))
         entry = self.entry()
-        self.assertEqual(reading.WITHHELD["long-incomplete"], entry["withheld"])
+        self.assertEqual(reading_wording.WITHHELD["long-incomplete"], entry["withheld"])
         self.assertEqual("exact", self.diagnostic()["accounting"]["state"])
         self.assertEqual(0, self.diagnostic()["accounting"]["totals"]["calls"])
         self.assertEqual(0, annotation_store.published(entry)["reading_count"])
@@ -351,7 +354,7 @@ class LongCoordinatorTest(unittest.TestCase):
         self.assertEqual("permission-changed", result.reason)
         assert result.unresolved_job_id is not None
         self.assertIsNone(markers.load(self.config, result.unresolved_job_id))
-        self.assertIsNone(reading.job(self.config, self.fixture.key))
+        self.assertIsNone(reading_slot.job(self.config, self.fixture.key))
         self.assertEqual(0, self.diagnostic()["accounting"]["totals"]["calls"])
 
     def test_unknown_ledger_retains_marker_without_inventing_zero_or_annotation_ack(self) -> None:
@@ -362,10 +365,10 @@ class LongCoordinatorTest(unittest.TestCase):
         self.assertIsNotNone(markers.load(self.config, started.context.active.job.id))
         self.assertNotIn("long_diagnostic", self.entry())
         self.assertNotIn("jobs", self.entry())
-        self.assertIsNone(reading.job(self.config, self.fixture.key))
+        self.assertIsNone(reading_slot.job(self.config, self.fixture.key))
 
     def test_pause_skips_an_unassigned_ordinary_slot(self) -> None:
-        job = reading.start_job(
+        job = reading_slot.start_job(
             self.config, self.fixture.key, provider="claude", label="Claude", now=self.app.clock()
         )
         assert job is not None
@@ -373,25 +376,25 @@ class LongCoordinatorTest(unittest.TestCase):
         _, revoked, _ = policy.pause(self.config, now=self.app.clock())
         self.assertIsNotNone(revoked)
         self.assertEqual([], coordinator.stop_all(self.app, revoked))
-        self.assertFalse(reading.job_cancelled(job))
+        self.assertFalse(reading_slot.job_cancelled(job))
 
     def test_ordinary_job_is_not_stopped_by_long_pause_or_clear_hooks(self) -> None:
-        job = reading.start_job(
+        job = reading_slot.start_job(
             self.config, self.fixture.key, provider="claude", label="Claude", now=self.app.clock()
         )
         assert job is not None
         self.assertFalse(coordinator.stop(self.app, self.fixture.key, reason="intent-changed"))
         coordinator.stop_all(self.app)
-        self.assertTrue(reading.commit_job(job))
-        self.assertFalse(reading.job_cancelled(job))
-        self.assertNotIn("mode", reading.published_jobs(self.config)[self.fixture.key])
+        self.assertTrue(reading_slot.commit_job(job))
+        self.assertFalse(reading_slot.job_cancelled(job))
+        self.assertNotIn("mode", reading_slot.published_jobs(self.config)[self.fixture.key])
 
     def test_completed_cleanup_unknown_projects_blocked_even_after_accepted_cancel(self) -> None:
         started = self.admitted()
         job = started.context.active.job
-        self.assertTrue(reading.cancel_job(self.config, self.fixture.key, job.id, now=12)[0])
+        self.assertTrue(reading_slot.cancel_job(self.config, self.fixture.key, job.id, now=12)[0])
         # Unknown cleanup is not completion, even if no qualified candidate can be examined.
-        reading.hand_over(job, object())
+        reading_slot.hand_over(job, object())
         with mock.patch.object(finalization, "completed", side_effect=AssertionError):
             coordinator._completed(
                 self.app,
@@ -400,12 +403,12 @@ class LongCoordinatorTest(unittest.TestCase):
                 mock.Mock(spec=worker.Mapped),
                 mock.Mock(spec=reconcile.Finished),
             )
-        self.assertIs(job, reading.job(self.config, self.fixture.key))
+        self.assertIs(job, reading_slot.job(self.config, self.fixture.key))
         self.assertEqual(
             "cleanup-unresolved",
-            reading.published_jobs(self.config)[self.fixture.key]["blocked_reason"],
+            reading_slot.published_jobs(self.config)[self.fixture.key]["blocked_reason"],
         )
-        self.assertEqual("unstopped", reading.long_stop_reason(job))
+        self.assertEqual("unstopped", reading_slot.long_stop_reason(job))
         self.assertIsNotNone(markers.load(self.config, job.id))
         self.assertNotIn("long_diagnostic", self.entry())
 
@@ -433,9 +436,9 @@ class LongCoordinatorTest(unittest.TestCase):
         for cause in ("prepare-time", "job-deadline"):
             with self.subTest(cause=cause):
                 reason, outcome = coordinator._outcome(
-                    started, inspected, cause, diagnostic, reading.WITHHELD_CLAUDE_TIMED_OUT
+                    started, inspected, cause, diagnostic, reading_wording.WITHHELD_CLAUDE_TIMED_OUT
                 )
-                self.assertEqual(reading.WITHHELD_LONG_INCOMPLETE, reason)
+                self.assertEqual(reading_wording.WITHHELD_LONG_INCOMPLETE, reason)
                 self.assertEqual("withheld", outcome)
 
     def test_a_permission_or_intent_stop_names_its_cause_over_an_earlier_provider_failure(
@@ -455,17 +458,17 @@ class LongCoordinatorTest(unittest.TestCase):
             ]
         }
         expected = {
-            "permission-changed": reading.WITHHELD_LONG_PERMISSION_CHANGED,
-            "model-calls-paused": reading.WITHHELD_LONG_PERMISSION_CHANGED,
-            "run-disabled": reading.WITHHELD_LONG_PERMISSION_CHANGED,
-            "intent-changed": reading.WITHHELD_LONG_INTENT_CHANGED,
+            "permission-changed": reading_wording.WITHHELD_LONG_PERMISSION_CHANGED,
+            "model-calls-paused": reading_wording.WITHHELD_LONG_PERMISSION_CHANGED,
+            "run-disabled": reading_wording.WITHHELD_LONG_PERMISSION_CHANGED,
+            "intent-changed": reading_wording.WITHHELD_LONG_INTENT_CHANGED,
         }
         for cause, key in expected.items():
             with self.subTest(cause=cause):
                 self.assertEqual(
                     (key, "withheld"),
                     coordinator._outcome(
-                        started, inspected, cause, failed, reading.WITHHELD_CLAUDE_TIMED_OUT
+                        started, inspected, cause, failed, reading_wording.WITHHELD_CLAUDE_TIMED_OUT
                     ),
                 )
 
@@ -478,7 +481,7 @@ class LongCoordinatorTest(unittest.TestCase):
             self.assertRaises(RuntimeError),
         ):
             self.module.launch(self.app, started)
-        self.assertIsNone(reading.job(self.config, self.fixture.key))
+        self.assertIsNone(reading_slot.job(self.config, self.fixture.key))
         self.assertIsNone(markers.load(self.config, started.context.active.job.id))
         self.assertEqual(0, self.diagnostic()["accounting"]["totals"]["calls"])
 
@@ -504,7 +507,7 @@ class LongCoordinatorTest(unittest.TestCase):
         original = reading_source_collect.collect
 
         def collect(*args: Any, **kwargs: Any) -> reading_source_collect.Collection:
-            reading.cancel_job(
+            reading_slot.cancel_job(
                 self.config, self.fixture.key, started.context.active.job.id, now=self.app.clock()
             )
             self.assertTrue(kwargs["cancelled"]())
@@ -515,7 +518,8 @@ class LongCoordinatorTest(unittest.TestCase):
             thread.join(timeout=30)
         self.assertFalse(thread.is_alive())
         self.assertEqual(
-            reading.WITHHELD[reading.WITHHELD_CANCELLED_UNSENT], self.entry()["withheld"]
+            reading_wording.WITHHELD[reading_wording.WITHHELD_CANCELLED_UNSENT],
+            self.entry()["withheld"],
         )
         self.assertEqual(0, policy.status(self.config, now=self.app.clock())["used"])
 
@@ -534,9 +538,10 @@ class LongCoordinatorTest(unittest.TestCase):
             thread = self.module.launch(self.app, started)
             thread.join(timeout=30)
         self.assertFalse(thread.is_alive())
-        self.assertFalse(reading.job_cancelled(started.context.active.job))
+        self.assertFalse(reading_slot.job_cancelled(started.context.active.job))
         self.assertEqual(
-            reading.WITHHELD[reading.WITHHELD_LONG_PERMISSION_CHANGED], self.entry()["withheld"]
+            reading_wording.WITHHELD[reading_wording.WITHHELD_LONG_PERMISSION_CHANGED],
+            self.entry()["withheld"],
         )
         self.assertEqual(0, self.diagnostic()["accounting"]["totals"]["calls"])
 
@@ -557,7 +562,7 @@ class LongCoordinatorTest(unittest.TestCase):
         self.assertEqual((), self.entry()["revisions"])
         self.assertNotIn("long_diagnostic", self.entry())
         self.assertIsNotNone(markers.load(self.config, started.context.active.job.id))
-        self.assertIsNone(reading.job(self.config, self.fixture.key))
+        self.assertIsNone(reading_slot.job(self.config, self.fixture.key))
 
 
 # The final pass is built for the plan's last ordinal, after the one map pass of this fixture.
@@ -574,8 +579,12 @@ class ActualLongCoordinatorTest(unittest.TestCase):
         self.assertFalse(diagnostic["complete"])
         assessment = saved["assessment"]
         assert assessment is not None
-        self.assertEqual(reading.RESULT_UNVERIFIABLE, assessment["criteria"]["goal"]["result"])
-        self.assertEqual(reading.RESULT_DEPARTURE, assessment["criteria"]["line_1"]["result"])
+        self.assertEqual(
+            reading_wording.RESULT_UNVERIFIABLE, assessment["criteria"]["goal"]["result"]
+        )
+        self.assertEqual(
+            reading_wording.RESULT_DEPARTURE, assessment["criteria"]["line_1"]["result"]
+        )
 
     def test_a_partial_reading_whose_goal_leaned_is_still_published(self) -> None:
         # The partial narrowing demotes the goal to the long path's own reason, which keeps no
@@ -589,10 +598,16 @@ class ActualLongCoordinatorTest(unittest.TestCase):
         assert assessment is not None, saved.get("long_diagnostic")
         goal = assessment["criteria"]["goal"]
         self.assertEqual(
-            (reading.RESULT_UNVERIFIABLE, reading.WHY_LONG_RECONCILIATION_COVERAGE, False),
+            (
+                reading_wording.RESULT_UNVERIFIABLE,
+                reading_wording.WHY_LONG_RECONCILIATION_COVERAGE,
+                False,
+            ),
             (goal["result"], goal["why"], "lean" in goal),
         )
-        self.assertEqual(reading.RESULT_DEPARTURE, assessment["criteria"]["line_1"]["result"])
+        self.assertEqual(
+            reading_wording.RESULT_DEPARTURE, assessment["criteria"]["line_1"]["result"]
+        )
 
     def copied_case(self, copies: int, expected_open: int) -> annotation_store.Annotation:
         # History keeps only the latest direction time. Count all open directions
@@ -707,7 +722,10 @@ class ActualLongCoordinatorTest(unittest.TestCase):
         self,
     ) -> None:
         saved = self.actual_case(context_changes_at=1)
-        self.assertEqual(reading.WITHHELD[reading.WITHHELD_LONG_CONTEXT_CHANGED], saved["withheld"])
+        self.assertEqual(
+            reading_wording.WITHHELD[reading_wording.WITHHELD_LONG_CONTEXT_CHANGED],
+            saved["withheld"],
+        )
         diagnostic = saved["long_diagnostic"]
         assert diagnostic is not None
         self.assertEqual("context-changed", diagnostic["stop_reason"])
@@ -717,7 +735,10 @@ class ActualLongCoordinatorTest(unittest.TestCase):
         self,
     ) -> None:
         saved = self.actual_case(context_changes_at=FINAL_ORDINAL, stop_latch="intent-changed")
-        self.assertEqual(reading.WITHHELD[reading.WITHHELD_LONG_INTENT_CHANGED], saved["withheld"])
+        self.assertEqual(
+            reading_wording.WITHHELD[reading_wording.WITHHELD_LONG_INTENT_CHANGED],
+            saved["withheld"],
+        )
         diagnostic = saved["long_diagnostic"]
         assert diagnostic is not None
         self.assertEqual("context-changed", diagnostic["stop_reason"])
@@ -744,7 +765,8 @@ class ActualLongCoordinatorTest(unittest.TestCase):
     def test_a_reading_paused_after_a_charged_pass_says_so_and_keeps_the_count(self) -> None:
         saved = self.actual_case(context_changes_at=FINAL_ORDINAL, stop_latch="permission-changed")
         self.assertEqual(
-            reading.WITHHELD[reading.WITHHELD_LONG_PERMISSION_CHANGED], saved["withheld"]
+            reading_wording.WITHHELD[reading_wording.WITHHELD_LONG_PERMISSION_CHANGED],
+            saved["withheld"],
         )
         diagnostic = saved["long_diagnostic"]
         assert diagnostic is not None
@@ -755,7 +777,10 @@ class ActualLongCoordinatorTest(unittest.TestCase):
         self,
     ) -> None:
         saved = self.actual_case(context_changes_at=FINAL_ORDINAL, refuse_call="context-changed")
-        self.assertEqual(reading.WITHHELD[reading.WITHHELD_LONG_CONTEXT_CHANGED], saved["withheld"])
+        self.assertEqual(
+            reading_wording.WITHHELD[reading_wording.WITHHELD_LONG_CONTEXT_CHANGED],
+            saved["withheld"],
+        )
         diagnostic = saved["long_diagnostic"]
         assert diagnostic is not None
         self.assertEqual("context-changed", diagnostic["stop_reason"])
@@ -763,14 +788,17 @@ class ActualLongCoordinatorTest(unittest.TestCase):
 
     def test_a_final_pass_refused_at_its_call_for_a_daily_cap_stays_incomplete(self) -> None:
         saved = self.actual_case(context_changes_at=FINAL_ORDINAL, refuse_call="daily-cap")
-        self.assertEqual(reading.WITHHELD[reading.WITHHELD_LONG_INCOMPLETE], saved["withheld"])
+        self.assertEqual(
+            reading_wording.WITHHELD[reading_wording.WITHHELD_LONG_INCOMPLETE], saved["withheld"]
+        )
 
     def test_settings_refused_on_the_final_pass_names_the_settings_after_charged_evidence(
         self,
     ) -> None:
         saved = self.actual_case(context_changes_at=FINAL_ORDINAL, preflight="settings-refused")
         self.assertEqual(
-            reading.WITHHELD[reading.WITHHELD_LONG_SETTINGS_REFUSED], saved["withheld"]
+            reading_wording.WITHHELD[reading_wording.WITHHELD_LONG_SETTINGS_REFUSED],
+            saved["withheld"],
         )
         diagnostic = saved["long_diagnostic"]
         assert diagnostic is not None
@@ -778,7 +806,9 @@ class ActualLongCoordinatorTest(unittest.TestCase):
 
     def test_settings_refused_before_any_charge_says_nothing_was_sent(self) -> None:
         saved = self.actual_case(context_changes_at=1, preflight="settings-refused")
-        self.assertEqual(reading.WITHHELD[reading.WITHHELD_SETTINGS_REFUSED], saved["withheld"])
+        self.assertEqual(
+            reading_wording.WITHHELD[reading_wording.WITHHELD_SETTINGS_REFUSED], saved["withheld"]
+        )
         diagnostic = saved["long_diagnostic"]
         assert diagnostic is not None
         self.assertEqual(0, diagnostic["accounting"]["totals"]["calls"])
@@ -799,7 +829,9 @@ class ActualLongCoordinatorTest(unittest.TestCase):
         ):
             saved = self.actual_case(advancing=True)
         self.assertNotIn("assessment", saved)
-        self.assertEqual(reading.WITHHELD[reading.WITHHELD_LONG_INCOMPLETE], saved["withheld"])
+        self.assertEqual(
+            reading_wording.WITHHELD[reading_wording.WITHHELD_LONG_INCOMPLETE], saved["withheld"]
+        )
         diagnostic = saved["long_diagnostic"]
         assert diagnostic is not None
         self.assertEqual("withheld", diagnostic["outcome"])
@@ -859,7 +891,9 @@ class ActualLongCoordinatorTest(unittest.TestCase):
     def test_owned_timeout_retains_charge_and_specific_reason_after_proven_cleanup(self) -> None:
         saved = self.actual_case(timed_out=True)
         self.assertNotIn("assessment", saved)
-        self.assertEqual(reading.WITHHELD[reading.WITHHELD_CLAUDE_TIMED_OUT], saved["withheld"])
+        self.assertEqual(
+            reading_wording.WITHHELD[reading_wording.WITHHELD_CLAUDE_TIMED_OUT], saved["withheld"]
+        )
 
     def test_unstopped_first_map_never_starts_a_later_factory_or_replaces_uncertain_group(
         self,
@@ -916,7 +950,7 @@ class ActualLongCoordinatorTest(unittest.TestCase):
         if copies:
             assert fixture.collection.evidence is not None
             prompts = [f for f in fixture.collection.evidence.facts if f["type"] == "user_message"]
-            fixture.row[reading.COPIED_PROMPTS] = [
+            fixture.row[reading_records.COPIED_PROMPTS] = [
                 {"fact_id": f["fact_id"]} for f in prompts[:copies]
             ]
         if keep_after_snapshot or settled:
@@ -1015,7 +1049,7 @@ class ActualLongCoordinatorTest(unittest.TestCase):
                     else:
                         annotation_store.clear(fixture.config, fixture.env.state, "claude", sid)
                     job = started.context.active.job
-                    stopped, _ = reading.stop_long_job(
+                    stopped, _ = reading_slot.stop_long_job(
                         fixture.config, f"claude:{sid}", job, reason="intent-changed"
                     )
                     self.assertTrue(stopped)
@@ -1024,7 +1058,7 @@ class ActualLongCoordinatorTest(unittest.TestCase):
                     # What Clear, an edit or Pause do while a reading runs: latch first, so the
                     # real gate refuses with the reader's cause rather than a hand-raised one.
                     job = started.context.active.job
-                    stopped, _ = reading.stop_long_job(
+                    stopped, _ = reading_slot.stop_long_job(
                         fixture.config, f"claude:{fixture.row['sid']}", job, reason=stop_latch
                     )
                     self.assertTrue(stopped)
@@ -1122,7 +1156,7 @@ class ActualLongCoordinatorTest(unittest.TestCase):
             guards = count + 1
         if timed_out:
             self.assertEqual(
-                reading.WITHHELD_CLAUDE_TIMED_OUT,
+                reading_wording.WITHHELD_CLAUDE_TIMED_OUT,
                 withheld.call_args.kwargs.get("withheld_reason"),
                 withheld.call_args.args[2],
             )
@@ -1154,7 +1188,7 @@ class ActualLongCoordinatorTest(unittest.TestCase):
             annotation_store.load(fixture.config), "claude", fixture.row["sid"]
         )
         assert saved is not None
-        self.assertIsNone(reading.job(fixture.config, f"claude:{fixture.row['sid']}"))
+        self.assertIsNone(reading_slot.job(fixture.config, f"claude:{fixture.row['sid']}"))
         marker = markers.load(fixture.config, started.context.active.job.id)
         self.assertEqual(bool(retained), marker is not None)
         if retained == "unpublished":
@@ -1178,7 +1212,8 @@ class ActualLongCoordinatorTest(unittest.TestCase):
         self.assertFalse(group.cleanup_complete())
         key = f"claude:{fixture.row['sid']}"
         self.assertEqual(
-            "cleanup-unresolved", reading.published_jobs(fixture.config)[key].get("blocked_reason")
+            "cleanup-unresolved",
+            reading_slot.published_jobs(fixture.config)[key].get("blocked_reason"),
         )
         marker = markers.load(fixture.config, started.context.active.job.id)
         assert marker is not None
@@ -1214,7 +1249,7 @@ class TransportReasonTest(unittest.TestCase):
         for provider in ("claude", "codex"):
             with self.subTest(provider=provider):
                 self.assertEqual(
-                    reading.WITHHELD_SETTINGS_REFUSED,
+                    reading_wording.WITHHELD_SETTINGS_REFUSED,
                     coordinator._transport_reason(provider, False, refused),
                 )
 
@@ -1224,10 +1259,10 @@ class TransportReasonTest(unittest.TestCase):
         # An uncharged late pass must not describe the earlier charged passes as unspent.
         refused = self._diagnostic("settings-refused", attempt_reserved=False)
         self.assertEqual(
-            reading.WITHHELD_LONG_SETTINGS_REFUSED,
+            reading_wording.WITHHELD_LONG_SETTINGS_REFUSED,
             coordinator._transport_reason("claude", True, refused),
         )
-        sentence = reading.WITHHELD[reading.WITHHELD_LONG_SETTINGS_REFUSED].lower()
+        sentence = reading_wording.WITHHELD[reading_wording.WITHHELD_LONG_SETTINGS_REFUSED].lower()
         for phrase in ("nothing was sent", "no reading was counted", "no attempt"):
             self.assertNotIn(phrase, sentence)
 
@@ -1248,8 +1283,8 @@ class ContextChangedOutcomeTest(unittest.TestCase):
         )
         inspected = types.SimpleNamespace(exact=types.SimpleNamespace(calls=calls))
         with (
-            mock.patch.object(reading, "job_cancelled", return_value=cancelled),
-            mock.patch.object(reading, "long_stop_reason", return_value=latch),
+            mock.patch.object(reading_slot, "job_cancelled", return_value=cancelled),
+            mock.patch.object(reading_slot, "long_stop_reason", return_value=latch),
             mock.patch.object(supervise, "closed", return_value=closed),
         ):
             return coordinator._outcome(started, inspected, cause)  # type: ignore[arg-type]
@@ -1261,7 +1296,7 @@ class ContextChangedOutcomeTest(unittest.TestCase):
             for latch in ("", "intent-changed"):
                 with self.subTest(calls=calls, latch=latch):
                     self.assertEqual(
-                        (reading.WITHHELD_LONG_INTENT_CHANGED, "withheld"),
+                        (reading_wording.WITHHELD_LONG_INTENT_CHANGED, "withheld"),
                         self._decide(calls=calls, cause="intent-changed", latch=latch),
                     )
 
@@ -1273,7 +1308,7 @@ class ContextChangedOutcomeTest(unittest.TestCase):
                 for latch in ("", "permission-changed"):
                     with self.subTest(cause=cause, calls=calls, latch=latch):
                         self.assertEqual(
-                            (reading.WITHHELD_LONG_PERMISSION_CHANGED, "withheld"),
+                            (reading_wording.WITHHELD_LONG_PERMISSION_CHANGED, "withheld"),
                             self._decide(calls=calls, cause=cause, latch=latch),
                         )
 
@@ -1290,17 +1325,17 @@ class ContextChangedOutcomeTest(unittest.TestCase):
             for calls in (0, 3):
                 with self.subTest(cause=cause, calls=calls):
                     self.assertEqual(
-                        (reading.WITHHELD_LONG_FAULT, "withheld"),
+                        (reading_wording.WITHHELD_LONG_FAULT, "withheld"),
                         self._decide(calls=calls, cause=cause),
                     )
 
     def test_no_long_stop_sentence_claims_nothing_was_sent_or_counted(self) -> None:
         for key in (
             *reading.LONG_STOP_WITHHELD.values(),
-            reading.WITHHELD_LONG_SETTINGS_REFUSED,
+            reading_wording.WITHHELD_LONG_SETTINGS_REFUSED,
         ):
             with self.subTest(key=key):
-                sentence = reading.WITHHELD[key].lower()
+                sentence = reading_wording.WITHHELD[key].lower()
                 for phrase in ("nothing", "no attempt", "no reading was counted", "unspent"):
                     self.assertNotIn(phrase, sentence)
                 self.assertIn("any recorded calls remain counted", sentence)
@@ -1309,11 +1344,11 @@ class ContextChangedOutcomeTest(unittest.TestCase):
         for cause in ("intent-changed", "permission-changed", "run-disabled"):
             with self.subTest(cause=cause):
                 self.assertEqual(
-                    (reading.WITHHELD_CANCELLED, "cancelled"),
+                    (reading_wording.WITHHELD_CANCELLED, "cancelled"),
                     self._decide(calls=2, cancelled=True, cause=cause),
                 )
                 self.assertEqual(
-                    (reading.WITHHELD_INTERRUPTED, "interrupted"),
+                    (reading_wording.WITHHELD_INTERRUPTED, "interrupted"),
                     self._decide(calls=2, closed=True, cause=cause),
                 )
 
@@ -1321,14 +1356,19 @@ class ContextChangedOutcomeTest(unittest.TestCase):
         for calls in (0, 3):
             with self.subTest(calls=calls):
                 self.assertEqual(
-                    (reading.WITHHELD_LONG_CONTEXT_CHANGED, "withheld"), self._decide(calls=calls)
+                    (reading_wording.WITHHELD_LONG_CONTEXT_CHANGED, "withheld"),
+                    self._decide(calls=calls),
                 )
-        self.assertNotIn("nothing", reading.WITHHELD[reading.WITHHELD_LONG_CONTEXT_CHANGED].lower())
+        self.assertNotIn(
+            "nothing",
+            reading_wording.WITHHELD[reading_wording.WITHHELD_LONG_CONTEXT_CHANGED].lower(),
+        )
 
     def test_a_cancel_or_stop_still_wins_over_a_context_change(self) -> None:
         self.assertEqual(
-            (reading.WITHHELD_CANCELLED, "cancelled"), self._decide(calls=2, cancelled=True)
+            (reading_wording.WITHHELD_CANCELLED, "cancelled"), self._decide(calls=2, cancelled=True)
         )
         self.assertEqual(
-            (reading.WITHHELD_INTERRUPTED, "interrupted"), self._decide(calls=2, closed=True)
+            (reading_wording.WITHHELD_INTERRUPTED, "interrupted"),
+            self._decide(calls=2, closed=True),
         )

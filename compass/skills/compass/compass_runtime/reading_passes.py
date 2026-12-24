@@ -7,7 +7,7 @@ from copy import deepcopy
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
-from . import reading, reading_pass_context
+from . import reading_pass_context, reading_prompt, reading_records
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator, Mapping, Sequence
@@ -20,14 +20,14 @@ EVIDENCE_BOUNDARY = "\nOriginal evidence only; this is not the whole session.\n"
 @dataclass(frozen=True)
 class MessagePacket:
     prompt: str
-    selection: reading.Selection
+    selection: reading_records.Selection
     start: int
     end: int
     total: int
 
 
 def message_packets(
-    row: reading.LedgerEntry,
+    row: reading_records.LedgerEntry,
     *,
     words: str,
     goal: str,
@@ -49,7 +49,10 @@ def message_packets(
     """
     if final_state is not None:
         raise ValueError("Strict-final evidence cannot use ordinary message packets")
-    if row["type"] != reading.AGENT_MESSAGE_TYPE or row["author"] != reading.AUTHOR_AGENT:
+    if (
+        row["type"] != reading_records.AGENT_MESSAGE_TYPE
+        or row["author"] != reading_records.AUTHOR_AGENT
+    ):
         raise ValueError("An ordinary agent message is required")
     if not words or type(max_bytes) is not int or max_bytes <= 0:
         raise ValueError("Nonempty complete words and a positive byte bound are required")
@@ -68,7 +71,7 @@ def message_packets(
 
 
 def _packets(
-    original: reading.LedgerEntry,
+    original: reading_records.LedgerEntry,
     words: str,
     lines: tuple[str, ...],
     header: str,
@@ -78,7 +81,7 @@ def _packets(
     start = 0
     while start < total:
 
-        def render(end: int, start: int = start) -> tuple[str, reading.LedgerEntry]:
+        def render(end: int, start: int = start) -> tuple[str, reading_records.LedgerEntry]:
             selected = original.copy()
             selected["agent_words"] = json.dumps(words[start:end], ensure_ascii=False)
             selected["text_read"] = end - start
@@ -86,7 +89,7 @@ def _packets(
             selected.pop("agent_excerpt", None)
             if start or end < total:
                 selected["agent_excerpt"] = f"characters {start}-{end} of {total}"
-            return header + reading.render_admitted_row(1, selected, whole=True), selected
+            return header + reading_prompt.render_admitted_row(1, selected, whole=True), selected
 
         lo, hi = start, min(total, start + max_bytes)
         # A whole row omits the range label. Test it before binary search: that shorter
@@ -105,7 +108,7 @@ def _packets(
         prompt, selected = render(lo)
         yield MessagePacket(
             prompt,
-            reading.Selection((selected,), asked_output=False, lines=lines),
+            reading_records.Selection((selected,), asked_output=False, lines=lines),
             start,
             lo,
             total,
@@ -121,7 +124,7 @@ class Original:
     applicability of boundary context belong to the caller, not this packet planner.
     """
 
-    row: reading.LedgerEntry
+    row: reading_records.LedgerEntry
     words: str | None = None
     final_state: str | None = None
 
@@ -140,7 +143,7 @@ class EvidenceRange:
 @dataclass(frozen=True)
 class EvidencePacket:
     prompt: str
-    selection: reading.Selection
+    selection: reading_records.Selection
     primary: tuple[EvidenceRange, ...]
     context: tuple[EvidenceRange, ...]
     frozen_context: reading_pass_context.Frozen | None = None
@@ -187,14 +190,14 @@ def _union(spans: Sequence[EvidenceRange]) -> dict[str, EvidenceRange]:
     return combined
 
 
-def _project(original: Original, span: EvidenceRange) -> reading.LedgerEntry:
+def _project(original: Original, span: EvidenceRange) -> reading_records.LedgerEntry:
     selected = deepcopy(original.row)
     if original.words is None:
         return selected
     if span.start is None or span.end is None:
         raise ValueError("A message projection needs a character range")
     words = original.words[span.start : span.end]
-    if selected["type"] == reading.AGENT_MESSAGE_TYPE:
+    if selected["type"] == reading_records.AGENT_MESSAGE_TYPE:
         selected["agent_words"] = json.dumps(words, ensure_ascii=False)
         selected.pop("agent_excerpt", None)
         if span.start or span.end < len(original.words):
@@ -230,11 +233,13 @@ def _packet(
         )
         + EVIDENCE_BOUNDARY
     )
-    selection = reading.Selection(selected, asked_output=False, lines=lines, goal_whole=whole_goal)
+    selection = reading_records.Selection(
+        selected, asked_output=False, lines=lines, goal_whole=whole_goal
+    )
     if measure:
         selection = replace(
             selection,
-            diagnostic=reading.selection_diagnostic(
+            diagnostic=reading_prompt.selection_diagnostic(
                 [original.row for _, original in sources.values()],
                 selected,
                 _render_rows(selection),
@@ -251,7 +256,7 @@ def _packet(
 
 
 def render_packet_evidence(
-    selection: reading.Selection,
+    selection: reading_records.Selection,
     primary: Sequence[EvidenceRange],
     context: Sequence[EvidenceRange],
 ) -> str:
@@ -269,7 +274,7 @@ def render_packet_evidence(
     )
 
 
-def _render_rows(selection: reading.Selection) -> list[str]:
+def _render_rows(selection: reading_records.Selection) -> list[str]:
     body: list[str] = []
     for index, row in selection.by_index().items():
         rendered = row
@@ -278,8 +283,10 @@ def _render_rows(selection: reading.Selection) -> list[str]:
             # the prompt quotes them as data without changing their source character offsets.
             rendered = {**row, "words": json.dumps(row["words"], ensure_ascii=False)}
         body.append(
-            reading.render_admitted_row(
-                index, rendered, whole=row["type"] in {"user_message", reading.AGENT_MESSAGE_TYPE}
+            reading_prompt.render_admitted_row(
+                index,
+                rendered,
+                whole=row["type"] in {"user_message", reading_records.AGENT_MESSAGE_TYPE},
             )
         )
     return body
@@ -297,8 +304,8 @@ def _strict_final(originals: Sequence[Original], proof: Mapping[str, Any] | None
         raise ValueError("Strict final has no unique original")
     original = matches[0]
     if (
-        original.row["type"] != reading.AGENT_MESSAGE_TYPE
-        or original.row["author"] != reading.AUTHOR_AGENT
+        original.row["type"] != reading_records.AGENT_MESSAGE_TYPE
+        or original.row["author"] != reading_records.AUTHOR_AGENT
         or type(proof["at"]) not in (int, float)
         or proof["at"] != original.row["at"]
     ):
@@ -330,12 +337,12 @@ def _sources(
             raise ValueError("Each original must have a unique canonical identity")
         if original.final_state is not None and row["id"] != final_id:
             raise ValueError("Strict-final evidence cannot use ordinary message packets")
-        message = row["type"] in {"user_message", reading.AGENT_MESSAGE_TYPE}
+        message = row["type"] in {"user_message", reading_records.AGENT_MESSAGE_TYPE}
         if message:
             authors = (
-                {reading.AUTHOR_PERSON, reading.AUTHOR_DERIVED}
+                {reading_records.AUTHOR_PERSON, reading_records.AUTHOR_DERIVED}
                 if row["type"] == "user_message"
-                else {reading.AUTHOR_AGENT}
+                else {reading_records.AUTHOR_AGENT}
             )
             if (
                 row["author"] not in authors

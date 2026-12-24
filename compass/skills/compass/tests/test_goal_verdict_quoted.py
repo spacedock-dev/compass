@@ -14,7 +14,16 @@ import unittest
 from typing import Any, ClassVar, cast
 
 from compass_runtime import annotations as annotation_store
-from compass_runtime import check_results, claude_checks, press_checks, reading, semantic_facts
+from compass_runtime import (
+    check_results,
+    claude_checks,
+    goal_verdict,
+    press_checks,
+    reading,
+    reading_records,
+    recorded_departures,
+    semantic_facts,
+)
 
 from . import test_reading as base
 from .test_ci_read import GOAL_URL, GREEN, record_with
@@ -94,16 +103,18 @@ class TheAttributedOutputOfARecordedCheckIsHeldForThePress(ClaudeChecksTestCase)
             facts.append(fact)
         press = press_checks.claude_check_press(self.config, str(self.path))
         self.assertEqual({(call, "pytest -q")}, set(press.quotable))
-        recorded = reading.recorded_from(
+        recorded = recorded_departures.recorded_from(
             facts,
             "claude",
             SHORT,
-            tool_output=reading.ToolOutput(destination="", label="x", quotable=press.quotable),
+            tool_output=reading_records.ToolOutput(
+                destination="", label="x", quotable=press.quotable
+            ),
         )
         (held,) = recorded.outputs.values()
         self.assertEqual("pytest -q", held.line)
         stamp = recorded.checks[0]["at"]
-        cited, count = reading._quoted_in_checks(
+        cited, count = goal_verdict._quoted_in_checks(
             f'it printed "{OUTPUT}"', recorded, stamp - 1, stamp + 60
         )
         self.assertEqual(([recorded.checks[0]["id"]], 1), (cited, count))
@@ -133,7 +144,7 @@ class AQuoteInARecordedChecksOutputIsSaidToBeThere(base.AClaudeCodeReadingProduc
         ci: dict[str, Any] | None = None,
     ) -> tuple[dict[str, Any], dict[str, Any]]:
         output = (
-            reading.ToolOutput(destination="", label="x", quotable=outputs)
+            reading_records.ToolOutput(destination="", label="x", quotable=outputs)
             if outputs is not None
             else None
         )
@@ -160,8 +171,8 @@ class AQuoteInARecordedChecksOutputIsSaidToBeThere(base.AClaudeCodeReadingProduc
     CALL = ("call-1", "pytest -q")
 
     def assertNoQuote(self, verdict: dict[str, Any]) -> None:  # noqa: N802
-        self.assertEqual(reading.GOAL_VERDICT_UNCONFIRMED, verdict["check"])
-        self.assertNotEqual(reading.GOAL_VERDICT_QUOTED, verdict["why"])
+        self.assertEqual(goal_verdict.GOAL_VERDICT_UNCONFIRMED, verdict["check"])
+        self.assertNotEqual(goal_verdict.GOAL_VERDICT_QUOTED, verdict["why"])
         self.assertNotIn("quoted", verdict)
 
     def test_a_quote_in_one_recorded_checks_output_names_that_check(self) -> None:
@@ -171,8 +182,8 @@ class AQuoteInARecordedChecksOutputIsSaidToBeThere(base.AClaudeCodeReadingProduc
         self.assertEqual(
             {
                 "at": VERDICT_AT,
-                "check": reading.GOAL_VERDICT_UNCONFIRMED,
-                "why": reading.GOAL_VERDICT_QUOTED,
+                "check": goal_verdict.GOAL_VERDICT_UNCONFIRMED,
+                "why": goal_verdict.GOAL_VERDICT_QUOTED,
                 "cites": ("check-1",),
                 "quoted": 1,
             },
@@ -183,7 +194,7 @@ class AQuoteInARecordedChecksOutputIsSaidToBeThere(base.AClaudeCodeReadingProduc
         _read, verdict = self._verdict(
             [self._check()], quoting("ran 412   TESTS in 3.1s"), {self.CALL: OUTPUT}
         )
-        self.assertEqual(reading.GOAL_VERDICT_QUOTED, verdict["why"])
+        self.assertEqual(goal_verdict.GOAL_VERDICT_QUOTED, verdict["why"])
 
     def test_a_quote_nothing_recorded_printed_is_not_found(self) -> None:
         _read, verdict = self._verdict(
@@ -195,7 +206,7 @@ class AQuoteInARecordedChecksOutputIsSaidToBeThere(base.AClaudeCodeReadingProduc
     def test_output_held_for_no_recorded_check_is_never_searched(self) -> None:
         # The echo case: no check fact, so a press holds no output for it and nothing matches.
         _read, verdict = self._verdict([], quoting(OUTPUT), {("call-9", "echo"): OUTPUT})
-        self.assertNotEqual(reading.GOAL_VERDICT_QUOTED, verdict["why"])
+        self.assertNotEqual(goal_verdict.GOAL_VERDICT_QUOTED, verdict["why"])
         self.assertNoQuote(verdict)
 
     def test_a_check_after_the_verdict_cannot_be_what_the_evaluator_quoted(self) -> None:
@@ -264,7 +275,7 @@ class AQuoteInARecordedChecksOutputIsSaidToBeThere(base.AClaudeCodeReadingProduc
         _read, printed = self._verdict(
             [fact], quoting(OUTPUT), {key: f"> app@1.0.0 test\n> vitest\n{OUTPUT}\n"}
         )
-        self.assertEqual(reading.GOAL_VERDICT_QUOTED, printed["why"])
+        self.assertEqual(goal_verdict.GOAL_VERDICT_QUOTED, printed["why"])
 
     def test_a_pytest_failing_source_line_is_found_and_a_recipe_echo_above_it_is_not(self) -> None:
         fact = base.check_fact(result="failed", at=130.0, summary="pnpm test")
@@ -276,7 +287,7 @@ class AQuoteInARecordedChecksOutputIsSaidToBeThere(base.AClaudeCodeReadingProduc
         ):
             with self.subTest(output=output):
                 _read, verdict = self._verdict([fact], quoting("assert total == 1"), {key: output})
-                self.assertEqual(reading.GOAL_VERDICT_QUOTED, verdict["why"])
+                self.assertEqual(goal_verdict.GOAL_VERDICT_QUOTED, verdict["why"])
         _read, echoed = self._verdict(
             [fact],
             quoting("assert total == 1"),
@@ -310,15 +321,15 @@ class AQuoteInARecordedChecksOutputIsSaidToBeThere(base.AClaudeCodeReadingProduc
         ):
             with self.subTest(span=span):
                 _read, verdict = self._verdict([fact], quoting(span), {key: output})
-                self.assertEqual(reading.GOAL_VERDICT_QUOTED, verdict["why"])
+                self.assertEqual(goal_verdict.GOAL_VERDICT_QUOTED, verdict["why"])
 
     def test_a_span_past_the_searched_tail_is_not_looked_for(self) -> None:
-        longer = "x" * (reading.MAX_QUOTED_SPAN_CHARS + 1)
-        self.assertEqual((), reading._quoted_spans(f'"{longer}"'))
-        fits = "y" * reading.MAX_QUOTED_SPAN_CHARS
-        self.assertEqual((fits,), reading._quoted_spans(f'"{fits}"'))
-        self.assertEqual(180, reading.MAX_QUOTED_SPAN_CHARS)
-        self.assertEqual(check_results.TOOL_REPORT_TAIL_CHARS, reading.MAX_QUOTED_SPAN_CHARS)
+        longer = "x" * (goal_verdict.MAX_QUOTED_SPAN_CHARS + 1)
+        self.assertEqual((), goal_verdict._quoted_spans(f'"{longer}"'))
+        fits = "y" * goal_verdict.MAX_QUOTED_SPAN_CHARS
+        self.assertEqual((fits,), goal_verdict._quoted_spans(f'"{fits}"'))
+        self.assertEqual(180, goal_verdict.MAX_QUOTED_SPAN_CHARS)
+        self.assertEqual(check_results.TOOL_REPORT_TAIL_CHARS, goal_verdict.MAX_QUOTED_SPAN_CHARS)
 
     def test_a_span_naming_a_remote_job_is_left_to_the_ci_facts(self) -> None:
         for span in ("coverage-gate pass", "server-unittest pass", "ci/lint passed"):
@@ -341,7 +352,7 @@ class AQuoteInARecordedChecksOutputIsSaidToBeThere(base.AClaudeCodeReadingProduc
         read, verdict = self._verdict(
             [self._check()], quoting(marker), {self.CALL: f"{marker} at the end"}
         )
-        self.assertEqual(reading.GOAL_VERDICT_QUOTED, verdict["why"])
+        self.assertEqual(goal_verdict.GOAL_VERDICT_QUOTED, verdict["why"])
         self.assertEqual({"at", "check", "why", "cites", "quoted"}, set(verdict))
         self.assertNotIn("UNIQUE_OUTPUT_MARKER_7731", json.dumps(read))
         stored = annotation_store._goal_verdict(verdict)
@@ -352,17 +363,17 @@ class AQuoteInARecordedChecksOutputIsSaidToBeThere(base.AClaudeCodeReadingProduc
         _read, verdict = self._verdict(
             [self._check()], quoting(*spans, spans[0]), {self.CALL: "\n".join(spans)}
         )
-        self.assertEqual(reading.MAX_QUOTED_SPANS, verdict["quoted"])
+        self.assertEqual(goal_verdict.MAX_QUOTED_SPANS, verdict["quoted"])
 
     def test_it_never_raises_the_answer_to_agrees(self) -> None:
         # A recorded passing check of the claimed kind already agrees; a quote alone never does.
         _read, quoted_only = self._verdict([self._check()], quoting(OUTPUT), {self.CALL: OUTPUT})
-        self.assertEqual(reading.GOAL_VERDICT_UNCONFIRMED, quoted_only["check"])
+        self.assertEqual(goal_verdict.GOAL_VERDICT_UNCONFIRMED, quoted_only["check"])
         _read, kind = self._verdict(
             [self._check()], f'the tests pass, it printed "{OUTPUT}"', {self.CALL: OUTPUT}
         )
-        self.assertEqual(reading.GOAL_VERDICT_AGREES, kind["check"])
-        self.assertEqual(reading.GOAL_VERDICT_PASSED, kind["why"])
+        self.assertEqual(goal_verdict.GOAL_VERDICT_AGREES, kind["check"])
+        self.assertEqual(goal_verdict.GOAL_VERDICT_PASSED, kind["why"])
         self.assertNotIn("quoted", kind)
 
     def test_a_failed_check_still_disputes_before_any_quote_is_read(self) -> None:
@@ -370,8 +381,8 @@ class AQuoteInARecordedChecksOutputIsSaidToBeThere(base.AClaudeCodeReadingProduc
         _read, verdict = self._verdict(
             [failing], f'the tests pass, it printed "{OUTPUT}"', {self.CALL: OUTPUT}
         )
-        self.assertEqual(reading.GOAL_VERDICT_DISPUTED, verdict["check"])
-        self.assertEqual(reading.GOAL_VERDICT_FAILED, verdict["why"])
+        self.assertEqual(goal_verdict.GOAL_VERDICT_DISPUTED, verdict["check"])
+        self.assertEqual(goal_verdict.GOAL_VERDICT_FAILED, verdict["why"])
 
     def test_a_write_the_reason_names_agrees_as_it_did(self) -> None:
         _read, verdict = self._verdict(
@@ -379,17 +390,17 @@ class AQuoteInARecordedChecksOutputIsSaidToBeThere(base.AClaudeCodeReadingProduc
             f'findings.md was written and it printed "{OUTPUT}"',
             {self.CALL: OUTPUT},
         )
-        self.assertEqual(reading.GOAL_VERDICT_WRITTEN, verdict["why"])
+        self.assertEqual(goal_verdict.GOAL_VERDICT_WRITTEN, verdict["why"])
 
     def test_a_reason_with_nothing_else_checkable_still_finds_its_quote(self) -> None:
         _read, verdict = self._verdict(
             [self._check()], f'the log reads "{OUTPUT}"', {self.CALL: OUTPUT}
         )
-        self.assertEqual(reading.GOAL_VERDICT_QUOTED, verdict["why"])
+        self.assertEqual(goal_verdict.GOAL_VERDICT_QUOTED, verdict["why"])
 
     def test_a_claim_with_no_reason_has_no_quote_to_search(self) -> None:
         _read, verdict = self._verdict([self._check()], "", {self.CALL: OUTPUT})
-        self.assertNotEqual(reading.GOAL_VERDICT_QUOTED, verdict["why"])
+        self.assertNotEqual(goal_verdict.GOAL_VERDICT_QUOTED, verdict["why"])
         self.assertNotIn("quoted", verdict)
 
     def test_a_press_without_the_output_reads_as_before(self) -> None:
@@ -400,7 +411,7 @@ class AQuoteInARecordedChecksOutputIsSaidToBeThere(base.AClaudeCodeReadingProduc
         good = {
             "at": VERDICT_AT,
             "check": "unconfirmed",
-            "why": reading.GOAL_VERDICT_QUOTED,
+            "why": goal_verdict.GOAL_VERDICT_QUOTED,
             "cites": ["check-1"],
             "quoted": 2,
         }
@@ -433,7 +444,7 @@ class QuotedCiRowsAreLeftToTheCiFacts(base.AClaudeCodeReadingProducer):
             model=self._model(json.dumps({"goal": {"result": "consistent", "cites": [1]}})),
             read_lines=True,
             read_agent_words=True,
-            tool_output=reading.ToolOutput(
+            tool_output=reading_records.ToolOutput(
                 destination="",
                 label="x",
                 quotable={("call-1", "pytest -q"): "coverage-gate pass server-unittest pass"},
@@ -445,13 +456,13 @@ class QuotedCiRowsAreLeftToTheCiFacts(base.AClaudeCodeReadingProducer):
 
     def test_without_ci_facts_it_stays_unconfirmed_and_not_found(self) -> None:
         verdict = self._read(None)
-        self.assertEqual(reading.GOAL_VERDICT_UNCONFIRMED, verdict["check"])
-        self.assertEqual(reading.GOAL_VERDICT_NOT_FOUND, verdict["why"])
+        self.assertEqual(goal_verdict.GOAL_VERDICT_UNCONFIRMED, verdict["check"])
+        self.assertEqual(goal_verdict.GOAL_VERDICT_NOT_FOUND, verdict["why"])
 
     def test_with_green_ci_facts_it_agrees_citing_them(self) -> None:
         verdict = self._read(record_with(*GREEN))
-        self.assertEqual(reading.GOAL_VERDICT_AGREES, verdict["check"])
-        self.assertEqual(reading.GOAL_VERDICT_CI, verdict["why"])
+        self.assertEqual(goal_verdict.GOAL_VERDICT_AGREES, verdict["check"])
+        self.assertEqual(goal_verdict.GOAL_VERDICT_CI, verdict["why"])
         self.assertTrue(verdict["cites"])
 
 
@@ -463,5 +474,5 @@ class QuotedSpanTimeTest(unittest.TestCase):
         for unit in ("\u201c", "\u201c a", '\u201c"', '"', '" a'):
             with self.subTest(unit=unit):
                 started = time.thread_time()
-                self.assertEqual((), reading._quoted_spans(unit * 20000))
+                self.assertEqual((), goal_verdict._quoted_spans(unit * 20000))
                 self.assertLess(time.thread_time() - started, 2.0)

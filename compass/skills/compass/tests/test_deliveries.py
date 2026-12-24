@@ -41,7 +41,7 @@ def _config(root: Path) -> Any:
 class TheSentencesAreDisjointTest(unittest.TestCase):
     """One sentence per cause and never a shared one.
 
-    `reading.WITHHELD`'s rule, for its reason: folding causes together makes the
+    `reading_wording.WITHHELD`'s rule, for its reason: folding causes together makes the
     least true of them read as the most reassuring. Asserted rather than
     intended, because nothing else would notice a copy-paste.
     """

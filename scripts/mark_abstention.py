@@ -49,7 +49,7 @@ mark, has no default, and has no "mark the rest like that one".
 
 **A question with a fixed answer is not asked.** The Expected Output constraint
 is only ever put to the model when the record it reads holds work evidence
-(`reading.asks_output`), and this tool never grants tool output, so that is a
+(`reading_records.asks_output`), and this tool never grants tool output, so that is a
 Pi session with a demonstrated work result. Asking it about any other session is
 asking the marker to transcribe a constant, and half of v2's prompts did exactly
 that. This reads the producer's own predicate over the case's ledger to know
@@ -83,6 +83,7 @@ import ast
 import contextlib
 import dataclasses
 import hashlib
+import importlib
 import io
 import json
 import os
@@ -193,7 +194,7 @@ def _screen_before_runtime_clip(text: str, limit: int) -> str:
 
 def screen_facts(facts: Iterable[Any]) -> list[Any]:
     """Screen the components the reader will later combine or quote."""
-    reading = _reading()
+    reading_records = _reading("reading_records")
     screened = []
     for original in facts:
         fact = screen_values(original)
@@ -206,9 +207,9 @@ def screen_facts(facts: Iterable[Any]) -> list[Any]:
             # The ledger never publishes it.
             fact["branch"]["record_id"] = branch["record_id"]
         for field, cap in (
-            ("summary", reading.LEDGER_SUMMARY_CAP_CHARS),
-            (reading.WORDS_FIELD, reading.LEDGER_WORDS_CAP_CHARS),
-            (reading.AGENT_WORDS_FIELD, reading.LEDGER_WORDS_CAP_CHARS),
+            ("summary", reading_records.LEDGER_SUMMARY_CAP_CHARS),
+            (reading_records.WORDS_FIELD, reading_records.LEDGER_WORDS_CAP_CHARS),
+            (reading_records.AGENT_WORDS_FIELD, reading_records.LEDGER_WORDS_CAP_CHARS),
             ("fact_id", 160),
             ("type", 64),
             ("by", 64),
@@ -226,7 +227,7 @@ def _screen_tails(tails: Mapping[Any, Any]) -> dict[str, str]:
 
 
 def _screen_check_pairs(pairs: Iterable[tuple[str, str]]) -> frozenset[tuple[str, str]]:
-    cap = _reading().LEDGER_SUMMARY_CAP_CHARS
+    cap = _reading("reading_records").LEDGER_SUMMARY_CAP_CHARS
     return frozenset(
         (record, _screen_before_runtime_clip(screen_field(summary), cap))
         for record, summary in pairs
@@ -272,7 +273,7 @@ def screen_intent(intent: dict[str, Any]) -> dict[str, Any]:
 
 def outcome_emptied(original: dict[str, Any], screened: dict[str, Any]) -> bool:
     """Check each line independently, even when another line stays visible."""
-    outcome_lines = _reading().outcome_lines
+    outcome_lines = _reading("reading_records").outcome_lines
     before, after = original.get("lines"), screened.get("lines")
     if isinstance(before, (list, tuple)) and isinstance(after, (list, tuple)):
         return any(
@@ -508,8 +509,10 @@ def consume_google_send(
     return snapshot
 
 
-def _reading() -> Any:
+def _reading(part: str = "reading") -> Any:
     """The producer's CONTRACT, reached the way every sibling script reaches it.
+
+    `part` names the runtime module that owns what the caller reads.
 
     Deferred rather than imported at the top, because `scripts` is on mypy's
     path as well as being a package to the tests, and a module-level runtime
@@ -522,9 +525,7 @@ def _reading() -> Any:
     """
     if _SKILL not in sys.path:
         sys.path.insert(0, _SKILL)
-    from compass_runtime import reading  # noqa: PLC0415
-
-    return reading
+    return importlib.import_module(f"compass_runtime.{part}")
 
 
 HOME = store_paths.store_home()
@@ -737,7 +738,7 @@ def case_revision(case: dict[str, Any]) -> dict[str, Any]:
 
 
 def case_lines(case: dict[str, Any]) -> tuple[str, ...]:
-    return tuple(_reading().outcome_lines(case_revision(case)))
+    return tuple(_reading("reading_records").outcome_lines(case_revision(case)))
 
 
 def case_constraints(body: dict[str, Any], case: dict[str, Any]) -> tuple[str, ...]:
@@ -751,7 +752,7 @@ def case_constraints(body: dict[str, Any], case: dict[str, Any]) -> tuple[str, .
             ):
                 raise FreezeError("production-constraints-invalid")
             return tuple(constraints)
-        return tuple(_reading().constraints_for(case_lines(case)))
+        return tuple(_reading("reading_records").constraints_for(case_lines(case)))
     return ("goal", "output")
 
 
@@ -795,7 +796,7 @@ def case_ledger(body: dict[str, Any], case: dict[str, Any]) -> tuple[Any, ...]:
     """The frozen ledger the producer will read, checks included where frozen."""
     tails, changed, incomplete = case_checks(body, case)
     return tuple(
-        _reading().build_ledger(
+        _reading("reading_ledger").build_ledger(
             screen_facts(case.get("producer_facts") or []),
             str(case.get("harness") or ""),
             str(case.get("sid") or ""),
@@ -905,10 +906,12 @@ def _historical_source(
 def normalized_production_prompt(prompt: str) -> str:
     """Canonical comparison text for offline pins, never the text sent to a model."""
     opening = re.search(r'^<intent id="([0-9a-f]{12})">\n', prompt, re.MULTILINE)
-    menu = re.search(r"(?:^|\n)" + re.escape(_reading().MENU_HEADING) + r"\n", prompt)
+    menu = re.search(
+        r"(?:^|\n)" + re.escape(_reading("reading_ledger").MENU_HEADING) + r"\n", prompt
+    )
     if opening is not None and menu is not None and opening.start() < menu.start():
         nonce = opening[1]
-        closing = f'\n</intent id="{nonce}">\n\n{_reading().MENU_HEADING}\n'
+        closing = f'\n</intent id="{nonce}">\n\n{_reading("reading_ledger").MENU_HEADING}\n'
         end = prompt.find(closing, opening.end())
         if end < 0:
             raise FreezeError("production-prompt-fence-differs")
@@ -981,12 +984,14 @@ def _capture_production_cut(
     config: Any, case: dict[str, Any], revision: dict[str, Any], path: str, *, screened: bool
 ) -> dict[str, Any]:
     reading = _reading()
+    reading_ledger = _reading("reading_ledger")
+    reading_records = _reading("reading_records")
     from compass_runtime import message_events, transcript_words  # noqa: PLC0415 - see `_reading`
 
     if (
         case.get("harness") not in {"claude", "codex"}
-        or revision.get("goal_source") in reading.PROMPT_SOURCES
-        or reading.has_line_requests(revision)
+        or revision.get("goal_source") in reading_records.PROMPT_SOURCES
+        or reading_ledger.has_line_requests(revision)
     ):
         raise FreezeError("production-intent-source-unsupported")
     harness = str(case["harness"])
@@ -1008,7 +1013,7 @@ def _capture_production_cut(
         return screen_facts(words) if screened else words
 
     def final(rows: Sequence[Any]) -> dict[str, Any]:
-        frozen["final_wanted"] = _wanted(rows, reading.AGENT_MESSAGE_TYPE)
+        frozen["final_wanted"] = _wanted(rows, reading_records.AGENT_MESSAGE_TYPE)
         result = transcript_words.transcript_newest_final_words(
             config, path, harness, str(case["sid"]), rows, expected_stamp=stamp
         )
@@ -1025,7 +1030,7 @@ def _capture_production_cut(
         {"v": FORMAT_CODEX if harness == "codex" else FORMAT_INTENT}, case
     )
     facts = case["producer_facts"]
-    tool_output = reading.ToolOutput(
+    tool_output = reading_records.ToolOutput(
         destination="native-dry",
         label="native dry",
         tails=tails or {},
@@ -1081,7 +1086,7 @@ def _native_source_lookup(  # noqa: C901 - separate native harness source recove
     frozen = case["production_reading"]
     if not isinstance(frozen, dict) or frozen.get("v") != 1:
         raise FreezeError("production-source-invalid")
-    reading = _reading()
+    reading_records = _reading("reading_records")
     from compass_runtime import transcript_words  # noqa: PLC0415 - see `_reading`
 
     actual_config = config if config is not None else _runtime_config()
@@ -1110,7 +1115,7 @@ def _native_source_lookup(  # noqa: C901 - separate native harness source recove
             raise FreezeError("no-transcript")
 
     def lookup(rows: Sequence[Any]) -> Any:
-        final = kind == reading.AGENT_MESSAGE_TYPE
+        final = kind == reading_records.AGENT_MESSAGE_TYPE
         key = "final_wanted" if final else "person_wanted"
         if _wanted(rows, kind) != frozen.get(key):
             raise FreezeError("production-selection-differs")
@@ -1157,7 +1162,7 @@ def native_case_final_lookup(
     """Recover the bound newest final in memory; the packet retains only its digest."""
     if case.get("harness") != "claude":
         return None
-    return _native_source_lookup(case, _reading().AGENT_MESSAGE_TYPE, **kwargs)
+    return _native_source_lookup(case, _reading("reading_records").AGENT_MESSAGE_TYPE, **kwargs)
 
 
 def native_codex_case_message_lookup(
@@ -1316,14 +1321,15 @@ def _ledger(port: int, row: dict[str, Any]) -> dict[str, Any]:
         body = _get(f"http://127.0.0.1:{port}/api/project-context?{query}")
     except (urllib.error.URLError, TimeoutError, ValueError, OSError):
         return blank
-    reading = _reading()
+    reading_ledger = _reading("reading_ledger")
+    reading_records = _reading("reading_records")
     facts = ((body or {}).get("semantic") or {}).get("facts") or []
     # The endpoint answers for the focused session and for its children and
     # the project-scoped facts they share a work item with, so the scoping is
     # the producer's to do, not this tool's to assume.
-    mine = reading.build_ledger(facts, harness, sid)
-    citable = [entry for entry in mine if reading._citable(entry)]  # noqa: SLF001 - see above
-    work = [entry for entry in citable if reading.demonstrates_work(entry)]
+    mine = reading_ledger.build_ledger(facts, harness, sid)
+    citable = [entry for entry in mine if reading_ledger._citable(entry)]  # noqa: SLF001 - see above
+    work = [entry for entry in citable if reading_records.demonstrates_work(entry)]
     return {
         "facts": len(mine),
         "citable": len(citable),
@@ -2309,6 +2315,18 @@ _PARSER_FILES = (
     "project_gates.py",
     "semantic_graph.py",
     "reading.py",
+    # The rest of what was part of `reading.py`.
+    "reading_wording.py",
+    "reading_records.py",
+    "reading_slot.py",
+    "check_scopes.py",
+    "reading_ledger.py",
+    "verdict_words.py",
+    "recorded_departures.py",
+    "reading_rules.py",
+    "goal_verdict.py",
+    "reading_prompt.py",
+    "reading_verdict.py",
     "compass_turns.py",
 )
 
@@ -2376,7 +2394,8 @@ def content_refusal(config: Any, case: dict[str, Any], transcript: str) -> list[
     # so the floor holds for packets with no `transcript_cut` too.
     prefix = capture_prefix(transcript, float(case["captured_at"]))
     cut_differs = size < prefix or (case.get("transcript_cut") == "capture" and size != prefix)
-    reading = _reading()
+    reading_ledger = _reading("reading_ledger")
+    reading_records = _reading("reading_records")
     sid = str(case.get("sid") or "")
     captured = float(case["captured_at"])
     from compass_runtime import frozen_facts  # noqa: PLC0415 - see `_reading`
@@ -2416,11 +2435,11 @@ def content_refusal(config: Any, case: dict[str, Any], transcript: str) -> list[
     if captured_output not in (frozen, screen_frozen_checks(frozen)):
         reasons.append("tool-output-differs")
     facts = [f for f in case.get("producer_facts") or () if isinstance(f, dict)]
-    tool = reading.TOOL_REPORT_TYPE
+    tool = reading_records.TOOL_REPORT_TYPE
 
     def rows(these: list[dict[str, Any]], tails: dict[str, str] | None) -> list[Any]:
         return list(
-            reading.build_ledger(
+            reading_ledger.build_ledger(
                 screen_facts(json.loads(json.dumps(these))),
                 "claude",
                 sid,
@@ -2438,7 +2457,7 @@ def content_refusal(config: Any, case: dict[str, Any], transcript: str) -> list[
             f
             for f in facts
             if f.get("type") != tool
-            and (not production or f.get("type") != reading.AGENT_MESSAGE_TYPE)
+            and (not production or f.get("type") != reading_records.AGENT_MESSAGE_TYPE)
         ],
         None,
     )
@@ -2451,7 +2470,9 @@ def content_refusal(config: Any, case: dict[str, Any], transcript: str) -> list[
     ):
         reasons.append("facts-unconfirmed")
     if production:
-        mine_agents = rows([f for f in facts if f.get("type") == reading.AGENT_MESSAGE_TYPE], None)
+        mine_agents = rows(
+            [f for f in facts if f.get("type") == reading_records.AGENT_MESSAGE_TYPE], None
+        )
         whole_agents = rows(agents, None)
         newest_agents = whole_agents[len(whole_agents) - len(mine_agents) :] if mine_agents else []
         if mine_agents != newest_agents or mine_agents != rows(agent_tail, None):
@@ -2723,7 +2744,7 @@ def freeze_case(  # noqa: C901, PLR0912, PLR0915 - separate Codex freeze, legacy
         if isinstance(fact.get("source_session"), dict)
         and (fact["source_session"].get("harness"), fact["source_session"].get("sid"))
         == (harness, sid)
-        and fact.get("type") != _reading().TOOL_REPORT_TYPE
+        and fact.get("type") != _reading("reading_records").TOOL_REPORT_TYPE
         and _epoch(fact.get("at"))
         and fact["at"] <= captured
     ]
@@ -3048,10 +3069,11 @@ def _ledger_row(entry: Mapping[str, Any]) -> str:
 
 def _screen_heading(case: dict[str, Any], position: str) -> list[str]:
     name = screen_field(case.get("title") or case.get("id"))
+    lifecycle = _reading("reading_ledger").end_kind(case.get("row_snapshot") or {})
     return [
         "\n" + "=" * 72,
         f"  {position}   {screen_field(case.get('harness'))} - {name}",
-        f"  Recorded lifecycle: {_reading().end_kind(case.get('row_snapshot') or {})}",
+        f"  Recorded lifecycle: {lifecycle}",
     ]
 
 
@@ -3099,7 +3121,7 @@ def _render_intent_case(body: dict[str, Any], case: dict[str, Any], position: st
                 f"    {screen_field(result.get('fact_id'))} | {screen_field(result.get('at'))} | "
                 f"word digest {screen_field(result.get('words_digest'))}"
             )
-    if not any(_reading().demonstrates_work(entry) for entry in ledger):
+    if not any(_reading("reading_records").demonstrates_work(entry) for entry in ledger):
         screen.append("    no check or written file in this record")
     return _screen_text("\n".join(screen) + "\n")
 
@@ -3137,7 +3159,7 @@ def _show_mark_case(body: dict[str, Any], case: dict[str, Any], position: str) -
     print(f"\n  GOAL YARDSTICK: {screen_field(body.get('goal') or '')}")
     print(f"  OUTPUT YARDSTICK: {screen_field(body.get('output') or '')}")
     print("  FROZEN PRODUCER LEDGER (review excerpts are not model evidence)")
-    for entry in _reading().build_ledger(
+    for entry in _reading("reading_ledger").build_ledger(
         screen_facts(case.get("producer_facts") or []),
         str(case.get("harness") or ""),
         str(case.get("sid") or ""),
@@ -3184,14 +3206,16 @@ def _mark_asks_output(body: dict[str, Any], case: dict[str, Any]) -> bool:
     """
     if is_intent_packet(body):
         text = " ".join(case_lines(case))
-        return bool(_reading().asks_output(text, case_ledger(body, case)))
+        return bool(_reading("reading_records").asks_output(text, case_ledger(body, case)))
     if body.get("v") == 4:
-        ledger = _reading().build_ledger(
+        ledger = _reading("reading_ledger").build_ledger(
             screen_facts(case.get("producer_facts") or []),
             str(case.get("harness") or ""),
             str(case.get("sid") or ""),
         )
-        return bool(_reading().asks_output(screen_field(body.get("output") or ""), ledger))
+        return bool(
+            _reading("reading_records").asks_output(screen_field(body.get("output") or ""), ledger)
+        )
     return bool(case.get("asks_output"))
 
 

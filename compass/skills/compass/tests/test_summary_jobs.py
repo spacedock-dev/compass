@@ -19,10 +19,11 @@ from compass_runtime import (
 )
 from compass_runtime import (
     observer,
-    reading,
     reading_jobs,
     reading_policy,
     reading_route,
+    reading_slot,
+    reading_wording,
     session_source,
     session_summary,
     summary_jobs,
@@ -701,7 +702,7 @@ class SummaryJobTest(_SummaryCase):
         )
         self.assertEqual(202, code)
         self.assertTrue(entered.wait(WAIT_SEC))
-        analyze = reading.start_job(
+        analyze = reading_slot.start_job(
             self.config, "claude:s1", provider="claude", label="Claude", now=100.0
         )
         assert analyze is not None
@@ -717,7 +718,7 @@ class SummaryJobTest(_SummaryCase):
                 on_reserved=hooks.reserved,
             )
             guarded("synthetic", output_cap_bytes=100)
-            return None, reading.WITHHELD_INTERRUPTED, True
+            return None, reading_wording.WITHHELD_INTERRUPTED, True
 
         try:
             thread = reading_jobs.launch(self.application, analyze, compose)

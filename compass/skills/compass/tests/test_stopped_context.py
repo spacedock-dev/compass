@@ -17,7 +17,16 @@ from types import SimpleNamespace
 from typing import Any
 from unittest import mock
 
-from compass_runtime import events, http_api, observer, project_context, project_gates, reading
+from compass_runtime import (
+    events,
+    http_api,
+    observer,
+    project_context,
+    project_gates,
+    reading,
+    reading_records,
+    reading_wording,
+)
 from compass_runtime.config import build_runtime_config
 from compass_runtime.state import build_runtime_state
 
@@ -152,13 +161,13 @@ class ASessionThatStoppedATurnKeepsItsChecksTest(_StoppedSessionCase):
             now=NOW,
             stamp_text="read",
             model=model,
-            tool_output=reading.ToolOutput(destination="Anthropic", label="Claude Code"),
+            tool_output=reading_records.ToolOutput(destination="Anthropic", label="Claude Code"),
             read_lines=True,
             admit_turn_stop=True,
         )
         self.assertEqual("", why)
         assert assessment is not None
-        self.assertEqual(reading.SCOPE_LAST_TURN, assessment["scope"])
+        self.assertEqual(reading_wording.SCOPE_LAST_TURN, assessment["scope"])
         self.assertIn("node --test", prompts[0])
 
 

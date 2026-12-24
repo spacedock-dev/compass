@@ -115,7 +115,7 @@ export function demonstratesWork(entry: WorkEntry | null | undefined): boolean {
   return Boolean(entry && entry.work === true);
 }
 
-/* `reading.evidence_at`: a check's result time where one was recorded, and its call time otherwise. It
+/* `reading_records.evidence_at`: a check's result time where one was recorded, and its call time otherwise. It
    decides the window only; the numbering and every change comparison keep the call time. */
 export function evidenceAt(
   entry: Pick<WorkEntry, 'resultAt' | 'at'> | null | undefined,
@@ -124,7 +124,7 @@ export function evidenceAt(
   return resultAt !== null && resultAt > 0 ? resultAt : nextNumber(entry?.at);
 }
 
-/* `reading._before_window`: an entry whose evidence cannot be placed at or after the window's start. */
+/* `reading_ledger._before_window`: an entry whose evidence cannot be placed at or after the window's start. */
 function beforeWindow(entry: WorkEntry, windowStart: number | null): boolean {
   const at = evidenceAt(entry) || 0;
   const start = windowStart === null ? 0 : windowStart;
@@ -203,7 +203,7 @@ function subjectlessPiCheck(entry: WorkEntry): boolean {
   );
 }
 
-/* `reading.check_supports`, spelt for the entries the page holds: a check, on any harness, carries a verdict
+/* `reading_rules.check_supports`, spelt for the entries the page holds: a check, on any harness, carries a verdict
    only as a run whose result arrived in the window, failed for a departure, passed, not before the last
    change and with no changing command after it for a consistent. A written path shows a write and no
    result, so it carries neither, and a subjectless Pi result an older build stored carries none. The one
@@ -245,7 +245,7 @@ export function checkSupports(
     return false;
   }
   if (entry.creationReversal === 'closed' && /\bopen\b/i.test(clause)) return false;
-  // Match reading.creation_undone. A present claim can also end in "was created".
+  // Match reading_rules.creation_undone. A present claim can also end in "was created".
   if (
     entry.creationReversal === 'deleted' &&
     !/^(?:(?:the |an? )?(?:release|[iİı]ssue|project|project [iİı]tem)(?: [\p{L}\p{N}_./#-]+)? )?(?:was|has been) created[.!]?$/iu.test(
@@ -358,7 +358,7 @@ export interface Criterion {
   readonly lean?: string;
 }
 
-/* A lean the producer keeps (`reading._lean_kept`): one of its two tokens, beside a `not verifiable` the model
+/* A lean the producer keeps (`reading_verdict._lean_kept`): one of its two tokens, beside a `not verifiable` the model
    gave itself with no stored reason, citing at least one entry, on the goal or an outcome line. */
 function leanAllowed(key: string, declared: string, stored: string, raw: Row): boolean {
   const lean = raw['lean'];
@@ -505,7 +505,7 @@ export function criterion(
       why = incompletePass ? CHECK_READ_INCOMPLETE : CHECK_DOES_NOT_SHOW_IT;
     }
   }
-  /* The claims row, as `reading._claims_rule` reads it: every result names the agent's message making the
+  /* The claims row, as `reading_rules._claims_rule` reads it: every result names the agent's message making the
      claim; a departure or a consistent also the entry contradicting or showing it, and that entry not only
      Compass's paraphrase. An `unsupported` is about absence, so the message is all it can cite. */
   const claimSaid = claims ? cited.filter(agentMessage) : [];
@@ -526,7 +526,7 @@ export function criterion(
         (entry) => demonstratesWork(entry) || String(entry.type || '') === 'tool_report',
       )
     ) {
-      /* `reading._claims_compared`: shown means shown by the work. */
+      /* `reading_rules._claims_compared`: shown means shown by the work. */
       token = CLAIM_UNCITED;
     } else if (
       result === DEPARTURE &&

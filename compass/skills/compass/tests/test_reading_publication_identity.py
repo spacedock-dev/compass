@@ -11,10 +11,10 @@ from typing import Any
 
 from compass_runtime import io as runtime_io
 from compass_runtime import (
-    reading,
     reading_long_control,
     reading_long_inspection,
     reading_long_jobs,
+    reading_slot,
 )
 from compass_runtime import reading_policy as policy
 
@@ -55,7 +55,7 @@ class PublicationIdentityTest(unittest.TestCase):
         return job
 
     def admit(self, job: Any, key: str = "claude:abc123ab", provider: str = "claude") -> Any:
-        self.addCleanup(reading.end_job, self.config, key)
+        self.addCleanup(reading_slot.end_job, self.config, key)
         return reading_long_control.admit(
             self.config,
             key,
@@ -153,9 +153,9 @@ class PublicationIdentityTest(unittest.TestCase):
         ):
             with self.subTest(key=key, provider=provider):
                 self.assertIsNone(self.admit(job, key, provider))
-                self.assertIsNone(reading.job(self.config, key))
-                self.assertTrue(reading.claim(self.config, key))
-                reading.release(self.config, key)
+                self.assertIsNone(reading_slot.job(self.config, key))
+                self.assertTrue(reading_slot.claim(self.config, key))
+                reading_slot.release(self.config, key)
         self.assertEqual(0, self.fixture.registrations())
         self.assertIsNotNone(self.admit(job))
 
@@ -200,13 +200,13 @@ class PublicationIdentityTest(unittest.TestCase):
                 self.assertIsNotNone(totals.exact)
                 assert totals.exact is not None
                 self.assertEqual(1, totals.exact.calls)
-                reading.end_job(self.config, self.fixture.key)
+                reading_slot.end_job(self.config, self.fixture.key)
 
     def test_foreign_association_cannot_replace_header_under_the_original_id(self) -> None:
         job = self.valid()
         active = self.admit(job)
         before = self.fixture.fixture.path(active.owner).read_bytes()
-        reading.end_job(self.config, "claude:abc123ab")
+        reading_slot.end_job(self.config, "claude:abc123ab")
         header = json.loads(job.binding)
         header["publication"]["incarnation"] = "f" * 32
         header["target_sha256"] = reading_long_jobs.digest(header["publication"])

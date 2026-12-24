@@ -136,7 +136,7 @@ The owner ruled on 2026-09-28 that the analysis readings are made by replaying t
 not by pressing Check for drift on a live board and not by recording new sessions.
 
 A live press cannot read these cases. The sessions are old, and the board has no turn stop or
-session end for them. `reading.end_kind` counts a stop only from a row's `finished_at` or
+session end for them. `reading_ledger.end_kind` counts a stop only from a row's `finished_at` or
 `ended_at`, which come from hook events, and the history store holds only state snapshots for
 them. So the press withholds `idle-unknown` before any model call. That happened on the first try,
 and seeding the reading home's history from the real store did not change it. A case cut before

@@ -32,7 +32,7 @@ from . import (
     codex_holds,
     message_events,
     observer,
-    reading,
+    reading_records,
     records,
     semantic_facts,
     transcript_words,
@@ -193,7 +193,7 @@ def _copy(value: Any) -> Copy | None:
     if not isinstance(value, dict):
         return None
     found = value.get("digest")
-    moment = reading.valid_prompt_time(value.get("copied_at"))
+    moment = reading_records.valid_prompt_time(value.get("copied_at"))
     ino, offset = _count(value.get("ino")), _count(value.get("offset"))
     if not isinstance(found, str) or not _DIGEST.fullmatch(found):
         return None
@@ -210,8 +210,8 @@ def _match(value: Any) -> Match | None:
     if not isinstance(value, dict):
         return None
     fact_id = value.get("fact_id")
-    at = reading.valid_prompt_time(value.get("at"))
-    copied_at = reading.valid_prompt_time(value.get("copied_at"))
+    at = reading_records.valid_prompt_time(value.get("at"))
+    copied_at = reading_records.valid_prompt_time(value.get("copied_at"))
     if not isinstance(fact_id, str) or not _FACT_ID.fullmatch(fact_id):
         return None
     if at is None or copied_at is None:
@@ -364,7 +364,7 @@ def register(
     earn a second match. One waiting at a position it cannot use is replaced.
     """
     key = _key(harness, sid)
-    moment = reading.valid_prompt_time(now)
+    moment = reading_records.valid_prompt_time(now)
     if (
         not config.annotations_enabled
         or key[0] not in HARNESSES
@@ -617,15 +617,15 @@ def _resolve_saved(
 ) -> Held:
     wanted = {match["fact_id"] for match in held.matches}
     wanted.update(pair[0] for pair in row.get("annotation_settled_facts") or ())
-    wanted.update(reading.saved_citations(row))
+    wanted.update(reading_records.saved_citations(row))
     aliases = transcript_words.legacy_directions(config, path, sid, wanted)
     if not aliases:
         return held
-    reading.resolve_reviews(row, aliases)
-    reading.resolve_citations(row, aliases)
+    reading_records.resolve_reviews(row, aliases)
+    reading_records.resolve_citations(row, aliases)
     matches: list[Match] = []
     for match in held.matches:
-        current = reading.resolved_direction(match["fact_id"], match["at"], aliases)
+        current = reading_records.resolved_direction(match["fact_id"], match["at"], aliases)
         if current:
             matches.append({**match, "fact_id": current})
     return Held(held.copies, tuple(matches))
@@ -732,7 +732,7 @@ def _quoted_as(
     recognised = {match["fact_id"]: match["at"] for match in found}
     quoted: dict[str, list[str]] = {fact_id: [] for fact_id in recognised}
     for field, text, raw_at, rendering, pick in fields:
-        at = reading.valid_prompt_time(raw_at)
+        at = reading_records.valid_prompt_time(raw_at)
         if at is None or not isinstance(text, str) or not text:
             continue
         same = [m for m in messages if m.at == at and getattr(m, rendering) == text]
@@ -750,7 +750,7 @@ def attach(config: RuntimeConfig, state: RuntimeState, rows: Iterable[dict[str, 
     """Put each session's recognised messages on its row, as `[]` where there are none.
 
     Each entry is `{"fact_id", "at", "quoted_as"}`, the last naming the row's prompt fields that
-    quote it (`reading.QUOTED_AS`).
+    quote it (`reading_records.QUOTED_AS`).
     """
     held = load(config)
     for row in rows:
@@ -761,8 +761,8 @@ def attach(config: RuntimeConfig, state: RuntimeState, rows: Iterable[dict[str, 
         else:
             found, messages = (), []
         quoted = _quoted_as(row, found, messages) if found else {}
-        row[reading.COPIED_PROMPTS] = [
-            {**item, reading.QUOTED_AS: quoted.get(item["fact_id"], [])}
+        row[reading_records.COPIED_PROMPTS] = [
+            {**item, reading_records.QUOTED_AS: quoted.get(item["fact_id"], [])}
             for item in _published(found)
         ]
 
@@ -776,11 +776,11 @@ def mark(context: Mapping[str, Any], rows: Iterable[Mapping[str, Any]]) -> dict[
     wanted = {
         _key(row.get("harness"), row.get("sid")): {
             str(entry.get("fact_id"))
-            for entry in row.get(reading.COPIED_PROMPTS) or ()
+            for entry in row.get(reading_records.COPIED_PROMPTS) or ()
             if isinstance(entry, dict)
         }
         for row in rows
-        if row.get(reading.COPIED_PROMPTS)
+        if row.get(reading_records.COPIED_PROMPTS)
     }
     raw = context.get("semantic")
     semantic: dict[str, Any] = raw if isinstance(raw, dict) else {}
@@ -795,6 +795,8 @@ def mark(context: Mapping[str, Any], rows: Iterable[Mapping[str, Any]]) -> dict[
         if not isinstance(session, dict):
             return fact
         ids = wanted.get(_key(session.get("harness"), session.get("sid")), set())
-        return {**fact, reading.COPIED_FLAG: True} if str(fact.get("fact_id")) in ids else fact
+        return (
+            {**fact, reading_records.COPIED_FLAG: True} if str(fact.get("fact_id")) in ids else fact
+        )
 
     return {**context, "semantic": {**semantic, "facts": [marked(fact) for fact in facts]}}

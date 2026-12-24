@@ -21,7 +21,7 @@ from compass_runtime import (
     frozen_facts,
     message_events,
     project_context,
-    reading,
+    reading_records,
     semantic_facts,
     transcript_words,
 )
@@ -1484,7 +1484,7 @@ class RecordPagesTest(unittest.TestCase):
                 {
                     "harness": "claude",
                     "sid": "root",
-                    reading.COPIED_PROMPTS: [{"fact_id": fact_id}],
+                    reading_records.COPIED_PROMPTS: [{"fact_id": fact_id}],
                 }
             ],
         )
@@ -1503,7 +1503,7 @@ class RecordPagesTest(unittest.TestCase):
         event = message_events._instruction_event(self.config, self.record(59), "claude", "root")
         assert event is not None
         fact = semantic_facts._semantic_fact_from_event(event, "steer", "user_message", "")
-        row[reading.COPIED_PROMPTS] = [{"fact_id": fact["fact_id"]}]
+        row[reading_records.COPIED_PROMPTS] = [{"fact_id": fact["fact_id"]}]
         server.application.collect_json = lambda **_: (1, json.dumps({"sessions": [row]}).encode())
         thread = threading.Thread(target=poll_fast(server), daemon=True)
         thread.start()

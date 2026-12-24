@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass
 from typing import TYPE_CHECKING, Any
 
-from . import codex_holds, reading
+from . import codex_holds, reading, reading_records
 from .redaction import rows
 
 if TYPE_CHECKING:
@@ -34,7 +34,10 @@ def adopted_prompt(
         or not identity
         or any(
             fact.get("fact_id") == identity
-            and (fact.get(codex_holds.HELD_FLAG) is True or fact.get(reading.COPIED_FLAG) is True)
+            and (
+                fact.get(codex_holds.HELD_FLAG) is True
+                or fact.get(reading_records.COPIED_FLAG) is True
+            )
             for fact in observed
         )
     ):
@@ -68,22 +71,22 @@ class Proof:
         """Validate the exact immutable payload; final invocation rechecks its G2 origin."""
         if (
             self.saved_goal != goal
-            or self.source_kind not in reading.PROMPT_SOURCES
+            or self.source_kind not in reading_records.PROMPT_SOURCES
             or self.source_kind != provenance["goal_source"]
             or self.source_at != provenance["goal_source_at"]
-            or reading.valid_prompt_time(self.source_at) is None
-            or reading.valid_prompt_time(self.at) is None
+            or reading_records.valid_prompt_time(self.source_at) is None
+            or reading_records.valid_prompt_time(self.at) is None
             or any(
                 not isinstance(value, str) or not value
                 for value in (self.harness, self.sid, self.source)
             )
             or not _whole(self.words)
             or (
-                self.source_kind == reading.SESSION_GOAL
+                self.source_kind == reading_records.SESSION_GOAL
                 and (self.fact_id is not None or self.words != goal or goal.endswith("…"))
             )
             or (
-                self.source_kind != reading.SESSION_GOAL
+                self.source_kind != reading_records.SESSION_GOAL
                 and (not isinstance(self.fact_id, str) or not self.fact_id)
             )
         ):
@@ -94,7 +97,7 @@ class Proof:
 
 
 def _whole(words: Any) -> bool:
-    if not isinstance(words, str) or not 0 < len(words) <= reading.LEDGER_WORDS_CAP_CHARS:
+    if not isinstance(words, str) or not 0 < len(words) <= reading_records.LEDGER_WORDS_CAP_CHARS:
         return False
     try:
         words.encode("utf-8")
@@ -102,7 +105,7 @@ def _whole(words: Any) -> bool:
         return False
     # This equality refuses a changed/secret-shaped or clipped input. It never substitutes
     # normalized words for the caller's complete G2 value.
-    return rows.safe_text(words, reading.LEDGER_WORDS_CAP_CHARS).strip() == words
+    return rows.safe_text(words, reading_records.LEDGER_WORDS_CAP_CHARS).strip() == words
 
 
 def _joined(
@@ -110,7 +113,7 @@ def _joined(
 ) -> list[tuple[MessageWords, dict[str, Any]]]:
     by_identity: dict[tuple[str, float], list[Mapping[str, Any]]] = {}
     for fact in facts:
-        identity, at = fact.get("fact_id"), reading.valid_prompt_time(fact.get("at"))
+        identity, at = fact.get("fact_id"), reading_records.valid_prompt_time(fact.get("at"))
         if isinstance(identity, str) and at is not None:
             by_identity.setdefault((identity, at), []).append(fact)
     result = []
@@ -125,13 +128,13 @@ def _joined(
             and word.reason == ""
             and word.binding in {"native", "parent_file"}
             and word.type == fact.get("type") == "user_message"
-            and reading.author_of(fact) == reading.AUTHOR_PERSON
+            and reading_records.author_of(fact) == reading_records.AUTHOR_PERSON
             and (word.harness, word.sid) == (harness, sid)
             and fact.get("source_session") == {"harness": harness, "sid": sid}
             and isinstance(evidence, dict)
             and evidence.get("source") == word.source
             and type(word.at) in (int, float)
-            and reading.valid_prompt_time(word.at) is not None
+            and reading_records.valid_prompt_time(word.at) is not None
             and _whole(word.words)
             and type(word.total) is int
             and word.total == len(word.words or "")
@@ -139,7 +142,11 @@ def _joined(
             result.append(
                 (
                     word,
-                    {**fact, reading.WORDS_FIELD: word.words, "request_source_digest": word.digest},
+                    {
+                        **fact,
+                        reading_records.WORDS_FIELD: word.words,
+                        "request_source_digest": word.digest,
+                    },
                 )
             )
     return result
@@ -157,12 +164,16 @@ def restore(
     adopted_prompt choice. A /goal is the saved stated condition itself, not a person prompt.
     """
     kind = revision.get("goal_source")
-    at = reading.valid_prompt_time(revision.get("goal_source_at"))
+    at = reading_records.valid_prompt_time(revision.get("goal_source_at"))
     goal = str(revision.get("goal") or "")
     harness, sid = str(row.get("harness") or ""), str(row.get("sid") or "")
-    if kind not in reading.PROMPT_SOURCES or at is None or not reading.asks_goal(goal):
+    if (
+        kind not in reading_records.PROMPT_SOURCES
+        or at is None
+        or not reading_records.asks_goal(goal)
+    ):
         return None
-    if kind == reading.SESSION_GOAL:
+    if kind == reading_records.SESSION_GOAL:
         return (
             Proof(goal, kind, at, harness, sid, None, at, kind, goal)
             if _whole(goal) and not goal.endswith("…")

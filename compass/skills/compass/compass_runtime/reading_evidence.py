@@ -30,7 +30,7 @@ import math
 import re
 from typing import TYPE_CHECKING, Any, NamedTuple, NotRequired, TypedDict
 
-from . import codex_holds, levels, reading
+from . import codex_holds, levels, reading_ledger, reading_records, reading_wording
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping, Sequence
@@ -186,7 +186,7 @@ def latest_direction(
         if isinstance(fact, dict)
         and fact.get("fact_id")
         and fact.get("source_session") == who
-        and reading.unsettled_direction(fact, floor=floor, settled=None, until=until)
+        and reading_records.unsettled_direction(fact, floor=floor, settled=None, until=until)
     ]
     return max(times, default=None)
 
@@ -217,7 +217,7 @@ def capture(
         for fact in codex_holds.eligible_facts(facts)
         if isinstance(fact, dict)
         and fact.get("source_session") == who
-        and reading.unsettled_direction(fact, floor=floor, until=read_at)
+        and reading_records.unsettled_direction(fact, floor=floor, until=read_at)
     ]
     return validate(
         {
@@ -242,14 +242,15 @@ def _open(record: Record, receipt: Any, floor: float) -> bool:
     if not pairs:
         return isinstance(receipt, dict) or at >= (_time(receipt) or 0)
     return len({key for key, _ in pairs}) != len(pairs) or any(
-        stamp > floor and not reading.direction_kept(key, stamp, receipt) for key, stamp in pairs
+        stamp > floor and not reading_records.direction_kept(key, stamp, receipt)
+        for key, stamp in pairs
     )
 
 
 def check_level(
     row: Mapping[str, Any],
     revision: Mapping[str, Any],
-    assessment: reading.Assessment,
+    assessment: reading_records.Assessment,
     record: Record | None,
     facts: Iterable[Any],
     scan: Mapping[str, Any],
@@ -260,28 +261,28 @@ def check_level(
     """Snapshot the result before later work can change the page's recomputed level."""
     if record is None or row.get("harness") != "claude":
         return levels.NOT_ENOUGH
-    if _open(record, reading.settlement(row, settled_through), 0):
+    if _open(record, reading_records.settlement(row, settled_through), 0):
         return levels.NOT_ENOUGH
     sid = str(row["sid"])
     who = {"harness": "claude", "sid": sid}
     own = tuple(f for f in facts if isinstance(f, dict) and f.get("source_session") == who)
     try:
-        sources = reading.listed_request_sources(own, recovered) if recovered else ()
+        sources = reading_ledger.listed_request_sources(own, recovered) if recovered else ()
         level = levels.analysis_level(
             assessment,
             levels.Evidence(own, scan, 0),
             outcome_lines=len(revision["lines"]),
-            lines=reading.outcome_lines(revision),
-            line_requests=reading.line_request_floors(revision, sources, "claude", sid),
+            lines=reading_records.outcome_lines(revision),
+            line_requests=reading_ledger.line_request_floors(revision, sources, "claude", sid),
         )
     except Exception:  # noqa: BLE001 - a missing diagnostic must never cost the reader the answer
         return levels.NOT_ENOUGH
     # Apply the page's two limits (drift_view.analysis_level). A passing line cannot
     # settle an unanswered goal, and a failed check alone cannot prove a departure.
     if level.level == levels.NONE_OR_LOW and any(
-        criterion.get("result") != reading.RESULT_CONSISTENT or not criterion.get("cites")
+        criterion.get("result") != reading_wording.RESULT_CONSISTENT or not criterion.get("cites")
         for name, criterion in assessment["criteria"].items()
-        if name != reading.CONSTRAINT_CLAIMS
+        if name != reading_records.CONSTRAINT_CLAIMS
     ):
         return levels.NOT_ENOUGH
     if level.level in (levels.MEDIUM, levels.HIGH) and levels.REASON_DEPARTURE not in level.reasons:
@@ -302,9 +303,9 @@ def _only_an_answer_at(row: Mapping[str, Any], facts: Iterable[Any], at: float) 
         and fact.get("fact_id")
         and fact.get("source_session") == who
         and _time(fact.get("at")) == at
-        and reading.author_of(fact) == reading.AUTHOR_PERSON
+        and reading_records.author_of(fact) == reading_records.AUTHOR_PERSON
     ]
-    return bool(found) and all(reading.answers_agent_question(fact) for fact in found)
+    return bool(found) and all(reading_records.answers_agent_question(fact) for fact in found)
 
 
 def held(  # noqa: PLR0911 - one answer per part, in the order the reader is told
@@ -340,7 +341,11 @@ def held(  # noqa: PLR0911 - one answer per part, in the order the reader is tol
     if read_at is None or record["read_at"] != read_at:
         return Held(False, PART_OTHER_READING)
     at = record["direction_at"]
-    if at is not None and floor is not None and _open(record, reading.settlement(row), floor):
+    if (
+        at is not None
+        and floor is not None
+        and _open(record, reading_records.settlement(row), floor)
+    ):
         return Held(False, PART_ANSWER if _only_an_answer_at(row, facts, at) else PART_DIRECTION)
     key = project_key(row)
     if not key or record["project"] != project_digest(key):

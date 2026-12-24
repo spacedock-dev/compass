@@ -13,13 +13,13 @@ from contextlib import closing
 from typing import Any
 from unittest import mock
 
-from compass_runtime import reading
 from compass_runtime import reading_long_control as control
 from compass_runtime import reading_long_inspection as inspection
 from compass_runtime import reading_long_jobs as jobs
 from compass_runtime import reading_long_markers as markers
 from compass_runtime import reading_long_progress as progress
 from compass_runtime import reading_policy as policy
+from compass_runtime import reading_slot
 
 from . import test_reading_long_control as control_tests
 from .test_reading_long_jobs import binding
@@ -151,10 +151,10 @@ class ProgressRegistryTest(unittest.TestCase):
         return active
 
     def shown(self) -> dict[str, Any]:
-        return reading.published_jobs(self.config)[self.key]
+        return reading_slot.published_jobs(self.config)[self.key]
 
     def test_ordinary_json_is_unchanged_even_with_a_prepared_identity(self) -> None:
-        job = reading.start_job(
+        job = reading_slot.start_job(
             self.config,
             self.key,
             provider="claude",
@@ -168,7 +168,7 @@ class ProgressRegistryTest(unittest.TestCase):
             set(self.shown()),
         )
         self.assertFalse(
-            reading.update_long_progress(
+            reading_slot.update_long_progress(
                 self.config, self.key, job, progress.initial(plan()), job_id=job.id, plan=plan()
             )
         )
@@ -205,7 +205,7 @@ class ProgressRegistryTest(unittest.TestCase):
         self.assertEqual(2, self.shown()["progress"]["evidence"]["planned"])
         self.assertEqual(0, self.shown()["progress"]["accounting"]["totals"]["calls"])
         self.assertEqual("preparing", self.shown()["phase"])
-        self.assertTrue(reading.advance_job(self.config, self.key, "waiting", now=101))
+        self.assertTrue(reading_slot.advance_job(self.config, self.key, "waiting", now=101))
         for ordinal in (1, 2, declared["max_calls"]):
             request = self.fixture.fixture.request(active.owner, ordinal)
             permit = markers.reserve(self.config, active.owner, request=request, now=100)
@@ -233,9 +233,9 @@ class ProgressRegistryTest(unittest.TestCase):
         self.assertEqual(3, self.shown()["progress"]["accounting"]["totals"]["calls"])
         self.assertEqual(4, self.shown()["progress"]["reconciliation"]["ordinal"])
         self.assertEqual("waiting", self.shown()["phase"])
-        self.assertFalse(reading.advance_job(self.config, self.key, "preparing", now=102))
-        self.assertTrue(reading.advance_job(self.config, self.key, "checking", now=103))
-        self.assertFalse(reading.advance_job(self.config, self.key, "waiting", now=104))
+        self.assertFalse(reading_slot.advance_job(self.config, self.key, "preparing", now=102))
+        self.assertTrue(reading_slot.advance_job(self.config, self.key, "checking", now=103))
+        self.assertFalse(reading_slot.advance_job(self.config, self.key, "waiting", now=104))
 
     def test_accounting_is_receipt_bound_and_unknown_never_reuses_exact_zero(self) -> None:
         active = self.admit()
@@ -282,7 +282,7 @@ class ProgressRegistryTest(unittest.TestCase):
             now=100,
         )
         assert other is not None
-        self.addCleanup(reading.end_job, self.config, "claude:foreign")
+        self.addCleanup(reading_slot.end_job, self.config, "claude:foreign")
         foreign = inspection.inspect(self.config, other.job.id, now=100)
         assert foreign.exact is not None
         forged = dataclasses.replace(foreign, job_id=active.job.id)
@@ -364,7 +364,7 @@ class ProgressRegistryTest(unittest.TestCase):
         active = self.admit()
         value = self.shown()["progress"]
         self.assertFalse(
-            reading.update_long_progress(
+            reading_slot.update_long_progress(
                 self.config,
                 self.key,
                 dataclasses.replace(active.job),
@@ -373,18 +373,18 @@ class ProgressRegistryTest(unittest.TestCase):
                 plan=self.shown()["plan"],
             )
         )
-        reading.cancel_job(self.config, self.key, active.job.id, now=101)
+        reading_slot.cancel_job(self.config, self.key, active.job.id, now=101)
         before = self.shown()
         self.assertFalse(control.publish_progress(self.config, active, value))
         self.assertEqual(before, self.shown())
-        reading.end_job(self.config, self.key)
+        reading_slot.end_job(self.config, self.key)
         replacement = self.fixture.ordinary()
         self.assertFalse(control.publish_progress(self.config, active, value))
-        self.assertIs(replacement, reading.job(self.config, self.key))
+        self.assertIs(replacement, reading_slot.job(self.config, self.key))
         assert replacement is not None
-        reading.seal_job(replacement)
+        reading_slot.seal_job(replacement)
         self.assertFalse(
-            reading.update_long_progress(
+            reading_slot.update_long_progress(
                 self.config, self.key, replacement, value, job_id=replacement.id, plan=plan()
             )
         )
@@ -392,7 +392,7 @@ class ProgressRegistryTest(unittest.TestCase):
     def test_update_waits_for_slot_lock_then_observes_cancel_or_seal(self) -> None:
         for seal in (False, True):
             with self.subTest(seal=seal):
-                reading.end_job(self.config, self.key)
+                reading_slot.end_job(self.config, self.key)
                 # A fresh durable identity is required for another shell, not a replay.
                 assert self.fixture.permission is not None
                 prepared = policy.prepare_long_job(
@@ -422,7 +422,7 @@ class ProgressRegistryTest(unittest.TestCase):
                     return control.publish_progress(self.config, owner, snapshot)
 
                 with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
-                    with reading._FLIGHT_LOCK:
+                    with reading_slot._FLIGHT_LOCK:
                         future = pool.submit(update, active, value, entered)
                         self.assertTrue(entered.wait(30))
                         if seal:

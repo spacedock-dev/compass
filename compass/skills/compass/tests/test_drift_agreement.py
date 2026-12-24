@@ -7,7 +7,7 @@ import unittest
 from typing import Any
 from unittest import mock
 
-from compass_runtime import correction, levels, reading
+from compass_runtime import correction, levels, reading_wording
 
 from . import test_claims_and_adopted_goal as claims
 from . import test_claude_checks as checks
@@ -16,9 +16,12 @@ from . import test_levels as tier
 
 class AnUnshownClaimAsksForEvidence(unittest.TestCase):
     def test_a_claim_not_shown_blocks_reassurance_without_raising_medium(self) -> None:
-        stored = claims._stored(reading.RESULT_UNSUPPORTED, ["a1"])
-        stored["criteria"]["goal"] = {"result": reading.RESULT_CONSISTENT, "cites": ["a1"]}
-        stored["criteria"]["line_1"] = {"result": reading.RESULT_CONSISTENT, "cites": ["c1"]}
+        stored = claims._stored(reading_wording.RESULT_UNSUPPORTED, ["a1"])
+        stored["criteria"]["goal"] = {"result": reading_wording.RESULT_CONSISTENT, "cites": ["a1"]}
+        stored["criteria"]["line_1"] = {
+            "result": reading_wording.RESULT_CONSISTENT,
+            "cites": ["c1"],
+        }
         evidence = levels.Evidence(
             (claims.SAID, claims.PASSED), {**dict.fromkeys(levels.SCAN_KEYS, 0), "passed": 1}, 0
         )
@@ -28,7 +31,7 @@ class AnUnshownClaimAsksForEvidence(unittest.TestCase):
 
     def test_the_correction_asks_for_evidence_instead_of_asserting_a_missing_result(self) -> None:
         text = claims.SteerBackSaysWhatTheRecordDoesNotShowTest().compose(
-            reading.RESULT_UNSUPPORTED, ["a1"], [claims.SAID]
+            reading_wording.RESULT_UNSUPPORTED, ["a1"], [claims.SAID]
         )
         self.assertIn("Can you show evidence", text)
         self.assertNotIn("the record does not show it", text)
@@ -38,7 +41,7 @@ class AnUnshownClaimAsksForEvidence(unittest.TestCase):
             with self.subTest(title=title):
                 fact = {**claims.SAID, "summary": title}
                 text = claims.SteerBackSaysWhatTheRecordDoesNotShowTest().compose(
-                    reading.RESULT_UNSUPPORTED, ["a1"], [fact]
+                    reading_wording.RESULT_UNSUPPORTED, ["a1"], [fact]
                 )
                 self.assertNotIn('"' + title + '"', text)
                 self.assertIn("show evidence", text)
@@ -106,7 +109,7 @@ class AFailureBelongsToThePersonsLastTurn(unittest.TestCase):
     def test_no_outcome_line_no_longer_withholds_the_analysis_level_from_a_fresh_failure(
         self,
     ) -> None:
-        goal_only = tier.a_reading(goal=tier.criterion(reading.RESULT_CONSISTENT, "m1"))
+        goal_only = tier.a_reading(goal=tier.criterion(reading_wording.RESULT_CONSISTENT, "m1"))
         got = levels.analysis_level(goal_only, self.facts(tier.SAVE + 10), outcome_lines=0)
         self.assertEqual(levels.HIGH, got.level)
         self.assertNotIn(levels.REASON_NO_OUTCOME_LINE, got.reasons)
@@ -173,7 +176,9 @@ class ACorrectionNamesTheCurrentGap(unittest.TestCase):
                 "revision_read": 1,
                 "window_start": 50,
                 "read_at": 500,
-                "criteria": {"claims": {"result": reading.RESULT_UNSUPPORTED, "cites": ["a1"]}},
+                "criteria": {
+                    "claims": {"result": reading_wording.RESULT_UNSUPPORTED, "cites": ["a1"]}
+                },
             },
         )
         text = "".join(p if isinstance(p, str) else "{entry}" for p in result["parts"])
@@ -200,7 +205,7 @@ class ACorrectionNamesTheCurrentGap(unittest.TestCase):
                 "revision_read": 1,
                 "window_start": 50,
                 "read_at": 500,
-                "criteria": {"goal": {"result": reading.RESULT_DEPARTURE, "cites": ["a1"]}},
+                "criteria": {"goal": {"result": reading_wording.RESULT_DEPARTURE, "cites": ["a1"]}},
             },
         )
         text = "".join(p if isinstance(p, str) else "{entry}" for p in result["parts"])
@@ -224,8 +229,8 @@ class ACorrectionNamesTheCurrentGap(unittest.TestCase):
                 "window_start": 50,
                 "read_at": 500,
                 "criteria": {
-                    "goal": {"result": reading.RESULT_DEPARTURE, "cites": ["a1"]},
-                    "line_1": {"result": reading.RESULT_CONSISTENT, "cites": ["a1"]},
+                    "goal": {"result": reading_wording.RESULT_DEPARTURE, "cites": ["a1"]},
+                    "line_1": {"result": reading_wording.RESULT_CONSISTENT, "cites": ["a1"]},
                 },
             },
         )
@@ -301,7 +306,7 @@ class TheCorrectionComposerHoldsItsLimits(unittest.TestCase):
             "revision_read": 1,
             "window_start": 50,
             "read_at": 500,
-            "criteria": {"goal": {"result": reading.RESULT_DEPARTURE, "cites": ["a1"]}},
+            "criteria": {"goal": {"result": reading_wording.RESULT_DEPARTURE, "cites": ["a1"]}},
         }
         row = {
             **claims.SID,

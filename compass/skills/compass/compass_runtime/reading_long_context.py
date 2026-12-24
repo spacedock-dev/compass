@@ -7,7 +7,7 @@ from dataclasses import asdict, dataclass
 from typing import TYPE_CHECKING
 
 from . import annotations as annotation_store
-from . import claude_settings, observer, reading, reading_route, settings, supervise
+from . import claude_settings, observer, reading_route, reading_slot, settings, supervise
 from . import reading_long_control as control
 from . import reading_long_jobs as jobs
 from . import reading_long_markers as markers
@@ -103,7 +103,7 @@ def _current(config: RuntimeConfig, context: Context, *, terminal: bool = False)
     if (
         marker is None
         or marker["state"] != ("completed" if terminal else "active")
-        or type(active.job) is not reading.Job
+        or type(active.job) is not reading_slot.Job
     ):
         return False
     header = marker["header"]
@@ -115,7 +115,7 @@ def _current(config: RuntimeConfig, context: Context, *, terminal: bool = False)
         and route.harness == publication["harness"]
         and active.job.id == marker["job_id"]
         and active.job.provider == route.provider == header["provider"]
-        and reading.job(config, f"{route.harness}:{active.job.sid}") is active.job
+        and reading_slot.job(config, f"{route.harness}:{active.job.sid}") is active.job
         and header["content"] == route.content
         and header["scope_sha256"] == scope_digest(route, context.scope_sha256)
         and header["destination_sha256"] == destination_digest(route)
@@ -132,8 +132,8 @@ def _live_reason(config: RuntimeConfig, context: Context) -> str:
         return "closed"
     return (
         "cancelled"
-        if reading.job_cancelled(context.active.job)
-        else reading.long_stop_reason(context.active.job)
+        if reading_slot.job_cancelled(context.active.job)
+        else reading_slot.long_stop_reason(context.active.job)
     )
 
 
@@ -210,10 +210,10 @@ class Checkpoint:
         if self.reason:
             return True
         job = self.context.active.job
-        if reading.job_cancelled(job):
+        if reading_slot.job_cancelled(job):
             self.reason = "cancelled"
-        elif reading.long_stop_reason(job):
-            self.reason = reading.long_stop_reason(job)
+        elif reading_slot.long_stop_reason(job):
+            self.reason = reading_slot.long_stop_reason(job)
         elif supervise.closed():
             self.reason = "closed"
         else:
@@ -239,8 +239,8 @@ def _terminal_reason(config: RuntimeConfig, context: Context) -> str:
         return "closed"
     reason = (
         "cancelled"
-        if reading.job_cancelled(context.active.job)
-        else reading.long_stop_reason(context.active.job)
+        if reading_slot.job_cancelled(context.active.job)
+        else reading_slot.long_stop_reason(context.active.job)
     )
     if reason:
         return reason

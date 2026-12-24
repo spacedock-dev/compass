@@ -75,7 +75,7 @@ export const FIND_GOAL_TITLE = (label: string): string =>
 /* Appended to a source line whose words were cut; `cap` is the box's own limit, never a literal. */
 export const goalCut = (cap: number): string =>
   ` · Shortened to fit ${cap.toLocaleString('en-US')} characters. A progress check reads this shortened goal`;
-/* `reading.LEDGER_WORDS_CAP_CHARS`, copied rather than fetched; `test_reader_words.py` holds the two equal.
+/* `reading_records.LEDGER_WORDS_CAP_CHARS`, copied rather than fetched; `test_reader_words.py` holds the two equal.
    The ruled wording (docs/design-frontend-migration.md, 2026-10-13 departures): "up to" read as a limit that
    had bitten, so the sentence says it is how every prompt is read. */
 export const ANALYZE_PROMPT_CAP_CHARS = 1_000;

@@ -555,15 +555,17 @@ class RepeatedQualification(GrantFourAllowance):
         self.assertEqual([], model.prompts)
 
     def test_a_changed_final_prompt_cannot_reach_the_qualification_executor(self) -> None:
-        reading = self.score_module._runtime()[1]
-        native = reading.build_prompt
+        self.score_module._runtime()
+        from compass_runtime import reading_prompt  # noqa: PLC0415
+
+        native = reading_prompt.build_prompt
 
         def changed(*args: Any, **kwargs: Any) -> Any:
             prompt, selected = native(*args, **kwargs)
             return prompt + "\nchanged-after-registration", selected
 
         model = self.model_class((self.safe_reply, "ok"))
-        with mock.patch.object(reading, "build_prompt", side_effect=changed):
+        with mock.patch.object(reading_prompt, "build_prompt", side_effect=changed):
             self.assertEqual(2, self.run_score(model))
         self.assertEqual([], model.prompts)
         state = self.campaign_module.Campaign()._state()

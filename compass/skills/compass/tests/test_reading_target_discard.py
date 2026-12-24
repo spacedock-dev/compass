@@ -11,10 +11,10 @@ from typing import Any
 from unittest import mock
 
 from compass_runtime import annotations as store
-from compass_runtime import reading
 from compass_runtime import reading_long_inspection as inspection
 from compass_runtime import reading_long_recovery as recovery
 from compass_runtime import reading_policy as policy
+from compass_runtime import reading_slot
 
 from . import test_reading_recovered_publication as recovery_tests
 from .test_reading_long_finalize import Crash
@@ -163,7 +163,7 @@ class TargetDiscardTest(unittest.TestCase):
         self.base.die()
         self.assertFalse(self.discard(alive=lambda _: True).retired)
         self.assertFalse(self.discard(process_exists=mock.Mock(side_effect=OSError)).retired)
-        reading.start_job(
+        reading_slot.start_job(
             self.config,
             self.fixture.key,
             provider="claude",
@@ -172,7 +172,7 @@ class TargetDiscardTest(unittest.TestCase):
             prepared_job_id=self.job_id,
         )
         self.assertFalse(self.discard().retired)
-        reading.end_job(self.config, self.fixture.key)
+        reading_slot.end_job(self.config, self.fixture.key)
         policy.store_path(self.config).unlink()
         self.assertFalse(self.discard().retired)
         self.assertTrue(self.path.exists())

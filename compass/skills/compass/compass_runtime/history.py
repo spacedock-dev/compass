@@ -176,7 +176,7 @@ OBSERVATION_FIELDS: Final[tuple[str, ...]] = (
 #
 # `tool_report` is tool-derived rather than prompt-derived: a Claude Code or Codex
 # session's check lines and written paths. It is named here because item 6 of
-# the ruling `reading.build_ledger` cites holds it to the same rule.
+# the ruling `reading_ledger.build_ledger` cites holds it to the same rule.
 #
 # `annotation_prior_departures` is model prose beside the reader's clause, kept after the
 # reading that wrote it is replaced. Named here for the same reason, so the comparison rather
@@ -213,7 +213,7 @@ PROMPT_DERIVED_CARRIERS: Final[tuple[str, ...]] = (
 # anything a harness or a model produced. DEC-15b admits an outcome baseline so
 # it reopens after a restart, and the baseline is the goal and the lines the
 # reading was read against, one flat field per line (item 3 of the ruling
-# `reading.MAX_OUTCOME_LINES` cites). The
+# `reading_records.MAX_OUTCOME_LINES` cites). The
 # revision and each line's source beside them are a number and closed tokens
 # and need no entry here.
 #

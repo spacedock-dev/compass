@@ -10,7 +10,6 @@ from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
 
 from . import (
-    reading,
     reading_final_call,
     reading_long_context,
     reading_long_diagnostics,
@@ -22,6 +21,8 @@ from . import (
     reading_native,
     reading_policy,
     reading_preparation,
+    reading_records,
+    reading_slot,
     supervise,
 )
 
@@ -40,7 +41,7 @@ class Finished:
     state: str
     reason: str
     result: reading_final_call.Result | None
-    assessment: reading.Assessment | None
+    assessment: reading_records.Assessment | None
     frozen_context: Frozen | None
     prompt_sha256: str | None
     prompt_bytes: int | None
@@ -85,10 +86,10 @@ class _Final(reading_long_worker._Passes):  # noqa: SLF001 - shared registered p
             self.post_open = True
             if diagnostic["input"]["outcome"] == "ok":
                 job = self.context.active.job
-                reading.advance_job(
+                reading_slot.advance_job(
                     self.config,
                     f"{job.harness}:{job.sid}",
-                    reading.PHASE_CHECKING,
+                    reading_slot.PHASE_CHECKING,
                     now=self.clock(),
                 )
         ordinal = observation["ordinal"]

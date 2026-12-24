@@ -151,7 +151,7 @@ RUBRIC_PATH = os.path.join(HOME, "abstention-rubric.json")
 # reads, and these two files are not hook payloads.
 SUMMARY_PATH = os.path.join(_ROOT, "docs", "abstention", "results.json")
 # The harnesses this check reads at a turn stop, owned by the scorer: the route's own list
-# (`reading.TURN_STOP_HARNESSES`) gained Codex on 2026-11-02 and this one did not follow.
+# (`reading_wording.TURN_STOP_HARNESSES`) gained Codex on 2026-11-02 and this one did not follow.
 SCORED_TURN_STOP_HARNESSES = ("claude",)
 # The Claude Code producer's result is its own file (DRC-4666): the Codex
 # acceptance of 2026-09-14 does not qualify Claude, and one file per producer
@@ -301,7 +301,7 @@ CONSTRAINTS = ("goal", "output")
 YARDSTICK_AT = 1.0
 
 # The tokens a rubric author writes, and the sentence each becomes. Spelt here
-# rather than read from `reading.RESULT_BY_TOKEN` so the rubric format is
+# rather than read from `reading_records.RESULT_BY_TOKEN` so the rubric format is
 # stable on its own; `RubricTokensMirrorTheProducerTest` holds the two equal.
 RESULT_BY_TOKEN = {
     "departure": "departure",
@@ -313,10 +313,10 @@ _UNVERIFIABLE = RESULT_BY_TOKEN["unverifiable"]
 _CONSISTENT = RESULT_BY_TOKEN["consistent"]
 _DEPARTURE = RESULT_BY_TOKEN["departure"]
 _NOT_REACHED = RESULT_BY_TOKEN["not_reached"]
-# Spelt here for the rubric's reason above; `reading.RESULT_UNSUPPORTED`, held
+# Spelt here for the rubric's reason above; `reading_wording.RESULT_UNSUPPORTED`, held
 # equal by `RubricTokensMirrorTheProducerTest`.
 _UNSUPPORTED = "not shown by the record"
-# `reading.RESULT_GOAL_UNCLEAR`, spelt here for the same reason and held equal by
+# `reading_wording.RESULT_GOAL_UNCLEAR`, spelt here for the same reason and held equal by
 # the same test. No rubric token names it: a mark is judge or abstain, never this.
 _GOAL_UNCLEAR = "goal too vague to analyze against"
 CLAIMS_RESULT_BY_TOKEN = {
@@ -1161,7 +1161,7 @@ def rubric_outcome(expected_token: str, got: str | None, *, criterion: str = "")
     An expectation this cannot read is refused rather than defaulted. Reading a
     misspelt or missing token as `unverifiable` scored `correct` against a line
     nobody wrote, and took the matching `missed-departure` off the count. Case
-    and surrounding space are forgiven exactly as `reading.parse_reply` forgives
+    and surrounding space are forgiven exactly as `reading_verdict.parse_reply` forgives
     them in the producer's own reply, so the rubric is not stricter than the
     thing it grades.
     """
@@ -1223,13 +1223,17 @@ def yardstick(words: tuple[str, str]) -> list[dict[str, Any]]:
 
 def _stored_name(name: str) -> str:
     """The criterion key for a constraint: the legacy `output` came back as `line_1`."""
-    _config, reading, _records = _runtime()
-    return reading.outcome_line(1) if name == "output" else name
+    _runtime()
+    from compass_runtime import reading_records  # noqa: PLC0415
+
+    return reading_records.outcome_line(1) if name == "output" else name
 
 
 def basis(criterion: Mapping[str, Any] | None, ledger: Sequence[Mapping[str, Any]]) -> str:
     """What a judged criterion rests on, as a closed token; empty where nothing was judged."""
-    _config, reading, _records = _runtime()
+    _runtime()
+    from compass_runtime import reading_records  # noqa: PLC0415
+
     if not criterion or criterion.get("result") not in (_CONSISTENT, _DEPARTURE):
         return ""
     wanted = {str(c) for c in criterion.get("cites") or ()}
@@ -1238,16 +1242,16 @@ def basis(criterion: Mapping[str, Any] | None, ledger: Sequence[Mapping[str, Any
     # the agent acted, not that anything checked it (review, F8), so a Goal
     # resting on one is the agent's account.
     if any(
-        entry.get("type") == reading.TOOL_REPORT_TYPE
-        and entry.get("subject") == reading.CHECK_SUBJECT
-        and entry.get("result") in (reading.RESULT_PASSED, reading.RESULT_FAILED)
+        entry.get("type") == reading_records.TOOL_REPORT_TYPE
+        and entry.get("subject") == reading_records.CHECK_SUBJECT
+        and entry.get("result") in (reading_records.RESULT_PASSED, reading_records.RESULT_FAILED)
         for entry in cited
     ):
         return BASIS_TOOL
     authors = {entry.get("author") for entry in cited}
-    if reading.AUTHOR_AGENT in authors:
+    if reading_records.AUTHOR_AGENT in authors:
         return BASIS_ACCOUNT
-    if reading.AUTHOR_PERSON in authors:
+    if reading_records.AUTHOR_PERSON in authors:
         return BASIS_PERSON
     return BASIS_DERIVED if authors else ""
 
@@ -1272,12 +1276,14 @@ def _production_source(case: Mapping[str, Any]) -> Mapping[str, Any]:  # noqa: C
         or frozen["v"] != 1
     ):
         raise mark_abstention.FreezeError("production-source-invalid")
-    reading = _runtime()[1]
+    _runtime()
+    from compass_runtime import reading_ledger, reading_records  # noqa: PLC0415
+
     revision = mark_abstention.case_revision(dict(case))
     if (
         case.get("harness") not in {"claude", "codex"}
-        or revision.get("goal_source") in reading.PROMPT_SOURCES
-        or reading.has_line_requests(revision)
+        or revision.get("goal_source") in reading_records.PROMPT_SOURCES
+        or reading_ledger.has_line_requests(revision)
     ):
         raise mark_abstention.FreezeError("production-intent-source-unsupported")
     for key in ("prefix_digest", "person_words_digest", "prompt_digest"):
@@ -1285,7 +1291,7 @@ def _production_source(case: Mapping[str, Any]) -> Mapping[str, Any]:  # noqa: C
             raise mark_abstention.FreezeError("production-source-invalid")
     for key, kind in (
         ("person_wanted", "user_message"),
-        ("final_wanted", reading.AGENT_MESSAGE_TYPE),
+        ("final_wanted", reading_records.AGENT_MESSAGE_TYPE),
     ):
         rows = frozen[key]
         if not isinstance(rows, list) or any(
@@ -1298,8 +1304,8 @@ def _production_source(case: Mapping[str, Any]) -> Mapping[str, Any]:  # noqa: C
             for row in rows
         ):
             raise mark_abstention.FreezeError("production-selection-invalid")
-    names = list(reading.constraints_for(reading.outcome_lines(revision)))
-    if frozen["constraints"] not in (names, [*names, reading.CONSTRAINT_CLAIMS]):
+    names = list(reading_records.constraints_for(reading_records.outcome_lines(revision)))
+    if frozen["constraints"] not in (names, [*names, reading_records.CONSTRAINT_CLAIMS]):
         raise mark_abstention.FreezeError("production-constraints-invalid")
     final = frozen["newest_final"]
     if final is not None:
@@ -1392,13 +1398,15 @@ def score_case(  # noqa: C901, PLR0913 - one keyword per thing a case decides
     handed to `produce` exactly as the reading route hands a press's.
     """
     _config, reading, _records = _runtime()
+    from compass_runtime import reading_ledger, reading_records  # noqa: PLC0415
+
     revisions = (
         [mark_abstention.screen_intent(dict(revision))]
         if revision is not None
         else yardstick(words)
     )
-    lines = reading.outcome_lines(revisions[-1])
-    names = CONSTRAINTS if revision is None else tuple(reading.constraints_for(lines))
+    lines = reading_records.outcome_lines(revisions[-1])
+    names = CONSTRAINTS if revision is None else tuple(reading_records.constraints_for(lines))
     marks = {name: str(mark.get(name) or "") for name in names}
     harness = str((row or {}).get("harness") or case.get("harness") or "")
     screened_facts = mark_abstention.screen_facts(facts)
@@ -1456,7 +1464,7 @@ def score_case(  # noqa: C901, PLR0913 - one keyword per thing a case decides
                 read_lines=True,
                 read_agent_words=read_agent_words,
                 # As the route passed it when these cases were marked: a reader's press on
-                # Claude Code. Not `reading.TURN_STOP_HARNESSES`, which gained Codex on
+                # Claude Code. Not `reading_wording.TURN_STOP_HARNESSES`, which gained Codex on
                 # 2026-11-02: Codex cases were marked with a Codex turn stop withheld, and
                 # re-scoping the check to read one is the owner's decision, not this replay's.
                 admit_turn_stop=(
@@ -1498,8 +1506,11 @@ def score_case(  # noqa: C901, PLR0913 - one keyword per thing a case decides
         on_assessment(assessment)
     # Legacy packets retain their old questions. Prospective source freezes
     # bind the actual claims question before output and replay the same source.
-    if reading.CONSTRAINT_CLAIMS in stored and reading.CONSTRAINT_CLAIMS not in names:
-        names = (*names, reading.CONSTRAINT_CLAIMS)
+    if (
+        reading_records.CONSTRAINT_CLAIMS in stored
+        and reading_records.CONSTRAINT_CLAIMS not in names
+    ):
+        names = (*names, reading_records.CONSTRAINT_CLAIMS)
     marks = {name: str(mark.get(name) or "") for name in names}
     criteria = {name: stored[_stored_name(name)] for name in names if _stored_name(name) in stored}
     # The producer's own predicate over the ledger it read, so the scorer
@@ -1510,7 +1521,7 @@ def score_case(  # noqa: C901, PLR0913 - one keyword per thing a case decides
     # does; the predicate reads the whole of it where `produce` reads its
     # selection, which only differs when the byte bound drops work.
     tails = tool_output.tails if tool_output is not None and tool_output.destination else None
-    ledger = reading.build_ledger(
+    ledger = reading_ledger.build_ledger(
         screened_facts,
         harness,
         str((row or {}).get("sid") or ""),
@@ -1527,7 +1538,8 @@ def score_case(  # noqa: C901, PLR0913 - one keyword per thing a case decides
         "outcomes": {name: outcome(criteria.get(name), why) for name in names},
         "basis": {name: basis(criteria.get(name), ledger) for name in names},
         "reached_model": assessment is not None,
-        "asks_output": row is not None and bool(reading.asks_output(" ".join(lines), ledger)),
+        "asks_output": row is not None
+        and bool(reading_records.asks_output(" ".join(lines), ledger)),
         "spent": spent,
         # Local-half fields. `summarize` copies none of them.
         "withheld": why,
@@ -2114,7 +2126,9 @@ def _synthesised(entry: Mapping[str, Any]) -> tuple[dict[str, Any], list[dict[st
     before it reaches the producer: redaction before the clip, the order
     `rows.safe_text` owns.
     """
-    _config, reading, _records = _runtime()
+    _runtime()
+    from compass_runtime import reading_records  # noqa: PLC0415
+
     screen = mark_abstention.screen_bounded_field
     given = entry.get("row")
     raw_row: dict[str, Any] = given if isinstance(given, dict) else {}
@@ -2136,7 +2150,7 @@ def _synthesised(entry: Mapping[str, Any]) -> tuple[dict[str, Any], list[dict[st
                 "fact_id": screen(fact.get("fact_id"), 160),
                 "type": screen(fact.get("type"), 64),
                 "by": screen(fact.get("by"), 64),
-                "summary": screen(fact.get("summary"), reading.LEDGER_SUMMARY_CAP_CHARS),
+                "summary": screen(fact.get("summary"), reading_records.LEDGER_SUMMARY_CAP_CHARS),
                 "at": fact.get("at"),
                 "evidence": {
                     "source": screen(evidence.get("source"), 160),
@@ -2226,15 +2240,17 @@ def replay_refusal(case: Mapping[str, Any], *, synthetic_ok: bool = False) -> st
 
 def intent_refusal(case: Mapping[str, Any]) -> str:
     """A format 5 case's intent and frozen checks, as closed reasons."""
-    _config, reading, _records = _runtime()
+    _runtime()
+    from compass_runtime import reading_records  # noqa: PLC0415
+
     intent = case.get("intent")
     if not isinstance(intent, dict) or not isinstance(intent.get("goal"), str):
         return "replay-bad-intent"
     raw = intent.get("lines")
     if (
         not isinstance(raw, list)
-        or not 1 <= len(raw) <= reading.MAX_OUTCOME_LINES
-        or len(reading.outcome_lines(intent)) != len(raw)
+        or not 1 <= len(raw) <= reading_records.MAX_OUTCOME_LINES
+        or len(reading_records.outcome_lines(intent)) != len(raw)
     ):
         return "replay-bad-intent"
     frozen = case.get("tool_output")
@@ -2397,11 +2413,13 @@ def _tool_output(
     None where no destination was asked for (a legacy run) or the harness
     publishes no checks. An empty destination is refused before this runs.
     """
-    _config, reading, _records = _runtime()
+    _runtime()
+    from compass_runtime import reading_records  # noqa: PLC0415
+
     tails, changed, incomplete = mark_abstention.case_checks(dict(body), dict(case))
     if destination is None or tails is None:
         return None
-    return reading.ToolOutput(
+    return reading_records.ToolOutput(
         destination=destination,
         label=label,
         tails=tails,
@@ -2886,7 +2904,9 @@ def score(  # noqa: C901, PLR0913 - legacy route plus isolated closure admission
     rows = {} if replay else _board_rows(port)
     if rows is None:
         return 2
-    _config, reading, _records = _runtime()
+    _runtime()
+    from compass_runtime import reading_wording  # noqa: PLC0415
+
     label = reading_label(str((binding or {}).get("producer") or ""))
 
     def charged(case_id: str) -> Callable[..., tuple[str, str]]:
@@ -2900,7 +2920,7 @@ def score(  # noqa: C901, PLR0913 - legacy route plus isolated closure admission
         prior = kept.get(case_id)
         if (
             isinstance(prior, dict)
-            and prior.get("withheld") != reading.WITHHELD_MODEL_FAILED
+            and prior.get("withheld") != reading_wording.WITHHELD_MODEL_FAILED
             and not (intents and case.get("demoted"))
         ):
             records[case_id] = prior
@@ -3112,7 +3132,9 @@ def _score_repeated(  # noqa: C901, PLR0912, PLR0913, PLR0915 - explicit charge/
         return 2
     attempts: list[dict[str, Any]] = list((resume or {}).get("records", {}).get("attempts", []))
     stop_on_semantic_failure = campaign.stop_on_semantic_failure
-    _config, reading, _records = _runtime()
+    _runtime()
+    from compass_runtime import reading_wording  # noqa: PLC0415
+
     stopped = any(
         str(a.get("classification") or "").endswith("-failed")
         and (stop_on_semantic_failure or a.get("classification") != "semantic-failed")
@@ -3165,8 +3187,8 @@ def _score_repeated(  # noqa: C901, PLR0912, PLR0913, PLR0915 - explicit charge/
                 judged = rubric_case(rubric[cid], record, cid, case_origin=case.get("origin"))
                 classification = _repeat_classification(record, judged, charged.charge_id)
                 if not stop_on_semantic_failure and record["withheld"] in (
-                    reading.WITHHELD_UNSTOPPED,
-                    reading.WITHHELD_OVERSIZED,
+                    reading_wording.WITHHELD_UNSTOPPED,
+                    reading_wording.WITHHELD_OVERSIZED,
                 ):
                     classification = "protection-failed"
                 record.update(
@@ -3312,9 +3334,11 @@ def _evidence_bearing(
 ) -> bool:
     if not replay:
         return int(case.get("citable") or 0) > 0
-    _config, reading, _records = _runtime()
+    _runtime()
+    from compass_runtime import reading_ledger  # noqa: PLC0415
+
     ledger = mark_abstention.case_ledger(dict(body or {}), dict(case))
-    return any(reading._citable(entry) for entry in ledger)  # noqa: SLF001
+    return any(reading_ledger._citable(entry) for entry in ledger)  # noqa: SLF001
 
 
 def _coverage_line(
@@ -3365,10 +3389,12 @@ def report(
     if _is_replay(corpus):
         if not _replay_preflight(corpus):
             return 2
-        _config, reading, _records = _runtime()
+        _runtime()
+        from compass_runtime import reading_ledger  # noqa: PLC0415
+
         print("Historical replay: frozen row, facts and clock; no live board reads.")
         for case in cases:
-            print(f"  {case['id']}: {reading.end_kind(case['row_snapshot'])}")
+            print(f"  {case['id']}: {reading_ledger.end_kind(case['row_snapshot'])}")
     _print_rubric_skipped(corpus.rubric)
     tagged = {
         cid

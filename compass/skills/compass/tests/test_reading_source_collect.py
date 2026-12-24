@@ -16,8 +16,10 @@ from compass_runtime import (
     declared_scripts,
     git_status,
     press_checks,
-    reading,
+    reading_ledger,
+    reading_prompt,
     reading_source,
+    recorded_departures,
     shell_calls,
     tool_tally,
 )
@@ -100,12 +102,14 @@ class BoundedReadingCollectionTest(BoundedReadingCollectionFixture):
             "read_agent_words": True,
         }
         self.assertEqual(
-            reading.build_ledger(expected, "claude", SHORT, **options),
-            reading.build_ledger(result.evidence.facts, "claude", SHORT, **options),
+            reading_ledger.build_ledger(expected, "claude", SHORT, **options),
+            reading_ledger.build_ledger(result.evidence.facts, "claude", SHORT, **options),
         )
         self.assertEqual(
-            reading.recorded_from(expected, "claude", SHORT, tool_output=output),
-            reading.recorded_from(result.evidence.facts, "claude", SHORT, tool_output=actual),
+            recorded_departures.recorded_from(expected, "claude", SHORT, tool_output=output),
+            recorded_departures.recorded_from(
+                result.evidence.facts, "claude", SHORT, tool_output=actual
+            ),
         )
         pending_fact = next(
             f for f in result.evidence.facts if f.get("branch", {}).get("record_id") == pending
@@ -479,11 +483,13 @@ class WorkCommandCoverage(BoundedReadingCollectionFixture):
         assert evidence is not None
         report = dict(evidence.scan, harness="claude", sid=SHORT)
         source = {"sources": {"work": {"tool_reports": [report]}}}
-        counts = reading._counted(lambda: press_checks.command_counts_of(source, "claude", SHORT))
+        counts = reading_prompt._counted(
+            lambda: press_checks.command_counts_of(source, "claude", SHORT)
+        )
         self.assertEqual((1, 0), (counts.get("work_commands"), counts.get("work_results")))
         self.assertIn(
             "Of 1 command read, 0 showed a result and 1 did not.",
-            reading.cutoff_text([], 0, 200.0, coverage=counts),
+            reading_prompt.cutoff_text([], 0, 200.0, coverage=counts),
         )
 
     def test_the_reader_counts_latest_results_before_listing_even_for_an_old_failure(self) -> None:

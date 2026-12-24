@@ -35,12 +35,12 @@ from compass_runtime import (
     message_events,
     observer,
     project_context,
+    reading_records,
     record_pages,
 )
 from compass_runtime import annotations as annotation_store
 from compass_runtime import copied_corrections as copies
 from compass_runtime import io as runtime_io
-from compass_runtime import reading as runtime_reading
 from compass_runtime import sessions as runtime_sessions
 from compass_runtime.config import build_runtime_config
 from compass_runtime.state import build_runtime_state
@@ -479,12 +479,12 @@ class TreatedAsCompassAssistedTest(_App):
         row = application.collect(show_all=True)["sessions"][0]
         facts = focused_context._facts_of(focused_context._session_context(application, row))
         authors = {
-            float(fact["at"]): runtime_reading.author_of(fact)
+            float(fact["at"]): reading_records.author_of(fact)
             for fact in facts
             if fact.get("type") == "user_message"
         }
-        self.assertEqual(runtime_reading.AUTHOR_DERIVED, authors[pasted_at])
-        self.assertEqual(runtime_reading.AUTHOR_PERSON, authors[own_at])
+        self.assertEqual(reading_records.AUTHOR_DERIVED, authors[pasted_at])
+        self.assertEqual(reading_records.AUTHOR_PERSON, authors[own_at])
 
     def test_the_window_for_typed_words_does_not_open_at_a_copied_correction(self) -> None:
         pasted_at, own_at = self.pasted()
@@ -493,9 +493,9 @@ class TreatedAsCompassAssistedTest(_App):
         facts = focused_context._facts_of(focused_context._session_context(application, row))
         # Saved between the paste and the reader's own message: the window opens at the reader's
         # previous message, never at the paste.
-        start = runtime_reading.typed_window_start(facts, "claude", SHORT, pasted_at + 1)
+        start = reading_records.typed_window_start(facts, "claude", SHORT, pasted_at + 1)
         self.assertLess(start, pasted_at)
-        self.assertEqual(own_at, runtime_reading.typed_window_start(facts, "claude", SHORT, NOW))
+        self.assertEqual(own_at, reading_records.typed_window_start(facts, "claude", SHORT, NOW))
 
     def test_a_copied_correction_is_never_adopted_or_the_floor_for_a_later_direction(
         self,

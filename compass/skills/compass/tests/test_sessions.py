@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any
 from unittest import mock
 
-from compass_runtime import aggregate, observer, reading, records
+from compass_runtime import aggregate, observer, reading_ledger, reading_wording, records
 from compass_runtime import annotations as annotation_store
 from compass_runtime import events as runtime_events
 from compass_runtime import sessions as runtime_sessions
@@ -1779,10 +1779,10 @@ class PublishedSessionFieldSetTest(HarnessContractTestCase):
                 self.assertSetEqual({"ok", "reason", "until", "sentence"}, set(published))
                 self.assertEqual(published["ok"], published["reason"] is None)
                 if published["reason"] is not None:
-                    self.assertIn(published["reason"], reading.PRESS_WITHHELD)
+                    self.assertIn(published["reason"], reading_ledger.PRESS_WITHHELD)
                 config, _state = support_runtime()
                 self.assertEqual(
-                    reading.press_eligibility(
+                    reading_ledger.press_eligibility(
                         rows[0], (), now=self.NOW, settle_sec=config.reading_settle_sec
                     ),
                     published,
@@ -1798,9 +1798,11 @@ class PublishedSessionFieldSetTest(HarnessContractTestCase):
         self.assertEqual(
             {
                 "ok": False,
-                "reason": reading.WITHHELD_IDLE_UNKNOWN,
+                "reason": reading_wording.WITHHELD_IDLE_UNKNOWN,
                 "until": None,
-                "sentence": reading.withheld_sentence(reading.WITHHELD_IDLE_UNKNOWN, rows[0]),
+                "sentence": reading_ledger.withheld_sentence(
+                    reading_wording.WITHHELD_IDLE_UNKNOWN, rows[0]
+                ),
             },
             rows[0]["reading_eligibility"],
         )

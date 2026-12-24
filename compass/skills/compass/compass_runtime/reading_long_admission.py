@@ -10,7 +10,16 @@ from dataclasses import asdict, dataclass, replace
 from typing import TYPE_CHECKING, Any, cast
 
 from . import annotations as annotation_store
-from . import events, live_monitor, observer, reading, reading_route, settings, supervise
+from . import (
+    events,
+    live_monitor,
+    observer,
+    reading_ledger,
+    reading_route,
+    reading_slot,
+    settings,
+    supervise,
+)
 from . import reading_long_context as context
 from . import reading_long_control as control
 from . import reading_long_jobs as jobs
@@ -112,7 +121,7 @@ def _capture(
     )
     if preview_owner.changed(payload, preview):
         raise _RefusedError("plan-changed")
-    if not reading.press_eligibility(
+    if not reading_ledger.press_eligibility(
         row, entry["revisions"], now=application.clock(), settle_sec=config.reading_settle_sec
     )["ok"]:
         raise _RefusedError("intent-ineligible")
@@ -254,7 +263,7 @@ def _register(
             if on_rejected is not None:
                 on_rejected(Started(bound, frozen, private), reason)
         finally:
-            reading.end_job(config, f"claude:{captured.row['sid']}", expected_job=active.job)
+            reading_slot.end_job(config, f"claude:{captured.row['sid']}", expected_job=active.job)
         return Admission(reason=reason, unresolved_job_id=active.job.id)
     return Admission(Started(bound, frozen, private))
 

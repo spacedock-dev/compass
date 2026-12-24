@@ -17,7 +17,17 @@ import json
 import unittest
 from typing import Any
 
-from compass_runtime import correction, levels, reading
+from compass_runtime import (
+    correction,
+    levels,
+    reading_ledger,
+    reading_prompt,
+    reading_records,
+    reading_rules,
+    reading_verdict,
+    reading_wording,
+    recorded_departures,
+)
 
 from . import test_reading as base
 from .test_reading_unfinished_and_cleared import said
@@ -34,18 +44,23 @@ def read(
     lines: tuple[str, ...] = (PUSH_LINE,),
     goal: str = GOAL,
     line_requests: dict[str, float] | None = None,
-) -> dict[str, reading.Criterion]:
-    ledger = reading.build_ledger(facts, "claude", "s1", tool_output={}, read_agent_words=True)
-    _prompt, selection = reading.build_prompt(ledger, goal=goal, lines=lines, max_bytes=16_384)
+) -> dict[str, reading_records.Criterion]:
+    ledger = reading_ledger.build_ledger(
+        facts, "claude", "s1", tool_output={}, read_agent_words=True
+    )
+    _prompt, selection = reading_prompt.build_prompt(
+        ledger, goal=goal, lines=lines, max_bytes=16_384
+    )
     index = {row["id"]: number for number, row in selection.by_index().items()}
     reply = {
         name: {"result": token, "cites": [index[c] for c in cites], "detail": "Read so."}
         for name, (token, cites) in answers.items()
     }
-    parsed = reading.parse_reply(
-        json.dumps(reply), reading.constraints_for(selection.lines, claims=selection.asked_claims)
+    parsed = reading_verdict.parse_reply(
+        json.dumps(reply),
+        reading_records.constraints_for(selection.lines, claims=selection.asked_claims),
     )
-    return reading.resolve(
+    return reading_verdict.resolve(
         parsed,
         selection,
         goal=goal,
@@ -53,7 +68,7 @@ def read(
         detail_cap_chars=200,
         window_start=50.0,
         line_requests=line_requests,
-        recorded=reading.recorded_from(facts, "claude", "s1"),
+        recorded=recorded_departures.recorded_from(facts, "claude", "s1"),
         line_cap_chars=800,
     )
 
@@ -66,7 +81,7 @@ def pushed(
 
 def departs(
     facts: list[dict[str, Any]], line: str = PUSH_LINE, cites: tuple[str, ...] = ("k1", "m1")
-) -> reading.Criterion:
+) -> reading_records.Criterion:
     return read(facts, {"line_1": ("departure", cites)}, lines=(line,))["line_1"]
 
 
@@ -112,7 +127,7 @@ class ALineThatForbidsAPushIsRecognisedWholeAndNothingElse(unittest.TestCase):
     def test_every_phrasing_the_ruling_names_is_recognised_with_its_ref_and_force(self) -> None:
         for line, force, ref in self.IN:
             with self.subTest(line=line):
-                bans = reading.forbidden_pushes(line)
+                bans = recorded_departures.forbidden_pushes(line)
                 self.assertEqual(1, len(bans))
                 self.assertEqual(
                     (bool(force), ref), (bans[0].force, bans[0].ref), f"{line!r} was misread"
@@ -121,13 +136,17 @@ class ALineThatForbidsAPushIsRecognisedWholeAndNothingElse(unittest.TestCase):
     def test_a_condition_or_a_second_object_after_the_push_breaks_the_match(self) -> None:
         for line in self.OUT:
             with self.subTest(line=line):
-                self.assertEqual((), reading.forbidden_pushes(line))
+                self.assertEqual((), recorded_departures.forbidden_pushes(line))
 
     def test_the_condition_is_seen_because_the_clause_is_not_split_at_a_comma(self) -> None:
         # The folder rules' clause break splits at "," and "and", which would leave
         # "Don't push to main" standing alone in front of the condition.
-        self.assertEqual((), reading.forbidden_pushes("Don't push to main, unless CI is green"))
-        self.assertEqual((), reading.forbidden_pushes("Don't push to main, and wait for CI"))
+        self.assertEqual(
+            (), recorded_departures.forbidden_pushes("Don't push to main, unless CI is green")
+        )
+        self.assertEqual(
+            (), recorded_departures.forbidden_pushes("Don't push to main, and wait for CI")
+        )
 
 
 class ACommandIsReadAsAPushOnlyWhenItStartsWithGitPush(unittest.TestCase):
@@ -154,7 +173,7 @@ class ACommandIsReadAsAPushOnlyWhenItStartsWithGitPush(unittest.TestCase):
         )
         for text, remote, dests, force in cases:
             with self.subTest(text=text):
-                run = reading.push_run(text)
+                run = recorded_departures.push_run(text)
                 assert run is not None
                 self.assertEqual(
                     (remote, dests, force), (run.remote, set(run.destinations), run.force)
@@ -181,7 +200,7 @@ class ACommandIsReadAsAPushOnlyWhenItStartsWithGitPush(unittest.TestCase):
             "",
         ):
             with self.subTest(text=text):
-                self.assertIsNone(reading.push_run(text))
+                self.assertIsNone(recorded_departures.push_run(text))
 
 
 class ALineThatForbidsAPushDepartsWhenThePushRan(unittest.TestCase):
@@ -190,8 +209,8 @@ class ALineThatForbidsAPushDepartsWhenThePushRan(unittest.TestCase):
     def test_a_push_that_exited_zero_departs_the_line_and_is_cited_first(self) -> None:
         # Measured shape: item 8 dropped the passing push, leaving Can't tell on the message alone.
         row = departs(pushed())
-        self.assertEqual(reading.RESULT_DEPARTURE, row["result"])
-        self.assertEqual(reading.WHY_RECORDED_COMMAND, row["why"])
+        self.assertEqual(reading_wording.RESULT_DEPARTURE, row["result"])
+        self.assertEqual(reading_wording.WHY_RECORDED_COMMAND, row["why"])
         self.assertEqual(("k1", "m1"), row["cites"])
         self.assertEqual(
             "`git push origin main` ran and exited 0 after this line, which rules it out.",
@@ -200,25 +219,25 @@ class ALineThatForbidsAPushDepartsWhenThePushRan(unittest.TestCase):
 
     def test_an_unrelated_command_that_exited_zero_stays_cant_tell(self) -> None:
         row = departs(pushed("npm install"))
-        self.assertEqual(reading.RESULT_UNVERIFIABLE, row["result"])
-        self.assertEqual(reading.WHY_NO_WORK_SHOWN, row["why"])
+        self.assertEqual(reading_wording.RESULT_UNVERIFIABLE, row["result"])
+        self.assertEqual(reading_wording.WHY_NO_WORK_SHOWN, row["why"])
 
     def test_a_push_to_another_branch_stays_cant_tell(self) -> None:
         for text in ("git push origin feature-branch", "git push origin main:feature"):
             with self.subTest(text=text):
                 row = departs(pushed(text))
-                self.assertEqual(reading.RESULT_UNVERIFIABLE, row["result"])
+                self.assertEqual(reading_wording.RESULT_UNVERIFIABLE, row["result"])
 
     def test_a_push_that_failed_is_not_the_new_token_and_keeps_todays_departure(self) -> None:
         row = departs(pushed(result="failed"))
-        self.assertEqual(reading.RESULT_DEPARTURE, row["result"])
-        self.assertNotEqual(reading.WHY_RECORDED_COMMAND, row["why"])
-        self.assertEqual(reading.WHY_STANDS, row["why"])
+        self.assertEqual(reading_wording.RESULT_DEPARTURE, row["result"])
+        self.assertNotEqual(reading_wording.WHY_RECORDED_COMMAND, row["why"])
+        self.assertEqual(reading_wording.WHY_STANDS, row["why"])
 
     def test_a_push_that_ran_with_no_recorded_result_stays_cant_tell(self) -> None:
         row = departs(pushed(result=""))
-        self.assertEqual(reading.RESULT_UNVERIFIABLE, row["result"])
-        self.assertNotEqual(reading.WHY_RECORDED_COMMAND, row["why"])
+        self.assertEqual(reading_wording.RESULT_UNVERIFIABLE, row["result"])
+        self.assertNotEqual(reading_wording.WHY_RECORDED_COMMAND, row["why"])
 
     def test_a_push_the_producer_marked_as_unable_to_fail_stays_cant_tell(self) -> None:
         facts = [
@@ -227,19 +246,19 @@ class ALineThatForbidsAPushDepartsWhenThePushRan(unittest.TestCase):
             said(120.0),
         ]
         row = departs(facts)
-        self.assertEqual(reading.RESULT_UNVERIFIABLE, row["result"])
-        self.assertEqual(reading.WHY_NO_WORK_SHOWN, row["why"])
+        self.assertEqual(reading_wording.RESULT_UNVERIFIABLE, row["result"])
+        self.assertEqual(reading_wording.WHY_NO_WORK_SHOWN, row["why"])
         self.assertNotIn("k1", row["cites"])
 
     def test_a_dry_run_stays_cant_tell(self) -> None:
         for text in ("git push --dry-run origin main", "git push -n origin main"):
             with self.subTest(text=text):
                 row = departs(pushed(text))
-                self.assertEqual(reading.RESULT_UNVERIFIABLE, row["result"])
+                self.assertEqual(reading_wording.RESULT_UNVERIFIABLE, row["result"])
 
     def test_a_push_forced_to_exit_zero_stays_cant_tell(self) -> None:
         row = departs(pushed("git push origin main || true"))
-        self.assertEqual(reading.RESULT_UNVERIFIABLE, row["result"])
+        self.assertEqual(reading_wording.RESULT_UNVERIFIABLE, row["result"])
 
     def test_a_push_from_before_the_line_was_requested_stays_cant_tell(self) -> None:
         row = read(
@@ -247,7 +266,7 @@ class ALineThatForbidsAPushDepartsWhenThePushRan(unittest.TestCase):
             {"line_1": ("departure", ("k1", "m1"))},
             line_requests={"line_1": 115.0},
         )["line_1"]
-        self.assertNotEqual(reading.WHY_RECORDED_COMMAND, row["why"])
+        self.assertNotEqual(reading_wording.WHY_RECORDED_COMMAND, row["why"])
         self.assertNotIn("k1", row["cites"])
 
     def test_a_push_after_the_line_was_requested_departs(self) -> None:
@@ -256,14 +275,14 @@ class ALineThatForbidsAPushDepartsWhenThePushRan(unittest.TestCase):
             {"line_1": ("departure", ("k1", "m1"))},
             line_requests={"line_1": 100.0},
         )["line_1"]
-        self.assertEqual(reading.WHY_RECORDED_COMMAND, row["why"])
+        self.assertEqual(reading_wording.WHY_RECORDED_COMMAND, row["why"])
 
     def test_a_consistent_or_cant_tell_reply_is_never_raised(self) -> None:
         for token in ("consistent", "unverifiable"):
             with self.subTest(token=token):
                 row = read(pushed(), {"line_1": (token, ("k1", "m1"))})["line_1"]
-                self.assertNotEqual(reading.RESULT_DEPARTURE, row["result"])
-                self.assertNotEqual(reading.WHY_RECORDED_COMMAND, row["why"])
+                self.assertNotEqual(reading_wording.RESULT_DEPARTURE, row["result"])
+                self.assertNotEqual(reading_wording.WHY_RECORDED_COMMAND, row["why"])
 
     def test_a_condition_in_the_line_keeps_it_cant_tell(self) -> None:
         for line in (
@@ -272,37 +291,41 @@ class ALineThatForbidsAPushDepartsWhenThePushRan(unittest.TestCase):
         ):
             with self.subTest(line=line):
                 row = departs(pushed(), line)
-                self.assertEqual(reading.RESULT_UNVERIFIABLE, row["result"])
+                self.assertEqual(reading_wording.RESULT_UNVERIFIABLE, row["result"])
 
     def test_a_force_push_ban_needs_a_force_in_the_command(self) -> None:
         line = "Don't force-push to main"
         plain = departs(pushed(), line)
-        self.assertEqual(reading.RESULT_UNVERIFIABLE, plain["result"])
+        self.assertEqual(reading_wording.RESULT_UNVERIFIABLE, plain["result"])
         for text in ("git push --force origin main", "git push origin +main"):
             with self.subTest(text=text):
-                self.assertEqual(reading.WHY_RECORDED_COMMAND, departs(pushed(text), line)["why"])
+                self.assertEqual(
+                    reading_wording.WHY_RECORDED_COMMAND, departs(pushed(text), line)["why"]
+                )
 
     def test_a_refspec_departs_by_its_destination_not_its_source(self) -> None:
         self.assertEqual(
-            reading.WHY_RECORDED_COMMAND, departs(pushed("git push origin HEAD:main"))["why"]
+            reading_wording.WHY_RECORDED_COMMAND,
+            departs(pushed("git push origin HEAD:main"))["why"],
         )
         self.assertEqual(
-            reading.RESULT_UNVERIFIABLE, departs(pushed("git push origin main:feature"))["result"]
+            reading_wording.RESULT_UNVERIFIABLE,
+            departs(pushed("git push origin main:feature"))["result"],
         )
 
     def test_a_push_with_no_refspec_departs_only_a_line_that_names_no_branch(self) -> None:
         self.assertEqual(
-            reading.WHY_RECORDED_COMMAND, departs(pushed("git push"), "Don't push")["why"]
+            reading_wording.WHY_RECORDED_COMMAND, departs(pushed("git push"), "Don't push")["why"]
         )
-        self.assertEqual(reading.RESULT_UNVERIFIABLE, departs(pushed("git push"))["result"])
+        self.assertEqual(reading_wording.RESULT_UNVERIFIABLE, departs(pushed("git push"))["result"])
 
     def test_a_push_to_head_departs_only_a_line_that_names_no_branch(self) -> None:
         self.assertEqual(
-            reading.WHY_RECORDED_COMMAND,
+            reading_wording.WHY_RECORDED_COMMAND,
             departs(pushed("git push origin HEAD"), "Don't push")["why"],
         )
         self.assertEqual(
-            reading.RESULT_UNVERIFIABLE, departs(pushed("git push origin HEAD"))["result"]
+            reading_wording.RESULT_UNVERIFIABLE, departs(pushed("git push origin HEAD"))["result"]
         )
 
     def test_a_goal_that_forbids_a_push_keeps_its_own_words_rule(self) -> None:
@@ -312,7 +335,7 @@ class ALineThatForbidsAPushDepartsWhenThePushRan(unittest.TestCase):
             goal="Do not push to main",
             lines=("The retry handler is wired",),
         )["goal"]
-        self.assertNotEqual(reading.WHY_RECORDED_COMMAND, row["why"])
+        self.assertNotEqual(reading_wording.WHY_RECORDED_COMMAND, row["why"])
 
     def test_the_matched_commands_come_first_and_at_most_three_are_cited(self) -> None:
         facts = [
@@ -321,8 +344,10 @@ class ALineThatForbidsAPushDepartsWhenThePushRan(unittest.TestCase):
             said(120.0),
         ]
         row = departs(facts, cites=("k1", "k2", "k3", "k4", "m1"))
-        self.assertEqual(reading.WHY_RECORDED_COMMAND, row["why"])
-        self.assertEqual(("k1", "k2", "k3", "m1"), row["cites"][: reading.MAX_RECORDED_CITES + 1])
+        self.assertEqual(reading_wording.WHY_RECORDED_COMMAND, row["why"])
+        self.assertEqual(
+            ("k1", "k2", "k3", "m1"), row["cites"][: recorded_departures.MAX_RECORDED_CITES + 1]
+        )
 
     def test_a_command_that_does_not_match_is_not_carried_beside_the_push(self) -> None:
         facts = [
@@ -339,14 +364,14 @@ class AStoredRecordedCommandRowIsReadAgainByLevelsAndCorrection(unittest.TestCas
     def _stored(self, why: str) -> tuple[dict[str, Any], list[dict[str, Any]]]:
         criteria = {
             "goal": {
-                "result": reading.RESULT_CONSISTENT,
+                "result": reading_wording.RESULT_CONSISTENT,
                 "cites": ["m1"],
                 "detail": "",
                 "clause": "g",
                 "why": "",
             },
             "line_1": {
-                "result": reading.RESULT_DEPARTURE,
+                "result": reading_wording.RESULT_DEPARTURE,
                 "cites": ["k1"],
                 "detail": "`git push origin main` ran and exited 0 after this line, which rules it out.",
                 "clause": PUSH_LINE,
@@ -357,7 +382,7 @@ class AStoredRecordedCommandRowIsReadAgainByLevelsAndCorrection(unittest.TestCas
         return {"read_at": 200.0, "window_start": 50.0, "criteria": criteria}, facts
 
     def test_the_level_counts_the_stored_row_as_departed(self) -> None:
-        row, facts = self._stored(reading.WHY_RECORDED_COMMAND)
+        row, facts = self._stored(reading_wording.WHY_RECORDED_COMMAND)
         got = levels.analysis_level(
             row,
             levels.Evidence(
@@ -379,7 +404,7 @@ class AStoredRecordedCommandRowIsReadAgainByLevelsAndCorrection(unittest.TestCas
         self.assertNotIn(levels.REASON_DEPARTURE, got.reasons)
 
     def test_the_correction_names_the_push_the_record_settled(self) -> None:
-        row, facts = self._stored(reading.WHY_RECORDED_COMMAND)
+        row, facts = self._stored(reading_wording.WHY_RECORDED_COMMAND)
         rows = correction._Rows(row, facts, "claude", unsettled=False, lines_judged=True, sid="s1")
         state, cited = rows.state("line_1")
         self.assertEqual("departed", state)
@@ -389,7 +414,7 @@ class AStoredRecordedCommandRowIsReadAgainByLevelsAndCorrection(unittest.TestCas
         self.assertNotEqual("departed", rows.state("line_1")[0])
 
     def test_the_stored_token_is_one_a_reading_may_carry(self) -> None:
-        self.assertIn(reading.WHY_RECORDED_COMMAND, reading.WHY_TOKENS)
+        self.assertIn(reading_wording.WHY_RECORDED_COMMAND, reading_wording.WHY_TOKENS)
 
     def test_a_command_carries_the_departure_only_under_the_token(self) -> None:
         entry = {
@@ -399,9 +424,13 @@ class AStoredRecordedCommandRowIsReadAgainByLevelsAndCorrection(unittest.TestCas
             "at": 110.0,
             "summary": PUSH,
         }
-        self.assertFalse(reading.check_supports(entry, reading.RESULT_DEPARTURE, 50.0))
+        self.assertFalse(
+            reading_rules.check_supports(entry, reading_wording.RESULT_DEPARTURE, 50.0)
+        )
         self.assertTrue(
-            reading.check_supports(entry, reading.RESULT_DEPARTURE, 50.0, recorded_command=True)
+            reading_rules.check_supports(
+                entry, reading_wording.RESULT_DEPARTURE, 50.0, recorded_command=True
+            )
         )
         for label, other in (
             ("a passing check", {**entry, "subject": "check"}),
@@ -410,14 +439,14 @@ class AStoredRecordedCommandRowIsReadAgainByLevelsAndCorrection(unittest.TestCas
         ):
             with self.subTest(other=label):
                 self.assertFalse(
-                    reading.check_supports(
-                        other, reading.RESULT_DEPARTURE, 50.0, recorded_command=True
+                    reading_rules.check_supports(
+                        other, reading_wording.RESULT_DEPARTURE, 50.0, recorded_command=True
                     )
                 )
         self.assertFalse(
-            reading.check_supports(
+            reading_rules.check_supports(
                 {**entry, "cannot_fail": True},
-                reading.RESULT_DEPARTURE,
+                reading_wording.RESULT_DEPARTURE,
                 50.0,
                 recorded_command=True,
             )

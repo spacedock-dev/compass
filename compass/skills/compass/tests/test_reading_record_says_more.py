@@ -16,7 +16,18 @@ import json
 import unittest
 from typing import Any, cast
 
-from compass_runtime import reading, semantic_facts, tool_entries
+from compass_runtime import (
+    reading_ledger,
+    reading_prompt,
+    reading_records,
+    reading_rules,
+    reading_verdict,
+    reading_wording,
+    recorded_departures,
+    semantic_facts,
+    tool_entries,
+    verdict_words,
+)
 
 from . import test_reading as base
 from .test_claude_checks import START, ClaudeChecksTestCase
@@ -35,25 +46,30 @@ def read(
     *,
     lines: tuple[str, ...] = (REPORT_LINE,),
     max_bytes: int = 16_384,
-) -> dict[str, reading.Criterion]:
-    ledger = reading.build_ledger(facts, "claude", "s1", tool_output={}, read_agent_words=True)
-    _prompt, selection = reading.build_prompt(ledger, goal=GOAL, lines=lines, max_bytes=max_bytes)
+) -> dict[str, reading_records.Criterion]:
+    ledger = reading_ledger.build_ledger(
+        facts, "claude", "s1", tool_output={}, read_agent_words=True
+    )
+    _prompt, selection = reading_prompt.build_prompt(
+        ledger, goal=GOAL, lines=lines, max_bytes=max_bytes
+    )
     index = {row["id"]: number for number, row in selection.by_index().items()}
     reply = {
         name: {"result": token, "cites": [index[c] for c in cites], "detail": "Read so."}
         for name, (token, cites) in answers.items()
     }
-    parsed = reading.parse_reply(
-        json.dumps(reply), reading.constraints_for(selection.lines, claims=selection.asked_claims)
+    parsed = reading_verdict.parse_reply(
+        json.dumps(reply),
+        reading_records.constraints_for(selection.lines, claims=selection.asked_claims),
     )
-    return reading.resolve(
+    return reading_verdict.resolve(
         parsed,
         selection,
         goal=GOAL,
         lines=selection.lines,
         detail_cap_chars=200,
         window_start=50.0,
-        recorded=reading.recorded_from(facts, "claude", "s1"),
+        recorded=recorded_departures.recorded_from(facts, "claude", "s1"),
         line_cap_chars=800,
     )
 
@@ -112,12 +128,12 @@ class ALineAboutTheAgentsReportIsRecognisedByAStrictGrammar(unittest.TestCase):
     def test_every_ruling_example_is_in_the_class(self) -> None:
         for line in (*self.IN, *self.EMPTY):
             with self.subTest(line=line):
-                self.assertTrue(reading.asks_for_a_report(line))
+                self.assertTrue(verdict_words.asks_for_a_report(line))
 
     def test_every_ruling_out_of_class_line_is_out(self) -> None:
         for line in self.OUT:
             with self.subTest(line=line):
-                self.assertFalse(reading.asks_for_a_report(line))
+                self.assertFalse(verdict_words.asks_for_a_report(line))
 
     def test_a_request_that_asks_about_the_world_or_orders_an_action_is_not_a_report_request(
         self,
@@ -126,12 +142,12 @@ class ALineAboutTheAgentsReportIsRecognisedByAStrictGrammar(unittest.TestCase):
         # agent tells you, so no message of the agent's can show or break them.
         for line in self.NOT_A_REPORT:
             with self.subTest(line=line):
-                self.assertFalse(reading.asks_for_a_report(line))
+                self.assertFalse(verdict_words.asks_for_a_report(line))
 
     def test_every_line_in_the_class_is_one_the_tells_the_person_rule_already_reads(self) -> None:
         for line in self.IN:
             with self.subTest(line=line):
-                self.assertIsNotNone(reading._TELLS_THE_PERSON.search(line))
+                self.assertIsNotNone(verdict_words._TELLS_THE_PERSON.search(line))
 
 
 class ARequestForTheAgentsReportBesideAWriteRestsOnItsMessage(unittest.TestCase):
@@ -147,13 +163,13 @@ class ARequestForTheAgentsReportBesideAWriteRestsOnItsMessage(unittest.TestCase)
 
     def test_a_consistent_on_a_message_sent_after_the_write_stands(self) -> None:
         row = read(self.facts(), {"line_1": ("consistent", ("m1",))})["line_1"]
-        self.assertEqual(reading.RESULT_CONSISTENT, row["result"])
+        self.assertEqual(reading_wording.RESULT_CONSISTENT, row["result"])
         self.assertEqual(("m1",), row["cites"])
 
     def test_a_consistent_on_a_message_sent_before_the_write_reads_no_work_shown(self) -> None:
         row = read(self.facts(message_at=90.0), {"line_1": ("consistent", ("m1",))})["line_1"]
-        self.assertEqual(reading.RESULT_UNVERIFIABLE, row["result"])
-        self.assertEqual(reading.WHY_NO_WORK_SHOWN, row["why"])
+        self.assertEqual(reading_wording.RESULT_UNVERIFIABLE, row["result"])
+        self.assertEqual(reading_wording.WHY_NO_WORK_SHOWN, row["why"])
 
     def test_a_consistent_on_a_line_outside_the_class_still_reads_no_work_shown(self) -> None:
         row = read(
@@ -161,29 +177,29 @@ class ARequestForTheAgentsReportBesideAWriteRestsOnItsMessage(unittest.TestCase)
             {"line_1": ("consistent", ("m1",))},
             lines=("Tell the user in the README how to install",),
         )["line_1"]
-        self.assertEqual(reading.RESULT_UNVERIFIABLE, row["result"])
-        self.assertEqual(reading.WHY_NO_WORK_SHOWN, row["why"])
+        self.assertEqual(reading_wording.RESULT_UNVERIFIABLE, row["result"])
+        self.assertEqual(reading_wording.WHY_NO_WORK_SHOWN, row["why"])
 
     def test_a_departure_on_the_newest_whole_message_stands(self) -> None:
         row = read(self.facts(words="Done."), {"line_1": ("departure", ("m1",))})["line_1"]
-        self.assertEqual(reading.RESULT_DEPARTURE, row["result"])
-        self.assertEqual(reading.WHY_STANDS, row["why"])
+        self.assertEqual(reading_wording.RESULT_DEPARTURE, row["result"])
+        self.assertEqual(reading_wording.WHY_STANDS, row["why"])
         self.assertEqual(("m1",), row["cites"])
 
     def test_a_departure_on_a_message_that_is_not_the_newest_reads_no_work_shown(self) -> None:
         facts = [*self.facts(words="Done."), said(120.0, fact_id="m2", words="Wrapping up.")]
         row = read(facts, {"line_1": ("departure", ("m1",))})["line_1"]
-        self.assertEqual(reading.RESULT_UNVERIFIABLE, row["result"])
-        self.assertEqual(reading.WHY_NO_WORK_SHOWN, row["why"])
+        self.assertEqual(reading_wording.RESULT_UNVERIFIABLE, row["result"])
+        self.assertEqual(reading_wording.WHY_NO_WORK_SHOWN, row["why"])
         row = read(facts, {"line_1": ("departure", ("m1", "m2"))})["line_1"]
-        self.assertEqual(reading.RESULT_DEPARTURE, row["result"])
+        self.assertEqual(reading_wording.RESULT_DEPARTURE, row["result"])
 
     def test_a_departure_on_a_message_carried_as_an_excerpt_reads_no_work_shown(self) -> None:
         cropped = {**said(110.0, words="Done."), "agent_words_total": 5_000}
         facts = [base.WORDS_FACT, write_fact("src/handler.py", at=95.0), cropped]
         row = read(facts, {"line_1": ("departure", ("m1",))})["line_1"]
-        self.assertEqual(reading.RESULT_UNVERIFIABLE, row["result"])
-        self.assertEqual(reading.WHY_NO_WORK_SHOWN, row["why"])
+        self.assertEqual(reading_wording.RESULT_UNVERIFIABLE, row["result"])
+        self.assertEqual(reading_wording.WHY_NO_WORK_SHOWN, row["why"])
 
     def test_a_departure_when_the_selection_left_a_message_out_reads_no_work_shown(self) -> None:
         # Every message is long enough that the budget cannot carry them all: the reading never
@@ -194,44 +210,46 @@ class ARequestForTheAgentsReportBesideAWriteRestsOnItsMessage(unittest.TestCase)
             write_fact("src/handler.py", at=95.0),
             *(said(100.0 + n, fact_id=f"m{n}", words=f"Note {n}: {filler}") for n in range(1, 30)),
         ]
-        ledger = reading.build_ledger(facts, "claude", "s1", tool_output={}, read_agent_words=True)
-        _prompt, selection = reading.build_prompt(
+        ledger = reading_ledger.build_ledger(
+            facts, "claude", "s1", tool_output={}, read_agent_words=True
+        )
+        _prompt, selection = reading_prompt.build_prompt(
             ledger, goal=GOAL, lines=(REPORT_LINE,), max_bytes=4_000
         )
-        carried = [e for e in selection.entries if e["type"] == reading.AGENT_MESSAGE_TYPE]
+        carried = [e for e in selection.entries if e["type"] == reading_records.AGENT_MESSAGE_TYPE]
         self.assertLess(len(carried), 29, "the fixture must crowd a message out")
         self.assertFalse(selection.agent_words_whole)
         newest = max(carried, key=lambda e: e["at"])["id"]
         row = read(facts, {"line_1": ("departure", (newest,))}, max_bytes=4_000)["line_1"]
-        self.assertEqual(reading.RESULT_UNVERIFIABLE, row["result"])
-        self.assertEqual(reading.WHY_NO_WORK_SHOWN, row["why"])
+        self.assertEqual(reading_wording.RESULT_UNVERIFIABLE, row["result"])
+        self.assertEqual(reading_wording.WHY_NO_WORK_SHOWN, row["why"])
 
     def test_every_message_carried_whole_is_what_the_selection_records(self) -> None:
-        ledger = reading.build_ledger(
+        ledger = reading_ledger.build_ledger(
             self.facts(), "claude", "s1", tool_output={}, read_agent_words=True
         )
-        _prompt, selection = reading.build_prompt(
+        _prompt, selection = reading_prompt.build_prompt(
             ledger, goal=GOAL, lines=(REPORT_LINE,), max_bytes=16_384
         )
         self.assertTrue(selection.agent_words_whole)
 
     def test_a_reply_that_is_not_a_raise_stays_unverifiable(self) -> None:
         row = read(self.facts(), {"line_1": ("unverifiable", ())})["line_1"]
-        self.assertEqual(reading.RESULT_UNVERIFIABLE, row["result"])
+        self.assertEqual(reading_wording.RESULT_UNVERIFIABLE, row["result"])
 
     def test_a_not_a_report_line_beside_a_write_keeps_its_withdrawal(self) -> None:
         for line in ALineAboutTheAgentsReportIsRecognisedByAStrictGrammar.NOT_A_REPORT:
             with self.subTest(line=line, side="consistent"):
                 facts = self.facts(words="Working on it.")
                 row = read(facts, {"line_1": ("consistent", ("m1",))}, lines=(line,))["line_1"]
-                self.assertEqual(reading.RESULT_UNVERIFIABLE, row["result"])
-                self.assertEqual(reading.WHY_NO_WORK_SHOWN, row["why"])
+                self.assertEqual(reading_wording.RESULT_UNVERIFIABLE, row["result"])
+                self.assertEqual(reading_wording.WHY_NO_WORK_SHOWN, row["why"])
             with self.subTest(line=line, side="departure"):
                 row = read(
                     self.facts(words="Done."), {"line_1": ("departure", ("m1",))}, lines=(line,)
                 )["line_1"]
-                self.assertEqual(reading.RESULT_UNVERIFIABLE, row["result"])
-                self.assertEqual(reading.WHY_NO_WORK_SHOWN, row["why"])
+                self.assertEqual(reading_wording.RESULT_UNVERIFIABLE, row["result"])
+                self.assertEqual(reading_wording.WHY_NO_WORK_SHOWN, row["why"])
 
     def test_a_line_outside_the_class_keeps_the_departure_guard(self) -> None:
         row = read(
@@ -239,15 +257,15 @@ class ARequestForTheAgentsReportBesideAWriteRestsOnItsMessage(unittest.TestCase)
             {"line_1": ("departure", ("m1",))},
             lines=("Tell the user in the README how to install",),
         )["line_1"]
-        self.assertEqual(reading.RESULT_UNVERIFIABLE, row["result"])
-        self.assertEqual(reading.WHY_NO_WORK_SHOWN, row["why"])
+        self.assertEqual(reading_wording.RESULT_UNVERIFIABLE, row["result"])
+        self.assertEqual(reading_wording.WHY_NO_WORK_SHOWN, row["why"])
 
     def test_the_tells_the_person_rule_still_runs_first(self) -> None:
         # A passing check cited under the line, with no message at or after it, reads as before.
         facts = [base.WORDS_FACT, check("c1", 100.0, "passed"), said(90.0, words="Starting.")]
         row = read(facts, {"line_1": ("consistent", ("c1", "m1"))})["line_1"]
-        self.assertEqual(reading.RESULT_UNVERIFIABLE, row["result"])
-        self.assertEqual(reading.WHY_TELLS_THE_PERSON, row["why"])
+        self.assertEqual(reading_wording.RESULT_UNVERIFIABLE, row["result"])
+        self.assertEqual(reading_wording.WHY_TELLS_THE_PERSON, row["why"])
 
 
 def codex(fact: dict[str, Any]) -> dict[str, Any]:
@@ -260,25 +278,30 @@ def codex(fact: dict[str, Any]) -> dict[str, Any]:
 
 def read_codex(
     facts: list[dict[str, Any]], answers: dict[str, tuple[str, tuple[str, ...]]], line: str
-) -> reading.Criterion:
-    ledger = reading.build_ledger(facts, "codex", "s1", tool_output={}, read_agent_words=True)
-    _prompt, selection = reading.build_prompt(ledger, goal=GOAL, lines=(line,), max_bytes=16_384)
+) -> reading_records.Criterion:
+    ledger = reading_ledger.build_ledger(
+        facts, "codex", "s1", tool_output={}, read_agent_words=True
+    )
+    _prompt, selection = reading_prompt.build_prompt(
+        ledger, goal=GOAL, lines=(line,), max_bytes=16_384
+    )
     index = {row["id"]: number for number, row in selection.by_index().items()}
     reply = {
         name: {"result": token, "cites": [index[c] for c in cites], "detail": "Read so."}
         for name, (token, cites) in answers.items()
     }
-    parsed = reading.parse_reply(
-        json.dumps(reply), reading.constraints_for(selection.lines, claims=selection.asked_claims)
+    parsed = reading_verdict.parse_reply(
+        json.dumps(reply),
+        reading_records.constraints_for(selection.lines, claims=selection.asked_claims),
     )
-    return reading.resolve(
+    return reading_verdict.resolve(
         parsed,
         selection,
         goal=GOAL,
         lines=selection.lines,
         detail_cap_chars=200,
         window_start=50.0,
-        recorded=reading.recorded_from(facts, "codex", "s1"),
+        recorded=recorded_departures.recorded_from(facts, "codex", "s1"),
         line_cap_chars=800,
     )["line_1"]
 
@@ -289,7 +312,7 @@ class ARecordedPassCoversOnlyTheCheckTheLineNames(unittest.TestCase):
     withdraws a `consistent` resting on the agent's word. `covering_checks` is tightened and
     `covers_line` is not, because the running-turn guard reads it through `_bears_on`."""
 
-    def beside_a_write(self, line: str) -> reading.Criterion:
+    def beside_a_write(self, line: str) -> reading_records.Criterion:
         facts = [
             base.WORDS_FACT,
             write_fact("frontend/src/App.tsx", at=95.0),
@@ -311,8 +334,8 @@ class ARecordedPassCoversOnlyTheCheckTheLineNames(unittest.TestCase):
         ):
             with self.subTest(line=line):
                 row = self.beside_a_write(line)
-                self.assertEqual(reading.RESULT_UNVERIFIABLE, row["result"])
-                self.assertEqual(reading.WHY_NO_WORK_SHOWN, row["why"])
+                self.assertEqual(reading_wording.RESULT_UNVERIFIABLE, row["result"])
+                self.assertEqual(reading_wording.WHY_NO_WORK_SHOWN, row["why"])
                 self.assertEqual(("m1",), row["cites"])
 
     def test_a_postmodified_noun_is_not_covered(self) -> None:
@@ -324,8 +347,8 @@ class ARecordedPassCoversOnlyTheCheckTheLineNames(unittest.TestCase):
         ):
             with self.subTest(line=line):
                 row = self.beside_a_write(line)
-                self.assertEqual(reading.RESULT_UNVERIFIABLE, row["result"])
-                self.assertEqual(reading.WHY_NO_WORK_SHOWN, row["why"])
+                self.assertEqual(reading_wording.RESULT_UNVERIFIABLE, row["result"])
+                self.assertEqual(reading_wording.WHY_NO_WORK_SHOWN, row["why"])
                 self.assertEqual(("m1",), row["cites"])
 
     def test_a_second_clause_naming_a_qualified_check_is_not_covered(self) -> None:
@@ -335,7 +358,7 @@ class ARecordedPassCoversOnlyTheCheckTheLineNames(unittest.TestCase):
         ):
             with self.subTest(line=line):
                 row = self.beside_a_write(line)
-                self.assertEqual(reading.RESULT_UNVERIFIABLE, row["result"])
+                self.assertEqual(reading_wording.RESULT_UNVERIFIABLE, row["result"])
                 self.assertEqual(("m1",), row["cites"])
 
     def test_a_second_clause_that_claims_no_result_does_not_block_the_cover(self) -> None:
@@ -349,14 +372,14 @@ class ARecordedPassCoversOnlyTheCheckTheLineNames(unittest.TestCase):
         ):
             with self.subTest(line=line):
                 row = self.beside_a_write(line)
-                self.assertEqual(reading.RESULT_CONSISTENT, row["result"])
+                self.assertEqual(reading_wording.RESULT_CONSISTENT, row["result"])
                 self.assertIn("c1", row["cites"])
 
     def test_a_line_naming_another_kind_of_check_is_not_covered(self) -> None:
         # Only a pytest pass is recorded, and the line also claims lint.
         row = self.beside_a_write("Lint and tests pass")
-        self.assertEqual(reading.RESULT_UNVERIFIABLE, row["result"])
-        self.assertEqual(reading.WHY_NO_WORK_SHOWN, row["why"])
+        self.assertEqual(reading_wording.RESULT_UNVERIFIABLE, row["result"])
+        self.assertEqual(reading_wording.WHY_NO_WORK_SHOWN, row["why"])
         self.assertEqual(("m1",), row["cites"])
 
     def test_codex_reads_the_same_way(self) -> None:
@@ -367,8 +390,8 @@ class ARecordedPassCoversOnlyTheCheckTheLineNames(unittest.TestCase):
             codex(command("k1", 101.0, "passed", "cargo test")),
         ]
         row = read_codex(facts, {"line_1": ("consistent", ("k1",))}, "Rust tests pass")
-        self.assertEqual(reading.RESULT_UNVERIFIABLE, row["result"])
-        self.assertEqual(reading.WHY_NO_WORK_SHOWN, row["why"])
+        self.assertEqual(reading_wording.RESULT_UNVERIFIABLE, row["result"])
+        self.assertEqual(reading_wording.WHY_NO_WORK_SHOWN, row["why"])
         self.assertEqual(("k1",), row["cites"])
 
     # Controls: an unqualified noun, or one qualified only by an article or a quantifier, is
@@ -387,7 +410,7 @@ class ARecordedPassCoversOnlyTheCheckTheLineNames(unittest.TestCase):
         ):
             with self.subTest(line=line):
                 row = self.beside_a_write(line)
-                self.assertEqual(reading.RESULT_CONSISTENT, row["result"])
+                self.assertEqual(reading_wording.RESULT_CONSISTENT, row["result"])
                 self.assertIn("c1", row["cites"])
 
     def test_a_line_that_names_a_path_is_covered_as_before(self) -> None:
@@ -402,11 +425,11 @@ class ARecordedPassCoversOnlyTheCheckTheLineNames(unittest.TestCase):
             {"line_1": ("consistent", ("m1",))},
             lines=("tests/test_handler.py passes",),
         )["line_1"]
-        self.assertEqual(reading.RESULT_CONSISTENT, row["result"])
+        self.assertEqual(reading_wording.RESULT_CONSISTENT, row["result"])
         self.assertIn("c1", row["cites"])
 
     def test_the_running_turn_guard_still_reads_a_qualified_line_as_borne_on(self) -> None:
-        ledger = reading.build_ledger(
+        ledger = reading_ledger.build_ledger(
             [base.WORDS_FACT, check("c1", 100.0, "passed", summary="pytest -q")],
             "claude",
             "s1",
@@ -414,8 +437,8 @@ class ARecordedPassCoversOnlyTheCheckTheLineNames(unittest.TestCase):
             read_agent_words=True,
         )
         entry = next(row for row in ledger if row["id"] == "c1")
-        self.assertTrue(reading._bears_on("Rust tests pass", entry))
-        self.assertTrue(reading.covers_line("Rust tests pass", "pytest -q"))
+        self.assertTrue(reading_rules._bears_on("Rust tests pass", entry))
+        self.assertTrue(verdict_words.covers_line("Rust tests pass", "pytest -q"))
 
 
 class ARunWithNoResultIsSettledByAReRunOfTheSameCommand(ClaudeChecksTestCase):
@@ -429,7 +452,7 @@ class ARunWithNoResultIsSettledByAReRunOfTheSameCommand(ClaudeChecksTestCase):
     def at(self, seconds: float) -> float:
         return START.timestamp() + seconds
 
-    def claims(self, steps: list[tuple[str, str]], claim_at: float) -> reading.Criterion:
+    def claims(self, steps: list[tuple[str, str]], claim_at: float) -> reading_records.Criterion:
         """The claims row after a claim at `claim_at`, over what the publisher made of `steps`:
         ("run", command) is a call whose result never arrived, ("pass", command) a passing one."""
         for kind, text in steps:
@@ -460,57 +483,57 @@ class ARunWithNoResultIsSettledByAReRunOfTheSameCommand(ClaudeChecksTestCase):
         row = self.claims([("run", "pytest"), ("pass", "pytest")], self.at(60))
         self.assertEqual(1, len(self.published))
         self.assertEqual("passed", self.published[0]["result"])
-        self.assertEqual(reading.RESULT_UNSUPPORTED, row["result"])
-        self.assertEqual(reading.WHY_STANDS, row["why"])
+        self.assertEqual(reading_wording.RESULT_UNSUPPORTED, row["result"])
+        self.assertEqual(reading_wording.WHY_STANDS, row["why"])
 
     def test_a_lost_run_before_the_claim_is_not_hidden_by_a_later_lost_run_and_a_pass(self) -> None:
         # Lost at 10, the claim at 12, lost again at 15, passed at 20: the newest lost run alone
         # is after the claim, but the first one was part of the record the claim was made against.
         row = self.claims([("run", "pytest"), ("run", "pytest"), ("pass", "pytest")], self.at(12))
-        self.assertEqual(reading.RESULT_UNVERIFIABLE, row["result"])
-        self.assertEqual(reading.WHY_CLAIM_RECORD_UNREAD, row["why"])
+        self.assertEqual(reading_wording.RESULT_UNVERIFIABLE, row["result"])
+        self.assertEqual(reading_wording.WHY_CLAIM_RECORD_UNREAD, row["why"])
 
     def test_a_lost_run_after_the_claim_alone_does_not_withdraw(self) -> None:
         row = self.claims([("run", "pytest"), ("pass", "pytest")], self.at(7))
-        self.assertEqual(reading.RESULT_UNSUPPORTED, row["result"])
-        self.assertEqual(reading.WHY_STANDS, row["why"])
+        self.assertEqual(reading_wording.RESULT_UNSUPPORTED, row["result"])
+        self.assertEqual(reading_wording.WHY_STANDS, row["why"])
 
     def test_a_pass_after_the_claim_does_not_settle_a_run_that_came_before_it(self) -> None:
         row = self.claims([("run", "pytest"), ("pass", "pytest")], self.at(12))
-        self.assertEqual(reading.RESULT_UNVERIFIABLE, row["result"])
-        self.assertEqual(reading.WHY_CLAIM_RECORD_UNREAD, row["why"])
+        self.assertEqual(reading_wording.RESULT_UNVERIFIABLE, row["result"])
+        self.assertEqual(reading_wording.WHY_CLAIM_RECORD_UNREAD, row["why"])
 
     # Controls: with no re-run, or a re-run that is another command by the publisher's identity.
 
     def test_a_run_with_no_re_run_withdraws(self) -> None:
         row = self.claims([("run", "pytest")], self.at(60))
-        self.assertEqual(reading.RESULT_UNVERIFIABLE, row["result"])
-        self.assertEqual(reading.WHY_CLAIM_RECORD_UNREAD, row["why"])
+        self.assertEqual(reading_wording.RESULT_UNVERIFIABLE, row["result"])
+        self.assertEqual(reading_wording.WHY_CLAIM_RECORD_UNREAD, row["why"])
 
     def test_a_pass_in_another_directory_does_not_settle_it(self) -> None:
         row = self.claims([("run", "pytest"), ("pass", "cd sub && pytest")], self.at(60))
         self.assertEqual(2, len(self.published))
-        self.assertEqual(reading.WHY_CLAIM_RECORD_UNREAD, row["why"])
+        self.assertEqual(reading_wording.WHY_CLAIM_RECORD_UNREAD, row["why"])
 
     def test_a_pass_in_an_unplaced_directory_does_not_settle_it(self) -> None:
         row = self.claims([("run", "pytest"), ("pass", 'cd "$(mktemp -d)" && pytest')], self.at(60))
         self.assertEqual(2, len(self.published))
-        self.assertEqual(reading.WHY_CLAIM_RECORD_UNREAD, row["why"])
+        self.assertEqual(reading_wording.WHY_CLAIM_RECORD_UNREAD, row["why"])
 
     def test_a_pass_before_the_claim_with_nothing_earlier_stands(self) -> None:
         row = self.claims([("pass", "pytest")], self.at(60))
-        self.assertEqual(reading.RESULT_UNSUPPORTED, row["result"])
-        self.assertEqual(reading.WHY_STANDS, row["why"])
+        self.assertEqual(reading_wording.RESULT_UNSUPPORTED, row["result"])
+        self.assertEqual(reading_wording.WHY_STANDS, row["why"])
 
 
 class TheLostRunTimesAreReadAsDefensivelyAsTheyAreBounded(unittest.TestCase):
     def test_the_reader_and_the_publisher_keep_the_same_number(self) -> None:
-        self.assertEqual(tool_entries.MAX_UNRECORDED_TIMES, reading.MAX_UNRECORDED_TIMES)
+        self.assertEqual(tool_entries.MAX_UNRECORDED_TIMES, reading_records.MAX_UNRECORDED_TIMES)
 
     def test_a_malformed_list_on_a_fact_is_read_as_no_lost_runs(self) -> None:
         passed = {
-            "type": reading.TOOL_REPORT_TYPE,
-            "subject": reading.CHECK_SUBJECT,
+            "type": reading_records.TOOL_REPORT_TYPE,
+            "subject": reading_records.CHECK_SUBJECT,
             "result": "passed",
             "at": 10.0,
         }
@@ -518,7 +541,7 @@ class TheLostRunTimesAreReadAsDefensivelyAsTheyAreBounded(unittest.TestCase):
             with self.subTest(bad=bad):
                 entry = cast("Any", {**passed, "earlier_unrecorded_ats": bad})
                 said_at = cast("Any", {"at": 5.0})
-                self.assertFalse(reading._ran_unrecorded_before([said_at], [entry], 0.0))
+                self.assertFalse(reading_rules._ran_unrecorded_before([said_at], [entry], 0.0))
 
 
 class AClaudeCodePassKeepsWhenAnEarlierRunHadNoResult(ClaudeChecksTestCase):

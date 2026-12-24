@@ -592,7 +592,7 @@ def _salvage_array(text: str, index: int) -> list[Any]:
 
 
 def _members(text: str) -> dict[str, Any]:
-    # Like reading._members, but a cut phases member also keeps its complete array elements.
+    # Like reading_prompt._members, but a cut phases member also keeps its complete array elements.
     # A partial phase never becomes a phase: docs/design-session-summary.md#producer-contract.
     decoder = json.JSONDecoder()
     result: dict[str, Any] = {}

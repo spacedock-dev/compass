@@ -41,7 +41,7 @@ describe('holdsClaimWord', () => {
    and hold every word they name. A word added or dropped there fails here. */
 describe('the claim words match the producer rules', () => {
   const source = readFileSync(
-    resolve(process.cwd(), 'compass/skills/compass/compass_runtime/reading.py'),
+    resolve(process.cwd(), 'compass/skills/compass/compass_runtime/reading_prompt.py'),
     'utf8',
   );
   const full = /compare agent states \(([^)]*)\)/.exec(source.replace(/'\s*\n\s*"/g, ''));

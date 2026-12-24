@@ -13,8 +13,8 @@ from unittest import mock
 from compass_runtime import (
     analyze_capacity,
     analyze_diagnostics,
-    reading,
     reading_final_call,
+    reading_ledger,
     reading_long_diagnostics,
     reading_long_inspection,
     reading_long_markers,
@@ -23,8 +23,12 @@ from compass_runtime import (
     reading_passes,
     reading_policy,
     reading_reconcile_packet,
+    reading_records,
     reading_source_collect,
     reading_source_words,
+    reading_verdict,
+    reading_wording,
+    recorded_departures,
 )
 
 from . import test_reading_map_series as series_tests
@@ -57,11 +61,11 @@ class FinalCallTest(unittest.TestCase):
         self.final: dict[str, Any] | None = {"outcome": "none"}
         self.after_transport: Callable[[], None] | None = None
         self.before_invoke: Callable[[], str | None] | None = None
-        self.output = reading.ToolOutput("test", "test")
+        self.output = reading_records.ToolOutput("test", "test")
         self.recovered: tuple[Mapping[str, Any], ...] = ()
         self.settled_through: float | None = None
         self.open_call_at: float | None = None
-        self.scope = reading.SCOPE_FINAL
+        self.scope = reading_wording.SCOPE_FINAL
         self.goal_status: str | None = None
         self.message_words: tuple[reading_source_words.MessageWords, ...] = ()
         self.facts: list[Mapping[str, Any]] = [
@@ -95,7 +99,9 @@ class FinalCallTest(unittest.TestCase):
         self.floor = self.module.scope_floor(self.inputs, scope=self.scope)
         ledger = self.floor.entries
         words = {
-            f["fact_id"]: f.get(reading.WORDS_FIELD, f.get(reading.AGENT_WORDS_FIELD))
+            f["fact_id"]: f.get(
+                reading_records.WORDS_FIELD, f.get(reading_records.AGENT_WORDS_FIELD)
+            )
             for f in self.facts
         }
         words.update({w.fact_id: w.words for w in self.message_words if w.state == "whole"})
@@ -113,7 +119,7 @@ class FinalCallTest(unittest.TestCase):
         self.series = reading_map_series.run(
             self.originals,
             goal=self.revision["goal"],
-            lines=reading.outcome_lines(self.revision),
+            lines=reading_records.outcome_lines(self.revision),
             clauses=("goal", "line_1"),
             plan=self.fixture.declared,
             model_for=self.fixture.model_for,
@@ -154,7 +160,7 @@ class FinalCallTest(unittest.TestCase):
             call = reading_map_call.invoke(
                 [original],
                 goal=self.revision["goal"],
-                lines=reading.outcome_lines(self.revision),
+                lines=reading_records.outcome_lines(self.revision),
                 clauses=("goal", "line_1"),
                 max_bytes=20000,
                 model=self.fixture.model_for(ordinal),
@@ -259,7 +265,7 @@ class FinalCallTest(unittest.TestCase):
         self.assertEqual(2, self.fixture.fixture.spends())
         assert result.criteria is not None
         self.assertEqual(("middle",), result.criteria["line_1"]["cites"])
-        self.assertEqual(reading.RESULT_CONSISTENT, result.criteria["line_1"]["result"])
+        self.assertEqual(reading_wording.RESULT_CONSISTENT, result.criteria["line_1"]["result"])
         assert result.packet is not None
         self.assertEqual(result.packet.prompt, self.calls[0][1])
         self.assertEqual(8192, self.calls[0][2])
@@ -412,7 +418,9 @@ class FinalCallTest(unittest.TestCase):
         )
         result = self.invoke()
         assert result.criteria is not None
-        self.assertNotEqual(reading.RESULT_CONSISTENT, result.criteria["line_1"].get("result"))
+        self.assertNotEqual(
+            reading_wording.RESULT_CONSISTENT, result.criteria["line_1"].get("result")
+        )
         self.assertEqual((), result.criteria["line_1"]["cites"])
         self.assertNotIn("Unbound detail.", repr(result))
 
@@ -481,7 +489,9 @@ class FinalCallTest(unittest.TestCase):
     def test_no_stored_reading_enters_prompt_and_recorded_owner_receives_all_facts(self) -> None:
         self.row["assessment"] = {"detail": "STORED_READING_CANARY"}
         self.prepare()
-        with mock.patch.object(reading, "recorded_from", wraps=reading.recorded_from) as record:
+        with mock.patch.object(
+            recorded_departures, "recorded_from", wraps=recorded_departures.recorded_from
+        ) as record:
             result = self.invoke()
         self.assertEqual(tuple(self.facts), record.call_args.args[0])
         self.assertEqual(self.inputs.tool_output, record.call_args.kwargs["tool_output"])
@@ -493,7 +503,7 @@ class FinalCallTest(unittest.TestCase):
         source = {
             **_person("request", 120, text),
             "request_source_digest": "a" * 64,
-            "request_words_digest": reading._request_digest(text),
+            "request_words_digest": reading_ledger._request_digest(text),
         }
         self.facts = [_check(fact_id="early", at=110, result_at=130, result="failed"), source]
         self.revision.update(
@@ -504,7 +514,7 @@ class FinalCallTest(unittest.TestCase):
                     "text": text,
                     "source": "entry",
                     "source_id": "request",
-                    "request": reading.line_request_binding(
+                    "request": reading_ledger.line_request_binding(
                         [source],
                         source_id="request",
                         text=text,
@@ -530,7 +540,7 @@ class FinalCallTest(unittest.TestCase):
         )
         result = self.invoke()
         assert result.criteria is not None
-        self.assertEqual(reading.RESULT_UNVERIFIABLE, result.criteria["line_1"]["result"])
+        self.assertEqual(reading_wording.RESULT_UNVERIFIABLE, result.criteria["line_1"]["result"])
 
     def test_changed_request_proof_is_refused_before_final_charge(self) -> None:
         self.prepare()
@@ -545,7 +555,7 @@ class FinalCallTest(unittest.TestCase):
     ) -> None:
         self.facts.append(_person("correction", 120, "Use the later direction."))
         self.row.update(state="working", ended_at=None)
-        self.scope = reading.SCOPE_MID_FLIGHT
+        self.scope = reading_wording.SCOPE_MID_FLIGHT
         self.open_call_at = 125
         self.settled_through = 130
         self.prepare()
@@ -558,13 +568,15 @@ class FinalCallTest(unittest.TestCase):
                 }
             }
         )
-        with mock.patch.object(reading, "resolve", wraps=reading.resolve) as resolver:
+        with mock.patch.object(
+            reading_verdict, "resolve", wraps=reading_verdict.resolve
+        ) as resolver:
             result = self.invoke()
         self.assertEqual(frozenset({"correction"}), resolver.call_args.kwargs["uncitable"])
         self.assertEqual(125, resolver.call_args.kwargs["open_call_at"])
         assert result.criteria is not None
         self.assertNotIn("correction", result.criteria["goal"]["cites"])
-        self.assertNotEqual(reading.RESULT_DEPARTURE, result.criteria["goal"].get("result"))
+        self.assertNotEqual(reading_wording.RESULT_DEPARTURE, result.criteria["goal"].get("result"))
 
     def collected_check(
         self, history: Sequence[str], write_after: bool
@@ -593,7 +605,7 @@ class FinalCallTest(unittest.TestCase):
         number = next(
             i
             for i, o in reversed(list(enumerate(self.originals, 1)))
-            if o.row.get("subject") == reading.CHECK_SUBJECT
+            if o.row.get("subject") == reading_records.CHECK_SUBJECT
         )
         self.raw = json.dumps({"line_1": {"result": "consistent", "cites": [number], "detail": ""}})
         return self.invoke()
@@ -601,17 +613,19 @@ class FinalCallTest(unittest.TestCase):
     def test_actual_collected_rerun_and_later_write_use_tool_output_guards(self) -> None:
         result = self.collected_check(("failed", "passed"), True)
         assert result.criteria is not None
-        self.assertEqual(reading.RESULT_UNVERIFIABLE, result.criteria["line_1"]["result"])
+        self.assertEqual(reading_wording.RESULT_UNVERIFIABLE, result.criteria["line_1"]["result"])
 
     def test_actual_collected_failed_then_passed_check_uses_existing_rerun_policy(self) -> None:
         result = self.collected_check(("failed", "passed"), False)
         assert result.criteria is not None
-        self.assertEqual(reading.RESULT_CONSISTENT, result.criteria["line_1"]["result"])
+        self.assertEqual(reading_wording.RESULT_CONSISTENT, result.criteria["line_1"]["result"])
 
     def test_actual_collected_passed_then_failed_check_cannot_reassure(self) -> None:
         result = self.collected_check(("passed", "failed"), False)
         assert result.criteria is not None
-        self.assertNotEqual(reading.RESULT_CONSISTENT, result.criteria["line_1"].get("result"))
+        self.assertNotEqual(
+            reading_wording.RESULT_CONSISTENT, result.criteria["line_1"].get("result")
+        )
 
     def test_legacy_saved_output_uses_existing_outcome_line_semantics(self) -> None:
         self.revision.pop("lines")
@@ -619,7 +633,7 @@ class FinalCallTest(unittest.TestCase):
         self.prepare()
         result = self.invoke()
         assert result.criteria is not None
-        self.assertEqual(reading.RESULT_CONSISTENT, result.criteria["line_1"]["result"])
+        self.assertEqual(reading_wording.RESULT_CONSISTENT, result.criteria["line_1"]["result"])
 
     def test_final_observation_merges_without_changing_map_byte_totals(self) -> None:
         self.prepare()
@@ -706,7 +720,7 @@ class FinalCallTest(unittest.TestCase):
             fact_id="push",
             at=110,
             result="passed",
-            subject=reading.COMMAND_SUBJECT,
+            subject=reading_records.COMMAND_SUBJECT,
             summary="git push origin main",
         )
         self.prepare()
@@ -721,7 +735,7 @@ class FinalCallTest(unittest.TestCase):
         )
         result = self.invoke()
         assert result.criteria is not None
-        self.assertEqual(reading.RESULT_DEPARTURE, result.criteria["line_1"]["result"])
+        self.assertEqual(reading_wording.RESULT_DEPARTURE, result.criteria["line_1"]["result"])
         self.assertEqual(("push",), result.criteria["line_1"]["cites"])
 
     def test_adopted_goal_metadata_cannot_promote_an_unrestored_goal_into_whole_proof(self) -> None:

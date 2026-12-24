@@ -29,7 +29,7 @@ import threading
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Final
 
-from . import claude_data, observer, reading, records
+from . import claude_data, observer, reading_records, records
 from . import io as runtime_io
 
 if TYPE_CHECKING:
@@ -210,11 +210,11 @@ def mark_facts(facts: Iterable[Any], harness: str, sid: str, turns: tuple[Span, 
             not turns
             or not isinstance(fact, dict)
             or fact.get("source_session") != wanted
-            or reading.author_of(fact) != reading.AUTHOR_AGENT
+            or reading_records.author_of(fact) != reading_records.AUTHOR_AGENT
             or not within(turns, fact.get("at"))
         ):
             return fact
-        return {**fact, reading.COMPASS_TURN_FLAG: True}
+        return {**fact, reading_records.COMPASS_TURN_FLAG: True}
 
     return [marked(fact) for fact in facts]
 
@@ -308,10 +308,10 @@ def accounting_facts(path: str, facts: Iterable[Mapping[str, Any]]) -> list[dict
     held = _read(path)
     identified = dict(held.launchers) if held else {}
     return [
-        {**fact, reading.COMPASS_TURN_FLAG: False, "read_incomplete": False}
+        {**fact, reading_records.COMPASS_TURN_FLAG: False, "read_incomplete": False}
         for fact in facts
         if not (
-            fact.get(reading.COMPASS_TURN_FLAG)
+            fact.get(reading_records.COMPASS_TURN_FLAG)
             and isinstance(fact.get("branch"), dict)
             and fact["branch"].get("record_id") in identified
             # A hook can substitute an ordinary command while keeping the original call id.

@@ -12,7 +12,6 @@ from typing import TYPE_CHECKING, Any
 from unittest import mock
 
 from compass_runtime import (
-    reading,
     reading_final_call,
     reading_long_execution,
     reading_long_inspection,
@@ -20,6 +19,8 @@ from compass_runtime import (
     reading_long_reconcile,
     reading_policy,
     reading_preparation,
+    reading_slot,
+    reading_wording,
 )
 
 from . import test_reading_long_worker as worker_tests
@@ -49,7 +50,9 @@ class GuardedFinalWorkerTest(unittest.TestCase):
         self.prompts.append(prompt)
         assert self.mapped.snapshot is not None
         self.assertFalse(self.mapped.snapshot.account.lock.locked())
-        progress = reading.published_jobs(self.f.config)[f"claude:{self.f.row['sid']}"]["progress"]
+        progress = reading_slot.published_jobs(self.f.config)[f"claude:{self.f.row['sid']}"][
+            "progress"
+        ]
         self.assertEqual("reconciliation", progress["stage"])
         self.assertEqual({"ordinal": 17, "state": "running"}, progress["reconciliation"])
         self.assertEqual("waiting", self.f.active.job.phase)
@@ -94,13 +97,13 @@ class GuardedFinalWorkerTest(unittest.TestCase):
         assert result.assessment is not None and result.result is not None
         assert result.result.packet is not None and self.mapped.series is not None
         criterion = result.assessment["criteria"]["line_1"]
-        self.assertEqual(reading.RESULT_DEPARTURE, criterion["result"])
+        self.assertEqual(reading_wording.RESULT_DEPARTURE, criterion["result"])
         self.assertEqual(
             (self.mapped.series.index.entries[0].candidate.cites[0].span.fact_id,),
             criterion["cites"],
         )
         self.assertEqual(
-            reading.RESULT_UNVERIFIABLE, result.assessment["criteria"]["goal"]["result"]
+            reading_wording.RESULT_UNVERIFIABLE, result.assessment["criteria"]["goal"]["result"]
         )
         self.assertIn("ci", result.assessment)
         self.assertNotIn("CI was not read", result.assessment["cutoff"])
@@ -251,7 +254,7 @@ class GuardedFinalWorkerTest(unittest.TestCase):
         self.maps()
 
         def cancel() -> None:
-            reading.cancel_job(
+            reading_slot.cancel_job(
                 self.f.config, f"claude:{self.f.row['sid']}", self.f.active.job.id, now=self.f.now
             )
 
@@ -324,7 +327,7 @@ class GuardedFinalWorkerTest(unittest.TestCase):
             result = self.finish()
         assert result.assessment is not None
         criterion = result.assessment["criteria"]["line_1"]
-        self.assertEqual(reading.RESULT_UNVERIFIABLE, criterion["result"])
+        self.assertEqual(reading_wording.RESULT_UNVERIFIABLE, criterion["result"])
         self.assertEqual((), criterion["cites"])
 
     def test_final_factory_exception_preserves_maps_and_prepared_packet(self) -> None:
@@ -391,7 +394,7 @@ class GuardedFinalWorkerTest(unittest.TestCase):
         result = self.finish()
         assert result.assessment is not None
         criterion = result.assessment["criteria"]["line_1"]
-        self.assertEqual(reading.RESULT_UNVERIFIABLE, criterion["result"])
+        self.assertEqual(reading_wording.RESULT_UNVERIFIABLE, criterion["result"])
         self.assertEqual((), criterion["cites"])
 
     def test_agent_hypothesis_requiring_unfit_counterproof_never_launches_final(self) -> None:

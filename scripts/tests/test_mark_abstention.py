@@ -971,7 +971,7 @@ class TheEvidenceCountIsTheOneTheProducerWouldReadTest(unittest.TestCase):
     `fact["sid"]` -- a key `project_context` does not write, so the filter
     admitted everything the endpoint returned. The producer needs a named
     evidence source as well and scopes on `source_session`, and the shape with
-    a confidence and no source is one `reading.build_ledger`'s own comment
+    a confidence and no source is one `reading_ledger.build_ledger`'s own comment
     records seeing. A marker told "1 citable fact" marks a session the producer
     then refuses before the model, and that pair counts for neither side.
     """
@@ -1012,15 +1012,15 @@ class TheEvidenceCountIsTheOneTheProducerWouldReadTest(unittest.TestCase):
         # to either side has to move both. Without it the three cases above
         # can be satisfied by a second copy of the producer's rule that then
         # drifts from it.
-        reading = mark_abstention._reading()
+        reading_ledger = mark_abstention._reading("reading_ledger")
         facts = [
             self._fact(),
             self._fact(fact_id="f2", evidence={"confidence": "low"}),
             self._fact(fact_id="f3", source_session={"harness": "claude", "sid": "s2"}),
             self._fact(fact_id="f4", type="work_result"),
         ]
-        entries = reading.build_ledger(facts, self.SESSION["harness"], self.SESSION["sid"])
-        wanted = sum(1 for entry in entries if reading._citable(entry))
+        entries = reading_ledger.build_ledger(facts, self.SESSION["harness"], self.SESSION["sid"])
+        wanted = sum(1 for entry in entries if reading_ledger._citable(entry))
         self.assertEqual(wanted, self._count(facts)["citable"])
         self.assertEqual(2, wanted)
 
@@ -1227,8 +1227,11 @@ class IncompleteFrozenCheckTest(unittest.TestCase):
             ],
         }
         (entry,) = mark_abstention.case_ledger({"v": 5}, case)
-        reading = mark_abstention._reading()
-        self.assertFalse(reading.check_supports(entry, reading.RESULT_CONSISTENT, 50.0))
+        reading_rules = mark_abstention._reading("reading_rules")
+        reading_wording = mark_abstention._reading("reading_wording")
+        self.assertFalse(
+            reading_rules.check_supports(entry, reading_wording.RESULT_CONSISTENT, 50.0)
+        )
         self.assertIs(False, entry["changed_after"])
         self.assertIs(True, entry.get("read_incomplete"))
         self.assertIn("work record was not read", entry["summary"])

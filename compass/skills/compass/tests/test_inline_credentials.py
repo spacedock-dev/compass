@@ -14,7 +14,8 @@ from typing import Any
 from compass_runtime import (
     claude_data,
     message_events,
-    reading,
+    reading_ledger,
+    reading_prompt,
     record_text,
     semantic_facts,
     semantic_history,
@@ -302,8 +303,8 @@ class InlineCredentialsStayMasked(unittest.TestCase):
                     self.assertTrue(semantic_history._write(self.config, history))
                     stored = json.loads(Path(semantic_history.store_path(self.config)).read_text())
                     self.assert_masked(json.dumps(stored, ensure_ascii=False))
-                    ledger = reading.build_ledger([fact], "claude", "owned-session")
-                    prompt, selection = reading.build_prompt(
+                    ledger = reading_ledger.build_ledger([fact], "claude", "owned-session")
+                    prompt, selection = reading_prompt.build_prompt(
                         ledger, goal="Rotate credentials", max_bytes=16384
                     )
                     self.assertEqual(1, len(selection.entries))
@@ -334,8 +335,8 @@ class InlineCredentialsStayMasked(unittest.TestCase):
                 self.assert_masked(event["title"])
                 self.assert_masked(event["reader_words"])
                 fact = semantic_facts._semantic_fact_from_event(event, "steer", "user_message", "")
-                ledger = reading.build_ledger([fact], "claude", "owned-session")
-                prompt, selection = reading.build_prompt(
+                ledger = reading_ledger.build_ledger([fact], "claude", "owned-session")
+                prompt, selection = reading_prompt.build_prompt(
                     ledger, goal="Rotate credentials", max_bytes=16384
                 )
                 self.assertEqual(1, len(selection.entries))
@@ -400,7 +401,7 @@ class RestoringAnInlineCredentialFinal(final_tests._Source):
         self.assertEqual("whole", found["outcome"])
         self.assertIn(patterns.SECRET_MARKER, found["words"])
         self.assertNotIn("EXAMPLE", found["words"])
-        prompt, selected = reading.build_prompt(
+        prompt, selected = reading_prompt.build_prompt(
             ledger,
             goal="Rotate credentials",
             max_bytes=16384,

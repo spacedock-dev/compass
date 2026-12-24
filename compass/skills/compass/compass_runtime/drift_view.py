@@ -37,31 +37,40 @@ from typing import Any, TypeGuard
 
 from compass_runtime import declared_sessions
 
-from . import drift_evidence, drift_steps, levels, reading, records
+from . import (
+    drift_evidence,
+    drift_steps,
+    goal_verdict,
+    levels,
+    reading_records,
+    reading_rules,
+    reading_wording,
+    records,
+)
 
 # The page's own reasons beside the producer's stored tokens. A page rule that lands on a producer
 # token uses that token; the two the producer has no name for are spelt here.
 WHY_MALFORMED = "malformed"
 WHY_BASELINE_OPEN = "baseline-open"
 # The producer's `unreadable` is the page's `malformed` sentence, so a stored one reads as that.
-_STORED_AS_PAGE = {reading.WHY_UNREADABLE: WHY_MALFORMED}
+_STORED_AS_PAGE = {reading_wording.WHY_UNREADABLE: WHY_MALFORMED}
 
 LIMIT_ROUTE = "route"
 LIMIT_NOT_ASKED = "not-asked"
 LIMIT_LINES_NO_ROOM = "lines-no-room"
 
-_CLAIMS = reading.CONSTRAINT_CLAIMS
+_CLAIMS = reading_records.CONSTRAINT_CLAIMS
 _MAX_NUMBER_SAFE = 2**53 - 1
 
 _RESULTS = (
-    reading.RESULT_DEPARTURE,
-    reading.RESULT_CONSISTENT,
-    reading.RESULT_UNVERIFIABLE,
-    reading.RESULT_UNSUPPORTED,
-    reading.RESULT_NOT_REACHED,
-    reading.RESULT_GOAL_UNCLEAR,
+    reading_wording.RESULT_DEPARTURE,
+    reading_wording.RESULT_CONSISTENT,
+    reading_wording.RESULT_UNVERIFIABLE,
+    reading_wording.RESULT_UNSUPPORTED,
+    reading_wording.RESULT_NOT_REACHED,
+    reading_wording.RESULT_GOAL_UNCLEAR,
 )
-_STORED_WHY = frozenset(token for token in reading.WHY_TOKENS if token)
+_STORED_WHY = frozenset(token for token in reading_wording.WHY_TOKENS if token)
 
 
 _RESULT_SUBJECTS = frozenset({"check", "command", "ci_command"})
@@ -93,21 +102,21 @@ def check_supports(  # noqa: C901, PLR0911 - one return per kind of entry, as th
             and at > 0
             and not drift_evidence._before_window(entry, window_start)  # noqa: SLF001
             and (
-                (result == reading.RESULT_CONSISTENT and entry.result == "passed")
-                or (result == reading.RESULT_DEPARTURE and entry.result == "failed")
+                (result == reading_wording.RESULT_CONSISTENT and entry.result == "passed")
+                or (result == reading_wording.RESULT_DEPARTURE and entry.result == "failed")
             )
         )
     report = entry.type == "tool_report"
     if entry.subject in ("command", "ci_command") and (not report or entry.cannot_fail):
         return False
-    if reading.creation_undone(entry.creation_reversal, clause):
+    if reading_rules.creation_undone(entry.creation_reversal, clause):
         return False
     if entry.subject == "helper":
         return (
             report
             and not entry.read_only
             and entry.work
-            and result == reading.RESULT_CONSISTENT
+            and result == reading_wording.RESULT_CONSISTENT
             and 0
             < (drift_evidence._number(entry.at) or 0)  # noqa: SLF001
             <= (drift_evidence._number(entry.result_at) or 0)  # noqa: SLF001
@@ -120,7 +129,7 @@ def check_supports(  # noqa: C901, PLR0911 - one return per kind of entry, as th
     if entry.subject in ("pr", "skill"):
         at = drift_evidence._evidence_at(entry)  # noqa: SLF001
         return (
-            result == reading.RESULT_CONSISTENT
+            result == reading_wording.RESULT_CONSISTENT
             and at is not None
             and at > 0
             and not drift_evidence._before_window(entry, window_start)  # noqa: SLF001
@@ -129,7 +138,7 @@ def check_supports(  # noqa: C901, PLR0911 - one return per kind of entry, as th
         at = drift_evidence._evidence_at(entry)  # noqa: SLF001
         return (
             recorded_write
-            and result == reading.RESULT_DEPARTURE
+            and result == reading_wording.RESULT_DEPARTURE
             and entry.subject == "write"
             and at is not None
             and at > 0
@@ -144,11 +153,11 @@ def check_supports(  # noqa: C901, PLR0911 - one return per kind of entry, as th
         and records.summary_command(entry.summary).incomplete
     ):
         return False
-    if result == reading.RESULT_DEPARTURE:
+    if result == reading_wording.RESULT_DEPARTURE:
         return entry.result == "failed" or (
             recorded_command and report and entry.subject == "command" and entry.result == "passed"
         )
-    if result == reading.RESULT_CONSISTENT:
+    if result == reading_wording.RESULT_CONSISTENT:
         return (
             entry.result == "passed"
             and (not entry.before_last_change or entry.created_artifact)
@@ -188,7 +197,7 @@ def _count_unloaded(raw: drift_evidence.Json, entries: list[drift_evidence.Entry
 
 
 def _outcome_line(key: str) -> bool:
-    if key == reading.CONSTRAINT_OUTPUT:
+    if key == reading_records.CONSTRAINT_OUTPUT:
         return True
     if not key.startswith("line_") or not key[5:].isascii() or not key[5:].isdigit():
         return False
@@ -213,7 +222,7 @@ class Criterion:
     unloaded: int
     has_record_entry: bool
     partial: bool = False
-    # `reading.LEAN_TOKENS`, or "": which way a Can't tell row leans, never a verdict.
+    # `reading_records.LEAN_TOKENS`, or "": which way a Can't tell row leans, never a verdict.
     lean: str = ""
 
 
@@ -222,12 +231,12 @@ def _lean_allowed(key: str, declared: str, stored: str, raw: drift_evidence.Json
     lean, cites = drift_evidence._get(raw, "lean"), drift_evidence._get(raw, "cites")  # noqa: SLF001
     return (
         isinstance(lean, str)
-        and lean in reading.LEAN_TOKENS
-        and declared == reading.RESULT_UNVERIFIABLE
+        and lean in reading_records.LEAN_TOKENS
+        and declared == reading_wording.RESULT_UNVERIFIABLE
         and not stored
         and isinstance(cites, list)
         and bool(cites)
-        and (key == "goal" or (key != reading.CONSTRAINT_OUTPUT and _outcome_line(key)))
+        and (key == "goal" or (key != reading_records.CONSTRAINT_OUTPUT and _outcome_line(key)))
     )
 
 
@@ -265,7 +274,7 @@ def criterion(  # noqa: C901, PLR0912, PLR0913, PLR0915 - one arm per rule, as t
         for entry in _cited(raw, entries)
         if not drift_evidence._before_window(entry, window_start)  # noqa: SLF001
         and (request_at is None or (drift_evidence._number(entry.at) or 0) > request_at)  # noqa: SLF001
-        and (declared != reading.RESULT_DEPARTURE or not entry.codex_held)
+        and (declared != reading_wording.RESULT_DEPARTURE or not entry.codex_held)
     ]
     stored = drift_evidence._text(drift_evidence._get(raw, "why")) if is_object else ""  # noqa: SLF001
     limit_text = LIMIT_ROUTE if limit else ""
@@ -274,30 +283,34 @@ def criterion(  # noqa: C901, PLR0912, PLR0913, PLR0915 - one arm per rule, as t
     known = [
         name
         for name in _RESULTS
-        if (name != reading.RESULT_NOT_REACHED if claims else name != reading.RESULT_UNSUPPORTED)
-        and (name != reading.RESULT_GOAL_UNCLEAR or key == "goal")
+        if (
+            name != reading_wording.RESULT_NOT_REACHED
+            if claims
+            else name != reading_wording.RESULT_UNSUPPORTED
+        )
+        and (name != reading_wording.RESULT_GOAL_UNCLEAR or key == "goal")
     ]
-    result = declared if declared in known else reading.RESULT_UNVERIFIABLE
+    result = declared if declared in known else reading_wording.RESULT_UNVERIFIABLE
     why = "" if result == declared else WHY_MALFORMED
-    if result == reading.RESULT_NOT_REACHED and scope not in ("last-turn", "mid-flight"):
-        result = reading.RESULT_UNVERIFIABLE
+    if result == reading_wording.RESULT_NOT_REACHED and scope not in ("last-turn", "mid-flight"):
+        result = reading_wording.RESULT_UNVERIFIABLE
         why = WHY_MALFORMED
-    refused = result == reading.RESULT_GOAL_UNCLEAR
-    unverifiable = reading.RESULT_UNVERIFIABLE
+    refused = result == reading_wording.RESULT_GOAL_UNCLEAR
+    unverifiable = reading_wording.RESULT_UNVERIFIABLE
     if result != unverifiable and not refused and not cited:
-        result, why = unverifiable, reading.WHY_UNCITED
+        result, why = unverifiable, reading_wording.WHY_UNCITED
     if result != unverifiable and not refused and limit:
         result, why = unverifiable, ""
     if result != unverifiable and not refused and unsettled and not claims:
         result, why = unverifiable, WHY_BASELINE_OPEN
-    if is_object and any(name not in reading.CRITERION_KEYS for name in _keys_of(raw)):
+    if is_object and any(name not in reading_records.CRITERION_KEYS for name in _keys_of(raw)):
         result, why = unverifiable, WHY_MALFORMED
     # A lean the producer could not have kept is a row this build cannot read, as the store says.
     if isinstance(raw, dict) and "lean" in raw and not _lean_allowed(key, declared, stored, raw):
         result, why = unverifiable, WHY_MALFORMED
     if stored and stored not in _STORED_WHY:
         result, why = unverifiable, WHY_MALFORMED
-    if result == reading.RESULT_GOAL_UNCLEAR:
+    if result == reading_wording.RESULT_GOAL_UNCLEAR:
         return Criterion(
             key=key,
             clause=clause,
@@ -323,10 +336,10 @@ def criterion(  # noqa: C901, PLR0912, PLR0913, PLR0915 - one arm per rule, as t
     if result != unverifiable:
         failed_cited = any(
             entry.subject in _RESULT_SUBJECTS
-            and check_supports(entry, reading.RESULT_DEPARTURE, window_start)
+            and check_supports(entry, reading_wording.RESULT_DEPARTURE, window_start)
             for entry in cited
         )
-        incomplete_pass = result == reading.RESULT_CONSISTENT and any(
+        incomplete_pass = result == reading_wording.RESULT_CONSISTENT and any(
             entry.read_incomplete
             and check_supports(
                 dataclasses.replace(entry, read_incomplete=False), result, window_start
@@ -340,8 +353,8 @@ def criterion(  # noqa: C901, PLR0912, PLR0913, PLR0915 - one arm per rule, as t
                 entry,
                 result,
                 window_start,
-                recorded_write=stored == reading.WHY_RECORDED_WRITE,
-                recorded_command=stored == reading.WHY_RECORDED_COMMAND,
+                recorded_write=stored == reading_wording.WHY_RECORDED_WRITE,
+                recorded_command=stored == reading_wording.WHY_RECORDED_COMMAND,
                 clause=clause,
             )
         ]
@@ -350,9 +363,9 @@ def criterion(  # noqa: C901, PLR0912, PLR0913, PLR0915 - one arm per rule, as t
         if not cited:
             result = unverifiable
             why = (
-                reading.WHY_CHECK_READ_INCOMPLETE
+                reading_wording.WHY_CHECK_READ_INCOMPLETE
                 if incomplete_pass
-                else reading.WHY_CHECK_DOES_NOT_SHOW_IT
+                else reading_wording.WHY_CHECK_DOES_NOT_SHOW_IT
             )
     claim_said = (
         [entry for entry in cited if drift_evidence._agent_message(entry)] if claims else []  # noqa: SLF001
@@ -362,26 +375,28 @@ def criterion(  # noqa: C901, PLR0912, PLR0913, PLR0915 - one arm per rule, as t
     )
     if claims and result != unverifiable:
         token = ""
-        unsupported = result == reading.RESULT_UNSUPPORTED
+        unsupported = result == reading_wording.RESULT_UNSUPPORTED
         if not claim_said:
-            token = reading.WHY_CLAIM_UNCITED
+            token = reading_wording.WHY_CLAIM_UNCITED
         elif not unsupported and not claim_record:
             token = (
-                reading.WHY_CHECK_DOES_NOT_SHOW_IT if dropped_check else reading.WHY_CLAIM_UNCITED
+                reading_wording.WHY_CHECK_DOES_NOT_SHOW_IT
+                if dropped_check
+                else reading_wording.WHY_CLAIM_UNCITED
             )
         elif not unsupported and all(
             drift_evidence._author(entry) == "derived"  # noqa: SLF001
             for entry in claim_record
         ):
-            token = reading.WHY_BOARD_QUOTING_ITSELF
+            token = reading_wording.WHY_BOARD_QUOTING_ITSELF
         elif (
-            result == reading.RESULT_CONSISTENT
+            result == reading_wording.RESULT_CONSISTENT
             and not any(
                 drift_evidence._demonstrates_work(entry) or entry.type == "tool_report"  # noqa: SLF001
                 for entry in claim_record
             )
         ) or (
-            result == reading.RESULT_DEPARTURE
+            result == reading_wording.RESULT_DEPARTURE
             and not any(
                 entry.subject == "check"
                 or (drift_evidence._number(entry.at) or 0)  # noqa: SLF001
@@ -389,7 +404,7 @@ def criterion(  # noqa: C901, PLR0912, PLR0913, PLR0915 - one arm per rule, as t
                 for entry in claim_record
             )
         ):
-            token = reading.WHY_CLAIM_UNCITED
+            token = reading_wording.WHY_CLAIM_UNCITED
         if token:
             result, why = unverifiable, token
     shows = [entry for entry in cited if drift_evidence._demonstrates_work(entry)]  # noqa: SLF001
@@ -398,46 +413,56 @@ def criterion(  # noqa: C901, PLR0912, PLR0913, PLR0915 - one arm per rule, as t
     agent_said = any(drift_evidence._agent_message(entry) for entry in cited)  # noqa: SLF001
     if _outcome_line(key) and result != unverifiable and not shows and not agent_said:
         result = unverifiable
-        why = reading.WHY_CHECK_DOES_NOT_SHOW_IT if dropped_check else reading.WHY_NO_WORK_SHOWN
+        why = (
+            reading_wording.WHY_CHECK_DOES_NOT_SHOW_IT
+            if dropped_check
+            else reading_wording.WHY_NO_WORK_SHOWN
+        )
     if result != unverifiable and derived_only:
-        result, why = unverifiable, reading.WHY_BOARD_QUOTING_ITSELF
-    if result == reading.RESULT_CONSISTENT and not any(
+        result, why = unverifiable, reading_wording.WHY_BOARD_QUOTING_ITSELF
+    if result == reading_wording.RESULT_CONSISTENT and not any(
         drift_evidence._author(entry) == "agent" or drift_evidence._demonstrates_work(entry)  # noqa: SLF001
         for entry in cited
     ):
         result = unverifiable
-        why = reading.WHY_CHECK_DOES_NOT_SHOW_IT if dropped_check else reading.WHY_UNCORROBORATED
-    if result == reading.RESULT_CONSISTENT and failed_cited and not shows:
-        result, why = unverifiable, reading.WHY_CHECK_DOES_NOT_SHOW_IT
+        why = (
+            reading_wording.WHY_CHECK_DOES_NOT_SHOW_IT
+            if dropped_check
+            else reading_wording.WHY_UNCORROBORATED
+        )
+    if result == reading_wording.RESULT_CONSISTENT and failed_cited and not shows:
+        result, why = unverifiable, reading_wording.WHY_CHECK_DOES_NOT_SHOW_IT
     if (
-        result == reading.RESULT_CONSISTENT
+        result == reading_wording.RESULT_CONSISTENT
         and (_outcome_line(key) or claims)
         and not shows
         and any(
             entry.subject in _RESULT_SUBJECTS
-            and check_supports(entry, reading.RESULT_DEPARTURE, window_start)
+            and check_supports(entry, reading_wording.RESULT_DEPARTURE, window_start)
             for entry in entries
         )
     ):
         result = unverifiable
         why = (
-            reading.WHY_FAILED_CHECK_UNREAD
-            if stored == reading.WHY_FAILED_CHECK_UNREAD
-            else reading.WHY_FAILED_CHECK_ON_RECORD
+            reading_wording.WHY_FAILED_CHECK_UNREAD
+            if stored == reading_wording.WHY_FAILED_CHECK_UNREAD
+            else reading_wording.WHY_FAILED_CHECK_ON_RECORD
         )
     if result == unverifiable and not why and not limit_text and stored in _STORED_WHY:
-        if stored in {reading.WHY_NOT_ASKED, reading.WHY_LINES_NO_ROOM}:
+        if stored in {reading_wording.WHY_NOT_ASKED, reading_wording.WHY_LINES_NO_ROOM}:
             limit_text = (
-                LIMIT_LINES_NO_ROOM if stored == reading.WHY_LINES_NO_ROOM else LIMIT_NOT_ASKED
+                LIMIT_LINES_NO_ROOM
+                if stored == reading_wording.WHY_LINES_NO_ROOM
+                else LIMIT_NOT_ASKED
             )
         else:
             why = _STORED_AS_PAGE.get(stored, stored)
     tool = None
-    if result == reading.RESULT_CONSISTENT:
+    if result == reading_wording.RESULT_CONSISTENT:
         tool = next((e for e in cited if e.type == "tool_report" or e.subject == "check"), None)
     accounts = (
         [entry for entry in cited if drift_evidence._author(entry) == "agent"]  # noqa: SLF001
-        if result == reading.RESULT_CONSISTENT and tool is None
+        if result == reading_wording.RESULT_CONSISTENT and tool is None
         else []
     )
     said = next((entry for entry in accounts if drift_evidence._agent_message(entry)), None) or (  # noqa: SLF001
@@ -473,7 +498,7 @@ def criterion(  # noqa: C901, PLR0912, PLR0913, PLR0915 - one arm per rule, as t
         limit=limit_text,
         detail=(
             drift_evidence._text(drift_evidence._get(raw, "detail"))  # noqa: SLF001
-            if result in (reading.RESULT_DEPARTURE, reading.RESULT_NOT_REACHED)
+            if result in (reading_wording.RESULT_DEPARTURE, reading_wording.RESULT_NOT_REACHED)
             else ""
         ),
         cited_ids=() if limit_text else tuple(entry.id for entry in cited),
@@ -485,18 +510,18 @@ def criterion(  # noqa: C901, PLR0912, PLR0913, PLR0915 - one arm per rule, as t
 def result_state(row: Criterion) -> str:  # noqa: PLR0911
     """`resultState`: the line's state, as the card draws it."""
     if row.key == _CLAIMS:
-        if row.result == reading.RESULT_DEPARTURE:
+        if row.result == reading_wording.RESULT_DEPARTURE:
             return "departs"
-        if row.result == reading.RESULT_UNSUPPORTED:
+        if row.result == reading_wording.RESULT_UNSUPPORTED:
             return "unshown"
-        if row.result == reading.RESULT_CONSISTENT and row.has_record_entry:
+        if row.result == reading_wording.RESULT_CONSISTENT and row.has_record_entry:
             return "consistent"
         return "cant-tell"
-    if row.result == reading.RESULT_DEPARTURE:
+    if row.result == reading_wording.RESULT_DEPARTURE:
         return "departs"
-    if row.result == reading.RESULT_NOT_REACHED:
+    if row.result == reading_wording.RESULT_NOT_REACHED:
         return "not-reached"
-    if row.result == reading.RESULT_CONSISTENT and row.rests_on:
+    if row.result == reading_wording.RESULT_CONSISTENT and row.rests_on:
         return "consistent"
     return "cant-tell"
 
@@ -512,17 +537,22 @@ def _safe_integer(value: drift_evidence.Json) -> TypeGuard[float]:
 
 def reading_coverage(raw: drift_evidence.Json) -> dict[str, drift_evidence.Json] | None:  # noqa: PLR0911
     """`readingCoverage`: what the press read, or null for a record this build cannot read."""
-    if not drift_evidence._is_record(raw) or any(key not in raw for key in reading.COVERAGE_KEYS):  # noqa: SLF001
+    if not drift_evidence._is_record(raw) or any(  # noqa: SLF001
+        key not in raw for key in reading_records.COVERAGE_KEYS
+    ):
         return None
-    expected = len(reading.COVERAGE_KEYS)
-    for pair in reading.COVERAGE_PAIRS:
+    expected = len(reading_records.COVERAGE_KEYS)
+    for pair in reading_records.COVERAGE_PAIRS:
         if not any(key in raw for key in pair):
             continue
         total, subset = (raw.get(key) for key in pair)
         if not _safe_integer(total) or not _safe_integer(subset) or not 0 <= subset <= total:
             return None
         expected += len(pair)
-    if expected > len(reading.COVERAGE_KEYS) and raw.get(reading.COMMANDS_FLOOR_KEY) is True:
+    if (
+        expected > len(reading_records.COVERAGE_KEYS)
+        and raw.get(reading_records.COMMANDS_FLOOR_KEY) is True
+    ):
         expected += 1
     if len(raw) != expected:
         return None
@@ -540,24 +570,24 @@ def reading_coverage(raw: drift_evidence.Json) -> dict[str, drift_evidence.Json]
         return None
     if any(not _safe_integer(raw[key]) or raw[key] < 0 for key in ("unlisted", "unread_checks")):
         return None
-    return raw if raw["goal_source"] in reading.COVERAGE_GOAL_SOURCES else None
+    return raw if raw["goal_source"] in reading_records.COVERAGE_GOAL_SOURCES else None
 
 
 def reading_goal_verdict(raw: drift_evidence.Json) -> dict[str, drift_evidence.Json] | None:  # noqa: PLR0911  # noqa: PLR0911
     """`readingGoalVerdict`: the harness's goal verdict and Compass's test of it, or null."""
     if not drift_evidence._is_record(raw) or any(  # noqa: SLF001
-        key not in raw for key in reading.GOAL_VERDICT_KEYS
+        key not in raw for key in goal_verdict.GOAL_VERDICT_KEYS
     ):
         return None
-    extra = [key for key in raw if key not in reading.GOAL_VERDICT_KEYS]
-    removal = [key for key in extra if key in reading.GOAL_VERDICT_REMOVAL_KEYS]
-    quoted = [key for key in extra if key in reading.GOAL_VERDICT_QUOTED_KEYS]
+    extra = [key for key in raw if key not in goal_verdict.GOAL_VERDICT_KEYS]
+    removal = [key for key in extra if key in goal_verdict.GOAL_VERDICT_REMOVAL_KEYS]
+    quoted = [key for key in extra if key in goal_verdict.GOAL_VERDICT_QUOTED_KEYS]
     if len(removal) + len(quoted) != len(extra):
         return None
     if removal and (
         quoted
-        or len(removal) != len(reading.GOAL_VERDICT_REMOVAL_KEYS)
-        or raw["why"] not in reading.GOAL_VERDICT_REMOVAL_WHYS
+        or len(removal) != len(goal_verdict.GOAL_VERDICT_REMOVAL_KEYS)
+        or raw["why"] not in goal_verdict.GOAL_VERDICT_REMOVAL_WHYS
         or not isinstance(raw["path"], str)
         or not raw["path"]
         or not drift_evidence._is_number(raw["changed_at"])  # noqa: SLF001
@@ -565,20 +595,20 @@ def reading_goal_verdict(raw: drift_evidence.Json) -> dict[str, drift_evidence.J
     ):
         return None
     if quoted and (
-        raw["why"] != reading.GOAL_VERDICT_QUOTED
+        raw["why"] != goal_verdict.GOAL_VERDICT_QUOTED
         or not drift_evidence._integer(raw["quoted"])  # noqa: SLF001
         or raw["quoted"] < 1
-        or raw["quoted"] > reading.MAX_QUOTED_SPANS
+        or raw["quoted"] > goal_verdict.MAX_QUOTED_SPANS
     ):
         return None
-    if raw["why"] == reading.GOAL_VERDICT_QUOTED and not quoted:
+    if raw["why"] == goal_verdict.GOAL_VERDICT_QUOTED and not quoted:
         return None
     cites = raw["cites"]
     if (
         not drift_evidence._is_number(raw["at"])  # noqa: SLF001
         or raw["at"] <= 0
-        or raw["check"] not in reading.GOAL_VERDICT_CHECKS
-        or raw["why"] not in reading.GOAL_VERDICT_WHYS
+        or raw["check"] not in goal_verdict.GOAL_VERDICT_CHECKS
+        or raw["why"] not in goal_verdict.GOAL_VERDICT_WHYS
         or not isinstance(cites, list)
         or any(not isinstance(cite, str) for cite in cites)
     ):
@@ -596,7 +626,7 @@ def _names_constraint(key: str) -> bool:
 def _constraint_order(key: str) -> int:
     if key == "goal":
         return 0
-    if key == reading.CONSTRAINT_OUTPUT:
+    if key == reading_records.CONSTRAINT_OUTPUT:
         return 1
     if key == _CLAIMS:
         return drift_evidence._OUTCOME_LINES_MAX + 1  # noqa: SLF001
@@ -622,7 +652,8 @@ def reading_constraints(
                 key
                 for key in typed
                 if not (
-                    drift_evidence._truthy(rows.get(reading.CONSTRAINT_OUTPUT)) and key == "line_1"  # noqa: SLF001
+                    drift_evidence._truthy(rows.get(reading_records.CONSTRAINT_OUTPUT))  # noqa: SLF001
+                    and key == "line_1"
                 )
             ),
         ]
@@ -648,7 +679,9 @@ def _reading_clause(
         return ""
     return drift_evidence._strip(  # noqa: SLF001
         drift_evidence._text(  # noqa: SLF001
-            drift_evidence._get(annotation, "line_1" if key == reading.CONSTRAINT_OUTPUT else key)  # noqa: SLF001
+            drift_evidence._get(  # noqa: SLF001
+                annotation, "line_1" if key == reading_records.CONSTRAINT_OUTPUT else key
+            )
         )
     )
 
@@ -720,7 +753,7 @@ def reading_answer(
     """The whole card's driftAnswer, before earlyReadingSeconds can qualify a Can't tell."""
     intent = [line for line in view.get("lines", []) if line["key"] != "claims"]
     if any(
-        line["key"] == "goal" and line.get("result") == reading.RESULT_GOAL_UNCLEAR
+        line["key"] == "goal" and line.get("result") == reading_wording.RESULT_GOAL_UNCLEAR
         for line in intent
     ):
         return "goal-unclear"
@@ -752,7 +785,7 @@ def reading_shape(
     diverged from the shape.
     """
     source = raw if drift_evidence._is_record(raw) else {}  # noqa: SLF001
-    unknown = [name for name in source if name not in reading.ASSESSMENT_KEYS]
+    unknown = [name for name in source if name not in reading_records.ASSESSMENT_KEYS]
     coverage = reading_coverage(source.get("coverage"))
     if source.get("coverage") is not None and coverage is None:
         unknown.append("coverage")
@@ -817,7 +850,9 @@ def reading_shape(
         # The intent's departures: a contradicted claim is not one, so it is in no count, flag or
         # answer about the intent.
         departures=tuple(
-            row for row in criteria if row.result == reading.RESULT_DEPARTURE and row.key != _CLAIMS
+            row
+            for row in criteria
+            if row.result == reading_wording.RESULT_DEPARTURE and row.key != _CLAIMS
         ),
         malformed="",
         window_start=window_start,
@@ -865,7 +900,7 @@ def prior_departures(  # noqa: C901 - one continue per rule an earlier departure
         if later is None or not later.clause_known:
             continue
         state = result_state(later)
-        if later.result == reading.RESULT_CONSISTENT and later.rests_on == "message":
+        if later.result == reading_wording.RESULT_CONSISTENT and later.rests_on == "message":
             answer = "said"
         elif state in ("cant-tell", "not-reached"):
             answer = state
@@ -886,7 +921,7 @@ def prior_departures(  # noqa: C901 - one continue per rule an earlier departure
         )
         # A departure none of whose cited entries the page holds is demoted by the shape, as a
         # reading's own is: a card has to reach at least one number.
-        if row.result != reading.RESULT_DEPARTURE:
+        if row.result != reading_wording.RESULT_DEPARTURE:
             continue
         cites = raw.get("cites")
         listed = (
@@ -951,7 +986,9 @@ def _read(
         entries = [
             dataclasses.replace(entry, helper_line=helper_lines.get(entry.id, ""))
             if entry.subject == "helper"
-            and reading.replayed_helper(session, helper_lines.get(entry.id, ""), entry.result_at)
+            and reading_records.replayed_helper(
+                session, helper_lines.get(entry.id, ""), entry.result_at
+            )
             else entry
             for entry in entries
         ]
@@ -1110,9 +1147,11 @@ def analysis_shown(shape: Shape) -> bool:
     intent = [row for row in shape.criteria if row.key != _CLAIMS]
     return (
         bool(intent)
-        and all(row.result == reading.RESULT_CONSISTENT and bool(row.rests_on) for row in intent)
+        and all(
+            row.result == reading_wording.RESULT_CONSISTENT and bool(row.rests_on) for row in intent
+        )
         and not any(
-            row.key == _CLAIMS and row.result == reading.RESULT_UNSUPPORTED
+            row.key == _CLAIMS and row.result == reading_wording.RESULT_UNSUPPORTED
             for row in shape.criteria
         )
     )
@@ -1170,7 +1209,7 @@ def analysis_level(
         tokens.append(
             REASON_CLAIM_NOT_SHOWN
             if any(
-                row.key == _CLAIMS and row.result == reading.RESULT_UNSUPPORTED
+                row.key == _CLAIMS and row.result == reading_wording.RESULT_UNSUPPORTED
                 for row in shape.criteria
             )
             else REASON_LINE_NOT_SHOWN
@@ -1247,7 +1286,7 @@ def result_stale(
     read where an older row stored no such time. Compass's answer to a command the reader typed is
     not work the reading could have read.
     """
-    if shape.scope == reading.SCOPE_WITHDRAWN:
+    if shape.scope == reading_wording.SCOPE_WITHDRAWN:
         return {"kind": "withdrawn", "before": None}
     held = [entry for entry in entries if not entry.compass_turn]
     current = drift_evidence._number(drift_evidence._get(annotation, "revision"))  # noqa: SLF001
@@ -1337,7 +1376,7 @@ def _goal_messages_only(parts: _Parts, goal: Criterion) -> bool:
     kinds = {entry.id: entry.type for entry in parts.entries}
     cited = {kinds.get(key) for key in goal.cited_ids}
     return (
-        goal.result == reading.RESULT_CONSISTENT
+        goal.result == reading_wording.RESULT_CONSISTENT
         and "agent_message" in cited
         and cited <= {"agent_message", "user_message"}
     )
@@ -1417,7 +1456,7 @@ def derive(
     )
     check_line = any(
         line["state"] == "cant-tell"
-        and line["result"] != reading.RESULT_GOAL_UNCLEAR
+        and line["result"] != reading_wording.RESULT_GOAL_UNCLEAR
         and drift_steps.line(line["why"], line["limit"]) == "runCheckLine"
         for line in view["lines"]
     )

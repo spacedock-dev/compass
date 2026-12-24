@@ -7,13 +7,15 @@ from dataclasses import FrozenInstanceError, replace
 from typing import Any
 
 from compass_runtime import (
-    reading,
+    reading_ledger,
     reading_map_call,
     reading_map_series,
     reading_maps,
     reading_pass_context,
     reading_passes,
     reading_reconcile_packet,
+    reading_records,
+    reading_wording,
 )
 
 from . import test_reading_map_call as call_tests
@@ -39,7 +41,7 @@ def metadata() -> dict[str, Any]:
         "window": {
             "start": 70.0,
             "end": 200.0,
-            "scope": reading.SCOPE_FINAL,
+            "scope": reading_wording.SCOPE_FINAL,
             "end_kind": "session-end",
             "open_call_at": None,
         },
@@ -69,7 +71,7 @@ class FrozenPassContextTest(unittest.TestCase):
         return self.module.freeze(GOAL, LINES, metadata() if value is None else value)
 
     def original(self, words: str = "An original.") -> reading_passes.Original:
-        row = reading.build_ledger(
+        row = reading_ledger.build_ledger(
             [_agent("original", 110.0, words)], "claude", "s1", read_agent_words=True
         )[0]
         return reading_passes.Original(row, words)
@@ -199,8 +201,11 @@ class FrozenPassContextTest(unittest.TestCase):
         self,
     ) -> None:
         person = _person("direction", 100, "Keep the saved instruction.")
-        row = reading.build_ledger([person], "claude", "s1")[0]
-        originals = [reading_passes.Original(row, person[reading.WORDS_FIELD]), self.original()]
+        row = reading_ledger.build_ledger([person], "claude", "s1")[0]
+        originals = [
+            reading_passes.Original(row, person[reading_records.WORDS_FIELD]),
+            self.original(),
+        ]
         declaration = declared_plan()
         declaration["limits"].update(
             prompt_bytes=12000, reply_bytes=8192, input_bytes=24000, output_bytes=16384
@@ -216,13 +221,13 @@ class FrozenPassContextTest(unittest.TestCase):
             frozen_context=self.context(),
         )
         self.assertEqual(self.context(), series.frozen_context)
-        check = reading.build_ledger(
+        check = reading_ledger.build_ledger(
             [_check(fact_id="check", at=150.0)], "claude", "s1", tool_output={}
         )[0]
-        write = reading.build_ledger(
+        write = reading_ledger.build_ledger(
             [{**_write(), "fact_id": "write", "at": 160.0}], "claude", "s1", tool_output={}
         )[0]
-        floor = reading.Selection(
+        floor = reading_records.Selection(
             (*tuple(o.row for o in originals), check, write),
             unread_checks=(check,),
             unread_failures=(check,),
@@ -236,7 +241,7 @@ class FrozenPassContextTest(unittest.TestCase):
             series,
             goal=GOAL,
             lines=LINES,
-            scope=reading.SCOPE_FINAL,
+            scope=reading_wording.SCOPE_FINAL,
             scope_floor=floor,
             final=None,
         )
@@ -250,7 +255,7 @@ class FrozenPassContextTest(unittest.TestCase):
             series,
             goal=GOAL,
             lines=LINES,
-            scope=reading.SCOPE_FINAL,
+            scope=reading_wording.SCOPE_FINAL,
             scope_floor=replace(floor, checks_unsent=False),
             final=None,
         )
@@ -261,7 +266,7 @@ class FrozenPassContextTest(unittest.TestCase):
             series,
             goal=GOAL,
             lines=LINES,
-            scope=reading.SCOPE_MID_FLIGHT,
+            scope=reading_wording.SCOPE_MID_FLIGHT,
             scope_floor=floor,
             final=None,
         )
@@ -289,8 +294,8 @@ class FrozenPassContextTest(unittest.TestCase):
             declared,
             goal=GOAL,
             lines=LINES,
-            scope=reading.SCOPE_FINAL,
-            scope_floor=reading.Selection((self.original().row,)),
+            scope=reading_wording.SCOPE_FINAL,
+            scope_floor=reading_records.Selection((self.original().row,)),
             final=None,
         )
         self.assertIsNone(result.packet)

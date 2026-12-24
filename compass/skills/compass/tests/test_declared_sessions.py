@@ -28,6 +28,8 @@ from compass_runtime import (
     observation,
     project_context,
     reading,
+    reading_ledger,
+    reading_prompt,
     records,
     session_summary,
     sessions,
@@ -664,12 +666,12 @@ class ParentDeclarations(unittest.TestCase):
     def test_display_hold_does_not_change_the_scope_of_a_drift_reading(self) -> None:
         self.declare(CHILD, {"harness": "claude", "sid": PARENT})
         parent = row("claude", PARENT[:8], finished_at=NOW - 30)
-        before = reading.eligibility(
+        before = reading_ledger.eligibility(
             parent, latest_revision_at=NOW - 60, now=NOW, settle_sec=1, admit_turn_stop=True
         )
         self.attach([parent, row("claude", CHILD[:8], state="working")])
         self.assertEqual("working", parent["state"])
-        after = reading.eligibility(
+        after = reading_ledger.eligibility(
             parent, latest_revision_at=NOW - 60, now=NOW, settle_sec=1, admit_turn_stop=True
         )
         self.assertEqual(before, after)
@@ -812,7 +814,7 @@ class GroupWrites(LeaseRoute):
             self.assertEqual(200, status)
             found = payload["sessions"][0]
             self.assertEqual((marker, "set"), (found["group"], found["group_source"]))
-            prompt, _ = reading.build_prompt(
+            prompt, _ = reading_prompt.build_prompt(
                 [], goal=found["annotation_goal"], lines=(), max_bytes=8000
             )
             self.assertNotIn(marker, prompt)
