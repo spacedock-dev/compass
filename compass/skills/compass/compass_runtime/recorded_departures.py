@@ -9,10 +9,10 @@ from typing import TYPE_CHECKING, Any, NamedTuple
 from . import (
     check_scopes,
     ci_read,
+    command_reads,
     reading_ledger,
     reading_records,
     reading_wording,
-    records,
     verdict_words,
 )
 from .redaction import rows as redaction_rows
@@ -198,7 +198,7 @@ def push_run(command: str) -> PushRun | None:
     `:dst` refspec), `--all`, `--mirror`, `--tags`, `--prune` and any flag not listed refuse, so
     the line stays Can't tell. A segment with a shell operator in it is not one command.
     """
-    words = check_scopes._unwrapped(records.launched_words(command.split()))  # noqa: SLF001
+    words = check_scopes._unwrapped(command_reads.launched_words(command.split()))  # noqa: SLF001
     if " ".join(words[:2]) != "git push" or _SHELL_OPERATORS.intersection(words):
         return None
     positional: list[str] = []

@@ -10,8 +10,8 @@ import re
 import unicodedata
 from typing import TYPE_CHECKING, Any, Final, NamedTuple
 
+from . import harness_prompts, records, sessions, store_coverage
 from . import io as runtime_io
-from . import records, sessions, store_coverage
 from . import state as runtime_state
 from .redaction import patterns, prose, rows
 
@@ -467,7 +467,7 @@ def harness_control_prompt(config: RuntimeConfig, text: str) -> bool:
     (`observer._user_directives`) and the instruction line (`states_work`) read,
     so the three cannot disagree about a command again. A local command is a
     control by the tag it opens with, arguments or none: `/compact keep notes`
-    rendered past `records.harness_control`'s bare-token match and was published
+    rendered past `harness_prompts.harness_control`'s bare-token match and was published
     as both a goal and the work asked for. A prompt command is a control only by
     name on that list (`/insights`). Anything else, a Codex `/login` typed as
     plain text included, is asked of the list on the line `prompt_title` renders.
@@ -476,8 +476,10 @@ def harness_control_prompt(config: RuntimeConfig, text: str) -> bool:
         return True
     if _PROMPT_COMMAND_RE.match(text):
         name = _COMMAND_NAME_RE.search(text)
-        return name is None or records.harness_control(name.group(1))
-    return records.harness_control(prompt_title(config, text, records.INSTRUCTION_CAP_CHARS))
+        return name is None or harness_prompts.harness_control(name.group(1))
+    return harness_prompts.harness_control(
+        prompt_title(config, text, harness_prompts.INSTRUCTION_CAP_CHARS)
+    )
 
 
 def command_direction(config: RuntimeConfig, text: str) -> str | None:
@@ -492,7 +494,7 @@ def command_direction(config: RuntimeConfig, text: str) -> str | None:
         return None
     # Compass's own command is no direction either, but it is not a control: a control stops the
     # first-prompt read, and this is skipped past like an injected record (`_first_prompt_record`).
-    if harness_control_prompt(config, text) or records.compass_command(text):
+    if harness_control_prompt(config, text) or harness_prompts.compass_command(text):
         return ""
     if "<command-args>" in text and "</command-args>" not in text:
         name = _COMMAND_NAME_RE.search(text)
@@ -557,7 +559,7 @@ def command_cut(text: str) -> bool:
 # The label is not decoration either. It is what makes a second-hand line
 # survivable: "agent" says an agent said this about itself, "earlier" says this
 # is not the newest thing asked. Without one, the same text is a claim the
-# runtime cannot support, which is why `records.instruction_line` refuses to
+# runtime cannot support, which is why `harness_prompts.instruction_line` refuses to
 # publish an unlabelled reading.
 
 
@@ -580,7 +582,7 @@ def states_work(config: RuntimeConfig, text: str) -> bool:
     97 moves the same way — a real newest instruction published instead of an
     older one quoted in its place — and none moves the other.
     """
-    rendered = prompt_title(config, text, records.INSTRUCTION_CAP_CHARS)
+    rendered = prompt_title(config, text, harness_prompts.INSTRUCTION_CAP_CHARS)
     if not rendered:
         return False
     # A harness control is not work, however it renders. `/clear` and `/login`
@@ -602,7 +604,7 @@ def states_work(config: RuntimeConfig, text: str) -> bool:
     # `text`, not `rendered`: the count belongs on the whole prompt.
     # `bare_continuation` strips the wrapper tags itself, so the markup a
     # rendering would have removed is not counted either way.
-    return not records.bare_continuation(text)
+    return not harness_prompts.bare_continuation(text)
 
 
 def instruction_from(
@@ -631,16 +633,16 @@ def instruction_from(
     """
     if prompt is None:
         return None
-    cap = records.INSTRUCTION_CAP_CHARS
+    cap = harness_prompts.INSTRUCTION_CAP_CHARS
     text, at = prompt
     if states_work(config, text):
         if title_is_prompt:
             return None
-        return records.instruction_line("asked", prompt_title(config, text, cap), at)
+        return harness_prompts.instruction_line("asked", prompt_title(config, text, cap), at)
     for label, candidate in (("agent", preamble), ("earlier", older)):
         if candidate is not None:
             title = prompt_title(config, candidate[0], cap)
-            return records.instruction_line(label, title, candidate[1])
+            return harness_prompts.instruction_line(label, title, candidate[1])
     return None
 
 
@@ -730,7 +732,7 @@ def _codex_scan_record(
                 found = ("compaction", None)
     # The same whole-message rule the observed-record parser uses, before the excerpt is cut.
     # Apply it to both captured Codex user shapes, never to agent commentary or other output.
-    if found[0] == "prompt" and records.codex_compass_command(found[1]):
+    if found[0] == "prompt" and harness_prompts.codex_compass_command(found[1]):
         return ("", "", at)
     return (found[0], records.extract_text(found[1], cap=cap), at)
 
@@ -803,7 +805,7 @@ def _codex_walk(config: RuntimeConfig, path: str) -> _CodexCandidates:
                 break
         elif kind == "prompt":
             body = text.strip()
-            if not body or records.injected_prompt(body, "codex"):
+            if not body or harness_prompts.injected_prompt(body, "codex"):
                 continue
             if prompt is None:
                 prompt = (body, at)
@@ -902,9 +904,11 @@ def codex_instruction(
     # left for `prompt_title` to take. The bound is the cap plus one because
     # `clip` appends its ellipsis after cutting, and `safe_text` only ever
     # shortens, so this cannot truncate what rendering already bounded.
-    rendered = prompt_title(config, prompt[0], records.PROMPT_TITLE_CAP_CHARS) if prompt else None
+    rendered = (
+        prompt_title(config, prompt[0], harness_prompts.PROMPT_TITLE_CAP_CHARS) if prompt else None
+    )
     title = (
-        rows.safe_text(rendered, records.PROMPT_TITLE_CAP_CHARS + 1).strip() or None
+        rows.safe_text(rendered, harness_prompts.PROMPT_TITLE_CAP_CHARS + 1).strip() or None
         if rendered
         else None
     )
@@ -913,7 +917,9 @@ def codex_instruction(
         # A title also exists for a bare continuation; the row must not adopt that as work.
         "prompt_states_work": bool(prompt and states_work(config, prompt[0])),
         "prompt_at": prompt[1] if prompt and prompt[1] > 0 else None,
-        "last_prompt": rows.safe_text(prompt[0] if prompt else "", records.LAST_PROMPT_CAP_CHARS),
+        "last_prompt": rows.safe_text(
+            prompt[0] if prompt else "", harness_prompts.LAST_PROMPT_CAP_CHARS
+        ),
         "instruction": instruction_from(config, prompt, preamble, older, title_is_prompt=True),
     }
     if sid:
@@ -982,7 +988,7 @@ def _update_codex_shell_calls(
         body = records.extract_text(p.get("content")).strip()
         # Interruptions also classify as injected intent, but they end a foreground wait.
         interrupted = body.startswith(("<turn_aborted>", "[Request interrupted by user"))
-        if interrupted or not body or not records.injected_prompt(body, "codex"):
+        if interrupted or not body or not harness_prompts.injected_prompt(body, "codex"):
             pending.clear()
     if t == "response_item":
         call_id = p.get("call_id")
@@ -1140,7 +1146,7 @@ def _published_title(title: Any) -> str | None:
     """
     if not isinstance(title, str) or not title:
         return None
-    return rows.redact_clip(title, records.PROMPT_TITLE_CAP_CHARS) or None
+    return rows.redact_clip(title, harness_prompts.PROMPT_TITLE_CAP_CHARS) or None
 
 
 def analyze_gemini_transcript(config: RuntimeConfig, path: str) -> dict[str, Any]:
@@ -1686,8 +1692,8 @@ def first_prompt(
     it (DRC-4766) offers nothing rather than the command. The read stops there
     either way: a later record is never called first.
 
-    On Claude Code a message another local session sent (`records.peer_prompt`) counts too, and
-    `first_prompt_sender` names that session, so nothing downstream can mistake it for words the
+    On Claude Code a message another local session sent (`harness_prompts.peer_prompt`) counts too,
+    and `first_prompt_sender` names that session, so nothing downstream can mistake it for words the
     reader typed (#1354). It is None for a typed prompt. A peer's text that would be a control
     if typed is passed over rather than stopping the read: the harness does not run it.
     """
@@ -1780,13 +1786,13 @@ def _scan_first_prompt(
                 if candidate is None:
                     continue
                 body, at, sender = candidate
-                named = rows.safe_text(sender, records.PROMPT_TITLE_CAP_CHARS).strip()
+                named = rows.safe_text(sender, harness_prompts.PROMPT_TITLE_CAP_CHARS).strip()
                 # A peer's control text is not run, and a peer that names no one after the
                 # sender's redaction is no attributable sender: neither is a first prompt.
                 if sender and (harness_control_prompt(config, body) or not named):
                     continue
-                rendered = prompt_title(config, body, records.INSTRUCTION_CAP_CHARS)
-                preview = rows.safe_text(rendered, records.INSTRUCTION_CAP_CHARS + 1)
+                rendered = prompt_title(config, body, harness_prompts.INSTRUCTION_CAP_CHARS)
+                preview = rows.safe_text(rendered, harness_prompts.INSTRUCTION_CAP_CHARS + 1)
                 result: dict[str, Any] = {
                     "first_prompt": preview,
                     "first_prompt_at": at if at > 0 else None,
@@ -1812,8 +1818,8 @@ def _first_prompt_record(
     record: dict[str, Any], harness: str, *, cap: int = records.EXTRACT_TEXT_CAP_CHARS
 ) -> tuple[str, float, str] | None:
     """A record's prompt as (text, time, sender), or None. The sender is "" unless the text is
-    a verified local peer's (`records.peer_prompt`), which only a Claude Code transcript has.
-    The text is bounded at `cap`, without a mark; a verified peer's body is never bounded."""
+    a verified local peer's (`harness_prompts.peer_prompt`), which only a Claude Code transcript
+    has. The text is bounded at `cap`, without a mark; a verified peer's body is never bounded."""
     sender = ""
     if harness == "codex":
         kind, body, at = _codex_scan_record(record, cap=cap)
@@ -1822,7 +1828,7 @@ def _first_prompt_record(
     elif harness == "claude":
         if record.get("isCompactSummary") is True or record.get("isSidechain") is True:
             return None
-        peer = records.peer_prompt(record)
+        peer = harness_prompts.peer_prompt(record)
         if peer is not None:
             body, sender = peer
         else:
@@ -1837,8 +1843,8 @@ def _first_prompt_record(
     # reader's next prompt; a control such as `/clear` still stops the read (SECURITY.md).
     if (
         not body.strip()
-        or records.injected_prompt(body, harness)
-        or (harness == "claude" and records.compass_command(body))
+        or harness_prompts.injected_prompt(body, harness)
+        or (harness == "claude" and harness_prompts.compass_command(body))
     ):
         return None
     return body, at, sender

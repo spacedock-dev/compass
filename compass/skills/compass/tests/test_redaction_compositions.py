@@ -23,7 +23,7 @@ from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
-from compass_runtime import records
+from compass_runtime import harness_prompts
 
 from . import redaction_compositions as compositions
 from .redaction_compositions import SHAPES, Case, revealed, surfaces, verdict
@@ -342,7 +342,7 @@ class CompositionTest(unittest.TestCase):
     def test_a_value_past_a_clip_is_not_the_filters_doing(self) -> None:
         case = Case("text", "plain", ("flag",))
         word = compositions.planted(case)[0]
-        limit = records.LAST_PROMPT_CAP_CHARS
+        limit = harness_prompts.LAST_PROMPT_CAP_CHARS
         for lead, fits in ((limit - 5, True), (limit - 4, False)):
             with self.subTest(lead=lead):
                 raw = "x" * lead + word

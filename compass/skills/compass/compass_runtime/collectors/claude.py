@@ -12,7 +12,13 @@ from functools import partial
 from itertools import chain
 from typing import TYPE_CHECKING, Any
 
-from compass_runtime import claude_data, notifications, press_checks, records, store_coverage
+from compass_runtime import (
+    claude_data,
+    harness_prompts,
+    notifications,
+    press_checks,
+    store_coverage,
+)
 from compass_runtime import io as runtime_io
 from compass_runtime import quota as runtime_quota
 from compass_runtime import sessions as runtime_sessions
@@ -1463,7 +1469,7 @@ def collect(
                 # publishes None, which is "not read" and not "no model".
                 "model": (info or {}).get("model"),
                 "last_prompt": redaction_rows.redact_clip(
-                    (info or {}).get("last_prompt") or "", records.LAST_PROMPT_CAP_CHARS
+                    (info or {}).get("last_prompt") or "", harness_prompts.LAST_PROMPT_CAP_CHARS
                 ),
                 "state": session_state,
                 "state_detail": state_detail,

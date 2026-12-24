@@ -8,7 +8,7 @@ import time
 import unittest
 from urllib.parse import quote
 
-from compass_runtime import records
+from compass_runtime import value_scrub
 from compass_runtime.redaction import patterns, rows
 from compass_runtime.redaction import words as redaction_words
 
@@ -40,7 +40,7 @@ class RequestFileTest(unittest.TestCase):
                 shown[f"words{j}"] = " ".join(redaction_words.mask_words(words))
                 known = redaction_words.masked_values(words)
                 for k, value in enumerate(values):
-                    shown[f"echo{j}.{k}"] = records.scrub_values("echo " + value, known)
+                    shown[f"echo{j}.{k}"] = value_scrub.scrub_values("echo " + value, known)
             for surface, text in shown.items():
                 with self.subTest(position=i, surface=surface):
                     self.assertTrue(patterns.SECRET_MARKER in text)

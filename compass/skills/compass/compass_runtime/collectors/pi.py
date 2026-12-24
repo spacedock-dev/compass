@@ -6,8 +6,8 @@ import json
 import os
 from typing import TYPE_CHECKING, Any
 
+from compass_runtime import harness_prompts, records, sessions, store_coverage, transcripts, turns
 from compass_runtime import io as runtime_io
-from compass_runtime import records, sessions, store_coverage, transcripts, turns
 from compass_runtime import spacedock as runtime_spacedock
 from compass_runtime.redaction import rows
 
@@ -592,7 +592,7 @@ def collect(
             {
                 "title": (info or {}).get("title"),
                 "last_prompt": rows.redact_clip(
-                    (info or {}).get("last_prompt") or "", records.LAST_PROMPT_CAP_CHARS
+                    (info or {}).get("last_prompt") or "", harness_prompts.LAST_PROMPT_CAP_CHARS
                 ),
                 "provider": (info or {}).get("provider"),
                 "model": (info or {}).get("model"),

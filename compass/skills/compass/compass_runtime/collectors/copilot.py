@@ -6,8 +6,8 @@ import os
 from typing import TYPE_CHECKING, Any, NamedTuple
 
 from compass_runtime import config as runtime_config
+from compass_runtime import harness_prompts, records, sessions, store_coverage, transcripts, turns
 from compass_runtime import io as runtime_io
-from compass_runtime import records, sessions, store_coverage, transcripts, turns
 from compass_runtime.redaction import rows as redaction_rows
 
 if TYPE_CHECKING:
@@ -540,7 +540,7 @@ def collect(
             {
                 "title": (info or {}).get("title"),
                 "last_prompt": redaction_rows.redact_clip(
-                    (info or {}).get("last_prompt") or "", records.LAST_PROMPT_CAP_CHARS
+                    (info or {}).get("last_prompt") or "", harness_prompts.LAST_PROMPT_CAP_CHARS
                 ),
                 # A session Compass cannot account for must not read as one that
                 # spent nothing: every route to the declared None is in

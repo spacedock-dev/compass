@@ -17,7 +17,6 @@ from .flags import (
     _FLAG_ARGUMENT,
     _FLAG_TAGS,
     _GH_BODY,
-    _LOGIN_START,
     _MASK_AWS_VALUE_FLAGS,
     _MASK_AWS_VALUE_FORM,
     _MASK_COMMAND_FLAGS,
@@ -31,9 +30,7 @@ from .flags import (
     _MASK_HEADER_ALONE,
     _MASK_HEADER_FLAGS,
     _MASK_HEADER_VALUE_FORMS,
-    _MASK_HTTP_PROGRAMS,
     _MASK_HTTP_WORD_FORMS,
-    _MASK_HTTPIE_PROGRAMS,
     _MASK_PAIR_FLAGS,
     _MASK_PASS_FLAGS,
     _MASK_PASS_PREFIX,
@@ -46,10 +43,8 @@ from .flags import (
     _add_word_masks,
     _curl_word_example,
     _flag_fallbacks,
-    _pasted_logins,
     _plain_words,
     _positional_credential,
-    _program,
     _unquote_curl_word,
 )
 from .headers import (
@@ -62,6 +57,7 @@ from .headers import (
     _wrapped_value_is_secret,
     _wrapped_values,
 )
+from .logins import _LOGIN_START, _pasted_logins
 from .patterns import (
     _CODE_VALUE_RE,
     _ENCODED_HEADER,
@@ -73,6 +69,7 @@ from .patterns import (
     SECRET_MARKER,
     _printable_ascii,
 )
+from .programs import _MASK_HTTP_PROGRAMS, _MASK_HTTPIE_PROGRAMS, _program
 from .recognition import (
     Redactions,
     _Recognition,

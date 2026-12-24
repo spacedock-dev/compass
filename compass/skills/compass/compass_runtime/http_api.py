@@ -46,6 +46,7 @@ from compass_runtime import (
     focused_reading,
     frozen_facts,
     goal_find,
+    harness_prompts,
     live_lease,
     live_monitor,
     message_events,
@@ -4427,7 +4428,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
         )
         if choice is None:
             return []
-        text = records.strip_paste_wrapper(choice["text"])
+        text = harness_prompts.strip_paste_wrapper(choice["text"])
         text = re.sub(r"^\s*(?:[0-9]+[.)]|[-*•])\s+", "", text).strip()
         return facts if text.startswith(goal.strip()) else []
 
@@ -5088,7 +5089,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
                     fact_id, found[0], found[1], config.annotation_goal_cap_chars, cut=found[2]
                 )
                 if harness in annotation_store.ADOPTION_HARNESSES
-                and not records.harness_control(found[1])
+                and not harness_prompts.harness_control(found[1])
                 else None
             )
             answer = {

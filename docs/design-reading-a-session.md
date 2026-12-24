@@ -3404,7 +3404,7 @@ as words the reader typed.
 
 - Only a verified local peer counts: a main-thread record whose `origin` has kind `peer` and
   `verifiedLocal` true, with the sending session's text in `origin.body` and its name in
-  `origin.name` (`records.peer_prompt`,
+  `origin.name` (`harness_prompts.peer_prompt`,
   [the capture](captures/claude/peer-message-shapes-2.1.337-macos.jsonl)). The envelope and the
   harness lines around it are never the draft.
 - Only the first-prompt read takes it. When it is the session's first prompt, `first_prompt`
@@ -4332,7 +4332,7 @@ from reaching a page or a stored reading and none changing what a check records.
 - **A stored explanation.** The press now carries every value any shell call masked
   (`PressChecks.masked_values`, `ToolOutput.masked_values`), and `reading_verdict.resolve` removes them from a
   criterion's explanation before it is stored, with the same boundary and re-quoting rules the output
-  tail uses (`records.scrub_values`), and then applies the shape redaction it always did. Before this
+  tail uses (`value_scrub.scrub_values`), and then applies the shape redaction it always did. Before this
   the tail was scrubbed of a masked value and the model's prose about it was not. The unasked lane sends
   no tool output except a failed check or command on Claude Code, whose tail and masked values it
   carries ([the amendment](#amended-2026-10-27-owner-the-unasked-lane-reads-failed-results)).
@@ -4586,7 +4586,7 @@ Three changes, none changing what a check records.
   take a value, so `-I` and `-i`, which take none, never swallow the `-c` after them. Code carries a
   literal credential in no shape a mask can find. A script file or a `-m` module is not an inline script,
   so `python -m pytest -c conf.ini` keeps its words. A check line keeps the rule it had.
-- **One scrub pass.** `records.scrub_values` compiles one alternation per pattern over every spelling of
+- **One scrub pass.** `value_scrub.scrub_values` compiles one alternation per pattern over every spelling of
   every value, longest first, applies the userinfo pattern before the plain one so the longest spelling
   wins inside `user:password@`, and caches the result by the set of spellings (two entries, held in
   memory for the process). Compiling cost 0.45 s per call at 512 values and now costs about 0.04 s for
@@ -4666,7 +4666,7 @@ The scrub above failed open at four edges. Each now hides the value or withholds
 - **Touching runs read once.** A run of touching values was one atomic regex, two or more spellings
   and the after-boundary. Its scan restarted at every offset the before-boundary admits, which inside
   a run of `:FakeWxyz` or `!FakeWxyz` values is after every `:` or `!`, and read the run to its end each
-  time: 3.5 s at 160,000 characters, in both modes, on main as well. `records._mask_runs` finds the
+  time: 3.5 s at 160,000 characters, in both modes, on main as well. `value_scrub._mask_runs` finds the
   offsets with a two-spelling lookahead, follows the longest spelling from each and remembers where
   every offset's chain ends, so each offset is walked once (0.05 s at 160,000). It returns exactly
   what the regex returned: a differential test against a frozen copy holds them equal, and 338,000
@@ -4676,14 +4676,14 @@ The scrub above failed open at four edges. Each now hides the value or withholds
   dropping the run's after-boundary (fragments of a longer value left behind).
 - **Spelling mass.** Compile time follows the spellings a value is searched in, not its length: one
   value of 131,064 quotes weighs nineteen times its length and took 9.7 s to compile cold within the old
-  131,072-character budget. `records.SCRUB_SPELLING_MASS_MAX` (270,336, the mass of 4,096 ordinary
+  131,072-character budget. `value_scrub.SCRUB_SPELLING_MASS_MAX` (270,336, the mass of 4,096 ordinary
   32-character values, so that press keeps every value) replaces the character budget. The press counts
   each value's mass, keeps the newest that fit, and drops a value heavier than the whole budget alone,
   where it used to evict every older value first. The count bound of 4,096 stays beside it.
 - **First-character fan-out.** The compiled root has one branch per distinct first character, and every
   position the before-boundary admits tries them all, which non-ASCII text makes every position:
   4,096 CJK-led values cost 2.4 s over 120,000 characters, 16,384 cost 18 s. Each start pattern now asks
-  for a first character before the root, and `records._ROOT_FANOUT_MAX` (128: all 95 printable ASCII
+  for a first character before the root, and `value_scrub._ROOT_FANOUT_MAX` (128: all 95 printable ASCII
   characters, the shell-quote form's `'` and room for accented and CJK values) withholds a set past it.
   The worst admitted case, 127 first characters over 1.6 MB of text, costs 1.3 s.
 - **Tails held across refreshes.** A refresh re-reads each transcript and rebuilds its tally, so every
@@ -4693,7 +4693,7 @@ The scrub above failed open at four edges. Each now hides the value or withholds
   (4,096 entries, about 1 MB), so a changed set is scrubbed again and an unchanged one costs a hash. The
   key is a hash, so the cache holds no masked value. A per-refresh compile budget that fails closed was
   rejected: it would withhold tails that are fine.
-- **Fail closed.** `records.scrub` returns the text and whether it is complete. A set heavier than the
+- **Fail closed.** `value_scrub.scrub` returns the text and whether it is complete. A set heavier than the
   budget, one with more than `_ROOT_FANOUT_MAX` first characters, a prefix chain deeper than forty (which used to fall back to a flat alternation, 54 s on
   50,000 quotes), or a text still changing on the fourth pass compiles or returns nothing: the text is the
   bare marker and `complete` is false, so a caller that ignores the flag still shows nothing.
@@ -4749,7 +4749,7 @@ said to be from planning were measured on the prototype the build followed; the 
   value glued after one stays shielded; SECURITY.md lists it with arbitrary encodings.
 - **The flag run.** The flag's lookbehind no longer lists `:`, so `-pA:-pB` hides B. With the regex kept
   that is quadratic when a value holds `:-p` (0.82 s at 80,000 characters in planning), and main already was for a
-  value holding ` -p` (3.13 s at 160,000). `records._mask_flags` follows the longest chain of spellings
+  value holding ` -p` (3.13 s at 160,000). `value_scrub._mask_flags` follows the longest chain of spellings
   from each `-p` once, through the `_chain_ends` helper `_mask_runs` uses, which is exactly what the atomic flag regex read: a
   differential test holds them equal, and 70,848 passes did not differ in planning. The ` -p` run
   now takes 0.055 s at 160,000 characters.
@@ -4757,7 +4757,7 @@ said to be from planning were measured on the prototype the build followed; the 
   text shares its start, so one masked value made a scrub cost the text's length times its own: a `-p`
   followed by `!` characters and an `x`, scrubbed against text of `!`, took 1.1 s at 30,000 characters,
   4.0 s at 60,000 and 14 s at 120,000, on main as well. Spellings of 64 characters or more
-  (`records._LONG_SPELLING_MIN`) now leave the tree and are found by `records._LongIndex`, a rolling hash
+  (`value_scrub._LONG_SPELLING_MIN`) now leave the tree and are found by `value_scrub._LongIndex`, a rolling hash
   of the text that costs one comparison per candidate offset (the same recipe takes 0.42 s at 120,000).
   The start patterns match only the first 64 characters of each long spelling, a superset of the real
   starts, and the readers ask the index for the end. The `user:value@` reader walks its heads in Python
@@ -7397,7 +7397,7 @@ line of that markup opens with `<`, which the record reader skips.
   `/rate-limit-options`, `/context`, `/install-github-app`, `/stickers`, `/usage-credits` and
   `/permissions`. The rule reads the tag rather than this list, so a new local command is refused
   without being named.
-- A prompt command on `records.harness_control`'s list, `/insights` the one seen, is refused too.
+- A prompt command on `harness_prompts.harness_control`'s list, `/insights` the one seen, is refused too.
 - The goal slot and the instruction line beneath a title read controls by the same predicate,
   `transcripts.harness_control_prompt`, so the three cannot disagree. Before, they matched that
   list against the rendered line, which only a bare command can match, and published
@@ -9649,7 +9649,7 @@ never recognised it. The same walks showed a direction the reader had just kept 
 as the first quote under a later departure.
 
 1. The two tags are the harness's, and the words between them are the reader's or, for a correction
-   pasted back, Compass's. `records.strip_paste_wrapper` takes the tags off, and nothing else: a
+   pasted back, Compass's. `harness_prompts.strip_paste_wrapper` takes the tags off, and nothing else: a
    tag that only begins the same is another tag. It runs where a user message becomes the words the
    page quotes (`observer._message_from`, so the fact's `reader_words`, the direction a press opens
    and the draft of `Use this as my goal` never carry the wrapper) and before the digest of a

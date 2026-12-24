@@ -194,8 +194,10 @@ PLATFORM_PATHS = (
     "scripts/observe_journey.py",
     "scripts/ordinary_turn_driver.py",
     # Timing bounds that passed on Linux and failed on the slower macOS runners: the scrub's
-    # (0.80 s, 1.20 s and 0.31 s, #745) and the footer's stalled-read deadline (0.352 s, #787).
-    "compass/skills/compass/compass_runtime/records.py",
+    # (0.80 s, 1.20 s and 0.31 s, #745) and the footer's stalled-read deadline (0.352 s, #787). The
+    # link scan has time bounds of its own, which ran there while it was part of `records.py`.
+    "compass/skills/compass/compass_runtime/value_scrub.py",
+    "compass/skills/compass/compass_runtime/link_hosts.py",
     "compass/skills/compass/compass_runtime/terminal_client.py",
     "compass/skills/compass/compass_runtime/terminal_footer.py",
     "compass/skills/compass/tests/test_records.py",

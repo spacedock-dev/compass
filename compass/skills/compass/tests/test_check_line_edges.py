@@ -11,9 +11,9 @@ from compass_runtime import (
     check_results,
     press_checks,
     reading_prompt,
-    records,
     shell_calls,
     shell_lexer,
+    value_scrub,
 )
 from compass_runtime.redaction import patterns
 
@@ -693,7 +693,7 @@ class ATailThatCannotBeSearchedIsWithheldWhole(_SelectedPromptTestCase):
 
     def test_a_person_whose_tail_cannot_be_searched_sends_a_fixed_sentence_instead(self) -> None:
         value = "EXAMPLEheavyPass97"
-        with mock.patch.object(records, "SCRUB_SPELLING_MASS_MAX", 5):
+        with mock.patch.object(value_scrub, "SCRUB_SPELLING_MASS_MAX", 5):
             self.session.bash(
                 f"curl -u alice:{value} https://x.example; pytest -q",
                 f"+ curl -u alice:{value} https://x.example\nSYNTHETICUNSEARCHED 1 passed",
@@ -708,7 +708,7 @@ class ATailThatCannotBeSearchedIsWithheldWhole(_SelectedPromptTestCase):
         self.assertNotIn("SYNTHETICUNSEARCHED", prompt)
 
     def test_a_withheld_tail_is_never_searched_for_a_verdicts_quote(self) -> None:
-        with mock.patch.object(records, "SCRUB_SPELLING_MASS_MAX", 5):
+        with mock.patch.object(value_scrub, "SCRUB_SPELLING_MASS_MAX", 5):
             self.session.bash("pytest -q --password EXAMPLEheavyPass97", "1 passed", is_error=False)
             self.session.save(self.path)
             press = press_checks.claude_check_press(self.config, str(self.path))

@@ -9,7 +9,11 @@ import time
 import unittest
 from unittest import mock
 
-from compass_runtime import records, shell_lexer
+from compass_runtime import (
+    records,
+    shell_lexer,
+    value_scrub,
+)
 from compass_runtime.redaction import patterns, prose, recognition, rows
 from compass_runtime.redaction import words as redaction_words
 
@@ -37,7 +41,7 @@ class PastedTest(unittest.TestCase):
             shown[f"words{i}"] = " ".join(redaction_words.mask_words(words))
             known = redaction_words.masked_values(words)
             for j, value in enumerate(values):
-                shown[f"echo{i}.{j}"] = records.scrub_values("echo " + value, known)
+                shown[f"echo{i}.{j}"] = value_scrub.scrub_values("echo " + value, known)
         for surface, text in shown.items():
             with self.subTest(surface=surface):
                 self.assertTrue(MARK in text)
@@ -251,7 +255,7 @@ class PastedTest(unittest.TestCase):
             self.assertTrue(value in rows.redact_secrets(raw))
             self.assertTrue(value in " ".join(redaction_words.mask_words(raw.split())))
             self.assertTrue(
-                value in records.scrub_values(value, redaction_words.masked_values(raw.split()))
+                value in value_scrub.scrub_values(value, redaction_words.masked_values(raw.split()))
             )
         for name in (
             "SORT_KEY",
@@ -278,7 +282,7 @@ class PastedTest(unittest.TestCase):
         raw = "h<wbr>f_" + plant()
         self.assertFalse(plant() in " ".join(redaction_words.mask_words([raw])))
         self.assertFalse(
-            plant() in records.scrub_values(plant(), redaction_words.masked_values([raw]))
+            plant() in value_scrub.scrub_values(plant(), redaction_words.masked_values([raw]))
         )
         # A cut before each vendor opener must not restart the legacy scan.
         with mock.patch.object(
@@ -355,12 +359,13 @@ class PastedTest(unittest.TestCase):
             link = "https://" + route + plant() + "?format=verbose"
             for word in (label, "format"):
                 self.assertTrue(
-                    word == records.scrub_values(word, redaction_words.masked_values([link]))
+                    word == value_scrub.scrub_values(word, redaction_words.masked_values([link]))
                 )
         raw = self.block("PRIVATE KEY", "Comment: Demo\n" + plant())
         for words in (raw.split(), [raw]):
             self.assertTrue(
-                records.scrub_values("Comment", redaction_words.masked_values(words)) == "Comment"
+                value_scrub.scrub_values("Comment", redaction_words.masked_values(words))
+                == "Comment"
             )
 
     def test_readers_can_read_lowercase_identifiers_beside_mixed_keys(self) -> None:
@@ -420,7 +425,7 @@ class PastedTest(unittest.TestCase):
                     if header in words or attr == words[-1]:
                         self.assertFalse(
                             value
-                            in records.scrub_values(value, redaction_words.masked_values(words))
+                            in value_scrub.scrub_values(value, redaction_words.masked_values(words))
                         )
 
     def test_cookie_attributes_never_cancel_assignment_or_header_masks(self) -> None:
@@ -433,7 +438,7 @@ class PastedTest(unittest.TestCase):
             self.assertFalse(value in render_text(raw, 8192)["direction"])
             if prefix.startswith("--"):
                 self.assertFalse(
-                    value in records.scrub_values(value, redaction_words.masked_values([raw]))
+                    value in value_scrub.scrub_values(value, redaction_words.masked_values([raw]))
                 )
         for args in (
             ["-H", head + " Path=/\nX-Session: " + value + "\n" + head + " Path=/"],

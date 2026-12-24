@@ -11,7 +11,11 @@ import unittest
 from unittest import mock
 from urllib.parse import quote as percent_escape
 
-from compass_runtime import check_results, records, shell_calls
+from compass_runtime import (
+    check_results,
+    shell_calls,
+    value_scrub,
+)
 from compass_runtime.annotations import direction_review
 from compass_runtime.redaction import flags, headers, patterns, recognition, recognizers, rows
 from compass_runtime.redaction import prose as redaction_prose
@@ -173,7 +177,7 @@ class APersonSharingAuthorization(unittest.TestCase):
                 with self.subTest(scheme=scheme, word=word):
                     self.assertIn(value, values)
                     self.assertEqual(
-                        "echoed …REDACTED", records.scrub(f"echoed {value}", values).text
+                        "echoed …REDACTED", value_scrub.scrub(f"echoed {value}", values).text
                     )
 
     def test_a_reader_keeps_the_entire_padded_value_private_after_a_quoted_scheme(self) -> None:
@@ -1673,7 +1677,7 @@ class AReaderSharingCopiedCommands(unittest.TestCase):
             value = "dTpw" if "Basic" in raw else "SynthQ1w2e3r4"
             self.assertNotIn(value, " ".join(redaction_words.mask_words(words)))
             self.assertNotIn(
-                value, records.scrub_values(value, redaction_words.masked_values(words))
+                value, value_scrub.scrub_values(value, redaction_words.masked_values(words))
             )
 
     def test_a_reader_can_stop_after_a_header_name_or_short_password_flag(self) -> None:
@@ -1810,7 +1814,7 @@ class AReaderSharingCopiedCommands(unittest.TestCase):
             for tail in ([], ["next"]):
                 words = ["cmd", f"--token{join}<{value}>", *tail]
                 with self.subTest(words=words):
-                    echo = records.scrub_values(
+                    echo = value_scrub.scrub_values(
                         f"echo <{value}>", redaction_words.masked_values(words)
                     )
                     self.assertEqual("echo …REDACTED", echo)
@@ -1823,7 +1827,7 @@ class AReaderSharingCopiedCommands(unittest.TestCase):
                 values = redaction_words.masked_values(["curl", "-H", *args])
                 for suffix in ("", "."):
                     with self.subTest(args=args, suffix=suffix):
-                        echo = records.scrub_values(f"echo {value}{suffix}", values)
+                        echo = value_scrub.scrub_values(f"echo {value}{suffix}", values)
                         self.assertEqual("echo …REDACTED", echo)
 
     def test_a_reader_can_finish_a_quoted_header_value_with_a_period(self) -> None:
@@ -1918,7 +1922,7 @@ class AReaderSharingCopiedCommands(unittest.TestCase):
                     [*prefix, "…REDACTED", subject, *rest], redaction_words.mask_words(words)
                 )
                 self.assertEqual(
-                    subject, records.scrub_values(subject, redaction_words.masked_values(words))
+                    subject, value_scrub.scrub_values(subject, redaction_words.masked_values(words))
                 )
 
     def test_a_reader_keeps_the_encoding_in_a_status_line(self) -> None:
@@ -1998,7 +2002,7 @@ class AReaderSharingCopiedCommands(unittest.TestCase):
                 public = value.strip('"')
                 self.assertEqual(
                     public + " …REDACTED",
-                    records.scrub_values(
+                    value_scrub.scrub_values(
                         public + " SynthOther", redaction_words.masked_values(words)
                     ),
                 )
@@ -2032,7 +2036,7 @@ class AReaderSharingCopiedCommands(unittest.TestCase):
             words = ["curl", "-H", *raw.split()]
             self.assertEqual(version, redaction_words.mask_words(words)[4])
             self.assertEqual(
-                version, records.scrub_values(version, redaction_words.masked_values(words))
+                version, value_scrub.scrub_values(version, redaction_words.masked_values(words))
             )
 
     def test_a_reader_can_copy_a_scheme_with_punctuation_or_end_a_value_with_a_comma(self) -> None:
@@ -2337,9 +2341,9 @@ class AReaderSharingCopiedCommands(unittest.TestCase):
         self.assertIn("SynthResponse", values)
         self.assertNotIn("auth", values)
         self.assertNotIn("00000001", values)
-        self.assertEqual("SHA-256 available", records.scrub_values("SHA-256 available", values))
+        self.assertEqual("SHA-256 available", value_scrub.scrub_values("SHA-256 available", values))
         self.assertEqual(
-            "auth ok; nc 00000001", records.scrub_values("auth ok; nc 00000001", values)
+            "auth ok; nc 00000001", value_scrub.scrub_values("auth ok; nc 00000001", values)
         )
 
     def test_a_reader_keeps_an_encoded_bearer_placeholder_in_a_command_and_echo(self) -> None:
@@ -2347,7 +2351,9 @@ class AReaderSharingCopiedCommands(unittest.TestCase):
             words = ["curl", "-H", f"Authorization%3A%20{scheme}%20%3Ctoken%3E"]
             self.assertEqual(words, redaction_words.mask_words(words))
             echo = "echo %3Ctoken%3E"
-            self.assertEqual(echo, records.scrub_values(echo, redaction_words.masked_values(words)))
+            self.assertEqual(
+                echo, value_scrub.scrub_values(echo, redaction_words.masked_values(words))
+            )
 
     def test_a_reader_keeps_a_quoted_encoded_basic_value_private_before_more_text(self) -> None:
         for mark, value in (("%27", "S3cr3tValue"), ("%22", "SynthQ1w2e3r4")):

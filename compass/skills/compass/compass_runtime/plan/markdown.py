@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from itertools import pairwise
 from typing import TYPE_CHECKING, NamedTuple
 
-from compass_runtime import records
+from compass_runtime import link_hosts, records
 from compass_runtime.redaction import rows as redaction_rows
 
 from . import grammar, model
@@ -149,7 +149,7 @@ def _text(value: str, maximum: int = MAX_TEXT_CHARS) -> str:
 def description_done_when(description: object, *, maximum: int = 4096) -> str | None:
     if not isinstance(description, str):
         return None
-    text, _ = records.hosts_only(redaction_rows.redact_secrets(description))
+    text, _ = link_hosts.hosts_only(redaction_rows.redact_secrets(description))
     lines = text.replace("\r\n", "\n").split("\n")
     if not all(grammar.is_line(line) for line in lines):
         return None
@@ -354,8 +354,10 @@ def _issue_words(text: str) -> str:
     safe = redaction_rows.redact_secrets(joined)
     if tags := _ISSUE_BRACKET_TAGS.match(safe):
         # The link filter consumes reference definitions. Consecutive tags can introduce prose.
-        return (records.hosts_only(tags[0])[0] + records.hosts_only(safe[tags.end() :])[0]).strip()
-    return records.hosts_only(safe)[0].strip()
+        return (
+            link_hosts.hosts_only(tags[0])[0] + link_hosts.hosts_only(safe[tags.end() :])[0]
+        ).strip()
+    return link_hosts.hosts_only(safe)[0].strip()
 
 
 def issue_text(body: str) -> model.IssueText | None:

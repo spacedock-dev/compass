@@ -109,7 +109,7 @@ function entryWords(fact: Row): string {
 }
 
 // A null result means the title cannot establish a complete command. Keep
-// the row as work, but do not rely on a saved pass (see records.py).
+// the row as work, but do not rely on a saved pass (see command_reads.py).
 function savedProgram(summary: string): string[] | null {
   // Quotes can cover just the expression in -e'w out' or --jq='...'.
   const words =

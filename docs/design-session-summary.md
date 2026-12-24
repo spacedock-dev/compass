@@ -551,7 +551,7 @@ number-to-fact-id map. Stored citations contain fact ids only. Each menu line is
 | Source entry | Label and text |
 | -- | -- |
 | Person words | `asked`, followed by the person's words. |
-| Injected text in a person turn | `relayed`, followed by that text. `records.injected_prompt(words, "claude")` decides authorship, including other agents' messages and resumed-conversation summaries. The message parser refuses this text, so the source admits it as its own `relayed` entry, which is never a message id. The menu says these words were not written by the person. |
+| Injected text in a person turn | `relayed`, followed by that text. `harness_prompts.injected_prompt(words, "claude")` decides authorship, including other agents' messages and resumed-conversation summaries. The message parser refuses this text, so the source admits it as its own `relayed` entry, which is never a message id. The menu says these words were not written by the person. |
 | Agent words | `said`, followed by the agent's words. |
 | Check | `ran`, followed by its masked title and `result as the tool reported: failed`, `passed` or `not-recorded`. |
 | File write | `wrote`, followed by the display path. |

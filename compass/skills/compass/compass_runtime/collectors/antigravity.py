@@ -18,7 +18,14 @@ import os
 import re
 from typing import TYPE_CHECKING, Any
 
-from compass_runtime import claude_data, records, sessions, store_coverage, transcripts, turns
+from compass_runtime import (
+    claude_data,
+    harness_prompts,
+    sessions,
+    store_coverage,
+    transcripts,
+    turns,
+)
 from compass_runtime import config as runtime_config
 from compass_runtime import io as runtime_io
 from compass_runtime import quota as runtime_quota
@@ -780,10 +787,12 @@ def collect(
                 # string "Gemini" is inference, which this field forbids.
                 "model": models.get(sid),
                 "title": redaction_rows.redact_clip(
-                    prompt.split("\n")[0], records.PROMPT_TITLE_CAP_CHARS
+                    prompt.split("\n")[0], harness_prompts.PROMPT_TITLE_CAP_CHARS
                 )
                 or None,
-                "last_prompt": redaction_rows.redact_clip(prompt, records.LAST_PROMPT_CAP_CHARS),
+                "last_prompt": redaction_rows.redact_clip(
+                    prompt, harness_prompts.LAST_PROMPT_CAP_CHARS
+                ),
                 "state": session_state,
                 "state_detail": state_detail,
                 "active": active,

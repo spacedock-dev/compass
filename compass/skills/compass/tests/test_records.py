@@ -32,7 +32,14 @@ from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any, ClassVar, Final
 from unittest import mock
 
-from compass_runtime import check_results, quota, records
+from compass_runtime import (
+    check_results,
+    command_reads,
+    harness_prompts,
+    quota,
+    records,
+    value_scrub,
+)
 from compass_runtime.annotations import direction_review
 from compass_runtime.redaction import headers, recognition, rows, view
 from compass_runtime.redaction import patterns as redaction_patterns
@@ -408,33 +415,35 @@ class StripPromptWrappersTest(unittest.TestCase):
             "Where are you seeing this?"
         )
 
-        self.assertEqual("Where are you seeing this?", records.strip_prompt_wrappers(text))
+        self.assertEqual("Where are you seeing this?", harness_prompts.strip_prompt_wrappers(text))
 
     def test_an_unquoted_attribute_with_spaces_and_hashes_does_not_stop_it(self) -> None:
         # Codex spells the name `[Image #1]` with no quotes at all, so an
         # attribute matcher that expected quoting would leave the tag in place.
-        self.assertEqual("ok", records.strip_prompt_wrappers("<image name=[Image #1]> </image> ok"))
+        self.assertEqual(
+            "ok", harness_prompts.strip_prompt_wrappers("<image name=[Image #1]> </image> ok")
+        )
 
     def test_several_attachments_are_all_peeled(self) -> None:
         # One message can carry several screenshots, each its own marker.
         codex = '<image path="/a.png"></image><image path="/b.png"></image>look at both'
         claude = "[Image: source: /a.png] [Image: source: /b.png] look at both"
 
-        self.assertEqual("look at both", records.strip_prompt_wrappers(codex))
-        self.assertEqual("look at both", records.strip_prompt_wrappers(claude))
+        self.assertEqual("look at both", harness_prompts.strip_prompt_wrappers(codex))
+        self.assertEqual("look at both", harness_prompts.strip_prompt_wrappers(claude))
 
     def test_the_no_colon_spelling_is_peeled_too(self) -> None:
         # One record in 386 spells it this way, which is why the separator is a
         # character class rather than a literal colon.
-        self.assertEqual("go", records.strip_prompt_wrappers("[Image source: /a.png] go"))
+        self.assertEqual("go", harness_prompts.strip_prompt_wrappers("[Image source: /a.png] go"))
 
     def test_a_marker_only_message_strips_to_nothing(self) -> None:
         # 385 of 386 Claude `[Image:` records are exactly this.
-        self.assertEqual("", records.strip_prompt_wrappers("[Image: source: /a.png]"))
+        self.assertEqual("", harness_prompts.strip_prompt_wrappers("[Image: source: /a.png]"))
 
     def test_ordinary_text_is_returned_unchanged_apart_from_trimming(self) -> None:
         self.assertEqual(
-            "Fix the flaky test", records.strip_prompt_wrappers("  Fix the flaky test  ")
+            "Fix the flaky test", harness_prompts.strip_prompt_wrappers("  Fix the flaky test  ")
         )
 
 
@@ -447,14 +456,14 @@ class InjectedPromptTest(unittest.TestCase):
     """
 
     def test_every_measured_codex_tag_is_rejected(self) -> None:
-        for tag in sorted(records._CODEX_USER_TAGS | records._CODEX_DEVELOPER_TAGS):
+        for tag in sorted(harness_prompts._CODEX_USER_TAGS | harness_prompts._CODEX_DEVELOPER_TAGS):
             with self.subTest(tag=tag):
-                self.assertTrue(records.injected_prompt(f"<{tag}>body</{tag}>", "codex"))
+                self.assertTrue(harness_prompts.injected_prompt(f"<{tag}>body</{tag}>", "codex"))
 
     def test_every_measured_claude_tag_is_rejected(self) -> None:
-        for tag in sorted(records._CLAUDE_USER_TAGS):
+        for tag in sorted(harness_prompts._CLAUDE_USER_TAGS):
             with self.subTest(tag=tag):
-                self.assertTrue(records.injected_prompt(f"<{tag}>body</{tag}>", "claude"))
+                self.assertTrue(harness_prompts.injected_prompt(f"<{tag}>body</{tag}>", "claude"))
 
     def test_the_measured_vocabulary_is_pinned_literally(self) -> None:
         """The two tests above iterate the very sets they assert against, so
@@ -462,9 +471,9 @@ class InjectedPromptTest(unittest.TestCase):
         shape and nothing fails. These figures are the vocabulary itself, so a
         tag that goes missing or an unmeasured one that creeps in is caught.
         """
-        self.assertEqual(12, len(records._CODEX_USER_TAGS))
-        self.assertEqual(7, len(records._CODEX_DEVELOPER_TAGS))
-        self.assertEqual(9, len(records._CLAUDE_USER_TAGS))
+        self.assertEqual(12, len(harness_prompts._CODEX_USER_TAGS))
+        self.assertEqual(7, len(harness_prompts._CODEX_DEVELOPER_TAGS))
+        self.assertEqual(9, len(harness_prompts._CLAUDE_USER_TAGS))
         self.assertEqual(
             {
                 "bash-input",
@@ -473,7 +482,8 @@ class InjectedPromptTest(unittest.TestCase):
                 "task-notification",
                 "teammate-message",
             },
-            (records._CODEX_USER_TAGS | records._CODEX_DEVELOPER_TAGS) & records._CLAUDE_USER_TAGS,
+            (harness_prompts._CODEX_USER_TAGS | harness_prompts._CODEX_DEVELOPER_TAGS)
+            & harness_prompts._CLAUDE_USER_TAGS,
         )
         for tag in (
             "recommended_plugins",
@@ -482,14 +492,14 @@ class InjectedPromptTest(unittest.TestCase):
             "user_shell_command",
             "codex_internal_context",
         ):
-            self.assertIn(tag, records._CODEX_USER_TAGS)
+            self.assertIn(tag, harness_prompts._CODEX_USER_TAGS)
         for tag in ("permissions", "multi_agent_mode", "collaboration_mode"):
-            self.assertIn(tag, records._CODEX_DEVELOPER_TAGS)
+            self.assertIn(tag, harness_prompts._CODEX_DEVELOPER_TAGS)
         for tag in ("local-command-caveat", "system-reminder", "local-command-stderr"):
-            self.assertIn(tag, records._CLAUDE_USER_TAGS)
+            self.assertIn(tag, harness_prompts._CLAUDE_USER_TAGS)
         # The slash-command wrappers are absent on purpose; see the test below.
         for tag in ("command-message", "command-name", "command-args"):
-            self.assertNotIn(tag, records._ANY_INJECTED_TAG)
+            self.assertNotIn(tag, harness_prompts._ANY_INJECTED_TAG)
 
     def test_a_slash_command_is_the_operator_speaking(self) -> None:
         """A slash command is what the person asked for, in harness markup.
@@ -505,20 +515,20 @@ class InjectedPromptTest(unittest.TestCase):
         )
         for harness in ("codex", "claude", "droid"):
             with self.subTest(harness=harness):
-                self.assertFalse(records.injected_prompt(text, harness))
+                self.assertFalse(harness_prompts.injected_prompt(text, harness))
 
     def test_a_teammate_message_is_still_not_the_operator(self) -> None:
         # The measured cost is accepted, not overlooked: 563 local sessions
         # carry one and will show nothing from it.
         self.assertTrue(
-            records.injected_prompt("<teammate-message>go</teammate-message>", "claude")
+            harness_prompts.injected_prompt("<teammate-message>go</teammate-message>", "claude")
         )
 
     def test_an_attribute_bearing_tag_is_still_recognised(self) -> None:
         # The commonest injection of all carries attributes, so a matcher that
         # only understood `<name>` would miss 1,176 Claude records.
         self.assertTrue(
-            records.injected_prompt(
+            harness_prompts.injected_prompt(
                 '<teammate-message teammate_id="lead">go</teammate-message>', "claude"
             )
         )
@@ -527,46 +537,52 @@ class InjectedPromptTest(unittest.TestCase):
         """Codex underscores and Claude hyphens are different sets, and only
         five names are in both. Treating one list as universal would reject
         operator text on the harness that never sends that shape."""
-        self.assertTrue(records.injected_prompt("<recommended_plugins>x", "codex"))
-        self.assertFalse(records.injected_prompt("<recommended_plugins>x", "claude"))
-        self.assertTrue(records.injected_prompt("<local-command-caveat>x", "claude"))
-        self.assertFalse(records.injected_prompt("<local-command-caveat>x", "codex"))
+        self.assertTrue(harness_prompts.injected_prompt("<recommended_plugins>x", "codex"))
+        self.assertFalse(harness_prompts.injected_prompt("<recommended_plugins>x", "claude"))
+        self.assertTrue(harness_prompts.injected_prompt("<local-command-caveat>x", "claude"))
+        self.assertFalse(harness_prompts.injected_prompt("<local-command-caveat>x", "codex"))
 
     def test_an_unmeasured_harness_gets_the_union(self) -> None:
         # No evidence to narrow with, and every name in either set is machinery
         # no operator opens a prompt with.
         for tag in ("recommended_plugins", "local-command-caveat"):
             with self.subTest(tag=tag):
-                self.assertTrue(records.injected_prompt(f"<{tag}>x", "droid"))
+                self.assertTrue(harness_prompts.injected_prompt(f"<{tag}>x", "droid"))
 
     def test_an_image_wrapper_is_stripped_rather_than_rejected(self) -> None:
         text = '<image name=[Image #1] path="/tmp/a.png"></image> Where are you seeing this?'
 
-        self.assertFalse(records.injected_prompt(text, "codex"))
+        self.assertFalse(harness_prompts.injected_prompt(text, "codex"))
 
     def test_a_wrapper_around_an_injection_is_still_rejected(self) -> None:
         # Stripping happens first, so what the envelope carries is what decides.
         self.assertTrue(
-            records.injected_prompt("[Image: source: /a.png] Stop hook feedback: retry", "claude")
+            harness_prompts.injected_prompt(
+                "[Image: source: /a.png] Stop hook feedback: retry", "claude"
+            )
         )
 
     def test_nothing_left_after_stripping_is_a_rejection(self) -> None:
         for empty in ("", "   ", "[Image: source: /a.png]", "<image></image>"):
             with self.subTest(text=empty):
-                self.assertTrue(records.injected_prompt(empty, "claude"))
+                self.assertTrue(harness_prompts.injected_prompt(empty, "claude"))
 
     def test_every_untagged_prefix_is_rejected_on_both_harnesses(self) -> None:
         """No tag regex can reach these: the harness writes them as prose."""
-        for prefix in records._INJECTED_PROMPT_PREFIXES:
+        for prefix in harness_prompts._INJECTED_PROMPT_PREFIXES:
             for harness in ("codex", "claude"):
                 with self.subTest(prefix=prefix, harness=harness):
-                    self.assertTrue(records.injected_prompt(prefix + " and then some", harness))
+                    self.assertTrue(
+                        harness_prompts.injected_prompt(prefix + " and then some", harness)
+                    )
 
     def test_warmup_is_matched_whole_not_as_a_prefix(self) -> None:
         # All 97 occurrences are exactly this word. As a prefix it would reject
         # a person asking for a warmup, which is a person saying something.
-        self.assertTrue(records.injected_prompt("Warmup", "claude"))
-        self.assertFalse(records.injected_prompt("Warmup the cache before the run", "claude"))
+        self.assertTrue(harness_prompts.injected_prompt("Warmup", "claude"))
+        self.assertFalse(
+            harness_prompts.injected_prompt("Warmup the cache before the run", "claude")
+        )
 
     def test_a_leading_invisible_character_does_not_defeat_every_branch(self) -> None:
         """The one degenerate class that failed OPEN.
@@ -595,10 +611,12 @@ class InjectedPromptTest(unittest.TestCase):
                 "Warmup",
             ):
                 with self.subTest(lead=name, body=body):
-                    self.assertTrue(records.injected_prompt(lead + body, "claude"))
+                    self.assertTrue(harness_prompts.injected_prompt(lead + body, "claude"))
         # And the other direction: the trim must not turn a real prompt into an
         # injection, which it would if it ate anything visible.
-        self.assertFalse(records.injected_prompt("\ufeffFix the flaky Windows test", "claude"))
+        self.assertFalse(
+            harness_prompts.injected_prompt("\ufeffFix the flaky Windows test", "claude")
+        )
 
     def test_operator_text_survives(self) -> None:
         for text in (
@@ -611,7 +629,7 @@ class InjectedPromptTest(unittest.TestCase):
             "<RecceActionProvider> renders twice, find out why",
         ):
             with self.subTest(text=text):
-                self.assertFalse(records.injected_prompt(text, "claude"))
+                self.assertFalse(harness_prompts.injected_prompt(text, "claude"))
 
 
 class InstructionLineTest(unittest.TestCase):
@@ -625,29 +643,29 @@ class InstructionLineTest(unittest.TestCase):
         # lines to fix 81 bad ones.
         for text in ("proceed", "continue", "yes, do that", "1 and 2", "sure, proceed"):
             with self.subTest(text=text):
-                self.assertTrue(records.bare_continuation(text))
+                self.assertTrue(harness_prompts.bare_continuation(text))
         for text in (
             "resolve the blocker and create the pr",
             "Fix the flaky Windows test and report what moved",
         ):
             with self.subTest(text=text):
-                self.assertFalse(records.bare_continuation(text))
+                self.assertFalse(harness_prompts.bare_continuation(text))
 
     def test_a_reading_with_no_label_is_never_published(self) -> None:
         # The label is what makes a second-hand or stale line survivable, so an
         # unlabelled one is not a degraded reading — it is a claim the runtime
         # cannot support, and there is no branch that may emit one.
-        self.assertIsNone(records.instruction_line("", "real text", 100.0))
-        self.assertIsNone(records.instruction_line("agent", "", 100.0))
-        self.assertIsNone(records.instruction_line("agent", None, 100.0))
-        self.assertIsNone(records.instruction_line("agent", "   ", 100.0))
+        self.assertIsNone(harness_prompts.instruction_line("", "real text", 100.0))
+        self.assertIsNone(harness_prompts.instruction_line("agent", "", 100.0))
+        self.assertIsNone(harness_prompts.instruction_line("agent", None, 100.0))
+        self.assertIsNone(harness_prompts.instruction_line("agent", "   ", 100.0))
 
     def test_the_text_is_bounded_and_scrubbed_like_every_other_vendor_string(self) -> None:
         # `last_prompt` beside it is published raw at the collector; this field
         # is not, and the difference is deliberate. The value is untrusted
         # transcript text on its way to the DOM.
         hostile = "drop\u202ethe bidi\x07 override " + "x" * 400
-        line = records.instruction_line("earlier", hostile, 12.0)
+        line = harness_prompts.instruction_line("earlier", hostile, 12.0)
 
         assert line is not None
         # Cap plus one, not the cap: the ellipsis `clip` appends sits one past
@@ -655,7 +673,7 @@ class InstructionLineTest(unittest.TestCase):
         # is the bound, not the rendered width \u2014 every real caller hands this
         # already-clipped text, so one character of headroom is what keeps the
         # truncation marked. See the docstring, and line 1's identical `+ 1`.
-        self.assertEqual(records.INSTRUCTION_CAP_CHARS + 1, len(line["text"]))
+        self.assertEqual(harness_prompts.INSTRUCTION_CAP_CHARS + 1, len(line["text"]))
         self.assertNotIn("\u202e", line["text"])
         self.assertNotIn("\x07", line["text"])
         self.assertEqual("earlier", line["label"])
@@ -666,8 +684,8 @@ class InstructionLineTest(unittest.TestCase):
         # because `clip` appends `\u2026` AFTER cutting to the cap and the scrub then
         # trimmed exactly that character off. A cut with no marker reads as the
         # operator having written a truncated sentence.
-        clipped = "x" * records.INSTRUCTION_CAP_CHARS + "\u2026"
-        line = records.instruction_line("asked", clipped, 12.0)
+        clipped = "x" * harness_prompts.INSTRUCTION_CAP_CHARS + "\u2026"
+        line = harness_prompts.instruction_line("asked", clipped, 12.0)
 
         assert line is not None
         self.assertTrue(line["text"].endswith("\u2026"), line["text"][-20:])
@@ -678,7 +696,7 @@ class InstructionLineTest(unittest.TestCase):
         # reading the label exists to prevent.
         for stamp in (None, 0, -5.0):
             with self.subTest(stamp=stamp):
-                line = records.instruction_line("agent", "text", stamp)
+                line = harness_prompts.instruction_line("agent", "text", stamp)
                 assert line is not None
                 self.assertEqual(0, line["at"])
 
@@ -1481,16 +1499,18 @@ class RedactSecretsTest(unittest.TestCase):
         # shape matching afterwards.
         line = "x" * 100 + " " + "sk-ant-api03-" + "S" * 95
         # What bounding first would have published: the cap falls inside the key.
-        self.assertIn("S" * 20, line[: records.LAST_PROMPT_CAP_CHARS])
+        self.assertIn("S" * 20, line[: harness_prompts.LAST_PROMPT_CAP_CHARS])
 
-        bounded = rows.safe_text(line, records.LAST_PROMPT_CAP_CHARS)
+        bounded = rows.safe_text(line, harness_prompts.LAST_PROMPT_CAP_CHARS)
         self.assertIn("sk-ant-…REDACTED", bounded)
         self.assertNotIn("S", bounded)
-        self.assertLessEqual(len(bounded), records.LAST_PROMPT_CAP_CHARS)
+        self.assertLessEqual(len(bounded), harness_prompts.LAST_PROMPT_CAP_CHARS)
 
     def test_the_instruction_line_carries_no_credential(self) -> None:
         # The surface PR #223 added, and the one that widened the exposure.
-        line = records.instruction_line("asked", "deploy with " + "sk-ant-oat01-" + "T" * 95, 12.0)
+        line = harness_prompts.instruction_line(
+            "asked", "deploy with " + "sk-ant-oat01-" + "T" * 95, 12.0
+        )
         assert line is not None
         self.assertEqual("deploy with sk-ant-…REDACTED", line["text"])
 
@@ -2005,7 +2025,7 @@ class ScrubValuesTest(unittest.TestCase):
             "the password FakePass99; then",
         ):
             with self.subTest(text=text):
-                out = records.scrub_values(text, ["FakePass99"], prose=True)
+                out = value_scrub.scrub_values(text, ["FakePass99"], prose=True)
                 self.assertNotIn("FakePass99", out)
                 self.assertIn(redaction_patterns.SECRET_MARKER, out)
 
@@ -2015,19 +2035,19 @@ class ScrubValuesTest(unittest.TestCase):
             "it ran curl -u alice:FakePass99 x",
         ):
             with self.subTest(text=text):
-                out = records.scrub_values(text, ["FakePass99"], prose=True)
+                out = value_scrub.scrub_values(text, ["FakePass99"], prose=True)
                 self.assertNotIn("FakePass99", out)
                 self.assertIn("alice:", out)
 
     def test_a_value_inside_a_longer_word_or_path_stays_in_prose(self) -> None:
         for text in ("it edited test_a.py", "it read src/test/x", "see test.example.com"):
             with self.subTest(text=text):
-                self.assertEqual(text, records.scrub_values(text, ["test"], prose=True))
+                self.assertEqual(text, value_scrub.scrub_values(text, ["test"], prose=True))
 
     def test_the_tail_keeps_the_filename_boundary(self) -> None:
         for text in ("test_a.py", "test-file.py", "src/test", "ran test_a.py ok"):
             with self.subTest(text=text):
-                self.assertEqual(text, records.scrub_values(text, ["test"]))
+                self.assertEqual(text, value_scrub.scrub_values(text, ["test"]))
 
     def test_the_tail_hides_a_value_on_either_side_of_a_colon(self) -> None:
         values = ["FakeUser11", "FakePass22"]
@@ -2038,7 +2058,7 @@ class ScrubValuesTest(unittest.TestCase):
             "tried FakeUser11:FakePass22 on it",
         ):
             with self.subTest(text=text):
-                result = records.scrub(text, values)
+                result = value_scrub.scrub(text, values)
                 self.assertTrue(result.complete)
                 for value in values:
                     self.assertNotIn(value, result.text)
@@ -2052,17 +2072,17 @@ class ScrubValuesTest(unittest.TestCase):
             "FakePass22x:8080 and FakePass22_y: and FakePass22.py:3",
         ):
             with self.subTest(text=text):
-                self.assertEqual(records.Scrubbed(text, True), records.scrub(text, values))
+                self.assertEqual(value_scrub.Scrubbed(text, True), value_scrub.scrub(text, values))
 
     def test_a_masked_number_from_a_wrapper_flag_does_not_wipe_output(self) -> None:
         words = shlex.split("docker run --rm -u 1000:1000 img pytest -q")
         self.assertEqual(
             "1000 passed in 2s",
-            records.scrub_values("1000 passed in 2s", redaction_words.masked_values(words)),
+            value_scrub.scrub_values("1000 passed in 2s", redaction_words.masked_values(words)),
         )
 
     def test_the_explanation_keeps_words_that_name_no_credential(self) -> None:
-        values = records.explanation_values(
+        values = value_scrub.explanation_values(
             ["true", "production", "Bearer FakeTok99xx", "main", "4096", "FakePass99"]
         )
         self.assertEqual({"FakeTok99xx", "FakePass99"}, values)
@@ -2099,7 +2119,7 @@ class InlineScriptAndQuoteCostTest(unittest.TestCase):
         ):
             with self.subTest(line=line):
                 words = shlex.split(line)
-                (at,) = records.inline_script_words(words)
+                (at,) = command_reads.inline_script_words(words)
                 self.assertEqual(words.index("-e") + 1 if "-e" in words else at, at)
 
     def test_an_unlisted_flag_with_a_path_value_does_not_expose_the_script(self) -> None:
@@ -2111,11 +2131,11 @@ class InlineScriptAndQuoteCostTest(unittest.TestCase):
         ):
             with self.subTest(line=line):
                 words = shlex.split(line)
-                self.assertIn(len(words) - 1, records.inline_script_words(words))
+                self.assertIn(len(words) - 1, command_reads.inline_script_words(words))
 
     def test_a_deno_eval_hides_the_script_after_an_unlisted_flag_value(self) -> None:
         words = shlex.split("deno eval --unstable-x foo 'x(\"FakePass99\")'")
-        self.assertIn(len(words) - 1, records.inline_script_words(words))
+        self.assertIn(len(words) - 1, command_reads.inline_script_words(words))
 
     def test_bun_deno_and_php_inline_scripts_are_opaque_and_shell_wrappers_are_not(self) -> None:
         for line, script in (
@@ -2130,29 +2150,33 @@ class InlineScriptAndQuoteCostTest(unittest.TestCase):
             ("timeout 5 php -r 'x();'", 4),
         ):
             with self.subTest(line=line):
-                self.assertEqual({script}, set(records.inline_script_words(shlex.split(line))))
+                self.assertEqual(
+                    {script}, set(command_reads.inline_script_words(shlex.split(line)))
+                )
         for line in ("bash -c 'echo hi'", "sh -c 'echo hi'", "deno test -e x", "bun test"):
             with self.subTest(line=line):
-                self.assertEqual({}, records.inline_script_words(shlex.split(line)))
+                self.assertEqual({}, command_reads.inline_script_words(shlex.split(line)))
 
     def test_a_script_file_still_ends_the_scan(self) -> None:
         for line in ("node deploy.js -e prod", "python manage.py -c x", "perl ./run -e x"):
             with self.subTest(line=line):
-                self.assertEqual({}, records.inline_script_words(shlex.split(line)))
+                self.assertEqual({}, command_reads.inline_script_words(shlex.split(line)))
 
     def test_a_quote_heavy_result_is_searched_by_a_prefix_tree_at_the_value_cap(self) -> None:
         # A flat alternation tried every branch at every quote: 3.5 s for 100,000 quotes. The
         # tree offers one branch per first character, so a quote costs one branch, not 4,096.
         values = [f"Val{n}secret" for n in range(4096)]
-        spellings = tuple(sorted(set().union(*map(records._spellings, values))))
-        alternation = records._trie_alternation(spellings)
+        spellings = tuple(sorted(set().union(*map(value_scrub._spellings, values))))
+        alternation = value_scrub._trie_alternation(spellings)
         assert alternation is not None
         self.assertEqual(
             len({spelling[0] for spelling in spellings}), len(_top_level_branches(alternation))
         )
         self.assertEqual(
             "x …REDACTED and Val5secretX …REDACTED",
-            records.scrub_values("x Val5secret and Val5secretX 'Val5secret'", values, prose=True),
+            value_scrub.scrub_values(
+                "x Val5secret and Val5secretX 'Val5secret'", values, prose=True
+            ),
         )
 
 
@@ -2168,7 +2192,7 @@ def _one_at_a_time_scrub(text: str, values: list[str], *, prose: bool = False) -
         spelling
         for value in values
         for piece in (value, *value.split())
-        if len(piece) >= records.SCRUB_MIN_CHARS
+        if len(piece) >= value_scrub.SCRUB_MIN_CHARS
         for spelling in (
             piece,
             shlex.quote(piece),
@@ -2219,7 +2243,7 @@ class ScrubManyValuesTest(unittest.TestCase):
                 with self.subTest(prose=prose, text=text[:30]):
                     self.assertEqual(
                         _one_at_a_time_scrub(text, list(self.VALUES), prose=prose),
-                        records.scrub_values(text, self.VALUES, prose=prose),
+                        value_scrub.scrub_values(text, self.VALUES, prose=prose),
                     )
 
     def test_prefix_related_values_in_userinfo_position_match_the_one_at_a_time_scrub(self) -> None:
@@ -2233,7 +2257,7 @@ class ScrubManyValuesTest(unittest.TestCase):
                 with self.subTest(text=text, prose=prose):
                     self.assertEqual(
                         _one_at_a_time_scrub(text, values, prose=prose),
-                        records.scrub_values(text, values, prose=prose),
+                        value_scrub.scrub_values(text, values, prose=prose),
                     )
 
     def test_a_value_inside_the_marker_is_replaced_once(self) -> None:
@@ -2242,7 +2266,7 @@ class ScrubManyValuesTest(unittest.TestCase):
         for value in ("REDACTED", "EDACTED", "…REDACTED"):
             for prose in (False, True):
                 with self.subTest(value=value, prose=prose):
-                    out = records.scrub_values(f"the token is {value} ok", [value], prose=prose)
+                    out = value_scrub.scrub_values(f"the token is {value} ok", [value], prose=prose)
                     self.assertEqual(f"the token is {redaction_patterns.SECRET_MARKER} ok", out)
 
     def test_two_distinct_masked_values_touching_are_both_masked(self) -> None:
@@ -2254,7 +2278,7 @@ class ScrubManyValuesTest(unittest.TestCase):
         ):
             for prose in (False, True):
                 with self.subTest(text=text, prose=prose):
-                    out = records.scrub_values(text, values, prose=prose)
+                    out = value_scrub.scrub_values(text, values, prose=prose)
                     for value in values:
                         self.assertNotIn(value, out)
                     self.assertIn(redaction_patterns.SECRET_MARKER, out)
@@ -2271,21 +2295,21 @@ class ScrubManyValuesTest(unittest.TestCase):
             (False, "ran mysql -pFakeUser11FakePass22FakeThird33 now"),
         ):
             with self.subTest(text=text, prose=prose):
-                out = records.scrub_values(text, values, prose=prose)
+                out = value_scrub.scrub_values(text, values, prose=prose)
                 for value in values:
                     self.assertNotIn(value, out)
 
     def test_values_that_only_share_a_boundary_are_not_joined_into_a_longer_word(self) -> None:
         # One masked value inside a longer word stays: only a run of values is read as masked.
         text = "see FakeAAAA11x and xFakeAAAA11"
-        self.assertEqual(text, records.scrub_values(text, ["FakeAAAA11", "FakeBBBB22"]))
+        self.assertEqual(text, value_scrub.scrub_values(text, ["FakeAAAA11", "FakeBBBB22"]))
 
     def test_a_long_run_of_overlapping_values_scrubs_quickly(self) -> None:
         if sys.gettrace() is not None or "coverage" in sys.modules:
             self.skipTest("timed without a tracer only")
         values = ["a" * 4, "a" * 5, "a" * 6]
         started = time.process_time()
-        records.scrub_values("a" * 400 + "-", values)
+        value_scrub.scrub_values("a" * 400 + "-", values)
         self.assertLess(time.process_time() - started, 2.0)
 
     def test_a_seeded_random_corpus_agrees_with_the_one_at_a_time_scrub(self) -> None:
@@ -2314,7 +2338,7 @@ class ScrubManyValuesTest(unittest.TestCase):
                 with self.subTest(values=values, text=text, prose=prose):
                     self.assertEqual(
                         _one_at_a_time_scrub(text, values, prose=prose),
-                        records.scrub_values(text, values, prose=prose),
+                        value_scrub.scrub_values(text, values, prose=prose),
                     )
 
     def test_a_scrub_stays_linear_on_a_hundred_thousand_characters(self) -> None:
@@ -2325,11 +2349,11 @@ class ScrubManyValuesTest(unittest.TestCase):
                 for prose in (False, True):
                     with self.subTest(text=text[:8], count=len(values), prose=prose):
                         start = time.process_time()
-                        records.scrub_values(text, values, prose=prose)
+                        value_scrub.scrub_values(text, values, prose=prose)
                         self.assertLess(time.process_time() - start, 2.0)
 
     def test_a_value_that_prefixes_another_leaves_no_tail(self) -> None:
-        out = records.scrub_values("a abcdef b", ["abcd", "abcdef"])
+        out = value_scrub.scrub_values("a abcdef b", ["abcd", "abcdef"])
         self.assertEqual(f"a {redaction_patterns.SECRET_MARKER} b", out)
 
     def test_a_scrub_over_512_values_is_fast(self) -> None:
@@ -2337,16 +2361,16 @@ class ScrubManyValuesTest(unittest.TestCase):
             self.skipTest("timed without a tracer only")
         values = [f"FakeSecret{i:04d}Zq" for i in range(512)]
         text = "ran deploy with FakeSecret0511Zq and FakeSecret0000Zq ok. " * 20
-        records.scrub_values("warm", values)
+        value_scrub.scrub_values("warm", values)
         start = time.process_time()
-        out = records.scrub_values(text, values)
+        out = value_scrub.scrub_values(text, values)
         elapsed = time.process_time() - start
         print(f"scrub of 512 values: {elapsed * 1000:.1f} ms")
         self.assertNotIn("FakeSecret", out)
         self.assertLess(elapsed, 1.0)
 
     def test_a_value_of_regex_syntax_is_matched_literally(self) -> None:
-        out = records.scrub_values("x a.b*c+d(e z", ["a.b*c+d(e", "(((("])
+        out = value_scrub.scrub_values("x a.b*c+d(e z", ["a.b*c+d(e", "(((("])
         self.assertEqual(f"x {redaction_patterns.SECRET_MARKER} z", out)
 
 
@@ -2355,7 +2379,7 @@ def _spellings_before_the_budget(values: list[str]) -> set[str]:
         spelling
         for value in values
         for piece in (value, *value.split())
-        if len(piece) >= records.SCRUB_MIN_CHARS
+        if len(piece) >= value_scrub.SCRUB_MIN_CHARS
         for spelling in (
             piece,
             shlex.quote(piece),
@@ -2420,7 +2444,7 @@ def _scrub_before_the_budget(text: str, values: list[str], *, prose: bool = Fals
 
 @contextmanager
 def _counted_compiles() -> Iterator[list[str]]:
-    """Every pattern source `records` compiles inside the block, its cache emptied first."""
+    """Every pattern source `value_scrub` compiles inside the block, its cache emptied first."""
     sources: list[str] = []
     real = re.compile
 
@@ -2428,10 +2452,10 @@ def _counted_compiles() -> Iterator[list[str]]:
         sources.append(pattern if isinstance(pattern, str) else "")
         return real(pattern, flags)
 
-    records._scrub_patterns.cache_clear()
+    value_scrub._scrub_patterns.cache_clear()
     with mock.patch.object(re, "compile", side_effect=counted):
         yield sources
-    records._scrub_patterns.cache_clear()
+    value_scrub._scrub_patterns.cache_clear()
 
 
 class AHostileScrubFailsClosedTest(unittest.TestCase):
@@ -2444,7 +2468,7 @@ class AHostileScrubFailsClosedTest(unittest.TestCase):
             values = [f"FakeChain{i:03d}Zq" for i in range(count)]
             text = "tried " + ":".join(values) + " on it"
             with self.subTest(count=count):
-                result = records.scrub(text, values, prose=True)
+                result = value_scrub.scrub(text, values, prose=True)
                 self.assertTrue(result.complete)
                 self.assertEqual([], [value for value in values if value in result.text])
                 self.assertEqual(
@@ -2460,7 +2484,7 @@ class AHostileScrubFailsClosedTest(unittest.TestCase):
         # `test.py`. More hidden, never less.
         values = [f"FakeChain{i:03d}Zq" for i in range(40)]
         text = "x " + ":".join(values) + ".py y"
-        result = records.scrub(text, values, prose=True)
+        result = value_scrub.scrub(text, values, prose=True)
         self.assertTrue(result.complete)
         self.assertEqual(
             "x " + ":".join([redaction_patterns.SECRET_MARKER] * 39 + values[39:]) + ".py y",
@@ -2481,7 +2505,7 @@ class AHostileScrubFailsClosedTest(unittest.TestCase):
             ("see FakePass99.py, FakePass99/x and x/FakePass99", None),
         ):
             with self.subTest(text=text):
-                result = records.scrub(text, values, prose=True)
+                result = value_scrub.scrub(text, values, prose=True)
                 self.assertTrue(result.complete)
                 self.assertEqual(text if expected is None else expected, result.text)
 
@@ -2509,7 +2533,7 @@ class AHostileScrubFailsClosedTest(unittest.TestCase):
                 )
                 for prose in (False, True):
                     before = _scrub_before_the_budget(text, values, prose=prose)
-                    after = records.scrub(text, values, prose=prose)
+                    after = value_scrub.scrub(text, values, prose=prose)
                     with self.subTest(values=values, text=text, prose=prose):
                         self.assertTrue(after.complete)
                         self.assertLessEqual(
@@ -2521,17 +2545,17 @@ class AHostileScrubFailsClosedTest(unittest.TestCase):
                         )
 
     def test_a_scrub_that_cannot_settle_within_its_passes_shows_the_person_nothing(self) -> None:
-        real = records._scrub_pass
+        real = value_scrub._scrub_pass
 
         def never_settles(text: str, patterns: Any, hold: str) -> str:
             return real(text, patterns, hold) + "x"
 
         values = ["FakeUnsettled99"]
         text = "kept FakeUnsettled99 here and a sentence the person must not half-read"
-        with mock.patch.object(records, "_scrub_pass", side_effect=never_settles) as passes:
-            result = records.scrub(text, values, prose=True)
+        with mock.patch.object(value_scrub, "_scrub_pass", side_effect=never_settles) as passes:
+            result = value_scrub.scrub(text, values, prose=True)
             calls = passes.call_count
-            plain = records.scrub_values(text, values, prose=True)
+            plain = value_scrub.scrub_values(text, values, prose=True)
         self.assertFalse(result.complete)
         self.assertEqual(redaction_patterns.SECRET_MARKER, result.text)
         self.assertEqual(redaction_patterns.SECRET_MARKER, plain)
@@ -2541,15 +2565,15 @@ class AHostileScrubFailsClosedTest(unittest.TestCase):
     def test_a_chain_after_a_password_flag_is_hidden_whole(self) -> None:
         values = [f"FakeChain{i:03d}Zq" for i in range(40)]
         text = "ran mysql -p" + ":".join(values) + " now"
-        result = records.scrub(text, values, prose=True)
+        result = value_scrub.scrub(text, values, prose=True)
         self.assertTrue(result.complete)
         self.assertEqual([], [value for value in values if value in result.text])
 
     def test_a_chain_of_four_hundred_values_settles_in_two_passes(self) -> None:
         values = [f"FakeChain{i:03d}Zq" for i in range(400)]
         text = "tried " + ":".join(values) + " on it"
-        with mock.patch.object(records, "_scrub_pass", wraps=records._scrub_pass) as passes:
-            self.assertTrue(records.scrub(text, values, prose=True).complete)
+        with mock.patch.object(value_scrub, "_scrub_pass", wraps=value_scrub._scrub_pass) as passes:
+            self.assertTrue(value_scrub.scrub(text, values, prose=True).complete)
         self.assertLessEqual(passes.call_count, 2)
 
     def test_values_heavy_with_quotes_compile_nothing_and_withhold_the_text(self) -> None:
@@ -2559,11 +2583,11 @@ class AHostileScrubFailsClosedTest(unittest.TestCase):
         ):
             with self.subTest(shape=values[0][:6]):
                 self.assertGreater(
-                    records.spelling_mass(values[0]), records.SCRUB_SPELLING_MASS_MAX
+                    value_scrub.spelling_mass(values[0]), value_scrub.SCRUB_SPELLING_MASS_MAX
                 )
                 with _counted_compiles() as sources:
-                    result = records.scrub("ran it ok", values, prose=True)
-                    plain = records.scrub_values("ran it ok", values)
+                    result = value_scrub.scrub("ran it ok", values, prose=True)
+                    plain = value_scrub.scrub_values("ran it ok", values)
                 self.assertEqual([], sources)
                 self.assertFalse(result.complete)
                 self.assertEqual(redaction_patterns.SECRET_MARKER, result.text)
@@ -2573,19 +2597,19 @@ class AHostileScrubFailsClosedTest(unittest.TestCase):
         # 4,096 values of 32 characters is the largest ordinary press, and its spellings weigh
         # exactly the budget. What it compiles is a fixed multiple of that weight, not more.
         values = [f"FakeVal{i:05d}" + "x" * 20 for i in range(4096)]
-        mass = sum(records.spelling_mass(value) for value in values)
-        self.assertEqual(records.SCRUB_SPELLING_MASS_MAX, mass)
+        mass = sum(value_scrub.spelling_mass(value) for value in values)
+        self.assertEqual(value_scrub.SCRUB_SPELLING_MASS_MAX, mass)
         with _counted_compiles() as sources:
-            result = records.scrub(f"ran with {values[3]} ok", values, prose=True)
+            result = value_scrub.scrub(f"ran with {values[3]} ok", values, prose=True)
         self.assertTrue(result.complete)
         self.assertEqual(f"ran with {redaction_patterns.SECRET_MARKER} ok", result.text)
         self.assertLessEqual(len(sources), 10)
-        self.assertLessEqual(sum(map(len, sources)), 20 * records.SCRUB_SPELLING_MASS_MAX)
+        self.assertLessEqual(sum(map(len, sources)), 20 * value_scrub.SCRUB_SPELLING_MASS_MAX)
 
     def test_one_spelling_past_the_budget_compiles_nothing(self) -> None:
         values = [f"FakeVal{i:05d}" + "x" * 20 for i in range(4096)] + ["FakeOneMore"]
         with _counted_compiles() as sources:
-            result = records.scrub("ran with FakeOneMore ok", values, prose=True)
+            result = value_scrub.scrub("ran with FakeOneMore ok", values, prose=True)
         self.assertEqual([], sources)
         self.assertFalse(result.complete)
 
@@ -2606,7 +2630,7 @@ class AHostileScrubFailsClosedTest(unittest.TestCase):
                 sys.setrecursionlimit(depth + 150)
                 try:
                     with _counted_compiles() as sources:
-                        result = records.scrub(f"saw {values[-1]} and {values[3]} ok", values)
+                        result = value_scrub.scrub(f"saw {values[-1]} and {values[3]} ok", values)
                 finally:
                     sys.setrecursionlimit(original)
                 self.assertEqual([], sources)
@@ -2618,55 +2642,57 @@ class AHostileScrubFailsClosedTest(unittest.TestCase):
             # Each value extends the last by one character past a shared head, so each is one
             # more nested group; the quoted spellings nest the same way, one level apart.
             values = ["Tok" + "a" * count for count in range(1, depth + 1)]
-            spellings = tuple(sorted(set().union(*map(records._spellings, values))))
+            spellings = tuple(sorted(set().union(*map(value_scrub._spellings, values))))
             root: dict[str, Any] = {}
             for spelling in spellings:
                 node = root
                 for char in spelling:
                     node = node.setdefault(char, {})
                 node[""] = {}
-            self.assertEqual(depth, records._trie_depth(root))
+            self.assertEqual(depth, value_scrub._trie_depth(root))
             return values
 
-        searched = chain(records._TRIE_DEPTH_MAX)
-        result = records.scrub(f"saw {searched[-1]} and {searched[0]} ok", searched)
+        searched = chain(value_scrub._TRIE_DEPTH_MAX)
+        result = value_scrub.scrub(f"saw {searched[-1]} and {searched[0]} ok", searched)
         self.assertEqual(
-            records.Scrubbed(
+            value_scrub.Scrubbed(
                 f"saw {redaction_patterns.SECRET_MARKER} and {redaction_patterns.SECRET_MARKER} ok",
                 True,
             ),
             result,
         )
-        deeper = chain(records._TRIE_DEPTH_MAX + 1)
+        deeper = chain(value_scrub._TRIE_DEPTH_MAX + 1)
         self.assertEqual(
-            records.Scrubbed(redaction_patterns.SECRET_MARKER, False),
-            records.scrub(f"saw {deeper[0]}", deeper),
+            value_scrub.Scrubbed(redaction_patterns.SECRET_MARKER, False),
+            value_scrub.scrub(f"saw {deeper[0]}", deeper),
         )
-        self.assertEqual(40, records._TRIE_DEPTH_MAX)
+        self.assertEqual(40, value_scrub._TRIE_DEPTH_MAX)
 
     def test_values_with_too_many_distinct_first_characters_are_withheld(self) -> None:
         # The compiled root has one branch per distinct first character and every candidate
         # position tries them all, so the scan costs text x first characters: 4,096 CJK-led
         # values took 2.4 s over 120,000 characters of CJK text. Past the cap nothing compiles.
-        cap = records._ROOT_FANOUT_MAX
+        cap = value_scrub._ROOT_FANOUT_MAX
         values = [chr(0x4E00 + i) + "abc" for i in range(cap + 1)]
         with _counted_compiles() as sources:
-            result = records.scrub(f"saw {values[0]} ok", values)
+            result = value_scrub.scrub(f"saw {values[0]} ok", values)
         self.assertEqual([], sources)
-        self.assertEqual(records.Scrubbed(redaction_patterns.SECRET_MARKER, False), result)
+        self.assertEqual(value_scrub.Scrubbed(redaction_patterns.SECRET_MARKER, False), result)
 
     def test_values_at_the_first_character_cap_are_searched_and_gated(self) -> None:
         # One first character short of the cap: the shell-quoted forms lead with `'`.
-        cap = records._ROOT_FANOUT_MAX
+        cap = value_scrub._ROOT_FANOUT_MAX
         values = [chr(0x4E00 + i) + "abc" for i in range(cap - 1)]
         text = "密码 " + " ".join(values[::7]) + " 密码"
         expected = (
             "密码 " + " ".join([redaction_patterns.SECRET_MARKER] * len(values[::7])) + " 密码"
         )
-        self.assertEqual(records.Scrubbed(expected, True), records.scrub(text, values))
+        self.assertEqual(value_scrub.Scrubbed(expected, True), value_scrub.scrub(text, values))
         # Every start pattern asks for a first character before it tries the root, so a position
         # that cannot begin a value costs one set test, not one trial per branch.
-        patterns = records._scrub_patterns(tuple(sorted(records._spellings(values[0]))), False)
+        patterns = value_scrub._scrub_patterns(
+            tuple(sorted(value_scrub._spellings(values[0]))), False
+        )
         assert patterns is not None
         for starts in (patterns.single_starts, patterns.flag_starts, patterns.run_starts):
             self.assertIn("(?=[", starts.pattern)
@@ -2675,25 +2701,25 @@ class AHostileScrubFailsClosedTest(unittest.TestCase):
         # Every printable ASCII character leads a value, with the quote forms: 95 distinct.
         values = [chr(code) + "FakeSecret99" for code in range(0x21, 0x7F)]
         self.assertLess(
-            len({spelling[0] for v in values for spelling in records._spellings(v)}),
-            records._ROOT_FANOUT_MAX,
+            len({spelling[0] for v in values for spelling in value_scrub._spellings(v)}),
+            value_scrub._ROOT_FANOUT_MAX,
         )
-        self.assertTrue(records.scrub("ran FakeSecret99 ok", values).complete)
+        self.assertTrue(value_scrub.scrub("ran FakeSecret99 ok", values).complete)
 
     def test_a_marker_substring_value_compiles_no_more_than_any_other(self) -> None:
         # A value inside the marker once forced a second, uncounted compile of the same set.
         with _counted_compiles() as control:
-            records.scrub("ran with FakeValue99 ok", ["FakeValue99", "FakeOther88"])
+            value_scrub.scrub("ran with FakeValue99 ok", ["FakeValue99", "FakeOther88"])
         with _counted_compiles() as marked:
-            records.scrub("ran with FakeValue99 ok", ["FakeValue99", "REDACTED"])
+            value_scrub.scrub("ran with FakeValue99 ok", ["FakeValue99", "REDACTED"])
         self.assertGreater(len(control), 0)
         self.assertEqual(len(control), len(marked))
 
     def test_a_tail_chain_of_four_values_hides_every_one(self) -> None:
         values = ["FakeV01x", "FakeV02x", "FakeV03x", "FakeV04x"]
-        result = records.scrub("auth " + ":".join(values) + " failed", values)
+        result = value_scrub.scrub("auth " + ":".join(values) + " failed", values)
         self.assertEqual(
-            records.Scrubbed(
+            value_scrub.Scrubbed(
                 "auth " + ":".join([redaction_patterns.SECRET_MARKER] * 4) + " failed", True
             ),
             result,
@@ -2701,7 +2727,7 @@ class AHostileScrubFailsClosedTest(unittest.TestCase):
 
     def test_a_prefix_chain_within_the_depth_cap_is_still_searched(self) -> None:
         values = ["Tok" + "a" * count for count in range(1, 30)]
-        result = records.scrub("x " + values[-1] + "b and " + values[-1] + " y", values)
+        result = value_scrub.scrub("x " + values[-1] + "b and " + values[-1] + " y", values)
         self.assertTrue(result.complete)
         self.assertEqual(
             "x " + values[-1] + "b and " + redaction_patterns.SECRET_MARKER + " y", result.text
@@ -2728,7 +2754,7 @@ def _old_mask_runs(text: str, spellings: tuple[str, ...], *, prose: bool) -> str
     """A frozen copy of the run pass as one regex: two or more touching spellings, atomic, then
     the after-boundary, both ASCII and the before-boundary admitting a literal escape. Kept as the
     reference the run reader must agree with byte for byte."""
-    alternation = records._trie_alternation(spellings)
+    alternation = value_scrub._trie_alternation(spellings)
     assert alternation is not None
     word = "A-Za-z0-9_"
     before = rf"(?:(?<![{word}./@+\-])|(?<=\\[abefnrtv]))"
@@ -2736,7 +2762,7 @@ def _old_mask_runs(text: str, spellings: tuple[str, ...], *, prose: bool) -> str
     run = re.compile(rf"{before}(?>(?:{alternation}){{2,}}){after}")
     inner = re.compile(rf"(?:{alternation})")
     return run.sub(
-        lambda match: records._mask_run(match[0], inner, redaction_patterns.SECRET_MARKER), text
+        lambda match: value_scrub._mask_run(match[0], inner, redaction_patterns.SECRET_MARKER), text
     )
 
 
@@ -2751,11 +2777,11 @@ class TouchingRunsAreReadInLinearWork(unittest.TestCase):
     )
 
     def work(self, values: tuple[str, ...], text: str, *, prose: bool) -> int:
-        spellings = tuple(sorted(set().union(*map(records._spellings, values))))
-        patterns = records._scrub_patterns(spellings, prose)
+        spellings = tuple(sorted(set().union(*map(value_scrub._spellings, values))))
+        patterns = value_scrub._scrub_patterns(spellings, prose)
         assert patterns is not None
         counted = _CountedInner(patterns.inner)
-        records._mask_runs(
+        value_scrub._mask_runs(
             text,
             patterns.run_starts,
             counted,
@@ -2781,16 +2807,16 @@ class TouchingRunsAreReadInLinearWork(unittest.TestCase):
         # The run regex is atomic: `aaaab` then `xxxx` ends inside `xxxxx` and fails, and it does
         # not go back to `aaaa` then `bxxxxx`, which would end at the space and pass.
         values = ("aaaa", "aaaab", "xxxx", "bxxxxx")
-        spellings = tuple(sorted(set().union(*map(records._spellings, values))))
+        spellings = tuple(sorted(set().union(*map(value_scrub._spellings, values))))
         text = "see aaaabxxxxx now"
         for prose in (False, True):
-            patterns = records._scrub_patterns(spellings, prose)
+            patterns = value_scrub._scrub_patterns(spellings, prose)
             assert patterns is not None
             with self.subTest(prose=prose):
                 self.assertEqual(text, _old_mask_runs(text, spellings, prose=prose))
                 self.assertEqual(
                     text,
-                    records._mask_runs(
+                    value_scrub._mask_runs(
                         text, patterns.run_starts, patterns.inner, patterns.after, "\ufdd0"
                     ),
                 )
@@ -2834,11 +2860,11 @@ class TouchingRunsAreReadInLinearWork(unittest.TestCase):
                 )
                 for _ in range(rng.randint(1, 5))
             )
-            spellings = tuple(sorted(set().union(*map(records._spellings, values))))
+            spellings = tuple(sorted(set().union(*map(value_scrub._spellings, values))))
             if not spellings:
                 continue
             for prose in (False, True):
-                patterns = records._scrub_patterns(spellings, prose)
+                patterns = value_scrub._scrub_patterns(spellings, prose)
                 if patterns is None:
                     continue
                 current = text
@@ -2846,7 +2872,7 @@ class TouchingRunsAreReadInLinearWork(unittest.TestCase):
                     with self.subTest(values=values, text=current, prose=prose):
                         self.assertEqual(
                             _old_mask_runs(current, spellings, prose=prose),
-                            records._mask_runs(
+                            value_scrub._mask_runs(
                                 current,
                                 patterns.run_starts,
                                 patterns.inner,
@@ -2855,7 +2881,7 @@ class TouchingRunsAreReadInLinearWork(unittest.TestCase):
                             ),
                         )
                     compared += 1
-                    current = records._scrub_pass(current, patterns, "\ufdd0")
+                    current = value_scrub._scrub_pass(current, patterns, "\ufdd0")
         self.assertGreater(compared, 5_000)
 
 
@@ -2870,14 +2896,14 @@ def _scrub_on_main(  # noqa: C901, PLR0911 - a frozen copy keeps the shape it wa
     and credential-shaped corpora.
     """
     marker = redaction_patterns.SECRET_MARKER
-    spellings = set().union(*map(records._spellings, values))
+    spellings = set().union(*map(value_scrub._spellings, values))
     if not spellings:
         return text
-    if sum(map(len, spellings)) > records.SCRUB_SPELLING_MASS_MAX:
+    if sum(map(len, spellings)) > value_scrub.SCRUB_SPELLING_MASS_MAX:
         return None
 
     def compiled(found: set[str]) -> tuple[re.Pattern[str], ...] | None:
-        alternation = records._trie_alternation(tuple(sorted(found)))
+        alternation = value_scrub._trie_alternation(tuple(sorted(found)))
         if alternation is None:
             return None
         before = r"(?<![\w./@+\-])"
@@ -3016,7 +3042,8 @@ class AnEscapeOrANonAsciiLetterShieldsNoValueTest(unittest.TestCase):
             for text, expected in cases:
                 with self.subTest(text=repr(text), prose=prose):
                     self.assertEqual(
-                        records.Scrubbed(expected, True), records.scrub(text, values, prose=prose)
+                        value_scrub.Scrubbed(expected, True),
+                        value_scrub.scrub(text, values, prose=prose),
                     )
 
     def test_a_masked_value_after_a_colour_code_is_hidden_and_the_code_is_kept(self) -> None:
@@ -3129,11 +3156,13 @@ class AnEscapeOrANonAsciiLetterShieldsNoValueTest(unittest.TestCase):
         for prose in (False, True):
             with self.subTest(prose=prose):
                 self.assertEqual(
-                    records.Scrubbed(text, True), records.scrub(text, ["FakePass99"], prose=prose)
+                    value_scrub.Scrubbed(text, True),
+                    value_scrub.scrub(text, ["FakePass99"], prose=prose),
                 )
-                masked = records.scrub(text + " FakePass99", ["FakePass99"], prose=prose)
+                masked = value_scrub.scrub(text + " FakePass99", ["FakePass99"], prose=prose)
                 self.assertEqual(
-                    records.Scrubbed(text + " " + redaction_patterns.SECRET_MARKER, True), masked
+                    value_scrub.Scrubbed(text + " " + redaction_patterns.SECRET_MARKER, True),
+                    masked,
                 )
 
     def test_a_value_that_starts_with_the_marker_or_holds_it_stays_hidden(self) -> None:
@@ -3146,23 +3175,23 @@ class AnEscapeOrANonAsciiLetterShieldsNoValueTest(unittest.TestCase):
         ):
             for prose in (False, True):
                 with self.subTest(value=value, prose=prose):
-                    result = records.scrub(text, [value], prose=prose)
+                    result = value_scrub.scrub(text, [value], prose=prose)
                     self.assertTrue(result.complete)
                     self.assertNotIn(value, result.text)
 
     def test_a_text_that_holds_every_stand_in_is_withheld(self) -> None:
         text = "".join(sorted(_NONCHARACTERS)) + " FakePass99"
         self.assertEqual(
-            records.Scrubbed(redaction_patterns.SECRET_MARKER, False),
-            records.scrub(text, ["FakePass99"]),
+            value_scrub.Scrubbed(redaction_patterns.SECRET_MARKER, False),
+            value_scrub.scrub(text, ["FakePass99"]),
         )
 
     def test_a_text_that_leaves_one_stand_in_free_is_withheld(self) -> None:
         # A masked value and an escape separator each need one.
         text = "".join(sorted(_NONCHARACTERS)[1:]) + " FakePass99"
         self.assertEqual(
-            records.Scrubbed(redaction_patterns.SECRET_MARKER, False),
-            records.scrub(text, ["FakePass99"]),
+            value_scrub.Scrubbed(redaction_patterns.SECRET_MARKER, False),
+            value_scrub.scrub(text, ["FakePass99"]),
         )
 
     def test_a_stand_in_is_never_a_character_of_a_masked_value(self) -> None:
@@ -3172,8 +3201,10 @@ class AnEscapeOrANonAsciiLetterShieldsNoValueTest(unittest.TestCase):
         for prose in (False, True):
             with self.subTest(prose=prose):
                 self.assertEqual(
-                    records.Scrubbed(f"{m}!tail ok", True),
-                    records.scrub("FakePass99!tail ok", ["FakePass99", "\ufdd0!tail"], prose=prose),
+                    value_scrub.Scrubbed(f"{m}!tail ok", True),
+                    value_scrub.scrub(
+                        "FakePass99!tail ok", ["FakePass99", "\ufdd0!tail"], prose=prose
+                    ),
                 )
 
 
@@ -3189,7 +3220,7 @@ class TouchingValuesAreHiddenWhicheverWasHiddenFirstTest(unittest.TestCase):
         ):
             for prose in (False, True):
                 with self.subTest(text=text, prose=prose):
-                    result = records.scrub(text, values, prose=prose)
+                    result = value_scrub.scrub(text, values, prose=prose)
                     self.assertTrue(result.complete)
                     self.assertEqual([], [value for value in values if value in result.text])
         # The last value is part of the word `#Fake11b!!h`, as `test` is part of `test.py`; every
@@ -3197,8 +3228,8 @@ class TouchingValuesAreHiddenWhicheverWasHiddenFirstTest(unittest.TestCase):
         m = redaction_patterns.SECRET_MARKER
         for prose in (False, True):
             self.assertEqual(
-                records.Scrubbed(f"alice:{m}{m}{m}#Fake11b!!h", True),
-                records.scrub(
+                value_scrub.Scrubbed(f"alice:{m}{m}{m}#Fake11b!!h", True),
+                value_scrub.scrub(
                     "alice:FakeAAb!!#Fake11b!!FakeAAb!!#Fake11b!!h",
                     ["FakeAAb!!", "#Fake11b!!"],
                     prose=prose,
@@ -3211,8 +3242,8 @@ class TouchingValuesAreHiddenWhicheverWasHiddenFirstTest(unittest.TestCase):
         for prose in (False, True):
             with self.subTest(prose=prose):
                 self.assertEqual(
-                    records.Scrubbed(f"ran -p{m}{m} and {m}:{m} ok", True),
-                    records.scrub(
+                    value_scrub.Scrubbed(f"ran -p{m}{m} and {m}:{m} ok", True),
+                    value_scrub.scrub(
                         f"ran -p{m}FakePass99 and {m}:FakePass99 ok", ["FakePass99"], prose=prose
                     ),
                 )
@@ -3226,8 +3257,8 @@ class TouchingValuesAreHiddenWhicheverWasHiddenFirstTest(unittest.TestCase):
         for prose in (False, True):
             with self.subTest(prose=prose):
                 self.assertEqual(
-                    records.Scrubbed(f"{m}:{m}@h", True),
-                    records.scrub("'REDACTED':REDACTED@h", ["REDACTED", "EDAC"], prose=prose),
+                    value_scrub.Scrubbed(f"{m}:{m}@h", True),
+                    value_scrub.scrub("'REDACTED':REDACTED@h", ["REDACTED", "EDAC"], prose=prose),
                 )
 
     def test_touching_colon_bearing_values_are_hidden_wherever_the_one_at_a_time_scrub_hid_them(
@@ -3237,7 +3268,7 @@ class TouchingValuesAreHiddenWhicheverWasHiddenFirstTest(unittest.TestCase):
         for _ in range(1_000):
             values, text = _colon_value_case(rng)
             for prose in (False, True):
-                result = records.scrub(text, values, prose=prose)
+                result = value_scrub.scrub(text, values, prose=prose)
                 reference = _one_at_a_time_scrub(text, values, prose=prose)
                 with self.subTest(values=values, text=text, prose=prose):
                     self.assertTrue(result.complete)
@@ -3266,7 +3297,7 @@ class TouchingValuesAreHiddenWhicheverWasHiddenFirstTest(unittest.TestCase):
             withheld.extend(
                 (values, text, prose)
                 for prose in (False, True)
-                if not records.scrub(text, values, prose=prose).complete
+                if not value_scrub.scrub(text, values, prose=prose).complete
             )
         self.assertEqual([], withheld)
 
@@ -3287,7 +3318,7 @@ class NeverMoreVisibleThanTheScrubBeforeTheBoundariesTest(unittest.TestCase):
                 values, text = case(rng)
                 pieces = _value_pieces(values)
                 for prose in (False, True):
-                    result = records.scrub(text, values, prose=prose)
+                    result = value_scrub.scrub(text, values, prose=prose)
                     before = _scrub_on_main(text, values, prose=prose)
                     with self.subTest(corpus=name, values=values, text=repr(text), prose=prose):
                         self.assertTrue(result.complete)
@@ -3304,8 +3335,8 @@ class ScrubDriversReadInLinearWorkTest(unittest.TestCase):
     """The flag, single-value and escape readers do a fixed amount of work per character."""
 
     def patterns(self, values: tuple[str, ...], *, prose: bool) -> Any:
-        spellings = tuple(sorted(set().union(*map(records._spellings, values))))
-        patterns = records._scrub_patterns(spellings, prose)
+        spellings = tuple(sorted(set().union(*map(value_scrub._spellings, values))))
+        patterns = value_scrub._scrub_patterns(spellings, prose)
         assert patterns is not None
         return patterns
 
@@ -3319,7 +3350,7 @@ class ScrubDriversReadInLinearWorkTest(unittest.TestCase):
                 work = []
                 for k in (2_000, 4_000):
                     counted = _CountedInner(patterns.inner)
-                    records._mask_flags(
+                    value_scrub._mask_flags(
                         unit * k + ".py",
                         patterns.flag_starts,
                         counted,
@@ -3345,12 +3376,12 @@ class ScrubDriversReadInLinearWorkTest(unittest.TestCase):
                 + rng.choice(("", ":", ".py", " ", "x", "@h"))
                 for _ in range(rng.randint(1, 8))
             )
-            spellings = tuple(sorted(set().union(*map(records._spellings, values))))
-            alternation = records._trie_alternation(spellings)
+            spellings = tuple(sorted(set().union(*map(value_scrub._spellings, values))))
+            alternation = value_scrub._trie_alternation(spellings)
             if not spellings or alternation is None:
                 continue
             for prose in (False, True):
-                patterns = records._scrub_patterns(spellings, prose)
+                patterns = value_scrub._scrub_patterns(spellings, prose)
                 assert patterns is not None
                 word = "A-Za-z0-9_"
                 before = rf"(?:(?<![{word}./@+\-])|(?<=\\[abefnrtv]))"
@@ -3359,7 +3390,7 @@ class ScrubDriversReadInLinearWorkTest(unittest.TestCase):
                 with self.subTest(values=values, text=text, prose=prose):
                     self.assertEqual(
                         flag.sub(lambda match: match[1] + marker, text),
-                        records._mask_flags(
+                        value_scrub._mask_flags(
                             text, patterns.flag_starts, patterns.inner, patterns.after, marker
                         ),
                     )
@@ -3372,7 +3403,7 @@ class ScrubDriversReadInLinearWorkTest(unittest.TestCase):
             work = []
             for k in (2_000, 4_000):
                 counted = _CountedInner(patterns.single)
-                out = records._mask_singles(
+                out = value_scrub._mask_singles(
                     " " + "!FakeWxyz" * k + " ",
                     patterns.single_starts,
                     counted,
@@ -3386,7 +3417,7 @@ class ScrubDriversReadInLinearWorkTest(unittest.TestCase):
 
     def test_a_chain_that_cannot_advance_ends_where_it_started(self) -> None:
         # A spelling that matched nothing would otherwise walk the same offset for ever.
-        self.assertEqual(0, records._chain_ends("abc", re.compile(""))(0))
+        self.assertEqual(0, value_scrub._chain_ends("abc", re.compile(""))(0))
 
     def test_colour_codes_are_separated_from_the_text_in_linear_work(self) -> None:
         patterns = self.patterns(("FakeWxyz",), prose=False)
@@ -3401,7 +3432,7 @@ class ScrubDriversReadInLinearWorkTest(unittest.TestCase):
             work = []
             for k in (2_000, 4_000):
                 counted = _CountedInner(patterns.inner)
-                records._separate_escapes(
+                value_scrub._separate_escapes(
                     unit * k + tail,
                     counted,
                     longest,
@@ -3449,23 +3480,23 @@ class IndexedScrubMatchesRegexScrubTest(unittest.TestCase):
 
     def scrub_both_ways(
         self, text: str, values: list[str], *, prose: bool
-    ) -> tuple[records.Scrubbed, records.Scrubbed, int]:
+    ) -> tuple[value_scrub.Scrubbed, value_scrub.Scrubbed, int]:
         built: list[Any] = []
 
-        class Recording(records._LongIndex):
+        class Recording(value_scrub._LongIndex):
             def __init__(self, *args: Any) -> None:
                 super().__init__(*args)
                 built.append(self)
 
         results = []
         for threshold in (10**9, 3):
-            records._scrub_patterns.cache_clear()
+            value_scrub._scrub_patterns.cache_clear()
             with (
-                mock.patch.object(records, "_LONG_SPELLING_MIN", threshold),
-                mock.patch.object(records, "_LongIndex", Recording),
+                mock.patch.object(value_scrub, "_LONG_SPELLING_MIN", threshold),
+                mock.patch.object(value_scrub, "_LongIndex", Recording),
             ):
-                results.append(records.scrub(text, values, prose=prose))
-        records._scrub_patterns.cache_clear()
+                results.append(value_scrub.scrub(text, values, prose=prose))
+        value_scrub._scrub_patterns.cache_clear()
         return results[0], results[1], len(built)
 
     def test_userinfo_cannot_split_a_longer_echo(self) -> None:
@@ -3536,25 +3567,25 @@ class LongIndexTest(unittest.TestCase):
                 }
             )
             text = "".join(rng.choices("ab!:", k=rng.randint(0, 40)))
-            index = records._LongIndex(text, spellings, 3)
+            index = value_scrub._LongIndex(text, spellings, 3)
             for at in range(len(text) + 1):
                 with self.subTest(spellings=spellings, text=text, at=at):
                     self.assertEqual(self.brute(text, spellings, at), list(index.ends(at)))
 
     def test_a_text_with_no_candidate_offset_builds_no_hash_array(self) -> None:
-        index = records._LongIndex("z" * 500, ("abcdefgh", "abcdxxxx"), 4)
+        index = value_scrub._LongIndex("z" * 500, ("abcdefgh", "abcdxxxx"), 4)
         self.assertTrue(all(index.ends(at) == () for at in range(501)))
         self.assertEqual(0, index.steps)
 
     def test_a_forced_collision_over_masks_and_never_misses(self) -> None:
         rng = random.Random(7)
-        with mock.patch.object(records, "_HASH_MOD", 101):
+        with mock.patch.object(value_scrub, "_HASH_MOD", 101):
             for _ in range(300):
                 spellings = tuple(
                     {"".join(rng.choices("ab", k=rng.randint(4, 9))) for _ in range(3)}
                 )
                 text = "".join(rng.choices("ab", k=30))
-                index = records._LongIndex(text, spellings, 3)
+                index = value_scrub._LongIndex(text, spellings, 3)
                 for at in range(len(text) + 1):
                     self.assertLessEqual(set(self.brute(text, spellings, at)), set(index.ends(at)))
 
@@ -3575,15 +3606,15 @@ class LongValueScrubTest(unittest.TestCase):
         value, text = (build(m) for build in self.SHAPES[shape])
         built: list[Any] = []
 
-        class Recording(records._LongIndex):
+        class Recording(value_scrub._LongIndex):
             def __init__(self, *args: Any) -> None:
                 super().__init__(*args)
                 built.append(self)
 
-        records._scrub_patterns.cache_clear()
-        with mock.patch.object(records, "_LongIndex", Recording):
-            records.scrub(text, [value])
-        records._scrub_patterns.cache_clear()
+        value_scrub._scrub_patterns.cache_clear()
+        with mock.patch.object(value_scrub, "_LongIndex", Recording):
+            value_scrub.scrub(text, [value])
+        value_scrub._scrub_patterns.cache_clear()
         return sum(index.steps for index in built)
 
     def test_a_scrub_of_one_long_value_is_linear_in_the_text(self) -> None:
@@ -3597,9 +3628,9 @@ class LongValueScrubTest(unittest.TestCase):
         if sys.gettrace() is not None or "coverage" in sys.modules:
             self.skipTest("timed without a tracer only")
         value, text = "a:" * 30_000 + "x", "a:" * 60_000
-        records.scrub_values("warm", [value])
+        value_scrub.scrub_values("warm", [value])
         started = time.process_time()
-        records.scrub(text, [value])
+        value_scrub.scrub(text, [value])
         # 0.35 s here and about 1 s on a slow runner; the regex took 7.4 s.
         self.assertLess(time.process_time() - started, 3.0)
 
@@ -3608,15 +3639,15 @@ class LongValueScrubTest(unittest.TestCase):
         text = "pre " + "".join(values) + " post"
         built: list[Any] = []
 
-        class Recording(records._LongIndex):
+        class Recording(value_scrub._LongIndex):
             def __init__(self, *args: Any) -> None:
                 super().__init__(*args)
                 built.append(self)
 
-        records._scrub_patterns.cache_clear()
-        with mock.patch.object(records, "_LongIndex", Recording):
-            result = records.scrub(text, values)
-        records._scrub_patterns.cache_clear()
+        value_scrub._scrub_patterns.cache_clear()
+        with mock.patch.object(value_scrub, "_LongIndex", Recording):
+            result = value_scrub.scrub(text, values)
+        value_scrub._scrub_patterns.cache_clear()
         self.assertNotIn("xxxx", result.text)
         self.assertLess(len(built), 40, len(built))
 
@@ -3624,9 +3655,9 @@ class LongValueScrubTest(unittest.TestCase):
         if sys.gettrace() is not None or "coverage" in sys.modules:
             self.skipTest("timed without a tracer only")
         value, text = "!" * 120_000 + "x", "!" * 120_000
-        records.scrub_values("warm", [value])
+        value_scrub.scrub_values("warm", [value])
         started = time.process_time()
-        records.scrub(text, [value])
+        value_scrub.scrub(text, [value])
         # 0.42 s here and 1.2 s on a slow runner; the regex took 14 s.
         self.assertLess(time.process_time() - started, 5.0)
 
@@ -3641,8 +3672,8 @@ class MaskCommandTest(unittest.TestCase):
             self.assertFalse(first in " ".join(redaction_words.mask_words(words)))
             values = redaction_words.masked_values(words)
             for echoed in (joined, second, joined + second):
-                self.assertFalse(first in records.scrub_values(echoed, values))
-                self.assertFalse(second in records.scrub_values(echoed, values))
+                self.assertFalse(first in value_scrub.scrub_values(echoed, values))
+                self.assertFalse(second in value_scrub.scrub_values(echoed, values))
         self.assertTrue(redaction_words.mask_words([vendor], prose=True) == [vendor])
 
     def test_the_string_masker_that_split_on_whitespace_is_gone(self) -> None:  # V9
@@ -4489,9 +4520,9 @@ class ScrubDriverTimeTest(unittest.TestCase):
             self.skipTest("timed without a tracer only")
         values = ["FakeWxyz", " -pFakeWxyz"]
         text = " -pFakeWxyz" * 14_545 + ".py"
-        records.scrub_values("warm", values)
+        value_scrub.scrub_values("warm", values)
         started = time.process_time()
-        records.scrub(text, values)
+        value_scrub.scrub(text, values)
         self.assertLess(time.process_time() - started, 1.0)
 
 
@@ -4598,7 +4629,7 @@ class AReaderSharingFlags(unittest.TestCase):
         values = redaction_words.masked_values(words)
         self.assertEqual([",", "'SyntheticWord", "SyntheticWord"], values)
         self.assertEqual(
-            "echoed …REDACTED done", records.scrub_values("echoed SyntheticWord done", values)
+            "echoed …REDACTED done", value_scrub.scrub_values("echoed SyntheticWord done", values)
         )
 
     def test_a_reader_can_end_a_command_at_the_flag_or_comma(self) -> None:
@@ -4656,7 +4687,7 @@ class AReaderSharingFlags(unittest.TestCase):
                 self.assertNotIn("SyntheticWord", " ".join(redaction_words.mask_words(words)))
                 self.assertNotIn(
                     "SyntheticWord",
-                    records.scrub_values("SyntheticWord", redaction_words.masked_values(words)),
+                    value_scrub.scrub_values("SyntheticWord", redaction_words.masked_values(words)),
                 )
 
     def test_a_reader_keeps_code_references_and_sentence_delimiters_on_the_page(self) -> None:

@@ -10,12 +10,13 @@ from typing import TYPE_CHECKING, Any
 from . import (
     check_results,
     ci_read,
+    command_reads,
     project_scripts,
     record_text,
-    records,
     shell_calls,
     shell_lexer,
     tool_entries,
+    value_scrub,
 )
 from .check_results import _EXITED_RE, _FAILURE_MARKER, _SUMMARY_FAILED, _CheckResults
 from .redaction import rows as redaction_rows
@@ -775,7 +776,7 @@ class _ToolReportTally:
                     and (
                         over_limit
                         or call.parts[index].appends_args
-                        or (not redirected and records.excluded_lookup(words))
+                        or (not redirected and command_reads.excluded_lookup(words))
                     )
                 ):
                     outcome, source = "not-recorded", ""
@@ -825,7 +826,7 @@ class _ToolReportTally:
                 # Titles omit redirects. Keep the distinction without publishing a target.
                 "output_redirected": redirected,
                 # The displayed title flattens newlines. A comment could then hide a write.
-                "multiline_sed_write": records.lookup_words(words)[0] == "sed"
+                "multiline_sed_write": command_reads.lookup_words(words)[0] == "sed"
                 and any(
                     re.search(r"\n[ \t]*(?:(?:[0-9]+|\$)[ \t]*)?[wW][ \t]+\S", word)
                     for word in words[1:]
@@ -857,7 +858,7 @@ class _ToolReportTally:
         elif (
             run["result"] == "passed" and not part.has_substitution and run["result_at"] is not None
         ):
-            launched = records.strip_wrappers(part.words, listed=True)
+            launched = command_reads.strip_wrappers(part.words, listed=True)
             if not launched.words or os.path.basename(launched.words[0]) != "gh":
                 return
             args, repo = shell_calls._close_arguments(launched.words[1:])  # noqa: SLF001
@@ -1432,9 +1433,9 @@ class _ToolReportTally:
         would empty the set before reaching it. Dropping anything marks the scrub partial: it
         is said, never silent.
         """
-        budget = records.SCRUB_SPELLING_MASS_MAX
+        budget = value_scrub.SCRUB_SPELLING_MASS_MAX
         for value in sorted(values):
-            mass = records.spelling_mass(value)
+            mass = value_scrub.spelling_mass(value)
             if value in self.masked_values:
                 del self.masked_values[value]
                 self.masked_mass -= mass
@@ -1446,7 +1447,7 @@ class _ToolReportTally:
         while len(self.masked_values) > tool_entries.MASKED_VALUES_MAX or self.masked_mass > budget:
             oldest = next(iter(self.masked_values))
             del self.masked_values[oldest]
-            self.masked_mass -= records.spelling_mass(oldest)
+            self.masked_mass -= value_scrub.spelling_mass(oldest)
             self.masked_values_partial = True
 
     def tier3_calls(self) -> frozenset[str]:

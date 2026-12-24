@@ -29,7 +29,7 @@ import threading
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Final
 
-from . import claude_data, observer, reading_records, records
+from . import claude_data, harness_prompts, observer, reading_records, records
 from . import io as runtime_io
 
 if TYPE_CHECKING:
@@ -42,7 +42,7 @@ if TYPE_CHECKING:
 Span = tuple[float, float | None]
 
 # Every typed command line holds the skill's name, so a line without it is not parsed.
-_NAME = records.COMPASS_COMMAND.encode()
+_NAME = harness_prompts.COMPASS_COMMAND.encode()
 # While a turn is open, only a line holding one of these can end it or say what came last.
 _OPEN_MARKS: Final = (b'"user"', b'"assistant"', b"stop_hook_summary", b"queued_command")
 # Bounded like the runtime's other per-file caches; an evicted file is read again from its start.

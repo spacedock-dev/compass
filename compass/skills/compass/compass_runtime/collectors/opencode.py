@@ -5,8 +5,8 @@ from __future__ import annotations
 import json
 from typing import TYPE_CHECKING, Any
 
+from compass_runtime import harness_prompts, records, sessions, store_coverage, turns
 from compass_runtime import io as runtime_io
-from compass_runtime import records, sessions, store_coverage, turns
 from compass_runtime.redaction import rows as redaction_rows
 
 if TYPE_CHECKING:
@@ -342,13 +342,17 @@ def _v2_history(
             first_text = _history_data(prompts["data"], gaps).get("text")
             last_text = _history_data(prompts["latest_data"], gaps).get("text")
             if isinstance(first_text, str):
-                first_prompt = redaction_rows.safe_text(first_text, records.LAST_PROMPT_CAP_CHARS)
+                first_prompt = redaction_rows.safe_text(
+                    first_text, harness_prompts.LAST_PROMPT_CAP_CHARS
+                )
                 if first_prompt.strip():
                     first_at = records.norm_epoch(prompts["time_created"]) or None
                 else:
                     first_prompt = ""
             if isinstance(last_text, str):
-                last_prompt = redaction_rows.safe_text(last_text, records.LAST_PROMPT_CAP_CHARS)
+                last_prompt = redaction_rows.safe_text(
+                    last_text, harness_prompts.LAST_PROMPT_CAP_CHARS
+                )
                 if not last_prompt.strip():
                     last_prompt = ""
     except sqlite3.Error:
@@ -576,7 +580,7 @@ def collect(
                         if newest_user is not None:
                             last_prompt = redaction_rows.redact_clip(
                                 _prompt_from_parts(con, config, newest_user, gaps),
-                                records.LAST_PROMPT_CAP_CHARS,
+                                harness_prompts.LAST_PROMPT_CAP_CHARS,
                             )
                         turn = turns.turn_progress(
                             turns.turns_from_events(events), session_state or "", now, config
@@ -594,7 +598,7 @@ def collect(
                         {
                             "title": redaction_rows.redact_clip(
                                 title.strip() if isinstance(title, str) else "",
-                                records.PROMPT_TITLE_CAP_CHARS,
+                                harness_prompts.PROMPT_TITLE_CAP_CHARS,
                             )
                             or None,
                             "first_prompt": first_prompt,

@@ -21,6 +21,7 @@ from typing import Any
 
 from compass_runtime import annotations as annotation_store
 from compass_runtime import (
+    harness_prompts,
     history,
     reading,
     reading_records,
@@ -111,7 +112,7 @@ class APeerMessageDraftsTheFirstPromptTest(unittest.TestCase):
         result = _first([_peer(WHEN, name="board\n" + "x" * 300)])
         sender = result["first_prompt_sender"]
         self.assertNotIn("\n", sender)
-        self.assertLessEqual(len(sender), records.PROMPT_TITLE_CAP_CHARS + 1)
+        self.assertLessEqual(len(sender), harness_prompts.PROMPT_TITLE_CAP_CHARS + 1)
 
 
 class OnlyAVerifiedLocalPeerCountsTest(unittest.TestCase):
@@ -144,8 +145,8 @@ class OnlyAVerifiedLocalPeerCountsTest(unittest.TestCase):
         not_meta["isMeta"] = False
         sidechain = _peer(WHEN)
         sidechain["isSidechain"] = True
-        self.assertIsNone(records.peer_prompt(not_meta))
-        self.assertIsNone(records.peer_prompt(sidechain))
+        self.assertIsNone(harness_prompts.peer_prompt(not_meta))
+        self.assertIsNone(harness_prompts.peer_prompt(sidechain))
         self.assertEqual(TYPED, _first([sidechain, _user(WHEN + 10, TYPED)])["first_prompt"])
 
     def test_other_meta_records_are_still_passed_over(self) -> None:

@@ -37,11 +37,11 @@ from compass_runtime import (
     project_timeline,
     reading,
     reading_records,
-    records,
     semantic_facts,
     semantic_history,
     shell_checks,
     tool_entries,
+    value_scrub,
     work_evidence,
 )
 from compass_runtime.config import build_runtime_config
@@ -1939,7 +1939,7 @@ class ThePressCarriesTheValuesACallMasked(ClaudeChecksTestCase):
         self,
     ) -> None:
         # Each `FakePassN9` weighs 22: itself and its quoted spelling.
-        with mock.patch.object(records, "SCRUB_SPELLING_MASS_MAX", 50):
+        with mock.patch.object(value_scrub, "SCRUB_SPELLING_MASS_MAX", 50):
             for index in range(5):
                 self.session.bash(f"curl -u alice:FakePass{index}9 https://x.example", "ok")
             press = self.press()
@@ -1949,7 +1949,7 @@ class ThePressCarriesTheValuesACallMasked(ClaudeChecksTestCase):
     def test_a_press_counts_a_values_quoted_spellings_against_its_budget(self) -> None:
         # A value holding an apostrophe is searched for in five spellings, 73 characters for an
         # 11-character value, and that is what it costs to compile.
-        with mock.patch.object(records, "SCRUB_SPELLING_MASS_MAX", 100):
+        with mock.patch.object(value_scrub, "SCRUB_SPELLING_MASS_MAX", 100):
             for index in range(2):
                 quoted = shlex.quote(f"alice:Fake'Pass{index}9")
                 self.session.bash(f"curl -u {quoted} https://x.example", "ok")
@@ -1962,14 +1962,14 @@ class ThePressCarriesTheValuesACallMasked(ClaudeChecksTestCase):
     ) -> None:
         self.session.bash("curl -u alice:FakePass19 https://x.example", "ok")
         self.session.bash("curl -u alice:FakePass29 https://x.example", "ok")
-        huge = "FakePass" * (records.SCRUB_SPELLING_MASS_MAX // 16 + 1)
+        huge = "FakePass" * (value_scrub.SCRUB_SPELLING_MASS_MAX // 16 + 1)
         self.session.bash(f"curl -u alice:{huge} https://x.example", "ok")
         press = self.press()
         self.assertEqual(frozenset({"FakePass19", "FakePass29"}), press.masked_values)
         self.assertTrue(press.masked_values_partial)
 
     def test_a_value_met_again_is_not_counted_twice_against_the_budget(self) -> None:
-        with mock.patch.object(records, "SCRUB_SPELLING_MASS_MAX", 25):
+        with mock.patch.object(value_scrub, "SCRUB_SPELLING_MASS_MAX", 25):
             for _ in range(4):
                 self.session.bash("curl -u alice:FakePass09 https://x.example", "ok")
             press = self.press()
@@ -2009,12 +2009,12 @@ class ThePressCarriesTheValuesACallMasked(ClaudeChecksTestCase):
         # a refresh that scrubbed again recompiled all of them. Held across collections instead.
         check_results._scrubbed_tails.clear()
         self._calls(90)
-        with mock.patch.object(records, "scrub", wraps=records.scrub) as scrubbed:
+        with mock.patch.object(value_scrub, "scrub", wraps=value_scrub.scrub) as scrubbed:
             first, _scan = self.read()
             self.assertGreaterEqual(scrubbed.call_count, 90)
             scrubbed.reset_mock()
             with mock.patch.object(
-                records, "_scrub_patterns", wraps=records._scrub_patterns
+                value_scrub, "_scrub_patterns", wraps=value_scrub._scrub_patterns
             ) as compiled:
                 second, _scan = self.read()
         self.assertEqual(0, scrubbed.call_count)
@@ -2026,7 +2026,7 @@ class ThePressCarriesTheValuesACallMasked(ClaudeChecksTestCase):
         self._calls(5)
         self.read()
         self._calls(5, changed=3)
-        with mock.patch.object(records, "scrub", wraps=records.scrub) as scrubbed:
+        with mock.patch.object(value_scrub, "scrub", wraps=value_scrub.scrub) as scrubbed:
             entries, _scan = self.read()
         self.assertEqual(1, scrubbed.call_count)
         self.assertNotIn("FakeOther003z", json.dumps(entries))

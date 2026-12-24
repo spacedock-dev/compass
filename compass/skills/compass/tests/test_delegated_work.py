@@ -13,11 +13,11 @@ if TYPE_CHECKING:
 
 from compass_runtime import (
     claude_checks,
+    harness_prompts,
     levels,
     live_estimate,
     press_checks,
     reading_ledger,
-    records,
     semantic_facts,
 )
 from compass_runtime.state import build_runtime_state
@@ -78,7 +78,7 @@ class DelegatedWorkLaunchFacts(ClaudeChecksTestCase):
 
     def test_notification_is_not_a_person_direction(self) -> None:
         self.assertTrue(
-            records.injected_prompt(
+            harness_prompts.injected_prompt(
                 "<task-notification><status>completed</status></task-notification>", "claude"
             )
         )

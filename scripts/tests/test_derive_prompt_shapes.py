@@ -9,7 +9,7 @@ only prove the arithmetic reaches the right column. What matters is:
      added. The fixtures below seed distinctive strings and the tests assert the
      whole stdout carries none of them.
   2. **Its `_turn_signal` reimplementation agrees with the real one.** The
-     refusal column in `records.py`'s comments is derived from that copy, so a
+     refusal column in `harness_prompts.py`'s comments is derived from that copy, so a
      copy that drifts publishes a wrong provenance claim.
 """
 
@@ -166,7 +166,7 @@ class SafeLabelTest(unittest.TestCase):
         # 40-character run reached stdout verbatim and the negative case above
         # (44 characters) proved rejection one class too high to catch it. Both
         # sides of the real edge, so neither can drift again unnoticed.
-        longest_real_tag = "subagent_notification"  # 21, the longest in records.py
+        longest_real_tag = "subagent_notification"  # 21, the longest in harness_prompts.py
         self.assertEqual(21, len(longest_real_tag))
         self.assertEqual(longest_real_tag, derive._safe_label(longest_real_tag))
 
@@ -191,7 +191,7 @@ class SafeLabelTest(unittest.TestCase):
 
 
 class TurnSignalAgreementTest(unittest.TestCase):
-    """The refusal column in `records.py` is only as good as this copy."""
+    """The refusal column in `harness_prompts.py` is only as good as this copy."""
 
     def test_the_reimplementation_matches_the_real_turn_signal(self) -> None:
         cases: list[dict[str, Any]] = [

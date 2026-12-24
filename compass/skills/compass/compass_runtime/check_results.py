@@ -10,7 +10,7 @@ import threading
 from collections import OrderedDict
 from typing import TYPE_CHECKING, Any, Final, NamedTuple
 
-from . import record_text, records, shell_checks
+from . import record_text, records, shell_checks, value_scrub
 from .redaction import output as redaction_output
 from .redaction import rows as redaction_rows
 from .redaction import words as redaction_words
@@ -23,7 +23,7 @@ if TYPE_CHECKING:
 # The existing ledger cap (`reading_records.LEDGER_SUMMARY_CAP_CHARS`), which item 5 names.
 TOOL_REPORT_TAIL_CHARS = 180
 # What a per-call output tail becomes in the prompt when its masked values could not be searched
-# (`records.scrub`): a sentence saying so, never the output with a value in it.
+# (`value_scrub.scrub`): a sentence saying so, never the output with a value in it.
 TAIL_WITHHELD = "[output withheld: its masked values could not all be searched]"
 _INFO = "\u2139"  # node's summary glyph, written as an escape so review can read it
 # Item 2, source (ii): summary lines. A failure anywhere in the tail wins over a
@@ -624,9 +624,10 @@ def _flag_result(flag: object, *, last: bool, all_and: bool, alone: bool) -> str
 
 
 # Scrubbed tails held across collections. A refresh re-reads every transcript and rebuilds its
-# tally, so without this each call's tail compiled its value set again: `records._scrub_patterns`
-# keeps 2 sets and Python's regex cache 512 patterns (six per set), and 95 distinct sets took
-# 7.4 s per refresh. 4,096 tails of at most `TOOL_REPORT_TAIL_CHARS` characters is about 1 MB.
+# tally, so without this each call's tail compiled its value set again:
+# `value_scrub._scrub_patterns` keeps 2 sets and Python's regex cache 512 patterns (six per set),
+# and 95 distinct sets took 7.4 s per refresh. 4,096 tails of at most `TOOL_REPORT_TAIL_CHARS`
+# characters is about 1 MB.
 SCRUBBED_TAILS_MAX: Final = 4096
 
 
@@ -699,8 +700,8 @@ def _scrubbed_tail(text: str, values: Iterable[str]) -> str:
     held = _scrubbed_tails.get(key)
     if held is not None:
         return held
-    scrubbed = records.scrub(text, aliases)
-    prior = scrubbed if earlier == aliases else records.scrub(text, earlier)
+    scrubbed = value_scrub.scrub(text, aliases)
+    prior = scrubbed if earlier == aliases else value_scrub.scrub(text, earlier)
     tail = (
         redaction_output.redact_output(
             text, scrubbed.text, earlier=prior.text, tail_limit=TOOL_REPORT_TAIL_CHARS

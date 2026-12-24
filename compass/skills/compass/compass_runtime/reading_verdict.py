@@ -12,7 +12,7 @@ from . import (
     reading_rules,
     reading_wording,
     recorded_departures,
-    records,
+    value_scrub,
     verdict_words,
 )
 from .redaction import rows as redaction_rows
@@ -253,11 +253,11 @@ def _resolve_one(  # noqa: PLR0913 - each is one fact the evidence rules read
     # The values the calls masked come out before the shape filter runs, so a short
     # password the agent quoted is held as masked in the explanation as on its line.
     # Only the values that can be a credential: `true` from `CI=true` stays a word.
-    scrub = records.scrub(raw_detail, records.explanation_values(masked_values), prose=True)
+    scrub = value_scrub.scrub(raw_detail, value_scrub.explanation_values(masked_values), prose=True)
     scrubbed = scrub.text
     # A press that dropped masked values past its bound cannot say the explanation is clear of
-    # them, and neither can a scrub that could not search them all (`records.scrub`), so the prose
-    # is not stored: a fixed sentence saying so stands in, so the page shows why there is no
+    # them, and neither can a scrub that could not search them all (`value_scrub.scrub`), so the
+    # prose is not stored: a fixed sentence saying so stands in, so the page shows why there is no
     # reason rather than an empty one, and a leaked value is never the cost.
     withheld = scrub_partial or not scrub.complete
     detail = (

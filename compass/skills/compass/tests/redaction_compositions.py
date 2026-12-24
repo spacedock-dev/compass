@@ -8,7 +8,14 @@ from dataclasses import dataclass
 from functools import cache, cached_property
 from typing import TYPE_CHECKING, Final
 
-from compass_runtime import check_results, history, project_context, records, shell_lexer
+from compass_runtime import (
+    check_results,
+    harness_prompts,
+    history,
+    project_context,
+    shell_lexer,
+    value_scrub,
+)
 from compass_runtime.redaction import patterns
 from compass_runtime.redaction import rows as redaction_rows
 from compass_runtime.redaction import words as redaction_words
@@ -412,13 +419,13 @@ def answers(plane: str, raw: str, echoes: Collection[str]) -> dict[str, str]:
         **text,
         "words": " ".join(redaction_words.mask_words(words)),
         # One echo each: a value the command never registered must not hide behind one it did.
-        "echo": "\n".join(records.scrub_values("echo " + word, known) for word in echoes),
+        "echo": "\n".join(value_scrub.scrub_values("echo " + word, known) for word in echoes),
         "title": shell_lexer._command_line(words, tuple(words)),
         "tail": check_results._scrubbed_tail(raw, known),
         "repeat": repeated(known),
         "own": repeated(redaction_words.masked_values(raw.split())),
         "script": repeated(inner),
-        "prompt": redaction_rows.redact_clip(raw, records.LAST_PROMPT_CAP_CHARS),
+        "prompt": redaction_rows.redact_clip(raw, harness_prompts.LAST_PROMPT_CAP_CHARS),
     }
 
 
@@ -438,7 +445,7 @@ def _expected(case: Case, raw: str, place: int, word: str, surface: str) -> bool
     """
     if surface == "prompt":
         # Five characters are enough to count as visible, so that many have to fit.
-        return raw.index(word) + 5 <= records.LAST_PROMPT_CAP_CHARS
+        return raw.index(word) + 5 <= harness_prompts.LAST_PROMPT_CAP_CHARS
     if surface == "title":
         line = " ".join(_argv(raw))
         return line.index(word) + len(word) <= shell_lexer.TOOL_REPORT_LINE_CHARS

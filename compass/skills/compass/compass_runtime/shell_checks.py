@@ -7,7 +7,7 @@ import re
 from functools import lru_cache
 from typing import TYPE_CHECKING, Final, NamedTuple
 
-from . import project_scripts, reader_checks, records, shell_lexer
+from . import command_reads, project_scripts, reader_checks, shell_lexer
 from .redaction import words as redaction_words
 from .shell_lexer import (
     _ASSIGNMENT_RE,
@@ -113,7 +113,7 @@ def _decides_the_command(words: list[str]) -> bool:
     """Whether the segment's command is `eval`, `source`, `.` or a variable's value: text or a
     file this reading cannot see, which may have moved the shell anywhere."""
     for word in words:
-        if _ASSIGNMENT_RE.match(word) or os.path.basename(word) in records.LAUNCH_WRAPPERS:
+        if _ASSIGNMENT_RE.match(word) or os.path.basename(word) in command_reads.LAUNCH_WRAPPERS:
             continue
         if word in ("-p", "--"):
             continue
@@ -122,8 +122,8 @@ def _decides_the_command(words: list[str]) -> bool:
     return False
 
 
-def _stripped(words: list[str]) -> records.StrippedCommand:
-    command = records.strip_wrappers(words, shorthand=_is_pnpm_shorthand)
+def _stripped(words: list[str]) -> command_reads.StrippedCommand:
+    command = command_reads.strip_wrappers(words, shorthand=_is_pnpm_shorthand)
     if command.over_limit:
         return command
     return command._replace(words=_cd_behind(command.words) or command.words)
@@ -778,7 +778,7 @@ def _family_assignments(raw: tuple[str, ...]) -> tuple[frozenset[str], bool]:
             skip = True
         elif word in _ASSIGNING_PREFIX:
             continue
-        elif not (word.startswith("-") or os.path.basename(word) in records.LAUNCH_WRAPPERS):
+        elif not (word.startswith("-") or os.path.basename(word) in command_reads.LAUNCH_WRAPPERS):
             program_at = index
             break
     scanned = raw[:program_at]
@@ -1031,7 +1031,7 @@ def listed_entry_refusal(entry: str) -> tuple[str, str]:
     program = reader_checks.program_of(part.words)
     # The first walk already counted the entire chain. Strip the retained
     # listing suffix only to judge the program at its end.
-    command = records.strip_wrappers(part.words, shorthand=_is_pnpm_shorthand, listed=True)
+    command = command_reads.strip_wrappers(part.words, shorthand=_is_pnpm_shorthand, listed=True)
     if not command.words or command.appends_args:
         return reader_checks.NOT_ONE_COMMAND_REASON, program
     return _listed_program_refusal(command.words, part.raw), program
@@ -1047,7 +1047,7 @@ def _listed_program_refusal(listed: list[str], raw: tuple[str, ...]) -> str:
         raw and os.path.basename(raw[0]) in _LISTED_BUILTINS
     ):
         reason = reader_checks.BUILTIN_REASON
-    elif records.uncertain_listing(listed):
+    elif command_reads.uncertain_listing(listed):
         reason = reader_checks.UNKNOWN_OPTION_REASON
     elif shell_lexer._reads_only([], listed, check=True):  # noqa: SLF001
         reason = (
@@ -1092,7 +1092,7 @@ def _listed_check(
     return os.path.isabs(program) or declared.at_listed_root(directory)
 
 
-_always_zero = records.always_zero
+_always_zero = command_reads.always_zero
 
 
 def _is_fixer(words: list[str]) -> bool:

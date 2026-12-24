@@ -9,7 +9,11 @@ import time
 import unittest
 from collections import Counter
 
-from compass_runtime import check_results, records, shell_lexer
+from compass_runtime import (
+    check_results,
+    shell_lexer,
+    value_scrub,
+)
 from compass_runtime.redaction import flags, patterns, prose, rows
 from compass_runtime.redaction import words as redaction_words
 
@@ -55,7 +59,7 @@ class CredentialReaders(unittest.TestCase):
         for i, words in enumerate((raw.split(), argv or raw.split())):
             answers[f"words{i}"] = " ".join(redaction_words.mask_words(words))
             answers[f"line{i}"] = shell_lexer._command_line(words)
-            answers[f"echo{i}"] = records.scrub_values(
+            answers[f"echo{i}"] = value_scrub.scrub_values(
                 "echo " + value, redaction_words.masked_values(words)
             )
             if argv is None:
@@ -520,7 +524,7 @@ class CredentialReaders(unittest.TestCase):
         answers = render_text(raw, 4096)
         words = raw.split()
         answers["words"] = " ".join(redaction_words.mask_words(words))
-        answers["echo"] = records.scrub_values(
+        answers["echo"] = value_scrub.scrub_values(
             "echo " + VALUE, redaction_words.masked_values(words)
         )
         for name, shown in answers.items():
@@ -546,7 +550,7 @@ class CredentialReaders(unittest.TestCase):
                     values = redaction_words.masked_values(words)
                     self.assertTrue(VALUE not in shown and MARK in shown)
                     for echo in (VALUE, words[-1]):
-                        tail = records.scrub_values("before " + echo + " after", values)
+                        tail = value_scrub.scrub_values("before " + echo + " after", values)
                         self.assertTrue(tail.startswith("before ") and tail.endswith(" after"))
                         self.assertTrue(VALUE not in tail and MARK in tail)
 

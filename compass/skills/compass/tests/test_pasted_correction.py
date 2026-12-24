@@ -21,12 +21,12 @@ from unittest import mock
 from compass_runtime import copied_corrections as copies
 from compass_runtime import (
     correction,
+    harness_prompts,
     message_events,
     project_context,
     reading_records,
     reading_rules,
     reading_wording,
-    records,
     semantic_facts,
     transcript_words,
 )
@@ -50,23 +50,23 @@ class StripPasteWrapperTest(unittest.TestCase):
     def test_the_wrapper_comes_off_and_the_paste_stays(self) -> None:
         self.assertEqual(
             "Back to my goal: ship it.",
-            records.strip_paste_wrapper(wrapped("Back to my goal: ship it.")),
+            harness_prompts.strip_paste_wrapper(wrapped("Back to my goal: ship it.")),
         )
 
     def test_a_paste_beside_typed_words_keeps_both(self) -> None:
-        text = records.strip_paste_wrapper(wrapped("pasted words", before="see this:"))
+        text = harness_prompts.strip_paste_wrapper(wrapped("pasted words", before="see this:"))
         self.assertEqual("see this:\n\n\npasted words", text)
 
     def test_any_id_and_more_than_one_paste_are_read(self) -> None:
         two = f'a <pasted_content id="12">\none\n{TAG_CLOSE} b <pasted_content id="13" name="x">\ntwo\n{TAG_CLOSE}'
-        self.assertEqual("a \none\n b \ntwo", records.strip_paste_wrapper(two))
+        self.assertEqual("a \none\n b \ntwo", harness_prompts.strip_paste_wrapper(two))
 
     def test_text_with_no_wrapper_is_returned_trimmed_and_otherwise_unchanged(self) -> None:
-        self.assertEqual("plain words", records.strip_paste_wrapper("  plain words \n"))
+        self.assertEqual("plain words", harness_prompts.strip_paste_wrapper("  plain words \n"))
 
     def test_another_tag_is_never_touched(self) -> None:
         other = "<pasted_contents>x</pasted_contents> and <pasted_content_x>y</pasted_content_x>"
-        self.assertEqual(other, records.strip_paste_wrapper(other))
+        self.assertEqual(other, harness_prompts.strip_paste_wrapper(other))
 
 
 class TheDigestSeesThroughTheWrapperTest(_Store):
@@ -195,7 +195,9 @@ class AWrappedPastesFactIdIsTheOneItAlreadyHadTest(_App):
         Not through `collect`: its history store keeps every id it ever published, so asking for
         the old one there would leave both standing and hide the move this guards.
         """
-        with mock.patch.object(records, "strip_paste_wrapper", side_effect=lambda text: text):
+        with mock.patch.object(
+            harness_prompts, "strip_paste_wrapper", side_effect=lambda text: text
+        ):
             event = message_events._instruction_event(
                 self.config, self.session.rows[-1], "claude", SHORT
             )

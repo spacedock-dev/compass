@@ -12,8 +12,8 @@ from pathlib import Path
 from typing import Any
 from unittest import mock
 
+from compass_runtime import harness_prompts, records, spacedock
 from compass_runtime import io as runtime_io
-from compass_runtime import records, spacedock
 from compass_runtime import records as runtime_records
 from compass_runtime import transcripts as runtime_transcripts
 from compass_runtime import turns as runtime_turns
@@ -1380,12 +1380,12 @@ class CodexInstructionRowTest(RuntimeTestCase):
             now,
         )
 
-        self.assertEqual(records.LAST_PROMPT_CAP_CHARS, len(session["last_prompt"]))
+        self.assertEqual(harness_prompts.LAST_PROMPT_CAP_CHARS, len(session["last_prompt"]))
         self.assertNotIn("\u202e", session["last_prompt"])
         self.assertNotIn("\x07", session["last_prompt"])
         assert session["title"] is not None
         # `transcripts.clip` appends the ellipsis after cutting to the cap.
-        self.assertLessEqual(len(session["title"]), records.PROMPT_TITLE_CAP_CHARS + 1)
+        self.assertLessEqual(len(session["title"]), harness_prompts.PROMPT_TITLE_CAP_CHARS + 1)
         self.assertNotIn("\u202e", session["title"])
 
 

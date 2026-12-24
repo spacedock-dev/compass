@@ -16,6 +16,7 @@ from . import (
     check_results,
     claude_data,
     declared_scripts,
+    harness_prompts,
     observer,
     project_scripts,
     record_text,
@@ -805,7 +806,7 @@ def _last_person_at(parent: list[dict[str, Any]], harness: str = "claude") -> fl
         message = observer.parse_message_record(record)
         if message is not None and message.get("role") == "user":
             text = str(message.get("text") or "")
-            if text and not records.injected_prompt(text, harness):
+            if text and not harness_prompts.injected_prompt(text, harness):
                 at = record_text._record_timestamp(record)  # noqa: SLF001
                 if at is not None:
                     times.append(at)

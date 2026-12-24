@@ -10,9 +10,9 @@ from collections import deque
 from typing import TYPE_CHECKING, Any, NamedTuple
 from urllib.parse import unquote, urlparse
 
+from compass_runtime import harness_prompts, sessions, store_coverage
 from compass_runtime import io as runtime_io
 from compass_runtime import quota as runtime_quota
-from compass_runtime import records, sessions, store_coverage
 from compass_runtime import state as runtime_state
 from compass_runtime.redaction import rows as redaction_rows
 
@@ -457,7 +457,7 @@ def _meta_fields(rows: list[Any], sibling_cwd: str) -> tuple[str | None, str, st
                     "",
                 )
                 if name:
-                    title = redaction_rows.redact_clip(name, records.PROMPT_TITLE_CAP_CHARS)
+                    title = redaction_rows.redact_clip(name, harness_prompts.PROMPT_TITLE_CAP_CHARS)
             if not root_id:
                 # The id of the newest message list. Validated as 64 clean hex
                 # characters, because everything downstream of it is a lookup

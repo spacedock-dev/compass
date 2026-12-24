@@ -8,9 +8,9 @@ import unicodedata
 from .flags import (
     _ADDITIONAL_FLAG,
     _PRIMARY_FLAGS,
-    _pasted_logins,
 )
 from .headers import _assignment_is_secret, _mark_secret, _may_wrap_header
+from .logins import _pasted_logins
 from .patterns import (
     _ASSIGN_SUFFIXES,
     _AUTH_BASIC,

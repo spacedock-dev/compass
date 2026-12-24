@@ -20,7 +20,7 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import Any
 
-from compass_runtime import claude_data, records
+from compass_runtime import claude_data, harness_prompts
 from compass_runtime import io as runtime_io
 
 from .fixtures import _iso, _jsonl, _sqlite
@@ -186,7 +186,7 @@ class TheGoalMessageIsCodexsOwnWrapperTest(unittest.TestCase):
         ):
             with self.subTest(lines=lines):
                 text = goal_line(T0, *lines)["payload"]["content"][0]["text"]
-                self.assertTrue(records.injected_prompt(text, "codex"))
+                self.assertTrue(harness_prompts.injected_prompt(text, "codex"))
 
 
 def _store(rollout: list[dict[str, Any]]) -> Any:

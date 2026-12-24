@@ -362,7 +362,7 @@ newly silence, so it is recorded here rather than made here.
   turn's commentary as this turn's intent. So a preamble is only ever taken from records newer
   than the newest genuine prompt, which makes it this turn's by construction.
 - **A naive "newest user record" read.** Injected on 230 of 456 rollouts (50.4%). Seventeen
-  measured Codex shapes and fourteen Claude ones are rejected by `records.injected_prompt`, and a
+  measured Codex shapes and fourteen Claude ones are rejected by `harness_prompts.injected_prompt`, and a
   tag filter alone is not enough: after it, 306 of 2,868 Claude files still have a newest "prompt"
   that is not an instruction, and the dominant contaminants carry no markup at all.
 - **A character-length rule for "this prompt states no work".** Tempting and wrong: 51.7% of newest

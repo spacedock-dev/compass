@@ -21,6 +21,7 @@ from . import (
     claude_checks,
     compass_turns,
     declared_scripts,
+    harness_prompts,
     message_events,
     observer,
     project_scripts,
@@ -408,8 +409,8 @@ def _relayed(raw: bytes, record: dict[str, Any], harness: str, sid: str) -> Sour
     at = records.parse_ts(record.get("timestamp") or "")
     if (
         at is None
-        or not records.strip_prompt_wrappers(text)
-        or not records.injected_prompt(text, harness)
+        or not harness_prompts.strip_prompt_wrappers(text)
+        or not harness_prompts.injected_prompt(text, harness)
     ):
         return None
     words = redaction_rows.safe_text(" ".join(prose.mask_prose(text).split()), len(raw))

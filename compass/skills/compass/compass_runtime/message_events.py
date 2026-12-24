@@ -11,7 +11,7 @@ import time
 from collections import deque
 from typing import TYPE_CHECKING, Any, NamedTuple
 
-from . import claude_data, observer, record_text, records, transcripts
+from . import claude_data, command_reads, observer, record_text, records, transcripts
 from . import io as runtime_io
 from .redaction import prose
 from .redaction import rows as redaction_rows
@@ -595,7 +595,7 @@ def for_page(value: Any) -> Any:
         }
         # Keep a loaded citation resolvable without describing a read as a forced exit.
         if value.get("type") == "tool_report":
-            read_only = records.read_only_report(value)
+            read_only = command_reads.read_only_report(value)
             if read_only or value.get("subject") in ("check", "command"):
                 page["read_only"] = read_only
         return page

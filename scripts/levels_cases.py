@@ -2928,18 +2928,18 @@ def _screen_reading(config: Any, assessment: dict[str, Any], output: Any) -> dic
     _read_runtime()
     from compass_runtime import (  # noqa: PLC0415 - same runtime as the producer
         reading_verdict,
-        records,
+        value_scrub,
     )
 
     criteria = {}
-    values = records.explanation_values(output.masked_values)
+    values = value_scrub.explanation_values(output.masked_values)
     cap = config.annotation_text_cap_chars + 1
     for name, criterion in assessment["criteria"].items():
         detail = criterion.get("detail", "")
         if not detail:
             criteria[name] = criterion
             continue
-        scrub = records.scrub(detail, values, prose=True)
+        scrub = value_scrub.scrub(detail, values, prose=True)
         safe = (
             reading_verdict.SCRUB_WITHHELD_DETAIL
             if output.masked_values_partial or not scrub.complete

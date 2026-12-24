@@ -25,6 +25,7 @@ from typing import TYPE_CHECKING, Any
 
 from . import config as runtime_config
 from . import (
+    harness_prompts,
     levels,
     live_estimate,
     observer,
@@ -473,7 +474,7 @@ def _turn_text(fact: Mapping[str, Any]) -> tuple[str, str] | None:  # noqa: PLR0
         if reading_records.author_of(fact) != reading_records.AUTHOR_PERSON:
             return None
         words = str(fact.get(reading_records.WORDS_FIELD) or "")
-        return None if not words or records.harness_control(words) else ("you", words)
+        return None if not words or harness_prompts.harness_control(words) else ("you", words)
     if kind_of == reading_records.AGENT_MESSAGE_TYPE:
         words = str(fact.get(reading_records.AGENT_WORDS_FIELD) or "")
         return ("agent", words) if words else None
