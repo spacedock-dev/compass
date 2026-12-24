@@ -1835,11 +1835,14 @@ class DRC4731CodeSensitiveParserStampTest(unittest.TestCase):
         for name in self.actual_parser_files:
             shutil.copy2(SKILL / "compass_runtime" / name, runtime / name)
         with mock.patch.object(mark_abstention, "_PARSER_FILES", self.actual_parser_files):
-            before = mark_abstention.parser_digest()
-            with (runtime / "io.py").open("a") as handle:
-                handle.write("\nDERIVATION_PROBE = 1\n")
-            after = mark_abstention.parser_digest()
-        self.assertNotEqual(before, after)
+            # `io.py`'s readers open through the directory walk, so either file can change what a
+            # frozen packet holds.
+            for name in ("io.py", "held_directories.py", "plan_files.py", "plan_checkouts.py"):
+                with self.subTest(name=name):
+                    before = mark_abstention.parser_digest()
+                    with (runtime / name).open("a") as handle:
+                        handle.write("\nDERIVATION_PROBE = 1\n")
+                    self.assertNotEqual(before, mark_abstention.parser_digest())
 
 
 class DRC4710TheCliIsBoundByItsSignatureTest(_InstalledLayout):

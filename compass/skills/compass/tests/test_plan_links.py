@@ -24,7 +24,18 @@ from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, NamedTuple
 from unittest import mock
 
-from compass_runtime import cli, ends, events, git_config, reftable, state, store_coverage
+from compass_runtime import (
+    cli,
+    ends,
+    events,
+    git_config,
+    held_directories,
+    plan_checkouts,
+    plan_files,
+    reftable,
+    state,
+    store_coverage,
+)
 from compass_runtime import io as runtime_io
 from compass_runtime import sessions as runtime_sessions
 from compass_runtime import snapshot as runtime_snapshot
@@ -302,7 +313,7 @@ class BranchEvidenceTest(unittest.TestCase):
         atlas = ("github.com", "paper-kite/atlas")
 
         def named(branch: str, origin: tuple[str, str] | None) -> set[str]:
-            return session_join.named_lanes(runtime_io.PlanCheckout(branch, origin), lanes)
+            return session_join.named_lanes(plan_checkouts.PlanCheckout(branch, origin), lanes)
 
         self.assertEqual({"gh"}, named("1180-links", atlas))
         # A number from another repository's checkout is not this lane's issue.
@@ -383,10 +394,10 @@ class SessionCheckoutTest(unittest.TestCase):
             "origin",
             f"https://chart-reader:{CREDENTIAL}@github.com/Paper-Kite/atlas.git",
         )
-        self.policy = runtime_io.PlanPathPolicy()
+        self.policy = plan_files.PlanPathPolicy()
 
-    def checkout(self, path: Path) -> runtime_io.PlanCheckout | None:
-        return runtime_io.plan_session_checkout(str(path), self.policy)
+    def checkout(self, path: Path) -> plan_checkouts.PlanCheckout | None:
+        return plan_checkouts.plan_session_checkout(str(path), self.policy)
 
     def test_a_linked_worktree_reads_its_branch_and_origin_repository(self) -> None:
         worktree = self.root / "wt-1180"
@@ -396,11 +407,15 @@ class SessionCheckoutTest(unittest.TestCase):
             with self.subTest(folder=folder):
                 found = self.checkout(folder)
                 self.assertEqual(
-                    runtime_io.PlanCheckout("jared/1180-links", ("github.com", "paper-kite/atlas")),
+                    plan_checkouts.PlanCheckout(
+                        "jared/1180-links", ("github.com", "paper-kite/atlas")
+                    ),
                     found,
                 )
         main = self.checkout(self.repo)
-        self.assertEqual(runtime_io.PlanCheckout("main", ("github.com", "paper-kite/atlas")), main)
+        self.assertEqual(
+            plan_checkouts.PlanCheckout("main", ("github.com", "paper-kite/atlas")), main
+        )
 
     def test_the_credential_in_origin_never_leaves_the_read(self) -> None:
         found = self.checkout(self.repo)
@@ -416,19 +431,19 @@ class SessionCheckoutTest(unittest.TestCase):
         self.assertIsNone(found.branch)
         plain = self.root / "plain"
         plain.mkdir()
-        self.assertEqual(runtime_io.PlanCheckout(None, None), self.checkout(plain))
+        self.assertEqual(plan_checkouts.PlanCheckout(None, None), self.checkout(plain))
 
     def test_a_detached_head_in_a_files_checkout_reads_no_config_and_is_no_evidence(self) -> None:
         head = git_quiet(self.repo, "rev-parse", "HEAD")
         git(self.repo, "checkout", "-q", "--detach", head)
         self.assertFalse((self.repo / ".git" / "reftable").exists())
         with mock.patch.object(
-            runtime_io, "_checkout_configs", side_effect=AssertionError("config read")
+            plan_checkouts, "_checkout_configs", side_effect=AssertionError("config read")
         ):
-            self.assertEqual(runtime_io.PlanCheckout(None), self.checkout(self.repo))
+            self.assertEqual(plan_checkouts.PlanCheckout(None), self.checkout(self.repo))
         # A folder that is no reftable entry stays no entry when it is named like one.
         (self.repo / ".git" / "reftable-notes").write_text("x")
-        self.assertEqual(runtime_io.PlanCheckout(None), self.checkout(self.repo))
+        self.assertEqual(plan_checkouts.PlanCheckout(None), self.checkout(self.repo))
 
     def test_a_linked_or_oversized_head_is_unreadable(self) -> None:
         head = self.repo / ".git" / "HEAD"
@@ -535,31 +550,31 @@ class SessionCheckoutTest(unittest.TestCase):
         git(secret.parent, "init", "-q", "-b", "private-1180", str(secret))
         public = self.root / "pub" / "sub"
         public.mkdir(parents=True)
-        policy = runtime_io.PlanPathPolicy(marked_name=lambda name: "secret" in name.casefold())
-        self.assertTrue(runtime_io.plan_session_ancestry(str(public), policy))
-        climb = runtime_io._checkout_root
+        policy = plan_files.PlanPathPolicy(marked_name=lambda name: "secret" in name.casefold())
+        self.assertTrue(plan_files.plan_session_ancestry(str(public), policy))
+        climb = plan_checkouts._checkout_root
 
         def racing(*args: Any) -> Any:
             # The folder moves after the privacy walk held it and before the climb.
             public.rename(secret / "sub")
             return climb(*args)
 
-        with mock.patch.object(runtime_io, "_checkout_root", side_effect=racing):
-            self.assertIsNone(runtime_io.plan_session_checkout(str(public), policy))
-        self.assertIsNone(runtime_io.plan_session_checkout(str(secret / "sub"), policy))
+        with mock.patch.object(plan_checkouts, "_checkout_root", side_effect=racing):
+            self.assertIsNone(plan_checkouts.plan_session_checkout(str(public), policy))
+        self.assertIsNone(plan_checkouts.plan_session_checkout(str(secret / "sub"), policy))
 
     def test_a_private_ancestor_or_marked_git_directory_is_not_read(self) -> None:
         worktree = self.root / "wt"
         git(self.repo, "worktree", "add", "-q", "-b", "1180-links", str(worktree))
-        marked = runtime_io.PlanPathPolicy(
+        marked = plan_files.PlanPathPolicy(
             marked_name=sources.Privacy((sources.Marker("atlas", "component"),), ()).marked
         )
         # The worktree is public, but its Git directory sits inside a marked folder.
-        self.assertIsNone(runtime_io.plan_session_checkout(str(worktree), marked))
-        private = runtime_io.PlanPathPolicy(
-            private_ids=runtime_io.plan_private_identities((str(self.repo),))
+        self.assertIsNone(plan_checkouts.plan_session_checkout(str(worktree), marked))
+        private = plan_files.PlanPathPolicy(
+            private_ids=plan_files.plan_private_identities((str(self.repo),))
         )
-        self.assertIsNone(runtime_io.plan_session_checkout(str(worktree), private))
+        self.assertIsNone(plan_checkouts.plan_session_checkout(str(worktree), private))
 
     def test_origin_is_kept_only_when_the_config_names_one_plain_url(self) -> None:
         config = self.repo / ".git" / "config"
@@ -736,7 +751,7 @@ class SessionCheckoutTest(unittest.TestCase):
         self.assertEqual(
             "git@github.com:me/paper-kite/atlas", git_quiet(worktree, "remote", "get-url", "origin")
         )
-        self.assertEqual(runtime_io.PlanCheckout("1180-links", None), self.checkout(worktree))
+        self.assertEqual(plan_checkouts.PlanCheckout("1180-links", None), self.checkout(worktree))
         main = self.checkout(self.repo)
         assert main is not None
         self.assertEqual(("github.com", "paper-kite/atlas"), main.origin)
@@ -1109,7 +1124,7 @@ class SessionCheckoutTest(unittest.TestCase):
     def test_each_config_is_parsed_once_for_the_origin(self) -> None:
         data = (self.repo / ".git" / "config").read_bytes()
         with mock.patch.object(git_config, "config_items", wraps=git_config.config_items) as parse:
-            runtime_io._config_origin(data, data)
+            plan_checkouts._config_origin(data, data)
         self.assertEqual(2, parse.call_count)
 
     def test_a_legacy_remotes_or_branches_file_makes_the_origin_unknown_not_absent(self) -> None:
@@ -1178,7 +1193,7 @@ class SessionCheckoutTest(unittest.TestCase):
                 (git_dir / folder).unlink()
 
     def test_a_linked_legacy_folder_is_not_followed_into_a_private_one(self) -> None:
-        policy = runtime_io.PlanPathPolicy(marked_name=lambda name: "secret" in name.casefold())
+        policy = plan_files.PlanPathPolicy(marked_name=lambda name: "secret" in name.casefold())
         secret = self.root / "secret-notes"
         secret.mkdir()
         git_dir = self.repo / ".git"
@@ -1191,7 +1206,7 @@ class SessionCheckoutTest(unittest.TestCase):
                         (secret / "origin").write_text("https://github.com/a/b.git\n")
                     else:
                         (secret / "origin").unlink()
-                    found = runtime_io.plan_session_checkout(str(self.repo), policy)
+                    found = plan_checkouts.plan_session_checkout(str(self.repo), policy)
                     assert found is not None
                     answers.append((found.origin, found.origin_absent))
             # What the private folder holds must not change the answer.
@@ -1199,7 +1214,7 @@ class SessionCheckoutTest(unittest.TestCase):
             (git_dir / folder).unlink()
 
     def test_a_legacy_folder_the_privacy_rules_refuse_is_not_looked_into(self) -> None:
-        policy = runtime_io.PlanPathPolicy(marked_name=lambda name: name == "remotes")
+        policy = plan_files.PlanPathPolicy(marked_name=lambda name: name == "remotes")
         remotes = self.repo / ".git" / "remotes"
         remotes.mkdir()
         answers = []
@@ -1208,7 +1223,7 @@ class SessionCheckoutTest(unittest.TestCase):
                 (remotes / "origin").write_text("URL: https://github.com/a/b.git\n")
             else:
                 (remotes / "origin").unlink()
-            found = runtime_io.plan_session_checkout(str(self.repo), policy)
+            found = plan_checkouts.plan_session_checkout(str(self.repo), policy)
             assert found is not None
             answers.append((found.origin, found.origin_absent))
         self.assertEqual([(None, False)] * 2, answers)
@@ -2278,7 +2293,7 @@ def rt_git_head(repo: Path) -> tuple[str | None, bool]:
         env=environment,
     )
     if symbolic.returncode == 0:
-        return runtime_io._reftable_branch(reftable.Head(symbolic.stdout.rstrip(b"\n")))
+        return plan_checkouts._reftable_branch(reftable.Head(symbolic.stdout.rstrip(b"\n")))
     parsed = subprocess.run(
         [GIT or "git", "rev-parse", "-q", "--verify", "HEAD"],
         cwd=repo,
@@ -2312,13 +2327,13 @@ class ReftableGitLookupTest(unittest.TestCase):
         """Damage one byte of one table: Compass's reading, after checking Git's against it."""
         paths = rt_stack_paths(repo)
         tables = [path.read_bytes() for path in paths]
-        self.assertEqual(("1180-links", True), runtime_io._reftable_branch(rt_head(tables)))
+        self.assertEqual(("1180-links", True), plan_checkouts._reftable_branch(rt_head(tables)))
         self.originals.setdefault(paths[index], tables[index])
         data = bytearray(tables[index])
         data[offset] = byte
         tables[index] = bytes(data)
         paths[index].write_bytes(tables[index])
-        return runtime_io._reftable_branch(rt_head(tables))
+        return plan_checkouts._reftable_branch(rt_head(tables))
 
     def test_a_damaged_ref_index_that_sends_git_to_an_older_table_cannot_tell(self) -> None:
         repo = rt_two_head_stack(self.root, "indexed", 3000)
@@ -2392,12 +2407,12 @@ class ReftableCheckoutTest(unittest.TestCase):
         git(self.repo, "commit", "-q", "--allow-empty", "-m", "Synthetic start")
         git(self.repo, "remote", "add", "origin", "https://github.com/paper-kite/atlas.git")
         self.gitdir = self.repo / ".git"
-        self.policy = runtime_io.PlanPathPolicy()
+        self.policy = plan_files.PlanPathPolicy()
 
     def read(
-        self, path: Path, policy: runtime_io.PlanPathPolicy | None = None
+        self, path: Path, policy: plan_files.PlanPathPolicy | None = None
     ) -> tuple[str | None, bool, tuple[str, str] | None] | None:
-        found = runtime_io.plan_session_checkout(str(path), policy or self.policy)
+        found = plan_checkouts.plan_session_checkout(str(path), policy or self.policy)
         return None if found is None else (found.branch, found.branch_read, found.origin)
 
     def tables(self, gitdir: Path | None = None) -> list[Path]:
@@ -2433,8 +2448,8 @@ class ReftableCheckoutTest(unittest.TestCase):
     def test_a_detached_head_in_a_reftable_checkout_is_no_branch_evidence(self) -> None:
         git(self.repo, "switch", "-q", "--detach")
         self.assertEqual(
-            runtime_io.PlanCheckout(None),
-            runtime_io.plan_session_checkout(str(self.repo), self.policy),
+            plan_checkouts.PlanCheckout(None),
+            plan_checkouts.plan_session_checkout(str(self.repo), self.policy),
         )
 
     def test_a_commit_id_in_the_head_file_of_a_reftable_checkout_leaves_its_branch_unread(
@@ -2572,11 +2587,11 @@ class ReftableCheckoutTest(unittest.TestCase):
 
     def test_a_private_reftable_folder_is_not_read(self) -> None:
         git(self.repo, "switch", "-q", "-c", "1180-links")
-        private = runtime_io.PlanPathPolicy(
-            private_ids=runtime_io.plan_private_identities((str(self.gitdir / "reftable"),))
+        private = plan_files.PlanPathPolicy(
+            private_ids=plan_files.plan_private_identities((str(self.gitdir / "reftable"),))
         )
         self.assertEqual((None, False, self.ATLAS), self.read(self.repo, private))
-        marked = runtime_io.PlanPathPolicy(
+        marked = plan_files.PlanPathPolicy(
             marked_name=sources.Privacy((sources.Marker("reftable", "component"),), ()).marked
         )
         self.assertEqual((None, False, self.ATLAS), self.read(self.repo, marked))
@@ -2645,7 +2660,8 @@ class ReftableCheckoutTest(unittest.TestCase):
         self.assertEqual(("1180-sha", True, None), self.read(sha))
         git(sha, "switch", "-q", "--detach")
         self.assertEqual(
-            runtime_io.PlanCheckout(None), runtime_io.plan_session_checkout(str(sha), self.policy)
+            plan_checkouts.PlanCheckout(None),
+            plan_checkouts.plan_session_checkout(str(sha), self.policy),
         )
 
     def test_tables_of_another_hash_than_the_repository_s_cannot_tell(self) -> None:
@@ -2794,7 +2810,7 @@ class ReftableCheckoutTest(unittest.TestCase):
                 len((self.gitdir / "reftable" / "tables.list").read_bytes()) - 1,
             ),
         ):
-            with self.subTest(cap=name), mock.patch.object(runtime_io, name, cap):
+            with self.subTest(cap=name), mock.patch.object(plan_checkouts, name, cap):
                 self.assertEqual((None, False, self.ATLAS), self.read(self.repo))
         with (self.gitdir / "reftable" / "tables.list").open("a") as listing:
             listing.write("0x0000000000ff-0x0000000000ff-00000000.ref\n")
@@ -2818,7 +2834,7 @@ class ReftableCheckoutTest(unittest.TestCase):
         listing = folder / "tables.list"
         listing.write_bytes(before)
         opens = []
-        real = runtime_io._table_identities
+        real = plan_checkouts._table_identities
 
         def compacted_meanwhile(directory: int, names: tuple[str, ...]) -> Any:
             opens.append(names)
@@ -2829,7 +2845,7 @@ class ReftableCheckoutTest(unittest.TestCase):
                 listing.write_bytes(after)
                 raise
 
-        with mock.patch.object(runtime_io, "_table_identities", compacted_meanwhile):
+        with mock.patch.object(plan_checkouts, "_table_identities", compacted_meanwhile):
             self.assertEqual(("1255-retry", True, self.ATLAS), self.read(self.repo))
         self.assertEqual(2, len(opens))
 
@@ -2837,13 +2853,13 @@ class ReftableCheckoutTest(unittest.TestCase):
         folder, before, _ = self.compacting_stack()
         (folder / "tables.list").write_bytes(before)
         opens = []
-        real = runtime_io._table_identities
+        real = plan_checkouts._table_identities
 
         def counted(directory: int, names: tuple[str, ...]) -> Any:
             opens.append(names)
             return real(directory, names)
 
-        with mock.patch.object(runtime_io, "_table_identities", counted):
+        with mock.patch.object(plan_checkouts, "_table_identities", counted):
             self.assertEqual((None, False, self.ATLAS), self.read(self.repo))
         # One try and one retry, never a third.
         self.assertEqual(2, len(opens))
@@ -2856,7 +2872,7 @@ class ReftableCheckoutTest(unittest.TestCase):
         for name in before.decode().split():
             (folder / name).write_bytes(b"x")
         reads = []
-        real = runtime_io._read_plan_leaf_at
+        real = plan_files._read_plan_leaf_at
 
         def vanishing(directory: int, name: str, limit: int) -> bytes | None:
             reads.append(name)
@@ -2865,7 +2881,7 @@ class ReftableCheckoutTest(unittest.TestCase):
                 listing.write_bytes(after)
             return real(directory, name, limit)
 
-        with mock.patch.object(runtime_io, "_read_plan_leaf_at", vanishing):
+        with mock.patch.object(plan_files, "_read_plan_leaf_at", vanishing):
             self.assertEqual(("1255-retry", True, self.ATLAS), self.read(self.repo))
         self.assertEqual(2, reads.count("tables.list"))
 
@@ -2875,7 +2891,7 @@ class ReftableCheckoutTest(unittest.TestCase):
             git(self.repo, "branch", f"spare-{number}")
         listing = self.gitdir / "reftable" / "tables.list"
         before = listing.read_bytes()
-        shared = runtime_io.PlanPathPolicy()
+        shared = plan_files.PlanPathPolicy()
         self.assertEqual(("1255-retry", True, self.ATLAS), self.read(self.repo, shared))
         git(self.repo, "pack-refs", "--all")
         git(self.repo, "switch", "-q", "-c", "1255-after")
@@ -2888,7 +2904,7 @@ class ReftableCheckoutTest(unittest.TestCase):
 
     def test_a_listed_table_deleted_after_its_stack_was_kept_leaves_the_branch_unread(self) -> None:
         git(self.repo, "switch", "-q", "-c", "1255-kept")
-        shared = runtime_io.PlanPathPolicy()
+        shared = plan_files.PlanPathPolicy()
         self.assertEqual(("1255-kept", True, self.ATLAS), self.read(self.repo, shared))
         # The list is unchanged, so only each table's own check can tell the kept stack is stale.
         self.tables()[-1].unlink()
@@ -2896,14 +2912,14 @@ class ReftableCheckoutTest(unittest.TestCase):
 
     def test_a_listing_replaced_or_a_table_removed_while_being_read_is_retried_once(self) -> None:
         git(self.repo, "switch", "-q", "-c", "1255-race")
-        changed = runtime_io.PlanReadError(runtime_io.PlanRefusal.CHANGED)
+        changed = plan_files.PlanReadError(plan_files.PlanRefusal.CHANGED)
         for label, error in (
             ("the list replaced between its check and its read", changed),
             ("a table removed between its check and its open", FileNotFoundError()),
         ):
             for persistent in (False, True):
                 with self.subTest(label=label, persistent=persistent):
-                    real = runtime_io._read_plan_leaf_at
+                    real = plan_files._read_plan_leaf_at
                     reads: list[str] = []
 
                     def racing(
@@ -2920,7 +2936,7 @@ class ReftableCheckoutTest(unittest.TestCase):
                             raise error
                         return real(directory, name, limit)
 
-                    with mock.patch.object(runtime_io, "_read_plan_leaf_at", racing):
+                    with mock.patch.object(plan_files, "_read_plan_leaf_at", racing):
                         found = self.read(self.repo)
                     expected = (
                         (None, False, self.ATLAS)
@@ -2937,7 +2953,7 @@ class ReftableCheckoutTest(unittest.TestCase):
     def test_a_stack_over_the_size_cap_or_beside_a_hard_link_is_read_once_not_twice(self) -> None:
         git(self.repo, "switch", "-q", "-c", "1255-cap")
         sizes = [table.stat().st_size for table in self.tables()]
-        real = runtime_io._read_plan_leaf_at
+        real = plan_files._read_plan_leaf_at
         reads: list[str] = []
 
         def counted(directory: int, name: str, limit: int) -> bytes | None:
@@ -2945,14 +2961,14 @@ class ReftableCheckoutTest(unittest.TestCase):
             return real(directory, name, limit)
 
         with (
-            mock.patch.object(runtime_io, "_REFTABLE_TOTAL_BYTES", sum(sizes) - 1),
-            mock.patch.object(runtime_io, "_read_plan_leaf_at", counted),
+            mock.patch.object(plan_checkouts, "_REFTABLE_TOTAL_BYTES", sum(sizes) - 1),
+            mock.patch.object(plan_files, "_read_plan_leaf_at", counted),
         ):
             self.assertEqual((None, False, self.ATLAS), self.read(self.repo))
         self.assertEqual(1, reads.count("tables.list"))
         reads.clear()
         os.link(self.tables()[-1], self.root / "second-name")
-        with mock.patch.object(runtime_io, "_read_plan_leaf_at", counted):
+        with mock.patch.object(plan_files, "_read_plan_leaf_at", counted):
             self.assertEqual((None, False, self.ATLAS), self.read(self.repo))
         self.assertEqual(1, reads.count("tables.list"))
 
@@ -3024,7 +3040,7 @@ class ReftableFuzzTest(unittest.TestCase):
         for label, corpus in self.corpora.items():
             with self.subTest(corpus=label):
                 self.assertGreater(len(corpus.tables), 1)
-                found = runtime_io._reftable_branch(rt_head(corpus.tables, corpus.hash_len))
+                found = plan_checkouts._reftable_branch(rt_head(corpus.tables, corpus.hash_len))
                 self.assertEqual(rt_git_head(corpus.repo), found)
                 self.assertEqual(("1180-links", True), found)
         roots = {}
@@ -3054,7 +3070,7 @@ class ReftableFuzzTest(unittest.TestCase):
     def reads(self, corpus: RtCorpus, index: int, data: bytes) -> tuple[str | None, bool]:
         tables = [*corpus.tables[:index], data, *corpus.tables[index + 1 :]]
         with rt_counted_work(reftable._WORK_BUDGET + sum(map(len, tables))):
-            return runtime_io._reftable_branch(rt_head(tables, corpus.hash_len))
+            return plan_checkouts._reftable_branch(rt_head(tables, corpus.hash_len))
 
     def test_every_branch_read_from_damaged_tables_is_the_one_git_reads(self) -> None:
         # Every damaged stack Compass reads a branch or a detached HEAD from is put to Git,
@@ -3139,10 +3155,10 @@ class SymbolicBranchMixin(_MixinBase):
         git(self.repo, "commit", "-q", "--allow-empty", "-m", "Synthetic start")
         git(self.repo, "remote", "add", "origin", "https://github.com/paper-kite/atlas.git")
         self.gitdir = self.repo / ".git"
-        self.policy = runtime_io.PlanPathPolicy()
+        self.policy = plan_files.PlanPathPolicy()
 
     def read(self, path: Path) -> tuple[str | None, bool, tuple[str, str] | None] | None:
-        found = runtime_io.plan_session_checkout(str(path), self.policy)
+        found = plan_checkouts.plan_session_checkout(str(path), self.policy)
         return None if found is None else (found.branch, found.branch_read, found.origin)
 
     def symref(self, name: str, target: str, repo: Path | None = None) -> None:
@@ -3388,17 +3404,17 @@ class FilesSymbolicBranchTest(SymbolicBranchMixin, unittest.TestCase):
 
             return make
 
-        def private() -> runtime_io.PlanPathPolicy:
+        def private() -> plan_files.PlanPathPolicy:
             identity = os.stat(heads / "topic")
-            return runtime_io.PlanPathPolicy(
+            return plan_files.PlanPathPolicy(
                 private_ids=frozenset({(identity.st_dev, identity.st_ino)})
             )
 
-        policies: dict[str, Callable[[], runtime_io.PlanPathPolicy]] = {
-            "plain": runtime_io.PlanPathPolicy,
+        policies: dict[str, Callable[[], plan_files.PlanPathPolicy]] = {
+            "plain": plan_files.PlanPathPolicy,
             "private": private,
-            "marked": lambda: runtime_io.PlanPathPolicy(marked_name=lambda name: name == "topic"),
-            "marker": lambda: runtime_io.PlanPathPolicy(marker_files=(".private-marker",)),
+            "marked": lambda: plan_files.PlanPathPolicy(marked_name=lambda name: name == "topic"),
+            "marker": lambda: plan_files.PlanPathPolicy(marker_files=(".private-marker",)),
         }
         cases: tuple[tuple[str, str, Callable[[], object], str], ...] = (
             ("old", "linked refs", linked(self.gitdir / "refs"), "plain"),
@@ -3419,7 +3435,7 @@ class FilesSymbolicBranchTest(SymbolicBranchMixin, unittest.TestCase):
         shutil.copytree(self.gitdir / "refs", pristine, symlinks=True)
         for start, label, make, policy in cases:
             with self.subTest(label=label):
-                self.policy = runtime_io.PlanPathPolicy()
+                self.policy = plan_files.PlanPathPolicy()
                 self.head_on(start)
                 end = "topic/b5" if start == "old" else "side/b6"
                 # Unguarded, each case would name the end of the chain, as it does here.
@@ -3428,7 +3444,9 @@ class FilesSymbolicBranchTest(SymbolicBranchMixin, unittest.TestCase):
                 make()
                 if label == "linked refs":
                     # Refusing the layout leaves the checkout unknown before config is read.
-                    self.assertIsNone(runtime_io.plan_session_checkout(str(self.repo), self.policy))
+                    self.assertIsNone(
+                        plan_checkouts.plan_session_checkout(str(self.repo), self.policy)
+                    )
                 else:
                     self.expect(None)
                 if (self.gitdir / "refs").is_symlink():
@@ -3532,7 +3550,7 @@ class ReftableSymbolicBranchTest(SymbolicBranchMixin, unittest.TestCase):
         self.head_on("old")
         worktree = self.root / "wt"
         git(self.repo, "worktree", "add", "-q", "-b", "zz-wt", str(worktree))
-        self.policy = runtime_io.PlanPathPolicy()
+        self.policy = plan_files.PlanPathPolicy()
         with rt_counted_work(reftable._WORK_BUDGET) as spent:
             self.expect("b5")
             self.expect("zz-wt", worktree)
@@ -3564,7 +3582,7 @@ class ConfigReadTimeTest(unittest.TestCase):
         ):
             with self.subTest(line=config.splitlines()[-1][:16]):
                 started = time.perf_counter()
-                self.assertEqual((None, False), runtime_io._config_origin(config))
+                self.assertEqual((None, False), plan_checkouts._config_origin(config))
                 # A lazy pattern took about 13 seconds here; a linear one takes well under 1 ms.
                 self.assertLess(time.perf_counter() - started, 1.0)
 
@@ -3588,7 +3606,7 @@ class ListedRepositoryJoinTest(unittest.TestCase):
     unlimited = model.IssueRef("linear", "orchard-labs", "ORC-3")
 
     def checkout(self, origin: tuple[str, str] | None, *, absent: bool = False) -> Any:
-        return runtime_io.PlanCheckout("orc-3-fix", origin, origin_absent=absent)
+        return plan_checkouts.PlanCheckout("orc-3-fix", origin, origin_absent=absent)
 
     def named(self, checkout: Any, issue: model.IssueRef) -> bool:
         return bool(session_join.named_lanes(checkout, {"lane": issue}))
@@ -4176,7 +4194,7 @@ class LaneJoinPublicationTest(unittest.TestCase):
         worktree = self.worktree("ORC-3-catalogue", repo)
         self.assertEqual("ORC-3-catalogue", git_quiet(worktree, "branch", "--show-current"))
         with mock.patch.object(
-            runtime_io, "_read_plan_leaf_at", wraps=runtime_io._read_plan_leaf_at
+            plan_files, "_read_plan_leaf_at", wraps=plan_files._read_plan_leaf_at
         ) as reads:
             self.assertEqual(([key("s1")], None), self.lanes((("s1", worktree),))[ORC_LANE])
         self.assertEqual(1, sum(call.args[1] == "commondir" for call in reads.call_args_list))
@@ -5001,7 +5019,7 @@ class LaneJoinPublicationTest(unittest.TestCase):
     ) -> None:
         bare = self.nested_bare_checkout()
         system = self.root / "system.gitconfig"
-        read_value = runtime_io._bare_config_value
+        read_value = plan_checkouts._bare_config_value
         realpath = os.path.realpath
         cellar = "/opt/homebrew/Cellar/git/2.56.1/bin/git"
 
@@ -5027,7 +5045,7 @@ class LaneJoinPublicationTest(unittest.TestCase):
                 ),
                 mock.patch.object(os.path, "isfile", wraps=os.path.isfile) as isfile,
                 mock.patch.object(
-                    runtime_io,
+                    plan_checkouts,
                     "_bare_config_value",
                     side_effect=lambda path, policy, expected=config: read_value(
                         str(system) if path == expected else path, policy
@@ -5060,7 +5078,7 @@ class LaneJoinPublicationTest(unittest.TestCase):
             mock.patch.object(os.path, "realpath") as resolve,
             mock.patch.object(os.path, "isfile", return_value=False),
             mock.patch.object(
-                runtime_io, "_bare_config_value", wraps=runtime_io._bare_config_value
+                plan_checkouts, "_bare_config_value", wraps=plan_checkouts._bare_config_value
             ) as read,
         ):
             os.environ.pop("GIT_CONFIG_SYSTEM", None)
@@ -5124,7 +5142,7 @@ class LaneJoinPublicationTest(unittest.TestCase):
                 side_effect=lambda path: str(account) if path == "~" else expanduser(path),
             ),
             mock.patch.object(
-                runtime_io, "_bare_config_value", wraps=runtime_io._bare_config_value
+                plan_checkouts, "_bare_config_value", wraps=plan_checkouts._bare_config_value
             ) as read,
         ):
             for name in ("HOME", "GIT_CONFIG_GLOBAL", "XDG_CONFIG_HOME"):
@@ -5146,7 +5164,7 @@ class LaneJoinPublicationTest(unittest.TestCase):
         with (
             mock.patch.dict(os.environ, {"HOME": "", "XDG_CONFIG_HOME": ""}),
             mock.patch.object(
-                runtime_io,
+                plan_checkouts,
                 "_bare_config_value",
                 side_effect=lambda path, _policy: b"explicit" if path == "/.gitconfig" else None,
             ) as read,
@@ -5250,7 +5268,9 @@ class LaneJoinPublicationTest(unittest.TestCase):
                 with (
                     self.subTest(marker=marker),
                     mock.patch.object(
-                        runtime_io, "_bare_config_value", wraps=runtime_io._bare_config_value
+                        plan_checkouts,
+                        "_bare_config_value",
+                        wraps=plan_checkouts._bare_config_value,
                     ) as read,
                 ):
                     system.write_text(f'[safe]\n bareRepository = "all {marker} quoted"\n')
@@ -5269,7 +5289,7 @@ class LaneJoinPublicationTest(unittest.TestCase):
                 os.environ, {"GIT_CONFIG_SYSTEM": str(system), "GIT_CONFIG_NOSYSTEM": "1\u212a"}
             ),
             mock.patch.object(
-                runtime_io, "_bare_config_value", wraps=runtime_io._bare_config_value
+                plan_checkouts, "_bare_config_value", wraps=plan_checkouts._bare_config_value
             ) as read,
         ):
             self.assert_checkout_leaves_lanes_uncertain(bare)
@@ -5286,7 +5306,7 @@ class LaneJoinPublicationTest(unittest.TestCase):
         parent.mkdir()
         system = parent / "system.gitconfig"
         system.write_text("[safe]\n bareRepository = all\n")
-        owned = runtime_io._owned
+        owned = held_directories._owned
         with (
             mock.patch.dict(
                 os.environ, {"GIT_CONFIG_SYSTEM": str(system), "GIT_CONFIG_NOSYSTEM": "0"}
@@ -5298,7 +5318,7 @@ class LaneJoinPublicationTest(unittest.TestCase):
                 with (
                     self.subTest(administrator_owned=path.name),
                     mock.patch.object(
-                        runtime_io,
+                        held_directories,
                         "_owned",
                         side_effect=lambda info, target=identity: (
                             owned(info) and not os.path.samestat(info, target)
@@ -5388,7 +5408,7 @@ class LaneJoinPublicationTest(unittest.TestCase):
         private_settings = {"roots": [str(private)], "markers": []}
         identity = private.stat()
         accesses: list[tuple[str, str | int]] = []
-        policy_read = runtime_io.plan_bare_repository_allowed
+        policy_read = plan_checkouts.plan_bare_repository_allowed
 
         def observe(operation: Callable[..., Any]) -> Callable[..., Any]:
             def record(path: str | int, *args: Any, **kwargs: Any) -> Any:
@@ -5402,7 +5422,7 @@ class LaneJoinPublicationTest(unittest.TestCase):
 
             return record
 
-        def read_policy(policy: runtime_io.PlanPathPolicy) -> bool:
+        def read_policy(policy: plan_files.PlanPathPolicy) -> bool:
             with contextlib.ExitStack() as held:
                 for name in ("open", "stat", "lstat", "readlink"):
                     held.enter_context(mock.patch.object(os, name, observe(getattr(os, name))))
@@ -5414,7 +5434,7 @@ class LaneJoinPublicationTest(unittest.TestCase):
                 self.subTest(path=path.name),
                 mock.patch.dict(os.environ, {"GIT_CONFIG_GLOBAL": str(path)}),
                 mock.patch.object(
-                    runtime_io, "plan_bare_repository_allowed", side_effect=read_policy
+                    plan_checkouts, "plan_bare_repository_allowed", side_effect=read_policy
                 ),
             ):
                 lanes = self.lanes((("nested", bare),), private=private_settings)
@@ -5427,10 +5447,10 @@ class LaneJoinPublicationTest(unittest.TestCase):
         bare = self.nested_bare_checkout()
         parent = self.root / "unavailable"
         parent.mkdir()
-        check = runtime_io.PlanPathPolicy.check
+        check = plan_files.PlanPathPolicy.check
 
         def admit(
-            policy: runtime_io.PlanPathPolicy, fd: int | None, name: str, info: os.stat_result
+            policy: plan_files.PlanPathPolicy, fd: int | None, name: str, info: os.stat_result
         ) -> None:
             if name == parent.name:
                 raise FileNotFoundError
@@ -5438,7 +5458,7 @@ class LaneJoinPublicationTest(unittest.TestCase):
 
         with (
             mock.patch.dict(os.environ, {"GIT_CONFIG_GLOBAL": str(parent / "missing")}),
-            mock.patch.object(runtime_io.PlanPathPolicy, "check", autospec=True, side_effect=admit),
+            mock.patch.object(plan_files.PlanPathPolicy, "check", autospec=True, side_effect=admit),
         ):
             self.assert_checkout_leaves_lanes_uncertain(bare)
 
@@ -5448,16 +5468,16 @@ class LaneJoinPublicationTest(unittest.TestCase):
         first.mkdir()
         second.mkdir()
         self.global_git_config.write_text("[safe]\n bareRepository = explicit\n")
-        checkout = runtime_io.plan_session_checkout
+        checkout = plan_checkouts.plan_session_checkout
 
-        def change_policy_after_first(*args: Any) -> runtime_io.PlanCheckout | None:
+        def change_policy_after_first(*args: Any) -> plan_checkouts.PlanCheckout | None:
             result = checkout(*args)
             self.global_git_config.write_text("[safe]\n bareRepository = all\n")
             return result
 
         folders = (("first", first), ("second", second))
         with mock.patch.object(
-            runtime_io, "plan_session_checkout", side_effect=change_policy_after_first
+            plan_checkouts, "plan_session_checkout", side_effect=change_policy_after_first
         ):
             self.assertEqual((None, "cannot-match"), self.lanes(folders)[GH_LANE])
         self.assertEqual(([key("first"), key("second")], None), self.lanes(folders)[GH_LANE])
@@ -5561,7 +5581,7 @@ class LaneJoinPublicationTest(unittest.TestCase):
 
         moved = self.root / "saved-dotgit"
         dotgit.rename(moved)
-        discover = runtime_io._checkout_root
+        discover = plan_checkouts._checkout_root
 
         def add_dotgit(*args: Any) -> Any:
             boundary = discover(*args)
@@ -5570,7 +5590,7 @@ class LaneJoinPublicationTest(unittest.TestCase):
 
         with (
             self.subTest(dotgit="added after discovery"),
-            mock.patch.object(runtime_io, "_checkout_root", side_effect=add_dotgit),
+            mock.patch.object(plan_checkouts, "_checkout_root", side_effect=add_dotgit),
         ):
             self.assert_checkout_leaves_lanes_uncertain(bare)
 
@@ -5581,7 +5601,7 @@ class LaneJoinPublicationTest(unittest.TestCase):
 
         with (
             self.subTest(dotgit="removed after discovery"),
-            mock.patch.object(runtime_io, "_checkout_root", side_effect=remove_dotgit),
+            mock.patch.object(plan_checkouts, "_checkout_root", side_effect=remove_dotgit),
         ):
             self.assert_checkout_leaves_lanes_uncertain(bare)
 
@@ -5589,7 +5609,7 @@ class LaneJoinPublicationTest(unittest.TestCase):
         bare = self.nested_bare_checkout()
         # The shared layout is valid, so checking only it would miss the lost discovery marker.
         (bare / "commondir").write_text(f"{self.repo / '.git'}\n")
-        discover = runtime_io._checkout_root
+        discover = plan_checkouts._checkout_root
 
         def remove_objects(*args: Any) -> Any:
             boundary = discover(*args)
@@ -5597,7 +5617,7 @@ class LaneJoinPublicationTest(unittest.TestCase):
             return boundary
 
         self.assertEqual("1180-links", git_quiet(bare, "branch", "--show-current"))
-        with mock.patch.object(runtime_io, "_checkout_root", side_effect=remove_objects):
+        with mock.patch.object(plan_checkouts, "_checkout_root", side_effect=remove_objects):
             self.assert_checkout_leaves_lanes_uncertain(bare)
 
     def test_a_reader_sees_uncertainty_when_a_dotgit_marker_disappears_after_discovery(
@@ -5608,14 +5628,14 @@ class LaneJoinPublicationTest(unittest.TestCase):
         (bare / "objects").rename(self.root / "saved-objects")
         dotgit = bare / ".git"
         dotgit.write_text(f"gitdir: {self.repo / '.git'}\n")
-        discover = runtime_io._checkout_root
+        discover = plan_checkouts._checkout_root
 
         def remove_dotgit(*args: Any) -> Any:
             boundary = discover(*args)
             dotgit.unlink()
             return boundary
 
-        with mock.patch.object(runtime_io, "_checkout_root", side_effect=remove_dotgit):
+        with mock.patch.object(plan_checkouts, "_checkout_root", side_effect=remove_dotgit):
             self.assert_checkout_leaves_lanes_uncertain(bare)
 
     def test_a_reader_in_a_worktree_metadata_folder_does_not_join_the_bare_parents_lane(
@@ -7801,7 +7821,7 @@ class LaneJoinPublicationTest(unittest.TestCase):
                     folders=(("claude", "current", str(self.repo), False),),
                 )
                 with mock.patch.object(
-                    runtime_io, "plan_session_ancestry", wraps=runtime_io.plan_session_ancestry
+                    plan_files, "plan_session_ancestry", wraps=plan_files.plan_session_ancestry
                 ) as ancestry:
                     lanes = {row["id"]: row for row in self.read_plan(app)["lanes"]}
                 github, local = lanes[GH_LANE], lanes[LOCAL_LANE]
@@ -7933,7 +7953,7 @@ class LaneJoinPublicationTest(unittest.TestCase):
             ),
         )
         with mock.patch.object(
-            runtime_io, "plan_session_checkout", wraps=runtime_io.plan_session_checkout
+            plan_checkouts, "plan_session_checkout", wraps=plan_checkouts.plan_session_checkout
         ) as checkout:
             self.assertEqual(([key("public")], None), self.published_sessions(app, GH_LANE))
         self.assertNotIn(str(sealed), [call.args[0] for call in checkout.call_args_list])
@@ -7945,7 +7965,7 @@ class LaneJoinPublicationTest(unittest.TestCase):
         lanes = self.lanes((("s1", github),), ended=ended)
         self.assertEqual((None, session_join.CANNOT_MATCH), lanes[GH_LANE])
         with mock.patch.object(
-            runtime_io, "plan_session_checkout", wraps=runtime_io.plan_session_checkout
+            plan_checkouts, "plan_session_checkout", wraps=plan_checkouts.plan_session_checkout
         ) as read:
             self.lanes((("s1", github),), ended=ended)
         read.assert_not_called()
@@ -7957,7 +7977,7 @@ class LaneJoinPublicationTest(unittest.TestCase):
     def test_no_git_reads_no_checkout_and_cannot_tell(self) -> None:
         github = self.worktree("1180-links")
         with mock.patch.object(
-            runtime_io, "plan_session_checkout", wraps=runtime_io.plan_session_checkout
+            plan_checkouts, "plan_session_checkout", wraps=plan_checkouts.plan_session_checkout
         ) as read:
             lanes = self.lanes((("s1", github), ("s2", self.repo)), git_probe_enabled=False)
         read.assert_not_called()
@@ -8097,7 +8117,7 @@ class LaneJoinPublicationTest(unittest.TestCase):
     def test_a_private_session_folder_is_never_read_for_its_branch(self) -> None:
         sealed = self.worktree("sealed/1180-links")
         with mock.patch.object(
-            runtime_io, "plan_session_checkout", wraps=runtime_io.plan_session_checkout
+            plan_checkouts, "plan_session_checkout", wraps=plan_checkouts.plan_session_checkout
         ) as read:
             lanes = self.lanes(
                 (("s1", sealed),),

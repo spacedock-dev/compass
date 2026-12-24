@@ -24,10 +24,13 @@ from compass_runtime import (
     entry,
     harness_prompts,
     harness_registry,
+    held_directories,
     http_api,
     link_hosts,
     notifications,
     observation,
+    plan_checkouts,
+    plan_files,
     prompt_words,
     records,
     session_goals,
@@ -2775,6 +2778,8 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.supervise",
             # The lower layer: publication confirms the log and raises its refusal type.
             "compass_runtime.daemon_log",
+            # `--forget` holds the log folder while it removes the logs.
+            "compass_runtime.held_directories",
         },
         "compass_runtime.daemon_log": {
             "compass_runtime.io",
@@ -2799,17 +2804,31 @@ class RuntimeImportGraphTest(unittest.TestCase):
         },
         "compass_runtime.io": {
             "compass_runtime.config",
-            # The Plan checkout read takes an origin and its rewrites from Git's config grammar.
-            "compass_runtime.git_config",
-            # The Plan lane join keeps only an origin's host and repository (`parse_remote`).
-            "compass_runtime.git_status",
-            # The Plan checkout read takes a reftable checkout's branch from its tables.
-            "compass_runtime.reftable",
+            # Every opener holds the parent directory first.
+            "compass_runtime.held_directories",
             "compass_runtime.state",
             # Diagnostics reuse the stdlib-only terminal sanitizer at the sink boundary.
             "compass_runtime.terminal_sessions",
             # Mask store errors and complete exception chains before bounding them.
             "compass_runtime.redaction",
+        },
+        # The held directory walk: a leaf, so `io` and the plan reads share one no-follow walk
+        # without either importing the other.
+        "compass_runtime.held_directories": set(),
+        # Guarded reads of plan files and Git pointers. `reftable` only names a memo field's type.
+        "compass_runtime.plan_files": {
+            "compass_runtime.held_directories",
+            "compass_runtime.reftable",
+        },
+        "compass_runtime.plan_checkouts": {
+            # The checkout read takes an origin and its rewrites from Git's config grammar.
+            "compass_runtime.git_config",
+            # The Plan lane join keeps only an origin's host and repository (`parse_remote`).
+            "compass_runtime.git_status",
+            "compass_runtime.held_directories",
+            "compass_runtime.plan_files",
+            # The checkout read takes a reftable checkout's branch from its tables.
+            "compass_runtime.reftable",
         },
         # Read-only project composition sits above the bounded observer,
         # Spacedock, and record readers. The HTTP route is its only caller.
@@ -3009,10 +3028,11 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.rooted_path",
             "compass_runtime.supervise",
         },
-        # Git's config grammar for the Plan page's two config readers: a leaf, so `io` and
-        # `plan.sources` share one reading without either importing the other.
+        # Git's config grammar for the Plan page's two config readers: a leaf, so
+        # `plan_checkouts` and `plan.sources` share one reading without either importing the other.
         "compass_runtime.git_config": set(),
-        # Git's reftable format, bytes in and HEAD out: a leaf, so `io` owns every file read.
+        # Git's reftable format, bytes in and HEAD out: a leaf, so `plan_checkouts` owns every file
+        # read.
         "compass_runtime.reftable": set(),
         "compass_runtime.rooted_path": set(),
         # A project's declaring files as the commit a session began on held them: it reads them
@@ -3041,7 +3061,6 @@ class RuntimeImportGraphTest(unittest.TestCase):
         "compass_runtime.plan.model": set(),
         "compass_runtime.plan.publish": {
             "compass_runtime.config",
-            "compass_runtime.io",
             "compass_runtime.plan.grammar",
             "compass_runtime.plan.links",
             "compass_runtime.plan.markdown",
@@ -3061,10 +3080,11 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.redaction",
             "compass_runtime.harness_prompts",
             "compass_runtime.link_hosts",
+            "compass_runtime.plan_checkouts",
+            "compass_runtime.plan_files",
         },
         "compass_runtime.plan.readers": {
             "compass_runtime.git_status",
-            "compass_runtime.io",
             "compass_runtime.plan.dates",
             "compass_runtime.plan.grammar",
             "compass_runtime.plan.markdown",
@@ -3072,6 +3092,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.plan.settings",
             "compass_runtime.plan.sources",
             "compass_runtime.state",
+            "compass_runtime.plan_files",
         },
         # The lane states the board saves for the session summary; `config` only for --forget.
         "compass_runtime.plan.summary_states": {
@@ -3082,18 +3103,18 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.plan.settings",
         },
         "compass_runtime.plan.settings": {
-            "compass_runtime.io",
             "compass_runtime.plan.grammar",
             "compass_runtime.plan.model",
             "compass_runtime.plan.sources",
             "compass_runtime.plan.tracker_source",
+            "compass_runtime.plan_files",
         },
         "compass_runtime.plan.sources": {
             # The include check reads Git's config grammar the checkout read shares.
             "compass_runtime.git_config",
-            "compass_runtime.io",
             "compass_runtime.plan.grammar",
             "compass_runtime.plan.model",
+            "compass_runtime.plan_files",
         },
         "compass_runtime.plan.tracker_cli": {
             "compass_runtime.ci_read",
@@ -3127,8 +3148,8 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.redaction",
         },
         "compass_runtime.plan.session_join": {
-            "compass_runtime.io",  # Type-only checkout record.
             "compass_runtime.plan.model",  # Type-only issue reference.
+            "compass_runtime.plan_checkouts",  # Type-only checkout record.
         },
         "compass_runtime.plan.tracker_refresh": {
             "compass_runtime.plan.model",
@@ -3331,6 +3352,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.reading_evidence",
             "compass_runtime.semantic_history",
             "compass_runtime.state",
+            "compass_runtime.held_directories",
         },
         "compass_runtime.sessions": {
             "compass_runtime.config",
@@ -3932,6 +3954,23 @@ from . import page as sibling_page
             "sqlite_ro_uri",
             "record_store_error",
         )
+        held_directory_symbols = ("_directory_fd", "_directory_child", "NotOwnedError")
+        plan_file_symbols = (
+            "PlanPathPolicy",
+            "PlanReadError",
+            "PlanRefusal",
+            "inspect_plan_git",
+            "list_plan_names",
+            "open_plan_source",
+            "plan_directory_identities",
+            "read_plan_settings",
+            "read_plan_source",
+        )
+        plan_checkout_symbols = (
+            "PlanCheckout",
+            "plan_bare_repository_allowed",
+            "plan_session_checkout",
+        )
         redaction_symbols = ("safe_text",)
         record_symbols = (
             "parse_ts",
@@ -4088,7 +4127,14 @@ from . import page as sibling_page
         self.assertTrue(all(hasattr(prompt_words, s) for s in prompt_word_symbols))
         # One owner each: the file a name moved out of must not offer it again.
         self.assertTrue(all(hasattr(session_goals, s) for s in session_goal_symbols))
+        self.assertTrue(all(hasattr(held_directories, s) for s in held_directory_symbols))
+        self.assertTrue(all(hasattr(plan_files, s) for s in plan_file_symbols))
+        self.assertTrue(all(hasattr(plan_checkouts, s) for s in plan_checkout_symbols))
         for old_owner, moved in (
+            (
+                runtime_io,
+                (*held_directory_symbols, *plan_file_symbols, *plan_checkout_symbols),
+            ),
             (runtime_transcripts, (*codex_transcript_symbols, *prompt_word_symbols)),
             (runtime_claude_data, session_goal_symbols),
         ):

@@ -296,7 +296,8 @@ reads (DRC-4711):
 - `transcript-bytes-differ`: a case frozen at the capture's own length (`transcript_cut` is
   `capture`) names another. A shorter length would shrink the tail and excuse a dropped message.
 - `frozen-on-another-parser`: the case's `parser` stamp, a sha256 over the syntax trees of
-  `io.py`, `project_context.py`, the files split from it (`check_results.py`, `record_text.py`,
+  `io.py`, the files split from it (`held_directories.py`, `plan_files.py` and
+  `plan_checkouts.py`), `project_context.py`, the files split from it (`check_results.py`, `record_text.py`,
   `shell_calls.py`, `shell_checks.py`, `shell_lexer.py`, `tool_entries.py`, `tool_tally.py`,
   `message_events.py`, `semantic_facts.py`, `transcript_words.py`, `work_evidence.py`,
   `declared_scripts.py`, `claude_checks.py`, `codex_checks.py`, `frozen_facts.py`,

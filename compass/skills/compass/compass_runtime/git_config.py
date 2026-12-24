@@ -1,7 +1,8 @@
 """A small reading of Git's config grammar, shared by the Plan page's two config readers.
 
-Both `plan/sources.py` (does a config reach another file?) and `io.py` (which `origin` does a
-checkout name?) need the same answer to "where does a line, a header and a value begin and end".
+Both `plan/sources.py` (does a config reach another file?) and `plan_checkouts.py` (which `origin`
+does a checkout name?) need the same answer to "where does a line, a header and a value begin and
+end".
 Two readers of one grammar drifted apart once: a line-by-line reader took the next line of a
 continued value (a trailing backslash) for a header of its own. No runtime imports, so either
 side can use it.

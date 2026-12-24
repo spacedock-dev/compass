@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any
 from unittest import mock
 
-from compass_runtime import io
+from compass_runtime import held_directories, plan_files
 from compass_runtime.plan import grammar, settings, tracker_source
 
 from .test_project_script_checks import GIT
@@ -65,7 +65,7 @@ class PlanSettingsTest(unittest.TestCase):
 
     def test_absent_file_and_disabled_flag(self) -> None:
         self.assertEqual(settings.load(str(self.home)).reason, "no settings file")
-        with mock.patch.object(io, "read_plan_settings") as read:
+        with mock.patch.object(plan_files, "read_plan_settings") as read:
             disabled = settings.load(str(self.home), enabled=False)
         read.assert_not_called()
         self.assertEqual(disabled.reason, "plan is off")
@@ -378,7 +378,7 @@ class PlanSettingsTest(unittest.TestCase):
         subprocess.run([GIT or "git", "init", "--bare", "-q", str(bare)], check=True)
         inside = bare / settings.FILENAME
         inside.write_text(json.dumps(self.fixture()))
-        with mock.patch.object(io, "open_plan_source") as opened:
+        with mock.patch.object(plan_files, "open_plan_source") as opened:
             self.assertEqual(settings.load(str(bare)).reason, "settings are inside a repository")
         opened.assert_not_called()
 
@@ -386,7 +386,7 @@ class PlanSettingsTest(unittest.TestCase):
         (self.lanes / "folder.md").mkdir()
         sources = self.loaded(self.fixture()).sources
         self.assertEqual(sources.brief_names().names, ("fifo.md", "folder.md"))
-        with mock.patch.object(io, "open_plan_source") as opened:
+        with mock.patch.object(plan_files, "open_plan_source") as opened:
             for name in sources.brief_names().names:
                 self.assertEqual(sources.read_brief(name).reason, "not an owned regular file")
         opened.assert_not_called()
@@ -412,7 +412,7 @@ class PlanSettingsTest(unittest.TestCase):
             with self.subTest(section=section, key=key, value=value):
                 doc = self.fixture()
                 doc[section][key] = value
-                with mock.patch.object(io, "plan_private_identities") as identities:
+                with mock.patch.object(plan_files, "plan_private_identities") as identities:
                     loaded = self.load(doc)
                 identities.assert_not_called()
                 self.assertEqual(loaded.reason, "malformed settings")
@@ -528,7 +528,7 @@ class PlanSettingsTest(unittest.TestCase):
         doc["log"]["path"] = str(log)
         plan = self.loaded(doc)
         self.assertEqual(_declared(plan.sources.events).reason, "private")
-        with mock.patch.object(io, "open_plan_source") as opened:
+        with mock.patch.object(plan_files, "open_plan_source") as opened:
             self.assertEqual(plan.sources.read_log().reason, "private")
         opened.assert_not_called()
         doc["log"]["path"] = str(alias / "nested" / "log")
@@ -558,7 +558,7 @@ class PlanSettingsTest(unittest.TestCase):
         self.lanes.rmdir()
         self.private.rename(self.lanes)
         (self.lanes / "one.md").touch()
-        with mock.patch.object(io, "open_plan_source") as opened:
+        with mock.patch.object(plan_files, "open_plan_source") as opened:
             self.assertEqual(plan.sources.read_brief("one.md").reason, "private")
         opened.assert_not_called()
 
@@ -578,7 +578,7 @@ class PlanSettingsTest(unittest.TestCase):
                 doc["briefs"]["folder"] = str(folder)
                 plan = self.loaded(doc)
                 self.assertEqual(_declared(plan.sources.brief_folder).reason, "private")
-                with mock.patch.object(io, "open_plan_source") as opened:
+                with mock.patch.object(plan_files, "open_plan_source") as opened:
                     self.assertEqual(plan.sources.read_brief("one.md").reason, "private")
                 opened.assert_not_called()
 
@@ -586,7 +586,7 @@ class PlanSettingsTest(unittest.TestCase):
         plan = self.loaded(self.fixture())
         (self.root / ".restricted").touch()
         (self.lanes / "one.md").touch()
-        with mock.patch.object(io, "open_plan_source") as opened:
+        with mock.patch.object(plan_files, "open_plan_source") as opened:
             self.assertEqual(plan.sources.read_brief("one.md").reason, "private")
         opened.assert_not_called()
 
@@ -607,7 +607,7 @@ class PlanSettingsTest(unittest.TestCase):
         (self.lanes / "link.md").symlink_to(self.log)
         os.link(self.log, self.lanes / "hard.md")
         plan = self.loaded(self.fixture())
-        with mock.patch.object(io, "open_plan_source") as opened:
+        with mock.patch.object(plan_files, "open_plan_source") as opened:
             for name, reason in (
                 ("sibling.txt", "not named in settings"),
                 ("../events.log", "outside declared root"),
@@ -720,7 +720,7 @@ class PlanSettingsTest(unittest.TestCase):
         (self.lanes / "one.md").touch()
         (self.lanes / "two.md").touch()
         plan = self.loaded(doc)
-        with mock.patch.object(io, "open_plan_source") as opened:
+        with mock.patch.object(plan_files, "open_plan_source") as opened:
             listing = plan.sources.brief_names()
         self.assertEqual(listing.names, ())
         self.assertEqual(listing.reason, "over the brief folder entry cap")
@@ -863,7 +863,7 @@ class PlanSettingsTest(unittest.TestCase):
         self.path.unlink()
         self.path.write_text(json.dumps(self.fixture()), encoding="utf-8")
         (self.root / ".git").mkdir()
-        with mock.patch.object(io, "open_plan_source") as opened:
+        with mock.patch.object(plan_files, "open_plan_source") as opened:
             self.assertEqual(
                 settings.load(str(self.home)).reason, "settings are inside a repository"
             )
@@ -899,7 +899,7 @@ class PlanSettingsTest(unittest.TestCase):
                 plan = self.loaded(doc).sources
                 self.assertEqual(_declared(plan.events).reason, "private")
                 self.assertEqual(_declared(plan.brief_folder).reason, "private")
-                with mock.patch.object(io, "open_plan_source") as opened:
+                with mock.patch.object(plan_files, "open_plan_source") as opened:
                     self.assertEqual(plan.read_log().reason, "private")
                     self.assertEqual(plan.brief_names().reason, "private")
                 opened.assert_not_called()
@@ -924,12 +924,12 @@ class PlanSettingsTest(unittest.TestCase):
         self.addCleanup(os.close, held)
         self.private.chmod(0)
         self.addCleanup(self.private.chmod, 0o700)
-        lookup = io._lookup_fd
+        lookup = held_directories._lookup_fd
 
         def opened_anyway(path: str) -> int | None:
             return os.dup(held) if path == str(self.private) else lookup(path)
 
-        with mock.patch.object(io, "_lookup_fd", side_effect=opened_anyway):
+        with mock.patch.object(held_directories, "_lookup_fd", side_effect=opened_anyway):
             plan = self.loaded(doc)
         self.assertIn(plan.sources.read_log().reason, {"private", "unreadable"})
 
@@ -939,7 +939,7 @@ class PlanSettingsTest(unittest.TestCase):
         with mock.patch.dict(os.__dict__):
             for name in ("O_SEARCH", "O_EXEC", "O_PATH"):
                 os.__dict__.pop(name, None)
-            self.assertEqual(io._search_only_flag(), 0x40000000 | os.O_DIRECTORY)
+            self.assertEqual(held_directories._search_only_flag(), 0x40000000 | os.O_DIRECTORY)
 
     def test_an_unreadable_repository_does_not_refuse_other_sources(self) -> None:
         doc = self.fixture()

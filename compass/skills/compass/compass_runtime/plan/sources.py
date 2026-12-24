@@ -9,7 +9,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
-from compass_runtime import io
+from compass_runtime import plan_files
 from compass_runtime.git_config import config_reaches_outside
 
 from .grammar import SettingsError, folded, string
@@ -131,7 +131,7 @@ class Sources:
     repositories: tuple[Repository, ...]
     brief_folder: Source | None
     events: Source | None
-    policy: io.PlanPathPolicy
+    policy: plan_files.PlanPathPolicy
     filename: Template | None
     max_briefs: int
     max_log_bytes: int
@@ -152,7 +152,7 @@ class Sources:
         if self.policy.marked_name and any(
             self.policy.marked_name(part) for part in tree_parts(path)[:-1]
         ):
-            return replace(source, reason=io.PlanRefusal.PRIVATE)
+            return replace(source, reason=plan_files.PlanRefusal.PRIVATE)
         reason = repo.reason or dict(repo.parent_refusals).get(path)
         if recheck and reason is None:
             try:
@@ -161,16 +161,16 @@ class Sources:
                         reason = _tree_parent_reason(repo, path, self.policy, held)
                 else:
                     reason = _tree_parent_reason(repo, path, self.policy, directory)
-            except io.PlanReadError as exc:
+            except plan_files.PlanReadError as exc:
                 reason = exc.reason
         return replace(source, reason=reason)
 
     @contextmanager
     def hold_repository(self, repo: Repository) -> Iterator[int]:
-        with io.hold_plan_directory(repo.path, self.policy) as directory:
+        with plan_files.hold_plan_directory(repo.path, self.policy) as directory:
             info = os.fstat(directory)
             if repo.identity != (info.st_dev, info.st_ino):
-                raise io.PlanReadError(io.PlanRefusal.CHANGED)
+                raise plan_files.PlanReadError(plan_files.PlanRefusal.CHANGED)
             yield directory
 
     def verify_repository(self, repo: Repository, objects: tuple[str, ...] = ()) -> None:
@@ -182,7 +182,7 @@ class Sources:
         """
         with self.hold_repository(repo) as current:
             if git_boundary(current, self.policy, objects) != repo.common:
-                raise io.PlanReadError(io.PlanRefusal.CHANGED)
+                raise plan_files.PlanReadError(plan_files.PlanRefusal.CHANGED)
 
     def tree_source(
         self,
@@ -231,10 +231,10 @@ class Sources:
         if self.brief_folder.reason:
             return BriefNames(reason=self.brief_folder.reason)
         try:
-            names = io.list_plan_names(
+            names = plan_files.list_plan_names(
                 self.brief_folder.path, self.policy, self._brief_name_matches, self.max_briefs
             )
-        except io.PlanReadError as exc:
+        except plan_files.PlanReadError as exc:
             return BriefNames(reason=exc.reason)
         return BriefNames(names)
 
@@ -257,8 +257,8 @@ class Sources:
 
     def lane_folder(self, path: str) -> tuple[FolderIdentity | None, str | None]:
         try:
-            device, inode = io.inspect_plan_directory(path, self.policy)
-        except io.PlanReadError as exc:
+            device, inode = plan_files.inspect_plan_directory(path, self.policy)
+        except plan_files.PlanReadError as exc:
             return None, exc.reason
         return FolderIdentity(os.path.normpath(path), device, inode), None
 
@@ -266,39 +266,43 @@ class Sources:
         if source.reason:
             return PlanRead(reason=source.reason)
         try:
-            io.inspect_plan_source(source.path, self.policy, max_bytes)
-            return PlanRead(io.read_plan_source(source.path, self.policy, max_bytes))
-        except io.PlanReadError as exc:
+            plan_files.inspect_plan_source(source.path, self.policy, max_bytes)
+            return PlanRead(plan_files.read_plan_source(source.path, self.policy, max_bytes))
+        except plan_files.PlanReadError as exc:
             return PlanRead(reason=exc.reason)
 
 
-def _directory_reason(path: str, policy: io.PlanPathPolicy) -> str | None:
+def _directory_reason(path: str, policy: plan_files.PlanPathPolicy) -> str | None:
     try:
-        io.inspect_plan_directory(path, policy)
-    except io.PlanReadError as exc:
+        plan_files.inspect_plan_directory(path, policy)
+    except plan_files.PlanReadError as exc:
         return exc.reason
     return None
 
 
 def _tree_parent_reason(
-    repo: Repository, path: str, policy: io.PlanPathPolicy, directory: int
+    repo: Repository, path: str, policy: plan_files.PlanPathPolicy, directory: int
 ) -> str | None:
     parents = tree_parts(path)[:-1]
     if any(
         tuple(map(folded, parents[: len(prefix)])) == prefix for prefix in repo.private_prefixes
     ):
-        return io.PlanRefusal.PRIVATE
+        return plan_files.PlanRefusal.PRIVATE
     try:
         # Recheck the held root even for a file at the top of the tree.
         policy.check(directory, os.path.basename(repo.path), os.fstat(directory))
         if parents:
-            with io.hold_plan_directory("/".join(parents), policy, parent_fd=directory):
+            with plan_files.hold_plan_directory("/".join(parents), policy, parent_fd=directory):
                 pass
-    except io.PlanReadError as exc:
-        if exc.reason != io.PlanRefusal.MISSING or policy.private_ids or policy.marker_files:
+    except plan_files.PlanReadError as exc:
+        if (
+            exc.reason != plan_files.PlanRefusal.MISSING
+            or policy.private_ids
+            or policy.marker_files
+        ):
             return exc.reason
     except OSError:
-        return io.PlanRefusal.UNREADABLE
+        return plan_files.PlanRefusal.UNREADABLE
     return None
 
 
@@ -309,7 +313,7 @@ def _borrows_objects(data: bytes) -> bool:
 
 
 def git_boundary(
-    directory: int, policy: io.PlanPathPolicy, objects: tuple[str, ...] = ()
+    directory: int, policy: plan_files.PlanPathPolicy, objects: tuple[str, ...] = ()
 ) -> tuple[int, int]:
     """Refuse a repository whose Git would read a config file or object store outside it.
 
@@ -317,34 +321,34 @@ def git_boundary(
     for links too. Returns the identity of the repository's common Git directory.
     """
     loose = tuple(oid for oid in objects if OBJECT_ID.fullmatch(oid))
-    files = io.inspect_plan_git(directory, policy, loose=loose)
+    files = plan_files.inspect_plan_git(directory, policy, loose=loose)
     if any(config_reaches_outside(config) for config in files.configs):
-        raise io.PlanReadError(io.PlanRefusal.GIT_INCLUDE)
+        raise plan_files.PlanReadError(plan_files.PlanRefusal.GIT_INCLUDE)
     if files.linked or any(_borrows_objects(alternates) for alternates in files.alternates):
-        raise io.PlanReadError(io.PlanRefusal.GIT_ALTERNATES)
+        raise plan_files.PlanReadError(plan_files.PlanRefusal.GIT_ALTERNATES)
     return files.common
 
 
 def _private_prefixes(
-    prefixes: io.PlanPrivatePrefixes, identity: tuple[int, int], common: tuple[int, int]
+    prefixes: plan_files.PlanPrivatePrefixes, identity: tuple[int, int], common: tuple[int, int]
 ) -> tuple[tuple[str, ...], ...]:
     # A private root in any checkout of this repository covers the same tree path here:
     # linked worktrees share one common Git directory. Separate clones do not.
     private = prefixes.folders.get(identity, set()) | prefixes.commons.get(common, set())
     if () in private:
-        raise io.PlanReadError(io.PlanRefusal.PRIVATE)
+        raise plan_files.PlanReadError(plan_files.PlanRefusal.PRIVATE)
     return tuple(sorted({tuple(map(folded, prefix)) for prefix in private}))
 
 
 def check_repositories(
     repositories: tuple[Repository, ...],
-    policy: io.PlanPathPolicy,
-    prefixes: io.PlanPrivatePrefixes,
+    policy: plan_files.PlanPathPolicy,
+    prefixes: plan_files.PlanPrivatePrefixes,
 ) -> tuple[Repository, ...]:
     checked = []
     for repo in repositories:
         try:
-            with io.hold_plan_directory(repo.path, policy) as directory:
+            with plan_files.hold_plan_directory(repo.path, policy) as directory:
                 info = os.fstat(directory)
                 identity = (info.st_dev, info.st_ino)
                 common = git_boundary(directory, policy)
@@ -361,19 +365,19 @@ def check_repositories(
                     is not None
                 )
                 checked.append(replace(admitted, parent_refusals=refused))
-        except io.PlanReadError as exc:
+        except plan_files.PlanReadError as exc:
             checked.append(replace(repo, reason=exc.reason))
     return tuple(checked)
 
 
-def local_briefs(folder: str, policy: io.PlanPathPolicy) -> Source:
+def local_briefs(folder: str, policy: plan_files.PlanPathPolicy) -> Source:
     return Source("lane briefs", folder, _directory_reason(folder, policy))
 
 
-def local_log(event_file: str, max_log_bytes: int, policy: io.PlanPathPolicy) -> Source:
+def local_log(event_file: str, max_log_bytes: int, policy: plan_files.PlanPathPolicy) -> Source:
     reason = None
     try:
-        io.inspect_plan_source(event_file, policy, max_log_bytes)
-    except io.PlanReadError as exc:
+        plan_files.inspect_plan_source(event_file, policy, max_log_bytes)
+    except plan_files.PlanReadError as exc:
         reason = exc.reason
     return Source("event log", event_file, reason)

@@ -15,7 +15,7 @@ from itertools import pairwise
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Final, Literal, NamedTuple
 
-from compass_runtime import harness_prompts, io, link_hosts, records
+from compass_runtime import harness_prompts, link_hosts, plan_checkouts, plan_files, records
 from compass_runtime.redaction import patterns
 from compass_runtime.redaction import rows as redaction_rows
 from compass_runtime.terminal_sessions import _FLAG_OR_TAG, _LINE_CONTROLS, _UNSAFE
@@ -251,7 +251,7 @@ class _Join(NamedTuple):
 
 _NO_JOIN = _Join(None, session_join.CANNOT_MATCH)
 
-type _Checkout = Callable[[str], io.PlanCheckout | None]
+type _Checkout = Callable[[str], plan_checkouts.PlanCheckout | None]
 
 
 def _session_key(harness: str, sid: str) -> str | None:
@@ -263,7 +263,7 @@ def _session_key(harness: str, sid: str) -> str | None:
 
 
 def _branch_lanes(
-    found: io.PlanCheckout, issues: dict[str, model.IssueRef], evidence: dict[str, bool]
+    found: plan_checkouts.PlanCheckout, issues: dict[str, model.IssueRef], evidence: dict[str, bool]
 ) -> set[str]:
     for slug, issue in issues.items():
         evidence[slug] = evidence[slug] or session_join.has_evidence(found, issue)
@@ -271,7 +271,7 @@ def _branch_lanes(
 
 
 def _checkout_lanes(
-    found: io.PlanCheckout | None,
+    found: plan_checkouts.PlanCheckout | None,
     issues: dict[str, model.IssueRef],
     evidence: dict[str, bool],
     incomplete: set[str],
@@ -1306,12 +1306,12 @@ def payload(
     published = state.snapshot.plan_sessions(
         config.window_hours, now=clock(), max_age=config.collect_memo_sec, monotonic_now=monotonic()
     )
-    ancestry = cache(lambda cwd: io.plan_session_ancestry(cwd, policy))
-    bare_allowed = cache(lambda: io.plan_bare_repository_allowed(policy))
+    ancestry = cache(lambda cwd: plan_files.plan_session_ancestry(cwd, policy))
+    bare_allowed = cache(lambda: plan_checkouts.plan_bare_repository_allowed(policy))
     # Read once per folder per reply, and only for a folder whose ancestry was admitted.
     # `--no-git` leaves unmatched live sessions with no branch evidence.
     checkout = (
-        cache(lambda cwd: io.plan_session_checkout(cwd, policy, bare_allowed))
+        cache(lambda cwd: plan_checkouts.plan_session_checkout(cwd, policy, bare_allowed))
         if config.git_probe_enabled
         else None
     )
@@ -1540,7 +1540,7 @@ def _summary_lane(config: settings.Settings, cwd: str) -> model.Lane | None:
     brief = config.briefs
     if brief is None:
         return None
-    ancestry = io.plan_session_ancestry(cwd, config.sources.policy)
+    ancestry = plan_files.plan_session_ancestry(cwd, config.sources.policy)
     if not ancestry:
         return None
     matches: list[model.Lane] = []

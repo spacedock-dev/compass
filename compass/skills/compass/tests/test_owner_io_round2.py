@@ -17,7 +17,12 @@ from typing import TYPE_CHECKING, Any
 from unittest import mock
 
 import notify_hook
-from compass_runtime import ci_read, message_records, quota
+from compass_runtime import (
+    ci_read,
+    held_directories,
+    message_records,
+    quota,
+)
 from compass_runtime import io as runtime_io
 
 from .support import make_config
@@ -61,7 +66,7 @@ class OwnerIoRound2Test(unittest.TestCase):
         file = self.root / "file"
         file.write_text("regular")
         original = os.open
-        for module in (runtime_io, notify_hook):
+        for module in (held_directories, notify_hook):
             with self.subTest(module=module.__name__, error="ENOTDIR"):
                 with self.assertRaises(OSError) as caught:
                     module._directory_fd(str(file / "child"))
@@ -249,11 +254,11 @@ class OwnerIoRound2Test(unittest.TestCase):
 import errno, os, sys
 sys.path.insert(0, sys.argv[1])
 import notify_hook
-from compass_runtime import io
-module = io if sys.argv[2] == 'runtime' else notify_hook
+from compass_runtime import held_directories, io
+walker = held_directories if sys.argv[2] == 'runtime' else notify_hook
 try:
-    fd = (module.open_harness(sys.argv[3]) if sys.argv[4] == 'leaf'
-          else module._directory_fd(sys.argv[3]))
+    fd = (io.open_harness(sys.argv[3]) if sys.argv[4] == 'leaf'
+          else walker._directory_fd(sys.argv[3]))
 except OSError as exc:
     assert exc.errno == errno.ELOOP, exc
 else:
@@ -294,7 +299,7 @@ else:
                 return os.stat_result(values)
             return info
 
-        for module in (runtime_io, notify_hook):
+        for module in (held_directories, notify_hook):
             with (
                 self.subTest(module=module.__name__),
                 mock.patch.object(os, "fstat", side_effect=foreign_stat),

@@ -11,7 +11,7 @@ from dataclasses import dataclass, field, replace
 from types import MappingProxyType
 from typing import TYPE_CHECKING
 
-from compass_runtime import io
+from compass_runtime import plan_files
 
 from . import grammar, model, sources, tracker_source
 from .grammar import SettingsError, array, boolean, choice, integer, keys, string, strings
@@ -775,28 +775,28 @@ class Loaded:
 
 
 def _repo_ids(repos: tuple[sources.Repository, ...]) -> frozenset[tuple[int, int]]:
-    return io.plan_directory_identities(tuple(repo.path for repo in repos))
+    return plan_files.plan_directory_identities(tuple(repo.path for repo in repos))
 
 
 def _make_settings(
     declared: _Declarations, path: str, *, git_enabled: bool, digest: str = ""
 ) -> Loaded:
     try:
-        ids = io.plan_private_identities(declared.roots)
+        ids = plan_files.plan_private_identities(declared.roots)
         prefixes = (
-            io.plan_private_prefixes(declared.roots, ids)
+            plan_files.plan_private_prefixes(declared.roots, ids)
             if git_enabled
-            else io.PlanPrivatePrefixes()
+            else plan_files.PlanPrivatePrefixes()
         )
-    except (OSError, io.PlanReadError):
+    except (OSError, plan_files.PlanReadError):
         return Loaded(path, reason=PRIVATE_UNREADABLE)
     try:
-        io.inspect_plan_directory(
-            os.path.dirname(path), io.PlanPathPolicy(repo_ids=_repo_ids(declared.repos))
+        plan_files.inspect_plan_directory(
+            os.path.dirname(path), plan_files.PlanPathPolicy(repo_ids=_repo_ids(declared.repos))
         )
-    except io.PlanReadError as exc:
+    except plan_files.PlanReadError as exc:
         return Loaded(path, reason=exc.reason)
-    policy = io.PlanPathPolicy(ids, declared.privacy.marked, declared.privacy.marker_files)
+    policy = plan_files.PlanPathPolicy(ids, declared.privacy.marked, declared.privacy.marker_files)
     brief, log = declared.briefs, declared.log
     repos = (
         sources.check_repositories(declared.repos, policy, prefixes)
@@ -840,14 +840,14 @@ def _settings_path(home: str) -> str:
 
 
 def _read_settings(path: str) -> bytes:
-    return io.read_plan_settings(path, MAX_SETTINGS_BYTES)
+    return plan_files.read_plan_settings(path, MAX_SETTINGS_BYTES)
 
 
 def digest_on_disk(home: str) -> str | None:
     """Identify the current settings bytes without admitting or reading any configured source."""
     try:
         return hashlib.sha256(_read_settings(_settings_path(home))).hexdigest()
-    except io.PlanReadError:
+    except plan_files.PlanReadError:
         return None
 
 
@@ -857,9 +857,10 @@ def load(home: str, *, enabled: bool = True, git_enabled: bool = True) -> Loaded
         return Loaded(path, reason=DISABLED)
     try:
         data = _read_settings(path)
-    except io.PlanReadError as exc:
+    except plan_files.PlanReadError as exc:
         return Loaded(
-            path, reason=NOT_CONFIGURED if exc.reason == io.PlanRefusal.MISSING else exc.reason
+            path,
+            reason=NOT_CONFIGURED if exc.reason == plan_files.PlanRefusal.MISSING else exc.reason,
         )
     try:
         declared = _declarations(data)

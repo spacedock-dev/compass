@@ -35,6 +35,7 @@ from compass_runtime import (
     ends,
     entry_numbers,
     frozen_facts,
+    held_directories,
     model_runners,
     observer,
     reading_policy,
@@ -206,7 +207,7 @@ class OwnerIoTest(unittest.TestCase):
         os.mkfifo(path)
         for directory_flag in (None, 0):
             for opener in (
-                lambda: runtime_io._directory_fd(str(path)),
+                lambda: held_directories._directory_fd(str(path)),
                 lambda: runtime_io._owner_directory_fd(
                     str(path), root=str(self.root), create=False
                 ),

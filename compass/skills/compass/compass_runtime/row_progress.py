@@ -22,6 +22,7 @@ from . import (
     annotation_prompts,
     annotation_records,
     declared_sessions,
+    held_directories,
     levels,
     reading_evidence,
     semantic_history,
@@ -225,7 +226,7 @@ class _NameWatch:
                     root_id = root_ids.get(path)
                     parent = root_fds[os.path.dirname(path)] if root_id is None else None
                     # Keep the checked directory descriptor for the vnode filter.
-                    fd = runtime_io._directory_fd(  # noqa: SLF001
+                    fd = held_directories._directory_fd(  # noqa: SLF001
                         path if parent is None else os.path.basename(path),
                         parent_fd=parent,
                         follow_links=parent is None,

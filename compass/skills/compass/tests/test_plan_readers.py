@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any
 from unittest import mock
 
-from compass_runtime import git_status, io, supervise
+from compass_runtime import git_status, plan_files, supervise
 from compass_runtime.plan import readers, settings, sources
 from compass_runtime.plan.model import ItemDate
 
@@ -309,9 +309,9 @@ class PlanReadersTest(PlanRepoTestCase):
         config = self.only_goals(private={"marker_files": [".réstricted"]})
         # A case-sensitive filesystem has no exact path for the declared spelling.
         (self.repo / "plan" / ".RE\u0301STRICTED").touch()
-        present = io._present_at
+        present = plan_files._present_at
         with mock.patch.object(
-            io,
+            plan_files,
             "_present_at",
             side_effect=lambda fd, name: name != ".réstricted" and present(fd, name),
         ):
@@ -395,7 +395,7 @@ class PlanReadersTest(PlanRepoTestCase):
         self.write_sources({"goals": "## Goals\n- G1: Replacement goal\n"})
         with mock.patch.object(git_status, "plan_reader", wraps=git_status.plan_reader) as factory:
             result = readers.read_plan(config).model
-        self.assertEqual(result.sources[0].reason, io.PlanRefusal.CHANGED)
+        self.assertEqual(result.sources[0].reason, plan_files.PlanRefusal.CHANGED)
         self.assertEqual(result.goals, ())
         factory.assert_not_called()
 
@@ -461,7 +461,10 @@ class PlanReadersTest(PlanRepoTestCase):
     def test_the_reader_refuses_a_checkout_replaced_before_git_launch(self) -> None:
         self.write_sources({"goals": "## Goals\n- G1: Admitted repo\n"})
         run = supervise.run
-        for declared, reason in ((True, io.PlanRefusal.PRIVATE), (False, io.PlanRefusal.CHANGED)):
+        for declared, reason in (
+            (True, plan_files.PlanRefusal.PRIVATE),
+            (False, plan_files.PlanRefusal.CHANGED),
+        ):
             with self.subTest(private=declared):
                 substitute = self.root / "other"
                 substitute.mkdir()
@@ -525,7 +528,7 @@ class PlanReadersTest(PlanRepoTestCase):
         # The repository folder kept its identity; only its ancestry changed.
         self.assertTrue((outer / "repo" / ".git").is_dir())
         launch.assert_not_called()
-        self.assertEqual(result.sources[0].reason, io.PlanRefusal.SYMLINK)
+        self.assertEqual(result.sources[0].reason, plan_files.PlanRefusal.SYMLINK)
         self.assertEqual(result.goals, ())
         self.assertNotIn("CANARY_LINKED_ANCESTOR", json.dumps(asdict(result)))
 
@@ -544,8 +547,8 @@ class PlanReadersTest(PlanRepoTestCase):
             (folder / ".restricted").touch()
 
         for change, reason in (
-            (mark, io.PlanRefusal.PRIVATE),
-            (link, io.PlanRefusal.SYMLINK),
+            (mark, plan_files.PlanRefusal.PRIVATE),
+            (link, plan_files.PlanRefusal.SYMLINK),
         ):
             with self.subTest(change=change.__name__):
                 config = self.only_goals(private={"roots": [str(private)]})
@@ -585,7 +588,7 @@ class PlanReadersTest(PlanRepoTestCase):
         with mock.patch.object(supervise, "run", side_effect=replace_after_capture):
             result = readers.read_plan(config).model
         self.assertNotIn(canary, json.dumps(asdict(result)))
-        self.assertEqual(result.sources[0].reason, io.PlanRefusal.CHANGED)
+        self.assertEqual(result.sources[0].reason, plan_files.PlanRefusal.CHANGED)
         self.assertEqual(result.goals, ())
 
     def test_the_reader_launches_no_more_git_after_the_repo_becomes_private(self) -> None:
@@ -616,7 +619,7 @@ class PlanReadersTest(PlanRepoTestCase):
 
         self.assertTrue(marker.exists())
         self.assertEqual(launches, [("rev-parse", "--show-prefix")])
-        self.assertEqual(result.sources[0].reason, io.PlanRefusal.PRIVATE)
+        self.assertEqual(result.sources[0].reason, plan_files.PlanRefusal.PRIVATE)
         self.assertEqual(result.goals, ())
 
     def assert_refused_without_git(self, config: settings.Settings, reason: str) -> None:
@@ -633,7 +636,7 @@ class PlanReadersTest(PlanRepoTestCase):
         outside.write_text("[core]\n\tabbrev = 12\n")
         config = self.repo / ".git" / "config"
         original = config.read_text()
-        include = io.PlanRefusal.GIT_INCLUDE
+        include = plan_files.PlanRefusal.GIT_INCLUDE
         for name, text, reason in (
             ("include", f"[include]\n\tpath = {outside}\n", include),
             ("include if", f'[includeIf "gitdir:/"]\n\tpath = {outside}\n', include),
@@ -691,7 +694,7 @@ class PlanReadersTest(PlanRepoTestCase):
         self.assertTrue(pointer.startswith("gitdir: "))
         (linked / ".git").write_text(pointer.removeprefix("gitdir: "))
         self.repo = linked
-        self.assert_refused_without_git(self.only_goals(), io.PlanRefusal.UNREADABLE)
+        self.assert_refused_without_git(self.only_goals(), plan_files.PlanRefusal.UNREADABLE)
 
     def test_include_added_after_load_refuses_before_git(self) -> None:
         self.write_sources({"goals": "## Goals\n- G1: CANARY_LATE_INCLUDE\n"})
@@ -707,7 +710,7 @@ class PlanReadersTest(PlanRepoTestCase):
         with mock.patch.object(git_status, "plan_reader", side_effect=factory):
             result = readers.read_plan(config).model
         self.assertEqual(runner.call_count, 0)
-        self.assertEqual(result.sources[0].reason, io.PlanRefusal.GIT_INCLUDE)
+        self.assertEqual(result.sources[0].reason, plan_files.PlanRefusal.GIT_INCLUDE)
         self.assertNotIn("CANARY_LATE_INCLUDE", json.dumps(asdict(result)))
 
     def test_alternate_object_store_refuses_without_running_git(self) -> None:
@@ -717,7 +720,7 @@ class PlanReadersTest(PlanRepoTestCase):
         info = shared / ".git" / "objects" / "info"
         self.assertTrue((info / "alternates").read_text().strip())
         self.repo = shared
-        self.assert_refused_without_git(self.only_goals(), io.PlanRefusal.GIT_ALTERNATES)
+        self.assert_refused_without_git(self.only_goals(), plan_files.PlanRefusal.GIT_ALTERNATES)
         # Comments and blank lines borrow nothing; a dumb-HTTP list still refuses.
         own = self.root / "own"
         git(self.root, "clone", "-q", "--no-local", str(shared), str(own))
@@ -727,13 +730,15 @@ class PlanReadersTest(PlanRepoTestCase):
         (objects / "alternates").write_text("# none\n\n")
         self.assertIsNone(self.only_goals().sources.declarations()[0].reason)
         (objects / "http-alternates").write_text("https://example.test/objects\n")
-        self.assert_refused_without_git(self.only_goals(), io.PlanRefusal.GIT_ALTERNATES)
+        self.assert_refused_without_git(self.only_goals(), plan_files.PlanRefusal.GIT_ALTERNATES)
         (objects / "http-alternates").unlink()
         # Git keeps a carriage return as part of the path, so neither line is blank or a comment.
         for data in (b"\r#/../x\n", b"\r\n"):
             with self.subTest(alternates=data):
                 (objects / "alternates").write_bytes(data)
-                self.assert_refused_without_git(self.only_goals(), io.PlanRefusal.GIT_ALTERNATES)
+                self.assert_refused_without_git(
+                    self.only_goals(), plan_files.PlanRefusal.GIT_ALTERNATES
+                )
 
     def test_object_store_links_refuse_without_running_git(self) -> None:
         self.write_sources({"goals": "## Goals\n- G1: CANARY_OBJECT_LINK\n"})
@@ -756,7 +761,9 @@ class PlanReadersTest(PlanRepoTestCase):
             with self.subTest(link=name):
                 link.parent.mkdir(exist_ok=True)
                 link.symlink_to(elsewhere)
-                self.assert_refused_without_git(self.only_goals(), io.PlanRefusal.GIT_ALTERNATES)
+                self.assert_refused_without_git(
+                    self.only_goals(), plan_files.PlanRefusal.GIT_ALTERNATES
+                )
                 link.unlink()
         # A loose object linked to another store refuses before Git reads that object.
         config = self.only_goals()
@@ -777,7 +784,7 @@ class PlanReadersTest(PlanRepoTestCase):
         with mock.patch.object(git_status, "plan_reader", side_effect=factory):
             result = readers.read_plan(config).model
         self.assertFalse(any("cat-file" in argv for argv in commands))
-        self.assertEqual(result.sources[0].reason, io.PlanRefusal.GIT_ALTERNATES)
+        self.assertEqual(result.sources[0].reason, plan_files.PlanRefusal.GIT_ALTERNATES)
         self.assertNotIn("CANARY_OBJECT_LINK", json.dumps(asdict(result)))
 
     def test_a_bare_repository_behind_a_decoy_git_folder_is_refused(self) -> None:
@@ -790,7 +797,7 @@ class PlanReadersTest(PlanRepoTestCase):
         # An invalid .git folder makes Git read the folder itself as a bare repository.
         (decoy / ".git").mkdir()
         self.repo = decoy
-        self.assert_refused_without_git(self.only_goals(), io.PlanRefusal.UNREADABLE)
+        self.assert_refused_without_git(self.only_goals(), plan_files.PlanRefusal.UNREADABLE)
 
     def test_linked_git_metadata_refuses_without_running_git(self) -> None:
         self.write_sources({"goals": "## Goals\n- G1: CANARY_LINKED_METADATA\n"})
@@ -798,13 +805,13 @@ class PlanReadersTest(PlanRepoTestCase):
         moved = self.root / "elsewhere.config"
         (dot_git / "config").rename(moved)
         (dot_git / "config").symlink_to(moved)
-        self.assert_refused_without_git(self.only_goals(), io.PlanRefusal.SYMLINK)
+        self.assert_refused_without_git(self.only_goals(), plan_files.PlanRefusal.SYMLINK)
         (dot_git / "config").unlink()
         moved.rename(dot_git / "config")
         info = dot_git / "objects" / "info"
         info.mkdir(exist_ok=True)
         (info / "alternates").symlink_to(moved)
-        self.assert_refused_without_git(self.only_goals(), io.PlanRefusal.SYMLINK)
+        self.assert_refused_without_git(self.only_goals(), plan_files.PlanRefusal.SYMLINK)
 
     def linked_worktree(self) -> Path:
         self.write_sources({"goals": "## Goals\n- G1: CANARY_LINKED_WORKTREE\n"})
@@ -913,7 +920,7 @@ class PlanReadersTest(PlanRepoTestCase):
         self.write_sources({"goals": "## Goals\n- G1: CANARY_EXACT_MARKER\n"})
         config = self.only_goals()
         (self.repo / "plan" / ".restricted").touch()
-        with mock.patch.object(io, "_marker_scan", return_value=False):
+        with mock.patch.object(plan_files, "_marker_scan", return_value=False):
             self.assert_private_without_tree_read(config)
 
     def test_a_marker_added_with_the_folder_time_restored_is_still_found(self) -> None:
@@ -925,13 +932,13 @@ class PlanReadersTest(PlanRepoTestCase):
         (folder / ".RESTRICTED").touch()
         os.utime(folder, ns=(before.st_atime_ns, before.st_mtime_ns))
         self.assertEqual(folder.stat().st_mtime_ns, before.st_mtime_ns)
-        present = io._present_at
+        present = plan_files._present_at
 
         def exact(directory: int, name: str) -> bool:
             # Only the folded scan may find the marker, as on a case-sensitive filesystem.
             return False if name == ".restricted" else present(directory, name)
 
-        with mock.patch.object(io, "_present_at", side_effect=exact):
+        with mock.patch.object(plan_files, "_present_at", side_effect=exact):
             self.assert_private_without_tree_read(config)
 
     def test_a_common_directory_redirected_after_load_refuses_before_git(self) -> None:
@@ -954,7 +961,7 @@ class PlanReadersTest(PlanRepoTestCase):
         with mock.patch.object(git_status, "plan_reader", side_effect=factory):
             result = readers.read_plan(config).model
         self.assertEqual(runner.call_count, 0)
-        self.assertEqual(result.sources[0].reason, io.PlanRefusal.CHANGED)
+        self.assertEqual(result.sources[0].reason, plan_files.PlanRefusal.CHANGED)
 
     def test_frozen_build_reads_git_sources(self) -> None:
         self.write_sources({"goals": "## Goals\n- G1: Admitted repo\n"})
@@ -1257,7 +1264,7 @@ class PlanReadersTest(PlanRepoTestCase):
         model = readers.read_plan(config).model
         self.assertEqual(len(model.lanes), 1)
         self.assertIsNone(model.lanes[0].folder)
-        self.assertEqual(model.lanes[0].folder_reason, io.PlanRefusal.PRIVATE)
+        self.assertEqual(model.lanes[0].folder_reason, plan_files.PlanRefusal.PRIVATE)
         doc = json.loads((self.home / settings.FILENAME).read_text(encoding="utf-8"))
         for folders in ({"hull": "relative"}, {"Not a slug": str(self.hull)}):
             with self.subTest(folders=folders):

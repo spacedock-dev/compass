@@ -528,7 +528,7 @@ _TREE_ENTRY = re.compile(rb"^(\d{6}) (\w+) ([0-9a-f]+) +(\d+|-)\t(.+)$", re.DOTA
 _PATH_NAME = re.compile(r"[A-Za-z0-9._-]{1,64}")
 # The least a repository can be asked to name: a regular file (100644 or 100755).
 _REGULAR_MODES: Final = frozenset({"100644", "100755"})
-# Same closed reason as io.PlanRefusal.CHANGED. The Git reader stays independent of io.
+# Same closed reason as plan_files.PlanRefusal.CHANGED. The Git reader stays independent of it.
 _PLAN_CWD_CHANGED: Final = "file changed before it could be read"
 # One SHA-256 object ID and its newline. Seven tree records fit in 2 KiB
 # even with 64-byte names, SHA-256 IDs and decimal blob sizes.
