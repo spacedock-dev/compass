@@ -667,9 +667,9 @@ minutes, a Python version. Stale counts are this repository's most common drift.
    - **Standalone/periodic run** — you are the PR author, so run the focused tests for the docs you
      changed (the documentation and validator test modules), open the PR, and watch its required
      checks to green (step 11). `quality-gate` is a required check covering ruff, format,
-     `mypy --strict`, the frontend lint, strict types and tests, coverage against `fail_under`, and, for a
-     platform-sensitive change, `platform-tests` on macOS; none of that is implied by a to f. Watching it to green is your job,
-     not the reviewer's.
+     `mypy --strict`, the frontend lint, strict types and tests, and coverage against
+     `fail_under`; none of that is implied by a to f. Watching it to green is your job, not the
+     reviewer's. The macOS jobs are optional, so do not wait for them.
 
    Never open or update a PR on the strength of a to f alone.
 11. **Stage, commit in the right place, then report.** Never commit to `main`. Stage explicitly —
