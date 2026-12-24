@@ -122,7 +122,7 @@ def latest_prompt(lines: Sequence[bytes]) -> dict[str, Any] | None:
             # docs/captures/claude/scheduled-command-shapes-2.1.319-macos.jsonl.
             continue
         # A message sent while the agent works has no user turn. The capture distinguishes it
-        # from queued background notifications by these closed values, as observer reads it
+        # from queued background notifications by these closed values, as `message_records` reads it
         # (docs/captures/claude/mid-turn-and-answer-shapes-2.1.305-macos.jsonl).
         if isinstance(record, dict) and not record.get("isSidechain"):
             attachment = records.as_dict(record.get("attachment"))

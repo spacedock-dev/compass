@@ -568,7 +568,7 @@ class CodexRunsInAnEmptyFolderWithAnAllowlistedEnvironment(unittest.TestCase):
         )
 
         # The long-reading modules pass their resolver down unset; the slot guard, which may
-        # import the observer, turns unset into the rooted lookup.
+        # import `model_runners`, turns unset into the rooted lookup.
         for function in (
             reading_long_worker.run_maps,
             reading_long_reconcile.finish,

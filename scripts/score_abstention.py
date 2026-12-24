@@ -4026,7 +4026,7 @@ def _codex_output_alias(
     try:
         os.link(original, output)
     except OSError as error:
-        # The observer reads an OS error as a failed transport. Nothing is reserved yet.
+        # `model_runners.codex_exec` reads an OS error as a failed transport. Nothing is reserved.
         raise abstention_ledger.LedgerError(
             "the Codex qualification output alias could not be created; nothing was charged"
         ) from error
@@ -4054,7 +4054,7 @@ def _reserve_with_alias(reserve: Callable[[], None] | None) -> None:
     try:
         reserve()
     except OSError as error:
-        # The observer reads an OS error as a failed transport, which would hide the charge.
+        # `model_runners.codex_exec` reads an OS error as a failed transport, hiding the charge.
         raise abstention_ledger.LedgerError(
             "the Codex reservation could not be recorded"
         ) from error
@@ -4065,7 +4065,7 @@ def codex_model(  # noqa: PLR0915 - preserve output capture and launch boundarie
 ) -> Any:
     """The actual route/model/exec, with a pinned launch and transient output alias.
 
-    observer owns its random temporary output. The approved argv names a stable
+    model_runners owns its random temporary output. The approved argv names a stable
     private alias of that empty file. Both names address the same inode; no reply
     is copied or retained here. All other arguments and stdin must match exactly.
     """

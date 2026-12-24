@@ -644,7 +644,7 @@ def for_session(
     config: RuntimeConfig, state: RuntimeState, harness: str, sid: str
 ) -> dict[str, Any]:
     """Resolve and read only an opened session, under the source's bounded read allowance."""
-    from . import transcript_lookup  # noqa: PLC0415 (observer and project context share source dependencies)
+    from . import transcript_lookup  # noqa: PLC0415 (its importers share source dependencies)
 
     entry = get(config, harness, sid)
     if entry is None:
