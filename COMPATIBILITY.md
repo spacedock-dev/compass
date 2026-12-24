@@ -312,8 +312,7 @@ claude plugin validate ./compass --strict
 agy plugin validate ./compass
 ```
 
-<!-- Reconciled ec1476f22..26a58398e across the credential redaction engine moving out of
-     `records.py` into the `redaction` package, new masking rules for commands, headers, flags,
-     cookies, project labels and unmatched session selectors, masking on more routes, the macOS
-     runner-shortage warning without a retry, and burndown tooling. -->
-<!-- docs-synced-through: 26a58398e (2026-12-23) -->
+<!-- Reconciled 26a58398e..bc4a4b1db across eighteen runtime files split by subject, the Codex parser
+     stamp's file list, the arc skill, the redaction composition check, the macOS jobs becoming
+     optional in CI, and flaky-test records. -->
+<!-- docs-synced-through: bc4a4b1db (2026-12-24) -->
