@@ -12,7 +12,6 @@ from enum import StrEnum
 from typing import TYPE_CHECKING
 
 from . import held_directories
-from .held_directories import _identity, _is_reparse
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
@@ -54,7 +53,7 @@ def plan_private_identities(roots: tuple[str, ...]) -> frozenset[tuple[int, int]
         info = os.stat(root)
         if not stat.S_ISDIR(info.st_mode) or not info.st_ino:
             raise OSError(errno.ENOTDIR, "Cannot identify private directory")
-        identities.add(_identity(info))
+        identities.add(held_directories._identity(info))  # noqa: SLF001
     return frozenset(identities)
 
 
@@ -68,7 +67,7 @@ def plan_directory_identities(paths: tuple[str, ...]) -> frozenset[tuple[int, in
             # checks for repository metadata in its own ancestry before opening the file.
             continue
         if stat.S_ISDIR(info.st_mode):
-            identities.add(_identity(info))
+            identities.add(held_directories._identity(info))  # noqa: SLF001
     return frozenset(identities)
 
 
@@ -156,7 +155,7 @@ class PlanPathPolicy:
         """Refuse a directory by policy. Without a descriptor, only its metadata is checked."""
         if not info.st_ino:
             raise PlanReadError(PlanRefusal.UNREADABLE)
-        identity = _identity(info)
+        identity = held_directories._identity(info)  # noqa: SLF001
         if identity in self.repo_ids:
             raise PlanReadError(PlanRefusal.INSIDE_REPO)
         if identity in self.private_ids or (self.marked_name and self.marked_name(name)):
@@ -239,7 +238,7 @@ def hold_plan_directory(
 
 def inspect_plan_directory(path: str, policy: PlanPathPolicy) -> tuple[int, int]:
     with hold_plan_directory(path, policy) as directory:
-        return _identity(os.fstat(directory))
+        return held_directories._identity(os.fstat(directory))  # noqa: SLF001
 
 
 def _plan_ancestry(
@@ -253,7 +252,7 @@ def _plan_ancestry(
 
     def check(directory: int | None, name: str, info: os.stat_result) -> None:
         policy_check(directory, name, info)
-        ancestry.append((name, _identity(info)))
+        ancestry.append((name, held_directories._identity(info)))  # noqa: SLF001
 
     directory = held_directories._directory_fd(  # noqa: SLF001
         path, follow_links=False, directory_check=check, require_owner=require_owner
@@ -263,7 +262,7 @@ def _plan_ancestry(
             info = os.stat(leaf, dir_fd=directory, follow_symlinks=False)
             if not stat.S_ISDIR(info.st_mode) or not info.st_ino:
                 raise OSError(errno.ENOTDIR, "Not a directory", leaf)
-            ancestry.append((leaf, _identity(info)))
+            ancestry.append((leaf, held_directories._identity(info)))  # noqa: SLF001
     finally:
         os.close(directory)
     return ancestry
@@ -291,7 +290,7 @@ def _session_identities(
         # Check the alias route too, without using it for the join.
         alias = held_directories._directory_fd(path, directory_check=check, require_owner=False)  # noqa: SLF001
         try:
-            if _identity(os.fstat(alias)) != ancestry[-1][1]:
+            if held_directories._identity(os.fstat(alias)) != ancestry[-1][1]:  # noqa: SLF001
                 return None
         finally:
             os.close(alias)
@@ -377,7 +376,7 @@ def _check_plan_leaf(
         raise PlanReadError(PlanRefusal.SYMLINK)
     if (
         not stat.S_ISREG(info.st_mode)
-        or _is_reparse(info)
+        or held_directories._is_reparse(info)  # noqa: SLF001
         or (require_owner and not held_directories._owned(info))  # noqa: SLF001
     ):
         raise PlanReadError(PlanRefusal.NOT_REGULAR)
@@ -385,7 +384,9 @@ def _check_plan_leaf(
         raise PlanReadError(PlanRefusal.HARD_LINK)
     if info.st_size > max_bytes:
         raise PlanReadError(PlanRefusal.TOO_LARGE)
-    if before is not None and _identity(before) != _identity(info):
+    if before is not None and held_directories._identity(before) != held_directories._identity(  # noqa: SLF001
+        info
+    ):
         raise PlanReadError(PlanRefusal.CHANGED)
 
 
@@ -661,7 +662,7 @@ def inspect_plan_git(
             held.callback(os.close, gitdir)
             common = _plan_common_dir(gitdir, policy)
             held.callback(os.close, common)
-            identity = _identity(os.fstat(common))
+            identity = held_directories._identity(os.fstat(common))  # noqa: SLF001
             if not contents:
                 return PlanGitFiles(identity, (), ())
             configs = (

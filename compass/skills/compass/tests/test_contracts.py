@@ -2804,7 +2804,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
         },
         "compass_runtime.io": {
             "compass_runtime.config",
-            # Every opener holds the parent directory first.
+            # Most openers hold the parent directory first.
             "compass_runtime.held_directories",
             "compass_runtime.state",
             # Diagnostics reuse the stdlib-only terminal sanitizer at the sink boundary.

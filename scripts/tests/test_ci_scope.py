@@ -412,10 +412,10 @@ class PlatformSensitiveChangesRunTheMacosLegsTest(unittest.TestCase):
             "compass/skills/compass/tests/test_supervise.py",
             "scripts/capture_terminal_identity.py",
             "frontend/dev/supervisor.mjs",
-            # Timing bounds that failed only on the slower macOS runners (#745, #787).
             "compass/skills/compass/compass_runtime/held_directories.py",
             "compass/skills/compass/compass_runtime/plan_files.py",
             "compass/skills/compass/compass_runtime/plan_checkouts.py",
+            # Timing bounds that failed only on the slower macOS runners (#745, #787).
             "compass/skills/compass/compass_runtime/value_scrub.py",
             "compass/skills/compass/compass_runtime/link_hosts.py",
             "compass/skills/compass/compass_runtime/terminal_client.py",

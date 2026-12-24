@@ -199,11 +199,11 @@ RAW_FILES: dict[tuple[str, str], tuple[int, str]] = {
     ),
     ("compass_runtime/held_directories.py", "_windows_directory"): (
         2,
-        "_windows_directory: Configured root creation, then owned non-reparse descendants held by Windows handles.",
+        "_windows_directory: Creates the configured root and missing descendants only when asked; each is checked as a non-reparse directory and held by a Windows handle.",
     ),
     ("compass_runtime/held_directories.py", "_directory_child"): (
         3,
-        "_directory_child: Relative held-parent directory opens with NOFOLLOW; _directory_fd checks ownership and bounds trusted links.",
+        "_directory_child: Two NOFOLLOW directory opens and one mkdir under the held parent; it bounds the links it resolves, and _directory_fd checks ownership.",
     ),
     ("compass_runtime/held_directories.py", "_check_unlisted"): (
         1,
@@ -223,7 +223,7 @@ RAW_FILES: dict[tuple[str, str], tuple[int, str]] = {
     ),
     ("compass_runtime/plan_files.py", "_read_plan_leaf_at"): (
         1,
-        "_read_plan_leaf_at: NOFOLLOW/NONBLOCK leaf under a held directory, with the same _check_plan_leaf descriptor checks and byte cap.",
+        "_read_plan_leaf_at: NOFOLLOW/NONBLOCK leaf under a held directory, with _check_plan_leaf's descriptor checks and byte cap; the owner check is waived only for protected Git config.",
     ),
     ("compass_runtime/plan_checkouts.py", "_checkout_root"): (
         1,

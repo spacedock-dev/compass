@@ -12,14 +12,7 @@ from functools import partial
 from typing import TYPE_CHECKING
 
 from . import git_config, git_status, held_directories, plan_files, reftable
-from .held_directories import _identity
-from .plan_files import (
-    _GIT_CONFIG_BYTES,
-    _bare_layout,
-    _plan_common_dir,
-    _plan_git_dir,
-    _plan_subdirectory,
-)
+from .plan_files import _GIT_CONFIG_BYTES
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
@@ -601,7 +594,7 @@ def _checkout_root(start: int, walked: frozenset[tuple[int, int]]) -> tuple[int,
     try:
         for _ in range(_CHECKOUT_DEPTH):
             dotgit = plan_files._present_at(current, ".git")  # noqa: SLF001
-            if dotgit or _bare_layout(current):
+            if dotgit or plan_files._bare_layout(current):  # noqa: SLF001
                 found, current = current, -1
                 return found, not dotgit
             if plan_files._present_at(current, "commondir") and plan_files._present_at(  # noqa: SLF001
@@ -611,8 +604,8 @@ def _checkout_root(start: int, walked: frozenset[tuple[int, int]]) -> tuple[int,
                 raise plan_files.PlanReadError(plan_files.PlanRefusal.UNREADABLE)
             flags = os.O_RDONLY | (getattr(os, "O_DIRECTORY", 0) or 0) | os.O_NOFOLLOW
             parent = os.open("..", flags, dir_fd=current)
-            identity = _identity(os.fstat(parent))
-            if identity == _identity(os.fstat(current)):
+            identity = held_directories._identity(os.fstat(parent))  # noqa: SLF001
+            if identity == held_directories._identity(os.fstat(current)):  # noqa: SLF001
                 os.close(parent)
                 return None
             if identity not in walked:
@@ -661,7 +654,7 @@ def _held_checkout(
 
     def check(directory: int | None, name: str, info: os.stat_result) -> None:
         policy.check(directory, name, info)
-        walked.add(_identity(info))
+        walked.add(held_directories._identity(info))  # noqa: SLF001
 
     with contextlib.ExitStack() as held:
         folder = held_directories._directory_fd(  # noqa: SLF001
@@ -674,15 +667,17 @@ def _held_checkout(
         root, bare = boundary
         held.callback(os.close, root)
         # With both layouts, Git can fall back to the root if it refuses the .git entry.
-        dual_layout = plan_files._present_at(root, ".git") if bare else _bare_layout(root)  # noqa: SLF001
+        dual_layout = (
+            plan_files._present_at(root, ".git") if bare else plan_files._bare_layout(root)  # noqa: SLF001
+        )
         # A refused bare boundary cannot pass along evidence from an enclosing checkout.
         if dual_layout or (bare and not bare_allowed()):
             return None
         gitdir = root
         if not bare:
-            gitdir = _plan_git_dir(root, policy, allow_bare=False)
+            gitdir = plan_files._plan_git_dir(root, policy, allow_bare=False)  # noqa: SLF001
             held.callback(os.close, gitdir)
-        common = _plan_common_dir(gitdir, policy)
+        common = plan_files._plan_common_dir(gitdir, policy)  # noqa: SLF001
         held.callback(os.close, common)
         if bare and not os.path.samestat(os.fstat(root), os.fstat(common)):
             # A valid commondir does not prove the markers that stopped discovery are still here.
@@ -841,7 +836,7 @@ def _loose_ref(common: int, branch: str, policy: plan_files.PlanPathPolicy) -> b
     with contextlib.ExitStack() as held:
         directory = common
         for name in folders:
-            child = _plan_subdirectory(directory, name, policy)
+            child = plan_files._plan_subdirectory(directory, name, policy)  # noqa: SLF001
             if child is None:
                 return None
             held.callback(os.close, child)
@@ -853,7 +848,7 @@ def _loose_ref(common: int, branch: str, policy: plan_files.PlanPathPolicy) -> b
                 raise
             # Git falls back to packed refs (or names an unborn branch) for a directory leaf.
             # Apply the same privacy walk as for a directory in the middle of the ref name.
-            child = _plan_subdirectory(directory, leaf, policy)
+            child = plan_files._plan_subdirectory(directory, leaf, policy)  # noqa: SLF001
             if child is None:
                 raise plan_files.PlanReadError(plan_files.PlanRefusal.CHANGED) from None
             os.close(child)
@@ -885,7 +880,7 @@ def _reftable_stack(
     the stack unread, as does a table that stays missing.
     """
     try:
-        folder = _plan_subdirectory(gitdir, "reftable", policy)
+        folder = plan_files._plan_subdirectory(gitdir, "reftable", policy)  # noqa: SLF001
         if folder is None:
             return None
         try:
@@ -932,7 +927,7 @@ def _read_reftable_stack(
     if names is None:
         return None, False
     identities = _table_identities(folder, names)
-    key = (_identity(os.fstat(folder)), listing, hash_len, identities)
+    key = (held_directories._identity(os.fstat(folder)), listing, hash_len, identities)  # noqa: SLF001
     kept = policy.reftable_stacks
     if key in kept:
         # The most recently used goes last, and is let go last.
@@ -981,7 +976,7 @@ def _legacy_remote(common: int, folder: str, policy: plan_files.PlanPathPolicy) 
     The entry is only looked for, never read. The folder is held like every other one walked, so
     a link or anything but a plain folder raises rather than being followed.
     """
-    directory = _plan_subdirectory(common, folder, policy)
+    directory = plan_files._plan_subdirectory(common, folder, policy)  # noqa: SLF001
     if directory is None:
         return False
     try:
