@@ -641,7 +641,7 @@ export function entryNumbers(
   return new Map([...numbers].map(([entry, n]) => [String(entry.id || ''), n]));
 }
 
-/* Where "later" starts: the server's `annotations.direction_floor`, spelt for the page, so the list's flag,
+/* Where "later" starts: the server's `annotation_prompts.direction_floor`, spelt for the page, so the list's flag,
    the question and `POST /api/direction` agree about which entries are later. Adopted words floor at their
    prompt; a typed goal at the save of its current words (`goal_saved_at`, carried unchanged by a lines-only
    save, falling back to the revision time an older build published); no goal at the draft's prompt. A

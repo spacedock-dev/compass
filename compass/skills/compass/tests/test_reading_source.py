@@ -13,8 +13,10 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, TypedDict
 from unittest import mock
 
-from compass_runtime import annotations as annotation_store
 from compass_runtime import (
+    annotation_file,
+    annotation_locks,
+    annotation_readings,
     ci_read,
     claude_checks,
     codex_checks,
@@ -38,6 +40,7 @@ from compass_runtime import (
     tool_tally,
     transcript_lookup,
 )
+from compass_runtime import annotations as annotation_store
 from compass_runtime.config import build_runtime_config
 from compass_runtime.state import build_runtime_state
 
@@ -196,7 +199,7 @@ class CompleteReadingSourceTest(CompleteReadingSourceFixture):
         now = check["at"] + 60
         args = (self.config, build_runtime_state(self.config, started=10), "claude", sid)
         annotation_store.annotate(*args, goal=goal, now=10)
-        (entry,) = annotation_store.load(self.config)
+        (entry,) = annotation_file.load(self.config)
         answer: Any = {
             "revision_read": 1,
             "scope": reading_wording.SCOPE_MID_FLIGHT,
@@ -221,10 +224,10 @@ class CompleteReadingSourceTest(CompleteReadingSourceFixture):
         level = reading_evidence.check_level(
             row, entry["revisions"][-1], answer, record, result.facts, result.scan, ()
         )
-        annotation_store.record_reading(
+        annotation_readings.record_reading(
             *args, assessment=answer, evidence=record, completed_at=now, check_level=level
         )
-        (saved,) = annotation_store.load(self.config)
+        (saved,) = annotation_file.load(self.config)
         self.assertEqual(
             [
                 {
@@ -712,12 +715,12 @@ class CompleteReadingSourceTest(CompleteReadingSourceFixture):
                         annotation_store.annotate(
                             *save, goal="Do the work", lines=list(lines), now=10
                         )
-                        annotation_store.record_reading(
+                        annotation_readings.record_reading(
                             *save,
                             assessment=row["annotation_assessment"],
                             completed_at=helper["result_at"] + 10,
                         )
-                        saved = Path(annotation_store.store_path(self.config)).read_text()
+                        saved = Path(annotation_locks.store_path(self.config)).read_text()
                         self.assertIn(helper["fact_id"], saved)
                         self.assertNotIn(task, saved)
                         self.assertNotIn("PRIVATE", saved)

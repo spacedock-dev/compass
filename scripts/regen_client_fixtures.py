@@ -60,16 +60,14 @@ VOCABULARY = FIXTURES.parent / "vocabulary.json"
 TERMINAL_GOALS = FIXTURES.parent / "terminal-goal.json"
 sys.path.insert(0, str(SKILL))
 from compass_runtime import analyze_diagnostics as runtime_analyze_diagnostics  # noqa: E402
-from compass_runtime import annotations as annotation_store  # noqa: E402 - skill runtime path
-from compass_runtime import board_explanations as runtime_board_explanations  # noqa: E402
-from compass_runtime import board_rows as runtime_board_rows  # noqa: E402
-from compass_runtime import ci_read as runtime_ci_read  # noqa: E402 - skill runtime path
-from compass_runtime import claude_settings as runtime_claude_settings  # noqa: E402 - runtime path
-from compass_runtime import codex_holds as runtime_codex_holds  # noqa: E402 - runtime path
-from compass_runtime import copied_corrections as runtime_copied_corrections  # noqa: E402
-from compass_runtime import deliveries as runtime_deliveries  # noqa: E402
-from compass_runtime import departures as runtime_departures  # noqa: E402 - runtime path
-from compass_runtime import (  # noqa: E402
+from compass_runtime import (  # noqa: E402 - skill runtime path  # noqa: E402
+    annotation_discard,
+    annotation_file,
+    annotation_locks,
+    annotation_prompts,
+    annotation_readings,
+    annotation_view,
+    annotation_words,
     focused_context,
     goal_verdict,
     reading_records,
@@ -79,6 +77,15 @@ from compass_runtime import (  # noqa: E402
     transcript_lookup,
     transcript_words,
 )
+from compass_runtime import annotations as annotation_store  # noqa: E402 - skill runtime path
+from compass_runtime import board_explanations as runtime_board_explanations  # noqa: E402
+from compass_runtime import board_rows as runtime_board_rows  # noqa: E402
+from compass_runtime import ci_read as runtime_ci_read  # noqa: E402 - skill runtime path
+from compass_runtime import claude_settings as runtime_claude_settings  # noqa: E402 - runtime path
+from compass_runtime import codex_holds as runtime_codex_holds  # noqa: E402 - runtime path
+from compass_runtime import copied_corrections as runtime_copied_corrections  # noqa: E402
+from compass_runtime import deliveries as runtime_deliveries  # noqa: E402
+from compass_runtime import departures as runtime_departures  # noqa: E402 - runtime path
 from compass_runtime import levels as runtime_levels  # noqa: E402 - skill runtime path
 from compass_runtime import notifications as runtime_notifications  # noqa: E402 - runtime path
 from compass_runtime import observation as observation_module  # noqa: E402 - skill runtime path
@@ -1076,8 +1083,8 @@ def board_explanations_scenario(recorder: Recorder, scratch: Scratch) -> None:
                 }
             },
         }
-        with mock.patch.object(annotation_store, "time", FrozenTime()):
-            annotation_store.record_reading(
+        with mock.patch.object(annotation_readings, "time", FrozenTime()):
+            annotation_readings.record_reading(
                 rig.config, rig.state, "claude", "44444444", assessment=assessment
             )
         recorder.capture(
@@ -1501,7 +1508,7 @@ def annotation_scenarios(recorder: Recorder, scratch: Scratch) -> None:
 def _annotation_store_failures(recorder: Recorder, scratch: Scratch) -> None:
     rig = Rig(scratch, "annotate-untrusted")
     try:
-        path = Path(annotation_store.store_path(rig.config))
+        path = Path(annotation_locks.store_path(rig.config))
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(b"this is not json")
         recorder.capture(
@@ -1516,7 +1523,7 @@ def _annotation_store_failures(recorder: Recorder, scratch: Scratch) -> None:
     rig = Rig(scratch, "annotate-unreadable")
     try:
         rig.write_transcript(SESSION["sid"], [])
-        path = Path(annotation_store.store_path(rig.config))
+        path = Path(annotation_locks.store_path(rig.config))
         path.parent.mkdir(parents=True, exist_ok=True)
         held = {
             "harness": "claude",
@@ -2189,7 +2196,7 @@ def adoption_scenarios(recorder: Recorder, scratch: Scratch) -> None:
             ),
             "A fact the session record does not hold is refused, persisted false.",
         )
-        with mock.patch.object(annotation_store, "time", FrozenTime()):
+        with mock.patch.object(annotation_discard, "time", FrozenTime()):
             recorder.capture(
                 rig,
                 "annotate-cleared",
@@ -2366,7 +2373,10 @@ def _drift_view_recording(
             )
         rig.write_transcript("a1b2c3d4", entries)
         # The store stamps its write from the wall clock, which would move the board's revision.
-        with mock.patch.object(annotation_store, "time", FrozenTime()):
+        with (
+            mock.patch.object(annotation_store, "time", FrozenTime()),
+            mock.patch.object(annotation_readings, "time", FrozenTime()),
+        ):
             saved = annotation_store.annotate(
                 rig.config,
                 rig.state,
@@ -2376,7 +2386,7 @@ def _drift_view_recording(
                 lines=[],
                 now=goal_at,
             )
-            if saved != annotation_store.OUTCOME_STORED:
+            if saved != annotation_words.OUTCOME_STORED:
                 raise RuntimeError(saved)
             assessment: Any = {
                 "revision_read": 1,
@@ -2399,7 +2409,7 @@ def _drift_view_recording(
                     }
                 },
             }
-            stored = annotation_store.record_reading(
+            stored = annotation_readings.record_reading(
                 rig.config,
                 rig.state,
                 "claude",
@@ -2407,7 +2417,7 @@ def _drift_view_recording(
                 assessment=assessment,
                 evidence=_press_record(rig, row, assessment),
             )
-            if stored != annotation_store.OUTCOME_STORED:
+            if stored != annotation_words.OUTCOME_STORED:
                 raise RuntimeError(stored)
 
         if case == "missing-evidence":
@@ -2477,14 +2487,14 @@ def _press_record(rig: Rig, row: dict[str, Any], assessment: Any) -> Any:
     stamp = transcript_words.transcript_stamp(transcript or "")
     context = focused_context._session_context(rig.application, row)  # noqa: SLF001
     history = context["semantic"].get("history") or {}
-    entry = annotation_store.find(
-        annotation_store.load(rig.config), str(row["harness"]), str(row["sid"])
+    entry = annotation_file.find(
+        annotation_file.load(rig.config), str(row["harness"]), str(row["sid"])
     )
     record = runtime_reading_evidence.capture(
         row,
         focused_context._facts_of(context),  # noqa: SLF001 - the facts the press reads
         assessment,
-        floor=annotation_store.direction_floor(entry, row),
+        floor=annotation_prompts.direction_floor(entry, row),
         transcript_bytes=stamp[2] if stamp else None,
         mark=history.get("mark"),
     )
@@ -2937,8 +2947,8 @@ def vocabulary() -> dict[str, Any]:
             "live": runtime_levels.LIVE_SOURCE_LINE,
             "analysis": runtime_levels.ANALYSIS_SOURCE_LINE,
         },
-        "annotationFields": sorted(annotation_store.published(None)),
-        "cueWindowSeconds": annotation_store.CUE_WINDOW_SECONDS,
+        "annotationFields": sorted(annotation_view.published(None)),
+        "cueWindowSeconds": annotation_words.CUE_WINDOW_SECONDS,
         "unsafeChars": {
             "pattern": patterns._UNSAFE_CHARS.pattern,  # noqa: SLF001 - the rule is the contract
             "codePoints": _code_point_ranges(patterns._UNSAFE_CHARS),  # noqa: SLF001

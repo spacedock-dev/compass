@@ -25,8 +25,14 @@ from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, cast
 from unittest import mock
 
-from compass_runtime import annotations as annotation_store
 from compass_runtime import (
+    annotation_discard,
+    annotation_file,
+    annotation_locks,
+    annotation_readings,
+    annotation_records,
+    annotation_view,
+    annotation_words,
     cli,
     departures,
     history,
@@ -41,6 +47,7 @@ from compass_runtime import (
     reading_wording,
     unasked,
 )
+from compass_runtime import annotations as annotation_store
 from compass_runtime import sessions as runtime_sessions
 from compass_runtime.config import RuntimeConfig, build_runtime_config
 from compass_runtime.state import build_runtime_state
@@ -82,13 +89,13 @@ class _StoreCase(unittest.TestCase):
         self.config = _config(self.root)
         self.state = build_runtime_state(self.config, started=NOW)
 
-    def entry(self, sid: str = "s-1") -> annotation_store.Annotation:
-        found = annotation_store.find(annotation_store.load(self.config), "claude", sid)
+    def entry(self, sid: str = "s-1") -> annotation_records.Annotation:
+        found = annotation_file.find(annotation_file.load(self.config), "claude", sid)
         assert found is not None
         return found
 
     def write_raw(self, payload: Any) -> None:
-        path = annotation_store.store_path(self.config)
+        path = annotation_locks.store_path(self.config)
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, "w", encoding="utf-8") as handle:
             json.dump(payload, handle)
@@ -102,7 +109,7 @@ class SixLinesAreKeptAndShownOneByOneTest(_StoreCase):
                 outcome = annotation_store.annotate(
                     self.config, self.state, "claude", f"s-{index}", lines=[line], now=NOW
                 )
-                self.assertEqual(annotation_store.OUTCOME_STORED, outcome)
+                self.assertEqual(annotation_words.OUTCOME_STORED, outcome)
                 self.assertEqual(
                     line, self.entry(f"s-{index}")["revisions"][-1]["lines"][0]["text"]
                 )
@@ -112,11 +119,11 @@ class SixLinesAreKeptAndShownOneByOneTest(_StoreCase):
             self.config, self.state, "claude", "s-1", goal="Harden the ingest", lines=SIX, now=NOW
         )
 
-        self.assertEqual(annotation_store.OUTCOME_STORED, outcome)
+        self.assertEqual(annotation_words.OUTCOME_STORED, outcome)
         lines = self.entry()["revisions"][-1]["lines"]
         self.assertEqual(SIX, [line["text"] for line in lines])
         self.assertEqual(["typed"] * 6, [line["source"] for line in lines])
-        published = annotation_store.published(self.entry())
+        published = annotation_view.published(self.entry())
         self.assertEqual(SIX, [published[f"line_{k}"] for k in range(1, 7)])
         self.assertEqual(["typed"] * 6, [published[f"line_{k}_source"] for k in range(1, 7)])
         self.assertEqual("", published["lines_why"])
@@ -129,24 +136,24 @@ class SixLinesAreKeptAndShownOneByOneTest(_StoreCase):
             self.config, self.state, "claude", "s-1", lines=[line], now=NOW, reason=reason
         )
 
-        self.assertEqual(annotation_store.OUTCOME_STORED, outcome)
+        self.assertEqual(annotation_words.OUTCOME_STORED, outcome)
         self.assertEqual({}, reason)
         self.assertEqual(line, self.entry()["revisions"][-1]["lines"][0]["text"])
 
     def test_a_session_with_no_lines_says_why_rather_than_rendering_blanks(self) -> None:
         annotation_store.annotate(self.config, self.state, "claude", "s-1", goal="G", now=NOW)
 
-        published = annotation_store.published(self.entry())
-        self.assertEqual(annotation_store.NO_LINES_TYPED, published["lines_why"])
+        published = annotation_view.published(self.entry())
+        self.assertEqual(annotation_records.NO_LINES_TYPED, published["lines_why"])
         self.assertEqual("", published["line_1"])
         self.assertIsNone(published["line_1_source"])
         self.assertEqual(
-            annotation_store.NO_LINES_TYPED, annotation_store.published(None)["lines_why"]
+            annotation_records.NO_LINES_TYPED, annotation_view.published(None)["lines_why"]
         )
 
     def test_a_seventh_line_is_refused_and_nothing_is_minted(self) -> None:
         annotation_store.annotate(self.config, self.state, "claude", "s-1", lines=SIX, now=NOW)
-        with open(annotation_store.store_path(self.config), "rb") as handle:
+        with open(annotation_locks.store_path(self.config), "rb") as handle:
             before = handle.read()
         reason: dict[str, str | int] = {}
 
@@ -160,9 +167,9 @@ class SixLinesAreKeptAndShownOneByOneTest(_StoreCase):
             reason=reason,
         )
 
-        self.assertEqual(annotation_store.OUTCOME_REFUSED, outcome)
+        self.assertEqual(annotation_words.OUTCOME_REFUSED, outcome)
         self.assertEqual({"code": "too_many_lines", "count": 7, "max": 6}, reason)
-        with open(annotation_store.store_path(self.config), "rb") as handle:
+        with open(annotation_locks.store_path(self.config), "rb") as handle:
             self.assertEqual(before, handle.read())
         self.assertEqual(1, self.entry()["revisions"][-1]["n"])
 
@@ -179,10 +186,10 @@ class SixLinesAreKeptAndShownOneByOneTest(_StoreCase):
             reason=reason,
         )
 
-        self.assertEqual(annotation_store.OUTCOME_REFUSED, outcome)
+        self.assertEqual(annotation_words.OUTCOME_REFUSED, outcome)
         self.assertEqual({"code": "line_too_long", "line": 3, "length": 801, "cap": 800}, reason)
-        self.assertEqual((), annotation_store.load(self.config))
-        self.assertEqual((), annotation_store.active(self.config, self.state))
+        self.assertEqual((), annotation_file.load(self.config))
+        self.assertEqual((), annotation_file.active(self.config, self.state))
 
     def test_the_refusal_names_the_configured_line_cap(self) -> None:
         config = dataclasses.replace(self.config, annotation_line_cap_chars=3)
@@ -192,9 +199,9 @@ class SixLinesAreKeptAndShownOneByOneTest(_StoreCase):
             config, self.state, "claude", "s-1", lines=["four"], now=NOW, reason=reason
         )
 
-        self.assertEqual(annotation_store.OUTCOME_REFUSED, outcome)
+        self.assertEqual(annotation_words.OUTCOME_REFUSED, outcome)
         self.assertEqual({"code": "line_too_long", "line": 1, "length": 4, "cap": 3}, reason)
-        self.assertEqual((), annotation_store.load(config))
+        self.assertEqual((), annotation_file.load(config))
 
     def test_a_pasted_line_break_collapses_so_each_line_stays_one_line(self) -> None:
         annotation_store.annotate(
@@ -238,7 +245,7 @@ class SixLinesAreKeptAndShownOneByOneTest(_StoreCase):
                     reason=reason,
                 )
 
-                self.assertEqual(annotation_store.OUTCOME_STORED, outcome)
+                self.assertEqual(annotation_words.OUTCOME_STORED, outcome)
                 self.assertEqual({}, reason)
                 texts = [line["text"] for line in self.entry(name)["revisions"][-1]["lines"]]
                 self.assertEqual(SIX, texts)
@@ -255,9 +262,9 @@ class SixLinesAreKeptAndShownOneByOneTest(_StoreCase):
             reason=reason,
         )
 
-        self.assertEqual(annotation_store.OUTCOME_REFUSED, outcome)
+        self.assertEqual(annotation_words.OUTCOME_REFUSED, outcome)
         self.assertEqual({"code": "line_too_long", "line": 1, "length": 4001, "cap": 800}, reason)
-        self.assertEqual((), annotation_store.load(self.config))
+        self.assertEqual((), annotation_file.load(self.config))
 
     def test_saving_the_same_list_again_mints_no_revision(self) -> None:
         annotation_store.annotate(self.config, self.state, "claude", "s-1", lines=SIX, now=NOW)
@@ -266,7 +273,7 @@ class SixLinesAreKeptAndShownOneByOneTest(_StoreCase):
             self.config, self.state, "claude", "s-1", lines=list(SIX), now=NOW + 5
         )
 
-        self.assertEqual(annotation_store.OUTCOME_UNCHANGED, again)
+        self.assertEqual(annotation_words.OUTCOME_UNCHANGED, again)
         self.assertEqual(1, self.entry()["revisions"][-1]["n"])
 
     def test_saving_only_the_goal_leaves_the_lines_alone(self) -> None:
@@ -305,7 +312,7 @@ class SixLinesAreKeptAndShownOneByOneTest(_StoreCase):
             now=NOW + 2,
         )
 
-        self.assertEqual(annotation_store.OUTCOME_REFUSED, stale)
+        self.assertEqual(annotation_words.OUTCOME_REFUSED, stale)
         self.assertEqual(["b"], [line["text"] for line in self.entry()["revisions"][-1]["lines"]])
 
     def test_a_list_naming_the_current_revision_is_saved(self) -> None:
@@ -321,7 +328,7 @@ class SixLinesAreKeptAndShownOneByOneTest(_StoreCase):
             now=NOW + 2,
         )
 
-        self.assertEqual(annotation_store.OUTCOME_STORED, outcome)
+        self.assertEqual(annotation_words.OUTCOME_STORED, outcome)
 
 
 class ALineKeepsItsSourceTest(_StoreCase):
@@ -358,7 +365,7 @@ class ALineKeepsItsSourceTest(_StoreCase):
     def test_a_line_added_from_an_entry_reads_back_with_its_entry(self) -> None:
         self.seed_entry_line()
 
-        published = annotation_store.published(self.entry())
+        published = annotation_view.published(self.entry())
 
         self.assertEqual("entry", published["line_1_source"])
         self.assertEqual("f-9", published["line_1_source_id"])
@@ -411,8 +418,8 @@ class ALineKeepsItsSourceTest(_StoreCase):
             now=NOW,
         )
 
-        self.assertEqual(annotation_store.OUTCOME_REFUSED, outcome)
-        self.assertEqual((), annotation_store.load(self.config))
+        self.assertEqual(annotation_words.OUTCOME_REFUSED, outcome)
+        self.assertEqual((), annotation_file.load(self.config))
 
     def test_an_unknown_line_source_on_disk_refuses_the_whole_entry(self) -> None:
         self.write_raw(
@@ -437,7 +444,7 @@ class ALineKeepsItsSourceTest(_StoreCase):
         )
 
         # Dropping only the bad revision would bring back older words the reader replaced.
-        self.assertEqual((), annotation_store.load(self.config))
+        self.assertEqual((), annotation_file.load(self.config))
 
     def test_seven_lines_on_disk_refuse_the_whole_entry(self) -> None:
         self.write_raw(
@@ -460,7 +467,7 @@ class ALineKeepsItsSourceTest(_StoreCase):
             }
         )
 
-        self.assertEqual((), annotation_store.load(self.config))
+        self.assertEqual((), annotation_file.load(self.config))
 
 
 class AnOlderStoreStillReadsTest(_StoreCase):
@@ -497,7 +504,7 @@ class AnOlderStoreStillReadsTest(_StoreCase):
         latest = self.entry()["revisions"][-1]
 
         self.assertEqual(({"text": "a CSV export", "source": "typed"},), latest["lines"])
-        self.assertEqual("a CSV export", annotation_store.published(self.entry())["line_1"])
+        self.assertEqual("a CSV export", annotation_view.published(self.entry())["line_1"])
 
     def test_an_old_empty_expected_output_reads_as_no_lines(self) -> None:
         self.write_raw(
@@ -531,9 +538,9 @@ class AnOlderStoreStillReadsTest(_StoreCase):
 
         annotation_store.annotate(self.config, self.state, "claude", "s-1", goal="G2", now=NOW + 1)
 
-        with open(annotation_store.store_path(self.config), encoding="utf-8") as handle:
+        with open(annotation_locks.store_path(self.config), encoding="utf-8") as handle:
             written = json.load(handle)
-        self.assertEqual(annotation_store.SCHEMA_VERSION, written["v"])
+        self.assertEqual(annotation_records.SCHEMA_VERSION, written["v"])
         for revision in written["entries"][0]["revisions"]:
             self.assertNotIn("output", revision)
             self.assertIn("lines", revision)
@@ -681,19 +688,19 @@ class TheStoreNeverOutgrowsItsReadLimitTest(_StoreCase):
     the next read always reads what the last write kept.
     """
 
-    def full_entry(self, index: int, char: str) -> annotation_store.Annotation:
+    def full_entry(self, index: int, char: str) -> annotation_records.Annotation:
         text = char * self.config.annotation_line_cap_chars
         criterion = {
             "result": reading_wording.RESULT_DEPARTURE,
             "cites": tuple(
-                f"{index:04d}".ljust(annotation_store.KEY_CAP_CHARS, "k") for _ in range(12)
+                f"{index:04d}".ljust(annotation_records.KEY_CAP_CHARS, "k") for _ in range(12)
             ),
             "detail": char * self.config.annotation_text_cap_chars,
             "clause": text,
             "why": "",
         }
         return cast(
-            "annotation_store.Annotation",
+            "annotation_records.Annotation",
             {
                 "harness": "claude",
                 "sid": f"s-{index:04d}",
@@ -741,9 +748,9 @@ class TheStoreNeverOutgrowsItsReadLimitTest(_StoreCase):
         criteria["goal"]["clause"] = "g" * 900
         criteria["line_1"]["clause"] = "l" * 900
 
-        self.assertTrue(annotation_store.save(self.config, [entry]))
+        self.assertTrue(annotation_file.save(self.config, [entry]))
 
-        (loaded,) = annotation_store.load(self.config)
+        (loaded,) = annotation_file.load(self.config)
         read = loaded["assessment"]["criteria"]
         self.assertEqual("g" * 900, read["goal"]["clause"])
         self.assertEqual(self.config.annotation_line_cap_chars, len(read["line_1"]["clause"]))
@@ -754,11 +761,11 @@ class TheStoreNeverOutgrowsItsReadLimitTest(_StoreCase):
     def test_every_count_bound_full_trims_oldest_and_reads_back_whole(self) -> None:
         entries = [self.full_entry(i, "a") for i in range(self.config.annotation_max_sessions)]
 
-        self.assertTrue(annotation_store.save(self.config, entries))
+        self.assertTrue(annotation_file.save(self.config, entries))
 
-        size = os.path.getsize(annotation_store.store_path(self.config))
+        size = os.path.getsize(annotation_locks.store_path(self.config))
         self.assertLessEqual(size, self.config.annotation_read_cap_bytes)
-        loaded = annotation_store.load(self.config)
+        loaded = annotation_file.load(self.config)
         self.assertGreater(len(loaded), 0)
         self.assertLess(len(loaded), self.config.annotation_max_sessions)
         self.assertNotIn("s-0000", {entry["sid"] for entry in loaded})
@@ -774,11 +781,11 @@ class TheStoreNeverOutgrowsItsReadLimitTest(_StoreCase):
             self.full_entry(i, "\U0001f600") for i in range(self.config.annotation_max_sessions)
         ]
 
-        self.assertTrue(annotation_store.save(self.config, entries))
+        self.assertTrue(annotation_file.save(self.config, entries))
 
-        size = os.path.getsize(annotation_store.store_path(self.config))
+        size = os.path.getsize(annotation_locks.store_path(self.config))
         self.assertLessEqual(size, self.config.annotation_read_cap_bytes)
-        loaded = annotation_store.load(self.config)
+        loaded = annotation_file.load(self.config)
         self.assertGreater(len(loaded), 0, "the store was discarded on read")
         self.assertLess(len(loaded), len(entries))
         newest = f"s-{self.config.annotation_max_sessions - 1:04d}"
@@ -787,16 +794,16 @@ class TheStoreNeverOutgrowsItsReadLimitTest(_StoreCase):
 
     def test_a_store_exactly_at_the_limit_is_kept_and_one_byte_less_drops_the_oldest(self) -> None:
         entries = [self.full_entry(i, "b") for i in range(3)]
-        annotation_store.save(self.config, entries)
-        exact = os.path.getsize(annotation_store.store_path(self.config))
+        annotation_file.save(self.config, entries)
+        exact = os.path.getsize(annotation_locks.store_path(self.config))
 
         at_limit = dataclasses.replace(self.config, annotation_read_cap_bytes=exact)
-        annotation_store.save(at_limit, entries)
-        self.assertEqual(3, len(annotation_store.load(at_limit)))
+        annotation_file.save(at_limit, entries)
+        self.assertEqual(3, len(annotation_file.load(at_limit)))
 
         under = dataclasses.replace(self.config, annotation_read_cap_bytes=exact - 1)
-        annotation_store.save(under, entries)
-        kept = annotation_store.load(under)
+        annotation_file.save(under, entries)
+        kept = annotation_file.load(under)
         self.assertEqual(["s-0001", "s-0002"], [entry["sid"] for entry in kept])
 
 
@@ -816,7 +823,7 @@ class TheEntryBeingWrittenIsNeverTheOneTrimmedTest(_StoreCase):
             )
 
     def tight(self) -> RuntimeConfig:
-        size = os.path.getsize(annotation_store.store_path(self.config))
+        size = os.path.getsize(annotation_locks.store_path(self.config))
         return dataclasses.replace(self.config, annotation_read_cap_bytes=size + 40)
 
     def assessment(self, char: str) -> reading_records.Assessment:
@@ -855,8 +862,8 @@ class TheEntryBeingWrittenIsNeverTheOneTrimmedTest(_StoreCase):
                     config, self.state, "claude", "s-0", through=NOW, now=NOW + 10
                 )
 
-                kept = [e["sid"] for e in annotation_store.load(config)]
-                self.assertEqual(annotation_store.OUTCOME_STORED, outcome)
+                kept = [e["sid"] for e in annotation_file.load(config)]
+                self.assertEqual(annotation_words.OUTCOME_STORED, outcome)
                 self.assertEqual(["s-0", "s-2"], sorted(kept))
 
     def test_a_withheld_reason_and_a_reading_on_the_oldest_entry_keep_it(self) -> None:
@@ -867,7 +874,7 @@ class TheEntryBeingWrittenIsNeverTheOneTrimmedTest(_StoreCase):
                     self.seed(3, char)
                     config = self.tight()
                     if kind == "withheld":
-                        outcome = annotation_store.record_withheld(
+                        outcome = annotation_readings.record_withheld(
                             config,
                             self.state,
                             "claude",
@@ -876,17 +883,17 @@ class TheEntryBeingWrittenIsNeverTheOneTrimmedTest(_StoreCase):
                             spent=True,
                         )
                     else:
-                        outcome = annotation_store.record_reading(
+                        outcome = annotation_readings.record_reading(
                             config, self.state, "claude", "s-0", assessment=self.assessment(char)
                         )
 
-                    kept = [e["sid"] for e in annotation_store.load(config)]
-                    self.assertEqual(annotation_store.OUTCOME_STORED, outcome)
+                    kept = [e["sid"] for e in annotation_file.load(config)]
+                    self.assertEqual(annotation_words.OUTCOME_STORED, outcome)
                     self.assertEqual(["s-0", "s-2"], sorted(kept))
 
     def test_an_entry_that_cannot_fit_alone_is_refused_and_nothing_is_written(self) -> None:
         self.seed(1, "a")
-        with open(annotation_store.store_path(self.config), "rb") as handle:
+        with open(annotation_locks.store_path(self.config), "rb") as handle:
             before = handle.read()
         # The stored entry still fits; the one being written cannot, even with it dropped.
         config = dataclasses.replace(self.config, annotation_read_cap_bytes=len(before) + 10)
@@ -895,8 +902,8 @@ class TheEntryBeingWrittenIsNeverTheOneTrimmedTest(_StoreCase):
             config, self.state, "claude", "s-9", goal="b" * 240, lines=["b" * 240] * 6, now=NOW + 50
         )
 
-        self.assertEqual(annotation_store.OUTCOME_UNWRITABLE, outcome)
-        with open(annotation_store.store_path(self.config), "rb") as handle:
+        self.assertEqual(annotation_words.OUTCOME_UNWRITABLE, outcome)
+        with open(annotation_locks.store_path(self.config), "rb") as handle:
             self.assertEqual(before, handle.read())
 
     def test_the_cache_is_what_the_file_holds_after_every_mutator(self) -> None:
@@ -911,7 +918,7 @@ class TheEntryBeingWrittenIsNeverTheOneTrimmedTest(_StoreCase):
             "settle": lambda config: annotation_store.settle(
                 config, self.state, "claude", "s-2", through=NOW, now=NOW + 99
             ),
-            "clear": lambda config: annotation_store.clear(
+            "clear": lambda config: annotation_discard.clear(
                 config, self.state, "claude", "s-2", now=NOW + 99
             ),
         }
@@ -919,7 +926,7 @@ class TheEntryBeingWrittenIsNeverTheOneTrimmedTest(_StoreCase):
             with self.subTest(mutator=name):
                 shutil.rmtree(self.root / "state", ignore_errors=True)
                 self.seed(3, "中")
-                entries = list(annotation_store.load(self.config))
+                entries = list(annotation_file.load(self.config))
                 # A cap the seeded store just fits, so any write that grows it trims.
                 config = self.tight()
                 self.state.annotations = cast("Any", tuple(entries))
@@ -927,7 +934,7 @@ class TheEntryBeingWrittenIsNeverTheOneTrimmedTest(_StoreCase):
                 act(config)
 
                 cached = [e["sid"] for e in (self.state.annotations or ())]
-                self.assertEqual([e["sid"] for e in annotation_store.load(config)], cached)
+                self.assertEqual([e["sid"] for e in annotation_file.load(config)], cached)
 
 
 class AStoreThatCannotBeReadIsNeverOverwrittenTest(_StoreCase):
@@ -935,11 +942,11 @@ class AStoreThatCannotBeReadIsNeverOverwrittenTest(_StoreCase):
 
     def seed(self) -> bytes:
         annotation_store.annotate(self.config, self.state, "claude", "s-1", goal="keep me", now=NOW)
-        with open(annotation_store.store_path(self.config), "rb") as handle:
+        with open(annotation_locks.store_path(self.config), "rb") as handle:
             return handle.read()
 
     def untrusted(self) -> dict[str, Callable[[], object]]:
-        path = annotation_store.store_path(self.config)
+        path = annotation_locks.store_path(self.config)
         return {
             "truncated": lambda: pathlib.Path(path).write_bytes(
                 pathlib.Path(path).read_bytes()[:-1]
@@ -958,8 +965,8 @@ class AStoreThatCannotBeReadIsNeverOverwrittenTest(_StoreCase):
             "settle": lambda: annotation_store.settle(
                 self.config, self.state, "claude", "s-1", through=NOW, now=NOW + 1
             ),
-            "clear": lambda: annotation_store.clear(self.config, self.state, "claude", "s-1"),
-            "withheld": lambda: annotation_store.record_withheld(
+            "clear": lambda: annotation_discard.clear(self.config, self.state, "claude", "s-1"),
+            "withheld": lambda: annotation_readings.record_withheld(
                 self.config,
                 self.state,
                 "claude",
@@ -974,23 +981,23 @@ class AStoreThatCannotBeReadIsNeverOverwrittenTest(_StoreCase):
                     shutil.rmtree(self.root / "state", ignore_errors=True)
                     self.seed()
                     damage()
-                    with open(annotation_store.store_path(self.config), "rb") as handle:
+                    with open(annotation_locks.store_path(self.config), "rb") as handle:
                         before = handle.read()
 
                     outcome = write()
 
-                    self.assertEqual(annotation_store.OUTCOME_UNTRUSTED, outcome)
-                    with open(annotation_store.store_path(self.config), "rb") as handle:
+                    self.assertEqual(annotation_words.OUTCOME_UNTRUSTED, outcome)
+                    with open(annotation_locks.store_path(self.config), "rb") as handle:
                         self.assertEqual(before, handle.read())
 
     def test_forget_leaves_an_untrusted_store_alone(self) -> None:
         self.seed()
         self.untrusted()["truncated"]()
-        with open(annotation_store.store_path(self.config), "rb") as handle:
+        with open(annotation_locks.store_path(self.config), "rb") as handle:
             before = handle.read()
 
-        self.assertEqual(annotation_store.FORGET_UNTRUSTED, annotation_store.forget(self.config))
-        with open(annotation_store.store_path(self.config), "rb") as handle:
+        self.assertEqual(annotation_words.FORGET_UNTRUSTED, annotation_discard.forget(self.config))
+        with open(annotation_locks.store_path(self.config), "rb") as handle:
             self.assertEqual(before, handle.read())
 
     def test_a_missing_store_is_simply_empty_and_takes_the_first_save(self) -> None:
@@ -998,7 +1005,7 @@ class AStoreThatCannotBeReadIsNeverOverwrittenTest(_StoreCase):
             self.config, self.state, "claude", "s-1", goal="first", now=NOW
         )
 
-        self.assertEqual(annotation_store.OUTCOME_STORED, outcome)
+        self.assertEqual(annotation_words.OUTCOME_STORED, outcome)
 
     def test_the_ruling_discloses_the_downgrade_over_a_large_store(self) -> None:
         text = (REPO / "docs" / "design-reading-a-session.md").read_text(encoding="utf-8")
@@ -1019,7 +1026,7 @@ class AStaleOrOlderPageCannotReplaceTheListTest(_StoreCase):
                     self.config, self.state, "claude", "s-1", output=output, now=NOW + 1
                 )
 
-                self.assertEqual(annotation_store.OUTCOME_REFUSED, outcome)
+                self.assertEqual(annotation_words.OUTCOME_REFUSED, outcome)
                 lines = self.entry()["revisions"][-1]["lines"]
                 self.assertEqual(SIX[:3], [line["text"] for line in lines])
 
@@ -1030,7 +1037,7 @@ class AStaleOrOlderPageCannotReplaceTheListTest(_StoreCase):
             self.config, self.state, "claude", "s-1", output="other", now=NOW + 1
         )
 
-        self.assertEqual(annotation_store.OUTCOME_REFUSED, outcome)
+        self.assertEqual(annotation_words.OUTCOME_REFUSED, outcome)
 
     def test_an_older_page_may_still_type_the_first_line_of_an_empty_list(self) -> None:
         annotation_store.annotate(self.config, self.state, "claude", "s-1", goal="G", now=NOW)
@@ -1039,7 +1046,7 @@ class AStaleOrOlderPageCannotReplaceTheListTest(_StoreCase):
             self.config, self.state, "claude", "s-1", output="a CSV", now=NOW + 1
         )
 
-        self.assertEqual(annotation_store.OUTCOME_STORED, outcome)
+        self.assertEqual(annotation_words.OUTCOME_STORED, outcome)
 
     def test_replacing_a_list_without_the_revision_it_was_drafted_on_is_refused(self) -> None:
         annotation_store.annotate(self.config, self.state, "claude", "s-1", lines=["a"], now=NOW)
@@ -1048,7 +1055,7 @@ class AStaleOrOlderPageCannotReplaceTheListTest(_StoreCase):
             self.config, self.state, "claude", "s-1", lines=["b"], now=NOW + 1
         )
 
-        self.assertEqual(annotation_store.OUTCOME_REFUSED, outcome)
+        self.assertEqual(annotation_words.OUTCOME_REFUSED, outcome)
         self.assertEqual(["a"], [line["text"] for line in self.entry()["revisions"][-1]["lines"]])
 
 
@@ -1067,7 +1074,7 @@ class AnEntryThisBuildCannotReadIsKeptTest(_StoreCase):
         self.write_raw({"v": 3, "entries": [dict(self.FUTURE)]})
 
     def on_disk(self) -> list[dict[str, Any]]:
-        with open(annotation_store.store_path(self.config), encoding="utf-8") as handle:
+        with open(annotation_locks.store_path(self.config), encoding="utf-8") as handle:
             return list(json.load(handle)["entries"])
 
     def test_a_save_to_another_session_keeps_it_verbatim(self) -> None:
@@ -1077,17 +1084,15 @@ class AnEntryThisBuildCannotReadIsKeptTest(_StoreCase):
 
         self.assertIn(self.FUTURE, self.on_disk())
         self.assertIsNone(
-            annotation_store.find(
-                annotation_store.load(self.config), "claude", "from-a-later-build"
-            )
+            annotation_file.find(annotation_file.load(self.config), "claude", "from-a-later-build")
         )
 
     def test_forget_keeps_it_verbatim(self) -> None:
         self.seed()
         annotation_store.annotate(self.config, self.state, "claude", "s-1", goal="mine", now=NOW)
-        annotation_store.clear(self.config, self.state, "claude", "s-1", now=NOW + 1)
+        annotation_discard.clear(self.config, self.state, "claude", "s-1", now=NOW + 1)
 
-        self.assertEqual(annotation_store.FORGET_SWEPT, annotation_store.forget(self.config))
+        self.assertEqual(annotation_words.FORGET_SWEPT, annotation_discard.forget(self.config))
         self.assertIn(self.FUTURE, self.on_disk())
 
 
@@ -1110,7 +1115,7 @@ class ASessionHeldRawIsNeverWrittenOverTest(_StoreCase):
 
     def seed(self) -> bytes:
         self.write_raw({"v": 3, "entries": [dict(self.RAW)]})
-        with open(annotation_store.store_path(self.config), "rb") as handle:
+        with open(annotation_locks.store_path(self.config), "rb") as handle:
             return handle.read()
 
     def test_a_save_adopt_or_clear_on_that_session_is_refused_and_writes_nothing(self) -> None:
@@ -1136,7 +1141,7 @@ class ASessionHeldRawIsNeverWrittenOverTest(_StoreCase):
                 expected_at=NOW - 10,
                 now=NOW,
             ),
-            "clear": lambda: annotation_store.clear(self.config, self.state, "claude", "future"),
+            "clear": lambda: annotation_discard.clear(self.config, self.state, "claude", "future"),
         }
         for name, write in writes.items():
             with self.subTest(write=name):
@@ -1144,8 +1149,8 @@ class ASessionHeldRawIsNeverWrittenOverTest(_StoreCase):
 
                 outcome = write()
 
-                self.assertEqual(annotation_store.OUTCOME_UNREADABLE, outcome)
-                with open(annotation_store.store_path(self.config), "rb") as handle:
+                self.assertEqual(annotation_words.OUTCOME_UNREADABLE, outcome)
+                with open(annotation_locks.store_path(self.config), "rb") as handle:
                     self.assertEqual(before, handle.read())
 
 
@@ -1154,11 +1159,11 @@ class TheStoreNamesTheSessionsItHoldsRawTest(ASessionHeldRawIsNeverWrittenOverTe
 
     def test_a_refresh_keeps_the_held_key_and_a_clean_store_keeps_none(self) -> None:
         self.seed()
-        annotation_store.refresh(self.config, self.state)
+        annotation_file.refresh(self.config, self.state)
         self.assertEqual(frozenset({("claude", "future")}), self.state.annotations_held)
 
         self.write_raw({"v": 3, "entries": []})
-        annotation_store.refresh(self.config, self.state)
+        annotation_file.refresh(self.config, self.state)
         self.assertEqual(frozenset(), self.state.annotations_held)
 
 
@@ -1166,7 +1171,7 @@ class AWriteKeepsTheHeldKeysCurrentTest(ASessionHeldRawIsNeverWrittenOverTest):
     """A save reads the file whole under its lock, so it keeps the held keys that read saw."""
 
     def test_a_save_after_another_dashboard_wrote_a_held_entry_publishes_it_as_held(self) -> None:
-        annotation_store.refresh(self.config, self.state)
+        annotation_file.refresh(self.config, self.state)
         self.assertEqual(frozenset(), self.state.annotations_held)
         self.seed()  # a newer build's dashboard writes a held entry between this one's reads
 
@@ -1180,20 +1185,20 @@ class AnUnreadableStoreNamesTheFileAndTheStepTest(_StoreCase):
 
     def damage(self) -> None:
         annotation_store.annotate(self.config, self.state, "claude", "s-1", goal="keep me", now=NOW)
-        path = pathlib.Path(annotation_store.store_path(self.config))
+        path = pathlib.Path(annotation_locks.store_path(self.config))
         path.write_bytes(path.read_bytes()[:-1])
 
     def test_the_discard_sentence_names_the_file_and_the_step(self) -> None:
-        said = annotation_store.DISCARD_UNTRUSTED
+        said = annotation_words.DISCARD_UNTRUSTED
         self.assertIn("compass-annotations.json", said)
         self.assertIn("Move or repair that file", said)
 
     def test_the_board_says_the_store_could_not_be_read_rather_than_nothing_typed(self) -> None:
         self.damage()
 
-        annotation_store.refresh(self.config, self.state)
+        annotation_file.refresh(self.config, self.state)
 
-        said = annotation_store.store_notice(self.state)
+        said = annotation_file.store_notice(self.state)
         self.assertIn("could not read compass-annotations.json", said)
         self.assertIn("Move or repair that file", said)
 
@@ -1205,19 +1210,19 @@ class AnUnreadableStoreNamesTheFileAndTheStepTest(_StoreCase):
 
         payload = application.collect(show_all=False)
 
-        self.assertEqual(annotation_store.STORE_UNREADABLE, payload["annotate_unreadable"])
+        self.assertEqual(annotation_words.STORE_UNREADABLE, payload["annotate_unreadable"])
 
     def test_a_readable_store_publishes_no_notice(self) -> None:
         annotation_store.annotate(self.config, self.state, "claude", "s-1", goal="G", now=NOW)
 
-        annotation_store.refresh(self.config, self.state)
+        annotation_file.refresh(self.config, self.state)
 
-        self.assertEqual("", annotation_store.store_notice(self.state))
+        self.assertEqual("", annotation_file.store_notice(self.state))
 
     def test_forget_says_the_store_could_not_be_read(self) -> None:
         self.damage()
 
-        self.assertEqual(annotation_store.FORGET_UNTRUSTED, annotation_store.forget(self.config))
+        self.assertEqual(annotation_words.FORGET_UNTRUSTED, annotation_discard.forget(self.config))
         source = (REPO / "compass" / "skills" / "compass" / "compass_runtime" / "cli.py").read_text(
             encoding="utf-8"
         )
@@ -1287,7 +1292,7 @@ class AnEntryLineKeepsItsOwnEntryTest(_StoreCase):
                     expected_revision=1,
                     now=NOW + 1,
                 )
-                self.assertEqual(annotation_store.OUTCOME_REFUSED, outcome)
+                self.assertEqual(annotation_words.OUTCOME_REFUSED, outcome)
 
 
 class AnEntryLineKeepsItsSourceOnceTest(_StoreCase):
@@ -1333,7 +1338,7 @@ class TheStoresOwnEdgeRulesTest(_StoreCase):
 
     def test_the_file_version_is_two(self) -> None:
         annotation_store.annotate(self.config, self.state, "claude", "s-1", goal="G", now=NOW)
-        with open(annotation_store.store_path(self.config), encoding="utf-8") as handle:
+        with open(annotation_locks.store_path(self.config), encoding="utf-8") as handle:
             self.assertEqual(2, json.load(handle)["v"])
 
     def test_a_goal_beside_a_list_the_store_refuses_is_not_saved_either(self) -> None:
@@ -1341,8 +1346,8 @@ class TheStoresOwnEdgeRulesTest(_StoreCase):
             self.config, self.state, "claude", "s-1", goal="G", lines=["y" * 801], now=NOW
         )
 
-        self.assertEqual(annotation_store.OUTCOME_REFUSED, outcome)
-        self.assertEqual((), annotation_store.load(self.config))
+        self.assertEqual(annotation_words.OUTCOME_REFUSED, outcome)
+        self.assertEqual((), annotation_file.load(self.config))
 
     def test_a_boolean_revision_is_refused_by_the_store_itself(self) -> None:
         # `True == 1`, so over revision 1 only the type check tells it apart.
@@ -1358,7 +1363,7 @@ class TheStoresOwnEdgeRulesTest(_StoreCase):
             now=NOW + 1,
         )
 
-        self.assertEqual(annotation_store.OUTCOME_REFUSED, outcome)
+        self.assertEqual(annotation_words.OUTCOME_REFUSED, outcome)
 
     def test_an_entry_line_with_no_entry_named_refuses_the_whole_entry(self) -> None:
         self.write_raw(
@@ -1381,7 +1386,7 @@ class TheStoresOwnEdgeRulesTest(_StoreCase):
             }
         )
 
-        self.assertEqual((), annotation_store.load(self.config))
+        self.assertEqual((), annotation_file.load(self.config))
 
 
 # --------------------------------------------------------------------------------- producer
@@ -1829,7 +1834,7 @@ class TheUnaskedLaneSeesNoLinesTest(unittest.TestCase):
             spawn=lambda work: work(),
         )
 
-    def consider(self, entry: annotation_store.Annotation) -> None:
+    def consider(self, entry: annotation_records.Annotation) -> None:
         lane = self.lane()
         for state in ("idle", "working"):
             lane.consider(
@@ -1841,7 +1846,7 @@ class TheUnaskedLaneSeesNoLinesTest(unittest.TestCase):
 
     def test_the_lane_prompt_holds_no_line_and_no_answer_is_kept_for_one(self) -> None:
         entry = cast(
-            "annotation_store.Annotation",
+            "annotation_records.Annotation",
             {
                 "harness": "claude",
                 "sid": "s-1",
@@ -1869,7 +1874,7 @@ class TheUnaskedLaneSeesNoLinesTest(unittest.TestCase):
 
     def test_a_session_with_lines_and_no_goal_is_not_read_by_the_lane(self) -> None:
         entry = cast(
-            "annotation_store.Annotation",
+            "annotation_records.Annotation",
             {
                 "harness": "claude",
                 "sid": "s-1",
@@ -2047,7 +2052,7 @@ class TheAnnotateRouteTakesAListTest(unittest.TestCase):
         self.assertEqual(200, status)
         self.assertEqual("stored", json.loads(body)["outcome"])
         self.assertIsNone(json.loads(body)["reason"])
-        entry = annotation_store.find(annotation_store.load(self.config), "claude", "s-1")
+        entry = annotation_file.find(annotation_file.load(self.config), "claude", "s-1")
         assert entry is not None
         self.assertEqual(SIX[:2], [line["text"] for line in entry["revisions"][-1]["lines"]])
 
@@ -2069,7 +2074,7 @@ class TheAnnotateRouteTakesAListTest(unittest.TestCase):
                     port, json.dumps({"harness": "claude", "sid": "s-1", "lines": lines}).encode()
                 )
                 self.assertEqual(400, status)
-        self.assertEqual((), annotation_store.load(self.config))
+        self.assertEqual((), annotation_file.load(self.config))
 
     def test_a_seventh_line_answers_refused_and_mints_nothing(self) -> None:
         with self.serving() as port:
@@ -2086,7 +2091,7 @@ class TheAnnotateRouteTakesAListTest(unittest.TestCase):
         self.assertEqual(
             {"code": "too_many_lines", "count": 7, "max": 6}, json.loads(body)["reason"]
         )
-        self.assertEqual((), annotation_store.load(self.config))
+        self.assertEqual((), annotation_file.load(self.config))
 
     def test_a_non_integer_expected_revision_is_refused_with_400(self) -> None:
         with self.serving() as port:
@@ -2178,8 +2183,8 @@ class AnnotateRefusalReasonsTest(unittest.TestCase):
         self.assertEqual("refused", answer["outcome"])
         self.assertIs(False, answer["persisted"])
         self.assertEqual({"code": "too_many_lines", "count": 7, "max": 6}, answer["reason"])
-        self.assertEqual((), annotation_store.load(self.config))
-        self.assertEqual((), annotation_store.active(self.config, self.state))
+        self.assertEqual((), annotation_file.load(self.config))
+        self.assertEqual((), annotation_file.active(self.config, self.state))
         for lines, reason in (
             (["x"] * 7, {"code": "too_many_lines", "count": 7, "max": 6}),
             (["x" * 801], {"code": "line_too_long", "line": 1, "length": 801, "cap": 800}),
@@ -2211,8 +2216,8 @@ class AnnotateRefusalReasonsTest(unittest.TestCase):
             {"code": "line_too_long", "line": 3, "length": 846, "cap": 800}, answer["reason"]
         )
         self.assertIsNone(answer["saved_revision"])
-        self.assertEqual((), annotation_store.load(self.config))
-        self.assertEqual((), annotation_store.active(self.config, self.state))
+        self.assertEqual((), annotation_file.load(self.config))
+        self.assertEqual((), annotation_file.active(self.config, self.state))
 
     def test_an_overlong_redacted_line_reports_its_original_submitted_length(self) -> None:
         line = "sk-" + "C" * 48 + " " + "x" * 810
@@ -2226,8 +2231,8 @@ class AnnotateRefusalReasonsTest(unittest.TestCase):
         self.assertEqual(
             {"code": "line_too_long", "line": 1, "length": 862, "cap": 800}, answer["reason"]
         )
-        self.assertEqual((), annotation_store.load(self.config))
-        self.assertEqual((), annotation_store.active(self.config, self.state))
+        self.assertEqual((), annotation_file.load(self.config))
+        self.assertEqual((), annotation_file.active(self.config, self.state))
 
     def test_redaction_that_exceeds_the_cap_reports_the_sanitized_length(self) -> None:
         for suffix_length, sanitized_length in ((773, 802), (774, 803)):
@@ -2257,8 +2262,8 @@ class AnnotateRefusalReasonsTest(unittest.TestCase):
                     },
                     answer["reason"],
                 )
-                self.assertEqual((), annotation_store.load(self.config))
-                self.assertEqual((), annotation_store.active(self.config, self.state))
+                self.assertEqual((), annotation_file.load(self.config))
+                self.assertEqual((), annotation_file.active(self.config, self.state))
 
     def test_a_seventh_line_with_a_goal_preserves_stored_and_cached_words(self) -> None:
         self.post(
@@ -2272,9 +2277,9 @@ class AnnotateRefusalReasonsTest(unittest.TestCase):
                 }
             ).encode()
         )
-        path = Path(annotation_store.store_path(self.config))
+        path = Path(annotation_locks.store_path(self.config))
         stored_before = path.read_bytes()
-        cached_before = json.dumps(annotation_store.active(self.config, self.state), sort_keys=True)
+        cached_before = json.dumps(annotation_file.active(self.config, self.state), sort_keys=True)
 
         status, body = self.post(
             json.dumps(
@@ -2298,7 +2303,7 @@ class AnnotateRefusalReasonsTest(unittest.TestCase):
         self.assertEqual(stored_before, path.read_bytes())
         self.assertEqual(
             cached_before,
-            json.dumps(annotation_store.active(self.config, self.state), sort_keys=True),
+            json.dumps(annotation_file.active(self.config, self.state), sort_keys=True),
         )
 
     def test_a_240_character_line_with_a_claude_board_sid_is_stored(self) -> None:
@@ -2319,7 +2324,7 @@ class AnnotateRefusalReasonsTest(unittest.TestCase):
         self.assertEqual("stored", answer["outcome"])
         self.assertIs(True, answer["persisted"])
         self.assertIsNone(answer["reason"])
-        entry = annotation_store.find(annotation_store.load(self.config), "claude", "abcd1234")
+        entry = annotation_file.find(annotation_file.load(self.config), "claude", "abcd1234")
         assert entry is not None
         self.assertEqual(line, entry["revisions"][-1]["lines"][0]["text"])
 
@@ -2340,11 +2345,11 @@ class AnnotateRefusalReasonsTest(unittest.TestCase):
         self.assertEqual("refused", answer["outcome"])
         self.assertIs(False, answer["persisted"])
         self.assertEqual(
-            {"code": "unmatchable_session", "message": annotation_store.CLAUDE_SHORT_ID},
+            {"code": "unmatchable_session", "message": annotation_words.CLAUDE_SHORT_ID},
             answer["reason"],
         )
-        self.assertEqual((), annotation_store.load(self.config))
-        self.assertEqual((), annotation_store.active(self.config, self.state))
+        self.assertEqual((), annotation_file.load(self.config))
+        self.assertEqual((), annotation_file.active(self.config, self.state))
 
     def test_a_full_claude_uuid_with_a_padded_harness_is_still_refused(self) -> None:
         for harness in ("claude ", "\tclaude\t"):
@@ -2364,11 +2369,11 @@ class AnnotateRefusalReasonsTest(unittest.TestCase):
                 self.assertEqual("refused", answer["outcome"])
                 self.assertIs(False, answer["persisted"])
                 self.assertEqual(
-                    {"code": "unmatchable_session", "message": annotation_store.CLAUDE_SHORT_ID},
+                    {"code": "unmatchable_session", "message": annotation_words.CLAUDE_SHORT_ID},
                     answer["reason"],
                 )
-                self.assertEqual((), annotation_store.load(self.config))
-                self.assertEqual((), annotation_store.active(self.config, self.state))
+                self.assertEqual((), annotation_file.load(self.config))
+                self.assertEqual((), annotation_file.active(self.config, self.state))
 
     def test_each_word_save_under_a_full_claude_uuid_is_unmatchable(self) -> None:
         saves: dict[str, dict[str, Any]] = {
@@ -2402,12 +2407,12 @@ class AnnotateRefusalReasonsTest(unittest.TestCase):
                 self.assertEqual("refused", answer["outcome"])
                 self.assertIs(False, answer["persisted"])
                 self.assertEqual(
-                    {"code": "unmatchable_session", "message": annotation_store.CLAUDE_SHORT_ID},
+                    {"code": "unmatchable_session", "message": annotation_words.CLAUDE_SHORT_ID},
                     answer["reason"],
                 )
                 self.assertIsNone(answer["saved_revision"])
-                self.assertEqual((), annotation_store.load(self.config))
-                self.assertEqual((), annotation_store.active(self.config, self.state))
+                self.assertEqual((), annotation_file.load(self.config))
+                self.assertEqual((), annotation_file.active(self.config, self.state))
 
     def test_a_reader_cannot_save_under_a_padded_claude_id_even_with_the_full_id(self) -> None:
         status, body = self.post(
@@ -2429,12 +2434,12 @@ class AnnotateRefusalReasonsTest(unittest.TestCase):
         self.assertIn("Keep a copy", answer["reason"]["message"])
         self.assertIsNone(answer["revision"])
         self.assertIsNone(answer["saved_revision"])
-        self.assertFalse(Path(annotation_store.store_path(self.config)).exists())
+        self.assertFalse(Path(annotation_locks.store_path(self.config)).exists())
 
     def test_clear_discards_words_stored_under_a_legacy_full_claude_uuid(self) -> None:
         sid = "abcd1234-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
         self.assertEqual(
-            annotation_store.OUTCOME_STORED,
+            annotation_words.OUTCOME_STORED,
             annotation_store.annotate(
                 self.config, self.state, "claude", sid, goal="Legacy goal", lines=SIX, now=NOW
             ),
@@ -2453,20 +2458,20 @@ class AnnotateRefusalReasonsTest(unittest.TestCase):
         self.assertIsNotNone(answer["discarded"])
         self.assertEqual(1, answer["removed"])
         for entries in (
-            annotation_store.load(self.config),
-            annotation_store.active(self.config, self.state),
+            annotation_file.load(self.config),
+            annotation_file.active(self.config, self.state),
         ):
-            entry = annotation_store.find(entries, "claude", sid)
+            entry = annotation_file.find(entries, "claude", sid)
             assert entry is not None
             self.assertEqual((), entry["revisions"])
-            self.assertTrue(annotation_store.is_discarded(entry))
+            self.assertTrue(annotation_records.is_discarded(entry))
 
     def test_settling_a_legacy_full_claude_uuid_keeps_its_words(self) -> None:
         sid = "abcd1234-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
         annotation_store.annotate(
             self.config, self.state, "claude", sid, goal="Legacy goal", lines=SIX, now=NOW
         )
-        before = annotation_store.find(annotation_store.load(self.config), "claude", sid)
+        before = annotation_file.find(annotation_file.load(self.config), "claude", sid)
         assert before is not None
 
         status, body = self.post(
@@ -2485,7 +2490,7 @@ class AnnotateRefusalReasonsTest(unittest.TestCase):
         answer = json.loads(body)
         self.assertEqual("stored", answer["outcome"])
         self.assertIsNone(answer["reason"])
-        after = annotation_store.find(annotation_store.load(self.config), "claude", sid)
+        after = annotation_file.find(annotation_file.load(self.config), "claude", sid)
         assert after is not None
         self.assertEqual(before["revisions"], after["revisions"])
         self.assertEqual(NOW, after["settled"]["through"])
@@ -2501,9 +2506,7 @@ class AnnotateRefusalReasonsTest(unittest.TestCase):
         self.assertEqual("stored", answer["outcome"])
         self.assertIs(True, answer["persisted"])
         self.assertIsNone(answer["reason"])
-        self.assertIsNotNone(
-            annotation_store.find(annotation_store.load(self.config), "codex", sid)
-        )
+        self.assertIsNotNone(annotation_file.find(annotation_file.load(self.config), "codex", sid))
 
     def test_legacy_output_uses_the_same_line_refusal(self) -> None:
         status, body = self.post(
@@ -2516,7 +2519,7 @@ class AnnotateRefusalReasonsTest(unittest.TestCase):
         self.assertEqual(
             {"code": "line_too_long", "line": 1, "length": 801, "cap": 800}, answer["reason"]
         )
-        self.assertEqual((), annotation_store.load(self.config))
+        self.assertEqual((), annotation_file.load(self.config))
 
     def test_an_unchanged_save_answers_reason_null(self) -> None:
         posted = json.dumps(
@@ -2556,9 +2559,9 @@ class TheUnaskedSentenceSaysWhatTheLaneReadTest(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.config = _config(Path(self.temp.name), unasked_enabled=True)
 
-    def entry(self, goal: str) -> annotation_store.Annotation:
+    def entry(self, goal: str) -> annotation_records.Annotation:
         return cast(
-            "annotation_store.Annotation",
+            "annotation_records.Annotation",
             {
                 "harness": "claude",
                 "sid": "s-1",

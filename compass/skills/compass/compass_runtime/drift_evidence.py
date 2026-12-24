@@ -490,7 +490,7 @@ def baseline_at(
     session: dict[str, Json] | None,
     draft: dict[str, Json] | None,
 ) -> float | None:
-    """`baselineAt`: where "later" starts, the same floor `annotations.direction_floor` uses."""
+    """`baselineAt`: where "later" starts, `annotation_prompts.direction_floor`'s own floor."""
     if annotation is not None and _get(annotation, "goal_source") in records.PROMPT_SOURCES:
         return _number(annotation.get("goal_source_at"))
     if _strip(_text(_get(annotation, "goal"))):

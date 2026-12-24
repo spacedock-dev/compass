@@ -500,7 +500,7 @@ class RouteSidecarGuards(unittest.TestCase):
     ) -> None:
         from types import SimpleNamespace  # noqa: PLC0415 - owned test-only application
 
-        _annotations, model_runners, reading, policy, _route = self.route._runtime()
+        _annotation_file, model_runners, reading, policy, _route = self.route._runtime()
         from compass_runtime import (  # noqa: PLC0415 - real runtime seams
             cli,
             guarded_model,
@@ -611,7 +611,7 @@ class RouteSidecarGuards(unittest.TestCase):
     def test_native_exception_stays_charged_and_unarmed_guard_never_sends(self) -> None:
         from types import SimpleNamespace  # noqa: PLC0415 - owned test-only application
 
-        _annotations, model_runners, reading, _policy, _route = self.route._runtime()
+        _annotation_file, model_runners, reading, _policy, _route = self.route._runtime()
         from compass_runtime import cli  # noqa: PLC0415 - real runtime seams
         from compass_runtime import (  # noqa: PLC0415 - actual runtime configuration
             config as runtime_config,
@@ -665,7 +665,11 @@ class RouteSidecarGuards(unittest.TestCase):
     def test_actual_app_binding_reads_native_source_saved_intent_and_real_consent(self) -> None:
         from types import SimpleNamespace  # noqa: PLC0415 - test-only collected row owner
 
-        annotations, _runners, _reading, policy, _route = self.route._runtime()
+        _annotation_file, _runners, _reading, policy, _route = self.route._runtime()
+        from compass_runtime import (  # noqa: PLC0415 - the real store
+            annotation_words,
+            annotations,
+        )
         from compass_runtime import config as runtime_config  # noqa: PLC0415 - real configuration
         from compass_runtime import state as runtime_state  # noqa: PLC0415 - real state and stores
 
@@ -688,7 +692,7 @@ class RouteSidecarGuards(unittest.TestCase):
         outcome = annotations.annotate(
             config, state, "claude", full, goal="Continue the requested work.", lines=[], now=80.0
         )
-        self.assertEqual(annotations.OUTCOME_STORED, outcome)
+        self.assertEqual(annotation_words.OUTCOME_STORED, outcome)
         row = {
             "harness": "claude",
             "sid": self.context["selected"]["sid"],

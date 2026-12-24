@@ -17,6 +17,13 @@ from unittest import mock
 
 from compass_runtime import (
     aggregate,
+    annotation_discard,
+    annotation_file,
+    annotation_prompts,
+    annotation_readings,
+    annotation_records,
+    annotation_view,
+    annotation_words,
     drift_view,
     model_runners,
     reading,
@@ -283,7 +290,7 @@ class LongCoordinatorTest(unittest.TestCase):
         self.assertEqual(action != "clear", result.acknowledged)
         if action != "clear":
             self.assertIsNone(markers.load(self.config, job.id))
-            self.assertEqual(1, annotation_store.published(self.entry())["reading_count"])
+            self.assertEqual(1, annotation_view.published(self.entry())["reading_count"])
         else:
             self.assertIsNotNone(markers.load(self.config, job.id))
 
@@ -303,8 +310,8 @@ class LongCoordinatorTest(unittest.TestCase):
         assert result.started is not None
         return result.started
 
-    def entry(self) -> annotation_store.Annotation:
-        value = annotation_store.find(annotation_store.load(self.config), "claude", "abc123ab")
+    def entry(self) -> annotation_records.Annotation:
+        value = annotation_file.find(annotation_file.load(self.config), "claude", "abc123ab")
         assert value is not None
         return value
 
@@ -327,7 +334,7 @@ class LongCoordinatorTest(unittest.TestCase):
         self.assertEqual(reading_wording.WITHHELD["long-incomplete"], entry["withheld"])
         self.assertEqual("exact", self.diagnostic()["accounting"]["state"])
         self.assertEqual(0, self.diagnostic()["accounting"]["totals"]["calls"])
-        self.assertEqual(0, annotation_store.published(entry)["reading_count"])
+        self.assertEqual(0, annotation_view.published(entry)["reading_count"])
         self.assertGreater(self.diagnostic()["source"]["usage"]["io_bytes"], 0)
 
     def test_post_registration_rejection_is_finalized_before_admission_releases_its_job(
@@ -550,7 +557,7 @@ class LongCoordinatorTest(unittest.TestCase):
         original = reading_source_collect.collect
 
         def collect(*args: Any, **kwargs: Any) -> reading_source_collect.Collection:
-            annotation_store.clear(self.config, self.state, "claude", "abc123ab")
+            annotation_discard.clear(self.config, self.state, "claude", "abc123ab")
             self.fixture.clock[0] += 1
             self.assertTrue(kwargs["cancelled"]())
             return original(*args, **kwargs)
@@ -609,7 +616,7 @@ class ActualLongCoordinatorTest(unittest.TestCase):
             reading_wording.RESULT_DEPARTURE, assessment["criteria"]["line_1"]["result"]
         )
 
-    def copied_case(self, copies: int, expected_open: int) -> annotation_store.Annotation:
+    def copied_case(self, copies: int, expected_open: int) -> annotation_records.Annotation:
         # History keeps only the latest direction time. Count all open directions
         # on the page using the exact facts handed to history.
         with mock.patch.object(
@@ -617,7 +624,7 @@ class ActualLongCoordinatorTest(unittest.TestCase):
         ) as capture:
             saved = self.actual_case(history=True, copies=copies)
         row = dict(self.fixture.row)
-        row.update({f"annotation_{k}": v for k, v in annotation_store.published(saved).items()})
+        row.update({f"annotation_{k}": v for k, v in annotation_view.published(saved).items()})
         context = {"semantic": {"facts": list(capture.call_args.args[1])}}
         view = drift_view.derive(row, {"annotate": True}, context)
         self.assertEqual(expected_open, view["unsettled_count"])
@@ -632,7 +639,7 @@ class ActualLongCoordinatorTest(unittest.TestCase):
             fixture.row,
             mark=semantic_history.mark_for(fixture.config, fixture.env.state, key),
             transcript_bytes=os.stat(fixture.source.path).st_size,
-            floor=annotation_store.direction_floor(saved, fixture.row),
+            floor=annotation_prompts.direction_floor(saved, fixture.row),
         )
         record = saved["reading_evidence"]
         assert record is not None
@@ -752,7 +759,7 @@ class ActualLongCoordinatorTest(unittest.TestCase):
         self.assertEqual("Changed", saved["revisions"][-1]["goal"])
         for key in ("withheld", "long_diagnostic", "assessment"):
             self.assertNotIn(key, saved)
-        self.assertEqual(0, annotation_store.published(saved)["reading_count"])
+        self.assertEqual(0, annotation_view.published(saved)["reading_count"])
 
     def test_a_real_clear_after_a_charged_pass_stores_nothing_against_the_discarded_entry(
         self,
@@ -825,7 +832,7 @@ class ActualLongCoordinatorTest(unittest.TestCase):
         self,
     ) -> None:
         with mock.patch.object(
-            annotation_store, "record_reading", return_value=annotation_store.OUTCOME_REFUSED
+            annotation_readings, "record_reading", return_value=annotation_words.OUTCOME_REFUSED
         ):
             saved = self.actual_case(advancing=True)
         self.assertNotIn("assessment", saved)
@@ -864,17 +871,17 @@ class ActualLongCoordinatorTest(unittest.TestCase):
         self.assertNotIn("withheld", saved)
 
     def test_failed_fallback_store_keeps_marker_and_does_not_ack_or_count(self) -> None:
-        original = annotation_store.record_withheld
+        original = annotation_readings.record_withheld
 
         def unwritable(*args: Any, **kwargs: Any) -> str:
-            with mock.patch.object(annotation_store, "save", return_value=False):
+            with mock.patch.object(annotation_file, "save", return_value=False):
                 return original(*args, **kwargs)
 
         with (
             mock.patch.object(
-                annotation_store, "record_reading", return_value=annotation_store.OUTCOME_REFUSED
+                annotation_readings, "record_reading", return_value=annotation_words.OUTCOME_REFUSED
             ),
-            mock.patch.object(annotation_store, "record_withheld", side_effect=unwritable),
+            mock.patch.object(annotation_readings, "record_withheld", side_effect=unwritable),
         ):
             self.actual_case(advancing=True, retained="unpublished")
 
@@ -924,7 +931,7 @@ class ActualLongCoordinatorTest(unittest.TestCase):
         settled: bool = False,
         keep_after_snapshot: bool = False,
         final_reply: str = "",
-    ) -> annotation_store.Annotation:
+    ) -> annotation_records.Annotation:
         fixture = worker_tests.GuardedNativeWorkerTest()
         fixture.setUp()
         self.addCleanup(fixture.doCleanups)
@@ -976,7 +983,7 @@ class ActualLongCoordinatorTest(unittest.TestCase):
             )
         if settled:
             fixture.row = annotation_store.with_settlement(
-                fixture.row, annotation_store.load(fixture.config)[0]
+                fixture.row, annotation_file.load(fixture.config)[0]
             )
         if history:
             # A published row names its project, and the Session page a reader pressed from has
@@ -991,8 +998,8 @@ class ActualLongCoordinatorTest(unittest.TestCase):
                 now=fixture.now,
             )
         self.fixture = fixture
-        entry = annotation_store.find(
-            annotation_store.load(fixture.config), "claude", fixture.row["sid"]
+        entry = annotation_file.find(
+            annotation_file.load(fixture.config), "claude", fixture.row["sid"]
         )
         assert entry is not None
         started = admission.Started(
@@ -1047,7 +1054,7 @@ class ActualLongCoordinatorTest(unittest.TestCase):
                             now=fixture.now,
                         )
                     else:
-                        annotation_store.clear(fixture.config, fixture.env.state, "claude", sid)
+                        annotation_discard.clear(fixture.config, fixture.env.state, "claude", sid)
                     job = started.context.active.job
                     stopped, _ = reading_slot.stop_long_job(
                         fixture.config, f"claude:{sid}", job, reason="intent-changed"
@@ -1169,8 +1176,8 @@ class ActualLongCoordinatorTest(unittest.TestCase):
             return entry
         if context_changes_at:
             # No pass ran, so no reading is counted and assert_saved's one-reading rule is moot.
-            refused = annotation_store.find(
-                annotation_store.load(fixture.config), "claude", fixture.row["sid"]
+            refused = annotation_file.find(
+                annotation_file.load(fixture.config), "claude", fixture.row["sid"]
             )
             assert refused is not None
             return refused
@@ -1183,9 +1190,9 @@ class ActualLongCoordinatorTest(unittest.TestCase):
         started: admission.Started,
         count: int,
         retained: str,
-    ) -> annotation_store.Annotation:
-        saved = annotation_store.find(
-            annotation_store.load(fixture.config), "claude", fixture.row["sid"]
+    ) -> annotation_records.Annotation:
+        saved = annotation_file.find(
+            annotation_file.load(fixture.config), "claude", fixture.row["sid"]
         )
         assert saved is not None
         self.assertIsNone(reading_slot.job(fixture.config, f"claude:{fixture.row['sid']}"))
@@ -1195,7 +1202,7 @@ class ActualLongCoordinatorTest(unittest.TestCase):
             self.assertNotIn("readings", saved)
             self.assertNotIn("long_diagnostic", saved)
             return saved
-        self.assertEqual(1, annotation_store.published(saved)["reading_count"])
+        self.assertEqual(1, annotation_view.published(saved)["reading_count"])
         diagnostic = saved["long_diagnostic"]
         assert diagnostic is not None
         self.assertEqual(count, diagnostic["accounting"]["totals"]["calls"])
@@ -1230,9 +1237,7 @@ class ActualLongCoordinatorTest(unittest.TestCase):
         self.assertEqual(count, measured.exact.calls)
         self.assertNotIn(
             "long_diagnostic",
-            annotation_store.find(
-                annotation_store.load(fixture.config), "claude", fixture.row["sid"]
-            )
+            annotation_file.find(annotation_file.load(fixture.config), "claude", fixture.row["sid"])
             or {},
         )
 

@@ -9,8 +9,9 @@ from typing import Any
 from urllib.parse import ParseResult, parse_qs
 
 import compass_runtime.plan.publish as plan_publish
-from compass_runtime import annotations as annotation_store
 from compass_runtime import (
+    annotation_file,
+    annotation_prompts,
     board_explanations,
     claude_checks,
     codex_holds,
@@ -390,7 +391,7 @@ class BoardRoutes(http_server.RouteBase):
         collect = application.collect_json
         if harness == "codex":
             scan = codex.RolloutScan()
-            annotation_store.refresh(application.config, application.state, codex_scan=scan)
+            annotation_file.refresh(application.config, application.state, codex_scan=scan)
             collect = partial(collect, codex_scan=scan)
         # Keep board history on the server; a terminal needs only its session's row.
         answer: dict[str, Any]
@@ -447,8 +448,8 @@ class BoardRoutes(http_server.RouteBase):
         """An opening draft needs the same unique native source as its Save."""
         if (
             row.get("annotation_goal")
-            or annotation_store.prompt_candidate(row, reading_records.SESSION_GOAL)[1] is not None
-            or annotation_store.prompt_candidate(row, "first-prompt")[1] is None
+            or annotation_prompts.prompt_candidate(row, reading_records.SESSION_GOAL)[1] is not None
+            or annotation_prompts.prompt_candidate(row, "first-prompt")[1] is None
         ):
             return row
         first = codex_holds.prompt_reference(row, "first-prompt")

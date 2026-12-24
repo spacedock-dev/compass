@@ -12,8 +12,13 @@ import unittest
 from typing import Any
 from unittest import mock
 
-from compass_runtime import annotations as store
 from compass_runtime import (
+    annotation_discard,
+    annotation_file,
+    annotation_locks,
+    annotation_readings,
+    annotation_view,
+    annotation_words,
     reading_long_context,
     reading_long_control,
     reading_long_diagnostics,
@@ -25,6 +30,7 @@ from compass_runtime import (
     reading_slot,
     reading_wording,
 )
+from compass_runtime import annotations as store
 from compass_runtime import reading_policy as policy
 
 from . import test_reading_final_call as call_tests
@@ -51,7 +57,7 @@ class CompletedPublicationTest(unittest.TestCase):
             if "branch" in fact:
                 fact["branch"]["sid"] = self.sid
         self.assertEqual(
-            store.OUTCOME_STORED,
+            annotation_words.OUTCOME_STORED,
             store.annotate(
                 self.config,
                 self.state,
@@ -65,7 +71,9 @@ class CompletedPublicationTest(unittest.TestCase):
         )
         entry = self.entry()
         self.call.revision = copy.deepcopy(entry["revisions"][-1])
-        target = store.capture_long_target(self.config, self.state, "claude", self.sid)
+        target = annotation_readings.capture_long_target(
+            self.config, self.state, "claude", self.sid
+        )
         assert target is not None and self.base.permission is not None
         self.target, self.permission = target, self.base.permission
         self.plan = self.call.fixture.declared
@@ -139,7 +147,7 @@ class CompletedPublicationTest(unittest.TestCase):
         self.path = reading_long_markers.marker_path(self.config, self.active.job.id)
 
     def entry(self) -> Any:
-        return store.find(store.load(self.config), "claude", self.sid)
+        return annotation_file.find(annotation_file.load(self.config), "claude", self.sid)
 
     def finalize(self, **changes: Any) -> Any:
         function: Any = getattr(reading_long_finalize, "completed", None)
@@ -200,8 +208,10 @@ class CompletedPublicationTest(unittest.TestCase):
             result=reading_wording.RESULT_DEPARTURE, detail="The earlier check failed."
         )
         self.assertEqual(
-            store.OUTCOME_STORED,
-            store.record_reading(self.config, self.state, "claude", self.sid, assessment=previous),
+            annotation_words.OUTCOME_STORED,
+            annotation_readings.record_reading(
+                self.config, self.state, "claude", self.sid, assessment=previous
+            ),
         )
 
     def test_owner_computed_passing_check_clears_prior_departure(self) -> None:
@@ -280,7 +290,7 @@ class CompletedPublicationTest(unittest.TestCase):
     def test_target_edit_or_clear_recreate_never_publishes_old_result(self) -> None:
         store.annotate(self.config, self.state, "claude", self.sid, goal="New goal", now=202)
         self.assertFalse(self.finalize().acknowledged)
-        store.clear(self.config, self.state, "claude", self.sid)
+        annotation_discard.clear(self.config, self.state, "claude", self.sid)
         store.annotate(
             self.config, self.state, "claude", self.sid, goal=self.call.revision["goal"], now=101
         )
@@ -289,7 +299,7 @@ class CompletedPublicationTest(unittest.TestCase):
         self.assertEqual(before, self.base.fixture.path.read_bytes())
 
     def test_unwritable_then_retry_keeps_exact_one_job_count(self) -> None:
-        with mock.patch.object(store, "save", return_value=False):
+        with mock.patch.object(annotation_file, "save", return_value=False):
             self.assertFalse(self.finalize().acknowledged)
         self.assertTrue(self.path.exists())
         self.assertNotIn("readings", self.entry())
@@ -308,7 +318,7 @@ class CompletedPublicationTest(unittest.TestCase):
             self.finalize()
         self.assertEqual([self.active.job.id], self.entry()["long_receipts"])
         for n in range(33):
-            store.record_withheld(
+            annotation_readings.record_withheld(
                 self.config,
                 self.state,
                 "claude",
@@ -320,14 +330,14 @@ class CompletedPublicationTest(unittest.TestCase):
         store.annotate(self.config, self.state, "claude", self.sid, goal="New goal", now=202)
         policy.set_consent(self.config, False, now=202)
         self.base.clock[0] = 999
-        before = store.published(self.entry())
+        before = annotation_view.published(self.entry())
         with (
             mock.patch.object(policy, "long_publication_permission", side_effect=AssertionError),
-            mock.patch.object(store, "record_reading", side_effect=AssertionError),
+            mock.patch.object(annotation_readings, "record_reading", side_effect=AssertionError),
         ):
             result = self.finalize(source_current=lambda: False)
         self.assertTrue(result.acknowledged and result.retired and result.receipt_released)
-        self.assertEqual(before, store.published(self.entry()))
+        self.assertEqual(before, annotation_view.published(self.entry()))
         self.assertEqual(34, self.entry()["readings"])
         self.assertNotIn("long_diagnostic", self.entry())
 
@@ -354,7 +364,7 @@ class CompletedPublicationTest(unittest.TestCase):
         self.assertEqual(before, self.base.fixture.path.read_bytes())
 
     def test_annotation_lock_wait_rechecks_elapsed_and_source(self) -> None:
-        original = store._store_locks
+        original = annotation_locks._store_locks
         for changed in ("deadline", "source"):
             entered = threading.Event()
 
@@ -368,8 +378,10 @@ class CompletedPublicationTest(unittest.TestCase):
             with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
                 with (
                     original(self.config, self.state, wait=2, make_home=False),
-                    mock.patch.object(store, "_store_locks", waiting),
-                    mock.patch.object(store, "long_receipt_acknowledged", return_value=False),
+                    mock.patch.object(annotation_locks, "_store_locks", waiting),
+                    mock.patch.object(
+                        annotation_readings, "long_receipt_acknowledged", return_value=False
+                    ),
                 ):
                     future = pool.submit(self.finalize)
                     self.assertTrue(entered.wait(30))

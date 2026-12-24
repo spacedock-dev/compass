@@ -115,7 +115,7 @@ and `.gitignore` refuses a mapping file kept in `sample-session/`. [The design r
 `reading.ClaudeReadingModel` calls `model_runners.claude_exec`, one bounded `claude --print` call
 through the Claude Code CLI the operator has already signed in to. It reaches Anthropic on the
 operator's own authentication and spends their Claude Code capacity. **It is gated, and the
-owner's acceptance opened the gate on 2026-10-02.** `annotations.CLAUDE_ABSTENTION_CHECK` is
+owner's acceptance opened the gate on 2026-10-02.** `annotation_records.CLAUDE_ABSTENTION_CHECK` is
 `accepted`, never `passed`: every scored qualification run failed, from the
 [first](../abstention/claude-results.json) to the
 [third continuation](../abstention/claude-results-continuation-3.json), and the

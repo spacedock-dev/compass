@@ -10,12 +10,12 @@ from unittest import mock
 
 from compass_runtime import (
     aggregate,
+    annotation_view,
     reading_long_cleanup,
     reading_long_history,
     reading_long_markers,
     transcript_lookup,
 )
-from compass_runtime import annotations as store
 from compass_runtime import reading_long_recovery as recovery
 from compass_runtime import reading_policy as policy
 
@@ -117,7 +117,7 @@ class LongHistoryHTTPTest(unittest.TestCase):
             self.assertEqual("discard-unproved", json.loads(body)["reason"])
             self.fixture.edit()
             policy.set_consent(self.config, False, now=103)
-            before = store.published(self.fixture.fixture.entry())
+            before = annotation_view.published(self.fixture.fixture.entry())
             with (
                 mock.patch.object(policy, "status", side_effect=AssertionError),
                 mock.patch.object(policy, "capture_long_permission", side_effect=AssertionError),
@@ -130,7 +130,7 @@ class LongHistoryHTTPTest(unittest.TestCase):
             self.assertEqual(200, status, body)
             self.assertEqual({"ok": True, "discarded": True, "reason": ""}, json.loads(body))
             self.assertFalse(self.fixture.path.exists())
-            self.assertEqual(before, store.published(self.fixture.fixture.entry()))
+            self.assertEqual(before, annotation_view.published(self.fixture.fixture.entry()))
             self.assertEqual(409, self.post(port)[0])
 
     def test_foreign_request_and_invalid_closed_payload_never_reach_discard(self) -> None:

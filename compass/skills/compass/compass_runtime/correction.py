@@ -21,9 +21,9 @@ activity list's numbers), and a departure cited at one of the agent's messages q
 message's published title, neutralised as the explanation is, so the agent can find the moment.
 
 `compose` is pure. The route hands it the session's published row, its observed record and the
-later-direction floor (`annotations.direction_floor`), and it answers the parts or why there are
-none. A line's state is re-derived from the stored reading against the record as it stands now,
-with the previous page's rules for whether a verdict survives
+later-direction floor (`annotation_prompts.direction_floor`), and it answers the parts or why
+there are none. A line's state is re-derived from the stored reading against the record as it stands
+now, with the previous page's rules for whether a verdict survives
 (`nextCockpitReadingCriterion`), so the text never claims a departure the panel beside it
 has demoted.
 

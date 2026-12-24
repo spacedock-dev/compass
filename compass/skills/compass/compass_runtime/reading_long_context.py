@@ -6,8 +6,15 @@ import math
 from dataclasses import asdict, dataclass
 from typing import TYPE_CHECKING
 
-from . import annotations as annotation_store
-from . import claude_settings, model_runners, reading_route, reading_slot, settings, supervise
+from . import (
+    annotation_readings,
+    claude_settings,
+    model_runners,
+    reading_route,
+    reading_slot,
+    settings,
+    supervise,
+)
 from . import reading_long_control as control
 from . import reading_long_jobs as jobs
 from . import reading_long_markers as markers
@@ -177,8 +184,8 @@ def _check(  # noqa: PLR0911 - ordered closed gates, one distinct reason each
     if describe(config, context.route.harness) != context.route:
         return "context-changed"
     publication = header["publication"]
-    target = annotation_store.LongTarget(publication["incarnation"], publication["revision"])
-    if not annotation_store.long_target_current(
+    target = annotation_readings.LongTarget(publication["incarnation"], publication["revision"])
+    if not annotation_readings.long_target_current(
         config, publication["harness"], publication["sid"], target
     ):
         return "intent-changed"
@@ -300,8 +307,8 @@ def check_publication(  # noqa: PLR0911 - ordered closed gates, one distinct rea
         if describe(config, context.route.harness) != context.route:
             return "context-changed"
         publication = header["publication"]
-        target = annotation_store.LongTarget(publication["incarnation"], publication["revision"])
-        if not annotation_store.long_target_current(
+        target = annotation_readings.LongTarget(publication["incarnation"], publication["revision"])
+        if not annotation_readings.long_target_current(
             config, publication["harness"], publication["sid"], target
         ):
             return "intent-changed"

@@ -13,9 +13,9 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import TYPE_CHECKING, Any, ClassVar, NamedTuple
 
-from compass_runtime import annotations as annotation_store
-from compass_runtime import config as runtime_config
 from compass_runtime import (
+    annotation_file,
+    annotation_prompts,
     focused_context,
     focused_reading,
     live_lease,
@@ -23,6 +23,7 @@ from compass_runtime import (
     reading_evidence,
     row_progress,
 )
+from compass_runtime import config as runtime_config
 from compass_runtime import io as runtime_io
 from compass_runtime import state as runtime_state
 
@@ -247,7 +248,7 @@ class BoardServer(ThreadingHTTPServer):
         try:
             entries = {
                 (entry["harness"], entry["sid"]): entry
-                for entry in annotation_store.active(app.config, app.state)
+                for entry in annotation_file.active(app.config, app.state)
             }
             for row, inputs in rows:
                 if self._row_progress_closed.is_set() or time.monotonic() >= deadline:
@@ -263,7 +264,7 @@ class BoardServer(ThreadingHTTPServer):
                 entry = entries.get(owner)
                 if not project or not entry or not entry.get("reading_evidence"):
                     continue
-                floor = annotation_store.direction_floor(entry, row)
+                floor = annotation_prompts.direction_floor(entry, row)
                 if not focused_reading.evidence_held(app, {}, row, entry, floor).ok:
                     continue
                 try:

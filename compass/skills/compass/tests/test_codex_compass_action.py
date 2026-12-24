@@ -14,8 +14,10 @@ import unittest
 from pathlib import Path
 from typing import Any
 
-from compass_runtime import annotations as annotation_store
 from compass_runtime import (
+    annotation_file,
+    annotation_prompts,
+    annotation_words,
     codex_transcripts,
     harness_prompts,
     message_events,
@@ -23,6 +25,7 @@ from compass_runtime import (
     observer,
     transcripts,
 )
+from compass_runtime import annotations as annotation_store
 
 from . import test_transcripts
 from .support import make_runtime
@@ -125,7 +128,7 @@ class APersonsCodexCompassActionTest(unittest.TestCase):
                 row = self.candidates(pair)
                 self.assertEqual("", row["last_prompt"])
                 self.assertEqual(
-                    ("", None), annotation_store.prompt_candidate(row, "latest-prompt")
+                    ("", None), annotation_prompts.prompt_candidate(row, "latest-prompt")
                 )
 
     def test_a_persons_action_is_not_a_later_direction_or_a_derived_goal(self) -> None:
@@ -150,7 +153,7 @@ class APersonsCodexCompassActionTest(unittest.TestCase):
                 self.assertEqual("", row["last_prompt"])
                 self.assertIsNone(row["instruction"])
                 for source in ("first-prompt", "latest-prompt"):
-                    self.assertEqual(("", None), annotation_store.prompt_candidate(row, source))
+                    self.assertEqual(("", None), annotation_prompts.prompt_candidate(row, source))
                     outcome = annotation_store.adopt(
                         self.config,
                         self.state,
@@ -160,8 +163,8 @@ class APersonsCodexCompassActionTest(unittest.TestCase):
                         expected_at=NOW + 10,
                         now=NOW + 60,
                     )
-                    self.assertNotEqual(annotation_store.OUTCOME_STORED, outcome)
-                self.assertFalse(annotation_store.load(self.config))
+                    self.assertNotEqual(annotation_words.OUTCOME_STORED, outcome)
+                self.assertFalse(annotation_file.load(self.config))
                 self.assertEqual(
                     observer.NO_GOAL,
                     observer.analyze(
@@ -176,13 +179,15 @@ class APersonsCodexCompassActionTest(unittest.TestCase):
         )
         self.assertEqual(FIRST, row["last_prompt"])
         for source in ("first-prompt", "latest-prompt"):
-            self.assertEqual((FIRST, NOW + 10), annotation_store.prompt_candidate(row, source))
+            self.assertEqual((FIRST, NOW + 10), annotation_prompts.prompt_candidate(row, source))
 
     def test_a_persons_next_work_prompt_supplies_the_draft_after_an_opening_action(self) -> None:
         row = self.candidates(
             captured_messages("$compass goal") + captured_messages(FIRST, command=False, second=20)
         )
-        self.assertEqual((FIRST, NOW + 20), annotation_store.prompt_candidate(row, "first-prompt"))
+        self.assertEqual(
+            (FIRST, NOW + 20), annotation_prompts.prompt_candidate(row, "first-prompt")
+        )
 
     def test_a_persons_prose_mentioning_compass_stays_a_direction_and_a_goal(self) -> None:
         rows = captured_messages(MENTION, command=False)
@@ -195,7 +200,7 @@ class APersonsCodexCompassActionTest(unittest.TestCase):
         )
         self.assertEqual([MENTION], [event["title"] for event in events])
         for source in ("first-prompt", "latest-prompt"):
-            self.assertEqual((MENTION, NOW + 10), annotation_store.prompt_candidate(row, source))
+            self.assertEqual((MENTION, NOW + 10), annotation_prompts.prompt_candidate(row, source))
         self.assertEqual(
             MENTION,
             observer.analyze(
@@ -207,7 +212,7 @@ class APersonsCodexCompassActionTest(unittest.TestCase):
         )
         row["codex_prompt_sources"] = {"title": native.get("native_prompt")}
         self.assertEqual(
-            annotation_store.OUTCOME_STORED,
+            annotation_words.OUTCOME_STORED,
             annotation_store.adopt(
                 self.config,
                 self.state,
@@ -218,7 +223,7 @@ class APersonsCodexCompassActionTest(unittest.TestCase):
                 now=NOW + 60,
             ),
         )
-        saved = annotation_store.find(annotation_store.load(self.config), "codex", row["sid"])
+        saved = annotation_file.find(annotation_file.load(self.config), "codex", row["sid"])
         assert saved is not None
         self.assertEqual(MENTION, saved["revisions"][-1]["goal"])
 
@@ -294,9 +299,9 @@ class APersonsCodexCompassActionTest(unittest.TestCase):
                     message_events.instruction_events(self.config, str(self.path), "codex", "p"),
                 )
                 for source in ("first-prompt", "latest-prompt"):
-                    self.assertEqual(("", None), annotation_store.prompt_candidate(row, source))
+                    self.assertEqual(("", None), annotation_prompts.prompt_candidate(row, source))
                     self.assertNotEqual(
-                        annotation_store.OUTCOME_STORED,
+                        annotation_words.OUTCOME_STORED,
                         annotation_store.adopt(
                             self.config,
                             self.state,
@@ -327,7 +332,7 @@ class APersonsCodexCompassActionTest(unittest.TestCase):
                 row = self.candidates([previous, record])
                 self.assertEqual(FIRST, row["last_prompt"])
                 self.assertEqual(
-                    (FIRST, NOW + 10), annotation_store.prompt_candidate(row, "latest-prompt")
+                    (FIRST, NOW + 10), annotation_prompts.prompt_candidate(row, "latest-prompt")
                 )
                 self.assertEqual("", codex_transcripts._codex_scan_record(record)[0])
                 if record["type"] == "response_item":
@@ -366,7 +371,7 @@ class APersonsCodexCompassActionTest(unittest.TestCase):
         self.assertIn(text, row["first_prompt"])
         self.assertIn(text, row["last_prompt"])
         for source in ("first-prompt", "latest-prompt"):
-            candidate, at = annotation_store.prompt_candidate(row, source)
+            candidate, at = annotation_prompts.prompt_candidate(row, source)
             self.assertIn(text, candidate)
             self.assertEqual(NOW + 20, at)
         if record["type"] == "response_item":

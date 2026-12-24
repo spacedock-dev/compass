@@ -26,6 +26,7 @@ from urllib.parse import urlsplit
 
 from . import (
     analyze_capacity,
+    annotation_records,
     ci_read,
     claude_settings,
     context_windows,
@@ -35,7 +36,6 @@ from . import (
     settings,
     transcript_lookup,
 )
-from . import annotations as annotation_store
 from . import config as runtime_config
 from .redaction import rows
 
@@ -665,7 +665,7 @@ CI_READ_PART = (
 
 def _state(provider: str, which: Callable[[str], Any]) -> str:
     # The gate first: a provider this build may not offer is never looked up.
-    if not annotation_store.provider_enabled(provider):
+    if not annotation_records.provider_enabled(provider):
         return "unqualified"
     binary = which(BINARIES[provider])
     # The rooted rule every reading call applies, so a driveless answer is not "usable".

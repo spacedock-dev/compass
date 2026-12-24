@@ -6,8 +6,9 @@ import os
 import stat
 from typing import TYPE_CHECKING, Any
 
-from . import annotations as annotation_store
 from . import (
+    annotation_prompts,
+    annotation_records,
     ci_read,
     codex_holds,
     compass_turns,
@@ -86,7 +87,7 @@ def record_page(
 
 
 def line_requests(
-    entry: annotation_store.Annotation | None, facts: list[Any], row: Mapping[str, Any]
+    entry: annotation_records.Annotation | None, facts: list[Any], row: Mapping[str, Any]
 ) -> list[dict[str, Any]]:
     """The page receives verified times, never untrusted stored binding digests."""
     if not entry or not entry["revisions"]:
@@ -108,7 +109,7 @@ def analysis_levels(
     application: Any,
     context: dict[str, Any],
     row: dict[str, Any],
-    entry: annotation_store.Annotation | None,
+    entry: annotation_records.Annotation | None,
     floor: float | None,
     *,
     request_sources: Sequence[Mapping[str, Any]] = (),
@@ -190,7 +191,7 @@ def request_sources(
     application: Any,
     row: Mapping[str, Any],
     facts: list[Any],
-    entry: annotation_store.Annotation | None = None,
+    entry: annotation_records.Annotation | None = None,
 ) -> list[Mapping[str, Any]]:
     """One version-checked newest and opening read, shared by this operation's consumers."""
     if entry is not None and (
@@ -263,7 +264,7 @@ def evidence_held(
     application: Any,
     context: Mapping[str, Any],
     row: Mapping[str, Any],
-    entry: annotation_store.Annotation | None,
+    entry: annotation_records.Annotation | None,
     floor: float | None,
 ) -> reading_evidence.Held:
     """Whether the stored reading's record still matches what this request can read. Anything
@@ -285,10 +286,10 @@ def stored_work(
     application: Any,
     context: dict[str, Any],
     row: dict[str, Any],
-    entry: annotation_store.Annotation | None,
+    entry: annotation_records.Annotation | None,
 ) -> dict[str, Any]:
     requests = request_sources(application, row, facts_of(context), entry) if entry else []
-    floor = annotation_store.direction_floor(entry, row)
+    floor = annotation_prompts.direction_floor(entry, row)
     rows = analysis_levels(application, context, row, entry, floor, request_sources=requests)
     if rows:
         # The one gate on a stored level: the page, `drift_view.derive` and the terminal all read

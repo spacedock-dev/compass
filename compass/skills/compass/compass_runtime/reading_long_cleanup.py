@@ -4,8 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from . import annotations as annotation_store
-from . import reading_long_jobs, reading_long_markers
+from . import annotation_readings, annotation_words, reading_long_jobs, reading_long_markers
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -32,7 +31,7 @@ def release_receipt(
     """
     checked = reading_long_jobs.validate_header(header, job_id)
     if checked is None or (publication := checked.get("publication")) is None:
-        return annotation_store.OUTCOME_REFUSED
+        return annotation_words.OUTCOME_REFUSED
     try:
         with reading_long_markers.publication_lock(config):
             try:
@@ -40,11 +39,11 @@ def release_receipt(
             except FileNotFoundError:
                 pass
             except OSError:
-                return annotation_store.OUTCOME_REFUSED
+                return annotation_words.OUTCOME_REFUSED
             else:
                 # Includes live, malformed, unreadable, and dangling symlink markers.
-                return annotation_store.OUTCOME_REFUSED
-            return annotation_store.release_long_receipt(
+                return annotation_words.OUTCOME_REFUSED
+            return annotation_readings.release_long_receipt(
                 config,
                 state,
                 publication["harness"],
@@ -54,4 +53,4 @@ def release_receipt(
                 diagnostic_sink=diagnostic_sink,
             )
     except OSError:
-        return annotation_store.OUTCOME_UNWRITABLE
+        return annotation_words.OUTCOME_UNWRITABLE

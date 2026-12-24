@@ -12,9 +12,11 @@ import unittest
 from typing import Any
 from unittest import mock
 
-from compass_runtime import annotations as store
-from compass_runtime import io as runtime_io
 from compass_runtime import (
+    annotation_file,
+    annotation_readings,
+    annotation_view,
+    annotation_words,
     reading_long_cleanup,
     reading_long_control,
     reading_long_inspection,
@@ -24,6 +26,8 @@ from compass_runtime import (
     reading_wording,
     supervise,
 )
+from compass_runtime import annotations as store
+from compass_runtime import io as runtime_io
 from compass_runtime import reading_policy as policy
 
 from . import test_annotations_long_target as target_tests
@@ -46,7 +50,9 @@ class WithheldFinalizationTest(unittest.TestCase):
         self.config, self.state = self.fixture.config, self.fixture.state
         self.sid, self.key = "abc123ab", "claude:abc123ab"
         store.annotate(self.config, self.state, "claude", self.sid, goal="Retain words", now=100)
-        self.target = store.capture_long_target(self.config, self.state, "claude", self.sid)
+        self.target = annotation_readings.capture_long_target(
+            self.config, self.state, "claude", self.sid
+        )
         assert self.target is not None
         self.permission = policy.capture_long_permission(self.config, now=100)
         assert self.permission is not None
@@ -81,7 +87,7 @@ class WithheldFinalizationTest(unittest.TestCase):
         self.path = reading_long_markers.marker_path(self.config, active.job.id)
 
     def entry(self) -> Any:
-        return store.find(store.load(self.config), "claude", self.sid)
+        return annotation_file.find(annotation_file.load(self.config), "claude", self.sid)
 
     def module(self) -> Any:
         self.assertIsNotNone(importlib.util.find_spec("compass_runtime.reading_long_finalize"))
@@ -158,7 +164,7 @@ class WithheldFinalizationTest(unittest.TestCase):
         result = self.finalize()
         self.assertTrue(result.receipt_released)
         self.assertEqual(1, self.entry()["readings"])
-        self.assertEqual(1, store.published(self.entry())["reading_count"])
+        self.assertEqual(1, annotation_view.published(self.entry())["reading_count"])
         self.assertFalse(self.finalize().acknowledged)
         self.assertEqual(1, self.entry()["readings"])
 
@@ -194,7 +200,7 @@ class WithheldFinalizationTest(unittest.TestCase):
     def test_unwritable_annotation_then_retry_counts_the_job_once(self) -> None:
         self.reserve()
         self.seal()
-        with mock.patch.object(store, "save", return_value=False):
+        with mock.patch.object(annotation_file, "save", return_value=False):
             result = self.finalize()
         self.assertFalse(result.acknowledged)
         self.assertFalse(result.retired)
@@ -212,7 +218,9 @@ class WithheldFinalizationTest(unittest.TestCase):
         self.assertFalse(result.receipt_released)
         self.assertTrue(self.path.exists())
         with mock.patch.object(
-            reading_long_cleanup, "release_receipt", return_value=store.OUTCOME_UNWRITABLE
+            reading_long_cleanup,
+            "release_receipt",
+            return_value=annotation_words.OUTCOME_UNWRITABLE,
         ):
             result = self.finalize()
         self.assertTrue(result.acknowledged)
@@ -232,7 +240,7 @@ class WithheldFinalizationTest(unittest.TestCase):
         self.assertTrue(self.finalize(now=102).receipt_released)
         self.assertIn(
             "This check counted against your daily limit.",
-            store.published(self.entry())["reading_withheld"],
+            annotation_view.published(self.entry())["reading_withheld"],
         )
         self.assertEqual(
             [{"at": 100, "outcome": "failed", "reason": "model-failed"}],

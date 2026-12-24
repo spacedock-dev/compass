@@ -27,6 +27,14 @@ from unittest import mock
 
 from compass_runtime import (
     aggregate,
+    annotation_discard,
+    annotation_file,
+    annotation_locks,
+    annotation_prompts,
+    annotation_readings,
+    annotation_records,
+    annotation_view,
+    annotation_words,
     copied_corrections,
     drift_view,
     harness_registry,
@@ -114,7 +122,7 @@ class _Writes:
 
     def __init__(self) -> None:
         self.count = 0
-        self._real = annotation_store._write
+        self._real = annotation_file._write
 
     def __call__(self, *args: Any, **kwargs: Any) -> bool:
         self.count += 1
@@ -146,8 +154,8 @@ class GoalEditWindowTest(unittest.TestCase):
         )
 
     def _published(self) -> Any:
-        return annotation_store.published(
-            annotation_store.find(annotation_store.load(self.config), "claude", SHORT)
+        return annotation_view.published(
+            annotation_file.find(annotation_file.load(self.config), "claude", SHORT)
         )
 
     def _edit(self, now: float, **over: Any) -> str:
@@ -163,7 +171,7 @@ class GoalEditWindowTest(unittest.TestCase):
         )
 
     def test_a_goal_edit_keeps_the_start_the_first_save_opened(self) -> None:
-        self.assertEqual(annotation_store.OUTCOME_STORED, self._edit(FIRST_AT + 200))
+        self.assertEqual(annotation_words.OUTCOME_STORED, self._edit(FIRST_AT + 200))
         self.assertEqual(self.opened, self._published()["window_start"])
         self._edit(FIRST_AT + 300, lines=["A line"], expected_revision=2)
         self.assertEqual(self.opened, self._published()["window_start"])
@@ -179,7 +187,7 @@ class GoalEditWindowTest(unittest.TestCase):
             now=FIRST_AT + 200,
             expected_revision=1,
         )
-        self.assertEqual(annotation_store.OUTCOME_STORED, outcome)
+        self.assertEqual(annotation_words.OUTCOME_STORED, outcome)
         self.assertEqual(self.opened, self._published()["window_start"])
         # A lines-only save over the adopted goal does not reopen it at the prompt's time.
         annotation_store.annotate(
@@ -222,7 +230,7 @@ class GoalEditWindowTest(unittest.TestCase):
             window_start=FIRST_AT + 150,
             read_from_now=True,
         )
-        self.assertEqual(annotation_store.OUTCOME_STORED, outcome)
+        self.assertEqual(annotation_words.OUTCOME_STORED, outcome)
         self.assertEqual(FIRST_AT + 150, self._published()["window_start"])
         self.assertEqual(2, self._published()["revision"])
 
@@ -247,8 +255,8 @@ class GoalAfterLinesWindowTest(unittest.TestCase):
         )
 
     def _published(self) -> Any:
-        return annotation_store.published(
-            annotation_store.find(annotation_store.load(self.config), "claude", SHORT)
+        return annotation_view.published(
+            annotation_file.find(annotation_file.load(self.config), "claude", SHORT)
         )
 
     def test_adopting_a_prompt_after_a_lines_only_save_opens_at_the_prompt(self) -> None:
@@ -262,7 +270,7 @@ class GoalAfterLinesWindowTest(unittest.TestCase):
             now=FIRST_AT + 600,
             expected_revision=1,
         )
-        self.assertEqual(annotation_store.OUTCOME_STORED, outcome)
+        self.assertEqual(annotation_words.OUTCOME_STORED, outcome)
         self.assertEqual(FIRST_AT, self._published()["window_start"])
 
     def test_typed_goal_after_a_lines_only_save_opens_at_the_typed_window(self) -> None:
@@ -300,12 +308,12 @@ class AddDirectionStoreTest(unittest.TestCase):
             claude_ids=(SHORT + "-full",), state_home=home, state_dir=Path(home)
         )
         self.writes = _Writes()
-        patcher = mock.patch.object(annotation_store, "_write", self.writes)
+        patcher = mock.patch.object(annotation_file, "_write", self.writes)
         patcher.start()
         self.addCleanup(patcher.stop)
 
     def _entry(self) -> Any:
-        return annotation_store.find(annotation_store.load(self.config), "claude", SHORT)
+        return annotation_file.find(annotation_file.load(self.config), "claude", SHORT)
 
     def _add(self, row: dict[str, Any] | None = None, **over: Any) -> str:
         arguments: dict[str, Any] = {
@@ -336,7 +344,7 @@ class AddDirectionStoreTest(unittest.TestCase):
         )
 
     def test_over_a_draft_one_write_holds_the_goal_the_line_and_the_settlement(self) -> None:
-        self.assertEqual(annotation_store.OUTCOME_STORED, self._adopting())
+        self.assertEqual(annotation_words.OUTCOME_STORED, self._adopting())
         self.assertEqual(1, self.writes.count)
         entry = self._entry()
         revision = entry["revisions"][-1]
@@ -368,14 +376,14 @@ class AddDirectionStoreTest(unittest.TestCase):
         outcome = self._add(
             adopt="first-prompt", expected_prompt="Different words", expected_prompt_at=FIRST_AT
         )
-        self.assertEqual(annotation_store.OUTCOME_REFUSED, outcome)
+        self.assertEqual(annotation_words.OUTCOME_REFUSED, outcome)
         self.assertEqual(0, self.writes.count)
         self.assertIsNone(self._entry())
 
     def test_an_untrusted_store_is_never_written_over(self) -> None:
-        path = Path(annotation_store.store_path(self.config))
+        path = Path(annotation_locks.store_path(self.config))
         path.write_text("{not json", encoding="utf-8")
-        self.assertEqual(annotation_store.OUTCOME_UNTRUSTED, self._adopting())
+        self.assertEqual(annotation_words.OUTCOME_UNTRUSTED, self._adopting())
         self.assertEqual(0, self.writes.count)
         self.assertEqual("{not json", path.read_text(encoding="utf-8"))
 
@@ -383,33 +391,33 @@ class AddDirectionStoreTest(unittest.TestCase):
         _six(self.config, self.state)
         before = self.writes.count
         self.assertEqual(
-            annotation_store.OUTCOME_REFUSED, self._add(expected_revision=0, replace=0)
+            annotation_words.OUTCOME_REFUSED, self._add(expected_revision=0, replace=0)
         )
         self.assertEqual(before, self.writes.count)
-        self.assertEqual(annotation_store.OUTCOME_REFUSED, self._add(expected_revision=None))
+        self.assertEqual(annotation_words.OUTCOME_REFUSED, self._add(expected_revision=None))
 
     def test_a_full_list_is_refused_without_an_explicit_replacement(self) -> None:
         _six(self.config, self.state)
         before = self.writes.count
-        self.assertEqual(annotation_store.OUTCOME_REFUSED, self._add(expected_revision=1))
+        self.assertEqual(annotation_words.OUTCOME_REFUSED, self._add(expected_revision=1))
         self.assertEqual(before, self.writes.count)
         self.assertEqual(6, len(self._entry()["revisions"][-1]["lines"]))
         for bad in (-1, 6, True, "1"):
             with self.subTest(replace=bad):
                 self.assertEqual(
-                    annotation_store.OUTCOME_REFUSED, self._add(expected_revision=1, replace=bad)
+                    annotation_words.OUTCOME_REFUSED, self._add(expected_revision=1, replace=bad)
                 )
 
     def test_replacing_names_one_line_and_every_other_line_keeps_its_source(self) -> None:
         _six(self.config, self.state)
         self.assertEqual(
-            annotation_store.OUTCOME_STORED,
+            annotation_words.OUTCOME_STORED,
             self._add(expected_revision=1, replace=2, source_id="fact:aaaa"),
         )
         # A typed goal is floored at its own save, which the add did not
         # move, so a direction given before the add is still later.
         self.assertEqual(
-            annotation_store.OUTCOME_STORED,
+            annotation_words.OUTCOME_STORED,
             self._add(
                 expected_revision=2,
                 replace=4,
@@ -436,12 +444,12 @@ class AddDirectionStoreTest(unittest.TestCase):
         # write a typed line away for a copy of one already kept.
         _six(self.config, self.state)
         self.assertEqual(
-            annotation_store.OUTCOME_STORED,
+            annotation_words.OUTCOME_STORED,
             self._add(expected_revision=1, replace=1, source_id="fact:aaaa"),
         )
         before = self.writes.count
         self.assertEqual(
-            annotation_store.OUTCOME_REFUSED,
+            annotation_words.OUTCOME_REFUSED,
             self._add(expected_revision=2, replace=2, source_id="fact:aaaa"),
         )
         self.assertEqual(before, self.writes.count)
@@ -449,7 +457,7 @@ class AddDirectionStoreTest(unittest.TestCase):
         self.assertEqual("Line 3", lines[2]["text"])
         # Replacing the very line that holds it leaves one line from that entry, and stands.
         self.assertEqual(
-            annotation_store.OUTCOME_STORED,
+            annotation_words.OUTCOME_STORED,
             self._add(expected_revision=2, replace=1, source_id="fact:aaaa", text="Reworded"),
         )
         self.assertEqual(
@@ -462,13 +470,13 @@ class AddDirectionStoreTest(unittest.TestCase):
         )
 
     def test_a_long_or_multi_line_direction_is_refused_never_clipped(self) -> None:
-        self.assertEqual(annotation_store.OUTCOME_REFUSED, self._adopting(text=LONG))
+        self.assertEqual(annotation_words.OUTCOME_REFUSED, self._adopting(text=LONG))
         self.assertEqual(0, self.writes.count)
-        self.assertEqual(annotation_store.OUTCOME_REFUSED, self._adopting(text="   "))
+        self.assertEqual(annotation_words.OUTCOME_REFUSED, self._adopting(text="   "))
         # Within 240 once collapsed, a pasted line break is one space, as a
         # typed line's is, and nothing is summarised.
         self.assertEqual(
-            annotation_store.OUTCOME_STORED, self._adopting(text="First half\nsecond half")
+            annotation_words.OUTCOME_STORED, self._adopting(text="First half\nsecond half")
         )
         self.assertEqual(
             "First half second half", self._entry()["revisions"][-1]["lines"][0]["text"]
@@ -477,7 +485,7 @@ class AddDirectionStoreTest(unittest.TestCase):
     def test_a_direction_that_is_not_later_than_the_words_is_refused(self) -> None:
         for at in (FIRST_AT, FIRST_AT - 1, None, True, FIRST_AT + 999_999):
             with self.subTest(at=at):
-                self.assertEqual(annotation_store.OUTCOME_REFUSED, self._adopting(entry_at=at))
+                self.assertEqual(annotation_words.OUTCOME_REFUSED, self._adopting(entry_at=at))
         self.assertEqual(0, self.writes.count)
 
     def test_the_settlement_never_moves_back_over_one_already_given(self) -> None:
@@ -493,7 +501,7 @@ class AddDirectionStoreTest(unittest.TestCase):
         annotation_store.settle(
             self.config, self.state, "claude", SHORT, through=FIRST_AT + 90, now=FIRST_AT + 100
         )
-        self.assertEqual(annotation_store.OUTCOME_STORED, self._add(expected_revision=1))
+        self.assertEqual(annotation_words.OUTCOME_STORED, self._add(expected_revision=1))
         settled = self._entry()["settled"]
         self.assertEqual(FIRST_AT + 90, settled["through"])
         self.assertEqual(2, settled["revision"])
@@ -508,8 +516,8 @@ class AddDirectionStoreTest(unittest.TestCase):
             expected_at=FIRST_AT,
             now=FIRST_AT + 10,
         )
-        self.assertEqual(annotation_store.OUTCOME_STORED, self._add(expected_revision=1))
-        published = annotation_store.published(self._entry())
+        self.assertEqual(annotation_words.OUTCOME_STORED, self._add(expected_revision=1))
+        published = annotation_view.published(self._entry())
         self.assertEqual(FIRST_AT, published["goal_source_at"])
         self.assertEqual(FIRST_AT + 60, published["settled_through"])
         self.assertEqual([["fact:0123456789abcdef", FIRST_AT + 60]], published["settled_facts"])
@@ -522,18 +530,18 @@ class AddDirectionStoreTest(unittest.TestCase):
         annotation_store.annotate(
             self.config, self.state, "claude", SHORT, goal="My typed goal", now=FIRST_AT + 10
         )
-        self.assertEqual(annotation_store.OUTCOME_STORED, self._add(expected_revision=1))
+        self.assertEqual(annotation_words.OUTCOME_STORED, self._add(expected_revision=1))
         entry = self._entry()
-        published = annotation_store.published(entry)
+        published = annotation_view.published(entry)
         self.assertEqual(FIRST_AT + 10, published["goal_saved_at"])
-        self.assertEqual(FIRST_AT + 10, annotation_store.direction_floor(entry, _row()))
+        self.assertEqual(FIRST_AT + 10, annotation_prompts.direction_floor(entry, _row()))
         self.assertEqual(FIRST_AT + 60, published["settled_through"])
         self.assertLess(published["settled_through"], FIRST_AT + 90)
 
     def test_only_a_change_to_the_goals_words_moves_its_save_time(self) -> None:
         def save(now: float, **fields: Any) -> Any:
             annotation_store.annotate(self.config, self.state, "claude", SHORT, now=now, **fields)
-            return annotation_store.published(self._entry())["goal_saved_at"]
+            return annotation_view.published(self._entry())["goal_saved_at"]
 
         self.assertEqual(FIRST_AT + 10, save(FIRST_AT + 10, goal="My typed goal"))
         self.assertEqual(FIRST_AT + 10, save(FIRST_AT + 20, lines=["A line"], expected_revision=1))
@@ -543,14 +551,14 @@ class AddDirectionStoreTest(unittest.TestCase):
         )
         self.assertEqual(FIRST_AT + 40, save(FIRST_AT + 40, goal="Retyped goal"))
         self._adopt(FIRST_AT + 50, expected_revision=4)
-        self.assertIsNone(annotation_store.published(self._entry())["goal_saved_at"])
-        self.assertIsNone(annotation_store.published(None)["goal_saved_at"])
+        self.assertIsNone(annotation_view.published(self._entry())["goal_saved_at"])
+        self.assertIsNone(annotation_view.published(None)["goal_saved_at"])
 
     def test_a_goal_save_time_after_its_own_save_refuses_the_entry(self) -> None:
         annotation_store.annotate(
             self.config, self.state, "claude", SHORT, goal="My typed goal", now=FIRST_AT + 10
         )
-        path = Path(annotation_store.store_path(self.config))
+        path = Path(annotation_locks.store_path(self.config))
         value = json.loads(path.read_text(encoding="utf-8"))
         value["entries"][0]["revisions"][0]["goal_saved_at"] = FIRST_AT + 99
         path.write_text(json.dumps(value), encoding="utf-8")
@@ -562,7 +570,7 @@ class AddDirectionStoreTest(unittest.TestCase):
         annotate = annotation_store.annotate
         annotate(self.config, self.state, "claude", SHORT, goal="My typed goal", now=FIRST_AT + 100)
         self.assertEqual(
-            annotation_store.OUTCOME_STORED,
+            annotation_words.OUTCOME_STORED,
             annotate(
                 self.config,
                 self.state,
@@ -575,14 +583,14 @@ class AddDirectionStoreTest(unittest.TestCase):
         )
         self.assertIsNotNone(self._entry())
         self.assertEqual(
-            annotation_store.OUTCOME_STORED,
+            annotation_words.OUTCOME_STORED,
             # An add cannot bind the clamp itself (its direction must be later
             # than the floor and not in the future), so it runs over the entry
             # the skewed save left, and the re-save below steps back again.
             self._add(expected_revision=2, entry_at=FIRST_AT + 100.2, now=FIRST_AT + 100.5),
         )
         self.assertEqual(
-            annotation_store.OUTCOME_STORED,
+            annotation_words.OUTCOME_STORED,
             annotate(
                 self.config,
                 self.state,
@@ -599,7 +607,7 @@ class AddDirectionStoreTest(unittest.TestCase):
         latest = entry["revisions"][-1]
         self.assertLessEqual(latest["goal_saved_at"], latest["at"])
         self.assertEqual(
-            annotation_store.OUTCOME_STORED,
+            annotation_words.OUTCOME_STORED,
             annotation_store.settle(
                 self.config, self.state, "claude", SHORT, through=FIRST_AT, now=FIRST_AT + 101
             ),
@@ -608,7 +616,7 @@ class AddDirectionStoreTest(unittest.TestCase):
     # The store lens's killing tests (M9, M10, M11, M13, M14, M22).
     def test_a_direction_between_the_prompt_and_the_adoption_is_later(self) -> None:
         self._adopt(FIRST_AT + 100)
-        self.assertEqual(annotation_store.OUTCOME_STORED, self._add(expected_revision=1))
+        self.assertEqual(annotation_words.OUTCOME_STORED, self._add(expected_revision=1))
 
     def test_a_lines_only_save_does_not_move_the_floor(self) -> None:
         annotation_store.annotate(
@@ -620,14 +628,14 @@ class AddDirectionStoreTest(unittest.TestCase):
             expected_revision=0,
             now=FIRST_AT + 100,
         )
-        self.assertEqual(annotation_store.OUTCOME_STORED, self._add(expected_revision=1))
+        self.assertEqual(annotation_words.OUTCOME_STORED, self._add(expected_revision=1))
 
     def test_with_no_goal_the_first_prompt_floors_before_the_latest(self) -> None:
-        self.assertEqual(annotation_store.OUTCOME_STORED, self._add(_with_latest()))
+        self.assertEqual(annotation_words.OUTCOME_STORED, self._add(_with_latest()))
 
     def test_adopting_the_latest_prompt_floors_at_its_time(self) -> None:
         self.assertEqual(
-            annotation_store.OUTCOME_REFUSED,
+            annotation_words.OUTCOME_REFUSED,
             self._add(
                 _with_latest(),
                 adopt="latest-prompt",
@@ -642,7 +650,7 @@ class AddDirectionStoreTest(unittest.TestCase):
             self.config, self.state, "claude", SHORT, goal="My typed goal", now=FIRST_AT + 20
         )
         self.assertEqual(
-            annotation_store.OUTCOME_REFUSED,
+            annotation_words.OUTCOME_REFUSED,
             self._add(
                 expected_revision=1,
                 adopt="first-prompt",
@@ -654,7 +662,7 @@ class AddDirectionStoreTest(unittest.TestCase):
 
     def test_an_add_without_a_revision_is_refused_on_a_list_with_room(self) -> None:
         self._adopt(FIRST_AT + 10)
-        self.assertEqual(annotation_store.OUTCOME_REFUSED, self._add(expected_revision=None))
+        self.assertEqual(annotation_words.OUTCOME_REFUSED, self._add(expected_revision=None))
         self.assertEqual((), self._entry()["revisions"][-1]["lines"])
 
 
@@ -698,7 +706,9 @@ class AdoptionReceiptStoreTest(unittest.TestCase):
                 goal=f"Synthetic goal {n}",
                 now=NOW + n,
             )
-        self.assertEqual("stored", annotation_store.clear(self.config, self.state, "claude", SHORT))
+        self.assertEqual(
+            "stored", annotation_discard.clear(self.config, self.state, "claude", SHORT)
+        )
         receipt: dict[str, int] = {}
         self.assertEqual("stored", self._adopt(receipt, expected_revision=0))
         self.assertEqual({"saved_revision": 4}, receipt)
@@ -740,10 +750,10 @@ class AdoptionReceiptStoreTest(unittest.TestCase):
                     ),
                 )
                 self.assertEqual({}, receipt)
-        with mock.patch.object(annotation_store, "save", return_value=False):
+        with mock.patch.object(annotation_file, "save", return_value=False):
             receipt["saved_revision"] = 999
             self.assertEqual(
-                annotation_store.OUTCOME_UNWRITABLE,
+                annotation_words.OUTCOME_UNWRITABLE,
                 self._adopt(
                     receipt,
                     expected_revision=1,
@@ -778,7 +788,7 @@ class KeepStoreTest(unittest.TestCase):
         )
 
     def _settled(self) -> Any:
-        return annotation_store.load(self.config)[0].get("settled")
+        return annotation_file.load(self.config)[0].get("settled")
 
     def test_a_reader_keeps_only_reviewed_facts_when_adopting_a_draft(self) -> None:
         reviewed = [["seen", FIRST_AT + 1]]
@@ -794,7 +804,7 @@ class KeepStoreTest(unittest.TestCase):
     # The store lens's killing test (M5).
     def test_keep_over_a_draft_clamps_a_future_settlement_to_now(self) -> None:
         self.assertEqual(
-            annotation_store.OUTCOME_STORED,
+            annotation_words.OUTCOME_STORED,
             self._adopt(FIRST_AT + 200, settle_through=FIRST_AT + 10_000_000, expected_revision=0),
         )
         self.assertEqual(FIRST_AT + 200, self._settled()["through"])
@@ -816,13 +826,13 @@ class KeepStoreTest(unittest.TestCase):
         for bad in (float("nan"), float("inf"), float("-inf"), 10**400):
             with self.subTest(through=bad):
                 self.assertEqual(
-                    annotation_store.OUTCOME_REFUSED,
+                    annotation_words.OUTCOME_REFUSED,
                     annotation_store.settle(
                         self.config, self.state, "claude", SHORT, through=bad, now=FIRST_AT + 20
                     ),
                 )
                 self.assertEqual(
-                    annotation_store.OUTCOME_REFUSED,
+                    annotation_words.OUTCOME_REFUSED,
                     self._adopt(FIRST_AT + 20, settle_through=bad, expected_revision=1),
                 )
         self.assertIsNone(self._settled())
@@ -833,11 +843,11 @@ class KeepStoreTest(unittest.TestCase):
             self.config, self.state, "claude", SHORT, lines=["A line"], now=FIRST_AT + 10
         )
         self.assertEqual(
-            annotation_store.OUTCOME_REFUSED,
+            annotation_words.OUTCOME_REFUSED,
             self._adopt(FIRST_AT + 200, settle_through=FIRST_AT + 150, expected_revision=0),
         )
         self.assertEqual(
-            annotation_store.OUTCOME_REFUSED,
+            annotation_words.OUTCOME_REFUSED,
             annotation_store.settle(
                 self.config,
                 self.state,
@@ -850,7 +860,7 @@ class KeepStoreTest(unittest.TestCase):
         )
         self.assertIsNone(self._settled())
         self.assertEqual(
-            annotation_store.OUTCOME_STORED,
+            annotation_words.OUTCOME_STORED,
             self._adopt(FIRST_AT + 200, settle_through=FIRST_AT + 150, expected_revision=1),
         )
 
@@ -860,16 +870,16 @@ class KeepStoreTest(unittest.TestCase):
             self.config, self.state, "claude", SHORT, goal="My own typed goal", now=FIRST_AT + 10
         )
         self.assertEqual(
-            annotation_store.OUTCOME_REFUSED,
+            annotation_words.OUTCOME_REFUSED,
             self._adopt(FIRST_AT + 200, settle_through=FIRST_AT + 150, expected_revision=1),
         )
-        entry = annotation_store.load(self.config)[0]
+        entry = annotation_file.load(self.config)[0]
         self.assertEqual("My own typed goal", entry["revisions"][-1]["goal"])
         self.assertNotIn("settled", entry)
 
     def test_keep_over_a_draft_adopts_and_settles_in_one_write(self) -> None:
         writes = _Writes()
-        with mock.patch.object(annotation_store, "_write", writes):
+        with mock.patch.object(annotation_file, "_write", writes):
             outcome = annotation_store.adopt(
                 self.config,
                 self.state,
@@ -881,9 +891,9 @@ class KeepStoreTest(unittest.TestCase):
                 settle_through=FIRST_AT + 150,
                 expected_revision=0,
             )
-        self.assertEqual(annotation_store.OUTCOME_STORED, outcome)
+        self.assertEqual(annotation_words.OUTCOME_STORED, outcome)
         self.assertEqual(1, writes.count)
-        entry = annotation_store.load(self.config)[0]
+        entry = annotation_file.load(self.config)[0]
         self.assertEqual(FIRST, entry["revisions"][-1]["goal"])
         self.assertEqual(
             {"at": FIRST_AT + 200, "through": FIRST_AT + 150, "revision": 1, "facts": []},
@@ -902,12 +912,12 @@ class KeepStoreTest(unittest.TestCase):
             settle_through=FIRST_AT + 150,
             expected_revision=0,
         )
-        self.assertEqual(annotation_store.OUTCOME_REFUSED, outcome)
-        self.assertEqual((), annotation_store.load(self.config))
+        self.assertEqual(annotation_words.OUTCOME_REFUSED, outcome)
+        self.assertEqual((), annotation_file.load(self.config))
         for bad in (True, "soon", float("nan")):
             with self.subTest(through=bad):
                 self.assertEqual(
-                    annotation_store.OUTCOME_REFUSED,
+                    annotation_words.OUTCOME_REFUSED,
                     annotation_store.adopt(
                         self.config,
                         self.state,
@@ -937,8 +947,8 @@ class KeepStoreTest(unittest.TestCase):
             settle_through=FIRST_AT + 150,
             **arguments,
         )
-        self.assertEqual(annotation_store.OUTCOME_STORED, outcome)
-        entry = annotation_store.load(self.config)[0]
+        self.assertEqual(annotation_words.OUTCOME_STORED, outcome)
+        entry = annotation_file.load(self.config)[0]
         self.assertEqual(1, len(entry["revisions"]))
         self.assertEqual(FIRST_AT + 150, entry["settled"]["through"])
 
@@ -947,40 +957,40 @@ class DirectionReviewTest(unittest.TestCase):
     def test_a_reader_keeps_a_header_private_after_a_flag_masks_its_name(self) -> None:
         value = "Orchid" + str(29671) + "Pending" + str(531)
         raw = "Before --_authToken\u00a0--passphrase\u00a0Authorization: "
-        shown = annotation_store.direction_review(raw + value + " - after", 240)[0]
+        shown = annotation_prompts.direction_review(raw + value + " - after", 240)[0]
         self.assertTrue(shown.startswith("Before") and shown.endswith("after"))
         self.assertTrue(patterns.SECRET_MARKER in shown and value not in shown)
 
     def test_the_review_text_is_whole_one_line_redacted_and_says_whether_it_fits(self) -> None:
-        text, clipped, fits = annotation_store.direction_review(LONG, 240)
+        text, clipped, fits = annotation_prompts.direction_review(LONG, 240)
         self.assertEqual(" ".join(LONG.split()), text)
         self.assertGreater(len(text), 240)
         self.assertFalse(clipped)
         self.assertFalse(fits)
-        text, clipped, fits = annotation_store.direction_review(
+        text, clipped, fits = annotation_prompts.direction_review(
             "Rotate AKIAIOSFODNN7EXAMPLE\nthen stop", 240
         )
         self.assertNotIn("AKIAIOSFODNN7EXAMPLE", text)
         self.assertNotIn("\n", text)
         self.assertEqual((False, True), (clipped, fits))
         huge = "word " * 2000
-        text, clipped, fits = annotation_store.direction_review(huge, 240)
-        self.assertLessEqual(len(text), annotation_store.DIRECTION_TEXT_CAP_CHARS)
+        text, clipped, fits = annotation_prompts.direction_review(huge, 240)
+        self.assertLessEqual(len(text), annotation_words.DIRECTION_TEXT_CAP_CHARS)
         self.assertEqual((True, False), (clipped, fits))
 
     def test_raw_text_that_reaches_the_cap_is_clipped(self) -> None:
         # The record reader already cut the message at the same 2,000 characters
         # (`records.EXTRACT_TEXT_CAP_CHARS`), so the review never sees the overflow.
-        cap = annotation_store.DIRECTION_TEXT_CAP_CHARS
+        cap = annotation_words.DIRECTION_TEXT_CAP_CHARS
         reached = ("Keep the lanes. " * cap)[:cap]
-        _text, clipped, fits = annotation_store.direction_review(reached, 240)
+        _text, clipped, fits = annotation_prompts.direction_review(reached, 240)
         self.assertEqual((True, False), (clipped, fits))
-        _text, clipped, _fits = annotation_store.direction_review(reached[:-1], 240)
+        _text, clipped, _fits = annotation_prompts.direction_review(reached[:-1], 240)
         self.assertFalse(clipped)
 
     # The store lens's killing test (M27).
     def test_the_review_collapses_whitespace_runs(self) -> None:
-        text, clipped, fits = annotation_store.direction_review("one\n\n   two\tthree", 240)
+        text, clipped, fits = annotation_prompts.direction_review("one\n\n   two\tthree", 240)
         self.assertEqual(("one two three", False, True), (text, clipped, fits))
 
 
@@ -990,7 +1000,7 @@ class DirectionReviewMaskingTest(unittest.TestCase):
     SECRET = "PLACEHOLDERpw9"  # noqa: S105 - a placeholder, never a credential
 
     def _review(self, form: str) -> str:
-        text, _clipped, _fits = annotation_store.direction_review(
+        text, _clipped, _fits = annotation_prompts.direction_review(
             f"Credential case is next. Then run {form} and carry on.", 240
         )
         self.assertTrue(text.startswith("Credential case is next."))
@@ -1004,7 +1014,7 @@ class DirectionReviewMaskingTest(unittest.TestCase):
             "X='user:synthetic setup value@host' ",
         ):
             with self.subTest(lead=lead):
-                text, clipped, fits = annotation_store.direction_review(
+                text, clipped, fits = annotation_prompts.direction_review(
                     lead + "redis-cli -a " + value, 240
                 )
                 self.assertNotIn(value, text)
@@ -1050,7 +1060,7 @@ class DirectionReviewMaskingTest(unittest.TestCase):
             "ZWNJ Persian": "\u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645 this",
         }.items():
             with self.subTest(text=label):
-                review, clipped, fits = annotation_store.direction_review(text, 240)
+                review, clipped, fits = annotation_prompts.direction_review(text, 240)
                 self.assertEqual(text.encode(), review.encode())
                 self.assertEqual((False, True), (clipped, fits))
         self.assertNotIn(self.SECRET, self._review(f"--password\u200b {self.SECRET}"))
@@ -1277,7 +1287,7 @@ class DirectionRouteTest(_ClaudeSession):
                 }
             },
         }
-        self.assertEqual("stored", annotation_store.record_reading(*args, assessment=assessment))
+        self.assertEqual("stored", annotation_readings.record_reading(*args, assessment=assessment))
         for now in (NOW, NOW + 86500):
             with self.subTest(now=now):
                 self.state = build_runtime_state(self.config, started=now)
@@ -1290,7 +1300,7 @@ class DirectionRouteTest(_ClaudeSession):
                 self.assertEqual((0, ["goal"]), (view["unsettled_count"], view["departures"]))
                 self.assertEqual("It asked for a different change", view["lines"][0]["detail"])
                 self.assertEqual([self.direction()["fact_id"]], view["lines"][0]["cites"])
-        self.assertEqual([[key, at]], annotation_store.load(self.config)[0]["settled"]["facts"])
+        self.assertEqual([[key, at]], annotation_file.load(self.config)[0]["settled"]["facts"])
 
     def test_an_old_keep_and_citation_refuse_a_late_collision(self) -> None:
         old = self.old_direction()
@@ -1363,13 +1373,13 @@ class DirectionRouteTest(_ClaudeSession):
                 },
             )
             self.assertEqual((200, "stored"), (status, body["outcome"]))
-            opened = annotation_store.load(self.config)[0]["revisions"][-1]["window_start"]
+            opened = annotation_file.load(self.config)[0]["revisions"][-1]["window_start"]
             self.assertGreater(opened, FIRST_AT)
             status, body = self._post(
                 port, "/api/annotate", self._adoption_payload(expected_revision=1)
             )
             self.assertEqual((200, "stored"), (status, body["outcome"]))
-            revision = annotation_store.load(self.config)[0]["revisions"][-1]
+            revision = annotation_file.load(self.config)[0]["revisions"][-1]
             self.assertEqual(FIRST, revision["goal"])
             self.assertEqual(opened, revision["window_start"])
             status, body = self._post(
@@ -1378,7 +1388,7 @@ class DirectionRouteTest(_ClaudeSession):
                 self._adoption_payload(expected_revision=2, read_from_now=True),
             )
             self.assertEqual((200, "stored"), (status, body["outcome"]))
-            moved = annotation_store.load(self.config)[0]["revisions"][-1]
+            moved = annotation_file.load(self.config)[0]["revisions"][-1]
             self.assertEqual(FIRST_AT, moved["window_start"])
 
     def test_adoption_receipt_survives_an_actual_post_lock_concurrent_write(self) -> None:
@@ -1449,14 +1459,14 @@ class DirectionRouteTest(_ClaudeSession):
         self.assertEqual((200, "unchanged" if repeated else "stored"), (status, reply["outcome"]))
         self.assertEqual(saved + 1, reply["revision"])
         self.assertEqual(saved, reply["saved_revision"])
-        self.assertEqual(saved + 1, annotation_store.load(self.config)[0]["revisions"][-1]["n"])
+        self.assertEqual(saved + 1, annotation_file.load(self.config)[0]["revisions"][-1]["n"])
 
     def test_reborn_unchanged_and_refused_socket_receipts_are_server_authored(self) -> None:
         for n in range(3):
             annotation_store.annotate(
                 self.config, self.state, "claude", SHORT, goal=f"Synthetic {n}", now=NOW + n
             )
-        annotation_store.clear(self.config, self.state, "claude", SHORT)
+        annotation_discard.clear(self.config, self.state, "claude", SHORT)
         with self._serving() as port:
             for expected, outcome, receipt in (
                 (0, "stored", 4),
@@ -1486,7 +1496,7 @@ class DirectionRouteTest(_ClaudeSession):
             self.assertEqual(
                 (200, "stored", 5), (status, reply["outcome"], reply["saved_revision"])
             )
-            self.assertNotIn("saved_revision", annotation_store.load(self.config)[0])
+            self.assertNotIn("saved_revision", annotation_file.load(self.config)[0])
 
     def test_unchanged_receipt_does_not_hide_a_concurrent_checklist_revision(self) -> None:
         with self._serving() as port:
@@ -1528,7 +1538,7 @@ class DirectionRouteTest(_ClaudeSession):
             self.assertEqual(
                 (200, "refused", None), (status, refused["outcome"], refused["saved_revision"])
             )
-        revision = annotation_store.load(self.config)[0]["revisions"][-1]
+        revision = annotation_file.load(self.config)[0]["revisions"][-1]
         self.assertEqual(
             (2, ["Concurrent synthetic checklist"]),
             (
@@ -1564,11 +1574,11 @@ class DirectionRouteTest(_ClaudeSession):
     def test_unpersisted_socket_adoption_has_no_receipt(self) -> None:
         with (
             self._serving() as port,
-            mock.patch.object(annotation_store, "save", return_value=False),
+            mock.patch.object(annotation_file, "save", return_value=False),
         ):
             status, reply = self._post(port, "/api/annotate", self._adoption_payload())
         self.assertEqual(
-            (200, annotation_store.OUTCOME_UNWRITABLE, False, None),
+            (200, annotation_words.OUTCOME_UNWRITABLE, False, None),
             (
                 status,
                 reply["outcome"],
@@ -1601,7 +1611,7 @@ class DirectionRouteTest(_ClaudeSession):
                 },
             )
         self.assertEqual((200, "stored"), (status, body["outcome"]))
-        line = annotation_store.load(self.config)[0]["revisions"][-1]["lines"][0]
+        line = annotation_file.load(self.config)[0]["revisions"][-1]["lines"][0]
         self.assertEqual(text, line["text"])
         self.assertEqual(float(source["at"]), line["request"]["at"])
 
@@ -1730,14 +1740,14 @@ class DirectionRouteTest(_ClaudeSession):
             edited = "Use the placeholder lexer; keep the parser tests"
             status, stored = self._post(port, "/api/annotate", {**add, "text": edited})
         self.assertEqual("stored", stored["outcome"])
-        lines = annotation_store.load(self.config)[0]["revisions"][-1]["lines"]
+        lines = annotation_file.load(self.config)[0]["revisions"][-1]["lines"]
         self.assertEqual(6, len(lines))
         self.assertEqual(
             {"text": edited, "source": "entry", "source_id": fact_id},
             {key: lines[5][key] for key in ("text", "source", "source_id")},
         )
         self.assertNotIn("request", lines[5])
-        self.assertNotIn(opened["text"], json.dumps(annotation_store.load(self.config)))
+        self.assertNotIn(opened["text"], json.dumps(annotation_file.load(self.config)))
 
     def test_a_settled_direction_that_is_not_the_latest_prompt_is_added_from_its_entry(
         self,
@@ -1795,7 +1805,7 @@ class DirectionRouteTest(_ClaudeSession):
                 },
             )
         self.assertEqual((200, "stored"), (status, stored["outcome"]))
-        revision = annotation_store.load(self.config)[0]["revisions"][-1]
+        revision = annotation_file.load(self.config)[0]["revisions"][-1]
         self.assertEqual("Ship the placeholder parser", revision["goal"])
         self.assertEqual(
             {
@@ -1825,7 +1835,7 @@ class DirectionRouteTest(_ClaudeSession):
                 },
             )
         self.assertEqual((200, "stored", 1), (status, body["outcome"], body["revision"]))
-        entry = annotation_store.load(self.config)[0]
+        entry = annotation_file.load(self.config)[0]
         self.assertEqual(FIRST, entry["revisions"][-1]["goal"])
         self.assertEqual(self.direction()["at"], entry["settled"]["through"])
 
@@ -2001,7 +2011,7 @@ class DirectionRouteTest(_ClaudeSession):
         self.assertEqual("stored", added["outcome"])
         self.assertEqual(
             "Use the placeholder lexer",
-            annotation_store.load(self.config)[0]["revisions"][-1]["lines"][0]["text"],
+            annotation_file.load(self.config)[0]["revisions"][-1]["lines"][0]["text"],
         )
 
     def test_the_text_comes_back_redacted(self) -> None:
@@ -2204,13 +2214,13 @@ class KeepRouteTest(_ReadingRouteHandler):
         answer, _ = self.replies[-1]
         self.assertEqual("refused", answer["outcome"])
         self.assertFalse(answer["persisted"])
-        self.assertNotIn("settled", annotation_store.load(config)[0])
+        self.assertNotIn("settled", annotation_file.load(config)[0])
 
     def test_a_reader_can_keep_a_second_tied_message_without_forgetting_the_first(self) -> None:
         config, state = self._runtime()
         at = FIRST_AT + 60
         self._handler(config, state, dict(self.KEEP, reviewed=[["first", at]]))._annotate()
-        self.assertEqual([["first", at]], annotation_store.load(config)[0]["settled"]["facts"])
+        self.assertEqual([["first", at]], annotation_file.load(config)[0]["settled"]["facts"])
         body = {
             "harness": "claude",
             "sid": SHORT,
@@ -2220,12 +2230,12 @@ class KeepRouteTest(_ReadingRouteHandler):
         }
         self._handler(config, state, body)._annotate()
         self.assertEqual(
-            [["first", at], ["second", at]], annotation_store.load(config)[0]["settled"]["facts"]
+            [["first", at], ["second", at]], annotation_file.load(config)[0]["settled"]["facts"]
         )
         self._press(config, state, adopt=None, expected_revision=1, reviewed=[["third", at]])
         self.assertEqual(
             [["first", at], ["second", at], ["third", at]],
-            annotation_store.load(config)[0]["settled"]["facts"],
+            annotation_file.load(config)[0]["settled"]["facts"],
         )
 
     def test_keep_with_no_reader_settles_on_the_annotate_route(self) -> None:
@@ -2234,7 +2244,7 @@ class KeepRouteTest(_ReadingRouteHandler):
         handler._annotate()
         answer, code = self.replies[-1]
         self.assertEqual((200, "stored"), (code, answer["outcome"]))
-        entry = annotation_store.load(config)[0]
+        entry = annotation_file.load(config)[0]
         self.assertEqual(FIRST, entry["revisions"][-1]["goal"])
         self.assertEqual(FIRST_AT + 60, entry["settled"]["through"])
 
@@ -2274,7 +2284,7 @@ class KeepRouteTest(_ReadingRouteHandler):
             (code, answer.get("reason"), answer["settled"]),
         )
         compose.assert_not_called()
-        self.assertEqual(FIRST_AT + 60, annotation_store.load(config)[0]["settled"]["through"])
+        self.assertEqual(FIRST_AT + 60, annotation_file.load(config)[0]["settled"]["through"])
 
     def test_the_keep_press_adopts_and_settles_before_the_job(self) -> None:
         config, state = self._runtime()
@@ -2332,7 +2342,7 @@ class KeepRouteTest(_ReadingRouteHandler):
         self.assertEqual(
             (409, "provider-changed", "stored"), (code, answer["reason"], answer["settled"])
         )
-        self.assertEqual(FIRST_AT + 60, annotation_store.load(config)[0]["settled"]["through"])
+        self.assertEqual(FIRST_AT + 60, annotation_file.load(config)[0]["settled"]["through"])
 
     def test_a_refused_keep_starts_nothing_and_settles_nothing(self) -> None:
         config, state = self._runtime()
@@ -2342,7 +2352,7 @@ class KeepRouteTest(_ReadingRouteHandler):
         self.assertEqual(
             (422, True, "refused"), (code, answer["adoption_refused"], answer["settled"])
         )
-        self.assertEqual((), annotation_store.load(config))
+        self.assertEqual((), annotation_file.load(config))
 
     def test_a_keep_press_must_name_its_revision_and_a_stale_one_settles_nothing(self) -> None:
         # D-3: a stale tab is refused and settles nothing, on the press as on annotate.
@@ -2363,7 +2373,7 @@ class KeepRouteTest(_ReadingRouteHandler):
             handler = self._handler(config, state, keep)
             handler._annotate()
             self.assertEqual("refused", self.replies[-1][0]["outcome"])
-        self.assertNotIn("settled", annotation_store.load(config)[0])
+        self.assertNotIn("settled", annotation_file.load(config)[0])
 
     def test_a_non_finite_settle_time_is_refused_on_both_routes(self) -> None:
         config, state = self._runtime()
@@ -2384,7 +2394,7 @@ class KeepRouteTest(_ReadingRouteHandler):
                 self.assertEqual(
                     (422, "refused"), (self.replies[-1][1], self.replies[-1][0]["settled"])
                 )
-        self.assertNotIn("settled", annotation_store.load(config)[0])
+        self.assertNotIn("settled", annotation_file.load(config)[0])
 
     def test_a_press_with_no_thread_to_run_on_still_says_it_settled(self) -> None:
         # D-5: the settlement is on disk, so the 503 says so.
@@ -2441,7 +2451,7 @@ class APlainPressNamesItsRevisionTest(_ReadingRouteHandler):
         )
         self.assertEqual(0, compose.call_count)
         self.assertEqual(409, self.replies[-1][1])
-        self.assertEqual("My goal", annotation_store.load(config)[0]["revisions"][-1]["goal"])
+        self.assertEqual("My goal", annotation_file.load(config)[0]["revisions"][-1]["goal"])
 
     def test_a_press_that_names_no_revision_is_read_as_before(self) -> None:
         config, state = self._runtime()
@@ -2454,9 +2464,9 @@ class APlainPressNamesItsRevisionTest(_ReadingRouteHandler):
         # Numbering continues past a discard, so the revision is not the count (wire F7, S5).
         config, state = self._runtime()
         self._saved(config, state)
-        annotation_store.clear(config, state, "claude", SHORT, now=FIRST_AT + 1)
+        annotation_discard.clear(config, state, "claude", SHORT, now=FIRST_AT + 1)
         annotation_store.annotate(config, state, "claude", SHORT, goal="Again", now=FIRST_AT + 2)
-        published = annotation_store.published(annotation_store.load(config)[0])
+        published = annotation_view.published(annotation_file.load(config)[0])
         self.assertEqual((2, 1), (published["revision"], published["revision_count"]))
         compose = self._plain(config, state, allow=True, expected_revision=2)
         self.assertEqual(1, compose.call_count)
@@ -2478,7 +2488,7 @@ class APlainPressNamesItsRevisionTest(_ReadingRouteHandler):
         other = build_runtime_state(config, started=NOW)
         self._saved(config, state)
         annotation_store.annotate(config, other, "claude", SHORT, goal="OMEGA", now=FIRST_AT + 1)
-        self.assertEqual(1, annotation_store.active(config, state)[0]["revisions"][-1]["n"])
+        self.assertEqual(1, annotation_file.active(config, state)[0]["revisions"][-1]["n"])
         compose = self._plain(config, state, allow=True, expected_revision=1)
         self.assertEqual(0, compose.call_count)
         self.assertEqual(409, self.replies[-1][1])
@@ -2586,10 +2596,10 @@ class ABusyStoreIsSaidOnThePressTest(_ReadingRouteHandler):
         stack = contextlib.ExitStack()
         self.addCleanup(stack.close)
         held = stack.enter_context(
-            runtime_io.held_file_lock(annotation_store.lock_path(config), wait=1.0)
+            runtime_io.held_file_lock(annotation_locks.lock_path(config), wait=1.0)
         )
         self.assertEqual(runtime_io.LOCK_HELD, held)
-        stack.enter_context(mock.patch.object(annotation_store, "_STORE_LOCK_WAIT_SECONDS", 0.1))
+        stack.enter_context(mock.patch.object(annotation_locks, "_STORE_LOCK_WAIT_SECONDS", 0.1))
         stack.enter_context(contextlib.redirect_stdout(io.StringIO()))
         return stack
 
@@ -2601,7 +2611,7 @@ class ABusyStoreIsSaidOnThePressTest(_ReadingRouteHandler):
         self.assertEqual(0, compose.call_count)
         answer, code = self.replies[-1]
         self.assertEqual(
-            (503, False, annotation_store.FRESH_BUSY),
+            (503, False, annotation_locks.FRESH_BUSY),
             (code, answer.get("ok"), answer.get("reason")),
         )
         self.assertEqual({}, reading_slot.published_jobs(config))
@@ -2613,29 +2623,29 @@ class ABusyStoreIsSaidOnThePressTest(_ReadingRouteHandler):
         compose = self._plain(config, state, allow=True, expected_revision=1)
         self.assertEqual(0, compose.call_count)
         answer, code = self.replies[-1]
-        self.assertEqual((503, annotation_store.FRESH_BUSY), (code, answer.get("reason")))
+        self.assertEqual((503, annotation_locks.FRESH_BUSY), (code, answer.get("reason")))
 
     @unittest.skipIf(os.name == "nt" or os.geteuid() == 0, "POSIX file modes, which root ignores")
     def test_a_lock_file_this_reader_cannot_open_is_said_as_unavailable_not_busy(self) -> None:
         config, state = self._runtime()
         annotation_store.annotate(config, state, "claude", SHORT, goal="My goal", now=FIRST_AT)
-        lock = annotation_store.lock_path(config)
+        lock = annotation_locks.lock_path(config)
         os.chmod(lock, 0)
         self.addCleanup(os.chmod, lock, 0o600)
         with contextlib.redirect_stdout(io.StringIO()):
             compose = self._plain(config, state, allow=True)
         self.assertEqual(0, compose.call_count)
         answer, code = self.replies[-1]
-        self.assertEqual((503, annotation_store.FRESH_UNAVAILABLE), (code, answer.get("reason")))
+        self.assertEqual((503, annotation_locks.FRESH_UNAVAILABLE), (code, answer.get("reason")))
 
     def test_an_unreadable_store_is_not_said_as_no_annotated_session(self) -> None:
         config, state = self._runtime()
         annotation_store.annotate(config, state, "claude", SHORT, goal="My goal", now=FIRST_AT)
-        Path(annotation_store.store_path(config)).write_text("not a store", "utf-8")
+        Path(annotation_locks.store_path(config)).write_text("not a store", "utf-8")
         compose = self._plain(config, state, allow=True)
         self.assertEqual(0, compose.call_count)
         answer, code = self.replies[-1]
-        self.assertEqual((503, annotation_store.FRESH_UNAVAILABLE), (code, answer.get("reason")))
+        self.assertEqual((503, annotation_locks.FRESH_UNAVAILABLE), (code, answer.get("reason")))
 
 
 class AStaleDiscardIsRefusedTest(_ReadingRouteHandler):
@@ -2659,12 +2669,12 @@ class AStaleDiscardIsRefusedTest(_ReadingRouteHandler):
         )
 
         self.assertEqual(
-            (annotation_store.OUTCOME_REFUSED, False, None, "untouched"),
+            (annotation_words.OUTCOME_REFUSED, False, None, "untouched"),
             (answer["outcome"], answer["persisted"], answer["removed"], answer["summary"]),
         )
         self.assertEqual(2, answer["revision"])
-        entry = annotation_store.load(config)[0]
-        self.assertFalse(annotation_store.is_discarded(entry))
+        entry = annotation_file.load(config)[0]
+        self.assertFalse(annotation_records.is_discarded(entry))
         self.assertEqual("Newer", entry["revisions"][-1]["goal"])
 
     def test_a_discard_naming_the_current_revision_discards(self) -> None:
@@ -2672,9 +2682,9 @@ class AStaleDiscardIsRefusedTest(_ReadingRouteHandler):
         annotation_store.annotate(config, state, "claude", SHORT, goal="Drawn", now=FIRST_AT)
         answer = self._discard(config, state, expected_revision=1)
         self.assertEqual(
-            (annotation_store.OUTCOME_STORED, 1), (answer["outcome"], answer["removed"])
+            (annotation_words.OUTCOME_STORED, 1), (answer["outcome"], answer["removed"])
         )
-        self.assertTrue(annotation_store.is_discarded(annotation_store.load(config)[0]))
+        self.assertTrue(annotation_records.is_discarded(annotation_file.load(config)[0]))
 
 
 if __name__ == "__main__":

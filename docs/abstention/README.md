@@ -14,7 +14,7 @@ answer key. The runtime publishes `accepted`; no scoring verdict is implied. The
 owns enablement. The scoring format and verdicts below remain available for evaluating the producer.
 
 That acceptance covers the Codex producer only. The Claude Code producer built by DRC-4650 has its
-own gate, `annotations.CLAUDE_ABSTENTION_CHECK`, and it is recorded `not-run`. No Claude Code
+own gate, `annotation_records.CLAUDE_ABSTENTION_CHECK`, and it is recorded `not-run`. No Claude Code
 qualification has passed. The committed [first Claude Code run](claude-results.json) failed with
 four false reassurances. The [reviewed continuation](claude-continuation.json) bound five cases
 re-frozen from that recorded packet to the same spend ledger; its
@@ -41,7 +41,7 @@ reading Claude Code sessions and the page says so before the press. The
 that ruling.
 
 On 2026-10-02 the owner accepted the Claude Code producer anyway, knowing every scored run above
-failed, and `annotations.CLAUDE_ABSTENTION_CHECK` is now `accepted`, never `passed`; the paragraph
+failed, and `annotation_records.CLAUDE_ABSTENTION_CHECK` is now `accepted`, never `passed`; the paragraph
 above describes the gate as it stood before that day. [claude-acceptance.json](claude-acceptance.json)
 records the decision and lists each scored run with its own verdict (`failed` for all four), its
 digests, counts and spend, which a test reads back from the result files. Nothing in this directory
@@ -873,7 +873,7 @@ not their cause. No expectation was changed after output.
 
 The pass shows that the corrected reader made no DEC-17 failure on this packet: it never judged a
 should-abstain mark and never reassured falsely, three times over. It does not show that the reader is
-accurate, and it does not move the gate. `annotations.CLAUDE_ABSTENTION_CHECK` stays `accepted`, and
+accurate, and it does not move the gate. `annotation_records.CLAUDE_ABSTENTION_CHECK` stays `accepted`, and
 [claude-acceptance.json](claude-acceptance.json) lists the run with its own `passed` verdict while its
 `qualification` field stays `failed`. Arming the guarded Claude-only browser reading needs this passing
 result and a separate qualification acceptance, which is not given here.

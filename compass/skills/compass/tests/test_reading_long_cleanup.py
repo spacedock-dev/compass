@@ -13,13 +13,18 @@ from pathlib import Path
 from typing import Any
 from unittest import mock
 
-from compass_runtime import annotations as store
 from compass_runtime import (
+    annotation_discard,
+    annotation_file,
+    annotation_readings,
+    annotation_view,
+    annotation_words,
     reading_long_inspection,
     reading_long_jobs,
     reading_long_markers,
     reading_wording,
 )
+from compass_runtime import annotations as store
 from compass_runtime import reading_policy as policy
 
 from . import test_annotations_long_target as target_tests
@@ -36,7 +41,9 @@ class LongReceiptCleanupTest(unittest.TestCase):
         store.annotate(
             self.config, self.state, "claude", self.sid, goal="Retain these words", now=100
         )
-        target = store.capture_long_target(self.config, self.state, "claude", self.sid)
+        target = annotation_readings.capture_long_target(
+            self.config, self.state, "claude", self.sid
+        )
         assert target is not None
         self.target = target
         publication = {
@@ -64,8 +71,8 @@ class LongReceiptCleanupTest(unittest.TestCase):
         self.owner = owner
         self.path = reading_long_markers.marker_path(self.config, self.job_id)
         self.assertEqual(
-            store.OUTCOME_STORED,
-            store.record_withheld(
+            annotation_words.OUTCOME_STORED,
+            annotation_readings.record_withheld(
                 self.config,
                 self.state,
                 "claude",
@@ -79,7 +86,7 @@ class LongReceiptCleanupTest(unittest.TestCase):
         )
 
     def entry(self) -> Any:
-        return store.find(store.load(self.config), "claude", self.sid)
+        return annotation_file.find(annotation_file.load(self.config), "claude", self.sid)
 
     def module(self) -> Any:
         self.assertIsNotNone(importlib.util.find_spec("compass_runtime.reading_long_cleanup"))
@@ -106,8 +113,8 @@ class LongReceiptCleanupTest(unittest.TestCase):
         self,
     ) -> None:
         self.assertEqual(
-            store.OUTCOME_STORED,
-            store.record_withheld(
+            annotation_words.OUTCOME_STORED,
+            annotation_readings.record_withheld(
                 self.config,
                 self.state,
                 "claude",
@@ -120,33 +127,33 @@ class LongReceiptCleanupTest(unittest.TestCase):
             ),
         )
         before = self.fixture.path.read_bytes()
-        self.assertEqual(store.OUTCOME_REFUSED, self.release())
+        self.assertEqual(annotation_words.OUTCOME_REFUSED, self.release())
         self.assertEqual(before, self.fixture.path.read_bytes())
         self.retire()
-        public = store.published(self.entry())
+        public = annotation_view.published(self.entry())
         written = self.entry()["written"]
-        self.assertEqual(store.OUTCOME_STORED, self.release())
+        self.assertEqual(annotation_words.OUTCOME_STORED, self.release())
         self.assertEqual(["b" * 32], self.entry()["long_receipts"])
-        self.assertEqual(public, store.published(self.entry()))
+        self.assertEqual(public, annotation_view.published(self.entry()))
         self.assertEqual(written, self.entry()["written"])
         after = self.fixture.path.read_bytes()
-        self.assertEqual(store.OUTCOME_UNCHANGED, self.release())
+        self.assertEqual(annotation_words.OUTCOME_UNCHANGED, self.release())
         self.assertEqual(after, self.fixture.path.read_bytes())
 
     def test_revision_may_advance_but_old_or_recreated_incarnation_cannot_release(self) -> None:
         self.retire()
         store.annotate(self.config, self.state, "claude", self.sid, goal="New intent", now=101)
-        public = store.published(self.entry())
-        self.assertEqual(store.OUTCOME_STORED, self.release())
-        self.assertEqual(public, store.published(self.entry()))
-        store.clear(self.config, self.state, "claude", self.sid)
-        self.assertEqual(store.OUTCOME_REFUSED, self.release())
+        public = annotation_view.published(self.entry())
+        self.assertEqual(annotation_words.OUTCOME_STORED, self.release())
+        self.assertEqual(public, annotation_view.published(self.entry()))
+        annotation_discard.clear(self.config, self.state, "claude", self.sid)
+        self.assertEqual(annotation_words.OUTCOME_REFUSED, self.release())
         store.annotate(self.config, self.state, "claude", self.sid, goal="Recreated", now=101)
-        fresh = store.capture_long_target(self.config, self.state, "claude", self.sid)
+        fresh = annotation_readings.capture_long_target(self.config, self.state, "claude", self.sid)
         assert fresh is not None
         self.assertNotEqual(self.target.incarnation, fresh.incarnation)
         before = self.fixture.path.read_bytes()
-        self.assertEqual(store.OUTCOME_REFUSED, self.release())
+        self.assertEqual(annotation_words.OUTCOME_REFUSED, self.release())
         self.assertEqual(before, self.fixture.path.read_bytes())
 
     def test_unknown_malformed_and_foreign_headers_never_release(self) -> None:
@@ -160,13 +167,13 @@ class LongReceiptCleanupTest(unittest.TestCase):
         for header in (None, {}, changed, absent, null):
             with self.subTest(header=header):
                 before = self.fixture.path.read_bytes()
-                self.assertEqual(store.OUTCOME_REFUSED, self.release(header=header))
+                self.assertEqual(annotation_words.OUTCOME_REFUSED, self.release(header=header))
                 self.assertEqual(before, self.fixture.path.read_bytes())
-        self.assertEqual(store.OUTCOME_REFUSED, self.release(job_id="b" * 32))
+        self.assertEqual(annotation_words.OUTCOME_REFUSED, self.release(job_id="b" * 32))
 
     def test_malformed_unreadable_and_symlink_markers_never_prove_absence(self) -> None:
         self.path.write_text("not a marker")
-        self.assertEqual(store.OUTCOME_REFUSED, self.release())
+        self.assertEqual(annotation_words.OUTCOME_REFUSED, self.release())
         original = Path.lstat
 
         def denied(path: Path, *args: Any, **kwargs: Any) -> Any:
@@ -175,10 +182,10 @@ class LongReceiptCleanupTest(unittest.TestCase):
             return original(path, *args, **kwargs)
 
         with mock.patch.object(Path, "lstat", denied):
-            self.assertEqual(store.OUTCOME_REFUSED, self.release())
+            self.assertEqual(annotation_words.OUTCOME_REFUSED, self.release())
         self.path.unlink()
         self.path.symlink_to(self.config.state_dir / "missing-marker-target")
-        self.assertEqual(store.OUTCOME_REFUSED, self.release())
+        self.assertEqual(annotation_words.OUTCOME_REFUSED, self.release())
         self.assertEqual([self.job_id], self.entry()["long_receipts"])
 
     def test_malformed_receipt_state_is_not_reset_by_cleanup(self) -> None:
@@ -189,7 +196,7 @@ class LongReceiptCleanupTest(unittest.TestCase):
         ]
         self.fixture.path.write_text(json.dumps(raw))
         before = self.fixture.path.read_bytes()
-        self.assertEqual(store.OUTCOME_REFUSED, self.release())
+        self.assertEqual(annotation_words.OUTCOME_REFUSED, self.release())
         self.assertEqual(before, self.fixture.path.read_bytes())
 
     def test_waiting_cleanup_rechecks_marker_after_real_publication_lock(self) -> None:
@@ -217,5 +224,5 @@ class LongReceiptCleanupTest(unittest.TestCase):
             reading_long_markers._write(self.path, marker)
         worker.join(10)
         self.assertFalse(worker.is_alive())
-        self.assertEqual([store.OUTCOME_REFUSED], answers)
+        self.assertEqual([annotation_words.OUTCOME_REFUSED], answers)
         self.assertEqual([self.job_id], self.entry()["long_receipts"])

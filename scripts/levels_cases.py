@@ -1022,9 +1022,9 @@ def _admit(config: Any, value: Any) -> Any:
     """A reading the store would keep, or None: the store's own validator, not a copy of it."""
     if _SKILL not in sys.path:
         sys.path.insert(0, _SKILL)
-    from compass_runtime import annotations  # noqa: PLC0415
+    from compass_runtime import annotation_records  # noqa: PLC0415
 
-    return annotations._assessment(  # noqa: SLF001
+    return annotation_records._assessment(  # noqa: SLF001
         value, config.annotation_text_cap_chars, line_cap=config.annotation_line_cap_chars
     )
 

@@ -18,6 +18,10 @@ from urllib.parse import urlencode
 
 from compass_runtime import (
     aggregate,
+    annotation_file,
+    annotation_locks,
+    annotation_prompts,
+    annotation_readings,
     codex_holds,
     codex_reading,
     correction,
@@ -226,7 +230,7 @@ class CodexHoldTest(unittest.TestCase):
     def complete(self, at: float, *, started: float | None = None) -> None:
         self.assertEqual(
             "stored",
-            annotation_store.record_reading(
+            annotation_readings.record_reading(
                 self.config,
                 self.state,
                 "codex",
@@ -530,7 +534,7 @@ class CodexHoldTest(unittest.TestCase):
             diagnostic_sink=lambda *_: None,
             clock=lambda: now,
         )
-        (entry,) = annotation_store.load(self.config)
+        (entry,) = annotation_file.load(self.config)
         asked: list[str] = []
 
         def model(prompt: str, **_opts: Any) -> tuple[str, str]:
@@ -564,7 +568,7 @@ class CodexHoldTest(unittest.TestCase):
             diagnostic_sink=lambda *_: None,
             clock=lambda: now,
         )
-        (entry,) = annotation_store.load(self.config)
+        (entry,) = annotation_file.load(self.config)
         reply = '{"goal":{"result":"departure","cites":[1,2],"detail":"Direction changed."}}'
         # The lane resolves its reading route through `shutil.which`; CI runners have no model CLI,
         # so stub it as test_unasked does or the route refuses before the stubbed model is reached.
@@ -589,7 +593,7 @@ class CodexHoldTest(unittest.TestCase):
         self.message(OTHER, START + 6)
         row = {**self.row(), "state": "idle", "ended_at": START + 8}
         facts = self.held_facts()
-        (entry,) = annotation_store.load(self.config)
+        (entry,) = annotation_file.load(self.config)
         revision = entry["revisions"][-1]
         now = START + 208
         independent = self.fact_at(START + 3)
@@ -685,10 +689,10 @@ class CodexHoldTest(unittest.TestCase):
         )
         self.assertEqual("stored", self.request(port, "/api/annotate", payload)[1]["outcome"])
         payload["expected_revision"] = 2
-        original = annotation_store.load(self.config)
+        original = annotation_file.load(self.config)
         self.assertTrue(codex_holds.register(self.config, SID, at))
         self.assertEqual("refused", self.request(port, "/api/annotate", payload)[1]["outcome"])
-        self.assertEqual(original, annotation_store.load(self.config))
+        self.assertEqual(original, annotation_file.load(self.config))
         self.assertEqual(
             "refused",
             self.request(
@@ -701,7 +705,7 @@ class CodexHoldTest(unittest.TestCase):
                 },
             )[1]["outcome"],
         )
-        self.assertEqual(original, annotation_store.load(self.config))
+        self.assertEqual(original, annotation_file.load(self.config))
         self.assertEqual(
             "stored",
             self.request(
@@ -1008,10 +1012,10 @@ class CodexHoldTest(unittest.TestCase):
         for index, delta in enumerate((0, 1, 1000), start=1):
             with self.subTest(mirror_delta_ms=delta):
                 self.records = opening.copy()
-                Path(annotation_store.store_path(self.config)).unlink(missing_ok=True)
+                Path(annotation_locks.store_path(self.config)).unlink(missing_ok=True)
                 native, displayed = self.captured_turn(index, mirror_delta_ms=delta)
                 self.assertEqual("stored", self.adopt_captured_latest(port, displayed))
-                (saved,) = annotation_store.load(self.config)
+                (saved,) = annotation_file.load(self.config)
                 revision = saved["revisions"][-1]
                 self.assertEqual(native, revision["goal_source_at"])
                 self.assertEqual(self.fact_at(native), revision["goal_source_fact_id"])
@@ -1031,7 +1035,7 @@ class CodexHoldTest(unittest.TestCase):
                 self.assertTrue(codex_holds.marked_held(facts[prior]))
                 self.assertFalse(codex_holds.marked_held(facts[native]))
                 self.assertEqual("stored", self.adopt_captured_latest(port, displayed, delta))
-                (saved,) = annotation_store.load(self.config)
+                (saved,) = annotation_file.load(self.config)
                 revision = saved["revisions"][-1]
                 self.assertEqual(native, revision["goal_source_at"])
                 self.assertEqual(self.fact_at(native), revision["goal_source_fact_id"])
@@ -1044,7 +1048,7 @@ class CodexHoldTest(unittest.TestCase):
                 self.records = opening.copy()
                 _, displayed = self.captured_turn(1, mirror_delta_ms=delta, repeats=True)
                 self.assertEqual("refused", self.adopt_captured_latest(port, displayed))
-                self.assertFalse(annotation_store.load(self.config))
+                self.assertFalse(annotation_file.load(self.config))
 
     def test_captured_mirror_refuses_a_turn_id_reused_across_tasks(self) -> None:
         port = self.start_server()
@@ -1056,7 +1060,7 @@ class CodexHoldTest(unittest.TestCase):
         for intervening_task in (False, True):
             with self.subTest(intervening_task=intervening_task):
                 self.records = opening.copy()
-                Path(annotation_store.store_path(self.config)).unlink(missing_ok=True)
+                Path(annotation_locks.store_path(self.config)).unlink(missing_ok=True)
                 if intervening_task:
                     self.captured_turn(2, mirror_delta_ms=0)
                 _, displayed = self.captured_turn(3, mirror_delta_ms=1)
@@ -1066,7 +1070,7 @@ class CodexHoldTest(unittest.TestCase):
                 )
                 self.write_rollout(mtime=self.now)
                 self.assertEqual("refused", self.adopt_captured_latest(port, displayed))
-                self.assertFalse(annotation_store.load(self.config))
+                self.assertFalse(annotation_file.load(self.config))
 
     def test_captured_mirror_can_use_either_nested_turn_id(self) -> None:
         port = self.start_server()
@@ -1074,7 +1078,7 @@ class CodexHoldTest(unittest.TestCase):
         for index, missing in enumerate(("passthrough", "retained"), start=1):
             with self.subTest(missing=missing):
                 self.records = opening.copy()
-                Path(annotation_store.store_path(self.config)).unlink(missing_ok=True)
+                Path(annotation_locks.store_path(self.config)).unlink(missing_ok=True)
                 native, displayed = self.captured_turn(index, mirror_delta_ms=1)
                 record = self.records[-3]
                 if missing == "passthrough":
@@ -1083,7 +1087,7 @@ class CodexHoldTest(unittest.TestCase):
                     del record["metadata"]["retained_source"]["id"]["turn_id"]
                 self.write_rollout(mtime=self.now)
                 self.assertEqual("stored", self.adopt_captured_latest(port, displayed))
-                (saved,) = annotation_store.load(self.config)
+                (saved,) = annotation_file.load(self.config)
                 self.assertEqual(native, saved["revisions"][-1]["goal_source_at"])
 
     def test_captured_mirror_refuses_sub_millisecond_envelopes(self) -> None:
@@ -1100,7 +1104,7 @@ class CodexHoldTest(unittest.TestCase):
                     displayed = stamp.timestamp()
                 self.write_rollout(mtime=self.now)
                 self.assertEqual("refused", self.adopt_captured_latest(port, displayed))
-                self.assertFalse(annotation_store.load(self.config))
+                self.assertFalse(annotation_file.load(self.config))
 
     def break_captured_turn(  # noqa: C901, PLR0912 - one arm per refused shape
         self, conflict: str, opening: list[dict[str, Any]], prior: float
@@ -1198,7 +1202,7 @@ class CodexHoldTest(unittest.TestCase):
                 self.assertEqual(displayed, self.row()["prompt_at"])
                 # Each case names the store's current revision, so one wrong save cannot
                 # make the cases after it refuse for the wrong reason.
-                saved = annotation_store.load(self.config)
+                saved = annotation_file.load(self.config)
                 revision = len(saved[0]["revisions"]) if saved else 0
                 # The same turn with nothing changed is the control: it saves.
                 outcome = "stored" if conflict is None else "refused"
@@ -1215,7 +1219,7 @@ class CodexHoldTest(unittest.TestCase):
                 with self.subTest(turns=turns, mirror_delta_ms=delta):
                     self.records = opening.copy()
                     # Each case saves; the same words already saved would offer nothing.
-                    Path(annotation_store.store_path(self.config)).unlink(missing_ok=True)
+                    Path(annotation_locks.store_path(self.config)).unlink(missing_ok=True)
                     for index in range(1, turns + 1):
                         native, _ = self.captured_turn(
                             index + delta * 2, mirror_delta_ms=delta if index == turns else 0
@@ -1223,7 +1227,7 @@ class CodexHoldTest(unittest.TestCase):
                     row = self.row()
                     # A same-instant mirror is paired on the row itself; a later one is
                     # verified when the reader asks.
-                    passive = annotation_store.prompt_candidate(row, "latest-prompt")[1]
+                    passive = annotation_prompts.prompt_candidate(row, "latest-prompt")[1]
                     offered = self.context(port, prompts=True).get("latest_prompt", {}).get("at")
                     self.assertEqual(native, passive if delta == 0 else offered)
                     out, err = io.StringIO(), io.StringIO()
@@ -1235,7 +1239,7 @@ class CodexHoldTest(unittest.TestCase):
                         err=err,
                     )
                     self.assertEqual(0, code, err.getvalue())
-                    (saved,) = annotation_store.load(self.config)
+                    (saved,) = annotation_file.load(self.config)
                     self.assertEqual(native, saved["revisions"][-1]["goal_source_at"])
 
     def test_captured_mirror_refuses_when_copy_holds_either_record(self) -> None:
@@ -1252,7 +1256,7 @@ class CodexHoldTest(unittest.TestCase):
                 codex_holds.close_locked(self.config, {SID: ("check", held_at)})
                 self.assertNotIn("latest_prompt", self.context(port, prompts=True))
                 self.assertEqual("refused", self.adopt_captured_latest(port, displayed))
-                self.assertFalse(annotation_store.load(self.config))
+                self.assertFalse(annotation_file.load(self.config))
 
     def test_latest_prompt_adopts_native_time_and_identity_from_later_mirror(self) -> None:
         port = self.start_server()
@@ -1273,7 +1277,7 @@ class CodexHoldTest(unittest.TestCase):
             },
         )
         self.assertEqual("stored", reply["outcome"])
-        (saved,) = annotation_store.load(self.config)
+        (saved,) = annotation_file.load(self.config)
         revision = saved["revisions"][-1]
         fact_id = self.fact_at(at)
         self.assertEqual(
@@ -1340,7 +1344,7 @@ class CodexHoldTest(unittest.TestCase):
             err.getvalue(),
         )
         self.assertIn("Saved goal as revision 1", out.getvalue())
-        revision = annotation_store.load(self.config)[0]["revisions"][-1]
+        revision = annotation_file.load(self.config)[0]["revisions"][-1]
         self.assertEqual(at, revision["goal_source_at"])
         self.assertEqual(self.fact_at(at), revision["goal_source_fact_id"])
         self.assertTrue(codex_holds.register(self.config, SID, at))
@@ -1375,7 +1379,7 @@ class CodexHoldTest(unittest.TestCase):
             )[1]["outcome"],
         )
         source = self.fact_at(at)
-        revision = annotation_store.load(self.config)[0]["revisions"][-1]
+        revision = annotation_file.load(self.config)[0]["revisions"][-1]
         failed = check("c-fail", at + 8, "failed")
         failed["source_session"] = IDENTITY
         facts = self.native()
@@ -1520,7 +1524,7 @@ class CodexHoldTest(unittest.TestCase):
         self.copy(port)
         self.complete(START + 6.0005)
         original = self.records.copy()
-        saved = annotation_store.load(self.config)
+        saved = annotation_file.load(self.config)
         at = START + 6.001
         for interruption in (
             "turn",
@@ -1587,7 +1591,7 @@ class CodexHoldTest(unittest.TestCase):
                     },
                 )
                 self.assertEqual("refused", reply["outcome"])
-                self.assertEqual(saved, annotation_store.load(self.config))
+                self.assertEqual(saved, annotation_file.load(self.config))
 
     def test_copy_between_native_prompt_and_mirror_refuses_latest_save(self) -> None:
         port = self.start_server()
@@ -1684,7 +1688,10 @@ class CodexHoldTest(unittest.TestCase):
         facts = focused_context._prompt_facts(self.app, self.row(), [marked], coverage)
         self.assertEqual(
             [FIRST],
-            [choice["text"] for choice in annotation_store.prompt_choices(self.row(), facts, 1000)],
+            [
+                choice["text"]
+                for choice in annotation_prompts.prompt_choices(self.row(), facts, 1000)
+            ],
         )
         self.assertNotIn("ambiguous", coverage)
 
@@ -1722,7 +1729,7 @@ class CodexHoldTest(unittest.TestCase):
                         {**payload, "expected_revision": self.row()["annotation_revision"] or 0},
                     )[1]["outcome"],
                 )
-        self.assertFalse(annotation_store.load(self.config))
+        self.assertFalse(annotation_file.load(self.config))
 
     def test_skipped_oversized_prompt_affects_only_its_possible_collision(self) -> None:
         port = self.start_server()
@@ -1808,7 +1815,7 @@ class CodexHoldTest(unittest.TestCase):
                             port, "/api/annotate", {**payload, "expected_revision": 0}
                         )[1]
                         self.assertEqual("refused", reply["outcome"])
-                self.assertFalse(annotation_store.load(self.config))
+                self.assertFalse(annotation_file.load(self.config))
                 self.message(OTHER, at + 2)
                 independent = self.context(port, prompts=True)
                 self.assertEqual(
@@ -1951,7 +1958,7 @@ class CodexHoldTest(unittest.TestCase):
                 },
             )
         self.assertEqual("refused", reply["outcome"])
-        self.assertFalse(annotation_store.load(self.config))
+        self.assertFalse(annotation_file.load(self.config))
 
     def test_first_prompt_remains_adoptable_after_a_cached_collection(self) -> None:
         port = self.start_server()

@@ -50,7 +50,7 @@ def _publication(value: Any) -> dict[str, Any] | None:
         or set(value) != {"harness", "sid", "incarnation", "revision"}
         or not isinstance(value["harness"], str)
         or not isinstance(value["sid"], str)
-        # Match annotations.KEY_CAP_CHARS without importing its store upward.
+        # Match annotation_records.KEY_CAP_CHARS without importing its store upward.
         or not 0 < len(value["sid"]) <= 64
         or events.normalize_session_id(value["harness"], value["sid"]) != value["sid"]
         or not _hex(value["incarnation"], 32)

@@ -13,8 +13,10 @@ from types import SimpleNamespace
 from typing import Any, cast
 from unittest import mock
 
-from compass_runtime import annotations as annotation_store
 from compass_runtime import (
+    annotation_file,
+    annotation_records,
+    annotation_words,
     correction,
     focused_context,
     focused_reading,
@@ -32,6 +34,7 @@ from compass_runtime import (
     transcript_lookup,
     transcript_words,
 )
+from compass_runtime import annotations as annotation_store
 
 from .support import make_runtime
 
@@ -238,7 +241,7 @@ class RequestAgeSurvivesOnlyUnchangedStoredWords(unittest.TestCase):
         for sid, at in (("other", SAVE_AT), ("parent", 110.0), ("parent", REQUEST_AT)):
             raw = {"harness": "claude", "sid": sid, "revisions": [{**_revision(), "at": at}]}
             with self.subTest(sid=sid, at=at):
-                entry = annotation_store._entry(
+                entry = annotation_records._entry(
                     json.loads(json.dumps(raw)), text_cap=240, revision_cap=8, detail_cap=240
                 )
                 assert entry is not None
@@ -249,21 +252,21 @@ class RequestAgeSurvivesOnlyUnchangedStoredWords(unittest.TestCase):
     def test_loading_bad_request_metadata_keeps_the_line_words(self) -> None:
         line = _line()
         line["request"]["at"] = True
-        loaded = annotation_store._line(line, 240)
+        loaded = annotation_records._line(line, 240)
         assert loaded is not None
         self.assertEqual("Write the result as JSON", loaded["text"])
         self.assertNotIn("request", loaded)
 
     def test_loading_changed_words_discards_their_request_binding(self) -> None:
         line = {**_line(), "text": "Write XML instead"}
-        loaded = annotation_store._line(line, 240)
+        loaded = annotation_records._line(line, 240)
         assert loaded is not None
         self.assertEqual("Write XML instead", loaded["text"])
         self.assertNotIn("request", loaded)
 
     def test_unchanged_reordered_and_duplicate_lines_do_not_share_request_age(self) -> None:
-        first = cast("annotation_store.OutcomeLine", _line())
-        second: annotation_store.OutcomeLine = {"text": "Another line", "source": "typed"}
+        first = cast("annotation_records.OutcomeLine", _line())
+        second: annotation_records.OutcomeLine = {"text": "Another line", "source": "typed"}
         reordered = annotation_store._sourced(
             ["Another line", first["text"]], (first, second), (1, 0)
         )
@@ -292,8 +295,8 @@ class RequestAgeSurvivesOnlyUnchangedStoredWords(unittest.TestCase):
                 expected_revision=1,
                 now=SAVE_AT,
             )
-            self.assertEqual(annotation_store.OUTCOME_STORED, outcome)
-            entry = annotation_store.find(annotation_store.load(config), "claude", "parent")
+            self.assertEqual(annotation_words.OUTCOME_STORED, outcome)
+            entry = annotation_file.find(annotation_file.load(config), "claude", "parent")
             assert entry is not None
             self.assertEqual(
                 {"line_1": REQUEST_AT},
@@ -376,7 +379,7 @@ class EarlierWorkCannotAnswerALaterLine(unittest.TestCase):
 
 class TheCurrentPageReceivesOnlyVerifiedRequestAges(unittest.TestCase):
     def test_context_map_is_bound_to_the_current_revision_and_parent_request(self) -> None:
-        entry = cast("annotation_store.Annotation", {**PARENT, "revisions": [_revision()]})
+        entry = cast("annotation_records.Annotation", {**PARENT, "revisions": [_revision()]})
         self.assertEqual(
             [
                 {
@@ -539,7 +542,7 @@ class SourceContinuityIncludesWordsOutsideTheVisibleClip(unittest.TestCase):
                 ),
             }
             entry = cast(
-                "annotation_store.Annotation",
+                "annotation_records.Annotation",
                 {
                     **PARENT,
                     "revisions": [{"n": 1, "at": saved_at, "goal": "Export", "lines": [line]}],
@@ -609,7 +612,7 @@ class SourceContinuityIncludesWordsOutsideTheVisibleClip(unittest.TestCase):
                 },
             }
             entry = cast(
-                "annotation_store.Annotation",
+                "annotation_records.Annotation",
                 {
                     **PARENT,
                     "revisions": [{"n": 1, "at": saved_at, "goal": "Export", "lines": [line]}],
@@ -646,9 +649,9 @@ class SourceContinuityIncludesWordsOutsideTheVisibleClip(unittest.TestCase):
             self.assertEqual(requested_at, work["line_requests"][0]["lines"]["line_1"]["at"])
             self.assertEqual(levels.NOT_ENOUGH, work["analysis_levels"][0]["level"])
             lookup.assert_called_once()
-            cast("list[annotation_store.Revision]", entry["revisions"]).append(
+            cast("list[annotation_records.Revision]", entry["revisions"]).append(
                 cast(
-                    "annotation_store.Revision",
+                    "annotation_records.Revision",
                     {
                         "n": 2,
                         "at": saved_at + 30,

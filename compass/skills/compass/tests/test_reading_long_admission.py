@@ -8,8 +8,8 @@ import unittest
 from typing import TYPE_CHECKING, Any
 from unittest import mock
 
-from compass_runtime import annotations as annotation_store
 from compass_runtime import (
+    annotation_file,
     claude_settings,
     live_monitor,
     reading_long_preview,
@@ -19,6 +19,7 @@ from compass_runtime import (
     settings,
     transcript_lookup,
 )
+from compass_runtime import annotations as annotation_store
 from compass_runtime import reading_long_admission as admission
 from compass_runtime import reading_long_context as context
 from compass_runtime import reading_long_jobs as jobs
@@ -194,8 +195,8 @@ class LongAdmissionTest(unittest.TestCase):
                 self.assertIsNone(reading_slot.job(self.config, self.key))
                 policy.resume(self.config, now=self.app.clock())
                 settings.save(self.config, {"analyze_prompt_bytes": None})
-                entry = annotation_store.find(
-                    annotation_store.load(self.config), "claude", "abc123ab"
+                entry = annotation_file.find(
+                    annotation_file.load(self.config), "claude", "abc123ab"
                 )
                 assert entry is not None
                 self.payload["expected_revision"] = entry["revisions"][-1]["n"]

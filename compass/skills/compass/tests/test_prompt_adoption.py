@@ -12,8 +12,14 @@ from types import SimpleNamespace
 from typing import Any, cast
 from unittest import mock
 
-from compass_runtime import annotations as annotation_store
 from compass_runtime import (
+    annotation_discard,
+    annotation_file,
+    annotation_locks,
+    annotation_readings,
+    annotation_records,
+    annotation_view,
+    annotation_words,
     codex_transcripts,
     history,
     http_api,
@@ -24,6 +30,7 @@ from compass_runtime import (
     reading_wording,
     transcripts,
 )
+from compass_runtime import annotations as annotation_store
 from compass_runtime.state import build_runtime_state
 
 from . import test_http_api, test_reading, test_transcripts, test_unasked
@@ -116,8 +123,8 @@ class AdoptionStoreTest(unittest.TestCase):
                 expected_at=10.0,
                 now=30.0,
             )
-            self.assertEqual(annotation_store.OUTCOME_STORED, result)
-            entry = annotation_store.find(annotation_store.load(config), "claude", "s1")
+            self.assertEqual(annotation_words.OUTCOME_STORED, result)
+            entry = annotation_file.find(annotation_file.load(config), "claude", "s1")
             assert entry is not None
             revision = entry["revisions"][-1]
             self.assertEqual(30.0, revision["at"])
@@ -125,13 +132,13 @@ class AdoptionStoreTest(unittest.TestCase):
             self.assertEqual("latest-prompt", revision["goal_source"])
             annotation_store.annotate(config, state, "claude", "s1", output="An AST", now=31.0)
             self.assertEqual(
-                "latest-prompt", annotation_store.load(config)[0]["revisions"][-1]["goal_source"]
+                "latest-prompt", annotation_file.load(config)[0]["revisions"][-1]["goal_source"]
             )
             annotation_store.annotate(
                 config, state, "claude", "s1", goal="Build the parser", now=32.0
             )
             self.assertEqual(
-                "typed", annotation_store.published(annotation_store.load(config)[0])["goal_source"]
+                "typed", annotation_view.published(annotation_file.load(config)[0])["goal_source"]
             )
 
     def test_adopted_baseline_uses_source_time_for_final_eligibility(self) -> None:
@@ -208,14 +215,14 @@ class AdoptionRouteTest(unittest.TestCase):
         self.assertEqual(1, compose.call_count)
         self.assertEqual("Build the parser", compose.call_args.args[1]["revisions"][-1]["goal"])
         self.assertTrue(replies[-1]["ok"])
-        saved = annotation_store.find(annotation_store.load(config), "claude", "adopt")
+        saved = annotation_file.find(annotation_file.load(config), "claude", "adopt")
         assert saved is not None
         self.assertEqual("Build the parser", saved["revisions"][-1]["goal"])
         self.assertFalse(saved.get("assessment"))
         self.assertIn(
-            "No new reading was saved", annotation_store.published(saved)["reading_withheld"]
+            "No new reading was saved", annotation_view.published(saved)["reading_withheld"]
         )
-        annotation_store.clear(config, state, "claude", "adopt", now=1700000050.0)
+        annotation_discard.clear(config, state, "claude", "adopt", now=1700000050.0)
         handler.rfile = io.BytesIO(body)
         original_send = handler._send_reading
 
@@ -249,7 +256,7 @@ class APersonAnalyzesADraft(unittest.TestCase):
             harness="claude",
             row={"first_prompt": "Build the parser", "first_prompt_at": 1_700_000_000.0},
         )
-        Path(annotation_store.store_path(self.config)).unlink()
+        Path(annotation_locks.store_path(self.config)).unlink()
         self.payload = self.route._press(
             harness="claude",
             adopt="first-prompt",
@@ -259,7 +266,7 @@ class APersonAnalyzesADraft(unittest.TestCase):
         )
 
     def entry(self) -> Any:
-        return annotation_store.find(annotation_store.load(self.config), "claude", "s1")
+        return annotation_file.find(annotation_file.load(self.config), "claude", "s1")
 
     def test_a_reader_sees_the_kept_draft_immediately_when_an_outdated_page_cannot_start_analysis(
         self,
@@ -287,7 +294,7 @@ class APersonAnalyzesADraft(unittest.TestCase):
         # draft: both the unsaved page and a discard publish revision zero.
         for boundary in ("before press", "before locked write"):
             with self.subTest(boundary=boundary):
-                Path(annotation_store.store_path(self.config)).unlink(missing_ok=True)
+                Path(annotation_locks.store_path(self.config)).unlink(missing_ok=True)
                 other = build_runtime_state(self.config, started=1_700_000_050.0)
                 discarded: list[Any] = []
 
@@ -295,7 +302,7 @@ class APersonAnalyzesADraft(unittest.TestCase):
                     annotation_store.annotate(
                         self.config, other, "claude", "s1", goal="Another tabs goal"
                     )
-                    annotation_store.clear(self.config, other, "claude", "s1")
+                    annotation_discard.clear(self.config, other, "claude", "s1")
                     discarded.append(self.entry())
 
                 original = annotation_store.adopt
@@ -332,7 +339,7 @@ class APersonAnalyzesADraft(unittest.TestCase):
                 self.assertFalse(answer["persisted"], "Keep claimed the draft was saved")
                 self.assertIsNone(answer["saved_revision"], "Keep issued a success receipt")
                 self.assertIsNone(answer["revision"])
-                self.assertTrue(annotation_store.is_discarded(self.entry()))
+                self.assertTrue(annotation_records.is_discarded(self.entry()))
                 self.assertEqual(discarded[0], self.entry(), "Keep changed the discarded words")
                 self.assertEqual([], calls, "Keep started an analysis")
                 self.assertEqual({}, reading_slot.published_jobs(self.config))
@@ -349,7 +356,7 @@ class APersonAnalyzesADraft(unittest.TestCase):
         ):
             for other_dashboard in (False, True):
                 with self.subTest(boundary=boundary, other_dashboard=other_dashboard):
-                    Path(annotation_store.store_path(self.config)).unlink(missing_ok=True)
+                    Path(annotation_locks.store_path(self.config)).unlink(missing_ok=True)
                     writer = (
                         build_runtime_state(self.config, started=1_700_000_100.0)
                         if other_dashboard
@@ -374,7 +381,7 @@ class APersonAnalyzesADraft(unittest.TestCase):
                         annotation_store.annotate(
                             self.config, writer, "claude", "s1", goal="Another tabs goal"
                         )
-                        annotation_store.clear(self.config, writer, "claude", "s1")
+                        annotation_discard.clear(self.config, writer, "claude", "s1")
                         discarded.append(self.entry())
                         return cast("str", original(*args, **kwargs))
 
@@ -401,7 +408,7 @@ class APersonAnalyzesADraft(unittest.TestCase):
                         )
                     answer = json.loads(raw)
                     self.assertFalse(answer["ok"], "Analyze claimed success after a discard")
-                    self.assertTrue(annotation_store.is_discarded(self.entry()))
+                    self.assertTrue(annotation_records.is_discarded(self.entry()))
                     self.assertEqual(discarded[0], self.entry())
                     self.assertEqual(
                         (422, False, False, True),
@@ -478,7 +485,7 @@ class AdoptionBoundaryTest(unittest.TestCase):
                 "instruction": {"label": "asked", "text": "Build parser", "at": 20.0},
             }
             self.assertEqual(
-                annotation_store.OUTCOME_REFUSED,
+                annotation_words.OUTCOME_REFUSED,
                 annotation_store.adopt(
                     config,
                     state,
@@ -493,7 +500,7 @@ class AdoptionBoundaryTest(unittest.TestCase):
                 config, state, "claude", "s1", goal="Keep this typed goal", now=25.0
             )
             self.assertEqual(
-                annotation_store.OUTCOME_REFUSED,
+                annotation_words.OUTCOME_REFUSED,
                 annotation_store.adopt(
                     config,
                     state,
@@ -505,7 +512,7 @@ class AdoptionBoundaryTest(unittest.TestCase):
                 ),
             )
             self.assertEqual(
-                "Keep this typed goal", annotation_store.load(config)[0]["revisions"][-1]["goal"]
+                "Keep this typed goal", annotation_file.load(config)[0]["revisions"][-1]["goal"]
             )
 
     def test_refused_sources_and_invalid_times_are_not_adopted(self) -> None:
@@ -532,7 +539,7 @@ class AdoptionBoundaryTest(unittest.TestCase):
                 {"harness": "pi", "sid": "s", "title": "Build parser", "prompt_at": 10.0},
             ]:
                 self.assertEqual(
-                    annotation_store.OUTCOME_REFUSED,
+                    annotation_words.OUTCOME_REFUSED,
                     annotation_store.adopt(
                         config,
                         state,
@@ -552,7 +559,7 @@ class AdoptionBoundaryTest(unittest.TestCase):
                     "prompt_at": at,
                 }
                 self.assertEqual(
-                    annotation_store.OUTCOME_REFUSED,
+                    annotation_words.OUTCOME_REFUSED,
                     annotation_store.adopt(
                         config,
                         state,
@@ -604,16 +611,16 @@ class AdoptedReadingTest(unittest.TestCase):
                 expected_at=50.0,
                 now=150.0,
             )
-            annotation_store.record_reading(config, state, "claude", "s1", assessment=assessment)
+            annotation_readings.record_reading(config, state, "claude", "s1", assessment=assessment)
             annotation_store.annotate(
                 config, state, "claude", "s1", goal="A typed replacement", now=201.0
             )
-            stored = annotation_store.load(config)[0]
+            stored = annotation_file.load(config)[0]
             self.assertEqual(1, len(stored["revisions"]))
             self.assertEqual("first-prompt", stored["assessment"]["goal_source"])
-            self.assertEqual("typed", annotation_store.published(stored)["goal_source"])
-            annotation_store.clear(config, state, "claude", "s1", now=202.0)
-            cleared = annotation_store.load(config)[0]
+            self.assertEqual("typed", annotation_view.published(stored)["goal_source"])
+            annotation_discard.clear(config, state, "claude", "s1", now=202.0)
+            cleared = annotation_file.load(config)[0]
             self.assertFalse(cleared["revisions"])
             self.assertNotIn("assessment", cleared)
 
@@ -640,7 +647,7 @@ class UnknownProvenanceTest(unittest.TestCase):
             annotation_store.annotate(
                 config, state, "claude", "s1", goal="Old typed goal", now=10.0
             )
-            path = Path(annotation_store.store_path(config))
+            path = Path(annotation_locks.store_path(config))
             value = json.loads(path.read_text())
             value["entries"][0]["revisions"].append(
                 {
@@ -654,6 +661,6 @@ class UnknownProvenanceTest(unittest.TestCase):
             )
             path.write_text(json.dumps(value))
             self.assertFalse(
-                annotation_store.load(config),
+                annotation_file.load(config),
                 "invalid new provenance restored older typed eligibility",
             )

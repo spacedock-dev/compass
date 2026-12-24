@@ -23,8 +23,14 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from unittest import mock
 
-from compass_runtime import annotations as annotation_store
 from compass_runtime import (
+    annotation_discard,
+    annotation_file,
+    annotation_locks,
+    annotation_readings,
+    annotation_records,
+    annotation_view,
+    annotation_words,
     history,
     levels,
     reading,
@@ -33,6 +39,7 @@ from compass_runtime import (
     reading_wording,
     sessions,
 )
+from compass_runtime import annotations as annotation_store
 from compass_runtime.config import build_runtime_config
 from compass_runtime.state import build_runtime_state
 
@@ -110,17 +117,17 @@ class _Store(unittest.TestCase):
         )
 
     def has_entry(self) -> bool:
-        found = annotation_store.find(annotation_store.load(self.config), "claude", "s1")
-        return found is not None and not annotation_store.is_discarded(found)
+        found = annotation_file.find(annotation_file.load(self.config), "claude", "s1")
+        return found is not None and not annotation_records.is_discarded(found)
 
     def entry(self) -> Any:
-        found = annotation_store.find(annotation_store.load(self.config), "claude", "s1")
+        found = annotation_file.find(annotation_file.load(self.config), "claude", "s1")
         assert found is not None
         return found
 
     def read(self, read_at: float, **criteria: Any) -> str:
         revision = self.entry()["revisions"][-1]["n"]
-        return annotation_store.record_reading(
+        return annotation_readings.record_reading(
             self.config,
             self.state,
             "claude",
@@ -130,7 +137,7 @@ class _Store(unittest.TestCase):
 
     def priors(self) -> list[dict[str, Any]]:
         """What a second process reading the file publishes."""
-        return list(annotation_store.published(self.entry())[FIELD])
+        return list(annotation_view.published(self.entry())[FIELD])
 
     def keys(self) -> list[tuple[str, float]]:
         return [(item["key"], item["read_at"]) for item in self.priors()]
@@ -191,7 +198,7 @@ class TheReReadingKeepsTheEarlierDepartureTest(_Store):
         # A third reading that still rests on the agent's word keeps it.
         self.read(300.0, line_2=ON_THE_AGENTS_WORD)
         self.assertEqual([("line_2", 100.0)], self.keys())
-        on_disk = json.loads(Path(annotation_store.store_path(self.config)).read_text("utf-8"))
+        on_disk = json.loads(Path(annotation_locks.store_path(self.config)).read_text("utf-8"))
         entries = on_disk["entries"] if isinstance(on_disk, dict) else on_disk
         self.assertEqual("line_2", entries[0][FIELD][0]["key"])
 
@@ -220,7 +227,7 @@ class TheReReadingKeepsTheEarlierDepartureTest(_Store):
     def test_nothing_from_a_reading_the_reader_marked_not_accurate(self) -> None:
         self.read(100.0, line_2=DEPARTED)
         self.assertEqual(
-            annotation_store.OUTCOME_STORED,
+            annotation_words.OUTCOME_STORED,
             annotation_store.mark_not_accurate(
                 self.config, self.state, "claude", "s1", read_at=100.0, on=True
             ),
@@ -233,7 +240,7 @@ class TheReReadingKeepsTheEarlierDepartureTest(_Store):
         revision = self.entry()["revisions"][-1]["n"]
         stored = _assessment(100.0, revision=revision, line_2=DEPARTED)
         stored["read_at"] = None
-        annotation_store.record_reading(
+        annotation_readings.record_reading(
             self.config,
             self.state,
             "claude",
@@ -245,7 +252,7 @@ class TheReReadingKeepsTheEarlierDepartureTest(_Store):
 
     def test_a_withheld_press_leaves_it_alone(self) -> None:
         self.steered()
-        annotation_store.record_withheld(
+        annotation_readings.record_withheld(
             self.config,
             self.state,
             "claude",
@@ -279,7 +286,7 @@ class AReadingRecordedOutOfOrderTest(_Store):
     def test_a_late_reading_is_still_counted_as_a_press(self) -> None:
         self.read(200.0, line_2=ON_THE_AGENTS_WORD)
         before = self.entry()["readings"]
-        outcome = annotation_store.record_reading(
+        outcome = annotation_readings.record_reading(
             self.config,
             self.state,
             "claude",
@@ -287,12 +294,12 @@ class AReadingRecordedOutOfOrderTest(_Store):
             assessment=_assessment(150.0),  # type: ignore[arg-type]
             job_id="a1b2c3",
         )
-        self.assertEqual(annotation_store.OUTCOME_STORED, outcome)
+        self.assertEqual(annotation_words.OUTCOME_STORED, outcome)
         self.assertEqual(before + 1, self.entry()["readings"])
 
     def test_a_late_reading_keeps_the_note_that_the_latest_press_produced_none(self) -> None:
         self.read(200.0, line_2=ON_THE_AGENTS_WORD)
-        annotation_store.record_withheld(
+        annotation_readings.record_withheld(
             self.config,
             self.state,
             "claude",
@@ -311,7 +318,7 @@ class AReadingRecordedOutOfOrderTest(_Store):
         self.assertEqual(200.0, after["assessment"]["read_at"])
 
     def late_job(self, read_at: float, revision: int, job_id: str = "a1b2c3") -> str:
-        return annotation_store.record_reading(
+        return annotation_readings.record_reading(
             self.config,
             self.state,
             "claude",
@@ -354,7 +361,7 @@ class AReadingRecordedOutOfOrderTest(_Store):
     def test_a_standing_reading_with_no_time_gives_way_to_a_new_one(self) -> None:
         stored = _assessment(100.0, revision=1)
         stored["read_at"] = None
-        annotation_store.record_reading(
+        annotation_readings.record_reading(
             self.config,
             self.state,
             "claude",
@@ -379,14 +386,14 @@ class AReadingRecordedOutOfOrderTest(_Store):
         self.assertIn("a1b2c3", after["jobs"])
         self.assertEqual(before, self.priors())
         self.assertEqual(
-            annotation_store.OUTCOME_UNCHANGED,
+            annotation_words.OUTCOME_UNCHANGED,
             self.late_job(150.0, 1),
             "a replay answers unchanged",
         )
 
     def test_a_reading_in_order_after_a_withheld_press_still_clears_the_note(self) -> None:
         self.read(100.0, line_2=ON_THE_AGENTS_WORD)
-        annotation_store.record_withheld(
+        annotation_readings.record_withheld(
             self.config,
             self.state,
             "claude",
@@ -420,7 +427,7 @@ class APassingCheckClearsItForGoodTest(_Store):
 
     def read_on_a_check(self, read_at: float) -> str:
         revision = self.entry()["revisions"][-1]["n"]
-        return annotation_store.record_reading(
+        return annotation_readings.record_reading(
             self.config,
             self.state,
             "claude",
@@ -445,7 +452,7 @@ class APassingCheckClearsItForGoodTest(_Store):
     def test_a_check_on_another_line_leaves_this_one(self) -> None:
         self.steered()
         revision = self.entry()["revisions"][-1]["n"]
-        annotation_store.record_reading(
+        annotation_readings.record_reading(
             self.config,
             self.state,
             "claude",
@@ -520,10 +527,10 @@ class ItGoesWhenTheWordsItWasAboutGoTest(_Store):
 
     def test_clear_and_discard_take_it_with_the_words(self) -> None:
         self.steered()
-        annotation_store.clear(self.config, self.state, "claude", "s1")
+        annotation_discard.clear(self.config, self.state, "claude", "s1")
         entry = self.entry()
         self.assertNotIn(FIELD, entry)
-        self.assertEqual([], annotation_store.published(entry)[FIELD])
+        self.assertEqual([], annotation_view.published(entry)[FIELD])
         # Words saved again over the discard record start with nothing earlier.
         self.save(lines=[LINE_1, LINE_2], now=500.0)
         self.assertEqual([], self.priors())
@@ -532,8 +539,8 @@ class ItGoesWhenTheWordsItWasAboutGoTest(_Store):
         self.steered()
         config = dataclasses.replace(self.config, annotation_max_sessions=1)
         annotation_store.annotate(config, self.state, "claude", "s2", goal="other", now=900.0)
-        self.assertIsNone(annotation_store.find(annotation_store.load(config), "claude", "s1"))
-        stored = Path(annotation_store.store_path(config)).read_text("utf-8")
+        self.assertIsNone(annotation_file.find(annotation_file.load(config), "claude", "s1"))
+        stored = Path(annotation_locks.store_path(config)).read_text("utf-8")
         self.assertNotIn(FIELD, stored)
 
 
@@ -545,7 +552,7 @@ class ItFollowsItsWordsWhenOtherLinesMoveTest(_Store):
         """A reading of exactly these rows, keyed against the newest revision."""
         stored = _assessment(read_at, revision=self.entry()["revisions"][-1]["n"])
         stored["criteria"] = {"goal": _row(reading_wording.RESULT_UNVERIFIABLE, (), GOAL), **rows}
-        return annotation_store.record_reading(
+        return annotation_readings.record_reading(
             self.config,
             self.state,
             "claude",
@@ -616,7 +623,7 @@ class EverySavePathCarriesItTest(_Store):
                 goal=GOAL,
                 now=285.0,
             ),
-            "withheld press": lambda: annotation_store.record_withheld(
+            "withheld press": lambda: annotation_readings.record_withheld(
                 self.config,
                 self.state,
                 "claude",
@@ -629,7 +636,7 @@ class EverySavePathCarriesItTest(_Store):
         for name, write in paths.items():
             with self.subTest(path=name):
                 self.assertIn(
-                    write(), (annotation_store.OUTCOME_STORED, annotation_store.OUTCOME_UNCHANGED)
+                    write(), (annotation_words.OUTCOME_STORED, annotation_words.OUTCOME_UNCHANGED)
                 )
                 self.assertEqual([("line_2", 100.0)], self.keys(), f"{name} dropped it")
 
@@ -646,7 +653,7 @@ class EverySavePathCarriesItTest(_Store):
             "discarded_revision",
             "written",
         }
-        source = textwrap.dedent(inspect.getsource(annotation_store._carried))
+        source = textwrap.dedent(inspect.getsource(annotation_file._carried))
         # The names the copy loop iterates, and no other string in the function.
         (loop,) = [node for node in ast.walk(ast.parse(source)) if isinstance(node, ast.For)]
         assert isinstance(loop.iter, ast.Tuple)
@@ -655,7 +662,7 @@ class EverySavePathCarriesItTest(_Store):
             for node in loop.iter.elts
             if isinstance(node, ast.Constant) and isinstance(node.value, str)
         }
-        for name in annotation_store.Annotation.__annotations__:
+        for name in annotation_records.Annotation.__annotations__:
             if name in rebuilt:
                 continue
             with self.subTest(field=name):
@@ -666,7 +673,7 @@ class ATamperedFileCannotSpeakForTheBoardTest(_Store):
     """Parsed by the reading's own criterion validator, item by item."""
 
     def rewrite(self, priors: Any) -> None:
-        path = Path(annotation_store.store_path(self.config))
+        path = Path(annotation_locks.store_path(self.config))
         raw = json.loads(path.read_text("utf-8"))
         entries = raw["entries"] if isinstance(raw, dict) else raw
         entries[0][FIELD] = priors
@@ -729,7 +736,7 @@ class ATamperedFileCannotSpeakForTheBoardTest(_Store):
 
     def test_none_beside_no_reading(self) -> None:
         self.steered()
-        path = Path(annotation_store.store_path(self.config))
+        path = Path(annotation_locks.store_path(self.config))
         raw = json.loads(path.read_text("utf-8"))
         entries = raw["entries"] if isinstance(raw, dict) else raw
         del entries[0]["assessment"]
@@ -750,7 +757,7 @@ class PublishedBesideTheReadingAndNowhereElseTest(unittest.TestCase):
     def test_declared_at_its_absent_value_on_every_row(self) -> None:
         self.assertEqual([], sessions.base_session("claude", "s1", "queue")[self.NAME])
         self.assertIn(self.NAME, DECLARED_SESSION_FIELDS)
-        self.assertEqual([], annotation_store.published(None)[FIELD])
+        self.assertEqual([], annotation_view.published(None)[FIELD])
 
     def test_never_admitted_to_session_history(self) -> None:
         self.assertIn(self.NAME, history.PROMPT_DERIVED_CARRIERS)
@@ -817,7 +824,7 @@ class TwoTurnsOfOneSessionTest(unittest.TestCase):
         }
 
     def produce(self, facts: list[dict[str, Any]], line_2: dict[str, Any], now: float) -> Any:
-        entry = annotation_store.find(annotation_store.load(self.config), "claude", "s1")
+        entry = annotation_file.find(annotation_file.load(self.config), "claude", "s1")
         assert entry is not None
         prompts: list[str] = []
 
@@ -898,7 +905,7 @@ class TwoTurnsOfOneSessionTest(unittest.TestCase):
         )
         self.assertEqual(reading_wording.RESULT_DEPARTURE, first["criteria"]["line_2"]["result"])
         with mock.patch("time.time", return_value=self.START + 101.0):
-            annotation_store.record_reading(
+            annotation_readings.record_reading(
                 self.config, self.state, "claude", "s1", assessment=first
             )
 
@@ -929,13 +936,13 @@ class TwoTurnsOfOneSessionTest(unittest.TestCase):
             reading_wording.RESULT_UNVERIFIABLE, second["criteria"]["line_2"]["result"]
         )
         with mock.patch("time.time", return_value=self.START + 121.0):
-            annotation_store.record_reading(
+            annotation_readings.record_reading(
                 self.config, self.state, "claude", "s1", assessment=second
             )
 
         row = sessions.base_session("claude", "s1", "queue")
-        entry = annotation_store.find(annotation_store.load(self.config), "claude", "s1")
-        for name, value in annotation_store.published(entry).items():
+        entry = annotation_file.find(annotation_file.load(self.config), "claude", "s1")
+        for name, value in annotation_view.published(entry).items():
             row[f"annotation_{name}"] = value
         (prior,) = row[f"annotation_{FIELD}"]
         self.assertEqual("line_2", prior["key"])

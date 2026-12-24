@@ -20,6 +20,7 @@ from unittest import mock
 
 from compass_runtime import (
     analyze_capacity,
+    annotation_readings,
     reading_long_plan,
     reading_pass_types,
     reading_policy,
@@ -27,7 +28,6 @@ from compass_runtime import (
     reading_route,
     settings,
 )
-from compass_runtime import annotations as annotations_store
 from compass_runtime import reading_long_control as control
 from compass_runtime import reading_long_markers as markers
 from compass_runtime import reading_source_collect as source
@@ -144,7 +144,7 @@ class LongPlanTest(unittest.TestCase):
                 side_effect=AssertionError("permission capture"),
             ),
             mock.patch.object(
-                annotations_store,
+                annotation_readings,
                 "capture_long_target",
                 side_effect=AssertionError("annotation write"),
             ),

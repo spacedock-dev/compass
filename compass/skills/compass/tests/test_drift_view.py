@@ -17,8 +17,8 @@ from dataclasses import replace
 from typing import Any
 from unittest import mock
 
-from compass_runtime import annotations as annotation_store
 from compass_runtime import (
+    annotation_prompts,
     correction,
     drift_evidence,
     drift_view,
@@ -1033,7 +1033,7 @@ class DirectionAgreementTest(unittest.TestCase):
                         }
                     ]
                 }
-                self.assertEqual(floor, annotation_store.direction_floor(stored, row))
+                self.assertEqual(floor, annotation_prompts.direction_floor(stored, row))
                 until = row["annotation_assessment"]["read_at"]
                 self.assertEqual(
                     1, correction.unsettled_directions(row, facts, floor=floor, until=until)

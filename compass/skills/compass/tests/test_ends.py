@@ -28,6 +28,11 @@ from unittest import mock
 
 from compass_runtime import (
     aggregate,
+    annotation_discard,
+    annotation_file,
+    annotation_locks,
+    annotation_readings,
+    annotation_records,
     cli,
     ends,
     observation,
@@ -603,7 +608,7 @@ class AStoredEndReachesAColdRowTest(ColdRowTestCase):
             annotation_store.annotate(
                 config, app.state, "claude", PREFIX, goal="rename", now=END_AT - 200
             )
-            annotation_store.record_reading(
+            annotation_readings.record_reading(
                 config, app.state, "claude", PREFIX, assessment=assessment
             )
             second = self._end_then_restart(app)
@@ -779,18 +784,18 @@ class OneShotCommandsAndTheStoreTest(unittest.TestCase):
         # discard records is owed the file's name here too -- the message named
         # two of three and the shipped doc claimed all three.
         self.assertIn(
-            os.path.basename(annotation_store.store_path(self.config)),
+            os.path.basename(annotation_locks.store_path(self.config)),
             said,
             "the refusal does not name the annotation store it also kept",
         )
 
     def test_a_reader_is_told_which_codex_discard_records_survive_forget(self) -> None:
         capped = {"harness": "codex", "sid": "a" * 64, "revisions": [], "discarded": 6}
-        path = Path(annotation_store.store_path(self.config))
+        path = Path(annotation_locks.store_path(self.config))
         for mixed in (False, True):
             with self.subTest(mixed=mixed):
                 markers = [capped, {**capped, "sid": "short"}] if mixed else [capped]
-                self.assertTrue(annotation_store.save(self.config, (), raw=markers))
+                self.assertTrue(annotation_file.save(self.config, (), raw=markers))
                 with no_instance(), mock.patch("compass_runtime.io.diag") as diag:
                     self.assertEqual(0, run_one_shot_cli(["--forget"], self.env))
                 said = " ".join(str(call.args[0]) for call in diag.call_args_list)
@@ -810,14 +815,14 @@ class OneShotCommandsAndTheStoreTest(unittest.TestCase):
     ) -> None:
         config = self.config
         state = build_runtime_state(config, started=10)
-        path = Path(annotation_store.store_path(config))
+        path = Path(annotation_locks.store_path(config))
         project = Path(self.env["CLAUDE_CONFIG_DIR"]) / "projects" / "billing"
         project.mkdir()
         native = project / "abcd1234-billing.jsonl"
         native.touch()
         returning = (config, state, "claude", "abcd1234")
         new = (config, state, "pi", "new")
-        rows: list[annotation_store.Annotation] = [
+        rows: list[annotation_records.Annotation] = [
             {
                 "harness": "pi",
                 "sid": f"p{i}",
@@ -827,15 +832,17 @@ class OneShotCommandsAndTheStoreTest(unittest.TestCase):
         ]
         for checked in (returning, new):
             with self.subTest(checked=checked[-1]):
-                self.assertTrue(annotation_store.save(config, rows))
+                self.assertTrue(annotation_file.save(config, rows))
                 self.assertEqual(
                     "stored", annotation_store.annotate(*returning, goal="Returning goal", now=20)
                 )
                 if checked == returning:
-                    with mock.patch("compass_runtime.annotations.time.time", return_value=25):
+                    with mock.patch(
+                        "compass_runtime.annotation_readings.time.time", return_value=25
+                    ):
                         self.assertEqual(
                             "stored",
-                            annotation_store.record_withheld(
+                            annotation_readings.record_withheld(
                                 *returning, reason=reading_wording.WITHHELD_MODEL_FAILED, spent=True
                             ),
                         )
@@ -846,7 +853,7 @@ class OneShotCommandsAndTheStoreTest(unittest.TestCase):
                 if checked == new:
                     self.assertEqual(
                         "stored",
-                        annotation_store.record_withheld(
+                        annotation_readings.record_withheld(
                             *new, reason=reading_wording.WITHHELD_MODEL_FAILED, spent=True
                         ),
                     )
@@ -859,7 +866,7 @@ class OneShotCommandsAndTheStoreTest(unittest.TestCase):
                 self.assertEqual(expected, json.loads(path.read_bytes()))
 
     def test_a_reader_is_told_only_about_nonempty_unmatched_history(self) -> None:
-        path = Path(annotation_store.store_path(self.config))
+        path = Path(annotation_locks.store_path(self.config))
         for history in ([], None, [{"at": 10, "outcome": "failed"}], [{"future": 1}]):
             with self.subTest(history=history):
                 entry = {
@@ -869,7 +876,7 @@ class OneShotCommandsAndTheStoreTest(unittest.TestCase):
                     "revisions": [{"n": 1, "at": 5, "goal": "Mine", "lines": []}],
                     "check_attempts": history,
                 }
-                self.assertTrue(annotation_store.save(self.config, (), raw=[entry]))
+                self.assertTrue(annotation_file.save(self.config, (), raw=[entry]))
                 before = path.read_bytes()
                 said = self._forget_message()
                 self.assertIn(
@@ -881,7 +888,7 @@ class OneShotCommandsAndTheStoreTest(unittest.TestCase):
                 self.assertEqual(before, path.read_bytes())
 
     def test_a_reader_can_clear_unrecognized_checks_and_checks_left_on_a_group(self) -> None:
-        path = Path(annotation_store.store_path(self.config))
+        path = Path(annotation_locks.store_path(self.config))
         for row in (
             {
                 "revisions": [{"n": 1, "at": 5, "goal": "Mine", "lines": []}],
@@ -896,7 +903,7 @@ class OneShotCommandsAndTheStoreTest(unittest.TestCase):
         ):
             with self.subTest(row=row):
                 entry = dict(row, harness="pi", sid="mine")
-                self.assertTrue(annotation_store.save(self.config, (), raw=[entry]))
+                self.assertTrue(annotation_file.save(self.config, (), raw=[entry]))
                 del entry["check_attempts"]
                 self.assertIn("cleared progress check history", self._forget_message())
                 self.assertEqual([entry], json.loads(path.read_bytes())["entries"])
@@ -908,13 +915,13 @@ class OneShotCommandsAndTheStoreTest(unittest.TestCase):
             "revisions": [{"n": 1, "at": 5, "goal": "Mine", "lines": []}],
             "check_attempts": [{"at": 10, "outcome": "failed"}],
         }
-        self.assertTrue(annotation_store.save(self.config, (), raw=[entry]))
+        self.assertTrue(annotation_file.save(self.config, (), raw=[entry]))
         with no_instance(), mock.patch("compass_runtime.io.diag") as diag:
             self.assertEqual(0, run_one_shot_cli(["--forget"], self.env))
         said = " ".join(str(call.args[0]) for call in diag.call_args_list)
         self.assertIn("progress check", said)
         self.assertNotIn(
-            "check_attempts", Path(annotation_store.store_path(self.config)).read_text()
+            "check_attempts", Path(annotation_locks.store_path(self.config)).read_text()
         )
 
     def test_a_reader_is_told_about_check_history_on_an_unmatched_claude_annotation(self) -> None:
@@ -925,14 +932,14 @@ class OneShotCommandsAndTheStoreTest(unittest.TestCase):
             "check_attempts": [{"at": 10, "outcome": "failed"}],
             "claude_id": "abcd1234-missing",
         }
-        self.assertTrue(annotation_store.save(self.config, (), raw=[entry]))
+        self.assertTrue(annotation_file.save(self.config, (), raw=[entry]))
         with no_instance(), mock.patch("compass_runtime.io.diag") as diag:
             self.assertEqual(0, run_one_shot_cli(["--forget"], self.env))
         said = " ".join(str(call.args[0]) for call in diag.call_args_list)
         self.assertIn("progress check history on unmatched annotations", said)
         self.assertEqual(
             [entry],
-            json.loads(Path(annotation_store.store_path(self.config)).read_bytes())["entries"],
+            json.loads(Path(annotation_locks.store_path(self.config)).read_bytes())["entries"],
         )
 
     def test_forget_removes_a_discard_record_and_not_the_reader_words(self) -> None:
@@ -945,14 +952,14 @@ class OneShotCommandsAndTheStoreTest(unittest.TestCase):
         state = build_runtime_state(self.config, started=100.0)
         annotation_store.annotate(self.config, state, "pi", "keep", goal="still mine", now=100.0)
         annotation_store.annotate(self.config, state, "pi", "gone", goal="deleted", now=100.0)
-        annotation_store.clear(
+        annotation_discard.clear(
             self.config, state, "pi", "gone", now=200.0, diagnostic_sink=lambda _m: None
         )
 
         with no_instance():
             self.assertEqual(0, run_one_shot_cli(["--forget"], self.env))
 
-        kept = annotation_store.load(self.config)
+        kept = annotation_file.load(self.config)
         self.assertEqual({"keep"}, {entry["sid"] for entry in kept})
         self.assertEqual("still mine", kept[0]["revisions"][-1]["goal"])
 
@@ -960,8 +967,8 @@ class OneShotCommandsAndTheStoreTest(unittest.TestCase):
         state = build_runtime_state(self.config, started=100.0)
         args = (self.config, state, harness, sid)
         self.assertEqual("stored", annotation_store.annotate(*args, goal="Deleted", now=100))
-        self.assertEqual("stored", annotation_store.clear(*args, now=200))
-        path = Path(annotation_store.store_path(self.config))
+        self.assertEqual("stored", annotation_discard.clear(*args, now=200))
+        path = Path(annotation_locks.store_path(self.config))
         (marker,) = json.loads(path.read_bytes())["entries"]
         self.assertEqual(200, marker["discarded"])
         return path
@@ -1190,13 +1197,13 @@ class OneShotCommandsAndTheStoreTest(unittest.TestCase):
             "revisions": [{"n": 1, "at": 100, "goal": "Keep", "lines": []}],
         }
         checked = dict(note, check_attempts=[{"at": 110, "outcome": "failed"}])
-        self.assertTrue(annotation_store.save(self.config, (), raw=[bad, checked]))
+        self.assertTrue(annotation_file.save(self.config, (), raw=[bad, checked]))
         said = self._forget_message()
         self.assertIn("kept discard markers", said)
         self.assertIn("Compass removed progress check history.", said)
         self.assertNotIn("removed the other discard records", said)
         self.assertIn("Repair the affected annotations", said)
-        path = Path(annotation_store.store_path(self.config))
+        path = Path(annotation_locks.store_path(self.config))
         self.assertEqual([bad, note], json.loads(path.read_bytes())["entries"])
 
     def test_a_reader_can_forget_a_safe_discard_beside_an_oversized_time(self) -> None:
@@ -1247,7 +1254,7 @@ class OneShotCommandsAndTheStoreTest(unittest.TestCase):
     ) -> None:
         path = self._record_discard()
         before = path.read_bytes()
-        with mock.patch.object(annotation_store, "_replace_over", side_effect=PermissionError):
+        with mock.patch.object(annotation_file, "_replace_over", side_effect=PermissionError):
             status, said = self._run_forget()
 
         self.assertEqual(before, path.read_bytes())

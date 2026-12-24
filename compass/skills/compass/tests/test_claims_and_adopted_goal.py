@@ -24,8 +24,11 @@ from pathlib import Path
 from typing import Any, cast
 from unittest import mock
 
-from compass_runtime import annotations as annotation_store
 from compass_runtime import (
+    annotation_file,
+    annotation_locks,
+    annotation_records,
+    annotation_view,
     check_scopes,
     correction,
     levels,
@@ -906,7 +909,7 @@ class TheStoreKnowsTheQuestionAndItsResultTest(unittest.TestCase):
         return {"result": result, "cites": list(cites), "detail": "", "clause": "", "why": why}
 
     def test_claims_reads_back_last(self) -> None:
-        stored = annotation_store._assessment(
+        stored = annotation_records._assessment(
             self.assessment(
                 {
                     "claims": self.row(reading_wording.RESULT_UNSUPPORTED),
@@ -928,10 +931,10 @@ class TheStoreKnowsTheQuestionAndItsResultTest(unittest.TestCase):
                     "line_1": self.row(reading_wording.RESULT_UNVERIFIABLE, ()),
                 }
                 criteria[name] = self.row(reading_wording.RESULT_UNSUPPORTED)
-                self.assertIsNone(annotation_store._assessment(self.assessment(criteria), 240))
+                self.assertIsNone(annotation_records._assessment(self.assessment(criteria), 240))
 
     def test_a_goal_unclear_reading_is_stored_and_read_back_like_any_other(self) -> None:
-        stored = annotation_store._assessment(
+        stored = annotation_records._assessment(
             self.assessment({"goal": self.row(reading_wording.RESULT_GOAL_UNCLEAR, ())}), 240
         )
         assert stored is not None
@@ -945,7 +948,7 @@ class TheStoreKnowsTheQuestionAndItsResultTest(unittest.TestCase):
                     "line_1": self.row(reading_wording.RESULT_UNVERIFIABLE, ()),
                 }
                 criteria[name] = self.row(reading_wording.RESULT_GOAL_UNCLEAR, ())
-                self.assertIsNone(annotation_store._assessment(self.assessment(criteria), 240))
+                self.assertIsNone(annotation_records._assessment(self.assessment(criteria), 240))
 
     def test_the_new_reason_is_in_the_closed_set(self) -> None:
         criteria = {
@@ -954,7 +957,7 @@ class TheStoreKnowsTheQuestionAndItsResultTest(unittest.TestCase):
                 reading_wording.RESULT_UNVERIFIABLE, (), reading_wording.WHY_CLAIM_UNCITED
             ),
         }
-        stored = annotation_store._assessment(self.assessment(criteria), 240)
+        stored = annotation_records._assessment(self.assessment(criteria), 240)
         assert stored is not None
         self.assertEqual(reading_wording.WHY_CLAIM_UNCITED, stored["criteria"]["claims"]["why"])
 
@@ -977,7 +980,7 @@ class AnOlderBuildRefusesAReadingWithClaimsWholeTest(unittest.TestCase):
     def write(self, assessment: Any) -> dict[str, Any]:
         os.makedirs(self.config.state_home, mode=0o700, exist_ok=True)
         payload = {
-            "v": annotation_store.SCHEMA_VERSION,
+            "v": annotation_records.SCHEMA_VERSION,
             "entries": [
                 {
                     "harness": "claude",
@@ -988,10 +991,10 @@ class AnOlderBuildRefusesAReadingWithClaimsWholeTest(unittest.TestCase):
                 }
             ],
         }
-        with open(annotation_store.store_path(self.config), "w", encoding="utf-8") as handle:
+        with open(annotation_locks.store_path(self.config), "w", encoding="utf-8") as handle:
             json.dump(payload, handle)
-        (entry,) = annotation_store.load(self.config)
-        return dict(annotation_store.published(entry, binding_why=""))
+        (entry,) = annotation_file.load(self.config)
+        return dict(annotation_view.published(entry, binding_why=""))
 
     def test_refused_whole_kept_verbatim_and_read_again_forward(self) -> None:
         stored = TheStoreKnowsTheQuestionAndItsResultTest().assessment(
@@ -1013,9 +1016,9 @@ class AnOlderBuildRefusesAReadingWithClaimsWholeTest(unittest.TestCase):
                 row = self.write(stored)
                 self.assertIsNone(row["assessment"])
                 self.assertTrue(row["reading_refused"])
-                entries = annotation_store.load(self.config)
-                self.assertTrue(annotation_store.save(self.config, entries, diagnostic_sink=print))
-            with open(annotation_store.store_path(self.config), encoding="utf-8") as handle:
+                entries = annotation_file.load(self.config)
+                self.assertTrue(annotation_file.save(self.config, entries, diagnostic_sink=print))
+            with open(annotation_locks.store_path(self.config), encoding="utf-8") as handle:
                 self.assertEqual(stored, json.load(handle)["entries"][0]["assessment"])
             current = self.write(stored)
             self.assertFalse(current["reading_refused"])

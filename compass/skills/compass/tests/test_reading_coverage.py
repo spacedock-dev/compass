@@ -11,8 +11,10 @@ from types import SimpleNamespace
 from typing import Any, ClassVar, cast
 from unittest import mock
 
-from compass_runtime import annotations as annotation_store
 from compass_runtime import (
+    annotation_file,
+    annotation_readings,
+    annotation_records,
     codex_reading,
     drift_view,
     focused_context,
@@ -28,6 +30,7 @@ from compass_runtime import (
     transcript_lookup,
     transcript_words,
 )
+from compass_runtime import annotations as annotation_store
 from compass_runtime import io as runtime_io
 
 from . import test_claude_checks as checks
@@ -594,12 +597,12 @@ class CoverageSurvivesTheStoreWithoutNewWords(producer.AClaudeCodeReadingProduce
 
     def test_a_measured_zero_is_kept_but_legacy_coverage_is_unknown(self) -> None:
         value = self.stored()
-        kept = annotation_store._assessment(value, 240)
+        kept = annotation_records._assessment(value, 240)
         assert kept is not None
         assert kept["coverage"] is not None
         self.assertEqual(0, kept["coverage"]["unlisted"])
         value.pop("coverage")
-        legacy = annotation_store._assessment(value, 240)
+        legacy = annotation_records._assessment(value, 240)
         assert legacy is not None
         self.assertIsNone(legacy.get("coverage"))
 
@@ -618,7 +621,7 @@ class CoverageSurvivesTheStoreWithoutNewWords(producer.AClaudeCodeReadingProduce
         ):
             with self.subTest(patch=patch):
                 forged = {**value, "coverage": {**value["coverage"], **patch}}
-                self.assertIsNone(annotation_store._assessment(forged, 240))
+                self.assertIsNone(annotation_records._assessment(forged, 240))
 
 
 class TheCutoffCountsTheCommandsItNeverSaw(producer.AClaudeCodeReadingProducer):
@@ -667,7 +670,7 @@ class TheCutoffCountsTheCommandsItNeverSaw(producer.AClaudeCodeReadingProducer):
                 counts = {"work_commands": total, "work_results": shown}
                 got = self._read(lambda counts=counts: counts)
                 self.assertIn(sentence, got["cutoff"])
-                stored = annotation_store._assessment(got, 240)
+                stored = annotation_records._assessment(got, 240)
                 assert stored and stored["coverage"]
                 self.assertIn(sentence, stored["cutoff"])
                 self.assertEqual(shown, stored["coverage"]["work_results"])
@@ -1096,14 +1099,14 @@ class TheCutoffSaysWhichHelpersRecordsWereRead(producer.AClaudeCodeReadingProduc
                 self.assertLessEqual(len(text.encode()), reading_records.CUTOFF_CAP_CHARS)
                 self.assertIn("helper", text)
                 assessment["cutoff"] = text
-                annotation_store.record_reading(
+                annotation_readings.record_reading(
                     config,
                     state,
                     "claude",
                     "s1",
                     assessment=cast("reading_records.Assessment", assessment),
                 )
-                (saved,) = annotation_store.load(config)
+                (saved,) = annotation_file.load(config)
                 self.assertEqual(text, saved["assessment"]["cutoff"])
 
 

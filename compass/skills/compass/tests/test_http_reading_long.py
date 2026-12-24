@@ -11,6 +11,7 @@ from unittest import mock
 
 from compass_runtime import (
     aggregate,
+    annotation_file,
     reading_long_plan,
     reading_policy,
     reading_route,
@@ -76,7 +77,7 @@ class LongReadingHTTPTest(unittest.TestCase):
 
     def test_preview_is_exact_descriptor_without_collection_or_permission_writes(self) -> None:
         before = reading_policy.store_path(self.config).read_bytes()
-        entry = annotations_store.find(annotations_store.load(self.config), "claude", "s1")
+        entry = annotation_file.find(annotation_file.load(self.config), "claude", "s1")
         expected = reading_long_plan.describe(
             row=self.row,
             entry=entry,
@@ -294,7 +295,7 @@ class LongReadingHTTPTest(unittest.TestCase):
             {"sessions": [row], "reading": reading_policy.status(self.config, now=self.app.clock())}
         ).encode()
         self.state.snapshot.publish((self.config.window_hours, False), board)
-        before = annotations_store.find(annotations_store.load(self.config), "claude", sid)
+        before = annotation_file.find(annotation_file.load(self.config), "claude", sid)
         with (
             mock.patch.object(reading_route, "resolve", return_value=self.route),
             mock.patch.object(transcript_lookup, "resolve_transcript", return_value=str(self.path)),
@@ -315,7 +316,7 @@ class LongReadingHTTPTest(unittest.TestCase):
                     expected_prompt_at=100.0,
                 ),
             )
-        after = annotations_store.find(annotations_store.load(self.config), "claude", sid)
+        after = annotation_file.find(annotation_file.load(self.config), "claude", sid)
         self.assertEqual(
             before, after, "a long request must not invalidate its binding by adopting"
         )

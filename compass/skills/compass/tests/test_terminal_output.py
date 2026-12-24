@@ -11,8 +11,9 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from compass_runtime import annotations as annotation_store
 from compass_runtime import (
+    annotation_discard,
+    annotation_words,
     cli,
     copied_corrections,
     daemon_log,
@@ -133,16 +134,16 @@ class ForgetOutputTest(unittest.TestCase):
             )
             for deleted in (False, True):
                 for annotation in (
-                    annotation_store.FORGET_SWEPT,
-                    annotation_store.FORGET_NOTHING,
-                    annotation_store.FORGET_UNWRITABLE,
-                    annotation_store.FORGET_UNTRUSTED,
+                    annotation_words.FORGET_SWEPT,
+                    annotation_words.FORGET_NOTHING,
+                    annotation_words.FORGET_UNWRITABLE,
+                    annotation_words.FORGET_UNTRUSTED,
                 ):
                     with (
                         self.subTest(deleted=deleted, annotation=annotation),
                         mock.patch.object(history, "forget", return_value=deleted),
                         mock.patch.object(ends, "forget", return_value=deleted),
-                        mock.patch.object(annotation_store, "forget", return_value=annotation),
+                        mock.patch.object(annotation_discard, "forget", return_value=annotation),
                         mock.patch.object(copied_corrections, "forget", return_value=deleted),
                         mock.patch.object(summary_store, "forget", return_value="unwritable"),
                         mock.patch.object(declared_parent_store, "forget", return_value=False),

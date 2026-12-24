@@ -19,8 +19,8 @@ import unittest
 from pathlib import Path
 from typing import Any
 
-from compass_runtime import annotations as annotation_store
 from compass_runtime import (
+    annotation_prompts,
     harness_prompts,
     history,
     reading,
@@ -221,16 +221,16 @@ class ASentGoalKeepsItsOwnSourceTest(unittest.TestCase):
 
     def test_the_server_adopts_a_peer_s_message_only_as_sent(self) -> None:
         self.assertEqual(
-            (ASKED, WHEN), annotation_store.prompt_candidate(dict(SENT_ROW), records.PROMPT_SENT)
+            (ASKED, WHEN), annotation_prompts.prompt_candidate(dict(SENT_ROW), records.PROMPT_SENT)
         )
         self.assertEqual(
-            ("", None), annotation_store.prompt_candidate(dict(SENT_ROW), "first-prompt")
+            ("", None), annotation_prompts.prompt_candidate(dict(SENT_ROW), "first-prompt")
         )
         self.assertEqual(
-            ("", None), annotation_store.prompt_candidate(dict(TYPED_ROW), records.PROMPT_SENT)
+            ("", None), annotation_prompts.prompt_candidate(dict(TYPED_ROW), records.PROMPT_SENT)
         )
         self.assertEqual(
-            (TYPED, WHEN), annotation_store.prompt_candidate(dict(TYPED_ROW), "first-prompt")
+            (TYPED, WHEN), annotation_prompts.prompt_candidate(dict(TYPED_ROW), "first-prompt")
         )
 
     def test_the_terminal_names_the_sender_drafted_and_saved(self) -> None:

@@ -9,8 +9,10 @@ from copy import deepcopy
 from dataclasses import asdict, dataclass, replace
 from typing import TYPE_CHECKING, Any, cast
 
-from . import annotations as annotation_store
 from . import (
+    annotation_file,
+    annotation_readings,
+    annotation_records,
     events,
     live_monitor,
     reading_ledger,
@@ -64,11 +66,11 @@ class _RefusedError(Exception):
 @dataclass(frozen=True)
 class _Captured:
     row: dict[str, Any]
-    entry: annotation_store.Annotation
+    entry: annotation_records.Annotation
     route: reading_route.Route
     descriptor: context.Route
     plan: dict[str, Any]
-    target: annotation_store.LongTarget
+    target: annotation_readings.LongTarget
     permission: policy.LongPermission
 
 
@@ -88,7 +90,7 @@ def _shape(
     if payload["harness"] != "claude":
         raise _RefusedError("unsupported-source")
     if (
-        len(payload["sid"]) > annotation_store.KEY_CAP_CHARS
+        len(payload["sid"]) > annotation_records.KEY_CAP_CHARS
         or events.normalize_session_id("claude", payload["sid"]) != payload["sid"]
         or (row.get("harness"), row.get("sid")) != ("claude", payload["sid"])
     ):
@@ -103,8 +105,8 @@ def _capture(
     application: Application, row: Mapping[str, Any], payload: dict[str, Any]
 ) -> _Captured:
     config, state = application.config, application.state
-    fresh = annotation_store.fresh(config, state, application.diagnostic_sink)
-    entry = annotation_store.find(fresh.entries or [], "claude", payload["sid"])
+    fresh = annotation_file.fresh(config, state, application.diagnostic_sink)
+    entry = annotation_file.find(fresh.entries or [], "claude", payload["sid"])
     if fresh.entries is None or entry is None:
         raise _RefusedError("intent-unavailable")
     route = reading_route.resolve("claude", config=config)
@@ -131,7 +133,7 @@ def _capture(
     permission = policy.capture_long_permission(config, now=application.clock())
     if permission is None:
         raise _RefusedError("permission-unavailable")
-    target = annotation_store.capture_long_target(
+    target = annotation_readings.capture_long_target(
         config, state, "claude", payload["sid"], diagnostic_sink=application.diagnostic_sink
     )
     if target is None or target.revision != payload["expected_revision"]:
@@ -174,7 +176,7 @@ def _current(application: Application, captured: _Captured) -> str:
         return "closed"
     if context.describe(config, "claude") != captured.descriptor:
         return "context-changed"
-    if not annotation_store.long_target_current(
+    if not annotation_readings.long_target_current(
         config, "claude", captured.row["sid"], captured.target
     ):
         return "intent-changed"

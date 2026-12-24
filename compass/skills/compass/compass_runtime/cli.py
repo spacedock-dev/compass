@@ -17,6 +17,9 @@ from typing import TYPE_CHECKING, Final
 
 from compass_runtime import (
     aggregate,
+    annotation_discard,
+    annotation_locks,
+    annotation_words,
     context_windows,
     copied_corrections,
     daemon_log,
@@ -45,7 +48,6 @@ from compass_runtime import (
     unasked,
     update_check,
 )
-from compass_runtime import annotations as annotation_store
 from compass_runtime import config as runtime_config
 from compass_runtime import interaction_prototype as runtime_interaction
 from compass_runtime import io as runtime_io
@@ -955,7 +957,7 @@ def _forget_refused(config: RuntimeConfig, port: int) -> bool:
     # delete history.
     path = history.store_path(config)
     ends_path = ends.store_path(config)
-    annotations_path = annotation_store.store_path(config)
+    annotations_path = annotation_locks.store_path(config)
     summaries_path = summary_store.store_path(config)
     # Refused while an instance is up, because a running dashboard holds its
     # own baseline in memory and republishes it on the next transition: the
@@ -1000,7 +1002,7 @@ def _forget_refused(config: RuntimeConfig, port: int) -> bool:
 def _forget_stores(config: RuntimeConfig) -> int:
     path = history.store_path(config)
     ends_path = ends.store_path(config)
-    annotations_path = annotation_store.store_path(config)
+    annotations_path = annotation_locks.store_path(config)
     summaries_path = summary_store.store_path(config)
     runtime_io.diag(
         f"Compass: deleted {runtime_io.value(path)}"
@@ -1024,16 +1026,17 @@ def _forget_stores(config: RuntimeConfig) -> int:
     # And the records of what this machine deleted (DRC-4565). A sweep and
     # not a delete, which is the distinction the whole command rests on:
     # a record that Compass discarded something is its memory of an act it
-    # observed, and the words a reader typed are not -- `annotations`'
-    # docstring says `--forget` does not reach those and it still does not.
+    # observed, and the words a reader typed are not --
+    # `annotation_discard.forget`'s docstring says `--forget` does not reach those
+    # and it still does not.
     #
     # An unwritable store still holds every record, and reporting that as
     # "no discard records" is the one wrong sentence this command can say.
     # `forget` silences the store's own failure line so this one stands
     # alone; that line is worded for a reader losing what they typed, and
     # here nothing was written and nothing was lost.
-    receipt = annotation_store.ForgetReceipt()
-    swept = annotation_store.forget(config, receipt=receipt)
+    receipt = annotation_discard.ForgetReceipt()
+    swept = annotation_discard.forget(config, receipt=receipt)
     location = runtime_io.value(annotations_path)
     kept = []
     if receipt.unmatched:
@@ -1054,20 +1057,20 @@ def _forget_stores(config: RuntimeConfig) -> int:
     retained = f"Compass: kept {' and '.join(kept)} in {location}"
     runtime_io.diag(
         {
-            annotation_store.FORGET_SWEPT: f"Compass: cleared {cleared} in {location}",
-            annotation_store.FORGET_NOTHING: (
+            annotation_words.FORGET_SWEPT: f"Compass: cleared {cleared} in {location}",
+            annotation_words.FORGET_NOTHING: (
                 f"Compass: no discard records or progress check history in {location}"
             ),
-            annotation_store.FORGET_KEPT_UNBOUND: f"{retained}. There was nothing else to remove.",
-            annotation_store.FORGET_SWEPT_EXCEPT_UNBOUND: (
+            annotation_words.FORGET_KEPT_UNBOUND: f"{retained}. There was nothing else to remove.",
+            annotation_words.FORGET_SWEPT_EXCEPT_UNBOUND: (
                 f"{retained}. Compass removed {cleared}."
             ),
-            annotation_store.FORGET_UNWRITABLE: (
+            annotation_words.FORGET_UNWRITABLE: (
                 f"Compass: could not write {location}, so any discard "
                 "records and progress check history are still there. "
                 "Check write access to the file and its folder, then run --forget again."
             ),
-            annotation_store.FORGET_UNTRUSTED: (
+            annotation_words.FORGET_UNTRUSTED: (
                 f"Compass: {location} could not be read, "
                 "so nothing in it was "
                 "changed; move or repair that file and run --forget again"
@@ -1151,7 +1154,7 @@ def _forget_stores(config: RuntimeConfig) -> int:
             and statuses_forgotten
         )
         or summary_outcome == "unwritable"
-        or swept == annotation_store.FORGET_UNWRITABLE
+        or swept == annotation_words.FORGET_UNWRITABLE
     )
 
 

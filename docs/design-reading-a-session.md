@@ -1132,7 +1132,7 @@ count or pushed.
 Recorded 2026-09-10, because a reader of this section otherwise concludes the seven rules are held
 and they are not yet held against anything real.
 
-No producer writes an assessment, and `annotations.published` emits no field for one, so
+No producer writes an assessment, and `annotation_view.published` emits no field for one, so
 `annotation.assessment` is undefined for every row a server has ever served. About 120 lines of the
 renderer, the criterion rows and the departures list among them, are reached only by tests that
 inject a shape directly. Every assertion about these seven rules is therefore evidence that the
@@ -1273,7 +1273,7 @@ a later report whose marks no longer hash to it says the marks moved and refuses
 now judged per producer; see the amendment of 2026-09-27 below.
 
 The scorer never writes to the annotation store, never posts to the reading route, and never flips
-`annotations.ABSTENTION_CHECK` or `annotations.CLAUDE_ABSTENTION_CHECK`. Each flip is a separate
+`annotation_records.ABSTENTION_CHECK` or `annotation_records.CLAUDE_ABSTENTION_CHECK`. Each flip is a separate
 change, made by hand, after a run has passed on a corpus that meets the floor, or after an
 acceptance: the captain's of the case review under the amendment above, or for Claude Code the
 owner's of 2026-10-02 below.
@@ -1651,7 +1651,7 @@ was noise, and Compass cannot tell the two kinds of answer apart.
 Every scored Claude Code run failed this check: four runs, the last two each with one false
 reassurance among sixteen scored constraints, on different constraints, and the 28 authorized
 calls are spent. The owner accepted the Claude Code producer anyway on 2026-10-02, knowing that,
-as the captain accepted the Codex review on 2026-09-14. `annotations.CLAUDE_ABSTENTION_CHECK` is
+as the captain accepted the Codex review on 2026-09-14. `annotation_records.CLAUDE_ABSTENTION_CHECK` is
 `accepted`, never `passed`, and nothing here turns a failed run into a passing one.
 
 The committable [acceptance record](abstention/claude-acceptance.json) lists every scored run with
@@ -2719,7 +2719,7 @@ DRC-4650 builds item 4 and does not offer it. The owner ruled three things on 20
 gate in item 1 was opened on 2026-10-02 by the owner's acceptance; see
 [that amendment](#amended-2026-10-02-claude-code-is-accepted).
 
-1. The Claude Code producer has its own gate, `annotations.CLAUDE_ABSTENTION_CHECK`, recorded
+1. The Claude Code producer has its own gate, `annotation_records.CLAUDE_ABSTENTION_CHECK`, recorded
    `not-run` because no eligible recorded case exists for it. While it stays there, no route,
    fallback, unasked lane, goal summary, page or forged request can offer, select or invoke it.
    Codex's 2026-09-14 `accepted` status was a review of Codex readings, so it does not open this
@@ -2778,7 +2778,7 @@ The owner, 2026-10-02: "I want you to accept the Claude Code checks so that Clau
 to check Claude Code sessions when Claude Code is running (or exists on the system)." This changes
 item 1 of the 2026-09-23 amendment and leaves items 2 and 3 as they apply once the gate is open.
 
-1. `annotations.CLAUDE_ABSTENTION_CHECK` is `accepted`. Every scored run failed, so this is the
+1. `annotation_records.CLAUDE_ABSTENTION_CHECK` is `accepted`. Every scored run failed, so this is the
    owner's acceptance and not a pass; DEC-17's
    [amendment of the same day](#amended-2026-10-02-the-owner-accepts-the-claude-code-producer-without-a-pass)
    and the [acceptance record](abstention/claude-acceptance.json) say so in full.
@@ -2813,7 +2813,7 @@ passed, and its latest correction is unmeasured, so read a level as an account o
 measurement."
 
 The sentence adds a true limit and no claim. It changes no gate:
-`annotations.CLAUDE_ABSTENTION_CHECK` stays `accepted`, and the [acceptance record](abstention/claude-acceptance.json)
+`annotation_records.CLAUDE_ABSTENTION_CHECK` stays `accepted`, and the [acceptance record](abstention/claude-acceptance.json)
 still reads `qualification: failed` over ten scored runs, the last of which read 73 of 102 questions
 correctly with 4 false reassurances. The ruling named the README and the popup only, so
 `docs/promise-map.md` is unchanged. `ClaudeReaderLimitIsSaidInTwoPlacesTest` in
@@ -2978,7 +2978,7 @@ Owner, 2026-10-01 (Q7 of the DRC-4758 decision block), amending item 1 and "What
 preserves". The closed latest/first choice gains a third source, `chosen-prompt`: one of up to five
 of the reader's own prompts from the session's observed record, offered by "Use your prompt".
 
-- The list is `annotations.prompt_choices`: the earliest prompt in the record first, then the most
+- The list is `annotation_prompts.prompt_choices`: the earliest prompt in the record first, then the most
   recent, a repeated text offered once, at most five. Each is a `user_message` fact of this session
   that `reading_records.author_of` calls the person's, with a valid time and its whole words. A correction
   copied from Compass, a harness control and a local command are refused exactly as the
@@ -6983,7 +6983,7 @@ saved-line labels. The calls the rulings left open:
   (DRC-4760). A line giving another reason (over the character bound, or an unsaved edit while the
   draft holds six lines) leaves the list's copy drawn, so the disabled add control keeps a reason
   on screen. Once a line to replace is chosen the line gives no reason and the list's copy stands. The server already added a
-  settled direction: `annotations.direction_floor` never read the settlement.
+  settled direction: `annotation_prompts.direction_floor` never read the settlement.
 - A saved line added from an entry reads "added from #12" where the list numbers that entry and
   "added from your direction at 14:04" where it does not. With no record read, or the entry gone
   from it, it keeps "added from an entry". The reading's row label beside a line still says "ADDED
@@ -7433,7 +7433,7 @@ types one.
 - The server decides. `transcripts.first_prompt` publishes `first_prompt_control`, true when the
   first record is a control by `prompt_words.harness_control_prompt`, the same rule the goal slot
   and the instruction line read. The page renders that verdict and does not classify the prompt
-  itself. `annotations.prompt_candidate` refuses to adopt such a first prompt, so a request built
+  itself. `annotation_prompts.prompt_candidate` refuses to adopt such a first prompt, so a request built
   by hand cannot save the command as the goal either.
 - `first_prompt` still publishes the control, `/clear` or `/compact keep notes`, and session
   history keeps it as before. It is what the session opened with, and the history record is not a
@@ -7903,7 +7903,7 @@ DRC-4947, owner rulings of the same date. The page uses a detected goal and does
   `/goal` has no first prompt to draft and still has this goal. The box, Save intent and Analyze drift all
   read it through `intentDraft`, so Analyze adopts it by name (`adopt: session-goal`, its words and its time)
   as it does a drafted prompt. The server's later-direction floor takes the same draft time
-  (`annotations.direction_floor`), so the page and the store agree on which directions are later.
+  (`annotation_prompts.direction_floor`), so the page and the store agree on which directions are later.
 - The page marks it "Goal detected" and the line under the box reads "From /goal", with the time. Typing
   replaces it and the line says "From /goal, edited" or "Typed"; choosing a prompt replaces it and the line
   names the prompt. The prompt list leads with it. (Wording since 2026-10-23, and the line sits above the box:
@@ -9903,7 +9903,7 @@ What the first pass left, finished.
   unchanged answer is "Already saved. These words match what is stored, so nothing new was saved."
   and the saved disclosure says "Each save is kept on its own." Revision stays the store's
   bookkeeping, and that includes the discard sentences the server composes
-  (`annotations.DISCARD_SENTENCES`): they say "everything you asked of this session" and "your
+  (`annotation_words.DISCARD_SENTENCES`): they say "everything you asked of this session" and "your
   earlier saves" in place of a revision.
 - **A direction is named by its time**, never `#n`: the picker reads `10:57 · the words`. When
   several are listed, the one `Add as a line` and `Make it the goal` act on is marked in the list

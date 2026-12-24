@@ -77,7 +77,7 @@ if TYPE_CHECKING:
 SCHEMA_VERSION: Final = 1
 
 # Held across the read-modify-write in `record`, which is the half that was
-# missing when this store was shaped on `dismissals` and `annotations`: both of
+# missing when this store was shaped on `dismissals` and the annotation store: both of
 # those hold a lock on `RuntimeState` across exactly that sequence. Measured on
 # this module without one, three threads recording 40 outcomes each against a
 # 1024-entry store left 39 entries and caught the file mid-write in two
@@ -258,7 +258,7 @@ MIXED_OUTCOMES: Final = (
 # exactly orphaned every ask-lane outcome from the row it was raised about, so
 # the panel showed no raise for a question the reader had been alerted to. The
 # prefix binding is what reunites them, and it is stated rather than hidden
-# because a prefix can collide, which is `annotations.BINDING_BY_PREFIX`'s rule
+# because a prefix can collide, which is `annotation_records.BINDING_BY_PREFIX`'s rule
 # for the same identity and the hazard DRC-4508 named.
 BINDING_EXACT: Final = ""
 BINDING_BY_PREFIX: Final = (
@@ -373,7 +373,7 @@ def save(
 
     Temp file plus `os.replace`, and `0o600` in the `os.open` call rather than a
     chmod afterwards, copied from `lifecycle.write_state`. `TypeError` and
-    `RecursionError` are caught alongside the rest for `annotations.save`'s
+    `RecursionError` are caught alongside the rest for `annotation_file.save`'s
     reason: an encoder that refuses a payload must not reach the caller as a
     dropped connection.
     """

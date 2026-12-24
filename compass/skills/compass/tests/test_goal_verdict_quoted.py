@@ -13,8 +13,8 @@ import time
 import unittest
 from typing import Any, ClassVar, cast
 
-from compass_runtime import annotations as annotation_store
 from compass_runtime import (
+    annotation_records,
     check_results,
     claude_checks,
     goal_verdict,
@@ -355,7 +355,7 @@ class AQuoteInARecordedChecksOutputIsSaidToBeThere(base.AClaudeCodeReadingProduc
         self.assertEqual(goal_verdict.GOAL_VERDICT_QUOTED, verdict["why"])
         self.assertEqual({"at", "check", "why", "cites", "quoted"}, set(verdict))
         self.assertNotIn("UNIQUE_OUTPUT_MARKER_7731", json.dumps(read))
-        stored = annotation_store._goal_verdict(verdict)
+        stored = annotation_records._goal_verdict(verdict)
         self.assertEqual(verdict["cites"], stored["cites"] if stored else None)
 
     def test_the_count_is_of_distinct_spans_found_and_spans_are_capped(self) -> None:
@@ -415,7 +415,7 @@ class AQuoteInARecordedChecksOutputIsSaidToBeThere(base.AClaudeCodeReadingProduc
             "cites": ["check-1"],
             "quoted": 2,
         }
-        self.assertIsNotNone(annotation_store._goal_verdict(good))
+        self.assertIsNotNone(annotation_records._goal_verdict(good))
         for bad in (
             {**good, "why": "not-found"},
             {**good, "quoted": 0},
@@ -425,7 +425,7 @@ class AQuoteInARecordedChecksOutputIsSaidToBeThere(base.AClaudeCodeReadingProduc
             {k: v for k, v in good.items() if k != "quoted"},
         ):
             with self.subTest(bad=bad):
-                self.assertIsNone(annotation_store._goal_verdict(bad))
+                self.assertIsNone(annotation_records._goal_verdict(bad))
 
 
 class QuotedCiRowsAreLeftToTheCiFacts(base.AClaudeCodeReadingProducer):

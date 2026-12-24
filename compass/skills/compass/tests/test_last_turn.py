@@ -20,8 +20,12 @@ from pathlib import Path
 from typing import Any, cast
 from unittest import mock
 
-from compass_runtime import annotations as annotation_store
 from compass_runtime import (
+    annotation_file,
+    annotation_locks,
+    annotation_records,
+    annotation_view,
+    annotation_words,
     departures,
     reading,
     reading_ledger,
@@ -32,6 +36,7 @@ from compass_runtime import (
     reading_wording,
     unasked,
 )
+from compass_runtime import annotations as annotation_store
 from compass_runtime import sessions as runtime_sessions
 from compass_runtime.config import RuntimeConfig, build_runtime_config
 from compass_runtime.state import build_runtime_state
@@ -520,15 +525,15 @@ class _StoreCase(unittest.TestCase):
         self.state = build_runtime_state(self.config, started=NOW)
 
     def latest(self) -> Any:
-        found = annotation_store.find(annotation_store.load(self.config), "claude", "s1")
+        found = annotation_file.find(annotation_file.load(self.config), "claude", "s1")
         assert found is not None
         return found["revisions"][-1]
 
     def write_raw(self, revision: dict[str, Any], **entry: Any) -> None:
-        path = annotation_store.store_path(self.config)
+        path = annotation_locks.store_path(self.config)
         os.makedirs(os.path.dirname(path), exist_ok=True)
         payload = {
-            "version": annotation_store.SCHEMA_VERSION,
+            "version": annotation_records.SCHEMA_VERSION,
             "entries": [{"harness": "claude", "sid": "s1", "revisions": [revision], **entry}],
         }
         with open(path, "w", encoding="utf-8") as handle:
@@ -593,7 +598,7 @@ class YourRevisionKeepsWhereItsWindowOpensTest(_StoreCase):
             expected_at=PROMPT,
             now=SAVE,
         )
-        self.assertEqual(annotation_store.OUTCOME_STORED, outcome)
+        self.assertEqual(annotation_words.OUTCOME_STORED, outcome)
         self.assertEqual(PROMPT, self.latest()["window_start"])
         # A line added under the adopted goal keeps the prompt's time, whatever was typed since.
         annotation_store.annotate(
@@ -619,7 +624,7 @@ class YourRevisionKeepsWhereItsWindowOpensTest(_StoreCase):
         for bad in (SAVE + 1, 0, -5.0, True, "yesterday", None, [PROMPT]):
             with self.subTest(bad=bad):
                 self.write_raw({"n": 1, "at": SAVE, "goal": "G", "lines": [], "window_start": bad})
-                found = annotation_store.find(annotation_store.load(self.config), "claude", "s1")
+                found = annotation_file.find(annotation_file.load(self.config), "claude", "s1")
                 self.assertIsNone(found)
 
     def test_older_adopted_words_publish_their_prompt_as_where_the_window_opens(self) -> None:
@@ -633,28 +638,28 @@ class YourRevisionKeepsWhereItsWindowOpensTest(_StoreCase):
                 "goal_source_at": PROMPT,
             }
         )
-        entry = annotation_store.find(annotation_store.load(self.config), "claude", "s1")
-        self.assertEqual(PROMPT, annotation_store.published(entry)["window_start"])
+        entry = annotation_file.find(annotation_file.load(self.config), "claude", "s1")
+        self.assertEqual(PROMPT, annotation_view.published(entry)["window_start"])
 
     def test_a_save_over_an_entry_held_for_a_bad_window_start_writes_nothing(self) -> None:
         self.write_raw({"n": 1, "at": SAVE, "goal": "G", "lines": [], "window_start": SAVE + 1})
-        path = annotation_store.store_path(self.config)
+        path = annotation_locks.store_path(self.config)
         with open(path, "rb") as handle:
             before = handle.read()
         outcome = annotation_store.annotate(
             self.config, self.state, "claude", "s1", goal="new words", now=NOW, window_start=PROMPT
         )
-        self.assertEqual(annotation_store.OUTCOME_UNREADABLE, outcome)
+        self.assertEqual(annotation_words.OUTCOME_UNREADABLE, outcome)
         with open(path, "rb") as handle:
             self.assertEqual(before, handle.read())
 
     def test_the_session_publishes_where_your_window_opens(self) -> None:
-        self.assertIsNone(annotation_store.published(None)["window_start"])
+        self.assertIsNone(annotation_view.published(None)["window_start"])
         annotation_store.annotate(
             self.config, self.state, "claude", "s1", goal="G", now=SAVE, window_start=PROMPT
         )
-        entry = annotation_store.find(annotation_store.load(self.config), "claude", "s1")
-        self.assertEqual(PROMPT, annotation_store.published(entry)["window_start"])
+        entry = annotation_file.find(annotation_file.load(self.config), "claude", "s1")
+        self.assertEqual(PROMPT, annotation_view.published(entry)["window_start"])
         self.assertIn("annotation_window_start", runtime_sessions.base_session("claude", "x", "p"))
         self.assertIsNone(
             runtime_sessions.base_session("claude", "x", "p")["annotation_window_start"]
@@ -686,7 +691,7 @@ class AReadingOfTheLastTurnIsKeptTest(_StoreCase):
             {"n": 1, "at": SAVE, "goal": "G", "lines": [], "window_start": PROMPT},
             assessment=assessment,
         )
-        found = annotation_store.find(annotation_store.load(self.config), "claude", "s1")
+        found = annotation_file.find(annotation_file.load(self.config), "claude", "s1")
         assert found is not None
         return found
 
@@ -741,7 +746,7 @@ class TheUnaskedLaneSpendsNothingAtATurnStopTest(unittest.TestCase):
         self.enterContext(named_machine())
         assert reading_route.resolve("claude", unasked=True)["provider"] == reading_route.CLAUDE
         self.entry = cast(
-            "annotation_store.Annotation",
+            "annotation_records.Annotation",
             {
                 "harness": "claude",
                 "sid": "s1",

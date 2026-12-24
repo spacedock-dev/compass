@@ -15,7 +15,7 @@ type Story = StoryObj<typeof meta>;
 const scenario = (value: Scenario): Pick<Story, 'args'> => ({ args: { scenario: value } });
 const PERSON = fact('u1', 200, { type: 'user_message', by: 'person:me', summary: 'Ship it' });
 
-/* The server's own sentence for an annotation file it could not read (`annotations.STORE_UNREADABLE`). */
+/* The server's own sentence for an annotation file it could not read (`annotation_words.STORE_UNREADABLE`). */
 const NOTICE =
   'Compass could not read compass-annotations.json, so what you typed against sessions cannot be shown and nothing will be saved over it. Move or repair that file to save again.';
 

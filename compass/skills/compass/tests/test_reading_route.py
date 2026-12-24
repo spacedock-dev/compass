@@ -24,6 +24,7 @@ from unittest import mock
 
 from compass_runtime import (
     aggregate,
+    annotation_records,
     ci_read,
     claude_settings,
     harness_registry,
@@ -33,7 +34,6 @@ from compass_runtime import (
     reading_route,
     sessions,
 )
-from compass_runtime import annotations as annotation_store
 
 from .reading_pins import named_machine, named_platform
 from .support import make_config, make_runtime
@@ -59,16 +59,16 @@ def _world(claude: str, codex: str) -> tuple[Any, Any]:
         name for name, state in (("claude", claude), ("codex", codex)) if state != "missing"
     }
     gate = mock.patch.multiple(
-        annotation_store,
+        annotation_records,
         CLAUDE_ABSTENTION_CHECK=(
-            annotation_store.ABSTENTION_CHECK_NOT_RUN
+            annotation_records.ABSTENTION_CHECK_NOT_RUN
             if claude == "unqualified"
-            else annotation_store.ABSTENTION_CHECK_PASSED
+            else annotation_records.ABSTENTION_CHECK_PASSED
         ),
         ABSTENTION_CHECK=(
-            annotation_store.ABSTENTION_CHECK_NOT_RUN
+            annotation_records.ABSTENTION_CHECK_NOT_RUN
             if codex == "unqualified"
-            else annotation_store.ABSTENTION_CHECK_ACCEPTED
+            else annotation_records.ABSTENTION_CHECK_ACCEPTED
         ),
     )
     return gate, _resolver(installed)
@@ -147,45 +147,45 @@ class TheOwnerAcceptedTheClaudeCodeCheck(unittest.TestCase):
 
     def test_the_claude_code_check_is_recorded_as_accepted_and_never_as_passed(self) -> None:
         self.assertEqual(
-            annotation_store.ABSTENTION_CHECK_ACCEPTED, annotation_store.CLAUDE_ABSTENTION_CHECK
+            annotation_records.ABSTENTION_CHECK_ACCEPTED, annotation_records.CLAUDE_ABSTENTION_CHECK
         )
         self.assertNotEqual(
-            annotation_store.ABSTENTION_CHECK_PASSED, annotation_store.CLAUDE_ABSTENTION_CHECK
+            annotation_records.ABSTENTION_CHECK_PASSED, annotation_records.CLAUDE_ABSTENTION_CHECK
         )
-        self.assertTrue(annotation_store.provider_enabled("claude"))
-        self.assertTrue(annotation_store.provider_enabled("codex"))
+        self.assertTrue(annotation_records.provider_enabled("claude"))
+        self.assertTrue(annotation_records.provider_enabled("codex"))
 
     def test_each_gate_opens_only_its_own_provider(self) -> None:
         for check in (
-            annotation_store.ABSTENTION_CHECK_PASSED,
-            annotation_store.ABSTENTION_CHECK_ACCEPTED,
+            annotation_records.ABSTENTION_CHECK_PASSED,
+            annotation_records.ABSTENTION_CHECK_ACCEPTED,
         ):
             with (
                 self.subTest(check=check),
                 mock.patch.multiple(
-                    annotation_store,
+                    annotation_records,
                     CLAUDE_ABSTENTION_CHECK=check,
-                    ABSTENTION_CHECK=annotation_store.ABSTENTION_CHECK_NOT_RUN,
+                    ABSTENTION_CHECK=annotation_records.ABSTENTION_CHECK_NOT_RUN,
                 ),
             ):
-                self.assertTrue(annotation_store.provider_enabled("claude"))
-                self.assertFalse(annotation_store.provider_enabled("codex"))
-                self.assertFalse(annotation_store.reading_enabled())
-                self.assertTrue(annotation_store.any_reading_enabled())
+                self.assertTrue(annotation_records.provider_enabled("claude"))
+                self.assertFalse(annotation_records.provider_enabled("codex"))
+                self.assertFalse(annotation_records.reading_enabled())
+                self.assertTrue(annotation_records.any_reading_enabled())
 
     def test_no_other_name_is_a_provider(self) -> None:
         for name in ("", "gemini", "pi", "Claude", "openai"):
             with self.subTest(name=name):
-                self.assertFalse(annotation_store.provider_enabled(name))
+                self.assertFalse(annotation_records.provider_enabled(name))
 
     def test_reading_enabled_still_means_the_codex_check(self) -> None:
         with mock.patch.multiple(
-            annotation_store,
-            ABSTENTION_CHECK=annotation_store.ABSTENTION_CHECK_NOT_RUN,
-            CLAUDE_ABSTENTION_CHECK=annotation_store.ABSTENTION_CHECK_NOT_RUN,
+            annotation_records,
+            ABSTENTION_CHECK=annotation_records.ABSTENTION_CHECK_NOT_RUN,
+            CLAUDE_ABSTENTION_CHECK=annotation_records.ABSTENTION_CHECK_NOT_RUN,
         ):
-            self.assertFalse(annotation_store.reading_enabled())
-            self.assertFalse(annotation_store.any_reading_enabled())
+            self.assertFalse(annotation_records.reading_enabled())
+            self.assertFalse(annotation_records.any_reading_enabled())
 
 
 class WhoReadsAClaudeCodeSessionOnThisBuild(unittest.TestCase):
@@ -231,7 +231,9 @@ class WhoReadsAClaudeCodeSessionOnThisBuild(unittest.TestCase):
     def test_a_closed_gate_is_read_before_the_machine_so_claude_is_never_looked_up(self) -> None:
         which = _resolver({"claude", "codex"})
         with mock.patch.object(
-            annotation_store, "CLAUDE_ABSTENTION_CHECK", annotation_store.ABSTENTION_CHECK_NOT_RUN
+            annotation_records,
+            "CLAUDE_ABSTENTION_CHECK",
+            annotation_records.ABSTENTION_CHECK_NOT_RUN,
         ):
             route = reading_route.resolve("claude", binary_resolver=which)
         self.assertNotIn("claude", which.asked)
@@ -240,7 +242,9 @@ class WhoReadsAClaudeCodeSessionOnThisBuild(unittest.TestCase):
 
     def test_without_codex_not_qualified_is_its_own_state_and_not_not_installed(self) -> None:
         with mock.patch.object(
-            annotation_store, "CLAUDE_ABSTENTION_CHECK", annotation_store.ABSTENTION_CHECK_NOT_RUN
+            annotation_records,
+            "CLAUDE_ABSTENTION_CHECK",
+            annotation_records.ABSTENTION_CHECK_NOT_RUN,
         ):
             gated = reading_route.resolve("claude", binary_resolver=_resolver({"claude"}))
         self.assertEqual("", gated["provider"])
@@ -498,7 +502,9 @@ class ThePagePublishesARoutePerHarnessNotOneDisclosure(unittest.TestCase):
 
     def test_with_claude_code_closed_the_claude_row_names_openai(self) -> None:
         with mock.patch.object(
-            annotation_store, "CLAUDE_ABSTENTION_CHECK", annotation_store.ABSTENTION_CHECK_NOT_RUN
+            annotation_records,
+            "CLAUDE_ABSTENTION_CHECK",
+            annotation_records.ABSTENTION_CHECK_NOT_RUN,
         ):
             data = self._collection(("claude",), {"codex", "claude"})
         route = data["reading_routes"]["claude"]
@@ -513,7 +519,9 @@ class ThePagePublishesARoutePerHarnessNotOneDisclosure(unittest.TestCase):
     def test_one_collection_looks_each_cli_up_at_most_once(self) -> None:
         which = _resolver({"codex"})
         with mock.patch.object(
-            annotation_store, "CLAUDE_ABSTENTION_CHECK", annotation_store.ABSTENTION_CHECK_PASSED
+            annotation_records,
+            "CLAUDE_ABSTENTION_CHECK",
+            annotation_records.ABSTENTION_CHECK_PASSED,
         ):
             reading_route.resolve_all(("claude", "codex", "pi", "gemini"), binary_resolver=which)
         self.assertEqual(sorted(set(which.asked)), sorted(which.asked))
@@ -528,30 +536,30 @@ class TheBuildGateThePageReadsIsEitherProvider(unittest.TestCase):
         data = ThePagePublishesARoutePerHarnessNotOneDisclosure._collection(
             cast("Any", self), ("claude",), {"codex"}
         )
-        self.assertEqual(annotation_store.ABSTENTION_CHECK, data["reading_check"])
+        self.assertEqual(annotation_records.ABSTENTION_CHECK, data["reading_check"])
 
     def test_a_qualified_claude_code_opens_the_page_when_codex_is_closed(self) -> None:
         with mock.patch.multiple(
-            annotation_store,
-            ABSTENTION_CHECK=annotation_store.ABSTENTION_CHECK_NOT_RUN,
-            CLAUDE_ABSTENTION_CHECK=annotation_store.ABSTENTION_CHECK_PASSED,
+            annotation_records,
+            ABSTENTION_CHECK=annotation_records.ABSTENTION_CHECK_NOT_RUN,
+            CLAUDE_ABSTENTION_CHECK=annotation_records.ABSTENTION_CHECK_PASSED,
         ):
             data = ThePagePublishesARoutePerHarnessNotOneDisclosure._collection(
                 cast("Any", self), ("claude",), {"claude"}
             )
-        self.assertEqual(annotation_store.ABSTENTION_CHECK_PASSED, data["reading_check"])
+        self.assertEqual(annotation_records.ABSTENTION_CHECK_PASSED, data["reading_check"])
         self.assertEqual("claude", data["reading_routes"]["claude"]["provider"])
 
     def test_with_both_closed_the_page_is_told_not_run(self) -> None:
         with mock.patch.multiple(
-            annotation_store,
-            ABSTENTION_CHECK=annotation_store.ABSTENTION_CHECK_NOT_RUN,
-            CLAUDE_ABSTENTION_CHECK=annotation_store.ABSTENTION_CHECK_NOT_RUN,
+            annotation_records,
+            ABSTENTION_CHECK=annotation_records.ABSTENTION_CHECK_NOT_RUN,
+            CLAUDE_ABSTENTION_CHECK=annotation_records.ABSTENTION_CHECK_NOT_RUN,
         ):
             data = ThePagePublishesARoutePerHarnessNotOneDisclosure._collection(
                 cast("Any", self), ("claude",), {"claude", "codex"}
             )
-        self.assertEqual(annotation_store.ABSTENTION_CHECK_NOT_RUN, data["reading_check"])
+        self.assertEqual(annotation_records.ABSTENTION_CHECK_NOT_RUN, data["reading_check"])
 
 
 class WhereToolOutputWouldGoIsNamedOrItIsNotSent(unittest.TestCase):
@@ -1382,9 +1390,9 @@ class EveryRouteNamesWhereTheWordsGo(unittest.TestCase):
         with (
             named_platform(),
             mock.patch.object(
-                annotation_store,
+                annotation_records,
                 "CLAUDE_ABSTENTION_CHECK",
-                annotation_store.ABSTENTION_CHECK_PASSED,
+                annotation_records.ABSTENTION_CHECK_PASSED,
             ),
         ):
             return reading_route.resolve(

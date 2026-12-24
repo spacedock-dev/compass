@@ -10,8 +10,13 @@ import os
 import re
 from typing import TYPE_CHECKING, Any
 
-from compass_runtime import annotations as annotation_store
 from compass_runtime import (
+    annotation_discard,
+    annotation_file,
+    annotation_prompts,
+    annotation_records,
+    annotation_view,
+    annotation_words,
     board_explanations,
     codex_goal_sources,
     codex_holds,
@@ -36,6 +41,7 @@ from compass_runtime import (
     transcript_lookup,
     transcript_words,
 )
+from compass_runtime import annotations as annotation_store
 from compass_runtime import config as runtime_config
 from compass_runtime import reading_route as runtime_reading_route
 from compass_runtime.collectors import codex
@@ -76,7 +82,7 @@ def _annotation_body_refused(payload: dict[str, Any]) -> bool:
         (
             "group" in payload
             and (
-                annotation_store.group_text(payload["group"]) is None
+                annotation_records.group_text(payload["group"]) is None
                 or any(
                     key in payload
                     for key in ("clear", "adopt", "add_direction", "not_accurate", "settle_through")
@@ -142,7 +148,7 @@ def _withdraw_raises(application: Application, outcome: str, harness: str, sid: 
     them -- `departures.withdraw` answers False on a store it could not write,
     and `unasked.published` goes on serving every row it did not blank.
     """
-    if outcome != annotation_store.OUTCOME_STORED:
+    if outcome != annotation_words.OUTCOME_STORED:
         # Nothing was owed, so nothing is out of step. The caller's other
         # tokens already say the clear did not land.
         return True
@@ -191,10 +197,10 @@ class IntentRoutes(http_server.RouteBase):
             self.send_error(503, "annotations are disabled on this server")
             return
         # The visible list omits exactly the notes that can return after a collision.
-        stored = annotation_store.refresh(application.config, application.state)
+        stored = annotation_file.refresh(application.config, application.state)
         if any(e["harness"] == "codex" for e in stored):
             application.collect_json(show_all=True, passive=True)
-        entries = annotation_store.active(application.config, application.state)
+        entries = annotation_file.active(application.config, application.state)
         # Read once for the whole response, and served here rather than on the
         # polled payload for the reason this route exists at all: the payload
         # only carries sessions still on the board, and the rows this route is
@@ -206,13 +212,13 @@ class IntentRoutes(http_server.RouteBase):
             {
                 "harness": entry["harness"],
                 "sid": entry["sid"],
-                **annotation_store.published(
+                **annotation_view.published(
                     entry,
                     binding_why=(
-                        annotation_store.BINDING_BY_PREFIX
+                        annotation_records.BINDING_BY_PREFIX
                         if "claude_id" not in entry
-                        and len(entry["sid"]) <= annotation_store.DISPLAY_ID_FLOOR
-                        else annotation_store.BINDING_EXACT
+                        and len(entry["sid"]) <= annotation_words.DISPLAY_ID_FLOOR
+                        else annotation_words.BINDING_EXACT
                     ),
                 ),
                 # What was raised against these words, and — where nothing was
@@ -231,8 +237,8 @@ class IntentRoutes(http_server.RouteBase):
                     raised,
                     entry["harness"],
                     entry["sid"],
-                    has_words=annotation_store.has_typed_goal(entry),
-                    discarded=annotation_store.is_discarded(entry),
+                    has_words=annotation_view.has_typed_goal(entry),
+                    discarded=annotation_records.is_discarded(entry),
                     now=now,
                 ),
             }
@@ -345,15 +351,15 @@ class IntentRoutes(http_server.RouteBase):
         # Dropped rather than waited out, for `_dismiss`'s reason: the next GET
         # would otherwise serve the pre-save payload for up to `collect_memo_sec`.
         state.snapshot.clear()
-        current = annotation_store.published(
+        current = annotation_view.published(
             None
             if reason.get("code") == "unmatchable_session"
-            else annotation_store.find(annotation_store.active(config, state), harness, sid)
+            else annotation_file.find(annotation_file.active(config, state), harness, sid)
         )
         answer = {
             "ok": True,
             "persisted": outcome
-            in (annotation_store.OUTCOME_STORED, annotation_store.OUTCOME_UNCHANGED),
+            in (annotation_words.OUTCOME_STORED, annotation_words.OUTCOME_UNCHANGED),
             "outcome": outcome,
             "reason": reason or None,
             "revision": current["revision"],
@@ -382,22 +388,22 @@ class IntentRoutes(http_server.RouteBase):
         }
         if "group" in payload:
             answer["saved_group"] = (
-                (annotation_store.group_text(payload["group"]) or None)
+                (annotation_records.group_text(payload["group"]) or None)
                 if answer["persisted"]
                 else None
             )
         self._send(json.dumps(answer, separators=(",", ":")).encode(), "application/json")
 
     def _annotation_refusal(self, harness: str, sid: str) -> str:
-        refusal = annotation_store.session_id_refusal(harness, sid)
+        refusal = annotation_records.session_id_refusal(harness, sid)
         if harness == "codex":
             application = self.server.application
             if not refusal:
-                stored = annotation_store.refresh(application.config, application.state)
-                if annotation_store.find(stored, harness, sid) is not None:
+                stored = annotation_file.refresh(application.config, application.state)
+                if annotation_file.find(stored, harness, sid) is not None:
                     application.collect_json(show_all=True, passive=True)
             if sid.strip() in application.state.codex_collisions:
-                return annotation_store.CODEX_ID_COLLISION
+                return annotation_words.CODEX_ID_COLLISION
         return refusal
 
     def _annotation_outcome(
@@ -418,18 +424,18 @@ class IntentRoutes(http_server.RouteBase):
         changes_words = "add_direction" in payload or (
             "not_accurate" not in payload and ("adopt" in payload or settle_through is None)
         )
-        key = annotation_store._key(harness, sid)  # noqa: SLF001 - store identity
+        key = annotation_records._key(harness, sid)  # noqa: SLF001 - store identity
         if refusal := self._annotation_refusal(key[0] or harness, sid):
             reason.update(code="unmatchable_session", message=refusal)
-            return annotation_store.OUTCOME_REFUSED, withdrew, summary
+            return annotation_words.OUTCOME_REFUSED, withdrew, summary
         if payload.get("clear") is not True and changes_words and not dismissals.is_matchable(*key):
-            return annotation_store.unmatchable_key(key, reason), withdrew, summary
+            return annotation_discard.unmatchable_key(key, reason), withdrew, summary
         if payload.get("clear") is True:
             # What went is what the store counted under its lock. The cached copy this route
             # used to read first can trail a save from another tab, and a discard decided on it
             # left the summary standing under words that were gone (DRC-4939).
             counted = receipt if receipt is not None else {}
-            outcome = annotation_store.clear(
+            outcome = annotation_discard.clear(
                 config,
                 state,
                 harness,
@@ -447,7 +453,7 @@ class IntentRoutes(http_server.RouteBase):
             # Only words that were really discarded take the summary with them. A clear over
             # nothing typed, or over a session already discarded, deleted nothing, and the
             # summary does not depend on saved intent.
-            if outcome == annotation_store.OUTCOME_STORED and counted.get("removed_revisions"):
+            if outcome == annotation_words.OUTCOME_STORED and counted.get("removed_revisions"):
                 reading_long_coordinator.stop(
                     application, f"{harness}:{sid}", reason="intent-changed"
                 )
@@ -503,7 +509,7 @@ class IntentRoutes(http_server.RouteBase):
             _, panel = self._paseo_panel((harness, sid))
             target = panel.get("keep_goal")
             if not target or target["request"] != payload:
-                return annotation_store.OUTCOME_REFUSED
+                return annotation_words.OUTCOME_REFUSED
             reviewed = [[item["fact_id"], item["at"]] for item in target["messages"]]
             guard = functools.partial(paseo.keep_current, application, target=target)
         return annotation_store.settle(
@@ -542,7 +548,7 @@ class IntentRoutes(http_server.RouteBase):
                 harness, sid, goal, payload["found_goal"], reason
             )
             if native_sources is None:
-                return annotation_store.OUTCOME_REFUSED
+                return annotation_words.OUTCOME_REFUSED
         if "direction_source" in payload:
             source = records.as_dict(payload["direction_source"])
             direction_source = codex_holds.native_reference(source)
@@ -555,7 +561,7 @@ class IntentRoutes(http_server.RouteBase):
                 or not goal.strip()
                 or ("review_digest" in source and not self._source_digest(direction_digest))
             ):
-                return annotation_store.OUTCOME_REFUSED
+                return annotation_words.OUTCOME_REFUSED
         native_lookup = None
         if direction_source is not None and isinstance(goal, str):
             native_lookup = functools.partial(
@@ -673,12 +679,12 @@ class IntentRoutes(http_server.RouteBase):
             return []
         config = self.server.application.config
         if digest is not None:
-            reviewed, _, _ = annotation_store.direction_review(
+            reviewed, _, _ = annotation_prompts.direction_review(
                 words.text, config.annotation_line_cap_chars, cut=words.cut
             )
             return facts if self._direction_review_digest(reviewed) == digest else []
         # An open tab from before the digest can still save a current excerpt.
-        choice = annotation_store.prompt_choice(
+        choice = annotation_prompts.prompt_choice(
             ref["fact_id"], ref["at"], words.text, config.annotation_goal_cap_chars
         )
         if choice is None:
@@ -703,11 +709,11 @@ class IntentRoutes(http_server.RouteBase):
         application = self.server.application
         expected = payload.get("expected_revision")
         if settle_through is not None and not payload.get("reviewed"):
-            return annotation_store.OUTCOME_REFUSED
+            return annotation_words.OUTCOME_REFUSED
         # Keep names its revision as Looks right does (`annotations.adopt`).
         guarded = standalone or settle_through is not None
         if guarded and (isinstance(expected, bool) or not isinstance(expected, int)):
-            return annotation_store.OUTCOME_REFUSED
+            return annotation_words.OUTCOME_REFUSED
         # Read the source again rather than accepting client-authored provenance.
         application.state.snapshot.clear()
         for show_all in (False, True):
@@ -720,11 +726,11 @@ class IntentRoutes(http_server.RouteBase):
             if rows:
                 break
         if len(rows) != 1:
-            if reason is not None and annotation_store.claude_prefix(harness, sid):
+            if reason is not None and annotation_file.claude_prefix(harness, sid):
                 reason.update(
-                    code="unmatchable_session", message=annotation_store.CLAUDE_ID_UNPROVEN
+                    code="unmatchable_session", message=annotation_words.CLAUDE_ID_UNPROVEN
                 )
-            return annotation_store.OUTCOME_REFUSED
+            return annotation_words.OUTCOME_REFUSED
         source = str(payload.get("adopt") or "")
         return annotation_store.adopt(
             application.config,
@@ -769,7 +775,7 @@ class IntentRoutes(http_server.RouteBase):
 
     def _chosen_prompt(
         self, row: dict[str, Any], fact_id: Any
-    ) -> annotation_store.PromptChoice | None:
+    ) -> annotation_prompts.PromptChoice | None:
         """The server's own choice for the fact id the page sent, or None (Q7).
 
         Resolve one of the five menu prompts or an explicitly selected later
@@ -778,7 +784,7 @@ class IntentRoutes(http_server.RouteBase):
         """
         if not isinstance(fact_id, str) or not fact_id:
             return None
-        choices = annotation_store.prompt_choices(
+        choices = annotation_prompts.prompt_choices(
             row,
             focused_context._prompt_facts(self.server.application, row, self._session_facts(row)),  # noqa: SLF001
             self.server.application.config.annotation_goal_cap_chars,
@@ -790,7 +796,7 @@ class IntentRoutes(http_server.RouteBase):
         if found is None:
             return None
         at, words, cut, _version = found
-        return annotation_store.prompt_choice(
+        return annotation_prompts.prompt_choice(
             fact_id, at, words, self.server.application.config.annotation_goal_cap_chars, cut=cut
         )
 
@@ -834,10 +840,10 @@ class IntentRoutes(http_server.RouteBase):
         """
         application = self.server.application
         harness, sid = str(row.get("harness")), str(row.get("sid"))
-        entry = annotation_store.find(
-            annotation_store.active(application.config, application.state), harness, sid
+        entry = annotation_file.find(
+            annotation_file.active(application.config, application.state), harness, sid
         )
-        floor = annotation_store.direction_floor(entry, row, adopt_source)
+        floor = annotation_prompts.direction_floor(entry, row, adopt_source)
         if floor is None:
             return None
         lookup = lookup or transcript_words.direction_lookup(
@@ -910,7 +916,7 @@ class IntentRoutes(http_server.RouteBase):
             else None
         )
         if row is None or found is None:
-            return annotation_store.OUTCOME_REFUSED
+            return annotation_words.OUTCOME_REFUSED
         now = application.clock()
         return annotation_store.add_direction(
             application.config,
@@ -1031,14 +1037,14 @@ class IntentRoutes(http_server.RouteBase):
                 "why": _DIRECTION_WHY.get(refusal["reason"], _DIRECTION_WHY["not_found"]),
             }
         else:
-            text, clipped, fits = annotation_store.direction_review(
+            text, clipped, fits = annotation_prompts.direction_review(
                 found[1], config.annotation_line_cap_chars, cut=found[2]
             )
             choice = (
-                annotation_store.prompt_choice(
+                annotation_prompts.prompt_choice(
                     fact_id, found[0], found[1], config.annotation_goal_cap_chars, cut=found[2]
                 )
-                if harness in annotation_store.ADOPTION_HARNESSES
+                if harness in annotation_prompts.ADOPTION_HARNESSES
                 and not harness_prompts.harness_control(found[1])
                 else None
             )
@@ -1101,8 +1107,8 @@ class IntentRoutes(http_server.RouteBase):
         # from does, so a refusal says nothing about which sessions exist.
         answer: dict[str, Any] = {"ok": False, "reason": correction.REASON_NOTHING}
         if row is not None:
-            entry = annotation_store.find(
-                annotation_store.active(config, application.state), str(harness), str(sid)
+            entry = annotation_file.find(
+                annotation_file.active(config, application.state), str(harness), str(sid)
             )
             route = runtime_reading_route.resolve(str(harness), config=config)
             context = focused_context._session_context(self.server.application, row)  # noqa: SLF001
@@ -1118,7 +1124,7 @@ class IntentRoutes(http_server.RouteBase):
                 helper_lines=focused_context._replay_helpers(application, row, context),  # noqa: SLF001
                 clock=clock,
                 person_at=press_checks.scan_of(context, str(harness), str(sid)).get("last_user_at"),
-                floor=annotation_store.direction_floor(entry, row),
+                floor=annotation_prompts.direction_floor(entry, row),
                 bound_goal_fact=self._bound_goal_fact(
                     row,
                     latest,

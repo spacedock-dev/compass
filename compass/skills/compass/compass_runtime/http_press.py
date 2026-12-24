@@ -10,6 +10,10 @@ from typing import Any
 from compass_runtime import (
     analyze_capacity,
     analyze_diagnostics,
+    annotation_file,
+    annotation_prompts,
+    annotation_records,
+    annotation_words,
     board_explanations,
     ci_read,
     claude_checks,
@@ -47,7 +51,7 @@ from compass_runtime import reading_route as runtime_reading_route
 from compass_runtime.redaction import rows as redaction_rows
 
 
-def _latest_revision(entry: annotation_store.Annotation | None) -> int:
+def _latest_revision(entry: annotation_records.Annotation | None) -> int:
     """The number of an entry's latest revision, or 0 where it holds none."""
     return entry["revisions"][-1]["n"] if entry and entry["revisions"] else 0
 
@@ -156,13 +160,13 @@ class PressRoutes(http_server.RouteBase):
         # From disk under the store's lock, not this process's copy, which
         # misses a save another dashboard made since its last collection
         # (wire review F3).
-        read = annotation_store.fresh(
+        read = annotation_file.fresh(
             application.config, application.state, application.diagnostic_sink
         )
         if read.entries is None:
             self._store_unreadable(read.refusal)
             return False
-        if expected == _latest_revision(annotation_store.find(read.entries, harness, sid)):
+        if expected == _latest_revision(annotation_file.find(read.entries, harness, sid)):
             self._press_revision = expected
             return True
         self._revision_changed()
@@ -190,7 +194,7 @@ class PressRoutes(http_server.RouteBase):
         )
 
     def _composes_what_was_pressed(
-        self, entry: annotation_store.Annotation, *, adopted: bool
+        self, entry: annotation_records.Annotation, *, adopted: bool
     ) -> bool:
         """Whether the entry about to reach the model is the one this press was checked against.
 
@@ -251,10 +255,10 @@ class PressRoutes(http_server.RouteBase):
             if payload.get("reviewed")
             and isinstance(expected, int)
             and not isinstance(expected, bool)
-            else annotation_store.OUTCOME_REFUSED
+            else annotation_words.OUTCOME_REFUSED
         )
         self._keep_outcome = outcome
-        if outcome in {annotation_store.OUTCOME_STORED, annotation_store.OUTCOME_UNCHANGED}:
+        if outcome in {annotation_words.OUTCOME_STORED, annotation_words.OUTCOME_UNCHANGED}:
             # Keep survives even a later refusal, which may never start a job to refresh the board.
             application.state.snapshot.clear()
             return True
@@ -276,7 +280,7 @@ class PressRoutes(http_server.RouteBase):
             outcome = self._adopt_prompt(
                 harness, sid, payload, receipt=self._reading_adoption_receipt
             )
-            if outcome not in {annotation_store.OUTCOME_STORED, annotation_store.OUTCOME_UNCHANGED}:
+            if outcome not in {annotation_words.OUTCOME_STORED, annotation_words.OUTCOME_UNCHANGED}:
                 self._send(
                     json.dumps({"ok": False, "produced": False, "adoption_refused": True}).encode(),
                     "application/json",
@@ -382,17 +386,17 @@ class PressRoutes(http_server.RouteBase):
         # cache can miss this press's own adoption, when a collection that read
         # the store before it assigned its copy after (the a11y lens's Keep over
         # a draft), and a save another dashboard made since the check.
-        read = annotation_store.fresh(config, state, application.diagnostic_sink)
+        read = annotation_file.fresh(config, state, application.diagnostic_sink)
         if read.entries is None:
             self._store_unreadable(read.refusal)
             return
-        entry = annotation_store.find(read.entries, harness, sid)
+        entry = annotation_file.find(read.entries, harness, sid)
         if (
             not rows
             or entry is None
             or rows[0].get("annotation_goal_unreadable")
             or (
-                annotation_store.claude_prefix(harness, sid)
+                annotation_file.claude_prefix(harness, sid)
                 and rows[0].get("resume_id")
                 and rows[0]["resume_id"] != entry.get("claude_id")
             )
@@ -458,7 +462,7 @@ class PressRoutes(http_server.RouteBase):
         job: reading_slot.Job,
         route: runtime_reading_route.Route,
         row: dict[str, Any],
-        entry: annotation_store.Annotation,
+        entry: annotation_records.Annotation,
     ) -> None:
         application = self.server.application
         config = application.config
@@ -510,7 +514,7 @@ class PressRoutes(http_server.RouteBase):
             202,
         )
 
-    def _press_withheld(self, row: dict[str, Any], entry: annotation_store.Annotation) -> bool:
+    def _press_withheld(self, row: dict[str, Any], entry: annotation_records.Annotation) -> bool:
         """Answer a press the board already says cannot read, before any job, and say so.
 
         The same `reading_ledger.press_eligibility` the collection publishes as
@@ -548,7 +552,7 @@ class PressRoutes(http_server.RouteBase):
         return True
 
     def _adoption_matches(
-        self, entry: annotation_store.Annotation, payload: dict[str, Any]
+        self, entry: annotation_records.Annotation, payload: dict[str, Any]
     ) -> bool:
         latest = entry["revisions"][-1] if entry["revisions"] else None
         saved = (self._reading_adoption_receipt or {}).get("saved_revision")
@@ -570,7 +574,7 @@ class PressRoutes(http_server.RouteBase):
     def _compose_reading(
         self,
         row: dict[str, Any],
-        entry: annotation_store.Annotation,
+        entry: annotation_records.Annotation,
         route: runtime_reading_route.Route,
         hooks: runtime_reading_jobs.Hooks,
     ) -> tuple[reading_records.Assessment | None, str, bool]:
@@ -805,7 +809,7 @@ class PressRoutes(http_server.RouteBase):
                     row,
                     facts,
                     assessment,
-                    floor=annotation_store.direction_floor(entry, row),
+                    floor=annotation_prompts.direction_floor(entry, row),
                     transcript_bytes=press_stamp[2] if press_stamp is not None else None,
                     mark=history.get("mark") if isinstance(history, dict) else None,
                 )
@@ -824,7 +828,7 @@ class PressRoutes(http_server.RouteBase):
     def _reading_arguments(
         self,
         row: dict[str, Any],
-        entry: annotation_store.Annotation,
+        entry: annotation_records.Annotation,
         route: runtime_reading_route.Route,
         hooks: runtime_reading_jobs.Hooks,
         scan_bytes: int | None = None,
@@ -889,7 +893,7 @@ class PressRoutes(http_server.RouteBase):
             # nobody typed against has. `produce` is handed revisions and
             # cannot tell them apart, so the caller that holds the entry says
             # which (DRC-4565).
-            "discarded": annotation_store.is_discarded(entry),
+            "discarded": annotation_records.is_discarded(entry),
             # A stamp: what read it and when, from the route that ran. It once
             # carried a policy sentence, rendered where the design says a
             # stamp names the model and the moment. The policy belongs in the

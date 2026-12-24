@@ -17,9 +17,7 @@ from typing import Any, ClassVar, cast
 from unittest import mock
 
 from compass_runtime import (
-    annotations as annotation_store,
-)
-from compass_runtime import (
+    annotation_records,
     codex_reading,
     drift_view,
     footer_lines,
@@ -281,14 +279,14 @@ def stored(**criteria: Any) -> dict[str, Any]:
 
 class TheStoreRefusesALeanItCouldNotHaveKept(unittest.TestCase):
     def test_a_lean_beside_the_models_own_cant_tell_reads_back(self) -> None:
-        row = annotation_store._criterion(
+        row = annotation_records._criterion(
             stored(result=UNVERIFIABLE, cites=["f1"], lean="consistent"), 240
         )
         assert row is not None
         self.assertEqual("consistent", row["lean"])
 
     def test_a_row_without_a_lean_reads_back_without_one(self) -> None:
-        row = annotation_store._criterion(stored(result=UNVERIFIABLE), 240)
+        row = annotation_records._criterion(stored(result=UNVERIFIABLE), 240)
         assert row is not None
         self.assertNotIn("lean", row)
 
@@ -311,16 +309,16 @@ class TheStoreRefusesALeanItCouldNotHaveKept(unittest.TestCase):
             ("a row citing nothing", stored(result=UNVERIFIABLE, lean="departure")),
         ):
             with self.subTest(name=name):
-                self.assertIsNone(annotation_store._criterion(value, 240))
+                self.assertIsNone(annotation_records._criterion(value, 240))
 
     def test_a_lean_on_the_claims_row_refuses_the_reading(self) -> None:
         criteria = {
             "goal": stored(result=UNVERIFIABLE, cites=["f1"], lean="departure"),
             "claims": stored(result=UNVERIFIABLE, cites=["f1"], lean="departure"),
         }
-        self.assertIsNone(annotation_store._criteria(criteria, 240))
+        self.assertIsNone(annotation_records._criteria(criteria, 240))
         del criteria["claims"]["lean"]
-        self.assertIsNotNone(annotation_store._criteria(criteria, 240))
+        self.assertIsNotNone(annotation_records._criteria(criteria, 240))
 
     def test_a_lean_on_any_key_but_the_goal_or_a_line_refuses_the_reading(self) -> None:
         # The legacy `output` row, which reads back as `line_1`, is never a row the producer
@@ -335,7 +333,7 @@ class TheStoreRefusesALeanItCouldNotHaveKept(unittest.TestCase):
             with self.subTest(keys=keys):
                 names = ("goal", "output") if keys == ("output",) else ("goal", "line_1", "line_2")
                 criteria = {name: lean if name in keys else plain for name in names}
-                kept = annotation_store._criteria(criteria, 240)
+                kept = annotation_records._criteria(criteria, 240)
                 self.assertEqual(refused, kept is None, kept)
 
 

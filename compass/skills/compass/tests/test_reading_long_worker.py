@@ -12,8 +12,9 @@ from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 from unittest import mock
 
-from compass_runtime import annotations as annotation_store
 from compass_runtime import (
+    annotation_file,
+    annotation_readings,
     git_status,
     model_runners,
     reading_ci_acquire,
@@ -36,6 +37,7 @@ from compass_runtime import (
     settings,
     supervise,
 )
+from compass_runtime import annotations as annotation_store
 
 from . import test_reading_long_context as context_tests
 from . import test_reading_source_final as source_tests
@@ -123,10 +125,12 @@ class GuardedNativeWorkerTest(unittest.TestCase):
             output="The tests pass",
             now=100,
         )
-        entry = annotation_store.find(annotation_store.load(self.config), "claude", SHORT)
+        entry = annotation_file.find(annotation_file.load(self.config), "claude", SHORT)
         assert entry is not None
         self.revisions = entry["revisions"]
-        target = annotation_store.capture_long_target(self.config, self.env.state, "claude", SHORT)
+        target = annotation_readings.capture_long_target(
+            self.config, self.env.state, "claude", SHORT
+        )
         assert target is not None
         resolved = reading_route.resolve("claude", config=self.config)
         plan = reading_long_plan.build(resolved, settings.load(self.config))

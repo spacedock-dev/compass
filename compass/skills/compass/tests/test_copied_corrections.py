@@ -30,6 +30,7 @@ from unittest import mock
 
 from compass_runtime import (
     aggregate,
+    annotation_prompts,
     focused_context,
     harness_registry,
     http_api,
@@ -39,7 +40,6 @@ from compass_runtime import (
     reading_records,
     record_pages,
 )
-from compass_runtime import annotations as annotation_store
 from compass_runtime import copied_corrections as copies
 from compass_runtime import io as runtime_io
 from compass_runtime import sessions as runtime_sessions
@@ -506,12 +506,12 @@ class TreatedAsCompassAssistedTest(_App):
         row = self.app(first_prompt="", first_prompt_at=None, instruction=latest).collect(
             show_all=True
         )["sessions"][0]
-        self.assertEqual(("", None), annotation_store.prompt_candidate(row, "latest-prompt"))
-        self.assertIsNone(annotation_store.direction_floor(None, row))
+        self.assertEqual(("", None), annotation_prompts.prompt_candidate(row, "latest-prompt"))
+        self.assertIsNone(annotation_prompts.direction_floor(None, row))
         # The same row with nothing copied adopts the latest prompt as before.
         plain = {**row, "copied_prompts": []}
         self.assertEqual(
-            (STORED[:80], pasted_at), annotation_store.prompt_candidate(plain, "latest-prompt")
+            (STORED[:80], pasted_at), annotation_prompts.prompt_candidate(plain, "latest-prompt")
         )
 
 
@@ -548,8 +548,8 @@ class DurableRecognitionTest(_App):
         self.state.snapshot.clear()
         row = app.collect(show_all=True)["sessions"][0]
         self.assertEqual(before, row["copied_prompts"])
-        self.assertEqual(("", None), annotation_store.prompt_candidate(row, "latest-prompt"))
-        self.assertIsNone(annotation_store.direction_floor(None, row))
+        self.assertEqual(("", None), annotation_prompts.prompt_candidate(row, "latest-prompt"))
+        self.assertIsNone(annotation_prompts.direction_floor(None, row))
         # Whatever still publishes the message, history included, publishes it as Compass's.
         fact = {
             "type": "user_message",
@@ -630,18 +630,18 @@ class AdoptionByFactIdTest(_App):
         row = self.row(OWN, own_at)
         self.assertEqual([pasted_at], [entry["at"] for entry in row["copied_prompts"]])
         self.assertEqual([], row["copied_prompts"][0]["quoted_as"])
-        self.assertEqual((OWN, own_at), annotation_store.prompt_candidate(row, "latest-prompt"))
+        self.assertEqual((OWN, own_at), annotation_prompts.prompt_candidate(row, "latest-prompt"))
 
     def test_the_pasted_correction_at_that_time_is_still_refused(self) -> None:
         pasted_at, _ = self.shared_moment()
         row = self.row(LINE, pasted_at)
         self.assertEqual(["instruction"], row["copied_prompts"][0]["quoted_as"])
-        self.assertEqual(("", None), annotation_store.prompt_candidate(row, "latest-prompt"))
+        self.assertEqual(("", None), annotation_prompts.prompt_candidate(row, "latest-prompt"))
 
     def test_a_line_no_message_explains_falls_back_to_refusing_by_time(self) -> None:
         pasted_at, _ = self.shared_moment()
         row = self.row("A line no message in the transcript renders to.", pasted_at)
-        self.assertEqual(("", None), annotation_store.prompt_candidate(row, "latest-prompt"))
+        self.assertEqual(("", None), annotation_prompts.prompt_candidate(row, "latest-prompt"))
 
 
 class FirstPromptTest(_App):
@@ -658,10 +658,10 @@ class FirstPromptTest(_App):
             "sessions"
         ][0]
         self.assertEqual(["first_prompt"], row["copied_prompts"][0]["quoted_as"])
-        self.assertEqual(("", None), annotation_store.prompt_candidate(row, "first-prompt"))
+        self.assertEqual(("", None), annotation_prompts.prompt_candidate(row, "first-prompt"))
         plain = {**row, "copied_prompts": []}
         self.assertEqual(
-            (LINE, pasted_at), annotation_store.prompt_candidate(plain, "first-prompt")
+            (LINE, pasted_at), annotation_prompts.prompt_candidate(plain, "first-prompt")
         )
 
 

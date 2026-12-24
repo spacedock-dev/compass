@@ -2953,7 +2953,7 @@ class SemanticHistoryContractDocumentationTest(unittest.TestCase):
         # Every `forget` function the command reaches (DRC-4547 added the
         # second, DRC-4565 the third), so admitting this store through any one
         # of them turns this red.
-        for module in ("history.py", "ends.py", "annotations.py", "summary_store.py"):
+        for module in ("history.py", "ends.py", "annotation_discard.py", "summary_store.py"):
             source = (SERVER_PATH.parent / "compass_runtime" / module).read_text(encoding="utf-8")
             forget = source[source.index("def forget(") :]
             forget = forget.split("\ndef ", 1)[0]

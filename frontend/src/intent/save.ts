@@ -533,7 +533,7 @@ export async function saveIntent(ctx: Ctx, row: Row, fromNow = false): Promise<v
 }
 
 /* The act the endpoint has always had and no control reached. Section scope, not field scope:
-   `annotations.clear` drops the whole entry, so a control inside a field would offer an act it cannot
+   `annotation_discard.clear` drops the whole entry, so a control inside a field would offer an act it cannot
    perform. Labelled `discard everything` and never `clear`, because the shorter word is already printed
    beside each box for a weaker act on a different store. Armed by the first press and performed by the
    second, through the cue lane and its 30 second TTL rather than a dialog; an arm that lapses on its own

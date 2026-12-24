@@ -16,8 +16,16 @@ from collections import Counter
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, NamedTuple
 
-from . import annotations as annotation_store
-from . import declared_sessions, levels, reading_evidence, semantic_history
+from . import (
+    annotation_file,
+    annotation_locks,
+    annotation_prompts,
+    annotation_records,
+    declared_sessions,
+    levels,
+    reading_evidence,
+    semantic_history,
+)
 from . import io as runtime_io
 from .state import bounded_put
 
@@ -365,7 +373,7 @@ class ClaudePrefixes:
 
 def annotation_stamp(config: RuntimeConfig) -> tuple[int, ...] | None:
     try:
-        info = os.stat(annotation_store.store_path(config), follow_symlinks=False)
+        info = os.stat(annotation_locks.store_path(config), follow_symlinks=False)
     except (OSError, ValueError):
         return None
     if not stat.S_ISREG(info.st_mode) or not info.st_mode & 0o444:
@@ -430,7 +438,7 @@ def remember(
 @dataclass(frozen=True)
 class Proof:
     row: dict[str, Any]
-    entry: annotation_store.Annotation
+    entry: annotation_records.Annotation
     memo: Memo
     floor: float | None
 
@@ -472,7 +480,7 @@ class Proof:
 def _proof(
     row: dict[str, Any],
     collection: Mapping[str, Any],
-    entry: annotation_store.Annotation | None,
+    entry: annotation_records.Annotation | None,
     memo: Memo,
 ) -> Proof | None:
     assessment = entry.get("assessment") if entry else None
@@ -489,7 +497,7 @@ def _proof(
         or memo.key != key(row, *derive_inputs(row, collection))
     ):
         return None
-    return Proof(row, entry, memo, annotation_store.direction_floor(entry, row))
+    return Proof(row, entry, memo, annotation_prompts.direction_floor(entry, row))
 
 
 def badge_progress(
@@ -522,8 +530,8 @@ def badge_progress(
     if not unique or not stamp or not any(memos.values()):
         return {}, ambiguous
     # Another board can replace the file without invalidating this process's cache.
-    entries = {(e["harness"], e["sid"]): e for e in annotation_store.load(config)}
-    active = {(e["harness"], e["sid"]): e for e in annotation_store.active(config, state)}
+    entries = {(e["harness"], e["sid"]): e for e in annotation_file.load(config)}
+    active = {(e["harness"], e["sid"]): e for e in annotation_file.active(config, state)}
     proofs = {}
     for row in rows:
         owner = identity(row)
@@ -620,7 +628,7 @@ def publish(
     rows = collection["sessions"]
     counts = Counter(map(identity, rows))
     entries = {
-        (entry["harness"], entry["sid"]): entry for entry in annotation_store.active(config, state)
+        (entry["harness"], entry["sid"]): entry for entry in annotation_file.active(config, state)
     }
     now = clock()
     proofs = {}

@@ -18,6 +18,7 @@ from unittest import mock
 
 from compass_runtime import (
     analyze_diagnostics,
+    annotation_discard,
     context_windows,
     model_runners,
     reading,
@@ -263,7 +264,7 @@ class LongExecutionTest(unittest.TestCase):
     def test_clear_after_charge_prevents_adapter_entry(self) -> None:
         def reserved() -> None:
             self.reserved.append(True)
-            annotation_store.clear(self.config, self.fixture.state, "claude", self.fixture.sid)
+            annotation_discard.clear(self.config, self.fixture.state, "claude", self.fixture.sid)
 
         with self.assertRaises(policy.RefusedError):
             self.call(self.guard(on_reserved=reserved))

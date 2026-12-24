@@ -8,8 +8,7 @@ import stat
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from . import annotations as annotation_store
-from . import reading_long_plan, reading_route, settings, transcript_lookup
+from . import annotation_file, reading_long_plan, reading_route, settings, transcript_lookup
 
 if TYPE_CHECKING:
     from .aggregate import Application
@@ -88,9 +87,9 @@ def describe(application: Application, harness: str, sid: str) -> dict[str, Any]
     source = None
     entry = None
     if row is not None:
-        fresh = annotation_store.fresh(config, application.state, application.diagnostic_sink)
+        fresh = annotation_file.fresh(config, application.state, application.diagnostic_sink)
         if fresh.entries is not None:
-            entry = annotation_store.find(fresh.entries, harness, sid)
+            entry = annotation_file.find(fresh.entries, harness, sid)
         if harness == "claude":
             try:
                 path = transcript_lookup.resolve_transcript(config, application.state, harness, sid)

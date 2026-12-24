@@ -174,7 +174,7 @@ RAW_FILES: dict[tuple[str, str], tuple[int, str]] = {
         1,
         "write_owner_json: Exclusive owner-only staging leaf under checked held parents, then atomic replacement.",
     ),
-    ("compass_runtime/annotations.py", "_fsync_directory"): (
+    ("compass_runtime/annotation_file.py", "_fsync_directory"): (
         1,
         "_fsync_directory: Directory descriptor for durability, no content read.",
     ),

@@ -10,12 +10,18 @@ import unittest
 from typing import Any
 from unittest import mock
 
+from compass_runtime import (
+    annotation_file,
+    annotation_readings,
+    annotation_view,
+    reading_slot,
+    reading_wording,
+)
 from compass_runtime import annotations as store
 from compass_runtime import reading_long_inspection as inspection
 from compass_runtime import reading_long_markers as markers
 from compass_runtime import reading_long_recovery as recovery
 from compass_runtime import reading_policy as policy
-from compass_runtime import reading_slot, reading_wording
 
 from . import test_reading_long_finalize as fixtures
 
@@ -85,7 +91,7 @@ class RecoveredPublicationTest(unittest.TestCase):
         self.assertTrue(self.publish().receipt_released)
         self.assertIn(
             "This check counted against your daily limit.",
-            store.published(self.fixture.entry())["reading_withheld"],
+            annotation_view.published(self.fixture.entry())["reading_withheld"],
         )
         self.assertEqual(
             [{"at": 101, "outcome": "failed", "reason": "long-interrupted"}],
@@ -182,7 +188,7 @@ class RecoveredPublicationTest(unittest.TestCase):
         ):
             self.publish()
         for n in range(33):
-            store.record_withheld(
+            annotation_readings.record_withheld(
                 self.config,
                 self.state,
                 "claude",
@@ -193,14 +199,14 @@ class RecoveredPublicationTest(unittest.TestCase):
             )
         store.annotate(self.config, self.state, "claude", self.fixture.sid, goal="Changed", now=103)
         policy.set_consent(self.config, False, now=103)
-        before = store.published(self.fixture.entry())
+        before = annotation_view.published(self.fixture.entry())
         with (
-            mock.patch.object(store, "record_withheld", side_effect=AssertionError),
+            mock.patch.object(annotation_readings, "record_withheld", side_effect=AssertionError),
             concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool,
         ):
             outcomes = list(pool.map(lambda _: self.publish(), range(2)))
         self.assertEqual(1, sum(outcome.retired for outcome in outcomes))
-        self.assertEqual(before, store.published(self.fixture.entry()))
+        self.assertEqual(before, annotation_view.published(self.fixture.entry()))
         self.assertEqual(34, self.fixture.entry()["readings"])
 
     def test_unknown_minimum_and_recreated_ledger_never_publish_counts(self) -> None:
@@ -222,7 +228,7 @@ class RecoveredPublicationTest(unittest.TestCase):
 
     def test_unwritable_retry_and_recreated_annotation_are_not_acknowledgment(self) -> None:
         self.die()
-        with mock.patch.object(store, "save", return_value=False):
+        with mock.patch.object(annotation_file, "save", return_value=False):
             self.assertFalse(self.publish().acknowledged)
         self.assertTrue(self.path.exists())
         with (

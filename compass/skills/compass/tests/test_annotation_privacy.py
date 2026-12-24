@@ -8,6 +8,7 @@ from dataclasses import replace
 from pathlib import Path
 from unittest import mock
 
+from compass_runtime import annotation_file, annotation_locks, annotation_words
 from compass_runtime import annotations as notes
 from compass_runtime import io as runtime_io
 from compass_runtime.redaction import rows
@@ -21,7 +22,7 @@ class AnnotationPrivacyTest(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         root = Path(tmp.name)
         self.config, self.state = make_runtime(state_home=str(root), state_dir=root)
-        self.path = Path(notes.store_path(self.config))
+        self.path = Path(annotation_locks.store_path(self.config))
         self.marker = "violet" + str(73291)
         self.words = "keep " + "password" + "=" + self.marker
         self.raw = json.dumps(self.words)
@@ -37,11 +38,11 @@ class AnnotationPrivacyTest(unittest.TestCase):
         with mock.patch.object(
             runtime_io, "atomic_write_owner_only", wraps=runtime_io.atomic_write_owner_only
         ) as write:
-            entries = notes.load(self.config)
+            entries = annotation_file.load(self.config)
             self.assertTrue(self.path.read_text() == self.source.replace(self.raw, self.mask))
             self.assertEqual(1, len(entries[0]["revisions"]))
             self.assertEqual(1, write.call_count)
-            notes.refresh(self.config, self.state)
+            annotation_file.refresh(self.config, self.state)
             self.assertEqual(1, write.call_count)
 
     def test_a_readers_held_rows_and_refused_reading_keep_everything_except_marked_words(
@@ -57,7 +58,7 @@ class AnnotationPrivacyTest(unittest.TestCase):
           {"harness":"pi","sid":"repeat","revisions":[{"n":1,"goal":X},{"n":1,"goal":"different"}]}
         ]}""".replace("X", self.raw)
         self.path.write_text(source)
-        entries = notes.refresh(self.config, self.state)
+        entries = annotation_file.refresh(self.config, self.state)
         self.assertTrue(self.path.read_text() == source.replace(self.raw, self.mask))
         self.assertTrue(entries[0].get("refused"))
         self.assertEqual(1, len(entries))
@@ -68,37 +69,37 @@ class AnnotationPrivacyTest(unittest.TestCase):
         self.assertTrue('"n":1,"n":2' in after)
 
     def test_a_reader_can_diagnose_without_rewriting_then_retry_a_failed_repair(self) -> None:
-        Path(notes.lock_path(self.config)).touch()
-        notes.refresh(self.config, self.state, create_lock=False)
+        Path(annotation_locks.lock_path(self.config)).touch()
+        annotation_file.refresh(self.config, self.state, create_lock=False)
         self.assertTrue(self.path.read_text() == self.source)
         with mock.patch.object(
             runtime_io,
             "held_file_lock",
             return_value=contextlib.nullcontext(runtime_io.LOCK_DENIED),
         ):
-            notes.refresh(self.config, self.state)
+            annotation_file.refresh(self.config, self.state)
         self.assertTrue(self.path.read_text() == self.source)
         with (
             mock.patch.object(runtime_io, "atomic_write_owner_only", side_effect=OSError),
             mock.patch("builtins.print"),
         ):
-            entries = notes.refresh(self.config, self.state)
+            entries = annotation_file.refresh(self.config, self.state)
             self.assertFalse(self.marker in entries[0]["revisions"][0]["goal"])
         self.assertTrue(self.path.read_text() == self.source)
-        notes.refresh(self.config, self.state)
+        annotation_file.refresh(self.config, self.state)
         self.assertFalse(self.marker in self.path.read_text())
 
     def test_a_readers_competing_save_survives_a_load_time_repair(self) -> None:
-        original = notes._read_store
+        original = annotation_file._read_store
 
-        def raced(_config: object) -> notes._Store:
+        def raced(_config: object) -> annotation_file._Store:
             store = original(self.config)
             if "moon" in self.path.read_text():
                 self.path.write_text(self.source.replace("moon", "star"))
             return store
 
-        with mock.patch.object(notes, "_read_store", side_effect=raced):
-            notes.load(self.config)
+        with mock.patch.object(annotation_file, "_read_store", side_effect=raced):
+            annotation_file.load(self.config)
         self.assertTrue("star" in self.path.read_text())
         self.assertFalse(self.marker in self.path.read_text())
 
@@ -107,14 +108,14 @@ class AnnotationPrivacyTest(unittest.TestCase):
         self.path.write_text(short)
         limited = replace(self.config, annotation_read_cap_bytes=len(short.encode()))
         with mock.patch("builtins.print"):
-            notes.load(limited)
+            annotation_file.load(limited)
         self.assertTrue(self.path.read_text() == short)
         conflict = self.source.replace(
             "}]}]}", '},{"n":1,"goal":' + self.raw.replace("violet", "orange") + "}]}]}"
         )
         self.path.write_text(conflict)
         with mock.patch("builtins.print"):
-            notes.load(self.config)
+            annotation_file.load(self.config)
         self.assertTrue(self.path.read_text() == conflict)
 
     def test_a_reader_saving_another_session_cannot_restore_marked_held_text(self) -> None:
@@ -145,16 +146,16 @@ class AnnotationPrivacyTest(unittest.TestCase):
                 "revisions": [{"n": 1, "at": 100, "goal": "older"}],
             }
             self.path.write_text(json.dumps({"entries": [older, held]}, ensure_ascii=False))
-            notes.load(config)
+            annotation_file.load(config)
             result = notes.annotate(
                 config, self.state, "pi", "other", goal="save this too", now=1000
             )
-            self.assertTrue(result == notes.OUTCOME_STORED)
-            self.assertTrue({r["sid"] for r in notes.load(config)} == {"kept", "other"})
+            self.assertTrue(result == annotation_words.OUTCOME_STORED)
+            self.assertTrue({r["sid"] for r in annotation_file.load(config)} == {"kept", "other"})
             raw = self.path.read_text()
             self.assertTrue("hold" in raw and self.marker not in raw)
         self.path.write_text(self.source.replace("keep", r"\ud800 keep"))
-        notes.load(config)
+        annotation_file.load(config)
         self.assertTrue(
             self.marker not in self.path.read_text() and r"\ud800" in self.path.read_text()
         )
@@ -166,15 +167,15 @@ class AnnotationPrivacyTest(unittest.TestCase):
         self.path.write_text(conflict)
         with mock.patch("builtins.print") as notice:
             for _ in range(20):
-                notes.refresh(self.config, self.state)
+                annotation_file.refresh(self.config, self.state)
             self.assertEqual(1, notice.call_count)
             self.path.write_text(conflict.replace("moon", "star"))
-            notes.refresh(self.config, self.state)
+            annotation_file.refresh(self.config, self.state)
             self.assertEqual(2, notice.call_count)
             self.path.write_text(self.source)
             with mock.patch.object(runtime_io, "atomic_write_owner_only", side_effect=OSError):
-                notes.refresh(self.config, self.state)
-            notes.refresh(self.config, self.state)
+                annotation_file.refresh(self.config, self.state)
+            annotation_file.refresh(self.config, self.state)
             self.assertFalse(self.marker in self.path.read_text())
 
     def test_a_reader_loading_without_the_os_lock_leaves_the_file_alone(self) -> None:
@@ -183,19 +184,21 @@ class AnnotationPrivacyTest(unittest.TestCase):
             "held_file_lock",
             return_value=contextlib.nullcontext(runtime_io.LOCK_DENIED),
         ):
-            notes.load(self.config)
+            annotation_file.load(self.config)
         self.assertTrue(self.path.read_text() == self.source)
-        notes.load(self.config)
+        annotation_file.load(self.config)
         self.assertFalse(self.marker in self.path.read_text())
 
     def test_a_reader_keeps_the_original_if_a_repair_changes_holds_or_refusal(self) -> None:
-        original = notes._read_store(self.config)
+        original = annotation_file._read_store(self.config)
         changed = original.entries[0].copy()
         changed["refused"] = True
         for repaired in (original._replace(kept_raw=({},)), original._replace(entries=(changed,))):
             with (
-                mock.patch.object(notes, "_parse_entries", side_effect=[original, repaired]),
+                mock.patch.object(
+                    annotation_file, "_parse_entries", side_effect=[original, repaired]
+                ),
                 mock.patch("builtins.print"),
             ):
-                notes.refresh(self.config, self.state)
+                annotation_file.refresh(self.config, self.state)
                 self.assertTrue(self.path.read_text() == self.source)

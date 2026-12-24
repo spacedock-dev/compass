@@ -8,8 +8,10 @@ import json
 import threading
 from typing import TYPE_CHECKING, Any, cast
 
-from compass_runtime import annotations as annotation_store
 from compass_runtime import (
+    annotation_file,
+    annotation_prompts,
+    annotation_records,
     board_explanations,
     ci_read,
     claude_checks,
@@ -122,10 +124,10 @@ def _lease_inputs(
     transcript = transcript_lookup.resolve_transcript(config, application.state, harness, sid)
     if not transcript:
         return None
-    entry = annotation_store.find(annotation_store.active(config, application.state), harness, sid)
+    entry = annotation_file.find(annotation_file.active(config, application.state), harness, sid)
     saved = live_estimate.saved_intent(row)
     facts = _facts_of(_session_context(application, dict(row)))
-    floor = annotation_store.direction_floor(entry, row)
+    floor = annotation_prompts.direction_floor(entry, row)
     estimate = live_estimate.for_session(
         config,
         row,
@@ -462,8 +464,8 @@ def _with_levels(
     ):
         return context
     row = matching[0]
-    entry = annotation_store.find(annotation_store.active(config, application.state), harness, sid)
-    floor = annotation_store.direction_floor(entry, row)
+    entry = annotation_file.find(annotation_file.active(config, application.state), harness, sid)
+    floor = annotation_prompts.direction_floor(entry, row)
     raw_sources = context.get("sources")
     sources: dict[str, Any] = raw_sources if isinstance(raw_sources, dict) else {}
     raw_work = sources.get("work")
@@ -575,7 +577,7 @@ class FooterMonitorSource:
 def _read_ci(
     application: Any,
     row: dict[str, Any],
-    entry: annotation_store.Annotation,
+    entry: annotation_records.Annotation,
     transcript: str,
     facts: list[Any],
     hooks: runtime_reading_jobs.Hooks,
@@ -598,7 +600,7 @@ def _read_ci(
 def _bind_and_read_ci(
     application: Any,
     row: dict[str, Any],
-    entry: annotation_store.Annotation,
+    entry: annotation_records.Annotation,
     transcript: str,
     facts: list[Any],
     hooks: runtime_reading_jobs.Hooks,
@@ -734,7 +736,7 @@ def _prompt_facts(
             and reading_records.author_of(fact) == reading_records.AUTHOR_PERSON
         ]
 
-    if coverage is not None and annotation_store.prompt_choices(
+    if coverage is not None and annotation_prompts.prompt_choices(
         row,
         eligible(sources[len(source) :]),
         application.config.annotation_goal_cap_chars,
@@ -768,7 +770,7 @@ def _with_prompt_choices(
     ]
     coverage: dict[str, Any] = {"state": "unavailable", "bound": None}
     choices = (
-        annotation_store.prompt_choices(
+        annotation_prompts.prompt_choices(
             matching[0],
             _prompt_facts(application, matching[0], _facts_of(context), coverage),
             application.config.annotation_goal_cap_chars,
@@ -817,8 +819,8 @@ def _latest_prompt_offer(application: Any, row: dict[str, Any]) -> dict[str, Any
         row.get("harness") != "codex"
         or row.get("prompt_states_work") is not True
         or row.get("first_prompt_control") is True
-        or annotation_store.prompt_candidate(row, "first-prompt")[1] is not None
-        or annotation_store.prompt_candidate(row, "latest-prompt")[1] is not None
+        or annotation_prompts.prompt_candidate(row, "first-prompt")[1] is not None
+        or annotation_prompts.prompt_candidate(row, "latest-prompt")[1] is not None
     ):
         return None
     displayed = reading_records.valid_prompt_time(row.get("prompt_at"))

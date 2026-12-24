@@ -15,8 +15,7 @@ import unittest
 from pathlib import Path
 from typing import Any
 
-from compass_runtime import annotations as annotation_store
-from compass_runtime import session_goals, transcripts
+from compass_runtime import annotation_prompts, session_goals, transcripts
 
 from .fixtures import _iso, _jsonl, build_antigravity
 from .support import HarnessContractTestCase, make_runtime
@@ -117,11 +116,11 @@ class TheServerAdoptsAnAntigravityGoalAloneTest(unittest.TestCase):
 
     def test_the_goal_resolves(self) -> None:
         self.assertEqual(
-            (CONDITION, 10.0), annotation_store.prompt_candidate(self.ROW, "session-goal")
+            (CONDITION, 10.0), annotation_prompts.prompt_candidate(self.ROW, "session-goal")
         )
 
     def test_its_prompts_still_do_not(self) -> None:
-        self.assertEqual(("", None), annotation_store.prompt_candidate(self.ROW, "first-prompt"))
+        self.assertEqual(("", None), annotation_prompts.prompt_candidate(self.ROW, "first-prompt"))
 
 
 class TheAntigravityCollectorPublishesTheGoalTest(HarnessContractTestCase):

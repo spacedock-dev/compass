@@ -34,6 +34,8 @@ from typing import TYPE_CHECKING, Any, Protocol
 
 from . import (
     analyze_diagnostics,
+    annotation_readings,
+    annotation_words,
     levels,
     reading_evidence,
     reading_policy,
@@ -41,7 +43,6 @@ from . import (
     reading_wording,
     supervise,
 )
-from . import annotations as annotation_store
 from . import io as runtime_io
 from .model_runners import UnredactedPromptError
 
@@ -566,7 +567,7 @@ def _write_outcome(
         why = reading_wording.WITHHELD_CONTEXT_LIMIT
     try:
         if assessment is not None:
-            answer = annotation_store.record_reading(
+            answer = annotation_readings.record_reading(
                 config,
                 state,
                 job.harness,
@@ -582,7 +583,7 @@ def _write_outcome(
                 prompt_setting=prompt_setting,
             )
         else:
-            answer = annotation_store.record_withheld(
+            answer = annotation_readings.record_withheld(
                 config,
                 state,
                 job.harness,
@@ -601,7 +602,7 @@ def _write_outcome(
             application.diagnostic_sink,
         )
         return False
-    return answer not in {annotation_store.OUTCOME_UNWRITABLE, annotation_store.OUTCOME_UNTRUSTED}
+    return answer not in {annotation_words.OUTCOME_UNWRITABLE, annotation_words.OUTCOME_UNTRUSTED}
 
 
 def recover(application: Application, *, alive: Callable[[int], bool]) -> int:
@@ -650,7 +651,7 @@ def _recover(application: Application, alive: Callable[[int], bool]) -> int:
             with contextlib.suppress(OSError):
                 claimed.unlink()
             continue
-        answer = annotation_store.record_withheld(
+        answer = annotation_readings.record_withheld(
             config,
             state,
             harness,
@@ -662,9 +663,9 @@ def _recover(application: Application, alive: Callable[[int], bool]) -> int:
             diagnostic_sink=application.diagnostic_sink,
             job_id=job_id,
         )
-        if answer in {annotation_store.OUTCOME_UNWRITABLE, annotation_store.OUTCOME_UNTRUSTED}:
+        if answer in {annotation_words.OUTCOME_UNWRITABLE, annotation_words.OUTCOME_UNTRUSTED}:
             continue
-        recorded += answer == annotation_store.OUTCOME_STORED
+        recorded += answer == annotation_words.OUTCOME_STORED
         with contextlib.suppress(OSError):
             claimed.unlink()
     return recorded

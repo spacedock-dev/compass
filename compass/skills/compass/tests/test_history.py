@@ -1617,7 +1617,7 @@ class ForgetPreservesStoresWhoseDashboardMayBeElsewhereTest(HistoryStoreTestCase
 
     def test_a_dashboard_cannot_publish_until_every_cleanup_operation_has_finished(self) -> None:
         from compass_runtime import (  # noqa: PLC0415
-            annotations,
+            annotation_discard,
             copied_corrections,
             daemon_log,
             declared_parent_store,
@@ -1645,7 +1645,7 @@ class ForgetPreservesStoresWhoseDashboardMayBeElsewhereTest(HistoryStoreTestCase
         modules = (
             history,
             ends,
-            annotations,
+            annotation_discard,
             copied_corrections,
             summary_store,
             declared_parent_store,
