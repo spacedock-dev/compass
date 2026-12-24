@@ -10,8 +10,17 @@ from dataclasses import replace
 from typing import Any
 from unittest import mock
 
-from compass_runtime import ci_read, git_status, reading, reading_source, shell_calls, tool_tally
-from compass_runtime import project_context as context
+from compass_runtime import (
+    ci_read,
+    claude_checks,
+    declared_scripts,
+    git_status,
+    press_checks,
+    reading,
+    reading_source,
+    shell_calls,
+    tool_tally,
+)
 from compass_runtime import reading_source_collect as collector
 from compass_runtime import reading_source_inventory as inventory_source
 from compass_runtime import reading_source_stream as raw_source
@@ -72,7 +81,7 @@ class BoundedReadingCollectionTest(BoundedReadingCollectionFixture):
         parent.hook_rewrite(rewrite, hook_stdout("rtk ruff check src"))
         parent.result(rewrite, "2 failed", is_error=False)
         parent.save(self.path)
-        self.scan = context._live_check_scan(self.config, str(self.path))
+        self.scan = claude_checks._live_check_scan(self.config, str(self.path))
         expected, press = self.expected()
         result = self.collect()
         self.assertEqual("", result.reason)
@@ -158,7 +167,7 @@ class BoundedReadingCollectionTest(BoundedReadingCollectionFixture):
             "from_complete_scan",
             return_value=reading_source.CanonicalEvidence(
                 ({"huge": "x" * 40_000},),
-                tool_tally._press(context._tally_from_scan(self.scan)),
+                tool_tally._press(claude_checks._tally_from_scan(self.scan)),
             ),
         ) as project:
             projection = self.collect(limits=replace(module.Limits(), retained_bytes=60_000))
@@ -242,10 +251,14 @@ class BoundedReadingCollectionTest(BoundedReadingCollectionFixture):
         self.assertEqual("no_progress", result.reason)
         self.assertEqual(1, read.call_count)
         with (
-            mock.patch.object(context, "_live_check_scan", side_effect=AssertionError("rescan")),
-            mock.patch.object(context, "_session_directory", side_effect=AssertionError("head")),
             mock.patch.object(
-                context, "_declared_scripts", side_effect=AssertionError("declarations")
+                claude_checks, "_live_check_scan", side_effect=AssertionError("rescan")
+            ),
+            mock.patch.object(
+                claude_checks, "_session_directory", side_effect=AssertionError("head")
+            ),
+            mock.patch.object(
+                declared_scripts, "_declared_scripts", side_effect=AssertionError("declarations")
             ),
             mock.patch.object(shell_calls, "_CiBinding", side_effect=AssertionError("live CI")),
         ):
@@ -448,7 +461,7 @@ class WorkCommandCoverage(BoundedReadingCollectionFixture):
             if poll:
                 parent.bash("gh pr checks 4 --repo acme/widgets")
             parent.save(self.path)
-            _, scan = context.claude_tool_reports(
+            _, scan = claude_checks.claude_tool_reports(
                 self.config,
                 str(self.path),
                 SHORT,
@@ -466,7 +479,7 @@ class WorkCommandCoverage(BoundedReadingCollectionFixture):
         assert evidence is not None
         report = dict(evidence.scan, harness="claude", sid=SHORT)
         source = {"sources": {"work": {"tool_reports": [report]}}}
-        counts = reading._counted(lambda: context.command_counts_of(source, "claude", SHORT))
+        counts = reading._counted(lambda: press_checks.command_counts_of(source, "claude", SHORT))
         self.assertEqual((1, 0), (counts.get("work_commands"), counts.get("work_results")))
         self.assertIn(
             "Of 1 command read, 0 showed a result and 1 did not.",
@@ -491,7 +504,7 @@ class WorkCommandCoverage(BoundedReadingCollectionFixture):
             },
         )
         parent.save(self.path)
-        scan = context._live_check_scan(self.config, str(self.path))
+        scan = claude_checks._live_check_scan(self.config, str(self.path))
         full = self.collect().evidence
         assert full is not None
         self.assertEqual(0, full.scan["command_failed"])

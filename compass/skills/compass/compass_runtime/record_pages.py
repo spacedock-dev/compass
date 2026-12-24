@@ -14,7 +14,7 @@ from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any
 
 from . import io as runtime_io
-from . import project_context
+from . import message_events, semantic_facts
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Iterator
@@ -124,10 +124,10 @@ def _fact(
         record = json.loads(raw)
     except (ValueError, RecursionError):
         return None
-    event = project_context._instruction_event(config, record, harness, sid)  # noqa: SLF001
+    event = message_events._instruction_event(config, record, harness, sid)  # noqa: SLF001
     kind, fact_type = "steer", "user_message"
     if event is None:
-        event = project_context._agent_message_event(  # noqa: SLF001
+        event = message_events._agent_message_event(  # noqa: SLF001
             config,
             record,
             harness,
@@ -137,7 +137,7 @@ def _fact(
         kind, fact_type = "agent_say", "agent_message"
     if event is None:
         return None
-    return project_context._semantic_fact_from_event(event, kind, fact_type, "")  # noqa: SLF001
+    return semantic_facts._semantic_fact_from_event(event, kind, fact_type, "")  # noqa: SLF001
 
 
 @dataclass(frozen=True)
@@ -962,7 +962,7 @@ def read(
     reached_start = scan.resume == 0
     entries = sorted(scan.entries.values(), key=lambda fact: (-float(fact["at"]), fact["fact_id"]))
     return dict(
-        project_context.for_page(
+        message_events.for_page(
             {
                 **result,
                 "entries": entries,

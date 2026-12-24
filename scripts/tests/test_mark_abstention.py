@@ -1611,12 +1611,12 @@ class CodexPacketSourceTest(unittest.TestCase):
     def test_a_person_cannot_freeze_a_child_that_changes_between_sealing_and_copying(self) -> None:
         import contextlib  # noqa: PLC0415
 
-        from compass_runtime import project_context as context  # noqa: PLC0415
+        from compass_runtime import frozen_facts  # noqa: PLC0415
 
         child = self.support.rollout(self.root, sid=self.support.CHILD, parent=self.support.SID)
         self.entry["children"] = [str(child)]
         original = child.read_bytes()
-        copy_sources = context.frozen_codex_sources
+        copy_sources = frozen_facts.frozen_codex_sources
         raced = False
 
         @contextlib.contextmanager
@@ -1633,7 +1633,7 @@ class CodexPacketSourceTest(unittest.TestCase):
                     yield result
 
         with (
-            mock.patch.object(context, "frozen_codex_sources", side_effect=racing),
+            mock.patch.object(frozen_facts, "frozen_codex_sources", side_effect=racing),
             self.assertRaisesRegex(mark_abstention.FreezeError, "source-moved"),
         ):
             self.freeze()

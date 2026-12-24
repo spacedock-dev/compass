@@ -31,10 +31,13 @@ from compass_runtime import (
     drift_view,
     history,
     http_api,
+    message_events,
     observer,
     project_context,
     reading_policy,
     reading_route,
+    semantic_facts,
+    transcript_words,
 )
 from compass_runtime import annotations as annotation_store
 from compass_runtime import io as runtime_io
@@ -1105,9 +1108,9 @@ class _ClaudeSession(unittest.TestCase):
         original = self.session.rows[-1]
         legacy = dict(original)
         del legacy["uuid"]
-        event = project_context._instruction_event(self.config, legacy, "claude", SHORT)
+        event = message_events._instruction_event(self.config, legacy, "claude", SHORT)
         assert event is not None
-        return project_context._semantic_fact_from_event(event, "steer", "user_message", "")
+        return semantic_facts._semantic_fact_from_event(event, "steer", "user_message", "")
 
     def facts(self) -> list[dict[str, Any]]:
         context = project_context.collect(
@@ -1136,7 +1139,7 @@ class DirectionReReadTest(_ClaudeSession):
                 self.session.rows.append(contender)
                 self.session.save(self.path)
                 self.session.rows.pop()
-                result = project_context.direction_lookup(
+                result = transcript_words.direction_lookup(
                     self.config, self.state, "claude", SHORT, key
                 )
                 self.assertEqual(expected, result.words.text)
@@ -1150,7 +1153,7 @@ class DirectionReReadTest(_ClaudeSession):
                 if config is self.config:
                     original["padding"] = "x" * (17 * 1024 * 1024)
                     self.session.save(self.path)
-                result = project_context.direction_lookup(config, self.state, "claude", SHORT, key)
+                result = transcript_words.direction_lookup(config, self.state, "claude", SHORT, key)
                 self.assertFalse(result.words.text)
 
     def test_a_reader_never_transfers_a_review_when_the_scan_cannot_reach_the_message(self) -> None:
@@ -1170,7 +1173,7 @@ class DirectionReReadTest(_ClaudeSession):
         self.assertLess(len(str(fact["summary"])), len(LONG))
         self.assertEqual(
             LONG,
-            project_context.direction_text(
+            transcript_words.direction_text(
                 self.config, self.state, "claude", SHORT, str(fact["fact_id"])
             ).text,
         )
@@ -1180,7 +1183,7 @@ class DirectionReReadTest(_ClaudeSession):
         fact = self.direction()
         self.assertEqual("u3", fact["branch"]["record_id"])
         self.assertNotEqual(old["fact_id"], fact["fact_id"])
-        result = project_context.direction_lookup(
+        result = transcript_words.direction_lookup(
             self.config, self.state, "claude", SHORT, old["fact_id"]
         )
         self.assertEqual(("", LONG, old["at"]), (result.reason, result.words.text, result.at))
@@ -1218,14 +1221,16 @@ class DirectionReReadTest(_ClaudeSession):
         fact_id = str(self.direction()["fact_id"])
         self.assertEqual(
             "",
-            project_context.direction_text(self.config, self.state, "claude", SHORT, "fact:0").text,
+            transcript_words.direction_text(
+                self.config, self.state, "claude", SHORT, "fact:0"
+            ).text,
         )
         for _ in range(40):
             self.session.bash("pytest", "p" * 200)
         self.session.save(self.path)
         narrow = dataclasses.replace(self.config, tail_bytes=4096)
         self.assertEqual(
-            LONG, project_context.direction_text(narrow, self.state, "claude", SHORT, fact_id).text
+            LONG, transcript_words.direction_text(narrow, self.state, "claude", SHORT, fact_id).text
         )
 
 
@@ -1236,7 +1241,7 @@ class DirectionRouteTest(_ClaudeSession):
         old = self.old_direction()
         key, at = old["fact_id"], old["at"]
         args = self.config, self.state, "claude", SHORT
-        with mock.patch.object(project_context, "_set_instruction_identity"):
+        with mock.patch.object(message_events, "_set_instruction_identity"):
             self.facts()
         self.assertEqual(
             "stored", annotation_store.annotate(*args, goal=FIRST, lines=[], now=FIRST_AT)
@@ -1854,7 +1859,7 @@ class DirectionRouteTest(_ClaudeSession):
         with self._serving() as port:
             single = self._open(port, fact_id)[1]
             with mock.patch.object(
-                project_context, "direction_lookups", wraps=project_context.direction_lookups
+                transcript_words, "direction_lookups", wraps=transcript_words.direction_lookups
             ) as scan:
                 status, body = self._post(
                     port, "/api/direction", {"harness": "claude", "sid": SHORT, "fact_ids": ids}
@@ -1887,10 +1892,10 @@ class DirectionRouteTest(_ClaudeSession):
         with (
             self._serving() as port,
             mock.patch.object(
-                project_context,
+                transcript_words,
                 "direction_lookup",
-                return_value=project_context.DirectionLookup(
-                    project_context.DirectionText(""), "out_of_reach"
+                return_value=transcript_words.DirectionLookup(
+                    transcript_words.DirectionText(""), "out_of_reach"
                 ),
             ),
         ):
@@ -1906,10 +1911,10 @@ class DirectionRouteTest(_ClaudeSession):
         with (
             self._serving() as port,
             mock.patch.object(
-                project_context,
+                transcript_words,
                 "direction_lookup",
-                return_value=project_context.DirectionLookup(
-                    project_context.DirectionText(""), "changed"
+                return_value=transcript_words.DirectionLookup(
+                    transcript_words.DirectionText(""), "changed"
                 ),
             ),
         ):
@@ -1964,13 +1969,13 @@ class DirectionRouteTest(_ClaudeSession):
         # holds its record, which is exactly when the 112-character summary
         # would be the only text left to save.
         fact_id = str(self.direction()["fact_id"])
-        real = project_context.direction_text
+        real = transcript_words.direction_text
 
-        def aged(config: Any, *rest: Any) -> project_context.DirectionText:
+        def aged(config: Any, *rest: Any) -> transcript_words.DirectionText:
             return real(dataclasses.replace(config, tail_bytes=16), *rest)
 
         with (
-            mock.patch.object(project_context, "direction_text", aged),
+            mock.patch.object(transcript_words, "direction_text", aged),
             self._serving() as port,
         ):
             status, body = self._open(port, fact_id)

@@ -30,15 +30,18 @@ from unittest import mock
 from compass_runtime import (
     aggregate,
     correction,
+    frozen_facts,
     http_api,
     levels,
+    message_events,
     observer,
-    project_context,
+    project_timeline,
     reading,
     reading_jobs,
     reading_policy,
     reading_route,
     record_text,
+    semantic_facts,
     semantic_history,
     unasked,
 )
@@ -85,7 +88,7 @@ class _Board(unittest.TestCase):
 
     def events(self) -> list[dict[str, Any]]:
         self.session.save(self.board.path)
-        return project_context.agent_message_events(
+        return message_events.agent_message_events(
             self.config, str(self.board.path), "claude", "s1"
         )
 
@@ -94,8 +97,8 @@ class WhatTheAgentSaidBecomesACitableFactTest(_Board):
     def test_one_field_name_on_both_sides(self) -> None:
         self.assertEqual(FIELD, record_text.AGENT_WORDS_FIELD)
         self.assertEqual(FIELD, reading.AGENT_WORDS_FIELD)
-        self.assertEqual(1_000, project_context.AGENT_WORDS_CAP_CHARS)
-        self.assertEqual(project_context.AGENT_WORDS_CAP_CHARS, reading.LEDGER_WORDS_CAP_CHARS)
+        self.assertEqual(1_000, message_events.AGENT_WORDS_CAP_CHARS)
+        self.assertEqual(message_events.AGENT_WORDS_CAP_CHARS, reading.LEDGER_WORDS_CAP_CHARS)
 
     def test_a_text_message_carries_its_words_beside_a_first_sentence_title(self) -> None:
         say(self.session, SAID)
@@ -112,8 +115,8 @@ class WhatTheAgentSaidBecomesACitableFactTest(_Board):
         self.assertNotIn(SAMPLE_KEY[:12], event[FIELD])
         self.assertIn(patterns.SECRET_MARKER, event[FIELD])
         self.assertNotIn("\u202e", event[FIELD])
-        self.assertLessEqual(len(event[FIELD]), project_context.AGENT_WORDS_CAP_CHARS)
-        self.assertGreater(len(event[FIELD]), project_context.AGENT_WORDS_CAP_CHARS - 20)
+        self.assertLessEqual(len(event[FIELD]), message_events.AGENT_WORDS_CAP_CHARS)
+        self.assertGreater(len(event[FIELD]), message_events.AGENT_WORDS_CAP_CHARS - 20)
 
     def test_only_the_top_level_agent_speaking_is_read(self) -> None:
         say(self.session, "A subagent's report.", isSidechain=True)
@@ -134,7 +137,7 @@ class WhatTheAgentSaidBecomesACitableFactTest(_Board):
             with self.subTest(harness=harness):
                 self.assertEqual(
                     [],
-                    project_context.agent_message_events(
+                    message_events.agent_message_events(
                         self.config, str(self.board.path), harness, "s1"
                     ),
                 )
@@ -142,9 +145,9 @@ class WhatTheAgentSaidBecomesACitableFactTest(_Board):
     def test_the_fact_is_citable_and_the_agents(self) -> None:
         say(self.session, SAID)
         (event,) = self.events()
-        kind = project_context._SEMANTIC_FACT_TYPES["agent_say"]
+        kind = semantic_facts._SEMANTIC_FACT_TYPES["agent_say"]
         self.assertEqual(reading.AGENT_MESSAGE_TYPE, kind)
-        fact = project_context._semantic_fact_from_event(event, "agent_say", kind, "")
+        fact = semantic_facts._semantic_fact_from_event(event, "agent_say", kind, "")
         self.assertTrue(fact["evidence"]["source"])
         self.assertEqual(reading.AUTHOR_AGENT, reading.author_of(fact))
         self.assertEqual(event[FIELD], fact[FIELD])
@@ -158,14 +161,14 @@ class WhatTheAgentSaidBecomesACitableFactTest(_Board):
     def test_the_frozen_helper_reads_what_the_board_reads(self) -> None:
         say(self.session, SAID)
         self.session.save(self.board.path)
-        whole, tail = project_context.frozen_claude_agent_messages(
+        whole, tail = frozen_facts.frozen_claude_agent_messages(
             self.config, str(self.board.path), "s1", until=NOW
         )
         for facts in (whole, tail):
             (fact,) = facts
             self.assertEqual(reading.AGENT_MESSAGE_TYPE, fact["type"])
             self.assertIn(POINT, fact[FIELD])
-        before, _ = project_context.frozen_claude_agent_messages(
+        before, _ = frozen_facts.frozen_claude_agent_messages(
             self.config, str(self.board.path), "s1", until=0.0
         )
         self.assertEqual([], before)
@@ -193,23 +196,23 @@ class TheAgentsChatterNeverEvictsTheRecordTest(unittest.TestCase):
     def test_focused_the_checks_and_the_readers_messages_survive_and_the_agent_fills_the_rest(
         self,
     ) -> None:
-        kept = project_context._project_timeline(
+        kept = project_timeline._project_timeline(
             [*self.said, *self.checks, *self.steers], ("claude", "s1")
         )
         kinds = [event["kind"] for event in kept]
-        self.assertEqual(project_context.MAX_PROJECT_EVENTS, len(kept))
+        self.assertEqual(message_events.MAX_PROJECT_EVENTS, len(kept))
         self.assertEqual(5, kinds.count("check_run"))
         self.assertEqual(5, kinds.count("steer"))
-        self.assertEqual(project_context.MAX_PROJECT_EVENTS - 10, kinds.count("agent_say"))
+        self.assertEqual(message_events.MAX_PROJECT_EVENTS - 10, kinds.count("agent_say"))
 
     def test_unfocused_the_same_holds(self) -> None:
-        kept = project_context._project_timeline([*self.said, *self.checks, *self.steers], None)
+        kept = project_timeline._project_timeline([*self.said, *self.checks, *self.steers], None)
         kinds = [event["kind"] for event in kept]
         self.assertEqual(5, kinds.count("check_run"))
         self.assertEqual(5, kinds.count("steer"))
 
     def test_the_agent_is_counted_as_neither_a_direction_nor_work(self) -> None:
-        gates, steers, work = project_context._timeline_counts(
+        gates, steers, work = project_timeline._timeline_counts(
             [*self.said[:3], *self.steers[:2], _event("path_written", 5.0)]
         )
         self.assertEqual((0, 2, 1), (gates, steers, work))
@@ -567,7 +570,7 @@ class TheAgentsWordsAreNeitherStoredNorPublishedTest(_Collected):
 
     def test_for_page_strips_both_words_fields_at_any_depth(self) -> None:
         nested = {"a": [{FIELD: "x", "reader_words": "y", "keep": 1}], FIELD: "z"}
-        self.assertEqual({"a": [{"keep": 1}]}, project_context.for_page(nested))
+        self.assertEqual({"a": [{"keep": 1}]}, message_events.for_page(nested))
 
 
 def _tooling(kind: str, fact_id: str, at: float) -> dict[str, Any]:

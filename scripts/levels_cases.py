@@ -64,17 +64,31 @@ _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _SKILL = os.path.join(_ROOT, "compass", "skills", "compass")
 
 
-def _runtime() -> tuple[Any, Any, Any]:
-    """(config, project_context, levels), reached the way `mark_abstention` reaches `reading`.
+def _runtime() -> tuple[Any, Any]:
+    """(config, levels), reached the way `mark_abstention` reaches `reading`.
 
     Deferred for the reason given there: `scripts` is on mypy's path and a package to the tests,
     and a top-level runtime import makes this module resolvable under two names.
     """
     if _SKILL not in sys.path:
         sys.path.insert(0, _SKILL)
-    from compass_runtime import config, levels, project_context  # noqa: PLC0415
+    from compass_runtime import config, levels  # noqa: PLC0415
 
-    return config, project_context, levels
+    return config, levels
+
+
+def _checks() -> tuple[Any, Any, Any, Any, Any]:
+    """The modules that read a session's checks, imported late for `_runtime`'s reason."""
+    _runtime()
+    from compass_runtime import (  # noqa: PLC0415
+        claude_checks,
+        codex_checks,
+        frozen_facts,
+        semantic_facts,
+        transcript_words,
+    )
+
+    return claude_checks, codex_checks, frozen_facts, semantic_facts, transcript_words
 
 
 HOME = store_paths.store_home()
@@ -371,8 +385,8 @@ class _ClaudeEvidence:
 
 
 def _claude_source_files(path: str) -> list[str]:
-    _config, context, _levels = _runtime()
-    return [path, *sorted(context._admitted_subagent_paths(path, None))]  # noqa: SLF001
+    claude_checks, *_rest = _checks()
+    return [path, *sorted(claude_checks._admitted_subagent_paths(path, None))]  # noqa: SLF001
 
 
 def _claude_source_digest(
@@ -400,21 +414,21 @@ def _claude_source_digest(
 def _claude_evidence(
     config: Any, source: str, until: float | None, sid: str, scratch: str
 ) -> _ClaudeEvidence:
-    _config, context, _levels = _runtime()
-    original = context.transcript_stamp(source)
+    claude_checks, _codex, _frozen, semantic_facts, transcript_words = _checks()
+    original = transcript_words.transcript_stamp(source)
     if original is None:
         raise OSError("Claude replay source is unavailable")
     # Levels cuts filter every record. The abstention prefix stops at the first
     # later timestamp and would miss an out-of-order record retained here.
     path = _cut(source, until, scratch) if until is not None else source
     paths = _claude_source_files(path)
-    stamps = [context.transcript_stamp(member) for member in paths]
+    stamps = [transcript_words.transcript_stamp(member) for member in paths]
     source_digest = _claude_source_digest(paths, stamps, config.turn_scan_max_bytes)
-    with context.shared_tallies():
-        rows, scan = context.claude_tool_reports(config, path, sid)
-        tally = context._claude_tally(config, path)  # noqa: SLF001 - same production tally
+    with claude_checks.shared_tallies():
+        rows, scan = claude_checks.claude_tool_reports(config, path, sid)
+        tally = claude_checks._claude_tally(config, path)  # noqa: SLF001 - same production tally
     facts = [
-        context._semantic_fact_from_event(row, row["kind"], "tool_report", "")  # noqa: SLF001
+        semantic_facts._semantic_fact_from_event(row, row["kind"], "tool_report", "")  # noqa: SLF001
         for row in rows
     ]
     captured = until
@@ -425,9 +439,9 @@ def _claude_evidence(
         )
     cwd = next((str(row["cwd"]) for row in _records(path) if isinstance(row.get("cwd"), str)), "")
     if (
-        context.transcript_stamp(source) != original
+        transcript_words.transcript_stamp(source) != original
         or _claude_source_files(path) != paths
-        or [context.transcript_stamp(member) for member in paths] != stamps
+        or [transcript_words.transcript_stamp(member) for member in paths] != stamps
     ):
         raise OSError("Claude replay source moved")
     return _ClaudeEvidence(
@@ -483,15 +497,15 @@ def _freeze_codex(config: Any, entry: Mapping[str, Any]) -> dict[str, Any]:
     levels fields are then derived from the same bounded prefixes, children included.
     """
     sources = _codex_sources()
-    _config_mod, project_context, _levels = _runtime()
+    _claude, codex_checks, frozen_facts, semantic_facts, _words = _checks()
     source = {key: entry[key] for key in _CODEX_SOURCE_KEYS if key in entry}
     sealed = sources.freeze_case(config, source)
     _root, path, children = sources._selection(config, source)  # noqa: SLF001 - its own rebuild
     captured = float(sealed["captured_at"])
-    with project_context.frozen_codex_sources(
+    with frozen_facts.frozen_codex_sources(
         config, str(path), until=captured, child_paths=[str(p) for p in children]
     ) as (cut, cuts):
-        rows, scan = project_context.codex_tool_reports(
+        rows, scan = codex_checks.codex_tool_reports(
             config, cut, str(sealed["sid"]), child_paths=cuts
         )
         meta = next(
@@ -499,7 +513,7 @@ def _freeze_codex(config: Any, entry: Mapping[str, Any]) -> dict[str, Any]:
         )
     cwd = meta.get("cwd") if isinstance(meta, dict) else ""
     facts = [
-        project_context._semantic_fact_from_event(row, row["kind"], "tool_report", "")  # noqa: SLF001
+        semantic_facts._semantic_fact_from_event(row, row["kind"], "tool_report", "")  # noqa: SLF001
         for row in rows
     ]
     return {
@@ -528,7 +542,7 @@ def _records(path: str) -> list[dict[str, Any]]:
 
 
 def _config() -> Any:
-    config_mod, _project_context, _levels = _runtime()
+    config_mod, _levels = _runtime()
     return config_mod.build_runtime_config(
         environ=os.environ,
         platform_name=sys.platform,
@@ -2013,7 +2027,7 @@ def score(  # noqa: C901, PLR0911, PLR0915 - validate inputs before scoring eith
     before any output holds an admissible reading and every kind of its matrix is covered by one.
     """
     codex = cohort == COHORT_CODEX
-    _config_mod, _project_context, levels = _runtime()
+    _config_mod, levels = _runtime()
     paths = _paths(home, cohort)
     body = _load(paths["cases"])
     cases = body.get("cases") if isinstance(body.get("cases"), list) else []
@@ -2141,7 +2155,7 @@ _CALL_OUTCOMES = frozenset({STATUS_READ, STATUS_REFUSED})
 
 def reading_config(reading_home: str) -> Any:
     """The runtime config for the home the reading board ran on, whose ledger is charged."""
-    config_mod, _project_context, _levels = _runtime()
+    config_mod, _levels = _runtime()
     return config_mod.build_runtime_config(
         environ={**os.environ, "COMPASS_HOME": reading_home},
         platform_name=sys.platform,
@@ -2863,7 +2877,7 @@ class _Press:
         """Recover the production scrub inputs only for a reading that can be stored."""
         tool_output = self.tool_output(case)
         marker = _marker()
-        _config, context, _levels = _runtime()
+        _claude, _codex, frozen_facts, _semantic, _words = _checks()
         try:
             if case.get("harness") == "codex":
                 values, partial = _codex_sources().masked_check_values(
@@ -2871,7 +2885,7 @@ class _Press:
                 )
             else:
                 values, partial = self._claude_scrub(case)
-        except (OSError, marker.FreezeError, context.FrozenCheckCutoffUnreachableError):
+        except (OSError, marker.FreezeError, frozen_facts.FrozenCheckCutoffUnreachableError):
             values, partial = frozenset(), True
         return replace(tool_output, masked_values=values, masked_values_partial=partial)
 
@@ -3184,7 +3198,7 @@ def _reachable(
     press: _Press, case: Mapping[str, Any], marked: Mapping[str, Any], clock: Any
 ) -> tuple[set[str], set[str], int, int]:
     """(levels, outcomes, replies withheld, replies) over the synthetic family, no call made."""
-    _config_mod, _project_context, levels = _runtime()
+    _config_mod, levels = _runtime()
     questions = _questions(case)
     spy = _Spy()
     _produce(press.config, case, spy, press.tool_output(case), clock())

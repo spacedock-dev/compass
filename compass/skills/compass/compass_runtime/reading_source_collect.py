@@ -22,7 +22,10 @@ from typing import TYPE_CHECKING, Any, Literal
 from . import (
     check_results,
     ci_read,
+    claude_checks,
     compass_turns,
+    declared_scripts,
+    message_events,
     project_scripts,
     reader_checks,
     reading_source,
@@ -32,9 +35,9 @@ from . import (
     shell_calls,
     shell_checks,
     tool_entries,
+    transcript_words,
 )
 from . import io as runtime_io
-from . import project_context as context
 from . import reading_source_inventory as inventory_source
 from . import reading_source_stream as raw_source
 from .config import SESSION_SOURCE_PAGE_MAX_BYTES, SESSION_SOURCE_PAGE_MAX_SECONDS
@@ -270,7 +273,7 @@ class _Retained:
     held_inputs: tuple[Any, ...] = ()
     cursor: raw_source.Cursor | None = None
     gaps: tuple[KnownGap, ...] = ()
-    scan: context._CheckScan | None = None
+    scan: claude_checks._CheckScan | None = None
     evidence: reading_source.CanonicalEvidence | None = None
     words: reading_source_words.Join | None = None
     parent_stamp: raw_source.Stamp | None = None
@@ -531,7 +534,7 @@ class _Collection:
             )
             self.checkpoint()
             self.accept(self.state, entries)
-        declared = context._declared_from_inputs(  # noqa: SLF001
+        declared = declared_scripts._declared_from_inputs(  # noqa: SLF001
             began_in, parent, children, loaded, entries
         )
         self.checkpoint()
@@ -550,7 +553,7 @@ class _Collection:
             yield row.value
             self.checkpoint()
 
-    def freeze_ci(self, scan: context._CheckScan) -> context._CheckScan:
+    def freeze_ci(self, scan: claude_checks._CheckScan) -> claude_checks._CheckScan:
         self.checkpoint()
         recorded = ci_read.records_from_rows(self.ci_rows())
         self.accept(replace(self.state, ci_records=recorded))
@@ -568,12 +571,12 @@ class _Collection:
         self.accept(replace(self.state, scan=updated))
         return updated
 
-    def ci_directories(self, scan: context._CheckScan) -> Iterator[str]:
+    def ci_directories(self, scan: claude_checks._CheckScan) -> Iterator[str]:
         # Canonical placed poll runs include child polls and shell cd/wrapper
         # rules. Temporary tally scratch is bounded by the admitted native input.
         if self.state.current_ci_goals is not None:
             yield scan.session_dir
-        tally = context._tally_from_scan(scan)  # noqa: SLF001
+        tally = claude_checks._tally_from_scan(scan)  # noqa: SLF001
         self.checkpoint()
         for history in tally.commands.values():
             for run in history:
@@ -589,7 +592,7 @@ class _Collection:
                 ):
                     yield run["cwd"]
 
-    def acquire_remotes(self, scan: context._CheckScan) -> None:
+    def acquire_remotes(self, scan: claude_checks._CheckScan) -> None:
         directories: list[str] = []
         unknown = False
         for cwd in self.ci_directories(scan):
@@ -701,7 +704,7 @@ class _Collection:
         # has run. Whole-corpus refusal preserves original canonical identities.
         for row in self.state.rows[0]:
             self.checkpoint()
-            oversized = context._ordinary_message_over_limit(row.value)  # noqa: SLF001
+            oversized = message_events._ordinary_message_over_limit(row.value)  # noqa: SLF001
             self.checkpoint()
             if oversized:
                 raise _StopError("message_limit")
@@ -712,8 +715,11 @@ class _Collection:
         rows = self.state.rows
         parent = [row.value for row in rows[0]]
         children = [[row.value for row in child] for child in rows[1:]]
-        read_ids = {context._child_id(stream.cursor.frozen.path) for stream in streams[1:]}  # noqa: SLF001
-        if any(not child for child in children) or context._named_agent_ids(parent) - read_ids:  # noqa: SLF001
+        read_ids = {claude_checks._child_id(stream.cursor.frozen.path) for stream in streams[1:]}  # noqa: SLF001
+        if (
+            any(not child for child in children)
+            or claude_checks._named_agent_ids(parent) - read_ids  # noqa: SLF001
+        ):
             raise _StopError("native_incomplete")
         reads = tuple(
             (
@@ -733,7 +739,7 @@ class _Collection:
         ancillary = self.state.ancillary
         if ancillary is None:
             raise _StopError("native_incomplete")
-        scan = context._CheckScan(  # noqa: SLF001
+        scan = claude_checks._CheckScan(  # noqa: SLF001
             parent,
             children,
             0,
@@ -746,7 +752,7 @@ class _Collection:
             ancillary.session_dir,
             ancillary.declared,
             None,
-            tuple(context._child_id(path) for path, _ in reads[1:]),  # noqa: SLF001
+            tuple(claude_checks._child_id(path) for path, _ in reads[1:]),  # noqa: SLF001
         )
         self.accept(replace(self.state, scan=scan))
         if self.state.supplied_ancillary is None or self.state.current_ci_goals is not None:
@@ -899,7 +905,7 @@ class _Collection:
                 consume(row.raw)
                 self.checkpoint()
 
-        facts = context._transcript_user_scan(  # noqa: SLF001
+        facts = transcript_words._transcript_user_scan(  # noqa: SLF001
             self.config, b"", parent.harness, parent.sid, goal_choices=False, read=read
         )
         self.checkpoint()

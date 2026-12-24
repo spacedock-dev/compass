@@ -9,7 +9,7 @@ from unittest import mock
 
 from compass_runtime import (
     check_results,
-    project_context,
+    press_checks,
     reading,
     records,
     shell_calls,
@@ -711,5 +711,5 @@ class ATailThatCannotBeSearchedIsWithheldWhole(_SelectedPromptTestCase):
         with mock.patch.object(records, "SCRUB_SPELLING_MASS_MAX", 5):
             self.session.bash("pytest -q --password EXAMPLEheavyPass97", "1 passed", is_error=False)
             self.session.save(self.path)
-            press = project_context.claude_check_press(self.config, str(self.path))
+            press = press_checks.claude_check_press(self.config, str(self.path))
         self.assertEqual({}, dict(press.quotable))

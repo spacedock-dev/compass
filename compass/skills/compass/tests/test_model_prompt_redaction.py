@@ -7,8 +7,8 @@ from unittest import mock
 from compass_runtime import (
     goal_find,
     live_monitor,
+    message_events,
     observer,
-    project_context,
     reading,
     session_summary,
     summary_jobs,
@@ -117,7 +117,7 @@ class ModelPrivacyTest(unittest.TestCase):
         case.setUp()
         self.addCleanup(case.doCleanups)
         record = {"type": "user", "message": {"role": "user", "content": self.raw}}
-        words = project_context.whole_message_words(self.config, record, "claude", 4096)
+        words = message_events.whole_message_words(self.config, record, "claude", 4096)
         self.check_prompt(words)
         case.facts[0] = _person("rule", 100, words)
         case.prepare()

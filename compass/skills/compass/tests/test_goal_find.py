@@ -32,6 +32,7 @@ from compass_runtime import (
     goal_find,
     http_api,
     live_monitor,
+    message_events,
     project_context,
     reading_jobs,
     reading_long_coordinator,
@@ -782,7 +783,7 @@ class FindGoalRouteTest(unittest.TestCase):
             saved = Path(str(path)).read_bytes()
             with (
                 mock.patch.object(
-                    project_context, "for_page", wraps=project_context.for_page
+                    message_events, "for_page", wraps=message_events.for_page
                 ) as page,
                 self._pause_at(port, runtime_observer, "analyze", resume=False, after=True) as pool,
             ):
@@ -823,7 +824,7 @@ class FindGoalRouteTest(unittest.TestCase):
     def test_a_reader_can_stop_a_summary_during_collection_or_page_preparation(self) -> None:
         for owner, name in (
             (aggregate.Application, "collect_json"),
-            (project_context, "for_page"),
+            (message_events, "for_page"),
         ):
             with self.subTest(name=name):
                 config, state = self._runtime()
@@ -922,7 +923,7 @@ class FindGoalRouteTest(unittest.TestCase):
         self,
     ) -> None:
         for owner, name in (
-            (project_context, "for_page"),
+            (message_events, "for_page"),
             (runtime_observer.CodexGoalModel, "_invoke"),
         ):
             with self.subTest(name=name):
@@ -973,7 +974,7 @@ class FindGoalRouteTest(unittest.TestCase):
             ) as port,
             mock.patch.object(project_context, "_active_child_assignments", include_child),
         ):
-            with self._hold_first(project_context, "for_page") as (pool, reached):
+            with self._hold_first(message_events, "for_page") as (pool, reached):
                 first = pool.submit(
                     self._post, port, None, path=route + "&refresh=1&observer_model=1"
                 )
@@ -1036,7 +1037,7 @@ class FindGoalRouteTest(unittest.TestCase):
         with self._summary(config, state, runner, lambda _: sys.executable) as port:
             with (
                 mock.patch.object(
-                    project_context, "for_page", side_effect=ValueError("page failed")
+                    message_events, "for_page", side_effect=ValueError("page failed")
                 ),
                 mock.patch.object(http_api.CompassHTTPServer, "handle_error"),
                 self.assertRaises(http.client.RemoteDisconnected),

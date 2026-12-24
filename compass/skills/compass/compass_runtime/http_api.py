@@ -31,6 +31,7 @@ from compass_runtime import (
     analyze_diagnostics,
     board_explanations,
     ci_read,
+    claude_checks,
     codex_goal_sources,
     codex_holds,
     codex_reading,
@@ -43,11 +44,14 @@ from compass_runtime import (
     entry_numbers,
     focused_context,
     focused_reading,
+    frozen_facts,
     goal_find,
     live_lease,
     live_monitor,
+    message_events,
     notifications,
     paseo,
+    press_checks,
     quota,
     reading_evidence,
     reading_goal_proof,
@@ -61,12 +65,14 @@ from compass_runtime import (
     record_pages,
     records,
     row_progress,
+    semantic_facts,
     session_outline,
     settings,
     summary_jobs,
     summary_store,
     supervise,
     terminal_sessions,
+    transcript_words,
     tripwires,
     typed_press,
 )
@@ -554,7 +560,7 @@ class CompassHTTPServer(ThreadingHTTPServer):
                 if not focused_reading.evidence_held(app, {}, row, entry, floor).ok:
                     continue
                 try:
-                    with runtime_project_context.message_checkpoints(yield_to_board):
+                    with message_events.message_checkpoints(yield_to_board):
                         focused_context.assemble_project_drift(
                             app,
                             collection,
@@ -934,9 +940,9 @@ _press_content = runtime_reading_route.press_content
 _analysis_levels = focused_reading.analysis_levels
 _line_requests = focused_reading.line_requests
 _request_sources = focused_reading.request_sources
-_scan_of = runtime_project_context.scan_of
-_command_counts_of = runtime_project_context.command_counts_of
-_helper_counts_of = runtime_project_context.helper_counts_of
+_scan_of = press_checks.scan_of
+_command_counts_of = press_checks.command_counts_of
+_helper_counts_of = press_checks.helper_counts_of
 
 
 class _RequestHandler(BaseHTTPRequestHandler):
@@ -2050,7 +2056,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
                     application, result, collected["sessions"], focus, project
                 )
         # The page shows titles; a reader message whole is for a reading only.
-        result = runtime_project_context.for_page(result)
+        result = message_events.for_page(result)
         return json.dumps(result, ensure_ascii=False, separators=(",", ":")).encode()
 
     def _session_record(self, url: ParseResult) -> None:
@@ -2103,7 +2109,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
             limit=limit,
             before=query.get("before", [None])[0],
         )
-        result = runtime_project_context.for_page(result)
+        result = message_events.for_page(result)
         self._send(
             json.dumps(result, ensure_ascii=False, separators=(",", ":")).encode(),
             "application/json",
@@ -2117,7 +2123,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
         answer = terminal_sessions.list_payload(board_explanations.expand(json.loads(body)))
         self._send(
             json.dumps(
-                runtime_project_context.for_page(answer), ensure_ascii=False, separators=(",", ":")
+                message_events.for_page(answer), ensure_ascii=False, separators=(",", ":")
             ).encode(),
             "application/json",
         )
@@ -2164,7 +2170,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
             status, answer = self._paseo_panel(pairs[0])
         body = {"contract_version": paseo.CONTRACT_VERSION, **answer}
         self._send(
-            json.dumps(runtime_project_context.for_page(body), separators=(",", ":")).encode(),
+            json.dumps(message_events.for_page(body), separators=(",", ":")).encode(),
             "application/json",
             status,
         )
@@ -2294,7 +2300,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
             status, answer = 404, {"reason": "not-found"}
         self._send(
             json.dumps(
-                runtime_project_context.for_page(answer), ensure_ascii=False, separators=(",", ":")
+                message_events.for_page(answer), ensure_ascii=False, separators=(",", ":")
             ).encode(),
             "application/json",
             code=status,
@@ -2346,7 +2352,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
             "summaries": summary_jobs.board(application.config, now=application.clock()),
             "citation_labels": self._summary_labels(summary, harness, sid),
         }
-        self._summary_reply(200, runtime_project_context.for_page(answer))
+        self._summary_reply(200, message_events.for_page(answer))
 
     def _summary_labels(self, summary: dict[str, Any], harness: str, sid: str) -> dict[str, str]:
         cites = set((summary.get("lede") or {}).get("cites", []))
@@ -2364,11 +2370,11 @@ class _RequestHandler(BaseHTTPRequestHandler):
             return {}
         labels = {fact: str(n) for fact in cites if (n := index.ordinal(fact)) is not None}
         if path and harness == "claude" and cites - labels.keys():
-            reports, _scan = runtime_project_context.claude_tool_reports(
+            reports, _scan = claude_checks.claude_tool_reports(
                 config, path, sid, index_provider=lambda: index
             )
             for report in reports:
-                fact = runtime_project_context._semantic_fact_from_event(  # noqa: SLF001 - page identity
+                fact = semantic_facts._semantic_fact_from_event(  # noqa: SLF001 - page identity
                     report, report["kind"], "tool_report", ""
                 )
                 if fact["fact_id"] in cites and type(report.get("ordinal")) is int:
@@ -4858,7 +4864,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
         fact_id: str,
         adopt_source: str | None = None,
         refusal: dict[str, str] | None = None,
-        lookup: runtime_project_context.DirectionLookup | None = None,
+        lookup: transcript_words.DirectionLookup | None = None,
         listed_facts: list[dict[str, Any]] | None = None,
     ) -> tuple[float, str, bool, str | None] | None:
         """A direction's time, whole raw text, whether it was cut and its hold version.
@@ -4866,7 +4872,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
         Every check is the server's own: the fact must be a person's message
         in THIS session's published record, later than the words it would join
         (`annotations.direction_floor`), with its whole text read again from
-        the bounded source (`project_context.direction_text`). A direction
+        the bounded source (`transcript_words.direction_text`). A direction
         outside that bound is refused rather than stood in for by its summary
         (`annotations.direction_floor` cites the ruling).
         """
@@ -4878,7 +4884,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
         floor = annotation_store.direction_floor(entry, row, adopt_source)
         if floor is None:
             return None
-        lookup = lookup or runtime_project_context.direction_lookup(
+        lookup = lookup or transcript_words.direction_lookup(
             application.config, application.state, harness, sid, fact_id
         )
         if refusal is not None and lookup.reason:
@@ -5025,7 +5031,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
             return
         row = self._session_row(str(harness), str(sid))
         lookups = (
-            runtime_project_context.direction_lookups(
+            transcript_words.direction_lookups(
                 config, application.state, str(harness), str(sid), ids
             )
             if batch and row is not None
@@ -5050,7 +5056,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
         row: dict[str, Any] | None,
         harness: str,
         fact_id: str,
-        lookup: runtime_project_context.DirectionLookup | None,
+        lookup: transcript_words.DirectionLookup | None,
         listed_facts: list[dict[str, Any]] | None,
     ) -> dict[str, Any]:
         config = self.server.application.config
@@ -5171,10 +5177,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
                 # (owner ruling, 2026-10-03), as the previous page's `nextReadingOutputLimit` says.
                 lines_judged=bool(
                     route["provider"]
-                    and (
-                        route["destination"]
-                        or harness in runtime_project_context.AGENT_MESSAGE_HARNESSES
-                    )
+                    and (route["destination"] or harness in message_events.AGENT_MESSAGE_HARNESSES)
                 ),
             )
             self._attach_copy_receipt(answer, str(harness), str(sid))
@@ -5581,7 +5584,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
         launch or fails. A fresh press is the only retry.
         """
         # One check tally for the press: its listing and its output tails read the same build.
-        with runtime_project_context.shared_tallies():
+        with claude_checks.shared_tallies():
             application = self.server.application
             # Read at each press, so a change on the Settings screen applies to the next one.
             limits = settings.load(application.config)
@@ -5615,12 +5618,12 @@ class _RequestHandler(BaseHTTPRequestHandler):
             )
             if not transcript and row.get("harness") in {"claude", "pi"}:
                 return None, runtime_reading.WITHHELD_RECORD_UNREAD, False
-            press_stamp = runtime_project_context.transcript_stamp(transcript)
+            press_stamp = transcript_words.transcript_stamp(transcript)
             # The window of the revision being read, not the previous reading's: a first press has
             # no stored one, and an edited Goal has moved it.
             revisions = entry["revisions"]
             reach = (
-                runtime_project_context.PressWindow(
+                message_events.PressWindow(
                     runtime_reading.window_start(revisions[-1]),
                     press_stamp,
                     limits.analyze_record_events,
@@ -5661,7 +5664,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
                 row,
                 entry["revisions"],
                 facts,
-                helper_lines=runtime_project_context.local_helpers(
+                helper_lines=press_checks.local_helpers(
                     application.config,
                     application.state,
                     row,
@@ -5675,18 +5678,14 @@ class _RequestHandler(BaseHTTPRequestHandler):
                 ci=ci,
                 settled_through=settled_through,
                 open_call_lookup=(
-                    (
-                        lambda: runtime_project_context.claude_open_call_at(
-                            application.config, transcript
-                        )
-                    )
+                    (lambda: claude_checks.claude_open_call_at(application.config, transcript))
                     if row.get("harness") == "claude" and transcript
                     else None
                 ),
                 record_coverage_lookup=lambda: (
                     dict(reached)
                     if reached
-                    else runtime_project_context.transcript_tail_coverage(
+                    else transcript_words.transcript_tail_coverage(
                         application.config,
                         transcript,
                         expected_stamp=press_stamp,
@@ -5704,7 +5703,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
                 person_source_lookup=(
                     (
                         lambda wanted: (
-                            runtime_project_context.transcript_window_words(
+                            transcript_words.transcript_window_words(
                                 application.config,
                                 transcript,
                                 str(row.get("harness")),
@@ -5720,7 +5719,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
                     else None
                 ),
                 message_source_lookup=(
-                    lambda wanted, cap: runtime_project_context.transcript_message_words(
+                    lambda wanted, cap: transcript_words.transcript_message_words(
                         application.config,
                         transcript,
                         str(row.get("harness")),
@@ -5735,7 +5734,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
                 # Only this press carries it; the unasked lane never builds this call.
                 final_source_lookup=(
                     (
-                        lambda wanted: runtime_project_context.transcript_newest_final_words(
+                        lambda wanted: transcript_words.transcript_newest_final_words(
                             application.config,
                             transcript,
                             str(row.get("harness")),
@@ -5745,7 +5744,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
                         )
                     )
                     if press_stamp is not None
-                    and row.get("harness") in runtime_project_context.AGENT_MESSAGE_HARNESSES
+                    and row.get("harness") in message_events.AGENT_MESSAGE_HARNESSES
                     else None
                 ),
                 # A record never read withholds in its own sentence, not as an
@@ -5850,12 +5849,12 @@ class _RequestHandler(BaseHTTPRequestHandler):
             # cutoff says the checks were not sent and why (owner, Q5).
             # The shell's removals are read here too: they test the harness's own verdict against
             # the record and go to no model, so a missing grant does not blind that test.
-            press = runtime_project_context.press_checks(
+            press = press_checks.press_checks(
                 application.config,
                 application.state,
                 harness,
                 sid,
-                runtime_project_context.goal_texts_of(row),
+                frozen_facts.goal_texts_of(row),
                 scan_bytes,
                 bound_path=bound_path,
             )
@@ -5868,12 +5867,12 @@ class _RequestHandler(BaseHTTPRequestHandler):
                 quotable=press.quotable,
             )
         elif harness in runtime_reading_route.TOOL_OUTPUT_HARNESSES:
-            press = runtime_project_context.press_checks(
+            press = press_checks.press_checks(
                 application.config,
                 application.state,
                 harness,
                 sid,
-                runtime_project_context.goal_texts_of(row),
+                frozen_facts.goal_texts_of(row),
                 scan_bytes,
                 bound_path=bound_path,
             )

@@ -72,9 +72,9 @@ class EntryNumbersTestCase(ClaudeChecksTestCase):
 def project_context_reports(
     case: ClaudeChecksTestCase, provide: Any, **kwargs: Any
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
-    from compass_runtime import project_context  # noqa: PLC0415
+    from compass_runtime import claude_checks  # noqa: PLC0415
 
-    return project_context.claude_tool_reports(
+    return claude_checks.claude_tool_reports(
         case.config, str(case.path), SHORT, index_provider=provide, **kwargs
     )
 

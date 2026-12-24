@@ -11,13 +11,14 @@ from pathlib import Path
 
 from compass_runtime import (
     http_api,
-    project_context,
+    message_events,
     reading,
     reading_policy,
     record_pages,
     session_source,
     session_summary,
     summary_store,
+    transcript_words,
 )
 from compass_runtime.config import build_runtime_config
 
@@ -225,8 +226,8 @@ class RequestedMessageTextTest(SummaryMessageTextTest):
             fact = record_pages._fact(self.config, raw, "claude", "s")
             assert fact is not None
             wanted = reading.build_ledger([fact], "claude", "s")
-            stamp = project_context.transcript_stamp(str(path))
-            result = project_context.transcript_message_words(
+            stamp = transcript_words.transcript_stamp(str(path))
+            result = transcript_words.transcript_message_words(
                 self.config,
                 str(path),
                 "claude",
@@ -242,7 +243,7 @@ class RequestedMessageTextTest(SummaryMessageTextTest):
             path.write_bytes(raw + b"\n\n")
             self.assertEqual(
                 [],
-                project_context.transcript_message_words(
+                transcript_words.transcript_message_words(
                     self.config,
                     str(path),
                     "claude",
@@ -282,14 +283,14 @@ class RequestedMessageTextTest(SummaryMessageTextTest):
             wanted = reading.build_ledger([fact], "claude", "s", read_agent_words=True)
             self.assertEqual(
                 [],
-                project_context.transcript_message_words(
+                transcript_words.transcript_message_words(
                     self.config,
                     str(path),
                     "claude",
                     "s",
                     wanted,
                     max_bytes=16000,
-                    expected_stamp=project_context.transcript_stamp(str(path)),
+                    expected_stamp=transcript_words.transcript_stamp(str(path)),
                 ),
             )
 
@@ -320,14 +321,14 @@ class RequestedMessageTextTest(SummaryMessageTextTest):
             path.write_bytes(raw + b"\n" + json.dumps(record).encode() + b"\n")
             self.assertEqual(
                 [],
-                project_context.transcript_message_words(
+                transcript_words.transcript_message_words(
                     self.config,
                     str(path),
                     "claude",
                     "s",
                     reading.build_ledger([fact], "claude", "s", read_agent_words=True),
                     max_bytes=16000,
-                    expected_stamp=project_context.transcript_stamp(str(path)),
+                    expected_stamp=transcript_words.transcript_stamp(str(path)),
                 ),
             )
 
@@ -479,14 +480,14 @@ class RequestedMessageTextTest(SummaryMessageTextTest):
             fact = record_pages._fact(self.config, raw, "codex", "s")
             assert fact is not None
             ledger = reading.build_ledger([fact], "codex", "s")
-            recovered = project_context.transcript_message_words(
+            recovered = transcript_words.transcript_message_words(
                 self.config,
                 str(path),
                 "codex",
                 "s",
                 ledger,
                 max_bytes=16000,
-                expected_stamp=project_context.transcript_stamp(str(path)),
+                expected_stamp=transcript_words.transcript_stamp(str(path)),
             )
             self.assertEqual(words, recovered[0]["words"])
             prompt, _ = reading.build_prompt(
@@ -496,10 +497,10 @@ class RequestedMessageTextTest(SummaryMessageTextTest):
                 message_lookup=lambda _wanted, _cap: recovered,
             )
             self.assertIn("CODEX_LATE", prompt)
-            self.assertNotIn("CODEX_LATE", json.dumps(project_context.for_page({"facts": [fact]})))
+            self.assertNotIn("CODEX_LATE", json.dumps(message_events.for_page({"facts": [fact]})))
 
     def test_older_source_words_reach_only_the_requested_prompt(self) -> None:
-        lookup = getattr(project_context, "transcript_message_words", None)
+        lookup = getattr(transcript_words, "transcript_message_words", None)
         self.assertTrue(callable(lookup), "A press needs a private, bounded wider-text lookup")
         assert lookup is not None
         with tempfile.TemporaryDirectory() as directory:
@@ -531,7 +532,7 @@ class RequestedMessageTextTest(SummaryMessageTextTest):
             ledger = reading.build_ledger(
                 [fact for fact in facts if fact is not None], "claude", "s", read_agent_words=True
             )
-            stamp = project_context.transcript_stamp(str(path))
+            stamp = transcript_words.transcript_stamp(str(path))
             prompt, selection = reading.build_prompt(
                 ledger,
                 goal="Review parser",
@@ -554,7 +555,7 @@ class RequestedMessageTextTest(SummaryMessageTextTest):
             self.assertTrue(selection.agent_words_whole)
             ordinary, _ = reading.build_prompt(ledger, goal="Review parser", max_bytes=512 * 1024)
             self.assertNotIn("LATE_OLDER", ordinary)
-            public = json.dumps(project_context.for_page({"facts": facts}))
+            public = json.dumps(message_events.for_page({"facts": facts}))
             self.assertNotIn("LATE_OLDER", public)
 
     def test_legacy_clipped_summary_cannot_skip_message_remainders(self) -> None:

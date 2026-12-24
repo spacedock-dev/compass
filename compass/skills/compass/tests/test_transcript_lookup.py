@@ -10,7 +10,7 @@ from dataclasses import replace
 from pathlib import Path
 from unittest import mock
 
-from compass_runtime import project_context, reading, record_pages
+from compass_runtime import message_events, reading, record_pages, transcript_words
 from compass_runtime.config import build_runtime_config
 from compass_runtime.state import build_runtime_state
 
@@ -46,14 +46,12 @@ class TranscriptSourceLookupTest(unittest.TestCase):
         self.path.write_text("".join(json.dumps(r) + "\n" for r in records), encoding="utf-8")
 
     def lookup(self) -> list[dict[str, object]]:
-        return project_context.transcript_user_facts(
+        return transcript_words.transcript_user_facts(
             self.config, self.state, str(self.path), "claude", "synthetic"
         )
 
     def test_adopted_prompt_is_found_after_it_leaves_the_tail(self) -> None:
-        tail = project_context.instruction_events(
-            self.config, str(self.path), "claude", "synthetic"
-        )
+        tail = message_events.instruction_events(self.config, str(self.path), "claude", "synthetic")
         self.assertEqual([], tail)
         revision = {
             "goal_source": "first-prompt",
@@ -80,7 +78,7 @@ class TranscriptSourceLookupTest(unittest.TestCase):
 
     def test_read_bound_never_treats_a_partial_record_as_a_prompt(self) -> None:
         self.config = replace(self.config, direction_scan_max_bytes=40)
-        with mock.patch.object(project_context, "SEMANTIC_BACKFILL_MAX_BYTES", 40):
+        with mock.patch.object(transcript_words, "SEMANTIC_BACKFILL_MAX_BYTES", 40):
             self.assertEqual([], self.lookup())
 
     def test_changed_size_invalidates_even_with_the_same_mtime(self) -> None:
@@ -102,7 +100,7 @@ class TranscriptSourceLookupTest(unittest.TestCase):
 
     def test_one_cache_entry_cannot_be_reused_for_a_different_session(self) -> None:
         self.lookup()
-        other = project_context.transcript_user_facts(
+        other = transcript_words.transcript_user_facts(
             self.config, self.state, str(self.path), "claude", "other"
         )
         self.assertEqual({"harness": "claude", "sid": "other"}, other[0]["source_session"])
@@ -110,7 +108,7 @@ class TranscriptSourceLookupTest(unittest.TestCase):
     def test_a_nonregular_source_is_refused(self) -> None:
         self.assertEqual(
             [],
-            project_context.transcript_user_facts(
+            transcript_words.transcript_user_facts(
                 self.config, self.state, str(self.path.parent), "claude", "synthetic"
             ),
         )
@@ -124,7 +122,7 @@ class TranscriptSourceLookupTest(unittest.TestCase):
         first_line = self.path.read_bytes().split(b"\n", 1)[0]
         self.config = replace(self.config, direction_scan_max_bytes=40)
         with mock.patch.object(
-            project_context, "SEMANTIC_BACKFILL_MAX_BYTES", len(first_line) + 20
+            transcript_words, "SEMANTIC_BACKFILL_MAX_BYTES", len(first_line) + 20
         ):
             self.assertEqual(self.words, self.lookup()[0]["reader_words"])
 

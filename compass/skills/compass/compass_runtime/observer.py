@@ -1567,7 +1567,7 @@ def _message_from(
     there is a silent sentinel today, which is the worse of the two failures.
 
     `paste_tags` keeps the harness's paste tags in the words, for the one reader that needs the
-    text as it was before they were taken off (`project_context._instruction_event`'s fact id).
+    text as it was before they were taken off (`message_events._instruction_event`'s fact id).
 
     `cap` is `observer_model_context_chars` and not `extract_text`'s own default,
     because the block half scans this text for an indicator ANYWHERE in it rather

@@ -188,7 +188,7 @@ def constraints_for(lines: Sequence[str], *, claims: bool = False) -> tuple[str,
     )
 
 
-# A published agent message title's own bound (`project_context` cuts the first
+# A published agent message title's own bound (`message_events` cuts the first
 # sentence at 112), held again where a claim is quoted, so a fact from
 # elsewhere cannot widen the line it is quoted in.
 CLAIM_TITLE_CAP_CHARS = 112
@@ -254,7 +254,7 @@ PROMPT_CHOSEN = records.PROMPT_CHOSEN
 # record, so `adopted_prompt` finds no source fact and the reading falls back to the clip it
 # already reads for any prompt it cannot find (`GOAL_SOURCE_GONE`).
 SESSION_GOAL = records.SESSION_GOAL
-# Spelt once in `records`, which `history` and `project_context` already import, because
+# Spelt once in `records`, which `history` and `frozen_facts` already import, because
 # neither may import `reading` (the reviewed import allowlist). A literal copy of this tuple
 # in each is how a new source would stay missing from a window baseline.
 PROMPT_SOURCES = records.PROMPT_SOURCES
@@ -440,7 +440,7 @@ WORK_EVIDENCE_BY_HARNESS = {
 }
 
 # The checks a Claude Code session ran and the files it wrote, as
-# `project_context` publishes them into the observed record. The reading counts
+# `claude_checks` publishes them into the observed record. The reading counts
 # them as work on Claude Code (`WORK_EVIDENCE_BY_HARNESS`), and
 # `build_ledger` admits them only when the press carries a tool-output grant
 # for a named destination (item 7 of the ruling `build_ledger` cites).
@@ -1384,7 +1384,7 @@ LEDGER_SUMMARY_CAP_CHARS = 180
 # correction. Its amendment, in the reading design doc:
 # docs/design-reading-a-session.md#amended-2026-10-01-a-reading-sees-the-readers-whole-message
 LEDGER_WORDS_CAP_CHARS = 1_000
-# The fact field holding those words, which `project_context` writes on a user message only.
+# The fact field holding those words, which the message readers write on a user message only.
 WORDS_FIELD = "reader_words"
 # The prompt bytes the words may take, as a divisor of the budget: half. Entries are chosen by
 # their summaries first, exactly as before the words existed, and the words replace summaries
@@ -1395,12 +1395,12 @@ WORDS_SHARE_DIVISOR = 2
 # The agent's messages whole (owner ruling, 2026-10-03), under the same cap as the reader's and
 # a share of their own, a quarter, spent only after the reader's words: never in place of an
 # entry, and never in place of a reader's message read whole. The fact field
-# `project_context` writes them in, on an agent message only.
+# `message_events` writes them in, on an agent message only.
 AGENT_WORDS_FIELD = "agent_words"
 AGENT_WORDS_SHARE_DIVISOR = 4
 # The part of the prompt the agent messages that closed a turn may take before the newest ones do.
 ANCHOR_SHARE_DIVISOR = 8
-# An agent message's type: what the agent said, as `project_context` publishes it on Claude Code.
+# An agent message's type: what the agent said, as `message_events` publishes it on Claude Code.
 AGENT_MESSAGE_TYPE = "agent_message"
 # How much of the cutoff sentence the store keeps. It was the annotation text
 # cap, 240, and the counted sentence alone runs to about 180, so the clauses
@@ -2238,7 +2238,7 @@ def bears_on_output(entry: Mapping[str, Any]) -> bool:
 
     The agent's messages are evidence of what it said, claimed and reported
     (owner ruling, 2026-10-03), so the lines are asked whenever the agent spoke.
-    Only `project_context` writes `AGENT_MESSAGE_TYPE`, on Claude Code. See
+    Only `message_events` writes `AGENT_MESSAGE_TYPE`, on Claude Code. See
     [DEC-17](docs/design-reading-a-session.md#amended-2026-10-03-owner-the-agents-own-words-are-evidence).
     """
     return demonstrates_work(entry) or str(entry.get("type") or "") == AGENT_MESSAGE_TYPE
@@ -2719,7 +2719,7 @@ def build_ledger(  # noqa: PLR0913 (each is one keyword its caller names)
             continue
         raw_evidence = fact.get("evidence")
         evidence = raw_evidence if isinstance(raw_evidence, dict) else {}
-        # A bare confidence is not a source. `project_context` writes both
+        # A bare confidence is not a source. `semantic_facts` writes both
         # together, so a row carrying only `{"confidence": "low"}` joined to
         # the single word "low" and passed rule 3's truthiness -- the least
         # confident value there is, admitting the row.

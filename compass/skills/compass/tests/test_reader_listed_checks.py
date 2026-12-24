@@ -18,11 +18,12 @@ from typing import Any
 from unittest import mock
 
 from compass_runtime import (
+    declared_scripts,
     diagnostics,
-    project_context,
     project_scripts,
     reader_checks,
     reading,
+    semantic_facts,
     session_source,
     sessions,
     shell_checks,
@@ -392,9 +393,9 @@ class TheModelAndThePublishedFactSayTheReaderListedIt(ReaderChecksTestCase):
             "title": BAZEL,
             "listed_by_reader": True,
         }
-        fact = project_context._semantic_fact_from_event(event, "tool_report", "tool_report", "")
+        fact = semantic_facts._semantic_fact_from_event(event, "tool_report", "tool_report", "")
         self.assertIs(True, fact["listed_by_reader"])
-        plain = project_context._semantic_fact_from_event(
+        plain = semantic_facts._semantic_fact_from_event(
             {k: v for k, v in event.items() if k != "listed_by_reader"},
             "tool_report",
             "tool_report",
@@ -568,7 +569,7 @@ class APagedReadKeepsAnEarlierPagesListingWrite(ReaderChecksTestCase):
         self.session.bash("ls", "b")
         self.session.save(self.path)
         empty = project_scripts.Declarations("", "", {}, {}, {})
-        with mock.patch.object(project_context, "_declared_scripts", return_value=empty):
+        with mock.patch.object(declared_scripts, "_declared_scripts", return_value=empty):
             second = session_source.read(
                 self.config, str(self.path), "claude", "root", after=cursor
             )
@@ -608,7 +609,7 @@ class WhatAShellCommandCouldChangeIsDecidedPerSegmentAndPerStdin(ReaderChecksTes
     LISTED = frozenset({("./check.sh",)})
 
     def names(self, command: str) -> set[str]:
-        return project_context._shell_names(command, self.NAMES, self.LISTED)
+        return declared_scripts._shell_names(command, self.NAMES, self.LISTED)
 
     def test_an_interpreter_reading_the_name_from_stdin_withdraws_it(self) -> None:
         for name in ("check.sh", "compass-project-checks.json"):

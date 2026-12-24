@@ -18,7 +18,7 @@ from compass_runtime import (
     drift_evidence,
     drift_view,
     levels,
-    project_context,
+    message_events,
     project_scripts,
     reading,
     records,
@@ -1013,12 +1013,12 @@ class RecordedCreationTest(unittest.TestCase):
     ) -> list[dict[str, Any]]:
         from compass_runtime import (  # noqa: PLC0415
             check_results,
+            semantic_facts,
             shell_calls,
             shell_checks,
             tool_entries,
             tool_tally,
         )
-        from compass_runtime import project_context as context  # noqa: PLC0415
 
         binding = mock.Mock(spec=shell_calls._CiBinding) if bound_poll or remote else None
         if binding is not None:
@@ -1062,7 +1062,7 @@ class RecordedCreationTest(unittest.TestCase):
                 {"file_path": "/repo/file.txt"},
             )
         return [
-            context._semantic_fact_from_event(event, event["kind"], "tool_report", "")
+            semantic_facts._semantic_fact_from_event(event, event["kind"], "tool_report", "")
             for event in tally.entries("s")
         ]
 
@@ -1603,7 +1603,7 @@ class RecordedCreationTest(unittest.TestCase):
                         self.assertEqual(
                             levels.NOT_ENOUGH, analyze(row, evidence([fact], scan())).level
                         )
-                    self.assertTrue(project_context.for_page(fact)["read_only"])
+                    self.assertTrue(message_events.for_page(fact)["read_only"])
                     (entry,) = drift_evidence.work_entries(
                         fact["source_session"], {"facts": [fact]}
                     )
@@ -1660,7 +1660,7 @@ class RecordedCreationTest(unittest.TestCase):
                                 self.assertEqual(
                                     levels.NOT_ENOUGH, analyze(row, evidence([fact], scan())).level
                                 )
-                            self.assertTrue(project_context.for_page(fact)["read_only"])
+                            self.assertTrue(message_events.for_page(fact)["read_only"])
                             (terminal,) = drift_evidence.work_entries(
                                 fact["source_session"], {"facts": [fact]}
                             )
@@ -1690,7 +1690,7 @@ class RecordedCreationTest(unittest.TestCase):
                 writes.append(fact)
             for fact in writes:
                 with self.subTest(cmd=fact["summary"], codex=codex):
-                    self.assertIs(project_context.for_page(fact)["read_only"], False)
+                    self.assertIs(message_events.for_page(fact)["read_only"], False)
                     self.assertTrue(reading.check_supports(fact, reading.RESULT_CONSISTENT, SAVE))
                     (terminal,) = drift_evidence.work_entries(
                         fact["source_session"], {"facts": [fact]}
@@ -1764,7 +1764,7 @@ class RecordedCreationTest(unittest.TestCase):
                 with self.subTest(prefix=prefix, codex=codex):
                     line = f"{prefix} vault login {marker}"
                     (fact,) = self.commands((line, marker), codex=codex)
-                    page = project_context.for_page(fact)
+                    page = message_events.for_page(fact)
                     self.assertNotIn(marker, str(page))
                     self.assertIn("login …REDACTED", page["summary"])
                     self.assertIn(marker, redaction_words.masked_values(line.split()))
@@ -1799,14 +1799,14 @@ class RecordedCreationTest(unittest.TestCase):
                 cmd = f"{prefix} -n '# note\n1w out' input"
                 (fact,) = self.commands((cmd, ""))
                 self.assertTrue(fact.get("multiline_sed_write"))
-                self.assertIs(project_context.for_page(fact)["read_only"], False)
+                self.assertIs(message_events.for_page(fact)["read_only"], False)
                 self.assert_change(cmd)
 
     def test_the_reader_keeps_the_collectors_decision_on_ordinary_sed_writes(self) -> None:
         for cmd in ("sed -n '1p;w out' input", "sed -n -e'w out' input"):
             with self.subTest(cmd=cmd):
                 (fact,) = self.commands((cmd, ""))
-                self.assertIs(project_context.for_page(fact)["read_only"], False)
+                self.assertIs(message_events.for_page(fact)["read_only"], False)
                 self.assert_change(cmd)
 
     def test_the_reader_counts_only_the_exact_launcher_they_listed(self) -> None:
@@ -1842,7 +1842,7 @@ class RecordedCreationTest(unittest.TestCase):
             ):
                 with self.subTest(prefix=prefix, codex=codex):
                     (fact,) = self.commands((f"{prefix} vault login {marker}", ""), codex=codex)
-                    title = project_context.for_page(fact)["summary"]
+                    title = message_events.for_page(fact)["summary"]
                     self.assertNotIn(marker, title)
                     if prefix == "timeout 5 env env":
                         self.assertEqual("vault login …REDACTED", title)
@@ -1900,7 +1900,7 @@ class RecordedCreationTest(unittest.TestCase):
             with self.subTest(prefix=prefix):
                 line = f"{prefix} vault login {marker}"
                 (fact,) = self.commands(("env " * 4 + line, ""))
-                self.assertNotIn(marker, project_context.for_page(fact)["summary"])
+                self.assertNotIn(marker, message_events.for_page(fact)["summary"])
                 self.assertIn(marker, redaction_words.masked_values(line.split()))
 
     def test_the_reader_cannot_count_an_assignment_as_an_overflow_check(self) -> None:
@@ -1986,7 +1986,7 @@ class RecordedCreationTest(unittest.TestCase):
     def test_the_reader_can_reopen_a_blank_command_title(self) -> None:
         for codex in (False, True):
             (fact,) = self.commands(("make build", ""), codex=codex)
-            page = project_context.for_page(dict(fact, subject="command", summary=""))
+            page = message_events.for_page(dict(fact, subject="command", summary=""))
             self.assertFalse(page.get("read_only", False))
 
     def test_the_reader_can_prefix_three_wrappers_with_an_assignment(self) -> None:
@@ -2023,7 +2023,7 @@ class RecordedCreationTest(unittest.TestCase):
                     self.assertEqual("cat f" if depth == 3 else cmd, fact["summary"])
                     saved = dict(fact, summary=cmd, output_redirected=False)
                     self.assertEqual(
-                        depth == 3, project_context.for_page(saved).get("read_only", False)
+                        depth == 3, message_events.for_page(saved).get("read_only", False)
                     )
                     harness = "codex" if codex else "claude"
                     (entry,) = reading.build_ledger([saved], harness, "s", tool_output={})

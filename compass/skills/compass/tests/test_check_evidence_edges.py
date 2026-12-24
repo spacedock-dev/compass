@@ -12,7 +12,7 @@ import unittest
 from types import SimpleNamespace
 from typing import Any, cast
 
-from compass_runtime import http_api, levels, project_context, reading, shell_calls
+from compass_runtime import http_api, levels, reading, semantic_facts, shell_calls
 
 from .test_claude_checks import ClaudeChecksTestCase, Transcript
 from .test_harness_records import PiRecord, exited
@@ -151,7 +151,7 @@ class ChecksUseTheirShellsDirectory(ClaudeChecksTestCase):
                     levels.live_level(
                         evidence(
                             [
-                                project_context._semantic_fact_from_event(
+                                semantic_facts._semantic_fact_from_event(
                                     row, row["kind"], "tool_report", ""
                                 )
                                 for row in rows
@@ -183,7 +183,7 @@ class ChecksUseTheirShellsDirectory(ClaudeChecksTestCase):
                     levels.live_level(
                         evidence(
                             [
-                                project_context._semantic_fact_from_event(
+                                semantic_facts._semantic_fact_from_event(
                                     row, row["kind"], "tool_report", ""
                                 )
                                 for row in rows

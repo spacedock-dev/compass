@@ -7,7 +7,7 @@ says so here, and a session's command that matches a listed one reads as a tier 
 The file is the reader's, in the Compass home (`COMPASS_HOME`), and nothing is ever read from a
 `.compass` folder inside a repository: a repository's files are the agent's to write, and a
 listing is what makes the agent's own command count as evidence. A session that writes this file
-withdraws the listing for that session (`project_context`).
+withdraws the listing for that session (`declared_scripts`).
 
 Read as the other Compass stores are: to a cap, and a file that will not parse is discarded and
 never repaired, since it is the reader's. Which entries may count is decided by the command

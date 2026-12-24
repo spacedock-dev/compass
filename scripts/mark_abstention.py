@@ -832,11 +832,11 @@ def _final_metadata(result: dict[str, Any] | None) -> dict[str, Any] | None:
 
 def _bounded_source_cut(handle: BinaryIO, captured: float, max_bytes: int) -> int:
     """Find the cut on the opened source, with one bounded future-record lookahead."""
-    from compass_runtime import project_context, record_text  # noqa: PLC0415 - see `_reading`
+    from compass_runtime import record_text, transcript_words  # noqa: PLC0415 - see `_reading`
 
     offset = 0
-    while raw := handle.readline(project_context.FINAL_WORDS_RECORD_MAX_BYTES + 1):
-        if len(raw) > project_context.FINAL_WORDS_RECORD_MAX_BYTES:
+    while raw := handle.readline(transcript_words.FINAL_WORDS_RECORD_MAX_BYTES + 1):
+        if len(raw) > transcript_words.FINAL_WORDS_RECORD_MAX_BYTES:
             raise FreezeError("production-source-record-too-large")
         try:
             record = json.loads(raw)
@@ -860,7 +860,7 @@ def _historical_source(
     case: dict[str, Any], transcript: str, *, config: Any = None
 ) -> Iterator[tuple[str, str]]:
     """An owned bounded capture prefix; raw/full words never enter the packet."""
-    from compass_runtime import project_context  # noqa: PLC0415 - see `_reading`
+    from compass_runtime import transcript_words  # noqa: PLC0415 - see `_reading`
 
     if case.get("harness") == "codex":
         with _codex_sources().historical_source(
@@ -869,9 +869,9 @@ def _historical_source(
             yield source
         return
     size = case.get("transcript_bytes")
-    if type(size) is not int or size < 0 or size > project_context.FINAL_WORDS_SCAN_MAX_BYTES:
+    if type(size) is not int or size < 0 or size > transcript_words.FINAL_WORDS_SCAN_MAX_BYTES:
         raise FreezeError("production-source-too-large")
-    stamp = project_context.transcript_stamp(transcript)
+    stamp = transcript_words.transcript_stamp(transcript)
     if stamp is None:
         raise FreezeError("production-source-differs")
     descriptor = os.open(transcript, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
@@ -881,14 +881,14 @@ def _historical_source(
             raise FreezeError("production-source-moved")
         if (
             _bounded_source_cut(
-                handle, float(case["captured_at"]), project_context.FINAL_WORDS_SCAN_MAX_BYTES
+                handle, float(case["captured_at"]), transcript_words.FINAL_WORDS_SCAN_MAX_BYTES
             )
             != size
         ):
             raise FreezeError("production-source-differs")
         handle.seek(0)
         prefix = handle.read(size)
-    if len(prefix) != size or project_context.transcript_stamp(transcript) != stamp:
+    if len(prefix) != size or transcript_words.transcript_stamp(transcript) != stamp:
         raise FreezeError("production-source-moved")
     digest = hashlib.sha256(prefix).hexdigest()
     frozen = case.get("production_reading")
@@ -939,10 +939,10 @@ def codex_analyze_limits(config: Any) -> Any:
 def _codex_message_lookup(
     config: Any, path: str, sid: str, stamp: tuple[int, int, int, int] | None, *, screened: bool
 ) -> Callable[[Sequence[Mapping[str, Any]], int], list[dict[str, Any]]]:
-    from compass_runtime import project_context  # noqa: PLC0415 - see `_reading`
+    from compass_runtime import transcript_words  # noqa: PLC0415 - see `_reading`
 
     def lookup(wanted: Sequence[Mapping[str, Any]], cap: int) -> list[dict[str, Any]]:
-        found = project_context.transcript_message_words(
+        found = transcript_words.transcript_message_words(
             config, path, "codex", sid, wanted, max_bytes=cap, expected_stamp=stamp
         )
         if not screened:
@@ -981,7 +981,7 @@ def _capture_production_cut(
     config: Any, case: dict[str, Any], revision: dict[str, Any], path: str, *, screened: bool
 ) -> dict[str, Any]:
     reading = _reading()
-    from compass_runtime import project_context  # noqa: PLC0415 - see `_reading`
+    from compass_runtime import message_events, transcript_words  # noqa: PLC0415 - see `_reading`
 
     if (
         case.get("harness") not in {"claude", "codex"}
@@ -990,13 +990,13 @@ def _capture_production_cut(
     ):
         raise FreezeError("production-intent-source-unsupported")
     harness = str(case["harness"])
-    read_agent_words = harness in project_context.AGENT_MESSAGE_HARNESSES
+    read_agent_words = harness in message_events.AGENT_MESSAGE_HARNESSES
     frozen: dict[str, Any] = {"v": 1, "final_wanted": [], "newest_final": None}
-    stamp = project_context.transcript_stamp(path)
+    stamp = transcript_words.transcript_stamp(path)
 
     def person(rows: Sequence[Any]) -> list[dict[str, Any]]:
         frozen["person_wanted"] = _wanted(rows, "user_message")
-        words = project_context.transcript_window_words(
+        words = transcript_words.transcript_window_words(
             config,
             path,
             harness,
@@ -1009,7 +1009,7 @@ def _capture_production_cut(
 
     def final(rows: Sequence[Any]) -> dict[str, Any]:
         frozen["final_wanted"] = _wanted(rows, reading.AGENT_MESSAGE_TYPE)
-        result = project_context.transcript_newest_final_words(
+        result = transcript_words.transcript_newest_final_words(
             config, path, harness, str(case["sid"]), rows, expected_stamp=stamp
         )
         frozen["newest_final"] = _final_metadata(result)
@@ -1082,7 +1082,7 @@ def _native_source_lookup(  # noqa: C901 - separate native harness source recove
     if not isinstance(frozen, dict) or frozen.get("v") != 1:
         raise FreezeError("production-source-invalid")
     reading = _reading()
-    from compass_runtime import project_context  # noqa: PLC0415 - see `_reading`
+    from compass_runtime import transcript_words  # noqa: PLC0415 - see `_reading`
 
     actual_config = config if config is not None else _runtime_config()
     harness = str(case.get("harness") or "")
@@ -1120,15 +1120,15 @@ def _native_source_lookup(  # noqa: C901 - separate native harness source recove
             else _historical_source(case, path, config=actual_config)
         )
         with source_context as (source, _digest):
-            stamp = project_context.transcript_stamp(source)
+            stamp = transcript_words.transcript_stamp(source)
             result: Any
             if final:
-                result = project_context.transcript_newest_final_words(
+                result = transcript_words.transcript_newest_final_words(
                     actual_config, source, harness, str(case["sid"]), rows, expected_stamp=stamp
                 )
                 matches = _final_metadata(result) == frozen.get("newest_final")
             else:
-                result = project_context.transcript_window_words(
+                result = transcript_words.transcript_window_words(
                     actual_config,
                     source,
                     harness,
@@ -1164,7 +1164,7 @@ def native_codex_case_message_lookup(
     case: dict[str, Any], *, config: Any
 ) -> Callable[[Sequence[Mapping[str, Any]], int], list[dict[str, Any]]]:
     """Widen selected person messages from the sealed prefix during replay."""
-    from compass_runtime import project_context  # noqa: PLC0415 - see `_reading`
+    from compass_runtime import transcript_words  # noqa: PLC0415 - see `_reading`
 
     path = str(case["sources"]["parent"]["path"])
     sid = str(case["sid"])
@@ -1172,7 +1172,7 @@ def native_codex_case_message_lookup(
     def lookup(wanted: Sequence[Mapping[str, Any]], cap: int) -> list[dict[str, Any]]:
         with _historical_source(case, path, config=config) as (cut, _digest):
             return _codex_message_lookup(
-                config, cut, sid, project_context.transcript_stamp(cut), screened=True
+                config, cut, sid, transcript_words.transcript_stamp(cut), screened=True
             )(wanted, cap)
 
     return lookup
@@ -1639,7 +1639,7 @@ class ReviewedExports:
     def _source(  # noqa: C901, PLR0915 - independent bounded identity/lifecycle guards
         self, case: dict[str, Any], config: Any, *, frozen: bool
     ) -> tuple[str, bytes, dict[str, Any]]:
-        from compass_runtime import project_context, record_text  # noqa: PLC0415 - same native source boundary
+        from compass_runtime import message_events, record_text, transcript_words  # noqa: PLC0415 - same native source boundary
 
         _export_require(
             hashlib.sha256(_export_bytes(self.path, 65_536)).hexdigest() == self.digest,
@@ -1651,7 +1651,7 @@ class ReviewedExports:
             frozen or not case.get("transcript") or case["transcript"] == entry["path"],
             "reviewed-export-entry-differs",
         )
-        raw = _export_bytes(entry["path"], project_context.FINAL_WORDS_SCAN_MAX_BYTES)
+        raw = _export_bytes(entry["path"], transcript_words.FINAL_WORDS_SCAN_MAX_BYTES)
         _export_require(
             hashlib.sha256(raw).hexdigest() == entry["sha256"], "reviewed-export-source-differs"
         )
@@ -1683,7 +1683,7 @@ class ReviewedExports:
         future = False
         for line in io.BytesIO(raw):
             _export_require(
-                len(line) <= project_context.FINAL_WORDS_RECORD_MAX_BYTES,
+                len(line) <= transcript_words.FINAL_WORDS_RECORD_MAX_BYTES,
                 "reviewed-export-record-too-large",
             )
             _export_require(
@@ -1755,7 +1755,7 @@ class ReviewedExports:
                     and latest.get("isSidechain") is False
                     and not latest.get("agentId")
                     and record.get("parentUuid") == latest.get("uuid")
-                    and project_context._agent_message_event(  # noqa: SLF001 - same native eligibility, not selection
+                    and message_events._agent_message_event(  # noqa: SLF001 - same native eligibility, not selection
                         config, latest, "claude", str(case["sid"])
                     )
                     is not None,
@@ -1791,7 +1791,7 @@ class ReviewedExports:
                             for block in content
                         )
                     )
-                ) and project_context._instruction_event(  # noqa: SLF001 - same native person event parser
+                ) and message_events._instruction_event(  # noqa: SLF001 - same native person event parser
                     config, cursor, "claude", str(case["sid"])
                 ) is not None:
                     person = True
@@ -1862,7 +1862,7 @@ class ReviewedExports:
             )
 
     def freeze(self, config: Any, entry: dict[str, Any]) -> dict[str, Any]:
-        from compass_runtime import project_context  # noqa: PLC0415 - native source reconstruction
+        from compass_runtime import frozen_facts  # noqa: PLC0415 - native source reconstruction
 
         intent = entry.get("intent")
         if not isinstance(intent, dict) or not case_lines({"intent": intent}):
@@ -1872,12 +1872,12 @@ class ReviewedExports:
         _export_require(not outcome_emptied(intent, screened), "claude-screened-intent-empty")
         with self.source(entry, config, frozen=False) as (path, proof):
             captured, sid = float(entry["captured_at"]), str(entry["sid"])
-            checks, press = project_context.frozen_claude_checks(config, path, sid, until=captured)
+            checks, press = frozen_facts.frozen_claude_checks(config, path, sid, until=captured)
             size = capture_prefix(path, captured)
-            _, people = project_context.frozen_claude_user_messages(
+            _, people = frozen_facts.frozen_claude_user_messages(
                 config, path, sid, until=captured, size=size
             )
-            _, agents = project_context.frozen_claude_agent_messages(
+            _, agents = frozen_facts.frozen_claude_agent_messages(
                 config, path, sid, until=captured, size=size
             )
             case = {
@@ -2229,19 +2229,17 @@ def _frozen_checks(
         unconfirmed.append("transcript-outside-projects")
     if not _transcript_is_the_session(transcript, sid):
         unconfirmed.append("transcript-other-session")
-    from compass_runtime import project_context  # noqa: PLC0415 - see `_reading`
+    from compass_runtime import frozen_facts  # noqa: PLC0415 - see `_reading`
 
     size = capture_prefix(transcript, captured)
     stop = _stop(snapshot)
-    if stop is not None and project_context.claude_activity_between(transcript, stop, captured):
+    if stop is not None and frozen_facts.claude_activity_between(transcript, stop, captured):
         raise FreezeError("activity-after-stop")
     try:
-        checks, press = project_context.frozen_claude_checks(
-            config, transcript, sid, until=captured
-        )
-    except project_context.FrozenCheckCutoffUnreachableError as error:
+        checks, press = frozen_facts.frozen_claude_checks(config, transcript, sid, until=captured)
+    except frozen_facts.FrozenCheckCutoffUnreachableError as error:
         raise FreezeError("check-cutoff-unreachable") from error
-    _whole, said = project_context.frozen_claude_user_messages(
+    _whole, said = frozen_facts.frozen_claude_user_messages(
         config, transcript, sid, until=captured, size=size
     )
     return (
@@ -2297,6 +2295,19 @@ _PARSER_FILES = (
     "shell_lexer.py",
     "tool_entries.py",
     "tool_tally.py",
+    # The rest of what was part of it.
+    "message_events.py",
+    "semantic_facts.py",
+    "transcript_words.py",
+    "work_evidence.py",
+    "declared_scripts.py",
+    "claude_checks.py",
+    "codex_checks.py",
+    "frozen_facts.py",
+    "press_checks.py",
+    "project_timeline.py",
+    "project_gates.py",
+    "semantic_graph.py",
     "reading.py",
     "compass_turns.py",
 )
@@ -2368,27 +2379,25 @@ def content_refusal(config: Any, case: dict[str, Any], transcript: str) -> list[
     reading = _reading()
     sid = str(case.get("sid") or "")
     captured = float(case["captured_at"])
-    from compass_runtime import project_context  # noqa: PLC0415 - see `_reading`
+    from compass_runtime import frozen_facts  # noqa: PLC0415 - see `_reading`
 
     stop = _stop(case.get("row_snapshot") or {})
     production = "production_reading" in case
     agents: list[dict[str, Any]] = []
     agent_tail: list[dict[str, Any]] = []
     try:
-        checks, press = project_context.frozen_claude_checks(
-            config, transcript, sid, until=captured
-        )
-        held, tail = project_context.frozen_claude_user_messages(
+        checks, press = frozen_facts.frozen_claude_checks(config, transcript, sid, until=captured)
+        held, tail = frozen_facts.frozen_claude_user_messages(
             config, transcript, sid, until=captured, size=size
         )
         if production:
-            agents, agent_tail = project_context.frozen_claude_agent_messages(
+            agents, agent_tail = frozen_facts.frozen_claude_agent_messages(
                 config, transcript, sid, until=captured, size=size
             )
-        moved = stop is not None and project_context.claude_activity_between(
+        moved = stop is not None and frozen_facts.claude_activity_between(
             transcript, stop, captured
         )
-    except project_context.FrozenCheckCutoffUnreachableError:
+    except frozen_facts.FrozenCheckCutoffUnreachableError:
         return ["check-cutoff-unreachable"]
     except OSError:
         return ["transcript-missing"]
@@ -2657,7 +2666,7 @@ def freeze_case(  # noqa: C901, PLR0912, PLR0915 - separate Codex freeze, legacy
     Facts are kept only where dated at or before the capture. A Claude Code
     check is never one of them: its latest run, earlier failure and later
     change are computed over the whole transcript, so it is rebuilt from the
-    transcript as it stood (`project_context.frozen_claude_checks`), with the
+    transcript as it stood (`frozen_facts.frozen_claude_checks`), with the
     output tails and changed-after pairs a press at that moment carried.
 
     A row may be a recorded history `working` observation, which is how a
@@ -2749,9 +2758,9 @@ def freeze_case(  # noqa: C901, PLR0912, PLR0915 - separate Codex freeze, legacy
         case["transcript_cut"] = "capture"
         case["parser"] = parser_digest()
         if production_reading:
-            from compass_runtime import project_context  # noqa: PLC0415 - see `_reading`
+            from compass_runtime import frozen_facts  # noqa: PLC0415 - see `_reading`
 
-            _whole, agents = project_context.frozen_claude_agent_messages(
+            _whole, agents = frozen_facts.frozen_claude_agent_messages(
                 config, transcript, sid, until=captured, size=case["transcript_bytes"]
             )
             kept = [*said, *agents, *checks]

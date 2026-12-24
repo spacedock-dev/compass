@@ -117,8 +117,7 @@ def packet_parser_changed(cases: Iterable[dict[str, Any]]) -> bool:
 
 
 def _head(path: Path) -> tuple[str, str, float | None, str]:
-    from compass_runtime import project_context as context
-    from compass_runtime import record_text, records
+    from compass_runtime import codex_checks, record_text, records
 
     if path.is_symlink():
         raise marker.FreezeError("codex-source-linked")
@@ -133,7 +132,7 @@ def _head(path: Path) -> tuple[str, str, float | None, str]:
     sid = payload.get("id")
     if not isinstance(sid, str) or len(sid) != 36 or not path.name.endswith(sid + ".jsonl"):
         raise marker.FreezeError("codex-source-identity-unconfirmed")
-    parent = context._codex_parent(row, str(path))
+    parent = codex_checks._codex_parent(row, str(path))
     # A subagent rollout records its chain root as `session_id` (all 697 of the owner's, measured
     # by metadata on 2026-11-09); a root records its own id. Discovery holds a descendant to the
     # selected root's id.
@@ -212,9 +211,9 @@ def _selection(config: Any, entry: dict[str, Any]) -> tuple[Path, Path, list[Pat
 
 
 def _seal(config: Any, path: Path, captured: float) -> dict[str, Any]:
-    from compass_runtime import project_context as context
+    from compass_runtime import frozen_facts
 
-    prefix = context.codex_source_prefix(config, str(path), captured)
+    prefix = frozen_facts.codex_source_prefix(config, str(path), captured)
     sid, parent, _, _ = _head(path)
     return {
         "path": str(path),
@@ -232,8 +231,7 @@ def _refusals(
     since: float,
     timeline_people: set[str],
 ) -> list[dict[str, Any]]:
-    from compass_runtime import observer, record_text, records
-    from compass_runtime import project_context as context
+    from compass_runtime import frozen_facts, message_events, observer, record_text, records
 
     result: list[dict[str, Any]] = []
     seen_directions: set[tuple[object, ...]] = set()
@@ -247,7 +245,7 @@ def _refusals(
                 and payload.get("role") == "user"
             )
             if native_user and (
-                not context.codex_person_record(record)
+                not frozen_facts.codex_person_record(record)
                 or observer.parse_reader_record(record, cap=len(raw)) is None
             ):
                 result.append(
@@ -257,7 +255,7 @@ def _refusals(
                     }
                 )
             if native_user:
-                event = context._instruction_event(config, record, "codex", sid)
+                event = message_events._instruction_event(config, record, "codex", sid)
                 if event is not None:
                     # Analyze keeps the first copy. A later wrapper can change its fact ID.
                     # Shared display titles can also belong to different directions.
@@ -277,10 +275,12 @@ def _refusals(
 
 
 def _direction_fact_id(event: dict[str, Any]) -> str:
-    from compass_runtime import project_context as context
+    from compass_runtime import semantic_facts
 
     # Same-second directions can share a display title but have different fact IDs.
-    return str(context._semantic_fact_from_event(event, "steer", "user_message", "")["fact_id"])
+    return str(
+        semantic_facts._semantic_fact_from_event(event, "steer", "user_message", "")["fact_id"]
+    )
 
 
 def _verify_cuts(paths: tuple[str, ...], sources: dict[str, Any]) -> None:
@@ -293,16 +293,15 @@ def _verify_cuts(paths: tuple[str, ...], sources: dict[str, Any]) -> None:
 
 
 def _person_events(config: Any, lines: Iterable[str], sid: str) -> list[dict[str, Any]]:
-    from compass_runtime import project_context as context
-    from compass_runtime import record_text
+    from compass_runtime import frozen_facts, message_events, record_text
 
     people: dict[tuple[float, str], dict[str, Any]] = {}
     for raw in lines:
         record = record_text._json_dict(raw.encode())
         if record is None or record.get("type") != "response_item":
             continue
-        if context.codex_person_record(record):
-            event = context._instruction_event(config, record, "codex", sid)
+        if frozen_facts.codex_person_record(record):
+            event = message_events._instruction_event(config, record, "codex", sid)
             if event is not None:
                 people.setdefault((event["at"], event["title"]), event)
     return list(people.values())
@@ -310,16 +309,21 @@ def _person_events(config: Any, lines: Iterable[str], sid: str) -> list[dict[str
 
 def _person_history(config: Any, cut: str, sid: str, now: float) -> dict[str, Any]:
     from compass_runtime import io as runtime_io
-    from compass_runtime import project_context as context
-    from compass_runtime import semantic_history
+    from compass_runtime import project_timeline, semantic_graph, semantic_history, transcript_words
 
     lines = reversed(
-        list(runtime_io.reverse_lines(config, cut, max_bytes=context.SEMANTIC_BACKFILL_MAX_BYTES))
+        list(
+            runtime_io.reverse_lines(
+                config, cut, max_bytes=transcript_words.SEMANTIC_BACKFILL_MAX_BYTES
+            )
+        )
     )
     decoded = (line.decode("utf-8", "replace") for line in lines)
-    since = now - context.SEMANTIC_HISTORY_HORIZON_SEC
+    since = now - project_timeline.SEMANTIC_HISTORY_HORIZON_SEC
     people = [event for event in _person_events(config, decoded, sid) if event["at"] >= since]
-    history = context._semantic_model(context._dedupe_project_events(people), [], now=now)
+    history = semantic_graph._semantic_model(
+        project_timeline._dedupe_project_events(people), [], now=now
+    )
     incoming = [
         event
         for fact in history["facts"]
@@ -329,18 +333,18 @@ def _person_history(config: Any, cut: str, sid: str, now: float) -> dict[str, An
 
 
 def _check_tally(config: Any, cut: str, child_cuts: tuple[str, ...]) -> Any:
-    from compass_runtime import project_context as context
+    from compass_runtime import codex_checks, frozen_facts
 
-    tally = context._codex_tally(config, cut, child_paths=child_cuts)
+    tally = codex_checks._codex_tally(config, cut, child_paths=child_cuts)
     if tally is None:
-        raise context.FrozenCheckCutoffUnreachableError("codex commands unreadable")
+        raise frozen_facts.FrozenCheckCutoffUnreachableError("codex commands unreadable")
     if (
         tally.named_unread
         or tally.parent_failed
         or tally.scan.get("subagent_transcripts_unread")
         or tally.scan.get("unread_calls")
     ):
-        raise context.FrozenCheckCutoffUnreachableError("codex checks incomplete")
+        raise frozen_facts.FrozenCheckCutoffUnreachableError("codex checks incomplete")
     return tally
 
 
@@ -348,8 +352,7 @@ def _focused_facts(
     config: Any, cut: str, child_cuts: tuple[str, ...], sid: str, now: float
 ) -> tuple[list[dict[str, Any]], Any, set[str]]:
     from compass_runtime import io as runtime_io
-    from compass_runtime import project_context as context
-    from compass_runtime import tool_tally
+    from compass_runtime import project_timeline, semantic_graph, tool_tally
 
     tally = _check_tally(config, cut, child_cuts)
     people = _person_events(config, runtime_io.read_tail(config, cut), sid)
@@ -357,13 +360,13 @@ def _focused_facts(
     checks = tally.entries(sid, cap=limits.analyze_listed_checks)
     # The live timeline reserves check slots before other events. Capping facts
     # after projection could leave a file write that Analyze never kept.
-    timeline = context._project_timeline(
+    timeline = project_timeline._project_timeline(
         [*people, *checks], ("codex", sid), cap=limits.analyze_record_events
     )
     # Keep the sealed case's historical facts. _refusals separately requires each in-window
     # direction to survive the focused timeline because a warm board can evict its history.
-    semantic = context._merge_semantic_history(
-        context._semantic_model(timeline, [], now=now),
+    semantic = semantic_graph._merge_semantic_history(
+        semantic_graph._semantic_model(timeline, [], now=now),
         _person_history(config, cut, sid, now),
         now=now,
     )
@@ -415,8 +418,7 @@ def _redact_intent(config: Any, intent: dict[str, Any]) -> dict[str, Any]:
 
 
 def freeze_case(config: Any, entry: dict[str, Any]) -> dict[str, Any]:
-    from compass_runtime import project_context as context
-    from compass_runtime import transcripts
+    from compass_runtime import frozen_facts, project_timeline, transcripts
     from compass_runtime.collectors import codex
 
     if (
@@ -453,7 +455,7 @@ def freeze_case(config: Any, entry: dict[str, Any]) -> dict[str, Any]:
     sources["selection_digest"] = marker._source_digest(
         [str(root), str(path), [str(p) for p in children]]
     )
-    with context.frozen_codex_sources(
+    with frozen_facts.frozen_codex_sources(
         config, str(path), until=captured, child_paths=[str(p) for p in children]
     ) as (cut, child_cuts):
         _verify_cuts((cut, *child_cuts), sources)
@@ -475,7 +477,7 @@ def freeze_case(config: Any, entry: dict[str, Any]) -> dict[str, Any]:
         if (
             stop is None
             or supplied.get("turn_end_at") != stop
-            or context.codex_activity_between(cut, stop, captured)
+            or frozen_facts.codex_activity_between(cut, stop, captured)
         ):
             raise marker.FreezeError("codex-lifecycle-unconfirmed")
         if captured < stop + config.reading_settle_sec:
@@ -490,7 +492,7 @@ def freeze_case(config: Any, entry: dict[str, Any]) -> dict[str, Any]:
             )
             if (
                 child_stop is None
-                or context.codex_activity_between(child, child_stop, captured)
+                or frozen_facts.codex_activity_between(child, child_stop, captured)
                 or child_info.get("last_event_ts", 0) > stop
             ):
                 raise marker.FreezeError("codex-child-active")
@@ -502,7 +504,7 @@ def freeze_case(config: Any, entry: dict[str, Any]) -> dict[str, Any]:
             config,
             cut,
             sid,
-            max(window_start, captured - context.SEMANTIC_HISTORY_HORIZON_SEC),
+            max(window_start, captured - project_timeline.SEMANTIC_HISTORY_HORIZON_SEC),
             timeline_people,
         )
     case: dict[str, Any] = {
@@ -563,7 +565,7 @@ def source_entry(case: dict[str, Any], transcript: str) -> dict[str, Any]:
 
 @contextlib.contextmanager
 def _historical_cuts(config: Any, case: dict[str, Any], transcript: str) -> Any:
-    from compass_runtime import project_context as context
+    from compass_runtime import frozen_facts
 
     entry = source_entry(case, transcript)
     root, path, children = _selection(config, entry)
@@ -577,7 +579,7 @@ def _historical_cuts(config: Any, case: dict[str, Any], transcript: str) -> Any:
         _seal(config, child, captured) for child in children
     ]:
         raise marker.FreezeError("production-source-differs")
-    with context.frozen_codex_sources(
+    with frozen_facts.frozen_codex_sources(
         config, str(path), until=captured, child_paths=[str(p) for p in children]
     ) as (cut, cuts):
         _verify_cuts((cut, *cuts), sources)
@@ -594,13 +596,13 @@ def masked_check_values(
     config: Any, case: dict[str, Any], transcript: str
 ) -> tuple[frozenset[str], bool]:
     """Recover press scrub inputs in memory so the frozen packet holds no raw values."""
-    from compass_runtime import project_context as context
+    from compass_runtime import frozen_facts
 
     try:
         with _historical_cuts(config, case, transcript) as (cut, cuts):
             tally = _check_tally(config, cut, cuts)
             return frozenset(tally.masked_values), bool(tally.masked_values_partial)
-    except (OSError, context.FrozenCheckCutoffUnreachableError) as error:
+    except (OSError, frozen_facts.FrozenCheckCutoffUnreachableError) as error:
         raise marker.FreezeError("codex-check-scrub-unconfirmed") from error
 
 

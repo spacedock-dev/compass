@@ -10,8 +10,7 @@ import copy
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
-from . import project_context as context
-from . import tool_entries, tool_tally
+from . import claude_checks, frozen_facts, message_events, semantic_facts, tool_entries, tool_tally
 
 if TYPE_CHECKING:
     from .config import RuntimeConfig
@@ -26,7 +25,7 @@ class CanonicalEvidence:
 
 def from_complete_scan(
     config: RuntimeConfig,
-    scan: context._CheckScan,
+    scan: claude_checks._CheckScan,
     harness: str,
     sid: str,
     *,
@@ -59,17 +58,17 @@ def from_complete_scan(
         )
     ):
         raise ValueError("complete source projection requires complete stream reads")
-    tally = context._tally_from_scan(scan)  # noqa: SLF001
+    tally = claude_checks._tally_from_scan(scan)  # noqa: SLF001
     lines = [raw.decode("utf-8", "replace") for raw in parent.lines]
-    facts = context._user_message_facts(config, lines, sid, float("inf"))  # noqa: SLF001
-    events = context._agent_message_lines(config, lines, harness, sid)  # noqa: SLF001
+    facts = frozen_facts._user_message_facts(config, lines, sid, float("inf"))  # noqa: SLF001
+    events = message_events._agent_message_lines(config, lines, harness, sid)  # noqa: SLF001
     events.extend(tally.entries(sid, index, cap=listed_cap, require_complete=require_complete))
     for event in events:
         kind = str(event["kind"])
-        work_item, *_ = context._semantic_work_identity(event, kind)  # noqa: SLF001
-        fact_type = context._SEMANTIC_FACT_TYPES[kind]  # noqa: SLF001
+        work_item, *_ = semantic_facts._semantic_work_identity(event, kind)  # noqa: SLF001
+        fact_type = semantic_facts._SEMANTIC_FACT_TYPES[kind]  # noqa: SLF001
         facts.append(
-            context._semantic_fact_from_event(  # noqa: SLF001
+            semantic_facts._semantic_fact_from_event(  # noqa: SLF001
                 event, kind, fact_type, work_item
             )
         )

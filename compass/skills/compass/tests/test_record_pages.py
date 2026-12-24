@@ -15,7 +15,16 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 from unittest import mock
 
-from compass_runtime import copied_corrections, entry_numbers, project_context, reading
+from compass_runtime import (
+    copied_corrections,
+    entry_numbers,
+    frozen_facts,
+    message_events,
+    project_context,
+    reading,
+    semantic_facts,
+    transcript_words,
+)
 from compass_runtime.config import build_runtime_config
 from compass_runtime.state import build_runtime_state
 
@@ -89,25 +98,25 @@ class RecordPagesTest(unittest.TestCase):
         for row in page:
             self.assertEqual("Change the plan.", row["summary"])
             self.assertEqual({"harness", "sid", "record_id"}, set(row["branch"]))
-        window = project_context.PressWindow(0, project_context.transcript_stamp(path))
-        press = project_context.press_message_events(*args, window)
+        window = message_events.PressWindow(0, transcript_words.transcript_stamp(path))
+        press = message_events.press_message_events(*args, window)
         assert press is not None
-        for events in (project_context.instruction_events(*args), press.events):
+        for events in (message_events.instruction_events(*args), press.events):
             facts = [
-                project_context._semantic_fact_from_event(event, "steer", "user_message", "")
+                semantic_facts._semantic_fact_from_event(event, "steer", "user_message", "")
                 for event in events
             ]
-            self.assertCountEqual(page, project_context.for_page(facts))
-        for replay in project_context.frozen_claude_user_messages(
+            self.assertCountEqual(page, message_events.for_page(facts))
+        for replay in frozen_facts.frozen_claude_user_messages(
             self.config, path, "root", until=page[0]["at"]
         ):
-            self.assertCountEqual(page, project_context.for_page(replay))
+            self.assertCountEqual(page, message_events.for_page(replay))
         state = build_runtime_state(self.config, started=1)
         index = entry_numbers.message_index(self.config, state, path, "claude", "root")
         assert index is not None
         self.assertEqual({1, 2}, {index.ordinal(key) for key in ids.values()})
         with mock.patch("compass_runtime.observer.resolve_transcript", return_value=path):
-            matches = project_context.direction_lookups(
+            matches = transcript_words.direction_lookups(
                 self.config, state, "claude", "root", [ids["u0"], ids["u1"]]
             )
         self.assertEqual(
@@ -129,7 +138,7 @@ class RecordPagesTest(unittest.TestCase):
         self.assertEqual(2, len({row["fact_id"] for row in fresh}))
         state = build_runtime_state(self.config, started=1)
         with mock.patch("compass_runtime.observer.resolve_transcript", return_value=str(self.path)):
-            matches = project_context.direction_lookups(
+            matches = transcript_words.direction_lookups(
                 self.config, state, "claude", "root", [row["fact_id"] for row in fresh]
             )
         self.assertCountEqual(
@@ -145,17 +154,17 @@ class RecordPagesTest(unittest.TestCase):
                 plain = self.record(1, harness=harness)
                 plain.pop("uuid", None)
                 self.write([plain, dict(plain, uuid=uuid)])
-                events = project_context.instruction_events(
+                events = message_events.instruction_events(
                     self.config, str(self.path), harness, "root"
                 )
                 facts = [
-                    project_context._semantic_fact_from_event(event, "steer", "user_message", "")
+                    semantic_facts._semantic_fact_from_event(event, "steer", "user_message", "")
                     for event in events
                 ]
                 self.assertEqual(1, len(facts))
                 self.assertNotIn("branch", facts[0])
                 self.assertEqual(
-                    project_context.for_page(facts), self.page(harness=harness)["entries"]
+                    message_events.for_page(facts), self.page(harness=harness)["entries"]
                 )
 
     def test_a_reader_keeps_the_same_citation_when_a_record_with_an_id_also_has_a_uuid(
@@ -204,10 +213,10 @@ class RecordPagesTest(unittest.TestCase):
                 break
         self.assertEqual(17, len(found))
         self.assertEqual(17, len({row["fact_id"] for row in found}))
-        events = project_context.instruction_events(self.config, str(self.path), "claude", "root")
-        expected = project_context.for_page(
+        events = message_events.instruction_events(self.config, str(self.path), "claude", "root")
+        expected = message_events.for_page(
             [
-                project_context._semantic_fact_from_event(event, "steer", "user_message", "")
+                semantic_facts._semantic_fact_from_event(event, "steer", "user_message", "")
                 for event in events
             ]
         )
@@ -228,13 +237,11 @@ class RecordPagesTest(unittest.TestCase):
         self.assertNotIn(secret, json.dumps(page))
         self.assertNotIn("Private", json.dumps(page))
         self.assertIn("REDACTED", json.dumps(page))
-        events = project_context.instruction_events(self.config, str(self.path), "claude", "root")
-        events += project_context.agent_message_events(
-            self.config, str(self.path), "claude", "root"
-        )
-        expected = project_context.for_page(
+        events = message_events.instruction_events(self.config, str(self.path), "claude", "root")
+        events += message_events.agent_message_events(self.config, str(self.path), "claude", "root")
+        expected = message_events.for_page(
             [
-                project_context._semantic_fact_from_event(
+                semantic_facts._semantic_fact_from_event(
                     event,
                     event["kind"],
                     "user_message" if event["kind"] == "steer" else "agent_message",
@@ -268,7 +275,7 @@ class RecordPagesTest(unittest.TestCase):
                 now=page["entries"][0]["at"],
                 focus=("claude", "root"),
             )
-        facts = project_context.for_page(context)["semantic"]["facts"]
+        facts = message_events.for_page(context)["semantic"]["facts"]
         messages = [fact for fact in facts if fact["type"] in ("user_message", "agent_message")]
         self.assertEqual(
             sorted(messages, key=lambda row: row["fact_id"]),
@@ -365,13 +372,13 @@ class RecordPagesTest(unittest.TestCase):
     ) -> None:
         self.write([self.record(n) for n in range(8)])
         size = self.path.stat().st_size
-        build = project_context._instruction_event
+        build = message_events._instruction_event
 
         def moved(*args: Any, **kwargs: Any) -> Any:
             self.path.unlink(missing_ok=True)
             return build(*args, **kwargs)
 
-        with mock.patch.object(project_context, "_instruction_event", side_effect=moved):
+        with mock.patch.object(message_events, "_instruction_event", side_effect=moved):
             page = self.page(limit=2)
         self.assertEqual("stale", page["state"])
         self.assertEqual(size, page["scanned_bytes"])
@@ -1481,7 +1488,7 @@ class RecordPagesTest(unittest.TestCase):
                 }
             ],
         )
-        self.assertTrue(project_context.for_page(marked)["semantic"]["facts"][0]["copied"])
+        self.assertTrue(message_events.for_page(marked)["semantic"]["facts"][0]["copied"])
 
     def test_a_reader_gets_pages_only_for_a_bounded_known_project_session(self) -> None:
         self.write([self.record(n) for n in range(60)])
@@ -1493,9 +1500,9 @@ class RecordPagesTest(unittest.TestCase):
             "project": "example",
             "project_key": "git:example",
         }
-        event = project_context._instruction_event(self.config, self.record(59), "claude", "root")
+        event = message_events._instruction_event(self.config, self.record(59), "claude", "root")
         assert event is not None
-        fact = project_context._semantic_fact_from_event(event, "steer", "user_message", "")
+        fact = semantic_facts._semantic_fact_from_event(event, "steer", "user_message", "")
         row[reading.COPIED_PROMPTS] = [{"fact_id": fact["fact_id"]}]
         server.application.collect_json = lambda **_: (1, json.dumps({"sessions": [row]}).encode())
         thread = threading.Thread(target=poll_fast(server), daemon=True)

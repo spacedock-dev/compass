@@ -32,6 +32,7 @@ from compass_runtime import (
     aggregate,
     focused_context,
     http_api,
+    message_events,
     observer,
     project_context,
     record_pages,
@@ -333,7 +334,7 @@ class MatchingTest(_Store):
         self.register(now=START.timestamp() + self.session.seconds + 1)
         at = _paste(self.session, STORED)
         self.session.save(self.path)
-        with mock.patch.object(project_context, "_set_instruction_identity"):
+        with mock.patch.object(message_events, "_set_instruction_identity"):
             old = self.matched()[0]["fact_id"]
             self.facts()
         self.assertFalse(copies.load(self.config)["claude", SHORT].copies)

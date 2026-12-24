@@ -12,6 +12,7 @@ from compass_runtime import annotations as annotation_store
 from compass_runtime import (
     board_explanations,
     ci_read,
+    claude_checks,
     codex_goal_sources,
     codex_holds,
     compass_turns,
@@ -21,9 +22,12 @@ from compass_runtime import (
     git_status,
     live_estimate,
     live_lease,
+    message_events,
+    press_checks,
     reading_policy,
     record_pages,
     row_progress,
+    transcript_words,
 )
 from compass_runtime import io as runtime_io
 from compass_runtime import observer as runtime_observer
@@ -40,7 +44,7 @@ if TYPE_CHECKING:
 def _session_context(
     application: Any,
     row: dict[str, Any],
-    reach: runtime_project_context.PressWindow | None = None,
+    reach: message_events.PressWindow | None = None,
 ) -> dict[str, Any]:
     """One session's project context, without refreshing anything.
 
@@ -257,7 +261,7 @@ def _replay_helpers(
         str(row.get(f"annotation_line_{i}") or "")
         for i in range(1, runtime_reading.MAX_OUTCOME_LINES + 1)
     )
-    return runtime_project_context.local_helpers(
+    return press_checks.local_helpers(
         application.config, application.state, row, _facts_of(context), lines, path=path
     )
 
@@ -273,7 +277,7 @@ def _helper_sources(
     children = (
         runtime_observer.codex_child_rollouts(config, state, path)
         if harness == "codex"
-        else runtime_project_context._subagent_transcripts(path)  # noqa: SLF001 - stamp exactly the streams the join reads
+        else claude_checks._subagent_transcripts(path)  # noqa: SLF001 - stamp exactly the streams the join reads
     )
     stamps = []
     for source in (path, *children):
@@ -693,7 +697,7 @@ def _prompt_facts(
             application.config, application.state, path, sid, coverage
         )
     else:
-        source = runtime_project_context.transcript_user_facts(
+        source = transcript_words.transcript_user_facts(
             application.config,
             application.state,
             path,
@@ -843,7 +847,7 @@ def _adopted_goal_sources(
     facts = (
         codex_goal_sources.prompt_facts(config, state, path, sid)
         if harness == "codex" and revision.get("goal_source_digest")
-        else runtime_project_context.transcript_user_facts(
+        else transcript_words.transcript_user_facts(
             config, state, path, harness, sid, goal_choices=True
         )
     )

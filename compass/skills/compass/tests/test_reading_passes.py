@@ -9,7 +9,7 @@ from itertools import pairwise
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
-from compass_runtime import project_context, reading, reading_passes
+from compass_runtime import message_events, reading, reading_passes
 from compass_runtime.config import build_runtime_config
 
 from .test_agent_words import _agent, _person
@@ -56,7 +56,7 @@ class OrdinaryMessagePacketsTest(unittest.TestCase):
             "message": {"role": "assistant", "content": [{"type": "text", "text": raw}]},
         }
         # The real G2 source owner masks and normalizes once, before the renderer sees a cut.
-        words = project_context.whole_message_words(config, record, "claude", len(raw) * 4)
+        words = message_events.whole_message_words(config, record, "claude", len(raw) * 4)
         expected = "Before password=…REDACTED " + phrase * 80 + "AFTER"
         self.assertEqual(expected, words)
         packets = list(self.prepare(words))

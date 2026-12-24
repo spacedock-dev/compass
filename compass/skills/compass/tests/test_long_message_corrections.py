@@ -10,7 +10,14 @@ import unittest
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from compass_runtime import project_context, reading, record_pages, session_source, session_summary
+from compass_runtime import (
+    message_events,
+    reading,
+    record_pages,
+    session_source,
+    session_summary,
+    transcript_words,
+)
 from compass_runtime.config import build_runtime_config
 
 from .test_session_summary import Replies, entry, phase
@@ -43,14 +50,14 @@ class LongMessageCorrectionsTest(unittest.TestCase):
         )
 
     def recover(self, wanted: Any, cap: int) -> list[dict[str, Any]]:
-        return project_context.transcript_message_words(
+        return transcript_words.transcript_message_words(
             self.config,
             str(self.path),
             "claude",
             "s",
             wanted,
             max_bytes=cap,
-            expected_stamp=project_context.transcript_stamp(str(self.path)),
+            expected_stamp=transcript_words.transcript_stamp(str(self.path)),
         )
 
     def test_raw_split_command_credential_never_reaches_either_producer(self) -> None:
@@ -109,7 +116,7 @@ class LongMessageCorrectionsTest(unittest.TestCase):
             }
 
         short = queued("Review parser.")
-        oversized = queued("Review parser. " + "x" * project_context.PRESS_TEXT_MAX_CHARS)
+        oversized = queued("Review parser. " + "x" * message_events.PRESS_TEXT_MAX_CHARS)
         for records in ([short, oversized], [oversized, short]):
             with self.subTest(short_first=records[0] is short):
                 _, ledger = self.source(records)
@@ -322,13 +329,13 @@ class LongMessageCorrectionsTest(unittest.TestCase):
                 _, ledger = self.source(records)
 
                 def newest(wanted: Any) -> dict[str, Any]:
-                    return project_context.transcript_newest_final_words(
+                    return transcript_words.transcript_newest_final_words(
                         self.config,
                         str(self.path),
                         "claude",
                         "s",
                         wanted,
-                        expected_stamp=project_context.transcript_stamp(str(self.path)),
+                        expected_stamp=transcript_words.transcript_stamp(str(self.path)),
                     )
 
                 prompt, selection = reading.build_prompt(

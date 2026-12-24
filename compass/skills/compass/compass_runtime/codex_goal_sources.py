@@ -10,7 +10,15 @@ from collections import Counter
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
-from . import codex_holds, project_context, record_pages, record_text, records, transcripts
+from . import (
+    codex_holds,
+    message_events,
+    record_pages,
+    record_text,
+    records,
+    transcript_words,
+    transcripts,
+)
 from .redaction import prose, rows
 
 if TYPE_CHECKING:
@@ -175,7 +183,7 @@ def _prompt_content(record: dict[str, Any]) -> Any:
 
 
 def _words(record: dict[str, Any]) -> tuple[str, bytes] | None:
-    cap = project_context.PRESS_TEXT_MAX_CHARS
+    cap = message_events.PRESS_TEXT_MAX_CHARS
     text = records.extract_text(_prompt_content(record), cap=cap + 1)
     if len(text) > cap:
         return None
@@ -330,7 +338,7 @@ class _Audit:
     needs_words: set[SourceKey] = field(default_factory=set)
     words: dict[SourceKey, str] = field(default_factory=dict)
     review_key: SourceKey | None = None
-    review_words: project_context.DirectionText | None = None
+    review_words: transcript_words.DirectionText | None = None
 
     def visit(self, raw: bytes) -> None:  # noqa: C901 - audit turn and fact identities in one scan
         latest = self.latest
@@ -366,7 +374,7 @@ class _Audit:
             and payload.get("type") == "message"
             and payload.get("role") == "user"
         ):
-            fact = project_context._ordinary_word_fact(  # noqa: SLF001 - preserve frozen identity
+            fact = transcript_words._ordinary_word_fact(  # noqa: SLF001 - preserve frozen identity
                 self.config, record, "codex", self.sid
             )
             if fact is not None and (ref := codex_holds.fact_reference(fact, self.sid)):
@@ -376,11 +384,11 @@ class _Audit:
                 self.counts[key] += 1
                 self.digests[key] = digest
                 if key == self.review_key:
-                    self.review_words = project_context._direction_words(  # noqa: SLF001
+                    self.review_words = transcript_words._direction_words(  # noqa: SLF001
                         self.config, record, "codex"
                     )
                 if key in self.needs_words and not self.words.get(key):
-                    excerpt = project_context._direction_words(  # noqa: SLF001 - same picker admission
+                    excerpt = transcript_words._direction_words(  # noqa: SLF001 - same picker admission
                         self.config, record, "codex"
                     )
                     self.words[key] = rows.safe_text(
@@ -442,9 +450,9 @@ def _scan(path: str, audit: _Audit, stamp: tuple[int, int, int, int]) -> bool:
             config,
             path,
             audit.visit,
-            max_bytes=project_context.SEMANTIC_BACKFILL_MAX_BYTES,
+            max_bytes=transcript_words.SEMANTIC_BACKFILL_MAX_BYTES,
             deadline=deadline,
-            end=min(project_context.SEMANTIC_BACKFILL_MAX_BYTES - 1, tail.start),
+            end=min(transcript_words.SEMANTIC_BACKFILL_MAX_BYTES - 1, tail.start),
             expected_stamp=stamp,
             visit_skipped=audit.skip,
             complete_lines=True,
@@ -464,7 +472,7 @@ def prompt_facts(
     review: codex_holds.NativeReference | None = None,
 ) -> list[dict[str, Any]]:
     measured: dict[str, Any] = coverage if coverage is not None else {}
-    facts = project_context.transcript_user_facts(
+    facts = transcript_words.transcript_user_facts(
         config, state, path, "codex", sid, goal_choices=True, coverage=measured
     )
     if review is not None:
@@ -491,7 +499,7 @@ def _checked(
     """Keep independently verified choices, even when another identity collided."""
     if not facts:
         return [], []
-    stamp = project_context.transcript_stamp(path)
+    stamp = transcript_words.transcript_stamp(path)
     if stamp is None or any(fact.get("request_source_stamp") != stamp for fact in facts):
         return None
     audit = _Audit(config, sid, {fact["at"] for fact in facts}, None, review_key=review_key)
@@ -535,7 +543,7 @@ def latest(
     config: RuntimeConfig, path: str, sid: str, row: Mapping[str, Any]
 ) -> dict[str, Any] | None:
     """Proof for the exact title a Save names, resolved while the writer holds its lock."""
-    stamp = project_context.transcript_stamp(path)
+    stamp = transcript_words.transcript_stamp(path)
     if stamp is None:
         return None
     selected = _Latest(row)

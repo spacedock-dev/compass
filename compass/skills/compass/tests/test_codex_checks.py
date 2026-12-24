@@ -26,10 +26,12 @@ from unittest import mock
 from compass_runtime import (
     check_results,
     ci_read,
+    codex_checks,
     drift_view,
     entry_numbers,
     git_status,
     observer,
+    press_checks,
     project_context,
     reading,
     reading_route,
@@ -338,7 +340,7 @@ class CodexChecksTestCase(unittest.TestCase):
 
     def read(self) -> tuple[list[dict[str, Any]], dict[str, Any]]:
         self.rollout.save(self.path)
-        return project_context.codex_tool_reports(
+        return codex_checks.codex_tool_reports(
             self.config, str(self.path), SHORT, goal_texts=self.goal_texts
         )
 
@@ -445,7 +447,7 @@ class PatchesAreWrittenFiles(CodexChecksTestCase):
 
         def positions(cap: int = 12) -> dict[str, int]:
             self.rollout.save(self.path)
-            rows, _ = project_context.codex_tool_reports(
+            rows, _ = codex_checks.codex_tool_reports(
                 self.config, str(self.path), SHORT, index_provider=lambda: index, listed_cap=cap
             )
             return {row["title"]: row["ordinal_sub"] for row in rows}
@@ -602,7 +604,7 @@ class AChangeThatOverlapsAPassAgesIt(CodexChecksTestCase):
         check = self.only_check()
         self.assertIs(True, check["before_last_change"])
         self.assertIs(True, check["changed_after"])
-        press = project_context.codex_check_press(
+        press = codex_checks.codex_check_press(
             self.config, str(self.path), goal_texts=self.goal_texts
         )
         self.assertIn((call, "pytest -q"), press.changed_after)
@@ -701,7 +703,7 @@ class ASubagentNobodyLookedForIsUnread(CodexChecksTestCase):
                 self.rollout.command("pytest -q", "3 passed in 0.1s")
                 self.rollout.function_call(name, {"target": "worker"})
                 self.rollout.save(self.path)
-                entries, scan = project_context.codex_tool_reports(
+                entries, scan = codex_checks.codex_tool_reports(
                     self.config, str(self.path), SHORT, max_bytes=16 * 1024
                 )
                 self.assertIsNotNone(scan.get("reads_from"))
@@ -741,7 +743,7 @@ class ASubagentsWorkIsReadFromItsOwnRollout(CodexChecksTestCase):
 
     def read(self, max_bytes: int | None = None) -> tuple[list[dict[str, Any]], dict[str, Any]]:
         self.rollout.save(self.path)
-        return project_context.codex_tool_reports(
+        return codex_checks.codex_tool_reports(
             self.config,
             str(self.path),
             SHORT,
@@ -782,7 +784,7 @@ class ASubagentsWorkIsReadFromItsOwnRollout(CodexChecksTestCase):
         child.save(path)
         (other,) = self.of("helper")
         self.assertNotEqual(original["record_id"], other["record_id"])
-        scan = project_context._codex_scan
+        scan = codex_checks._codex_scan
         for target in (self.path, path):
             for changes in ({"failed": True}, {"complete": False}):
 
@@ -797,7 +799,7 @@ class ASubagentsWorkIsReadFromItsOwnRollout(CodexChecksTestCase):
                         return got._replace(read=dataclasses.replace(got.read, **changes))
                     return got
 
-                with mock.patch.object(project_context, "_codex_scan", incomplete):
+                with mock.patch.object(codex_checks, "_codex_scan", incomplete):
                     self.assertEqual([], self.of("helper"))
         self.rollout = Rollout(self.cwd)
         self.children.clear()
@@ -989,17 +991,15 @@ class ASubagentsWorkIsReadFromItsOwnRollout(CodexChecksTestCase):
         launch = self.rollout.rows[-1]["payload"]
         launches = [(launch["item"]["id"], launch["started_at_ms"] / 1000, launch["turn_id"])]
         self.assertEqual(
-            1, len(list(project_context._codex_helpers(SID, SID, CHILD, launches, child.rows)))
+            1, len(list(codex_checks._codex_helpers(SID, SID, CHILD, launches, child.rows)))
         )
         with mock.patch.dict(child.rows[0], type="other"):
             self.assertFalse(
-                list(project_context._codex_helpers(SID, SID, CHILD, launches, child.rows))
+                list(codex_checks._codex_helpers(SID, SID, CHILD, launches, child.rows))
             )
-        self.assertFalse(list(project_context._codex_helpers(SID, SID, CHILD, [], child.rows)))
+        self.assertFalse(list(codex_checks._codex_helpers(SID, SID, CHILD, [], child.rows)))
         with mock.patch.dict(child.rows[0]["payload"], id=SID):
-            self.assertFalse(
-                list(project_context._codex_helpers(SID, SID, SID, launches, child.rows))
-            )
+            self.assertFalse(list(codex_checks._codex_helpers(SID, SID, SID, launches, child.rows)))
         for case in (
             "wrong turn",
             "missing start",
@@ -1117,7 +1117,7 @@ class ASubagentsWorkIsReadFromItsOwnRollout(CodexChecksTestCase):
         # collect of the project (the 2026-10-30 security lens's S1).
         self.assertIs(True, self.spawn_answered("[" * 200_000)["read_incomplete"])
         self.rollout.save(self.path)
-        project_context.codex_check_press(self.config, str(self.path))
+        codex_checks.codex_check_press(self.config, str(self.path))
 
     def test_a_grandchild_never_stands_in_for_a_missing_child(self) -> None:
         # The root spawns two children and names neither; the first is unread under the budget and
@@ -1272,7 +1272,7 @@ class ASubagentsWorkIsReadFromItsOwnRollout(CodexChecksTestCase):
         self.assertEqual(
             (1, 1), (scan["subagent_transcripts"], scan["subagent_transcripts_unread"])
         )
-        press = project_context.codex_check_press(
+        press = codex_checks.codex_check_press(
             self.config, str(self.path), child_paths=[str(path) for path in self.children]
         )
         self.assertNotIn("READONLYOUTPUTMARKER", json.dumps([press.tails, entries]))
@@ -1293,7 +1293,7 @@ class ASubagentsWorkIsReadFromItsOwnRollout(CodexChecksTestCase):
         entries, scan = self.read()
         self.assertEqual("failed", self.check("pytest -q")["result"])
         self.assertEqual(0, scan["unread_calls"])
-        press = project_context.codex_check_press(
+        press = codex_checks.codex_check_press(
             self.config, str(self.path), child_paths=[str(path) for path in self.children]
         )
         self.assertIn("1 failed", press.tails[f"{CHILD}/item_001"])
@@ -1312,7 +1312,7 @@ class ASubagentsWorkIsReadFromItsOwnRollout(CodexChecksTestCase):
         self.assertEqual("failed", self.check("ruff check .")["result"])
         self.assertEqual("subagent", self.check("ruff check .")["worker_kind"])
         self.assertEqual(0, scan["unread_calls"])
-        press = project_context.codex_check_press(
+        press = codex_checks.codex_check_press(
             self.config, str(self.path), child_paths=[str(path) for path in self.children]
         )
         self.assertIn("3 passed", press.tails[f"{CHILD}/item_001"])
@@ -1330,7 +1330,7 @@ class ASubagentsWorkIsReadFromItsOwnRollout(CodexChecksTestCase):
         child.command("pytest -q", "E   assert 1 == 2\n1 failed in 0.2s", exit_code=1)
         child_path = self.keep(child)
         self.rollout.save(self.path)
-        press = project_context.codex_check_press(
+        press = codex_checks.codex_check_press(
             self.config, str(self.path), child_paths=[str(child_path)]
         )
         self.assertTrue(any("1 failed" in tail for tail in press.tails.values()), press.tails)
@@ -1377,7 +1377,7 @@ class ACommandStillRunningAgesAPass(CodexChecksTestCase):
         self.rollout.command("pytest -q", "3 passed in 0.1s")
         call = self.rollout.function_call("exec_command", {"cmd": "cat build.log"})
         self.rollout.output(call, self.PRINTED + "Process running with session ID 7\n")
-        found = project_context.codex_calls(self.rollout.rows)
+        found = codex_checks.codex_calls(self.rollout.rows)
         self.assertEqual([], [call for call in found.calls if call[2].startswith("running:")])
         self.assertIs(False, self.only_check()["changed_after"])
         self.assertEqual(0, self.read()[1]["unread_calls"])
@@ -1513,7 +1513,7 @@ class ADuplicatedItemIdIsRefused(CodexChecksTestCase):
         )
         self.rollout.command("cat notes.txt", "PRIVATEVALUEMARKER\nnothing failed", item_id="dup")
         self.rollout.save(self.path)
-        press = project_context.codex_check_press(self.config, str(self.path))
+        press = codex_checks.codex_check_press(self.config, str(self.path))
         self.assertIn("dup", press.tails)
         self.assertIn("1 failed", press.tails["dup"])
         self.assertNotIn("PRIVATEVALUEMARKER", json.dumps([press.tails, self.read()]))
@@ -1531,7 +1531,7 @@ class ADuplicatedItemIdIsRefused(CodexChecksTestCase):
         scan = self.read()[1]
         self.assertEqual(1, scan["failed"])
         self.assertEqual(0, scan["unread_calls"])
-        press = project_context.codex_check_press(self.config, str(self.path))
+        press = codex_checks.codex_check_press(self.config, str(self.path))
         self.assertEqual([True], ["1 failed" in tail for tail in press.tails.values()])
         self.assertNotIn("dup", press.tails)
 
@@ -1596,7 +1596,7 @@ class ASubagentsCheckReachesThePageFromTheStore(CodexChecksTestCase):
             state = build_runtime_state(self.config, started=self.NOW)
             rows = codex.collect(self.config, state, child.ms / 1000 + 1, 24, True)
             paths = observer.codex_child_rollouts(self.config, state, str(self.path))
-            reports, scan = project_context.codex_tool_reports(
+            reports, scan = codex_checks.codex_tool_reports(
                 self.config, str(self.path), SHORT, child_paths=paths
             )
             self.assertEqual(
@@ -1632,7 +1632,7 @@ class ASubagentsCheckReachesThePageFromTheStore(CodexChecksTestCase):
                 child.save(path)
                 state = build_runtime_state(self.config, started=self.NOW)
                 conflict = nested == GRANDCHILD
-                entries, scan = project_context.codex_tool_reports(
+                entries, scan = codex_checks.codex_tool_reports(
                     self.config, str(self.path), SHORT, child_paths=[str(path)]
                 )
                 with mock.patch.object(codex, "_child_lineage", wraps=codex._child_lineage) as join:
@@ -1679,7 +1679,7 @@ class ASubagentsCheckReachesThePageFromTheStore(CodexChecksTestCase):
         state = build_runtime_state(self.config, started=self.NOW)
         found = observer.codex_child_rollouts(self.config, state, str(self.path))
         self.assertEqual([str(child)], found)
-        entries, scan = project_context.codex_tool_reports(
+        entries, scan = codex_checks.codex_tool_reports(
             self.config, str(self.path), SHORT, child_paths=found
         )
         self.assertEqual([], entries)
@@ -1786,7 +1786,7 @@ class ASubagentsCheckReachesThePageFromTheStore(CodexChecksTestCase):
         self.rollout.save(self.path)
         self.child(CHILD)
         state = build_runtime_state(self.config, started=self.NOW)
-        press = project_context.press_checks(self.config, state, "codex", SID)
+        press = press_checks.press_checks(self.config, state, "codex", SID)
         self.assertTrue(any("1 failed" in tail for tail in press.tails.values()), press.tails)
 
 
@@ -1812,7 +1812,7 @@ class TheCheckReadIsKeptWhileNothingItReadsMoves(CodexChecksTestCase):
         self.addCleanup(patcher.stop)
 
     def reports(self, **kwargs: Any) -> tuple[list[dict[str, Any]], dict[str, Any]]:
-        return project_context.codex_tool_reports(
+        return codex_checks.codex_tool_reports(
             self.config,
             str(self.path),
             SHORT,
@@ -1838,7 +1838,7 @@ class TheCheckReadIsKeptWhileNothingItReadsMoves(CodexChecksTestCase):
         self.assertEqual(0, again)
 
     def test_the_kept_read_is_the_read(self) -> None:
-        fresh = project_context.codex_tool_reports(
+        fresh = codex_checks.codex_tool_reports(
             self.config,
             str(self.path),
             SHORT,
@@ -1889,7 +1889,7 @@ class TheCheckReadIsKeptWhileNothingItReadsMoves(CodexChecksTestCase):
 
     def test_a_read_older_than_the_window_is_made_again(self) -> None:
         self.reports()
-        self.clock[0] += project_context.CODEX_CHECK_CACHE_SEC + 1
+        self.clock[0] += codex_checks.CODEX_CHECK_CACHE_SEC + 1
         self.assertEqual(2, self.counted(self.reports))
 
     def test_a_different_bound_is_a_different_read(self) -> None:
@@ -1897,24 +1897,22 @@ class TheCheckReadIsKeptWhileNothingItReadsMoves(CodexChecksTestCase):
         self.assertEqual(2, self.counted(lambda: self.reports(listed_cap=1)))
 
     def test_the_cache_is_bounded(self) -> None:
-        for index in range(project_context.CODEX_CHECK_CACHE_ENTRIES + 10):
-            project_context.codex_tool_reports(
+        for index in range(codex_checks.CODEX_CHECK_CACHE_ENTRIES + 10):
+            codex_checks.codex_tool_reports(
                 self.config,
                 str(self.path),
                 SHORT,
                 goal_texts=(f"goal {index}",),
                 cache=self.state.codex_check_cache,
             )
-        self.assertEqual(
-            project_context.CODEX_CHECK_CACHE_ENTRIES, len(self.state.codex_check_cache)
-        )
+        self.assertEqual(codex_checks.CODEX_CHECK_CACHE_ENTRIES, len(self.state.codex_check_cache))
 
     def test_an_expired_read_is_swept_by_the_next_put_and_not_held(self) -> None:
         cache = self.state.codex_check_cache
         self.reports()
         self.assertEqual(1, len(cache))
-        self.clock[0] += project_context.CODEX_CHECK_CACHE_SEC + 1
-        project_context.codex_tool_reports(
+        self.clock[0] += codex_checks.CODEX_CHECK_CACHE_SEC + 1
+        codex_checks.codex_tool_reports(
             self.config, str(self.path), SHORT, goal_texts=("another",), cache=cache
         )
         # The expired read of the first goal went, and the new one is the only entry.
@@ -1939,18 +1937,18 @@ class TheCheckReadIsKeptWhileNothingItReadsMoves(CodexChecksTestCase):
         for thread in threads:
             thread.join()
         self.assertEqual([], errors)
-        self.assertLessEqual(len(cache), project_context.CODEX_CHECK_CACHE_ENTRIES)
+        self.assertLessEqual(len(cache), codex_checks.CODEX_CHECK_CACHE_ENTRIES)
 
     def test_no_cache_reads_every_time(self) -> None:
         def bare() -> Any:
-            return project_context.codex_tool_reports(self.config, str(self.path), SHORT)
+            return codex_checks.codex_tool_reports(self.config, str(self.path), SHORT)
 
         self.assertEqual(1, self.counted(bare))
         self.assertEqual(1, self.counted(bare))
 
     def test_the_press_is_kept_the_same_way(self) -> None:
         def press() -> Any:
-            return project_context.codex_check_press(
+            return codex_checks.codex_check_press(
                 self.config,
                 str(self.path),
                 child_paths=[str(self.child_path)],
@@ -2163,7 +2161,7 @@ class ACiReadUsesTheStructuredExitCode(CodexChecksTestCase):
     def test_no_compass_words_are_added_to_the_tail(self) -> None:
         self.rollout.command("gh pr checks 7", self.ROWS, exit_code=1)
         self.rollout.save(self.path)
-        press = project_context.codex_check_press(
+        press = codex_checks.codex_check_press(
             self.config, str(self.path), goal_texts=self.goal_texts
         )
         self.assertTrue(press.tails)
@@ -2176,8 +2174,8 @@ class ATimeIsReadOnlyWhenFinite(CodexChecksTestCase):
     def test_a_time_that_is_not_a_finite_millisecond_count_is_not_read(self) -> None:
         for value in (float("inf"), float("nan"), 1e300, 2**53, 0, -5):
             with self.subTest(value=value):
-                self.assertIsNone(project_context._codex_ms(value))
-        self.assertEqual(1.5, project_context._codex_ms(1500))
+                self.assertIsNone(codex_checks._codex_ms(value))
+        self.assertEqual(1.5, codex_checks._codex_ms(1500))
 
     def test_the_record_timestamp_stands_in(self) -> None:
         for value in (float("inf"), float("nan"), 1e300):
@@ -2208,7 +2206,7 @@ class ThePressCarriesCodexTails(CodexChecksTestCase):
         self.rollout.save(self.path)
         state = build_runtime_state(self.config, started=START.timestamp())
         with mock.patch.object(observer, "resolve_transcript", return_value=str(self.path)):
-            press = project_context.press_checks(self.config, state, "codex", SHORT)
+            press = press_checks.press_checks(self.config, state, "codex", SHORT)
         self.assertIn(call, press.tails)
         self.assertIn("1 failed", press.tails[call])
 
@@ -2217,7 +2215,7 @@ class ThePressCarriesCodexTails(CodexChecksTestCase):
             "python scripts/seed.py && pytest -q", "seeded\n1 failed in 0.2s", exit_code=1
         )
         self.rollout.save(self.path)
-        press = project_context.codex_check_press(self.config, str(self.path))
+        press = codex_checks.codex_check_press(self.config, str(self.path))
         self.assertIn(call, press.tier3_calls)
         self.assertNotIn(
             call, reading_route.tails_for("claude", "codex", press.tails, press.tier3_calls)
@@ -2347,7 +2345,7 @@ class CodexRunningCommandTimeTest(CodexChecksTestCase):
         for i in range(2000):
             self.rollout.command(f"ls dir{i}", "x")
         began = time.thread_time()
-        found = project_context.codex_calls(self.rollout.rows)
+        found = codex_checks.codex_calls(self.rollout.rows)
         self.assertLess(time.thread_time() - began, 1.0)
         self.assertEqual([], [call for call in found.calls if call[2].startswith("running:")])
 

@@ -28,6 +28,7 @@ from compass_runtime import (
     departures,
     drift_evidence,
     project_context,
+    semantic_graph,
     unasked,
 )
 from compass_runtime import annotations as annotation_store
@@ -2309,7 +2310,7 @@ class ProvenanceReachesTheDurableRecordTest(unittest.TestCase):
                 "source": "observer",
             },
         ]
-        facts = project_context._semantic_observer_facts(rows)
+        facts = semantic_graph._semantic_observer_facts(rows)
         claims = [f["actor_claim"] for f in facts]
         self.assertEqual(3, len(claims))
         self.assertNotIn("model", claims[0], "a transcript line recorded as model-derived")

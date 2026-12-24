@@ -7,7 +7,14 @@ from dataclasses import FrozenInstanceError, replace
 from typing import Any, cast
 from unittest import mock
 
-from compass_runtime import ci_read, git_status, project_scripts, reader_checks, reading_source
+from compass_runtime import (
+    ci_read,
+    claude_checks,
+    git_status,
+    project_scripts,
+    reader_checks,
+    reading_source,
+)
 from compass_runtime import project_context as context
 from compass_runtime import reading_source_collect as collector
 from compass_runtime import reading_source_inventory as inventory
@@ -73,7 +80,7 @@ class FrozenCiBindingTest(sources.CompleteReadingSourceFixture):
 
     def test_native_parent_link_push_and_child_poll_match_exact_canonical_oracle(self) -> None:
         with mock.patch.object(ci_read, "folder_remote", return_value=REMOTE):
-            scan = context._live_check_scan(self.config, str(self.path))
+            scan = claude_checks._live_check_scan(self.config, str(self.path))
             expected = reading_source.from_complete_scan(self.config, scan, "claude", SHORT)
         project = reading_source.from_complete_scan
 
@@ -196,7 +203,7 @@ class FrozenCiBindingTest(sources.CompleteReadingSourceFixture):
             mock.patch.object(ci_read, "SCAN_BYTES", 128),
             mock.patch.object(ci_read, "folder_remote", return_value=REMOTE),
         ):
-            scan = context._live_check_scan(self.config, str(self.path))
+            scan = claude_checks._live_check_scan(self.config, str(self.path))
             expected = reading_source.from_complete_scan(self.config, scan, "claude", SHORT)
             with mock.patch.object(ci_read, "scan_records", side_effect=AssertionError("reread")):
                 result = self.collect()

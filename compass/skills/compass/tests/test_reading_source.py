@@ -16,19 +16,23 @@ from unittest import mock
 from compass_runtime import annotations as annotation_store
 from compass_runtime import (
     ci_read,
+    claude_checks,
+    codex_checks,
     drift_view,
     focused_context,
     levels,
+    message_events,
     observer,
+    press_checks,
     reading,
     reading_evidence,
     reading_route,
     reading_source,
+    semantic_graph,
     terminal_reading,
     tool_entries,
     tool_tally,
 )
-from compass_runtime import project_context as context
 from compass_runtime.config import build_runtime_config
 from compass_runtime.state import build_runtime_state
 
@@ -75,7 +79,7 @@ class CompleteReadingSourceFixture(unittest.TestCase):
             row["isSidechain"] = True
         self.child_path = self.path.with_suffix("") / "subagents" / "agent-ab12.jsonl"
         child.save(self.child_path)
-        self.scan = context._live_check_scan(self.config, str(self.path))
+        self.scan = claude_checks._live_check_scan(self.config, str(self.path))
 
     def adapter(self) -> Any:
         self.assertIsNotNone(
@@ -86,16 +90,18 @@ class CompleteReadingSourceFixture(unittest.TestCase):
         return reading_source
 
     def expected(self) -> tuple[tuple[dict[str, Any], ...], tool_entries.PressChecks]:
-        with context.shared_tallies():
-            events, _ = context.claude_tool_reports(
+        with claude_checks.shared_tallies():
+            events, _ = claude_checks.claude_tool_reports(
                 self.config, str(self.path), SHORT, goal_texts=self.goal_texts
             )
-            press = context.claude_check_press(
+            press = press_checks.claude_check_press(
                 self.config, str(self.path), goal_texts=self.goal_texts
             )
-        messages = context.instruction_events(self.config, str(self.path), "claude", SHORT)
-        messages += context.agent_message_events(self.config, str(self.path), "claude", SHORT)
-        facts = context._semantic_model([*messages, *events], [])["facts"]
+        messages = message_events.instruction_events(self.config, str(self.path), "claude", SHORT)
+        messages += message_events.agent_message_events(
+            self.config, str(self.path), "claude", SHORT
+        )
+        facts = semantic_graph._semantic_model([*messages, *events], [])["facts"]
         return tuple(facts), press
 
     @staticmethod
@@ -169,7 +175,7 @@ class CompleteReadingSourceTest(CompleteReadingSourceFixture):
         parent.bash("pytest tests/test_parent.py", "1 passed")
         parent.save(path)
         result = reading_source.from_complete_scan(
-            self.config, context._live_check_scan(self.config, str(path)), "claude", "parent"
+            self.config, claude_checks._live_check_scan(self.config, str(path)), "claude", "parent"
         )
         check = next(fact for fact in result.facts if fact.get("result") == "passed")
         self.saved_run(result, check, path, "Pass the parent tests")
@@ -291,7 +297,7 @@ class CompleteReadingSourceTest(CompleteReadingSourceFixture):
 
     def project(self, parent: Transcript) -> reading_source.CanonicalEvidence:
         parent.save(self.path)
-        self.scan = context._live_check_scan(
+        self.scan = claude_checks._live_check_scan(
             self.config, str(self.path), goal_texts=self.goal_texts
         )
         return self.assert_parity()
@@ -476,7 +482,7 @@ class CompleteReadingSourceTest(CompleteReadingSourceFixture):
                 )
             path = self.root / f"{SID}.jsonl"
             parent.save(path)
-            tally: tool_tally._ToolReportTally | None = context._claude_tally(
+            tally: tool_tally._ToolReportTally | None = claude_checks._claude_tally(
                 self.config, str(path)
             )
         else:
@@ -520,12 +526,12 @@ class CompleteReadingSourceTest(CompleteReadingSourceFixture):
             cp = self.root / f"rollout-{cx.CHILD}.jsonl"
             root.save(path)
             child.save(cp)
-            tally = context._codex_tally(self.config, str(path), child_paths=[str(cp)])
+            tally = codex_checks._codex_tally(self.config, str(path), child_paths=[str(cp)])
         assert tally
-        facts = context._semantic_model(tally.entries("sample"), [])["facts"]
+        facts = semantic_graph._semantic_model(tally.entries("sample"), [])["facts"]
         self.assertEqual(1, sum(f.get("subject") == "helper" for f in facts))
         lines = ("Review src/a.py", task)
-        matches = context.helper_matches(tally, "sample", lines, facts)
+        matches = claude_checks.helper_matches(tally, "sample", lines, facts)
         ledger = reading.build_ledger(
             facts, tally.edges.harness, "sample", tool_output={}, helper_lines=matches
         )
@@ -595,7 +601,7 @@ class CompleteReadingSourceTest(CompleteReadingSourceFixture):
                         )
                         path = self.root / f"{SID}.jsonl"
                         parent.save(path)
-                        tally = context._claude_tally(self.config, str(path))
+                        tally = claude_checks._claude_tally(self.config, str(path))
                     else:
                         root = cx.Rollout(self.root)
                         call = root.function_call(
@@ -613,14 +619,14 @@ class CompleteReadingSourceTest(CompleteReadingSourceFixture):
                         )
                         child_path = self.root / f"rollout-{cx.CHILD}.jsonl"
                         child.save(child_path)
-                        tally = context._codex_tally(
+                        tally = codex_checks._codex_tally(
                             self.config, str(path), child_paths=[str(child_path)]
                         )
                     assert tally is not None
                     events = tally.entries("sample")
-                    facts = context._semantic_model(events, [])["facts"]
+                    facts = semantic_graph._semantic_model(events, [])["facts"]
                     helper = next(f for f in facts if f.get("subject") == "helper")
-                    matches = context.helper_matches(tally, "sample", lines, facts)
+                    matches = claude_checks.helper_matches(tally, "sample", lines, facts)
                     ledger = reading.build_ledger(
                         facts, harness, "sample", tool_output={}, helper_lines=matches
                     )
@@ -691,9 +697,11 @@ class CompleteReadingSourceTest(CompleteReadingSourceFixture):
                         self.assertNotIn(task, saved)
                         self.assertNotIn("PRIVATE", saved)
                         tally.helpers.append(tally.helpers[0])
-                        self.assertFalse(context.helper_matches(tally, "sample", lines, facts))
+                        self.assertFalse(
+                            claude_checks.helper_matches(tally, "sample", lines, facts)
+                        )
                     outputs = json.dumps([events, facts, prompt, answer, view, http, terminal])
-                    if activity := context._activity(task):
+                    if activity := claude_checks._activity(task):
                         self.assertNotIn(json.dumps(activity), outputs)
                     for private in (task, "PRIVATE"):
                         self.assertNotIn(private, outputs)
@@ -728,7 +736,9 @@ class CompleteReadingSourceTest(CompleteReadingSourceFixture):
                 )
 
             with (
-                mock.patch.object(context, "local_helpers", wraps=context.local_helpers) as join,
+                mock.patch.object(
+                    press_checks, "local_helpers", wraps=press_checks.local_helpers
+                ) as join,
                 mock.patch.object(drift_view, "derive", wraps=drift_view.derive) as derive,
             ):
                 http = replay()

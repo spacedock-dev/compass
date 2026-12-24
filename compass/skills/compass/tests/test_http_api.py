@@ -40,6 +40,7 @@ from compass_runtime import (
     live_monitor,
     notifications,
     outline_streams,
+    press_checks,
     reading_policy,
     semantic_history,
     session_outline,
@@ -6183,7 +6184,7 @@ class ReadingRouteTest(unittest.TestCase):
             ),
             mock.patch.object(runtime_reading_route, "destination", lambda *_a, **_k: destination),
             mock.patch.object(
-                runtime_project_context,
+                press_checks,
                 "press_checks",
                 lambda *_a, **_k: tool_entries.PressChecks(dict(tails or {}), frozenset()),
             ),
@@ -8106,7 +8107,7 @@ class ReadingRouteTest(unittest.TestCase):
             self._serving(self._app(config, state, "claude")) as port,
             # After `_counting_model`, so this press reads a changed pass.
             mock.patch.object(
-                runtime_project_context,
+                press_checks,
                 "press_checks",
                 lambda *_a, **_k: tool_entries.PressChecks({}, changed),
             ),
@@ -8137,7 +8138,7 @@ class ReadingRouteTest(unittest.TestCase):
             self._counting_model(("codex",), harness="claude", destination="OpenAI"),
             self._serving(self._app(config, state, "claude")) as port,
             mock.patch.object(
-                runtime_project_context,
+                press_checks,
                 "press_checks",
                 lambda *_a, **_k: tool_entries.PressChecks(
                     {},

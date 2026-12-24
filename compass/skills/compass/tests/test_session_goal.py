@@ -21,7 +21,7 @@ from typing import Any, ClassVar
 from unittest import mock
 
 from compass_runtime import annotations as annotation_store
-from compass_runtime import claude_data, history, project_context, reading
+from compass_runtime import claude_data, frozen_facts, history, reading
 from compass_runtime import sessions as runtime_sessions
 from compass_runtime.redaction import rows
 
@@ -824,7 +824,7 @@ class TheSourceIsInTheClosedVocabularyTest(unittest.TestCase):
                 "revision_read_at": 99.0,
             }
         }
-        self.assertEqual(10.0, project_context._assessment_window_start(session))
+        self.assertEqual(10.0, frozen_facts._assessment_window_start(session))
 
 
 class TheGoalIsAdoptableTest(unittest.TestCase):

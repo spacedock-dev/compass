@@ -15,7 +15,7 @@ from dataclasses import replace
 from typing import Any
 from unittest import mock
 
-from compass_runtime import project_context, reading, record_text, semantic_history
+from compass_runtime import message_events, project_timeline, reading, record_text, semantic_history
 
 from . import test_claude_checks as checks
 from .test_agent_words import BUDGET, _agent, _person
@@ -161,8 +161,8 @@ class ThePressKeepsTheClosings(PressReachTestCase):
                 self.say(f"t{turn} step {step}.")
             self.say(f"t{turn} done.")
 
-    def pressed(self) -> project_context.PressMessages:
-        pressed = project_context.press_message_events(
+    def pressed(self) -> message_events.PressMessages:
+        pressed = message_events.press_message_events(
             self.config, str(self.path), "claude", checks.SHORT, self.window_at()
         )
         assert pressed is not None
@@ -192,9 +192,9 @@ class ThePressKeepsTheClosings(PressReachTestCase):
         self.assertTrue(pressed.reach.reached)
         self.assertIsNotNone(pressed.reach.lost)
         # The newest messages, and for each kept anchor its own and the reader's message after it.
-        bound = project_context.MAX_PROJECT_EVENTS + 1 + 2 * project_context.PRESS_ANCHORS
+        bound = message_events.MAX_PROJECT_EVENTS + 1 + 2 * message_events.PRESS_ANCHORS
         self.assertLessEqual(len(pressed.events), bound)
-        self.assertEqual(project_context.PRESS_ANCHORS, len(pressed.anchors))
+        self.assertEqual(message_events.PRESS_ANCHORS, len(pressed.anchors))
 
     def test_a_window_that_fits_loses_nothing_and_keeps_no_anchor_apart(self) -> None:
         self.long_turns(3, 4)
@@ -203,11 +203,11 @@ class ThePressKeepsTheClosings(PressReachTestCase):
         self.assertEqual(frozenset(), pressed.anchors)
 
     def test_a_single_turn_has_nothing_to_anchor_and_the_cap_behaves_as_it_did(self) -> None:
-        for index in range(project_context.MAX_PROJECT_EVENTS + 20):
+        for index in range(message_events.MAX_PROJECT_EVENTS + 20):
             self.say(f"Step {index}.")
         pressed = self.pressed()
         self.assertEqual(frozenset(), pressed.anchors)
-        self.assertLessEqual(len(pressed.events), project_context.MAX_PROJECT_EVENTS + 1)
+        self.assertLessEqual(len(pressed.events), message_events.MAX_PROJECT_EVENTS + 1)
 
     def test_the_newest_turns_closing_reply_survives_when_reader_messages_crowd_the_cap(
         self,
@@ -228,7 +228,7 @@ class ThePressKeepsTheClosings(PressReachTestCase):
         with (
             mock.patch.object(semantic_history, "read", return_value=[]),
             mock.patch.object(
-                project_context, "_incremental_history_events", return_value=([], None)
+                project_timeline, "_incremental_history_events", return_value=([], None)
             ),
         ):
             context = self.collect(reach=self.window_at())
@@ -241,7 +241,7 @@ class ThePressKeepsTheClosings(PressReachTestCase):
             for index in closings
             if ledger[index]["summary"].startswith(tuple(f"t{turn} done" for turn in range(12)))
         ]
-        self.assertEqual(project_context.PRESS_ANCHORS, len(older))
+        self.assertEqual(message_events.PRESS_ANCHORS, len(older))
 
     def test_a_byte_stop_after_the_cap_names_where_the_whole_record_begins(self) -> None:
         for index in range(200):
@@ -258,7 +258,7 @@ class ThePressKeepsTheClosings(PressReachTestCase):
     ) -> None:
         for index in range(100):
             self.say(f"Step {index}.")
-        self.say("x" * (project_context.PRESS_TEXT_MAX_CHARS + 1))
+        self.say("x" * (message_events.PRESS_TEXT_MAX_CHARS + 1))
         big = self.session.rows[-1]["timestamp"]
         for index in range(100, 150):
             self.say(f"Step {index}.")
@@ -271,10 +271,10 @@ class ThePressKeepsTheClosings(PressReachTestCase):
     def test_a_long_window_does_not_build_an_event_for_every_message_it_will_not_keep(self) -> None:
         for index in range(400):
             self.say(f"Step {index}.")
-        built = mock.Mock(wraps=project_context._agent_message_event)
-        with mock.patch.object(project_context, "_agent_message_event", built):
+        built = mock.Mock(wraps=message_events._agent_message_event)
+        with mock.patch.object(message_events, "_agent_message_event", built):
             self.pressed()
-        self.assertLess(built.call_count, project_context.MAX_PROJECT_EVENTS + 20)
+        self.assertLess(built.call_count, message_events.MAX_PROJECT_EVENTS + 20)
 
     def test_nothing_published_carries_a_marker_for_the_closing(self) -> None:
         self.long_turns(30, 7)

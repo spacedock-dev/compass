@@ -27,11 +27,12 @@ from typing import Any
 from compass_runtime import (
     aggregate,
     correction,
+    message_events,
     observer,
-    project_context,
     reading,
     reading_evidence,
     record_text,
+    transcript_words,
 )
 
 from . import test_direction_adoption as adoption
@@ -158,9 +159,7 @@ class _Case(unittest.TestCase):
 
     def events(self) -> list[dict[str, Any]]:
         self.session.save(self.board.path)
-        return project_context.instruction_events(
-            self.config, str(self.board.path), "claude", SHORT
-        )
+        return message_events.instruction_events(self.config, str(self.board.path), "claude", SHORT)
 
     def person_facts(self) -> list[dict[str, Any]]:
         return [f for f in self.board.facts() if f.get("type") == "user_message"]
@@ -254,10 +253,10 @@ class AMessageAbsorbedMidTurnIsALaterDirectionTest(_Case):
         self.session.save(self.board.path)
         row = next(r for r in self.session.rows if r["type"] == "attachment")
         self.assertEqual(
-            MID_TURN, project_context.whole_message_words(self.config, row, "claude", 4096)
+            MID_TURN, message_events.whole_message_words(self.config, row, "claude", 4096)
         )
         self.assertEqual(
-            MID_TURN, project_context._direction_words(self.config, row, "claude").text
+            MID_TURN, transcript_words._direction_words(self.config, row, "claude").text
         )
 
     def test_a_credential_in_the_message_is_masked_as_in_any_other(self) -> None:
@@ -396,7 +395,7 @@ class AnAnswerToTheAgentsQuestionIsTheReadersDirectionTest(_Case):
         row = next(r for r in self.session.rows if "answers" in (r.get("toolUseResult") or {}))
         self.assertEqual(
             f"Provenance: {CHOSEN}",
-            project_context.whole_message_words(self.config, row, "claude", 4096),
+            message_events.whole_message_words(self.config, row, "claude", 4096),
         )
 
     def test_an_answer_is_not_promoted_to_the_projects_intent_by_itself(self) -> None:
@@ -416,12 +415,12 @@ class AnAnswerToTheAgentsQuestionIsTheReadersDirectionTest(_Case):
         self.assertEqual("question tool result holding the reader's answers", fact["actor_claim"])
 
     def test_a_giant_answer_is_an_unread_region_as_a_giant_message_is(self) -> None:
-        self.answer({QUESTION: "x" * (project_context.PRESS_TEXT_MAX_CHARS + 1)})
+        self.answer({QUESTION: "x" * (message_events.PRESS_TEXT_MAX_CHARS + 1)})
         self.session.save(self.board.path)
         row = next(r for r in self.session.rows if "answers" in (r.get("toolUseResult") or {}))
         self.assertGreater(
-            project_context._message_text_chars(row),
-            project_context.PRESS_TEXT_MAX_CHARS,
+            message_events._message_text_chars(row),
+            message_events.PRESS_TEXT_MAX_CHARS,
         )
 
     def test_a_note_counts_toward_the_guard_with_the_answer(self) -> None:
@@ -429,7 +428,7 @@ class AnAnswerToTheAgentsQuestionIsTheReadersDirectionTest(_Case):
         row = next(r for r in self.session.rows if "answers" in (r.get("toolUseResult") or {}))
         self.assertEqual(
             len(ANSWER) + 50,
-            project_context._message_text_chars(row),
+            message_events._message_text_chars(row),
         )
 
     def test_the_tool_results_of_every_other_tool_are_still_not_directions(self) -> None:
@@ -633,7 +632,7 @@ class TheStoryReadsWhatTheCollectorPublishesTest(_Case):
         call = self.session.asked(questions)
         self.session.answered(call, questions, {QUESTION: RECOMMENDED})
         facts = {
-            f["evidence"]["source"]: project_context.for_page(f)
+            f["evidence"]["source"]: message_events.for_page(f)
             for f in self.person_facts()
             if f["summary"] != FIRST
         }

@@ -7,7 +7,7 @@ check has returned.
 Items 2 to 6 of
 [DEC-26](docs/design-reading-a-session.md#dec-26-four-drift-levels-and-a-live-estimate-after-every-turn).
 `levels.live_level` is the estimate; this module feeds it. It replays the session's calls through
-the same tally `project_context.claude_tool_reports` publishes from, one call at a time, and asks
+the same tally `claude_checks.claude_tool_reports` publishes from, one call at a time, and asks
 for the level after each of the last `LIVE_REPLAY_STEPS` calls that can move it, so the level now
 is the one the published record gives and "Rose from <level> at #<n>" comes from the same record.
 The replay is held in this process's memory, keyed by the parent and delegated transcript
@@ -18,7 +18,7 @@ never on a Sessions row, in history, or in the reading route's own context, whic
 unasked lane reads (items 3 and 5). Whether the reader has the switch on is never sent to the server
 (item 4), so this runs for the focused session whenever it has a saved intent.
 
-It reads the same private check scan, result pairing and call order as `project_context`'s
+It reads the same private check scan, result pairing and call order as `claude_checks`'
 published tally. That file is in DRC-4666's qualification digest, so edits here require a fresh
 qualified run before an unqualified frozen-case result is used as evidence.
 """
@@ -34,8 +34,16 @@ from typing import TYPE_CHECKING, Any
 
 from compass_runtime import declared_sessions
 
-from . import check_results, correction, levels, tool_entries, tool_tally
-from . import project_context as pc
+from . import (
+    check_results,
+    claude_checks,
+    correction,
+    frozen_facts,
+    levels,
+    semantic_facts,
+    tool_entries,
+    tool_tally,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping, Sequence
@@ -127,12 +135,12 @@ def _published(
 
 
 def _fact(row: Mapping[str, Any]) -> dict[str, Any]:
-    return pc._semantic_fact_from_event(dict(row), str(row["kind"]), "tool_report", "")  # noqa: SLF001
+    return semantic_facts._semantic_fact_from_event(dict(row), str(row["kind"]), "tool_report", "")  # noqa: SLF001
 
 
 def _live_signature(config: RuntimeConfig, transcript_path: str) -> tuple[Any, ...] | None:
     """Metadata identity for every input the shared live check scan may admit."""
-    paths = [transcript_path, *pc._subagent_transcripts(transcript_path)]  # noqa: SLF001
+    paths = [transcript_path, *claude_checks._subagent_transcripts(transcript_path)]  # noqa: SLF001
     found: list[tuple[Any, ...]] = []
     try:
         for path in paths:
@@ -177,7 +185,7 @@ def for_session(
         level = levels.live_level(levels.Evidence((), {}, 0), intent)
         return {**answer, "level": level.level, "reasons": list(level.reasons)}
     unsettled = correction.unsettled_directions(row, facts, floor=floor)
-    goal_texts = pc.goal_texts_of(row)
+    goal_texts = frozen_facts.goal_texts_of(row)
     key = (
         transcript_path,
         harness,
@@ -541,14 +549,16 @@ def _prefix_replay(  # noqa: PLR0913, PLR0917
 
 
 def _new_tally(
-    scan: pc._CheckScan, results: dict[str, Any], *, force_incomplete: bool
+    scan: claude_checks._CheckScan, results: dict[str, Any], *, force_incomplete: bool
 ) -> tool_tally._ToolReportTally:
     tally = tool_tally._ToolReportTally(  # noqa: SLF001
         results, scan.session_dir, scan.declared, scan.ci_binding
     )
-    tally.completed_launch_calls = pc._stream_completed_background_calls(scan.parent, scan.children)  # noqa: SLF001
+    tally.completed_launch_calls = claude_checks._stream_completed_background_calls(  # noqa: SLF001
+        scan.parent, scan.children
+    )
     tally.reads_from = scan.horizon
-    tally.scan["last_user_at"] = pc._last_person_at(scan.parent)  # noqa: SLF001
+    tally.scan["last_user_at"] = claude_checks._last_person_at(scan.parent)  # noqa: SLF001
     tally.named_unread = scan.named_unread
     tally.parent_failed = scan.parent_failed or force_incomplete
     tally.orphan_unread = scan.orphan_unread
@@ -561,7 +571,7 @@ def _new_tally(
 
 
 def _replay_seed(
-    scan: pc._CheckScan,
+    scan: claude_checks._CheckScan,
     results: dict[str, Any],
     previous: _Replayed | None,
     marks: list[bytes],
@@ -590,21 +600,25 @@ def _replay(  # noqa: PLR0913
     remotes: git_status.StampCache | None = None,
 ) -> _Replayed:
     """The level now and where it rose, over the last `LIVE_REPLAY_STEPS` moving calls."""
-    scan = pc._live_check_scan(  # noqa: SLF001
+    scan = claude_checks._live_check_scan(  # noqa: SLF001
         config, transcript_path, goal_texts=goal_texts, remotes=remotes
     )
     cwd = scan.session_dir
-    results = pc._merged_check_results(scan.parent, scan.children)  # noqa: SLF001
+    results = claude_checks._merged_check_results(scan.parent, scan.children)  # noqa: SLF001
     context = (
         cwd,
         scan.unread,
         scan.horizon,
         scan.named_unread,
         scan.parent_failed or force_incomplete,
-        tuple(sorted(pc._stream_completed_background_calls(scan.parent, scan.children).items())),  # noqa: SLF001
+        tuple(
+            sorted(
+                claude_checks._stream_completed_background_calls(scan.parent, scan.children).items()  # noqa: SLF001
+            )
+        ),
         scan.orphan_unread,
         len(scan.children),
-        pc._last_person_at(scan.parent),  # noqa: SLF001 - invalidate a turn without new tools
+        claude_checks._last_person_at(scan.parent),  # noqa: SLF001 - invalidate a turn without new tools
         # A replayed call keeps the class it was given, so a change in which scripts are
         # declared checks starts the replay over.
         None
@@ -616,10 +630,10 @@ def _replay(  # noqa: PLR0913
             tuple(sorted(scan.declared.listed)),
         ),
     )
-    compass_calls = pc._compass_launcher_calls(scan)  # noqa: SLF001
+    compass_calls = claude_checks._compass_launcher_calls(scan)  # noqa: SLF001
     calls = [
         call
-        for call in pc._merged_check_calls(scan.parent, scan.children)  # noqa: SLF001
+        for call in claude_checks._merged_check_calls(scan.parent, scan.children)  # noqa: SLF001
         if call[3] in _MOVING_TOOLS and (call[5] or call[2] not in compass_calls)
     ]
     # Check rows keep parent-first result pairing; launches use the call's

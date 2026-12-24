@@ -26,7 +26,7 @@ from typing import Any, cast
 sys.path.insert(0, str(Path(__file__).resolve().parents[4] / "scripts"))
 
 import premarked_cases
-from compass_runtime import ci_read, project_context, reading
+from compass_runtime import ci_read, reading, semantic_facts
 
 from . import test_reading as base
 from .test_ci_read import GREEN, record_with
@@ -47,7 +47,7 @@ def committed_marks() -> dict[str, str]:
 
 def facts_of(entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return [
-        project_context._semantic_fact_from_event(dict(row), str(row["kind"]), "tool_report", "")
+        semantic_facts._semantic_fact_from_event(dict(row), str(row["kind"]), "tool_report", "")
         for row in entries
     ]
 

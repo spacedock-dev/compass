@@ -1187,7 +1187,7 @@ def analyze_transcript(  # noqa: PLR0915 - one pass over the tail feeds every re
         # reads this rather than the mtime: Claude Code appends `system`
         # records such as `away_summary` minutes after a turn stops, and read
         # as mtime one retired every observed stop (DRC-4770). The same
-        # definition as `project_context.claude_activity_between`, which a
+        # definition as `frozen_facts.claude_activity_between`, which a
         # test holds it to.
         "last_conversation_ts": 0,
         # The newest turn stop Claude Code recorded itself (`is_turn_stop_record`)

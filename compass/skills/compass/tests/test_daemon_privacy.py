@@ -42,7 +42,7 @@ with (
     mock.patch.object(cli,"build_server"),
     mock.patch.object(lifecycle,"start_refusal",return_value=None),
     mock.patch.object(lifecycle,"serve",side_effect=lambda *a, **kw: kw["before_ready"]()),
-    mock.patch.object(cli.project_context,"sweep_codex_cuts"),
+    mock.patch.object(cli.frozen_facts,"sweep_codex_cuts"),
     mock.patch.object(cli.observer,"sweep_claude_scratch"),
     mock.patch.object(cli.observer,"sweep_reading_workdirs"),
 ):

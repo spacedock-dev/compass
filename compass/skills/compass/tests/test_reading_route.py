@@ -26,8 +26,8 @@ from compass_runtime import (
     aggregate,
     ci_read,
     claude_settings,
+    message_events,
     observer,
-    project_context,
     reading,
     reading_route,
     sessions,
@@ -1231,7 +1231,7 @@ class TheDisclosureIsAShortListThatKeepsEveryFact(unittest.TestCase):
             set(reading.WORK_EVIDENCE_BY_HARNESS), set(reading_route.OUTCOME_HARNESSES)
         )
         self.assertEqual(
-            project_context.AGENT_MESSAGE_HARNESSES, reading_route.AGENT_MESSAGE_HARNESSES
+            message_events.AGENT_MESSAGE_HARNESSES, reading_route.AGENT_MESSAGE_HARNESSES
         )
         claude = _named("claude", {"claude"})
         self.assertNotIn("outcome lines", claude["tool_output"])

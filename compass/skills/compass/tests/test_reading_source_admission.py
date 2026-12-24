@@ -8,12 +8,11 @@ from typing import Any
 from unittest import mock
 
 from compass_runtime import (
+    claude_checks,
     claude_data,
+    message_events,
     reading_source,
     transcripts,
-)
-from compass_runtime import (
-    project_context as context,
 )
 from compass_runtime import reading_source_collect as collector
 from compass_runtime import reading_source_inventory as inventory
@@ -58,8 +57,11 @@ class EarlyMessageAdmissionTest(sources.CompleteReadingSourceFixture):
                 self.parent._entry(
                     role,
                     [
-                        {"type": "text", "text": "界" * (context.PRESS_TEXT_MAX_CHARS // 2)},
-                        {"type": "text", "text": "字" * (context.PRESS_TEXT_MAX_CHARS // 2 + 1)},
+                        {"type": "text", "text": "界" * (message_events.PRESS_TEXT_MAX_CHARS // 2)},
+                        {
+                            "type": "text",
+                            "text": "字" * (message_events.PRESS_TEXT_MAX_CHARS // 2 + 1),
+                        },
                     ],
                 )
                 with (
@@ -81,21 +83,23 @@ class EarlyMessageAdmissionTest(sources.CompleteReadingSourceFixture):
                 self.assert_refused(result)
 
     def test_boundary_raw_character_admission_preserves_exact_canonical_ids(self) -> None:
-        self.parent.prompt("Review " + "界" * (context.PRESS_TEXT_MAX_CHARS - len("Review ")))
+        self.parent.prompt(
+            "Review " + "界" * (message_events.PRESS_TEXT_MAX_CHARS - len("Review "))
+        )
         self.parent._entry("assistant", [{"type": "text", "text": 'I checked "quoted" text.'}])
         self.parent.save(self.path)
-        scan = context._live_check_scan(self.config, str(self.path))
+        scan = claude_checks._live_check_scan(self.config, str(self.path))
         expected = reading_source.from_complete_scan(self.config, scan, "claude", SHORT)
         original = prose.mask_prose
 
         def bounded(text: str) -> str:
-            self.assertLessEqual(len(text), context.PRESS_TEXT_MAX_CHARS)
+            self.assertLessEqual(len(text), message_events.PRESS_TEXT_MAX_CHARS)
             return original(text)
 
         framing = transcripts.redact_command_framing
 
         def bounded_framing(text: str) -> str:
-            self.assertLessEqual(len(text), context.PRESS_TEXT_MAX_CHARS)
+            self.assertLessEqual(len(text), message_events.PRESS_TEXT_MAX_CHARS)
             return framing(text)
 
         with (
@@ -113,10 +117,10 @@ class EarlyMessageAdmissionTest(sources.CompleteReadingSourceFixture):
         for row in result.words:
             assert row.total is not None
             totals.append(row.total)
-        self.assertEqual(context.PRESS_TEXT_MAX_CHARS, max(totals))
+        self.assertEqual(message_events.PRESS_TEXT_MAX_CHARS, max(totals))
 
     def test_oversized_excluded_shapes_and_child_prose_do_not_become_messages(self) -> None:
-        large = "IGNORED" * (context.PRESS_TEXT_MAX_CHARS // 7 + 1)
+        large = "IGNORED" * (message_events.PRESS_TEXT_MAX_CHARS // 7 + 1)
         self.parent.prompt("Keep the native direction.")
         for flags in ({"isMeta": True}, {"isSidechain": True}):
             self.parent._entry("user", [{"type": "text", "text": large}], **flags)
@@ -138,13 +142,13 @@ class EarlyMessageAdmissionTest(sources.CompleteReadingSourceFixture):
 
         def bounded(text: str) -> str:
             if "IGNORED" in text:
-                self.assertLessEqual(len(text), context.PRESS_TEXT_MAX_CHARS)
+                self.assertLessEqual(len(text), message_events.PRESS_TEXT_MAX_CHARS)
             return original(text)
 
         framing = transcripts.redact_command_framing
 
         def bounded_framing(text: str) -> str:
-            self.assertLessEqual(len(text), context.PRESS_TEXT_MAX_CHARS)
+            self.assertLessEqual(len(text), message_events.PRESS_TEXT_MAX_CHARS)
             return framing(text)
 
         with (
@@ -169,7 +173,7 @@ class EarlyMessageAdmissionTest(sources.CompleteReadingSourceFixture):
                 "timestamp": "2026-11-04T00:00:01Z",
                 "commandMode": "prompt",
                 "origin": {"kind": "human"},
-                "prompt": "Read " + "x" * context.PRESS_TEXT_MAX_CHARS,
+                "prompt": "Read " + "x" * message_events.PRESS_TEXT_MAX_CHARS,
             },
         }
         self.parent.rows = [queued]
@@ -185,7 +189,7 @@ class EarlyMessageAdmissionTest(sources.CompleteReadingSourceFixture):
         self.parent.rows = []
         self.parent.prompt(
             "<command-name>/review</command-name><command-args>"
-            + "x" * context.PRESS_TEXT_MAX_CHARS
+            + "x" * message_events.PRESS_TEXT_MAX_CHARS
             + "</command-args>"
         )
         with (
@@ -210,7 +214,7 @@ class EarlyMessageAdmissionTest(sources.CompleteReadingSourceFixture):
         )
         self.parent.rows[-1]["toolUseResult"] = {
             "questions": [{"question": "Which path?", "header": "Path", "options": []}],
-            "answers": {"Which path?": "界" * (context.PRESS_TEXT_MAX_CHARS + 1)},
+            "answers": {"Which path?": "界" * (message_events.PRESS_TEXT_MAX_CHARS + 1)},
         }
         with mock.patch.object(
             transcripts, "redact_command_framing", side_effect=AssertionError("answer extraction")
@@ -224,7 +228,7 @@ class EarlyMessageAdmissionTest(sources.CompleteReadingSourceFixture):
 
     def test_admission_checkpoints_and_existing_retention_withhold_all_proof(self) -> None:
         self.parent.prompt("Review the bounded message.")
-        original = context._message_text_chars
+        original = message_events._message_text_chars
         stopped = False
 
         def counted(record: Any) -> int:
@@ -233,14 +237,14 @@ class EarlyMessageAdmissionTest(sources.CompleteReadingSourceFixture):
             stopped = True
             return count
 
-        with mock.patch.object(context, "_message_text_chars", side_effect=counted):
+        with mock.patch.object(message_events, "_message_text_chars", side_effect=counted):
             result = self.collect(cancelled=lambda: stopped)
         self.assertEqual("cancelled", result.reason)
         self.assertTrue(result.source_verified)
         self.assertIsNone(result.evidence)
         self.assertIsNone(result.snapshot)
         stopped = False
-        with mock.patch.object(context, "_message_text_chars", side_effect=counted):
+        with mock.patch.object(message_events, "_message_text_chars", side_effect=counted):
             result = self.collect(clock=lambda: 61.0 if stopped else 0.0)
         self.assertEqual("time", result.reason)
         self.assertTrue(result.source_verified)

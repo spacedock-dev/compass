@@ -418,7 +418,7 @@ qualification run; whether another account may use it is unmeasured.
 ### Tool output in a Claude Code reading
 
 Ruled 2026-09-24 by [DEC-23](../design-reading-a-session.md#dec-23-a-claude-code-sessions-record-of-its-checks-may-show-the-work). The record and its route to a model are both built:
-`project_context.claude_tool_reports` reads it into the observed record, and `reading.build_ledger`
+`claude_checks.claude_tool_reports` reads it into the observed record, and `reading.build_ledger`
 admits it by default to a reader-pressed reading for a named destination, disclosed in the notice.
 With no named destination it drops it, and unasked checks keep only a failed result ([the amendment](../design-reading-a-session.md#amended-2026-10-27-owner-the-unasked-lane-reads-failed-results)). The
 named read is listed under Irreversible actions.
@@ -518,7 +518,7 @@ and one holding any value the call's masking hides, is counted and never publish
 read as a field, and no Edit or Write result body is read. At most 12 entries are listed and the
 rest are counted. The published entry carries the check segment, the result, where the result
 came from and, as `result_at`, when it arrived, and never the output itself. The output tail is read again at the press
-(`project_context.claude_check_press`), keyed by the call, and carried into that one prompt, and held in memory for the local search of the text a harness verdict quotes
+(`press_checks.claude_check_press`), keyed by the call, and carried into that one prompt, and held in memory for the local search of the text a harness verdict quotes
 ([below](local-state.md#local-history-the-session-history-store)), which sends, stores and publishes nothing. A Codex press's read, tails included, is also kept in memory and reused for at most 30 seconds, so that a second read of unchanged rollouts reads none of them; once older than that it is no longer used, is dropped by the next Codex check read, and is never written anywhere:
 Compass never writes it onto the fact, a row, the page or history. A departure's explanation is
 model prose, and the model may quote a line of the tail in it; that explanation is stored with the
@@ -750,7 +750,7 @@ the check's own segment. Any other command on the same line is a separate comman
 
 The same ruling, applied to Codex
 ([the amendment](../design-reading-a-session.md#amended-2026-10-30-owner-dec-23-applied-to-codex)).
-`project_context.codex_tool_reports` reads a Codex session's rollout, codex-cli 0.149 and later, into
+`codex_checks.codex_tool_reports` reads a Codex session's rollout, codex-cli 0.149 and later, into
 the observed record: each finished command's script (the third word of a `bash`, `sh` or `zsh`
 command with `-c` or `-lc`), its exit code, the folder it ran in and the last 180 characters of its output, and each
 applied patch's paths and kind (added, changed, deleted, moved), never the patch's content or diff.

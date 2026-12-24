@@ -12,13 +12,14 @@ from pathlib import Path
 from typing import Any, cast
 from unittest import mock
 
-from compass_runtime import project_context as context
 from compass_runtime import (
+    claude_checks,
     reading,
     reading_final_call,
     reading_native,
     reading_source,
     record_pages,
+    transcript_words,
 )
 from compass_runtime import reading_source_collect as collector
 from compass_runtime import reading_source_inventory as inventory
@@ -65,9 +66,9 @@ class RecoveredRequestSourcesTest(unittest.TestCase):
 
     def oracle(self) -> list[dict[str, Any]]:
         self.parent.save(self.path)
-        stamp = context.transcript_stamp(str(self.path))
+        stamp = transcript_words.transcript_stamp(str(self.path))
         assert stamp is not None
-        result = context._read_user_sources(
+        result = transcript_words._read_user_sources(
             self.config,
             str(self.path),
             "claude",
@@ -117,14 +118,19 @@ class RecoveredRequestSourcesTest(unittest.TestCase):
         child.save(self.child_path)
         expected = self.oracle()
         canonical = reading_source.from_complete_scan(
-            self.config, context._live_check_scan(self.config, str(self.path)), "claude", SHORT
+            self.config,
+            claude_checks._live_check_scan(self.config, str(self.path)),
+            "claude",
+            SHORT,
         )
         with (
             mock.patch.object(
-                context, "transcript_user_facts", side_effect=AssertionError("legacy lookup")
+                transcript_words,
+                "transcript_user_facts",
+                side_effect=AssertionError("legacy lookup"),
             ),
             mock.patch.object(
-                context, "_read_user_sources", side_effect=AssertionError("legacy read")
+                transcript_words, "_read_user_sources", side_effect=AssertionError("legacy read")
             ),
             mock.patch.object(
                 record_pages, "scan_source", side_effect=AssertionError("source rescan")
@@ -253,7 +259,7 @@ class RecoveredRequestSourcesTest(unittest.TestCase):
                 if not duplicate:
                     first["message"]["content"][0]["text"] = "Conflicting same-time request."
                 self.parent.rows.append(first)
-                with mock.patch.object(context, "TRANSCRIPT_USER_FACTS_MAX", 2):
+                with mock.patch.object(transcript_words, "TRANSCRIPT_USER_FACTS_MAX", 2):
                     expected = self.oracle()
                     result = self.collect()
                 assert result.recovered_sources is not None
@@ -287,7 +293,7 @@ class RecoveredRequestSourcesTest(unittest.TestCase):
 
     def test_cancellation_deadline_and_retention_withhold_request_proofs(self) -> None:
         self.parent.prompt("Keep the request proof bounded.")
-        original = context._direction_words
+        original = transcript_words._direction_words
         stopped = False
 
         def stopping(*args: Any, **kwargs: Any) -> Any:
@@ -305,7 +311,7 @@ class RecoveredRequestSourcesTest(unittest.TestCase):
         for reason in ("cancelled", "time"):
             stopped = False
             options = {"cancelled": cancelled} if reason == "cancelled" else {"clock": clock}
-            with mock.patch.object(context, "_direction_words", side_effect=stopping):
+            with mock.patch.object(transcript_words, "_direction_words", side_effect=stopping):
                 result = self.collect(**options)
             self.assertEqual(reason, result.reason)
             self.assertTrue(result.source_verified)
@@ -328,7 +334,7 @@ class RecoveredRequestSourcesTest(unittest.TestCase):
         for newline in (b"\n", b"\r\n"):
             with self.subTest(newline=newline):
                 raw = line + newline
-                expected = context._transcript_user_scan(self.config, raw, "claude", SHORT)
+                expected = transcript_words._transcript_user_scan(self.config, raw, "claude", SHORT)
                 result = self.collect(raw=raw, page_bytes=71)
                 assert result.recovered_sources is not None
                 self.assertEqual(tuple(expected), result.recovered_sources)

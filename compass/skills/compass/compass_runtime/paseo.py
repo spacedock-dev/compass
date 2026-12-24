@@ -14,13 +14,15 @@ from . import (
     analyze_diagnostics,
     board_explanations,
     check_results,
+    codex_checks,
     codex_holds,
     drift_evidence,
     drift_steps,
     drift_view,
     levels,
+    message_events,
     observer,
-    project_context,
+    press_checks,
     reading,
     reading_evidence,
     reading_long_preview,
@@ -29,6 +31,7 @@ from . import (
     records,
     row_progress,
     terminal_drift,
+    transcript_words,
     transcripts,
 )
 from . import annotations as annotation_store
@@ -320,7 +323,7 @@ def _boundary(
 ) -> int | None:
     evidence = reading_evidence.validate(entry.get("reading_evidence")) if entry else None
     checked = (row.get("annotation_assessment") or {}).get("read_at")
-    scan = project_context.scan_of(context, *row_progress.identity(row))
+    scan = press_checks.scan_of(context, *row_progress.identity(row))
     if (
         not evidence
         or not entry
@@ -403,7 +406,7 @@ def _entries_since(  # noqa: C901, PLR0912 - one bounded pass proves both answer
             ids: set[str] = set()
             if calls and (harness == "claude" or record.get("type") == "event_msg"):
                 events = (
-                    project_context.codex_calls([record]).calls
+                    codex_checks.codex_calls([record]).calls
                     if harness == "codex"
                     else check_results._claude_tool_uses([record])  # noqa: SLF001
                 )
@@ -411,8 +414,8 @@ def _entries_since(  # noqa: C901, PLR0912 - one bounded pass proves both answer
                     ids.update(calls.get((call_id, start), ()))
             if at in times or (times and "attachment" in record):
                 shape = {"message": record.get("payload")} if harness == "codex" else record
-                chars = project_context._message_text_chars(shape)  # noqa: SLF001
-                if chars > project_context.PRESS_TEXT_MAX_CHARS:
+                chars = message_events._message_text_chars(shape)  # noqa: SLF001
+                if chars > message_events.PRESS_TEXT_MAX_CHARS:
                     messages_complete = False
                 else:
                     message = record_pages._fact(config, raw, harness, sid, title_only=True)  # noqa: SLF001
@@ -713,7 +716,7 @@ def first_prompt_choice(app: Application, row: Row) -> annotation_store.PromptCh
     harness, sid = row_progress.identity(row)
     config, state = app.config, app.state
     path = observer.resolve_transcript(config, state, harness, sid)
-    found = project_context.first_prompt_words(config, state, path, harness, sid) if path else None
+    found = transcript_words.first_prompt_words(config, state, path, harness, sid) if path else None
     if found is None:
         return None
     published, words, cut = found
@@ -757,7 +760,7 @@ def _whole_direction(app: Application, record: Row, harness: str, size: int) -> 
     full_cap = size * len(patterns.SECRET_MARKER) + 1
     if observer.parse_reader_record(record, cap=full_cap) != observer.parse_reader_record(record):
         return None
-    words = project_context._direction_words(app.config, record, harness)  # noqa: SLF001
+    words = transcript_words._direction_words(app.config, record, harness)  # noqa: SLF001
     text, clipped, _ = annotation_store.direction_review(
         words.text, app.config.annotation_line_cap_chars, cut=words.cut
     )

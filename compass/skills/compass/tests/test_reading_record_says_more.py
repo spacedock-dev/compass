@@ -16,7 +16,7 @@ import json
 import unittest
 from typing import Any, cast
 
-from compass_runtime import project_context, reading, tool_entries
+from compass_runtime import reading, semantic_facts, tool_entries
 
 from . import test_reading as base
 from .test_claude_checks import START, ClaudeChecksTestCase
@@ -443,7 +443,7 @@ class ARunWithNoResultIsSettledByAReRunOfTheSameCommand(ClaudeChecksTestCase):
         ]
         facts = [
             {
-                **project_context._semantic_fact_from_event(
+                **semantic_facts._semantic_fact_from_event(
                     event, str(event["kind"]), "tool_report", ""
                 ),
                 "source_session": {"harness": "claude", "sid": "s1"},

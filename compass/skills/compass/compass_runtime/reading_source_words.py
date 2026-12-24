@@ -10,8 +10,7 @@ import hashlib
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, Literal
 
-from . import events, record_text, records
-from . import project_context as context
+from . import events, message_events, record_text, records, transcript_words
 from . import reading_source_stream as raw_source
 
 if TYPE_CHECKING:
@@ -89,7 +88,9 @@ class Join:
             return "parent_file"
         # This owner exposes a full native filename binding without doing a
         # final-reply lookup. Ordinary text gains no finality claim from it.
-        expected = context._final_source_sid(self.parent.path, self.parent.harness, self.parent.sid)  # noqa: SLF001
+        expected = transcript_words._final_source_sid(  # noqa: SLF001
+            self.parent.path, self.parent.harness, self.parent.sid
+        )
         if expected != self.parent.sid:
             return "native" if native == expected else None
         if (
@@ -108,7 +109,7 @@ class Join:
         record = row.value
         if record.get("isSidechain") or record.get("isMeta") or record.get("agentId"):
             return self
-        if context._message_text_chars(record) > context.PRESS_TEXT_MAX_CHARS:  # noqa: SLF001
+        if message_events._message_text_chars(record) > message_events.PRESS_TEXT_MAX_CHARS:  # noqa: SLF001
             # Match G2's typing-time refusal for an oversized queued duplicate:
             # its exact identity cannot be recovered safely under admission.
             at = records.parse_ts(
@@ -121,7 +122,9 @@ class Join:
                     **{key: "admission" for key in self.identities if key[1] == at},
                 },
             )
-        fact = context._ordinary_word_fact(config, record, self.parent.harness, self.parent.sid)  # noqa: SLF001
+        fact = transcript_words._ordinary_word_fact(  # noqa: SLF001
+            config, record, self.parent.harness, self.parent.sid
+        )
         if fact is None:
             return self
         return self._index_fact(fact, record, position)
@@ -137,7 +140,7 @@ class Join:
             or wanted.source != records.as_dict(fact.get("evidence")).get("source")
         ):
             return replace(self, refused={**self.refused, key: "source"})
-        signature = context._ordinary_word_signature(record)  # noqa: SLF001
+        signature = transcript_words._ordinary_word_signature(record)  # noqa: SLF001
         if key in self.signatures:
             if self.signatures[key] != signature:
                 return replace(self, refused={**self.refused, key: "conflict"})
@@ -158,7 +161,7 @@ class Join:
             result = replace(result, state="unavailable", reason=self.refused[key])
         elif key in self.positions:
             row = rows[self.positions[key]]
-            words = context.whole_message_words(
+            words = message_events.whole_message_words(
                 config, row.value, self.parent.harness, len(row.raw)
             )
             result = (

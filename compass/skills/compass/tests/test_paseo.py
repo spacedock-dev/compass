@@ -24,6 +24,7 @@ from compass_runtime import (
     focused_reading,
     levels,
     live_lease,
+    message_events,
     observation,
     observer,
     paseo,
@@ -39,6 +40,7 @@ from compass_runtime import (
     terminal_drift,
     terminal_reading,
     tool_entries,
+    transcript_words,
     transcripts,
     turns,
     unasked,
@@ -1777,7 +1779,7 @@ class PaseoTest(RuntimeTestCase):
         }
         path.write_text(json.dumps(message) + "\n" + json.dumps(unrelated) + "\n")
         self.add_message(unrelated, "claude")
-        with mock.patch.object(project_context, "PRESS_TEXT_MAX_CHARS", 12):
+        with mock.patch.object(message_events, "PRESS_TEXT_MAX_CHARS", 12):
             self.assertEqual(SID, self.get(url)[1]["citations"][0]["uuid"])
         for value in ("private words", 123):
             path.write_text(json.dumps({**message, "uuid": value}) + "\n")
@@ -1950,7 +1952,7 @@ class PaseoTest(RuntimeTestCase):
                     q["uuid"] for q in self.get(url)[1]["citations"] if q["type"] == "tool_report"
                 ),
             )
-        with mock.patch.object(project_context, "PRESS_TEXT_MAX_CHARS", 12):
+        with mock.patch.object(message_events, "PRESS_TEXT_MAX_CHARS", 12):
             for duplicate in (False, True):
                 blocks: list[dict[str, Any]] = [
                     {"type": "text", "text": "Review this with more detail"}
@@ -4457,7 +4459,7 @@ class FirstMessageDraftTest(LeaseRoute):
     def test_a_reader_never_sees_a_preview_called_whole_when_its_words_are_unread(self) -> None:
         app = self.claude_app(self.TWO_LINES)
         with (
-            mock.patch.object(project_context, "first_prompt_words", return_value=None),
+            mock.patch.object(transcript_words, "first_prompt_words", return_value=None),
             self.serving(app) as port,
         ):
             app.warm_row_progress = None

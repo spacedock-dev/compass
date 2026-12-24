@@ -22,8 +22,9 @@ from compass_runtime import (
     correction,
     drift_evidence,
     drift_view,
+    frozen_facts,
     levels,
-    project_context,
+    message_events,
     reading,
     record_pages,
     row_progress,
@@ -176,7 +177,7 @@ class LaterDirectionTwinsTest(unittest.TestCase):
             )
             for i, task in enumerate(("Skip tests.", "Run tests."))
         ]
-        facts = project_context._user_message_facts(config, lines, "s1", 200)
+        facts = frozen_facts._user_message_facts(config, lines, "s1", 200)
         context["semantic"]["facts"] = [context["semantic"]["facts"][0], *facts]
         for kept, remaining in enumerate((2, 1, 0)):
             with self.subTest(kept=kept):
@@ -337,7 +338,7 @@ class TheServedViewWithholdsWhatThePageWithholdsTest(unittest.TestCase):
                 self.assertEqual((why, kept, unloaded), (row.why, row.cited_ids, row.unloaded))
         self.assertEqual(["test"], [entry.id for entry in entries if entry.work])
         self.assertEqual({"test": "1"}, drift_evidence.entry_numbering(session, entries, {}).labels)
-        page = project_context.for_page({"semantic": {"facts": [fact]}, "entries": [fact, check]})
+        page = message_events.for_page({"semantic": {"facts": [fact]}, "entries": [fact, check]})
         self.assertTrue(page["semantic"]["facts"][0].get("read_only"))
         self.assertTrue(page["entries"][0].get("read_only"))
         self.assertIs(page["entries"][1]["read_only"], False)
@@ -435,7 +436,7 @@ class TheServedViewWithholdsWhatThePageWithholdsTest(unittest.TestCase):
         for cmd in ("sed -n '# print\n1w out' input", "sed --quiet -e '# note\nw out' input"):
             with self.subTest(cmd=cmd):
                 (fact,) = RecordedCreationTest.commands((cmd, ""))
-                page = project_context.for_page({"facts": [fact]})
+                page = message_events.for_page({"facts": [fact]})
                 self.assertFalse(page["facts"][0].get("read_only"))
                 entries = drift_evidence.work_entries(fact["source_session"], page)
                 row = drift_view.criterion(

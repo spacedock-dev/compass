@@ -124,8 +124,8 @@ class Route(TypedDict):
     learned_context: NotRequired[dict[str, int]]
 
 
-# The harnesses whose observed record lists checks (`project_context.
-# claude_tool_reports`, `project_context.codex_tool_reports`). A route for any
+# The harnesses whose observed record lists checks (`claude_checks.
+# claude_tool_reports`, `codex_checks.codex_tool_reports`). A route for any
 # other harness has no tool output to send, so it names none.
 TOOL_OUTPUT_HARNESSES = ("claude", "codex")
 # The harnesses an unasked check may send a failed result of. Claude Code alone: Claude Code
@@ -538,7 +538,7 @@ CAVEAT = (
 # Copied rather than imported, as `_WORDS_CAP` is; a test holds the two equal.
 OUTCOME_HARNESSES = ("claude", "codex", "pi")
 # The harnesses whose agent's own messages a reading sends, beside which the
-# lines are put to the model too (`project_context.AGENT_MESSAGE_HARNESSES`,
+# lines are put to the model too (`message_events.AGENT_MESSAGE_HARNESSES`,
 # copied for the same reason and held equal by a test).
 AGENT_MESSAGE_HARNESSES = ("claude",)
 
@@ -644,7 +644,7 @@ _CLI_ADDS = {
 # sits below `reading` in the import graph; a test holds the two equal.
 _WORDS_CAP = 1_000
 # The most the newest final reply may hold and still go whole
-# (`project_context.FINAL_WORDS_MAX_CHARS`). It also needs the agent's share of the prompt, a
+# (`transcript_words.FINAL_WORDS_MAX_CHARS`). It also needs the agent's share of the prompt, a
 # quarter of the reader's prompt size, which at the 512 KiB default is far more; the old 16 KiB
 # bound gave it 4,096 bytes, which the notice used to name. Copied for the same reason, and held
 # equal by a test.

@@ -12,8 +12,8 @@ from pathlib import Path
 from typing import Any
 from unittest import mock
 
+from compass_runtime import claude_checks
 from compass_runtime import io as runtime_io
-from compass_runtime import project_context as context
 from compass_runtime import reading_source_stream as raw_source
 
 
@@ -66,7 +66,7 @@ class FrozenSourceInventoryTest(unittest.TestCase):
         self.child("agent-aa.jsonl", at=10)
         self.child("workflows/work-b/agent-aa.jsonl", at=20)
         self.child("agent-bb.jsonl", at=20)
-        expected = context._admitted_subagent_paths(str(self.parent), None)
+        expected = claude_checks._admitted_subagent_paths(str(self.parent), None)
         expected.sort(
             key=lambda path: (
                 -os.stat(path).st_mtime,

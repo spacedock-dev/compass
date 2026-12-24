@@ -7,8 +7,13 @@ from dataclasses import replace
 from typing import Any
 from unittest import mock
 
-from compass_runtime import project_context as context
-from compass_runtime import reading, reading_source, reading_source_final, tool_entries
+from compass_runtime import (
+    claude_checks,
+    reading,
+    reading_source,
+    reading_source_final,
+    tool_entries,
+)
 from compass_runtime import reading_source_collect as collector
 from compass_runtime import reading_source_inventory as inventory_source
 
@@ -43,7 +48,7 @@ class CompleteCanonicalProjectionTest(source_tests.CompleteReadingSourceFixture)
         for row in child.rows:
             row["isSidechain"] = True
         child.save(self.child_path)
-        self.scan = context._live_check_scan(self.config, str(self.path))
+        self.scan = claude_checks._live_check_scan(self.config, str(self.path))
         # Concrete fixture census: 18 failed + one passing history + 13 child
         # checks, one parent file + 13 child files. Not a displayed-list count.
         self.eligible = 46

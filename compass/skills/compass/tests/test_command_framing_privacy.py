@@ -15,12 +15,13 @@ from compass_runtime import (
     copied_corrections,
     focused_context,
     http_api,
+    message_events,
     observer,
-    project_context,
     reading,
     record_text,
     records,
     semantic_history,
+    transcript_words,
     transcripts,
 )
 from compass_runtime.redaction import patterns
@@ -124,7 +125,7 @@ class TheObserverRetainsOriginalCommandFraming(_SlashSession):
         assert parsed is not None
         self.assertFalse(transcripts.command_cut(parsed["text"]))
         facts = self.facts()
-        published = project_context.for_page({"semantic": {"facts": facts}})
+        published = message_events.for_page({"semantic": {"facts": facts}})
         history = semantic_history.read(self.config, self.state, "billing")
         for artifact in (facts, published, history):
             self.assertNotIn(EXAMPLE, json.dumps(artifact))
@@ -294,7 +295,7 @@ class RestoredCommandsKeepTheirOriginalFraming(window_cases.ThePressRecoversOnly
     def command_source(self, raw: str) -> None:
         self.source["message"]["content"] = raw
         self.write([self.source])
-        self.facts = project_context.transcript_user_facts(
+        self.facts = transcript_words.transcript_user_facts(
             self.config, self.state, str(self.path), "claude", "s1"
         )
         self.listed = reading.build_ledger(self.facts, "claude", "s1")

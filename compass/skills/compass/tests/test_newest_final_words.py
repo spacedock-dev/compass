@@ -22,13 +22,15 @@ from unittest import mock
 from compass_runtime import (
     focused_context,
     http_api,
+    message_events,
     observer,
-    project_context,
     reading,
     reading_policy,
     reading_route,
     record_text,
     records,
+    semantic_facts,
+    transcript_words,
 )
 from compass_runtime import io as runtime_io
 from compass_runtime.collectors import claude as claude_collector
@@ -88,9 +90,9 @@ class _Source(unittest.TestCase):
         self.path.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
 
     def facts(self) -> list[dict[str, Any]]:
-        events = project_context.agent_message_events(self.config, str(self.path), "claude", SID)
+        events = message_events.agent_message_events(self.config, str(self.path), "claude", SID)
         return [
-            project_context._semantic_fact_from_event(e, "agent_say", "agent_message", "")
+            semantic_facts._semantic_fact_from_event(e, "agent_say", "agent_message", "")
             for e in events
         ]
 
@@ -98,8 +100,8 @@ class _Source(unittest.TestCase):
         return reading.build_ledger(self.facts(), "claude", SID, read_agent_words=True)
 
     def look(self, wanted: Any = None, **kwargs: Any) -> dict[str, Any]:
-        kwargs.setdefault("expected_stamp", project_context.transcript_stamp(str(self.path)))
-        return project_context.transcript_newest_final_words(
+        kwargs.setdefault("expected_stamp", transcript_words.transcript_stamp(str(self.path)))
+        return transcript_words.transcript_newest_final_words(
             self.config,
             str(self.path),
             "claude",
@@ -143,13 +145,13 @@ class TheNewestSelectedFinalIsReadWhole(_Source):
 
     def test_a_foreign_harness_is_refused(self) -> None:
         self.write([record("u1", 1, long_text())])
-        found = project_context.transcript_newest_final_words(
+        found = transcript_words.transcript_newest_final_words(
             self.config,
             str(self.path),
             "codex",
             SID,
             self.ledger(),
-            expected_stamp=project_context.transcript_stamp(str(self.path)),
+            expected_stamp=transcript_words.transcript_stamp(str(self.path)),
         )
         self.assertEqual("", found.get("words", ""))
 
@@ -197,7 +199,7 @@ class TheNewestSelectedFinalIsReadWhole(_Source):
         self.write([record("u1", 1, long_text()), record("u1", 1, long_text())])
         wanted = self.ledger()[:1]
         with mock.patch.object(
-            project_context, "_agent_whole_words", wraps=project_context._agent_whole_words
+            transcript_words, "_agent_whole_words", wraps=transcript_words._agent_whole_words
         ) as recover:
             self.assertEqual("whole", self.look(wanted)["outcome"])
         self.assertEqual(1, recover.call_count)
@@ -205,7 +207,7 @@ class TheNewestSelectedFinalIsReadWhole(_Source):
     def test_raw_text_above_the_whole_limit_is_refused_before_prose_masking(self) -> None:
         row = record("u1", 1, "Finished. " + "x" * 32_000)
         with mock.patch.object(prose, "mask_prose") as mask:
-            self.assertIsNone(project_context._agent_whole_words(row, len(json.dumps(row))))
+            self.assertIsNone(transcript_words._agent_whole_words(row, len(json.dumps(row))))
         mask.assert_not_called()
 
     def test_a_later_copy_of_the_same_uuid_refuses_the_reply(self) -> None:
@@ -222,13 +224,13 @@ import json, tempfile
 from pathlib import Path
 from compass.skills.compass.tests.test_newest_final_words import record
 from compass.skills.compass.tests.support import make_runtime
-from compass_runtime import project_context, reading
+from compass_runtime import message_events, reading, semantic_facts, transcript_words
 with tempfile.TemporaryDirectory() as temp:
     config, _ = make_runtime(state_home=temp, state_dir=Path(temp))
     path = Path(temp) / 'synthetic.jsonl'
     prefix = 'Finished the queue work. '
-    limit = project_context.FINAL_WORDS_RECORD_MAX_BYTES
-    sizes = (4_096, project_context.FINAL_WORDS_MAX_CHARS, limit - len(json.dumps(record('u1', 1, '')).encode()))
+    limit = transcript_words.FINAL_WORDS_RECORD_MAX_BYTES
+    sizes = (4_096, transcript_words.FINAL_WORDS_MAX_CHARS, limit - len(json.dumps(record('u1', 1, '')).encode()))
     results = []
     for size in sizes:
         row = record('u1', 1, prefix + 'x' * (size - len(prefix)))
@@ -236,10 +238,10 @@ with tempfile.TemporaryDirectory() as temp:
         if size == sizes[-1]:
             assert len(payload) == limit
         path.write_bytes(payload + b'\n')
-        event = project_context._agent_message_event(config, row, 'claude', 's1')
-        fact = project_context._semantic_fact_from_event(event, 'agent_say', 'agent_message', '')
+        event = message_events._agent_message_event(config, row, 'claude', 's1')
+        fact = semantic_facts._semantic_fact_from_event(event, 'agent_say', 'agent_message', '')
         wanted = reading.build_ledger([fact], 'claude', 's1', read_agent_words=True)
-        result = project_context.transcript_newest_final_words(config, str(path), 'claude', 's1', wanted, expected_stamp=project_context.transcript_stamp(str(path)))
+        result = transcript_words.transcript_newest_final_words(config, str(path), 'claude', 's1', wanted, expected_stamp=transcript_words.transcript_stamp(str(path)))
         results.append((result['outcome'], len(result.get('words', ''))))
     print(json.dumps(results))
 """
@@ -256,7 +258,7 @@ with tempfile.TemporaryDirectory() as temp:
             self.fail("bounded synthetic newest-final lookup stalled on a single token")
         self.assertEqual(0, completed.returncode, completed.stderr)
         self.assertEqual(
-            [["whole", 4_096], ["whole", project_context.FINAL_WORDS_MAX_CHARS], ["too-long", 0]],
+            [["whole", 4_096], ["whole", transcript_words.FINAL_WORDS_MAX_CHARS], ["too-long", 0]],
             json.loads(completed.stdout),
         )
 
@@ -306,7 +308,7 @@ with tempfile.TemporaryDirectory() as temp:
             ]
         )
         wanted = [row for row in self.ledger() if row["at"] == epoch(1)][-1:]
-        with mock.patch.object(project_context, "FINAL_WORDS_SCAN_MAX_BYTES", 5_000):
+        with mock.patch.object(transcript_words, "FINAL_WORDS_SCAN_MAX_BYTES", 5_000):
             self.assertEqual("scan-limit", self.look(wanted)["outcome"])
 
     def test_raw_values_that_mask_equal_are_still_conflicting_sources(self) -> None:
@@ -325,7 +327,7 @@ class TheSourceMustBeTheOneThePressRead(_Source):
 
     def test_no_expected_stamp_or_a_different_one_admits_nothing(self) -> None:
         self.assertEqual("", self.words(self.wanted, expected_stamp=None))
-        stamp = project_context.transcript_stamp(str(self.path))
+        stamp = transcript_words.transcript_stamp(str(self.path))
         assert stamp is not None
         moved = (stamp[0], stamp[1], stamp[2] + 1, stamp[3])
         self.assertEqual("", self.words(self.wanted, expected_stamp=moved))
@@ -342,23 +344,23 @@ class TheSourceMustBeTheOneThePressRead(_Source):
             self.assertEqual("", self.words(self.wanted))
 
     def test_replacement_and_non_regular_sources_admit_nothing(self) -> None:
-        stamp = project_context.transcript_stamp(str(self.path))
+        stamp = transcript_words.transcript_stamp(str(self.path))
         replacement = self.dir / "replacement.jsonl"
         replacement.write_text(self.path.read_text(encoding="utf-8"), encoding="utf-8")
         os.replace(replacement, self.path)
         self.assertEqual("", self.words(self.wanted, expected_stamp=stamp))
-        found = project_context.transcript_newest_final_words(
+        found = transcript_words.transcript_newest_final_words(
             self.config, str(self.dir), "claude", SID, self.wanted, expected_stamp=stamp
         )
         self.assertEqual("", found.get("words", ""))
 
     def test_an_oversized_record_or_a_scan_limit_miss_admits_nothing(self) -> None:
-        with mock.patch.object(project_context, "FINAL_WORDS_RECORD_MAX_BYTES", 64):
+        with mock.patch.object(transcript_words, "FINAL_WORDS_RECORD_MAX_BYTES", 64):
             self.assertEqual("", self.words(self.wanted))
         padding = {"padding": "x" * 2_000}
         self.write([record("u0", 0, "older"), padding, record("u1", 1, long_text()), padding])
         wanted = self.ledger()
-        with mock.patch.object(project_context, "FINAL_WORDS_SCAN_MAX_BYTES", 5_000):
+        with mock.patch.object(transcript_words, "FINAL_WORDS_SCAN_MAX_BYTES", 5_000):
             self.assertEqual("", self.words(wanted))
         self.assertEqual("whole", self.look(wanted)["outcome"])
 
@@ -421,18 +423,18 @@ class TheClaudeCollectorKeyBindsTheWholeSource(_Source):
         self.path = self.dir / f"{NATIVE_SID}.jsonl"
 
     def ledger(self) -> tuple[Any, ...]:
-        events = project_context.agent_message_events(
+        events = message_events.agent_message_events(
             self.config, str(self.path), "claude", COLLECTOR_SID
         )
         facts = [
-            project_context._semantic_fact_from_event(e, "agent_say", "agent_message", "")
+            semantic_facts._semantic_fact_from_event(e, "agent_say", "agent_message", "")
             for e in events
         ]
         return reading.build_ledger(facts, "claude", COLLECTOR_SID, read_agent_words=True)
 
     def look(self, wanted: Any = None, **kwargs: Any) -> dict[str, Any]:
-        kwargs.setdefault("expected_stamp", project_context.transcript_stamp(str(self.path)))
-        return project_context.transcript_newest_final_words(
+        kwargs.setdefault("expected_stamp", transcript_words.transcript_stamp(str(self.path)))
+        return transcript_words.transcript_newest_final_words(
             self.config,
             str(self.path),
             "claude",
@@ -466,21 +468,21 @@ class TheClaudeCollectorKeyBindsTheWholeSource(_Source):
     def test_the_full_filename_cannot_bind_a_different_collector_key(self) -> None:
         self.write([record("u1", 1, long_text(), session=NATIVE_SID)])
         wrong_sid = "87654321"
-        events = project_context.agent_message_events(
+        events = message_events.agent_message_events(
             self.config, str(self.path), "claude", wrong_sid
         )
         facts = [
-            project_context._semantic_fact_from_event(e, "agent_say", "agent_message", "")
+            semantic_facts._semantic_fact_from_event(e, "agent_say", "agent_message", "")
             for e in events
         ]
         wanted = reading.build_ledger(facts, "claude", wrong_sid, read_agent_words=True)
-        found = project_context.transcript_newest_final_words(
+        found = transcript_words.transcript_newest_final_words(
             self.config,
             str(self.path),
             "claude",
             wrong_sid,
             wanted,
-            expected_stamp=project_context.transcript_stamp(str(self.path)),
+            expected_stamp=transcript_words.transcript_stamp(str(self.path)),
         )
         self.assertEqual("unproven", found["outcome"])
 
@@ -574,10 +576,10 @@ class TheClaudeCollectorKeyBindsTheWholeSource(_Source):
         wanted = sorted(self.ledger(), key=lambda row: row["at"])
         self.assertEqual(wanted[1]["id"], self.look(wanted)["fact_id"])
         self.assertEqual(wanted[0]["id"], self.look(wanted[:1])["fact_id"])
-        stamp = project_context.transcript_stamp(str(self.path))
+        stamp = transcript_words.transcript_stamp(str(self.path))
         self.write([record("u3", 3, long_text(), session=NATIVE_SID)])
         self.assertEqual("source-moved", self.look(wanted, expected_stamp=stamp)["outcome"])
-        with mock.patch.object(project_context, "FINAL_WORDS_SCAN_MAX_BYTES", 64):
+        with mock.patch.object(transcript_words, "FINAL_WORDS_SCAN_MAX_BYTES", 64):
             self.assertEqual("scan-limit", self.look()["outcome"])
 
     def test_a_json_escaped_assistant_type_still_binds_the_native_source(self) -> None:
@@ -626,7 +628,7 @@ class TheClaudeCollectorKeyBindsTheWholeSource(_Source):
         native = record("u1", 2, long_text(), session=NATIVE_SID)
         self.write([native])
         wanted = self.ledger()
-        limit = project_context.FINAL_WORDS_RECORD_MAX_BYTES
+        limit = transcript_words.FINAL_WORDS_RECORD_MAX_BYTES
         oversized = record("foreign", 1, "x" * limit, session="other")
         candidates = (
             json.dumps(oversized).replace('"assistant"', '"\\u0061ssistant"'),
@@ -649,7 +651,7 @@ class TheClaudeCollectorKeyBindsTheWholeSource(_Source):
         native = record("u1", 2, long_text(), session=NATIVE_SID)
         self.write([native])
         wanted = self.ledger()
-        limit = project_context.FINAL_WORDS_RECORD_MAX_BYTES
+        limit = transcript_words.FINAL_WORDS_RECORD_MAX_BYTES
         artifact = json.dumps({"type": "tool_result", "content": "x" * limit})
         self.path.write_text(artifact + "\n" + json.dumps(native) + "\n", encoding="utf-8")
         decode = record_text._json_dict
@@ -912,9 +914,9 @@ class OnlyTheRequestedPressReadsIt(unittest.TestCase):
         path = Path(temp.name) / "synthetic.jsonl"
         path.write_text(json.dumps(record("u1", 1, long_text(40))) + "\n", encoding="utf-8")
         config, state = make_runtime(state_home=temp.name, state_dir=Path(temp.name))
-        events = project_context.agent_message_events(config, str(path), "claude", SID)
+        events = message_events.agent_message_events(config, str(path), "claude", SID)
         facts = [
-            project_context._semantic_fact_from_event(e, "agent_say", "agent_message", "")
+            semantic_facts._semantic_fact_from_event(e, "agent_say", "agent_message", "")
             for e in events
         ]
         facts.append(_person("ask", facts[0]["at"] - 10, "Fix the queue."))
@@ -948,7 +950,7 @@ class OnlyTheRequestedPressReadsIt(unittest.TestCase):
                 press_route(),
                 SimpleNamespace(phase=None, capture=lambda _value: None),
             )
-        stamp = project_context.transcript_stamp(str(path))
+        stamp = transcript_words.transcript_stamp(str(path))
         reading.produce(
             config,
             row,
@@ -960,10 +962,10 @@ class OnlyTheRequestedPressReadsIt(unittest.TestCase):
             admit_turn_stop=True,
             # The press recovers the reader's words from the source too, so a direct call
             # without it would send the person's row as its title and differ for that reason.
-            person_source_lookup=lambda wanted: project_context.transcript_window_words(
+            person_source_lookup=lambda wanted: transcript_words.transcript_window_words(
                 config, str(path), "claude", SID, wanted, expected_stamp=stamp
             ),
-            final_source_lookup=lambda wanted: project_context.transcript_newest_final_words(
+            final_source_lookup=lambda wanted: transcript_words.transcript_newest_final_words(
                 config, str(path), "claude", SID, wanted, expected_stamp=stamp
             ),
         )
@@ -1029,7 +1031,7 @@ class TheProducerHandsTheLookupItsSelectedRowsOnly(_Source):
     def produce(self, *, finished: int, opened: int) -> tuple[Any, list[str], list[list[str]]]:
         prompts: list[str] = []
         asked: list[list[str]] = []
-        stamp = project_context.transcript_stamp(str(self.path))
+        stamp = transcript_words.transcript_stamp(str(self.path))
 
         def model(prompt: str, **_kwargs: Any) -> tuple[str, str]:
             prompts.append(prompt)
@@ -1037,7 +1039,7 @@ class TheProducerHandsTheLookupItsSelectedRowsOnly(_Source):
 
         def lookup(wanted: Any) -> dict[str, Any]:
             asked.append([str(view["id"]) for view in wanted])
-            return project_context.transcript_newest_final_words(
+            return transcript_words.transcript_newest_final_words(
                 self.config, str(self.path), "claude", SID, wanted, expected_stamp=stamp
             )
 
@@ -1111,9 +1113,9 @@ class TheHttpPressStampsBeforeItReadsTheContext(unittest.TestCase):
         self.path = Path(temp.name) / "synthetic.jsonl"
         self.path.write_text(json.dumps(record("u1", 1, long_text(40))) + "\n", encoding="utf-8")
         self.config, self.state = make_runtime(state_home=temp.name, state_dir=Path(temp.name))
-        events = project_context.agent_message_events(self.config, str(self.path), "claude", SID)
+        events = message_events.agent_message_events(self.config, str(self.path), "claude", SID)
         self.facts = [
-            project_context._semantic_fact_from_event(e, "agent_say", "agent_message", "")
+            semantic_facts._semantic_fact_from_event(e, "agent_say", "agent_message", "")
             for e in events
         ]
         self.facts.append(_person("ask", self.facts[0]["at"] - 10, "Fix the queue."))
@@ -1169,7 +1171,7 @@ class TheHttpPressStampsBeforeItReadsTheContext(unittest.TestCase):
 
 class TheDisclosureNamesTheWholeFinalReply(unittest.TestCase):
     def test_the_route_names_the_whole_replys_own_cap(self) -> None:
-        cap = project_context.FINAL_WORDS_MAX_CHARS
+        cap = transcript_words.FINAL_WORDS_MAX_CHARS
         self.assertEqual(cap, reading_route._FINAL_REPLY_CHARS)
         text = " ".join(reading_route._base_parts("claude", harness="claude"))
         self.assertIn(f"up to {cap:,} characters", text)

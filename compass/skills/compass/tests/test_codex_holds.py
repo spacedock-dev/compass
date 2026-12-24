@@ -24,7 +24,6 @@ from compass_runtime import (
     departures,
     focused_context,
     http_api,
-    project_context,
     reading,
     reading_final_call,
     reading_goal_proof,
@@ -32,6 +31,7 @@ from compass_runtime import (
     terminal_client,
     terminal_goal,
     terminal_intent,
+    transcript_words,
     unasked,
 )
 from compass_runtime import annotations as annotation_store
@@ -201,7 +201,7 @@ class CodexHoldTest(unittest.TestCase):
         return body
 
     def native(self) -> list[dict[str, Any]]:
-        return project_context.transcript_user_facts(
+        return transcript_words.transcript_user_facts(
             self.config, self.state, str(self.path), "codex", SID, goal_choices=True
         )
 

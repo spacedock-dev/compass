@@ -12,7 +12,6 @@ from typing import Any
 from unittest import mock
 
 from compass_runtime import (
-    project_context,
     reading,
     reading_final_call,
     reading_long_finalize,
@@ -25,6 +24,7 @@ from compass_runtime import (
     reading_reconcile_packet,
     reading_source_collect,
     settings,
+    transcript_words,
 )
 
 from . import test_reading_useful_long as long_tests
@@ -281,7 +281,7 @@ class NativeProducerTest(unittest.TestCase):
         # The window opens before the write, so only the request time keeps it from the line.
         self.revision["goal_saved_at"] = self.revision["window_start"] = self.revision["at"]
         self.revision["at"] = requested["at"] + 1
-        recovered = project_context._transcript_user_scan(
+        recovered = transcript_words._transcript_user_scan(
             f.source.config, f.source.path.read_bytes(), "claude", self.row["sid"]
         )
         request = reading.line_request_binding(
@@ -499,7 +499,7 @@ class NativeProducerTest(unittest.TestCase):
         )
         self.revision["goal_saved_at"] = self.revision["at"]
         self.revision["at"] = requested["at"] + 1
-        recovered = project_context._transcript_user_scan(
+        recovered = transcript_words._transcript_user_scan(
             self.fixture.source.config,
             self.fixture.source.path.read_bytes(),
             "claude",

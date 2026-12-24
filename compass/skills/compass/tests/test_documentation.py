@@ -3363,17 +3363,23 @@ class IrreversibleActionsContractDocumentationTest(unittest.TestCase):
                 "analyze_diagnostics.py": 3,
                 # Each Claude Code call's `input`, for the scans `claude_tool_reports` runs.
                 "check_results.py": 1,
+                # A helper's launch: its TaskOutput id, name and SendMessage target.
+                "claude_checks.py": 1,
                 # The second is the path a write or edit call names, for the Work map join.
                 "claude_data.py": 2,
                 "codex.py": 1,
-                "compass_turns.py": 2,
                 # Includes the local Codex dispatch match for a helper citation.
-                "project_context.py": 7,
+                "codex_checks.py": 3,
+                "compass_turns.py": 2,
+                # `spawn_agent` arguments, joined to a readable dispatch artifact.
+                "project_timeline.py": 1,
                 "reading_long_coordinator.py": 1,
                 "reading_long_diagnostics.py": 3,
                 "reading_long_reconcile.py": 4,
                 "reading_long_worker.py": 3,
                 "transcripts.py": 4,
+                # Pi `bash` and `subagent` arguments.
+                "work_evidence.py": 2,
             },
             self.counted(self.INPUT_READS),
         )
@@ -3391,14 +3397,14 @@ class IrreversibleActionsContractDocumentationTest(unittest.TestCase):
             "`transcripts.codex_plan`",
             "`transcripts._valid_codex_shell_body`",
             "`collectors.codex._child_assignment`",
-            "`project_context._tool_call_events`",
-            "`project_context._tool_support`",
-            "`project_context._pi_bash_check_runs`",
-            "`project_context._pi_changes`",
-            "`project_context.codex_dispatch_events`",
-            "`project_context._HelperStream`",
-            "`project_context.claude_tool_reports`",
-            "`project_context.codex_tool_reports`",
+            "`work_evidence._tool_call_events`",
+            "`work_evidence._tool_support`",
+            "`work_evidence._pi_bash_check_runs`",
+            "`work_evidence._pi_changes`",
+            "`project_timeline.codex_dispatch_events`",
+            "`claude_checks._HelperStream`",
+            "`claude_checks.claude_tool_reports`",
+            "`codex_checks.codex_tool_reports`",
         ):
             with self.subTest(read=named):
                 self.assertIn(named, self.FLAT)
@@ -3421,13 +3427,15 @@ class IrreversibleActionsContractDocumentationTest(unittest.TestCase):
                 # A PreToolUse hook's `stdout` and the command it rewrote.
                 "check_results.py": 2,
                 "claude_data.py": 1,
+                "codex_checks.py": 3,
                 "compass_turns.py": 2,
-                "project_context.py": 9,
+                "declared_scripts.py": 1,
                 "reading_ci_acquire.py": 2,
                 "session_source.py": 2,
                 # The `command` of a call `_ShellCall` reads, on Claude Code and Codex.
                 "shell_calls.py": 1,
                 "spacedock.py": 5,
+                "work_evidence.py": 5,
             },
             self.counted(self.CODEX_READS),
         )
@@ -3449,7 +3457,7 @@ class IrreversibleActionsContractDocumentationTest(unittest.TestCase):
                 self.assertIn(phrase, self.READINGS_FLAT)
 
     def test_a_call_output_is_read_only_where_it_is_named(self) -> None:
-        # A Codex function call's `output` is read in one place (`project_context._codex_output`),
+        # A Codex function call's `output` is read in one place (`codex_checks._codex_output`),
         # for Codex's own "Process running" line and whether a spawn answered with a JSON object,
         # through one read of the key. The other `output` keys are not tool output: a
         # request body's (`http_api`), a usage count (`collectors/pi`, `transcripts`), a stored
@@ -3459,9 +3467,9 @@ class IrreversibleActionsContractDocumentationTest(unittest.TestCase):
         self.assertEqual(
             {
                 "annotations.py": 1,
+                "codex_checks.py": 1,
                 "http_api.py": 2,
                 "pi.py": 1,
-                "project_context.py": 1,
                 "reading.py": 1,
                 "reading_final_call.py": 1,
                 "spacedock.py": 2,
@@ -3488,7 +3496,7 @@ class IrreversibleActionsContractDocumentationTest(unittest.TestCase):
         # `observer.py` reads the question tool's own result. `tool_tally.py` reads a created pull
         # request's `gitOperation`, a `Skill` call's name, and the record that exempts a command from
         # the command listing. `check_results.py` pairs a result with its `toolUseResult`, and
-        # `project_context.py` reads three more; each is another place a result's structured field
+        # `claude_checks.py` reads three more; each is another place a result's structured field
         # is read, the helper status and id paired with its launch among them.
         # `ci_read.py` reads a `pr-link` row's fields, `toolUseResult` and `gitOperation.push` for a
         # pushed branch name, and SECURITY.md's Pull request CI reads section says so.
@@ -3496,8 +3504,8 @@ class IrreversibleActionsContractDocumentationTest(unittest.TestCase):
             {
                 "check_results.py": 1,
                 "ci_read.py": 3,
+                "claude_checks.py": 3,
                 "observer.py": 1,
-                "project_context.py": 3,
                 "tool_tally.py": 3,
             },
             found,

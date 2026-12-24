@@ -27,10 +27,12 @@ from compass_runtime import (
     aggregate,
     claude_data,
     correction,
+    message_events,
     observer,
     project_context,
     reading,
     record_text,
+    transcript_words,
 )
 from compass_runtime.config import build_runtime_config
 from compass_runtime.redaction import patterns
@@ -115,7 +117,7 @@ class Board:
 
     def titles(self) -> list[str]:
         self.session.save(self.path)
-        events = project_context.instruction_events(self.config, str(self.path), "claude", SHORT)
+        events = message_events.instruction_events(self.config, str(self.path), "claude", SHORT)
         return [str(event["title"]) for event in events]
 
     def facts(self) -> list[dict[str, Any]]:
@@ -200,7 +202,7 @@ class ASlashCommandIsAReaderDirectionTest(_SlashSession):
     def test_add_it_to_my_intent_reads_the_command_not_its_markup(self) -> None:
         self.session.skill("pr-review-response", ARGS)
         (fact,) = [f for f in self.facts() if f.get("summary") == DIRECTED]
-        read = project_context.direction_text(
+        read = transcript_words.direction_text(
             self.config, self.state, "claude", SHORT, str(fact["fact_id"])
         )
         self.assertEqual((DIRECTED, False), (read.text, read.cut))

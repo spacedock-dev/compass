@@ -8,7 +8,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-from compass_runtime import cli, observer, project_context
+from compass_runtime import cli, frozen_facts, observer
 
 from .support import make_config
 
@@ -53,7 +53,7 @@ class CodexCutCleanupTest(unittest.TestCase):
         stale = self.cut()
         source = self.root / "rollout-synthetic.jsonl"
         source.write_bytes(b"{}\n")
-        with project_context.frozen_codex_sources(self.config, str(source), until=10) as (path, _):
+        with frozen_facts.frozen_codex_sources(self.config, str(source), until=10) as (path, _):
             self.old(Path(path).parents[1])
             self.start()
             self.assertFalse(stale.exists())
@@ -119,7 +119,7 @@ class CodexCutCleanupTest(unittest.TestCase):
                 mock.patch.object(
                     os, "scandir", return_value=contextlib.nullcontext(iter(entries))
                 ),
-                mock.patch.object(project_context, "_remove_old_cut") as remove,
+                mock.patch.object(frozen_facts, "_remove_old_cut") as remove,
             ):
                 self.start()
             self.assertEqual(remove.call_count, expected)
@@ -136,7 +136,7 @@ class CodexCutCleanupTest(unittest.TestCase):
                     contextlib.nullcontext(iter(entries)),
                 ],
             ),
-            mock.patch.object(project_context, "_cut_leaf") as inspect_leaf,
+            mock.patch.object(frozen_facts, "_cut_leaf") as inspect_leaf,
         ):
             self.start()
         self.assertEqual(inspect_leaf.call_count, 0)

@@ -25,15 +25,18 @@ from unittest import mock
 from compass_runtime import (
     check_results,
     ci_read,
+    claude_checks,
     git_status,
     http_api,
     levels,
     live_monitor,
     observer,
-    project_context,
+    press_checks,
+    project_timeline,
     reading,
     reading_route,
     records,
+    semantic_facts,
     shell_calls,
     shell_checks,
     shell_lexer,
@@ -53,7 +56,7 @@ if TYPE_CHECKING:
 
 def facts_of(entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return [
-        project_context._semantic_fact_from_event(dict(row), str(row["kind"]), "tool_report", "")
+        semantic_facts._semantic_fact_from_event(dict(row), str(row["kind"]), "tool_report", "")
         for row in entries
     ]
 
@@ -907,7 +910,7 @@ class ACiPollReadsTheSessionFoldersRepository(ClaudeChecksTestCase):
 
         sys.setprofile(counting)
         try:
-            entries, _scan = project_context.claude_tool_reports(
+            entries, _scan = claude_checks.claude_tool_reports(
                 self.config, str(self.path), SHORT, goal_texts=self.goal_texts
             )
         finally:
@@ -1062,7 +1065,7 @@ class ACiPollInRealCheckouts(ClaudeChecksTestCase):
         self.session.save(self.path)
 
         def read() -> list[dict[str, Any]]:
-            return project_context.claude_tool_reports(
+            return claude_checks.claude_tool_reports(
                 self.config,
                 str(self.path),
                 SHORT,
@@ -1117,7 +1120,7 @@ class ACiPollInRealCheckouts(ClaudeChecksTestCase):
             with self.subTest(row=row):
                 events: list[dict[str, Any]] = []
                 scans: list[dict[str, Any]] = []
-                project_context._session_work_evidence(
+                project_timeline._session_work_evidence(
                     self.config,
                     str(self.path),
                     {"harness": "claude", "sid": SHORT, **row},
@@ -1401,7 +1404,7 @@ class TheVendorRuleDecidesWhatOutputLeaves(ClaudeChecksTestCase):
         return text
 
     def press(self) -> tool_entries.PressChecks:
-        return project_context.claude_check_press(
+        return press_checks.claude_check_press(
             self.config, str(self.path), goal_texts=self.goal_texts
         )
 
@@ -1454,7 +1457,7 @@ class TheVendorRuleDecidesWhatOutputLeaves(ClaudeChecksTestCase):
     def test_a_press_with_no_goal_texts_withholds_a_poll_that_names_a_number(self) -> None:
         self.session.bash("gh pr checks 1", "SYNTHETICBOUNDTAIL", is_error=False)
         self.session.save(self.path)
-        press = project_context.claude_check_press(self.config, str(self.path))
+        press = press_checks.claude_check_press(self.config, str(self.path))
         self.assertEqual({"toolu_001"}, set(press.tier3_calls))
         other = reading_route.tails_for("codex", "claude", press.tails, press.tier3_calls)
         self.assertEqual({}, other)
@@ -1566,7 +1569,7 @@ class TheEdgesOfTheCommandTiers(ClaudeChecksTestCase):
         self.session.bash("make deploy", "done", is_error=False)
         self.session.bash("gh pr checks 12", "all pass", is_error=False)
         self.session.save(self.path)
-        press = project_context.claude_check_press(self.config, str(self.path))
+        press = press_checks.claude_check_press(self.config, str(self.path))
         self.assertEqual(
             ["gh pr checks 12", "make deploy"], sorted(p[1] for p in press.passes_and_writes)
         )

@@ -15,7 +15,7 @@ import unittest
 from typing import Any, cast
 from unittest import mock
 
-from compass_runtime import project_context, reading, records
+from compass_runtime import claude_checks, reading, records
 
 # Read through the module, so the loader does not collect that class a second time here.
 from . import test_claude_checks
@@ -32,7 +32,7 @@ def _epoch(row: dict[str, Any]) -> float:
 class ACallStillInFlightIsFoundInTheTranscript(test_claude_checks.ClaudeChecksTestCase):
     def open_call_at(self) -> float | None:
         self.session.save(self.path)
-        return project_context.claude_open_call_at(self.config, str(self.path))
+        return claude_checks.claude_open_call_at(self.config, str(self.path))
 
     def test_a_call_with_no_result_yet_is_in_flight(self) -> None:
         self.session.bash("python3 -m pytest -q", "3 passed")
@@ -60,7 +60,7 @@ class ACallStillInFlightIsFoundInTheTranscript(test_claude_checks.ClaudeChecksTe
         self.assertIsNone(self.open_call_at())
 
     def test_a_transcript_that_is_not_there_has_none(self) -> None:
-        self.assertIsNone(project_context.claude_open_call_at(self.config, str(self.path)))
+        self.assertIsNone(claude_checks.claude_open_call_at(self.config, str(self.path)))
 
 
 class TheReadingAsksTheTranscriptOnlyWhileTheSessionRuns(test_claude_checks.ClaudeChecksTestCase):
@@ -158,7 +158,7 @@ class TheReadingAsksTheTranscriptOnlyWhileTheSessionRuns(test_claude_checks.Clau
         }
 
     def lookup(self) -> Any:
-        return lambda: project_context.claude_open_call_at(self.config, str(self.path))
+        return lambda: claude_checks.claude_open_call_at(self.config, str(self.path))
 
     def test_a_running_session_with_a_call_in_flight_does_not_depart(self) -> None:
         self.assertEqual(
