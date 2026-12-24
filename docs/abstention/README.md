@@ -1618,12 +1618,14 @@ freeze (#1919). Each split adds its new files to the list in `scripts/codex_case
 2026-12-03 ruling on compatible stamps still applies to each split.
 
 Owner ruling, 2026-12-24: `plan_files.py` and `plan_checkouts.py`, split out of `io.py`, leave the
-list before that freeze. Only the Work map's code uses them. With every function in both made to
-raise, the case source, marking and scoring tests never reached one. The scorer still imports both
-when it starts, through the command line module, but no case takes a value from them.
-`scripts/tests/test_codex_parser_stamp.py` fails when another module starts using either.
-`held_directories.py` stays, because `io.py` opens files through it. Claude Code cases carry the same
-kind of stamp, so a packet frozen before this change needs a fresh freeze too, as after every split.
+list before that freeze. Only the Work map reads through them, and no frozen case depends on them.
+`held_directories.py` stays, because `io.py` opens files through it.
+
+Claude Code cases use the same list, so their stamp drops the two files too. That was the author's
+choice, made because a Claude Code case also freezes and checks the same with both files missing. A
+Claude Code packet frozen before this change needs the commit it was frozen on, or a fresh freeze, as
+after every split. `scripts/tests/test_codex_parser_stamp.py` freezes one case of each kind without the
+two files, and fails when another module starts using either.
 
 1. **Check the callers.** List what you changed (a function, a constant, a class), then look for
    it from the Codex side. For each name, search every fingerprinted file, since the derivation
