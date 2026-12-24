@@ -197,6 +197,22 @@ class FrontendAggregateControlsTest(unittest.TestCase):
                 result = self.aggregate(runs=runs, results=skipped)
                 self.assertNotEqual(0, result.returncode, result.stdout)
 
+    def test_an_optional_job_needs_a_real_answer_and_is_named_when_it_runs(self) -> None:
+        successful = dict.fromkeys(JOBS, "success")
+        runs = dict.fromkeys(EVERY_JOB, True)
+        started = self.aggregate(runs=runs, results=successful)
+        self.assertIn("optional macOS jobs: frontend-macos, platform-tests.", started.stdout)
+        without = self.aggregate(
+            runs={**runs, **dict.fromkeys(OPTIONAL, False)}, results=successful
+        )
+        self.assertEqual(0, without.returncode, without.stdout)
+        self.assertNotIn("optional macOS jobs", without.stdout)
+        for job in OPTIONAL:
+            with self.subTest(job=job):
+                result = self.aggregate(runs={**runs, job: "true"}, results=successful)
+                self.assertNotEqual(0, result.returncode, result.stdout)
+                self.assertIn(job, result.stdout)
+
     def test_the_detector_and_the_aggregate_must_name_the_same_jobs(self) -> None:
         successful = dict.fromkeys(JOBS, "success")
         runs = dict.fromkeys(JOBS, True)
@@ -280,8 +296,8 @@ class FrontendWiringControlsTest(unittest.TestCase):
         workflow = jobs()
 
         def macos(job: dict[str, Any]) -> bool:
-            matrix = job.get("strategy", {}).get("matrix", {})
-            return "macos" in json.dumps([job["runs-on"], matrix.get("os"), matrix.get("include")])
+            # The whole matrix: `runs-on` may read any axis of it.
+            return "macos" in json.dumps([job["runs-on"], job.get("strategy")])
 
         # Everything the gate waits for, through what those jobs wait for in turn.
         waited, queue = set(), ["quality-gate"]
@@ -321,10 +337,19 @@ class FrontendWiringControlsTest(unittest.TestCase):
             ],
             platform["strategy"]["matrix"]["include"],
         )
+        # The interpreter each leg installs is the one its name promises.
+        self.assertEqual(
+            "${{ matrix.python }}",
+            next(s for s in platform["steps"] if "setup-python" in s.get("uses", ""))["with"][
+                "python-version"
+            ],
+        )
         # The newest stable CPython on every Python change, on Linux, because no other required job
         # runs that interpreter.
         current = workflow_jobs["platform-tests-current"]
         self.check_runners(current, ["ubuntu-latest"])
+        self.assertEqual([1, 2], current["strategy"]["matrix"]["shard"])
+        self.assertFalse([step for step in current["steps"] if "continue-on-error" in step])
         self.assertEqual(
             "3.15",
             next(s for s in current["steps"] if "setup-python" in s.get("uses", ""))["with"][

@@ -935,8 +935,8 @@ jobs:
 
   # The frontend tests that start or read the Python runtime: `pnpm test:dev` launches server.py, the build
   # tests run Python against the plugin, and a few Vitest files import compass_runtime. A runtime change runs
-  # these instead of the whole frontend lane; when that lane runs, it already includes them. On macOS when
-  # `platform` is on, as `frontend-macos` is, and on Linux otherwise.
+  # these instead of the whole frontend lane; when that lane runs, it already includes them. Always on Linux,
+  # because it is required. With `platform` on, `frontend-macos` runs them on macOS too.
   frontend-contract:
     # pnpm's script-denied wrapper must never download a missing optional binary.
     env:
@@ -1113,14 +1113,15 @@ jobs:
           if not isinstance(runs, dict) or gated & optional or set(runs) != gated | optional:
               names = sorted(runs) if isinstance(runs, dict) else runs
               fail(f"The detector names {names}, and this job needs {sorted(gated)} beside {sorted(optional)}.")
-          for job in sorted(gated):
-              run, result = runs[job], needs[job]["result"]
+          for job, run in sorted(runs.items()):
               if not isinstance(run, bool):
                   fail(f"The detector's answer for {job} is {run!r}, not true or false.")
+          for job in sorted(gated):
+              run, result = runs[job], needs[job]["result"]
               print(f"{job}: {result} (should run: {str(run).lower()})")
               if result != "success" and not (result == "skipped" and not run):
                   fail(f"{job} did not succeed (result={result}, should run: {str(run).lower()}).")
-          started = sorted(job for job in optional if runs[job] is True)
+          started = sorted(job for job in optional if runs[job])
           if started:
               print(f"::notice::Not waiting for the optional macOS jobs: {', '.join(started)}.")
           print("Quality gate passed.")
