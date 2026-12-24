@@ -68,7 +68,7 @@ TOOL_REPORT_PATH_CHARS = 240
 # later scrubs of the same set reuse it (a few milliseconds); 512 values once cost 0.45 s each time.
 # The count alone left the size open, and so did a count of characters: compile time follows the
 # spellings a value is searched in, so the newest values are also kept only up to
-# `records.SCRUB_SPELLING_MASS_MAX` of them, the bound the scrub itself refuses past.
+# `value_scrub.SCRUB_SPELLING_MASS_MAX` of them, the bound the scrub itself refuses past.
 MASKED_VALUES_MAX = 4096
 _WRITE_TOOLS = frozenset({"Write", "Edit", "MultiEdit", "NotebookEdit"})
 # Item 4 as amended on 2026-10-04: failed, passed, written, then no recorded

@@ -27,7 +27,6 @@ from compass_runtime import (
     reading_records,
     reading_rules,
     reading_wording,
-    records,
     semantic_facts,
     transcript_words,
 )
@@ -196,7 +195,9 @@ class AWrappedPastesFactIdIsTheOneItAlreadyHadTest(_App):
         Not through `collect`: its history store keeps every id it ever published, so asking for
         the old one there would leave both standing and hide the move this guards.
         """
-        with mock.patch.object(records, "strip_paste_wrapper", side_effect=lambda text: text):
+        with mock.patch.object(
+            harness_prompts, "strip_paste_wrapper", side_effect=lambda text: text
+        ):
             event = message_events._instruction_event(
                 self.config, self.session.rows[-1], "claude", SHORT
             )

@@ -228,7 +228,7 @@ class Criterion:
 
 
 def _lean_allowed(key: str, declared: str, stored: str, raw: drift_evidence.Json) -> bool:
-    """`leanAllowed`: a lean the producer keeps, on a row citing an entry (`reading._lean_kept`)."""
+    """`leanAllowed`: a lean the producer keeps, on a row citing an entry (`reading_verdict._lean_kept`)."""
     lean, cites = drift_evidence._get(raw, "lean"), drift_evidence._get(raw, "cites")  # noqa: SLF001
     return (
         isinstance(lean, str)

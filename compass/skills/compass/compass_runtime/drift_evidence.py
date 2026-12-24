@@ -161,7 +161,7 @@ class Entry:
     codex_held: bool = False
     check_id: str = ""
     # `answer` on the page's WorkEntry: the reader's answer to the agent's question, which
-    # `reading.answers_agent_question` reads from the fact and no later direction counts.
+    # `reading_records.answers_agent_question` reads from the fact and no later direction counts.
     answer: bool = False
     helper_line: str = ""
 
@@ -672,7 +672,7 @@ def line_request_floors(
 
 
 def _evidence_at(entry: Entry) -> float | None:
-    """`reading.evidence_at`: a check's result time where one was recorded, its call time
+    """`reading_records.evidence_at`: a check's result time where one was recorded, its call time
     otherwise."""
     result_at = _number(entry.result_at)
     return result_at if result_at is not None and result_at > 0 else _number(entry.at)
