@@ -186,7 +186,7 @@ def annotate(  # noqa: PLR0913
     share text; the store checks the text, so it can only keep a source,
     never claim one.
 
-    `window_start` is the server's `reading.typed_window_start` for this save,
+    `window_start` is the server's `reading_records.typed_window_start` for this save,
     computed from the session's record at `now`; None, or anything that is not
     a moment at or before the save, opens the window at the save. It opens a
     window only for a first save, or when `read_from_now` asks for one: a later

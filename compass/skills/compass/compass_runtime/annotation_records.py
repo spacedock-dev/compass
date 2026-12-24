@@ -151,7 +151,7 @@ class OutcomeLine(TypedDict):
     `source_id` is the fact id of the entry an `entry` line came from, never a
     number: the activity list numbers entries afresh, so a stored number would
     point at a different entry later (item 11 of the ruling
-    `reading.MAX_OUTCOME_LINES` cites).
+    `reading_records.MAX_OUTCOME_LINES` cites).
     """
 
     text: str
@@ -174,8 +174,8 @@ class Revision(TypedDict):
     goal_source_fact_id: NotRequired[str]
     goal_source_digest: NotRequired[str]
     # Where this revision's evidence window opens, beside the save (item 13 of
-    # the ruling `reading.TURN_STOP_HARNESSES` cites). Absent on a revision an
-    # older build saved, which then opens at `reading.baseline_at`.
+    # the ruling `reading_wording.TURN_STOP_HARNESSES` cites). Absent on a revision an
+    # older build saved, which then opens at `reading_records.baseline_at`.
     window_start: NotRequired[float]
     # When a typed goal's current words were saved, carried unchanged by a
     # save that leaves them alone: a lines-only save and an added direction
@@ -221,8 +221,8 @@ class Settlement(TypedDict):
 class PriorDeparture(TypedDict):
     """A departure an earlier reading found on one line that the reading after it did not.
 
-    Beside the reading and never inside it, so `reading.ASSESSMENT_KEYS` is unchanged and an older
-    build reading the file keeps the reading and drops this. `read_at` and `revision_read` are
+    Beside the reading and never inside it, so `reading_records.ASSESSMENT_KEYS` is unchanged and an
+    older build reading the file keeps the reading and drops this. `read_at` and `revision_read` are
     the earlier reading's; the page names it by that time. Kept, dropped and bounded by the
     amendment of
     [2026-10-30](docs/design-reading-a-session.md#amended-2026-10-30-owner-an-earlier-departure-stays-listed).
@@ -495,10 +495,10 @@ def _criterion(
     one of its own sentences and a token invented by a rewrite of the file
     would otherwise render as the board's own words.
 
-    `lean` absent is a row with no lean. Present, it must be one of `reading.LEAN_TOKENS` beside
-    a `not verifiable` result standing as the model gave it and citing at least one entry, or the
-    reading is refused whole: a lean anywhere else would read as a verdict the producer never kept
-    (owner rulings, 2026-12-01 and 2026-12-02):
+    `lean` absent is a row with no lean. Present, it must be one of `reading_records.LEAN_TOKENS`
+    beside a `not verifiable` result standing as the model gave it and citing at least one entry, or
+    the reading is refused whole: a lean anywhere else would read as a verdict the producer never
+    kept (owner rulings, 2026-12-01 and 2026-12-02):
     docs/design-reading-a-session.md#owner-ruling-2026-12-01-a-tentative-lean-beside-cant-tell
     `_criteria` refuses one on any row but the goal or an outcome line.
     """
@@ -582,9 +582,9 @@ def _goal_verdict(value: Any) -> reading_records.GoalVerdictCheck | None:
     """One stored test of the harness's goal verdict, or nothing.
 
     Closed tokens only, as a criterion's `why` is: the page maps a token to its own sentence. The
-    pair has to be one the producer emits (`reading.GOAL_VERDICT_PAIRS`) with the cites it always
-    gives, so a sidecar rewritten to say something else is dropped and the reading renders without
-    a verdict, which the card already says is unchecked, rather than speaking for Compass.
+    pair has to be one the producer emits (`goal_verdict.GOAL_VERDICT_PAIRS`) with the cites it
+    always gives, so a sidecar rewritten to say something else is dropped and the reading renders
+    without a verdict, which the card already says is unchecked, rather than speaking for Compass.
     """
     if not isinstance(value, dict):
         return None
@@ -712,7 +712,7 @@ def _assessment(
         "revision_read_at": records.norm_epoch(value.get("revision_read_at")) or None,
         "window_start": window,
         # `.get`, for the reason above: a reading stored before item 6 of the
-        # ruling `reading.MAX_OUTCOME_LINES` cites reads back as None, which
+        # ruling `reading_records.MAX_OUTCOME_LINES` cites reads back as None, which
         # says how far it read is unknown rather than claiming a time.
         "evidence_through": records.norm_epoch(value.get("evidence_through")) or None,
         "coverage": coverage,
@@ -760,7 +760,7 @@ def _criteria(
             else None,
         )
         # A lean on the claims row or the legacy `output` (which reads back as `line_1`) is one the
-        # producer never kept (`reading._lean_kept`).
+        # producer never kept (`reading_verdict._lean_kept`).
         if criterion is None or (
             "lean" in criterion
             and name != reading_records.CONSTRAINT_GOAL
@@ -1175,7 +1175,7 @@ def _withheld(value: Any) -> str:
     """A stored reason for no reading, in today's words, or nothing.
 
     A sentence this build no longer writes is mapped through
-    `reading.LEGACY_WITHHELD` rather than dropped, for that table's reason.
+    `reading_wording.LEGACY_WITHHELD` rather than dropped, for that table's reason.
     """
     if isinstance(value, str) and value in reading_wording.LEGACY_WITHHELD:
         return reading_wording.WITHHELD[reading_wording.LEGACY_WITHHELD[value]]
@@ -1426,7 +1426,7 @@ def _goal_saved(value: Mapping[str, Any]) -> GoalSaved | None:
 def _settle_moment_ok(value: Any) -> bool:
     """Absent, or a finite moment; a bool is refused for `_settlement`'s reason.
 
-    An integer too large for a float is refused, as `reading.valid_prompt_time`
+    An integer too large for a float is refused, as `reading_records.valid_prompt_time`
     refuses it, rather than raising out of the request.
     """
     if value is None:

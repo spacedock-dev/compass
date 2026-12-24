@@ -924,7 +924,7 @@ def eligibility(  # noqa: PLR0911 - one return per ending it can read
     moment = reading_records._number(now)  # noqa: SLF001
     # Every comparison against a NaN is False, so a NaN reaching either side
     # walked through both guards below into a final verdict. `norm_epoch`
-    # passes one through and `annotations._revision` accepts one, and the
+    # passes one through and `annotation_records._revision` accepts one, and the
     # on-disk store is exactly the tampering those type checks exist to close.
     if ended is None or moment is None or stamp is None or moment - ended < settle_sec:
         return "", reading_wording.WITHHELD_SETTLING

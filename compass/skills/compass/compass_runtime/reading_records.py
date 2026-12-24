@@ -47,7 +47,7 @@ GOAL_RESULT_BY_TOKEN = {**RESULT_BY_TOKEN, "goal_unclear": reading_wording.RESUL
 CONSTRAINT_GOAL = "goal"
 # The single expected output a reading asked before the checklist. No reading
 # is asked it now; it is the key a reading stored then still carries, which
-# `annotations._assessment` reads back as `line_1`.
+# `annotation_records._assessment` reads back as `line_1`.
 CONSTRAINT_OUTPUT = "output"
 # What the agent claims about the state of the work, asked beside the intent
 # and independent of it, on a reader's press that carries the agent's messages
@@ -155,7 +155,7 @@ def outcome_lines(revision: Mapping[str, Any]) -> tuple[str, ...]:
 # failure here is a producer and a renderer disagreeing about a key name and
 # neither one noticing.
 # `chosen-prompt` is one of the reader's own prompts picked from the observed
-# record (`annotations.prompt_choices`, owner ruling Q7, 2026-10-01): adopted
+# record (`annotation_prompts.prompt_choices`, owner ruling Q7, 2026-10-01): adopted
 # words like the other two, keyed on their own time. The page spells the same
 # three, held equal to this tuple by the same vocabulary fixture.
 PROMPT_CHOSEN = records.PROMPT_CHOSEN

@@ -43,7 +43,7 @@ def has_typed_goal(entry: annotation_records.Annotation | None) -> bool:
     The lane's own candidate test (`unasked.Lane.consider`), for the sentence
     that says what the lane checked: counting outcome lines here claimed a
     check of words it never reads (item 12 of the ruling
-    `reading.MAX_OUTCOME_LINES` cites).
+    `reading_records.MAX_OUTCOME_LINES` cites).
     """
     latest: annotation_records.Revision | None = (
         entry["revisions"][-1] if entry and entry["revisions"] else None

@@ -177,8 +177,8 @@ class PressRoutes(http_server.RouteBase):
 
         Never the 200 "no annotated session by that name" a busy lock used to
         get: the session may have words that another dashboard's write is
-        holding for now (`annotations.FRESH_BUSY`), or the store cannot be read
-        (`annotations.FRESH_UNAVAILABLE`). Nothing was started or spent.
+        holding for now (`annotation_locks.FRESH_BUSY`), or the store cannot be read
+        (`annotation_locks.FRESH_UNAVAILABLE`). Nothing was started or spent.
         """
         self._send(
             self._reading_json({"ok": False, "produced": False, "reason": reason}),

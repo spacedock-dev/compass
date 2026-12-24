@@ -39,7 +39,6 @@ from . import (
     transcript_lookup,
     transcript_words,
 )
-from . import annotations as annotation_store
 from . import io as runtime_io
 from .redaction import patterns
 
@@ -774,7 +773,7 @@ def _whole_direction(app: Application, record: Row, harness: str, size: int) -> 
     ) != message_records.parse_reader_record(record):
         return None
     words = transcript_words._direction_words(app.config, record, harness)  # noqa: SLF001
-    text, clipped, _ = annotation_store.direction_review(
+    text, clipped, _ = annotation_prompts.direction_review(
         words.text, app.config.annotation_line_cap_chars, cut=words.cut
     )
     return None if clipped else text

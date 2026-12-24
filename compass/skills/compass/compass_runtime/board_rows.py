@@ -315,7 +315,7 @@ def _attach_annotations(  # noqa: PLR0913 - collection inputs and independent st
 
     Every row, not only the annotated ones. A missing key renders as
     `undefined`, which is the blank the board's first rule forbids; an absence
-    has to arrive as an absence carrying its reason. `annotations.published`
+    has to arrive as an absence carrying its reason. `annotation_view.published`
     owns that wording so three surfaces cannot word it three ways.
 
     Claude Code publishes a short `sid`. Check the stored owner against the

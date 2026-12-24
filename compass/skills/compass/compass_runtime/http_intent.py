@@ -185,7 +185,7 @@ class IntentRoutes(http_server.RouteBase):
 
         The store's rows and only the store's. Session history keeps a copy of
         the goal and each outcome line for fourteen days, and reading the log out of that
-        instead would resurrect words a reader withdrew: `annotations.clear`
+        instead would resurrect words a reader withdrew: `annotation_discard.clear`
         removes the entry because clearing the field is withdrawing the request,
         while a history observation already appended is never retro-deleted.
         """
@@ -288,7 +288,7 @@ class IntentRoutes(http_server.RouteBase):
         `persisted` is answered honestly, for `_dismiss`'s reason: an unwritable
         home still holds the annotation for this run, and the page says so
         rather than implying it will survive a restart. `outcome` beside it is
-        the store's own token (`annotations.OUTCOMES`), because `persisted` is
+        the store's own token (`annotation_words.OUTCOMES`), because `persisted` is
         one bit and the page has four sentences: a refusal and a failed write
         were both `false`, a minted revision and a repeat of the last one were
         both `true`. `persisted` keeps its meaning -- true whenever the words
@@ -833,10 +833,10 @@ class IntentRoutes(http_server.RouteBase):
 
         Every check is the server's own: the fact must be a person's message
         in THIS session's published record, later than the words it would join
-        (`annotations.direction_floor`), with its whole text read again from
+        (`annotation_prompts.direction_floor`), with its whole text read again from
         the bounded source (`transcript_words.direction_text`). A direction
         outside that bound is refused rather than stood in for by its summary
-        (`annotations.direction_floor` cites the ruling).
+        (`annotation_prompts.direction_floor` cites the ruling).
         """
         application = self.server.application
         harness, sid = str(row.get("harness")), str(row.get("sid"))

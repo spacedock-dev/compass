@@ -634,8 +634,8 @@ class SourceContinuityIncludesWordsOutsideTheVisibleClip(unittest.TestCase):
             row = {**PARENT, "project": "billing"}
             app = SimpleNamespace(config=config, state=state, clock=lambda: saved_at + 20)
             with (
-                mock.patch.object(annotation_store, "active", return_value=[]),
-                mock.patch.object(annotation_store, "find", return_value=entry),
+                mock.patch.object(annotation_file, "active", return_value=[]),
+                mock.patch.object(annotation_file, "find", return_value=entry),
                 mock.patch.object(transcript_lookup, "resolve_transcript", return_value=str(path)),
                 mock.patch.object(live_estimate, "for_session", return_value={}),
                 mock.patch.object(

@@ -30,7 +30,7 @@ from compass_runtime import (
     shell_lexer,
     value_scrub,
 )
-from compass_runtime.annotations import direction_review
+from compass_runtime.annotation_prompts import direction_review
 from compass_runtime.plan import tracker_statuses
 from compass_runtime.redaction import (
     headers,

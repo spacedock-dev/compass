@@ -309,7 +309,7 @@ def record_reading(  # noqa: PLR0913 (independent outcome fields at the shared w
     so the sentence saying why one did not is no longer true.
 
     `on_a_check` names the lines this reading answers on a check that passed
-    (`reading.lines_on_a_check`), which the store cannot tell from the fact ids
+    (`reading_rules.lines_on_a_check`), which the store cannot tell from the fact ids
     it keeps; an earlier departure on one of them goes for good.
 
     Supplying `long_target` opts into incarnation/revision validation under

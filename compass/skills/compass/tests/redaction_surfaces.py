@@ -10,7 +10,7 @@ from compass_runtime import (
     check_results,
     value_scrub,
 )
-from compass_runtime.annotations import direction_review
+from compass_runtime.annotation_prompts import direction_review
 from compass_runtime.redaction import prose, rows
 from compass_runtime.redaction import words as redaction_words
 
