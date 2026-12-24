@@ -78,12 +78,39 @@ class RemovalRefusalTest(TempDirTest):
         commit(self.worktree, "feature.txt", "work\n", "reviewed head")
         git(self.worktree, "checkout", "--detach")
         lens = {"state": "exited", "kind": "lens", "group": "g2", "worktree": str(self.worktree)}
-        state = {"groups": {"g2": {"stage": "RECONCILED"}}, "jobs": {"lens-g2-a": lens}}
-        self.assertEqual(self.refusals(state), [])
-        for stage in ("STOPPED", "SUBMIT"):
-            state["groups"]["g2"]["stage"] = stage
-            self.assertIn("on no remote", self.refusals(state)[0])
+        group: dict[str, Any] = {"landed_at": 1.0}
+        state = {"groups": {"g2": group}, "jobs": {"lens-g2-a": lens}}
+        for stage in ("LANDED", "RECONCILED", "VERIFY", "CLOSEOUT"):
+            with self.subTest(stage=stage):
+                group["stage"] = stage
+                self.assertEqual(self.refusals(state), [])
+        # Landed once, then stopped or reopened: the checkout may hold newer work.
+        for stage in ("STOPPED", "BUILD", "SUBMIT"):
+            with self.subTest(stage=stage):
+                group["stage"] = stage
+                self.assertIn("on no remote", self.refusals(state)[0])
         self.assertIn("on no remote", self.refusals(None)[0])
+
+    def test_a_lens_base_checkout_in_its_probe_directory_goes_with_its_group(self) -> None:
+        commit(self.worktree, "feature.txt", "work\n", "the layer below, before its squash")
+        git(self.worktree, "checkout", "--detach")
+        lens: dict[str, Any] = {"state": "exited", "kind": "lens", "group": "g2"}
+        lens.update({"worktree": "/elsewhere/rv-g2-a", "watch": [str(self.worktree.parent)]})
+        group = {"stage": "CLOSEOUT", "landed_at": 1.0}
+        state = {"groups": {"g2": group}, "jobs": {"lens-g2-a": lens}}
+        self.assertEqual(self.refusals(state), [])
+        lens["watch"] = [f"{self.worktree.parent}-other"]
+        self.assertIn("on no remote", self.refusals(state)[0])
+
+    def test_a_review_checkout_is_kept_when_its_group_closed_without_landing(self) -> None:
+        # A check-only group goes from APPROVED to VERIFY to CLOSEOUT and merges nothing.
+        commit(self.worktree, "feature.txt", "work\n", "reviewed head")
+        git(self.worktree, "checkout", "--detach")
+        lens = {"state": "exited", "kind": "lens", "group": "g2", "worktree": str(self.worktree)}
+        for stage in ("VERIFY", "CLOSEOUT"):
+            with self.subTest(stage=stage):
+                state = {"groups": {"g2": {"stage": stage}}, "jobs": {"lens-g2-a": lens}}
+                self.assertIn("on no remote", self.refusals(state)[0])
 
     def test_an_unreadable_pull_request_state_refuses(self) -> None:
         reasons = self.refusals(pr=lambda _r, _b: wt.UNKNOWN)

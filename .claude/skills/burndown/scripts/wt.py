@@ -140,12 +140,21 @@ def processes_using(
 
 
 def _landed_review(worktree: Path, state: dict[str, Any] | None) -> bool:
-    """A finished job's checkout whose group landed: a squash merge left its head on no remote."""
+    """A finished job's checkout whose group landed: a squash merge left its head on no remote.
+
+    A lens's base checkout sits in its probe directory, which the job records in `watch`. In a
+    stack that base is the layer below, which landed first and was squashed too.
+    """
     for job in (state or {}).get("jobs", {}).values():
-        if job.get("worktree") != str(worktree) or job.get("state") in bdlib.LIVE_JOB_STATES:
+        probed = any(inside(str(worktree), Path(probe).resolve()) for probe in job.get("watch", []))
+        if job.get("worktree") != str(worktree) and not probed:
+            continue
+        if job.get("state") in bdlib.LIVE_JOB_STATES:
             continue
         group = (state or {}).get("groups", {}).get(job.get("group") or "", {})
-        if group.get("stage") in ("LANDED", "RECONCILED"):
+        # Both: a check-only group closes without landing, and a landed one can be reopened.
+        after = group.get("stage") in ("LANDED", "RECONCILED", "VERIFY", "CLOSEOUT")
+        if after and group.get("landed_at"):
             return True
     return False
 
