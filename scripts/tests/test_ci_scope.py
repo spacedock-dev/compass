@@ -120,14 +120,11 @@ class EachKindOfChangeRunsItsLaneTest(unittest.TestCase):
             ".github/actions/frontend-toolchain/action.yml",
             "scripts/ci_scope.py",
             "scripts/coverage_exception.py",
-            "scripts/runner_shortage.py",
             "frontend/test/terminal_backend.py",
         ):
             with self.subTest(path=path):
                 found = lanes_of(path)
                 self.assertEqual(("true", "true"), (found["python"], found["frontend"]))
-        # It decides the aggregator's verdict on a macOS job, so the macOS legs run on it too.
-        self.assertEqual("true", lanes_of("scripts/runner_shortage.py")["platform"])
 
     def test_a_runtime_change_beside_a_frontend_one_needs_no_separate_contract_run(self) -> None:
         found = lanes_of(
@@ -500,6 +497,12 @@ class EachEventRunsItsModeTest(unittest.TestCase):
         self.assertEqual(set(JOBS) - {"frontend-contract", "frontend-docs"}, found)
         self.assertEqual(found, self.on(ci_scope.EVERYTHING))
         self.assertEqual(found - MACOS, self.on(every_lane(ci_scope.PULL_REQUEST, platform=False)))
+
+    def test_the_contract_lane_on_platform_code_keeps_a_macos_run(self) -> None:
+        # Its own job is required and runs on Linux.
+        scope = replace(every_lane(ci_scope.PULL_REQUEST), frontend=False, contract=True)
+        self.assertLessEqual({"frontend-contract", "frontend-macos"}, self.on(scope))
+        self.assertNotIn("frontend-macos", self.on(replace(scope, platform=False)))
 
     def test_a_queue_entry_checks_integration_and_skips_every_portability_leg(self) -> None:
         queued = self.on(every_lane(ci_scope.QUEUE, platform=False))

@@ -114,7 +114,10 @@ class FrontendDetectorControlsTest(unittest.TestCase):
 
 
 # Every gate job the aggregate reads, from the detector's own table.
-JOBS = tuple(detector._ci_scope().EVERYTHING.jobs())
+EVERY_JOB = tuple(detector._ci_scope().EVERYTHING.jobs())
+# The macOS jobs report but never hold a merge (owner, 2026-12-24).
+OPTIONAL = {"platform-tests", "frontend-macos"}
+JOBS = tuple(job for job in EVERY_JOB if job not in OPTIONAL)
 VERIFY = "Verify all gate jobs succeeded"
 
 
@@ -133,9 +136,10 @@ class FrontendAggregateControlsTest(unittest.TestCase):
         runs: Mapping[str, object] | str,
         results: dict[str, str],
         changes: str = "success",
-        tolerated: str = "",
     ) -> subprocess.CompletedProcess[str]:
         script = verify_step()["run"]
+        if not isinstance(runs, str):
+            runs = {**dict.fromkeys(OPTIONAL, True), **runs}
         needs = {"changes": {"result": changes, "outputs": {}}}
         needs |= {job: {"result": result, "outputs": {}} for job, result in results.items()}
         return subprocess.run(
@@ -145,7 +149,6 @@ class FrontendAggregateControlsTest(unittest.TestCase):
                 "R_CHANGES": changes,
                 "JOBS": runs if isinstance(runs, str) else json.dumps(runs),
                 "NEEDS": json.dumps(needs),
-                "TOLERATED": tolerated,
             },
             capture_output=True,
             text=True,
@@ -187,52 +190,11 @@ class FrontendAggregateControlsTest(unittest.TestCase):
         # Every job skipped would pass if any of these read as "run nothing".
         skipped = dict.fromkeys(JOBS, "skipped")
         nothing = dict.fromkeys(JOBS, False)
-        for runs in ("", "null", "[]", "{", json.dumps({**nothing, "lint": "false"})):
+        whole = dict.fromkeys(OPTIONAL, False) | nothing
+        self.assertEqual(0, self.aggregate(runs=json.dumps(whole), results=skipped).returncode)
+        for runs in ("", "null", "[]", "{", json.dumps({**whole, "lint": "false"})):
             with self.subTest(runs=runs):
                 result = self.aggregate(runs=runs, results=skipped)
-                self.assertNotEqual(0, result.returncode, result.stdout)
-
-    def test_a_job_that_got_no_runner_passes_with_a_warning_only_when_tolerated(self) -> None:
-        runs = dict.fromkeys(JOBS, True)
-        successful = dict.fromkeys(JOBS, "success")
-        stranded = {**successful, "frontend-macos": "abandoned"}
-        result = self.aggregate(runs=runs, results=stranded, tolerated='["frontend-macos"]')
-        self.assertEqual(0, result.returncode, result.stdout)
-        self.assertIn("::warning::frontend-macos got no runner", result.stdout)
-        self.assertNotIn("re-run", result.stdout)
-        for tolerated in ("", "[]", '["platform-tests"]'):
-            with self.subTest(tolerated=tolerated):
-                result = self.aggregate(runs=runs, results=stranded, tolerated=tolerated)
-                self.assertNotEqual(0, result.returncode, result.stdout)
-
-    def test_only_a_macos_job_can_be_excused_whatever_the_list_says(self) -> None:
-        runs = dict.fromkeys(JOBS, True)
-        successful = dict.fromkeys(JOBS, "success")
-        for job in ("lint", "test", "coverage", "frontend"):
-            with self.subTest(job=job):
-                result = self.aggregate(
-                    runs=runs, results={**successful, job: "failure"}, tolerated=f'["{job}"]'
-                )
-                self.assertNotEqual(0, result.returncode, result.stdout)
-
-    def test_a_tolerated_job_still_fails_on_a_cascaded_skip_or_a_detector_failure(self) -> None:
-        runs = dict.fromkeys(JOBS, True)
-        successful = dict.fromkeys(JOBS, "success")
-        skipped = {**successful, "frontend-macos": "skipped"}
-        result = self.aggregate(runs=runs, results=skipped, tolerated='["frontend-macos"]')
-        self.assertNotEqual(0, result.returncode, result.stdout)
-        stranded = {**successful, "frontend-macos": "abandoned"}
-        result = self.aggregate(
-            runs=runs, results=stranded, tolerated='["frontend-macos"]', changes="failure"
-        )
-        self.assertNotEqual(0, result.returncode, result.stdout)
-
-    def test_a_garbled_tolerated_list_fails_the_gate(self) -> None:
-        runs = dict.fromkeys(JOBS, True)
-        successful = dict.fromkeys(JOBS, "success")
-        for tolerated in ("{", '"frontend-macos"', "[1]", '{"frontend-macos": true}'):
-            with self.subTest(tolerated=tolerated):
-                result = self.aggregate(runs=runs, results=successful, tolerated=tolerated)
                 self.assertNotEqual(0, result.returncode, result.stdout)
 
     def test_the_detector_and_the_aggregate_must_name_the_same_jobs(self) -> None:
@@ -243,6 +205,15 @@ class FrontendAggregateControlsTest(unittest.TestCase):
         for found in (missing, extra):
             with self.subTest(names=sorted(found)):
                 result = self.aggregate(runs=found, results=successful)
+                self.assertNotEqual(0, result.returncode, result.stdout)
+        # So does an optional job that goes missing, or that somebody makes required again here.
+        whole = dict.fromkeys(EVERY_JOB, True)
+        for job in OPTIONAL:
+            with self.subTest(optional=job):
+                lost = {name: run for name, run in whole.items() if name != job}
+                result = self.aggregate(runs=json.dumps(lost), results=successful)
+                self.assertNotEqual(0, result.returncode, result.stdout)
+                result = self.aggregate(runs=runs, results={**successful, job: "success"})
                 self.assertNotEqual(0, result.returncode, result.stdout)
         # A job the aggregate needs and the detector never names fails too.
         result = self.aggregate(runs=runs, results={**successful, "new-job": "success"})
@@ -257,12 +228,11 @@ class FrontendAggregateControlsTest(unittest.TestCase):
                 "R_CHANGES": "${{ needs.changes.result }}",
                 "JOBS": "${{ needs.changes.outputs.jobs }}",
                 "NEEDS": "${{ toJSON(needs) }}",
-                "TOLERATED": "${{ steps.shortage.outputs.tolerated }}",
             },
             verify_step()["env"],
         )
         self.assertEqual("${{ steps.detect.outputs.jobs }}", workflow["changes"]["outputs"]["jobs"])
-        for job in JOBS:
+        for job in EVERY_JOB:
             with self.subTest(job=job):
                 self.assertEqual(detector.runs_if(job), workflow[job]["if"])
                 needs = workflow[job]["needs"]
@@ -270,7 +240,7 @@ class FrontendAggregateControlsTest(unittest.TestCase):
         # The fallback for a detector that cannot run names every job too.
         line = next(line for line in detector.detect_step().splitlines() if "jobs={" in line)
         named = set(re.findall(r'"([a-z-]+)":', line))
-        self.assertEqual(set(JOBS), named)
+        self.assertEqual(set(EVERY_JOB), named)
 
 
 class FrontendWiringControlsTest(unittest.TestCase):
@@ -306,6 +276,24 @@ class FrontendWiringControlsTest(unittest.TestCase):
                     with self.subTest(job=name):
                         self.assertFalse(step.get("with", {}).get("persist-credentials", True))
 
+    def test_the_gate_waits_for_no_job_that_can_run_on_macos(self) -> None:
+        workflow = jobs()
+
+        def macos(job: dict[str, Any]) -> bool:
+            matrix = job.get("strategy", {}).get("matrix", {})
+            return "macos" in json.dumps([job["runs-on"], matrix.get("os"), matrix.get("include")])
+
+        # Everything the gate waits for, through what those jobs wait for in turn.
+        waited, queue = set(), ["quality-gate"]
+        while queue:
+            name = queue.pop()
+            if name not in waited:
+                waited.add(name)
+                needs = workflow[name].get("needs", [])
+                queue += [needs] if isinstance(needs, str) else needs
+        self.assertEqual(set(), {name for name in waited if macos(workflow[name])})
+        self.assertEqual(OPTIONAL, {name for name, job in workflow.items() if macos(job)})
+
     def test_matrix_is_required_and_keeps_all_current_python_jobs(self) -> None:
         workflow_jobs = jobs()
         frontend = workflow_jobs["frontend"]
@@ -323,20 +311,20 @@ class FrontendWiringControlsTest(unittest.TestCase):
             [{"suite": "dashboard", "shard": 3}],
             platform["strategy"]["matrix"]["exclude"],
         )
-        # The newest stable CPython on every Python change: on macOS beside the 3.12 leg above when
-        # `platform` is on (3.12 takes the kqueue exit watch in supervise.py and 3.13 or newer takes
-        # `os.waitid`, so each branch runs on its own OS), and on Linux otherwise, because no other
-        # job runs that interpreter.
-        current = workflow_jobs["platform-tests-current"]
-        self.check_runners(
-            current,
+        # 3.12 takes the kqueue exit watch in supervise.py and 3.13 or newer takes `os.waitid`, so
+        # macOS runs the dashboard suite on both.
+        self.assertEqual(["3.12"], platform["strategy"]["matrix"]["python"])
+        self.assertEqual(
             [
-                (
-                    "${{ needs.changes.outputs.platform == 'true' "
-                    "&& 'macos-latest' || 'ubuntu-latest' }}"
-                )
+                {"os": "macos-latest", "python": "3.15", "suite": "dashboard", "shard": shard}
+                for shard in (1, 2)
             ],
+            platform["strategy"]["matrix"]["include"],
         )
+        # The newest stable CPython on every Python change, on Linux, because no other required job
+        # runs that interpreter.
+        current = workflow_jobs["platform-tests-current"]
+        self.check_runners(current, ["ubuntu-latest"])
         self.assertEqual(
             "3.15",
             next(s for s in current["steps"] if "setup-python" in s.get("uses", ""))["with"][
@@ -384,10 +372,8 @@ class FrontendWiringControlsTest(unittest.TestCase):
                 "runtime-floor",
                 "test",
                 "coverage",
-                "platform-tests",
                 "platform-tests-current",
                 "frontend",
-                "frontend-macos",
                 "frontend-coverage",
                 "frontend-production",
                 "storybook",
@@ -811,11 +797,8 @@ class StorybookChromiumInstallTest(unittest.TestCase):
         )
         self.assertEqual(1, result.returncode, result.stdout + result.stderr)
 
-    def test_the_runtime_contract_runs_on_linux_unless_platform_is_on(self) -> None:
-        self.assertEqual(
-            "${{ needs.changes.outputs.platform == 'true' && 'macos-latest' || 'ubuntu-latest' }}",
-            jobs()["frontend-contract"]["runs-on"],
-        )
+    def test_the_runtime_contract_always_runs_on_linux(self) -> None:
+        self.assertEqual("ubuntu-latest", jobs()["frontend-contract"]["runs-on"])
 
     def test_main_nightly_and_manual_runs_trigger_the_gate(self) -> None:
         workflow = yaml.safe_load(WORKFLOW.read_text())

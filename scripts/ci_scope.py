@@ -4,9 +4,8 @@
 `quality-gate.yml` and `validate.yml` both run this before anything measurable, and each job
 runs only when a lane it belongs to is on. There are seven lanes:
 
-- ``python``: ruff, mypy, the coverage run and the dashboard suite on the newest CPython (on macOS
-  when ``platform`` is on, on Linux otherwise). On when Python or what the Python suites assert on
-  changed.
+- ``python``: ruff, mypy, the coverage run and the dashboard suite on the newest CPython. On when
+  Python or what the Python suites assert on changed.
 - ``frontend``: Biome, strict types, Vitest under coverage, the bundle rebuild and Storybook. On
   when the frontend's sources, its toolchain or a document its tests read changed.
 - ``python_suites``: the Python suites once on Linux, with no lint, types, coverage or macOS. On
@@ -26,8 +25,9 @@ runs only when a lane it belongs to is on. There are seven lanes:
   workflow file also runs the Python suites: their shape tests and release rehearsals read every
   workflow.
 
-``platform`` is not a lane of its own: it says whether the macOS legs of the ``python`` and
-``frontend`` lanes run. On for the reviewed PLATFORM_PATHS, the gate's wiring, an unknown path,
+``platform`` is not a lane of its own: it says whether the macOS jobs of the ``python``,
+``frontend`` and ``contract`` lanes run. They are optional: the aggregator does not wait for them
+(owner, 2026-12-24). On for the reviewed PLATFORM_PATHS, the gate's wiring, an unknown path,
 and every push to main, nightly run and manual dispatch. Never in the merge queue.
 
 The Python suites read nearly every file under ``frontend/`` (measured 2026-11-01 with an audit
@@ -138,7 +138,6 @@ GATE_WIRING = (
     ".github/actions/*",
     "scripts/ci_scope.py",
     "scripts/coverage_exception.py",
-    "scripts/runner_shortage.py",
 )
 # Data the Python tests read and nothing executes: it can break an assertion, not a lint, a type,
 # the coverage figure or a platform. Checked before BACKEND, which holds code.
@@ -308,7 +307,8 @@ class Scope:
             "platform-tests": self.python and macos,
             "platform-tests-current": self.python and portability,
             "frontend": self.frontend and integration,
-            "frontend-macos": self.frontend and macos,
+            # The whole Vitest suite, so it covers what the contract lane reads too.
+            "frontend-macos": (self.frontend or self.contract) and macos,
             "frontend-coverage": self.frontend and integration,
             "frontend-production": self.frontend and integration,
             # It also carries the release's two browser proofs, which the contract lane needs.

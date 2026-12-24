@@ -130,8 +130,7 @@ reviewed entry in the policy, not a wider path.
 
 ## Jobs that get no runner
 
-The automatic retry workflow and its `actions: write` token are gone. The Quality Gate
-aggregator has read-only access to contents, Actions and checks. It reads the jobs and
-their annotations and warns on the first attempt if every leg that did not pass was on
-macOS and never got a runner. A pull request can merge without those checks. The push
-to main and the nightly run still queue every macOS leg.
+The automatic retry workflow and its `actions: write` token are gone. The macOS jobs are
+optional: the Quality Gate aggregator neither waits for them nor reads them, and its token
+can only read contents. A pull request can merge without those checks. The push to main
+and the nightly run still queue them.

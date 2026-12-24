@@ -464,9 +464,9 @@ jobs:
   # `runtime-floor`. Windows CI was retired after the frontend refactor. It runs
   # only when `platform` is on: a change to a reviewed platform-sensitive path, the
   # gate's own wiring or a path the detector does not recognise, and every push to
-  # main, nightly run and manual dispatch.
+  # main, nightly run and manual dispatch. Optional: `quality-gate` does not need it.
   platform-tests:
-    name: Tests (${{ matrix.os }}, ${{ matrix.suite }} ${{ matrix.shard }})
+    name: Tests (${{ matrix.os }}, Python ${{ matrix.python }}, ${{ matrix.suite }} ${{ matrix.shard }})
     needs: changes
     if: fromJSON(needs.changes.outputs.jobs)['platform-tests']
     runs-on: ${{ matrix.os }}
@@ -475,6 +475,7 @@ jobs:
       fail-fast: false # one platform failing must not hide the others
       matrix:
         os: [macos-latest]
+        python: ["3.12"]
         suite: [dashboard, scripts]
         # Keep the measured script shards so the campaign tests and release
         # rehearsals do not hold the dashboard leg.
@@ -482,6 +483,11 @@ jobs:
         exclude:
           - suite: dashboard
             shard: 3
+        # supervise.py watches a session's exit with a kqueue filter on 3.12 here and with
+        # `os.waitid` on 3.13 or newer, so the dashboard suite runs on the newest minor too.
+        include:
+          - { os: macos-latest, python: "3.15", suite: dashboard, shard: 1 }
+          - { os: macos-latest, python: "3.15", suite: dashboard, shard: 2 }
     steps:
       # actions/checkout@v7.0.1 — pinned to immutable SHA.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -490,7 +496,7 @@ jobs:
       # actions/setup-python@v7.0.0 — pinned to immutable SHA.
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: "3.12"
+          python-version: ${{ matrix.python }}
       # The dashboard server itself is stdlib-only, but the repository
       # validator that scripts/tests/test_validate_plugins.py imports needs
       # PyYAML. The lint/type tooling in requirements-dev.txt is not needed
@@ -514,11 +520,8 @@ jobs:
         run: python scripts/run_tests.py --slowest 10 --shard "$SCRIPT_SHARD/3" -s scripts/tests -t scripts/tests
 
   # The dashboard suite on 3.15 (the newest stable minor on 2026-11-02), moved by hand when a new
-  # minor ships. supervise.py watches a session's exit with `os.waitid` wherever `os` has it and a
-  # kqueue exit filter otherwise. macOS gained `waitid` in 3.13, so with `platform` on this leg runs
-  # on macOS and takes waitid beside the 3.12 kqueue leg above. With it off the leg runs on Linux,
-  # because no other job runs this interpreter and a change outside the platform list can still
-  # break on it.
+  # minor ships. Always on Linux, because it is required and no other required job runs this
+  # interpreter. `platform-tests` runs it on macOS beside this.
   platform-tests-current:
     name: Tests (${{ matrix.os }}, Python 3.15, dashboard ${{ matrix.shard }})
     needs: changes
@@ -528,7 +531,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: ["${{ needs.changes.outputs.platform == 'true' && 'macos-latest' || 'ubuntu-latest' }}"]
+        os: [ubuntu-latest]
         shard: [1, 2]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -941,7 +944,7 @@ jobs:
     name: Frontend tests that read the runtime
     needs: changes
     if: fromJSON(needs.changes.outputs.jobs)['frontend-contract']
-    runs-on: ${{ needs.changes.outputs.platform == 'true' && 'macos-latest' || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -1047,11 +1050,12 @@ jobs:
 
   # The single required status check. Branch protection requires this job, so a gate job may skip
   # only when the detector said it should not run. The detector's job list and this job's `needs`
-  # must name the same jobs, so a job added to one and not the other fails here, not silently.
-  # scripts/runner_shortage.py checks every attempt. Warn even on the first if every missing
-  # leg of a macOS job went without a runner.
+  # must name the same jobs, so a job added to one and not the other fails here, not silently. The
+  # two macOS jobs are the exception.
   quality-gate:
     name: quality-gate
+    # `platform-tests` and `frontend-macos` are left out on purpose: the macOS jobs are optional
+    # (owner, 2026-12-24), so this never waits for a macOS runner.
     needs:
       - changes
       - lint
@@ -1059,10 +1063,8 @@ jobs:
       - runtime-floor
       - test
       - coverage
-      - platform-tests
       - platform-tests-current
       - frontend
-      - frontend-macos
       - frontend-coverage
       - frontend-production
       - storybook
@@ -1072,34 +1074,12 @@ jobs:
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    permissions:
-      contents: read
-      # This run's own jobs and their annotations: whether a job ever got a runner.
-      actions: read
-      checks: read
     steps:
-      # actions/checkout@v7.0.1 — pinned to immutable SHA.
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-          sparse-checkout: scripts/runner_shortage.py
-          sparse-checkout-cone-mode: false
-      - name: Find macOS jobs that got no runner
-        id: shortage
-        env:
-          GH_TOKEN: ${{ github.token }}
-          REPO: ${{ github.repository }}
-          RUN_ID: ${{ github.run_id }}
-          RUN_ATTEMPT: ${{ github.run_attempt }}
-          JOBS: ${{ needs.changes.outputs.jobs }}
-          NEEDS: ${{ toJSON(needs) }}
-        run: python3 -I scripts/runner_shortage.py gate
       - name: Verify all gate jobs succeeded
         env:
           R_CHANGES: ${{ needs.changes.result }}
           JOBS: ${{ needs.changes.outputs.jobs }}
           NEEDS: ${{ toJSON(needs) }}
-          TOLERATED: ${{ steps.shortage.outputs.tolerated }}
         run: |
           set -euo pipefail
           # The detector itself is never allowed to skip or fail. If it did, we do not know whether
@@ -1126,31 +1106,22 @@ jobs:
               needs = json.loads(os.environ["NEEDS"])
           except (KeyError, ValueError) as error:
               fail(f"The detector's job list is unreadable: {error}")
-          try:
-              # Empty when the step before it wrote nothing: then nothing is tolerated.
-              tolerated = json.loads(os.environ.get("TOLERATED") or "[]")
-          except ValueError as error:
-              fail(f"The list of jobs that got no runner is unreadable: {error}")
-          if not isinstance(tolerated, list) or not all(isinstance(job, str) for job in tolerated):
-              fail(f"The list of jobs that got no runner is {tolerated!r}, not a list of names.")
-          # Only these can be excused, whatever the step before says, so excusing another job takes
-          # an edit here. scripts/runner_shortage.py's MACOS_JOBS must name the same jobs.
-          tolerated = set(tolerated) & {
-              "platform-tests", "platform-tests-current", "frontend-macos", "frontend-contract"
-          }
+          # The macOS jobs, which this job does not wait for. Listed so that any other job missing
+          # from `needs` still fails here.
+          optional = {"platform-tests", "frontend-macos"}
           gated = set(needs) - {"changes"}
-          if not isinstance(runs, dict) or set(runs) != gated:
+          if not isinstance(runs, dict) or gated & optional or set(runs) != gated | optional:
               names = sorted(runs) if isinstance(runs, dict) else runs
-              fail(f"The detector names {names}, and this job needs {sorted(gated)}.")
+              fail(f"The detector names {names}, and this job needs {sorted(gated)} beside {sorted(optional)}.")
           for job in sorted(gated):
               run, result = runs[job], needs[job]["result"]
               if not isinstance(run, bool):
                   fail(f"The detector's answer for {job} is {run!r}, not true or false.")
               print(f"{job}: {result} (should run: {str(run).lower()})")
-              if run and result not in ("success", "skipped") and job in tolerated:
-                  print(f"::warning::{job} got no runner for one or more legs. The gate allows those missing checks.")
-                  continue
               if result != "success" and not (result == "skipped" and not run):
                   fail(f"{job} did not succeed (result={result}, should run: {str(run).lower()}).")
+          started = sorted(job for job in optional if runs[job] is True)
+          if started:
+              print(f"::notice::Not waiting for the optional macOS jobs: {', '.join(started)}.")
           print("Quality gate passed.")
           PY

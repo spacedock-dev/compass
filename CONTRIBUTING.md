@@ -338,12 +338,15 @@ same directories through the relative symlinks under `.agents/skills/`.
   label, which is visible in the PR timeline.
 - Every Python suite run retries a failed test once, on its own, and lists a test that passed only
   then. [Flaky tests](AGENTS.md#flaky-tests) says how to record it.
-- `platform-tests`, the unit suite re-run natively on macOS on 3.12, with one dashboard leg and three script
-  shards, and `platform-tests-current`, the dashboard suite on macOS on Python 3.15. MacOS takes the kqueue exit watch on 3.12 and `os.waitid` on 3.13 or newer, so each branch runs on its own OS. Ubuntu is covered by the coverage job and the runtime floor, which both run the whole suite there. These run on macOS only for a change that can behave differently on macOS (see below); otherwise the 3.15 leg runs on Linux, since no other job runs that interpreter.
+- `platform-tests-current`, the dashboard suite on Python 3.15 on Linux, since no other required job runs
+  that interpreter.
+- `platform-tests`, which is optional: the script suite natively on macOS on 3.12, and the dashboard suite
+  there on 3.12 and 3.15, because the exit watch takes a different branch on each. It runs only for a
+  change that can behave differently on macOS (see below).
 - `Frontend (ubuntu-latest)`, with exact Node and pnpm pins, lint, strict types, the Node build
   tests, owned development startup and cleanup tests, and a clean preview build.
   `Frontend (macos-latest)` runs the unit tests, the startup and cleanup tests and the preview build
-  natively, for a change that can behave differently on macOS.
+  natively, for a change that can behave differently on macOS. It is optional too.
 - `Frontend tests + coverage threshold`, the Vitest suite under coverage on Linux. Statements,
   branches, functions and lines must each reach the 80% set in `vitest.config.mts`, and the same
   `coverage-exception` label is the only bypass.
@@ -403,7 +406,8 @@ files read, by name or through a cited heading, runs just those files on Linux r
 frontend lane (a document a story or build script also names still runs the whole lane); the
 citation check in `frontend/test/docCitations.test.ts` fails when a cited heading is renamed. A change to prose no test reads runs none of them.
 
-The macOS legs run only for a change on the reviewed platform-sensitive list in
+The macOS jobs [never hold a merge](AGENTS.md#optional-macos-jobs), so run such a change on a Mac
+yourself if you can. They run only for a change on the reviewed platform-sensitive list in
 `scripts/ci_scope.py` (the launchers, the exit watch, the daemon, file locks, notifications, the
 development server, Terminal automation and their tests, the timing bounds that failed only on
 macOS runners, the shared test config, and the toolchain and dependency pins), for the gate's own
