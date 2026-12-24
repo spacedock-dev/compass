@@ -319,10 +319,10 @@ def _attach_annotations(  # noqa: PLR0913 - collection inputs and independent st
     row too, since collection and reading the store can see different files.
 
     `now` also publishes `reading_eligibility`, the press-time withhold the
-    reading route would answer with (`reading.press_eligibility`). Here and not
+    reading route would answer with (`reading_ledger.press_eligibility`). Here and not
     earlier because it reads `state`, `finished_at` and `ended_at`, which only
     `_apply_overlays` writes, and the entry's revisions, which this pass finds.
-    The stop it rests on is `reading.observed_stop`'s, which also reads the
+    The stop it rests on is `reading_ledger.observed_stop`'s, which also reads the
     collector's `turn_end_at`, so the board, the press and the job read one.
     None leaves the declared None: annotations are off and nothing can be read.
     """

@@ -1142,9 +1142,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.snapshot",
             "compass_runtime.state",
             "compass_runtime.unasked",
-            "compass_runtime.reading_ledger",
             "compass_runtime.reading_slot",
-            "compass_runtime.reading_wording",
             "compass_runtime.board_rows",
             "compass_runtime.collection_lanes",
             "compass_runtime.harness_registry",
@@ -2606,6 +2604,8 @@ class RuntimeImportGraphTest(unittest.TestCase):
         # use, the guarded model seam and its own ledger. It never imports the unasked lane or
         # notifications; `test_live_monitor` holds that.
         "compass_runtime.live_monitor": {
+            "compass_runtime.lane_permission",
+            "compass_runtime.guarded_model",
             "compass_runtime.config",
             "compass_runtime.levels",
             "compass_runtime.live_estimate",
@@ -3447,13 +3447,14 @@ class RuntimeImportGraphTest(unittest.TestCase):
         # collectors and whichever one is added next. `redaction` imports nothing
         # above itself, so this stays inward.
         "compass_runtime.board_rows": {
+            "compass_runtime.reading_wording",
+            "compass_runtime.reading_ledger",
             "compass_runtime.annotations",
             "compass_runtime.config",
             "compass_runtime.deliveries",
             "compass_runtime.departures",
             "compass_runtime.dismissals",
             "compass_runtime.observer",
-            "compass_runtime.reading",
             "compass_runtime.reading_policy",
             "compass_runtime.reading_route",
             "compass_runtime.records",
