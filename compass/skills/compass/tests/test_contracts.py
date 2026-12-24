@@ -30,8 +30,10 @@ from compass_runtime import (
     observation,
     prompt_words,
     records,
+    session_goals,
     value_scrub,
 )
+from compass_runtime import claude_data as runtime_claude_data
 from compass_runtime import io as runtime_io
 from compass_runtime import sessions as runtime_sessions
 from compass_runtime import transcripts as runtime_transcripts
@@ -3749,6 +3751,7 @@ from . import page as sibling_page
         )
         codex_transcript_symbols = ("codex_meta", "analyze_codex_transcript")
         prompt_word_symbols = ("shorten_paths", "clip", "prompt_title")
+        session_goal_symbols = ("session_goal", "session_entrypoint")
         turn_symbols = (
             "_apply_turn_record",
             "_latest_turn_context",
@@ -3793,6 +3796,15 @@ from . import page as sibling_page
         self.assertTrue(all(hasattr(runtime_transcripts, symbol) for symbol in transcript_symbols))
         self.assertTrue(all(hasattr(codex_transcripts, s) for s in codex_transcript_symbols))
         self.assertTrue(all(hasattr(prompt_words, s) for s in prompt_word_symbols))
+        # One owner each: the file a name moved out of must not offer it again.
+        self.assertTrue(all(hasattr(session_goals, s) for s in session_goal_symbols))
+        for old_owner, moved in (
+            (runtime_transcripts, (*codex_transcript_symbols, *prompt_word_symbols)),
+            (runtime_claude_data, session_goal_symbols),
+        ):
+            for symbol in moved:
+                with self.subTest(old_owner=old_owner.__name__, symbol=symbol):
+                    self.assertFalse(hasattr(old_owner, symbol))
         self.assertIs(sys.modules["compass_runtime.io"], runtime_io)
         self.assertIs(sys.modules["compass_runtime.records"], records)
         self.assertIs(sys.modules["compass_runtime.sessions"], runtime_sessions)
