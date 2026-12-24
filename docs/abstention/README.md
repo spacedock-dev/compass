@@ -1627,6 +1627,12 @@ Claude Code packet frozen before this change needs the commit it was frozen on, 
 after every split. `scripts/tests/test_codex_parser_stamp.py` freezes one case of each kind without the
 two files, and fails when another module starts using either.
 
+Owner ruling, 2026-12-24: there is no Codex packet to freeze again, and the first packet waits until the
+study resumes. This closes the 2026-12-23 freeze.
+
+No Codex packet has been admitted for this study, so the splits aged only the test fixture's recorded
+stamp, which is refreshed. Freeze the first packet on merged `main`.
+
 1. **Check the callers.** List what you changed (a function, a constant, a class), then look for
    it from the Codex side. For each name, search every fingerprinted file, since the derivation
    runs through all of them:
