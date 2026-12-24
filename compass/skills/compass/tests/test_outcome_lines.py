@@ -2609,7 +2609,7 @@ class TheUnaskedSentenceSaysWhatTheLaneReadTest(unittest.TestCase):
 
     def test_the_intent_log_uses_the_same_goal_only_test(self) -> None:
         source = (
-            REPO / "compass" / "skills" / "compass" / "compass_runtime" / "http_api.py"
+            REPO / "compass" / "skills" / "compass" / "compass_runtime" / "http_intent.py"
         ).read_text(encoding="utf-8")
         start = source.index('"departure_why": departures.why(')
         self.assertIn("has_typed_goal(entry)", source[start : start + 400])

@@ -1312,7 +1312,8 @@ Name the owners before implementation:
 - `observation.py`, above `aggregate`, `events` and `snapshot`, owns the bounded dirty coordinator,
   the single collection lane, collection floors, the probe, deadlines, reconciliation, worker
   lifecycle and deterministic shutdown;
-- `http_api.py` owns the stream and ingress routes through an injected observation interface.
+- `http_api.py` owns the ingress route and `http_board.py` the stream route, both through an
+  injected observation interface.
 
 The CLI constructs an inert coordinator. `lifecycle.serve` starts it only after the final POSIX fork
 or in the Windows child, then stops ingress, wakes conditions, closes stream clients, joins every

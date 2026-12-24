@@ -25,7 +25,14 @@ from unittest import mock
 
 from compass_runtime import cli, entry, quota, terminal_client, terminal_dispatch, terminal_footer
 
-from .support import SERVER_PATH, RuntimeTestCase, build_app, make_server, poll_fast
+from .support import (
+    HANDLER_MODULES,
+    SERVER_PATH,
+    RuntimeTestCase,
+    build_app,
+    make_server,
+    poll_fast,
+)
 from .test_terminal_client import FakeDashboard, HomeCase
 
 NOW = 1_700_000_000.0
@@ -307,6 +314,7 @@ class ForwardUsageLightPathTest(unittest.TestCase):
                 "compass_runtime.cli",
                 "compass_runtime.http_api",
                 "compass_runtime.focused_context",
+                *HANDLER_MODULES,
                 "compass_runtime.aggregate",
                 "compass_runtime.board_rows",
                 "compass_runtime.collection_lanes",

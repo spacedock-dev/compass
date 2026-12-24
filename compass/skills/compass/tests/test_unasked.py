@@ -1620,7 +1620,8 @@ class TheGuardedReadingCallersKnowTheClaudeCodeProducerTest(unittest.TestCase):
         self.assertEqual(
             {
                 "compass/skills/compass/compass_runtime/reading.py",
-                "compass/skills/compass/compass_runtime/http_api.py",
+                "compass/skills/compass/compass_runtime/http_goal_find.py",
+                "compass/skills/compass/compass_runtime/http_press.py",
                 "compass/skills/compass/compass_runtime/unasked.py",
                 # An explicit long press creates registered per-call Guards under
                 # its captured permission and allowance, not the unasked opt-in.

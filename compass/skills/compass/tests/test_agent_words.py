@@ -32,7 +32,7 @@ from compass_runtime import (
     correction,
     frozen_facts,
     harness_registry,
-    http_api,
+    http_press,
     levels,
     message_events,
     observer,
@@ -948,14 +948,14 @@ class AnAllowGivenBeforeTheAgentsMessagesDoesNotCoverThemTest(unittest.TestCase)
         self.assertEqual([reading_policy.WORDS_CONTENT_VERSION], seen)
 
     def test_a_press_needs_the_agent_words_version_only_on_claude_code(self) -> None:
-        self.assertEqual(reading_policy.CONTENT_VERSION, http_api._press_content("claude"))
+        self.assertEqual(reading_policy.CONTENT_VERSION, http_press._press_content("claude"))
         self.assertEqual(
-            reading_policy.REQUESTED_WORDS_CONTENT_VERSION, http_api._press_content("codex")
+            reading_policy.REQUESTED_WORDS_CONTENT_VERSION, http_press._press_content("codex")
         )
         for harness in ("pi", "antigravity"):
             with self.subTest(harness=harness):
                 self.assertEqual(
-                    reading_policy.WORDS_CONTENT_VERSION, http_api._press_content(harness)
+                    reading_policy.WORDS_CONTENT_VERSION, http_press._press_content(harness)
                 )
 
 

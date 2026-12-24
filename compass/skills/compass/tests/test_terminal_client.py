@@ -36,7 +36,7 @@ from compass_runtime import (
 )
 
 from . import support
-from .support import SERVER_PATH
+from .support import HANDLER_MODULES, SERVER_PATH
 from .test_terminal_sessions import PAYLOAD
 
 if TYPE_CHECKING:
@@ -47,6 +47,7 @@ HEAVY = (
     "compass_runtime.cli",
     "compass_runtime.http_api",
     "compass_runtime.focused_context",
+    *HANDLER_MODULES,
     "compass_runtime.aggregate",
     "compass_runtime.board_rows",
     "compass_runtime.collection_lanes",

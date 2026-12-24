@@ -17,6 +17,7 @@ from compass_runtime import (
     drift_view,
     focused_context,
     http_api,
+    http_press,
     observer,
     press_checks,
     reading,
@@ -697,7 +698,7 @@ class TheCutoffCountsTheCommandsItNeverSaw(producer.AClaudeCodeReadingProducer):
                 }
                 context = {"sources": {"work": {"tool_reports": [scan]}}}
                 got = self._read(
-                    lambda context=context: http_api._command_counts_of(context, "claude", "s1")
+                    lambda context=context: http_press._command_counts_of(context, "claude", "s1")
                 )
                 self.assertIn(
                     "Of 2 commands read in the portion scanned, 1 showed a result and 1 did not.",
@@ -733,11 +734,11 @@ class TheCutoffCountsTheCommandsItNeverSaw(producer.AClaudeCodeReadingProducer):
         cut = {"sources": {"work": {"tool_reports": [{**scan, "reads_from": 1.0}]}}}
         self.assertEqual(
             {"other_commands": 3, "read_only_commands": 3},
-            http_api._command_counts_of(whole, "claude", "s1"),
+            http_press._command_counts_of(whole, "claude", "s1"),
         )
         self.assertEqual(
             {"other_commands": 3, "read_only_commands": 3, "commands_floor": True},
-            http_api._command_counts_of(cut, "claude", "s1"),
+            http_press._command_counts_of(cut, "claude", "s1"),
         )
 
     def test_a_floor_of_zero_is_not_recorded(self) -> None:
@@ -752,8 +753,8 @@ class TheCutoffCountsTheCommandsItNeverSaw(producer.AClaudeCodeReadingProducer):
         whole = {
             "sources": {"work": {"tool_reports": [{"harness": "claude", "sid": "s1", **zero}]}}
         }
-        self.assertEqual({}, http_api._command_counts_of(cut, "claude", "s1"))
-        self.assertEqual(zero, http_api._command_counts_of(whole, "claude", "s1"))
+        self.assertEqual({}, http_press._command_counts_of(cut, "claude", "s1"))
+        self.assertEqual(zero, http_press._command_counts_of(whole, "claude", "s1"))
         got = self._read(lambda: {**zero, "commands_floor": True})
         self.assertNotIn("other_commands", got["coverage"])
         self.assertNotIn("commands_floor", got["coverage"])
@@ -802,11 +803,11 @@ class TheCutoffCountsTheCommandsItNeverSaw(producer.AClaudeCodeReadingProducer):
             {"harness": "claude", "sid": "other", "other_commands": 9, "read_only_commands": 9},
             {"harness": "claude", "sid": "s1", "other_commands": 7, "read_only_commands": 4},
         ]
-        got = http_api._command_counts_of(
+        got = http_press._command_counts_of(
             {"sources": {"work": {"tool_reports": scans}}}, "claude", "s1"
         )
         self.assertEqual({"other_commands": 7, "read_only_commands": 4}, got)
-        self.assertEqual({}, http_api._command_counts_of({}, "claude", "s1"))
+        self.assertEqual({}, http_press._command_counts_of({}, "claude", "s1"))
 
 
 class CoverageAcceptsBothShapesAndRefusesAMalformedCount(unittest.TestCase):
@@ -1020,11 +1021,11 @@ class TheCutoffSaysWhichHelpersRecordsWereRead(producer.AClaudeCodeReadingProduc
                 "other_commands": 3,
             },
         ]
-        got = http_api._helper_counts_of(
+        got = http_press._helper_counts_of(
             {"sources": {"work": {"tool_reports": scans}}}, "claude", "s1"
         )
         self.assertEqual({"subagent_transcripts": 6, "subagent_transcripts_unread": 1}, got)
-        self.assertEqual({}, http_api._helper_counts_of({}, "claude", "s1"))
+        self.assertEqual({}, http_press._helper_counts_of({}, "claude", "s1"))
 
     def test_the_largest_helper_counts_keep_every_clause_inside_the_store_cap(self) -> None:
         rows = tuple(
@@ -1144,7 +1145,7 @@ class HelpersThatRanBeforeTheWindowAreNotInItsCounts(subagents.SubagentChecksTes
             model=model,
             read_agent_words=True,
             tool_output=reading_records.ToolOutput(destination="local", label="Local reader"),
-            helper_counts_lookup=lambda: http_api._helper_counts_of(
+            helper_counts_lookup=lambda: http_press._helper_counts_of(
                 context, "claude", checks.SHORT
             ),
         )

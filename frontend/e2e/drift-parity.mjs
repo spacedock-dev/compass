@@ -891,7 +891,7 @@ try {
     async () => {
       // The retired page gated the observed record behind annotations, so it said "has not been read yet". The
       // server publishes the session's context whether annotations are on or not (only the analysis levels are
-      // gated, http_api.py), so this page read the record and its sentence is the one for a read record with no
+      // gated, focused_context.py), so this page read the record and its sentence is the one for a read record with no
       // entry naming this session. That is restated here; the rest of the card is held to the recording.
       const state = await compare(
         'annotations off',

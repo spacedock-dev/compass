@@ -7,6 +7,7 @@ Redirecting a store is ``mock.patch.dict(STORE_OVERRIDES, {...})``.
 
 from __future__ import annotations
 
+import ast
 import atexit
 import contextlib
 import dataclasses
@@ -14,6 +15,7 @@ import functools
 import http.server
 import importlib
 import importlib.util
+import inspect
 import io
 import json
 import os
@@ -88,6 +90,77 @@ def press_route(harness: str = "claude") -> reading_route.Route:
 def without_focus_meta(page: bytes) -> bytes:
     """The served page with the injected focus capability removed."""
     return FOCUS_META_RE.sub(b"", page, count=1)
+
+
+def handler_classes() -> list[type]:
+    """The request handler and every runtime class it inherits a method from.
+
+    Read off the class rather than listed, so a check that reads the handlers' source reads a
+    new route file the day the handler inherits it.
+    """
+    return [
+        cls
+        for cls in http_api._RequestHandler.__mro__
+        if cls.__module__.startswith("compass_runtime.")
+    ]
+
+
+# Every module that holds a piece of the handler. A terminal command loads none of them.
+HANDLER_MODULES = tuple(dict.fromkeys(cls.__module__ for cls in handler_classes()))
+
+
+def handler_sources() -> dict[str, str]:
+    """The source of every file that holds a piece of the request handler, by file name."""
+    return {
+        path.name: path.read_text(encoding="utf-8")
+        for path in (Path(inspect.getfile(cls)) for cls in handler_classes())
+    }
+
+
+def handler_bodies() -> dict[str, ast.ClassDef]:
+    """Each handler class as parsed from its file, by class name."""
+    wanted = {cls.__name__ for cls in handler_classes()}
+    return {
+        node.name: node
+        for source in handler_sources().values()
+        for node in ast.parse(source).body
+        if isinstance(node, ast.ClassDef) and node.name in wanted
+    }
+
+
+def handler_methods() -> dict[str, str]:
+    """Every method of the request handler, by name, whichever file holds it.
+
+    From the parse's line ranges rather than by slicing between two `def`
+    markers. A slice inverts to the empty string the moment the two markers
+    are reordered, and every `assertNotIn` against an empty string then passes
+    without having read anything.
+    """
+    bodies = handler_bodies()
+    found: dict[str, str] = {}
+    for cls in reversed(handler_classes()):
+        lines = Path(inspect.getfile(cls)).read_text(encoding="utf-8").splitlines(keepends=True)
+        for item in bodies[cls.__name__].body:
+            if isinstance(item, ast.FunctionDef):
+                found[item.name] = "".join(lines[item.lineno - 1 : item.end_lineno])
+    return found
+
+
+def handler_helpers_naming(attribute: str) -> list[str]:
+    """Where a handler file reaches this attribute outside its handler class.
+
+    A module-level helper handed the request is not one of `handler_methods`, so a check over
+    the methods asks here for the rest of the file.
+    """
+    wanted = {cls.__name__ for cls in handler_classes()}
+    return [
+        f"{name}:{found.lineno}"
+        for name, source in handler_sources().items()
+        for node in ast.parse(source).body
+        if not (isinstance(node, ast.ClassDef) and node.name in wanted)
+        for found in ast.walk(node)
+        if isinstance(found, ast.Attribute) and found.attr == attribute
+    ]
 
 
 HOOK_PATH = SERVER_PATH.parent / "notify_hook.py"

@@ -14,8 +14,9 @@ import string
 import tempfile
 import threading
 import unittest
+from http.server import BaseHTTPRequestHandler
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from unittest import mock
 from urllib.parse import urlencode
 
@@ -23,6 +24,7 @@ from compass_runtime import annotations as annotation_store
 from compass_runtime import (
     events,
     http_api,
+    http_intent,
     interaction_prototype,
     observation,
     observer,
@@ -31,7 +33,15 @@ from compass_runtime import (
 from compass_runtime.plan.tracker_refresh import TrackerRefresh
 from compass_runtime.redaction import patterns, rows
 
-from .support import RuntimeTestCase, build_app, make_server, poll_fast, saturated_server
+from .support import (
+    RuntimeTestCase,
+    build_app,
+    handler_bodies,
+    handler_classes,
+    make_server,
+    poll_fast,
+    saturated_server,
+)
 from .test_interaction_prototype import FakeTmuxAdapter
 
 GET = {
@@ -224,6 +234,36 @@ def dispatched_routes(source: str) -> set[tuple[str, str]]:
     return routes
 
 
+def defined_names(body: ast.ClassDef | ast.If) -> set[str]:
+    """Every name a class body, or the type-checking block inside one, defines or declares."""
+    names: set[str] = set()
+    for node in body.body:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            names.add(node.name)
+        elif isinstance(node, (ast.Assign, ast.AnnAssign)):
+            targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+            names |= {
+                found.id
+                for target in targets
+                for found in ast.walk(target)
+                if isinstance(found, ast.Name)
+            }
+    return names
+
+
+def owned_names(cls: type) -> set[str]:
+    """Every name a class holds at run time, however its body bound it."""
+
+    class Plain:
+        """What Python itself puts in any class like these."""
+
+        kept: int
+        if TYPE_CHECKING:
+            declared: int
+
+    return set(vars(cls)) - set(vars(Plain))
+
+
 class AdmissionInventoryTest(unittest.TestCase):
     def test_membership_and_reversed_route_additions_require_matrix_rows(self) -> None:
         source = Path(http_api.__file__).read_text()
@@ -258,6 +298,75 @@ class AdmissionInventoryTest(unittest.TestCase):
 
     def test_every_dispatch_arm_has_a_matrix_row(self) -> None:
         self.assertEqual(set(ROWS), dispatched_routes(Path(http_api.__file__).read_text()))
+
+    def test_a_route_group_cannot_answer_for_admission_or_dispatch(self) -> None:
+        core = http_api._RequestHandler
+        self.assertGreater(len(handler_classes()), 2)
+        # What decides whether a request is admitted, and where it goes, stays in one file.
+        self.assertLessEqual(
+            {
+                "parse_request",
+                "handle",
+                "do_GET",
+                "do_POST",
+                "_get_api",
+                "_interaction_get",
+                "_interaction_post",
+                "_interaction_asset",
+                "_focus",
+                "_events",
+                "_local_ok",
+                "_host_admitted",
+                "_loopback_resource_ok",
+                "_reader_resource_ok",
+                "_loopback_read_ok",
+                "_resource_admitted",
+                "_refuse_resource",
+                "_post_admission_refusal",
+                "_read_body",
+                "_reject",
+                "_send",
+                "_single_admission_headers",
+                "_direct_loopback",
+                "_proxied",
+                "_signed_in_reader",
+                "_name_allowed",
+                "_allowed_origin_ok",
+                "_address_origin_ok",
+                "_request_target_ok",
+                "_is_document_navigation",
+                "_is_frame_navigation",
+                "_tunnel_port_mismatch",
+                "_framed_request",
+                "_drain_body",
+                "_refuse_transfer_coding",
+            },
+            owned_names(core),
+        )
+        library = set(dir(BaseHTTPRequestHandler))
+        owner: dict[str, str] = {}
+        for cls in handler_classes():
+            for name in owned_names(cls):
+                with self.subTest(group=cls.__name__, name=name):
+                    # Inheritance picks one of two definitions without a word.
+                    self.assertNotIn(name, owner)
+                    owner[name] = cls.__name__
+                    if cls is not core:
+                        # A group with its own `do_PUT` would answer a verb nothing here reads.
+                        self.assertFalse(name.startswith("do_"))
+                        self.assertNotIn(name, library)
+
+    def test_every_step_a_route_group_may_call_exists_on_the_handler(self) -> None:
+        declared = {
+            name
+            for node in handler_bodies()["RouteBase"].body
+            if isinstance(node, ast.If)
+            for name in defined_names(node)
+        }
+        self.assertLessEqual({"_local_ok", "_send", "_reject"}, declared)
+        self.assertEqual(
+            [], sorted(name for name in declared if not hasattr(http_api._RequestHandler, name))
+        )
 
     def test_a_new_route_or_prefix_operation_requires_a_row(self) -> None:
         source = Path(http_api.__file__).read_text()
@@ -1101,7 +1210,7 @@ class HttpAdmissionMatrixTest(RuntimeTestCase):
                 self.subTest(control=control),
                 mock.patch.object(annotation_store, "annotate") as save,
             ):
-                self.assertFalse(http_api._annotation_body_refused(control))
+                self.assertFalse(http_intent._annotation_body_refused(control))
                 body = {"harness": "claude", "sid": "aaaaaaaa", "group": "Local team", **control}
                 self.assertEqual(400, self.request("POST", "/api/annotate", "local", body))
                 save.assert_not_called()

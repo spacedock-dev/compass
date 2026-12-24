@@ -12,7 +12,13 @@ import unittest
 from types import SimpleNamespace
 from typing import Any, cast
 
-from compass_runtime import http_api, levels, reading_wording, semantic_facts, shell_calls
+from compass_runtime import (
+    focused_reading,
+    levels,
+    reading_wording,
+    semantic_facts,
+    shell_calls,
+)
 
 from .test_claude_checks import ClaudeChecksTestCase, Transcript
 from .test_harness_records import PiRecord, exited
@@ -359,7 +365,7 @@ class AStoredDepartureNeedsCurrentCitableEvidence(unittest.TestCase):
             "semantic": {"facts": [fact]},
             "sources": {"work": {"tool_reports": [{**scan(), "harness": "claude", "sid": "s"}]}},
         }
-        result = http_api._analysis_levels(
+        result = focused_reading.analysis_levels(
             SimpleNamespace(clock=lambda: SAVE + 50),
             context,
             {"harness": "claude", "sid": "s"},

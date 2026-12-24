@@ -44,6 +44,9 @@ from compass_runtime.plan import tracker_source
 from .decision_citations import citation_errors
 from .support import (
     SERVER_PATH,
+    handler_helpers_naming,
+    handler_methods,
+    handler_sources,
     make_config,
 )
 from .test_terminal_drift import drift, stored
@@ -559,10 +562,7 @@ class APersonCanReadEachReferenceOnItsOwnTest(unittest.TestCase):
         self,
     ) -> None:
         security = security_text("SECURITY.md").split("Earlier builds clipped Codex ids", 1)[1]
-        source = (SERVER_PATH.parent / "compass_runtime" / "http_api.py").read_text(
-            encoding="utf-8"
-        )
-        route = handler_methods(source)["_annotate"].split('"""', 2)[1]
+        route = handler_methods()["_annotate"].split('"""', 2)[1]
         for name, text in (("SECURITY.md", security.split("\n\n", 1)[0]), ("_annotate", route)):
             with self.subTest(document=name):
                 rule = " ".join(text.split())
@@ -967,26 +967,6 @@ def _flat_section(security: str, heading: str) -> str:
     end = rest.find("\n## ")
     body = rest if end == -1 else rest[:end]
     return re.sub(r"\s+", " ", heading + body)
-
-
-def handler_methods(source: str) -> dict[str, str]:
-    """Every method of `http_api._RequestHandler`, keyed by name.
-
-    From the parse's line ranges rather than by slicing between two `def`
-    markers. A slice inverts to the empty string the moment the two markers
-    are reordered, and every `assertNotIn` against an empty string then passes
-    without having read anything.
-    """
-    lines = source.splitlines(keepends=True)
-    for node in ast.walk(ast.parse(source)):
-        if isinstance(node, ast.ClassDef) and node.name == "_RequestHandler":
-            return {
-                item.name: "".join(lines[item.lineno - 1 : item.end_lineno])
-                for item in node.body
-                if isinstance(item, ast.FunctionDef)
-            }
-    msg = "http_api._RequestHandler is gone; the pins below read its methods"
-    raise AssertionError(msg)
 
 
 # The guides cut from the old HOW_TO_USE.md, one per task, named by literal path so that
@@ -3468,7 +3448,7 @@ class IrreversibleActionsContractDocumentationTest(unittest.TestCase):
             {
                 "annotations.py": 1,
                 "codex_checks.py": 1,
-                "http_api.py": 2,
+                "http_intent.py": 2,
                 "pi.py": 1,
                 "reading_final_call.py": 1,
                 "reading_records.py": 1,
@@ -3907,7 +3887,7 @@ class FocusCommandContractDocumentationTest(unittest.TestCase):
             for path in runtime.rglob("*.py")
             if pattern.search(path.read_text(encoding="utf-8"))
         )
-        # Quoted, so the one prose mention in `http_api.py` is not counted as a
+        # Quoted, so the one prose mention in `http_asks.py` is not counted as a
         # call site. `notifications.py` is the only one, and it runs
         # `display notification` — a StandardAdditions command with no
         # `tell application` block, so it is never checked against the Automation
@@ -4020,11 +4000,17 @@ class FocusCommandContractDocumentationTest(unittest.TestCase):
         routes = len(re.findall(r'"(/api/[a-z/-]+)":', table)) + int(
             'path.startswith("/api/events/")' in do_post
         )
-        # A gate asked for from the focused assembly is a gate all the same.
+        # A gate asked for in a route group's file, or in the focused assembly, is a gate all
+        # the same.
         focused = (SERVER_PATH.parent / "compass_runtime" / "focused_context.py").read_text(
             encoding="utf-8"
         )
-        gated = len(re.findall(r"\bcoordinator\.(?:focus_)?authorized\(", source + focused))
+        gated = len(
+            re.findall(
+                r"\bcoordinator\.(?:focus_)?authorized\(",
+                "".join(handler_sources().values()) + focused,
+            )
+        )
         self.assertEqual(25, routes)
         self.assertEqual(2, gated)
         self.assertIn("Writing is the twenty-five POST routes", self.KEPT_FLAT)
@@ -4071,15 +4057,14 @@ class FocusCommandContractDocumentationTest(unittest.TestCase):
             "exceptions named below",
             self.KEPT_FLAT,
         )
-        source = (SERVER_PATH.parent / "compass_runtime" / "http_api.py").read_text(
-            encoding="utf-8"
-        )
-        methods = handler_methods(source)
+        # The methods of every route group beside the core's, so a writer in any of them counts.
+        methods = handler_methods()
         # The focused assembly is handed no response to compose, so the inventory below is whole.
         focused = (SERVER_PATH.parent / "compass_runtime" / "focused_context.py").read_text(
             encoding="utf-8"
         )
         self.assertNotIn("send_response(", focused)
+        self.assertEqual([], handler_helpers_naming("send_response"))
         # Header values are exercised over HTTP in test_http_api. This inventory
         # keeps the documented exceptions tied to every independent header writer.
         csp = '"Content-Security-Policy"'
@@ -5241,10 +5226,7 @@ class PauseAllAiUseHasOneListTest(unittest.TestCase):
         return re.search(rf"(?<!\w){re.escape(words)}(?!\w)", text) is not None
 
     def _pause_body(self) -> str:
-        source = (self.ROOT / "compass/skills/compass/compass_runtime/http_api.py").read_text(
-            encoding="utf-8"
-        )
-        return source.split("def _pause_model_calls", 1)[1].split("\n    def ", 1)[0]
+        return handler_methods()["_pause_model_calls"]
 
     def test_the_owner_list_names_every_path_the_runtime_stops(self) -> None:
         body = self._pause_body()

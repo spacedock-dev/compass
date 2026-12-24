@@ -26,7 +26,7 @@ between is the expected case rather than an edge.
 A leaf, shaped on `deliveries`: `config` for the paths and caps, `records` and
 `redaction` for the untrusted-input discipline, `io` for the diagnostic sink. It
 reads nothing else in the runtime, which is what lets `unasked`, `aggregate` and
-`http_api` all consult it.
+`http_intent` all consult it.
 
 ## The lock is not optional here
 

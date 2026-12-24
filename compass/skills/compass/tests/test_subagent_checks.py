@@ -23,7 +23,7 @@ from unittest import mock
 from compass_runtime import (
     claude_checks,
     frozen_facts,
-    http_api,
+    http_press,
     levels,
     observer,
     press_checks,
@@ -624,7 +624,7 @@ class ASubagentsCheckIsTheParents(SubagentChecksTestCase):
         context = {
             "sources": {"work": {"tool_reports": [{"harness": "claude", "sid": SHORT, **scan}]}}
         }
-        counts = http_api._command_counts_of(context, "claude", SHORT)
+        counts = http_press._command_counts_of(context, "claude", SHORT)
         self.assertGreater(counts["other_commands"], 0)
         self.assertIs(True, counts["commands_floor"])
         # With every child read, the same counts stay exact.
@@ -632,7 +632,7 @@ class ASubagentsCheckIsTheParents(SubagentChecksTestCase):
         whole = {
             "sources": {"work": {"tool_reports": [{"harness": "claude", "sid": SHORT, **exact}]}}
         }
-        self.assertNotIn("commands_floor", http_api._command_counts_of(whole, "claude", SHORT))
+        self.assertNotIn("commands_floor", http_press._command_counts_of(whole, "claude", SHORT))
 
     def test_repeated_legacy_task_result_counts_one_missing_child(self) -> None:
         self.session.bash("pytest", "5 passed", is_error=False)
@@ -1287,10 +1287,12 @@ class ReadingTestCase(SubagentChecksTestCase):
             model=model,
             read_agent_words=True,
             tool_output=reading_records.ToolOutput(destination="local", label="Local reader"),
-            command_counts_lookup=lambda: http_api._command_counts_of(
+            command_counts_lookup=lambda: http_press._command_counts_of(
                 self.context, "claude", SHORT
             ),
-            helper_counts_lookup=lambda: http_api._helper_counts_of(self.context, "claude", SHORT),
+            helper_counts_lookup=lambda: http_press._helper_counts_of(
+                self.context, "claude", SHORT
+            ),
         )
         self.assertEqual("", why)
         assert got is not None
@@ -1416,10 +1418,12 @@ class ATeammateIsAHelperWhoseRecordWasNotRead(SubagentChecksTestCase):
         context = {
             "sources": {"work": {"tool_reports": [{"harness": "claude", "sid": SHORT, **scan}]}}
         }
-        self.assertIs(True, http_api._command_counts_of(context, "claude", SHORT)["commands_floor"])
+        self.assertIs(
+            True, http_press._command_counts_of(context, "claude", SHORT)["commands_floor"]
+        )
         self.assertEqual(
             {"subagent_transcripts": 0, "subagent_transcripts_unread": 1},
-            http_api._helper_counts_of(context, "claude", SHORT),
+            http_press._helper_counts_of(context, "claude", SHORT),
         )
 
     def test_a_repeated_teammate_result_counts_one_and_two_teammates_count_two(self) -> None:

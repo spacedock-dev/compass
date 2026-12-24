@@ -31,7 +31,7 @@ from compass_runtime import (
     terminal_footer,
 )
 
-from .support import SERVER_PATH
+from .support import HANDLER_MODULES, SERVER_PATH
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -1141,6 +1141,7 @@ class FooterLightPathTest(unittest.TestCase):
                 "compass_runtime.cli",
                 "compass_runtime.http_api",
                 "compass_runtime.focused_context",
+                *HANDLER_MODULES,
                 "compass_runtime.aggregate",
                 "compass_runtime.board_rows",
                 "compass_runtime.collection_lanes",

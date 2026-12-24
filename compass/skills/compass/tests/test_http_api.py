@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import ast
 import contextlib
 import dataclasses
 import email.message
@@ -16,6 +17,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import textwrap
 import threading
 import time
 import unittest
@@ -37,6 +39,10 @@ from compass_runtime import (
     focused_context,
     harness_registry,
     http_api,
+    http_press,
+    http_readings,
+    http_server,
+    http_settings,
     lane_permission,
     lifecycle,
     live_monitor,
@@ -95,6 +101,8 @@ from .support import (
     collect,
     collect_json,
     config_patch,
+    handler_helpers_naming,
+    handler_methods,
     make_config,
     make_runtime,
     make_server,
@@ -2129,17 +2137,17 @@ class HostAndSocketTest(unittest.TestCase):
     def test_reuse_address_is_off_only_on_windows(self) -> None:
         # POSIX: SO_REUSEADDR just bypasses TIME_WAIT, so restarts work.
         # Windows: it lets a second process bind an already-bound port.
-        self.assertTrue(http_api.reuse_address_allowed("posix"))
-        self.assertFalse(http_api.reuse_address_allowed("nt"))
+        self.assertTrue(http_server.reuse_address_allowed("posix"))
+        self.assertFalse(http_server.reuse_address_allowed("nt"))
 
     def test_bind_errors_explain_themselves(self) -> None:
         in_use = OSError(errno.EADDRINUSE, "Address already in use")
-        self.assertIn("already in use", http_api.bind_error_message(in_use, 4553))
-        self.assertIn("4553", http_api.bind_error_message(in_use, 4553))
+        self.assertIn("already in use", http_server.bind_error_message(in_use, 4553))
+        self.assertIn("4553", http_server.bind_error_message(in_use, 4553))
         denied = OSError(errno.EACCES, "Permission denied")
-        self.assertIn("not permitted", http_api.bind_error_message(denied, 4553))
+        self.assertIn("not permitted", http_server.bind_error_message(denied, 4553))
         other = OSError(errno.EINVAL, "Invalid argument")
-        self.assertIn("cannot bind", http_api.bind_error_message(other, 4553))
+        self.assertIn("cannot bind", http_server.bind_error_message(other, 4553))
 
     def test_windows_error_codes_are_recognized(self) -> None:
         # winerror, not errno, is what Windows populates. 10013 is also what an
@@ -2148,7 +2156,7 @@ class HostAndSocketTest(unittest.TestCase):
             with self.subTest(winerror=winerror):
                 exc = OSError()
                 exc.winerror = winerror  # type: ignore[attr-defined]
-                self.assertIn(expected, http_api.bind_error_message(exc, 4553))
+                self.assertIn(expected, http_server.bind_error_message(exc, 4553))
 
     def test_server_binds_and_serves(self) -> None:
         httpd = make_server()
@@ -4457,13 +4465,36 @@ class RejectedPostDrainTest(unittest.TestCase):
 
     def test_every_post_rejection_path_drains(self) -> None:
         """The whole class of bug, not the one instance that was reported."""
-        source = Path(http_api.__file__).read_text(encoding="utf-8")
-        post_region = source[source.index("    def _usage_receipt") :]
-        self.assertNotIn(
-            "self.send_error(",
-            post_region,
+        methods = {
+            name: ast.parse(textwrap.dedent(source)) for name, source in handler_methods().items()
+        }
+        uses = {
+            name: {node.attr for node in ast.walk(tree) if isinstance(node, ast.Attribute)}
+            # A step reached by name, as `getattr(self, "_step")` would, is a use of it too.
+            | {
+                node.value
+                for node in ast.walk(tree)
+                if isinstance(node, ast.Constant) and isinstance(node.value, str)
+            }
+            for name, tree in methods.items()
+        }
+        # Every step a POST can reach, in whichever route group's file it lives. The two
+        # long-reading GETs answer through `_send` alone and are held to that as well.
+        reached: set[str] = set()
+        waiting = {"do_POST", "_reading_long_plan", "_reading_long_history"}
+        while waiting:
+            name = waiting.pop()
+            reached.add(name)
+            waiting |= (uses[name] & set(methods)) - reached
+        self.assertLessEqual({"_dismiss", "_annotate", "_reading_press", "_ask", "_focus"}, reached)
+        # `_reject` drains and then answers. `_refuse_transfer_coding` has no length to drain by,
+        # so it discards what has arrived and closes.
+        self.assertEqual(
+            {"_reject", "_refuse_transfer_coding"},
+            {name for name in reached if "send_error" in uses[name]},
             "a POST path answering with send_error instead of _reject will strand its peer",
         )
+        self.assertEqual([], handler_helpers_naming("send_error"))
         self.assertNotIn(
             "send_error(",
             Path(focused_context.__file__).read_text(encoding="utf-8"),
@@ -5349,7 +5380,7 @@ class ReadingRouteTest(unittest.TestCase):
             route_preview = runtime_reading_route.resolve("claude", config=config)["capacity"]
             self.assertEqual(1_000_000, route_preview["window_tokens"])
             self.assertEqual(
-                route_preview, http_api.published_settings(config)["capacities"]["claude"]
+                route_preview, http_settings.published_settings(config)["capacities"]["claude"]
             )
             self.assertEqual(202, self._post(port, press)[0])
             self.assertEqual({"produced": True, "reason": ""}, self.outcomes[-1])
@@ -5404,7 +5435,7 @@ class ReadingRouteTest(unittest.TestCase):
                 terminal_drift.allowance_lines(after),
             )
             self.assertEqual(151_000, after["capacity"]["window_tokens"])
-            settings_body = http_api.published_settings(config)
+            settings_body = http_settings.published_settings(config)
             self.assertEqual(after["capacity"], settings_body["capacities"]["claude"])
 
     def test_a_reader_who_cancels_does_not_teach_compass_a_limit(self) -> None:
@@ -5717,7 +5748,7 @@ class ReadingRouteTest(unittest.TestCase):
                         else "",
                     ),
                     mock.patch.object(
-                        http_api,
+                        http_press,
                         "_command_counts_of",
                         return_value={},
                         side_effect=RuntimeError("private source sentinel")
@@ -7822,7 +7853,7 @@ class ReadingRouteTest(unittest.TestCase):
                     answer = json.loads(body)
                     self.assertEqual("page-outdated", answer["reason"])
                     self.assertEqual("", answer["route"]["provider"])
-                    self.assertEqual(http_api.PAGE_OUTDATED, answer["route"]["note"])
+                    self.assertEqual(http_readings.PAGE_OUTDATED, answer["route"]["note"])
                     self.assertEqual([], answer["route"]["disclosure_parts"])
                     self.assertEqual([], calls)
                     self.assertEqual(

@@ -22,6 +22,7 @@ from urllib.parse import urlparse
 
 from compass_runtime import (
     http_api,
+    http_model_lanes,
     lane_permission,
     live_lease,
     live_monitor,
@@ -109,9 +110,9 @@ class ProcessTest(unittest.TestCase):
                 payload = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
                 outer.actions.append(payload)
                 time.sleep(outer.delays.get(payload["action"], 0))
-                parsed = http_api._lease_request(payload, 200)
+                parsed = http_model_lanes._lease_request(payload, 200)
                 assert parsed is not None
-                answer = http_api._lease_answer(outer.leases, *parsed)
+                answer = http_model_lanes._lease_answer(outer.leases, *parsed)
                 if payload["action"] == "beat" and answer["ok"]:
                     outer.accepted_beats.append(payload["tab_id"])
                 if payload["action"] == "start" and answer["ok"]:

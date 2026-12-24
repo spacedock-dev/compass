@@ -37,6 +37,7 @@ from compass_runtime import (
     harness_registry,
     history,
     http_api,
+    http_server,
     levels,
     live_estimate,
     observer,
@@ -881,7 +882,7 @@ class RowProgressFollowsThePageTest(_RowProgress):
         with (
             make_server(application=app) as server,
             # Give each poll four rows regardless of machine load. The join stays on real time.
-            patch.object(http_api, "time", monotonic=app.clock),
+            patch.object(http_server, "time", monotonic=app.clock),
             patch.object(
                 focused_context,
                 "assemble_project_drift",

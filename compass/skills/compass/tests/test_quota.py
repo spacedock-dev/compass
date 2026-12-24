@@ -30,7 +30,15 @@ from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, Self
 from unittest import mock
 
-from compass_runtime import aggregate, cli, diagnostics, harness_registry, http_api, quota, sessions
+from compass_runtime import (
+    aggregate,
+    cli,
+    diagnostics,
+    harness_registry,
+    http_settings,
+    quota,
+    sessions,
+)
 from compass_runtime.collectors import claude as claude_collector
 from compass_runtime.collectors import codex as codex_collector
 from compass_runtime.collectors import cursor as cursor_collector
@@ -2245,7 +2253,7 @@ class ClaudeUsageEndpointTest(RuntimeTestCase):
                     self.assertEqual(
                         (200, b'{"ok":true,"usage":0}'), self._post(httpd.server_port, junk)
                     )
-            cap = http_api.CLAUDE_USAGE_BODY_CAP_BYTES
+            cap = http_settings.CLAUDE_USAGE_BODY_CAP_BYTES
             status, _ = self._post(httpd.server_port, b"x" * (cap + 1))
             self.assertEqual(413, status)
             status, _ = self._post(httpd.server_port, body, {"X-Forwarded-For": "192.0.2.1"})
