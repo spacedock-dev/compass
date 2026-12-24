@@ -148,7 +148,7 @@ class TheTenthRunsAnswersUnderTheCorrectedProducer(unittest.TestCase):
         grades: Counter[str] = Counter()
         failing: list[tuple[str, int]] = []
         cases = {case["id"]: case for case in packet["cases"]}
-        # The guards live in `reading.py`, one of the parser-stamped files, and the scorer fix in
+        # The guards live in `reading_rules.py`, one of the parser-stamped files, and the scorer fix in
         # `score_abstention.py`, which the reviewed-export receipts bind as intake code. So this
         # tree's stamps are not the ones the tenth froze under, and every case would be refused
         # before its prompt. The retry re-freezes; here both stamps are held to the packet's own,

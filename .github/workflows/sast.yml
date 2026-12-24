@@ -73,8 +73,9 @@ jobs:
           # Frontend *.test.* files (including test helpers) parse test-only DOM fixtures
           # and recorded legacy HTML in isolated jsdom documents. Production modules,
           # browser proofs and Storybook remain scanned; no security rule is disabled.
-          # The default five-second rule timeout truncates taint analysis in project_context.py.
-          # Sixty seconds completes that module in the pinned image, including on two local cores.
+          # The default five-second rule timeout truncated taint analysis in project_context.py
+          # when that file was 589 KB. Sixty seconds completed it in the pinned image, including on
+          # two local cores. It is about 50 KB now and no file has been timed since, so the limit stays.
           # shellcheck disable=SC2086 # one word per --config and path
           semgrep scan \
             --metrics=off \

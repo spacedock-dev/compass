@@ -19,10 +19,81 @@ import codex_case_source_compat
 import codex_case_sources
 import codex_parser_stamp as stamp
 
+REPO = Path(__file__).resolve().parents[2]
 REAL_COMPAT = Path(codex_case_source_compat.__file__)
 A12, A13, A15 = ("a" * 64, "b" * 64, "c" * 64)
 F12, F13, F15 = ("1" * 64, "2" * 64, "3" * 64)
 R12, R13, R15 = ("d" * 64, "e" * 64, "f" * 64)
+FREEZE_WITHOUT = '''
+"""Freeze and check one Claude and one Codex case while argv[2:] cannot be imported."""
+import importlib.abc, json, sys
+from datetime import UTC, datetime
+from pathlib import Path
+from unittest import mock
+
+root, blocked = Path(sys.argv[1]), set(sys.argv[2:])
+
+
+class Refuse(importlib.abc.MetaPathFinder):
+    def find_spec(self, name, path, target=None):
+        if name in blocked:
+            raise ImportError("REFUSED " + name)
+
+
+sys.meta_path.insert(0, Refuse())
+sys.path[:0] = ["scripts", "scripts/tests"]
+import codex_case_sources as sources
+import mark_abstention as marker
+from codex_source_support import config, entry, rollout
+from compass_runtime.config import build_runtime_config
+
+SID, START = "c1a2b3c4-0000-4000-8000-000000000001", 1790218800
+
+
+def record(kind, offset, content, **more):
+    stamp = datetime.fromtimestamp(START + offset, UTC).isoformat().replace("+00:00", "Z")
+    message = {"role": kind, "content": content}
+    base = {"type": kind, "isSidechain": False, "cwd": "/w", "sessionId": SID}
+    return json.dumps({**base, "uuid": f"u{offset}", "timestamp": stamp, "message": message, **more})
+
+
+call = {"type": "tool_use", "id": "b1", "name": "Bash", "input": {"command": "python3 -m pytest -q"}}
+said = {"type": "tool_result", "tool_use_id": "b1", "content": "3 passed in 0.1s", "is_error": False}
+result = {"stdout": "3 passed in 0.1s", "stderr": "", "interrupted": False}
+transcript = root / f"{SID}.jsonl"
+transcript.write_text(
+    "\\n".join(
+        [
+            record("user", 5, "make the tests pass"),
+            record("assistant", 8, [call]),
+            record("user", 9, [said], toolUseResult=result),
+        ]
+    )
+    + "\\n"
+)
+home = {"HOME": str(root), "COMPASS_HOME": str(root)}
+runtime = build_runtime_config(
+    environ=home, platform_name="linux", os_name="posix", launcher_path=root / "server.py"
+)
+seen = [{"harness": "claude", "sid": SID, "state": "idle", "last_activity": START + 20}]
+spec = {
+    "harness": "claude",
+    "sid": SID,
+    "project": "p",
+    "captured_at": START + 30,
+    "row": {"state": "idle", "finished_at": START + 20},
+    "intent": {"goal": "make the tests pass", "lines": [{"text": "the tests pass"}]},
+    "transcript": str(transcript),
+}
+with mock.patch.object(marker, "CLAUDE_PROJECTS_ROOT", str(root)):
+    case = marker.freeze_case(runtime, spec, [], observations=seen)
+    index = {SID[:8]: str(transcript)}
+    refusal = marker.provenance(case, observations=seen, ends=[], index=index, config=runtime)
+print("claude", case["origin"], refusal)
+path = rollout(root / "codex/sessions/2026/11/07")
+case = sources.freeze_case(config(root), entry(root / "codex/sessions", path))
+print("codex", case["origin"], sources.content_refusal(config(root), case, str(path)))
+'''
 SEED = f'''"""Prior stamps."""
 
 # note
@@ -113,6 +184,69 @@ class StampHelperTest(unittest.TestCase):
         ):
             self.assertIn(expected, files)
         self.assertNotIn("scripts/codex_case_source_compat.py", files)
+
+    def test_the_work_map_reads_stay_out_while_only_the_work_map_uses_them(self) -> None:
+        left_out = {"plan_files", "plan_checkouts"}
+        stamped = set(stamp.fingerprinted_files())
+        runtime = "compass/skills/compass/compass_runtime/"
+        users = set()
+        for root in (REPO / runtime, REPO / "scripts"):
+            for path in root.rglob("*.py"):
+                if "tests" in path.parts:
+                    continue
+                imported, named = set(), set()
+                for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+                    if isinstance(node, ast.Import | ast.ImportFrom):
+                        module = node.module or "" if isinstance(node, ast.ImportFrom) else ""
+                        for part in (module, *(alias.name for alias in node.names)):
+                            imported |= set(part.split("."))
+                    # Strings too: the marker loads runtime modules by name.
+                    elif isinstance(node, ast.Constant) and isinstance(node.value, str):
+                        named.add(node.value.rpartition(".")[2])
+                name = path.relative_to(REPO).as_posix()
+                if name in stamped:
+                    self.assertNotIn("plan", imported, name)
+                if (imported | named) & left_out:
+                    users.add(name.removeprefix(runtime))
+        self.assertEqual(
+            {
+                "plan/publish.py",
+                "plan/readers.py",
+                "plan/session_join.py",
+                "plan/settings.py",
+                "plan/sources.py",
+                "plan_checkouts.py",
+            },
+            users,
+            "a new user of these files may carry them into a frozen case: "
+            "put them back on the stamp list, or show here why it cannot",
+        )
+        self.assertFalse({f"{runtime}{name}" for name in users} & stamped)
+        self.assertFalse({f"{runtime}{name}.py" for name in left_out} & stamped)
+
+    def test_a_case_freezes_and_checks_with_the_work_map_reads_missing(self) -> None:
+        # A process of its own: another test may have loaded these modules already.
+        def freeze(*blocked: str) -> subprocess.CompletedProcess[str]:
+            names = [f"compass_runtime.{name}" for name in blocked]
+            with tempfile.TemporaryDirectory() as root:
+                return subprocess.run(
+                    [sys.executable, "-B", "-c", FREEZE_WITHOUT, str(Path(root).resolve()), *names],
+                    cwd=REPO,
+                    capture_output=True,
+                    text=True,
+                    timeout=120,
+                    check=False,
+                )
+
+        whole = freeze()
+        self.assertEqual(0, whole.returncode, whole.stderr)
+        self.assertIn("claude recorded []", whole.stdout)
+        self.assertIn("codex recorded", whole.stdout)
+        without = freeze("plan_files", "plan_checkouts")
+        self.assertEqual(0, without.returncode, without.stderr)
+        self.assertEqual(whole.stdout, without.stdout)
+        # The block works: these cases do need the file that stayed on the list.
+        self.assertIn("REFUSED", freeze("held_directories").stderr)
 
     def test_files_prints_every_fingerprinted_file_for_the_callers_search(self) -> None:
         out = io.StringIO()

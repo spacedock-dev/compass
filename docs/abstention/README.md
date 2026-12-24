@@ -296,8 +296,8 @@ reads (DRC-4711):
 - `transcript-bytes-differ`: a case frozen at the capture's own length (`transcript_cut` is
   `capture`) names another. A shorter length would shrink the tail and excuse a dropped message.
 - `frozen-on-another-parser`: the case's `parser` stamp, a sha256 over the syntax trees of
-  `io.py`, the files split from it (`held_directories.py`, `plan_files.py` and
-  `plan_checkouts.py`), `project_context.py`, the files split from it (`check_results.py`, `record_text.py`,
+  `io.py`, the file split from it that it opens files through (`held_directories.py`),
+  `project_context.py`, the files split from it (`check_results.py`, `record_text.py`,
   `shell_calls.py`, `shell_checks.py`, `shell_lexer.py`, `tool_entries.py`, `tool_tally.py`,
   `message_events.py`, `semantic_facts.py`, `transcript_words.py`, `work_evidence.py`,
   `declared_scripts.py`, `claude_checks.py`, `codex_checks.py`, `frozen_facts.py`,
@@ -1616,6 +1616,16 @@ files in the module-splitting project are split. There are eight: `project_conte
 `redaction/flags.py`, which the owner added the same day. A scored Codex qualification waits for that
 freeze (#1919). Each split adds its new files to the list in `scripts/codex_case_sources.py`. The
 2026-12-03 ruling on compatible stamps still applies to each split.
+
+Owner ruling, 2026-12-24: `plan_files.py` and `plan_checkouts.py`, split out of `io.py`, leave the
+list before that freeze. Only the Work map reads through them, and no frozen case depends on them.
+`held_directories.py` stays, because `io.py` opens files through it.
+
+Claude Code cases use the same list, so their stamp drops the two files too. That was the author's
+choice, made because a Claude Code case also freezes and checks the same with both files missing. A
+Claude Code packet frozen before this change needs the commit it was frozen on, or a fresh freeze, as
+after every split. `scripts/tests/test_codex_parser_stamp.py` freezes one case of each kind without the
+two files, and fails when another module starts using either.
 
 1. **Check the callers.** List what you changed (a function, a constant, a class), then look for
    it from the Codex side. For each name, search every fingerprinted file, since the derivation

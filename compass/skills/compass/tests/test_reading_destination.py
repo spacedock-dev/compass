@@ -9,7 +9,7 @@ press only while the provider's destination is exactly the one the Allow's
 disclosure named. Two places decide it, and each row of one table is put to
 both, after a restart, on a machine whose environment the row names:
 
-- the press handler, over a socket (`http_api._reading_permission`);
+- the press handler, over a socket (`http_readings._reading_permission`);
 - the job, at the reservation (`guarded_model.GuardedModel`).
 
 The page reads the destination the board publishes and asks for an Allow when it

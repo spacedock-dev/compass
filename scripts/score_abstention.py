@@ -2683,8 +2683,8 @@ def parser_mismatch(corpus: Corpus, *, rechecked: bool = False) -> list[str]:
         ]
     return [
         (
-            "Refused: this checkout's io.py, project_context.py or reading.py differs from the one "
-            "these cases were frozen on."
+            "Refused: this checkout's parser files (listed in scripts/mark_abstention.py) differ "
+            "from the ones these cases were frozen on."
         ),
         (
             f"  {len(other)} of {len(cases)} cases carry another parser digest"

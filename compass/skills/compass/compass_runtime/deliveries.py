@@ -15,7 +15,7 @@ something else on this board: the control that switches a terminal to a session.
 A leaf, shaped on `dismissals`: `config` for the paths and caps, `records` and
 `redaction` for the untrusted-input discipline, `io` for the diagnostic sink. It
 reads nothing else in the runtime, which is what lets `notifications`,
-`aggregate` and `http_api` all consult it.
+`aggregate` and `board_rows` all consult it.
 
 ## Durable rather than in memory, and that is the decision
 
