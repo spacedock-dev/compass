@@ -19,6 +19,7 @@ import codex_case_source_compat
 import codex_case_sources
 import codex_parser_stamp as stamp
 
+REPO = Path(__file__).resolve().parents[2]
 REAL_COMPAT = Path(codex_case_source_compat.__file__)
 A12, A13, A15 = ("a" * 64, "b" * 64, "c" * 64)
 F12, F13, F15 = ("1" * 64, "2" * 64, "3" * 64)
@@ -113,6 +114,18 @@ class StampHelperTest(unittest.TestCase):
         ):
             self.assertIn(expected, files)
         self.assertNotIn("scripts/codex_case_source_compat.py", files)
+
+    def test_the_work_map_reads_stay_out_while_no_fingerprinted_file_uses_them(self) -> None:
+        left_out = {"plan_files", "plan_checkouts", "plan"}
+        for name in stamp.fingerprinted_files():
+            self.assertNotIn(Path(name).stem, left_out)
+            imported = set()
+            for node in ast.walk(ast.parse((REPO / name).read_text(encoding="utf-8"))):
+                if isinstance(node, ast.Import | ast.ImportFrom):
+                    module = node.module or "" if isinstance(node, ast.ImportFrom) else ""
+                    parts = [module, *(alias.name for alias in node.names)]
+                    imported |= {word for part in parts for word in part.split(".")}
+            self.assertFalse(imported & left_out, name)
 
     def test_files_prints_every_fingerprinted_file_for_the_callers_search(self) -> None:
         out = io.StringIO()

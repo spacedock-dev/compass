@@ -1837,7 +1837,7 @@ class DRC4731CodeSensitiveParserStampTest(unittest.TestCase):
         with mock.patch.object(mark_abstention, "_PARSER_FILES", self.actual_parser_files):
             # `io.py`'s readers open through the directory walk, so either file can change what a
             # frozen packet holds.
-            for name in ("io.py", "held_directories.py", "plan_files.py", "plan_checkouts.py"):
+            for name in ("io.py", "held_directories.py"):
                 with self.subTest(name=name):
                     before = mark_abstention.parser_digest()
                     with (runtime / name).open("a") as handle:

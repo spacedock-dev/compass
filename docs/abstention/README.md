@@ -1617,6 +1617,11 @@ files in the module-splitting project are split. There are eight: `project_conte
 freeze (#1919). Each split adds its new files to the list in `scripts/codex_case_sources.py`. The
 2026-12-03 ruling on compatible stamps still applies to each split.
 
+Owner ruling, 2026-12-24: `plan_files.py` and `plan_checkouts.py`, split out of `io.py`, leave the
+list before that freeze. Only the Work map reads through them. With every function in both made to
+raise, the case source, marking and scoring tests never reached one, so no frozen case depends on
+them. `held_directories.py` stays, because `io.py` opens files through it.
+
 1. **Check the callers.** List what you changed (a function, a constant, a class), then look for
    it from the Codex side. For each name, search every fingerprinted file, since the derivation
    runs through all of them:

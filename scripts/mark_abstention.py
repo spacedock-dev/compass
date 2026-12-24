@@ -2292,10 +2292,9 @@ def capture_prefix(transcript: str, captured: float) -> int:
 # rather than read as tampered, since every case would then differ.
 _PARSER_FILES = (
     "io.py",
-    # The directory walk its readers open through, and the plan reads that were part of it.
+    # The directory walk its readers open through. `plan_files.py` and `plan_checkouts.py` left
+    # `io.py` too and are not listed: only the Work map reads through them, so no case does.
     "held_directories.py",
-    "plan_files.py",
-    "plan_checkouts.py",
     "project_context.py",
     # The shell reading and tool report that were part of `project_context.py`.
     "check_results.py",
