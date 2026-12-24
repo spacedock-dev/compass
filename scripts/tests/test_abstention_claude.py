@@ -26,7 +26,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Iterator
 
     from tests.test_study_redaction import QUOTED_CURL
 
@@ -213,6 +213,22 @@ def setUpModule() -> None:
         ),
     )
     _LEDGER_PATCH.start()
+
+
+@contextlib.contextmanager
+def _reloading(*modules: Any) -> Iterator[None]:
+    """Let a test reload these modules, then put back the very objects they held.
+
+    A second reload is not enough. It makes a second `CodexLedger`, and a test that shares this
+    process then patches one class while its code uses the other.
+    """
+    held = [(module, dict(vars(module))) for module in modules]
+    try:
+        yield
+    finally:
+        for module, names in held:
+            vars(module).clear()
+            vars(module).update(names)
 
 
 def tearDownModule() -> None:
@@ -818,12 +834,14 @@ class Q2OneLedgerThatFailsClosedTest(_Ledgered):
     def test_an_operator_cannot_move_the_account_ledger_with_a_store_override(self) -> None:
         import importlib  # noqa: PLC0415
 
-        with mock.patch.dict("os.environ", {"COMPASS_HOME": str(self.home / "fresh")}):
+        before = abstention_ledger.CodexLedger
+        with (
+            _reloading(abstention_ledger),
+            mock.patch.dict("os.environ", {"COMPASS_HOME": str(self.home / "fresh")}),
+        ):
             fresh = importlib.reload(abstention_ledger)
             path = fresh.LEDGER_PATH
-        importlib.reload(abstention_ledger)
-        _LEDGER_PATCH.stop()
-        _LEDGER_PATCH.start()
+        self.assertIs(before, abstention_ledger.CodexLedger)
         self.assertEqual(abstention_ledger.study_path("drc-4666-spend.json"), path)
         self.assertNotIn("fresh", path)
 
@@ -3249,17 +3267,17 @@ class V1HomeComesFromTheAccountNotTheEnvironmentTest(_Packet):
         import importlib  # noqa: PLC0415
 
         fake = str(self.home / "x")
-        with mock.patch.dict("os.environ", {"HOME": fake}):
+        before = abstention_ledger.CodexLedger
+        with (
+            _reloading(abstention_ledger, mark_abstention, score_abstention),
+            mock.patch.dict("os.environ", {"HOME": fake}),
+        ):
             self.assertEqual(fake, os.path.expanduser("~"))
             ledger = importlib.reload(abstention_ledger).LEDGER_PATH
             roots = importlib.reload(score_abstention).CLAUDE_VERSIONS_ROOTS
             marker = importlib.reload(mark_abstention)
             projects, store = marker.CLAUDE_PROJECTS_ROOT, marker.STORE_HOME
-        importlib.reload(abstention_ledger)
-        importlib.reload(mark_abstention)
-        importlib.reload(score_abstention)
-        _LEDGER_PATCH.stop()
-        _LEDGER_PATCH.start()
+        self.assertIs(before, abstention_ledger.CodexLedger)
         for path in (ledger, *roots, projects, store):
             with self.subTest(path=path):
                 self.assertTrue(path.startswith(_real_home()), path)
