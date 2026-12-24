@@ -228,9 +228,9 @@ WITHHELD_MODEL_UNAVAILABLE = "model-unavailable"
 WITHHELD_CLAUDE_UNAVAILABLE = "claude-unavailable"
 WITHHELD_MODEL_FAILED = "model-failed"
 # A failed call that names its cause (owner's guiding rule, 2026-10-20: the reader must be able to
-# act on it). One token per closed label `model_runners._claude_failure_reason` gives, never the CLI's
-# own words: SECURITY.md keeps raw stderr off every surface, so each sentence is Compass's account
-# of a label. `WITHHELD_CLAUDE_FAILED` is a Claude Code call with no label; Codex has no
+# act on it). One token per closed label `model_runners._claude_failure_reason` gives, never the
+# CLI's own words: SECURITY.md keeps raw stderr off every surface, so each sentence is Compass's
+# account of a label. `WITHHELD_CLAUDE_FAILED` is a Claude Code call with no label; Codex has no
 # diagnostic, so its failure has one unlabelled sentence of its own.
 WITHHELD_CLAUDE_FAILED = "claude-failed"
 WITHHELD_CODEX_FAILED = "codex-failed"
