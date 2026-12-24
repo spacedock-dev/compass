@@ -32,8 +32,8 @@ is replaced. The repository's own AGENTS.md, when it has one, owns the gate over
 - The coordinator's `sized_suites.py run` picks the `suites` below by changed path: the install
   test once per changed plugin folder (every plugin for a `.github/` change, as CI does), the
   `.github/` checks for a `.github/` change.
-- No Python suites, Storybook, flaky ledger or `ci_scope.py`: `watch_pr.py` finds no macOS rule
-  and no retry lines here.
+- No Python suites, Storybook, flaky ledger or `ci_scope.py`: `watch_pr.py` finds no
+  retry lines here.
 
 ## Pull requests
 

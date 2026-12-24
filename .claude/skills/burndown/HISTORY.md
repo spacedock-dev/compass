@@ -661,3 +661,16 @@ A redaction board went from 12 issues to 32 and took 42.5 hours. The first 12 we
 - The closeout review, run late, found what nobody had read: four pushes to `main` with real test
   failures while landings continued, one issue closed with a named case not delivered, and the last
   change merged after its second reviewer timed out.
+
+## [Two lenses](cards/review.md#lenses), [five-layer slices](cards/land.md#stacks) and [no wait for macOS](profile/compass.md), 2026-12-24
+
+A 24-issue board of module splits took 17.2 hours against an estimate of 27.
+
+- About 5 hours went to finished work waiting to land, much of it for macOS runners. macOS jobs are now
+  optional, and `watch_pr.py` no longer waits for one. It still holds a merge for one that ran and failed.
+- Four third lenses took 147 minutes and blocked nothing. On both groups where the arbiter confirmed a
+  blocker, one of the first two lenses had caught it and the third said GO. All four ran on the same
+  model as lens a, so a third model family is still untested.
+- Ten of 16 groups touched fingerprinted files. They were planned to land one at a time, and were
+  restacked nine hours in. Stacks of five landed in 27 minutes, so a slice may hold five.
+- Of 15 fix rounds, 14 were never dispatched as jobs, so they had no cap and no recorded time.

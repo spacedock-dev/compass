@@ -18,7 +18,7 @@
 ## Stacks
 
 - Keep dependent drafts together across hand-backs, never queue the base first within a slice
-  of two or three. Hold upper slices until Final heads after lower lands.
+  of up to five. Hold upper slices until Final heads after lower lands.
   Builders stop before restacks. Open parallel drafts separately.
   Restack on parents after review if `can-stack` allows. Recheck.
 - New: `gh stack init --base main <b1>`, commit, `gh stack add <b2>`. Existing:
@@ -66,14 +66,15 @@ Background per PR at repo root:
 `--arm` queues independent PRs on required green, never at creation. Set `groups.<g>.stage QUEUED` when queued.
 
 All targets ready, `git fetch origin main:main`; current-head checks green;
-`mergeStateStatus` `CLEAN` (`UNKNOWN`: ask again; `BLOCKED` with green checks: an open thread or
-missing approval; `DIRTY`: rebase and re-verify); every thread resolved, Copilot's included.
+`mergeStateStatus` `CLEAN` (`UNSTABLE`: fine with only macOS left; `UNKNOWN`: ask again;
+`BLOCKED` on green: open thread or no approval; `DIRTY`: rebase, re-verify); every thread
+resolved, Copilot's too.
 
 - Merge the whole ready stack once with `gh stack merge --squash --yes`,
   at most five consecutive entries. If needed split via `gh stack merge <pr> --squash --yes`
   through that PR (exclude stack number collisions via `gh stack view`).
   After partial landing defer `gh stack sync` to Final heads and await new CI.
-- Independent PR: `watch_pr.py --arm`, or `gh pr merge <n> --squash` once it reports `ci_green`.
+- Independent PR: `watch_pr.py --arm`, or `gh pr merge <n> --squash` once `ci_green`.
 - Batch other independent PRs ready minutes apart.
 - No merge queue: follow the profile and AGENTS.md.
 - Require `MERGED`. Only after the whole stack lands run `gh stack sync --prune`.

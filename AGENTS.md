@@ -528,8 +528,9 @@ others resolve against it once instead of twice. Never run `gh pr update-branch`
 on a stacked branch; the `burndown` skill owns the procedure.
 
 **A stale green will mislead you.** A CI run that finished before a branch update is still reported
-green. Check `mergeStateStatus` is `CLEAN` and that the checks belong to the current head before
-merging. Do not trust `git merge-tree`'s three-argument form to reveal conflicts; it did not, and a
+green. Check `mergeStateStatus` is `CLEAN` (or `UNSTABLE` with only
+[optional macOS jobs](#optional-macos-jobs) left) and that the checks belong to the current head
+before merging. Do not trust `git merge-tree`'s three-argument form to reveal conflicts; it did not, and a
 real conflict followed.
 
 **Clean up worktrees before deleting branches.** `gh pr merge --delete-branch` fails while a
@@ -610,7 +611,7 @@ byte-pin oracles (a pair of tests since removed).
 | The change | Review |
 |---|---|
 | No user-visible behaviour change and nothing calls it yet | Self-verify: read the diff, run the checks, merge. |
-| Security, credential handling, or data loss | Full adversarial — several lenses, a completeness critic, an arbiter. |
+| Security, credential handling, or data loss | Full adversarial — two lenses from different model families, an arbiter. |
 | Owns a conflict-prone surface (the built page, `SKILL.md`, `config.py`) | Two lenses. |
 | Low risk: estimate S or smaller, and none of the rows above | One lens. |
 | Anything else | Two lenses. |

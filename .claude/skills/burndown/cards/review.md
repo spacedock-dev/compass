@@ -7,8 +7,8 @@ Recheck packet impact on each fix before pushing.
 ## Lenses
 
 - **Self-verify:** no lens. **Low risk** (standard tier, S or smaller, no serial surface): one lens.
-  **Standard:** two lenses from different model families. **Full adversarial:** a third lens of
-  another model, then an arbiter.
+  **Standard:** two lenses from different model families. **Full adversarial:** the same two,
+  then an arbiter.
 - **Lens b on Compass Python is Claude, not AGY**: AGY's sandbox refuses `setpgid`, so session
   tests wait out their timeouts and the lens is capped before it reports. AGY suits npm work.
 - Pin the draft head and base SHAs once. Use the contained lower tip for an upper layer,
@@ -50,7 +50,7 @@ rerun its probes on the final head, and have someone who did not write the last 
 - A fix round fixes what this change introduced or made worse, and nothing else. The
   [fix-round template](../templates/fix-round.md) says so; a fix that adds an unrequested route,
   option or file is reverted, not reviewed.
-- Resume the builder's Codex session (`dispatch.py launch --kind fix --resume-from <build job>`)
+- Dispatch each round (`dispatch.py launch --kind fix`, plus `--resume-from <build job>` for Codex)
   with the arbiter's fix list, each naming the test to fail first. Run edited modules while fixing.
   Push its head and rerun `sized_suites.py run` the moment it hands back.
 - Fold a small item this change introduced into a round already running; it costs no extra round.
