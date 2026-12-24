@@ -3,10 +3,10 @@
 
 It never arms at creation: it arms (`gh pr merge --squash --match-head-commit`) only once every
 check on the current head has completed green, every completed job's log was read, no test passed
-only on retry in a module the branch touches, every other retried test has a ledger row, and, when
-the branch can behave differently on macOS, a macOS job ran and passed on this head (the merge queue
-runs no macOS leg; a skipped one is not a pass). It never arms a draft; it keeps watching until
-the PR is ready. Whenever the head is not safe to arm (running,
+only on retry in a module the branch touches, and every other retried test has a ledger row. A macOS
+job the branch rules do not require is the exception: one that has not run is noted and never waited
+for, and one that ran and failed holds the merge. It never arms a draft; it keeps watching until the
+PR is ready. Whenever the head is not safe to arm (running,
 red or held), it turns off auto-merge armed by hand. Only a required check's failure is red; any
 other failed check is reported as a note and never holds the merge. A red head counts toward the
 stop rule once per failing run, however often it is polled. Each step records the PR and its head
@@ -114,13 +114,36 @@ def check_state(item: dict[str, Any]) -> tuple[bool, str]:
     return status == "COMPLETED", str(item.get("conclusion") or "")
 
 
+def macos_job(name: str) -> bool:
+    return any(word in name.lower() for word in ("macos", "darwin"))
+
+
+def without_unrun_macos(
+    rollup: list[dict[str, Any]], required: set[str] | None
+) -> tuple[list[dict[str, Any]], list[str]]:
+    """The checks to wait for, and the optional macOS jobs that have not run on this head.
+
+    GitHub's macOS runners once held a green stack for over an hour, and it cancels a job it never
+    finds a runner for. With `required` unknown, every job is waited for.
+    """
+    kept, unrun = [], []
+    for item in rollup:
+        name = check_name(item)
+        done, conclusion = check_state(item)
+        optional = required is not None and name not in required and macos_job(name)
+        if optional and (not done or conclusion in ("CANCELLED", "STALE")):
+            unrun.append(name)
+        else:
+            kept.append(item)
+    return kept, sorted(unrun)
+
+
 def assess(
     rollup: list[dict[str, Any]],
     logs: dict[str, str],
     touched: list[str],
     ledger_text: str,
     *,
-    macos_required: bool,
     required: set[str] | None = None,
 ) -> Assessment:
     """`required` names the checks the branch rules require; None, when unknown, counts all."""
@@ -137,6 +160,9 @@ def assess(
         if required is None or name in required:
             result.failed_jobs.append(name)
             result.red_keys.append(run_key(item))
+        elif macos_job(name):
+            # Optional means not waited for. One that ran and failed is still a real failure.
+            result.blockers.append(f"macOS job failed: {name}. Fix it, or record the flake")
         else:
             result.nonblocking_failed.append(name)
     names = module_names(touched)
@@ -179,18 +205,6 @@ def assess(
         result.blockers.append(
             "logs not read, so a retry-pass cannot be ruled out: " + ", ".join(result.unread_logs)
         )
-    if macos_required:
-        mac = [
-            conclusion
-            for item, (_, conclusion) in zip(rollup, states, strict=True)
-            if "macos" in str(item.get("name") or "").lower()
-        ]
-        # A job its lane skipped ran nothing; the ones that ran must pass, and one must have.
-        mac_ran = [c for c in mac if c != "SKIPPED"]
-        if not mac_ran or any(c not in ("SUCCESS", "NEUTRAL") for c in mac_ran):
-            result.blockers.append(
-                "the branch needs a green macOS job on this head; the queue runs none"
-            )
     result.armable = not result.blockers
     return result
 
@@ -265,21 +279,6 @@ def job_logs(repo: str, rollup: list[dict[str, Any]]) -> dict[str, str]:
             except BurndownError as error:
                 logs[name] = f"{UNREADABLE}: {error})"
     return logs
-
-
-def platform_required(repo_dir: Path, touched: list[str]) -> bool:
-    script = repo_dir / "scripts" / "ci_scope.py"
-    if not script.is_file() or not touched:
-        return False
-    done = subprocess.run(
-        [sys.executable, str(script), "--paths", *touched],
-        cwd=repo_dir,
-        capture_output=True,
-        text=True,
-        check=False,
-        timeout=120,
-    )
-    return "platform=true" in done.stdout.splitlines()
 
 
 class Watcher:
@@ -359,16 +358,16 @@ class Watcher:
             ).split()
             ledger = Path(self.args.ledger)
             ledger_text = ledger.read_text(encoding="utf-8") if ledger.is_file() else ""
+            required = required_checks(self.args.repo, self.args.pr)
+            rollup, unrun = without_unrun_macos(rollup, required)
             states = [check_state(item) for item in rollup]
             complete = bool(rollup) and all(done for done, _ in states)
             logs = job_logs(self.args.repo, rollup) if complete else {}
-            required = required_checks(self.args.repo, self.args.pr) if complete else None
             result = assess(
                 rollup,
                 logs,
                 touched,
                 ledger_text,
-                macos_required=platform_required(Path(self.args.repo_dir), touched),
                 required=required,
             )
             self.assessed[head] = result
@@ -384,6 +383,8 @@ class Watcher:
                 }
                 if result.nonblocking_failed:
                     fields["nonblocking_failed"] = result.nonblocking_failed[:LIST_LIMIT]
+                if unrun:
+                    fields["macos_not_run"] = unrun[:LIST_LIMIT]
                 if required is None:
                     fields["note"] = "required checks unreadable: every failed check counts"
                 if not result.armable:
@@ -428,7 +429,6 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--run-dir")
     parser.add_argument("--group")
     parser.add_argument("--arm", action="store_true", help="enqueue once the head is safe")
-    parser.add_argument("--repo-dir", default=".", help="checkout holding scripts/ci_scope.py")
     parser.add_argument("--ledger", default="docs/flaky-tests.md")
     parser.add_argument("--interval", type=float, default=60.0)
     parser.add_argument("--polls", type=int, default=240)

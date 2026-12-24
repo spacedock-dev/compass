@@ -34,9 +34,9 @@ Above 7, keep two layers and hold the lower unsubmitted until upper review.
 
 ## Arrange
 
-- Per serial surface use one PR or one `gh stack` in `blockedBy` order. Stack off-web dependencies
-  too (shared files or contracts). Keep independent disjoint nonserial PRs parallel on `main`
-  so red layers cannot block them.
+- Per serial surface, and for fingerprinted groups, use one PR or `gh stack`
+  in `blockedBy` order. Stack off-web dependencies too. Keep independent disjoint nonserial PRs
+  parallel on `main` so red layers cannot block them.
 - Build overlapping layers in order. With no lower source overlap (exclude profile restack
   generated paths and page notes), build and review in parallel on the lower tip or `main`,
   then restack with `restack.sh` before landing.

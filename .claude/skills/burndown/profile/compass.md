@@ -11,14 +11,15 @@ Repository facts; scripts read the JSON block. AGENTS.md stays the authority.
   `docs/flaky-tests.md`.
 - **Fingerprint**: follow `docs/abstention/README.md`, "Changing a runtime file in the Codex parser
   fingerprint". The coordinator stamps each affected head after final rebase only.
-  Shared sources wait in plan order. The stamp alone affects only merge groups.
-- **macOS-sensitive**: `python3 scripts/ci_scope.py --paths <files>` prints `platform=true`.
+  The stamp alone affects only merge groups.
+- **macOS-sensitive** (`python3 scripts/ci_scope.py --paths <files>` prints `platform=true`): test
+  on this Mac first. Don't wait for macOS CI.
 
 ## Checks
 
 - Focused: `python3 -m unittest <module> -v`, `ruff check <files>`, `ruff format --check <files>`,
   `mypy`, `python3 scripts/validate_plugins.py`.
-- `suite_lock.py --lock <run-dir>/suite.lock -- <command>` (commands below).
+- `suite_lock.py --lock <run-dir>/suite.lock -- <command>`.
   Run dashboard before hand-back, scripts for `scripts/` edits and `fingerprint_run`
   for other fingerprint edits.
 - One story file while iterating:

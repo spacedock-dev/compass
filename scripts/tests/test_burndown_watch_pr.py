@@ -1,6 +1,6 @@
 """`watch_pr.py` arms a pull request only once its head is safe to land: every check complete and
-green, no retry-pass in a module the branch touches, every other retry-pass in the flaky-test
-ledger, and a macOS pass when the branch needs one. Recorded CI logs stand in for real ones and a
+green, no retry-pass in a module the branch touches and every other retry-pass in the flaky-test
+ledger, without waiting for an optional macOS job. Recorded CI logs stand in for real ones and a
 stub `gh` on PATH stands in for GitHub, so nothing reaches the network."""
 
 from __future__ import annotations
@@ -24,9 +24,9 @@ import bdlib
 import watch_pr
 
 if TYPE_CHECKING:
-    from tests.burndown_support import REPO_ROOT, TempDirTest, make_run
+    from tests.burndown_support import TempDirTest, make_run
 else:
-    from burndown_support import REPO_ROOT, TempDirTest, make_run
+    from burndown_support import TempDirTest, make_run
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures" / "flaky_tally"
 RETRY_LOG = (FIXTURES / "log-42226958994.log").read_text(encoding="utf-8")
@@ -89,43 +89,35 @@ class AssessTest(TempDirTest):
         self.assertEqual(watch_pr.module_of(failed[0]), "test_supervise")
 
     def test_pending_checks_never_assess_complete(self) -> None:
-        result = watch_pr.assess([check("Tests", None)], {}, [], "", macos_required=False)
+        result = watch_pr.assess([check("Tests", None)], {}, [], "")
         self.assertFalse(result.complete)
         self.assertFalse(result.armable)
 
     def test_a_retry_pass_in_a_touched_module_is_red(self) -> None:
         touched = ["compass/skills/compass/tests/test_fixture_flake.py"]
-        result = watch_pr.assess(
-            [check("Tests", "SUCCESS")], {"Tests": RETRY_LOG}, touched, "", macos_required=False
-        )
+        result = watch_pr.assess([check("Tests", "SUCCESS")], {"Tests": RETRY_LOG}, touched, "")
         self.assertTrue(result.red)
         self.assertEqual(result.retry_touched, [FLAKE])
 
     def test_the_same_retry_pass_when_the_source_module_is_touched_is_red(self) -> None:
         # The case that let a regression land: green CI, one retry-pass, in the rewritten module.
         touched = ["compass/skills/compass/compass_runtime/fixture_flake.py"]
-        result = watch_pr.assess(
-            [check("Tests", "SUCCESS")], {"Tests": RETRY_LOG}, touched, "", macos_required=False
-        )
+        result = watch_pr.assess([check("Tests", "SUCCESS")], {"Tests": RETRY_LOG}, touched, "")
         self.assertTrue(result.red)
 
     def test_an_unrecorded_retry_pass_elsewhere_holds_until_the_ledger_has_it(self) -> None:
         rollup = [check("Tests", "SUCCESS")]
-        held = watch_pr.assess(
-            rollup, {"Tests": RETRY_LOG}, ["docs/x.md"], "", macos_required=False
-        )
+        held = watch_pr.assess(rollup, {"Tests": RETRY_LOG}, ["docs/x.md"], "")
         self.assertFalse(held.red)
         self.assertFalse(held.armable)
         self.assertEqual(held.retry_unrecorded, [FLAKE])
         ledger = "| test_a_socket_read_finishes_in_time | 2 | ... |"
-        ok = watch_pr.assess(
-            rollup, {"Tests": RETRY_LOG}, ["docs/x.md"], ledger, macos_required=False
-        )
+        ok = watch_pr.assess(rollup, {"Tests": RETRY_LOG}, ["docs/x.md"], ledger)
         self.assertTrue(ok.armable)
 
     def test_a_failed_job_is_red(self) -> None:
         rollup = [check("Tests", "FAILURE"), check("Lint", "SUCCESS", 2)]
-        result = watch_pr.assess(rollup, {"Tests": FAILED_LOG}, [], "", macos_required=False)
+        result = watch_pr.assess(rollup, {"Tests": FAILED_LOG}, [], "")
         self.assertTrue(result.red)
         self.assertEqual(result.failed_jobs, ["Tests"])
         self.assertEqual(len(result.failed_tests), 1)
@@ -135,52 +127,32 @@ class AssessTest(TempDirTest):
         rollup = [check("quality-gate", "SUCCESS"), audit]
         logs = {"quality-gate": PASSING_LOG, "Audit npm dependencies": PASSING_LOG}
         required = {"quality-gate", "validate"}
-        result = watch_pr.assess(rollup, logs, [], "", macos_required=False, required=required)
+        result = watch_pr.assess(rollup, logs, [], "", required=required)
         self.assertFalse(result.red)
         self.assertTrue(result.armable, result.blockers)
         self.assertEqual(result.nonblocking_failed, ["Audit npm dependencies"])
         self.assertEqual(result.red_keys, [])
         gate = [check("quality-gate", "FAILURE", 4), audit]
-        red = watch_pr.assess(gate, logs, [], "", macos_required=False, required=required)
+        red = watch_pr.assess(gate, logs, [], "", required=required)
         self.assertTrue(red.red)
         self.assertEqual((red.failed_jobs, red.red_keys), (["quality-gate"], ["4"]))
         # Unknown required checks fail closed: every failure counts, as before.
-        unknown = watch_pr.assess(rollup, logs, [], "", macos_required=False)
+        unknown = watch_pr.assess(rollup, logs, [], "")
         self.assertTrue(unknown.red)
-
-    def test_macos_is_required_when_the_branch_can_differ_there(self) -> None:
-        # Every log is supplied, so only the macOS rule can hold these.
-        linux = [check("Tests (ubuntu-latest)", "SUCCESS")]
-        logs = {"Tests (ubuntu-latest)": PASSING_LOG, "Tests (macos-latest)": PASSING_LOG}
-        self.assertTrue(watch_pr.assess(linux, logs, [], "", macos_required=False).armable)
-        self.assertFalse(watch_pr.assess(linux, logs, [], "", macos_required=True).armable)
-        both = [*linux, check("Tests (macos-latest)", "SUCCESS", 2)]
-        self.assertTrue(watch_pr.assess(both, logs, [], "", macos_required=True).armable)
-        skipped = [*linux, check("Tests (macos-latest)", "SKIPPED", 2)]
-        self.assertFalse(watch_pr.assess(skipped, logs, [], "", macos_required=True).armable)
-        # A macOS job its lane skipped does not hold a branch whose macOS tests passed.
-        lane_skipped = [*both, check("Frontend (macos-latest)", "SKIPPED", 3)]
-        self.assertTrue(watch_pr.assess(lane_skipped, logs, [], "", macos_required=True).armable)
-        cancelled = [*linux, check("Tests (macos-latest)", "CANCELLED", 2)]
-        self.assertTrue(watch_pr.assess(cancelled, logs, [], "", macos_required=True).red)
 
     def test_every_job_that_ran_must_have_its_log_read(self) -> None:
         floor = "Runtime floor (Python 3.12, scripts 1)"
         rollup = [check(floor, "SUCCESS", 5), check("Lint", "SKIPPED", 6)]
-        unread = watch_pr.assess(rollup, {}, [], "", macos_required=False)
+        unread = watch_pr.assess(rollup, {}, [], "")
         self.assertEqual(unread.unread_logs, [floor])
         self.assertFalse(unread.armable)
         failed = {floor: f"{watch_pr.UNREADABLE}: HTTP 502)"}
-        self.assertFalse(watch_pr.assess(rollup, failed, [], "", macos_required=False).armable)
+        self.assertFalse(watch_pr.assess(rollup, failed, [], "").armable)
         touched = ["compass/skills/compass/tests/test_fixture_flake.py"]
-        read = watch_pr.assess(rollup, {floor: RETRY_LOG}, touched, "", macos_required=False)
+        read = watch_pr.assess(rollup, {floor: RETRY_LOG}, touched, "")
         self.assertTrue(read.red)
-        clean = watch_pr.assess(rollup, {floor: PASSING_LOG}, [], "", macos_required=False)
+        clean = watch_pr.assess(rollup, {floor: PASSING_LOG}, [], "")
         self.assertTrue(clean.armable, clean.blockers)
-
-    def test_platform_required_asks_the_repository_ci_scope(self) -> None:
-        self.assertTrue(watch_pr.platform_required(REPO_ROOT, ["compass/skills/compass/launch.py"]))
-        self.assertFalse(watch_pr.platform_required(REPO_ROOT, ["docs/promise-map.md"]))
 
 
 class WatcherTest(TempDirTest):
@@ -211,7 +183,6 @@ class WatcherTest(TempDirTest):
             run_dir=str(self.run_dir),
             group="g1",
             arm=True,
-            repo_dir=str(self.root),
             ledger=str(self.root / "flaky-tests.md"),
         )
         self.watcher = watch_pr.Watcher(args, bdlib.load_profile())
@@ -325,6 +296,48 @@ class WatcherTest(TempDirTest):
         self.assertTrue(self.merges())
         self.assertTrue(all("--squash" in merge for merge in self.merges()))
         self.assertNotIn("ci_red", bdlib.read_state(self.run_dir)["groups"]["g1"])
+
+    def test_an_optional_macos_job_that_never_ran_does_not_hold_the_merge(self) -> None:
+        gate = check("quality-gate", "SUCCESS")
+        waiting = [
+            check("Tests (macos-latest, Python 3.12, scripts 1)", None, 8),
+            check("Package the CLI (darwin_arm64)", "CANCELLED", 9),
+        ]
+        self.scene([gate, *waiting], required=["quality-gate"], logs={"9": "!fail"})
+        self.assertIsNone(self.watcher.step())
+        self.assertEqual(len(self.merges()), 1)
+        events = bdlib.read_jsonl(self.run_dir / "events.jsonl")
+        (green,) = [e for e in events if e["type"] == "ci_green"]
+        # Said out loud, so nobody reports them as passed.
+        self.assertEqual(
+            green["macos_not_run"],
+            ["Package the CLI (darwin_arm64)", "Tests (macos-latest, Python 3.12, scripts 1)"],
+        )
+
+    def test_a_linux_job_still_running_holds_the_merge_beside_a_macos_one(self) -> None:
+        mac = check("Frontend (macos-latest)", None, 8)
+        self.scene(
+            [check("quality-gate", "SUCCESS"), check("Storybook", None, 3), mac],
+            required=["quality-gate"],
+        )
+        self.assertIsNone(self.watcher.step())
+        self.assertEqual(self.merges(), [])
+
+    def test_a_macos_job_that_ran_and_failed_holds_the_merge(self) -> None:
+        mac = check("Tests (macos-latest)", "FAILURE", 2)
+        self.scene([check("quality-gate", "SUCCESS"), mac], required=["quality-gate"])
+        self.assertIsNone(self.watcher.step())
+        self.assertEqual(self.merges(), [])
+        self.assertIn("ci_held", self.events())
+        self.assertNotIn("ci_red", self.events())
+
+    def test_a_macos_job_the_rules_require_is_waited_for(self) -> None:
+        mac = check("Tests (macos-latest)", None, 8)
+        for required in (["Tests", "Tests (macos-latest)"], None):  # None: the rules are unreadable
+            with self.subTest(required=required):
+                self.scene([check("Tests", "SUCCESS"), mac], required=required)
+                self.assertIsNone(self.watcher.step())
+                self.assertEqual(self.merges(), [])
 
     def test_leaving_the_queue_without_merging_is_an_ejection(self) -> None:
         self.scene([check("Tests", "SUCCESS")], mergeQueueEntry={"state": "AWAITING_CHECKS"})

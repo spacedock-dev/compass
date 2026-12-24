@@ -20,7 +20,7 @@ exist: say so and offer the closest listed one. AGY encodes effort in the model 
 | Stage | Default | Full adversarial |
 |---|---|---|
 | Plan, build, fix | newest Codex, medium; high for web surface L or more, `config.py`, shipped `SKILL.md` | Codex, high |
-| Lenses | one Codex and one AGY, high | add a second AGY model |
+| Lenses | one Codex and one AGY, high | the same two |
 | Arbiter | Codex, high | Codex, high |
 
 Never `xhigh`, `max` or `ultra` unless asked.

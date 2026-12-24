@@ -151,7 +151,7 @@ class CoordinatorInstructionsTest(unittest.TestCase):
     def test_my_ready_dependent_pair_lands_together(self) -> None:
         stacks = section("cards/land.md", "Stacks")
         self.assertIn("Keep dependent drafts together across hand-backs", stacks)
-        self.assertIn("never queue the base first within a slice of two or three", stacks)
+        self.assertIn("never queue the base first within a slice of up to five", stacks)
         self.assertIn("Never link onto a queued PR", stacks)
         land = section("cards/land.md", "Watch and land")
         self.assertIn("whole ready stack once with `gh stack merge --squash --yes`", land)

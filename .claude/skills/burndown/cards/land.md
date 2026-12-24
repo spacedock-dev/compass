@@ -18,7 +18,7 @@
 ## Stacks
 
 - Keep dependent drafts together across hand-backs, never queue the base first within a slice
-  of two or three. Hold upper slices until Final heads after lower lands.
+  of up to five. Hold upper slices until Final heads after lower lands.
   Builders stop before restacks. Open parallel drafts separately.
   Restack on parents after review if `can-stack` allows. Recheck.
 - New: `gh stack init --base main <b1>`, commit, `gh stack add <b2>`. Existing:
