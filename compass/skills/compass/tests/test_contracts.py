@@ -1088,7 +1088,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
         # `events` arrived with the overlay patch. `aggregate` applies overlays to
         # the rows it just collected and stays below `observation`, which owns the
         # ledger: the coordinator is reached through the `OverlaySource` protocol
-        # declared here, so the dependency does not invert.
+        # in `collection_lanes`, so the dependency does not invert.
         # `dismissals` arrived with the handled control. `aggregate` is the one
         # place that can subtract a cleared row before `summary` is counted, so
         # this edge is what keeps every published total honest; `dismissals` is a
@@ -1099,14 +1099,6 @@ class RuntimeImportGraphTest(unittest.TestCase):
         # holds that. The alternative was one caller per collector, which is the
         # arrangement that left nine harnesses notifying nobody. `notifications`
         # imports no module that imports aggregate, so this stays inward.
-        # The credential filter arrived here through `records` (DRC-4267) and now comes
-        # from `redaction`. `safe_text` redacts every string that passes through it,
-        # and the hand-built row fields do not: the collectors slice `title`,
-        # `last_prompt`, `state_detail` and a subagent name straight out of the transcript.
-        # Aggregate is the one place that holds every row from every harness
-        # before it is published, so the sweep lives there rather than in ten
-        # collectors and whichever one is added next. `redaction` imports nothing
-        # above itself, so this stays inward.
         "compass_runtime.aggregate": {
             # A kept board can report an end after the reader closes the session page.
             "compass_runtime.session_outline",
@@ -3446,6 +3438,14 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.sessions",
             "compass_runtime.state",
         },
+        # The credential filter arrived here through `records` (DRC-4267) and now comes
+        # from `redaction`. `safe_text` redacts every string that passes through it,
+        # and the hand-built row fields do not: the collectors slice `title`,
+        # `last_prompt`, `state_detail` and a subagent name straight out of the transcript.
+        # This file is the one place that sees every row from every harness
+        # before it is published, so the sweep lives there rather than in ten
+        # collectors and whichever one is added next. `redaction` imports nothing
+        # above itself, so this stays inward.
         "compass_runtime.board_rows": {
             "compass_runtime.annotations",
             "compass_runtime.config",

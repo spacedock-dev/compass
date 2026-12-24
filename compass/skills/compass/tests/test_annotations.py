@@ -3281,16 +3281,20 @@ class AFinalReadingRetractsItselfWhenTheEndStopsBeingPublishedTest(unittest.Test
             for node in ast.walk(ast.parse(source))
             if isinstance(node, ast.FunctionDef) and node.name == "collect"
         )
-        attrs = {
-            node.func.attr: node.lineno
+        # The whole callee and every call to it: a same-named method on another object must not
+        # stand in for the pass.
+        calls = [
+            (ast.unparse(node.func), node.lineno)
             for node in ast.walk(collect)
-            if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
-        }
-        self.assertIn("_attach_annotations", attrs, "the annotation pass is not called")
-        self.assertIn("_apply_overlays", attrs, "the overlay pass moved or was renamed")
+            if isinstance(node, ast.Call)
+        ]
+        attached = [line for name, line in calls if name == "board_rows._attach_annotations"]
+        overlaid = [line for name, line in calls if name == "self._apply_overlays"]
+        self.assertTrue(attached, "the annotation pass is not called")
+        self.assertTrue(overlaid, "the overlay pass moved or was renamed")
         self.assertGreater(
-            attrs["_attach_annotations"],
-            attrs["_apply_overlays"],
+            min(attached),
+            max(overlaid),
             "the retraction reads `ended_at` before anything writes it, so every final "
             "reading is retracted with a sentence that is false",
         )

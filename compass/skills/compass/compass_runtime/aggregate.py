@@ -1,4 +1,4 @@
-"""Harness registry, per-harness failure boundary, collection, and the application."""
+"""Per-harness failure boundary, collection, and the application."""
 
 from __future__ import annotations
 
