@@ -2165,8 +2165,6 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.recorded_departures",
             "compass_runtime.reading_prompt",
             "compass_runtime.reading_verdict",
-            "compass_runtime.command_reads",
-            "compass_runtime.value_scrub",
         },
         # The drift levels (DEC-26) read the producer's closed vocabulary: its
         # result sentences, `why` tokens and outcome-line names, spelt once
@@ -2570,9 +2568,6 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.project_gates",
             "compass_runtime.project_timeline",
             "compass_runtime.semantic_graph",
-            "compass_runtime.command_reads",
-            "compass_runtime.harness_prompts",
-            "compass_runtime.value_scrub",
         },
         # The message index, a small cache keyed by transcript. It reads messages through the record pages'
         # own reader, imported locally.
@@ -3140,17 +3135,18 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.transcripts",
         },
         "compass_runtime.shell_lexer": {
-            "compass_runtime.records",
+            "compass_runtime.command_reads",
             "compass_runtime.redaction",
         },
         "compass_runtime.shell_checks": {
+            "compass_runtime.command_reads",
             "compass_runtime.project_scripts",
             "compass_runtime.reader_checks",
-            "compass_runtime.records",
             "compass_runtime.redaction",
             "compass_runtime.shell_lexer",
         },
         "compass_runtime.check_results": {
+            "compass_runtime.value_scrub",
             "compass_runtime.record_text",
             "compass_runtime.records",
             "compass_runtime.redaction",
@@ -3158,13 +3154,14 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.shell_lexer",
         },
         "compass_runtime.shell_calls": {
+            "compass_runtime.value_scrub",
+            "compass_runtime.command_reads",
             "compass_runtime.check_results",
             # A recorded CI poll is bound to the folder's remote and the session's own pull request.
             "compass_runtime.ci_read",
             "compass_runtime.config",
             "compass_runtime.git_status",
             "compass_runtime.project_scripts",
-            "compass_runtime.records",
             "compass_runtime.redaction",
             "compass_runtime.shell_checks",
             "compass_runtime.shell_lexer",
@@ -3174,11 +3171,12 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.record_text",
         },
         "compass_runtime.tool_tally": {
+            "compass_runtime.value_scrub",
+            "compass_runtime.command_reads",
             "compass_runtime.check_results",
             "compass_runtime.ci_read",
             "compass_runtime.project_scripts",
             "compass_runtime.record_text",
-            "compass_runtime.records",
             "compass_runtime.redaction",
             "compass_runtime.shell_calls",
             "compass_runtime.shell_checks",
@@ -3186,6 +3184,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.tool_entries",
         },
         "compass_runtime.message_events": {
+            "compass_runtime.command_reads",
             "compass_runtime.claude_data",
             "compass_runtime.config",
             "compass_runtime.io",
@@ -3203,6 +3202,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.semantic_history",
         },
         "compass_runtime.transcript_words": {
+            "compass_runtime.harness_prompts",
             "compass_runtime.config",
             # Exact parent-source binding shares the canonical collector-key normalizer.
             "compass_runtime.events",
@@ -3229,6 +3229,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.tool_tally",
         },
         "compass_runtime.declared_scripts": {
+            "compass_runtime.command_reads",
             "compass_runtime.check_results",
             "compass_runtime.claude_data",
             "compass_runtime.config",
@@ -3237,13 +3238,13 @@ class RuntimeImportGraphTest(unittest.TestCase):
             # The check commands a reader listed for a project, from a file under the Compass home.
             "compass_runtime.reader_checks",
             "compass_runtime.record_text",
-            "compass_runtime.records",
             "compass_runtime.sessions",
             "compass_runtime.shell_checks",
             "compass_runtime.shell_lexer",
             "compass_runtime.tool_entries",
         },
         "compass_runtime.claude_checks": {
+            "compass_runtime.harness_prompts",
             "compass_runtime.check_results",
             "compass_runtime.claude_data",
             # Shared typed-turn boundaries keep only the known launcher from aging a pass.
@@ -3350,6 +3351,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.observer",
         },
         "compass_runtime.reading_records": {
+            "compass_runtime.command_reads",
             "compass_runtime.ci_read",
             "compass_runtime.observer",
             "compass_runtime.reading_wording",
@@ -3374,12 +3376,12 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.reading_wording",
         },
         "compass_runtime.recorded_departures": {
+            "compass_runtime.command_reads",
             "compass_runtime.check_scopes",
             "compass_runtime.ci_read",
             "compass_runtime.reading_ledger",
             "compass_runtime.reading_records",
             "compass_runtime.reading_wording",
-            "compass_runtime.records",
             "compass_runtime.redaction",
             "compass_runtime.verdict_words",
         },
@@ -3391,12 +3393,12 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.verdict_words",
         },
         "compass_runtime.reading_rules": {
+            "compass_runtime.command_reads",
             "compass_runtime.check_scopes",
             "compass_runtime.reading_ledger",
             "compass_runtime.reading_records",
             "compass_runtime.reading_wording",
             "compass_runtime.recorded_departures",
-            "compass_runtime.records",
             "compass_runtime.redaction",
             "compass_runtime.verdict_words",
         },
@@ -3411,13 +3413,13 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.redaction",
         },
         "compass_runtime.reading_verdict": {
+            "compass_runtime.value_scrub",
             "compass_runtime.reading_ledger",
             "compass_runtime.reading_prompt",
             "compass_runtime.reading_records",
             "compass_runtime.reading_rules",
             "compass_runtime.reading_wording",
             "compass_runtime.recorded_departures",
-            "compass_runtime.records",
             "compass_runtime.redaction",
             "compass_runtime.verdict_words",
         },

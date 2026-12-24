@@ -2928,6 +2928,7 @@ def _screen_reading(config: Any, assessment: dict[str, Any], output: Any) -> dic
     _read_runtime()
     from compass_runtime import (  # noqa: PLC0415 - same runtime as the producer
         reading_verdict,
+        value_scrub,
     )
 
     criteria = {}
