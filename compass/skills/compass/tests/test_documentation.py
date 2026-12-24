@@ -3448,7 +3448,7 @@ class IrreversibleActionsContractDocumentationTest(unittest.TestCase):
             {
                 "annotations.py": 1,
                 "codex_checks.py": 1,
-                "http_api.py": 2,
+                "http_intent.py": 2,
                 "pi.py": 1,
                 "reading_final_call.py": 1,
                 "reading_records.py": 1,

@@ -43,7 +43,7 @@ class GoalFindRoutes(http_server.RouteBase):
         fetch and a body without the press are refused before anything is read. Every refusal
         that can be known without the model comes before the prompts are collected, so a pause,
         a spent day and a harness with no prompts to read send nothing and charge nothing; the
-        charge is the model seam's (`reading_policy.GuardedModel`), the same one Analyze pays at.
+        charge is the model seam's (`guarded_model.GuardedModel`), the same one Analyze pays at.
         An unknown session answers as a session with no prompts does, for `_focus`'s reason.
         """
         if not self._resource_admitted():

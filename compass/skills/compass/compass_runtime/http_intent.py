@@ -828,7 +828,7 @@ class IntentRoutes(http_server.RouteBase):
         Every check is the server's own: the fact must be a person's message
         in THIS session's published record, later than the words it would join
         (`annotations.direction_floor`), with its whole text read again from
-        the bounded source (`project_context.direction_text`). A direction
+        the bounded source (`transcript_words.direction_text`). A direction
         outside that bound is refused rather than stood in for by its summary
         (`annotations.direction_floor` cites the ruling).
         """

@@ -510,7 +510,7 @@ class PressRoutes(http_server.RouteBase):
     def _press_withheld(self, row: dict[str, Any], entry: annotation_store.Annotation) -> bool:
         """Answer a press the board already says cannot read, before any job, and say so.
 
-        The same `reading.press_eligibility` the collection publishes as
+        The same `reading_ledger.press_eligibility` the collection publishes as
         `reading_eligibility` and the job's own `eligibility` call reads, so the
         page, this check and the job cannot disagree (DRC-4758 slice A2). 200
         and not 202: nothing started, nothing was spent, and no attempt is
@@ -748,14 +748,14 @@ class PressRoutes(http_server.RouteBase):
                 ),
                 # The one caller that reads the outcome lines: the reader pressed
                 # for this reading (item 12 of the ruling
-                # `reading.MAX_OUTCOME_LINES` cites keeps them from
+                # `reading_records.MAX_OUTCOME_LINES` cites keeps them from
                 # every other).
                 read_lines=True,
                 # And the one that sends what the agent said: the unasked lane
                 # keeps the default and sends none of it (review, 2026-10-03).
                 read_agent_words=True,
                 # And the one that may read a turn stop, on the harnesses the
-                # ruling `reading.TURN_STOP_HARNESSES` cites names; the unasked
+                # ruling `reading_wording.TURN_STOP_HARNESSES` cites names; the unasked
                 # lane keeps the closed default.
                 admit_turn_stop=str(row.get("harness")) in reading_wording.TURN_STOP_HARNESSES,
                 # The job's phases, each told where it really begins (DRC-4686).
