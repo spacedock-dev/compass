@@ -6,6 +6,7 @@ import contextlib
 import copy
 import dataclasses
 import errno
+import functools
 import io
 import json
 import os
@@ -35,6 +36,16 @@ if TYPE_CHECKING:
     from tests.codex_source_support import AT, config, entry, review_receipt, rollout
 else:
     from codex_source_support import AT, config, entry, review_receipt, rollout
+
+
+@functools.cache
+def _parser() -> str:
+    """The real digest, read once per process.
+
+    Not a `setUpClass`: `run_tests.py` keeps a class with one on a single worker, and
+    `CodexQualificationTest` alone then took most of a CI job's 15 minutes (#1981).
+    """
+    return sources.parser_digest()
 
 
 class _CodexInstallationFixture(unittest.TestCase):
@@ -402,17 +413,11 @@ process.exit(child.status ?? 1);
 
 @unittest.skipIf(sys.platform == "win32", "Codex account authority refuses Windows")
 class CodexQualificationTest(_CodexInstallationFixture):
-    parser: str
-
-    @classmethod
-    def setUpClass(cls) -> None:
-        cls.parser = sources.parser_digest()
-
     def setUp(self) -> None:
         super().setUp()
         self.config = config(self.home)
         self.reviews: dict[str, Any] = {}
-        parser_patch = mock.patch.object(sources, "parser_digest", return_value=self.parser)
+        parser_patch = mock.patch.object(sources, "parser_digest", return_value=_parser())
         parser_patch.start()
         self.addCleanup(parser_patch.stop)
         # A CODEX_HOME must exist, be this account's and be writable by no other before the
