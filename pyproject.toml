@@ -82,12 +82,17 @@ max-args = 8
 # The Gemini, Copilot and Droid analyzers keep the server's reviewed branch
 # shape: each arm is one defensively-read field of an untyped harness record.
 "compass/skills/compass/compass_runtime/transcripts.py" = ["C901", "PLR0912"]
+# The Codex head parser, the instruction walk, the analyzer and the plan's
+# JavaScript reader keep their reviewed shape: one arm per record kind.
+"compass/skills/compass/compass_runtime/codex_transcripts.py" = ["C901", "PLR0912"]
 # `scan_turns` and its reverse-scan helper keep the server's reviewed branch
 # shape: incremental offsets, rotation recovery, and the Gemini dedup arm.
 "compass/skills/compass/compass_runtime/turns.py" = ["C901", "PLR0912"]
 # The Claude title, tail analyzer and agent classifier keep the launcher's
 # reviewed shape: one arm per record kind, and one cache decision per bound.
 "compass/skills/compass/compass_runtime/claude_data.py" = ["C901", "PLR0912"]
+# `session_goal` keeps its reviewed shape: one arm per cache decision.
+"compass/skills/compass/compass_runtime/session_goals.py" = ["C901", "PLR0912"]
 # The Spacedock frontmatter and boot-envelope parsers keep the launcher's
 # reviewed shape: one arm per frontmatter spelling, and one bound per read.
 "compass/skills/compass/compass_runtime/spacedock.py" = ["C901", "PLR0912"]

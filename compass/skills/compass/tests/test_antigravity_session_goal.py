@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any
 
 from compass_runtime import annotations as annotation_store
-from compass_runtime import claude_data, transcripts
+from compass_runtime import session_goals, transcripts
 
 from .fixtures import _iso, _jsonl, build_antigravity
 from .support import HarnessContractTestCase, make_runtime
@@ -26,7 +26,7 @@ LATER = "the placeholder lexer is split into modules under 300 lines"
 T0 = 1_780_000_000.0
 METADATA = (
     "<ADDITIONAL_METADATA>\nThe current local time is: placeholder.\n\n"
-    f"{claude_data.ANTIGRAVITY_GOAL_MARKER}:\nThe user has marked this task with /goal.\n"
+    f"{session_goals.ANTIGRAVITY_GOAL_MARKER}:\nThe user has marked this task with /goal.\n"
     "</ADDITIONAL_METADATA>"
 )
 
@@ -51,7 +51,7 @@ def read(lines: list[dict[str, Any]]) -> dict[str, Any] | None:
         config, state = make_runtime()
         path = Path(home, "transcript_full.jsonl")
         _jsonl(path, lines, T0)
-        return claude_data.session_goal(config, state, str(path), "antigravity")
+        return session_goals.session_goal(config, state, str(path), "antigravity")
 
 
 class TheAntigravityGoalReadFromTheTranscriptTest(unittest.TestCase):
@@ -82,7 +82,7 @@ class TheAntigravityGoalReadFromTheTranscriptTest(unittest.TestCase):
         goal = read([set_goal(T0 + 5, longer.strip())])
         assert goal is not None
         self.assertTrue(goal["cut"])
-        too_long = "x" * (claude_data.ANTIGRAVITY_GOAL_CAP_CHARS + 1)
+        too_long = "x" * (session_goals.ANTIGRAVITY_GOAL_CAP_CHARS + 1)
         self.assertIsNone(read([set_goal(T0 + 5, too_long)]))
 
     def test_a_long_condition_is_offered_as_its_excerpt(self) -> None:

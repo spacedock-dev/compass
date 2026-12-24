@@ -14,10 +14,12 @@ import time
 from typing import TYPE_CHECKING, Any, NamedTuple
 
 from . import (
+    codex_transcripts,
     events,
     harness_prompts,
     message_events,
     observer,
+    prompt_words,
     record_text,
     records,
     semantic_facts,
@@ -663,7 +665,7 @@ def _read_first_prompt_words(
         return None
     published, record, bound = found
     if harness == "codex":
-        kind, text, _ = transcripts._codex_scan_record(record, cap=bound)  # noqa: SLF001
+        kind, text, _ = codex_transcripts._codex_scan_record(record, cap=bound)  # noqa: SLF001
         if kind != "prompt":
             return None
         cut = False
@@ -671,8 +673,8 @@ def _read_first_prompt_words(
         peer = harness_prompts.peer_prompt(record)
         message = None if peer is not None else observer.parse_reader_record(record, cap=bound)
         text = peer[0] if peer is not None else str((message or {}).get("text") or "")
-        command = transcripts.command_direction(config, text) if peer is None else None
-        cut = transcripts.command_cut(text) if command else False
+        command = prompt_words.command_direction(config, text) if peer is None else None
+        cut = prompt_words.command_cut(text) if command else False
         text = command or text
     words, clipped = _goal_words(text)
     if not words:
@@ -1207,9 +1209,9 @@ def _direction_words(config: RuntimeConfig, record: Any, harness: str) -> Direct
     if not message:
         return DirectionText("")
     text = str(message["text"])
-    command = transcripts.command_direction(config, text) if harness == "claude" else None
+    command = prompt_words.command_direction(config, text) if harness == "claude" else None
     return (
-        DirectionText(command, extraction.cut or transcripts.command_cut(text))
+        DirectionText(command, extraction.cut or prompt_words.command_cut(text))
         if command
         else DirectionText(text, extraction.cut or len(text) >= records.EXTRACT_TEXT_CAP_CHARS)
     )

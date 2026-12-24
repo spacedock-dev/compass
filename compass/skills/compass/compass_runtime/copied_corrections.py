@@ -33,11 +33,11 @@ from . import (
     harness_prompts,
     message_events,
     observer,
+    prompt_words,
     reading_records,
     records,
     semantic_facts,
     transcript_words,
-    transcripts,
 )
 from . import io as runtime_io
 from . import state as runtime_state
@@ -513,9 +513,9 @@ def _scan(
             cap = harness_prompts.INSTRUCTION_CAP_CHARS
             # `claude_data.latest_instruction`'s line, and `transcripts.first_prompt`'s.
             line = harness_prompts.instruction_line(
-                "asked", transcripts.prompt_title(config, text.strip(), cap), 1.0
+                "asked", prompt_words.prompt_title(config, text.strip(), cap), 1.0
             )
-            first = transcripts.prompt_title(config, text, cap)
+            first = prompt_words.prompt_title(config, text, cap)
             out.append(
                 _Message(
                     here,

@@ -15,7 +15,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from compass_runtime import transcripts as runtime_transcripts
+from compass_runtime import codex_transcripts
 from compass_runtime.collectors import codex as codex_collector
 
 from .support import RuntimeTestCase, make_runtime, runtime, store_patch
@@ -203,7 +203,7 @@ class CodexTranscriptNewestTurnRecordTest(RuntimeTestCase):
             path = Path(tmp) / "rollout-a.jsonl"
             path.write_text("".join(json.dumps(row) + "\n" for row in entries))
             config, _ = make_runtime()
-            return runtime_transcripts.analyze_codex_transcript(config, str(path))
+            return codex_transcripts.analyze_codex_transcript(config, str(path))
 
     def test_a_settings_record_does_not_move_the_newest_turn_record(self) -> None:
         info = self._analyze([_started(100), _complete(200), _settings(900)])

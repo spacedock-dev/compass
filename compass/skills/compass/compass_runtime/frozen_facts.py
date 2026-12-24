@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any
 from . import (
     claude_checks,
     codex_checks,
+    codex_transcripts,
     declared_scripts,
     entry_numbers,
     message_events,
@@ -26,7 +27,6 @@ from . import (
     tool_entries,
     tool_tally,
     transcript_words,
-    transcripts,
 )
 from . import io as runtime_io
 from .claude_checks import _CheckScan
@@ -418,7 +418,7 @@ def codex_activity_between(transcript_path: str, after: float, until: float) -> 
             if at is not None and at > until:
                 break
             payload = records.as_dict(record.get("payload"))
-            if (at is None or at > after) and not transcripts._codex_non_turn_record(  # noqa: SLF001 - same measured lifecycle rule as collector
+            if (at is None or at > after) and not codex_transcripts._codex_non_turn_record(  # noqa: SLF001 - same measured lifecycle rule as collector
                 record.get("type"), payload, closed
             ):
                 return True

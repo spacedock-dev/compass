@@ -16,6 +16,7 @@ from typing import Any
 
 from compass_runtime import annotations as annotation_store
 from compass_runtime import (
+    codex_transcripts,
     harness_prompts,
     message_events,
     observer,
@@ -103,7 +104,7 @@ class APersonsCodexCompassActionTest(unittest.TestCase):
             "harness": "codex",
             "sid": "placeholder-session",
             **transcripts.first_prompt(self.config, self.state, path, "codex"),
-            **transcripts.codex_instruction(self.config, self.state, path),
+            **codex_transcripts.codex_instruction(self.config, self.state, path),
         }
 
     def test_a_persons_captured_action_is_not_published_as_their_message(self) -> None:
@@ -198,7 +199,7 @@ class APersonsCodexCompassActionTest(unittest.TestCase):
                 self.config, self.state, str(self.path), now=NOW + 60, window_sec=86400
             )["goal"],
         )
-        native = transcripts.codex_instruction(
+        native = codex_transcripts.codex_instruction(
             self.config, self.state, str(self.path), sid=row["sid"]
         )
         row["codex_prompt_sources"] = {"title": native.get("native_prompt")}
@@ -251,7 +252,7 @@ class APersonsCodexCompassActionTest(unittest.TestCase):
             test_transcripts.CodexInstructionTest._commentary_item(10, "$compass goal"),
         ):
             self.assertEqual(
-                ("commentary", "$compass goal"), transcripts._codex_scan_record(record)[:2]
+                ("commentary", "$compass goal"), codex_transcripts._codex_scan_record(record)[:2]
             )
 
     def test_a_persons_unknown_content_block_is_not_assumed_to_be_a_typed_action(self) -> None:
@@ -325,7 +326,7 @@ class APersonsCodexCompassActionTest(unittest.TestCase):
                 self.assertEqual(
                     (FIRST, NOW + 10), annotation_store.prompt_candidate(row, "latest-prompt")
                 )
-                self.assertEqual("", transcripts._codex_scan_record(record)[0])
+                self.assertEqual("", codex_transcripts._codex_scan_record(record)[0])
                 if record["type"] == "response_item":
                     self.assertEqual(
                         [FIRST],
@@ -357,7 +358,7 @@ class APersonsCodexCompassActionTest(unittest.TestCase):
                         )
 
     def assert_image_direction(self, record: dict[str, Any], text: str) -> None:
-        self.assertEqual("prompt", transcripts._codex_scan_record(record)[0])
+        self.assertEqual("prompt", codex_transcripts._codex_scan_record(record)[0])
         row = self.candidates([record])
         self.assertIn(text, row["first_prompt"])
         self.assertIn(text, row["last_prompt"])

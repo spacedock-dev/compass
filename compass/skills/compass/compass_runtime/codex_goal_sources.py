@@ -12,13 +12,14 @@ from typing import TYPE_CHECKING, Any
 
 from . import (
     codex_holds,
+    codex_transcripts,
     harness_prompts,
     message_events,
+    prompt_words,
     record_pages,
     record_text,
     records,
     transcript_words,
-    transcripts,
 )
 from .redaction import prose, rows
 
@@ -225,7 +226,7 @@ class _Latest:
         text: str,
         at: float,
     ) -> None:
-        title = transcripts.prompt_title(
+        title = prompt_words.prompt_title(
             config, text.strip(), harness_prompts.PROMPT_TITLE_CAP_CHARS
         )
         if at != self.row.get("prompt_at") or rows.safe_text(
@@ -250,7 +251,7 @@ class _Latest:
         at: float,
     ) -> None:
         if self.mirror_at is None:
-            kind, text, _ = transcripts._codex_scan_record(record)  # noqa: SLF001 - same displayed prompt
+            kind, text, _ = codex_transcripts._codex_scan_record(record)  # noqa: SLF001 - same displayed prompt
             if (
                 kind == "prompt"
                 and text.strip()

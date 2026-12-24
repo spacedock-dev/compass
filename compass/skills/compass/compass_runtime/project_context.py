@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any
 
 from . import (
     claude_data,
+    codex_transcripts,
     declared_sessions,
     frozen_facts,
     message_events,
@@ -218,7 +219,7 @@ def _transcript_cwd(
     if harness == "claude":
         return claude_data.session_cwd(config, state, transcript_path)
     if harness == "codex":
-        return str(transcripts.codex_meta(config, state, transcript_path).get("cwd") or "")
+        return str(codex_transcripts.codex_meta(config, state, transcript_path).get("cwd") or "")
     if harness == "pi":
         return str(transcripts.pi_meta(config, state, transcript_path).get("cwd") or "")
     return ""

@@ -17,6 +17,7 @@ from compass_runtime import (
     http_api,
     message_events,
     observer,
+    prompt_words,
     reading,
     reading_ledger,
     record_text,
@@ -48,7 +49,7 @@ class TheObserverRetainsOriginalCommandFraming(_SlashSession):
     def test_the_reader_sees_literal_tags_in_a_command_but_no_flag_value(self) -> None:
         for command in (prompt_command, local_command):
             raw = command("review", "Change <header>\n<b>only</b> --token DEMO_ONLY")
-            title = transcripts.prompt_title(self.config, raw)
+            title = prompt_words.prompt_title(self.config, raw)
             self.assertIn("Change <header> <b>only</b>", title or "")
             self.assertNotIn("DEMO_ONLY", title or "")
         hidden = prompt_command("review", "--token<em>DEMO_ONLY</em>")
@@ -124,7 +125,7 @@ class TheObserverRetainsOriginalCommandFraming(_SlashSession):
             {"type": "user", "message": {"content": prompt_command("review", value)}}
         )
         assert parsed is not None
-        self.assertFalse(transcripts.command_cut(parsed["text"]))
+        self.assertFalse(prompt_words.command_cut(parsed["text"]))
         facts = self.facts()
         published = message_events.for_page({"semantic": {"facts": facts}})
         history = semantic_history.read(self.config, self.state, "billing")
@@ -143,9 +144,9 @@ class TheObserverRetainsOriginalCommandFraming(_SlashSession):
         raw = prompt_command("review", ORDINARY[0]).removesuffix("</command-args>")
         parsed = observer.parse_message_record({"type": "user", "message": {"content": raw}})
         assert parsed is not None
-        self.assertTrue(transcripts.command_cut(parsed["text"]))
+        self.assertTrue(prompt_words.command_cut(parsed["text"]))
         self.assertEqual(
-            f"/review {ORDINARY[0]}…", transcripts.command_direction(self.config, parsed["text"])
+            f"/review {ORDINARY[0]}…", prompt_words.command_direction(self.config, parsed["text"])
         )
         self.assertEqual(f"/review {ORDINARY[0]}…", self.observe(raw)["goal"])
 
@@ -181,7 +182,7 @@ class TheObserverRetainsOriginalCommandFraming(_SlashSession):
             self.assertEqual(cap, len(raw))
             parsed = observer._message_from("user", raw, "claude", cap)
             assert parsed is not None
-            self.assertFalse(transcripts.command_cut(parsed["text"]))
+            self.assertFalse(prompt_words.command_cut(parsed["text"]))
             self.assertEqual(raw, parsed["text"])
 
     def test_malformed_overlapping_framing_keeps_credential_scrubbing(self) -> None:

@@ -25,9 +25,9 @@ from compass_runtime import (
     check_results,
     history,
     project_context,
+    prompt_words,
     shell_calls,
     shell_lexer,
-    transcripts,
     value_scrub,
 )
 from compass_runtime.annotations import direction_review
@@ -229,7 +229,7 @@ class ReaderOperands(unittest.TestCase):
             ):
                 body = first + line + prefix + login + suffix
                 raw = f"<command-name>/review</command-name><command-args><b>note</b> {body} Then run it.</command-args>"
-                self.assertFalse(login in (transcripts.prompt_title(config, raw, limit) or ""))
+                self.assertFalse(login in (prompt_words.prompt_title(config, raw, limit) or ""))
             for word in ("Review", "Then"):
                 self.assertTrue(
                     word

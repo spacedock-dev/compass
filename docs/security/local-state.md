@@ -669,16 +669,16 @@ tool Compass owns rather than one it observed, and The ask lane states its bound
   `is_error` flag of the call's result, so a refused or failed edit is dropped. Each path becomes
   its folder, at most four per session, held in memory for the Work map's [session join](work-map.md#plan-session-join) and never published,
   logged or sent.
-- `transcripts._valid_codex_shell_body` reads Codex call `input` and `arguments` to validate
+- `codex_transcripts._valid_codex_shell_body` reads Codex call `input` and `arguments` to validate
   pending shell work. Custom `exec` needs nonblank string JavaScript; direct function calls need
   JSON-object arguments with a nonblank string `cmd` or `command`, or an integer `session_id`
   excluding Boolean for `write_stdin`. It never executes input or infers commands from JavaScript.
-- `transcripts.codex_plan` reads Codex's `update_plan` payload, in both shapes Codex writes: the
+- `codex_transcripts.codex_plan` reads Codex's `update_plan` payload, in both shapes Codex writes: the
   `arguments` of a `function_call` and the `input` of a `custom_tool_call`. What is kept is the plan
-  steps and their statuses, bounded at `transcripts.CODEX_PLAN_MAX_STEPS` steps, 64, with each
-  step's text through `rows.safe_text` and bounded at `transcripts.CODEX_PLAN_STEP_CAP_CHARS`,
-  160 characters. Codex caps its own plan well below both, and the record is untrusted input, so the
-  bound is against a malformed one rather than against ordinary use.
+  steps and their statuses, bounded at `codex_transcripts.CODEX_PLAN_MAX_STEPS` steps, 64, with each
+  step's text through `rows.safe_text` and bounded at `codex_transcripts.CODEX_PLAN_STEP_CAP_CHARS`,
+  160 characters. Codex caps its own plan well below both; the record is untrusted input, so the
+  bound is against a malformed one, not ordinary use.
 
 The operator-cockpit prototype also reads dispatch evidence:
 

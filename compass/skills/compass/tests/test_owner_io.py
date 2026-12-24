@@ -39,6 +39,7 @@ from compass_runtime import (
     reading_source_stream,
     record_pages,
     semantic_history,
+    session_goals,
     session_source,
     spacedock,
     transcripts,
@@ -121,7 +122,7 @@ class OwnerIoTest(unittest.TestCase):
     def harness_readers(self, path: str) -> dict[str, Callable[[], Any]]:
         return {
             "title": lambda: claude_data.session_title(self.config, self.state, path),
-            "goal": lambda: claude_data.session_goal(self.config, self.state, path),
+            "goal": lambda: session_goals.session_goal(self.config, self.state, path),
             "prompts": lambda: claude_data._advance_prompts(
                 path, claude_data._PromptRead((0, 0), 0)
             ),
@@ -881,7 +882,7 @@ class OwnerIoTest(unittest.TestCase):
         link = self.root / "link.db"
         link.symlink_to(target)
         self.assertEqual(
-            claude_data._read_codex_goals(str(target)), claude_data._read_codex_goals(str(link))
+            session_goals._read_codex_goals(str(target)), session_goals._read_codex_goals(str(link))
         )
 
     def test_state_writers_refuse_link_targets(self) -> None:

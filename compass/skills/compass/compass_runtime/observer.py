@@ -36,8 +36,10 @@ from typing import TYPE_CHECKING, Any, Final, NamedTuple, Protocol
 
 from . import (
     claude_settings,
+    codex_transcripts,
     harness_prompts,
     lane_permission,
+    prompt_words,
     reading_capacity,
     reading_policy,
     records,
@@ -1527,7 +1529,7 @@ def _redacted_message_content(value: Any, depth: int = 0) -> Any:
     if depth > 4:
         return None
     if isinstance(value, str):
-        return transcripts.redact_command_framing(value)
+        return prompt_words.redact_command_framing(value)
     if isinstance(value, list):
         return [_redacted_message_content(item, depth + 1) for item in value]
     if isinstance(value, dict):
@@ -2035,7 +2037,7 @@ def _user_directives(config: RuntimeConfig, messages: list[dict[str, str]]) -> l
     """Concrete user directives, newest last, openers and controls dropped.
 
     Two rejections. `_is_generic_opener` reads the raw text, and
-    `transcripts.harness_control_prompt` reads the raw text for the tag a
+    `prompt_words.harness_control_prompt` reads the raw text for the tag a
     command opens with and what `prompt_title` will publish for the name list,
     the rule the instruction line and the observed record share. Filtering here rather than at the
     point of publication is what lets a `/clear` fall back to the objective
@@ -2045,7 +2047,7 @@ def _user_directives(config: RuntimeConfig, messages: list[dict[str, str]]) -> l
     for msg in messages:
         if msg["role"] != "user" or _is_generic_opener(msg["text"]):
             continue
-        if transcripts.harness_control_prompt(config, msg["text"]):
+        if prompt_words.harness_control_prompt(config, msg["text"]):
             continue
         kept.append(msg["text"])
     return kept
@@ -2083,18 +2085,18 @@ def _derive_goal_deterministic(
     # 5 of 457 Codex rollouts. `command_direction` preserves a source cut,
     # and `prompt_title` owns ordinary rendering (`/review 1287 — with fresh eyes`), and
     # strips the wrapper tags off everything else. It also collapses a long
-    # absolute path to its basename (`transcripts.shorten_paths`), so a goal
+    # absolute path to its basename (`prompt_words.shorten_paths`), so a goal
     # naming a temp file reads as the file rather than as the path to it.
-    command = transcripts.command_direction(config, directives[-1])
+    command = prompt_words.command_direction(config, directives[-1])
     goal = (
-        transcripts.clip(command, config.observer_goal_cap_chars)
+        prompt_words.clip(command, config.observer_goal_cap_chars)
         if command is not None
-        else transcripts.prompt_title(config, directives[-1], limit=config.observer_goal_cap_chars)
+        else prompt_words.prompt_title(config, directives[-1], limit=config.observer_goal_cap_chars)
     )
     if not goal:
         return NO_GOAL, None
     # Cap plus one, for the reason `harness_prompts.instruction_line` carries the same
-    # `+ 1`: `transcripts.clip` appends its ellipsis AFTER cutting to the cap, so
+    # `+ 1`: `prompt_words.clip` appends its ellipsis AFTER cutting to the cap, so
     # a clipped goal is cap + 1 characters and a scrub at the cap took the `…`
     # straight back off — an unmarked mid-token cut on 8 of the 1,295 goals the
     # local Claude corpus publishes (269 of which clip at all). `safe_text` only
@@ -2198,9 +2200,9 @@ def _model_context(config: RuntimeConfig, messages: list[dict[str, str]]) -> str
     for message in messages[-_MODEL_CONTEXT_MESSAGES:]:
         text = message["text"]
         if message["role"] == "user":
-            command = transcripts.command_direction(config, text)
+            command = prompt_words.command_direction(config, text)
             if command is not None:
-                text = command or transcripts.prompt_title(config, text, limit=None) or ""
+                text = command or prompt_words.prompt_title(config, text, limit=None) or ""
         texts.append(text)
     return rows.safe_text(" ".join(texts), config.observer_model_context_chars)
 
@@ -2479,7 +2481,7 @@ def _resolve_codex_transcript(
         "*",
         "rollout-*.jsonl",
     ):
-        meta = transcripts.codex_meta(config, state, path)
+        meta = codex_transcripts.codex_meta(config, state, path)
         if meta.get("subagent"):
             if meta.get("parent_session_id") and meta.get("thread_id") == sid:
                 children.append(path)
@@ -2502,7 +2504,7 @@ def codex_child_rollouts(
     child rollout has none of its own: its descendants belong to the root's row.
     These are candidates. Keep contradictory heads here so the scan can report unread work.
     """
-    root = transcripts.codex_meta(config, state, rollout_path)
+    root = codex_transcripts.codex_meta(config, state, rollout_path)
     session = root.get("session_id")
     if not session or root.get("subagent"):
         return []
@@ -2571,7 +2573,9 @@ def _codex_child_index(config: RuntimeConfig, state: RuntimeState) -> dict[str, 
             owner = owners[path] = known[path]
         else:
             # A head past the first-line cap is read for its fixed-format opening alone.
-            meta = transcripts.codex_meta(config, state, path) or transcripts.codex_child_head(path)
+            meta = codex_transcripts.codex_meta(
+                config, state, path
+            ) or codex_transcripts.codex_child_head(path)
             if not meta and _mtime(path) > now - CODEX_EMPTY_HEAD_SETTLE_SEC:
                 keep = False
             owner = str(meta.get("session_id") or "") if meta.get("subagent") else ""

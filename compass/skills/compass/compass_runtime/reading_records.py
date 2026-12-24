@@ -160,7 +160,7 @@ def outcome_lines(revision: Mapping[str, Any]) -> tuple[str, ...]:
 # three, held equal to this tuple by the same vocabulary fixture.
 PROMPT_CHOSEN = records.PROMPT_CHOSEN
 # `session-goal` is the goal a Claude Code session states itself with `/goal`
-# (`claude_data.session_goal`). The reader typed that command, so it is adopted words like the
+# (`session_goals.session_goal`). The reader typed that command, so it is adopted words like the
 # others, keyed on the moment the command ran; it is not a person's message in the observed
 # record, so `adopted_prompt` finds no source fact and the reading falls back to the clip it
 # already reads for any prompt it cannot find (`GOAL_SOURCE_GONE`).

@@ -12,10 +12,9 @@ from pathlib import Path
 from typing import Any
 from unittest import mock
 
-from compass_runtime import harness_prompts, records, spacedock
+from compass_runtime import codex_transcripts, harness_prompts, records, spacedock
 from compass_runtime import io as runtime_io
 from compass_runtime import records as runtime_records
-from compass_runtime import transcripts as runtime_transcripts
 from compass_runtime import turns as runtime_turns
 from compass_runtime.collectors import codex as codex_collector
 
@@ -251,7 +250,7 @@ class CodexCollectorTest(RuntimeTestCase):
             path = Path(tmp) / "rollout.jsonl"
             path.write_text(json.dumps(record) + "\n")
             config, state = make_runtime()
-            meta = runtime_transcripts.codex_meta(config, state, str(path))
+            meta = codex_transcripts.codex_meta(config, state, str(path))
 
         self.assertTrue(meta["subagent"])
         self.assertEqual("root-session", meta["session_id"])
@@ -705,8 +704,8 @@ class CodexCollectorTest(RuntimeTestCase):
             )
 
             config, state = make_runtime()
-            meta_a = runtime_transcripts.codex_meta(config, state, str(non_dict))
-            meta_b = runtime_transcripts.codex_meta(config, state, str(bad_fields))
+            meta_a = codex_transcripts.codex_meta(config, state, str(non_dict))
+            meta_b = codex_transcripts.codex_meta(config, state, str(bad_fields))
 
         self.assertIsNone(meta_a["session_id"])
         self.assertFalse(meta_a["subagent"])
@@ -768,7 +767,7 @@ class CodexUsageTest(RuntimeTestCase):
                 ],
             )
             config, _ = make_runtime()
-            info = runtime_transcripts.analyze_codex_transcript(config, str(path))
+            info = codex_transcripts.analyze_codex_transcript(config, str(path))
 
         epoch, limits = info["rate_limits"]
         self.assertAlmostEqual(now - 5, epoch, delta=1.5)
@@ -784,7 +783,7 @@ class CodexUsageTest(RuntimeTestCase):
                 [_token_count(now - 5, "not-a-dict"), _token_count(now - 2, None)],
             )
             config, _ = make_runtime()
-            info = runtime_transcripts.analyze_codex_transcript(config, str(path))
+            info = codex_transcripts.analyze_codex_transcript(config, str(path))
 
         self.assertIsNone(info["rate_limits"])
 
@@ -1384,7 +1383,7 @@ class CodexInstructionRowTest(RuntimeTestCase):
         self.assertNotIn("\u202e", session["last_prompt"])
         self.assertNotIn("\x07", session["last_prompt"])
         assert session["title"] is not None
-        # `transcripts.clip` appends the ellipsis after cutting to the cap.
+        # `prompt_words.clip` appends the ellipsis after cutting to the cap.
         self.assertLessEqual(len(session["title"]), harness_prompts.PROMPT_TITLE_CAP_CHARS + 1)
         self.assertNotIn("\u202e", session["title"])
 
@@ -1435,7 +1434,7 @@ class CodexPlanReaderTest(RuntimeTestCase):
                 encoding="utf-8",
             )
             config, state = make_runtime()
-            return runtime_transcripts.codex_plan(config, state, str(path))
+            return codex_transcripts.codex_plan(config, state, str(path))
 
     def test_the_json_argument_shape_becomes_a_task_list(self) -> None:
         tasks = self._plan(
@@ -1585,19 +1584,17 @@ class CodexPlanReaderTest(RuntimeTestCase):
         tasks = self._plan([_function_call_plan(1_700_000_000.0, [(hostile, "pending")])])
 
         (task,) = tasks
-        self.assertLessEqual(
-            len(task["subject"]), runtime_transcripts.CODEX_PLAN_STEP_CAP_CHARS + 1
-        )
+        self.assertLessEqual(len(task["subject"]), codex_transcripts.CODEX_PLAN_STEP_CAP_CHARS + 1)
         self.assertNotIn("\u202e", task["subject"])
         self.assertNotIn("\x07", task["subject"])
 
     def test_the_step_count_is_bounded(self) -> None:
-        over = runtime_transcripts.CODEX_PLAN_MAX_STEPS + 20
+        over = codex_transcripts.CODEX_PLAN_MAX_STEPS + 20
         tasks = self._plan(
             [_function_call_plan(1_700_000_000.0, [(f"step {i}", "pending") for i in range(over)])]
         )
 
-        self.assertEqual(runtime_transcripts.CODEX_PLAN_MAX_STEPS, len(tasks))
+        self.assertEqual(codex_transcripts.CODEX_PLAN_MAX_STEPS, len(tasks))
 
     def test_an_unknown_status_falls_back_to_pending(self) -> None:
         """Codex owns this vocabulary, so a value outside it is unread.

@@ -128,7 +128,7 @@ def _codex_message(
 def _codex_session_meta(
     sid: str, cwd: str = "/home/test/project", *, subagent: bool = False
 ) -> str:
-    """A Codex rollout's line 1, which is what `transcripts.codex_meta` reads.
+    """A Codex rollout's line 1, which is what `codex_transcripts.codex_meta` reads.
 
     ``thread_source`` is the field the collector's subagent test reads, and a
     subagent thread's rollout carries its PARENT's session id — measured on 262
@@ -990,7 +990,7 @@ class ObserverRecordShapeTest(unittest.TestCase):
     def test_a_slash_command_is_the_operators_intent_and_is_published(self) -> None:
         # The deliberate carve-out. `harness_prompts.injected_prompt` does not reject the
         # slash-command wrappers, because a slash command is what the person
-        # asked for, spelled in the harness's markup — and `transcripts.prompt_title`
+        # asked for, spelled in the harness's markup — and `prompt_words.prompt_title`
         # owns reading it back out. Falsifying edit: add `command-message` to
         # `harness_prompts._CLAUDE_USER_TAGS` and this session loses its goal entirely.
         result = self.analyze(

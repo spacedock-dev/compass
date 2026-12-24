@@ -1001,7 +1001,7 @@ It equalled the `UserPromptSubmit` session id of the same turn. `agent_id` is a
 different 36-character UUID, and three things line up around it: it appears in the
 child's own rollout filename, the child's `session_meta` records the parent id
 rather than its own, and the child's `source.subagent.thread_spawn.parent_thread_id`
-equals the hook's `session_id`. So the hook agrees with what `transcripts.codex_meta`
+equals the hook's `session_id`. So the hook agrees with what `codex_transcripts.codex_meta`
 already reconstructs from the store, and the envelope maps straight through: the
 existing `agent_id` to `subagent_id` rename is the whole adapter change.
 
@@ -1538,7 +1538,7 @@ this foreground wait.
 
 For a measured headless session (`headless is True`) only, the collector also reuses
 `press_checks.delegated_work_status`'s cached completion pairing. It reads the entrypoint from
-`claude_data.session_entrypoint` after the existing `session_goal` read populates the shared cache,
+`session_goals.session_entrypoint` after the existing `session_goal` read populates the shared cache,
 before deriving the lease, without another file read. Interactive (`False`) and unknown (`None`)
 entrypoints retain the usual background activity and Stop rules. Only outstanding parent
 Agent/Task launches and explicit Bash launches with `run_in_background: true`, a successful launch

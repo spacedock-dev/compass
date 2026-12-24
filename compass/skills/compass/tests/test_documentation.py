@@ -22,6 +22,7 @@ from compass_runtime import (
     check_results,
     claude_data,
     cli,
+    codex_transcripts,
     ends,
     focus,
     git_status,
@@ -38,7 +39,6 @@ from compass_runtime import (
 )
 from compass_runtime import config as runtime_config
 from compass_runtime import events as runtime_events
-from compass_runtime import transcripts as runtime_transcripts
 from compass_runtime.plan import tracker_source
 
 from .decision_citations import citation_errors
@@ -3370,6 +3370,7 @@ class IrreversibleActionsContractDocumentationTest(unittest.TestCase):
                 "codex.py": 1,
                 # Includes the local Codex dispatch match for a helper citation.
                 "codex_checks.py": 3,
+                "codex_transcripts.py": 4,
                 "compass_turns.py": 2,
                 # `spawn_agent` arguments, joined to a readable dispatch artifact.
                 "project_timeline.py": 1,
@@ -3377,7 +3378,6 @@ class IrreversibleActionsContractDocumentationTest(unittest.TestCase):
                 "reading_long_diagnostics.py": 3,
                 "reading_long_reconcile.py": 4,
                 "reading_long_worker.py": 3,
-                "transcripts.py": 4,
                 # Pi `bash` and `subagent` arguments.
                 "work_evidence.py": 2,
             },
@@ -3394,8 +3394,8 @@ class IrreversibleActionsContractDocumentationTest(unittest.TestCase):
             "`claude_data._written_files`",
             "`compass_turns._launcher_ids`",
             "`compass_turns.launcher_calls`",
-            "`transcripts.codex_plan`",
-            "`transcripts._valid_codex_shell_body`",
+            "`codex_transcripts.codex_plan`",
+            "`codex_transcripts._valid_codex_shell_body`",
             "`collectors.codex._child_assignment`",
             "`work_evidence._tool_call_events`",
             "`work_evidence._tool_support`",
@@ -3426,11 +3426,11 @@ class IrreversibleActionsContractDocumentationTest(unittest.TestCase):
             {
                 # A PreToolUse hook's `stdout` and the command it rewrote.
                 "check_results.py": 2,
-                "claude_data.py": 1,
                 "codex_checks.py": 3,
                 "compass_turns.py": 2,
                 "declared_scripts.py": 1,
                 "reading_ci_acquire.py": 2,
+                "session_goals.py": 1,
                 "session_source.py": 2,
                 # The `command` of a call `_ShellCall` reads, on Claude Code and Codex.
                 "shell_calls.py": 1,
@@ -3545,18 +3545,18 @@ class IrreversibleActionsContractDocumentationTest(unittest.TestCase):
         # Markdown file in the repository, so raising either would have widened
         # what this section implicitly promises with nothing in CI noticing.
         #
-        # Read out of `transcripts` rather than typed here, and asserted against
+        # Read out of `codex_transcripts` rather than typed here, and asserted against
         # this section alone: 160 is also `input_summary_cap_chars`, so an
         # assertion over the whole document would pass on the Claude bullet's
         # copy of the same number.
         self.assertIn(
-            f"bounded at `transcripts.CODEX_PLAN_MAX_STEPS` steps,"
-            f" {runtime_transcripts.CODEX_PLAN_MAX_STEPS},",
+            f"bounded at `codex_transcripts.CODEX_PLAN_MAX_STEPS` steps,"
+            f" {codex_transcripts.CODEX_PLAN_MAX_STEPS},",
             self.SECTION,
         )
         self.assertIn(
-            f"bounded at `transcripts.CODEX_PLAN_STEP_CAP_CHARS`,"
-            f" {runtime_transcripts.CODEX_PLAN_STEP_CAP_CHARS} characters",
+            f"bounded at `codex_transcripts.CODEX_PLAN_STEP_CAP_CHARS`,"
+            f" {codex_transcripts.CODEX_PLAN_STEP_CAP_CHARS} characters",
             self.SECTION,
         )
 
@@ -3571,7 +3571,7 @@ class IrreversibleActionsContractDocumentationTest(unittest.TestCase):
             r"\s+", " ", (self.ROOT / "docs/promise-map.md").read_text(encoding="utf-8")
         )
         self.assertIn(
-            f"up to {runtime_transcripts.CODEX_PLAN_MAX_STEPS} plan steps"
+            f"up to {codex_transcripts.CODEX_PLAN_MAX_STEPS} plan steps"
             " with their statuses from Codex",
             promise_map,
         )

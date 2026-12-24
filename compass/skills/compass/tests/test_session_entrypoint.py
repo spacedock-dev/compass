@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any
 from unittest import mock
 
-from compass_runtime import claude_data
+from compass_runtime import session_goals
 from compass_runtime import sessions as runtime_sessions
 
 from .fixtures import _iso, _jsonl
@@ -75,15 +75,15 @@ class TheIncrementalReadKeepsOnlyMeasuredEntrypointsTest(unittest.TestCase):
                     [prompt(copied, sessionId="copied"), prompt(native)],
                     1_700_000_000.0,
                 )
-                claude_data.session_goal(config, state, str(path))
+                session_goals.session_goal(config, state, str(path))
                 with path.open("a") as source:
                     source.write(json.dumps(prompt(copied, sessionId="copied")) + "\n")
-                claude_data.session_goal(config, state, str(path))
-                self.assertIs(claude_data.session_entrypoint(state, str(path)).headless, expected)
+                session_goals.session_goal(config, state, str(path))
+                self.assertIs(session_goals.session_entrypoint(state, str(path)).headless, expected)
                 # The cold reader must also skip a newer copied record.
                 _, fresh = make_runtime()
-                claude_data.session_goal(config, fresh, str(path))
-                self.assertIs(claude_data.session_entrypoint(fresh, str(path)).headless, expected)
+                session_goals.session_goal(config, fresh, str(path))
+                self.assertIs(session_goals.session_entrypoint(fresh, str(path)).headless, expected)
 
     def test_an_equal_length_in_place_rewrite_replaces_the_cached_mode(self) -> None:
         for unfinished in ("", '{"type":'):
@@ -94,14 +94,14 @@ class TheIncrementalReadKeepsOnlyMeasuredEntrypointsTest(unittest.TestCase):
                 after = json.dumps(prompt("cli")) + "    \n" + unfinished
                 self.assertEqual(len(before), len(after))
                 path.write_text(before)
-                claude_data.session_goal(config, state, str(path))
-                self.assertIs(claude_data.session_entrypoint(state, str(path)).headless, True)
+                session_goals.session_goal(config, state, str(path))
+                self.assertIs(session_goals.session_entrypoint(state, str(path)).headless, True)
                 stat = path.stat()
                 path.write_text(after)
                 os.utime(path, ns=(stat.st_atime_ns, stat.st_mtime_ns + 1_000_000_000))
                 self.assertEqual(path.stat().st_ino, stat.st_ino)
-                claude_data.session_goal(config, state, str(path))
-                self.assertIs(claude_data.session_entrypoint(state, str(path)).headless, False)
+                session_goals.session_goal(config, state, str(path))
+                self.assertIs(session_goals.session_entrypoint(state, str(path)).headless, False)
 
     def test_a_failed_stat_or_open_withholds_the_previous_mode(self) -> None:
         for failure in ("stat", "append-open", "replacement-open"):
@@ -109,8 +109,8 @@ class TheIncrementalReadKeepsOnlyMeasuredEntrypointsTest(unittest.TestCase):
                 config, state = make_runtime()
                 path = Path(home, "session.jsonl")
                 _jsonl(path, [prompt("sdk-cli")], 1_700_000_000.0)
-                claude_data.session_goal(config, state, str(path))
-                self.assertIs(claude_data.session_entrypoint(state, str(path)).headless, True)
+                session_goals.session_goal(config, state, str(path))
+                self.assertIs(session_goals.session_entrypoint(state, str(path)).headless, True)
                 if failure == "append-open":
                     with path.open("a") as source:
                         source.write(json.dumps(prompt("cli")) + "\n")
@@ -119,16 +119,16 @@ class TheIncrementalReadKeepsOnlyMeasuredEntrypointsTest(unittest.TestCase):
                     _jsonl(replacement, [prompt("cli")], 1_700_000_001.0)
                     replacement.replace(path)
                 target = (
-                    "compass_runtime.claude_data.os.stat"
+                    "compass_runtime.session_goals.os.stat"
                     if failure == "stat"
-                    else "compass_runtime.claude_data.runtime_io.open_harness"
+                    else "compass_runtime.session_goals.runtime_io.open_harness"
                 )
                 with mock.patch(target, side_effect=PermissionError("cannot read transcript")):
-                    self.assertIsNone(claude_data.session_goal(config, state, str(path)))
-                self.assertIsNone(claude_data.session_entrypoint(state, str(path)).headless)
-                claude_data.session_goal(config, state, str(path))
+                    self.assertIsNone(session_goals.session_goal(config, state, str(path)))
+                self.assertIsNone(session_goals.session_entrypoint(state, str(path)).headless)
+                session_goals.session_goal(config, state, str(path))
                 self.assertIs(
-                    claude_data.session_entrypoint(state, str(path)).headless, failure == "stat"
+                    session_goals.session_entrypoint(state, str(path)).headless, failure == "stat"
                 )
 
     def test_the_bounded_scan_decodes_only_the_newest_native_entrypoint(self) -> None:
@@ -145,9 +145,11 @@ class TheIncrementalReadKeepsOnlyMeasuredEntrypointsTest(unittest.TestCase):
                 ],
                 1_700_000_000.0,
             )
-            with mock.patch("compass_runtime.claude_data.json.loads", wraps=json.loads) as decodes:
-                claude_data.session_goal(config, state, str(path))
-            self.assertIs(claude_data.session_entrypoint(state, str(path)).headless, False)
+            with mock.patch(
+                "compass_runtime.session_goals.json.loads", wraps=json.loads
+            ) as decodes:
+                session_goals.session_goal(config, state, str(path))
+            self.assertIs(session_goals.session_entrypoint(state, str(path)).headless, False)
             self.assertEqual(decodes.call_count, 2)
 
     def test_append_partial_lines_and_replacement_update_the_same_read(self) -> None:
@@ -157,8 +159,8 @@ class TheIncrementalReadKeepsOnlyMeasuredEntrypointsTest(unittest.TestCase):
             _jsonl(path, [prompt()], 1_700_000_000.0)
 
             def read() -> bool | None:
-                claude_data.session_goal(config, state, str(path))
-                return claude_data.session_entrypoint(state, str(path)).published()["headless"]
+                session_goals.session_goal(config, state, str(path))
+                return session_goals.session_entrypoint(state, str(path)).published()["headless"]
 
             self.assertIsNone(read())
             with path.open("a") as source:
@@ -168,7 +170,7 @@ class TheIncrementalReadKeepsOnlyMeasuredEntrypointsTest(unittest.TestCase):
                 source.write("\n")
             self.assertIs(read(), True)
             with mock.patch(
-                "compass_runtime.claude_data.runtime_io.open_harness",
+                "compass_runtime.session_goals.runtime_io.open_harness",
                 side_effect=AssertionError("unchanged file reread"),
             ):
                 self.assertIs(read(), True)
@@ -202,9 +204,9 @@ class TheIncrementalReadKeepsOnlyMeasuredEntrypointsTest(unittest.TestCase):
                 config, state = make_runtime()
                 path = Path(home, "session.jsonl")
                 _jsonl(path, [record], 1_700_000_000.0)
-                claude_data.session_goal(config, state, str(path))
+                session_goals.session_goal(config, state, str(path))
                 self.assertIsNone(
-                    claude_data.session_entrypoint(state, str(path)).published()["headless"]
+                    session_goals.session_entrypoint(state, str(path)).published()["headless"]
                 )
 
     def test_a_cold_read_that_misses_the_entrypoint_stays_unknown(self) -> None:
@@ -212,7 +214,7 @@ class TheIncrementalReadKeepsOnlyMeasuredEntrypointsTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as home:
             path = Path(home, "session.jsonl")
             _jsonl(path, [prompt("sdk-cli"), *([prompt()] * 20)], 1_700_000_000.0)
-            claude_data.session_goal(config, state, str(path))
+            session_goals.session_goal(config, state, str(path))
             self.assertIsNone(
-                claude_data.session_entrypoint(state, str(path)).published()["headless"]
+                session_goals.session_entrypoint(state, str(path)).published()["headless"]
             )

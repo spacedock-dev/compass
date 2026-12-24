@@ -20,10 +20,10 @@ from unittest import mock
 from compass_runtime import annotations as annotation_store
 from compass_runtime import (
     board_rows,
-    claude_data,
     focused_context,
     footer_lines,
     reading_slot,
+    session_goals,
     terminal_client,
     terminal_dispatch,
     terminal_drift,
@@ -49,7 +49,7 @@ class APersonUsesTheirGoal(LeaseRoute):
 
         def collect(*args: Any, **kwargs: Any) -> Any:
             rows = spec.collect(*args, **kwargs)
-            rows[0]["session_goal"] = claude_data.session_goal(
+            rows[0]["session_goal"] = session_goals.session_goal(
                 self.config, self.state, str(self.path)
             )
             return rows

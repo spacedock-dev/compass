@@ -75,7 +75,7 @@ _PROMPT_LEADING_TAG_RE = re.compile(r"^</?([A-Za-z][A-Za-z0-9_-]*)[\s>/]")
 # The slash-command tags — `<command-message>`, `<command-name>`,
 # `<command-args>` — are deliberately absent from both sets. They WRAP the
 # operator's intent rather than replacing it: a slash command is what the
-# person asked for, spelled in the harness's own markup. `transcripts.prompt_title`
+# person asked for, spelled in the harness's own markup. `prompt_words.prompt_title`
 # already owns rendering them, through a dedicated `_COMMAND_NAME_RE` /
 # `_COMMAND_ARGS_RE` path that reads the bytes back out as
 # `/claude-code-review 1287 - with a fresh pair of eyes...`, so rejecting them
@@ -86,7 +86,7 @@ _PROMPT_LEADING_TAG_RE = re.compile(r"^</?([A-Za-z][A-Za-z0-9_-]*)[\s>/]")
 # no recoverable operator intent at all.
 #
 # The observed record's event builder (`message_events._instruction_event`)
-# reads them through `transcripts.command_direction`, which renders with
+# reads them through `prompt_words.command_direction`, which renders with
 # `prompt_title` and refuses a local command and a `harness_control` name, so a
 # skill command is a later direction and a person entry while `/clear` is
 # neither. Before that it kept the record and published nothing from it, every
@@ -115,7 +115,7 @@ _CODEX_USER_TAGS = frozenset(
         # 83 over a later local corpus (codex-cli 0.149 to 0.164), every one written by Codex:
         # 55 `source="user_goal"` lines restating a `/goal` action, 27 `source="goal"` goal
         # continuation instructions, 1 `source="daemon_recovery"`. The goal itself is published
-        # as `session_goal` (`claude_data._codex_goal_event`).
+        # as `session_goal` (`session_goals._codex_goal_event`).
         "codex_internal_context",
     }
 )
@@ -407,11 +407,11 @@ def injected_prompt(text: str, harness: str) -> bool:
 # The instruction line
 #
 # Widths first, in one place, because they were in two and drifted: the 80 was
-# applied inside `transcripts.analyze_codex_transcript` and the 140 at
+# applied inside `codex_transcripts.analyze_codex_transcript` and the 140 at
 # `collectors/codex.py`, so no reader could see both at once.
 #
 # 140 is the width `last_prompt` has always been clipped to and is kept rather
-# than rederived; 80 is the width `transcripts.prompt_title` already defaults to.
+# than rederived; 80 is the width `prompt_words.prompt_title` already defaults to.
 PROMPT_TITLE_CAP_CHARS: Final = 80
 LAST_PROMPT_CAP_CHARS: Final = 140
 # The line-2 cap. It lives here rather than in `config` because the width is not
@@ -589,7 +589,7 @@ def bare_continuation(text: str) -> bool:
     Give it a RENDERED line, not a raw record. A slash command arrives as sixty
     characters of markup that counts as six words and reads as a continuation,
     while the line a person sees is `/burndown DRC-4266 and the board`.
-    `transcripts.states_work` is the pairing that gets this right.
+    `prompt_words.states_work` is the pairing that gets this right.
 
     Measured on 3,774 Claude transcripts and 458 Codex rollouts, 2026-08-27:
     the vocabulary-based approach rejects 81 bare continuations (91.2% recall) and
@@ -639,7 +639,7 @@ _HARNESS_CONTROL_COMMANDS: Final = frozenset(
 def harness_control(rendered: str | None) -> bool:
     """Whether a *rendered* directive drives the harness rather than the work.
 
-    Applied to what `transcripts.prompt_title` produces, not to the raw record:
+    Applied to what `prompt_words.prompt_title` produces, not to the raw record:
     the raw spelling is `<command-name>/clear</command-name>` and the value
     actually published is `/clear`, so a predicate reading the raw text never
     meets the one the page shows.
@@ -657,10 +657,10 @@ def harness_control(rendered: str | None) -> bool:
 
     Lives in `records` rather than in any caller because three surfaces publish
     the same reading of the same directive: `observer.py` picks a session goal,
-    `transcripts.states_work` picks the instruction line beneath a session
-    title, and `transcripts.command_direction` decides whether a command is a
+    `prompt_words.states_work` picks the instruction line beneath a session
+    title, and `prompt_words.command_direction` decides whether a command is a
     direction in the observed record. None of them calls this directly: they
-    ask `transcripts.harness_control_prompt`, which reads the raw record for a
+    ask `prompt_words.harness_control_prompt`, which reads the raw record for a
     local command first and comes here for the name (DRC-4764). Separate lists
     would be chances to disagree about whether `/clear` is an objective.
     """
@@ -682,12 +682,12 @@ def instruction_line(
     published. ``at`` is the record's own stamp; the page renders the age from
     it, and 0 means unstamped rather than "now".
 
-    The bound is the cap plus one because `transcripts.clip` appends its ellipsis
+    The bound is the cap plus one because `prompt_words.clip` appends its ellipsis
     AFTER cutting to the cap, so a clipped title is cap + 1 characters and a
     scrub at the cap takes the `…` back off — 29 of 1,906 published Claude lines
     ended in an unmarked mid-token cut that way. `safe_text` only ever shortens,
     so this cannot truncate what rendering already bounded. The same reasoning,
-    and the same `+ 1`, guards line 1 in `transcripts.codex_instruction`.
+    and the same `+ 1`, guards line 1 in `codex_transcripts.codex_instruction`.
     """
     bounded = rows.safe_text(text, limit + 1).strip()
     if not bounded or not label:

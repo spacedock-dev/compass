@@ -9,7 +9,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from compass_runtime import transcripts
+from compass_runtime import codex_transcripts
 from compass_runtime.collectors import codex
 
 from .support import RuntimeTestCase, make_runtime, runtime, store_patch
@@ -86,10 +86,10 @@ class CodexHeadlessTest(RuntimeTestCase):
 
     def test_a_partial_head_retries_and_then_keeps_the_immutable_origin_in_cache(self) -> None:
         self.path.write_text('{"type":"session_meta",')
-        self.assertEqual({}, transcripts.codex_meta(self.config, self.state, str(self.path)))
+        self.assertEqual({}, codex_transcripts.codex_meta(self.config, self.state, str(self.path)))
         self._write(self.path, [self._head()])
         self.assertIs(
-            transcripts.codex_meta(self.config, self.state, str(self.path))["headless"], True
+            codex_transcripts.codex_meta(self.config, self.state, str(self.path))["headless"], True
         )
         self.assertIs(self._collect()["headless"], True)
 

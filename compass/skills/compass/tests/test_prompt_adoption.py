@@ -14,6 +14,7 @@ from unittest import mock
 
 from compass_runtime import annotations as annotation_store
 from compass_runtime import (
+    codex_transcripts,
     history,
     http_api,
     reading_ledger,
@@ -42,7 +43,7 @@ class PromptPublicationTest(unittest.TestCase):
                 )
                 + "\n"
             )
-            result = transcripts.codex_instruction(config, state, str(path))
+            result = codex_transcripts.codex_instruction(config, state, str(path))
             self.assertEqual(1780000010.0, result.get("prompt_at"))
 
     def test_first_prompt_is_recorded_user_text_not_a_title_or_compaction(self) -> None:

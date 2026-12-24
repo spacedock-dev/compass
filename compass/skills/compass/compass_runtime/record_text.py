@@ -8,7 +8,7 @@ import os
 import re
 from typing import TYPE_CHECKING, Any
 
-from . import observer, records, transcripts
+from . import observer, prompt_words, records
 from .redaction import rows as redaction_rows
 
 if TYPE_CHECKING:
@@ -102,7 +102,7 @@ def _message_title(
     # A slash command is the reader's direction in the harness's markup, every
     # line of which opens with `<` and so reads as empty to `_semantic_line`
     # (DRC-4764). `records`' note on the command tags is the other half.
-    command = transcripts.command_direction(config, text) if harness == "claude" else None
+    command = prompt_words.command_direction(config, text) if harness == "claude" else None
     if command is None:
         return _semantic_line(text, limit)
     return redaction_rows.safe_text(command, limit)
@@ -115,7 +115,7 @@ def _message_words(config: RuntimeConfig, text: str, harness: str) -> str:
     field allowlist does not name it. Why it exists, in its own amendment:
     docs/design-reading-a-session.md#amended-2026-10-01-a-reading-sees-the-readers-whole-message
     """
-    command = transcripts.command_direction(config, text) if harness == "claude" else None
+    command = prompt_words.command_direction(config, text) if harness == "claude" else None
     return redaction_rows.safe_text(" ".join((command or text).split()), READER_WORDS_CAP_CHARS)
 
 
