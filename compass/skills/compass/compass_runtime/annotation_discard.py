@@ -1,4 +1,7 @@
-"""Discard a session's typed words, and forget them on request."""
+"""Discard one session's typed words, and sweep the store for `--forget`.
+
+`--forget` drops discard records and check attempts. It does not reach the words a reader typed.
+"""
 
 from __future__ import annotations
 

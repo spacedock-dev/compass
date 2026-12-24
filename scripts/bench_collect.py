@@ -636,12 +636,9 @@ def main(argv: list[str]) -> int:
 def seed_stored_readings(config: Any, state: Any, count: int) -> None:
     """A saved goal and a stored reading on each simulated Claude Code session.
 
-    The reading is stored with a `reading_evidence` record where the runtime has that seam, so the
-    same script measures a build without one and a build with one: the poll reads the annotation
-    store on every collection, and the record is what grows it.
+    The reading is stored with a `reading_evidence` record: the poll reads the annotation store on
+    every collection, and the record is what grows it.
     """
-    import inspect  # noqa: PLC0415
-
     from compass_runtime import (  # noqa: PLC0415
         annotation_file,
         annotation_readings,
@@ -650,7 +647,6 @@ def seed_stored_readings(config: Any, state: Any, count: int) -> None:
     )
     from compass_runtime import annotations as annotation_store  # noqa: PLC0415
 
-    keeps_record = "evidence" in inspect.signature(annotation_readings.record_reading).parameters
     now = time.time()
     for index in range(count):
         sid = _sid(index)
@@ -678,18 +674,16 @@ def seed_stored_readings(config: Any, state: Any, count: int) -> None:
                 }
             },
         }
-        extra: dict[str, Any] = {}
-        if keeps_record:
-            extra["evidence"] = {
-                "v": 1,
-                "read_at": read_at,
-                "project": "a" * 32,
-                "history": {"lineage": "b" * 32, "generation": 7},
-                "transcript_bytes": 123_456,
-                "direction_at": None,
-            }
+        evidence: Any = {
+            "v": 1,
+            "read_at": read_at,
+            "project": "a" * 32,
+            "history": {"lineage": "b" * 32, "generation": 7},
+            "transcript_bytes": 123_456,
+            "direction_at": None,
+        }
         stored = annotation_readings.record_reading(
-            config, state, "claude", sid, assessment=assessment, **extra
+            config, state, "claude", sid, assessment=assessment, evidence=evidence
         )
         if stored != annotation_words.OUTCOME_STORED:
             raise RuntimeError(f"bench_collect: could not seed a reading ({stored})")
